@@ -673,7 +673,6 @@ export default function CareerDesignSystemPage({
                 progressStep={0}
                 totalSteps={3}
                 showProgress={false}
-                flexibleTitle
                 title={
                   <div className="pt-8">
                     <h3 className="text-2xl font-light">

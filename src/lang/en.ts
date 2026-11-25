@@ -2806,7 +2806,7 @@ export const en = {
     "career.tasks.sources_request": "Tell Harper more about your work",
     "career.tasks.sources_request_description": "Share more information about your experience and interests. It helps us find and introduce opportunities that fit.",
     "career.tasks.start_call": "Start a call",
-    "career.tasks.suggest_next_steps.label": "Suggest next steps",
+    "career.tasks.suggest_next_steps.label": "Tell me what to do",
     "career.tasks.suggest_next_steps.message": "What should I focus on right now?",
     "career.tasks.suggestions": "Next up",
     "career.tasks.suggestions_description": "Things you can do with Harper to find a better fit.",

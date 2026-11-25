@@ -97,7 +97,6 @@ export function OrgSignupEntry({
         progressStep={0}
         totalSteps={4}
         showProgress={false}
-        flexibleTitle
         title={
           <header className="pt-6">
             <h1 className="text-2xl font-normal leading-relaxed">

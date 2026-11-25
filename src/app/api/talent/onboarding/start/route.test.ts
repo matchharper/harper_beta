@@ -22,6 +22,7 @@ test("entry HTTP boundary: empty sources, ownership, retries and recoverable fai
     ingestions: 0,
     admissions: 0,
     scheduled: 0,
+    entryRoleSaves: [] as { conversationId: string; userMessageId: number; scheduledBefore: number }[],
     writes: [] as { table: string; values: Record<string, unknown> }[],
     rpcInput: null as Record<string, unknown> | null,
   });
@@ -135,6 +136,16 @@ test("entry HTTP boundary: empty sources, ownership, retries and recoverable fai
         state.scheduled++;
       },
     },
+    "@/lib/officialJobs/entryRole.server": {
+      saveOfficialJobsEntryRole: async (input: { conversationId: string; userMessageId: number }) => {
+        state.entryRoleSaves.push({
+          conversationId: input.conversationId,
+          userMessageId: input.userMessageId,
+          scheduledBefore: state.scheduled,
+        });
+        return { status: "none" };
+      },
+    },
     "@/lib/talentOnboarding/profileIngestion": {
       ingestTalentProfileFromLinkedin: async () => {
         state.ingestions++;
@@ -202,6 +213,10 @@ test("entry HTTP boundary: empty sources, ownership, retries and recoverable fai
       assert.equal(state.profile.resume_text, "Existing resume");
       assert.equal(state.rpcInput?.p_official_job_slug, "cedar-backend");
       assert.equal(state.rpcInput?.p_receipt, "자료 없이 Harper와 시작할게요.");
+      // The entry posting's Role is saved from the signup receipt before Harper's first turn is scheduled.
+      assert.deepEqual(state.entryRoleSaves, [
+        { conversationId: "conversation", userMessageId: 1, scheduledBefore: 0 },
+      ]);
       assert.deepEqual(body.assistantMessages, []);
       assert.equal(body.conversation.stage, "completed");
     }
@@ -219,6 +234,7 @@ test("entry HTTP boundary: empty sources, ownership, retries and recoverable fai
       );
       assert.equal(state.writes.length, before);
       assert.equal(state.admissions, 1);
+      assert.equal(state.entryRoleSaves.length, 1);
       assert.equal(state.ingestions, 0);
       assert.equal(state.profile.resume_text, "Existing resume");
     }

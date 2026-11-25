@@ -878,7 +878,6 @@
   }
   .career-onboarding [data-onboarding-card] {
     padding: 20px;
-    height: auto;
     min-height: calc(100dvh - 40px);
   }
 }

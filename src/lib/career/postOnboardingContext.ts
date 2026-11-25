@@ -114,7 +114,7 @@ export async function fetchCareerPostOnboardingContext(args: CareerEntrySourceAr
   return (await fetchCareerEntrySource(args)).opportunityContext;
 }
 
-async function readEntryOpportunity(
+export async function readEntryOpportunity(
   args: CareerEntrySourceArgs,
   intentEvent: TalentActivityEventRow
 ): Promise<CareerPostOnboardingContext | null> {

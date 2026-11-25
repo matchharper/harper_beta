@@ -751,7 +751,6 @@ export function OrgOnboardingFlow({
         className={`min-h-svh font-sans text-neutral-primary ${ONBOARDING_BACKGROUND_CLASS}`}
       >
         <OnboardingFrame
-          flexibleTitle
           wide={step === "plan"}
           asideAfterTitle={step === "company"}
           progressStep={Math.max(0, progressSteps.indexOf(step))}

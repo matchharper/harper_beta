@@ -136,7 +136,6 @@ export const OnboardingFrame = ({
   totalSteps = 4,
   expandContent = false,
   asideAfterTitle = false,
-  flexibleTitle = false,
   wide = false,
   progressStep,
   showProgress = true,
@@ -146,7 +145,6 @@ export const OnboardingFrame = ({
   totalSteps?: number;
   expandContent?: boolean;
   asideAfterTitle?: boolean;
-  flexibleTitle?: boolean;
   wide?: boolean;
   children: ReactNode;
   footer: ReactNode;
@@ -161,12 +159,11 @@ export const OnboardingFrame = ({
       totalSteps={totalSteps}
     />
   );
+  // A floor keeps short headers from moving the body between steps; long
+  // headers (translations, a viewed job title) push the body down instead of
+  // spilling under it.
   const titleSlot = title ? (
-    <div
-      className={cn("shrink-0", flexibleTitle ? "min-h-[120px]" : "h-[120px]")}
-    >
-      {title}
-    </div>
+    <div className="shrink-0 min-h-[120px]">{title}</div>
   ) : null;
 
   if (aside) {
@@ -220,13 +217,16 @@ export const OnboardingFrame = ({
           wide ? "max-w-[1160px]" : "max-w-[400px]"
         )}
       >
+        {/* The card fills the viewport so the footer sits at the bottom, and
+            grows with its content: the page scrolls instead of an inner area
+            that would cut off options and clip their shadows. */}
         <div
           data-onboarding-card
           className={cn(
             "flex w-full flex-col",
             expandContent
               ? "min-h-[520px]"
-              : "h-[calc(100svh-5rem)] min-h-[520px] md:h-[calc(100svh-8rem)]"
+              : "min-h-[calc(100svh-5rem)] md:min-h-[calc(100svh-8rem)]"
           )}
         >
           {topBar}
@@ -235,9 +235,7 @@ export const OnboardingFrame = ({
           <section
             className={cn(
               "-ml-1 py-8 pl-1 pr-1",
-              expandContent
-                ? "shrink-0 overflow-visible"
-                : "min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-track-transparent scrollbar-thumb-neutral-1000-a10 hover:scrollbar-thumb-neutral-1000-a50"
+              expandContent ? "shrink-0" : "flex-1"
             )}
           >
             {children}
