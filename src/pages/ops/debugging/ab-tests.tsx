@@ -444,7 +444,7 @@ function SummaryComparison({ experiment }: { experiment: OpsAbTestSummary }) {
               </div>
               {experiment.metricLayout !== "summary" ? (
                 <div className="font-normal text-neutral-muted">
-                  {variant.sampleCount}명
+                  {variant.sampleCount.toLocaleString()} {experiment.unitLabel}
                 </div>
               ) : null}
             </TableHead>
@@ -456,7 +456,14 @@ function SummaryComparison({ experiment }: { experiment: OpsAbTestSummary }) {
           <TableRow key={metric.label}>
             <TableCell>
               <div className="flex items-center gap-1">
-                {metric.label}
+                {/* The name itself shows how the number is counted, like the ⓘ next to it. */}
+                {metric.description ? (
+                  <Tooltips text={metric.description}>
+                    <span className="cursor-help">{metric.label}</span>
+                  </Tooltips>
+                ) : (
+                  metric.label
+                )}
                 {metric.description ? (
                   <Tooltips text={metric.description}>
                     <MuteButton
@@ -618,7 +625,8 @@ function LazyExperimentCard({
             onClick={() => setExpanded((value) => !value)}
           >
             <ChevronRight className={cx("size-4", expanded && "rotate-90")} />
-            {item.title}
+            {/* The one-screen card's company name comes from the database once it loads. */}
+            {item.key === "jobs-onescreen" && experiment ? experiment.title : item.title}
           </MuteButton>
         </h2>
         {expanded ? (
