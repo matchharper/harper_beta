@@ -156,6 +156,85 @@ export async function keepMemorySnapshot(admin: TalentAdminClient, runId: string
   throw new Error("Memory review snapshot could not be kept");
 }
 
+export type MemoryRestoreAction =
+  | { table: "talent_contexts" | "talent_notes"; op: "restore"; id: string; label: string; row: Row; revision: number }
+  | { table: "talent_contexts" | "talent_notes"; op: "remove"; id: string; label: string }
+  | { table: "talent_contexts" | "talent_notes"; op: "keep"; id: string; label: string; reason: string };
+
+const rowLabel = (table: string, row: Row) => table === "talent_contexts"
+  ? `${row.collection === "brief" ? "b" : "m"}${row.ref ?? "?"} ${String(row.content ?? "").slice(0, 60)}`
+  : `${row.kind} ${String(row.title ?? "").slice(0, 60)}`;
+const changedAt = (row: Row) => Math.max(Date.parse(String(row.updated_at ?? "")) || 0, Date.parse(String(row.created_at ?? "")) || 0);
+
+/**
+ * What undoing a memory review changes, from the copy kept before it ran and the rows now. A row the run changed
+ * (changed between the copy and the run's end) goes back to the copy; a row it added goes away; a row changed after
+ * the run is left as it is and reported, since that change was someone else's (README 6.6: reversible review).
+ */
+export function planMemoryRestore(args: { before: { talentContexts: Row[]; talentNotes: Row[] }; current: { talentContexts: Row[]; talentNotes: Row[] }; start: number; end: number }): MemoryRestoreAction[] {
+  const actions: MemoryRestoreAction[] = [];
+  const within = (row: Row) => { const at = changedAt(row); return at >= args.start && at <= args.end; };
+  for (const table of ["talent_contexts", "talent_notes"] as const) {
+    const key = table === "talent_contexts" ? "talentContexts" : "talentNotes";
+    const before = new Map(args.before[key].map(row => [String(row.id), row]));
+    const seen = new Set<string>();
+    for (const row of args.current[key]) {
+      const id = String(row.id), previous = before.get(id);
+      seen.add(id);
+      if (previous && String(previous.updated_at) === String(row.updated_at) && (previous.deleted_at ?? null) === (row.deleted_at ?? null)) continue;
+      if (!previous && table === "talent_contexts" && row.deleted_at && !within(row)) continue;
+      if (!within(row)) {
+        if (previous || Date.parse(String(row.created_at ?? "")) > args.end || changedAt(row) > args.end)
+          actions.push({ table, op: "keep", id, label: rowLabel(table, row), reason: "changed after the review" });
+        continue;
+      }
+      actions.push(previous
+        ? { table, op: "restore", id, label: rowLabel(table, previous), row: previous, revision: Number(row.revision ?? 0) + 1 }
+        : { table, op: "remove", id, label: rowLabel(table, row) });
+    }
+    for (const [id, previous] of before) if (!seen.has(id))
+      actions.push({ table, op: "restore", id, label: rowLabel(table, previous), row: previous, revision: Number(previous.revision ?? 0) + 1 });
+  }
+  return actions;
+}
+
+/**
+ * Undo one memory review run: plan it (dry run), or apply it. Reads the copy the run kept (coverage.memoryReview.before).
+ * scripts/undoMemoryReview.ts calls this.
+ */
+export async function restoreMemoryReview(admin: TalentAdminClient, runId: string, options: { apply?: boolean } = {}) {
+  const db = admin as any;
+  const { data: run, error } = await db.from("opportunity_discovery_run").select("id,talent_id,trigger,coverage,updated_at").eq("id", runId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!run || run.trigger !== "career_memory_review") throw new Error(`${runId} is not a memory review run.`);
+  const before = run.coverage?.memoryReview?.before;
+  if (!before?.takenAt) throw new Error(`${runId} kept no copy of the files from before it ran.`);
+  const userId = String(run.talent_id);
+  const [contexts, notes] = await Promise.all([
+    db.from("talent_contexts").select("*").eq("talent_id", userId),
+    db.from("talent_notes").select("*").eq("talent_id", userId),
+  ]);
+  if (contexts.error) throw new Error(contexts.error.message);
+  if (notes.error) throw new Error(notes.error.message);
+  const start = Date.parse(before.takenAt);
+  // A run's own last write comes before its conclusion; a minute covers the conclusion landing just after it.
+  const end = (Date.parse(String(run.coverage?.conclusion?.at ?? run.updated_at)) || Date.now()) + 60_000;
+  const actions = planMemoryRestore({ before, current: { talentContexts: contexts.data ?? [], talentNotes: notes.data ?? [] }, start, end });
+  if (options.apply) for (const action of actions) {
+    if (action.op === "keep") continue;
+    const query = db.from(action.table);
+    const result = action.op === "remove"
+      ? action.table === "talent_contexts"
+        ? await query.update({ deleted_at: new Date().toISOString() }).eq("id", action.id).eq("talent_id", userId)
+        : await query.delete().eq("id", action.id).eq("talent_id", userId)
+      : (await db.from(action.table).select("id").eq("id", action.id).maybeSingle()).data
+        ? await query.update({ ...action.row, revision: action.revision, updated_at: new Date().toISOString() }).eq("id", action.id).eq("talent_id", userId)
+        : await query.insert({ ...action.row, revision: action.revision });
+    if (result.error) throw new Error(`${action.table} ${action.id}: ${result.error.message}`);
+  }
+  return { runId, userId, applied: Boolean(options.apply), actions };
+}
+
 /** The reactions the person left on the review day, as facts for the run. */
 export async function reviewDayReactions(admin: TalentAdminClient, userId: string, day: string): Promise<string> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";

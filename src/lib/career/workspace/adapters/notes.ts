@@ -4,6 +4,7 @@
  * exploration so far and options are read-only files beside its goal (or under searches/ when no
  * goal points at it).
  */
+import { CORE_BUDGET, refuseOversizeWrite } from "../budget";
 import { conversationMailSources, writeNote } from "@/lib/career/notes/store";
 import { db, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound, readOnly } from "../errors";
@@ -368,6 +369,8 @@ async function writeTarget(scope: WorkspaceScope, path: string, compute: (curren
     if (target.kind === "search") throw readOnly(path, "it is computed from the search's records");
     const current = await readTarget(scope, path, state);
     const next = compute(current);
+    // The active goal is read whole by every reply (budget.ts); work notes are listed, not read whole.
+    if (target.kind === "goal" || target.kind === "new-goal") refuseOversizeWrite("GOAL.md", CORE_BUDGET.goal, current.missing ? "" : current.text, next.text);
     const note = target.kind === "goal" ? target.goal : target.kind === "note" ? target.note : null;
     const kind = target.kind === "goal" || target.kind === "new-goal" ? "think" : "work";
     const name = target.kind === "new-goal" ? target.name : target.kind === "note" ? target.name : "";

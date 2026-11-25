@@ -7,6 +7,7 @@ import { db } from "../deps";
 import { WorkspaceError, notFound } from "../errors";
 import { applyTextEdits } from "../rows";
 import { locateMatches } from "../readContract";
+import { CORE_BUDGET, refuseOversizeWrite } from "../budget";
 import type { WorkspaceAdapter, WorkspaceFile, WorkspaceScope } from "../types";
 
 type Row = Record<string, any>;
@@ -23,6 +24,7 @@ export const SELF_FILES = {
 } as const;
 
 export type SelfFileName = keyof typeof SELF_FILES;
+const SELF_BUDGET: Record<SelfFileName, number> = { "HARPER.md": CORE_BUDGET.harper, "PREFERENCES.md": CORE_BUDGET.preferences };
 
 async function readSelfRow(scope: WorkspaceScope, kind: string): Promise<Row | null> {
   // One row per person; if two were ever created at once, the first one is the file.
@@ -92,6 +94,7 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
       if (row && String(row.revision) !== revision)
         throw new WorkspaceError(`${name} is at revision ${row.revision}, not ${revision}; nothing was saved.`);
       refuseUnattendedChange(scope, name, String(row?.content ?? ""), content);
+      refuseOversizeWrite(name, SELF_BUDGET[name], String(row?.content ?? ""), content);
       const saved = await saveSelfFile(scope, name, content, row);
       return { path, revision: saved.revision, summary: `${name} ${saved.created ? "created" : "replaced"} · revision ${saved.revision}.` };
     },
@@ -100,6 +103,7 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
         const row = await readSelfRow(scope, SELF_FILES[name].kind);
         const text = applyTextEdits(row ? String(row.content ?? "") : "", edits, name);
         refuseUnattendedChange(scope, name, String(row?.content ?? ""), text);
+        refuseOversizeWrite(name, SELF_BUDGET[name], String(row?.content ?? ""), text);
         try {
           const saved = await saveSelfFile(scope, name, text, row);
           return { path, revision: saved.revision, summary: `${name} ${saved.created ? "created" : "edited"} · revision ${saved.revision}.` };

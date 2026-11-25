@@ -63,6 +63,9 @@ const defaultDeps = {
     return executeTalentTool({ name, input, context, logging: false, persistTelemetry: !context.preview });
   }) as LegacyExecutor,
   isTestAccount: async (userId: string) => (await import("@/lib/testAccounts")).isTestTalentAccount(userId),
+  /** Whether the email being answered sits in a thread their account already wrote in (reads Gmail; authority.ts). */
+  replyContinuesTheirThread: async (context: HarperToolContext, replyTo: { kind: "email_message"; id: string }) =>
+    (await import("./authority")).replyContinuesTheirThread(context, replyTo),
   /** The default run's cadence: its schedule's interval and the person's setting change together (schedules/server.ts). */
   saveCadence: async (context: HarperToolContext, days: number) => {
     const { setCareerPeriodicCadence, formatCareerSchedules } = await import("@/lib/career/schedules/server");

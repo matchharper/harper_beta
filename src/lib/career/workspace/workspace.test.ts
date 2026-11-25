@@ -150,15 +150,26 @@ test("rows written after reading mail carry the mail source and stay out of the 
   const session = await sessionFor(scope);
   session.markExternalRead({ type: "gmail", originId: "g2" });
   const receipt = await session.edit({ path: "USER.md", edits: [{ old: "", new: "Has an interview at Gamma next week" }] });
-  assert.match(receipt, /carry the mail or web source/);
+  assert.match(receipt, /carry the outside source they came from/);
   const added = admin.tables.talent_contexts.find(row => row.content === "Has an interview at Gamma next week")!;
   assert.deepEqual(added.source_refs.at(-1), { type: "gmail", originId: "g2" });
   const { readWorkspaceCore } = await workspace;
   const core = await readWorkspaceCore(scopeFor(admin));
   const user = core.files.find(file => file.path === "USER.md")!;
-  assert.match(user.text, /^2 rows were written after reading mail or a web page/);
+  assert.match(user.text, /^2 rows were written from outside text/);
   assert.doesNotMatch(user.text, /Gamma|offer from Beta/);
   assert.match(user.text, /Worked on payments/);
+});
+
+test("a run whose input carries a company's message writes rows that wait unconfirmed, without reading anything", async () => {
+  const admin = new FakeAdmin(baseTables());
+  const scope = scopeFor(admin, { writeTalentContext: fakeContextExecutor(admin, []) as WorkspaceDeps["writeTalentContext"] }, "background");
+  scope.provenance = { externalRead: true, sourceRefs: [{ type: "company", originId: "intro-1" }] };
+  const session = await sessionFor(scope);
+  await session.edit({ path: "USER.md", edits: [{ old: "", new: "Wants KRW 100M or more" }] });
+  const added = admin.tables.talent_contexts.find(row => row.content === "Wants KRW 100M or more")!;
+  assert.deepEqual(added.source_refs.at(-1), { type: "company", originId: "intro-1" });
+  assert.match(await (await sessionFor(scopeFor(admin))).read({ path: "USER.md" }), /from a company's message, unconfirmed\] Wants KRW 100M or more/);
 });
 
 test("a company file appends Memory linked to that company", async () => {
@@ -208,6 +219,19 @@ test("PREFERENCES.md is their words: a run without them adds lines but changes n
     /edited · revision 2/);
   assert.match(String(admin.tables.talent_notes[0].content), /Weekly digest on Mondays\.\nNo calls before 10am\.\nEvents in Seoul/);
   assert.match(await unattended.write({ path: "HARPER.md", content: "Ask whether the Monday digest still suits them.\n" }), /created/);
+});
+
+test("a file every reply reads whole can't grow past its budget, and one already past it can still shrink", async () => {
+  const admin = new FakeAdmin(baseTables());
+  const session = await sessionFor(scopeFor(admin));
+  const long = Array.from({ length: 400 }, (_, index) => `- 2026-11-${String(index % 28 + 1).padStart(2, "0")}: observation ${index} about how they like recommendations to be framed`).join("\n");
+  assert.match(await session.write({ path: "HARPER.md", content: long }), /Nothing was saved: HARPER\.md would be [\d,]+ tokens, and every reply reads it whole within 2,000\. Make room/);
+  assert.equal(admin.tables.talent_notes?.length ?? 0, 0);
+  // A file that got past the budget before (written elsewhere) is edited down, not frozen.
+  admin.tables.talent_notes = [{ id: "33333333-0000-4000-a000-000000000033", talent_id: USER, kind: "harper", title: "HARPER.md", content: long, revision: 1,
+    source_refs: [], created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-20T00:00:00Z" }];
+  assert.match(await session.edit({ path: "HARPER.md", edits: [{ old: "- 2026-11-01: observation 0 about how they like recommendations to be framed\n", new: "" }] }), /edited · revision 2/);
+  assert.match(await session.edit({ path: "HARPER.md", edits: [{ old: "", new: "- 2026-11-25: one more line" }] }), /Nothing was saved: HARPER\.md would be/);
 });
 
 test("goals and notes are think and work notes written through the note RPC", async () => {

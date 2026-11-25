@@ -31,7 +31,9 @@ export async function readCareerDelegatedEvents(scope: WorkScope, eventIds: stri
 }
 
 /** Delivery facts, not synthetic user instructions or a second task planner. */
-export async function readCareerEventContext(scope: WorkScope, events: CareerConversationEvent[]) {
+export async function readCareerEventContext(scope: WorkScope, events: CareerConversationEvent[],
+  /** Mail someone else wrote that the context carries (harper/input.ts `externalSources`). */
+  onOutsideText?: (source: { type: "gmail"; originId: string | null }) => void) {
   const blocks: string[] = [];
   for (const event of events) {
     const { data: source, error } = await scope.admin.from("talent_messages").select("*")
@@ -49,6 +51,8 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
       facts=(await readWorkContext(scope,row.id)).text;
     } else if (event.request.kind === "mail_event") {
       facts=await (await import("../emailWriting/context")).readMailEventContext(scope,row);
+      const request = row.request as Record<string, unknown>;
+      onOutsideText?.({ type: "gmail", originId: String(request.account_generation ?? request.generation ?? "") || null });
     } else if (event.request.kind === "delegated_result") {
       const work = await readWork(scope, row.parent_id!);
       facts = [formatWork(work), String((row.result.output as { content?: string } | undefined)?.content ?? "")].filter(Boolean).join("\n");

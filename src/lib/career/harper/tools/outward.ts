@@ -1,6 +1,7 @@
 import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import { TEST_ACCOUNT_REFUSAL, attachmentRefs, postingForRole } from "./browser";
+import { needsTheirDecision, personBehindTurn } from "./authority";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, harperToolDeps, integerRevision, legacy, list, oneOf, owner, params,
   readRows, record, resolveDocument, splitRevision, str, strings, table, text, type Row,
@@ -169,6 +170,10 @@ export const OUTWARD_TOOLS: HarperToolDefinition[] = [
       // Test accounts never send mail or write calendars outside Harper.
       if (await harperToolDeps.isTestAccount(owner(context).userId))
         return { ok: false, status: "not_sent", modelOutput: TEST_ACCOUNT_REFUSAL };
+      // A reply with no message of theirs behind the turn continues their correspondence, never starts it (authority.ts).
+      const replyTo = call.name === "write_email" ? (call.input as Row).reply_to_message_ref : undefined;
+      if (replyTo && !(await personBehindTurn(context)) && !(await harperToolDeps.replyContinuesTheirThread(context, replyTo)))
+        return { ok: false, status: "needs_their_decision", modelOutput: needsTheirDecision("Replying to this email for them, in a thread their account hasn't written in,") };
       const result = legacy(call.name, call.input, context);
       if (call.name !== "write_email") return result;
       const sent = await result;

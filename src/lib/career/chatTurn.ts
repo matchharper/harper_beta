@@ -210,6 +210,8 @@ export type RunCareerChatTurnArgs = {
      * isn't there twice and the next day's messages don't enter this day's review.
      */
     historyBefore?: string;
+    /** Outside text the work bundle carries; what the run writes about the person from it waits unconfirmed. */
+    externalSources?: import("@/lib/talentOnboarding/talentContexts").TalentContextSourceRef[];
     emailMode?: "reply" | "outbound";
   };
   claimedInbox?: import("./agentTurnRuntime.server").PrepareCareerAgentTurnArgs["claimedInbox"];
@@ -1060,6 +1062,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     event: args.harper?.event,
     workBundle: args.harper?.workBundle,
     skillExtras: args.harper?.skillExtras,
+    externalSources: args.harper?.externalSources,
     isConversationContinuation,
     sourceMessage: insertedUserMessage,
     inboxMessages: args.initialInboxSnapshot?.messages as TalentMessageRow[] | undefined,

@@ -140,6 +140,7 @@ ${options.signupFinished === false
 - A message you send with the message tool reaches them in Career chat or by email, and your final text is then only the conclusion. Email goes from Harper's address to their verified address, with no Gmail connection needed, and a delivered email also appears in their Career history.`}
 - A queued send is still pending; a failed send, or one refused because the context changed, was not delivered.
 - Forms and documents have their own Career URLs; include the real URLs in email. Links and saved drafts alone are not a submitted application or shared profile.
+- Something new in their name (a new email or invitation from their accounts, an introduction to a company, submitting an application) runs only with a message of theirs behind this run: work they handed over or a schedule they asked for. Otherwise get it ready and bring it to them to approve; replying where their correspondence already runs and finishing a submission they approved still go ahead.
 
 ${options.signupFinished === false ? "" : `### Chat from a background run
 A message to chat appears there as Harper's message, rendered as a chat reply is. A form you attach to it is shown below it.

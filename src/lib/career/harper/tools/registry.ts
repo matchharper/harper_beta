@@ -10,6 +10,7 @@ import type { OffloadStore, WorkspaceSession } from "@/lib/career/workspace";
 import { WORKSPACE_TOOLS } from "@/lib/career/workspace/tools";
 import { formatToolResultText } from "@/lib/llm/promptText";
 import { aliasedOldNames } from "./aliases";
+import { needsTheirDecision, newCommitment, personBehindTurn } from "./authority";
 import { harperToolDeps, record } from "./shared";
 import { WEB_TOOLS } from "./web";
 import { BROWSER_TOOLS } from "./browser";
@@ -175,6 +176,11 @@ export async function executeHarperTool(name: string, input: Record<string, unkn
   // The list stays fixed for the run's cache; the boundary is kept here, at execution.
   const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? memoryReviewRefusal(name, args) : null;
   if (reviewRefusal) return { ok: false, status: "refused", modelOutput: reviewRefusal };
+  // Something new in their name runs only with a message of theirs behind the turn; otherwise it is prepared and
+  // brought to them (authority.ts). The tool stays in the list either way, so Harper still knows it can offer it.
+  const commitment = await newCommitment(name, args, context);
+  if (commitment && !(await personBehindTurn(context)))
+    return { ok: false, status: "needs_their_decision", modelOutput: needsTheirDecision(commitment) };
   const tool = harperToolDefinition(name);
   // Old transcripts and names outside the fixed list keep today's executor.
   if (!tool) return offload(name, await harperToolDeps.runLegacy(name, args, context), context);

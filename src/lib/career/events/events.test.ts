@@ -308,8 +308,9 @@ test("channel rules: fixed text per channel, display syntax kept, delivery facts
   };
   // 2026-11-24: web_chat 5,452 · email 3,793 · email_outbound 1,424 · background 2,270 · voice 1,689 · focused 1,294 · mock 1,060.
   // 2026-11-25: background 5,850 (a message a run sends to chat renders as a chat reply, so the chat display rules come with it).
+  // 2026-11-25 evening: background 6,346 (what a run without the person may do in their name, harper/tools/authority.ts).
   const bounds: Record<keyof typeof sizes, [number, number]> = {
-    web_chat: [4_900, 6_100], email: [3_400, 4_300], email_outbound: [1_300, 1_700], background: [5_500, 6_300],
+    web_chat: [4_900, 6_100], email: [3_400, 4_300], email_outbound: [1_300, 1_700], background: [5_900, 6_700],
     voice: [1_500, 1_900], voice_focused: [1_150, 1_450], voice_mock: [950, 1_200],
   };
   for (const [key, size] of Object.entries(sizes) as Array<[keyof typeof sizes, number]>)

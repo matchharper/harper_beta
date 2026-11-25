@@ -24,6 +24,8 @@ export async function prepareCareerInboxContext(
   }
 ) {
   const lines: string[] = [];
+  // Mail the run's input carries: what it writes about the person from it waits unconfirmed (harper/input.ts).
+  const mailSources: Array<{ type: "gmail"; originId: string | null }> = [];
   const appointments = new Map<string, TalentMeetingSchedule>();
   if (args.skipGmail) {
     lines.push("Gmail was not queried in this preview.");
@@ -93,6 +95,8 @@ export async function prepareCareerInboxContext(
       lines.push(
         `Current source thread ${threadId}:\n${formatGmailSearchResult(result)}`
       );
+      const originId = (result as { mailboxGeneration?: string | null }).mailboxGeneration ?? null;
+      if (!mailSources.some(source => source.originId === originId)) mailSources.push({ type: "gmail", originId });
     } catch {
       lines.push(
         `Source thread ${threadId} could not be read. Schedule changes in this thread have not been checked.`
@@ -101,6 +105,7 @@ export async function prepareCareerInboxContext(
   }
   return {
     text: lines.join("\n\n"),
+    mailSources,
     meetingScheduleVersions: Object.fromEntries(
       [...appointments.values()].map((row) => [row.id, row.version])
     ),

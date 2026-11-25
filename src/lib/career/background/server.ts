@@ -117,7 +117,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     .select("id,subject,body_text,occurred_at").eq("talent_id", args.userId).eq("direction", "outbound").eq("status", "sent")
     .order("occurred_at", { ascending: false }).limit(6);
   if (historyError) throw historyError;
-  const inboxContext = run.trigger === "gmail_connected" ? { text: "", meetingScheduleVersions: {} } : await prepareCareerInboxContext({
+  const inboxContext = run.trigger === "gmail_connected" ? { text: "", meetingScheduleVersions: {}, mailSources: [] } : await prepareCareerInboxContext({
     admin: args.admin, userId: args.userId, run,
   });
   const { readAgentCorrespondence } = await import("@/lib/agentContacts/read");
@@ -182,8 +182,16 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     // Harper runtime: the run row becomes the event (buildBackgroundRunEvent); what the run starts
     // from — candidates, changes since the last run, stalled steps, correspondence, inbox state and
     // sent mail — comes up front as the work bundle instead of an instruction text.
+    // Outside text this input carries: a company's messages or introduction request, mail from an appointment's thread.
+    const externalSources = [
+      ...(run.trigger_payload.sourceEvents ?? []).filter((event: { sourceKind?: string }) =>
+        (event.sourceKind === "agent_contact" && correspondence.length) || (event.sourceKind === "company_intro" && companyIntroContext))
+        .map((event: { rootId?: unknown; sourceId?: unknown }) => ({ type: "company", originId: String(event.rootId ?? event.sourceId ?? "") || null })),
+      ...((inboxContext as { mailSources?: Array<{ type: string; originId: string | null }> }).mailSources ?? []),
+    ];
     const harper = isHarperRuntime() ? {
       backgroundRun: run,
+      ...(externalSources.length ? { externalSources } : {}),
       // A stalled step the run is shown wakes it with that work's skill (redesign README 6.10).
       skillExtras: [...new Set((periodic?.stalled ?? []).flatMap(step => STALL_SKILL_EXTRAS[step.kind] ?? []))],
       backgroundExtra: {

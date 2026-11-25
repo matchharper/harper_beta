@@ -23,6 +23,7 @@ import {
   renderWorkspaceCore,
   type WorkspaceScope,
 } from "@/lib/career/workspace";
+import type { TalentContextSourceRef } from "@/lib/talentOnboarding/talentContexts";
 import { PLAN_RULES, foldHarperPlan, offersHarperPlan, resolveHarperTools, TOOL_NAME_ALIASES } from "./tools/registry";
 import type {
   HarperBlock,
@@ -58,6 +59,12 @@ export type PrepareHarperInputArgs = {
   voiceMode?: "default" | "focused" | "mock";
   /** The goal the runtime already knows this work is about (a goal note id or path). */
   activeGoal?: string;
+  /**
+   * Outside text this input already carries (a company's message, mail from someone else, the mailbox). What the run
+   * writes into USER.md and companies/ carries these sources and waits unconfirmed, as after reading mail or a page
+   * with a tool (redesign README 6.2, 6.8 4; OpenClaw: the server, not the model, says where a memory came from).
+   */
+  externalSources?: readonly TalentContextSourceRef[];
   /** Facts the runtime already holds for this kind of work (search notes, candidates, delegated work). */
   workBundle?: readonly string[];
   /** Skills the runtime knows this work needs beyond the event table (redesign.json `extras`). */
@@ -148,7 +155,7 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
     locale,
     timeZone: args.timeZone,
     runKind: args.runKind,
-    provenance: { externalRead: false, sourceRefs: [] },
+    provenance: { externalRead: Boolean(args.externalSources?.length), sourceRefs: (args.externalSources ?? []).map(source => ({ ...source })) },
     ...(args.workspaceDeps ? { deps: args.workspaceDeps } : {}),
   };
   const workspace = new WorkspaceSession(scope, { offloads, ledger: args.resume?.readLedger });

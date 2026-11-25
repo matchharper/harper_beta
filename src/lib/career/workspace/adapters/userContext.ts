@@ -3,6 +3,7 @@
  * Every change goes through the existing write_talent_context executor, so key conflicts,
  * company links, source references and embeddings behave as they do today.
  */
+import { CORE_BUDGET, refuseOversizeWrite } from "../budget";
 import type { TalentContextSourceRef } from "@/lib/talentOnboarding/talentContexts";
 import { db, executorContext, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound } from "../errors";
@@ -30,7 +31,7 @@ export type ContextRow = {
 };
 
 /** Sources the workspace adds after a run read mail or a web page. Until a row is saved again without them, it waits for confirmation. */
-export const EXTERNAL_SOURCE_TYPES = new Set(["gmail", "web"]);
+export const EXTERNAL_SOURCE_TYPES = new Set(["gmail", "web", "company"]);
 
 const SELECT = "id,ref,collection,label,key,content,importance,source_refs,revision,created_at,updated_at,company_workspace_id,company:company_workspace(company_name)";
 
@@ -69,13 +70,13 @@ export async function readContextRows(scope: Pick<WorkspaceScope, "admin" | "use
   return rows;
 }
 
-/** "gmail" or "web" when the row's latest source is a read of mail or a web page. */
+/** "gmail", "web" or "company" when the row's latest source is outside text: mail, a web page, a company's message. */
 export function unconfirmedSource(row: Pick<ContextRow, "sourceRefs">) {
   const last = row.sourceRefs.at(-1)?.type;
   return last && EXTERNAL_SOURCE_TYPES.has(last) ? last : null;
 }
 
-const SOURCE_TEXT: Record<string, string> = { gmail: "from mail, unconfirmed", web: "from a web page, unconfirmed" };
+const SOURCE_TEXT: Record<string, string> = { gmail: "from mail, unconfirmed", web: "from a web page, unconfirmed", company: "from a company's message, unconfirmed" };
 
 function rowMeta(row: ContextRow, timeZone: string) {
   const external = unconfirmedSource(row);
@@ -219,7 +220,7 @@ function contextChanges(args: {
   return { changes, labels };
 }
 
-/** Rows written after reading mail or a web page carry that source until they are saved again in conversation. */
+/** Rows written from outside text (mail, a web page, a company's message) carry that source until saved again in conversation. */
 async function markExternalRows(scope: WorkspaceScope, refs: number[]) {
   if (!scope.provenance.externalRead || !refs.length) return;
   const sources = scope.provenance.sourceRefs.length ? scope.provenance.sourceRefs : [{ type: "web" }];
@@ -258,7 +259,7 @@ async function applyContextChanges(scope: WorkspaceScope, args: {
   const linked = Array.isArray(result?.linkedCompanies) && result!.linkedCompanies.length
     ? ` Linked: ${result!.linkedCompanies.map((item: Row) => `m${item.ref} → ${item.company ?? "no company"}`).join(", ")}.` : "";
   const external = scope.provenance.externalRead && written.length
-    ? " These rows carry the mail or web source and stay out of your starting input until saved again in conversation." : "";
+    ? " These rows carry the outside source they came from (mail, a web page, a company's message) and stay out of your starting input until saved again in conversation." : "";
   return `${args.path}: ${labels.join(" · ")}.${linked}${external}`;
 }
 
@@ -307,6 +308,7 @@ export const userAdapter: WorkspaceAdapter = {
     const { model, items } = userModel(rows, scope.timeZone);
     const current = renderRowFile(model).text;
     const text = applyTextEdits(current, edits, path);
+    refuseOversizeWrite("USER.md", CORE_BUDGET.user, current, text);
     const plan = contextChanges({ items, text, path, preamble: model.preamble, sections: model.sections, unattended: scope.runKind === "background" });
     const summary = await applyContextChanges(scope, { path, ...plan, options });
     const after = await userAdapter.read(scope, path);

@@ -55,6 +55,8 @@ export type HarperChatTurnFacts = {
   workBundle?: readonly string[];
   /** redesign.json `extras` keys the caller knows apply (for skill preload). */
   skillExtras?: readonly string[];
+  /** Outside text the work bundle carries (a company's message, someone else's mail): see PrepareHarperInputArgs. */
+  externalSources?: HarperTurnRequest["externalSources"];
   proactiveContext: string;
   applicationEvent?: string;
   isSessionReengagement: boolean;
@@ -310,6 +312,7 @@ export async function buildHarperChatTurnRequest(facts: HarperChatTurnFacts): Pr
       facts.scheduledOpportunities,
     ].filter(Boolean),
     skillExtras: [...new Set(skillExtras)],
+    ...(facts.externalSources?.length ? { externalSources: facts.externalSources } : {}),
   };
 }
 

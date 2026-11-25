@@ -221,6 +221,55 @@ test("the memory review sets a one-time run but reaches no one and leaves saved 
   }
 });
 
+test("something new in their name waits for them unless a message of theirs stands behind the run", async () => {
+  const RUN = "33333333-3333-4333-8333-333333333333", SESSION = id("5"), EARLIER = id("6"), INTRO = id("7"), SCHEDULE = id("8");
+  const tables = (scheduleMessage: number | null) => ({
+    opportunity_discovery_run: [{ id: RUN, trigger_payload: { sourceEvents: [{ sourceKind: "schedule", sourceId: SCHEDULE }] } }],
+    talent_agent_schedules: [{ id: SCHEDULE, talent_id: USER, source_message_id: scheduleMessage }],
+    talent_external_operations: [{ id: EARLIER, user_id: USER, kind: "browser_run", parent_id: SESSION, request: { mode: "execute" } }],
+    agent_contact_messages: [{ id: INTRO, root_id: INTRO, role_id: ROLE }],
+    talent_opportunity_recommendation: [{ id: REC, talent_id: USER, role_id: ROLE }],
+  });
+  const attempt = async (name: string, input: Row, options: { scheduleMessage?: number | null; person?: boolean; theirThread?: boolean } = {}) => {
+    const recorder = recordLegacyCalls();
+    setHarperToolDeps({ runLegacy: async (legacyName, legacyInput) => { recorder.calls.push({ name: legacyName, input: legacyInput as Row }); return { ok: true, modelOutput: "done" }; },
+      isTestAccount: async () => false, replyContinuesTheirThread: async () => options.theirThread === true });
+    try {
+      const context = toolContext({ background: true, tables: tables(options.scheduleMessage ?? null) }) as unknown as Row;
+      if (!options.person) context.userMessageId = null;
+      const result = await executeHarperTool(name, input, context as any) as Row;
+      return { status: result.status, text: String(result.modelOutput ?? ""), calls: recorder.calls.map(call => call.name) };
+    } finally {
+      setHarperToolDeps();
+    }
+  };
+  // Harper's own run: new things in their name are prepared and brought to them.
+  for (const [name, input] of [
+    ["browser", { action: "run", mode: "execute", task: "Submit", roles: [ROLE] }],
+    ["contact_company", { to: REC, body: "Hello", introduce: true }],
+    ["contact_company", { to: REC, body: "Hello" }],
+    ["send_as_user", { kind: "email", to: ["lead@acme.example"], subject: "Hi", body: "Hello" }],
+    ["send_as_user", { kind: "calendar", key: "intro:acme", notify: "all", event: { summary: "Chat" } }],
+  ] as const) {
+    const refused = await attempt(name, input);
+    assert.equal(refused.status, "needs_their_decision", `${name} ${JSON.stringify(input)}`);
+    assert.match(refused.text, /bring it to them with message/);
+    assert.deepEqual(refused.calls, [], "nothing reached an executor");
+  }
+  // Continuing what they started goes ahead: a prepared form, a reply in an introduction, a submission under way,
+  // and a reply where their account already wrote.
+  assert.deepEqual((await attempt("browser", { action: "run", mode: "prepare", task: "Read the form", roles: [ROLE] })).calls, ["use_browser"]);
+  assert.deepEqual((await attempt("contact_company", { to: INTRO, body: "Tuesday works." })).calls, ["contact_company"]);
+  assert.deepEqual((await attempt("browser", { action: "run", session: SESSION, mode: "execute", task: "Enter the code" })).calls, ["use_browser"]);
+  const reply = { kind: "email", reply_to: "acct/m1", body: "Thanks, Tuesday works." };
+  assert.deepEqual((await attempt("send_as_user", reply, { theirThread: true })).calls, ["write_email"]);
+  assert.equal((await attempt("send_as_user", reply, { theirThread: false })).status, "needs_their_decision");
+  // A schedule they asked for, or their own message, stands behind the run.
+  const email = { kind: "email", to: ["lead@acme.example"], subject: "Hi", body: "Hello" };
+  assert.deepEqual((await attempt("send_as_user", email, { scheduleMessage: 41 })).calls, ["write_email"]);
+  assert.deepEqual((await attempt("send_as_user", email, { person: true })).calls, ["write_email"]);
+});
+
 test("delegate starts an independent run, or changes the work it replaces", async () => {
   const started = await run("delegate", { task: "Research Acme's ML team", expected_result: "Leaders and hiring signals", constraints: "Public sources only" });
   const { identity, ...start } = started.calls[0].input;

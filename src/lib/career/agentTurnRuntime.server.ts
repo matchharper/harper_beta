@@ -338,6 +338,8 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
         throw new Error("Career reply claim lost before checkpoint");
       }
     };
+    // A reply in a mail thread arrives as an event during the reply; what the run writes from it waits unconfirmed.
+    let harperWorkspace: { markExternalRead(source: { type: string; originId?: string | null }): void } | undefined;
     const inputInbox = args.inboxId && inboxSnapshot ? createCareerInputInbox({
       read: () => readCareerInbox(args, args.inboxId!), save: saveCheckpoint,
       readImages: async messages => (await Promise.all(messages.map(async message => {
@@ -353,7 +355,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       ])).filter(Boolean).join("\n\n"),
       deliveredIds: inboxSnapshot.deliveredIds,
       deliveredEventIds: inboxSnapshot.deliveredEventIds,
-      readEvents: events => readCareerEventContext(args, events),
+      readEvents: events => readCareerEventContext(args, events, source => harperWorkspace?.markExternalRead(source)),
       timeZone: args.promptArgs.timeZone, preferredLocale: args.promptArgs.currentPreferences?.preferredLocale,
     }) : undefined;
     // A request the runtime knows is for more opportunities (the button or a search card) starts from its search's
@@ -372,6 +374,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
         delegatedContext.text, laterUserMessages, selectedOpportunityContext,
       ].filter(Boolean),
     }) : undefined;
+    harperWorkspace = harper?.workspace;
     const appendResources = (instruction?: string | null) => [instruction, resources].filter(Boolean).join("\n\n");
     const turn = await createCareerCapabilityTurn({
       ...args,

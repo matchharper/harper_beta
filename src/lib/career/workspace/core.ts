@@ -4,6 +4,7 @@
  * reply; writes reach the model as tool results and the next reply reads the files again.
  */
 import { countCareerTokens } from "@/lib/career/modelInputFit";
+import { CORE_BUDGET } from "./budget";
 import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines, ACTION_ITEMS_FACTS } from "./adapters/home";
 import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource, userModel, type ContextItem } from "./adapters/userContext";
 import { readSelfFile } from "./adapters/selfFiles";
@@ -16,8 +17,7 @@ import { displayLines, formatCount, newestFirst, plural } from "./readContract";
 import { renderRowFile, type RowFileModel } from "./rows";
 import type { WorkspaceCoreSnapshot, WorkspaceScope } from "./types";
 
-/** Starting budgets in tokens; past them a file starts with a line saying how much is shown. */
-export const CORE_BUDGET = { user: 6_000, harper: 2_000, preferences: 2_000, goal: 3_000, profile: 6_000 } as const;
+export { CORE_BUDGET };
 /** How many entries the notes and companies indexes show. */
 export const CORE_INDEX_SIZE = 10;
 
@@ -46,7 +46,7 @@ export function fitUserFile(model: RowFileModel, items: ContextItem[], budget: n
   const full = renderRowFile(model).text;
   const total = countCareerTokens(full);
   const waitingLine = waiting
-    ? `${waiting} ${waiting === 1 ? "row was" : "rows were"} written after reading mail or a web page; ${waiting === 1 ? "it stays" : "they stay"} out of this input until saved again in conversation and ${waiting === 1 ? "is" : "are"} in USER.md.`
+    ? `${waiting} ${waiting === 1 ? "row was" : "rows were"} written from outside text (mail, a web page, a company's message); ${waiting === 1 ? "it stays" : "they stay"} out of this input until saved again in conversation and ${waiting === 1 ? "is" : "are"} in USER.md.`
     : "";
   if (total <= budget) {
     const text = waitingLine ? `${waitingLine}\n${full}` : full;
