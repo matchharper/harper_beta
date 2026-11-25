@@ -196,6 +196,20 @@ test("HARPER.md: create, whole writes need the revision read to the end, edits c
   assert.equal(listed.total, 0, "HARPER.md and PREFERENCES.md are not notes");
 });
 
+test("PREFERENCES.md is their words: a run without them adds lines but changes none, and HARPER.md stays Harper's", async () => {
+  const admin = new FakeAdmin(baseTables());
+  await (await sessionFor(scopeFor(admin))).edit({ path: "PREFERENCES.md", edits: [{ old: "", new: "Weekly digest on Mondays.\nNo calls before 10am." }] });
+  const unattended = await sessionFor(scopeFor(admin, {}, "background"));
+  assert.match(await unattended.edit({ path: "PREFERENCES.md", edits: [{ old: "Weekly digest on Mondays.", new: "Daily digest." }] }),
+    /Nothing was saved: PREFERENCES\.md holds what they said[\s\S]*write in HARPER\.md/);
+  await unattended.read({ path: "PREFERENCES.md" });
+  assert.match(await unattended.write({ path: "PREFERENCES.md@1", content: "No calls before 10am.\n" }), /Nothing was saved/);
+  assert.match(await unattended.edit({ path: "PREFERENCES.md", edits: [{ old: "No calls before 10am.", new: "No calls before 10am.\nEvents in Seoul are welcome (2026-11-24, they said)." }] }),
+    /edited · revision 2/);
+  assert.match(String(admin.tables.talent_notes[0].content), /Weekly digest on Mondays\.\nNo calls before 10am\.\nEvents in Seoul/);
+  assert.match(await unattended.write({ path: "HARPER.md", content: "Ask whether the Monday digest still suits them.\n" }), /created/);
+});
+
 test("goals and notes are think and work notes written through the note RPC", async () => {
   const admin = new FakeAdmin(baseTables(), { write_career_note_v1: fakeWriteCareerNote });
   const session = await sessionFor(scopeFor(admin));

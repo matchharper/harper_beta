@@ -64,6 +64,18 @@ async function saveSelfFile(scope: WorkspaceScope, name: SelfFileName, content: 
   return { revision: String(next), created: false };
 }
 
+/**
+ * PREFERENCES.md is the person's own words. A run without them (the nightly review, a periodic run) adds to it
+ * but changes or removes nothing they said, as USER.md rows do (redesign README 6.6, 6.8).
+ */
+function refuseUnattendedChange(scope: WorkspaceScope, name: SelfFileName, before: string, after: string) {
+  if (name !== "PREFERENCES.md" || scope.runKind !== "background") return;
+  const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);
+  const kept = new Set(lines(after));
+  if (lines(before).some(line => !kept.has(line)))
+    throw new WorkspaceError("Nothing was saved: PREFERENCES.md holds what they said about hearing from Harper, and this run has no one to confirm a change with. Lines can be added now; write in HARPER.md what to confirm or change with them next time.");
+}
+
 function selfAdapter(name: SelfFileName): WorkspaceAdapter {
   return {
     prefix: name,
@@ -79,6 +91,7 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
       if (!row && revision !== null) throw new WorkspaceError(`${name} does not exist yet; write ${name} without a revision creates it.`);
       if (row && String(row.revision) !== revision)
         throw new WorkspaceError(`${name} is at revision ${row.revision}, not ${revision}; nothing was saved.`);
+      refuseUnattendedChange(scope, name, String(row?.content ?? ""), content);
       const saved = await saveSelfFile(scope, name, content, row);
       return { path, revision: saved.revision, summary: `${name} ${saved.created ? "created" : "replaced"} · revision ${saved.revision}.` };
     },
@@ -86,6 +99,7 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
       for (let attempt = 0; ; attempt++) {
         const row = await readSelfRow(scope, SELF_FILES[name].kind);
         const text = applyTextEdits(row ? String(row.content ?? "") : "", edits, name);
+        refuseUnattendedChange(scope, name, String(row?.content ?? ""), text);
         try {
           const saved = await saveSelfFile(scope, name, text, row);
           return { path, revision: saved.revision, summary: `${name} ${saved.created ? "created" : "edited"} · revision ${saved.revision}.` };

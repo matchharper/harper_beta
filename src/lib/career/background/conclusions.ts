@@ -3,13 +3,21 @@ import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 
 type Row = Record<string, any>;
 
-/** Keep a background run's final text as the conclusion the next run of the same source reads. */
-export async function recordCareerRunConclusion(admin: TalentAdminClient, args: { userId: string; runId: string; text: string }) {
+/**
+ * Keep a background run's final text as the conclusion the next run of the same source reads, with whether
+ * that text reached the person (migration 20261125210000).
+ */
+export async function recordCareerRunConclusion(admin: TalentAdminClient, args: { userId: string; runId: string; text: string; delivered: boolean }) {
   if (!args.text.trim()) return;
   const { error } = await (admin.rpc as any)("record_career_run_conclusion_v1", {
-    p_talent: args.userId, p_run: args.runId, p_text: args.text.trim(),
+    p_talent: args.userId, p_run: args.runId, p_text: args.text.trim(), p_delivered: args.delivered,
   });
   if (error) throw new Error(error.message);
+}
+
+/** How a conclusion's text was kept: what the person saw, or the run's private record. */
+export function conclusionDelivery(delivered: unknown) {
+  return delivered === true ? "Its final text, which reached them in chat:" : "Its final text, kept private (it did not reach them):";
 }
 
 const CONTINUED_SOURCES = new Set(["schedule", "company_follow"]);
@@ -56,7 +64,7 @@ export async function readPeriodicConclusion(admin: TalentAdminClient, args: { u
     if (error) return unavailable;
     const row = ((data ?? []) as Row[]).find(item => String(item.conclusion ?? "").trim());
     return row ? [
-      `Previous periodic run, concluded ${formatLlmDateTime(row.concluded_at)} (${PROMPT_TIME_ZONE}). Its final text, which was not delivered:`,
+      `Previous periodic run, concluded ${formatLlmDateTime(row.concluded_at)} (${PROMPT_TIME_ZONE}). ${conclusionDelivery(row.delivered)}`,
       String(row.conclusion).trim(),
     ].join("\n") : "";
   } catch {
@@ -67,7 +75,7 @@ export async function readPeriodicConclusion(admin: TalentAdminClient, args: { u
 export function formatPreviousConclusions(rows: Row[]) {
   if (!rows.length) return "";
   return rows.map(row => [
-    `Previous run for ${SOURCE_LABEL[row.source_kind] ?? row.source_kind} ${row.source_id}, concluded ${formatLlmDateTime(row.concluded_at)} (${PROMPT_TIME_ZONE}). Its final text, which was not delivered:`,
+    `Previous run for ${SOURCE_LABEL[row.source_kind] ?? row.source_kind} ${row.source_id}, concluded ${formatLlmDateTime(row.concluded_at)} (${PROMPT_TIME_ZONE}). ${conclusionDelivery(row.delivered)}`,
     String(row.conclusion ?? "").trim(),
   ].join("\n")).join("\n\n");
 }

@@ -15,6 +15,7 @@ import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { dayBounds, readConversationMessages, transcriptEntry } from "@/lib/career/conversationDays";
 import { JOURNAL_TIME_ZONE, journalPath, readJournalEntries } from "@/lib/career/workspace/adapters/journal";
 import { noteText } from "@/lib/career/workspace/adapters/notes";
+import { conclusionDelivery } from "./conclusions";
 import { formatTime } from "@/lib/career/workspace/paths";
 
 type Row = Record<string, any>;
@@ -58,11 +59,11 @@ async function runsSection(admin: TalentAdminClient, userId: string, day: string
     const conclusion = row.coverage?.conclusion;
     const at = Date.parse(String(conclusion?.at ?? ""));
     const text = String(conclusion?.text ?? "").trim();
-    return text && at >= Date.parse(bounds.start) && at < Date.parse(bounds.end) ? [{ at: conclusion.at, trigger: String(row.trigger), text }] : [];
+    return text && at >= Date.parse(bounds.start) && at < Date.parse(bounds.end) ? [{ at: conclusion.at, trigger: String(row.trigger), text, delivered: conclusion.delivered }] : [];
   }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
   if (!concluded.length) return "";
-  return [`## Harper's runs without the person that day: their final text (sent to the person unless it starts with [[NO_REPLY]])`,
-    ...concluded.map(run => `### ${time(run.at)} · ${run.trigger}\n${run.text}`)].join("\n");
+  return [`## Harper's runs without the person that day, with their final text`,
+    ...concluded.map(run => `### ${time(run.at)} · ${run.trigger}\n${conclusionDelivery(run.delivered)}\n${run.text}`)].join("\n");
 }
 
 async function recommendationsSection(admin: TalentAdminClient, userId: string, day: string, bounds: { start: string; end: string }) {
@@ -103,6 +104,11 @@ async function journalSection(admin: TalentAdminClient, userId: string, day: str
     earlier.length ? `## Your journal of the latest earlier day, ${earlierDay}, in full\n${render(earlier).join("\n\n")}` : "## Your journal has no earlier entries.",
     already.length ? `## Entries already written for ${day}\n${render(already).join("\n\n")}` : "",
   ].filter(Boolean).join("\n\n");
+}
+
+/** When the review day begins; the run's conversation history stops there, since the day itself comes in full. */
+export function reviewDayStart(day: string): string | null {
+  return dayBounds(day, JOURNAL_TIME_ZONE)?.start ?? null;
 }
 
 /** What happened on the review day, from the records, for the review run's starting input. */

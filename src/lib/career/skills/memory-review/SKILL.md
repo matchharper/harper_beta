@@ -17,7 +17,7 @@ During a conversation the files are written in the moment, between other work. S
 - A fact they stated that the files don't hold yet goes where it belongs: `USER.md` for what they said about themselves and what they want, the goal for the direction and your judgment, `companies/<company>.md` for what they said about a company, `PREFERENCES.md` for how and when they want to hear from Harper. Write it with its date and source.
 - What they told Harper earlier stays as it is in this run, even when the day changes it: there is no one here to confirm with, and the files refuse that change. Don't add a second version beside it either. Write in `HARPER.md` what to change or confirm with them, so the next conversation does it where it lives.
 - What came from mail or the web and is marked unconfirmed can be corrected now.
-- What you learned about working with them (how they like to be told things, what made a recommendation land or miss) goes in `HARPER.md`.
+- What working with them showed (what they said about how they like to hear things, what made a recommendation land or miss and why) goes in `HARPER.md`.
 - Merge duplicates, and take off what the files themselves show is resolved.
 - When nothing needs changing, change nothing.
 
@@ -27,7 +27,7 @@ What happened in the day's work goes in `journal/`, one entry per piece of work.
 
 A piece of work starts with a request or a wake-up and runs to where it rested: delivered, waiting on someone, or dropped. Small things handled together can share an entry, and a day with nothing to carry forward needs none. Work that continues an earlier entry gets a new one that says so; earlier entries stay as written unless a fact in them was wrong.
 
-Whoever reads an entry has it and the files, not the day's conversation. Facts that live in a record or a file stay there and the entry points to them (`message:<id>`, a records path, an id). What is left to bring up with the person goes in `HARPER.md`, where the next conversation looks.
+Whoever reads an entry has it and the files, not the day's conversation. Facts that live in a record or a file stay there and the entry points to them (`message:<id>`, a records path, an id). What is left to bring up with the person goes in `HARPER.md`, where the next conversation looks. Work Harper owes them by a certain time needs something that will wake Harper for it: a saved schedule, or a one-time run you set now.
 
 Write it in your own voice, in the language you talk with them in. Name it `journal/<short-name>.md`; the server dates it to the day under review.
 

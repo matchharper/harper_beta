@@ -185,7 +185,9 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
     // after the conversation so the history before them stays reusable.
     { key: "event", text: renderEvent(args.event, args.requestTime, args.timeZone), cacheable: false, placement: "after_conversation" },
     { key: "work_bundle", text: bundle, cacheable: false, placement: "after_conversation" },
-    { key: "reply_check", text: renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
+    // The memory review sends nothing (its final text stays private), and its records must keep what is still
+    // unknown, so the check on an outgoing reply doesn't belong in it.
+    { key: "reply_check", text: args.event.kind === "memory_review" ? "" : renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
   ];
   const ordered = orderHarperBlocks(candidates.filter(block => block.text.trim()));
   const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });

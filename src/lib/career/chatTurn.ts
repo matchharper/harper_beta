@@ -204,6 +204,12 @@ export type RunCareerChatTurnArgs = {
     backgroundExtra?: Partial<import("./events/builders").BackgroundRunEventExtra>;
     /** The work bundle already carries the saved search's candidates (the periodic run's input). */
     candidatesIncluded?: boolean;
+    /**
+     * The conversation history stops before this time. The memory review gets its day in full in the work
+     * bundle, with message ids; the history keeps the summary and what came before that day, so the day
+     * isn't there twice and the next day's messages don't enter this day's review.
+     */
+    historyBefore?: string;
     emailMode?: "reply" | "outbound";
   };
   claimedInbox?: import("./agentTurnRuntime.server").PrepareCareerAgentTurnArgs["claimedInbox"];
@@ -871,13 +877,15 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     userTurnCount,
     TALENT_INTERVIEW_FINAL_STEP
   );
-  const recentMessages = historyRead ? await historyRead : await fetchRecentMessagesWithSummary({
+  const historyBefore = harperMode && args.harper?.historyBefore ? Date.parse(args.harper.historyBefore) : NaN;
+  const recentMessages = (historyRead ? await historyRead : await fetchRecentMessagesWithSummary({
     admin,
     conversationId,
     recentLimit: 16,
     pendingUserMessageId: args.inboxId ? args.pendingInputMessageId : undefined,
     userId,
-  });
+  })).filter(item => Number.isNaN(historyBefore) || item.message_type === "conversation_summary"
+    || Date.parse(String(item.created_at ?? "")) < historyBefore);
 
   // The source identifies authorization and usage; it is not a history cutoff.
   // Current Career conversation includes work delivered while an external run
@@ -1622,19 +1630,25 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     // stays private. A person still on the signup form has no Career chat yet; email reaches them through `message`.
     const silent = harperMode && finalText.trimStart().startsWith(HARPER_NO_REPLY_MARKER);
     const conclusion = silent ? finalText.trimStart().slice(HARPER_NO_REPLY_MARKER.length).trim() : finalText;
+    // Whether the person saw this text: the next run and the nightly review read the conclusion with it.
+    let finalDelivered = false;
     if (isConversationContinuation) {
       await deliverContinuationResponse(silent ? "" : finalText, executeDefaultTalentTool);
     } else if (harperMode && !args.workId && !silent && conclusion.trim() && !args.backgroundInvocation.messageSent
       && capabilityPromptArgs.signupFinished !== false && args.backgroundInvocation.trigger !== "career_memory_review") {
       const sourceIds = backgroundDailySourceIds(args.harper?.backgroundRun);
-      await executeDefaultTalentTool({ name: "contact_user", input: { channel: "chat", body: conclusion, ...(sourceIds.length ? { sourceIds } : {}) } })
-        .catch(error => console.warn("[career] Background run's final message not delivered", { runId: args.backgroundInvocation?.runId, error: String(error) }));
+      finalDelivered = await executeDefaultTalentTool({ name: "contact_user", input: { channel: "chat", body: conclusion, ...(sourceIds.length ? { sourceIds } : {}) } })
+        .then(result => (result as { ok?: unknown } | null)?.ok !== false)
+        .catch(error => {
+          console.warn("[career] Background run's final message not delivered", { runId: args.backgroundInvocation?.runId, error: String(error) });
+          return false;
+        });
     }
     if (!isConversationContinuation && (args.backgroundInvocation.scheduledWork
       || args.backgroundInvocation.trigger === "career_company_follow_changed" || args.backgroundInvocation.trigger === "career_memory_review")) {
       // The next run for the same reservation or followed company starts from what this one concluded.
       const { recordCareerRunConclusion } = await import("./background/conclusions");
-      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId, text: harperMode ? conclusion : finalText })
+      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId, text: harperMode ? conclusion : finalText, delivered: finalDelivered })
         .catch(error => console.warn("[career] Scheduled run conclusion not saved", String(error)));
     }
     // Scheduled work keeps explicit delivery; conversational continuations

@@ -2,7 +2,7 @@
  * profile.md (the profile and settings as today's starting input shows them) and documents/
  * (the person's resumes and materials, read by page when the extracted text has page breaks).
  */
-import { buildProfileContextBlock } from "@/lib/career/prompts/conversationSections";
+import { ENGAGEMENT_MEANING, buildProfileContextBlock } from "@/lib/career/prompts/conversationSections";
 import { fetchTalentStructuredProfile, fetchTalentUserProfile, buildTalentProfileContext } from "@/lib/talentOnboarding/profileStore";
 import { fetchTalentSetting } from "@/lib/talentOnboarding/stateStore";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
@@ -27,7 +27,7 @@ function settingLines(setting: Row | null, gmailConnected: boolean | null) {
     `- Recommendations: Harper-connected ${onOff(setting.get_internal_recommendation)} · direct applications ${onOff(setting.get_external_recommendation)}`,
     Number.isFinite(Number(setting.periodic_interval_days)) ? `- Default periodic run: every ${Number(setting.periodic_interval_days)} days` : "",
     `- Preferred language: ${setting.preferred_locale ?? "not set"}`,
-    Array.isArray(setting.engagement_types) && setting.engagement_types.length ? `- Work arrangements: ${setting.engagement_types.join(", ")}` : "",
+    Array.isArray(setting.engagement_types) && setting.engagement_types.length ? `- Kinds of work they are open to: ${setting.engagement_types.map((type: string) => ENGAGEMENT_MEANING[type] ?? type).join("; ")}` : "",
     gmailConnected === null ? "- Gmail: unknown" : `- Gmail: ${gmailConnected ? "connected" : "not connected"}`,
   ].filter(Boolean);
 }

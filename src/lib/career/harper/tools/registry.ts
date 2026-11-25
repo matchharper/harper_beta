@@ -144,10 +144,25 @@ function offload(name: string, result: unknown, context: HarperToolContext) {
   return { ...(result && typeof result === "object" && !Array.isArray(result) ? result : {}), modelOutput: shown };
 }
 
-/** What the nightly memory review may do (redesign README 6.6): read, and change Harper's own files. */
+/**
+ * What the nightly memory review may do (redesign README 6.6): read, change Harper's own files, and set a
+ * one-time run for work that nothing is watching, such as a reply Harper promised by a date (harness 4.6).
+ * That run is an ordinary Harper run with its own boundaries; the review itself still reaches no one. A
+ * recurring run or a change to a saved schedule waits for the person, who isn't here (consent).
+ */
 const MEMORY_REVIEW_TOOLS = new Set(["read", "search", "write", "edit", "read_companies", "get_role_context"]);
 const MEMORY_REVIEW_REFUSAL =
-  "Not done: the memory review reads and updates Harper's files only; it doesn't contact anyone, act outside or start searches.";
+  "Not done: the memory review reads and updates Harper's files and can set a one-time run; it doesn't contact anyone, act outside or start searches.";
+/** Why the memory review may not make this call, or null when it may. */
+function memoryReviewRefusal(name: string, args: Record<string, unknown>): string | null {
+  if (MEMORY_REVIEW_TOOLS.has(name)) return null;
+  if (name !== "schedule") return MEMORY_REVIEW_REFUSAL;
+  if (args.id || (args.status && args.status !== "active"))
+    return "Not done: a saved schedule changes only with the person, who isn't here in the memory review. Write in HARPER.md what to change with them.";
+  if (args.every_days !== undefined && args.every_days !== null)
+    return "Not done: a recurring run needs the person's agreement, which the memory review can't get. A one-time run (no every_days) can be set now.";
+  return null;
+}
 
 export async function executeHarperTool(name: string, input: Record<string, unknown>, context: HarperToolContext): Promise<unknown> {
   const { [STATUS_PARAMETER]: _status, [PLAN_PARAMETER]: planChanges, ...args } = input ?? {};
@@ -158,8 +173,8 @@ export async function executeHarperTool(name: string, input: Record<string, unkn
     return { ...(result && typeof result === "object" && !Array.isArray(result) ? result : {}), modelOutput: text };
   }
   // The list stays fixed for the run's cache; the boundary is kept here, at execution.
-  if (context.backgroundInvocation?.trigger === "career_memory_review" && !MEMORY_REVIEW_TOOLS.has(name))
-    return { ok: false, status: "refused", modelOutput: MEMORY_REVIEW_REFUSAL };
+  const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? memoryReviewRefusal(name, args) : null;
+  if (reviewRefusal) return { ok: false, status: "refused", modelOutput: reviewRefusal };
   const tool = harperToolDefinition(name);
   // Old transcripts and names outside the fixed list keep today's executor.
   if (!tool) return offload(name, await harperToolDeps.runLegacy(name, args, context), context);

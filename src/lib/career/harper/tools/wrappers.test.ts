@@ -196,6 +196,31 @@ test("schedule creates with a title from its instruction and changes status by r
   await assert.rejects(run("schedule", { id: "schedules/check-acme--99999999.md", status: "cancelled" }, { tables }), /No schedule/);
 });
 
+test("the memory review sets a one-time run but reaches no one and leaves saved and recurring schedules alone", async () => {
+  const recorder = recordLegacyCalls();
+  try {
+    const context = toolContext({ background: true, tables: { talent_agent_schedules: [{ id: id("8"), talent_id: USER, revision: 5, status: "active" }] } });
+    (context as unknown as Row).backgroundInvocation.trigger = "career_memory_review";
+    const once = { instruction: "Find who leads Luminous Lab's design team and tell them, as promised.", when: "2026-11-26T10:00:00+09:00" };
+    await executeHarperTool("schedule", once, context);
+    await executeHarperTool("schedule", { ...once, every_days: null, status: "active" }, context);
+    assert.deepEqual(recorder.calls.map(call => [call.name, call.input.action]), [["upsert_schedule", "create"], ["upsert_schedule", "create"]]);
+    for (const [name, input] of [
+      ["schedule", { ...once, every_days: 3 }],
+      ["schedule", { id: id("8"), status: "paused" }],
+      ["schedule", { id: id("8"), when: "2026-11-27T10:00:00+09:00" }],
+      ["message", { body: "Hi" }],
+      ["web_search", { query: "Luminous Lab design lead" }],
+    ] as const) {
+      const result = await executeHarperTool(name, input, context) as Row;
+      assert.equal(result.status, "refused", `${name} ${JSON.stringify(input)}`);
+    }
+    assert.equal(recorder.calls.length, 2, "nothing refused reached an executor");
+  } finally {
+    setHarperToolDeps();
+  }
+});
+
 test("delegate starts an independent run, or changes the work it replaces", async () => {
   const started = await run("delegate", { task: "Research Acme's ML team", expected_result: "Leaders and hiring signals", constraints: "Public sources only" });
   const { identity, ...start } = started.calls[0].input;

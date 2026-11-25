@@ -162,6 +162,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     const memoryReview = run.trigger === "career_memory_review" ? await import("./memoryReview") : null;
     if (memoryReview) await memoryReview.keepMemorySnapshot(args.admin, run.id, await memoryReview.snapshotMemory(args.admin, args.userId));
     const reviewDay = String(run.trigger_payload?.reviewDay ?? "");
+    const reviewDayStart = memoryReview ? memoryReview.reviewDayStart(reviewDay) : null;
     const reviewReactions = memoryReview
       ? [
         await memoryReview.reviewDayRecord(args.admin, args.userId, reviewDay).catch(() => `What happened on ${reviewDay} could not be read from the records; records/conversation/ still opens.`),
@@ -190,6 +191,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
         companyIntro: await readCompanyIntroFacts(args.admin, run).catch(() => null),
       },
       candidatesIncluded: Boolean(periodic),
+      ...(memoryReview && reviewDayStart ? { historyBefore: reviewDayStart } : {}),
       workBundle: [
         firstSearch, reviewReactions,
         ...(periodic && periodicInput ? periodicInput.periodicWorkBundle(periodic) : [previousConclusions]),

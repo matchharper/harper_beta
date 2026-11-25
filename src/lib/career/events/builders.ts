@@ -1045,7 +1045,7 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
       summary: `Harper's review of ${day || "the day"}: what happened that day, against what Harper keeps in its files.`,
       facts: [
         counts ? `${day} (Asia/Seoul): ${counts}.` : "",
-        "This run reads Harper's files and updates Harper's own files and journal/; it is the only run that writes journal/. Messages, outside actions and new searches are refused here, and its final text stays private as its conclusion.",
+        "This run reads Harper's files and updates Harper's own files and journal/; it is the only run that writes journal/. It can set a one-time run for work nothing is watching. Messages, outside actions, new searches, recurring runs and changes to saved schedules are refused here, and its final text stays private as its conclusion.",
         "The files as they were before this run are kept with the run, so any change can be undone.",
       ],
       refs: day ? [`review day ${day}`] : [],
