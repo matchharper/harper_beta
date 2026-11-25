@@ -2,6 +2,20 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-25 Harper 재설계 migration 5개 (운영 DB만, 웹·Worker 미배포)
+
+사용자 승인("전부 운영 DB에 적용해도 되니까 좀 제대로 테스트해봐")으로 재설계 브랜치(`claude/harper-redesign`)의 migration 5개를 운영에 적용했다(20:16~20:18 KST). 운영 웹은 여전히 `main`의 이전 런타임이다.
+
+- 이력 `20261125111631 career_closure_notice_after_own_close` ← [`20261125120000`](../../supabase/migrations/20261125120000_career_closure_notice_after_own_close.sql): 회사 결정 뒤 카드를 닫아도 종료 소식이 전달된다.
+- 이력 `20261125111700 career_appointment_day_before` ← [`20261125130000`](../../supabase/migrations/20261125130000_career_appointment_day_before.sql): 하루 확인이 내일 약속까지 모은다. 이전 런타임의 하루 실행도 약속 전날 깨어난다.
+- 이력 `20261125111722 career_memory_review`, `20261125111820 career_memory_review_harper_days` ← [`20261125150000`](../../supabase/migrations/20261125150000_career_memory_review.sql), [`20261125200000`](../../supabase/migrations/20261125200000_career_memory_review_harper_days.sql): `enqueue_career_memory_reviews`. 재설계 코드(`schedules/daily.ts`)만 부른다.
+- 이력 `20261125111726 career_mail_contexts_cleared` ← [`20261125151000`](../../supabase/migrations/20261125151000_career_mail_contexts_cleared.sql): Gmail 연결이 지워지거나 상태가 바뀌면(만료 포함) 마지막 출처가 메일인 `talent_contexts` 행을 지운다. 운영에 이미 있는 메일 출처 note 정리 trigger(`20261119210000`)와 같은 조건이다. trigger가 쓰는 열이 운영에 모두 있는지 확인했다.
+- 적용 전 `career_daily_source_current`·`collect_career_daily_sources`의 운영 본문이 로컬 기준본과 같은지 보고, 바뀐 곳이 의도한 부분(종료 소식, 약속 전날)뿐임을 확인했다.
+
+**같은 날 추가 적용:** 사용자가 위험(아래)을 듣고 "운영 DB 반영해"라고 해서 [`20261125100000_harper_periodic_run.sql`](../../supabase/migrations/20261125100000_harper_periodic_run.sql)도 적용했다(이력 `20261125115054 harper_periodic_run`, 20:50 KST 전후). 예약 9,625건의 제목과 표시가 바뀌는 데 약 4분 걸렸다(행마다 `career_discovery_schedule_index` trigger). 외부 추천을 꺼서 멈췄던 예약이 다시 켜져 활성 예약이 4,631건에서 4,968건이 됐고, 다음 실행 시각은 한 주기 안에 흩어 놓았다.
+- 운영 웹은 아직 이전 런타임이다. 이전 런타임은 외부 추천 범위(`external_recommendations`)로 추천을 끈 사람을 걸러 왔는데, 새 실행 범위는 `career_periodic`이다. 재설계 웹이 배포되기 전까지는 추천을 끈 사람에게 외부 추천이 갈 수 있다.
+- `complete_career_follow_evaluation`은 더 이상 실행을 만들지 않는다. 재설계는 팔로우 변화를 3일 실행 입력으로 읽는다. 이전 런타임에서는 배포 전까지 팔로우한 회사의 변화로 깨어나는 실행이 없다.
+
 ## 2026-11-24 가입을 마치지 않은 사람의 첫 연락과 가입 양식 이동 (#441) — 웹 배포 후 운영 DB 적용
 
 #441을 dev에 머지하고 #442(dev → main, 머지 커밋 `bdccda4a`)로 운영에 배포했다. Vercel production `dpl_4vWnQF2fUoCuYJGGb9FNhYBY2naV` Ready, `matchharper.com`이 이 커밋을 서비스한다(11/24 18:04 KST 전후). 함께 나간 #440은 안 본 답장 메일 배포 기록이다. #440이 `OpsEmailActionMetrics` 파일들을 지우면서 import를 남겨 dev preview 빌드가 실패했고, #441에서 그 import를 지웠다.

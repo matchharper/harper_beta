@@ -5,6 +5,13 @@ export const OFFLOAD_THRESHOLD_CHARS = 30_000;
 export const OFFLOAD_PREVIEW_CHARS = 2_000;
 
 /**
+ * Results that always arrive in full. `read` is the reading itself. A search's page of options (30 at most,
+ * the rest in the search's candidates.md) is what the choice is made from: offloaded, it showed two options and
+ * the rest took a step of reading each time (three steps in one recommendation reply, 2026-11-25).
+ */
+const NEVER_OFFLOADED = new Set(["read", "search_opportunities"]);
+
+/**
  * Large tool results of one run. They stay readable with `read` at
  * `tool-results/<callId>.txt` and travel with the reply checkpoint.
  */
@@ -17,7 +24,7 @@ export class OffloadStore {
 
   /** Returns what the model sees: the text itself, or a factual header and a preview. */
   maybeOffload(args: { tool: string; callId: string; text: string }): string {
-    if (args.tool === "read" || args.text.length <= OFFLOAD_THRESHOLD_CHARS) return args.text;
+    if (NEVER_OFFLOADED.has(args.tool) || args.text.length <= OFFLOAD_THRESHOLD_CHARS) return args.text;
     const safeId = args.callId.replace(/[^A-Za-z0-9_.-]/g, "_") || String(this.entries.size + 1);
     const path = `tool-results/${safeId}.txt`;
     this.entries.set(path, { path, tool: args.tool, callId: args.callId, createdAt: new Date().toISOString(), text: args.text });

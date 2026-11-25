@@ -4,7 +4,6 @@ import {
   HARPER_TOOL_ORDER,
   TOOL_NAME_ALIASES,
   executeHarperTool,
-  foldHarperPlan,
   harperToolDefinition,
   harperToolLegacyNames,
   harperToolName,
@@ -54,31 +53,6 @@ test("email wording replaces chat-only display markers", () => {
 test("every tool but the reply checklist lets the model write its work-log line", () => {
   for (const tool of resolveHarperTools({ channel: "web_chat", delegated: false }).tools)
     assert.equal("_uiStatusMessage" in props(tool), tool.function.name !== "upsert_plan", tool.function.name);
-});
-
-test("the checklist rides on other calls: no upsert_plan is sent, every tool takes _plan", () => {
-  const folded = foldHarperPlan(resolveHarperTools({ channel: "web_chat", delegated: false }).tools);
-  assert.ok(!folded.some(tool => tool.function.name === "upsert_plan"));
-  for (const tool of folded) assert.ok("_plan" in props(tool), tool.function.name);
-  // Where the checklist is not offered (email, or a request that excluded it), nothing changes.
-  const email = resolveHarperTools({ channel: "email", delegated: false }).tools;
-  assert.deepEqual(foldHarperPlan(email), email);
-});
-
-test("_plan changes the checklist through its executor, then the call runs; the result shows both", async () => {
-  const { calls } = recordLegacyCalls({
-    upsert_plan: () => ({ modelOutput: "Current checklist:\n1. [in_progress] Search postings" }),
-    web_search: () => ({ modelOutput: "3 results" }),
-  });
-  try {
-    const result = await executeHarperTool("web_search", { query: "AI PM", _plan: [{ text: "Search postings", status: "in_progress" }] }, toolContext()) as Record<string, unknown>;
-    assert.deepEqual(calls.map(call => call.name), ["upsert_plan", "web_search"]);
-    assert.deepEqual(calls[0].input, { changes: [{ text: "Search postings", status: "in_progress" }] });
-    assert.ok(!("_plan" in calls[1].input));
-    assert.match(String(result.modelOutput), /3 results[\s\S]*1\. \[in_progress\] Search postings/);
-  } finally {
-    setHarperToolDeps();
-  }
 });
 
 test("message refuses in a delegated run without calling any executor", async () => {
@@ -183,12 +157,9 @@ test("logs, costs, batching and work-log labels recognize the new names beside t
 });
 
 test("tool sizes: each tool's JSON and the total stay within the plan's budget", () => {
-  // What web chat sends: the checklist folded into every tool as _plan.
-  const tools = foldHarperPlan(resolveHarperTools({ channel: "web_chat", delegated: false }).tools);
+  const { tools } = resolveHarperTools({ channel: "web_chat", delegated: false });
   const sizes = tools.map(tool => [tool.function.name, JSON.stringify(tool).length] as const);
   const total = sizes.reduce((sum, [, size]) => sum + size, 0);
   console.log(["Harper tool JSON size (web_chat):", ...sizes.map(([name, size]) => `${String(size).padStart(6)}  ${name}`), `${String(total).padStart(6)}  total (${tools.length} tools)`].join("\n"));
-  // 31,000 until 2026-11-25; the checklist then moved onto every tool as _plan (about 50 chars each)
-  // and open_url says not to reopen postings Harper returned.
-  assert.ok(total <= 31_500, `total ${total} chars`);
+  assert.ok(total <= 31_000, `total ${total} chars`);
 });

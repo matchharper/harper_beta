@@ -23,7 +23,7 @@ import {
   renderWorkspaceCore,
   type WorkspaceScope,
 } from "@/lib/career/workspace";
-import { PLAN_RULES, foldHarperPlan, offersHarperPlan, resolveHarperTools, TOOL_NAME_ALIASES } from "./tools/registry";
+import { resolveHarperTools, TOOL_NAME_ALIASES } from "./tools/registry";
 import type {
   HarperBlock,
   HarperChannel,
@@ -187,17 +187,13 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
     { key: "work_bundle", text: bundle, cacheable: false, placement: "after_conversation" },
     { key: "reply_check", text: renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
   ];
-  const ordered = orderHarperBlocks(candidates.filter(block => block.text.trim()));
+  const blocks = orderHarperBlocks(candidates.filter(block => block.text.trim()));
   const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });
-  const tools = foldHarperPlan(filterHarperTools(resolved.tools, {
+  const tools = filterHarperTools(resolved.tools, {
     allowedToolNames: args.allowedToolNames,
     excludeToolNames: args.excludeToolNames,
     legacyNames: harperLegacyNames,
-  }));
-  // The checklist's fields are told once, beside the chat display rules, where its tools carry `_plan`.
-  const blocks = offersHarperPlan(tools)
-    ? ordered.map(block => block.key === "event_channel" ? { ...block, text: `${block.text}\n\n${PLAN_RULES}` } : block)
-    : ordered;
+  });
   return {
     blocks,
     tools,
