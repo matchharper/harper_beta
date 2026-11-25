@@ -1,7 +1,9 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { rankScore } from "@/lib/externalRecommendationsV2/contract";
 import { directionHint } from "../companies/discovery";
+import { COMPANY_CARD_NOTE, readCompanyCards, type CompanyCard } from "../companies/card";
 import { readExternalEvaluationResults } from "./externalEvaluationResults";
+import { evaluationEmployerId } from "./formatters";
 import {
   formatLedger, formatPoolOptions, formatRouteHistory, readRouteHistory, recordSearchInPool, type Ledger,
 } from "./candidatePool";
@@ -30,9 +32,27 @@ export function formatCompanyFill(fill: Row | undefined, numberOf: (companyWorks
 }
 
 /**
+ * Completes each employer's card on its first option. The option lines already carry the facts on
+ * record and this person's history, so the saved overview and National Pension enrollment go under the
+ * option's first line. Later options of the same employer stay one compact entry.
+ */
+export function withEmployerCards(lines: readonly string[], employers: readonly (string | undefined)[],
+  cards: ReadonlyMap<string, CompanyCard>) {
+  const shown = new Set<string>();
+  return lines.map((line, index) => {
+    const employer = employers[index];
+    const card = employer && !shown.has(employer) ? cards.get(employer) : undefined;
+    if (!employer || !card || !(card.overview || card.pension)) return line;
+    shown.add(employer);
+    const [head, ...rest] = line.split("\n");
+    return [head, card.overview && `  ${card.overview}`, card.pension && `  ${card.pension}`, ...rest].filter(Boolean).join("\n");
+  });
+}
+
+/**
  * The model-facing result of a search: the ledger (what was new, whether the
  * strongest options changed, routes tried), then one compact entry per option
- * with its matching number, weighted score and decision facts.
+ * with its matching number, weighted score, decision facts and its employer's card.
  */
 export async function renderSearch(admin: TalentAdminClient, args: {
   userId: string; runId: string; poolMatchingId?: string; cursor?: string; limit?: number; notes?: string[]; fallback?: unknown;
@@ -80,17 +100,25 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   // The same open roles the evaluator saw: closest to the searched titles, else to what this person wants.
   const titleHint = [run.request?.plan?.roleTitles].flat().filter(Boolean).join("; ")
     || directionHint(run.input_snapshot) || run.request?.titleHint || undefined;
-  const lines = await formatPoolOptions(admin, {
-    userId: args.userId,
-    titleHint,
-    options: page.map(e => {
-      const p = poolOf.get(key(e)) as Row | undefined;
-      return { key: { roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id },
-        number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles };
+  const employers = page.map(evaluationEmployerId);
+  const [options, cards] = await Promise.all([
+    formatPoolOptions(admin, {
+      userId: args.userId,
+      titleHint,
+      options: page.map(e => {
+        const p = poolOf.get(key(e)) as Row | undefined;
+        return { key: { roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id },
+          number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles };
+      }),
     }),
-  });
+    // The option lines carry the facts on record and this person's history; the cards add the rest.
+    readCompanyCards(admin, employers.filter((id): id is string => Boolean(id)), { userId: args.userId, facts: false, personal: false }),
+  ]);
+  const lines = withEmployerCards(options, employers, cards);
   const listed = Number(structured.evaluationCount ?? page.length);
-  const hidden = ledger ? ledger.evaluated - listed - Number(structured.expiredRoleCount ?? 0) : 0;
+  // Options already recommended are left out of the list; the count says they were found, not missing.
+  const hidden = structured.previouslyRecommendedCount !== undefined ? Number(structured.previouslyRecommendedCount)
+    : ledger ? ledger.evaluated - listed - Number(structured.expiredRoleCount ?? 0) : 0;
   const routes = matchingId ? formatRouteHistory(await readRouteHistory(admin, matchingId, args.userId)) : "";
   const modelOutput = [
     ledger ? formatLedger(ledger) : `${listed} evaluated.`,
@@ -102,13 +130,15 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     hidden > 0 ? `Already recommended to this person and not listed: ${hidden}.` : "",
     structured.expiredRoleCount ? `Closed postings not listed: ${structured.expiredRoleCount}.` : "",
     "",
-    // Closed postings are left out above, so the listed roles are hiring.
-    page.some(e => e.role_id) ? "Options (roles are hiring):" : "",
+    // Closed postings are left out above, so the listed roles are hiring. Harper checks postings against
+    // their sources (the crawler, the daily link check, and again at send time); saying so here is what
+    // spares opening each posting to see whether it is still up.
+    page.some(e => e.role_id) ? "Options (roles are hiring; Harper checks postings against their sources and drops closed ones):" : "",
     ...lines,
     "",
     page.length ? `Showing ${page.length} of ${listed} by weighted score (mutualFit 55%, candidateInterest 35%, companyInterest 10%; a constraint conflict lowers it).${structured.evaluationCursor ? ` Next: cursor ${structured.evaluationCursor}.` : ""}` : "No options to list.",
     `Search run ${run.id}.`,
-    "Team numbers come from Harper's career records as of the date shown.",
+    COMPANY_CARD_NOTE,
   ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
   return { ...structured, runId: run.id, matchingId, status: run.status, failures: run.metrics?.errors ?? [], ...(ledger ? { ledger } : {}),
     ...(run.error ? { error: run.error } : {}), modelOutput };

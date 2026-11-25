@@ -1015,7 +1015,7 @@ export const ko = {
     "career.common.career_flow_provider.19x0zaz": "회사 팔로우 상태를 변경하지 못했습니다.",
     "career.common.career_flow_provider.1tnnmyb": "커리어 인터뷰 종료에 실패했습니다.",
     "career.common.career_flow_provider.1z048f4": "회사 팔로우 후속 메시지를 만들지 못했습니다.",
-    "career.common.career_flow_provider.request_more_open_positions": "다른 오픈 포지션 더 추천해줘",
+    "career.common.career_flow_provider.request_more_open_positions": "기회 더 찾아줘",
     "career.common.career_flow_provider.resume_interview_error": "커리어 인터뷰 이어가기를 실행하지 못했습니다.",
     "career.common.career_history_panel.00rerkr": "좋은 기회를 찾고 있습니다.",
     "career.common.career_history_panel.01m9cc2": "더 불러올 항목이 있습니다.",

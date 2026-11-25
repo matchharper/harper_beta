@@ -94,3 +94,20 @@ for (const hasToolNames of [false, true]) {
     }
   });
 }
+
+test("on Anthropic the blocks that change every completion follow the conversation, after its tool results", async () => {
+  const { withAfterConversation } = await import("./llm");
+  const later = [{ text: "What woke you: a schedule came due." }, { text: "## Before this reply goes out" }];
+  const afterTools = withAfterConversation([
+    { role: "user", content: "더 추천해 줘" },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] },
+  ], later);
+  assert.deepEqual(afterTools.at(-1), { role: "user", content: [
+    { type: "tool_result", tool_use_id: "t1", content: "ok" },
+    { type: "text", text: "What woke you: a schedule came due.\n\n## Before this reply goes out" },
+  ] });
+  assert.deepEqual(withAfterConversation([{ role: "user", content: "안녕" }], later).at(-1)?.content,
+    [{ type: "text", text: "안녕" }, { type: "text", text: "What woke you: a schedule came due.\n\n## Before this reply goes out" }]);
+  assert.equal(withAfterConversation([{ role: "user", content: "안녕" }], []).at(-1)?.content, "안녕");
+});

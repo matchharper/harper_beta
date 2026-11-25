@@ -151,6 +151,8 @@ export type TalentMessageResponse = {
   workApplicationCheck?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
+  /** This chat row is what that reply said before its work started. */
+  prefaceReplyId?: string;
   workStartedAt?: string;
   workCompletedAt?: string;
   workPending?: boolean;
@@ -222,6 +224,7 @@ export function toTalentMessageResponse(
     workPlan: readCareerTurnPlan(payload.workPlan),
     ...(payload.workApplicationCheck === true ? { workApplicationCheck: true } : {}),
     workReplyId: typeof payload.careerTextReplyId === "string" ? payload.careerTextReplyId : undefined,
+    ...(typeof payload.careerPrefaceReplyId === "string" ? { prefaceReplyId: payload.careerPrefaceReplyId } : {}),
     workStartedAt: typeof payload.workStartedAt === "string" ? payload.workStartedAt : undefined,
     workCompletedAt: typeof payload.workCompletedAt === "string" ? payload.workCompletedAt : undefined,
     workPending: payload.workPending === true && !isCareerTurnStopped(item.payload),

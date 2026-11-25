@@ -185,7 +185,8 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     try {
       await executeCareerChatTurn({ ...scope, ...delivery, existingSourceMessage: source, userMessage: null, agentReplyId: replyId,
         workId, workRevision: work?.revision,
-        ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim) } : {}),
+        ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim,
+          work ? { id: work.id, revision: work.revision } : undefined) } : {}),
         inboxId, claimedInbox, resumeDependenciesPending, initialInboxSnapshot: inputSnapshot, hasCheckpoint: Boolean(checkpoint),
         ...(prepared ? { initialChatInputs: prepared.context, initialSetting: prepared.context.setting,
           initialConversation: prepared.context.conversation } : {}),
@@ -242,8 +243,14 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
 
 /** The allow list of a turn whose every input is a member's mail to Ashley (career/mailStartedTurn.ts); null otherwise. */
 async function mailStartedAllowedTools(inputs: readonly TalentMessageRow[]): Promise<string[] | null> {
-  const { isAshleyInboxMail, mailStartedToolNames } = await import("../mailStartedTurn");
+  const { isAshleyInboxMail, mailStartedToolNames, mailStartedHarperToolNames } = await import("../mailStartedTurn");
   if (!inputs.length || !inputs.every(isAshleyInboxMail)) return null;
+  const { isHarperRuntime } = await import("../harper/runtime");
+  if (isHarperRuntime()) {
+    // The Harper list names its own tools; the old names would admit a tool that also acts toward others.
+    const { resolveHarperTools } = await import("../harper/tools/registry");
+    return mailStartedHarperToolNames(inputs, resolveHarperTools({ channel: "web_chat", delegated: false }).names);
+  }
   const [{ careerChatToolNames }, { TALENT_TOOL_NAMES }] = await Promise.all([import("../llmTools"), import("@/lib/talentOnboarding/tools")]);
   return mailStartedToolNames(inputs, careerChatToolNames(), TALENT_TOOL_NAMES);
 }

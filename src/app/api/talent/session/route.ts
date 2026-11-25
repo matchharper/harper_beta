@@ -55,6 +55,8 @@ import {
   CAREER_SESSION_START_NO_MESSAGE_MARKER,
 } from "@/lib/career/prompts";
 import { resolveCareerReengagementActionKeys } from "@/lib/career/reengagementActions";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { buildSessionReturnEvent } from "@/lib/career/events/builders";
 import {
   CAREER_REENGAGEMENT_MESSAGE_PAYLOAD,
   fetchCareerReengagementHistory,
@@ -230,12 +232,21 @@ async function generateSessionStartGreeting(args: {
     userId,
   });
 
+  // Harper runtime: coming back is an event of facts, as on the re-engagement route.
+  const harperEvent = isHarperRuntime() ? buildSessionReturnEvent({
+    timeZone: args.timeZone,
+    previousMessageAt: previousChatAt,
+    now: new Date(currentAccessAt),
+    onboardingDone: args.isOnboardingDone,
+    earlierReturnMessages: recentReengagementHistory.slice(-3),
+  }) : undefined;
   const result = await runCareerChatTurn({
     assistantModel: CLAUDE_HAIKU_MODEL,
     admin,
     assistantMessagePayload: CAREER_REENGAGEMENT_MESSAGE_PAYLOAD,
     conversationId,
     isMobile: args.isMobile,
+    ...(harperEvent ? { harper: { event: harperEvent } } : {}),
     noMessageMarker: CAREER_SESSION_START_NO_MESSAGE_MARKER,
     proactiveContext: buildCareerSessionStartTurnInstruction({
       currentAccessAt,

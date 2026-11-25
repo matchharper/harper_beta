@@ -59,6 +59,7 @@ import type {
   OnboardingChecklistCoverage,
 } from "@/lib/career/prompts/types";
 import { getCareerInterruptHandlingPrompt } from "./initialPrompts";
+import type { HarperInput } from "@/lib/career/harper/input";
 import { buildInternalOpportunityRealtimeInstruction } from "./cases/lifecyclePrompts";
 import {
   buildCareerCoachingPrompt,
@@ -93,7 +94,7 @@ function shouldIncludeToolPolicyDuringOnboarding(toolNames: string[]) {
 }
 
 // A new user's first messages are where connecting Gmail and getting to know them help most.
-const EARLY_USER_MESSAGE_COUNT = 6;
+export const EARLY_USER_MESSAGE_COUNT = 6;
 
 export function buildGmailCapabilityPrompt(capability: GmailCapability) {
   if (capability === "available") {
@@ -173,7 +174,17 @@ export function buildCareerConversationPromptPlan(args: {
   structuredProfileText: string;
   timeZone?: string | null;
   toolNames?: readonly string[] | string;
+  /** The Harper runtime's input; its blocks replace every block below (docs/harper-redesign B5). */
+  harper?: Pick<HarperInput, "blocks" | "toolNames">;
 }): CareerPromptPlan {
+  if (args.harper) {
+    return {
+      enabledToolNames: [...args.harper.toolNames],
+      isOnboardingActive: !args.isOnboardingDone,
+      promptBlocks: args.harper.blocks,
+      toolPolicy: "",
+    };
+  }
   if (args.conversationMode === "mock_interview") {
     if (args.channel !== "voice" || !args.mockInterviewContext) {
       throw new Error("Mock interview requires voice and position context");

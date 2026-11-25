@@ -89,7 +89,7 @@ export function formatCareerOpportunityMentionsForLlm(content: string) {
     .map((mention) => {
       const label = mention.label.replace(/[\r\n]+/g, " ");
       if (mention.targetKind === "posting") {
-        return `- ${label} (public Harper /jobs posting; read with get_role_context roleId ${mention.roleId})`;
+        return `- ${label} (public Harper /jobs posting; role ${mention.roleId})`;
       }
       return `- ${label} (${mention.targetKind === "company" ? "company opportunity, companyWorkspaceId" : "roleId"}: ${mention.roleId})`;
     })

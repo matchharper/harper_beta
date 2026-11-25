@@ -56,7 +56,10 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         `Role: ${optionalToolString(role?.name) ?? roleId} (roleId: ${roleId})`,
         `Company: ${optionalToolString(company?.name) ?? "unknown"}`,
         recommendation ? `Career opportunity: ${careerOpportunityUrl(roleId)}` : null,
-        role?.sourceType ? `Source: ${role.sourceType}` : null,
+        // Harper's prompt names these as Harper-connected opportunities and direct applications.
+        role?.sourceType === "internal" ? "Source: internal (Harper-connected: Harper can introduce them to the company)"
+          : role?.sourceType === "external" ? "Source: external (a public posting; they apply directly)"
+          : role?.sourceType ? `Source: ${role.sourceType}` : null,
         factsSource?.kind === "public_postings"
           ? "Role text sources: individually published advertisements; raw company and Role text is outside this anonymous sharing scope."
           : factsSource?.kind === "role" ? "Role text source: company's Role and company record." : null,

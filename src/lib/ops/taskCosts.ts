@@ -1,3 +1,5 @@
+import { TOOL_NAME_ALIASES } from "@/lib/career/harper/tools/aliases";
+
 export const TASK_COST_GROUPS = [
   {
     id: "career-chat",
@@ -68,6 +70,19 @@ export type OpsTaskCostResponse = {
 
 // These are technical source identifiers, not classification of conversation text.
 export function taskGroupForSource(source: string): TaskCostGroupId {
+  const group = sourceGroup(source);
+  const tool = source.startsWith("career_tool:") ? source.slice("career_tool:".length) : "";
+  if (group !== "other" || !tool) return group;
+  // A Harper tool (src/lib/career/harper/tools) counts with the work its old names did;
+  // one that took over several kinds of work counts as conversation work.
+  const groups = new Set(Object.keys(TOOL_NAME_ALIASES)
+    .filter((old) => old !== tool && TOOL_NAME_ALIASES[old] === tool)
+    .map((old) => sourceGroup(`career_tool:${old}`))
+    .filter((found) => found !== "other"));
+  return groups.size === 1 ? [...groups][0] : groups.size > 1 ? "career-chat" : "other";
+}
+
+function sourceGroup(source: string): TaskCostGroupId {
   if (
     source === "career/realtime" ||
     source === "career/live" ||

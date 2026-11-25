@@ -1,0 +1,180 @@
+import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
+import type { HarperChannel } from "@/lib/career/harper/types";
+import type { HarperToolContext, HarperToolDefinition } from "./registry";
+import {
+  ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, readRows,
+  record, resolveDocument, str, strings, table, text, type Row,
+} from "./shared";
+
+const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "change", "markdown", "action"] as const;
+
+/** A related reference's kind, found from the ID: role, opportunity, document, browser session, work, or a URL. */
+export async function relatedRef(context: HarperToolContext, value: string) {
+  if (isUrl(value)) return { type: "url", id: value };
+  const { userId } = owner(context);
+  if (!UUID.test(value)) return { type: "document", id: (await resolveDocument(context, value)).documentId };
+  const found = async (name: string, column: string, ownerColumn?: string) =>
+    (await readRows((ownerColumn ? table(context, name).select(column).eq(ownerColumn, userId) : table(context, name).select(column))
+      .eq(column, value).limit(1))).length > 0;
+  if (await found("talent_opportunity_recommendation", "id", "talent_id")) return { type: "opportunity", id: value };
+  if (await found("company_roles", "role_id")) return { type: "role", id: value };
+  if (await found("talent_documents", "id", "talent_id")) return { type: "document", id: value };
+  const [operation] = await readRows(table(context, "talent_external_operations").select("kind").eq("user_id", userId).eq("id", value).limit(1));
+  if (operation?.kind === "browser_session") return { type: "browser_session", id: value };
+  if (operation?.kind === "delegated_work") return { type: "work", id: value };
+  throw new HarperToolInputError(`related: "${value}" is not a role, opportunity, document, browser session or work of this person.`);
+}
+
+async function formItem(context: HarperToolContext, raw: unknown, index: number) {
+  const item = record(raw);
+  const type = text(item.type) ?? "text";
+  const label = text(item.label) ?? "";
+  const value = item.value;
+  let content: Row = value === undefined ? {} : { value };
+  if (type === "select" || type === "multiselect") content = { ...content, options: strings(item.options).map(option => ({ id: option, label: option })) };
+  if (type === "change") content = { originalText: text(item.before) ?? "", suggestedText: typeof value === "string" ? value : "", ...(text(item.description) ? { reason: text(item.description) } : {}) };
+  if (type === "document" && typeof value === "string") {
+    const { documentId, revision } = await resolveDocument(context, value);
+    content = { documentId, ...(revision !== undefined ? { revision } : {}) };
+  }
+  if (type === "action") content = {};
+  return {
+    id: text(item.id) ?? `item_${index + 1}`,
+    label,
+    ...(text(item.description) ? { description: text(item.description) } : {}),
+    type,
+    content,
+    ...(type === "action" ? { positive: { id: "start", label: text(item.button) ?? label, message: typeof value === "string" && value.trim() ? value : label } } : {}),
+    ...(item.required === true ? { required: true } : {}),
+  };
+}
+
+/** form_* fields → today's suggest_form draft. Rows that are all actions are a suggestion list; anything else is a form. */
+export async function formDraft(context: HarperToolContext, input: Record<string, unknown>) {
+  const items = await Promise.all((Array.isArray(input.form_items) ? input.form_items : []).map((item, index) => formItem(context, item, index)));
+  const button = (id: string, value: unknown) => text(value) ? { id, label: text(value)!, message: text(value)! } : undefined;
+  const related = await Promise.all(strings(input.related).map(value => relatedRef(context, value)));
+  return {
+    kind: items.length && items.every(item => item.type === "action") ? "suggestion" : "form",
+    ...(text(input.form_title) ? { title: text(input.form_title) } : {}),
+    items,
+    ...(button("approve", input.form_approve) ? { positive: button("approve", input.form_approve) } : {}),
+    ...(button("decline", input.form_decline) ? { negative: button("decline", input.form_decline) } : {}),
+    ...(related.length ? { relatedRefs: related } : {}),
+  };
+}
+
+function coachingText(result: Row) {
+  const activity = record(record(result.activityMessage).coachingActivity);
+  const current = Object.keys(activity).length ? activity : record(result.currentActivity);
+  if (result.ok === false) return `Coaching card not changed (${result.status ?? "failed"}): ${result.error ?? result.errorDetails ?? "no detail"}.`;
+  return `Coaching card ${current.status ?? result.status}: "${current.topic ?? ""}"; ${current.plannedMinutes ?? current.suggestedMinutes ?? "?"} minutes; message ${current.messageId}, revision ${current.revision}.`;
+}
+
+/** A coaching card: a new suggestion, or a change to the one already open in this conversation. */
+async function coachingCard(context: HarperToolContext, topic: string, minutes: unknown) {
+  const suggested = await legacy("manage_career_coaching_activity", { action: "suggest", topic, suggestedMinutes: minutes }, context);
+  const current = record(suggested.currentActivity);
+  if (suggested.ok !== false || suggested.status !== "conflict" || !current.messageId) return { ...suggested, modelOutput: coachingText(suggested) };
+  const updated = await legacy("manage_career_coaching_activity", {
+    action: "update", activityMessageId: current.messageId, expectedRevision: current.revision, topic,
+    ...(minutes === undefined ? {} : current.status === "active" ? { plannedMinutes: minutes } : { suggestedMinutes: minutes }),
+  }, context);
+  return { ...updated, modelOutput: coachingText(updated) };
+}
+
+export async function executeMessage(input: Record<string, unknown>, context: HarperToolContext) {
+  const to = text(input.to) ?? "user";
+  const body = text(input.body);
+  const background = Boolean(context.backgroundInvocation);
+  if (to === "harper_team") {
+    if (!body) throw new HarperToolInputError("body is needed.");
+    if (background) return { ok: false, status: "not_sent", modelOutput: "Nothing was passed on: a background run has no request from the person to the team." };
+    return legacy("contact_harper_team", { message: body }, context);
+  }
+  if (to !== "user") throw new HarperToolInputError('to is "user" or "harper_team".');
+  const parts: Array<{ label?: string; result: Row }> = [];
+  let formRef: string | undefined;
+  if (Array.isArray(input.form_items) && input.form_items.length) {
+    if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
+    const saved = await legacy("suggest_form", { action: "create", form: await formDraft(context, input) }, context);
+    if (saved.formId) formRef = `[[form:${saved.formId}]]`;
+    parts.push({ label: "Form", result: saved });
+  }
+  const topic = text(input.coaching_topic);
+  if (topic) {
+    if (context.harperChannel !== "web_chat") throw new HarperToolInputError("Coaching cards appear only in Career web chat.");
+    parts.push({ label: "Coaching", result: await coachingCard(context, topic, input.coaching_minutes) });
+  }
+  if (body && background) {
+    const covers = strings(input.covers);
+    const sourceIds = covers.length ? covers : undefined;
+    if (text(input.channel) === "email") {
+      const subject = text(input.subject);
+      if (!subject) throw new HarperToolInputError("subject is needed for an email.");
+      parts.push({ label: "Email", result: await legacy("deliver_career_email", { action: "deliver", subject, body, sourceIds }, context) });
+    } else {
+      const content = formRef && !body.includes(formRef) ? `${body}\n\n${formRef}` : body;
+      parts.push({ label: "Chat", result: await legacy("contact_user", { channel: "chat", body: content, sourceIds }, context) });
+    }
+    // This run has spoken to the person; its final text is then kept only as the run's conclusion (chatTurn.ts).
+    if (parts.at(-1)?.result?.ok !== false && context.backgroundInvocation) context.backgroundInvocation.messageSent = true;
+  } else if (body) {
+    const note = "body was not sent: in this live conversation your reply reaches the person.";
+    if (!parts.length) return { ok: false, status: "not_sent", modelOutput: note };
+    parts.push({ result: { modelOutput: note } });
+  }
+  if (!parts.length) throw new HarperToolInputError("body, form_items or coaching_topic is needed.");
+  return combine(parts);
+}
+
+const formItemSchema = objectItems({
+  id: str(),
+  label: str(),
+  description: str(),
+  type: oneOf(FORM_ITEM_TYPES),
+  value: {},
+  before: str(),
+  options: list(),
+  required: bool(),
+  button: str(),
+}, ["label", "type"]);
+
+const coreProperties = {
+  to: oneOf(["user", "harper_team"]),
+  channel: oneOf(["chat", "email"]),
+  subject: str(),
+  body: str(),
+};
+const formProperties = {
+  form_title: str(),
+  form_items: list(undefined, formItemSchema),
+  form_approve: str(),
+  form_decline: str(),
+  related: list(),
+};
+const restProperties = {
+  coaching_topic: str(),
+  coaching_minutes: oneOf([5, 10, 20]),
+  covers: list(),
+};
+
+function view(channel: HarperChannel) {
+  const voice = channel === "voice";
+  return {
+    // A background run's chat message gets its form appended by the executor; the channel rules say so.
+    description: voice || channel === "background" ? D.message : `${D.message}\n${channel === "email" ? N.message_email : N.message_chat}`,
+    parameters: params({ ...coreProperties, ...(voice ? {} : formProperties), ...restProperties }),
+  };
+}
+
+export const MESSAGE_TOOLS: HarperToolDefinition[] = [
+  {
+    name: "message",
+    ...view("web_chat"),
+    channels: ALL_CHANNELS,
+    legacy: ["contact_user", "deliver_career_email", "suggest_form", "contact_harper_team", "manage_career_coaching_activity"],
+    view,
+    execute: executeMessage,
+  },
+];

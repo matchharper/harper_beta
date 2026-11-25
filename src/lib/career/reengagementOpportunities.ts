@@ -5,7 +5,8 @@ import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { readExternalEvaluationResults } from "./matching/externalEvaluationResults";
-import { formatCareerMatchingResult } from "./matching/formatters";
+import { evaluationEmployerId, formatCareerMatchingResult } from "./matching/formatters";
+import { COMPANY_CARD_NOTE, indentLines, renderCompanyCards } from "./companies/card";
 import type { CareerPreloadSelection } from "./capabilities/decisions";
 
 export const REENGAGEMENT_OPPORTUNITY_PRELOAD: CareerPreloadSelection = {
@@ -45,9 +46,12 @@ export type ReengagementOpportunitySnapshot = {
   listRevision?: string;
   results?: Awaited<ReturnType<typeof readExternalEvaluationResults>>;
   roleFacts?: RoleFact[];
+  /** Each candidate employer's card (companies/card.ts), keyed by its workspace. */
+  companyCards?: Record<string, string>;
   legacy?: Array<
     RoleFact & {
       company_name: string;
+      company_workspace_id?: string | null;
       fit: Record<string, unknown> | null;
       meta: Record<string, unknown>;
       created_at: string;
@@ -64,8 +68,11 @@ export function formatCareerReengagementOpportunities(
     value
       ? `${label}: ${value.id}; ${value.status}; started ${formatLlmDateTime(value.created_at)}; finished ${formatLlmDateTime(value.finished_at)}.`
       : `${label}: none recorded.`;
+  const heading = options.heading ?? "## Available opportunities on this return (times: Asia/Seoul)";
+  if (!snapshot.matching && !options.requestedMatching && !snapshot.latestRun && !snapshot.activeRuns.length && !snapshot.legacy?.length)
+    return [heading, "No search has been run for them yet, and no earlier candidates are on record."].join("\n");
   const lines = [
-    options.heading ?? "## Available opportunities on this return (times: Asia/Seoul)",
+    heading,
     run("Latest search attempt", snapshot.latestRun),
     run("Last completed search", snapshot.lastCompletedRun),
     ...snapshot.activeRuns.map((value) =>
@@ -81,6 +88,7 @@ export function formatCareerReengagementOpportunities(
         matching: snapshot.matching,
         listRevision: snapshot.listRevision,
         ...snapshot.results,
+        companyCards: snapshot.companyCards,
       })
     );
   } else if (options.requestedMatching) {
@@ -93,16 +101,22 @@ export function formatCareerReengagementOpportunities(
     lines.push(
       `Historical candidates: showing ${legacy.length} of ${legacy[0]?.total ?? 0} not previously recommended; ordered by stored fit. Legacy scores and mutual-fit scores are different scales.`
     );
+    const carded = new Set<string>();
     for (const candidate of legacy) {
       const meta = candidate.meta ?? {};
+      const employer = candidate.company_workspace_id ?? "";
+      const card = employer && !carded.has(employer) ? snapshot.companyCards?.[employer] ?? "" : "";
+      if (card) carded.add(employer);
       lines.push(
         `- role ${candidate.role_id}; ${candidate.company_name} / ${candidate.name}`,
         `  evaluated ${formatLlmDateTime(typeof candidate.fit?.evaluatedAt === "string" ? candidate.fit.evaluatedAt : candidate.created_at)}`,
+        ...(card ? [indentLines(card)] : []),
         candidate.fit
           ? `  Private historical assessment: ${formatPromptText(Object.fromEntries(["mutualFit", "candidateInterest", "companyInterest", "roleFit", "constraintPass", "evidence"].filter((key) => key in candidate.fit!).map((key) => [key, candidate.fit![key]])))}`
           : `  Private historical assessment: ${formatPromptText({ score: meta.score ?? meta.score100 ?? meta.fitScore ?? meta.fit_score, reason: meta.reason ?? meta.fitReason ?? meta.fit_reason ?? meta.fitReasons ?? meta.fit_reasons, summary: meta.fitSummary ?? meta.fit_summary, tradeoff: meta.tradeoff ?? meta.tradeoffs ?? meta.concerns })}`
       );
     }
+    if (carded.size) lines.push(COMPANY_CARD_NOTE);
   }
   for (const role of snapshot.roleFacts ?? snapshot.legacy ?? []) {
     lines.push(
@@ -185,7 +199,7 @@ export async function readCareerReengagementOpportunities(args: {
       args.admin,
       `
       SELECT cr.role_id,cr.name,cr.summary,cr.location_text,cr.work_mode,cr.salary_range,cr.external_jd_url,
-        cw.company_name,cached.value AS fit,f.meta,f.created_at,count(*) OVER () AS total
+        cw.company_name,cr.company_workspace_id,cached.value AS fit,f.meta,f.created_at,count(*) OVER () AS total
       FROM public.talent_external_fit f
       JOIN public.company_roles cr ON cr.role_id=f.role_id
       JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
@@ -205,6 +219,13 @@ export async function readCareerReengagementOpportunities(args: {
       INITIAL_CANDIDATES
     );
   }
+  // Each candidate arrives with its employer's card, so the run can weigh and explain it without researching.
+  const employers = [
+    ...(snapshot.results?.evaluations ?? []).map(evaluationEmployerId),
+    ...(snapshot.legacy ?? []).map(candidate => candidate.company_workspace_id ?? undefined),
+  ].filter((id): id is string => Boolean(id));
+  if (employers.length)
+    snapshot.companyCards = Object.fromEntries(await renderCompanyCards(args.admin, employers, { userId: args.userId }));
   return formatCareerReengagementOpportunities(snapshot, {
     heading: args.heading,
     requestedMatching: Boolean(args.matchingId),

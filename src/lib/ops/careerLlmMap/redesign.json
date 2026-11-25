@@ -61,7 +61,7 @@
     "r:t:send_as_user": {"title": "send_as_user", "summary": "사용자 Gmail로 발송, 캘린더 초대. 동의와 영수증.", "source": "README · 6.3", "inputType": "tools", "text": "대신하는 지금 도구: write_email, write_calendar"},
     "r:t:schedule": {"title": "schedule", "summary": "미래의 Harper 실행을 예약·변경·취소한다.", "source": "README · 6.3", "inputType": "tools", "text": "대신하는 지금 도구: upsert_schedule"},
     "r:t:delegate": {"title": "delegate", "summary": "서브에이전트에게 맡긴다. 맡은 실행은 사용자에게 말하지 않고 본체에 돌려준다.", "source": "README · 6.3", "inputType": "tools", "text": "대신하는 지금 도구: manage_work의 독립 실행"},
-    "r:t:upsert_plan": {"title": "upsert_plan", "summary": "이번 답장의 진행 체크리스트. 한 턴 동안만 보이고 저장하지 않는다.", "source": "README · 6.3", "inputType": "tools", "text": "지금과 같다."},
+    "r:t:upsert_plan": {"title": "upsert_plan", "summary": "이번 답장의 진행 체크리스트. 따로 부르는 도구가 아니라 다른 도구 호출의 `_plan`으로 바꾼다(계획만 바꾸는 호출이 생기지 않게). 한 턴 동안만 보이고 저장하지 않는다.", "source": "README · 6.3", "inputType": "tools", "text": "지금과 같다."},
     "r:s:first-conversation": {"title": "skill · first-conversation", "summary": "처음 연락, 가입 직후 첫 대화들, 오래 쉰 뒤.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: 첫 연락 지침(11/23), 새 사용자 블록, 재방문 지침, Gmail 연결 권유\n담을 것: 첫 연락 계약과 새 사용자 블록을 덜지 않고 옮긴다\n본문은 아직 쓰지 않았다."},
     "r:s:opportunity-search": {"title": "skill · opportunity-search", "summary": "기회를 찾을 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: opportunity_search handbook, 매칭 지침\n담을 것: 후보를 만드는 여러 경로, 넓게 보고 깊게 확인하기, 멈출 때, 공고 없는 회사, 채용 신호\n본문은 아직 쓰지 않았다."},
     "r:s:recommendation-writing": {"title": "skill · recommendation-writing", "summary": "추천을 설명할 때, 추천에 반응이 왔을 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: 추천 설명 handbook 2개, 피드백 뒤 지침, main.md 추천 문단\n담을 것: 사람들이 실제로 무엇을 보고 옮기는지, 비교, 다음 단계. 회사 사실은 회사 카드에 있다\n본문은 아직 쓰지 않았다."},
@@ -75,7 +75,8 @@
     "r:s:career-coaching": {"title": "skill · career-coaching", "summary": "상담.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: 코칭 지침\n그만하겠다는 결정을 존중하는 계약은 기본 지침에 남긴다\n본문은 아직 쓰지 않았다."},
     "r:s:inbox-review": {"title": "skill · inbox-review", "summary": "Gmail을 볼 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: proactive handbook의 Gmail 부분\n담을 것: 무엇을 찾고 어느 지원에 잇는지\n본문은 아직 쓰지 않았다."},
     "r:s:follow-through": {"title": "skill · follow-through", "summary": "기다림, 일정, 후속.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: follow_through handbook, proactive handbook\n본문은 아직 쓰지 않았다."},
-    "r:s:proactive-contact": {"title": "skill · proactive-contact", "summary": "먼저 연락할지 정할 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: proactive handbook 일부\n담을 것: PREFERENCES.md를 쓰는 법\n본문은 아직 쓰지 않았다."}
+    "r:s:proactive-contact": {"title": "skill · proactive-contact", "summary": "먼저 연락할지 정할 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: proactive handbook 일부\n담을 것: PREFERENCES.md를 쓰는 법\n본문은 아직 쓰지 않았다."},
+    "r:s:memory-review": {"title": "skill · memory-review", "summary": "Harper가 그 사람을 위해 일한 날 밤, 기억을 정리하고 일지를 쓸 때.", "source": "README · 6.6, harness 4.6", "inputType": "conditional", "text": "그날 대화와 반응, 기록을 다시 읽고 파일을 정리한다. 그날 그 사람의 말은 원래 자리에서 고치고, 암시만 있으면 HARPER.md에 확인할 것으로 남긴다. 일 하나마다 journal/에 무슨 일이 있었는지 쓴다. 일지는 이 실행만 쓴다."}
   },
   "extras": {
     "return": {"label": "지난 대화 이후 바뀐 것", "fact": "마지막 대화 이후 바뀐 것(새 추천·반응·관심 회사 소식)과 열린 일", "skill": "first-conversation"},
@@ -95,7 +96,11 @@
     "email_profile": {"label": "가입을 마치지 않음", "fact": "가입 양식을 마치지 않았다는 사실", "skill": "first-conversation"},
     "mock_plan": {"label": "모의면접 목표", "fact": "모의면접의 목표 공고와 연습 목적", "skill": "interview"},
     "email_extract": {"label": "가입 메일 답장", "fact": "가입 안내 메일에 온 답장과 첨부"},
-    "resume_policy": {"skill": "resume"}
+    "resume_policy": {"skill": "resume"},
+    "stall_interested": {"label": "관심을 보이고 멈춘 기회", "fact": "관심을 보였는데 다음 단계가 없는 기회와 그 회사 카드(6.10)", "skill": "application"},
+    "stall_interested_route": {"label": "멈춘 기회에 닿는 길", "fact": "관심을 보이고 멈춘 기회의 지원 경로와 담당자(6.10)", "skill": "opportunity-access"},
+    "stall_prepared": {"label": "승인을 기다리는 지원", "fact": "지원 준비를 마쳤는데 승인이 없는 일(6.10)", "skill": "application"},
+    "stall_no_reply": {"label": "답이 없는 지원·소개", "fact": "지원·소개 뒤 회사의 답이 없는 일(6.10)", "skill": "follow-through"}
   },
   "aux": {
     "preload": {"fate": "gone", "note": "쓸 도구를 미리 고르는 LLM. 도구 목록이 고정되고 skills 색인이 늘 보여서 필요 없다(6.3·6.4)."},
@@ -143,16 +148,16 @@
     "feedback_empty": {"event": "새 기회를 모두 처리함", "bundle": "대상 목표의 GOAL.md와 탐색 노트, 아직 추천하지 않은 후보와 회사 카드, 최근 반응"},
     "return": {"event": "오랜만에 다시 들어옴", "bundle": "그사이 바뀐 것(새 추천·반응·관심 회사 소식)과 열린 일"},
     "return_onboarding": {"event": "가입 중에 다시 들어옴"},
-    "company_contact": {"event": "회사가 연락함", "bundle": "그 회사와 주고받은 메시지, 관련 추천·지원 기록, companies/<회사>.md"},
-    "company_intro": {"event": "회사가 소개를 요청함", "bundle": "그 회사와 주고받은 메시지, 관련 추천, companies/<회사>.md"},
-    "company_reply": {"event": "회사가 후속 답변을 보냄", "bundle": "그 회사와 주고받은 메시지, 관련 추천·지원 기록"},
-    "talent_selection": {"event": "회사가 이 사람을 골랐음(하루 확인)", "bundle": "그 역할과 회사 카드"},
+    "company_contact": {"event": "회사가 연락함", "bundle": "그 회사와 주고받은 메시지, 관련 추천·지원 기록, companies/<회사>.md", "skills": ["follow-through"]},
+    "company_intro": {"event": "회사가 소개를 요청함", "bundle": "그 회사와 주고받은 메시지, 관련 추천, companies/<회사>.md", "skills": ["recommendation-writing"]},
+    "company_reply": {"event": "회사가 후속 답변을 보냄", "bundle": "그 회사와 주고받은 메시지, 관련 추천·지원 기록", "skills": ["follow-through"]},
+    "talent_selection": {"event": "회사가 이 사람을 골랐음(하루 확인)", "bundle": "그 역할과 회사 카드", "skills": ["recommendation-writing"]},
     "daily": {"event": "하루 확인: 하루 안에 알릴 일", "note": "코드가 먼저 보고, 알릴 것이 있을 때만 Harper를 부른다(지금과 같다)."},
-    "checkin": {"event": "3일 실행: 가장 도움이 될 일", "bundle": "아직 추천하지 않은 후보와 회사 카드, 팔로우한 회사의 변화와 새 채용 신호, 마감된 외부 공고, 멈춘 일, 지난 실행의 결론과 멈춘 자리, 추천 설정, GOAL.md·PREFERENCES.md", "skills": ["opportunity-search", "recommendation-writing"], "note": "지시문이 '외부 기회 탐색'에서 '이 사람에게 가장 도움이 될 일'로 바뀐다. 외부 추천을 꺼도 멈추지 않는다(6.5)."},
+    "checkin": {"event": "3일 실행: 가장 도움이 될 일", "bundle": "아직 추천하지 않은 후보와 회사 카드, 팔로우한 회사의 변화와 새 채용 신호, 마감된 외부 공고, 멈춘 일, 지난 실행의 결론과 멈춘 자리, 추천 설정, GOAL.md·PREFERENCES.md", "skills": ["opportunity-search", "recommendation-writing", "proactive-contact"], "note": "지시문이 '외부 기회 탐색'에서 '이 사람에게 가장 도움이 될 일'로 바뀐다. 외부 추천을 꺼도 멈추지 않는다(6.5)."},
     "schedule_once": {"event": "사용자가 맡긴 예약 시각", "bundle": "예약 원문과 대상"},
     "schedule_repeat": {"event": "사용자가 맡긴 반복 예약 시각", "bundle": "예약 원문과 대상"},
-    "closures": {"event": "공고 마감·진행 종료(하루 확인)", "bundle": "그 기회의 추천·지원 기록"},
-    "appointment": {"event": "오늘 면접·약속(하루 확인)", "bundle": "그 일정과 관련 지원 기록", "skills": ["follow-through"]},
+    "closures": {"event": "공고 마감·진행 종료(하루 확인)", "bundle": "그 기회의 추천·지원 기록", "skills": ["follow-through"]},
+    "appointment": {"event": "오늘·내일 면접·약속(하루 확인)", "bundle": "그 일정과 관련 지원 기록", "skills": ["follow-through", "interview"]},
     "prepared_follow": {"event": "관심 회사의 변화", "note": "따로 깨우지 않고 3일 실행의 입력으로 모은다(6.5)."},
     "voice": {"event": "통화 중 발화(채널: 음성)"},
     "realtime": {"event": "통화 중 발화(채널: 음성)"},
@@ -175,8 +180,9 @@
     "legacy_contact": {"event": "기존 회사 연락 메일", "skills": ["outreach"]},
     "meeting_invite": {"event": "면접 시간을 정해야 함", "skills": ["follow-through"]},
     "meeting_select": {"event": "가능한 면접 시간을 여러 개 고름"},
-    "search_external": {"event": "기회를 찾아 달라는 메시지", "bundle": "이어 가는 탐색이면 대상 목표와 탐색 노트, 아직 추천하지 않은 후보와 회사 카드, 최근 반응", "skills": ["opportunity-search"]},
-    "search_internal": {"event": "Harper 연결 기회를 묻는 메시지", "bundle": "이미 추천했거나 골라 둔 Harper 연결 기회"},
+    "memory_review": {"event": "사람의 메시지·반응이나 Harper의 메시지가 있던 날 밤의 기억 정리와 일지(6.6, harness 4.6)", "bundle": "그날 대화 원문 전부, 다른 실행의 결론, 추천·검색 기록, 반응, 지난 일지, 지금 파일", "skills": ["memory-review"], "note": "파일만 읽고 고친다. journal/은 이 실행만 쓴다. 연락·바깥 행동·새 탐색은 코드가 막는다. 실행 전 파일은 실행 기록에 남긴다."},
+    "search_external": {"event": "기회를 더 찾아 달라는 버튼·검색 결과 카드", "bundle": "그 탐색의 노트와 아직 추천하지 않은 후보와 회사 카드", "skills": ["opportunity-search", "recommendation-writing"]},
+    "search_internal": {"event": "기회 하나를 두고 보낸 메시지(고른 Harper 연결 제안, 보던 공고, 언급한 공고)", "bundle": "그 역할의 사실과 회사 카드", "skills": ["recommendation-writing"]},
     "search_engine": {"event": "3일 실행: 가장 도움이 될 일", "skills": ["opportunity-search", "recommendation-writing"], "note": "기존 Worker 추천 엔진의 검색 계획·공고 설명·최종 선택은 같은 Harper의 3일 실행으로 모은다. 공고 평가 모델만 남는다(7절 4단계)."},
     "company_research": {"event": "회사 조사가 필요함", "skills": ["company-research"]},
     "resume_suggestions": {"event": "공고에 맞춘 이력서 수정을 맡김", "skills": ["resume"]},
@@ -189,6 +195,6 @@
     "resume_work": {"event": "맡긴 검색·브라우저 작업이 끝남"},
     "form": {"event": "질문 양식에 답함"},
     "busy": {"event": "응답 중 새 입력"},
-    "delivery_retry": {"event": "보내려던 메일 재시도"}
+    "delivery_retry": {"event": "보내려던 메일 재시도", "skills": ["proactive-contact"]}
   }
 }

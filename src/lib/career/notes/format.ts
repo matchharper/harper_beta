@@ -1,3 +1,4 @@
+import { recordName } from "@/lib/career/workspace/paths";
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import type { Note, NoteSummary } from "./store";
 
@@ -44,11 +45,16 @@ export function formatMatchingWorkNote(args: {
   latest: Note | null;
   others: NoteSummary[];
   exploration?: string;
+  /** Harper's input names the note by its workspace file, so it is known to be already read. */
+  workspacePaths?: boolean;
 }) {
   const name = args.matchingTitle ? `${quote(args.matchingTitle)} (${args.matchingId})` : args.matchingId;
+  const heading = (note: Note) => args.workspacePaths
+    ? `notes/${recordName(note.title, note.id)}.md, the work note of search ${name}, in full:`
+    : `Work note for matching ${name}:`;
   return [
     args.latest
-      ? `Work note for matching ${name}:\n${formatNoteBody(args.latest, { links: false })}`
+      ? `${heading(args.latest)}\n${formatNoteBody(args.latest, { links: false })}`
       : `Matching ${name} has no work note yet.`,
     args.others.length ? `Earlier work notes for this matching:\n${args.others.map(formatNoteLine).join("\n")}` : "",
     args.exploration ? `Exploration so far, computed from records:\n${args.exploration}` : "",

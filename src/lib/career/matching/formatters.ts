@@ -3,19 +3,28 @@ import { normalizeCareerPromptLocale } from "../promptLocale";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { FIT_RANKING_WEIGHTS, LEGACY_FIT_RANKING_WEIGHTS, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
 import { careerOpportunityUrl } from "../opportunityLinks";
+import { COMPANY_CARD_NOTE, indentLines } from "../companies/card";
 const list = (value: any) => (Array.isArray(value) ? value : []);
 const brief = (value: any) =>
   list(value)
     .map((r) => `- ${r.ref ?? ""} ${r.label ?? ""}: ${r.content ?? ""}`)
     .join("\n");
-/** Deliberately compact evidence projection. Raw receipts stay available to executors. */
+/** The employer workspace of an evaluated role, or the evaluated company itself. */
+export function evaluationEmployerId(evaluation: any): string | undefined {
+  const id = evaluation?.role_id ? evaluation?.role?.company_workspace_id : evaluation?.company_workspace_id;
+  return typeof id === "string" && id ? id : undefined;
+}
+/** Deliberately compact evidence projection. Raw receipts stay available to executors.
+ * value.companyCards (employer workspace → card text, companies/card.ts) puts each employer's card
+ * under its first evaluation. */
 export function formatCareerMatchingResult(value: any, locale?: string | null, options: { roleIdsOnly?: boolean } = {}): string {
   if (typeof value?.modelOutput === "string") return value.modelOutput;
   if (Array.isArray(value?.stageUpdates)) return value.stageUpdates.map((item: any) =>
     item.error ? `${options.roleIdsOnly ? `Role ${item.roleId ?? "unavailable"}` : `Recommendation ${item.recommendationId ?? item.roleId}`}: stage unchanged; ${item.error}` :
       `${options.roleIdsOnly ? `Role ${item.roleId}` : `Recommendation ${item.recommendationId}; role ${item.roleId}`}; saved stage ${item.savedStage}; updated ${item.updatedAt}.`
   ).join("\n");
-  if (value?.source === "internal") return "Read existing Harper-connected recommendations with read_recommended_opportunities and get_role_context.";
+  // Harper-connected roles are screened on the company side; none of that screening reaches the model.
+  if (value?.source === "internal") return "Harper-connected roles are screened privately; this result shows none of that screening.";
   if (value?.error && !value.runId)
     return `Matching operation failed: ${value.error}`;
   const lines: string[] = ["Matching result (times: Asia/Seoul)."];
@@ -103,13 +112,14 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
   if (typeof value?.companyNameSearch === "string") lines.push(value.companyNameSearch);
   if (typeof value?.poolSummary === "string") lines.push(value.poolSummary);
   else if (value?.evaluationsOmitted && value?.evaluationCount !== undefined)
-    lines.push(`Saved evaluations for this matching: ${value.evaluationCount}. Read them with read_matching section=pool when they help.`);
+    lines.push(`Saved evaluations for this matching: ${value.evaluationCount}.`);
   else if (value?.evaluationCount !== undefined)
     lines.push(
-      `Evaluations: showing ${evaluations.length} of ${value.evaluationCount}; ${value.remainingEvaluationCount} remaining after this page. Ordered by weighted fit (mutualFit ${Math.round(FIT_RANKING_WEIGHTS.mutualFit * 100)}%, candidateInterest ${FIT_RANKING_WEIGHTS.candidateInterest * 100}%, companyInterest ${FIT_RANKING_WEIGHTS.companyInterest * 100}%), highest first.${evaluations.some(e => e.assessment?.fit?.roleFit !== undefined) ? ` Older six-metric records retain mutualFit ${LEGACY_FIT_RANKING_WEIGHTS.mutualFit * 100}%, candidateInterest ${LEGACY_FIT_RANKING_WEIGHTS.candidateInterest * 100}%, companyInterest ${LEGACY_FIT_RANKING_WEIGHTS.companyInterest * 100}%, roleFit ${LEGACY_FIT_RANKING_WEIGHTS.roleFit * 100}%.` : ""}`
+      // Closed roles are left out of a stored page (expiredRoleCount), so the listed roles are hiring.
+      `Evaluations${value.expiredRoleCount !== undefined && evaluations.some(e => e.role_id) ? " (roles are hiring)" : ""}: showing ${evaluations.length} of ${value.evaluationCount}; ${value.remainingEvaluationCount} remaining after this page. Ordered by weighted fit (mutualFit ${Math.round(FIT_RANKING_WEIGHTS.mutualFit * 100)}%, candidateInterest ${FIT_RANKING_WEIGHTS.candidateInterest * 100}%, companyInterest ${FIT_RANKING_WEIGHTS.companyInterest * 100}%), highest first.${evaluations.some(e => e.assessment?.fit?.roleFit !== undefined) ? ` Older six-metric records retain mutualFit ${LEGACY_FIT_RANKING_WEIGHTS.mutualFit * 100}%, candidateInterest ${LEGACY_FIT_RANKING_WEIGHTS.candidateInterest * 100}%, companyInterest ${LEGACY_FIT_RANKING_WEIGHTS.companyInterest * 100}%, roleFit ${LEGACY_FIT_RANKING_WEIGHTS.roleFit * 100}%.` : ""}`
     );
   if (value?.previouslyRecommendedOmitted)
-    lines.push("Roles already recommended to this user are left out of these results; read_recommended_opportunities lists them with their feedback.");
+    lines.push("Roles already recommended to this user are left out of these results.");
   if (value?.expiredRoleCount !== undefined)
     lines.push(`Expired or closed roles excluded: ${value.expiredRoleCount}. Evaluation totals and remaining counts include only non-expired roles.`);
   if (value?.evaluationReadError)
@@ -137,17 +147,24 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     `Criteria set ${index + 1}; role ${set.roleId}:`,
     ...set.criteria.map((criterion, i) => `criteria${i + 1}: ${criterion.name ?? ""}${criterion.criterionDefinition ? ` — ${criterion.criterionDefinition}` : ""}`)
   ));
+  const cards = value?.companyCards && typeof value.companyCards === "object" ? value.companyCards as Record<string, unknown> : {};
+  const carded = new Set<string>();
   for (const e of evaluations) {
     const a = e.assessment ?? {};
     const fit = a.fit ?? a;
+    const employer = evaluationEmployerId(e);
+    const card = employer && !carded.has(employer) && typeof cards[employer] === "string" ? cards[employer] as string : "";
+    if (card) carded.add(employer!);
     lines.push(...(e.role_id ? [
       `- roleId: ${e.role_id}; evaluated ${formatLlmDateTime(e.evaluated_at)}`,
       `  info: ${[e.publicEmployerName ?? e.role?.company_workspace?.company_name, e.role?.name].filter(Boolean).join(" / ") || "role details not included"}`,
       `  Job summary: ${getLocalizedRoleSummaryContent(e.role?.summary, normalizeCareerPromptLocale(locale)) ?? "not available in the conversation language"}`,
+      indentLines(card),
     ] : [
       `- companyWorkspaceId: ${e.company_workspace_id}; company opportunity (the company itself, whether or not a fitting role is posted); evaluated ${formatLlmDateTime(e.evaluated_at)}`,
       `  info: ${[e.company?.company_name, e.company?.homepage_url].filter(Boolean).join(" / ") || "company details not included"}`,
-      e.company?.description ? `  Company: ${e.company.description}` : "",
+      // The card says what the company does now; without one, what the evaluation saw.
+      card ? indentLines(card) : e.company?.description ? `  Company: ${e.company.description}` : "",
       typeof e.company?.open_role_count === "number"
         ? `  Open public roles when evaluated: ${e.company.open_role_count}`
         : "",
@@ -165,6 +182,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
       e.source_profile_id ? `  Profile ${e.source_profile_id}; revision ${e.source_profile_revision}; evidence scope ${e.evidence_scope}.` : ""
     );
   }
+  if (carded.size) lines.push(COMPANY_CARD_NOTE);
   for (const publication of list(value?.coverage?.recommendations))
     lines.push(
       `${options.roleIdsOnly ? `Role ${publication.roleId}` : `Recommendation ${publication.recommendationId}; role ${publication.roleId}`}; ${publication.created ? "created" : "reused"}; feedback ${publication.feedback ?? "none"}; saved stage ${publication.savedStage ?? "none"}.`

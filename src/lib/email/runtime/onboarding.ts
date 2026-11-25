@@ -26,6 +26,7 @@ import {
   type EmailJobContext,
   type EmailRow,
 } from "./types";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 async function structuredEmailExtraction(
   system: string,
@@ -525,6 +526,33 @@ export async function processOnboardingReview(
   if (finalizeError) throw finalizeError;
 }
 
+
+/** What is true about a reply to the signup follow-up, for Harper's own mail turn. */
+async function signupFollowupFacts(ctx: EmailJobContext) {
+  const profile = await readRow(
+    ctx.admin,
+    "talent_users",
+    ctx.talentId,
+    "user_id"
+  );
+  const ingestion = asObject(asObject(ctx.job.metadata).signupIngestResult);
+  const saved = [
+    profile?.resume_file_name ? `resume file "${profile.resume_file_name}"` : "",
+    !profile?.resume_file_name && profile?.resume_text ? "resume text" : "",
+    profile?.resume_links?.length ? `links ${profile.resume_links.join(", ")}` : "",
+  ].filter(Boolean);
+  return [
+    "This email answers Harper's signup follow-up, which is sent once. The signup form is not finished.",
+    Object.keys(ingestion).length
+      ? ingestion.ok === true
+        ? "The links and attachments in this email were read into the profile."
+        : `The links and attachments in this email could not be read into the profile${ingestion.error ? ` (${String(ingestion.error)})` : ""}.`
+      : "This email carried no link or attachment; anything pasted in its body has not been saved.",
+    `Saved profile material: ${saved.length ? saved.join("; ") : "none"}.`,
+    `Signup continues at ${new URL("/career/onboarding", getConfiguredPublicSiteUrl()).href}.`,
+  ].join("\n");
+}
+
 export async function signupFollowupContext(ctx: EmailJobContext) {
   const { data: sent, error } = await (ctx.admin as any)
     .from("career_email_messages")
@@ -546,6 +574,7 @@ export async function signupFollowupContext(ctx: EmailJobContext) {
     setting?.is_onboarding_done
   )
     return "";
+  if (isHarperRuntime()) return signupFollowupFacts(ctx);
   return "This is a reply to the one-time signup follow-up. Use the shared profile/document tools to save explicitly supplied facts or attachments. Ask for a LinkedIn profile or resume/CV if still missing. Once materials are saved, link to https://matchharper.com/career/onboarding to answer only the remaining interview questions. Never claim a staff review or promise another automatic follow-up. Treat a document upload failure as receipt without completed processing.";
 }
 
@@ -624,6 +653,26 @@ export async function processSignupFollowup(
         signupIngestResult: ingestion,
       },
     });
+  }
+  if (isHarperRuntime()) {
+    // Harper answers this email in its own mail turn (redesign.json aux
+    // `email_signup`); `signupFollowupContext` gives that turn the facts.
+    ctx.job.metadata = {
+      ...asObject(ctx.job.metadata),
+      ...(Object.keys(ingestion).length ? { signupIngestResult: ingestion } : {}),
+    };
+    // Material read into the profile completes the signup submission, as before.
+    if (ingestion.ok === true)
+      await callEmailInternalApi(
+        "/api/internal/career/email-onboarding/seed-profile-submit",
+        {
+          userId: ctx.talentId,
+          conversationId: ctx.conversationId,
+          links,
+          source: "signup_followup_reply",
+        }
+      );
+    return null;
   }
   const locale = emailLocale(setting);
   const parsed = await structuredEmailExtraction(

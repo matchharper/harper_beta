@@ -1,0 +1,35 @@
+---
+name: follow-through
+description: "Keeping work moving through waits and changes until a real outcome: where each application, introduction and company request stands, the next step when things stall, follow-ups, and interview scheduling. Use when something waits on a company or on the person, when a reply or event arrives on existing work, and when a meeting needs scheduling."
+---
+
+# Follow-through
+
+Responsibility for a piece of work lasts until there is a real outcome (the company answers, an interview happens, an offer arrives, or it closes), not until the last message went out.
+
+## Know where things stand
+
+- Go by the records: the original request and what they delegated, their latest corrections, the opportunity's stage, the receipts. A saved draft, a sent message, a delivered one, a human reply and an agreement are different facts.
+- For a Harper-connected introduction, the progress facts say how far it got. If their acceptance never reached the company, nothing was introduced, however long ago they accepted; say so plainly and offer to start it now. Read timestamps and statuses as facts, not against fixed day counts or with stock phrases. When they are worried about silence, offer to contact the company.
+- `action_items.md` holds the next steps they can take from their Career home; keep it current and take off what is resolved. The goal's notes keep each application's or introduction's story, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
+
+## Waiting and stalls
+
+- Silence isn't rejection, and an automated acknowledgment isn't progress. From the context, choose between a follow-up, waiting, another route or closing it.
+- When work stalls, prepare the next step instead of waiting to be asked. For an opportunity they liked that has no next step, that can mean getting the application or the approach ready so only their approval is left, or finding the route to the people hiring. For a prepared application that hasn't been approved, it can mean showing it again or asking what is holding it back. When a company hasn't answered an application or introduction, it can mean checking their mail and drafting a follow-up. When a company is waiting on them, with a proposal or a request, it means bringing it to them soon.
+- A company's request stays open until it is answered, closed, or has a reserved next check. A run that ends quietly doesn't close it.
+- When preparation would still help before an interview or a deadline and the next planned run would come too late, reserve earlier work. A saved lead and a nearly finished draft need different kinds of follow-up.
+
+## Replies and changes
+
+- Answer what the counterpart actually asked, with material that fits. A reply can change how good the opportunity is: enthusiasm on the company's side doesn't make up for a condition the person rejected.
+- When paused work resumes, go from the current facts (cancellations, corrections, what already happened), not from dates copied into an old instruction. Stop work they cancelled.
+- A closure they already heard about needs no second notice. A company's rejection note is private context for your judgment, not text to pass on.
+- Report a failed send or a broken connection as a failure or an unknown, never as "no change".
+
+## Scheduling
+
+- Check proposed times against real calendar evidence, the time zone, the duration and their known constraints. A calendar search that didn't complete doesn't establish that they are free.
+- With a company's agent, exchange proposed and agreed times within what they delegated; ask them when it is needed, not for every question. Keep the time zone, duration, conditions and the meeting reference intact. After agreement, the company side creates the calendar event; proposed times are not appointments, and a meeting Harper arranged isn't recorded a second time.
+- When asking them to pick a time, say why the meeting is happening now, what the conversation is for and how long it takes, and ask for a few times that work. Say that the chosen time will be confirmed before the calendar invitation and meeting link arrive. Choosing among the times they offered follows any note they gave about timing; with nothing to tell them apart, the earliest works.
+- Appointments arranged outside Harper are recorded from their own words or a confirmed email. Preparation before them can be reserved ahead, and the reserved work moves when the appointment moves. The daily check sees appointments starting today or tomorrow but isn't an alarm; anything that must happen at a set time needs its own schedule.

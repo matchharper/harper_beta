@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { buildSessionReturnEvent } from "@/lib/career/events/builders";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import test from "node:test";
@@ -89,7 +90,12 @@ for (const newerUserMessage of [false, true]) {
         "session_reengagement_skip",
       CAREER_REENGAGEMENT_MESSAGE_PAYLOAD: { kind: "session_reengagement" },
       CLAUDE_HAIKU_MODEL: "claude-haiku-5-5",
+      // Harper runtime: the return reaches the turn as an event of facts.
+      isHarperRuntime: () => true,
+      buildSessionReturnEvent,
       runCareerChatTurn: async (args: any) => {
+        assert.equal(args.harper?.event?.kind, "return");
+        assert.equal(args.harper?.event?.replyExpected, false);
         assert.equal(typeof args.onTextDelta, "function");
         await args.onTextDelta("다시 오셨네요.");
         await modelGate;

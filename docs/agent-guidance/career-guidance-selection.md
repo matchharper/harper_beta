@@ -10,7 +10,7 @@
 - **A에도 `web_search`·`open_url` 기본 제공과 Career `web_research` 제거가 포함돼 있다.** A 복원은 이 웹 도구 변경을 취소하지 않는다.
 - [C 변경·검증 결과](../evaluation/career-agent-autonomy/reports/2026-11-03-retained-guidance.md), [평가 정본](../evaluation/career-agent-autonomy/README.md).
 
-실제 기본 경로는 `buildCareerMainPrompt` → [main.md](../../src/lib/career/prompts/main.md)의 C 본문이다(2026-11-24까지는 `mainPrompt2.ts`의 `CAREER_MAIN_PROMPT_2`). Resume/Application/Opportunity search handbook과 catalog, Career Memory 도구 설명도 C의 구성으로 유지한다. 평가 runner의 `--guidance-revision`은 평가 프로세스만 바꾸며 제품 설정이 아니다. 기존의 명시적 개발용 prompt override도 A/B/C 선택 기능이 아니다.
+실제 기본 경로는 `buildCareerMainPrompt` → [main.md](../../src/lib/career/prompts/main.md)의 C 본문이다(2026-11-24까지는 `mainPrompt2.ts`의 `CAREER_MAIN_PROMPT_2`). `claude/harper-redesign` 브랜치에서는 기본 경로가 harper.md이고, C 본문은 legacy 런타임에만 남는다([2026-11-24 기록](#2026-11-24-main-prompt를-harpermd로-일하는-방법을-skills로-claudeharper-redesign-로컬-미배포)). Resume/Application/Opportunity search handbook과 catalog, Career Memory 도구 설명도 C의 구성으로 유지한다. 평가 runner의 `--guidance-revision`은 평가 프로세스만 바꾸며 제품 설정이 아니다. 기존의 명시적 개발용 prompt override도 A/B/C 선택 기능이 아니다.
 
 이 A/B/C 변경의 범위는 일반 Career 텍스트 대화의 main prompt와 공유 handbook/도구 설명이다. 온보딩·음성·백그라운드 전용 main prompt는 원래 별도 계약이며 이번 선택으로 텍스트용 C 본문을 복사하지 않았다.
 
@@ -151,3 +151,13 @@ git apply docs/evaluation/career-agent-autonomy/restore-a.patch
 - 탐색을 잇는 정기 실행(정기 확인 예약, 매칭을 이어 가는 예약, 공개 자료 변화: `isCareerDiscoveryRun`)은 재방문 호출과 같은 함수로, 그 매칭에서 아직 추천하지 않은 상위 후보 10개와 검색 상태를 함께 받는다. 실행이 특정 매칭을 이어 가면 그 매칭을 읽고, 검색 기록이 없으면 옛 후보를 대신 넣지 않는다.
 - 순서를 지시하는 문장은 넣지 않았다. LLM 지도와 run debug 미리보기, 정기 실행을 쓰는 평가 두 개(`evalCareerAgentAutonomy`, `evalCareerFirstMessage`)도 같은 선택을 쓴다.
 - 확인: 첫 호출 도구 목록을 변경 전후로 조립해 비교했고, 후보 읽기는 실제 SQL 테스트에 매칭 지정 사례를 더했다. 실제 Haiku 정기 실행을 다시 돌려 행동이 바뀌는지는 확인하지 않았다.
+
+## 2026-11-24 main prompt를 harper.md로, 일하는 방법을 skills로 (`claude/harper-redesign`, 로컬, 미배포)
+
+[재설계 구현 계획](../harper-redesign/implementation-plan-ko.md)에 따라 Harper 런타임의 기본 지침을 [harper.md](../../src/lib/career/prompts/harper.md) 하나로 바꿨다. 채팅·메일·음성·백그라운드의 모든 호출이 이 글로 시작한다. `mainPrompts.ts`의 `buildHarperPrompt`는 `{output_language}`만 채운다.
+
+- **skills:** handbook, capability 목록, 상황별 지침이 하던 일은 [skills/](../../src/lib/career/skills/)의 skill 14개가 맡는다. 색인(이름과 쓰는 때 한 줄)은 늘 들어가고, 런타임이 일의 종류를 알면 본문을 처음부터 넣는다. 어느 사건에 어느 skill을 넣는지는 LLM 지도 `redesign.json`의 표를 `skills/preload.ts`로 옮겼고, 둘이 같은지는 테스트가 확인한다. `first-conversation`은 첫 연락, 웹 채팅의 사용자 메시지 6개까지, 재방문, 가입 양식을 마치지 않은 사람에게도 넣는다.
+- **덜지 않은 것:** 초기 대화의 "Getting to know a new user" 블록은 11/24 사용자 결정대로 한 글자도 바꾸지 않고 `first-conversation`으로 옮겼다. `first-conversation.test.ts`가 원문과 같은지 확인한다.
+- **dev 실험:** 대화 버전 ‘friendly’는 harper.md `## How you talk`의 첫 문단을 바꾼다. 그 자리에 맞게 [friendly-voice.md](../../src/lib/career/prompts/experiments/friendly-voice.md)를 같은 뜻으로 새로 썼고, 옛 문단은 legacy용 `friendly-voice-legacy.md`로 남겼다. 끝맺음 평가의 `light` 변형은 `### Ending a reply`를 바꾼다. 프롬프트 실험 파일은 `harper` section이 있을 때만 harper.md를 바꾼다.
+- **되돌리기:** `CAREER_AGENT_RUNTIME=legacy`로 두면 한 release 동안 main.md(C 본문)와 handbook을 쓰는 옛 경로로 돌아간다. 코드는 되돌리지 않아도 된다. 이 문서 위쪽의 C 선택과 A 복원 패치는 legacy 경로에만 해당한다.
+- **확인한 것:** harper.md에서 `{output_language}`만 바뀌는지, friendly가 그 문단만 바꾸는지, 14개 skill의 frontmatter와 본문 크기(o200k 5천 토큰 이하, 가장 큰 `first-conversation`이 약 2,400토큰)를 테스트로 확인했다. legacy friendly와 legacy `light` 변형은 글자까지 예전과 같다. 실제 모델로는 돌려 보지 않았다.

@@ -69,3 +69,29 @@ test("runs company resolution when resume text is present", async () => {
   assert.equal(calls, 1);
   assert.equal(result[0].company_id, 42);
 });
+
+test("Harper runtime links only confident identity matches; legacy keeps the judge", async () => {
+  const seen: Array<boolean | undefined> = [];
+  const resolveCompanies = async (args: any) => {
+    seen.push(args.enableLlmResolution);
+    return {
+      diagnostics: [],
+      experiences: args.experiences,
+      summary: {
+        exaCostUsd: 0, exaSearches: 0, llmCalls: 0, llmCostUsd: 0, llmInputTokens: 0,
+        llmModel: null, llmOutputTokens: 0, matched: 0, total: 1, unresolved: 1, wallTimeMs: 1,
+      },
+    };
+  };
+  const previous = process.env.CAREER_AGENT_RUNTIME;
+  try {
+    process.env.CAREER_AGENT_RUNTIME = "harper";
+    await resolveResumeExperienceCompaniesSafely({ admin: {}, experiences: [experience()], hasResumeText: true, resolveCompanies });
+    process.env.CAREER_AGENT_RUNTIME = "legacy";
+    await resolveResumeExperienceCompaniesSafely({ admin: {}, experiences: [experience()], hasResumeText: true, resolveCompanies });
+  } finally {
+    if (previous === undefined) delete process.env.CAREER_AGENT_RUNTIME;
+    else process.env.CAREER_AGENT_RUNTIME = previous;
+  }
+  assert.deepEqual(seen, [false, undefined]);
+});

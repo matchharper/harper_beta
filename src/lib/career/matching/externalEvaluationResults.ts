@@ -116,6 +116,7 @@ export async function readExternalEvaluationResults(
     evaluationCount: number;
     remainingEvaluationCount: number;
     expiredRoleCount: number;
+    previouslyRecommendedCount: number;
     cursorValid: boolean;
   }>(
     args.admin,
@@ -186,6 +187,7 @@ export async function readExternalEvaluationResults(
       (SELECT count(*) FROM ranked WHERE ${visible} AND position > boundary.position)
         - (SELECT count(*) FROM page) AS "remainingEvaluationCount",
       (SELECT count(DISTINCT role_id) FROM scoped WHERE role_id IS NOT NULL AND expired${args.excludePreviouslyRecommended ? " AND NOT previously_recommended" : ""}) AS "expiredRoleCount",
+      ${args.excludePreviouslyRecommended ? "(SELECT count(*) FROM ranked WHERE NOT expired AND previously_recommended)" : "0"} AS "previouslyRecommendedCount",
       boundary.cursor_valid AS "cursorValid"
     FROM boundary
   `,

@@ -171,7 +171,13 @@ export async function resolvePoolNumbers(admin: TalentAdminClient, matchingId: s
   return found;
 }
 
-const money = (n: number) => n >= 1e8 ? `${(n / 1e8).toFixed(1).replace(/\.0$/, "")}억` : `${Math.round(n / 1e4).toLocaleString("en")}만`;
+// Exact to the 만 원, as the posting states it: a rounded figure (1.05억 shown as 1.1억) reads as a
+// different salary from the role's own record and sends the reader to the posting to settle it.
+const money = (n: number) => {
+  const man = Math.round(n / 1e4);
+  const eok = Math.floor(man / 1e4), rest = man % 1e4;
+  return eok ? `${eok}억${rest ? ` ${rest.toLocaleString("en")}만` : ""}` : `${man.toLocaleString("en")}만`;
+};
 /** Pay the employer published. A model estimate already shapes the score and is not a fact to report. */
 function payText(r: Row) {
   if (r.salary_is_predicted || (r.salary_min == null && r.salary_max == null)) return "";

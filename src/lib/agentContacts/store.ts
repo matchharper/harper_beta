@@ -532,7 +532,7 @@ export async function sendAgentContact(
       if (source.payload?.recommendationId !== rec.id)
         throw new Error("Introduction action target mismatch");
       if (selectionRef && selectionRef !== source.payload.selectionRef)
-        throw new Error("Reviewed material selection changed");
+        throw new Error("This introduction shares the materials the person approved with its button; send it without other materials.");
       selectionRef = source.payload.selectionRef;
       if (!selectionRef)
         throw new Error("Reviewed material selection unavailable");

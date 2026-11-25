@@ -153,11 +153,12 @@ class SearchFixture {
         if (!this.sharedOverview) return { data: null, error: { code: "PGRST202", message: name + " is absent" } };
         return { error: null, data: args.p_refs.map((targetRef: unknown) => ({ targetRef, status: "found", companyRef })) };
       }
-      if (name === "career_read_company_datas_v2") return { error: null, data: [{
-        name: "Synthetic", companyRef, labels: [{ label: "markets", count: 1, checkedAt: "2026-11-01T00:00:00Z" }, { label: "summary", count: 1, checkedAt: "2026-11-01T00:00:00Z" }], items: [], total: 0,
+      // One bundle per requested workspace, all homed at the same company.
+      if (name === "career_read_company_datas_v2") return { error: null, data: (args.p_workspaces as string[]).map(requestedId => ({
+        requestedId, name: "Synthetic", companyRef, labels: [{ label: "markets", count: 1, checkedAt: "2026-11-01T00:00:00Z" }, { label: "summary", count: 1, checkedAt: "2026-11-01T00:00:00Z" }], items: [], total: 0,
         summary: { label: "summary", dataRef: { kind: "company_datum", id: id(121), revision: "2" },
           content: this.sharedOverview, sourceRefs: [{ kind: "observation", id: id(120) }], checkedAt: new Date().toISOString() },
-      }] };
+      })) };
       if (name === "attach_career_import_evaluation") {
         this.attached.push(copy(args));
         if (args.p_run === this.failAttachment) return { data: null, error: { message: "Synthetic attachment failure" } };
@@ -534,8 +535,11 @@ test("external search real executor with local I/O and synthetic Decisions recei
     // The scorer has no tools: it sees the overview and the other saved topics.
     assert.match(fixture.calls[0].input, /Other saved company topics: markets \(1 entry/);
     assert.doesNotMatch(fixture.calls[0].input, /read_resources/);
-    // The conversation model gets one line per option; employer research is read with read_companies.
-    assert.doesNotMatch(result.modelOutput, /Published employer overview/);
+    // The conversation model gets each employer's card once, under its first option: the overview's
+    // first paragraph, not the full briefing.
+    assert.equal(result.modelOutput.split("Published employer overview.").length - 1, 1);
+    assert.doesNotMatch(result.modelOutput, /Detail for a later single-company read/);
+    assert.equal(result.modelOutput.match(/roles are hiring/g)?.length, 1);
     assert.match(result.modelOutput, new RegExp(`Search run ${fixture.run.id}`));
   });
 

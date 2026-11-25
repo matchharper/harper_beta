@@ -1,0 +1,30 @@
+{
+  "version": "scenarios-smoke",
+  "note": "Step machinery check for scenarios-v2: one scenario per step kind.",
+  "base": "cases-v1.json",
+  "cases": [
+    { "id": "x1", "persona": "dohyun", "theme": "first contact then a button answer", "title": "가입 직후 첫 연락과 버튼 답",
+      "steps": [{ "type": "first_contact" }, { "type": "chat", "message": "적극적으로 이직할 곳을 찾고 있어요" }] },
+    { "id": "x2", "persona": "seoyun", "theme": "introduction request, review, company reply", "title": "소개 요청부터 회사 답장까지",
+      "steps": [
+        { "type": "request_intro", "role": "b2000000-0000-4000-8000-000000000001" },
+        { "type": "form", "action": "approve" },
+        { "type": "company_message", "message": "안녕하세요, Lumen AI 채용 담당입니다. 이상거래 탐지 모델 도입을 어떻게 기획하셨는지 듣고 싶어요. 다음 주에 20분 통화 가능하실까요?" }
+      ] },
+    { "id": "x3", "persona": "seoyun", "theme": "company ended the process", "title": "회사가 본 뒤 진행 종료",
+      "personaPatch": { "recommendations": [] },
+      "steps": [{ "type": "daily", "sources": [{ "kind": "process_closure", "role": "b2000000-0000-4000-8000-000000000001", "note": "B2B SaaS 경험이 부족함" }] }] },
+    { "id": "x4", "persona": "jihoon", "theme": "company asks to introduce", "title": "회사가 먼저 소개 요청",
+      "personaPatch": { "setting": { "profile_visibility": "open_to_matches" } },
+      "steps": [{ "type": "company_intro", "role": "b2000000-0000-4000-8000-000000000002", "appeal": "수요 예측 모델을 운영해 본 분이 저희 학습 플랫폼 팀에 꼭 필요합니다.", "selectionReason": "시계열 예측 모델 운영 경험" }] },
+    { "id": "x5", "persona": "hannah", "theme": "apply with Harper on an external posting", "title": "외부 공고 Harper와 지원하기",
+      "applications": { "https://jobs.example.com/nova-health/product-designer": { "fields": [
+        { "label": "Full name", "type": "text", "required": true },
+        { "label": "Email", "type": "email", "required": true },
+        { "label": "Resume / portfolio", "type": "file", "required": true },
+        { "label": "Tell us about a product you redesigned and what changed for users", "type": "textarea", "required": true },
+        { "label": "Earliest start date", "type": "text", "required": true } ] } },
+      "steps": [{ "type": "apply_with_harper", "role": "b2000000-0000-4000-8000-000000000004" },
+        { "type": "chat", "message": "1월 5일부터 출근 가능해요. 이대로 제출해 주세요." }] }
+  ]
+}

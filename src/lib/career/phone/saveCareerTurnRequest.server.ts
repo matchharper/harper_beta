@@ -50,6 +50,7 @@ import {
   isOpenInternalOpportunityCallRequestStatus,
 } from "@/lib/talentOnboarding/internalOpportunityCallRequest";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 type Body = {
   assistantEndedOnboarding?: boolean;
@@ -190,7 +191,9 @@ export async function saveCareerTurnRequest(req: NextRequest, runtime: CareerReq
         }),
       ]);
     const currentInsightContent = projectBriefsToLegacyInsights(currentBrief);
+    // Harper writes what it hears to USER.md itself; legacy extracts afterwards.
     const shouldAutoExtractInsights =
+      !isHarperRuntime() &&
       !mockInterviewOpportunityId &&
       !isInternalOpportunityCall &&
       !Boolean(talentSetting?.is_onboarding_done) &&

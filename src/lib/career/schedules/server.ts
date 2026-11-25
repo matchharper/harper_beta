@@ -4,6 +4,14 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { formatScheduleTargets } from "./targetText";
 import { formatTalentMessageContentForLlmPrompt } from "../opportunityFeedbackNote";
+import { normalizeTalentPeriodicIntervalDays } from "@/lib/talentOnboarding/recommendationSettings";
+
+/** Harper's default periodic run (migration 20261125100000). The account
+ * reservation, schedule_key career_check_in, carries this title; rows still holding
+ * Harper's default text carry this instruction. */
+export const HARPER_PERIODIC_RUN_TITLE = "Harper periodic run";
+export const HARPER_PERIODIC_RUN_INSTRUCTION =
+  "Harper's default periodic run; the person did not ask for it. Do what would help this person most now. Doing nothing is also a result: the final text records why and where the next run picks up.";
 
 export type CareerSchedule = {
   id: string;
@@ -277,8 +285,57 @@ export async function readCareerCheckInContext(args: {
 }) {
   const schedule = await readCareerCheckIn(args);
   return schedule
-    ? `External opportunity discovery reservation (not an idle Career check-in):\n${formatCareerSchedules([schedule])}`
+    ? `Harper's periodic run (Harper's default; the person did not ask for it):\n${formatCareerSchedules([schedule])}`
     : "";
+}
+
+/** The periodic-run setting. Its existing contract (preferences and the Worker
+ * scheduler) is whole days from 1 to 7; the run's own interval keeps the exact value. */
+export async function savePeriodicIntervalSetting(admin: TalentAdminClient, userId: string, everyDays: number) {
+  const periodicIntervalDays = normalizeTalentPeriodicIntervalDays(Math.round(everyDays));
+  const { error } = await database(admin).from("talent_setting")
+    .update({ periodic_interval_days: periodicIntervalDays, updated_at: new Date().toISOString() })
+    .eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  return periodicIntervalDays;
+}
+
+/**
+ * The person said how often Harper's periodic run should come ("weekly"). Instead of a
+ * second recurring reservation, the run's interval and the periodic_interval_days
+ * setting change together (README 6.5). The same requestId makes a retry idempotent.
+ */
+export async function setCareerPeriodicCadence(args: {
+  admin: TalentAdminClient;
+  userId: string;
+  everyDays: number;
+  requestId: string;
+  conversationId?: string | null;
+  sourceMessageId?: number;
+  actor?: "user" | "career_agent";
+  reason?: string;
+}) {
+  if (!Number.isFinite(args.everyDays) || args.everyDays <= 0)
+    throw new Error("everyDays must be a positive number of days.");
+  let schedule: CareerSchedule | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const current = await readCareerCheckIn(args);
+    if (!current || (current.interval_days === args.everyDays && !current.recurrence)) { schedule = current; break; }
+    try {
+      schedule = await writeCareerSchedule({
+        admin: args.admin, userId: args.userId, conversationId: args.conversationId,
+        requestId: `${args.requestId}:periodic-cadence`, sourceMessageId: args.sourceMessageId, actor: args.actor ?? "career_agent",
+        input: { action: "update", schedule_id: current.id, expected_revision: current.revision, interval_days: args.everyDays,
+          ...(args.reason ? { reason: args.reason } : {}) },
+      });
+      break;
+    } catch (error) {
+      // Another writer changed the reservation between the read and this update.
+      if (attempt || !(error instanceof Error && /revision conflict/i.test(error.message))) throw error;
+    }
+  }
+  const periodicIntervalDays = await savePeriodicIntervalSetting(args.admin, args.userId, args.everyDays);
+  return { schedule, periodicIntervalDays };
 }
 
 export function formatCareerSchedules(
@@ -289,7 +346,7 @@ export function formatCareerSchedules(
     `Schedule times: ${PROMPT_TIME_ZONE}.`,
     ...schedules.map((item) =>
       [
-        `Schedule ${item.id}; revision ${item.revision}; ${item.status}; ${item.title}${item.schedule_key === "career_check_in" ? "; external discovery" : ""}`,
+        `Schedule ${item.id}; revision ${item.revision}; ${item.status}; ${item.title}${item.schedule_key === "career_check_in" ? "; Harper's default periodic run" : ""}`,
         `Instruction: ${item.instruction}`,
         `${item.status === "paused" || item.status === "cancelled" ? "Saved execution time (inactive)" : "Next execution"}: ${item.next_run_at ? formatLlmDateTime(item.next_run_at) : "none"}; recurrence: ${item.interval_days != null ? `every ${item.interval_days} days` : (item.recurrence ?? "one time")}; recurrence timezone: ${item.timezone}`,
         item.last_run_id
@@ -407,8 +464,8 @@ export async function readCareerScheduleFollowIndex(args: {
     `Saved Career work (times: ${PROMPT_TIME_ZONE}):`,
     checkIn.status === "fulfilled"
       ? checkIn.value
-      : "The external discovery schedule could not be read. Its timing and active state are unknown; read it before changing it.",
-    schedules.status === "fulfilled" ? `Saved schedules (${listCoverage(shownSchedules, schedules.value.total != null ? shownSchedules < schedules.value.total : null)}${hasCheckIn ? "; includes discovery schedule above" : ""}):` : "",
+      : "Harper's periodic run could not be read. Its timing and active state are unknown; read it before changing it.",
+    schedules.status === "fulfilled" ? `Saved schedules (${listCoverage(shownSchedules, schedules.value.total != null ? shownSchedules < schedules.value.total : null)}${hasCheckIn ? "; includes the periodic run above" : ""}):` : "",
     ...(schedules.status === "fulfilled"
       ? indexedSchedules
           .map(

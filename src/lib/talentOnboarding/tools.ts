@@ -1,4 +1,5 @@
 import { careerSearchMatching, matchingResearchField, recordSearchExecution, readSearchHistory, resolveSearchReceiptMatching } from "@/lib/career/resources/searchHistory";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { isTestTalentAccount } from "@/lib/testAccounts";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
@@ -1382,7 +1383,9 @@ async function updateRecommendedOpportunityFeedback(args: {
   const feedback = toTalentOpportunityFeedback(args.feedback);
   if (feedback === "positive" && resolved.opportunity?.sourceType === "internal") {
     return {ok:false,reason:"introduction_requires_agent_contact",recommendationId:resolved.updateOpportunityId,
-      modelOutput:`No acceptance or sharing occurred. Internal introduction is executed by contact_company with recommendationId=${resolved.updateOpportunityId}, acceptIntroduction=true and your authorized introduction message to the company's agent.`};
+      modelOutput:isHarperRuntime()
+        ? `No acceptance or sharing occurred. The introduction is started by contact_company with to=${resolved.updateOpportunityId}, introduce: true and the message to the company's agent they authorized.`
+        : `No acceptance or sharing occurred. Internal introduction is executed by contact_company with recommendationId=${resolved.updateOpportunityId}, acceptIntroduction=true and your authorized introduction message to the company's agent.`};
   }
   const savedStage =
     feedback === "positive" && resolved.opportunity?.sourceType === "internal"
@@ -3578,12 +3581,19 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         userId,
       });
       const { readCompanyProjections, formatCompanyTargets } = await import("@/lib/career/resources/companyData");
+      const { readCompanyCards } = await import("@/lib/career/companies/card");
       const refs = result.roles.filter(role => role.found).map(role => ({ kind: "role" as const, id: role.roleId }));
       const labels = z.array(z.string()).optional().parse(input.labels);
+      // One role reads its employer in detail; an employer with no overview at all is researched first,
+      // a stale one answers now and is refreshed after the response.
       const projections = await readCompanyProjections({ admin: admin as TalentAdminClient, userId }, refs, { labels,
         mode: roleIds.length === 1 ? "detail" : "list", refresh: roleIds.length === 1 && !labels?.length, signal: context?.abortSignal });
-      const publicFacts = formatCompanyTargets(projections);
-      return { ...result, modelOutput: [result.modelOutput, publicFacts].filter(Boolean).join("\n\n") };
+      // Each employer's card: what it does, the facts on record and this person's history with it.
+      const cards = await readCompanyCards(admin as TalentAdminClient, [...projections.values()].map(company => company.companyRef.id),
+        { userId, locale: context.responseLocale, signal: context?.abortSignal });
+      const publicFacts = formatCompanyTargets(projections, cards);
+      // Employers whose card this result showed; the request does not show them again after publishing.
+      return { ...result, companiesShown: [...cards.keys()], modelOutput: [result.modelOutput, publicFacts].filter(Boolean).join("\n\n") };
     },
   },
   [TALENT_TOOL_NAMES.READ_COMPANY_CONNECTIONS]: {
@@ -4152,11 +4162,15 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
           "write_talent_context requires user context.",
         );
       }
-      const setting = await fetchTalentSetting({ admin, userId });
-      if (!setting?.is_onboarding_done) {
-        throw new TalentToolError(
-          "Onboarding context is saved by the onboarding extraction flow.",
-        );
+      // The previous runtime saves onboarding facts with a separate extraction model; Harper has none
+      // and writes what it learns itself, during onboarding too (docs/harper-redesign C-10).
+      if (!isHarperRuntime()) {
+        const setting = await fetchTalentSetting({ admin, userId });
+        if (!setting?.is_onboarding_done) {
+          throw new TalentToolError(
+            "Onboarding context is saved by the onboarding extraction flow.",
+          );
+        }
       }
       const rawChanges = Array.isArray(input.changes) ? input.changes : [];
       const changes = rawChanges.flatMap(

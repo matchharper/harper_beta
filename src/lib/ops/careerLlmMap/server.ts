@@ -20,6 +20,9 @@ import { CAREER_BACKGROUND_INSTRUCTION, renderCareerBackgroundInvocation } from 
 import { adaptEmailPromptBlocks } from "@/lib/email/runtime/prompt";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import type { CareerPromptBlock } from "@/lib/career/prompts/types";
+import { listSkills, renderSkillsIndex } from "@/lib/career/skills";
+import { resolveHarperTools } from "@/lib/career/harper/tools/registry";
+import { renderChannelRules, renderEvent } from "@/lib/career/events";
 
 const annotations: {
   components: Record<string, Omit<MapComponent, "text"> & {text?: string}>;
@@ -61,14 +64,42 @@ async function addRedesignComponents(components: Record<string, MapComponent>, u
       text: scenario.bundle + "\n\n일의 종류를 런타임이 이미 알아서 처음부터 넣는다. 이 재료를 읽느라 턴을 쓰지 않는다.",
     });
   }
-  // The proposed prompt is read from the sibling notes, never copied here.
+  // The redesign branch implements these blocks: show what the model actually receives.
   try {
-    Object.assign(components["r:harper"], await readMapSource({path: redesign.prompt}));
+    Object.assign(components["r:harper"], await readMapSource({path: "src/lib/career/prompts/harper.md"}), {
+      kind: IMPLEMENTED_KIND,
+      summary: "모든 채널과 실행의 첫 블록. 한국어 정본은 " + redesign.prompt,
+    });
   } catch {
-    components["r:harper"].text = `재설계 원문을 읽지 못했습니다: ${redesign.prompt}. harper_beta 옆에 research_notes가 있어야 보입니다.`;
-    unavailable.push("r:harper");
+    // Without the implementation, the proposal in the sibling notes is the closest source.
+    try {
+      Object.assign(components["r:harper"], await readMapSource({path: redesign.prompt}));
+    } catch {
+      components["r:harper"].text = `재설계 원문을 읽지 못했습니다: ${redesign.prompt}. harper_beta 옆에 research_notes가 있어야 보입니다.`;
+      unavailable.push("r:harper");
+    }
   }
+  const implemented = (id: string, text: string, source: string) => {
+    if (!components[id] || !text.trim()) return;
+    Object.assign(components[id], {text, source, kind: IMPLEMENTED_KIND});
+  };
+  implemented("r:skills", renderSkillsIndex(), "src/lib/career/skills/registry.ts → renderSkillsIndex");
+  for (const skill of listSkills()) {
+    const references = Object.keys(skill.references);
+    implemented("r:s:" + skill.name, [skill.body, references.length ? `\n참고 자료: ${references.join(", ")}` : ""].join(""), `src/lib/career/skills/${skill.name}/SKILL.md`);
+  }
+  for (const tool of resolveHarperTools({channel: "web_chat", delegated: false}).tools)
+    implemented("r:t:" + tool.function.name, JSON.stringify(tool, null, 2), "src/lib/career/harper/tools/registry.ts → resolveHarperTools");
+  implemented("r:event", [
+    renderChannelRules("web_chat", {locale: "ko", version: "professional"}),
+    renderEvent({
+      kind: "user_message", scenario: "chat", channel: "web_chat",
+      summary: "The person wrote; their message is the latest one in the conversation.",
+      facts: ["[설명용] 이 메시지와 함께 고른 매칭: m-123"], replyExpected: true,
+    }, fixture.requestTime, "Asia/Seoul"),
+  ].join("\n\n---\n\n"), "src/lib/career/events/channels.ts, render.ts");
 }
+const IMPLEMENTED_KIND = "개선안 · 재설계 브랜치 구현";
 
 const directory = path.join(process.cwd(), "src/lib/ops/careerLlmMap");
 const fixture = {

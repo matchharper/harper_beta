@@ -1284,11 +1284,53 @@ export const CareerFlowProvider = ({
       messageType: TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST,
       text: t(
         "career.common.career_flow_provider.request_more_open_positions",
-        "다른 오픈 포지션 더 추천해줘"
+        "기회 더 찾아줘"
       ),
     });
     return true;
   }, [clearSessionReengagementAction, sendChatMessage, t]);
+
+  // Dev controls: clear this test account's recommendations, searches and chat, then press
+  // "기회 더 찾아줘" through the same path as the real button.
+  const [moreOpportunitiesTestPending, setMoreOpportunitiesTestPending] =
+    useState(false);
+  const handleRunMoreOpportunitiesTest = useCallback(async () => {
+    if (!conversationId || moreOpportunitiesTestPending) return false;
+    setMoreOpportunitiesTestPending(true);
+    setChatError("");
+    try {
+      const response = await fetchWithAuth(
+        "/api/talent/dev-reset-opportunity-test",
+        { method: "POST", body: JSON.stringify({ conversationId }) }
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        deletedMessageIds?: number[];
+      };
+      if (!response.ok)
+        // career-i18n-skip-next-line: dev controls text is intentionally Korean-only.
+        throw new Error(payload.error || "추천 기록을 지우지 못했어요.");
+      removeMessagesFromCache(payload.deletedMessageIds ?? []);
+      await refreshLatestHistoryOpportunities();
+      return await handleRequestMoreOpenPositions();
+    } catch (error) {
+      setChatError(
+        // career-i18n-skip-next-line: dev controls text is intentionally Korean-only.
+        error instanceof Error ? error.message : "추천 기록을 지우지 못했어요."
+      );
+      return false;
+    } finally {
+      setMoreOpportunitiesTestPending(false);
+    }
+  }, [
+    conversationId,
+    fetchWithAuth,
+    handleRequestMoreOpenPositions,
+    moreOpportunitiesTestPending,
+    refreshLatestHistoryOpportunities,
+    removeMessagesFromCache,
+    setChatError,
+  ]);
 
   const logCompanyEvent = useCareerLogEvent();
   const handleUpdateCompanyFollow = useCallback(
@@ -2191,6 +2233,8 @@ export const CareerFlowProvider = ({
       onUseChatOnly: handleUseChatOnly,
       onStartConversationStarter: handleStartConversationStarter,
       onRequestMoreOpenPositions: handleRequestMoreOpenPositions,
+      onRunMoreOpportunitiesTest: handleRunMoreOpportunitiesTest,
+      moreOpportunitiesTestPending,
       pendingInternalOpportunityCallRequest,
       pendingInternalOpportunityCallRequests,
     }),
@@ -2204,6 +2248,8 @@ export const CareerFlowProvider = ({
       forceCompletePending,
       handleCareerLogout,
       handleRequestMoreOpenPositions,
+      handleRunMoreOpportunitiesTest,
+      moreOpportunitiesTestPending,
       handleRunCurrentDataJobPostingRecommendationTest,
       handleRunOnboardingCompletionTest,
       handleRunOpportunityDiscoveryTest,

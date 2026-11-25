@@ -86,6 +86,11 @@ const LLM_LOG_TOOL_NAMES = [
   "update_setting",
   "update_talent_profile",
   "record_internal_fit_reevaluation_information",
+  // Harper runtime names for the same work (harper/tools/aliases.ts).
+  "read",
+  "upsert_opportunities",
+  "update_settings",
+  "update_profile",
 ] as const;
 
 const LLM_LOG_SOURCES: readonly string[] = [

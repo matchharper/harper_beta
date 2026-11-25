@@ -218,11 +218,15 @@ const CareerCallScreen = () => {
           "포지션 상세 조회 중..."
         );
       case "read_talent_context":
+      case "read":
+      case "search":
         return t(
           "career.call.tool_status.read_context",
           "사용자 정보 조회 중..."
         );
       case "write_talent_context":
+      case "write":
+      case "edit":
         return t(
           "career.call.tool_status.write_context",
           "사용자 정보 업데이트 중..."

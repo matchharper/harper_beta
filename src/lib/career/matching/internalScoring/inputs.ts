@@ -68,12 +68,36 @@ export function carriesCompanyMemory(input: FrozenInput) {
     (value) => Array.isArray(value) && value.length > 0
   );
 }
-/** career_requested._profile + frozen full Brief + existing Behavior snapshot.
- * Deliberate difference: the user chose stored Behavior, without ensure/refresh. */
+/** The person as Harper's workspace has them for one company's role: USER.md, the
+ * active GOAL.md and their records about that company (research README 6.7). Null
+ * while the workspace cannot be read; the inputs then keep the stored Behavior Context. */
+export type WorkspaceUserContext = (talentId: string, companyWorkspaceId: string) => Promise<{ text: string; version: string } | null>;
+export const readWorkspaceUserContext: WorkspaceUserContext = async (talentId, companyWorkspaceId) => {
+  try {
+    const [{ renderEvaluationUserContext }, { getTalentSupabaseAdmin }] = await Promise.all([
+      import("@/lib/career/workspace"), import("@/lib/talentOnboarding/admin"),
+    ]);
+    const workspace = await renderEvaluationUserContext({
+      admin: getTalentSupabaseAdmin(), userId: talentId, companyWorkspaceIds: [companyWorkspaceId],
+    });
+    return workspace.text.trim() ? workspace : null;
+  } catch (error) {
+    console.warn("[internal-scoring] workspace user context unavailable", {
+      talentId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+};
+
+/** career_requested._profile + frozen full Brief + the person's workspace context.
+ * The stored Behavior Context is the fallback and is not required: a role can be
+ * evaluated from the original profile and Brief alone. */
 export async function loadInputs(
   query: Query,
   talentId: string,
-  payload: Row
+  payload: Row,
+  userContext: WorkspaceUserContext = readWorkspaceUserContext
 ): Promise<{ sources: FrozenInput[]; unavailableRoleIds: string[]; failures: Array<{ roleId: string; error: string }> }> {
   const direct = typeof payload.requestedOpportunityId === "string";
   if (direct) {
@@ -85,11 +109,6 @@ export async function loadInputs(
     `SELECT context_text,context_version FROM public.talent_behavior_contexts WHERE talent_id=$1::uuid`,
     [talentId]
   );
-  // A newly registered user can choose a role before any derived Behavior
-  // Context exists. Evaluate that explicit request from the available original
-  // profile/Brief; do not invent a summary or block private discovery on it.
-  if (!direct && (!behavior?.context_text || !behavior.context_version))
-    throw new Error("Current Behavior Context unavailable");
   const [selected] = await query(
     `SELECT public.read_talent_profile_v1($1::uuid,$2::uuid,$3::bigint) AS profile`,
     [talentId, payload.profileId, payload.profileRevision]
@@ -125,6 +144,7 @@ export async function loadInputs(
   const user = profile.snapshot.talentUser ?? {};
   const sources: FrozenInput[] = [];
   const failures: Array<{ roleId: string; error: string }> = [];
+  const workspaces = new Map<string, Awaited<ReturnType<WorkspaceUserContext>>>();
   for (const row of roles) {
     let context: FrozenInput["context"];
     try {
@@ -133,6 +153,9 @@ export async function loadInputs(
       failures.push({ roleId: row.role_id, error: error instanceof Error ? error.message : String(error) });
       continue;
     }
+    if (!workspaces.has(row.company_workspace_id))
+      workspaces.set(row.company_workspace_id, await userContext(talentId, row.company_workspace_id));
+    const workspace = workspaces.get(row.company_workspace_id);
     sources.push({
       context,
       source: {
@@ -148,8 +171,13 @@ export async function loadInputs(
           extra: profile.snapshot.talentExtras ?? [],
         },
         searchBrief,
-        behaviorContext: behavior?.context_text ?? null,
-        behaviorContextVersion: behavior?.context_version == null ? null : Number(behavior.context_version),
+        // Rendered by evidence.ts (and the Worker's evaluation_text) under its own heading.
+        ...(workspace
+          ? { workspaceContext: workspace.text, workspaceContextVersion: workspace.version }
+          : {
+              behaviorContext: behavior?.context_text ?? null,
+              behaviorContextVersion: behavior?.context_version == null ? null : Number(behavior.context_version),
+            }),
         inputContractVersion: INPUT_CONTRACT,
         role: context.role,
         companyMemory: context.companyMemory,

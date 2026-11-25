@@ -113,5 +113,11 @@ export async function collectCareerProcessing(args: {
     }
     if (candidates.length < capacity) break;
   }
-  return { runIds, scheduleCount: runIds.length };
+  // After the day's batches, the nightly memory review of yesterday (migration 20261125150000, README 6.6).
+  // Its absence (migration not yet applied) leaves the day's processing as it was.
+  const reviews = runIds.length < capacity
+    ? await rpc("enqueue_career_memory_reviews", { p_now: now.toISOString(), p_limit: capacity - runIds.length })
+      .catch((error: unknown) => { console.warn("[career] memory reviews not queued", String(error)); return []; })
+    : [];
+  return { runIds: [...runIds, ...(Array.isArray(reviews) ? reviews : [])], scheduleCount: runIds.length };
 }

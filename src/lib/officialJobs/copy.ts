@@ -43,9 +43,9 @@ export const OFFICIAL_JOBS_COPY = {
       //   "이 역할에서 시작해, Harper와 다음 커리어 기회까지 함께 살펴보세요.",
     },
     initialChatDraft:
-      "Harper 내부 기회인 {role}에 관심 있어요. 연결해주세요.",
+      "{role} 공고를 보고 왔어요. 어떤 자리인지 자세히 알려 주세요.",
     initialChatDraftWithCompany:
-      "Harper 내부 기회인 {role}에 관심 있어요. 연결해주세요.",
+      "{company}의 {role} 공고를 보고 왔어요. 어떤 자리인지 자세히 알려 주세요.",
     similarChatDraft: "{role} 공고를 봤어요. 이런 기회를 찾아주세요.",
     similarChatDraftWithCompany:
       "{company}의 {role} 공고를 봤어요. 이런 기회를 찾아주세요.",
@@ -103,9 +103,9 @@ export const OFFICIAL_JOBS_COPY = {
       //   "Start with this role, then explore what’s next in your career with Harper.",
     },
     initialChatDraft:
-      "I'm interested in the Harper-connected {role} opportunity. Please introduce me.",
+      "I saw the {role} posting. Tell me more about this role.",
     initialChatDraftWithCompany:
-      "I'm interested in the Harper-connected {role} opportunity. Please introduce me.",
+      "I saw the {role} posting at {company}. Tell me more about this role.",
     similarChatDraft:
       "I saw the {role} posting. Please find me opportunities like this.",
     similarChatDraftWithCompany:

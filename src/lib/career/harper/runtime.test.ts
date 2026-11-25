@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { OffloadStore } from "../workspace/offloads";
+import { careerSystemCacheBreakpoints } from "../prompts/promptCaching";
+import { HarperRuntime, isHarperRuntime, renderResumedWork } from "./runtime";
+import { filterHarperTools, orderHarperBlocks, type HarperInput } from "./input";
+import type { HarperBlock } from "./types";
+import type { CareerReplyCheckpoint } from "../capabilities/runtime";
+
+const tool = (name: string) => ({
+  type: "function" as const,
+  function: { name, description: name, parameters: { type: "object", properties: {} } },
+});
+
+const blocks: HarperBlock[] = [
+  { key: "harper", text: "You are Harper.", cacheable: true },
+  { key: "skills_index", text: "## Skills\n- first-conversation — first contact", cacheable: true },
+  { key: "event_channel", text: "Web chat display rules", cacheable: true },
+  { key: "workspace", text: "### USER.md\n[m1] Prefers remote work", cacheable: true },
+  { key: "event", text: "What woke you: a message\nNow: 2026-11-24 21:05 (Asia/Seoul)", cacheable: false, placement: "after_conversation" },
+  { key: "work_bundle", text: "## Skill: opportunity-search", cacheable: false, placement: "after_conversation" },
+];
+
+function harperInput(overrides: Partial<HarperInput> = {}): HarperInput {
+  const offloads = new OffloadStore("message:1");
+  return {
+    blocks,
+    tools: ["read", "write", "edit", "search", "message", "web_search"].map(tool),
+    toolNames: ["read", "write", "edit", "search", "message", "web_search"],
+    workspace: { ledger: () => ({ "USER.md": "r3" }) } as unknown as HarperInput["workspace"],
+    offloads,
+    skills: ["opportunity-search"],
+    metrics: { systemChars: 0, toolChars: 0, coreTokens: 0 },
+    ...overrides,
+  };
+}
+
+const promptArgs = (extra: Record<string, unknown> = {}) => () => ({
+  channel: "chat" as const, isOnboardingDone: true, profile: null,
+  structuredProfileText: "", talentContextSection: "", currentPreferences: { preferredLocale: "ko" },
+  ...extra,
+});
+
+function make(options: Partial<ConstructorParameters<typeof HarperRuntime>[0]> = {}) {
+  const harper = options.harper ?? harperInput();
+  return new HarperRuntime({ mode: "progressive", eligibleTools: harper.tools, promptArgs: promptArgs(), harper, ...options });
+}
+
+test("the runtime switch defaults to Harper and `legacy` reverts", () => {
+  assert.equal(isHarperRuntime({}), true);
+  assert.equal(isHarperRuntime({ CAREER_AGENT_RUNTIME: "harper" }), true);
+  assert.equal(isHarperRuntime({ CAREER_AGENT_RUNTIME: " Legacy " }), false);
+});
+
+test("every step offers the same tools and blocks; nothing is loaded or selected", () => {
+  const runtime = make();
+  const first = runtime.resolveStep(false);
+  assert.deepEqual(first.tools.map(t => t.function.name), ["read", "write", "edit", "search", "message", "web_search"]);
+  assert.deepEqual(first.systemBlocks.map(b => b.key), blocks.map(b => b.key));
+  assert.equal(runtime.isInternalTool("load_career_capabilities"), false);
+  assert.equal(runtime.claimCall("load_career_capabilities", first), "tool_not_offered");
+  assert.equal(runtime.claimCall("read", first), null);
+  assert.equal(runtime.load().ok, false);
+  const second = runtime.resolveStep(false);
+  assert.deepEqual(second.tools, first.tools);
+  assert.deepEqual(second.systemBlocks, first.systemBlocks);
+  assert.deepEqual(runtime.completedRecord().handbooks, []);
+});
+
+test("scheduled role reads load no handbook in a Harper run", async () => {
+  const runtime = make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) });
+  const step = runtime.resolveStep(false);
+  await runtime.recordResult("get_role_context", { ok: true, roles: [{ role: { sourceType: "external" } }] }, step);
+  assert.deepEqual(runtime.handbooks.snapshot(), []);
+  assert.equal(runtime.resolveStep(false).systemBlocks.some(b => b.key.startsWith("handbook:")), false);
+});
+
+test("the checkpoint carries the read ledger and offloaded results", async () => {
+  const harper = harperInput();
+  harper.offloads.maybeOffload({ tool: "web_search", callId: "call_1", text: "x".repeat(31_000) });
+  let saved: CareerReplyCheckpoint | undefined;
+  const runtime = make({
+    harper,
+    inputInbox: {
+      append: async () => false,
+      messageIds: () => [1],
+      save: async checkpoint => { saved = checkpoint; },
+    },
+  });
+  const step = runtime.resolveStep(false);
+  await runtime.beforeCompletion(step, { transport: "anthropic", messages: [{ role: "user", content: "hi" }] });
+  assert.equal(saved?.harper?.contract, "harper_v1");
+  assert.deepEqual(saved?.harper?.readLedger, { "USER.md": "r3" });
+  assert.equal(saved?.harper?.offloads[0]?.path, "tool-results/call_1.txt");
+  assert.deepEqual(saved?.capabilityIds, []);
+});
+
+test("a resumed reply gets the dependencies it waited on as facts", () => {
+  const runtime = make({
+    resume: {
+      version: 1, checkpointId: "c", replyId: "r", transport: "anthropic", messages: [],
+      systemBlocks: [], tools: [], capabilityIds: [], handbooks: [],
+      record: { version: 2, status: "in_progress", mode: "progressive", activated: [], used: [] },
+      waitFor: [{ kind: "browser_run", id: "op_1" }],
+    },
+  });
+  const resumed = runtime.resolveStep(false).systemBlocks.find(b => b.key === "resumed_work");
+  assert.ok(resumed?.text.includes("browser_run: op_1"));
+  assert.ok(!/read|continue|use the/i.test(renderResumedWork([{ kind: "email_delivery", id: "e" }], false).split("\n")[0].replace("receipts in the transcript are from before", "")));
+});
+
+test("a scheduled run ends after its email to the person was sent, in either tool shape", () => {
+  const runtime = make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) });
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "email", body: "x" }, { status: "sent" }), true);
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "chat", body: "x" }, { status: "sent" }), false);
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "email", body: "x" }, { status: "draft" }), false);
+  assert.equal(runtime.shouldFinishAfterTool("deliver_career_email", { action: "deliver" }, { status: "sent" }), true);
+  assert.equal(make().shouldFinishAfterTool("message", { to: "user", channel: "email" }, { status: "sent" }), false);
+});
+
+test("blocks keep the cache order and breakpoints fall after the channel rules and the workspace", () => {
+  const shuffled = [blocks[4], blocks[3], blocks[0], blocks[5], blocks[2], blocks[1]];
+  const ordered = orderHarperBlocks(shuffled);
+  assert.deepEqual(ordered.map(b => b.key), ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle"]);
+  assert.deepEqual([...careerSystemCacheBreakpoints(ordered)].sort(), [2, 3]);
+});
+
+test("a channel allow list admits a Harper tool by its own name or when every name it replaced is allowed", () => {
+  const tools = ["read", "message", "browser", "send_as_user", "contact_company"].map(tool);
+  const legacy: Record<string, string[]> = {
+    read: ["read_document"], message: ["contact_user"], browser: ["use_browser"],
+    send_as_user: ["write_email", "write_calendar"], contact_company: ["contact_company", "assign_to_role"],
+  };
+  const filtered = filterHarperTools(tools, {
+    allowedToolNames: ["read_document", "contact_user", "write_email", "assign_to_role"],
+    legacyNames: name => legacy[name] ?? [],
+  });
+  // send_as_user also writes calendars and contact_company also contacts companies: neither is fully allowed.
+  assert.deepEqual(filtered.map(t => t.function.name), ["read", "message"]);
+  assert.deepEqual(filterHarperTools(tools, { allowedToolNames: ["send_as_user"] }).map(t => t.function.name), ["send_as_user"]);
+  assert.deepEqual(filterHarperTools(tools, { allowedToolNames: [] }), []);
+  assert.deepEqual(filterHarperTools(tools, { excludeToolNames: ["browser"] }).map(t => t.function.name), ["read", "message", "send_as_user", "contact_company"]);
+});

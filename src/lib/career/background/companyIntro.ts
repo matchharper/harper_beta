@@ -31,8 +31,14 @@ export function formatCompanyIntroContext({ intro, role, history }: CompanyIntro
 
 /** Load current candidate-safe facts, never company Hiring Brief or selection notes. */
 export async function readCompanyIntroContext(admin: TalentAdminClient, run: CareerBackgroundRun) {
+  const facts = await readCompanyIntroFacts(admin, run);
+  return facts ? formatCompanyIntroContext(facts) : "";
+}
+
+/** The same facts as data, for the company_intro event (events/builders.ts `buildBackgroundRunEvent`). */
+export async function readCompanyIntroFacts(admin: TalentAdminClient, run: CareerBackgroundRun): Promise<CompanyIntroContext | null> {
   const id = run.trigger_payload.companyIntroCandidateId;
-  if (!id) return "";
+  if (!id) return null;
   const { data: intro, error } = await (admin.from as any)("company_intro_candidates")
     .select("id,role_id,recommendation_id,requested_at,company_appeal,candidate_sent_at")
     .eq("id", id).eq("talent_id", run.talent_id).eq("delivery_run_id", run.id).single();
@@ -46,5 +52,5 @@ export async function readCompanyIntroContext(admin: TalentAdminClient, run: Car
   ]);
   if (role.error || history.error) throw role.error ?? history.error;
   if (!role.data) throw new Error("Company introduction Role unavailable");
-  return formatCompanyIntroContext({ intro, role: role.data, history: history.data ?? [] });
+  return { intro, role: role.data, history: history.data ?? [] };
 }

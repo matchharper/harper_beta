@@ -997,7 +997,7 @@ export const en = {
     "career.common.career_flow_provider.19x0zaz": "Could not update company follow status.",
     "career.common.career_flow_provider.1tnnmyb": "Failed to end career interview.",
     "career.common.career_flow_provider.1z048f4": "Failed to create a company follow-up message.",
-    "career.common.career_flow_provider.request_more_open_positions": "Recommend more open positions",
+    "career.common.career_flow_provider.request_more_open_positions": "Find more opportunities",
     "career.common.career_flow_provider.resume_interview_error": "Could not continue the career interview.",
     "career.common.career_history_panel.00rerkr": "Looking for a great opportunity.",
     "career.common.career_history_panel.01m9cc2": "More items to load.",

@@ -320,7 +320,8 @@ export async function maybeSummarizeTalentConversation(args: {
   };
 }
 
-function isVisibleSummaryRecentMessage(message: TalentMessageRow) {
+/** Messages that belong in the model's view of the conversation; also the day files of records/conversation/. */
+export function isVisibleSummaryRecentMessage(message: TalentMessageRow) {
   if(["career_turn_activity","simulation_session","simulation_action","application_start_offer"].includes(message.message_type??""))return false;
   if (
     message.message_type ===

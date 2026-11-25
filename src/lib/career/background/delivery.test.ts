@@ -20,6 +20,8 @@ function fixture(
     talent?: Record<string, unknown>;
     contactScope?: string;
     meetingVersion?: number;
+    /** The run is Harper's periodic run (the account reservation is its source). */
+    periodic?: boolean;
   } = {}
 ) {
   const calls: string[] = [];
@@ -38,7 +40,7 @@ function fixture(
       ...(options.meetingVersion !== undefined ? { meetingScheduleVersions: { appointment: 1 } } : {}),
       ...(options.sent ? { resendEmailId: "provider-receipt" } : {}),
       emailPayload: {
-        to: "test@example.invalid",
+        to: "candidate@example.com",
         subject: "Frozen subject",
         text: "Frozen body",
         html: "Frozen body",
@@ -61,7 +63,9 @@ function fixture(
               revision: 1,
             },
           ]
-        : [],
+        : options.periodic
+          ? [{ sourceKind: "schedule", sourceId: "check-in", revision: 1, scheduleKey: "career_check_in" }]
+          : [],
     },
   };
   const admin: any = {
@@ -121,10 +125,10 @@ function fixture(
         const rows: Record<string, unknown> = {
           opportunity_discovery_run: run,
           talent_setting: options.setting ?? {},
-          talent_users: { email: "test@example.invalid", deleted_at: null, ...options.talent },
+          talent_users: { email: "candidate@example.com", deleted_at: null, ...options.talent },
           talent_external_operations: [],
           talent_agent_runtime: null,
-          talent_agent_schedules: null,
+          talent_agent_schedules: options.periodic ? { id: "check-in", talent_id: "owner", directive_revision: 1, schedule_key: "career_check_in" } : null,
           talent_opportunity_delivery: receipt,
           meeting_schedules: options.meetingVersion === undefined ? [] : [{ id: 'appointment', version: options.meetingVersion, title: 'Interview', status: 'cancelled', timezone: 'Asia/Seoul', scheduling_source: 'external', source_refs: {} }],
           talent_messages:
@@ -332,7 +336,7 @@ test('recipient deletion or changes stop delivery while stopped external scope d
   const sent = provider(t, async () => new Response('{"id":"delegated-receipt"}', { status: 200 }));
   for (const option of [
     { talent: { deleted_at: '2026-10-30T00:00:00Z' } },
-    { talent: { email: 'changed@example.invalid' } },
+    { talent: { email: 'changed@example.com' } },
     { contactScope: 'external_recommendations', setting: { status: 'stopped' } },
     { contactScope: 'matching', setting: { profile_visibility: 'dont_share' } },
     { contactScope: 'career_check_in', setting: { profile_visibility: 'dont_share', status: 'stopped' } },
@@ -342,6 +346,17 @@ test('recipient deletion or changes stop delivery while stopped external scope d
   const explicit = fixture({ contactScope: 'delegated_work', setting: { status: 'stopped', profile_visibility: 'dont_share' } });
   assert.equal((await deliverCareerEmailReceipt(explicit.admin, 'delivery')).status, 'sent');
   assert.equal(sent.mock.callCount(), 1);
+});
+
+test("Harper's periodic run stops only for stopped contact, under the old and the new scope", async (t) => {
+  const sent = provider(t, async () => new Response('{"id":"periodic-receipt"}', { status: 200 }));
+  const settingsOff = { get_external_recommendation: false, get_internal_recommendation: false, profile_visibility: 'dont_share' };
+  for (const contactScope of ['career_periodic', 'external_recommendations', 'career_check_in'])
+    assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope, periodic: true, setting: settingsOff }).admin, 'delivery')).status, 'sent', contactScope);
+  assert.equal(sent.mock.callCount(), 3);
+  for (const contactScope of ['career_periodic', 'external_recommendations'])
+    assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope, periodic: true, setting: { status: 'stopped' } }).admin, 'delivery')).status, 'cancelled', contactScope);
+  assert.equal(sent.mock.callCount(), 3);
 });
 
 

@@ -16,15 +16,19 @@ function safeSerialize(value: unknown, maxLength = 3000) {
     : serialized;
 }
 
-function sanitizeTalentToolResultForLog(name: string, result: unknown) {
+// update_profile is update_talent_profile's Harper name (src/lib/career/harper/tools).
+const REDACTED_INPUT_TOOLS = ["generate_resume", "upsert_document", "update_talent_profile", "update_profile", "ready_for_role"];
+
+/** Harper's read and search show documents and mail through paths, which stay out of logs as read_document and Gmail did. */
+function privateWorkspacePath(name: string, input: unknown) {
+  const path = input && typeof input === "object" ? (input as Record<string, unknown>).path : undefined;
+  return (name === "read" || name === "search") && typeof path === "string" && /^\/?(documents|mail)(\/|$)/.test(path);
+}
+
+function sanitizeTalentToolResultForLog(name: string, result: unknown, input?: unknown) {
   if (
-    [
-      "generate_resume",
-      "upsert_document",
-      "update_talent_profile",
-      "read_document",
-      "ready_for_role",
-    ].includes(name)
+    [...REDACTED_INPUT_TOOLS, "read_document"].includes(name) ||
+    privateWorkspacePath(name, input)
   )
     return { redacted: true };
   if (name !== "search_connected_gmail") return result;
@@ -62,12 +66,7 @@ export function logTalentToolCall(args: {
       typeof args.loop === "number" ? `loop: ${args.loop}` : null,
       "input:",
       safeSerialize(
-        [
-          "generate_resume",
-          "upsert_document",
-          "update_talent_profile",
-          "ready_for_role",
-        ].includes(args.name)
+        REDACTED_INPUT_TOOLS.includes(args.name)
           ? { redacted: true }
           : args.input ?? {}
       ),
@@ -84,6 +83,8 @@ export function logTalentToolResult(args: {
   durationMs: number;
   name: string;
   result?: unknown;
+  /** The call's input, when the result's privacy depends on what was read. */
+  input?: unknown;
   diagnostics?: readonly unknown[];
   source: string;
 }) {
@@ -102,7 +103,7 @@ export function logTalentToolResult(args: {
       ),
       "result:",
       serializeToolResultForModel(
-        sanitizeTalentToolResultForLog(args.name, args.result ?? {}),
+        sanitizeTalentToolResultForLog(args.name, args.result ?? {}, args.input),
         (value) => safeSerialize(value, 1500)
       ),
       "============================================================",

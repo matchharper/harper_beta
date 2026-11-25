@@ -47,6 +47,8 @@ export function applyCareerTurnPlanChanges(current: CareerTurnPlanItem[], raw: u
       continue;
     }
     const index = items.findIndex(item => item.id === change.id);
+    // A new item named by the model keeps that name, so later changes can use it.
+    if (index < 0 && text && !change.delete) { items.push({ id: change.id, text, status: change.status ?? "pending" }); continue; }
     if (index < 0) { problems.push(`Item ${change.id} does not exist; that change was not applied.`); continue; }
     if (change.delete) { items = items.filter(item => item.id !== change.id); continue; }
     items[index] = { ...items[index], ...(text ? { text } : {}), ...(change.status ? { status: change.status } : {}) };

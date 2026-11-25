@@ -4,6 +4,7 @@ import { throwIfToolControlError } from "@/lib/llm/toolError";
 import { runToolCall, unwrapToolCall, prepareToolDelivery, observeToolCall } from "@/lib/llm/toolExecution";
 import { toolErrorResult, serializeToolResultForModel } from "@/lib/llm/toolError";
 import type { CareerCapabilityRuntime } from "@/lib/career/capabilities/runtime";
+import type { OffloadStore } from "@/lib/career/workspace/offloads";
 import {
   createChatCompletionStreamWithFallback,
   createChatCompletionWithFallback,
@@ -504,6 +505,8 @@ export async function runTalentAssistantToolLoop(args: {
   maxToolLoops?: number;
   maxTotalToolCalls?: number;
   modelConfig?: TalentAssistantModelConfig;
+  /** Harper runs: large non-read results are saved here and previewed (README "읽기와 맥락 계약" 6). */
+  offloads?: OffloadStore;
   messages: TalentChatMessage[];
   /** Commit visible prose before executing this completion's tool batch. */
   onAssistantMessage?: (text: string) => void | Promise<void>;
@@ -573,6 +576,8 @@ export async function runTalentAssistantToolLoop(args: {
   }
 
   const workingMessages = (args.toolRuntime?.resumedMessages("chat") as TalentChatMessage[] | undefined) ?? [...messages];
+  const deliver = (tool: string, callId: string, text: string) =>
+    args.offloads ? args.offloads.maybeOffload({ tool, callId, text }) : text;
   let totalToolCalls = 0;
   let pendingToolResultAttribution: string[] = [];
   // Last message of the previous completion; its cache entry ends there.
@@ -767,7 +772,7 @@ export async function runTalentAssistantToolLoop(args: {
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
-          content: prepareToolDelivery(toolCapture, formatToolResultText),
+          content: deliver(toolName, toolCallId, prepareToolDelivery(toolCapture, formatToolResultText)),
         });
         if (stopAfterToolNameSet.has(toolName) || args.toolRuntime?.shouldFinishAfterTool(toolName, parsedArguments, result) || (result !== null && typeof result === "object" && "awaitingUserInput" in result && result.awaitingUserInput === true)) {
           for (const pending of executableToolCalls.slice(executableToolCalls.indexOf(toolCall) + 1)) {
@@ -796,7 +801,7 @@ export async function runTalentAssistantToolLoop(args: {
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
-          content: failureOutput,
+          content: deliver(toolName, toolCallId, failureOutput),
         });
       }
     }

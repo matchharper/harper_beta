@@ -788,7 +788,9 @@ test("legacy internal matching receipts never become model-visible scoring conte
     ],
     evaluationCursor: id(9),
   });
-  assert.match(output, /read_recommended_opportunities/);
+  assert.match(output, /Harper-connected/);
+  // A fact, not a read to make next.
+  assert.doesNotMatch(output, /read_recommended_opportunities|get_role_context|\bread\b/i);
   assert.doesNotMatch(output, new RegExp(`${id(7)}|${id(9)}|assessment|mutualFit|evaluation|partial`, "i"));
 });
 

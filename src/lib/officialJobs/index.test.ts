@@ -65,15 +65,16 @@ test("Talk to Harper carries the exact linked role through login", () => {
   );
 });
 
-test("official job drafts ask for an introduction to the selected role", () => {
+test("official job drafts ask about the selected role without asking for an introduction yet", () => {
   const draft = buildOfficialJobsInitialChatDraft(
     JOB.roleTitle,
     JOB.companyName,
     "ko"
   );
+  // The introduction is the person's decision after Harper explains the role, not a prefilled request.
   assert.equal(
     draft,
-    "Harper 내부 기회인 Forward Deployed Engineer에 관심 있어요. 연결해주세요."
+    `${JOB.companyName}의 Forward Deployed Engineer 공고를 보고 왔어요. 어떤 자리인지 자세히 알려 주세요.`
   );
   assert.equal(
     draft.includes(
@@ -91,14 +92,14 @@ test("official job drafts ask for an introduction to the selected role", () => {
       JOB.companyName,
       "en"
     ),
-    "I'm interested in the Harper-connected Forward Deployed Engineer opportunity. Please introduce me."
+    `I saw the Forward Deployed Engineer posting at ${JOB.companyName}. Tell me more about this role.`
   );
 });
 
 test("legacy official job links retain the role-only chat draft", () => {
   assert.equal(
     buildOfficialJobsInitialChatDraft("Forward Deployed Engineer", null, "ko"),
-    "Harper 내부 기회인 Forward Deployed Engineer에 관심 있어요. 연결해주세요."
+    "Forward Deployed Engineer 공고를 보고 왔어요. 어떤 자리인지 자세히 알려 주세요."
   );
 });
 

@@ -1,0 +1,242 @@
+/**
+ * Assembles one Harper call (docs/harper-redesign/implementation-plan-ko.md B5).
+ *
+ * Order: harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle
+ * (‖ = cache breakpoint, promptCaching.ts). The first prefix is the same for everyone on a
+ * channel; the second holds this person's files and changes only when a file does. The blocks and the tool list stay fixed
+ * for the whole reply; writes reach the model as tool results and the next reply
+ * reads the files again.
+ */
+import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
+import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
+import { buildHarperPrompt } from "@/lib/career/prompts/mainPrompts";
+import { EARLY_USER_MESSAGE_COUNT } from "@/lib/career/prompts/conversationPlan";
+import { getCareerPromptLanguageName, normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
+import { renderChannelRules, renderReplyCheck, renderEvent } from "@/lib/career/events";
+import { renderSkillBodies, renderSkillsIndex, skillsForEvent, type SkillName } from "@/lib/career/skills";
+import {
+  OffloadStore,
+  WorkspaceSession,
+  readWorkspaceCore,
+  renderWorkspaceCore,
+  type WorkspaceScope,
+} from "@/lib/career/workspace";
+import { PLAN_RULES, foldHarperPlan, offersHarperPlan, resolveHarperTools, TOOL_NAME_ALIASES } from "./tools/registry";
+import type {
+  HarperBlock,
+  HarperChannel,
+  HarperCheckpointState,
+  HarperEvent,
+  HarperRunKind,
+  HarperWorkTarget,
+} from "./types";
+
+export type PrepareHarperInputArgs = {
+  admin: TalentAdminClient;
+  userId: string;
+  conversationId: string;
+  channel: HarperChannel;
+  runKind: HarperRunKind;
+  event: HarperEvent;
+  locale: string | null;
+  timeZone: string;
+  requestTime: Date;
+  version?: CareerConversationVersion;
+  onboardingActive: boolean;
+  userChatTurnCount: number;
+  /** False while the person has not finished the signup form. */
+  signupFinished?: boolean;
+  delegated?: boolean;
+  /** The reply this input belongs to; offloaded results are named under it. */
+  replyId?: string;
+  /** State a resumed reply carried on its checkpoint. */
+  resume?: HarperCheckpointState;
+  promptExperiment?: CareerPromptExperiment;
+  emailMode?: "reply" | "outbound";
+  voiceMode?: "default" | "focused" | "mock";
+  /** The goal the runtime already knows this work is about (a goal note id or path). */
+  activeGoal?: string;
+  /** Facts the runtime already holds for this kind of work (search notes, candidates, delegated work). */
+  workBundle?: readonly string[];
+  /** Skills the runtime knows this work needs beyond the event table (redesign.json `extras`). */
+  skillExtras?: readonly string[];
+  /** A channel adapter's allow list (old or new tool names). An empty list offers no tools. */
+  allowedToolNames?: readonly string[] | null;
+  /** Tools a channel leaves out for this call. */
+  excludeToolNames?: readonly string[];
+  /** The workspace block's text when a call must not see the person's files (a mock interview sees only the profile). */
+  workspaceText?: string;
+  /** Replaces the workspace's readers and executors (tests and scripts only). */
+  workspaceDeps?: WorkspaceScope["deps"];
+};
+
+export type HarperInput = {
+  blocks: HarperBlock[];
+  tools: TalentChatTool[];
+  toolNames: string[];
+  workspace: WorkspaceSession;
+  offloads: OffloadStore;
+  skills: SkillName[];
+  metrics: { systemChars: number; toolChars: number; coreTokens: number };
+};
+
+const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle", "resumed_work", "reply_check"];
+
+/** harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle (‖ = cache breakpoint). */
+export function orderHarperBlocks(blocks: HarperBlock[]): HarperBlock[] {
+  return [...blocks].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+}
+
+/**
+ * Tools a channel's allow list admits: the new name itself, or every old name the tool replaced.
+ * A tool that also does something the list leaves out (an outward action, say) stays out.
+ */
+export function filterHarperTools(
+  tools: readonly TalentChatTool[],
+  args: { allowedToolNames?: readonly string[] | null; excludeToolNames?: readonly string[]; legacyNames?: (name: string) => readonly string[] },
+) {
+  const exclude = new Set(args.excludeToolNames ?? []);
+  const allowed = Array.isArray(args.allowedToolNames)
+    ? new Set(args.allowedToolNames.map(name => String(name ?? "").trim()).filter(Boolean))
+    : null;
+  return tools.filter(tool => {
+    const name = tool.function.name;
+    if (exclude.has(name)) return false;
+    if (!allowed) return true;
+    if (allowed.has(name)) return true;
+    const legacy = args.legacyNames?.(name) ?? [];
+    return legacy.length > 0 && legacy.every(old => allowed.has(old));
+  });
+}
+
+/** The first contact, the early conversation, or a stated kind of work brings skill bodies up front. */
+export function harperSkillsForInput(args: Pick<PrepareHarperInputArgs, "event" | "channel" | "runKind" | "onboardingActive" | "userChatTurnCount" | "skillExtras" | "signupFinished">): SkillName[] {
+  const firstContact = args.event.kind === "first_contact" ||
+    (args.channel !== "voice" && !args.onboardingActive && args.userChatTurnCount === 0 && args.event.kind !== "delegated_task");
+  const earlyConversation = args.channel === "web_chat" && args.runKind === "chat" &&
+    args.userChatTurnCount <= EARLY_USER_MESSAGE_COUNT;
+  return skillsForEvent(args.event, {
+    firstContact, earlyConversation, extras: args.skillExtras,
+    signupUnfinished: args.signupFinished === false,
+  });
+}
+
+async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, activeGoal?: string) {
+  try {
+    const core = await readWorkspaceCore(scope, activeGoal ? { activeGoal } : {});
+    // Files the input shows whole count as read to the end, so a whole-file write can name their revision.
+    workspace.noteCoreRead(core);
+    return { text: renderWorkspaceCore(core), tokens: core.files.reduce((sum, file) => sum + file.tokens, 0) };
+  } catch (error) {
+    console.warn("[harper-input] workspace core unavailable", {
+      userId: scope.userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { text: "The workspace files could not be read for this reply; what they hold is unknown here.", tokens: 0 };
+  }
+}
+
+export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<HarperInput> {
+  const locale = normalizeCareerPromptLocale(args.locale);
+  const offloads = new OffloadStore(args.replyId ?? crypto.randomUUID(), args.resume?.offloads ?? []);
+  const scope: WorkspaceScope = {
+    admin: args.admin,
+    userId: args.userId,
+    conversationId: args.conversationId,
+    locale,
+    timeZone: args.timeZone,
+    runKind: args.runKind,
+    provenance: { externalRead: false, sourceRefs: [] },
+    ...(args.workspaceDeps ? { deps: args.workspaceDeps } : {}),
+  };
+  const workspace = new WorkspaceSession(scope, { offloads, ledger: args.resume?.readLedger });
+  const skills = harperSkillsForInput(args);
+  const core = args.workspaceText !== undefined
+    ? { text: args.workspaceText, tokens: 0 }
+    : await renderCore(scope, workspace, args.activeGoal);
+  const bundle = await buildWorkBundle({ scope, targets: args.event.targets ?? [], skills, sections: args.workBundle });
+  const candidates: HarperBlock[] = [
+    {
+      key: "harper",
+      text: buildHarperPrompt({
+        outputLanguage: getCareerPromptLanguageName(locale),
+        promptExperiment: args.promptExperiment,
+        conversationVersion: args.version,
+      }),
+      cacheable: true,
+    },
+    { key: "skills_index", text: renderSkillsIndex(), cacheable: true },
+    { key: "workspace", text: core.text, cacheable: true },
+    {
+      key: "event_channel",
+      text: renderChannelRules(args.channel, {
+        locale,
+        version: args.version ?? "professional",
+        onboardingActive: args.onboardingActive,
+        emailMode: args.emailMode,
+        voiceMode: args.voiceMode,
+        signupFinished: args.signupFinished,
+      }),
+      cacheable: true,
+    },
+    // These change on every reply. Transports with explicit cache breakpoints send them
+    // after the conversation so the history before them stays reusable.
+    { key: "event", text: renderEvent(args.event, args.requestTime, args.timeZone), cacheable: false, placement: "after_conversation" },
+    { key: "work_bundle", text: bundle, cacheable: false, placement: "after_conversation" },
+    { key: "reply_check", text: renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
+  ];
+  const ordered = orderHarperBlocks(candidates.filter(block => block.text.trim()));
+  const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });
+  const tools = foldHarperPlan(filterHarperTools(resolved.tools, {
+    allowedToolNames: args.allowedToolNames,
+    excludeToolNames: args.excludeToolNames,
+    legacyNames: harperLegacyNames,
+  }));
+  // The checklist's fields are told once, beside the chat display rules, where its tools carry `_plan`.
+  const blocks = offersHarperPlan(tools)
+    ? ordered.map(block => block.key === "event_channel" ? { ...block, text: `${block.text}\n\n${PLAN_RULES}` } : block)
+    : ordered;
+  return {
+    blocks,
+    tools,
+    toolNames: tools.map(tool => tool.function.name),
+    workspace,
+    offloads,
+    skills,
+    metrics: {
+      systemChars: blocks.reduce((sum, block) => sum + block.text.length, 0),
+      toolChars: JSON.stringify(tools).length,
+      coreTokens: core.tokens,
+    },
+  };
+}
+
+/** Old names a Harper tool replaced (TOOL_NAME_ALIASES maps old → new). */
+export function harperLegacyNames(name: string): readonly string[] {
+  return Object.entries(TOOL_NAME_ALIASES).filter(([, next]) => next === name).map(([old]) => old);
+}
+
+/** Skill bodies the work needs, then the facts the runtime already holds for it: the roles the event names
+ * (with their employers' cards) when no caller already brought them, and the caller's sections. */
+export async function buildWorkBundle(args: {
+  scope: WorkspaceScope;
+  targets: HarperWorkTarget[];
+  skills: SkillName[];
+  sections?: readonly string[];
+}): Promise<string> {
+  const sections = (args.sections ?? []).map(section => section.trim()).filter(Boolean);
+  const skills = args.skills.length ? renderSkillBodies(args.skills) : "";
+  const roleFacts = await targetRoleFacts(args.scope, args.targets, sections).catch(() => "");
+  return [skills, roleFacts, ...sections].filter(Boolean).join("\n\n");
+}
+
+async function targetRoleFacts(scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[]) {
+  if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
+  const { readRoleContextBundle, targetRoleIds } = await import("./roleBundle");
+  const ids = (await targetRoleIds(scope.admin, scope.userId, targets))
+    // A caller that already put a role's context in (a daily run's sources) isn't repeated.
+    .filter(id => !sections.some(section => section.includes(`roleId: ${id}`)));
+  return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids) : "";
+}

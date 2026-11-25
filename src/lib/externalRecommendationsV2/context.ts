@@ -32,12 +32,29 @@ export async function loadExternalSearchAccess(
   };
 }
 
+/** The person as Harper's workspace has them (USER.md and the active GOAL.md), the user
+ * context of the kept external evaluator (research README 6.7). Null while the workspace
+ * cannot be read; the stored Behavior Context then stays the evaluator's context. */
+async function readWorkspaceUserContext(admin: TalentAdminClient, userId: string) {
+  try {
+    const { renderEvaluationUserContext } = await import("../career/workspace");
+    const workspace = await renderEvaluationUserContext({ admin, userId });
+    return workspace.text.trim() ? workspace : null;
+  } catch (error) {
+    console.warn("[external-v2] workspace user context unavailable", {
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 export async function loadExternalContext(
   admin: TalentAdminClient,
   userId: string,
   behaviorSnapshot?: { text: string; version: number }
 ) {
-  const [profile, brief, behavior, setting, user] = await Promise.all([
+  const [profile, brief, behavior, setting, user, workspace] = await Promise.all([
     fetchTalentStructuredProfile({ admin, userId }),
     fetchAllTalentContexts({ admin, userId, collection: "brief" }),
     admin
@@ -55,6 +72,8 @@ export async function loadExternalContext(
       .select("user_id,deleted_at")
       .eq("user_id", userId)
       .maybeSingle(),
+    // A Behavior snapshot a caller froze for its run (the legacy Worker search) stays that run's context.
+    behaviorSnapshot ? Promise.resolve(null) : readWorkspaceUserContext(admin, userId),
   ]);
   for (const r of [behavior, setting, user])
     if (r.error) throw new Error(r.error.message);
@@ -121,9 +140,13 @@ export async function loadExternalContext(
       label,
       content,
     })),
-    behavior_context: behaviorSnapshot?.text ?? b?.context_text ?? null,
-    behavior_version: behaviorSnapshot?.version ?? b?.context_version ?? 0,
-    behavior_source_watermark: b?.last_consumed_change_id ?? 0,
+    ...(workspace
+      ? { workspace_context: workspace.text }
+      : {
+          behavior_context: behaviorSnapshot?.text ?? b?.context_text ?? null,
+          behavior_version: behaviorSnapshot?.version ?? b?.context_version ?? 0,
+          behavior_source_watermark: b?.last_consumed_change_id ?? 0,
+        }),
     matching_preferences: {
       engagement_types: s?.engagement_types,
       blocked_companies: s?.blocked_companies,

@@ -31,6 +31,10 @@ import type { ExternalOperation } from "./externalOperations/store";
 import { readSelectedOpportunityContext } from "./selectedOpportunityContext.server";
 import { readInternalProposalContext } from "./internalSelections";
 import { readCareerResourceValue } from "./promptReadCache.server";
+import { prepareHarperInput, type PrepareHarperInputArgs } from "./harper/input";
+
+/** What the caller knows about a Harper reply; the claim adds resume state and the work bundle. */
+export type HarperTurnRequest = Omit<PrepareHarperInputArgs, "admin" | "userId" | "conversationId" | "replyId" | "resume">;
 
 export type PrepareCareerAgentTurnArgs = Omit<
   Parameters<typeof createCareerCapabilityTurn>[0],
@@ -53,6 +57,8 @@ export type PrepareCareerAgentTurnArgs = Omit<
   sourceMessageCursor?: number;
   /** Called after the exact provider transcript has been durably saved. */
   onCheckpoint?: (checkpoint: CareerReplyCheckpoint) => Promise<void>;
+  /** Run this reply on the Harper runtime. A reply saved by the previous runtime resumes on it. */
+  harperTurn?: HarperTurnRequest;
 };
 
 export async function readCareerContinuationUserContext(args: Pick<PrepareCareerAgentTurnArgs, "admin" | "userId" | "conversationId" | "sourceMessage" | "sourceMessageCursor" | "promptArgs">) {
@@ -275,13 +281,16 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       if (saved?.record.loadedHandbooks?.includes(book.id)) resumedBooks.set(book.id, book);
     }
     let resume = saved ? { ...saved, handbooks: [...resumedBooks.values()] } : undefined;
+    // A reply resumes on the runtime that started it, so its transcript keeps the tools it called.
+    const harperTurn = args.harperTurn && (!saved || saved.harper?.contract === "harper_v1") ? args.harperTurn : undefined;
     // The claimed checkpoint owns readiness. Observe its exact dependency
     // before resuming the saved transcript.
     const dependencyState = resume
       ? careerCheckpointIsReady(args.admin, args.userId, resume).then(ready => !ready)
       : Promise.resolve(args.resumeDependenciesPending);
     const [resourceIndex, laterUserMessages, delegatedContext, inboxSnapshot, resumeDependenciesPending] = await Promise.all([
-      args.resourceContextRead ?? dependencyState.then(() => readCareerAgentResourceContext(args)),
+      // Harper reads the same indexes from its workspace files.
+      harperTurn ? Promise.resolve("") : args.resourceContextRead ?? dependencyState.then(() => readCareerAgentResourceContext(args)),
       !args.inboxId && (resume || args.agentReplyId)
         ? readCareerContinuationUserContext(args) : Promise.resolve(""),
       args.workContextRead ?? readWorkContext(args, args.workId),
@@ -310,6 +319,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       resumed: resume?.record.toolResults,
       previous: previous?.toolResults,
       allowConversationFallback: !args.backgroundRunId && !args.workId,
+      workspacePaths: Boolean(harperTurn),
     });
     const selectedOpportunityContext = !args.inboxId && args.sourceMessage
       ? await readSelectedOpportunityContext({ ...args, messages: [args.sourceMessage], knownWorkRevisions }) : "";
@@ -346,11 +356,27 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       readEvents: events => readCareerEventContext(args, events),
       timeZone: args.promptArgs.timeZone, preferredLocale: args.promptArgs.currentPreferences?.preferredLocale,
     }) : undefined;
+    // A request the runtime knows is for more opportunities (the button or a search card) starts from its search's
+    // candidates not yet recommended, with their company cards (redesign README 6.1 item 6).
+    const searchCandidates = harperTurn?.event.scenario === "search_external" ? await readSearchCandidates(args, workContext.matchingIds()[0]) : "";
     const resources = [delegatedContext.text, resourceIndex, laterUserMessages, selectedOpportunityContext].filter(Boolean).join("\n\n");
+    const harper = harperTurn ? await prepareHarperInput({
+      ...harperTurn,
+      admin: args.admin, userId: args.userId, conversationId: args.conversationId,
+      replyId, resume: saved?.harper,
+      delegated: harperTurn.delegated ?? Boolean(args.workId),
+      // Facts this work already has: its search notes, delegated work, later input and selections.
+      workBundle: [
+        ...(harperTurn.workBundle ?? []),
+        ...workContext.blocks().map(block => block.text), searchCandidates,
+        delegatedContext.text, laterUserMessages, selectedOpportunityContext,
+      ].filter(Boolean),
+    }) : undefined;
     const appendResources = (instruction?: string | null) => [instruction, resources].filter(Boolean).join("\n\n");
     const turn = await createCareerCapabilityTurn({
       ...args,
-      adaptPromptBlocks: blocks => {
+      harper,
+      adaptPromptBlocks: harper ? args.adaptPromptBlocks : blocks => {
         const withNotes = [...blocks, ...workContext.blocks()];
         return args.adaptPromptBlocks?.(withNotes) ?? withNotes;
       },
@@ -363,11 +389,15 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       }, dependency) : undefined,
       resume,
       resumeDependenciesPending,
-      continuation: args.continuation ?? resume?.continuation ?? {
-        channel: "career",
-        ...(args.sourceMessage ? { sourceMessageId: args.sourceMessage.id } : {}),
-        ...(args.promptArgs.runtimeInstruction ? { runtimeInstruction: args.promptArgs.runtimeInstruction } : {}),
-      },
+      // A resumed Harper reply keeps the event that woke it (its scenario's skills, its targets).
+      continuation: (() => {
+        const base = args.continuation ?? resume?.continuation ?? {
+          channel: "career" as const,
+          ...(args.sourceMessage ? { sourceMessageId: args.sourceMessage.id } : {}),
+          ...(args.promptArgs.runtimeInstruction ? { runtimeInstruction: args.promptArgs.runtimeInstruction } : {}),
+        };
+        return harperTurn?.event && !base.harperEvent ? { ...base, harperEvent: harperTurn.event } : base;
+      })(),
       promptArgs: { ...args.promptArgs, runtimeInstruction: appendResources(args.promptArgs.runtimeInstruction) },
       getPromptArgs: args.getPromptArgs ? () => {
         const current = args.getPromptArgs!();
@@ -422,9 +452,27 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       record: turn.runtime.completedRecord(),
       handbooks: turn.runtime.handbooks.afterDeliveredReply(),
     });
-    return { ...turn, release, replyId, claimId, getCompletionPayload, researchMatchingId: workContext.researchMatchingId, searchWorkSummary: workContext.searchWorkSummary, companiesRead: workContext.companiesRead };
+    return { ...turn, harper, release, replyId, claimId, getCompletionPayload, researchMatchingId: workContext.researchMatchingId, searchWorkSummary: workContext.searchWorkSummary, companiesRead: workContext.companiesRead };
   } catch (error) {
     await release().catch(releaseError => console.warn("[career-agent] release failed", { replyId, error: String(releaseError) }));
     throw error;
   }
+}
+
+/** The candidates not yet recommended in this search (or the fact that none was run), and what was recommended
+ * lately with their reactions: the material a request for more opportunities starts from (README 6.1 item 6). */
+async function readSearchCandidates(args: Pick<PrepareCareerAgentTurnArgs, "admin" | "userId">, matchingId: string | undefined) {
+  const [{ readCareerReengagementOpportunities }, { readRecentRecommendations }] = await Promise.all([
+    import("./reengagementOpportunities"), import("./background/periodicInput"),
+  ]);
+  const { data } = await args.admin.from("talent_setting").select("blocked_companies").eq("user_id", args.userId).maybeSingle();
+  const [candidates, recent] = await Promise.all([
+    readCareerReengagementOpportunities({
+      admin: args.admin, userId: args.userId, blockedCompanies: data?.blocked_companies ?? [], matchingId,
+      heading: "## Candidates not yet recommended (times: Asia/Seoul)",
+    }).catch(() => "Saved search results could not be read for this request. Whether there are candidates is unknown; the opportunity tools can read current facts."),
+    readRecentRecommendations(args.admin, args.userId, new Date()),
+  ]);
+  return [candidates, recent.length ? ["## Recommended to them recently (newest first)", ...recent.map(line => `- ${line}`)].join("\n") : ""]
+    .filter(Boolean).join("\n\n");
 }

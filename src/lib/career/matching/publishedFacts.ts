@@ -23,8 +23,8 @@ export function payFact(role: Row): string | null {
 
 /**
  * Facts for making the case for opportunities just published that this request has
- * not shown yet: pay an employer published, and the shared overview of employers
- * not already read. alreadyRead is updated with the employers described here.
+ * not shown yet: pay an employer published, and the card of employers not already
+ * read (companies/card.ts). alreadyRead is updated with the employers described here.
  */
 export async function describePublishedOpportunities(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>) {
   const ids = Array.isArray(recommendationIds) ? recommendationIds.filter((id): id is string => typeof id === "string") : [];
@@ -52,7 +52,7 @@ export async function describePublishedOpportunities(owner: Owner, recommendatio
   const overviews = await readPublishedCompanyOverviews(owner, ids, signal, alreadyRead).catch(() => undefined);
   const text = [
     lines.length ? ["Pay published by the employer:", ...lines.map((line: string) => `- ${line}`)].join("\n") : "",
-    overviews ? `Employer overviews not yet shown in this request:\n${overviews}` : "",
+    overviews ? `Employer cards not yet shown in this request:\n${overviews}` : "",
   ].filter(Boolean).join("\n");
   return text || undefined;
 }

@@ -6,6 +6,8 @@ import contract from "./workerContract.json";
 // company_requested.evaluation_text. Keep source snapshots separate from prose.
 export type Row = Record<string, any>;
 export const INPUT_CONTRACT = "worker_behavior_v1";
+/** The Worker renders the same section with the same title (opp/matching/company_requested.py). */
+export const WORKSPACE_CONTEXT_TITLE = "후보자 작업 공간 — Harper가 기록한 사실·목표·이 회사 기록 (USER.md·GOAL.md)";
 class PythonFloat extends Number {}
 const object = (v: unknown): v is Row =>
   Boolean(
@@ -164,8 +166,12 @@ export function evaluationText(
       candidate.searchBrief
     ),
     "후보자 Memory — 원문 맥락과 수정 시각": contextRows(candidate.memory),
-    "Behavior Context — 요구조건을 만들지 않는 참고 해석":
-      candidate.behaviorContext ?? "",
+    // Career-side inputs carry the person's workspace (workspace/evaluation.ts) instead of
+    // Behavior Context; company-side inputs are unchanged. Same section as the Worker
+    // (opp/matching/company_requested.py WORKSPACE_CONTEXT_TITLE).
+    ...(typeof candidate.workspaceContext === "string"
+      ? { [WORKSPACE_CONTEXT_TITLE]: candidate.workspaceContext }
+      : { "Behavior Context — 요구조건을 만들지 않는 참고 해석": candidate.behaviorContext ?? "" }),
   };
   return [
     ...Object.entries(sections).map(

@@ -3,11 +3,11 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
-import { isAshleyInboxMail, mailStartedToolNames } from "../mailStartedTurn";
+import { isAshleyInboxMail, mailStartedHarperToolNames, mailStartedToolNames } from "../mailStartedTurn";
 
 /** Exercise the actual orchestration with isolated DB/provider boundaries.
  * SQL locking and idempotency are exercised separately in database.test.ts. */
-function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean } = {}) {
+function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean; harper?: boolean } = {}) {
   const calls: Array<{ name: string; args: any }> = [];
   const reads: string[] = [];
   const turns: any[] = [];
@@ -43,7 +43,9 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
       context: { setting: { is_onboarding_done: true, invocationId: id }, conversation: { id: "conversation" }, gmail: null, summary: null, messages: [] },
     }),
     readBrowserControlReturns: async () => "",
-    isAshleyInboxMail, mailStartedToolNames,
+    isAshleyInboxMail, mailStartedToolNames, mailStartedHarperToolNames,
+    isHarperRuntime: () => options.harper === true,
+    resolveHarperTools: () => ({ names: ["read", "write", "message", "contact_company", "browser", "send_as_user", "delegate", "upsert_opportunities", "schedule"] }),
     careerChatToolNames: () => ["read_profile", "suggest_form", "contact_company", "apply_to_internal_role", "use_browser", "write_email", "manage_work"],
     TALENT_TOOL_NAMES: { CONTACT_COMPANY: "contact_company", APPLY_TO_INTERNAL_ROLE: "apply_to_internal_role", USE_BROWSER: "use_browser", WRITE_EMAIL: "write_email", MANAGE_WORK: "manage_work" },
     careerCheckpointIsReady: async () => true,
@@ -130,6 +132,12 @@ test("a delivery before the next attempt time waits without running or counting 
   assert.ok(error.retryAfterSeconds > 0 && error.retryAfterSeconds <= 30);
   assert.equal(f.turns.length, 0);
   assert.ok(!f.calls.some(call => call.name === "record_career_invocation_failure"));
+});
+
+test("Harper runtime: a turn started only by a member's mail to Ashley keeps the Harper tools that act toward no one", async () => {
+  const mail = fixture({ ashleyMail: true, harper: true });
+  await mail.processCareerInvocation(mail.scope, "first", mail.delivery);
+  assert.deepEqual(mail.turns[0].allowedToolNames, ["read", "write", "message", "schedule"]);
 });
 
 test("a turn started only by a member's mail to Ashley gets every chat tool but those that act toward others; a person's input gets all", async () => {
