@@ -87,36 +87,6 @@ function withStatus(name: string, parameters: Record<string, unknown>) {
   return { ...parameters, properties: { ...record(parameters.properties), [STATUS_PARAMETER]: { type: "string" } } };
 }
 
-/**
- * The reply checklist rides on other calls. As a tool of its own the model called it alone, a whole
- * model turn that only changed the display (2-4 per recommendation reply in the 2026-11-25
- * evaluation). Where the checklist is offered (`upsert_plan` survives the channel and request
- * filters), every other tool takes `_plan` and the checklist tool itself is not sent.
- */
-const PLAN_PARAMETER = "_plan";
-// Its fields are explained once, in the channel block (PLAN_RULES), not in every tool.
-const PLAN_SCHEMA = { type: "array", items: { type: "object" } };
-
-export const PLAN_RULES = `### Checklist
-Every tool call can carry \`_plan\`: changes to a checklist of this reply's steps that the person sees while you work. Start one only when the reply will take a while or has three or more steps. A change without id adds an item (text; status pending unless given); with id it changes that item's text or status (pending, in_progress, done), or removes it with delete: true. The checklist has no call of its own: put each change on the call that starts or finishes that step, and mark the last step done on the reply's last call. That call's result shows the checklist with ids. It lasts for this reply and then stays visible with each item's last status.`;
-
-export function offersHarperPlan(tools: readonly TalentChatTool[]) {
-  return tools.some(tool => PLAN_PARAMETER in record(tool.function.parameters?.properties));
-}
-export function foldHarperPlan(tools: readonly TalentChatTool[]): TalentChatTool[] {
-  if (!tools.some(tool => tool.function.name === "upsert_plan")) return [...tools];
-  return tools.filter(tool => tool.function.name !== "upsert_plan").map(tool => ({
-    ...tool,
-    function: {
-      ...tool.function,
-      parameters: {
-        ...tool.function.parameters,
-        properties: { ...record(tool.function.parameters?.properties), [PLAN_PARAMETER]: PLAN_SCHEMA },
-      },
-    },
-  }));
-}
-
 export function resolveHarperTools(args: { channel: HarperChannel; delegated: boolean }): { tools: TalentChatTool[]; names: string[] } {
   // A delegated run keeps the same list; message refuses there, so the list and its cache never change mid-run.
   const tools = orderedTools().flatMap((tool): TalentChatTool[] => {
@@ -130,15 +100,9 @@ export function resolveHarperTools(args: { channel: HarperChannel; delegated: bo
 const DELEGATED_MESSAGE =
   "Nothing was sent: a delegated run reports to the conversation that delegated it and doesn't contact the person or Harper's team. Its final text is that report.";
 
-/**
- * A large result's model text is saved for this run and previewed (README "읽기와 맥락 계약" 6). `read` is never
- * offloaded, and neither is a search: its page of options (30 at most, the rest in the search's candidates.md) is
- * what the choice is made from. Offloaded, a search showed two of its options and the rest took a step of
- * reading each time (three steps in one recommendation reply, 2026-11-25).
- */
-const NEVER_OFFLOADED = new Set(["read", "search_opportunities"]);
+/** A large result's model text is saved for this run and previewed (README "읽기와 맥락 계약" 6); the store decides which tools never are. */
 function offload(name: string, result: unknown, context: HarperToolContext) {
-  if (NEVER_OFFLOADED.has(name) || !context.offloads) return result;
+  if (!context.offloads) return result;
   const text = formatToolResultText(result);
   const shown = context.offloads.maybeOffload({ tool: name, callId: String(context.toolCallId ?? `${name}-${Date.now()}`), text });
   if (shown === text) return result;
@@ -166,13 +130,7 @@ function memoryReviewRefusal(name: string, args: Record<string, unknown>): strin
 }
 
 export async function executeHarperTool(name: string, input: Record<string, unknown>, context: HarperToolContext): Promise<unknown> {
-  const { [STATUS_PARAMETER]: _status, [PLAN_PARAMETER]: planChanges, ...args } = input ?? {};
-  if (Array.isArray(planChanges) && planChanges.length) {
-    const plan = await harperToolDeps.runLegacy("upsert_plan", { changes: planChanges }, context).catch((error: Error) => ({ modelOutput: `The checklist was not changed: ${error.message}` }));
-    const result = await executeHarperTool(name, args, context);
-    const text = [formatToolResultText(result), formatToolResultText(plan)].filter(Boolean).join("\n\n");
-    return { ...(result && typeof result === "object" && !Array.isArray(result) ? result : {}), modelOutput: text };
-  }
+  const { [STATUS_PARAMETER]: _status, ...args } = input ?? {};
   // The list stays fixed for the run's cache; the boundary is kept here, at execution.
   const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? memoryReviewRefusal(name, args) : null;
   if (reviewRefusal) return { ok: false, status: "refused", modelOutput: reviewRefusal };
