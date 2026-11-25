@@ -2,6 +2,46 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-25 LinkedIn 회사 정보 원본 저장, 회사 상세 학교·지역 통계 (운영 DB·수집·Worker·웹)
+
+사용자 승인으로 이 세션의 변경만 내보냈다. 같은 checkout의 다른 세션 변경은 넣지 않았다.
+
+- **운영 DB.** 스키마 변경은 없다. S3 `harper-raw/company_li/`의 `harvestapi/linkedin-company` 원본 31,389개로 `company_db.harvestapi_information`·`last_harvestapi_updated_at`을 채웠다(29,198행, 15:5x KST). 이미 더 최신 원본이 있는 423행은 그대로 두었고, 주소로 맞춘 행에도 `linkedin_company_id`는 채우지 않았다. 원본 보유 3,522 → 32,717곳, 학교 통계 12,213곳.
+- **수집.** data_sc `372081e`(로컬 커밋, 미push)의 7개 파일을 직전 release에 overlay해 `26e0303-collection-20261125-57b85c37aa16`을 만들고 `collection-current`만 바꿨다. 모든 수집 경로가 회사 정보 원본을 저장하고, 매월 회사 정보 작업이 최근 90일 추천 상위 3,000곳을 90일마다 다시 수집한다(서버 dry-run 2,132곳, 약 $8.5). 다음 실행은 12/2 06:00 KST.
+- **Worker.** [harper_worker#77](https://github.com/matchharper/harper_worker/pull/77)을 머지하고 `b8afd98` release로 `opportunity-current`를 바꿔 scheduler만 재시작했다. 바뀐 `company/tools.py`를 불러오는 상시 서비스는 없어 다른 서비스는 그대로 두었다. 기록은 `deployment-records/20261125/worker-b8afd98/`.
+- **웹.** [#455](https://github.com/matchharper/harper_beta/pull/455)를 `dev`에 합치고 [#458](https://github.com/matchharper/harper_beta/pull/458)로 `main`에 머지했다(`cb67a62b`). Vercel production `dpl_D2UMqTN3WBFU7RjdkWLbWKwchrNa` Ready, `matchharper.com`이 이 커밋을 서비스한다(16:5x KST 전후). `baekbeans-projects` 쪽 배포 기록은 이번에도 실패로 끝났고 운영과 무관하다.
+- **Notion.** "채용 공고 수집" 문서에 회사 정보 갱신 대상과 원본 저장을 반영했다.
+
+## 2026-11-25 정기 실행의 기회 도구, 기회 상세 화면, 프롬프트 파일 분리 (#445) — 웹 배포
+
+#445를 #446(dev → main, 머지 커밋 `09e06bf2`)으로 운영에 배포했다. Vercel production `dpl_7xLaWXzXUM5d6qp2jgXS9ZgANk6n` Ready, `matchharper.com`이 이 커밋을 서비스한다(11/25 10:53 KST 전후). Worker 변경은 없다.
+
+- 정기 Career 실행이 첫 호출부터 opportunities 능력(`search_opportunities` 등)과 `opportunity_search` handbook을 받는다. 기회 탐색 실행이면 그 매칭에서 아직 추천하지 않은 후보를 실행 입력에 넣는다.
+- 기회 상세·공고 상세·회사 탭·비슷한 기회 화면과 회사 프로필 API, Career 프롬프트의 Markdown 파일 분리, `/ops/update-metrics`의 변화 추적과 차트가 함께 나갔다.
+- 함께 쓰는 운영 DB 변경 `20261124150000_ops_tracked_changes.sql`은 11/24에 먼저 적용했다(아래 기록). 배포 전에 운영에 표가 있는 것을 다시 확인했다.
+- 같은 커밋으로 다른 Vercel 계정(`baekbeans-projects`)에도 production 배포 기록이 생겨 곧바로 실패로 끝났다. 지난 배포(#444)에는 없던 기록이다. 운영 도메인은 `harper-108ca378/harper-beta` 배포가 서비스한다.
+
+## 2026-11-25 CRM 단체 메일마다 보내는 사람 정하기, 웹 발송에 수신거부 추가 (운영 DB·Worker·웹)
+
+사용자 승인으로 이 세션의 변경만 내보냈다. 같은 checkout의 다른 세션 변경은 넣지 않았다.
+
+- **운영 DB.** [`20261125120000_crm_broadcast_sender.sql`](../../supabase/migrations/20261125120000_crm_broadcast_sender.sql)을 적용했다(이력 `20261125051712 crm_broadcast_sender`, 14:17 KST 전후, 한 transaction, `lock_timeout` 3초). `crm_email_broadcasts.from_email`을 더했고, `list_crm_email_broadcasts`는 이 값을 돌려주며(반환 칸이 바뀌어 drop 후 다시 만들고 `service_role`에만 실행 권한), `queue_crm_email_broadcast`는 이 값을 각 발송 행의 `payload.from`에 복사한다. 적용 전 진행 중인 CRM 발송은 0건이었고, 같은 내용을 rollback transaction에서 먼저 돌려 확인했다.
+- **Worker.** [harper_worker#76](https://github.com/matchharper/harper_worker/pull/76)을 머지하고 `551a769f`로 release를 만들었다. 14:19 KST에 이메일 답장 worker의 `release.conf`만 바꾸고(이전 파일 `release.conf.bak-20261125`) 재시작했다. 직전 처리 중인 `email_reply_jobs`·`contact_queue`는 0건이었다. Opportunity(`opportunity-current`는 `0884198f`)와 company-first, external-sourcing, found-items-expiry, slack-agent는 바뀐 모듈(`email_reply.*`)을 쓰지 않아 그대로 두었다. 서버 기록은 `/home/ec2-user/deployment-records/20261125/`, [사건 #1 댓글](https://github.com/matchharper/harper_incidents/issues/1#issuecomment-7153664833)에 있다.
+- **실제 발송 경로.** chris@로 250명씩 다시 확정하자 첫 6통이 hello@로 나갔다. 단체 메일(`contact_queue` type `crm_broadcast`)은 Worker가 아니라 웹 메일 런타임(`src/lib/email/runtime/contact.ts`)이 보내고 있었다. 이 런타임에는 11/23의 수신거부 링크와 `List-Unsubscribe` 헤더도 없어서, 11/25 오전의 500통과 이 6통(모두 506통)이 수신거부 링크 없이 나갔다(Resend 원문으로 확인). 두 메일을 일시중지하고 런타임이 발신자·수신거부 줄·원클릭 헤더를 쓰도록 고쳤다. 위 Worker 변경은 CRM 발송에 쓰이지 않는다.
+- **웹.** [#447](https://github.com/matchharper/harper_beta/pull/447)을 `dev`에 합치고 [#448](https://github.com/matchharper/harper_beta/pull/448)로 `main`에 머지했다(`9bbc950e`). 운영으로 나간 커밋은 `d33e8d75`·`53c7dfef`뿐이고, 같은 checkout의 다른 세션 변경은 넣지 않았다. Vercel 운영 배포 `dpl_FAkJKb3LxJpyNz2Wyye4cBhJQHSh`가 14:48 KST에 Ready가 되어 `matchharper.com`에 붙었다.
+- **배포 뒤 확인과 재개.** 같은 본문의 '발송 확인용' 단체 메일(본인 계정 1명)을 실제 런타임으로 보내, 받은 메일에서 발신자 `Chris Heo <chris@matchharper.com>`, 수신거부 링크, `List-Unsubscribe`·`List-Unsubscribe-Post`, DKIM·SPF·DMARC 통과를 확인했다(Gmail은 프로모션 탭). 14:51 KST에 두 메일을 다시 시작했다.
+- **Notion.** "Career Harper — 현재 가능한 기능과 한계"의 11/25 항목에 단체 메일(발신자, 실제 수신거부, 이메일당 최근 가입 계정)을 넣고, 11/24에 적은 수신거부가 이번 배포 전에는 실제 발송에 없었다고 밝혔다.
+- 이 migration을 다시 적용하지 않는다.
+
+## 2026-11-25 CRM 단체 메일은 이메일마다 가장 최근 가입 계정에만 (운영 DB만, 웹·Worker 변경 없음)
+
+사용자 승인으로 [`20261125090000_crm_broadcast_newest_account_per_email.sql`](../../supabase/migrations/20261125090000_crm_broadcast_newest_account_per_email.sql)을 운영에 적용했다(이력 version `20261125012631 crm_broadcast_newest_account_per_email`, 10:26 KST 전후, 한 transaction, `lock_timeout` 3초). `count_crm_email_broadcast_recipients`와 `queue_crm_email_broadcast`가 같은 이메일의 삭제되지 않은 계정 중 가장 최근에 가입한 계정만 고른다. 그 계정이 수신거부했거나 연락을 껐으면 옛 계정으로 대신 보내지 않는다.
+
+- 적용 전 두 함수의 운영 본문이 `20261123160000_crm_broadcast_unsubscribe.sql`과 같은 것을 확인했다. 같은 내용을 rollback transaction에서 먼저 실행해 ko 초안의 발송 확정이 2,487건(이메일 모두 다름, 테스트 계정 0건)을 넣는 것을 확인했다.
+- 적용 뒤 두 함수 본문이 로컬 정본과 같고, 실행 권한은 그대로 `service_role`뿐이다. 대상(온보딩 완료자)은 ko 2,493 → 2,487명, en 3,703 → 3,701명이다.
+- 테스트 계정(`talent_test_accounts`)은 이 변경 전부터 빠진다. 등록되면 `dont_share`로 고정되고, `contact_queue` 트리거가 큐 행을 취소한다. 적용 시점에 대상 안의 테스트 계정은 0명이었다. 팀원 계정(@matchharper.com 등)은 테스트 계정이 아니어서 대상에 남는다.
+- 이 migration을 다시 적용하지 않는다.
+
 ## 2026-11-24 가입을 마치지 않은 사람의 첫 연락과 가입 양식 이동 (#441) — 웹 배포 후 운영 DB 적용
 
 #441을 dev에 머지하고 #442(dev → main, 머지 커밋 `bdccda4a`)로 운영에 배포했다. Vercel production `dpl_4vWnQF2fUoCuYJGGb9FNhYBY2naV` Ready, `matchharper.com`이 이 커밋을 서비스한다(11/24 18:04 KST 전후). 함께 나간 #440은 안 본 답장 메일 배포 기록이다. #440이 `OpsEmailActionMetrics` 파일들을 지우면서 import를 남겨 dev preview 빌드가 실패했고, #441에서 그 import를 지웠다.

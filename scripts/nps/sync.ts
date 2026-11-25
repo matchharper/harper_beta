@@ -9,7 +9,7 @@
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts import <판단 파일> [...]
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts fetch [--limit 100]
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts write [--limit 10] [--dry-run]
- *   node --env-file=.env.local --import tsx scripts/nps/sync.ts refresh [--older-than-days 25] [--limit 100]
+ *   node --env-file=.env.local --import tsx scripts/nps/sync.ts refresh [--older-than-days 25] [--limit 100] [--only <id 목록 JSON>]
  *
  * select: 추천받은 사람 수가 많은 공개 회사(company_workspace, is_internal 제외)를 고른다.
  * pending: 아직 매칭하지 않은 회사를 판단할 묶음 파일로 나눈다.
@@ -278,7 +278,11 @@ async function fetchWorkplace(workplace: Omit<Workplace, "months">): Promise<Mon
       nps(() => readNpsWorkplaceDetail(seq, NPS_OPTIONS)).then(p => p.items[0] ?? null),
       nps(() => readNpsWorkplaceMonth(seq, month, NPS_OPTIONS)).then(p => p.items[0] ?? null),
     ]);
-    return { month, seq, detail, flow };
+    // seq is renumbered whenever a new month is published, so a seq from an older
+    // search can point at another workplace. Keep the month only if it is still this one.
+    const same = detail && String(detail.wkplNm ?? "").trim() === workplace.wkplNm.trim()
+      && String(detail.bzowrRgstNo ?? "") === workplace.bzowrRgstNo;
+    return same ? { month, seq, detail, flow } : { month, seq, detail: null, flow: null };
   });
 }
 
@@ -434,20 +438,31 @@ export function parseNpsWorkplaces(content: string) {
     .map(m => ({ wkplNm: m[1], bzowrRgstNo: m[2], address: m[3].trim() === NO_ADDRESS ? "" : m[3].trim(), status: "", type: "" }));
 }
 
-async function refresh(olderThanDays: number, limit: number) {
+async function refresh(olderThanDays: number, limit: number, only?: string[]) {
   const db = admin();
+  const startedAt = new Date().toISOString();
   const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString();
   const rows = await pageAll<{ company_workspace_id: string; content: string; checked_at: string | null }>((from, to) =>
     db.from("company_datas").select("company_workspace_id,content,checked_at").eq("label", NPS_LABEL)
       .or(`checked_at.is.null,checked_at.lt.${cutoff}`).order("checked_at", { ascending: true, nullsFirst: true }).range(from, to));
-  const targets = rows.slice(0, limit).map(row => ({ workspaceId: row.company_workspace_id, workplaces: parseNpsWorkplaces(row.content) }))
+  const targets = rows.filter(row => !only || only.includes(row.company_workspace_id)).slice(0, limit).map(row => ({ workspaceId: row.company_workspace_id, workplaces: parseNpsWorkplaces(row.content) }))
     .filter(t => t.workplaces.length);
   console.log(`Refreshing ${targets.length} of ${rows.length} entries checked before ${cutoff.slice(0, 10)}.`);
-  // 지난 달 검색 캐시를 쓰지 않도록 이번 실행의 검색 결과는 새로 받는다.
-  process.env.NPS_SEARCH_CACHE_BUST = new Date().toISOString().slice(0, 7);
+  // seq는 새 달이 공개될 때마다 다시 매겨지므로 이전 실행의 검색 결과는 쓰지 않고 매번 새로 받는다.
+  process.env.NPS_SEARCH_CACHE_BUST = startedAt;
   const complete = await fetchHistories(targets.length, targets, true);
-  await write(targets.length, false, targets.map(t => t.workspaceId));
-  if (!complete) console.error("Some companies were not refreshed because of the NPS quota.");
+  // 한도에 걸려 못 받은 회사는 옛 기록을 다시 쓰지 않는다. 다시 쓰면 갱신된 것처럼 checked_at만 바뀐다.
+  const fetched: string[] = [];
+  for (const t of targets) {
+    const history = await readJson<History | null>(`history/${t.workspaceId}.json`, null);
+    if (history && history.fetchedAt >= startedAt) fetched.push(t.workspaceId);
+  }
+  await write(fetched.length, false, fetched);
+  if (!complete) {
+    const left = targets.map(t => t.workspaceId).filter(id => !fetched.includes(id));
+    await writeJson("refresh-pending.json", left);
+    console.error(`${left.length} companies were not refreshed because of the NPS quota. Run: refresh --older-than-days 0 --only output/nps/refresh-pending.json`);
+  }
 }
 
 // ---------- main ----------
@@ -494,7 +509,11 @@ async function main() {
   if (command === "biznum") return biznum();
   if (command === "fetch") return void (await fetchHistories(flag("limit", 100)));
   if (command === "write") return write(flag("limit", 10), args.includes("--dry-run"));
-  if (command === "refresh") return refresh(flag("older-than-days", 25), flag("limit", 100));
+  if (command === "refresh") {
+    const i = args.indexOf("--only");
+    const only = i >= 0 ? (JSON.parse(await readFile(path.resolve(args[i + 1]), "utf8")) as string[]) : undefined;
+    return refresh(flag("older-than-days", 25), flag("limit", only ? only.length : 100), only);
+  }
   console.error("Usage: select | pending | lookup <name>... | import <file>... | fetch | write [--dry-run] | refresh");
   process.exitCode = 2;
 }

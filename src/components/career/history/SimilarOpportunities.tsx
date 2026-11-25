@@ -52,7 +52,6 @@ export default function SimilarOpportunities({
   const query = useSimilarOpportunities(item);
   const items = query.data ?? [];
   if (!query.isPending && !query.isError && items.length === 0) return null;
-  const isDevelopment = process.env.NODE_ENV === "development";
 
   return (
     <section className="mt-10 border-t border-neutral-1000-a05 pt-6">
@@ -91,12 +90,6 @@ export default function SimilarOpportunities({
                   onOpen(similar.opportunity);
                 }}
               />
-              {isDevelopment ? (
-                <p className="mt-1 px-1 text-[11.5px] tabular-nums text-neutral-soft">
-                  score {similar.fitScore} · company{" "}
-                  {similar.companySimilarity?.toFixed(2) ?? "–"}
-                </p>
-              ) : null}
             </div>
           ))}
         </div>

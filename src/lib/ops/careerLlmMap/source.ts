@@ -5,7 +5,9 @@ import ts from "typescript";
 
 /** Only server-owned bindings are passed here; no request-supplied filesystem paths. */
 export async function readMapSource(binding: {path: string; symbol?: string}) {
-  const filename = binding.path.startsWith("harper_worker/")
+  // Sibling checkouts: the Worker and the redesign notes live next to harper_beta.
+  const sibling = ["harper_worker/", "research_notes/"].some(prefix => binding.path.startsWith(prefix));
+  const filename = sibling
     ? path.resolve(process.cwd(), "..", binding.path)
     : path.resolve(process.cwd(), binding.path);
   const text = await readFile(filename, "utf8");

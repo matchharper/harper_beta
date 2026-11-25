@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import annotationData from "./annotations.json";
+import redesignData from "./redesign.json";
 import sourceBindings from "./sources.json";
-import type { CareerLlmMap, MapCall, MapComponent, MapNode, MapScenario } from "./types";
+import type { CareerLlmMap, MapCall, MapComponent, MapNode, MapRedesign, MapScenario } from "./types";
 import { readMapSource } from "./source";
 import { renderAuxiliaryPrompts } from "./auxiliary";
 import { buildCareerConversationPromptPlan } from "@/lib/career/prompts/conversationPlan";
@@ -27,6 +28,48 @@ const annotations: {
   inputTypes: CareerLlmMap["inputTypes"];
 } = annotationData;
 
+const redesign: MapRedesign & {
+  readme: string;
+  prompt: string;
+  components: Record<string, Pick<MapComponent, "title" | "summary" | "source" | "inputType"> & {text?: string; when?: string}>;
+} = redesignData;
+const REDESIGN_KIND = "개선안 제안 · 재설계 문서";
+
+/** The redesign's own blocks plus one event/bundle/fact block per authored case. */
+async function addRedesignComponents(components: Record<string, MapComponent>, unavailable: string[]) {
+  const add = (id: string, value: Omit<MapComponent, "id" | "kind" | "group">) =>
+    components[id] = {id, kind: REDESIGN_KIND, group: "개선안", ...value};
+  for (const [id, value] of Object.entries(redesign.components)) add(id, {text: "", ...value});
+  for (const [extra, item] of Object.entries(redesign.extras)) {
+    if (!item.fact) continue;
+    const old = annotations.components["p:" + extra]?.title ?? extra;
+    add("r:fact:" + extra, {
+      title: "사실 · " + (item.label ?? item.fact), inputType: "data", source: redesign.readme + " · 6.1, 6.5",
+      summary: `지금의 「${old}」 지침 대신 사실만 넣는다: ${item.fact}.`,
+      text: item.fact + (item.skill ? `\n\n어떻게 하면 잘하는지는 ${item.skill} skill에 있다.` : ""),
+    });
+  }
+  for (const [id, scenario] of Object.entries(redesign.scenarios)) {
+    if (scenario.event) add("r:event:" + id, {
+      title: "사건 · " + scenario.event, inputType: "mixed", source: redesign.readme + " · 6.5",
+      summary: scenario.event + ". 사건은 사용자의 말이 아니고 권한을 주지 않는다.",
+      text: `무엇이 깨웠는지: ${scenario.event}\n관련 사실, 참조, 채널과 표시 방식, 현재 시각은 사건 형식을 따른다.${scenario.note ? "\n\n" + scenario.note : ""}`,
+    });
+    if (scenario.bundle) add("r:bundle:" + id, {
+      title: "이번 일에 필요한 것", inputType: "data", source: redesign.readme + " · 6.1의 6번",
+      summary: scenario.bundle,
+      text: scenario.bundle + "\n\n일의 종류를 런타임이 이미 알아서 처음부터 넣는다. 이 재료를 읽느라 턴을 쓰지 않는다.",
+    });
+  }
+  // The proposed prompt is read from the sibling notes, never copied here.
+  try {
+    Object.assign(components["r:harper"], await readMapSource({path: redesign.prompt}));
+  } catch {
+    components["r:harper"].text = `재설계 원문을 읽지 못했습니다: ${redesign.prompt}. harper_beta 옆에 research_notes가 있어야 보입니다.`;
+    unavailable.push("r:harper");
+  }
+}
+
 const directory = path.join(process.cwd(), "src/lib/ops/careerLlmMap");
 const fixture = {
   channel: "chat" as const, isOnboardingDone: true, profile: null,
@@ -48,6 +91,7 @@ export async function buildCareerLlmMap(): Promise<CareerLlmMap> {
     if (id.startsWith("b:")) continue;
     components[id] = {text: "", ...value};
   }
+  await addRedesignComponents(components, unavailable);
   for (const [id, title] of Object.entries({cache_gpt: "GPT system 메시지 조립", cache_request: "OpenAI Responses 요청 조립", cache_claude: "Claude system 캐시 경계", cache_tools: "Claude 도구 캐시 경계"})) {
     components[id] = {id, title, text: "", summary: title, source: "", kind: "현재 코드", group: "캐시 근거", inputType: "conditional"};
   }
@@ -165,7 +209,7 @@ export async function buildCareerLlmMap(): Promise<CareerLlmMap> {
       calls[key] = assemble(mode, node, stage, key, scenario.id === "gmail");
     }
   }
-  const result: CareerLlmMap = {components, plans, calls, scenarios, groups: annotations.groups, inputTypes: annotations.inputTypes, unavailable: unavailable.sort(), defaultModel: DEFAULT_CAREER_TEXT_CHAT_MODEL, scheduledModel: getScheduledCareerModelOptions().assistantModel, revision: "", captured: "서버의 현재 코드 · 설명용 입력"};
+  const result: CareerLlmMap = {components, plans, calls, scenarios, redesign: {tools: redesign.tools, extras: redesign.extras, aux: redesign.aux, scenarios: redesign.scenarios}, groups: annotations.groups, inputTypes: annotations.inputTypes, unavailable: unavailable.sort(), defaultModel: DEFAULT_CAREER_TEXT_CHAT_MODEL, scheduledModel: getScheduledCareerModelOptions().assistantModel, revision: "", captured: "서버의 현재 코드 · 설명용 입력"};
   result.revision = createHash("sha256").update(JSON.stringify(result)).update(await careerLlmMapDocument()).digest("hex").slice(0, 16);
   return result;
 }

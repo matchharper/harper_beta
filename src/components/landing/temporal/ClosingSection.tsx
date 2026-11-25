@@ -54,8 +54,8 @@ function useClosingCopy() {
     ],
     cta: c("Harper 시작하기", "Get started with Harper"),
     note: c(
-      "후보자는 무료예요 · 보내기 전엔 꼭 물어봐요",
-      "Free for candidates · Harper always asks before sending"
+      "다음 팀에 합류할 준비가 되셨나요?",
+      "Are you ready to join the next team?"
     ),
     sky: {
       free: c("후보자는 무료예요", "Free for candidates"),

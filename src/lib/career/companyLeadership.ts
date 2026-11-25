@@ -415,6 +415,44 @@ async function fetchLeadershipRows(args: {
   });
 }
 
+/**
+ * Member profiles were collected from people in Korea. Below this share of a
+ * company's LinkedIn headcount they describe a Korean office, not the company.
+ */
+export const MIN_KOREA_SHARE = 0.05;
+
+/**
+ * Whether the member profiles (and founders read from them) describe the company.
+ * A Korean company stays even when few of its people use LinkedIn; abroad, under
+ * 5% of LinkedIn headcount is only the Korean office (OpenAI: 97 of 11,191).
+ */
+export async function memberProfilesDescribeCompany(
+  tx: postgres.TransactionSql,
+  companyDbId: number
+) {
+  const [row] = await tx<
+    { current_profiles: number; employee_count: number | null; hq_country: string | null }[]
+  >`
+    SELECT
+      CASE WHEN jsonb_typeof(cd.harvestapi_information->'employeeCount') = 'number'
+        THEN (cd.harvestapi_information->>'employeeCount')::float END AS employee_count,
+      jsonb_path_query_first(
+        cd.harvestapi_information, '$.locations[*] ? (@.headquarter == true).country'
+      ) #>> '{}' AS hq_country,
+      (SELECT count(DISTINCT e.candid_id)::int FROM public.experience_user e
+        WHERE e.company_id = cd.id AND e.candid_id IS NOT NULL
+          AND (e.end_date IS NULL OR e.end_date >= current_date)) AS current_profiles
+    FROM public.company_db cd
+    WHERE cd.id = ${companyDbId}::bigint
+  `;
+  if (!row || (row.hq_country ?? "KR") === "KR") return true;
+  const employeeCount = Number(row.employee_count) || 0;
+  return (
+    !employeeCount ||
+    Number(row.current_profiles) / employeeCount >= MIN_KOREA_SHARE
+  );
+}
+
 export async function fetchCompanyLeadership(args: {
   companyDbId?: number | string | null;
   companyWorkspaceId?: string | null;
@@ -425,6 +463,19 @@ export async function fetchCompanyLeadership(args: {
   if (!companyWorkspaceId && !companyDbId) {
     throw new Error("companyWorkspaceId or companyDbId is required");
   }
+
+  const describes = await getCompanyLeadershipClient().begin(async (tx) => {
+    await tx.unsafe(`set local statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
+    const [workspace] = companyWorkspaceId
+      ? await tx<{ company_db_id: number | null }[]>`
+          SELECT company_db_id FROM public.company_workspace
+          WHERE company_workspace_id = ${companyWorkspaceId}::uuid
+        `
+      : [];
+    const dbId = workspace?.company_db_id ?? companyDbId;
+    return dbId ? memberProfilesDescribeCompany(tx, Number(dbId)) : true;
+  });
+  if (!describes) return [];
 
   const rows = await fetchLeadershipRows({
     companyDbId,
