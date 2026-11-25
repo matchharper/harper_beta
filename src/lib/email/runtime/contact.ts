@@ -34,6 +34,9 @@ import {
 import { renderReplyEmail, wrapEmailHtml } from "./format";
 import { careerEmailChoiceHref } from "@/lib/email/choiceLinks";
 import { adaptEmailPromptBlocks } from "./prompt";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { prepareHarperInput } from "@/lib/career/harper/input";
+import { buildFirstContactEvent } from "@/lib/career/events/builders";
 import { emailCopy } from "./copy";
 import { callEmailInternalApi } from "./internalApi";
 import { deliverEmail, type EmailDelivery } from "./transport";
@@ -433,6 +436,46 @@ async function profileFollowupCopy(ctx: Context): Promise<ContactCopy | null> {
       "Onboarding follow-up",
     ]),
   });
+  // Harper runtime: the same Harper writes this email from its own input; what the signup has
+  // not covered yet is a fact of the event, and the email channel rules give the links.
+  if (isHarperRuntime()) {
+    const harper = await prepareHarperInput({
+      admin: ctx.admin, userId: ctx.job.user_id, conversationId,
+      channel: "email", runKind: "background", emailMode: "outbound",
+      event: buildFirstContactEvent({
+        channel: "email",
+        signupFinished: true,
+        hasWrittenBefore: recent.some((m) => m.role === "user" && m.message_type === "chat"),
+        notYetKnown: missing.map((i) => i.promptHint),
+      }),
+      locale: ctx.locale, timeZone: "Asia/Seoul", requestTime: new Date(),
+      onboardingActive: true, userChatTurnCount: 0, signupFinished: true,
+      allowedToolNames: [],
+    });
+    const text = await runCareerChatAssistant({
+      ...emailAssistantModel(),
+      systemBlocks: harper.blocks,
+      messages: [{ role: "user", content: "Event, not a message from the person: write the email this event calls for." }],
+      tools: [],
+      executeTool: async () => {
+        throw new Error("Unexpected follow-up tool");
+      },
+      isOnboardingActive: true,
+      responseLocale: ctx.locale,
+      usageLabel: "email-profile-followup",
+    });
+    return {
+      subject: emailCopy(
+        missing.length >= 1 && missing.length <= 4
+          ? "contact_queue.subjects.profile_partial_onboarding"
+          : "contact_queue.subjects.profile_submitted_no_answer",
+        ctx.locale
+      ),
+      body: text,
+      conversationId,
+      mailType: "onboarding",
+    };
+  }
   const prompt = buildCareerConversationPromptPlan({
     channel: "chat",
     profile,

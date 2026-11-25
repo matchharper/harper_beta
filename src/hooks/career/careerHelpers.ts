@@ -87,6 +87,7 @@ export const toUiMessage = (message: {
   workApplicationCheck?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
+  prefaceReplyId?: string;
   workStartedAt?: string;
   workCompletedAt?: string;
   workPending?: boolean;
@@ -103,6 +104,8 @@ export const toUiMessage = (message: {
   ...(message.workApplicationCheck ? { workApplicationCheck: true } : {}),
   workFinalEvent: message.workFinalEvent,
   workReplyId: message.workReplyId,
+  // A reply's preface is shown above that reply's activity (careerTurnProjection.ts).
+  ...(message.prefaceReplyId ? { prefaceReplyId: message.prefaceReplyId } : {}),
   workStartedAt: message.workStartedAt,
   workCompletedAt: message.workCompletedAt,
   workPending: message.workPending,

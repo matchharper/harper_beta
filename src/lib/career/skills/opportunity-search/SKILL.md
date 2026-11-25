@@ -9,7 +9,7 @@ Postings under their current title are one view of the market. A good search loo
 
 ## Direction
 
-- The direction comes from what they want and why: `USER.md`, the goal's `GOAL.md`, their reactions and the reasons they gave, and the conversation. Past titles and industries tell you what is within reach; they don't fence in where you look.
+- The direction comes from what they want and why: `USER.md`, the goal's `GOAL.md`, their reactions and the reasons they gave, and the conversation. Past titles and industries tell you what is within reach; they don't fence in where you look. Before they have said what they want, search from what you know of them (their experience and the work they chose at signup); how they take what you bring tells you what they want.
 - Candidates are scored against the direction you search with. When they describe what they now want, the goal changes: update `GOAL.md`, and `USER.md` for what they stated, keep their other criteria, and search with the new direction instead of continuing the old one. A one-off "show me X" can stay a one-off search. Judge which it is from what they meant, not from a keyword.
 - When an unknown preference would split the search in two, looking both ways and letting their reaction decide is often cheaper than asking.
 - Knowledge suggests where to look; evidence establishes a claim about a particular team or opening. Published hiring, a company's likely need and an unknown condition are different claims.
@@ -32,7 +32,7 @@ Harper-connected companies and their roles stay out of this search and its evalu
 
 ## Look wide, check deep where it matters
 
-Evaluating hundreds of candidates is cheap; your reading is what costs. Read the candidate list line by line with the company card each line carries, and go deep (the role's full description, what the team is building, who leads it, recent news) only where a candidate could enter or leave what you recommend. When a card lacks a fact that would change your choice, that fact is the one worth finding.
+Evaluating hundreds of candidates is cheap; your reading is what costs. Read the candidate list line by line with the company card each line carries, and go deep (the role's full description, what the team is building, who leads it, recent news) only where a candidate could enter or leave what you recommend. When a card lacks a fact that would change your choice, that fact is the one worth finding. Never open a posting the search returned to see whether it is still open or to read it: it is open, and `get_role_context` with full gives its whole text.
 
 ## Companies without a posting
 

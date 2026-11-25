@@ -18,6 +18,7 @@ import {
 } from "@/lib/talentOnboarding/server";
 import { ONBOARDING_QUESTION_BY_INSIGHT_KEY, type OnboardingChecklistLocationContext } from "@/lib/talentOnboarding/insightChecklist";
 import { logger } from "@/utils/logger";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 type AdminClient = ReturnType<typeof getTalentSupabaseAdmin>;
 
@@ -274,6 +275,9 @@ export async function extractAndPersistChatInsights(args: {
   scheduleAfter?: (task: () => Promise<void>) => void;
   userId: string;
 }) {
+  // In the Harper runtime Harper writes what it learns to USER.md itself during
+  // the conversation; no separate model extracts facts afterwards.
+  if (isHarperRuntime()) return 0;
   const assistantContent = args.assistantContent.trim();
   if (!assistantContent && !args.transcript?.length) return 0;
 

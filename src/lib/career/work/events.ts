@@ -65,7 +65,7 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
       facts = await readBrowserControlReturns(scope, [{ session_id: row.id, revision: event.request.revision }]);
     } else {
       const dependency = row.request.dependency as CareerDeferredWork;
-      facts = `Dependency ${dependency.kind}, reference ${dependency.id}, is ready to inspect. This does not establish success; read its actual outcome before continuing.`;
+      facts = `Dependency ${dependency.kind}, reference ${dependency.id}, is ready to inspect. Being ready does not establish success.`;
       if (dependency.kind === "resource_operation") {
         const { readOperation } = await import("../externalOperations/store");
         const { formatResourceOperation } = await import("../resources/operations");

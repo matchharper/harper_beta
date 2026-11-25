@@ -7,11 +7,11 @@ import { resolveCareerChatTools } from "@/lib/career/llmTools";
 import { runCareerChatAssistant } from "@/lib/career/llm";
 import { resolveCareerTextChatModel } from "@/lib/career/textChatModelConfig";
 import "@/lib/llm/registerMarkdownText";
-import { careerMainPromptForVersion } from "@/lib/career/prompts/mainPrompts";
+import { careerMainPromptForVersion, harperPromptForVersion } from "@/lib/career/prompts/mainPrompts";
 import LIGHT_ENDING from "@/lib/career/prompts/experiments/ending-a-reply-light.md";
 
 // Compares the Career main prompt with and without the reply-continuation
-// paragraph on frozen synthetic cases. "before" removes only that paragraph
+// section on frozen synthetic cases. "before" removes only that section
 // from every provider request; everything else is the current product path.
 const root = "docs/evaluation/career-reply-continuation";
 const arg = (name: string) =>
@@ -27,17 +27,30 @@ const dataset = JSON.parse(bytes.toString());
 const cases = dataset.cases.filter((fixture: { id: string }) => !onlyCases || onlyCases.includes(fixture.id));
 if (!cases.length) throw new Error("No evaluation cases selected");
 
-// The evaluated section is read from the current prompt ("## Ending a reply").
-const ADDED = (() => {
-  const text = careerMainPromptForVersion();
-  const match = text.match(/(\n## Ending a reply\n\n[^\n]+\n)/);
-  if (!match) throw new Error("Evaluated paragraph not found in the current Career main prompt");
-  return match[1];
-})();
-
+// The evaluated section is read from the main prompt the runtime sends: harper.md's
+// "### Ending a reply" (the Harper runtime) or main.md's "## Ending a reply"
+// (CAREER_AGENT_RUNTIME=legacy). A request carries one of them, found by its marker.
 // "light" swaps the section for a short alternative that only asks for an easy
 // way to respond when a reply would end on a plain statement.
-const LIGHT = `\n${LIGHT_ENDING}`;
+const section = (text: string, pattern: RegExp) => {
+  const match = text.match(pattern);
+  if (!match) throw new Error("Evaluated section not found in the current Career main prompt");
+  return match[1];
+};
+const MAIN_PROMPTS = [
+  {
+    name: "harper.md",
+    marker: "You are Harper, an agent and partner",
+    added: section(harperPromptForVersion(), /(\n### Ending a reply\n[\s\S]*?\n)(?=\n#{2,3} )/),
+    light: `\n${LIGHT_ENDING}`,
+  },
+  {
+    name: "main.md",
+    marker: "Choose what to say by",
+    added: section(careerMainPromptForVersion(), /(\n## Ending a reply\n\n[^\n]+\n)/),
+    light: `\n## Ending a reply\n\n${LIGHT_ENDING.replace(/^### Ending a reply\n/, "")}`,
+  },
+];
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const runId = new Date().toISOString().replaceAll(":", "-");
@@ -46,7 +59,9 @@ mkdirSync(output, { recursive: true, mode: 0o700 });
 const save = (name: string, value: unknown) =>
   writeFileSync(`${output}/${name}.json`, JSON.stringify(value, null, 2), { mode: 0o600 });
 const files = [
+  "src/lib/career/prompts/harper.md",
   "src/lib/career/prompts/main.md",
+  "src/lib/career/prompts/experiments/ending-a-reply-light.md",
   "src/lib/career/prompts/conversationPlan.ts",
   "src/lib/career/prompts/rawPrompts.ts",
   "src/lib/career/capabilities/runtime.ts",
@@ -67,6 +82,7 @@ save("manifest", {
   dirtyDiffHash: hash(execFileSync("git", ["diff", "HEAD", "--", ...files])),
   sources: Object.fromEntries(files.map((file) => [file, hash(readFileSync(file))])),
   model,
+  runtime: process.env.CAREER_AGENT_RUNTIME ?? null,
   boundary: "Synthetic data. Tools return fixture text and execute nothing. Provider-only network.",
 });
 
@@ -82,15 +98,15 @@ function defaultToolResult(name: string) {
 
 const variantStore = new AsyncLocalStorage<{ variant: Variant; requests: unknown[] }>();
 
-function rewrite(value: unknown, counter: { n: number }, replacement: string): unknown {
+function rewrite(value: unknown, counter: { n: number }, added: string, replacement: string): unknown {
   if (typeof value === "string") {
-    if (!value.includes(ADDED)) return value;
+    if (!value.includes(added)) return value;
     counter.n++;
-    return value.replace(ADDED, replacement);
+    return value.replace(added, replacement);
   }
-  if (Array.isArray(value)) return value.map((item) => rewrite(item, counter, replacement));
+  if (Array.isArray(value)) return value.map((item) => rewrite(item, counter, added, replacement));
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewrite(item, counter, replacement)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, rewrite(item, counter, added, replacement)]));
   return value;
 }
 
@@ -162,14 +178,18 @@ async function main() {
       throw new Error(`Blocked evaluation network: ${url.origin}`);
     const context = variantStore.getStore();
     if (context && typeof init?.body === "string") {
+      const sent = init.body;
+      const prompt = MAIN_PROMPTS.find(({ marker }) => sent.includes(marker));
       const counter = { n: 0 };
-      const body = JSON.parse(init.body);
-      const next = context.variant === "after" ? body : rewrite(body, counter, context.variant === "light" ? LIGHT : "");
+      const body = JSON.parse(sent);
+      const next = !prompt || context.variant === "after"
+        ? body
+        : rewrite(body, counter, prompt.added, context.variant === "light" ? prompt.light : "");
       const text = JSON.stringify(next);
-      if (context.variant === "after" && text.includes("Choose what to say by") && !text.includes(JSON.stringify(ADDED).slice(1, -1)))
-        throw new Error("The current prompt no longer contains the evaluated paragraph");
-      if (context.variant !== "after" && counter.n === 0 && text.includes("Choose what to say by"))
-        throw new Error(`${context.variant} variant: section not replaced`);
+      if (prompt && context.variant === "after" && !text.includes(JSON.stringify(prompt.added).slice(1, -1)))
+        throw new Error(`${prompt.name} no longer contains the evaluated section`);
+      if (prompt && context.variant !== "after" && counter.n === 0)
+        throw new Error(`${context.variant} variant: ${prompt.name} section not replaced`);
       context.requests.push(next);
       init = { ...init, body: text };
     }

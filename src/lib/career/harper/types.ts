@@ -26,7 +26,8 @@ export type HarperEventKind =
   | "delegated_task"
   | "delegated_result"
   | "application_event"
-  | "onboarding_deferred";
+  | "onboarding_deferred"
+  | "memory_review";
 
 export type HarperWorkTarget = {
   kind: "matching" | "role" | "company" | "recommendation" | "schedule" | "work";
@@ -57,7 +58,8 @@ export type HarperBlockKey =
   | "event_channel"
   | "event"
   | "work_bundle"
-  | "resumed_work";
+  | "resumed_work"
+  | "reply_check";
 
 export type HarperBlock = {
   key: HarperBlockKey;

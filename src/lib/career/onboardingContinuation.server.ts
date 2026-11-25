@@ -25,7 +25,8 @@ export function scheduleCareerConversationContinuation(
 }
 
 /** The ordinary final response is delivered by the transport, not an LLM choice.
- * contact_user's existing delivery key makes a retry reuse the original message. */
+ * contact_user's existing delivery key makes a retry reuse the original message. The old name runs under both
+ * runtimes: Harper's `message` delivers through it, and executeHarperTool hands old names to today's executor. */
 export async function deliverContinuationResponse(
   text: string,
   execute: (call: { name: string; input: Record<string, unknown> }) => Promise<unknown>,

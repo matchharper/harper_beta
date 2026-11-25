@@ -31,6 +31,21 @@ function isLiveActivity(message?: CareerMessage) {
     String(message.id).startsWith("live:");
 }
 
+/** A reply's preface was said before its work started, so it sits right above
+ * the reply's first row; it is saved later than that row starts. */
+function placePrefaces(rows: CareerMessage[]) {
+  if (!rows.some(row => row.prefaceReplyId)) return rows;
+  const ordered = [...rows];
+  for (const preface of rows.filter(row => row.prefaceReplyId)) {
+    const replyIndex = ordered.findIndex(row => row.workReplyId === preface.prefaceReplyId);
+    const prefaceIndex = ordered.indexOf(preface);
+    if (replyIndex < 0 || replyIndex > prefaceIndex) continue;
+    ordered.splice(prefaceIndex, 1);
+    ordered.splice(replyIndex, 0, preface);
+  }
+  return ordered;
+}
+
 /** Reconcile each reply through independent polling and final-row arrival.
  * Public output is then partitioned at user inputs, preserving chronology.
  */
@@ -48,6 +63,7 @@ export function createCareerTurnProjection() {
     }
     messages = messages.filter(message =>
       !(message.workReplyId && deletedReplies.has(message.workReplyId)) &&
+      !(message.prefaceReplyId && deletedReplies.has(message.prefaceReplyId)) &&
       !(message.browserSession && message.artifactReplyId && deletedReplies.has(message.artifactReplyId))
     );
     const groups = new Map<string, CareerMessage>();
@@ -144,7 +160,7 @@ export function createCareerTurnProjection() {
       return artifacts ? { ...message, workArtifacts: artifacts.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || Number(a.id) - Number(b.id)) } : message;
     });
     const inputs = messages.filter(message => message.role === "user" && !message.inputPending);
-    return bundled.flatMap(message => {
+    return placePrefaces(bundled.flatMap(message => {
       if (!message.workReplyId) return [message];
       const start = message.workStartedAt ?? message.createdAt;
       const end = message.workPending ? undefined : message.workCompletedAt ?? finalTimes.get(message.workReplyId) ?? message.createdAt;
@@ -202,6 +218,6 @@ export function createCareerTurnProjection() {
       return segments;
     }).sort((a, b) => Number(Boolean(a.inputPending)) - Number(Boolean(b.inputPending)) ||
       Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-      (a.role === "user" ? 0 : 1) - (b.role === "user" ? 0 : 1));
+      (a.role === "user" ? 0 : 1) - (b.role === "user" ? 0 : 1)));
   };
 }

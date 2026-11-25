@@ -28,9 +28,10 @@ test("partial compensation facts persist without marking a question complete", a
     };
     return original.call(this, request, ...rest);
   };
+  const runtime = process.env.CAREER_AGENT_RUNTIME;
   try {
     const { extractAndPersistChatInsights } = await import("./chatInsights");
-    const count = await extractAndPersistChatInsights({
+    const extract = () => extractAndPersistChatInsights({
       admin: {} as never,
       assistantContent: "원하는 보상 수준은 어느 정도인가요?",
       transcript: [{ role: "user", content: "보상이 중요해요." }],
@@ -38,10 +39,20 @@ test("partial compensation facts persist without marking a question complete", a
       conversationId: "fixture-conversation", userId: "fixture-user", logPrefix: "test",
       scheduleAfter: () => {},
     });
+    // Harper writes what it learns to USER.md during the conversation; no extractor runs afterwards.
+    process.env.CAREER_AGENT_RUNTIME = "harper";
+    assert.equal(await extract(), 0);
+    assert.equal(writes.length, 0);
+    process.env.CAREER_AGENT_RUNTIME = "legacy";
+    const count = await extract();
     assert.equal(count, 1);
     assert.equal(writes.length, 1);
     assert.deepEqual(writes[0].changes, [{ op: "add", collection: "brief", key: "compensation", label: "기대 보상", content: facts }]);
     // No coverage functions or DB methods exist in this fixture: any attempt to
     // write semantic progress would fail the real extractor invocation above.
-  } finally { modules._load = original; }
+  } finally {
+    modules._load = original;
+    if (runtime === undefined) delete process.env.CAREER_AGENT_RUNTIME;
+    else process.env.CAREER_AGENT_RUNTIME = runtime;
+  }
 });

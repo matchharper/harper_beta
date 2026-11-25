@@ -17,6 +17,11 @@ export const MAIL_STARTED_BLOCKED_TOOLS = ["CONTACT_COMPANY", "APPLY_TO_INTERNAL
   ReadonlyArray<keyof typeof TALENT_TOOL_NAMES>;
 /** The same for tools not in TALENT_TOOL_NAMES (career/generalTools.ts). */
 export const MAIL_STARTED_BLOCKED_NAMES: readonly string[] = ["write_calendar"];
+/**
+ * The same steps in the Harper runtime's tool list (harper/tools): contacting a company, a website, a mail or a
+ * calendar invite, delegated work, and opportunity decisions, which include applying to a Harper-connected role.
+ */
+export const MAIL_STARTED_BLOCKED_HARPER_TOOLS: readonly string[] = ["contact_company", "browser", "send_as_user", "delegate", "upsert_opportunities"];
 
 type InputRow = { message_type?: string | null; payload?: unknown };
 
@@ -63,6 +68,13 @@ export function isAshleyInboxMail(row: InputRow): boolean {
  * The tools of a turn whose every input is such a mail: all of the chat's tools but the blocked ones. null when any
  * input came from the person in Harper (an ordinary turn, nothing taken away) or there is no input.
  */
+/** The Harper runtime's allow list for such a turn; null when any input is not such a mail. */
+export function mailStartedHarperToolNames(inputs: readonly InputRow[], harperToolNames: readonly string[]): string[] | null {
+  if (!inputs.length || !inputs.every(isAshleyInboxMail)) return null;
+  const blocked = new Set(MAIL_STARTED_BLOCKED_HARPER_TOOLS);
+  return harperToolNames.filter((name) => !blocked.has(name));
+}
+
 export function mailStartedToolNames(
   inputs: readonly InputRow[], chatToolNames: readonly string[], toolNames: Pick<typeof TALENT_TOOL_NAMES, (typeof MAIL_STARTED_BLOCKED_TOOLS)[number]>,
 ): string[] | null {

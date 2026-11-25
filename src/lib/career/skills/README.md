@@ -2,7 +2,7 @@
 
 Harper가 일의 종류마다 어떻게 일하는지 담은 [Agent Skills](https://agentskills.io) 문서다. 폴더마다 `SKILL.md`가 있고, 긴 자료는 필요할 때만 읽는 `references/`에 둔다. frontmatter의 `description`은 늘 보이는 색인에 들어간다. 본문은 일이 설명과 맞을 때 읽고, 런타임이 일의 종류를 알면 처음부터 넣는다. 설계는 [재설계 문서 6.4](../../../../../research_notes/harper-agent-redesign/README.md)에 있다.
 
-- 상태(2026-11-24): 코드는 아직 SKILL.md를 읽지 않는다. `index.ts`는 다른 작업이 만든 stub(구현 계획 B3)이고, 지금 운영 중인 handbook과 상황별 지침은 그대로 돈다.
+- 상태(2026-11-24, 재설계 브랜치, 미배포): `registry.ts`가 SKILL.md와 references를 읽고, `preload.ts`가 사건마다 처음부터 넣을 skill을 정한다(redesign.json의 표와 `preload.test.ts`로 맞춘다). Harper 런타임에서는 skills 색인이 늘 들어가고, 본문은 일의 종류를 알 때 `work_bundle`에 들어간다. `CAREER_AGENT_RUNTIME=legacy`이면 handbook과 상황별 지침이 그대로 돈다.
 - 전제: 재설계의 작업 공간 파일(`USER.md`, `GOAL.md`, `notes/`, `companies/`, `PREFERENCES.md`, `action_items`), 회사 카드, 3일 실행이 받는 입력을 전제로 쓴 문장이 있다. 지금 구조에 먼저 넣으려면 [새 프롬프트 설명](../../../../../research_notes/harper-agent-redesign/main-prompt-notes.md) 3절의 표대로 바꿔 읽거나, 해당 장치를 넣는 날 함께 넣는다.
 - 본문은 [harper.md](../prompts/harper.md)와 겹치지 않게 썼다. 도구 이름은 쓰지 않았다.
 

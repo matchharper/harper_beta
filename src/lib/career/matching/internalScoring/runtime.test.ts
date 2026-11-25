@@ -154,7 +154,9 @@ test("a user-requested saved role evaluates original evidence before derived Beh
   const { db, start, row, payload } = await fixture(t);
   const recommendationId = "40000000-0000-4000-8000-000000000001";
   await db.query("DELETE FROM talent_behavior_contexts WHERE talent_id=$1", [userId]);
-  await assert.rejects(loadInputs(db.query, userId, payload), /Current Behavior Context unavailable/);
+  // Behavior Context is not required: without the workspace context the role is read from the original evidence.
+  const loaded = await loadInputs(db.query, userId, payload, async () => null);
+  assert.ok(loaded.sources.every((input) => input.source.behaviorContext === null));
   await db.query("INSERT INTO talent_opportunity_recommendation(id,talent_id,role_id) VALUES($1,$2,$3)", [recommendationId,userId,roleId]);
   const run = await start("new-user-request", { requestedOpportunityId: recommendationId, publishRecommendation: false });
   const stages: number[] = [];

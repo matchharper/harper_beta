@@ -2,6 +2,8 @@
 
 LLM 평가·모델 benchmark를 생성·수정·실행·비교할 때 적용한다. 문서 경로는 workspace 기준이다.
 
+**평가는 확인하는 일이다. 사례 하나를 통과시키려고 프롬프트에 문장을 덧대지 않는다.** 실패하면 원인(틀린 사실, 부딪치는 문장, 빠진 재료·계약, 시험 환경)을 찾고, 입력 전체에서 자리와 부작용을 따져 고친 뒤 다시 잰다([LLM 설계](llm-engineering.md) 첫 절, 2026-11-25).
+
 ## LLM evaluation registry
 
 - Before creating, changing, running, or comparing an LLM evaluation or model benchmark, read `harper_beta/docs/evaluation/README.md` and the relevant task folder's `README.md`.

@@ -22,8 +22,15 @@ test('both original Career receivers can access correspondence tools and voice c
   assert.ok(chat.toolNames.includes('read_agent_messages'));
   assert.ok(background.toolNames.includes('read_agent_messages'));
   assert.ok(background.toolNames.includes('contact_user'));
-  const voice=getCareerRealtimeToolCandidates('ko').map(t=>t.name);
-  for(const name of ['apply_to_internal_role','assign_to_role','contact_company','read_agent_messages']) assert.ok(voice.includes(name),name);
+  const voice=(runtime:string)=>{
+    const previous=process.env.CAREER_AGENT_RUNTIME;
+    process.env.CAREER_AGENT_RUNTIME=runtime;
+    try { return getCareerRealtimeToolCandidates('ko').map(t=>t.name); }
+    finally { if(previous===undefined) delete process.env.CAREER_AGENT_RUNTIME; else process.env.CAREER_AGENT_RUNTIME=previous; }
+  };
+  for(const name of ['apply_to_internal_role','assign_to_role','contact_company','read_agent_messages']) assert.ok(voice('legacy').includes(name),name);
+  // Harper: contact_company introduces, upsert_opportunities saves a chosen role, read and search open correspondence.
+  for(const name of ['contact_company','upsert_opportunities','read','search']) assert.ok(voice('harper').includes(name),name);
 });
 
 test("empty material read tells the model the exact revision needed for its first write", () => {

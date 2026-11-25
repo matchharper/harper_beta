@@ -58,12 +58,25 @@ export async function emailCoachingContext(ctx: EmailJobContext) {
   });
 }
 
+/**
+ * Harper's fixed tools for an email reply (src/lib/career/harper/tools): the same range the old names cover
+ * below. Their email wording (browser links, no live forms or cards) comes from the registry's email view.
+ * The reply checklist (upsert_plan) belongs to web chat.
+ */
+export const EMAIL_HARPER_TOOL_NAMES = [
+  "read", "write", "edit", "search", "web_search", "open_url", "browser", "message", "contact_company",
+  "send_as_user", "schedule", "delegate", "get_role_context", "search_opportunities", "upsert_opportunities",
+  "read_companies", "upsert_company", "save_job_posting", "update_profile", "upsert_document", "update_settings",
+  "follow_company", "manage_action_items",
+] as const;
+
 // One shared schema/executor for each existing business capability. Only the
 // attachment transport and email onboarding progress need channel executors.
 export const EMAIL_SHARED_TOOL_NAMES = [...new Set([
   ...CAREER_CHAT_ONBOARDING_TOOL_NAMES,
   ...CAREER_CHAT_POST_ONBOARDING_TOOL_NAMES,
   TALENT_TOOL_NAMES.SEARCH_CONNECTED_GMAIL,
+  ...EMAIL_HARPER_TOOL_NAMES,
 ])];
 
 export function adaptEmailToolResult(result: unknown) {
@@ -460,7 +473,7 @@ export function resolveEmailAttachmentUploads(
   };
 }
 
-const MUTATING_EMAIL_TOOLS = new Set([
+const MUTATING_EMAIL_TOOLS = new Set<string>([
   TALENT_TOOL_NAMES.UPDATE_SETTING,
   TALENT_TOOL_NAMES.UPDATE_LANGUAGE_SETTING,
   TALENT_TOOL_NAMES.UPDATE_RECOMMENDED_OPPORTUNITY_FEEDBACK,
@@ -469,6 +482,11 @@ const MUTATING_EMAIL_TOOLS = new Set([
   TALENT_TOOL_NAMES.UPSERT_DOCUMENT,
   TALENT_TOOL_NAMES.GENERATE_RESUME,
   TALENT_TOOL_NAMES.CONTACT_COMPANY,
+  // The same writes under Harper's names (decisions now go through upsert_opportunities, Memory through edit).
+  "update_settings",
+  "upsert_opportunities",
+  "update_profile",
+  "edit",
   "upload_email_attachments",
   "update_onboarding_progress",
 ]);

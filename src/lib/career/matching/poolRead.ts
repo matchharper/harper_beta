@@ -18,7 +18,7 @@ export async function readPoolSummary(admin: TalentAdminClient, args: { userId: 
   const reacted = recommended.filter((r: Row) => r.feedback).length;
   const companies = (pool ?? []).filter((r: Row) => !r.role_id).length;
   return [
-    `Options evaluated for this matching: ${(pool ?? []).length} (postings ${(pool ?? []).length - companies} · companies ${companies}) · recommended ${recommended.length} · reactions ${reacted}. Read them with section=pool.`,
+    `Options evaluated for this matching: ${(pool ?? []).length} (postings ${(pool ?? []).length - companies} · companies ${companies}) · recommended ${recommended.length} · reactions ${reacted}.`,
     formatRouteHistory(routes),
   ].filter(Boolean).join("\n");
 }

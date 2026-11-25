@@ -232,8 +232,9 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
     }
     // A self-authored future pause keeps this occurrence's directive revision.
     // External pause/cancel increments it in the schedule mutation transaction.
+    // Harper's periodic run stops only for stopped contact; recommendation settings are facts in its input.
     if (event.sourceKind === 'schedule' && (event as any).scheduleKey === 'career_check_in') {
-      if (!externalEnabled) { changed = true; continue; }
+      if (setting?.status === 'stopped') { changed = true; continue; }
       current.push(event); continue;
     }
     if (event.sourceKind === 'schedule' && (event.targetRefs as any)?.legacySchedulerReview) {
@@ -254,7 +255,7 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
     const { error } = await db(args.admin).rpc('requeue_career_remaining_sources', {
       p_run_id: args.run.id, p_source_events: current,
       p_contact_scope: current.some(event => event.sourceKind === 'public_discovery' || event.sourceKind === 'company_followup' || (event.sourceKind === 'schedule' && (event as any).scheduleKey !== 'career_check_in' && !(event.targetRefs as any)?.legacySchedulerReview)) ? 'delegated_work'
-        : current.some(event => (event as any).scheduleKey === 'career_check_in') ? 'career_check_in'
+        : current.some(event => (event as any).scheduleKey === 'career_check_in') ? 'career_periodic'
         : current.some(event => event.roleSource === 'internal' || (event.targetRefs as any)?.internalRecommendations === true) ? 'matching'
         : current.every(event => event.roleSource === 'external' || (event.targetRefs as any)?.externalRecommendations === true) ? 'external_recommendations' : payload.contactScope ?? 'delegated_work',
     });
@@ -267,12 +268,25 @@ export async function finishCareerSourceEvents(args: { admin: TalentAdminClient;
   if (error) throw new Error(error.message);
 }
 
-/** Complete follow evaluations already accepted before automatic collection was removed. */
+/** Finish follow evaluations already accepted before automatic collection was removed.
+ * Followed-company changes reach Harper's periodic run as facts, so a finished
+ * evaluation only consumes its follow sources and starts no run of its own. This
+ * calls finish_career_follow_source directly, so it holds with or without
+ * migration 20261125100000, which makes complete_career_follow_evaluation do the same. */
 export async function completeCareerFollowEvaluation(args: { admin: TalentAdminClient; evaluationId: string; userId: string; conversationId?: string | null; sourceEvents: unknown[]; roleIds: string[]; evidence?: Record<string, unknown> }) {
-  const { data, error } = await db(args.admin).rpc('complete_career_follow_evaluation', {
-    p_evaluation_id: args.evaluationId, p_talent_id: args.userId, p_conversation_id: args.conversationId ?? null,
-    p_source_events: args.sourceEvents, p_role_ids: args.roleIds, p_evidence: args.evidence ?? {},
-  });
-  if (error) throw new Error(error.message);
-  return data as string | null;
+  const events = (args.sourceEvents as SourceEvent[]).filter(event => event?.sourceKind === 'company_follow' && event.sourceId);
+  if (!events.length) return null;
+  const { data: owned, error: ownerError } = await db(args.admin).from('talent_company_follow').select('id')
+    .eq('talent_id', args.userId).in('id', [...new Set(events.map(event => event.sourceId))]);
+  if (ownerError) throw new Error(ownerError.message);
+  const ownedIds = new Set((owned ?? []).map((row: { id: string }) => row.id));
+  for (const event of events) {
+    if (!ownedIds.has(event.sourceId)) continue;
+    const { error } = await db(args.admin).rpc('finish_career_follow_source', {
+      p_id: event.sourceId, p_revision: event.revision, p_source_key: event.sourceKey ?? null,
+      p_run_id: null, p_occurred_at: event.occurredAt ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+  return null;
 }

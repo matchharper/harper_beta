@@ -30,6 +30,8 @@ import { isMobileRequest, withIsMobile } from "@/lib/requestDevice";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
 import { careerT } from "@/lib/career/translatedCareerMessage";
 import { hideExpiredUnansweredExternalOpportunities } from "@/lib/talentOpportunity";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { buildSessionReturnEvent } from "@/lib/career/events/builders";
 
 const REENGAGEMENT_IDLE_MS = 12 * 60 * 60 * 1000; // 12시간
 const REENGAGEMENT_TEMPERATURE = 0.8;
@@ -443,6 +445,19 @@ export async function POST(req: NextRequest) {
       timeZone: promptTimeZone,
     });
 
+    // Harper runtime: the return is an event of facts; the candidates it starts from come with the turn.
+    const harper = isHarperRuntime() ? {
+      event: buildSessionReturnEvent({
+        timeZone: promptTimeZone,
+        previousMessageAt: latestChatMessage?.created_at ?? null,
+        now: new Date(now),
+        onboardingDone: Boolean(talentSetting?.is_onboarding_done),
+        hiddenExpiredCount: hiddenExpiredExternalOpportunityCount,
+        openItems: pendingActionsForTurn,
+        earlierReturnMessages: recentReengagementHistory.slice(-3),
+      }),
+    } : undefined;
+
     if (wantsSseStream(req)) {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
@@ -478,6 +493,7 @@ export async function POST(req: NextRequest) {
                 send("tool_status", { message });
               },
               proactiveContext,
+              harper,
               shouldInsertAssistantMessage: isReengagementAnchorCurrent,
               transformAssistantTextBeforeInsert,
               timeZone: promptTimeZone,
@@ -524,6 +540,7 @@ export async function POST(req: NextRequest) {
       noMessageMarker: CAREER_SESSION_START_NO_MESSAGE_MARKER,
       onArtifactMessage: rememberTurnMessage,
       proactiveContext,
+      harper,
       shouldInsertAssistantMessage: isReengagementAnchorCurrent,
       transformAssistantTextBeforeInsert,
       timeZone: promptTimeZone,

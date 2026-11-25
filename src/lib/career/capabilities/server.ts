@@ -42,6 +42,8 @@ import type { CareerCapabilityTurnRecord } from "./lease";
 import { withLlmUsageContext } from "@/lib/llm/usageContext";
 import { readCareerConversationVersion } from "../conversationVersion";
 import { readCareerPromptExperiment } from "../prompts/promptExperiment";
+import { HarperRuntime } from "../harper/runtime";
+import type { HarperInput } from "../harper/input";
 
 export function isCareerCapabilityTurn(args: {
   applicationStartRequested?: boolean;
@@ -147,6 +149,8 @@ export async function createCareerCapabilityTurn(args: {
   observeMatchingResearch?: (name: string, result: unknown, input?: Record<string, unknown>) => Promise<void>;
   /** Return true when the same transaction also persisted the source-message trace. */
   persistCompletion?: (record: CareerCapabilityTurnRecord, handbooks: CareerHandbookLease[]) => Promise<void | boolean>;
+  /** The Harper runtime's fixed input for this reply (docs/harper-redesign B5). */
+  harper?: HarperInput;
 }) {
   const { admin, userId, conversationId, sourceMessage } = args;
   if (
@@ -169,7 +173,7 @@ export async function createCareerCapabilityTurn(args: {
     try { actionItems = await listCareerActionItems({ admin, userId }); }
     catch { actionItems = null; }
   };
-  const initialActionItemsRead = args.eligibleTools.some(tool => tool.function.name === "manage_action_items")
+  const initialActionItemsRead = !args.harper && args.eligibleTools.some(tool => tool.function.name === "manage_action_items")
     ? args.actionItemsRead
       ? args.actionItemsRead.then(items => { actionItems = items ?? null; }).catch(() => { actionItems = null; })
       : readActionItems()
@@ -195,7 +199,7 @@ export async function createCareerCapabilityTurn(args: {
           : args.promptArgs.conversationMode;
   };
   // Server text turns need the same saved activity facts as the web route.
-  const initialCoachingRead = !Object.prototype.hasOwnProperty.call(promptArgs, "careerCoachingActivity")
+  const initialCoachingRead = !args.harper && !Object.prototype.hasOwnProperty.call(promptArgs, "careerCoachingActivity")
     ? readCoaching() : Promise.resolve();
   void initialCoachingRead.catch(() => undefined);
   const replyId = args.replyId ?? (sourceMessage ? `message:${sourceMessage.id}` : crypto.randomUUID());
@@ -204,7 +208,8 @@ export async function createCareerCapabilityTurn(args: {
     ...(sourceMessage ? { sourceMessageId: sourceMessage.id } : {}) };
   const handbooks = normalizeCareerHandbookLeases(args.agentState?.handbooks)
     .filter(book => book.id !== "proactive_career" || Boolean(promptArgs.backgroundInvocation));
-  const selectionRead = (async () => (await args.selectionSnapshot) ?? (args.resume ? {
+  // A Harper reply has one fixed tool list: nothing to select.
+  const selectionRead = args.harper ? Promise.resolve(undefined) : (async () => (await args.selectionSnapshot) ?? (args.resume ? {
     capabilityIds: args.resume.capabilityIds, handbookIds: [], status: "selected" as const, elapsedMs: 0,
   } : await withLlmUsageContext(usageContext, () => selectCareerPreloads({
     eligibleNames: new Set(args.eligibleTools.map(tool => tool.function.name)),
@@ -214,7 +219,34 @@ export async function createCareerCapabilityTurn(args: {
     promptExperiment, background: Boolean(promptArgs.backgroundInvocation),
   }))))();
   const [selection] = await Promise.all([selectionRead, initialActionItemsRead, initialCoachingRead]);
-  const runtime = new CareerCapabilityRuntime({
+  const runtime = args.harper ? new HarperRuntime({
+    harper: args.harper,
+    mode: args.mode,
+    eligibleTools: args.harper.tools,
+    adaptPromptBlocks: args.adaptPromptBlocks,
+    promptArgs: () => ({ ...promptArgs, ...args.getPromptArgs?.(),
+      isMobile: promptArgs.isMobile ?? sourceMessage?.is_mobile,
+      conversationVersion,
+      ...(promptExperiment ? { promptExperiment } : {}),
+    }),
+    replyId, requestId,
+    abortSignal: args.abortSignal, checkCancellation: args.checkCancellation,
+    deadlineAt: args.deadlineAt, resume: args.resume, checkpoint: args.checkpoint,
+    continuation: args.continuation,
+    inputInbox: args.inputInbox,
+    observePendingWork: args.observePendingWork,
+    delegated: Boolean(args.workId),
+    resumeDependenciesPending: args.resumeDependenciesPending,
+    usageContext,
+    // Files are read again on the next reply; within a reply, writes return as tool results.
+    refreshAfterTool: async (name, result, input) => {
+      await args.observeMatchingResearch?.(name, result, input);
+    },
+    onStep: (data) =>
+      console.info("[career-capabilities:step]", { sourceMessageId: sourceMessage?.id, conversationId, userId, ...data }),
+    onEvent: (data) =>
+      console.info("[career-capabilities:event]", { sourceMessageId: sourceMessage?.id, conversationId, userId, ...data }),
+  }) : new CareerCapabilityRuntime({
     mode: args.mode,
     eligibleTools: args.eligibleTools,
     adaptPromptBlocks: args.adaptPromptBlocks,
@@ -235,7 +267,7 @@ export async function createCareerCapabilityTurn(args: {
       return current;
     },
     // Structural caller preloads are available only as a failure fallback.
-    preloads: selection.status === "unavailable" ? args.preloads : [],
+    preloads: selection?.status === "unavailable" ? args.preloads : [],
     replyId, requestId, handbooks, selection, allowLoaders: args.allowLoaders,
     abortSignal: args.abortSignal, checkCancellation: args.checkCancellation,
     deadlineAt: args.deadlineAt, resume: args.resume, checkpoint: args.checkpoint,

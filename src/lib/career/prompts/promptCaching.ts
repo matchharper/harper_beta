@@ -1,7 +1,8 @@
 /**
  * Blocks whose text changes between completions of the same turn. Explicit
- * cache transports send them after the conversation, behind the last cache
- * breakpoint; other transports keep them at the end of the system prompt.
+ * cache transports (the Responses API, Anthropic Messages) send them after the
+ * conversation, behind the last cache breakpoint; other transports keep them at
+ * the end of the system prompt.
  */
 export const CAREER_AFTER_CONVERSATION = "after_conversation" as const;
 
@@ -55,11 +56,22 @@ export function orderCareerPromptBlocksForCaching<T extends PromptCacheBlock>(
   return [...instructions, ...profiles, ...talentContexts, ...runtime, ...lastRuntime];
 }
 
+// Harper input (docs/harper-redesign B5): harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle.
+// The first prefix is the same for everyone on a channel, the second for this person until a
+// file changes. Event and work bundle change on every reply and stay after the last breakpoint.
+const HARPER_BREAKPOINT_KEYS = new Set(["event_channel", "workspace"]);
+
 /** Indexes of system blocks that end a reusable prefix. */
 export function careerSystemCacheBreakpoints(
   blocks: readonly PromptCacheBlock[]
 ): Set<number> {
   const indexes = new Set<number>();
+  if (blocks.some((block) => block.key === "harper")) {
+    for (const [index, block] of blocks.entries()) {
+      if (block.cacheable && HARPER_BREAKPOINT_KEYS.has(block.key ?? "")) indexes.add(index);
+    }
+    return indexes;
+  }
   if (blocks.some((block) => block.key === "profile_context")) {
     // Explicit data boundaries keep tool policies and per-turn state outside
     // both reusable prefixes, including when Brief/Memory is empty.

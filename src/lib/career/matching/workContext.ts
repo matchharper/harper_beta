@@ -38,6 +38,8 @@ export async function prepareMatchingWorkContext(owner: Owner, scope: {
   resumed?: readonly CareerToolUseFact[];
   previous?: readonly CareerToolUseFact[];
   allowConversationFallback: boolean;
+  /** Harper's input: notes are named by their workspace files, and only Harper's tools are mentioned. */
+  workspacePaths?: boolean;
 }) {
   let explicitMatchingId = scope.acceptedMatchingId;
   // A resumed execution keeps working on the matching it last used.
@@ -61,20 +63,25 @@ export async function prepareMatchingWorkContext(owner: Owner, scope: {
   const readable = new Set<string>();
   const read = async (id: string) => {
     try {
-      const text = await readMatchingWorkNoteContext(owner, id);
+      const text = await readMatchingWorkNoteContext(owner, id, { workspacePaths: scope.workspacePaths });
       readable.add(id);
       return text;
     } catch {
       readable.delete(id);
-      return `The work note of matching ${id} could not be read. read_matching can check its current state.`;
+      return scope.workspacePaths ? `The work note of search ${id} could not be read.`
+        : `The work note of matching ${id} could not be read. read_matching can check its current state.`;
     }
   };
   const pages = new Map(await Promise.all(ids.map(async id => [id, await read(id)] as const)));
   const work = createSearchWorkTally();
   const reasons = new Map(ids.map(id => [id, reason] as const));
   return {
+    /** The matchings whose notes this request carries: selected, used in the preceding turn, or the only one. */
+    matchingIds: () => [...pages.keys()],
     /** The matching this turn is working on: the selected one, or the one Harper last opened, created or targeted. */
-    researchMatchingId: () => focusMatchingId ?? (explicitMatchingId && readable.has(explicitMatchingId) ? explicitMatchingId : undefined),
+    researchMatchingId: () => focusMatchingId ?? (explicitMatchingId && readable.has(explicitMatchingId) ? explicitMatchingId : undefined)
+      // Harper's input carries one search's note (preceding turn, or the only one): its option numbers are the ones meant.
+      ?? (scope.workspacePaths && pages.size === 1 && readable.has([...pages.keys()][0]) ? [...pages.keys()][0] : undefined),
     blocks: () => [...[...pages].flatMap(([id, text]) => text ? [{
       key: "matching_work_note", text: `${reasons.get(id)}\n${text}`, cacheable: false, placement: "after_conversation" as const,
     }] : [])],
@@ -142,6 +149,9 @@ export function createSearchWorkTally() {
       if (name === "read_companies") for (const company of asList(data.companies)) {
         if (typeof company.companyWorkspaceId === "string") companiesRead.add(company.companyWorkspaceId);
       }
+      // Role results carry the employer's card too (get_role_context).
+      if (name === "get_role_context" && Array.isArray(data.companiesShown))
+        for (const id of data.companiesShown) if (typeof id === "string") companiesRead.add(id);
       if (name === "web_search" && data.ok !== false) {
         const query = typeof input.query === "string" ? input.query : Array.isArray(input.queries) ? input.queries.join("; ") : "";
         if (query) webQueries.push(query);

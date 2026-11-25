@@ -8,14 +8,8 @@ import {
   getTalentSupabaseAdmin,
   type TalentAdminClient,
 } from "../talentOnboarding/admin";
-import { fetchActiveInitialConversationRun } from "../talentOnboarding/initialRecommendationGuard";
 import { fetchTalentPostingCardsByRoleIds } from "../talentOpportunity";
-import { withLlmUsageContext } from "../llm/usageContext";
-import { updateRun, externalRunContext } from "./runs";
-import { loadExternalContext } from "./context";
-import { runExternalV2, type EngineArgs } from "./engine";
-import { saveSelected } from "./web";
-import { V2_RUN_VERSION } from "./contract";
+import { updateRun } from "./runs";
 
 export const DAILY_EXTERNAL_TOPIC = "career-daily-external-v1";
 
@@ -45,6 +39,11 @@ export async function startDailyRun(
   return;
 
 }
+/** Harper's periodic run reads the saved candidates and chooses what to recommend
+ * (README 6.5), so this engine's plan, summary and rank no longer select a daily list.
+ * A daily run left from before closes as skipped; evaluation scoring stays in use. */
+export const DAILY_SELECTION_RETIRED = "periodic_harper_run_selects";
+
 export async function processDailyRun(
   message: unknown,
   admin = getTalentSupabaseAdmin()
@@ -58,124 +57,37 @@ export async function processDailyRun(
   if (error) throw new Error(error.message);
   const run = data as any;
   if (!run?.id) return;
-  const patch = async (values: Record<string, unknown>) => {
-    const { error } = await (
-      admin.from("external_recommendation_runs" as never) as any
-    )
-      .update({
-        ...values,
-        ...(values.metrics
-          ? {
-              metrics: {
-                ...(values.metrics as object),
-                measurementVersion: EXTERNAL_MEASUREMENT_VERSION,
-              },
-            }
-          : {}),
-      })
-      .eq("id", runId)
-      .eq("lease_token", token);
-    if (error) throw new Error(error.message);
-  };
-  if (run.day_key !== dayKey(run.time_zone)) {
-    await patch({ status: "skipped", finished_at: new Date().toISOString() });
-    return;
-  }
-  return withLlmUsageContext({ requestId: runId, userId: run.talent_id }, () =>
-    externalRunContext.run({ id: runId, leaseToken: token }, async () => {
-      const began = Date.now();
-      try {
-        const loaded = await loadExternalContext(admin, run.talent_id);
-        if (
-          !loaded.dailyEnabled ||
-          (await fetchActiveInitialConversationRun({
-            admin,
-            userId: run.talent_id,
-          }))
-        ) {
-          await patch({
-            status: "skipped",
-            finished_at: new Date().toISOString(),
-          });
-          return;
-        }
-        const args: EngineArgs = {
-          admin,
-          userId: run.talent_id,
-          surface: "daily",
-          language: run.locale?.startsWith("en") ? "en" : "ko",
-          targetCount: 5,
-          reuseDefault: true,
-          provider: run.provider,
-        };
-        // A queued control run keeps its lease and daily identity but executes V2.
-        await patch({ variant: "v2", experiment: V2_RUN_VERSION });
-        let result = await runExternalV2({ ...args, cachedOnly: true });
-        const cacheProbe = result.metrics;
-        const cacheOnly =
-          !result.metrics.cacheInsufficient && result.selected.length > 0;
-        if (!cacheOnly) result = await runExternalV2(args);
-        await saveSelected(admin, runId, result.selected);
-        await patch({
-          provider: result.provider,
-          metrics: {
-            ...result.metrics,
-            ...(!cacheOnly ? { cacheProbe } : {}),
-            cacheOnly,
-            durationMs: Date.now() - began,
-          },
-          plan: result.plan
-            ? { ...result.plan, titleVectors: undefined }
-            : null,
-        });
-      } catch (error) {
-        // Bounded retries preserve fit caches and the once-per-day execution identity.
-        const { data: current } = await (
-          admin.from("external_recommendation_runs" as never) as any
-        )
-          .select("status")
-          .eq("id", runId)
-          .single();
-        if (current?.status === "completed" || current?.status === "skipped")
-          return;
-        await patch({
-          status: run.attempts >= 3 ? "failed" : "running",
-          error: error instanceof Error ? error.message : "Daily search failed",
-          finished_at: run.attempts >= 3 ? new Date().toISOString() : null,
-          lease_expires_at: new Date().toISOString(),
-        });
-        throw error;
-      }
+  const { error: patchError } = await (
+    admin.from("external_recommendation_runs" as never) as any
+  )
+    .update({
+      status: "skipped",
+      finished_at: new Date().toISOString(),
+      metrics: { skipped: DAILY_SELECTION_RETIRED, measurementVersion: EXTERNAL_MEASUREMENT_VERSION },
     })
-  );
+    .eq("id", runId)
+    .eq("lease_token", token);
+  if (patchError) throw new Error(patchError.message);
 }
 export async function dispatchDailyRuns(admin = getTalentSupabaseAdmin()) {
   const { data, error } = await (
     admin.from("external_recommendation_runs" as never) as any
   )
-    .select("id,attempts,lease_expires_at")
+    .select("id")
     .eq("surface", "daily")
-    .eq("status", "running")
+    .in("status", ["queued", "running"])
     .or(
       `lease_expires_at.is.null,lease_expires_at.lte.${new Date().toISOString()}`
     )
     .limit(50);
   if (error) throw new Error(error.message);
-  for (const run of data ?? []) {
-    if (run.attempts >= 3) {
-      await updateRun(admin, run.id, {
-        status: "failed",
-        finished_at: new Date().toISOString(),
-        error: "Daily search retry limit reached",
-      });
-      continue;
-    }
-    await publishDailyRun(
-      run.id,
-      `${run.id}:${Math.floor(Date.now() / 300000)}`
-    );
-  }
-  return { dispatched: data?.length ?? 0 };
+  for (const run of data ?? [])
+    await updateRun(admin, run.id, {
+      status: "skipped",
+      finished_at: new Date().toISOString(),
+      metrics: { skipped: DAILY_SELECTION_RETIRED },
+    });
+  return { dispatched: 0, skipped: data?.length ?? 0 };
 }
 export async function dailySnapshot(
   admin: TalentAdminClient,

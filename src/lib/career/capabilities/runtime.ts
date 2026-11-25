@@ -19,6 +19,7 @@ import {
   type ResolvedCareerCapabilities,
 } from "./resolver";
 import type { CareerCapabilityTurnRecord } from "./lease";
+import type { HarperCheckpointState } from "../harper/types";
 import { CareerHandbookRuntime } from "../handbooks/runtime";
 import { CAREER_HANDBOOK_LOADER, findCareerHandbook, isCareerHandbookAvailable, careerHandbookLoaderToolFor, renderCareerHandbookCatalog, type CareerHandbookId, type CareerHandbookLease } from "../handbooks/registry";
 import { orderCareerPromptBlocksForCaching } from "../prompts/promptCaching";
@@ -67,6 +68,8 @@ export type CareerReplyCheckpoint = {
   /** Authenticated input rows included in this exact provider transcript. */
   inputMessageIds?: number[];
   inputEventIds?: string[];
+  /** Harper runtime only: the run's read ledger and offloaded results (docs/harper-redesign B5, B8). */
+  harper?: HarperCheckpointState;
   /** Delivery ownership and original context required to recover an unpublished continuation. */
   continuation?: {
     assistantModel?: string;
@@ -78,6 +81,8 @@ export type CareerReplyCheckpoint = {
     emailReplyJobId?: string;
     runtimeInstruction?: string;
     noMessageMarker?: string;
+    /** Harper runtime: the event that woke the reply, so a resumed reply keeps it. */
+    harperEvent?: unknown;
   };
 };
 export type CareerInputInbox = {
@@ -133,13 +138,13 @@ export class CareerCapabilityRuntime {
   readonly replyId: string;
   readonly maxToolCalls: number;
   readonly maxToolLoops: number;
-  private domainCalls = 0;
-  private loaderCalls = 0;
-  private stepCount = 0;
+  protected domainCalls = 0;
+  protected loaderCalls = 0;
+  protected stepCount = 0;
   private completionCount = 0;
   private readonly requestId: string;
   private gmailConnectionAvailable: boolean | undefined;
-  private readonly deferredWork = new Map<string, CareerDeferredWork>();
+  protected readonly deferredWork = new Map<string, CareerDeferredWork>();
   constructor(
     readonly options: {
       mode: CareerCapabilityMode;
@@ -213,7 +218,7 @@ export class CareerCapabilityRuntime {
       work
     );
   }
-  isInternalTool(name: string) {
+  isInternalTool(name: string): boolean {
     return name === CAREER_CAPABILITY_LOADER || name === CAREER_HANDBOOK_LOADER;
   }
   get abortSignal() { return this.options.abortSignal; }
@@ -244,6 +249,7 @@ export class CareerCapabilityRuntime {
       const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, systemBlocks: input.systemBlocks ?? step.systemBlocks,
         tools: step.tools, capabilityIds: [...this.loaded], handbooks: this.handbooks.snapshot(), record: { ...this.completedRecord(), status: "in_progress" },
         continuation: this.options.continuation ?? this.options.resume?.continuation,
+        ...this.checkpointExtras(),
         ...(this.options.inputInbox ? { inputMessageIds: this.options.inputInbox.messageIds(), inputEventIds: this.options.inputInbox.eventIds?.() ?? [] } : {}),
         ...(this.deferredWork.size ? { waitFor: [...this.deferredWork.values()] } : {}) };
       if (shouldYield) {
@@ -256,6 +262,24 @@ export class CareerCapabilityRuntime {
       await this.options.inputInbox!.save(checkpoint);
     }
     this.handbooks.markInjected(step.handbooks);
+  }
+  /** Extra state a subclass keeps on the reply checkpoint. */
+  protected checkpointExtras(): Partial<CareerReplyCheckpoint> {
+    return {};
+  }
+  /** Scheduled work loads the recommendation-writing handbook matching the roles it read. */
+  protected observeScheduledSources(name: string, result: unknown) {
+    if (!this.options.promptArgs().scheduledWork || !isSuccessfulCareerToolResult(result)) return;
+    // These are source facts returned by the role readers, not a classification
+    // of the model's intended message. The same leases survive a suspended turn.
+    const value = result as any;
+    const sources = new Set([
+      ...(name === "get_role_context" ? (value.roles ?? []).map((item: any) => item.role?.sourceType) : []),
+      ...(name === "read_recommended_opportunities" ? (value.opportunities ?? []).map((item: any) => item.sourceType) : []),
+      ...(["read_matching", "search_opportunities"].includes(name) ? [value.source, ...(value.memberships ?? []).map((item: any) => item.role?.source_type)] : []),
+    ]);
+    if (sources.has("internal")) this.handbooks.load(["internal_recommendation_writing"], "selector");
+    if (sources.has("external")) this.handbooks.load(["external_recommendation_writing"], "selector");
   }
   async runCompletion<T>(
     step: CareerCapabilityStep,
@@ -420,18 +444,7 @@ export class CareerCapabilityRuntime {
     input: Record<string, unknown> = {},
     callId?: string,
   ) {
-    if (this.options.promptArgs().scheduledWork && isSuccessfulCareerToolResult(result)) {
-      // These are source facts returned by the role readers, not a classification
-      // of the model's intended message. The same leases survive a suspended turn.
-      const value = result as any;
-      const sources = new Set([
-        ...(name === "get_role_context" ? (value.roles ?? []).map((item: any) => item.role?.sourceType) : []),
-        ...(name === "read_recommended_opportunities" ? (value.opportunities ?? []).map((item: any) => item.sourceType) : []),
-        ...(["read_matching", "search_opportunities"].includes(name) ? [value.source, ...(value.memberships ?? []).map((item: any) => item.role?.source_type)] : []),
-      ]);
-      if (sources.has("internal")) this.handbooks.load(["internal_recommendation_writing"], "selector");
-      if (sources.has("external")) this.handbooks.load(["external_recommendation_writing"], "selector");
-    }
+    this.observeScheduledSources(name, result);
     const pending = result && typeof result === "object" && "careerContinuation" in result
       ? result.careerContinuation as CareerDeferredWork | undefined : undefined;
     if (pending && ["external_evaluation", "email_delivery", "browser_run", "career_input", "external_capacity", "resource_operation"].includes(pending.kind) && typeof pending.id === "string") {

@@ -262,23 +262,15 @@ test("all recommendation entrypoints execute V2 despite old cohorts and settings
     assert.equal(fixture.calls.length, 0);
   });
   await t.test(
-    "queued control daily runs use V2 cache and search with the same completion lease",
+    "a daily run left from before closes as skipped: Harper's periodic run selects, not this engine",
     async () => {
-      for (const cacheInsufficient of [false, true]) {
-        fixture = new Fixture();
-        fixture.cacheInsufficient = cacheInsufficient;
-        const run = fixture.queueDaily();
-        await processDailyRun({ runId: run.id }, fixture.admin);
-        assert.equal(run.variant, "v2");
-        assert.equal(run.experiment, V2_RUN_VERSION);
-        assert.equal(run.status, "completed");
-        assert.equal(fixture.saved[0].evidence.externalVersion, "v2");
-        assert.equal(fixture.calls.length, cacheInsufficient ? 2 : 1);
-        assert.equal(fixture.calls[0].cachedOnly, true);
-        assert.equal(fixture.legacyCalls, 0);
-        await processDailyRun({ runId: run.id }, fixture.admin);
-        assert.equal(fixture.saved.length, 1);
-      }
+      fixture = new Fixture();
+      const run = fixture.queueDaily();
+      await processDailyRun({ runId: run.id }, fixture.admin);
+      assert.equal(run.status, "skipped");
+      assert.equal(fixture.calls.length, 0);
+      assert.equal(fixture.saved.length, 0);
+      assert.equal(fixture.legacyCalls, 0);
     }
   );
   await t.test(

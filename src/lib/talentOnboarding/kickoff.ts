@@ -27,8 +27,12 @@ import {
 } from "@/lib/talentOnboarding/server";
 import { withIsMobile } from "@/lib/requestDevice";
 import { careerT } from "@/lib/career/translatedCareerMessage";
+import { buildFirstContactEvent } from "@/lib/career/events";
+import { runHarperEventTurn } from "@/lib/career/harper/turn";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 type AdminClient = ReturnType<typeof getTalentSupabaseAdmin>;
+
 
 type LlmKickoff = {
   acknowledgement: string;
@@ -232,6 +236,16 @@ export async function autoStartClaimedTalentConversation(args: {
     return null;
   }
 
+  if (isHarperRuntime()) {
+    return startClaimedConversationWithHarper({
+      admin,
+      conversation,
+      isMobile: args.isMobile,
+      profile,
+      user,
+    });
+  }
+
   const [talentSetting, talentContextSnapshot, promptProfile] =
     await Promise.all([
       fetchTalentSetting({
@@ -294,14 +308,7 @@ export async function autoStartClaimedTalentConversation(args: {
         conversation_id: conversation.id,
         user_id: user.id,
         role: "user",
-        content:
-          preferredLocale === "en"
-            ? "Started the career workspace with previously submitted information."
-            : careerT(
-                "ko",
-                "career.chat.career_timeline_section.0akm24y",
-                "기존에 제출한 정보로 커리어 워크스페이스를 시작했습니다."
-              ),
+        content: claimedProfileSubmitContent(preferredLocale),
         message_type: "profile_submit",
       },
       args.isMobile
@@ -355,6 +362,101 @@ export async function autoStartClaimedTalentConversation(args: {
 
   if (updateError) {
     throw new Error(updateError.message ?? "Failed to update conversation");
+  }
+
+  return {
+    conversation: updatedConversation as TalentConversationRow,
+    insertedMessages: (insertedMessages ?? []) as TalentMessageRow[],
+  };
+}
+
+function claimedProfileSubmitContent(preferredLocale: string | null) {
+  return preferredLocale === "en"
+    ? "Started the career workspace with previously submitted information."
+    : careerT(
+        "ko",
+        "career.chat.career_timeline_section.0akm24y",
+        "기존에 제출한 정보로 커리어 워크스페이스를 시작했습니다."
+      );
+}
+
+/**
+ * Harper runtime: the claimed conversation keeps its signup record, and Harper's
+ * first-contact turn (first-conversation skill, redesign.json aux `kickoff`)
+ * replaces the separate kickoff model and the scripted question.
+ */
+async function startClaimedConversationWithHarper(args: {
+  admin: AdminClient;
+  conversation: TalentConversationRow;
+  isMobile?: boolean | null;
+  profile: TalentUserProfileRow;
+  user: User;
+}) {
+  const { admin, conversation, profile, user } = args;
+  const talentSetting = await fetchTalentSetting({ admin, userId: user.id });
+  const { data: insertedMessages, error: insertError } = await admin
+    .from("talent_messages")
+    .insert([
+      withIsMobile(
+        {
+          conversation_id: conversation.id,
+          user_id: user.id,
+          role: "user",
+          content: claimedProfileSubmitContent(
+            talentSetting?.preferred_locale ?? null
+          ),
+          message_type: "profile_submit",
+        },
+        args.isMobile
+      ),
+    ])
+    .select("*");
+  if (insertError) {
+    throw new Error(
+      insertError.message ?? "Failed to seed onboarding messages"
+    );
+  }
+
+  const { data: updatedConversation, error: updateError } = await admin
+    .from("talent_conversations")
+    .update({ stage: "chat", updated_at: new Date().toISOString() })
+    .eq("id", conversation.id)
+    .eq("user_id", user.id)
+    .select("*")
+    .single();
+  if (updateError) {
+    throw new Error(updateError.message ?? "Failed to update conversation");
+  }
+
+  const materials = {
+    resume: hasText(profile.resume_file_name) || hasText(profile.resume_storage_path) || hasText(profile.resume_text),
+    links: dedupeLinks(profile.resume_links ?? []).length,
+    selfIntro: hasText(profile.bio),
+  };
+  const event = buildFirstContactEvent({
+    channel: "web_chat",
+    // The signup form is submitted (profile_submit, stage chat); the onboarding conversation starts now.
+    signupFinished: true,
+    hasWrittenBefore: false,
+    // A profile seeded some other way (headline, saved experiences) is not "nothing submitted".
+    materials: materials.resume || materials.links || materials.selfIntro ? materials : null,
+  });
+  try {
+    await runHarperEventTurn({
+      admin,
+      userId: user.id,
+      conversationId: conversation.id,
+      event,
+      // One first contact per conversation, however many times the page loads.
+      idempotencyKey: `first_contact:${conversation.id}`,
+      mode: "enqueue",
+    });
+  } catch (error) {
+    // The workspace opens either way; the person can start the conversation.
+    console.error("[TalentKickoff] Harper first contact did not start", {
+      conversationId: conversation.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
   return {

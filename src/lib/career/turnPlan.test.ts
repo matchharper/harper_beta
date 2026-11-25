@@ -34,3 +34,11 @@ test("the tool writes only to the current reply's checklist", async () => {
   assert.deepEqual(result, { modelOutput: "Current checklist:\n1. [pending] 공고 확인" });
   await assert.rejects(tool.execute!({ changes: [] }, {} as any));
 });
+
+test("a new item the model names keeps its name, and later changes use it", () => {
+  const created = applyCareerTurnPlanChanges([], { changes: [{ id: "search", text: "Find roles", status: "in_progress" }, { id: "verify", text: "Check them" }] });
+  assert.deepEqual(created.items.map(item => [item.id, item.status]), [["search", "in_progress"], ["verify", "pending"]]);
+  const next = applyCareerTurnPlanChanges(created.items, { changes: [{ id: "search", status: "done" }, { id: "missing", status: "done" }] });
+  assert.equal(next.items[0].status, "done");
+  assert.match(next.modelOutput, /Item missing does not exist/);
+});

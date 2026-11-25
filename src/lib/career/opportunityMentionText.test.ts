@@ -39,6 +39,6 @@ test("a /jobs posting mention reaches the LLM as a readable posting ref", () => 
   assert.deepEqual(extractCareerOpportunityMentions(stored), posting);
   assert.match(
     formatCareerOpportunityMentionsForLlm(stored),
-    /Backend Engineer \(public Harper \/jobs posting; read with get_role_context roleId 11111111-2222-3333-4444-555555555555\)/
+    /Backend Engineer \(public Harper \/jobs posting; role 11111111-2222-3333-4444-555555555555\)/
   );
 });

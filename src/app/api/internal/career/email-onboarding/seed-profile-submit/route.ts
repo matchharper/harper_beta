@@ -1,3 +1,6 @@
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { runHarperEventTurn } from "@/lib/career/harper/turn";
+import { buildFirstContactEvent } from "@/lib/career/events/builders";
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireInternalWorkerSecret,
@@ -376,7 +379,10 @@ async function seedProfileSubmit(args: {
     hasText(profile?.resume_storage_path) ||
     hasText(profile?.resume_text)
   );
-  const kickoff = await generateTalentKickoff({
+  // Harper runtime: the signup record is seeded and Harper writes the first message itself
+  // (first-conversation skill); no separate kickoff model and no scripted question.
+  const harperMode = isHarperRuntime();
+  const kickoff = harperMode ? null : await generateTalentKickoff({
     displayName: displayName(profile),
     links,
     preferredLocale,
@@ -401,7 +407,7 @@ async function seedProfileSubmit(args: {
       role: "user",
       user_id: args.userId,
     },
-    {
+    ...(kickoff ? [{
       conversation_id: conversation.id,
       content: `${kickoff.acknowledgement}\n\n${kickoff.insight}`,
       message_type: "system",
@@ -417,7 +423,7 @@ async function seedProfileSubmit(args: {
       message_type: "system",
       role: "assistant",
       user_id: args.userId,
-    },
+    }] : []),
   ];
   const { data: insertedMessages, error: insertError } = await admin
     .from("talent_messages")
@@ -442,6 +448,23 @@ async function seedProfileSubmit(args: {
     .single();
   if (updateError) {
     throw new Error(updateError.message ?? "Failed to update conversation");
+  }
+
+  if (harperMode) {
+    await runHarperEventTurn({
+      admin, userId: args.userId, conversationId: conversation.id,
+      event: buildFirstContactEvent({
+        channel: "web_chat",
+        signupFinished: true,
+        hasWrittenBefore: false,
+        materials: { resume: hasResume, links: links.length, selfIntro: hasText(profile?.bio) },
+      }),
+      // The same key as the web signup path: one first contact per conversation.
+      idempotencyKey: `first_contact:${conversation.id}`,
+      mode: "enqueue",
+    }).catch((error) => console.error("[EmailOnboardingSeed] Harper first contact did not start", {
+      error: error instanceof Error ? error.message : String(error), userId: args.userId,
+    }));
   }
 
   const { error: logError } = await admin.from("logs").insert({

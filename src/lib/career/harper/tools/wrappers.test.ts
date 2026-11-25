@@ -1,0 +1,447 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { executeHarperTool } from "./registry";
+import { setHarperToolDeps } from "./shared";
+import { USER, recordLegacyCalls, toolContext } from "./testSupport";
+
+// Modules some wrappers load on demand build provider clients when imported; nothing calls them.
+process.env.OPENAI_API_KEY ||= "test-openai-key";
+
+const id = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+const ROLE = id("a"), ROLE2 = id("b"), REC = id("c"), COMPANY = id("d"), DOC = id("e"), PROFILE = id("f"), MATCHING = id("1"), MEETING = id("2");
+
+type Row = Record<string, any>;
+async function run(name: string, input: Record<string, unknown>, options: { tables?: Record<string, Row[]>; background?: boolean; channel?: "web_chat" | "email" | "voice" | "background"; responses?: Record<string, (input: Row) => unknown>; testAccount?: boolean; researchMatchingId?: string } = {}) {
+  const recorder = recordLegacyCalls(options.responses, { testAccount: options.testAccount });
+  try {
+    const context = toolContext({ tables: options.tables, background: options.background, channel: options.channel, researchMatchingId: options.researchMatchingId });
+    const result = await executeHarperTool(name, input, context) as Row;
+    return { result, context: context as unknown as Row, ...recorder };
+  } finally {
+    setHarperToolDeps();
+  }
+}
+
+test("web_search and open_url take flat names and keep today's executors", async () => {
+  const search = await run("web_search", { query: "Acme funding", since: "2026-01-01", until: "2026-11-01", domains: ["techcrunch.com"], category: "news", limit: 5, structured_text: "When and how much?" },
+    { responses: { web_search: () => ({ assistantInstruction: "Explain it.", modelOutput: "1. Acme raises" }) } });
+  assert.deepEqual(search.calls, [{ name: "web_search", input: {
+    query: "Acme funding", structured_text: "When and how much?", maxResults: 5, startPublishedDate: "2026-01-01", endPublishedDate: "2026-11-01", includeDomains: ["techcrunch.com"], category: "news",
+  } }]);
+  assert.equal("assistantInstruction" in search.result, false, "results carry facts only");
+  const pages = await run("open_url", { url: ["https://a.example", "https://b.example"], find: "salary|연봉" });
+  assert.deepEqual(pages.calls[0], { name: "open_url", input: { url: ["https://a.example", "https://b.example"], find: "salary|연봉" } });
+  assert.deepEqual(pages.context.workspace.externalReads, [{ type: "web", originId: "https://a.example" }, { type: "web", originId: "https://b.example" }],
+    "facts written after reading these pages carry them as sources");
+  // A posting Harper holds is answered from its copy; only the other page is fetched.
+  const held = await run("open_url", { url: ["https://jobs.example/1", "https://b.example"] }, {
+    tables: { company_roles: [{ role_id: ROLE2, external_jd_url: "https://jobs.example/1" }] },
+    responses: { get_role_context: () => ({ modelOutput: "Role details" }), open_url: () => ({ modelOutput: "Page b" }) },
+  });
+  assert.deepEqual(held.calls.map(call => [call.name, call.input.roleIds ?? call.input.url]), [["get_role_context", [ROLE2]], ["open_url", ["https://b.example"]]]);
+  assert.match(String(held.result.modelOutput), /Postings Harper holds[\s\S]*Role details[\s\S]*Page b/);
+  const one = await run("open_url", { url: "https://a.example", offset: 2000 });
+  assert.deepEqual(one.calls[0].input, { url: "https://a.example", offset: 2000 });
+  await assert.rejects(run("web_search", {}), /query is needed/);
+});
+
+test("browser maps sessions, roles, attachments, key and the summary-link override", async () => {
+  const SNAP = id("3"), RUN = id("4");
+  const tables = {
+    talent_external_operations: [
+      { id: SNAP, user_id: USER, kind: "attachment_snapshot", request: { document_id: DOC, revision: 2 } },
+      { id: RUN, user_id: USER, kind: "browser_run", request: {} },
+    ],
+    company_roles: [{ role_id: ROLE, name: "ML Engineer", external_jd_url: "https://jobs.example/ml", company_workspace: { company_name: "Acme" } }],
+  };
+  const prepare = await run("browser", { action: "run", task: "Read the form", roles: [ROLE], url: "https://jobs.example/ml" }, { tables });
+  assert.deepEqual(prepare.calls[0], { name: "use_browser", input: { action: "run", task: "Read the form", url: "https://jobs.example/ml", role_refs: [ROLE] } });
+  const submit = await run("browser", {
+    action: "run", session: id("5"), mode: "execute", task: "Submit", roles: [ROLE], key: `apply:${ROLE}`, attachments: [`${DOC}@3`, SNAP], summary_link: true,
+  }, { tables });
+  assert.deepEqual(submit.calls[0].input, {
+    action: "run", session_id: id("5"), task: "Submit", mode: "execute", role_refs: [ROLE], effect_key: `apply:${ROLE}`,
+    documents: [{ document_id: DOC, revision: 3 }, { document_id: DOC, revision: 2, snapshot_id: SNAP }],
+    profile_link: { company_name: "Acme", posting_title: "ML Engineer", posting_url: "https://jobs.example/ml" },
+  });
+  const read = await run("browser", { action: "read", session: RUN }, { tables });
+  assert.deepEqual(read.calls[0].input, { action: "read", execution_id: RUN });
+  const leaveOut = await run("browser", { action: "run", session: id("5"), mode: "execute", key: "k", summary_link: false }, { tables });
+  assert.equal(leaveOut.calls[0].input.profile_link, false);
+  const blocked = await run("browser", { action: "run", mode: "execute", key: "k" }, { tables, testAccount: true });
+  assert.equal(blocked.calls.length, 0);
+  assert.match(String(blocked.result.modelOutput), /test account/);
+});
+
+test("message in a background run saves the form and delivers the body with it", async () => {
+  const { calls } = await run("message", {
+    body: "Two questions before I apply.",
+    covers: ["daily-1"],
+    form_title: "Application",
+    form_items: [
+      { label: "Expected salary", type: "text", value: "1억", required: true },
+      { label: "Visa", type: "select", options: ["Yes", "No"] },
+    ],
+    form_approve: "Send",
+    related: [ROLE],
+  }, { background: true, tables: { company_roles: [{ role_id: ROLE }] }, responses: { suggest_form: () => ({ ok: true, formId: 12, revision: 1, modelOutput: "Saved" }) } });
+  assert.deepEqual(calls, [
+    { name: "suggest_form", input: { action: "create", form: {
+      kind: "form", title: "Application",
+      items: [
+        { id: "item_1", label: "Expected salary", type: "text", content: { value: "1억" }, required: true },
+        { id: "item_2", label: "Visa", type: "select", content: { options: [{ id: "Yes", label: "Yes" }, { id: "No", label: "No" }] } },
+      ],
+      positive: { id: "approve", label: "Send", message: "Send" },
+      relatedRefs: [{ type: "role", id: ROLE }],
+    } } },
+    { name: "contact_user", input: { channel: "chat", body: "Two questions before I apply.\n\n[[form:12]]", sourceIds: ["daily-1"] } },
+  ]);
+});
+
+test("message: email delivery, the team, a live reply, task rows and coaching cards", async () => {
+  const email = await run("message", { channel: "email", subject: "New roles", body: "Three teams", covers: ["d1"] }, { background: true });
+  assert.deepEqual(email.calls, [{ name: "deliver_career_email", input: { action: "deliver", subject: "New roles", body: "Three teams", sourceIds: ["d1"] } }]);
+  await assert.rejects(run("message", { channel: "email", body: "x" }, { background: true }), /subject is needed/);
+  const team = await run("message", { to: "harper_team", body: "Please delete my account." });
+  assert.deepEqual(team.calls, [{ name: "contact_harper_team", input: { message: "Please delete my account." } }]);
+  const quietTeam = await run("message", { to: "harper_team", body: "x" }, { background: true });
+  assert.equal(quietTeam.calls.length, 0);
+  const live = await run("message", { body: "Hello" });
+  assert.equal(live.calls.length, 0);
+  assert.equal(live.result.ok, false);
+  const tasks = await run("message", { form_items: [{ label: "Prepare Acme", type: "action", button: "Start", value: "Prepare my Acme application" }] },
+    { responses: { suggest_form: () => ({ formId: 3 }) } });
+  assert.deepEqual(tasks.calls[0].input.form, { kind: "suggestion", items: [
+    { id: "item_1", label: "Prepare Acme", type: "action", content: {}, positive: { id: "start", label: "Start", message: "Prepare my Acme application" } },
+  ] });
+  const coaching = await run("message", { coaching_topic: "Stay or move", coaching_minutes: 10 }, { responses: {
+    manage_career_coaching_activity: input => input.action === "suggest"
+      ? { ok: false, status: "conflict", currentActivity: { messageId: 5, revision: 2, status: "suggested", topic: "Old" } }
+      : { ok: true, status: "suggested", activityMessage: { coachingActivity: { messageId: 5, revision: 3, status: "suggested", topic: "Stay or move", suggestedMinutes: 10 } } },
+  } });
+  assert.deepEqual(coaching.calls.map(call => call.input), [
+    { action: "suggest", topic: "Stay or move", suggestedMinutes: 10 },
+    { action: "update", activityMessageId: 5, expectedRevision: 2, topic: "Stay or move", suggestedMinutes: 10 },
+  ]);
+  assert.match(String(coaching.result.modelOutput), /Coaching card suggested: "Stay or move"; 10 minutes/);
+  await assert.rejects(run("message", { form_items: [{ label: "x", type: "text" }] }, { channel: "voice" }), /call/);
+});
+
+test("contact_company resolves the target, sets the materials and starts the introduction", async () => {
+  const tables = {
+    talent_opportunity_recommendation: [{ id: REC, talent_id: USER, role_id: ROLE }],
+    talent_profiles: [{ id: PROFILE, talent_id: USER, current_revision: 7 }],
+    agent_contact_messages: [{ id: id("6"), root_id: id("7") }],
+  };
+  const intro = await run("contact_company", { to: REC, body: "They'd like to talk.", introduce: true, materials: [`${DOC}@4`, PROFILE] }, {
+    tables,
+    responses: {
+      assign_to_role: input => input.action === "read" ? { latestRevision: 2 } : { selectionRef: "sel-1", modelOutput: "Role materials set" },
+      contact_company: () => ({ status: "accepted", messageId: "m1", modelOutput: "Agent message m1." }),
+    },
+  });
+  assert.deepEqual(intro.calls, [
+    { name: "assign_to_role", input: { roleId: ROLE, action: "read" } },
+    { name: "assign_to_role", input: { roleId: ROLE, action: "set", expectedRevision: 2, profileId: PROFILE, profileRevision: 7, documents: [{ documentId: DOC, revision: 4 }] } },
+    { name: "contact_company", input: { relayContent: "They'd like to talk.", recommendationId: REC, acceptIntroduction: true, selectionRef: "sel-1" } },
+  ]);
+  const reply = await run("contact_company", { to: id("6"), body: "Thursday works." }, { tables });
+  assert.deepEqual(reply.calls[0].input, { relayContent: "Thursday works.", replyToMessageId: id("6") });
+  const ops = await run("contact_company", { to: "ops-contact:abc", body: "Yes, still interested", introduce: true }, {
+    tables, responses: { contact_company: () => ({ ok: true, status: "recorded", idempotent: false, assistantInstruction: "Acknowledge.", modelOutput: "The user's response is recorded. Acknowledge naturally." }) },
+  });
+  assert.deepEqual(ops.calls[0].input, { relayContent: "Yes, still interested", connectionId: "ops-contact:abc", resumeConfirmed: true });
+  assert.doesNotMatch(String(ops.result.modelOutput), /Acknowledge/);
+});
+
+test("send_as_user maps an email reply and a calendar change; test accounts send nothing", async () => {
+  const tables = { company_roles: [{ role_id: ROLE, name: "ML Engineer", external_jd_url: null, company_workspace: { company_name: "Acme" } }] };
+  const mail = await run("send_as_user", { kind: "email", to: ["hr@acme.ai"], body: "Attached.", reply_to: "acct/msg1", key: `apply:${ROLE}`, attachments: [`${DOC}@1`], summary_link: ROLE }, { tables });
+  assert.deepEqual(mail.calls[0], { name: "write_email", input: {
+    to: ["hr@acme.ai"], cc: [], bcc: [], subject: "", body: "Attached.", reply_to_message_ref: { kind: "email_message", id: "acct/msg1" },
+    effect_key: `apply:${ROLE}`, documents: [{ document_id: DOC, revision: 1 }],
+    profile_link: { company_name: "Acme", posting_title: "ML Engineer", posting_url: null },
+  } });
+  const calendar = await run("send_as_user", { kind: "calendar", key: "interview:acme", target: 'evt1@"3181"', event: { summary: "Acme interview" }, notify: "external_only" });
+  assert.deepEqual(calendar.calls[0], { name: "write_calendar", input: {
+    action: "update", event_id: "evt1", etag: '"3181"', event: { summary: "Acme interview" }, send_updates: "externalOnly", effect_key: "interview:acme",
+  } });
+  const cancel = await run("send_as_user", { kind: "calendar", key: "k", target: "evt1@e2", cancel: true, notify: "all" });
+  assert.equal(cancel.calls[0].input.action, "cancel");
+  await assert.rejects(run("send_as_user", { kind: "calendar", key: "k", event: {} }), /notify is needed/);
+  await assert.rejects(run("send_as_user", { kind: "email", to: ["a@b.c"], body: "x" }), /subject is needed/);
+  const blocked = await run("send_as_user", { kind: "email", to: ["a@b.c"], subject: "s", body: "x" }, { testAccount: true });
+  assert.equal(blocked.calls.length, 0);
+  assert.equal(blocked.result.ok, false);
+});
+
+test("schedule creates with a title from its instruction and changes status by revision", async () => {
+  const tables = { talent_matchings: [{ id: MATCHING, talent_id: USER }], meeting_schedules: [{ id: MEETING, talent_id: USER }],
+    talent_agent_schedules: [{ id: id("8"), talent_id: USER, revision: 5, status: "paused", target_refs: { flexibleTiming: true } }] };
+  const created = await run("schedule", { instruction: "Check whether Acme opened an ML role. Tell them if it did.", when: "2026-12-01T09:00:00+09:00", targets: [MATCHING, MEETING] }, { tables });
+  assert.deepEqual(created.calls[0], { name: "upsert_schedule", input: {
+    action: "create", title: "Check whether Acme opened an ML role.", instruction: "Check whether Acme opened an ML role. Tell them if it did.",
+    next_run_at: "2026-12-01T09:00:00+09:00", target_refs: { meetingScheduleIds: [MEETING], matchingId: MATCHING },
+  } });
+  const paused = await run("schedule", { id: `${id("8")}@5`, status: "paused" }, { tables });
+  assert.deepEqual(paused.calls[0].input, { action: "pause", schedule_id: id("8"), expected_revision: 5 });
+  const resumed = await run("schedule", { id: id("8"), status: "active", every_days: 7, targets: [MATCHING] }, { tables });
+  assert.deepEqual(resumed.calls[0].input, { action: "resume", schedule_id: id("8"), expected_revision: 5, interval_days: 7,
+    target_refs: { flexibleTiming: true, matchingId: MATCHING } });
+  await assert.rejects(run("schedule", { when: "2026-12-01T09:00:00+09:00" }), /instruction is needed/);
+  // The schedules/ file Harper reads names the same schedule.
+  const byPath = await run("schedule", { id: `schedules/check-acme--${id("8").slice(0, 8)}.md`, status: "cancelled" }, { tables });
+  assert.deepEqual(byPath.calls[0].input, { action: "cancel", schedule_id: id("8"), expected_revision: 5 });
+  await assert.rejects(run("schedule", { id: "schedules/check-acme--99999999.md", status: "cancelled" }, { tables }), /No schedule/);
+});
+
+test("delegate starts an independent run, or changes the work it replaces", async () => {
+  const started = await run("delegate", { task: "Research Acme's ML team", expected_result: "Leaders and hiring signals", constraints: "Public sources only" });
+  const { identity, ...start } = started.calls[0].input;
+  assert.deepEqual(start, {
+    action: "start", mode: "independent", instruction: "Research Acme's ML team\n\nExpected result: Leaders and hiring signals\n\nConstraints: Public sources only",
+  });
+  // start_career_work refuses work without an identity ("Work identity, purpose and user source required").
+  assert.match(String(identity), /^delegate:.+:[0-9a-f]{16}$/);
+  const again = await run("delegate", { task: "Research Acme's ML team", expected_result: "Leaders and hiring signals", constraints: "Public sources only" });
+  assert.equal(again.calls[0].input.identity, identity, "the same task in the same reply reuses its work");
+  const tables = { talent_external_operations: [{ id: id("9"), user_id: USER, kind: "delegated_work", status: "running", revision: 4 }] };
+  const replaced = await run("delegate", { task: "Also cover Beta", replaces: id("9") }, { tables });
+  assert.deepEqual(replaced.calls[0].input, { action: "update", work_id: id("9"), expected_revision: 4, instruction: "Also cover Beta" });
+});
+
+test("upsert_plan and manage_action_items keep their executors with flat changes", async () => {
+  const plan = await run("upsert_plan", { changes: [{ text: "Search postings" }] });
+  assert.deepEqual(plan.calls[0], { name: "upsert_plan", input: { changes: [{ text: "Search postings" }] } });
+  const A2 = id("2");
+  const items = await run("manage_action_items", { changes: [
+    { op: "create", title: "Review Acme", button: "Open", click: "send_message", text: "Show me the Acme review" },
+    { op: "update", id: "item-a@3", title: "Review Acme today" },
+    { op: "update", id: A2, text: "New text" },
+    { op: "delete", id: A2 },
+  ] }, { tables: { career_action_items: [{ id: A2, user_id: USER, revision: 7, deleted_at: null, action: { type: "compose_reply", text: "old" } }] } });
+  assert.deepEqual(items.calls[0], { name: "manage_action_items", input: { operation: "batch", changes: [
+    { operation: "create", item: { title: "Review Acme", buttonText: "Open", action: { type: "send_message", text: "Show me the Acme review" } } },
+    { operation: "update", id: "item-a", expectedRevision: 3, item: { title: "Review Acme today" } },
+    { operation: "update", id: A2, expectedRevision: 7, item: { action: { type: "compose_reply", text: "New text" } } },
+    { operation: "delete", id: A2, expectedRevision: 7 },
+  ] } });
+  await assert.rejects(run("manage_action_items", { changes: [{ op: "create", title: "x" }] }), /button is needed/);
+});
+
+test("get_role_context reads numbers, IDs, posting URLs and Harper-connected postings named by the person", async () => {
+  const R3 = id("3");
+  const result = await run("get_role_context", { roles: ["[3]", ROLE, "https://jobs.example/1", "Toss ML Engineer"], full: true }, {
+    tables: { company_roles: [{ role_id: ROLE2, external_jd_url: "https://jobs.example/1" }] },
+    responses: {
+      get_internal_roles: () => ({ assistantInstruction: "These are matches.", roles: [{ id: R3, role: "Toss · ML Engineer" }] }),
+      get_role_context: () => ({ roles: [], modelOutput: "Role details" }),
+    },
+  });
+  assert.deepEqual(result.calls, [
+    { name: "get_internal_roles", input: { keywords: ["Toss ML Engineer"] } },
+    { name: "get_role_context", input: { roleIds: [3, ROLE, ROLE2, R3], jd: "full" } },
+  ]);
+  assert.match(String(result.result.modelOutput), /"Toss ML Engineer": 1 Harper-connected posting by name/);
+  assert.match(String(result.result.modelOutput), /Role details/);
+});
+
+test("search_opportunities builds today's plan from flat arguments and the goal's search", async () => {
+  const goal = "abcdef12-0000-4000-8000-000000000000";
+  const result = await run("search_opportunities", {
+    goal: "searches/ml-roles--abcdef12", titles: ["ML Engineer"], keywords: ["PyTorch|딥러닝"], countries: ["kr", "US"],
+    about: "AI infrastructure", like: ["4"], named: ["https://acme.ai"], size: "startup", places: ["Seoul"], limit: 100,
+  }, { tables: { talent_matchings: [{ id: goal, talent_id: USER }] } });
+  assert.deepEqual(result.calls[0], { name: "search_opportunities", input: {
+    action: "search", matchingId: goal,
+    postings: { roleTitles: ["ML Engineer"], countries: { KR: { weight: 1 }, US: { weight: 1 } }, ftsKeywords: [{ terms: ["PyTorch", "딥러닝"], weight: 1 }] },
+    companies: { about: "AI infrastructure", like: ["4"], size: "startup", places: ["Seoul"] },
+    named: ["https://acme.ai"], evaluationLimit: 100,
+  } });
+  await assert.rejects(run("search_opportunities", { keywords: ["Rust"] }), /titles is needed/);
+  await assert.rejects(run("search_opportunities", { titles: ["PM"] }), /countries is needed/);
+  // Beside a company route, posting-only filters have nothing to narrow: the company search runs and says so.
+  const aboutOnly = await run("search_opportunities", { goal: "searches/ml-roles--abcdef12", about: "logistics data", countries: ["KR"] },
+    { tables: { talent_matchings: [{ id: goal, talent_id: USER }] } });
+  assert.deepEqual(aboutOnly.calls[0].input, { action: "search", matchingId: goal, companies: { about: "logistics data" } });
+  assert.match(String(aboutOnly.result.modelOutput), /countries narrow posting searches \(titles\) and were not used here/);
+  // A search with no goal continues the search this request works on…
+  const continued = await run("search_opportunities", { named: ["Acme"] }, { researchMatchingId: MATCHING });
+  assert.deepEqual(continued.calls.map(call => call.name), ["search_opportunities"]);
+  assert.deepEqual(continued.calls[0].input, { action: "search", named: ["Acme"] });
+  // …and with none, it is kept as a search of its own, so its options stay numbered for later turns and runs.
+  const named = await run("search_opportunities", { named: ["Acme"] }, { responses: {
+    upsert_matching: () => ({ matching: { id: MATCHING }, listRevision: "1" }),
+    search_opportunities: () => ({ ok: true, modelOutput: "1 evaluated.\nShowing 1 of 4 by weighted score. Next: cursor c-2." }),
+  } });
+  assert.deepEqual(named.calls.map(call => call.name), ["upsert_matching", "search_opportunities"]);
+  assert.equal(named.calls[0].input.title, "Acme");
+  assert.deepEqual(named.calls[1].input, { action: "search", matchingId: MATCHING, named: ["Acme"] });
+  assert.match(String(named.result.modelOutput), /The rest are in the search's candidates\.md\./, "Harper has no cursor argument");
+  assert.match(String(named.result.modelOutput), /saved as the search "Acme"/);
+});
+
+test("a goal's first search starts that goal's search and runs on it", async () => {
+  const goalNote = "abcdef12-0000-4000-8000-0000000000aa";
+  const tables = {
+    talent_notes: [{ id: goalNote, talent_id: USER, kind: "think", title: "AI PM", content: "AI 제품 PM으로 옮긴다.", matching_id: null }],
+    talent_contexts: [{ id: 7, talent_id: USER, ref: 1, collection: "brief", label: "Desired role", key: "desired_role", content: "AI 제품 PM", deleted_at: null,
+      importance: null, revision: 1, source_refs: [], created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-20T00:00:00Z" }],
+  };
+  const first = await run("search_opportunities", { goal: "goals/ai-pm--abcdef12", titles: ["AI PM"], countries: ["KR"] }, { tables, responses: {
+    upsert_matching: () => ({ matching: { id: MATCHING }, listRevision: "1" }),
+    search_opportunities: () => ({ ok: true, modelOutput: "3 options evaluated" }),
+  } });
+  assert.deepEqual(first.calls[0], { name: "upsert_matching", input: { action: "create", title: "AI PM",
+    criteria: { brief: [{ ref: 1, label: "Desired role", content: "AI 제품 PM" }], scope: "AI PM\nAI 제품 PM으로 옮긴다." } } });
+  assert.deepEqual(first.context.admin.rpcCalls.map((call: Row) => [call.name, call.args.p_note, call.args.p_action, call.args.p_matching]),
+    [["write_career_note_v1", goalNote, "update", MATCHING]]);
+  assert.equal(first.calls[1].input.matchingId, MATCHING, "the search runs on the goal's new search");
+  assert.match(String(first.result.modelOutput), /3 options evaluated\n\nThis was the goal's first search, so it became the goal's search/);
+  // A goal that has its search keeps it.
+  const later = await run("search_opportunities", { goal: "goals/ai-pm--abcdef12", titles: ["AI PM"], countries: ["KR"] },
+    { tables: { ...tables, talent_notes: [{ ...tables.talent_notes[0], matching_id: MATCHING }] } });
+  assert.deepEqual(later.calls.map(call => call.name), ["search_opportunities"]);
+  assert.equal(later.calls[0].input.matchingId, MATCHING);
+  assert.deepEqual(later.context.admin.rpcCalls, []);
+});
+
+test("upsert_opportunities splits each item into publishing, hiding, stage and decision calls", async () => {
+  const tables = {
+    talent_opportunity_recommendation: [{ id: REC, talent_id: USER }],
+    company_roles: [{ role_id: ROLE, source_type: "external" }, { role_id: ROLE2, source_type: "external" }, { role_id: id("9"), source_type: "internal" }],
+    company_workspace: [{ company_workspace_id: COMPANY }],
+  };
+  const { calls } = await run("upsert_opportunities", { items: [
+    { target: REC, explanation: "Their infra team is growing", rank: 1 },
+    { target: ROLE, visible: false },
+    { target: COMPANY, stage: "applied" },
+    { target: ROLE2, decision: "dislike", reason: "Too far" },
+    { target: id("9"), decision: "keep" },
+    { target: 7, explanation: "Small team, strong founders" },
+  ] }, { tables });
+  // Items run in their own order, one receipt each.
+  assert.deepEqual(calls, [
+    { name: "upsert_opportunities", input: { action: "add", items: [{ recommendationId: REC, explanation: "Their infra team is growing", rank: 1 }] } },
+    { name: "upsert_opportunities", input: { action: "archive", items: [{ roleId: ROLE }] } },
+    { name: "upsert_opportunities", input: { action: "set_stage", items: [{ companyWorkspaceId: COMPANY, savedStage: "applied" }] } },
+    { name: "update_recommended_opportunity_feedback", input: { items: [{ roleId: ROLE2, feedback: "dislike", feedbackReason: "Too far" }] } },
+    { name: "apply_to_internal_role", input: { roleId: id("9") } },
+    { name: "update_recommended_opportunity_feedback", input: { items: [{ roleId: id("9"), feedback: "keep" }] } },
+    { name: "upsert_opportunities", input: { action: "add", items: [{ candidate: 7, explanation: "Small team, strong founders" }] } },
+  ]);
+  // A wrong target is that item's failure, not the call's.
+  const mixed = await run("upsert_opportunities", { items: [{ target: "Acme", explanation: "x" }, { target: REC, explanation: "Strong team" }] }, { tables });
+  assert.deepEqual(mixed.calls.map(call => call.name), ["upsert_opportunities"]);
+  assert.match(String(mixed.result.modelOutput), /Item 1 \(Acme\)\nNot done: target "Acme" is not an option number/);
+  await assert.rejects(run("upsert_opportunities", { items: [{ target: "Acme" }] }, { tables }), /not an option number/);
+});
+
+test("read_companies, upsert_company and follow_company resolve companies, sources and follows", async () => {
+  const read = await run("read_companies", { companies: ["3", "Acme"], topics: ["funding"], check: true });
+  assert.deepEqual(read.calls[0], { name: "read_companies", input: { companies: ["3", "Acme"], topics: ["funding"], check: true } });
+  const page = id("5"), entry = id("6");
+  const saved = await run("upsert_company", { entries: [{
+    company: "Acme", label: "summary", content: "Acme builds ML infra.",
+    sources: ["https://acme.ai/about", "web_resource:W1@obs2"], replaces: `company_datum:${entry} revision 3`,
+  }] }, { tables: { documents: [{ id: page, url: "https://acme.ai/about", source_scope: "public", markdown: "About Acme", current_observation_id: "o1" }] } });
+  assert.deepEqual(saved.calls[0], { name: "upsert_company", input: { entries: [{
+    target: { name: "Acme" }, label: "summary", content: "Acme builds ML infra.",
+    sourceRefs: [{ kind: "web_resource", id: page }, { kind: "web_resource", id: "W1", revision: "obs2" }],
+    dataRef: { kind: "company_datum", id: entry, revision: "3" },
+  }] } });
+  await assert.rejects(run("upsert_company", { entries: [{ company: "Acme", label: "summary", content: "x", sources: ["https://unread.example"] }] }), /no page from this URL/);
+  // A Harper-connected company's own site names its public record (found or made by name and site): public research is
+  // not written into the customer's workspace, and search's refusal of such companies does not apply here.
+  const documents = [{ id: page, url: "https://acme.ai/about", source_scope: "public", markdown: "About", current_observation_id: "o1" }];
+  const lumen = { company: "https://lumen.example/", label: "summary", content: "Lumen builds agents.", sources: ["https://acme.ai/about"] };
+  const connected = await run("upsert_company", { entries: [lumen] },
+    { tables: { company_workspace: [{ company_workspace_id: COMPANY, company_name: "Lumen", homepage_url: "https://lumen.example", is_internal: true }], documents } });
+  assert.deepEqual(connected.calls[0].input.entries[0].target, { name: "Lumen", officialWebsite: "https://lumen.example" });
+  const listed = await run("upsert_company", { entries: [lumen] }, { tables: { documents, company_workspace: [
+    { company_workspace_id: COMPANY, company_name: "Lumen", homepage_url: "https://lumen.example", is_internal: true },
+    { company_workspace_id: id("8"), company_name: "Lumen", homepage_url: "https://lumen.example", is_internal: false }] } });
+  assert.deepEqual(listed.calls[0].input.entries[0].target, { kind: "company_workspace", id: id("8") });
+  const follow = await run("follow_company", { companies: ["Beta", COMPANY], instruction: "ML roles" }, { tables: { company_workspace: [{ company_workspace_id: COMPANY }] } });
+  assert.deepEqual(follow.calls[0].input, { action: "follow", companies: [{ company_name: "Beta", instruction: "ML roles" }, { company_workspace_id: COMPANY, instruction: "ML roles" }] });
+  const unfollow = await run("follow_company", { action: "unfollow", companies: ["acme"] }, {
+    tables: { talent_company_follow: [{ id: id("7"), talent_id: USER, revision: 2, company_name: "Acme", company_workspace_id: null, unfollowed_at: null }] },
+  });
+  assert.deepEqual(unfollow.calls[0].input, { action: "unfollow", companies: [{ follow_id: id("7"), expected_revision: 2 }] });
+});
+
+test("save_job_posting flattens hiring posts and makes them suggestions", async () => {
+  const { calls } = await run("save_job_posting", { postings: [
+    { url: "https://jobs.example/1", title: "ML Engineer", company: "Acme" },
+    { url: "https://linkedin.com/posts/x", title: "ML Engineer", company: "Acme", contact: "email", poster: "Jane Kim", poster_title: "CTO", reach: "jobs@acme.ai", posted_at: "2026-11-20" },
+  ] });
+  assert.deepEqual(calls[0].input, { postings: [
+    { url: "https://jobs.example/1", title: "ML Engineer", company_name: "Acme" },
+    { url: "https://linkedin.com/posts/x", title: "ML Engineer", company_name: "Acme", mode: "suggest", hiring_post: {
+      contact_method: "email", poster_name: "Jane Kim", poster_title: "CTO", contact_email: "jobs@acme.ai", posted_at: "2026-11-20",
+    } },
+  ] });
+});
+
+test("update_profile and upsert_document map rows, revisions and settings", async () => {
+  const profile = await run("update_profile", { profile: `${PROFILE}@4`, links: ["https://github.com/me"], rows: [
+    { section: "basics", headline: "ML Engineer" },
+    { section: "experience", role: "Engineer", company_name: "Acme", start_date: "2020-01" },
+    { section: "experience", row: "123", delete: true },
+    { section: "education", row: 456, degree: "MS" },
+  ] });
+  assert.deepEqual(profile.calls[0], { name: "update_talent_profile", input: {
+    action: "update", profileId: PROFILE, expectedRevision: 4,
+    talentUser: { headline: "ML Engineer", resume_links: ["https://github.com/me"] },
+    rows: [
+      { type: "experience", operation: "add", fields: { role: "Engineer", company_name: "Acme", start_date: "2020-01" } },
+      { type: "experience", operation: "delete", rowId: "123" },
+      { type: "education", operation: "update", rowId: "456", fields: { degree: "MS" } },
+    ],
+  } });
+  const tables = { talent_documents: [{ id: DOC, talent_id: USER, revision: 5, is_deleted: false }] };
+  const created = await run("upsert_document", { type: "markdown", title: "Cover letter", markdown: "# Hi" }, { tables });
+  assert.deepEqual(created.calls[0].input, { action: "create", type: "markdown", title: "Cover letter", markdown: "# Hi" });
+  const edited = await run("upsert_document", { document: DOC, edits: [{ old: "a", new: "b" }], public: true }, { tables });
+  assert.deepEqual(edited.calls[0].input, { action: "update", document_id: DOC, expected_revision: 5, edits: [{ old_text: "a", new_text: "b" }], is_public: true });
+  await assert.rejects(run("upsert_document", { document: DOC, markdown: "# New" }, { tables }), /revision you read/);
+  const copied = await run("upsert_document", { document: `${DOC}@5`, action: "copy", title: "Acme version", built_from: [DOC] }, { tables });
+  assert.deepEqual(copied.calls[0].input, { action: "copy", document_id: DOC, expected_revision: 5, title: "Acme version", source_document_ids: [DOC] });
+});
+
+test("update_profile takes profile.md, a profiles/ path or an ID, and says where IDs are when the value is none of them", async () => {
+  const COPY = "dddd2222-0000-4000-a000-000000000002";
+  const tables = { talent_profiles: [{ id: PROFILE, talent_id: USER, current_revision: 7 }, { id: COPY, talent_id: USER, current_revision: 1 }] };
+  const byFile = await run("update_profile", { profile: "profile.md", rows: [{ section: "basics", headline: "PM" }] }, { tables });
+  assert.deepEqual(byFile.calls[0].input, { action: "update", talentUser: { headline: "PM" } });
+  const byPath = await run("update_profile", { profile: "profiles/lumen-ai--dddd2222@1", rows: [{ section: "basics", headline: "PM" }] }, { tables });
+  assert.deepEqual(byPath.calls[0].input, { action: "update", profileId: COPY, expectedRevision: 1, talentUser: { headline: "PM" } });
+  // profile.md's content revision is not a profile.
+  await assert.rejects(run("update_profile", { profile: "4716af8304", rows: [{ section: "basics", headline: "PM" }] }, { tables }),
+    /No profile matches "4716af8304"\. Profile IDs are on profile\.md and in profiles\//);
+});
+
+test("update_settings changes scope, language and the default run's cadence as facts", async () => {
+  const { calls, cadence, result } = await run("update_settings", { recommendations: "connected_only", language: "en", every_days: 7 }, { responses: {
+    update_setting: () => ({ assistantInstruction: "Continue the conversation", settings: { getExternalRecommendation: false, profileVisibility: "exceptional_only" }, modelOutput: "Continue the conversation naturally." }),
+    update_language_setting: () => ({ ok: true, language: "en" }),
+  } });
+  // connected_only: profile sharing on, public postings off, whatever the state was before.
+  assert.deepEqual(calls, [
+    { name: "update_setting", input: { action: "resume" } },
+    { name: "update_setting", input: { action: "stop_external" } },
+    { name: "update_language_setting", input: { language: "en" } },
+  ]);
+  assert.deepEqual(cadence, [7]);
+  assert.doesNotMatch(String(result.modelOutput), /Continue the conversation/);
+  assert.match(String(result.modelOutput), /public postings off/);
+  assert.match(String(result.modelOutput), /every 7 days/);
+  await assert.rejects(run("update_settings", {}), /is needed/);
+  // none: both public postings and profile sharing off (stop_all alone only stops profile sharing).
+  const none = await run("update_settings", { recommendations: "none" }, { responses: {
+    update_setting: () => ({ settings: { getExternalRecommendation: false, profileVisibility: "dont_share" } }),
+  } });
+  assert.deepEqual(none.calls.map(call => call.input), [{ action: "stop_external" }, { action: "stop_all" }]);
+  assert.match(String(none.result.modelOutput), /public postings off; profile sharing dont_share/);
+});

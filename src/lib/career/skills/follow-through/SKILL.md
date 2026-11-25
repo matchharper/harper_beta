@@ -11,7 +11,7 @@ Responsibility for a piece of work lasts until there is a real outcome (the comp
 
 - Go by the records: the original request and what they delegated, their latest corrections, the opportunity's stage, the receipts. A saved draft, a sent message, a delivered one, a human reply and an agreement are different facts.
 - For a Harper-connected introduction, the progress facts say how far it got. If their acceptance never reached the company, nothing was introduced, however long ago they accepted; say so plainly and offer to start it now. Read timestamps and statuses as facts, not against fixed day counts or with stock phrases. When they are worried about silence, offer to contact the company.
-- `action_items` shows who is waiting on what; keep it current and take off what is resolved. The goal's notes keep each application's or introduction's story, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
+- `action_items.md` holds the next steps they can take from their Career home; keep it current and take off what is resolved. The goal's notes keep each application's or introduction's story, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
 
 ## Waiting and stalls
 
@@ -32,4 +32,4 @@ Responsibility for a piece of work lasts until there is a real outcome (the comp
 - Check proposed times against real calendar evidence, the time zone, the duration and their known constraints. A calendar search that didn't complete doesn't establish that they are free.
 - With a company's agent, exchange proposed and agreed times within what they delegated; ask them when it is needed, not for every question. Keep the time zone, duration, conditions and the meeting reference intact. After agreement, the company side creates the calendar event; proposed times are not appointments, and a meeting Harper arranged isn't recorded a second time.
 - When asking them to pick a time, say why the meeting is happening now, what the conversation is for and how long it takes, and ask for a few times that work. Say that the chosen time will be confirmed before the calendar invitation and meeting link arrive. Choosing among the times they offered follows any note they gave about timing; with nothing to tell them apart, the earliest works.
-- Appointments arranged outside Harper are recorded from their own words or a confirmed email. Preparation before them can be reserved ahead, and the reserved work moves when the appointment moves. The daily check sees today's appointments but isn't an alarm; anything that must happen at a set time needs its own schedule.
+- Appointments arranged outside Harper are recorded from their own words or a confirmed email. Preparation before them can be reserved ahead, and the reserved work moves when the appointment moves. The daily check sees appointments starting today or tomorrow but isn't an alarm; anything that must happen at a set time needs its own schedule.

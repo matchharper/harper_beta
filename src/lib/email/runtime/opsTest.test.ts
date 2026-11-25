@@ -24,12 +24,21 @@ before(async () => {
         lastTurn = args;
         assert.equal(args.userId, "talent");
         assert.equal(args.assistantMessageType, "mail");
-        const blocks = args.adapter.adaptPromptBlocks([]);
-        const text = blocks.map((b: any) => b.text).join("\n");
-        assert.match(text, /communicating through Email/);
-        assert.match(text, /Subject: 지원 문의/);
-        assert.match(text, /Ops email test/);
-        assert.doesNotMatch(text, /\{"subject"/);
+        if (args.harper) {
+          // Harper runtime: the email is an event of facts; the email channel rules come with the Harper input.
+          assert.equal(args.harper.emailMode, "reply");
+          const facts = [args.harper.event.summary, ...args.harper.event.facts].join("\n");
+          assert.match(facts, /Subject: 지원 문의/);
+          assert.match(facts, /internal email test/);
+          assert.doesNotMatch(facts, /\{"subject"/);
+        } else {
+          const blocks = args.adapter.adaptPromptBlocks([]);
+          const text = blocks.map((b: any) => b.text).join("\n");
+          assert.match(text, /communicating through Email/);
+          assert.match(text, /Subject: 지원 문의/);
+          assert.match(text, /Ops email test/);
+          assert.doesNotMatch(text, /\{"subject"/);
+        }
         const { resolveCareerChatTools } = await import("@/lib/career/llmTools");
         const selection = args.adapter.adaptTools(resolveCareerChatTools({ channel: "chat", isOnboardingDone: true, allowedToolNames: args.allowedToolNames }));
         assert.ok(selection.toolNames.includes("use_browser"));

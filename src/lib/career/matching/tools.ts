@@ -235,8 +235,14 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       }
       const companyCandidateIds = Object.keys(angles);
       const hasPostings = Boolean(i.postings);
-      if (!hasPostings && !i.roleIds?.length && !companyCandidateIds.length)
-        throw new Error(`${notes.join("; ") || "Nothing to evaluate"}. A search needs postings, companies, named companies or roleIds.`);
+      if (!hasPostings && !i.roleIds?.length && !companyCandidateIds.length) {
+        const asked = [companies.about ? "about" : "", companies.like?.length ? "like" : "", i.named?.length ? "named" : ""].filter(Boolean);
+        if (!asked.length) throw new Error(`${notes.join("; ") || "Nothing to evaluate"}. A search needs postings, companies, named companies or roleIds.`);
+        // Company criteria that no indexed company met are the search's result, not a mistake in the request.
+        const within = [...(companies.places ?? []), companies.size].filter(Boolean).join(", ");
+        return { ok: true, companies: 0, modelOutput: [...notes,
+          `No company in Harper's company index matched ${asked.join(", ")}${within ? ` within ${within}` : ""}; nothing was evaluated.`].join("\n") };
+      }
       const found = await requestExternalMatchingSearch({
         ...args,
         matchingId: i.matchingId,

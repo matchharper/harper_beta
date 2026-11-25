@@ -10,6 +10,8 @@ import {
 import { getTranslatedCareerMessage } from "@/lib/career/translatedCareerMessage";
 import { runCareerOnboardingDeferClose } from "@/lib/career/llm";
 import { extractAndPersistChatInsights } from "@/lib/talentOnboarding/chatInsights";
+import { runHarperEventTurn } from "@/lib/career/harper/turn";
+import { buildOnboardingDeferredEvent } from "@/lib/career/events";
 import {
   TALENT_MESSAGE_TYPE_ONBOARDING_INTEREST_PROMPT,
   TALENT_MESSAGE_TYPE_ONBOARDING_PAUSE_CLOSE,
@@ -30,6 +32,7 @@ import {
   toTalentContextResponse,
 } from "@/lib/talentOnboarding/server";
 import { isMobileRequest, withIsMobile } from "@/lib/requestDevice";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 type Body = {
   conversationId?: string;
@@ -69,6 +72,47 @@ const toResponseMessage = (message: TalentMessageRow) => ({
   messageType: message.message_type ?? "chat",
   createdAt: message.created_at,
 });
+
+/**
+ * Harper runtime: Harper answers the choice in its own turn (redesign.json aux
+ * `defer`); its reply is the conversation's next chat message.
+ */
+async function replyToDeferWithHarper(args: {
+  admin: ReturnType<typeof getTalentSupabaseAdmin>;
+  conversationId: string;
+  selectedOptions: TalentOnboardingInterestOptionId[];
+  statusMessage: TalentMessageRow;
+  userId: string;
+}) {
+  try {
+    const turn = await runHarperEventTurn({
+      admin: args.admin,
+      userId: args.userId,
+      conversationId: args.conversationId,
+      event: buildOnboardingDeferredEvent({ selectedOptions: args.selectedOptions }),
+      // The saved choice is the event; answering it twice would repeat the reply.
+      idempotencyKey: `onboarding_deferred:${args.statusMessage.id}`,
+      mode: "await",
+    });
+    if (turn.status !== "completed" || !turn.replyMessageId) return null;
+    const { data, error } = await args.admin
+      .from("talent_messages")
+      .select("*")
+      .eq("id", turn.replyMessageId)
+      .eq("user_id", args.userId)
+      .eq("conversation_id", args.conversationId)
+      .maybeSingle();
+    if (error) throw error;
+    return (data as TalentMessageRow | null) ?? null;
+  } catch (error) {
+    // The choice is already saved; the response goes out without a reply row.
+    console.error("[TalentOnboardingDefer] Harper reply did not complete", {
+      conversationId: args.conversationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -225,6 +269,81 @@ export async function POST(req: NextRequest) {
       selectedPrefix,
       ...selectedLabels.map((label) => `- ${label}`),
     ].join("\n");
+
+    if (isHarperRuntime()) {
+      const { data: statusMessage, error: statusError } = await admin
+        .from("talent_messages")
+        .insert(
+          withIsMobile(
+            {
+              conversation_id: conversationId,
+              user_id: user.id,
+              role: "user",
+              content: userContent,
+              message_type: TALENT_MESSAGE_TYPE_ONBOARDING_STATUS,
+            },
+            isMobile
+          )
+        )
+        .select("*")
+        .single();
+      if (statusError || !statusMessage) {
+        return NextResponse.json(
+          {
+            error:
+              statusError?.message ??
+              "Failed to store onboarding status answers",
+          },
+          { status: 500 }
+        );
+      }
+      const { error: stageError } = await admin
+        .from("talent_conversations")
+        .update({ stage: "chat", updated_at: now })
+        .eq("id", conversationId)
+        .eq("user_id", user.id);
+      if (stageError) {
+        return NextResponse.json(
+          { error: stageError.message ?? "Failed to update conversation" },
+          { status: 500 }
+        );
+      }
+      const reply = await replyToDeferWithHarper({
+        admin,
+        conversationId,
+        selectedOptions,
+        statusMessage: statusMessage as TalentMessageRow,
+        userId: user.id,
+      });
+      // Harper may have written what it learned to USER.md during its turn.
+      const [harperBrief, harperContextsUpdatedAt] = await Promise.all([
+        fetchAllTalentContexts({ admin, collection: "brief", userId: user.id }),
+        fetchTalentContextsUpdatedAt({ admin, userId: user.id }),
+      ]);
+      const harperInsights = projectBriefsToLegacyInsights(harperBrief);
+      return NextResponse.json({
+        ok: true,
+        conversation: {
+          id: (conversation as TalentConversationRow).id,
+          stage: "chat",
+        },
+        insightUpdatedAt: harperContextsUpdatedAt,
+        talentContextsUpdatedAt: harperContextsUpdatedAt,
+        onboardingChecklistProgress: !talentSetting?.is_onboarding_done
+          ? await getCareerOnboardingChecklistProgress({
+              admin,
+              context: profile,
+              conversationId,
+              currentInsightContent: harperInsights,
+              userId: user.id,
+            })
+          : null,
+        talentInsights: harperInsights,
+        talentBrief: harperBrief.map(toTalentContextResponse),
+        userMessage: toResponseMessage(statusMessage as TalentMessageRow),
+        assistantMessage: reply ? toResponseMessage(reply) : null,
+      });
+    }
 
     let assistantContent = "";
     try {

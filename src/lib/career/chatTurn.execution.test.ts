@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 // Execute the real turn, substituting external reads/provider/writer boundaries.
 // A response hydration failure must not strand an already delivered invocation.
-function fixture(reply = "Hello") {
+function fixture(reply = "Hello", options: { harper?: boolean } = {}) {
   const events: string[] = [];
   const providerMessages: any[][] = [];
   let profileReads = 0;
@@ -45,14 +45,16 @@ function fixture(reply = "Hello") {
     normalizeTalentEngagementTypes: () => [], normalizeTalentPeriodicIntervalDays: () => 7,
     normalizeTalentRecommendationBatchSize: () => 10, serializeOpportunityRun: () => null,
     buildCareerConversationPromptPlan: () => ({ isOnboardingActive: false, promptBlocks: [] }),
-    prepareCareerAgentTurn: async () => ({ claimId: "claim", replyId: "message:1",
+    prepareCareerAgentTurn: async (input: any) => (input.harperTurn && events.push("harper-turn-passed"), { claimId: "claim", replyId: "message:1",
       runtime: { abortSignal: undefined, options: {}, resolveStep: () => undefined },
       getCompletionPayload: () => ({ replyId: "message:1" }),
       complete: async () => { events.push("completed"); }, release: async () => { events.push("released"); },
     }),
     createCareerAssistantMessageWriter: async () => ({ start: async () => null,
       finish: async (content: string) => { events.push("persisted"); return { id: 2, content }; },
-      interrupt: async () => null, readPlan: () => [],
+      interrupt: async () => null, readPlan: () => [], readApplicationCheck: () => false,
+      applicationCheck: async () => null, logs: async () => null, plan: async () => null,
+      progress: async () => null, delta: async () => null, preface: async () => ({ message: null, activity: null }),
     }),
     runCareerChatAssistantStream: async () => reply,
     runCareerChatAssistant: async (input: any) => { providerMessages.push(input.messages); return reply; },
@@ -68,11 +70,28 @@ function fixture(reply = "Hello") {
     hydrateMockInterviewOffers: async (args: any) => { events.push("response-preview-read"); return args.messages; },
     extractPostingRoleIdsFromText: () => [],
     CareerReplyContinuation: class extends Error {},
+    // Harper runtime boundaries (harper/*): these tests cover the previous runtime unless they ask for Harper.
+    isHarperRuntime: () => options.harper === true,
+    readCareerConversationVersion: () => "professional",
+    readCareerPromptExperiment: () => undefined,
+    harperChannelForTurn: () => "web_chat",
+    HARPER_NO_REPLY_MARKER: "[[NO_REPLY]]",
+    applyHarperCoachingCardAction: async () => [],
+    buildHarperChatTurnRequest: async (facts: any) => {
+      events.push("harper-request");
+      return { channel: "web_chat", runKind: "chat", event: { kind: "user_message", scenario: "chat", channel: "web_chat", summary: "s", facts: [], replyExpected: true },
+        locale: facts.locale, timeZone: "Asia/Seoul", requestTime: new Date(), onboardingActive: false, userChatTurnCount: 1 };
+    },
+    prepareHarperInput: async () => { events.push("harper-input"); return { blocks: [{ key: "harper", text: "You are Harper.", cacheable: true }], tools: [], toolNames: [] }; },
+    executeHarperTool: async (name: string) => { events.push(`harper-tool:${name}`); return {}; },
+    rearmMailWaits: async () => { events.push("mail-waits-rearmed"); },
+    HarperRuntime: class {},
   };
   const compiledModule = { exports: {} as typeof import("./chatTurn") };
   vm.runInNewContext(ts.transpileModule(readFileSync("src/lib/career/chatTurn.ts", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { module: compiledModule, exports: compiledModule.exports, crypto: globalThis.crypto, Date,
+    process: { env: { NODE_ENV: "test" } },
     console: { ...console, info() {} }, require: () => new Proxy({}, { get: (_, key) => dependencies[String(key)] }),
   });
   const args: any = { admin, userId: "owner", conversationId: "conversation", existingSourceMessage: source,
@@ -131,3 +150,14 @@ test("images that arrived with an email are shown with that email only", async (
   assert.equal(JSON.stringify(messages.filter(message => message.careerImages).map(message => [message.content, message.careerImages])),
     JSON.stringify([["hi", [image]]]));
 });
+
+test("Harper runtime: the turn hands its request to the claimed reply and keeps the same persistence", async () => {
+  const f = fixture("Hello", { harper: true });
+  assert.equal(await f.executeCareerChatTurn(f.args), undefined);
+  assert.ok(f.events.includes("harper-request"));
+  assert.ok(f.events.includes("harper-turn-passed"), "the claimed reply builds its input from the Harper request");
+  // A claimed reply builds its own Harper input after the claim; the turn does not build a second one.
+  assert.ok(!f.events.includes("harper-input"));
+  for (const event of ["persisted", "delivered", "notices-committed", "completed", "released"]) assert.ok(f.events.includes(event), event);
+});
+

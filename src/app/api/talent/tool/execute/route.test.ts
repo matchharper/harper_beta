@@ -4,7 +4,10 @@ import Module from "node:module";
 import { reportToolDiagnostic } from "@/lib/llm/toolExecution";
 
 // The actual endpoint and delivery helpers run; auth/DB/tool effects are isolated.
+// The legacy tool names and arguments below run on the legacy runtime; Harper's voice tools are in harper/tools.
 test("voice endpoint keeps original output and transports internal or unexpected diagnostics", async () => {
+  const runtime = process.env.CAREER_AGENT_RUNTIME;
+  process.env.CAREER_AGENT_RUNTIME = "legacy";
   const modules = Module as unknown as { _load: (...args: any[]) => any };
   const load = modules._load;
   let source: unknown = { ok: false, assistantInstruction: "기존 안내 그대로", answerDraft: "원문 그대로" };
@@ -57,5 +60,19 @@ test("voice endpoint keeps original output and transports internal or unexpected
     const failed = await POST(request() as any); assert.equal(failed.status, 500);
     const failure = await failed.json(); assert.match(failure.error, /customDiagnostics/);
     assert.ok(!failure.error.includes("[object Object]"));
-  } finally { modules._load = load; }
+  } finally {
+    modules._load = load;
+    if (runtime === undefined) delete process.env.CAREER_AGENT_RUNTIME;
+    else process.env.CAREER_AGENT_RUNTIME = runtime;
+  }
+});
+
+test("a spoken like or keep in Harper's upsert_opportunities gets the voice event apply_to_internal_role needs", async () => {
+  const { voiceEventToolName } = await import("@/lib/career/phone/executeCareerToolRequest.server");
+  assert.equal(voiceEventToolName("contact_company", { to: "rec", body: "소개 부탁드려요" }, true), "contact_company");
+  assert.equal(voiceEventToolName("apply_to_internal_role", { roleId: "role" }, false), "apply_to_internal_role");
+  assert.equal(voiceEventToolName("upsert_opportunities", { items: [{ target: "role", decision: "keep" }] }, true), "apply_to_internal_role");
+  assert.equal(voiceEventToolName("upsert_opportunities", { items: [{ target: "role", decision: "dislike" }] }, true), null);
+  assert.equal(voiceEventToolName("upsert_opportunities", { items: [{ target: "role", decision: "like" }] }, false), null);
+  assert.equal(voiceEventToolName("read", { path: "USER.md" }, true), null);
 });

@@ -29,6 +29,8 @@ import {
   fetchLatestUserAuthoredChatMessageId,
   hasUserAuthoredChatMessageAfter,
 } from "@/lib/career/opportunityFeedbackFollowUpGuard";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { buildOpportunityFeedbackEvent } from "@/lib/career/events/builders";
 
 type TalentOpportunityFeedbackAction = "negative" | "positive";
 
@@ -197,7 +199,12 @@ export async function createTalentOpportunityFeedbackFollowUpReply(args: {
   const assistantModel = opportunity?.sourceType === "external" ||
     (!opportunity && args.trigger === CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback)
     ? CLAUDE_HAIKU_MODEL : undefined;
-  const job = { userId: args.userId, conversationId, replyId: agentReplyId, proactiveContext, noMessageMarker: CAREER_FEEDBACK_SILENT, textChatModel: args.textChatModel, assistantModel };
+  // Harper runtime: the reaction is an event of facts (which recommendation, the decision, their reason).
+  const harperEvent = isHarperRuntime()
+    ? buildOpportunityFeedbackEvent({ trigger: args.trigger, opportunity, reactions: items })
+    : undefined;
+  const job = { userId: args.userId, conversationId, replyId: agentReplyId, proactiveContext, noMessageMarker: CAREER_FEEDBACK_SILENT, textChatModel: args.textChatModel, assistantModel,
+    ...(harperEvent ? { harperEvent } : {}) };
   try {
   const result = await deps.run({
     assistantModel,
@@ -208,6 +215,7 @@ export async function createTalentOpportunityFeedbackFollowUpReply(args: {
     agentReplyId,
     pendingOpportunityFeedbackContext: "",
     proactiveContext,
+    ...(harperEvent ? { harper: { event: harperEvent } } : {}),
     noMessageMarker: CAREER_FEEDBACK_SILENT,
     suppressOnboarding: true,
     onAgentCheckpoint: async checkpoint => {

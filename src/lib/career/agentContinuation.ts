@@ -87,6 +87,7 @@ export async function dispatchCareerCheckpoint(args: {
     ...(source?.backgroundRunId ? { backgroundRunId: source.backgroundRunId } : {}),
     ...(source?.runtimeInstruction ? { proactiveContext: source.runtimeInstruction } : {}),
     ...(source?.noMessageMarker ? { noMessageMarker: source.noMessageMarker } : {}),
+    ...(source?.harperEvent ? { harperEvent: source.harperEvent as import("./harper/types").HarperEvent } : {}),
   };
   await (args.publish ?? enqueueCareerAgentReply)(job);
   return { waiting: false };

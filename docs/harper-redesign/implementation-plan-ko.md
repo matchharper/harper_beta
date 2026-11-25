@@ -3,6 +3,7 @@
 - 웹 worktree: `/Users/gimhojin/Desktop/harper/harper_beta-redesign`, Worker worktree: `/Users/gimhojin/Desktop/harper/harper_worker-redesign`. 원래 checkout(`harper_beta`, `harper_worker`)은 다른 세션이 쓰므로 건드리지 않는다.
 - 무엇을 만드는지의 정본: `research_notes/harper-agent-redesign/README.md`(특히 0, 1, 6.1–6.10, 7, 8, 읽기와 맥락 계약, 도구 schema 규칙), `main-prompt-ko.md`, `src/lib/ops/careerLlmMap/redesign.json`(상황별 지침과 별도 호출이 각각 어디로 가는지).
 - 운영 DB는 바꾸지 않는다. migration은 파일로만 둔다. migration을 적용하지 않아도 코드가 깨지지 않아야 한다.
+- **사용자의 지적과 확인 항목은 참고할 거리다. 그 말에 맞춰 프롬프트·skill에 문장을 덧대거나, 다음 말에 맞춰 되돌리지 않는다.** 목표는 대화 전체와 설계 의도에 따른 이상적인 구현이다. 고칠 때는 입력 전체에서 자리와 부작용을 따진다([LLM 설계](../agent-guidance/llm-engineering.md) 첫 절, 2026-11-25).
 - 공용 타입과 진입점 서명은 `src/lib/career/harper/types.ts`와 각 패키지의 `index.ts` stub(P0)에 있다. 서명을 바꿔야 하면 보고에 적는다.
 
 ## 0. 먼저 확인한 사실
@@ -87,7 +88,7 @@
 | `appointments.md` | talent schedules | 행 단위 → `upsert_talent_schedules` executor |
 | `schedules/`, `follows.md`, `forms/` | `talent_agent_schedules`, follow, 폼 | 읽기만 |
 | `records/recommendations/`, `records/applications/`, `records/messages/<company>/`, `records/activity/` | 추천·반응, 단계와 actor, agent 대화, 검색·실행 영수증 | 읽기만. 항목마다 파일 하나, 최신부터 |
-| `profile.md`, `documents/<name>--<id8>` | `buildTalentProfileContext`, `talent_documents`(지금 색인 형식) | 읽기만 |
+| `profile.md`, `profiles/<title>--<id8>`, `documents/<name>--<id8>` | `buildTalentProfileContext`, `talent_profiles`(기본 프로필과 역할별 사본, ID·revision을 머리줄에), `talent_documents`(지금 색인 형식) | 읽기만 |
 | `shared/companies/<slug>--<ws8>/card.md`, `summary.md`, `<label>.md` | `company_datas` + `renderCompanyCards`(P5) | 읽기만 |
 | `mail/`(search), `mail/<threadId>`, `calendar/<from>..<to>` | `executeConnectedGmailSearch`, `executeReadCalendar` | 읽기만. 출처 gmail을 서버가 단다 |
 | `skills/<name>/SKILL.md`, `skills/<name>/references/*`, `docs/product.md` | 저장소 파일. product.md는 `buildCareerUiVocabulary` | 읽기만 |
@@ -111,7 +112,7 @@
 `renderChannelRules`, `renderEvent`, 빌더들(채팅 메시지, 버튼, 폼 답, 추천 반응, 재방문, 첫 연락, 통화 종료, 음성 턴, 메일 답장, 백그라운드 실행, 위임). 렌더: `event_channel`(채널마다 고정, 캐시 가능, breakpoint)과 `event`(`What woke you:` 한 줄, `Facts:` 줄들, `References:`, 맨 끝 `Now: 2026-11-24 21:05 (Asia/Seoul)`). lifecyclePrompts·coachingPrompts·conversationStarters의 turnInstruction·postOnboardingGuide의 가입 미완료 문장·background/prompt.ts·companyIntro.ts·work/store.readWorkContext의 지시는 사실 줄로만 남긴다. **3일 실행은 예약 행의 instruction과 상관없이 "Harper's default periodic run, every N days, not something the person asked for"를 사실로 넣는다**(migration 전에도 열린 위임).
 
 ### B5. 입력 조립 `src/lib/career/harper/` (I)
-`prepareHarperInput`, `orderHarperBlocks`(harper, skills_index ‖ workspace ‖ event_channel ‖ event, work_bundle), `buildWorkBundle`. 캐시: `promptCaching.ts`의 breakpoint를 `skills_index`, `workspace`, `event_channel` 끝에(도구 블록 포함 4개). runtime: `capabilities/runtime.ts` 클래스 이름은 유지, `resolveStep()`은 미리 만든 blocks·tools, `load`·`isInternalTool`은 no-op, `CareerReplyCheckpoint.harper?: HarperCheckpointState`. facade: `buildCareerConversationPromptPlan(args & { harper?: HarperInput })` 유지. 되돌리는 장치: `CAREER_AGENT_RUNTIME=harper|legacy`(한 release).
+`prepareHarperInput`, `orderHarperBlocks`(harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle), `buildWorkBundle`. 캐시: `promptCaching.ts`의 breakpoint를 `event_channel`과 `workspace` 끝에 둔다(도구 블록까지 3개). 채널 규칙은 사람과 상관없이 채널마다 같으므로 작업 공간 앞에 두어, 모든 사용자가 함께 쓰는 앞부분을 늘리고 경계를 하나 줄였다. `event`와 `work_bundle`은 답장마다 바뀌어 `placement: "after_conversation"`을 단다(명시 캐시를 쓰는 OpenAI 경로는 대화 뒤로 보낸다). runtime: `harper/runtime.ts`의 `HarperRuntime`이 `CareerCapabilityRuntime`을 이어받는다. `resolveStep()`은 미리 만든 blocks·tools, `load`·`isInternalTool`은 no-op, checkpoint에 `harper: HarperCheckpointState`. facade: `buildCareerConversationPromptPlan(args & { harper })`가 Harper 블록을 그대로 돌려준다. 되돌리는 장치: `CAREER_AGENT_RUNTIME=legacy`(기본은 harper, 한 release).
 
 ### B6. 고정 도구 `src/lib/career/harper/tools/` (P4)
 기존 executor를 감싸고 model 쪽 schema만 새로 쓴다(기존 정의는 둔다, 음성 앞단·legacy가 쓴다). `resolveHarperTools`, `executeHarperTool`(모르는 이름은 `executeTalentTool`로), `TOOL_NAME_ALIASES`.
@@ -182,7 +183,7 @@
 - **P6 백그라운드·DB·Worker**: C-9 파일, migration, `externalRecommendationsV2/{context,daily}.ts`, `internal/external-recommendations/dispatch/route.ts`, `matching/internalScoring/inputs.ts`, Worker 저장소 전체.
 - **P7 전송·맥락·채팅 표시·별도 호출**: `career/llm.ts`, `contextEditing.ts`, `assistantMessageWriter.ts`, `talentOnboarding/models.ts`, `components/career/types.ts`, `hooks/career/careerTurnProjection.ts`, C-10 web 파일(P6 소유 제외), `talentOnboarding/chatInsights.ts` 호출 경로. `talentOnboarding/llm.ts`는 P7만.
 - **P8 정본 문서**: `docs/career-agent-harness-ko.md`, `docs/agent-guidance/career-memory.md`, `docs/agent-guidance/llm-engineering.md`, `docs/career-good-opportunity-recommendation-ko.md`, `docs/agent-guidance/career-guidance-selection.md`는 P1과 겹치므로 P8은 기록 절만 덧붙인다.
-- **I 통합**: `harper/input.ts`, runtime, `chatTurn.ts`, `api/talent/chat/route.ts`, `agentTurnRuntime.server.ts`, `agentContinuation.ts`, `capabilities/**`, `prompts/conversationPlan.ts`, `promptCaching.ts`, `llmTools.ts`, `debugPrompts.ts`, `api/talent/debug-prompt/route.ts`, `realtimeInstructions.ts`, `liveOnboarding.ts`, `api/live/session/route.ts`, `api/talent/tool/execute/route.ts`, `CareerCallScreen.tsx`, `ops/careerLlmMap/{server,example,auxiliary}.ts`·`sources.json`·`annotations.json`, `scripts/tsconfig.json`, 평가 스크립트 갱신, 새 `scripts/harperInputSnapshot.ts`. legacy checkpoint(`harper_v1` 표시 없음)는 `cancelled`(contract_retired)로 끝내고 원래 source message로 새 reply.
+- **I 통합**: `harper/input.ts`, runtime, `chatTurn.ts`, `api/talent/chat/route.ts`, `agentTurnRuntime.server.ts`, `agentContinuation.ts`, `capabilities/**`, `prompts/conversationPlan.ts`, `promptCaching.ts`, `llmTools.ts`, `debugPrompts.ts`, `api/talent/debug-prompt/route.ts`, `realtimeInstructions.ts`, `liveOnboarding.ts`, `api/live/session/route.ts`, `api/talent/tool/execute/route.ts`, `CareerCallScreen.tsx`, `ops/careerLlmMap/{server,example,auxiliary}.ts`·`sources.json`·`annotations.json`, `scripts/tsconfig.json`, 평가 스크립트 갱신, 새 `scripts/harperInputSnapshot.ts`. legacy checkpoint(`harper_v1` 표시 없음)는 처음 정한 대로 끝내지 않고, 그 답장을 시작한 legacy 런타임으로 이어 간다(`agentTurnRuntime.server.ts`의 `harperTurn` 조건). 저장된 transcript가 부른 도구를 그대로 가진 채 이어 가므로, 이미 일어난 효과를 다시 일으키거나 일을 잃지 않는다.
 
 ## E. Migration
 새 파일 `supabase/migrations/20261125100000_harper_periodic_run.sql`:
@@ -211,3 +212,41 @@ cd /Users/gimhojin/Desktop/harper/harper_worker-redesign && python -m compileall
 통과 기준: 타입·lint 오류 0, 테스트 통과, 모든 채널 입력이 `harper` 블록으로 시작, 답장 중 도구 목록 불변, `load_*`·Decisions 호출 0, "Getting to know a new user" 원문 보존, 렌더된 입력에 "only external discovery"·"read_X로 읽어라"류 문장 없음, migration 미적용 PGlite에서도 3일 입력 테스트 통과. 완료라고 하려면 실제 모델 평가를 거친다.
 
 - P0 기준선(11/24): `scripts/tsconfig.json` 타입 오류 46개(재설계 전부터 있던 것). 이 수를 넘기지 않는다.
+- 11/25 점검 결과: 앱 `tsc` 오류 0, 스크립트 `tsc` 46(기준선과 같음), 바꾼 파일 204개 eslint 오류 0(경고 1은 원래 있던 `CareerCallScreen.tsx`), 입력 계약 스냅샷 통과, Worker 78개 통과. 웹 테스트는 손댄 영역 472개 파일을 파일마다 따로 돌렸다. 실패한 파일은 같은 커밋(`b3bcc97`)의 원래 checkout에서도 똑같이 실패하는 38개뿐이다(고정 데이터가 낡은 테스트들). `pnpm build`는 컴파일까지 성공했고 이어지는 타입 검사 단계가 이 기계에서 메모리 4GB 한도를 넘어 멈췄다. 같은 타입 검사를 따로 돌리면 오류 0이다.
+- 점검 중 고친 것: 정기 실행 입력이 날짜만 있는 채용 신호를 자정 기준으로 비교해 지난 실행과 같은 날의 신호를 버리던 버그(날짜 단위 비교로), 통화 중 `upsert_opportunities`의 like·keep 결정에 출처가 될 음성 이벤트가 남지 않아 역할 저장이 실패할 수 있던 것(`voiceEventToolName`), `search_opportunities` schema에 `titles`·`countries`가 공고 검색에 필요하다는 말이 없던 것.
+- 비교 실행으로 찾아 고친 것: USER.md의 key 있는 조건 줄을 다시 읽을 때 처음 나오는 `: `에서 나눠 라벨과 key가 깨지던 것(`parseBrief`). `update_settings`의 "추천 끄기"(`none`)가 프로필 공유만 끄고 공개 공고 추천은 남기던 것(이제 공개 공고와 프로필 공유를 모두 끄고, `connected_only`는 공개 공고만 끈다). 회원 탈퇴 위치와 범위가 화면 어휘에 없던 것. `profile.md`가 기본 프로필의 ID와 revision을 보여 주지 않아 Harper가 파일 revision 해시를 `update_profile`의 `profile`에 넣던 것(머리줄에 `profile <ID> · revision N`을 보이고, 역할별 사본은 `profiles/`에서 읽는다. 이전 런타임의 `list_profiles`·`read_profile`이 하던 일이다). `upsert_company`가 회사 사이트 주소를 검색용 해석기로 풀어 Harper 연결 회사의 조사 내용을 "not covered by this search"로 거절하던 것(이제 그 회사의 공개 기록을 이름과 사이트로 찾거나 만든다. 고객 workspace에는 공개 조사를 쓰지 않는다).
+- 시나리오 실행(v2)으로 찾아 고친 것: Harper에는 검색(matching)을 새로 만드는 길이 없어, 목표 아래 `search.md`·`candidates.md`·`notes/`와 후보 번호가 생기지 않던 것(목표의 첫 검색이 그 목표의 검색을 지금 Brief와 목표 내용으로 만들고 목표에 잇는다. 이전 런타임은 모델이 `upsert_matching`으로 만들었다). 검색이 없는 목표의 `notes/` 쓰기가 "does not exist"로만 거절되던 것. `appointments.md`의 형식 안내가 끝 시각을 필수처럼 보여, 끝 시각을 모르는 면접을 기록하지 않던 것. 회사 조건으로 찾은 회사가 없을 때 입력 오류처럼 돌려주던 것(이제 빈 결과를 사실로 돌려준다). 회사의 진행 종료를 알리기 전에 Harper가 기회를 먼저 '진행 종료'로 옮기면 그 소식이 바뀐 사건으로 판정돼 전달되지 않던 것(migration `20261125120000`). 할 일 만들기와 검색 `goal`의 필요 조건·형식이 필드 설명에 없어 Haiku 정기 실행이 틀리던 것.
+- 설계 의도 대조(11/25)로 고친 것. 반대 지침을 더하지 않고 원본의 틀린 문장과 빠진 사실을 고쳤다.
+  - 입력과 실행기가 어긋나던 것. 브라우저 `prepare`를 "양식을 읽고 채운다"고 설명해 Harper가 준비 단계에 이력서를 붙였다. 실행기는 읽기만 하고 첨부를 거절한다. 이제 도구 설명과 application skill이 실행 계약대로 쓴다. `action_items.md`를 "누가 무엇을 기다리는지"라고 설명했다. 실제로는 사람이 홈에서 누를 다음 단계이므로 그대로 고쳤다. 첫 대화 skill의 "검색과 추천은 답을 들은 뒤에"가 이후 정기 실행에도 읽혀, 답하지 않은 사람에게 아무것도 찾지 않았다. 이 문장을 첫 메시지 범위로 좁혔다. 정기 실행을 "열린 위임"이라고 부른 문장도 고쳤다(proactive-contact). 추천 뒤 마무리는 설계 2.10대로 "의도 있는 질문이나 Harper가 할 다음 일"로 되돌렸다.
+  - 고정 개수를 유도하던 입력을 뺐다. "Recommendations per contact they chose: N"과 `profile.md`의 추천 개수 줄이다. Career 화면에서 아무도 고르지 않는 기본값이었다.
+  - 사건 사실을 고쳤다. 진행 종료·공고 마감은 DB의 지시문 대신 사실로 쓴다. 이 사실에는 회사가 사람에게 줄 이유를 남기지 않았다는 것도 들어간다. 일정 사건에는 시작 시각을 쓴다. 백그라운드 사건에는 "No reply is required"를 붙이지 않는다. 채널 규칙이 이미 답장이 전달되지 않는다고 말하고, 이 줄은 회사 답장도 조용히 넘기라는 뜻으로 읽혔다.
+  - 백그라운드 실행이 일의 재료를 처음부터 받게 했다. 회사 연락·답장·종료에는 follow-through를 준다. 내부 선정·회사 소개 요청에는 recommendation-writing을 준다. 일정에는 interview를, 정기 실행에는 proactive-contact를, 메일 재시도에도 proactive-contact를 준다(`redesign.json`과 `preload.ts`). 여러 종류가 섞인 하루 배치도 각 종류의 skill을 받는다. 내부 선정과 진행 종료 실행은 그 역할의 사실, 회사 카드, 이 사람과의 기록을 작업 묶음으로 받는다(`get_role_context`와 같은 읽기). `redesign.json`의 묶음 설계("그 역할과 회사 카드")가 구현되지 않았던 곳이다.
+  - 채팅으로 보내는 백그라운드 메시지가 채팅 표시 규칙(공고 카드, career_ui, 선택 버튼, 통화 버튼)을 받는다. 정기 메시지에 공고 카드가 없던 원인이다. 웹 채팅의 화면 이름 목록 앞에는 "사람이 화면에서 찾을 때 쓰는 이름"이라는 목적을 붙였다.
+  - 면접 전날 준비. 하루 확인이 오늘 시작하는 일정만 잡아, 아침 면접은 직전에야 Harper가 볼 수 있었다. 이제 내일 끝까지 시작하는 일정을 잡는다. 일정마다 한 번만 기록된다. Harper가 그 실행에서 일정을 고쳐 버전이 올라가도 그 사건이 무효가 되지 않는다(migration `20261125130000`, 운영 미적용).
+  - 도구 결과에 남은 이전 런타임 이름을 고쳤다. 폼의 요약 링크 안내, 내부 기회 '관심' 결과, 회사 에이전트 메시지의 이전 페이지 안내, /jobs 공고 참조, 하루 확인의 `covers` 참조다. 검토 버튼으로 시작한 소개에 다른 자료를 넘기면 그 이유를 말하게 했다. 예약 `targets` 오류가 검색 도구의 `goal` 문구로 나오던 것도 고쳤다. 체크리스트 버튼 응답을 "0개 답함"으로 세던 것도 고쳤다.
+  - 같은 점검에서 확인 항목에 맞춰 덧붙였던 문장 둘(지원 skill의 "연결된 메일과 전 직장 공개 자료", 연락 경로 skill의 "전 동료·메일 속 사람")은 지웠다. 한 동작만 겨냥한 문장이었다([LLM 설계](../agent-guidance/llm-engineering.md) 첫 절).
+  - 내부 선정·진행 종료 실행의 작업 묶음은 저장된 회사 개요와 카드만 읽는다. 읽는 도중에 회사 조사를 일으키지 않는다(재설계 README 6.2).
+
+## H. 통합에서 정한 것 (2026-11-24)
+
+구현하며 계획이나 README와 다르게 정한 곳과 그 이유다.
+
+- **런타임 스위치 기본값은 Harper다.** `CAREER_AGENT_RUNTIME=legacy`일 때만 이전 런타임으로 돈다. 검사는 `harper/runtimeSwitch.ts` 하나에서 한다. import가 없어 어느 모듈에서 읽어도 순환이 생기지 않는다.
+- **블록 순서**: harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle. 채널 규칙은 사람과 상관없이 채널마다 같다. 그래서 작업 공간 앞에 두어 모든 사용자가 함께 쓰는 앞부분을 늘리고 캐시 경계를 하나 줄였다(B5).
+- **이전 런타임이 시작한 답장은 그 런타임으로 이어 간다.** 처음 계획은 이런 답장을 끝내고 새로 시작하는 것이었다. 그러면 이미 보낸 메일을 다시 보내거나 하던 일을 잃을 수 있어 바꿨다.
+- **도구 허용 목록은 보수적으로 읽는다.** 새 도구 하나가 옛 도구 여럿을 대신한다. 그래서 새 이름이 목록에 있거나, 그 도구가 대신하는 옛 이름이 **모두** 목록에 있을 때만 들어온다. 예를 들어 Ashley 메일로 시작한 턴에서 `contact_company`와 지원 결정(`upsert_opportunities`)은 빠진다.
+- **코칭 카드의 시작·끝은 코드가 적용한다.** Harper 도구는 코칭 카드를 제안만 한다. 카드의 버튼은 그 활동에 대한 사람의 행동이다. 그래서 답장 전에 적용하고 결과를 사건의 사실로 넘긴다(`harper/coachingCard.ts`).
+- **위임 실행은 끝날 때 그 일을 닫는다.** Harper 도구에는 `manage_work finish·wait`이 없다. 위임 실행의 마지막 글을 결과로 남기며 일을 끝낸다. 그 사이 일이 바뀌었으면(revision 충돌) 닫지 않는다. 다음 실행이 이미 대기열에 있기 때문이다. 메일 답장을 기다리는 일은 원래 대화가 예약이나 메일 확인으로 잇는다(`work/output.ts`).
+- **사건으로만 깨운 턴의 대화 끝에는 사실 한 줄을 둔다.** 전송 규약상 대화가 사용자 차례로 끝나야 한다. 그래서 "Event, not a message from the person: <요약>"을 붙인다. 이 줄은 사용자 말이나 동의가 아니다.
+- **응답하지 않아도 되는 사건**(재방문, 외부 추천 반응, 팔로우)은 `[[NO_REPLY]]`로 침묵한다. 호출자가 침묵을 허락했거나 사건이 `replyExpected=false`일 때 이 표지를 쓴다.
+- **남겨 둔 별도 호출**(P7 판단): 가입 메일의 단계 추출(`email_first`·`extract`), 회사 측 연락 초안(`contact_draft`), 면접 시간 안내·선택(`meeting_invite`·`select`), 이력서 수정안·지원 초안(`application_suggest`·`draft`). 앞의 셋은 회사나 후보자가 검토하는 산출물이거나 단계와 RPC를 움직이는 구조화 결과다. 마지막은 simulation 카드가 쓰는 구조화된 제안이다. Harper 고정 도구로는 같은 계약을 지킬 수 없어 그대로 둔다. 첫 인사(kickoff), 나중에 하기(defer), 온보딩 사실 추출, 회사 식별 판정, 통화 노트는 없앴다.
+- **외부 출처 표시는 페이지와 메일을 읽은 실행에만 붙인다.** README 6.2대로, 메일이나 웹 페이지를 읽은 뒤 USER.md·companies/에 쓴 행에는 그 출처가 붙고, 다시 대화에서 저장되기 전까지 기본 입력에서 빠지며 개수만 보인다. 웹 검색 결과는 짧은 발췌라 표시하지 않는다. 같은 답장에서 사람이 직접 말한 사실까지 빠지는 일을 줄이기 위해서다(`harper/tools/web.ts`).
+
+
+## I. 남은 구조 과제 (2026-11-25)
+
+설계 문서가 구조로 정했는데 아직 구현하지 않았던 것이다. 프롬프트 문장으로 메우지 않는다.
+
+- **메일 대기 — 구현(2026-11-25).** 재설계 README 6.10은 "지원·소개 뒤 회사의 답이 없다"를 메일 대기와 3일 실행으로 깨운다고 정했다. 이전 런타임의 `manage_work wait`이 Harper 도구에 없어 끊겼던 것을 이전 코드 그대로 다시 이었다. 사용자 Gmail로 다른 사람에게 메일이 나가면 코드가 그 스레드를 이 대화의 일(현재 대화 모드)로 기다리게 한다. 답장이 오면 `career_record_mail_event_v1`이 이 대화로 메일 사건을 넣는다. 사건을 받은 턴이 끝나기 전에 다시 기다림으로 돌린다. 등록이 안 되면 그 일을 닫는다(`harper/mailWait.ts`, 테스트 `mailWait.test.ts`).
+- **답하지 않은 사람의 첫 탐색 — 결정(2026-11-25).** 사용자가 반드시 고칠 문제로 정했다. [추천 정본](../career-good-opportunity-recommendation-ko.md) 3절의 합의대로, 답이 없어도 Harper의 실행은 이미 아는 것으로 찾고 다음 연락에 함께 가져간다. first-conversation skill에서 답을 모든 일의 전제로 읽히게 하던 문장을 고쳤다.
+- **백그라운드 마지막 글 — 결정(2026-11-25).** 마지막 글은 채팅으로 가고, 조용히 끝낼 때만 `[[NO_REPLY]]` 뒤에 결론을 쓴다. 그 실행에서 이미 메시지를 보냈으면 마지막 글은 결론으로만 남는다([harness](../career-agent-harness-ko.md) 이력 11/25).

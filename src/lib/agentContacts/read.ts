@@ -1,4 +1,5 @@
 import { formatProfileToolResult } from "@/lib/career/profiles/tools";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { formatAgentContacts, type AgentContactSource } from "./contracts";
 import { agentContactDatabase, readAgentContacts } from "./store";
 import type { Database } from "@/lib/career/matching/internalScoring/database";
@@ -74,7 +75,7 @@ export async function readAgentCorrespondence(
     deliveries: deliveries.slice(0, deliveryPageSize),
     nextDeliveryOffset,
     modelOutput: [
-      ...("contextQuery" in page ? [`Current incoming message: ${input.contextMessageId}. Recent correspondence for this candidate, company and Role, plus the incoming message, its root and direct parent. ${page.nextOffset === null ? "No older page in this read." : `Older messages: read_agent_messages with ${JSON.stringify(page.contextQuery)} and offset=${page.nextOffset}.`}`] : []),
+      ...("contextQuery" in page ? [`Current incoming message: ${input.contextMessageId}. Recent correspondence for this candidate, company and Role, plus the incoming message, its root and direct parent. ${page.nextOffset === null ? "No older page in this read." : (isHarperRuntime() ? "Older messages are in records/messages/." : `Older messages: read_agent_messages with ${JSON.stringify(page.contextQuery)} and offset=${page.nextOffset}.`)}`] : []),
       ...introductions.map(formatIntroductionContext),
       ...pairs.flatMap(({ talentId, roleId }) => {
         const closure = closures.get(`${talentId}:${roleId}`);

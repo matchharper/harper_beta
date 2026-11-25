@@ -70,8 +70,10 @@ function briefText(value: unknown): string {
 
 export function talentText(talent: unknown): string {
   if (!mapping(talent)) return renderEvidence(talent);
-  const titles: Record<string, string> = { profile: "Profile", searchBrief: "전체 Search Brief", search_brief: "전체 Search Brief", behaviorContext: "Talent Behavior Context (soft evidence)", behavior_context: "Talent Behavior Context (soft evidence)" };
-  return Object.entries(talent).filter(([key]) => key !== "behavior_version").map(([key, value]) => {
+  const titles: Record<string, string> = { profile: "Profile", searchBrief: "전체 Search Brief", search_brief: "전체 Search Brief", behaviorContext: "Talent Behavior Context (soft evidence)", behavior_context: "Talent Behavior Context (soft evidence)",
+    // Career-side inputs: the person's workspace files; the Worker uses the same titles (opp/matching/text.py).
+    workspaceContext: "Talent workspace — USER.md, GOAL.md and company records", workspace_context: "Talent workspace — USER.md, GOAL.md and company records" };
+  return Object.entries(talent).filter(([key]) => key !== "behavior_version" && key !== "workspace_version" && key !== "workspaceContextVersion").map(([key, value]) => {
     const text = key === "profile" ? profileText(value)
       : key === "searchBrief" || key === "search_brief" ? briefText(value)
       : renderEvidence(value);

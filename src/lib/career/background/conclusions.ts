@@ -44,6 +44,26 @@ export async function readPreviousConclusions(admin: TalentAdminClient, args: { 
   }
 }
 
+/** What the previous occurrence of Harper's periodic run concluded: what it checked,
+ * what it did or why it stayed quiet, and where the next one picks up. */
+export async function readPeriodicConclusion(admin: TalentAdminClient, args: { userId: string; runId: string; scheduleId: string | null }) {
+  if (!args.scheduleId) return "";
+  const unavailable = "What the previous periodic run concluded could not be read.";
+  try {
+    const { data, error } = await (admin.rpc as any)("read_career_source_conclusions_v1", {
+      p_talent: args.userId, p_run: args.runId, p_sources: [{ sourceKind: "schedule", sourceId: args.scheduleId }],
+    });
+    if (error) return unavailable;
+    const row = ((data ?? []) as Row[]).find(item => String(item.conclusion ?? "").trim());
+    return row ? [
+      `Previous periodic run, concluded ${formatLlmDateTime(row.concluded_at)} (${PROMPT_TIME_ZONE}). Its final text, which was not delivered:`,
+      String(row.conclusion).trim(),
+    ].join("\n") : "";
+  } catch {
+    return unavailable;
+  }
+}
+
 export function formatPreviousConclusions(rows: Row[]) {
   if (!rows.length) return "";
   return rows.map(row => [

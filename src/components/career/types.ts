@@ -525,6 +525,8 @@ export type CareerMessage = {
   workApplicationCheck?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
+  /** A chat bubble holding what this reply said before its work started; shown above that reply's activity. */
+  prefaceReplyId?: string;
   workSegmentId?: string;
   workStartedAt?: string;
   workCompletedAt?: string;
@@ -574,6 +576,7 @@ export type CareerMessagePayload = {
   workApplicationCheck?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
+  prefaceReplyId?: string;
   workSegmentId?: string;
   workStartedAt?: string;
   workCompletedAt?: string;

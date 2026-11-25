@@ -264,28 +264,16 @@ export async function executeInternalEvaluation(
           }
         }
         if (payload.sourceEvents?.length && !failures.length) {
-          const existing = await query(
-            `SELECT role_id::text FROM public.talent_opportunity_recommendation WHERE talent_id=$1::uuid AND role_id=ANY($2::uuid[])`,
-            [run.talent_id, payload.roleIds]
-          );
-          const prior = new Set(existing.map((r) => r.role_id));
-          const good = records
-            .filter((r) => r.stage === 2 && !prior.has(r.roleId))
-            .map((r) => r.roleId);
+          // Followed-company changes reach Harper's periodic run as facts (background/periodicInput.ts),
+          // so a finished evaluation only consumes its follow sources and starts no run of its own.
+          // The same as companies/server.ts completeCareerFollowEvaluation; it holds with or without
+          // migration 20261125100000, which makes complete_career_follow_evaluation do the same.
           await query(
-            `SELECT public.complete_career_follow_evaluation($1,$2::uuid,$3::uuid,$4::jsonb,$5::jsonb,$6::jsonb)`,
-            [
-              run.id,
-              run.talent_id,
-              run.conversation_id,
-              JSON.stringify(payload.sourceEvents),
-              JSON.stringify(good),
-              JSON.stringify({
-                source: "internal",
-                evaluationIds: coverage.evaluationIds,
-                failures,
-              }),
-            ]
+            `SELECT public.finish_career_follow_source(f.id, (e->>'revision')::bigint, e->>'sourceKey', NULL, (e->>'occurredAt')::timestamptz)
+               FROM jsonb_array_elements($2::jsonb) e
+               JOIN public.talent_company_follow f ON f.id=(e->>'sourceId')::uuid AND f.talent_id=$1::uuid
+              WHERE e->>'sourceKind'='company_follow'`,
+            [run.talent_id, JSON.stringify(payload.sourceEvents)]
           );
         }
         await query(

@@ -18,6 +18,9 @@ export type CareerAgentReplyJob = {
   noMessageMarker?: string;
   checkpointKey?: string;
   backgroundRunId?: string;
+  /** Harper runtime: an event turn (harper/turn.ts) and its idempotency key. */
+  harperEvent?: import("./harper/types").HarperEvent;
+  harperEventKey?: string;
 };
 export async function enqueueCareerAgentReply(job: CareerAgentReplyJob) {
   job = { ...job, executionEnvironment: job.executionEnvironment ?? careerExecutionEnvironment() };

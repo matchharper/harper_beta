@@ -128,6 +128,12 @@ export async function getGmailWritingConnection(
     generation: str(record(record(integration).career_mail_sync).generation)??"",
   };
 }
+const ADDRESS = /[^\s<>,;"']+@[^\s<>,;"']+/g;
+export function replyRecipients(message: { from?: string | null; to?: string | null; replyTo?: string | null; labelIds?: string[] }) {
+  const own = (message.labelIds ?? []).includes("SENT");
+  const source = own ? message.to : message.replyTo || message.from;
+  return [...new Set(String(source ?? "").match(ADDRESS) ?? [])];
+}
 export async function executeWriteEmail(
   raw: unknown,
   context: ExternalToolContext
@@ -154,10 +160,14 @@ export async function executeWriteEmail(
       userId: context.userId,
       version: slug==="GMAIL_REPLY_TO_THREAD"?GMAIL_REPLY_ADAPTER_VERSION:COMPOSIO_GMAIL_WRITE_TOOL_VERSION,
     });
-  if (!(input.to.length + input.cc.length + input.bcc.length))
-    throw new Error("At least one recipient is required by Gmail");
   const replying=input.reply_to_message_ref?await readEmailMessage(context,input.reply_to_message_ref):null;
   if(replying&&(replying.accountId!==connection.accountId||!replying.threadId))throw new Error("Reply source does not belong to the current Gmail thread/account.");
+  // A reply without recipients goes where Gmail's Reply would: to the sender (or their Reply-To), or,
+  // when the message is the person's own, to the people it went to.
+  if (replying && !(input.to.length + input.cc.length + input.bcc.length))
+    input.to = replyRecipients(replying);
+  if (!(input.to.length + input.cc.length + input.bcc.length))
+    throw new Error("At least one recipient is required by Gmail");
   const replyThread=replying?await readOwnedThread(context,{accountId:connection.accountId,generation:connection.generation,threadId:replying.threadId!}):null;
   if(replyThread&&replyThread.at(-1)?.messageId!==replying!.messageId)
     throw new Error("The provider thread has a later message. Read the current thread and choose the current reply source before sending.");

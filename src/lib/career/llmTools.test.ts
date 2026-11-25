@@ -12,6 +12,17 @@ import {
   TALENT_TOOL_NAMES,
 } from "@/lib/talentOnboarding/tools";
 
+/** Voice candidates of one runtime: the legacy list below, or Harper's fixed list (harper/voice.ts). */
+function voiceTools(runtime: "legacy" | "harper", options?: Parameters<typeof getCareerRealtimeToolCandidates>[1]) {
+  const previous = process.env.CAREER_AGENT_RUNTIME;
+  process.env.CAREER_AGENT_RUNTIME = runtime;
+  try { return getCareerRealtimeToolCandidates("ko", options); }
+  finally {
+    if (previous === undefined) delete process.env.CAREER_AGENT_RUNTIME;
+    else process.env.CAREER_AGENT_RUNTIME = previous;
+  }
+}
+
 test("shared research and calendar executors reach actual chat and background model tool selection", () => {
   for (const background of [false, true]) {
     const selection = resolveCareerChatTools({ channel: "chat", isOnboardingDone: true, background });
@@ -26,9 +37,11 @@ test("appointments are available to post-onboarding chat, background work and vo
     for (const name of ["read_talent_schedules", "upsert_talent_schedules"])
       assert.ok(selection.toolNames.includes(name), name);
   }
-  const voice = getCareerRealtimeToolCandidates("ko");
+  const voice = voiceTools("legacy");
   for (const name of ["read_talent_schedules", "upsert_talent_schedules"])
     assert.ok(voice.some(tool => tool.name === name), name);
+  // Harper reads and edits appointments as workspace files.
+  for (const name of ["read", "edit"]) assert.ok(voiceTools("harper").some(tool => tool.name === name), name);
 });
 
 test("ordinary chat exposes general research and authoring regardless of legacy mode hints", () => {
@@ -92,9 +105,12 @@ test("post-onboarding voice can apply confirmed recommendation settings", () => 
     )
   );
 
-  const names = getCareerRealtimeToolCandidates("ko").map((tool) => tool.name);
+  const names = voiceTools("legacy").map((tool) => tool.name);
   assert.ok(names.includes(TALENT_TOOL_NAMES.UPDATE_SETTING));
   assert.ok(names.includes(TALENT_TOOL_NAMES.UPDATE_TALENT_PROFILE));
+  const harper = voiceTools("harper").map((tool) => tool.name);
+  assert.ok(harper.includes("update_settings"));
+  assert.ok(harper.includes("update_profile"));
 });
 
 test("exposes coaching lifecycle only in the conversations that can use it", () => {
@@ -108,10 +124,13 @@ test("exposes coaching lifecycle only in the conversations that can use it", () 
     isOnboardingDone: true,
     responseLocale: "ko",
   });
-  const ordinaryVoice = getCareerRealtimeToolCandidates("ko");
-  const coachingVoice = getCareerRealtimeToolCandidates("ko", {
+  const ordinaryVoice = voiceTools("legacy");
+  const coachingVoice = voiceTools("legacy", {
     includeCareerCoachingActivity: true,
   });
+  // Harper never starts or ends an activity: the call carries it and the call's wrap-up ends it.
+  assert.deepEqual(voiceTools("harper", { includeCareerCoachingActivity: true }).map(tool => tool.name), voiceTools("harper").map(tool => tool.name));
+  assert.ok(!voiceTools("harper", { includeCareerCoachingActivity: true }).some(tool => tool.name === TALENT_TOOL_NAMES.MANAGE_CAREER_COACHING_ACTIVITY));
   const lifecycleTool = postOnboardingChat.tools.find(
     (tool) =>
       tool.function.name === TALENT_TOOL_NAMES.MANAGE_CAREER_COACHING_ACTIVITY
@@ -262,7 +281,8 @@ test("company capability and voice expose one follow tool for both listing and c
   assert.ok(loaded.offeredNames.has("follow_company"));
   assert.ok(!loaded.offeredNames.has("list_company_follows"));
   assert.ok(!loaded.catalogText.includes("list_company_follows"));
-  for (const tools of [eligible.map(tool => tool.function), getCareerRealtimeToolCandidates("ko")]) {
+  assert.equal(voiceTools("harper").filter(tool => tool.name === "follow_company").length, 1);
+  for (const tools of [eligible.map(tool => tool.function), voiceTools("legacy")]) {
     assert.ok(!tools.some(tool => tool.name === "list_company_follows"));
     const follows = tools.filter(tool => tool.name === "follow_company");
     assert.equal(follows.length, 1);

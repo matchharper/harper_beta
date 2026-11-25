@@ -38,6 +38,9 @@ const ACCOUNT_LOCAL_TOOLS = new Set([
   "web_search",
   "search_connected_gmail",
   "manage_career_coaching_activity",
+  // Harper's file reads and searches (src/lib/career/harper/tools); its other reads keep the names above.
+  "read",
+  "search",
 ]);
 
 export function opsEmailTestToolBlock(
@@ -46,11 +49,12 @@ export function opsEmailTestToolBlock(
   input?: Record<string, unknown>
 ) {
   // The unified writer also exposes visibility/primary/deletion changes that
-  // the prior resume-only executor could not perform in an Ops test.
+  // the prior resume-only executor could not perform in an Ops test
+  // (public, primary and deleted under Harper's upsert_document).
   const localDocumentWrite =
     name === "upsert_document" &&
     input !== undefined &&
-    !["kind", "is_primary", "is_public", "is_deleted"].some(
+    !["kind", "is_primary", "is_public", "is_deleted", "public", "primary", "deleted"].some(
       (key) => key in input
     );
   if (

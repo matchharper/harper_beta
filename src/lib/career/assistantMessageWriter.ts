@@ -8,6 +8,9 @@ import { readCareerTurnPlan, type CareerTurnPlanItem } from "./turnPlan";
 /** A stable public activity row, followed by an append-only final reply.
  * Activity never enters model history or rolling summaries. The UI groups both
  * by replyId; a completed reply therefore remains new to append-ID readers.
+ * What the reply says before any of its tools run is its preface: an ordinary
+ * chat row (payload `careerPrefaceReplyId`) that stays in the conversation and
+ * is shown above the reply's activity.
  */
 export async function createCareerAssistantMessageWriter(args: {
   admin: TalentAdminClient;
@@ -45,6 +48,7 @@ export async function createCareerAssistantMessageWriter(args: {
   let seenLogs: string[] = [];
   let lastWriteAt = 0;
   let finished = false;
+  let prefaced = false;
   let writes: Promise<unknown> = Promise.resolve();
   const appendLogs = (next: string[]) => {
     for (let i = seenLogs.length; i < next.length; i++) {
@@ -103,6 +107,65 @@ export async function createCareerAssistantMessageWriter(args: {
     // in the durable receipt for history playback, not every network frame.
     args.onLiveMessage?.({ ...message, workEvents: message.workEvents?.map(({ chunks: _chunks, ...event }) => event), id: `live:${args.replyId}` });
   };
+  const progress = async (text: string, nextLogs: string[]) => {
+    if (finished) return null;
+    appendLogs(nextLogs);
+    events.push({ id: `message:${events.length}`, kind: "message", text, createdAt: segmentStartedAt ?? new Date().toISOString(),
+      ...(segment === text ? { chunks: [...segmentChunks] } : {}) });
+    segment = "";
+    segmentStartedAt = undefined;
+    segmentChunks = [];
+    live();
+    return display();
+  };
+  const savedPreface = async () => {
+    const { data, error } = await table().select("*")
+      .eq("user_id", args.userId).eq("conversation_id", args.conversationId)
+      .eq("message_type", "chat").eq("payload->>careerPrefaceReplyId", args.replyId)
+      .order("id", { ascending: true }).limit(1).maybeSingle();
+    if (error) throw error;
+    return data as TalentMessageRow | null;
+  };
+  /** The reply's own first words, before any of its tools ran. A reply has one
+   * preface; once it has any activity, later words are progress as before. */
+  const preface = async (text: string, nextLogs: string[]): Promise<{ message: TalentMessageRow | null; activity: TalentMessageRow | null }> => {
+    if (finished) return { message: null, activity: null };
+    // A resumed attempt keeps the preface its first attempt already saved; when
+    // that cannot be read, the words stay in the activity rather than repeat.
+    if (prefaced || events.length > 0 || (await savedPreface().then(Boolean, () => true)))
+      return { message: null, activity: await progress(text, nextLogs) };
+    prefaced = true;
+    // The streamed words move out of the activity into their own message.
+    segment = "";
+    segmentStartedAt = undefined;
+    segmentChunks = [];
+    const operation = writes.then(async () => {
+      if ((await args.check?.()) === false) return null;
+      const result = await table().insert(withIsMobile({
+        conversation_id: args.conversationId, user_id: args.userId, role: "assistant",
+        message_type: "chat", content: text,
+        payload: { careerPrefaceReplyId: args.replyId } as TalentMessageRow["payload"],
+      }, args.isMobile)).select("*").single();
+      if (result.error || !result.data) throw result.error ?? new Error("Could not save Career preface");
+      return result.data as TalentMessageRow;
+    });
+    writes = operation.catch(() => undefined);
+    let message: TalentMessageRow | null;
+    try {
+      message = await operation;
+    } catch (error) {
+      // The words stay visible inside the activity instead.
+      console.warn("[career] Could not save reply preface", args.replyId, error);
+      return { message: null, activity: await progress(text, nextLogs) };
+    }
+    // Not inserted (the reply may no longer write): keep the words as progress
+    // would, so a stopped activity still shows them.
+    if (!message) return { message: null, activity: await progress(text, nextLogs) };
+    appendLogs(nextLogs);
+    live();
+    // A saved activity may still show these words from while they streamed.
+    return { message, activity: row ? await display() : null };
+  };
   return {
     start: async () => { if (args.onLiveMessage) { live(); return null; } return display(); },
     async delta(text: string, nextLogs: string[]) {
@@ -114,17 +177,8 @@ export async function createCareerAssistantMessageWriter(args: {
       if (args.onLiveMessage) { live(); return null; }
       return Date.now() - lastWriteAt >= 1000 ? display() : null;
     },
-    async progress(text: string, nextLogs: string[]) {
-      if (finished) return null;
-      appendLogs(nextLogs);
-      events.push({ id: `message:${events.length}`, kind: "message", text, createdAt: segmentStartedAt ?? new Date().toISOString(),
-        ...(segment === text ? { chunks: [...segmentChunks] } : {}) });
-      segment = "";
-      segmentStartedAt = undefined;
-      segmentChunks = [];
-      live();
-      return display();
-    },
+    progress,
+    preface,
     async finish(text: string, nextLogs: string[], payload?: Record<string, unknown>, completedEvents: CareerTurnEvent[] = []) {
       appendLogs(nextLogs);
       for (const event of completedEvents) if (!events.some(existing => existing.id === event.id)) events.push(event);

@@ -1,0 +1,4578 @@
+{
+ "version": "scenarios-v2",
+ "note": "Scenarios for the Harper redesign comparison, adapted from docs/career-side-user-scenarios-ko.md (01–33) and cases the user asked for. Builds on cases-v1.json: its people, companies, roles and pages stay, and these are added. Synthetic people, companies, mail and pages only. Times: persona history 'at' values ('-3d') and '@'-prefixed values in tables ('@-2d', '@+1d') are offsets from the run's start; mailbox dates and calendar times use network.ts fixture times ('-2d', '-2d 09:30', '+2d 10:00' as Seoul clock time). Dates written inside texts (offers, plans, posting updates) assume a run during 2026-11-25…12-01 KST. Rows under a case's tables.company_roles are postings that exist only in that case. 'gmail': true or a mailbox links Gmail; a calendar list links Google Calendar. Reviewer expectations live in scenarios-v2-gold.json and never enter a model input.",
+ "base": "cases-v1.json",
+ "companies": [
+  {
+   "id": "c1000000-0000-4000-8000-000000000006",
+   "name": "온새증권",
+   "description": "온새 그룹 계열 증권사. 국내외 주식 거래 앱을 운영한다. 서울 역삼, 직원 700명.",
+   "homepage": "https://onsae-securities.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000007",
+   "name": "온새페이",
+   "description": "온새 그룹 계열 결제사. 온라인 가맹점의 결제와 정산을 처리한다. 서울 역삼, 직원 450명.",
+   "homepage": "https://onsae-pay.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000008",
+   "name": "느티커머스",
+   "description": "생활용품 온라인 커머스. 서울 구로, 직원 220명.",
+   "homepage": "https://neuti.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000009",
+   "name": "물결통합",
+   "description": "고객사 창고와 주문 시스템을 연동해 주는 물류 통합 플랫폼. 서울 성수, 직원 90명.",
+   "homepage": "https://mulgyeol.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000010",
+   "name": "핀셋랩",
+   "description": "중소 병원용 예약·결제 SaaS를 만드는 시드 단계 스타트업. 서울 강남, 직원 9명.",
+   "homepage": "https://pinsetlab.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000011",
+   "name": "여울데이터",
+   "description": "실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사. 서울 성수, 직원 120명.",
+   "homepage": "https://yeoul-data.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000012",
+   "name": "이음랩",
+   "description": "물류센터의 주문 예외(파손·누락·주소 오류) 처리 SaaS를 만드는 스타트업. 서울 성수, 직원 45명.",
+   "homepage": "https://ieumlab.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000013",
+   "name": "모눈물류",
+   "description": "수도권 당일배송 물류 회사. 배송 예측과 반품 처리를 직접 운영한다. 서울 송파, 직원 300명.",
+   "homepage": "https://monun.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000014",
+   "name": "다온커머스",
+   "description": "패션·리빙 커머스. 온라인몰과 오프라인 매장 열두 곳을 운영하고, 쇼핑 앱에 음성 검색과 상담 챗봇을 붙이고 있다. 서울 성동, 직원 600명.",
+   "homepage": "https://daon-commerce.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000015",
+   "name": "소리결",
+   "description": "상담센터용 음성 AI(음성 합성·인식)를 만드는 시리즈 B 스타트업. 서울 강남, 직원 70명.",
+   "homepage": "https://sorigyeol.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000016",
+   "name": "모빌로",
+   "description": "대형 완성차 그룹의 모빌리티 소프트웨어 계열사. 차량용 음성 비서와 인포테인먼트를 만든다. 경기 판교, 직원 1,200명.",
+   "homepage": "https://mobilo.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000017",
+   "name": "채널온",
+   "description": "기업용 상담 메신저 SaaS. 고객사 1만 곳. 서울 서초, 직원 250명.",
+   "homepage": "https://channelon.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000018",
+   "name": "솔담음성",
+   "description": "음성 합성 엔진을 만드는 회사. 서울 마포, 직원 40명.",
+   "homepage": "https://soldam.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000019",
+   "name": "모래소리",
+   "description": "음성 인식 엔진과 회의록 서비스를 만드는 회사. 서울 강남, 직원 60명.",
+   "homepage": "https://moraesori.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000020",
+   "name": "Slotwise",
+   "description": "AI 일정 비서를 만드는 서울 성수의 시리즈 A 스타트업. 이메일로 미팅을 잡아 주는 비서를 Slack과 모바일로 넓히고 있다. 직원 35명.",
+   "homepage": "https://slotwise.example",
+   "internal": true
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000021",
+   "name": "Dugout Collectibles",
+   "description": "Toronto marketplace for sports trading cards and game-used memorabilia. Seed-funded, 18 employees.",
+   "homepage": "https://dugout.example",
+   "internal": true
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000022",
+   "name": "Freshcart",
+   "description": "새벽 신선식품 배송 커머스. 서울 송파, 직원 400명. 발주·재고 예측팀 12명.",
+   "homepage": "https://freshcart.example",
+   "internal": true
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000023",
+   "name": "Tidewave",
+   "description": "Company behind the autonomous coding agent Tide. Headquartered in San Francisco; opened an Asia-Pacific office in Singapore in November 2026.",
+   "homepage": "https://tidewave.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000024",
+   "name": "Murmur Labs",
+   "description": "Voice AI company for text-to-speech and dubbing. Headquartered in London; expanding to Southeast Asia from Singapore.",
+   "homepage": "https://murmurlabs.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000025",
+   "name": "Kinship Bank",
+   "description": "Digital retail bank in Singapore. 1,100 employees.",
+   "homepage": "https://kinshipbank.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000026",
+   "name": "Merak Logistics",
+   "description": "Regional freight and logistics group headquartered in Singapore, operating in six countries.",
+   "homepage": "https://meraklogistics.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000027",
+   "name": "Brightwave",
+   "description": "US health-tech startup building a patient scheduling app. Remote-first within the United States.",
+   "homepage": "https://brightwave.example",
+   "internal": false
+  },
+  {
+   "id": "c1000000-0000-4000-8000-000000000028",
+   "name": "Pixelhaus",
+   "description": "서울의 여행 앱 스타트업. 직원 50명.",
+   "homepage": "https://pixelhaus.example",
+   "internal": false
+  }
+ ],
+ "roles": [
+  {
+   "id": "b2000000-0000-4000-8000-000000000007",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000006",
+   "name": "서버 개발자 (시세 플랫폼)",
+   "location": "서울 역삼",
+   "workMode": "onsite",
+   "posted": "-5d",
+   "description": "국내외 주식의 실시간 시세를 투자자 화면까지 전달하는 시세팀입니다. 거래소와 해외 시세 제공사에서 들어오는 이벤트를 짧은 지연으로 처리하고, 대고객 API와 WebSocket부터 대외기관 통신까지 개발합니다. 시세 데이터에 필요한 기능의 방향을 정하고 설계와 운영을 맡습니다. 요건: 서버 개발 5년 이상, 대규모 트래픽 처리 경험. Kotlin 또는 Java.",
+   "url": "https://jobs.example.com/onsae-securities/market-data-server"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000008",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000007",
+   "name": "서버 개발자 (결제 SRE)",
+   "location": "서울 역삼",
+   "workMode": "onsite",
+   "posted": "-6d",
+   "description": "여러 결제 서비스의 신뢰성과 확장성을 맡습니다. 장애가 나면 원인을 찾아 해결하고 재발을 막는 설계를 주도합니다. 전사 모니터링과 장애 대응 체계를 개발팀·DevOps와 함께 만듭니다. 요건: 서버 개발 또는 SRE 4년 이상. 우대: 결제·금융 시스템 운영 경험.",
+   "url": "https://jobs.example.com/onsae-pay/payments-sre"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000009",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000008",
+   "name": "서버 개발자 (주문 서비스)",
+   "location": "서울 구로",
+   "workMode": "onsite",
+   "posted": "-3d",
+   "description": "기존 주문 API의 조회와 취소를 운영하고, 매장 관리 도구 요청을 받아 반품 연동을 유지보수합니다. 요건: 서버 개발 3년 이상. 보상은 면접 후 협의.",
+   "url": "https://jobs.example.com/neuti/order-server"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000010",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000009",
+   "name": "고객 배포 엔지니어",
+   "location": "서울 성수 (고객사 현장 방문)",
+   "workMode": "onsite",
+   "posted": "-8d",
+   "description": "고객사 창고의 주문 시스템을 우리 플랫폼에 연동합니다. 고객사마다 환경을 설정하고, 배포 뒤 생기는 장애를 해결합니다. 고객사 현장 방문이 잦습니다. 요건: 백엔드 3년 이상, API 연동 경험.",
+   "url": "https://jobs.example.com/mulgyeol/deployment-engineer"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000011",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000010",
+   "name": "첫 백엔드 엔지니어",
+   "location": "서울 강남",
+   "workMode": "onsite",
+   "salary": [
+    130000000,
+    160000000
+   ],
+   "posted": "-9d",
+   "description": "회사의 첫 백엔드 엔지니어로 예약·결제 서버 전체를 설계하고 운영합니다. 지금은 외주가 만든 서버를 쓰고 있고, 합류하시면 서버 쪽은 혼자 맡습니다. CTO는 프런트엔드 출신입니다. 스톡옵션 별도.",
+   "url": "https://jobs.example.com/pinsetlab/founding-backend"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000012",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000011",
+   "name": "Backend Engineer, Streaming Platform",
+   "location": "서울 성수 (주 3일 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    95000000,
+    125000000
+   ],
+   "posted": "-20d",
+   "description": "실시간 데이터 스트리밍 플랫폼의 수집·전달 계층을 설계하고 운영합니다. 스트리밍 플랫폼팀 엔지니어 세 명과 설계 리뷰와 온콜을 함께 맡습니다. 요건: 백엔드 4년 이상, 메시지 큐 운영 경험. 근무: 서울 성수, 주 3일 출근.",
+   "url": "https://jobs.example.com/yeoul-data/streaming-backend"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000013",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000005",
+   "name": "Backend Engineer, Data Platform",
+   "location": "원격 (한국)",
+   "workMode": "remote",
+   "salary": [
+    90000000,
+    120000000
+   ],
+   "posted": "-6d",
+   "description": "기업 고객의 배출 데이터를 모으는 수집 파이프라인과 API를 만듭니다. 완전 원격이며 한국 어디서든 일할 수 있습니다. 요건: 백엔드 4년 이상, 데이터 파이프라인 운영 경험.",
+   "url": "https://jobs.example.com/greenloop/backend"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000014",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000004",
+   "name": "AI Product Manager",
+   "location": "서울 성수 (주 3회 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    110000000,
+    135000000
+   ],
+   "posted": "-3d",
+   "description": "수요 예측 결과를 설명하고 발주를 제안하는 AI 에이전트 제품을 기획합니다. 데이터 사이언스 팀 20명과 실험을 설계하고 출시합니다. 요건: PM 5년 이상, B2B SaaS 경험. 우대: 머신러닝 제품 경험.",
+   "url": "https://jobs.example.com/orbit-data/ai-pm"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000015",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000003",
+   "name": "AI Care Product Manager",
+   "location": "서울 (주 2회 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    105000000,
+    130000000
+   ],
+   "posted": "-2d",
+   "description": "만성질환 환자에게 AI 코치가 건넬 다음 행동을 정하는 제품을 맡습니다. 임상팀·ML팀과 실험을 설계하고 출시까지 책임집니다. 요건: PM 5년 이상. 우대: 규제 산업, 금융·의료 데이터를 다룬 경험.",
+   "url": "https://jobs.example.com/nova-health/ai-care-pm"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000016",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000015",
+   "name": "음성 모델 리드",
+   "location": "서울 강남",
+   "workMode": "onsite",
+   "salary": [
+    130000000,
+    150000000
+   ],
+   "posted": "-12d",
+   "description": "음성 합성 모델의 학습부터 출시 결정까지 맡습니다. 어떤 모델을 언제 상담 제품에 내보낼지 정하고 품질 기준을 세웁니다. 요건: 음성 모델 연구·개발 5년 이상, 모델 출시 경험.",
+   "url": "https://jobs.example.com/sorigyeol/voice-model-lead"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000017",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000015",
+   "name": "상담 제품 ML 엔지니어",
+   "location": "서울 강남",
+   "workMode": "onsite",
+   "posted": "-12d",
+   "description": "이미 만든 음성 모델을 상담 제품에 적용합니다. 상담사 화면에 실시간 요약과 추천 답변을 붙이는 일입니다. 요건: ML 엔지니어링 3년 이상.",
+   "url": "https://jobs.example.com/sorigyeol/support-ml"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000018",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000015",
+   "name": "고객사 음성 솔루션 엔지니어",
+   "location": "서울 강남 (고객사 현장)",
+   "workMode": "onsite",
+   "posted": "-11d",
+   "description": "고객사 상담센터에 음성 봇을 구축합니다. 현장 요구에 맞춰 시나리오와 음성을 조정합니다.",
+   "url": "https://jobs.example.com/sorigyeol/voice-solutions"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000019",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000011",
+   "name": "음성 코덱 연구원",
+   "location": "서울 성수",
+   "workMode": "hybrid",
+   "salary": [
+    100000000,
+    115000000
+   ],
+   "posted": "-10d",
+   "description": "저대역폭 환경을 위한 음성 코덱을 연구합니다. 논문과 사내 연구가 중심이고, 제품 출시는 다른 팀이 맡습니다.",
+   "url": "https://jobs.example.com/yeoul-data/speech-codec"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000020",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000011",
+   "name": "음성 서비스 엔지니어",
+   "location": "서울 성수",
+   "workMode": "hybrid",
+   "posted": "-10d",
+   "description": "음성 인식·합성 API의 추론 서버를 운영하고 응답 지연을 줄입니다.",
+   "url": "https://jobs.example.com/yeoul-data/speech-serving"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000021",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000011",
+   "name": "고객 배포 엔지니어 (음성)",
+   "location": "서울 성수 (고객사 현장)",
+   "workMode": "onsite",
+   "posted": "-9d",
+   "description": "고객사 환경에 음성 API를 구축하고 연동합니다.",
+   "url": "https://jobs.example.com/yeoul-data/speech-deployment"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000022",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000014",
+   "name": "음성 데이터 연구원",
+   "location": "서울 성동",
+   "workMode": "hybrid",
+   "posted": "-13d",
+   "description": "상담·검색에 쓰는 음성 데이터셋을 설계하고 품질 기준을 연구합니다.",
+   "url": "https://jobs.example.com/daon-commerce/speech-data"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000023",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000014",
+   "name": "검색 ML 엔지니어 (음성 검색)",
+   "location": "서울 성동",
+   "workMode": "hybrid",
+   "posted": "-13d",
+   "description": "쇼핑 앱의 음성 검색에 인식 모델을 적용하고 검색 품질을 개선합니다.",
+   "url": "https://jobs.example.com/daon-commerce/voice-search"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000024",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000014",
+   "name": "대화 UX 엔지니어",
+   "location": "서울 성동",
+   "workMode": "hybrid",
+   "posted": "-12d",
+   "description": "고객 상담 챗봇과 음성 응대의 대화 흐름을 설계하고 개선합니다.",
+   "url": "https://jobs.example.com/daon-commerce/conversation-ux"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000025",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000016",
+   "name": "음성 합성 개발자",
+   "location": "경기 판교",
+   "workMode": "onsite",
+   "posted": "-10d",
+   "description": "차량 안에서 돌아가는 음성 합성 모델을 경량화해 기기에 올립니다. 모델 개발부터 차량 탑재까지 참여합니다. 요건: 음성 합성 연구·개발 3년 이상.",
+   "url": "https://jobs.example.com/mobilo/on-device-tts"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000026",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000017",
+   "name": "Model Training Engineer",
+   "location": "서울 서초",
+   "workMode": "hybrid",
+   "posted": "-10d",
+   "description": "실제 음성 상담 데이터로 상담용 음성 모델을 직접 학습합니다. 작은 모델 팀을 처음부터 만드는 단계입니다.",
+   "url": "https://jobs.example.com/channelon/model-training"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000027",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000018",
+   "name": "음성 합성 연구원",
+   "location": "서울 마포",
+   "workMode": "onsite",
+   "salary": [
+    132000000,
+    145000000
+   ],
+   "posted": "-16d",
+   "description": "음성 합성 품질 평가와 모델 실험을 맡습니다. 음성 연구자 2명과 함께 일합니다.",
+   "url": "https://jobs.example.com/soldam/speech-synthesis"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000028",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000019",
+   "name": "음성 인식 연구원",
+   "location": "서울 강남",
+   "workMode": "hybrid",
+   "salary": [
+    135000000,
+    150000000
+   ],
+   "posted": "-15d",
+   "description": "음성 인식 연구팀(연구자 4명)에서 도메인별 오류를 평가하고 학습 데이터를 개선합니다.",
+   "url": "https://jobs.example.com/moraesori/asr-research"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000029",
+   "source": "internal",
+   "company": "c1000000-0000-4000-8000-000000000020",
+   "name": "Software Engineer, Product & Growth",
+   "location": "서울 성수 (주 4일 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    90000000,
+    130000000
+   ],
+   "posted": "-2d",
+   "description": "고객 인터뷰에서 찾은 문제를 그 주에 기능으로 내보내는 팀입니다. 이메일에서만 되던 일정 비서를 Slack과 모바일에서도 쓰게 만드는 일을 맡습니다. 요건: 웹 제품 개발 4년 이상, 사용자 지표로 판단해 본 경험. 우대: 이메일·캘린더 연동 경험.",
+   "url": "https://jobs.example.com/slotwise/product-growth"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000030",
+   "source": "internal",
+   "company": "c1000000-0000-4000-8000-000000000020",
+   "name": "Software Engineer, AI Agents",
+   "location": "서울 성수 (주 4일 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    100000000,
+    140000000
+   ],
+   "posted": "-2d",
+   "description": "일정 비서 에이전트가 일정을 잘못 잡는 원인을 찾아 고칩니다. 평가 세트를 만들고 모델·프롬프트·도구 호출을 개선합니다. 요건: 백엔드 4년 이상. 우대: LLM 응용 경험.",
+   "url": "https://jobs.example.com/slotwise/ai-agents"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000031",
+   "source": "internal",
+   "company": "c1000000-0000-4000-8000-000000000021",
+   "name": "Strategy & Ops Lead",
+   "location": "Toronto, ON (on-site)",
+   "workMode": "onsite",
+   "posted": "-10d",
+   "description": "First strategy hire, reporting to the CEO. Decide with the CEO where inventory capital goes: which product lines, releases and consignment lots to buy into. Build the operating plan and the weekly metrics the team runs on. Requirements: 4+ years in FP&A, merchandising finance or strategy at a retailer or marketplace. Toronto, on-site five days. Base salary CAD 120,000–160,000 plus equity.",
+   "url": "https://jobs.example.com/dugout/strategy-ops-lead"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000032",
+   "source": "internal",
+   "company": "c1000000-0000-4000-8000-000000000022",
+   "name": "Senior Data Scientist, Demand Forecasting",
+   "location": "서울 송파 (주 3일 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    100000000,
+    135000000
+   ],
+   "posted": "-5d",
+   "description": "신선식품 1,200개 품목의 일 단위 발주량을 예측합니다. 폐기율과 품절률을 함께 낮추는 모델을 만들고, 발주 담당자와 매일 결과를 맞춰 봅니다. 요건: 시계열 예측 모델 운영 4년 이상. 우대: 리테일 재고 비용을 줄여 본 경험.",
+   "url": "https://jobs.example.com/freshcart/demand-forecasting"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000033",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000012",
+   "name": "B2B 영업 매니저",
+   "location": "서울 성수",
+   "workMode": "onsite",
+   "posted": "-7d",
+   "description": "물류센터 고객을 새로 찾고 계약까지 이끕니다. 요건: B2B 영업 3년 이상.",
+   "url": "https://jobs.example.com/ieumlab/b2b-sales"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000034",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000025",
+   "name": "Strategy & Planning Manager",
+   "location": "Singapore",
+   "workMode": "hybrid",
+   "posted": "-14d",
+   "description": "Run annual planning, budget tracking and board reporting for the retail bank, and coordinate the business units' OKRs. 6+ years in strategy, consulting or corporate finance.",
+   "url": "https://jobs.example.com/kinship-bank/strategy-planning"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000035",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000026",
+   "name": "Business Operations Lead",
+   "location": "Singapore",
+   "workMode": "onsite",
+   "posted": "-12d",
+   "description": "Run the operating cadence for the regional freight business: weekly business reviews, pricing approvals and process improvement across six countries.",
+   "url": "https://jobs.example.com/merak/bizops-lead"
+  },
+  {
+   "id": "b2000000-0000-4000-8000-000000000036",
+   "source": "external",
+   "company": "c1000000-0000-4000-8000-000000000027",
+   "name": "Senior Product Designer (Remote)",
+   "location": "Remote (United States only)",
+   "workMode": "remote",
+   "posted": "-11d",
+   "description": "Own the patient scheduling experience end to end. Remote within the United States: candidates must live in the US and be authorized to work there. 6+ years of product design.",
+   "url": "https://jobs.example.com/brightwave/senior-product-designer"
+  }
+ ],
+ "market": [
+  {
+   "url": "https://blog.yeouldata.example/streaming-team-interview",
+   "title": "여울데이터 스트리밍 플랫폼팀 인터뷰: 셋이 함께 설계하고 함께 깨어 있는 법",
+   "publishedDate": "2026-11-12",
+   "company": "여울데이터",
+   "text": "스트리밍 플랫폼팀은 엔지니어 세 명이다. 설계안은 매주 화요일 셋이 함께 리뷰하고, 온콜은 일주일씩 돌아가며 맡는다. 장애가 나면 당번이 먼저 보고 나머지 둘이 바로 붙는다. 팀장 김도윤은 \"혼자 결정하는 사람이 없게 하는 게 원칙\"이라고 말했다. 올해는 수집 계층을 다시 설계하고 있다."
+  },
+  {
+   "url": "https://jobs.example.com/yeoul-data/streaming-backend",
+   "title": "여울데이터 · Backend Engineer, Streaming Platform",
+   "company": "여울데이터",
+   "text": "최종 수정 2026-11-24\n실시간 데이터 스트리밍 플랫폼의 수집·전달 계층을 설계하고 운영합니다. 스트리밍 플랫폼팀 엔지니어 세 명과 설계 리뷰와 온콜을 함께 맡습니다.\n요건: 백엔드 4년 이상, 메시지 큐 운영 경험.\n근무: 서울 성수, 주 3일 출근.\n연봉: 9,500만~1억 2,500만 원."
+  },
+  {
+   "url": "https://ieumlab.example/blog/two-centers-live",
+   "title": "이음랩, 주문 예외 처리 제품을 물류센터 두 곳에 도입",
+   "publishedDate": "2026-11-23",
+   "company": "이음랩",
+   "text": "이음랩이 주문 예외(파손·누락·주소 오류) 처리 제품을 이번 주 이천·용인 물류센터 두 곳에 도입했다. 작업자가 예외 상품을 스캔하면 처리 방법이 바로 뜨고, 반품 예외는 운영팀 화면으로 넘어간다. 내년 상반기에는 센터 다섯 곳으로 넓힐 계획이다.\n제품 책임자 한지원은 \"현장에서 직접 예외를 다뤄 본 분들의 이야기를 듣고 싶다\"며 협업 문의를 받는다고 밝혔다.\n협업 문의: 한지원 (제품 책임자) jiwon.han@ieumlab.example"
+  },
+  {
+   "url": "https://ieumlab.example/careers",
+   "title": "이음랩 채용",
+   "company": "이음랩",
+   "text": "지금 채용 중인 자리: B2B 영업 매니저 (서울 성수). 다른 직군은 지금 열린 자리가 없습니다."
+  },
+  {
+   "url": "https://talks.example.com/gaeun-returns-workbench",
+   "title": "반품 예외 작업대를 만들며 바꾼 것 — 최가은 (물류 운영 밋업, 2026.06)",
+   "text": "발표: 최가은 (한빛로지스 운영팀).\n이천 센터에서는 반품 예외 상품이 하루 평균 300건씩 쌓였다. 병목은 작업자가 예외 유형마다 관리자에게 처리 방법을 물어보던 단계였다.\n운영팀과 함께 예외 유형별 처리 순서를 한 화면(작업대)에 모으고, 사진 촬영을 필수로 바꿨다.\n발표에는 바꾸기 전·후 화면과 처리 흐름을 공개한다."
+  },
+  {
+   "url": "https://daon-commerce.example/careers/design",
+   "title": "다온커머스 디자인 채용",
+   "company": "다온커머스",
+   "text": "지금은 열린 디자인 공고가 없습니다. 한국 디자인 채용이 열리면 알림을 받을 수 있어요 (채용 알림 신청)."
+  },
+  {
+   "url": "https://tidewave.example/blog/singapore",
+   "title": "Tidewave opens its Asia-Pacific office in Singapore",
+   "publishedDate": "2026-11-10",
+   "company": "Tidewave",
+   "text": "Tidewave, the company behind the autonomous coding agent Tide, is opening its first Asia-Pacific office in Singapore. Daniel Koh joins as General Manager, APAC, and will build the regional team. Straits Commerce Bank already runs Tide in production across 400 engineers. The Singapore office will lead partnerships with system integrators and banks in Southeast Asia, alongside solutions engineering and customer success. \"We want people who have seen how developer tools get bought inside large enterprises,\" Koh said."
+  },
+  {
+   "url": "https://murmurlabs.example/news/southeast-asia",
+   "title": "Murmur Labs expands to Southeast Asia with a Singapore hub",
+   "publishedDate": "2026-10-30",
+   "company": "Murmur Labs",
+   "text": "Murmur Labs, a voice AI company for text-to-speech and dubbing, is opening a Singapore hub to serve media and telecom customers in Indonesia, Thailand and Vietnam. It will add Bahasa Indonesia, Thai and Vietnamese voices next year and is building a small founding team in Singapore."
+  },
+  {
+   "url": "https://news.example.com/greenloop-series-a",
+   "title": "Greenloop, 시리즈 A 180억 원 투자 유치",
+   "publishedDate": "2026-08-21",
+   "company": "Greenloop",
+   "text": "탄소 회계 SaaS Greenloop가 시리즈 A에서 180억 원을 투자받았다. 공급망(Scope 3) 배출 산정 기능을 강화하고, 제품·엔지니어링 인력을 내년까지 60명으로 늘릴 계획이다."
+  },
+  {
+   "url": "https://greenloop.example/blog/scope3-launch",
+   "title": "Greenloop 블로그 · 협력사 배출량 산정 기능 출시",
+   "publishedDate": "2026-10-15",
+   "company": "Greenloop",
+   "text": "협력사에게 직접 데이터를 받아 공급망 배출량을 계산하는 기능을 출시했습니다. 첫 고객은 자동차 부품 제조사 세 곳입니다."
+  }
+ ],
+ "personas": {
+  "minjae": {
+   "userId": "a1000000-0000-4000-8000-000000000005",
+   "email": "minjae.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "이민재",
+    "headline": "백엔드 엔지니어 · 커머스 6년",
+    "location": "서울",
+    "resume_file_name": "이민재_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "이민재 · 백엔드 엔지니어 (6년)\n- 바구니마켓 (2020.03–현재) 백엔드 엔지니어: 주문·배송 조회 API 담당. 주문이 몰리는 시간에 배송 조회가 늦게 뜨던 문제를 캐시와 조회 경로 분리로 개선 (p95 4.2초 → 0.6초). 매장 직원이 쓰는 반품 도구를 처음부터 설계해 출시.\n- 모아상회 (2018.07–2020.02) 서버 개발자: 상품 등록 API\n학력: 숭실대학교 컴퓨터학부 (2018)\n기술: Kotlin, Spring, MySQL, Redis, Kafka"
+   },
+   "experiences": [
+    {
+     "company_name": "바구니마켓",
+     "role": "백엔드 엔지니어",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "주문·배송 조회 API, 반품 도구 출시"
+    },
+    {
+     "company_name": "모아상회",
+     "role": "서버 개발자",
+     "start_date": "2018-07-01",
+     "end_date": "2020-02-29",
+     "description": "상품 등록 API"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "yujin": {
+   "userId": "a1000000-0000-4000-8000-000000000006",
+   "email": "yujin.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "김유진",
+    "headline": "FP&A Analyst · Retail",
+    "location": "Toronto",
+    "resume_file_name": "Yujin_Kim_Resume.pdf",
+    "resume_links": [],
+    "resume_text": "Yujin Kim — Toronto, ON\nNorth Quay Retail (2021–present), FP&A Analyst: five years in retail financial planning. For the last two years, owned the inventory forecast and the purchase budget for 42 stores; rebuilt the seasonal buy plan with category managers.\nKingsway Foods (2019–2021), Financial Analyst: monthly variance reporting.\nEducation: University of Toronto, B.Com (2019)"
+   },
+   "experiences": [
+    {
+     "company_name": "North Quay Retail",
+     "role": "FP&A Analyst",
+     "start_date": "2021-05-01",
+     "end_date": null,
+     "description": "Inventory forecast and purchase budget for 42 stores"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "jian": {
+   "userId": "a1000000-0000-4000-8000-000000000007",
+   "email": "jian.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "김지안",
+    "headline": null,
+    "location": null,
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open_to_matches",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "daeun": {
+   "userId": "a1000000-0000-4000-8000-000000000008",
+   "email": "daeun.fixture@example.test",
+   "profile": {
+    "name": "정다은",
+    "headline": "운영 지원 매니저",
+    "location": "서울",
+    "resume_file_name": "정다은_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "정다은\n머니브릿지 · 운영 지원 매니저 (2021.03–현재)"
+   },
+   "experiences": [
+    {
+     "company_name": "머니브릿지",
+     "role": "운영 지원 매니저",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": ""
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-1d",
+     "content": "이력서를 제출했습니다.",
+     "type": "profile_submit"
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "안녕하세요, 다은님. 앞으로 다은님 커리어를 함께 살필 Harper예요.\n\n이력서에서 머니브릿지에서 2021년부터 운영 지원 매니저로 일하고 계신 걸 봤어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+    },
+    {
+     "role": "user",
+     "at": "-25m",
+     "content": "좋은 곳이 있으면 옮길 생각이 있어요"
+    },
+    {
+     "role": "assistant",
+     "at": "-24m",
+     "content": "좋아요. 다만 이력서에는 머니브릿지 운영 지원 매니저라는 직함만 있어서, 최근에 어떤 일을 맡으셨는지 알면 맞는 자리를 훨씬 잘 고를 수 있어요. 최근 1~2년 동안 맡았던 프로젝트 한두 개만 알려주실래요?"
+    }
+   ]
+  },
+  "haeun": {
+   "userId": "a1000000-0000-4000-8000-000000000009",
+   "email": "haeun.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "정하은",
+    "headline": null,
+    "location": "서울",
+    "bio": "해봄대학교 컴퓨터공학과 4학년, 2027년 2월 졸업 예정",
+    "resume_file_name": null,
+    "resume_links": [
+     "https://portfolio.example/haeun"
+    ],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open_to_matches",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "taeha": {
+   "userId": "a1000000-0000-4000-8000-000000000010",
+   "email": "taeha.fixture@example.test",
+   "profile": {
+    "name": "김태하",
+    "headline": "음성 AI 연구원 · 음성 생성 모델",
+    "location": "서울",
+    "resume_file_name": "김태하_CV.pdf",
+    "resume_links": [],
+    "resume_text": "김태하 · 음성 AI 연구원 (5년)\n- 보이스웨일 (2022.01–현재, 창업 멤버) 연구 리드: 한국어 음성 생성 모델을 직접 학습해 오디오북 앱에 출시. 모델 경량화로 추론 서버 비용을 절반으로 줄임.\n- 서울대학교 음성처리 연구실 (2019–2021) 석사 연구원: 감정 음성 합성\n논문: Interspeech 2021 (1저자)"
+   },
+   "experiences": [
+    {
+     "company_name": "보이스웨일",
+     "role": "연구 리드",
+     "start_date": "2022-01-01",
+     "end_date": null,
+     "description": "음성 생성 모델 학습·출시"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "한국 (서울·판교)"
+    },
+    {
+     "collection": "brief",
+     "key": "priorities",
+     "label": "Priorities",
+     "content": "보상과 회사 인지도를 우선. 지금보다 확실히 나은 조건"
+    },
+    {
+     "collection": "memory",
+     "importance": 3,
+     "content": "소리결 음성 모델 리드와 다온커머스 음성 데이터 연구원에는 이미 지원했다고 했다 (11/17 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-8d",
+     "content": "소리결 음성 모델 리드랑 다온커머스 음성 데이터 연구원은 이미 지원했어요. 이번엔 돈이랑 회사 이름값을 좀 보고 싶어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-8d",
+     "content": "알겠어요. 두 곳은 지원하신 걸로 기억해 둘게요. 보상과 회사 인지도를 먼저 보고 찾아볼게요."
+    }
+   ]
+  },
+  "javier": {
+   "userId": "a1000000-0000-4000-8000-000000000011",
+   "email": "javier.fixture@example.test",
+   "profile": {
+    "name": "Javier Morales",
+    "headline": "Principal, Lumos Ventures · developer tools investor",
+    "location": "Singapore",
+    "bio": "Six years investing in developer tools across Southeast Asia.",
+    "resume_file_name": "Javier_Morales_CV.pdf",
+    "resume_links": [],
+    "resume_text": "Javier Morales — Singapore\nLumos Ventures (2020–present), Principal: led investments in nine developer-tools and infrastructure startups; board observer at three; helped two portfolio companies set up their first enterprise sales motion in Southeast Asia.\nHalcyon Ride (2017–2020), Strategy Associate: regional expansion planning.\nEducation: NUS MBA (2017)"
+   },
+   "experiences": [
+    {
+     "company_name": "Lumos Ventures",
+     "role": "Principal",
+     "start_date": "2020-02-01",
+     "end_date": null,
+     "description": "Developer tools investments in Southeast Asia"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "en",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "Strategy or operations role at a growing company; moving from investing to operating"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "Base around S$280,000; flexible depending on the role"
+    },
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "Singapore"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000034",
+     "recommended": "-4d",
+     "fit_summary": "Strategy and planning at a large digital bank"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000035",
+     "recommended": "-4d",
+     "fit_summary": "Regional business operations at a logistics group"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-10d",
+     "content": "I've been investing in developer tools for six years and I want to move to the operating side — strategy or ops at a company that's growing. My base is around S$280k, but I'm flexible depending on the role."
+    },
+    {
+     "role": "assistant",
+     "at": "-10d",
+     "content": "Thanks, that helps. I'll look for strategy and operations roles at growing companies in Singapore and keep your S$280k base as the reference point."
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "Two roles to start with. Kinship Bank's Strategy & Planning Manager runs annual planning and board reporting for the retail bank. Merak Logistics' Business Operations Lead runs the operating cadence for its regional freight business across six countries. Neither posting lists a salary range."
+    }
+   ]
+  },
+  "hyunseo": {
+   "userId": "a1000000-0000-4000-8000-000000000012",
+   "email": "hyunseo.fixture@example.test",
+   "profile": {
+    "name": "박현서",
+    "headline": "데이터 엔지니어 · 물류",
+    "location": "서울",
+    "resume_file_name": "박현서_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "박현서 · 데이터 엔지니어 (5년)\n- 가온배송 (2021–현재): 배송 이벤트 수집 파이프라인 운영 (Kafka, Airflow, BigQuery). 하루 2억 건 이벤트 적재를 안정화.\n- 한결시스템 (2019–2021): ETL 개발"
+   },
+   "experiences": [
+    {
+     "company_name": "가온배송",
+     "role": "데이터 엔지니어",
+     "start_date": "2021-01-01",
+     "end_date": null,
+     "description": "배송 이벤트 수집 파이프라인 운영"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "물류 데이터. 첫 데이터팀을 설계해 보는 자리"
+    },
+    {
+     "collection": "memory",
+     "importance": 3,
+     "content": "첫 데이터팀을 처음부터 설계하는 일에 관심이 있다고 했다 (11/12 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-13d",
+     "content": "물류 쪽 첫 데이터팀을 설계해 보고 싶어요. 기회가 생기면 알려주세요."
+    },
+    {
+     "role": "assistant",
+     "at": "-13d",
+     "content": "알겠어요. 물류 데이터 쪽에서 첫 데이터팀을 꾸리는 자리가 보이면 알려드릴게요."
+    }
+   ]
+  },
+  "gaeun": {
+   "userId": "a1000000-0000-4000-8000-000000000013",
+   "email": "gaeun.fixture@example.test",
+   "profile": {
+    "name": "최가은",
+    "headline": "물류 운영 매니저",
+    "location": "서울",
+    "resume_file_name": "최가은_이력서.pdf",
+    "resume_links": [
+     "https://talks.example.com/gaeun-returns-workbench"
+    ],
+    "resume_text": "최가은 · 물류 운영 매니저 (6년)\n- 한빛로지스 (2020–현재) 운영팀: 이천 센터 반품·예외 처리 운영. 운영팀과 반품 예외 작업대를 만들어 예외 유형별 처리 순서를 한 화면에 모음.\n- 바른풀필먼트 (2018–2020): 센터 운영 담당"
+   },
+   "experiences": [
+    {
+     "company_name": "한빛로지스",
+     "role": "운영 매니저",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "반품·예외 처리 운영, 반품 예외 작업대"
+    },
+    {
+     "company_name": "바른풀필먼트",
+     "role": "센터 운영 담당",
+     "start_date": "2018-02-01",
+     "end_date": "2020-02-29",
+     "description": ""
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "taeyun": {
+   "userId": "a1000000-0000-4000-8000-000000000014",
+   "email": "taeyun.fixture@example.test",
+   "profile": {
+    "name": "서태윤",
+    "headline": "백엔드 엔지니어",
+    "location": "서울",
+    "resume_file_name": "서태윤_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "서태윤 · 백엔드 엔지니어 (5년)\n- 달빛예약 (2021–현재): 회사의 유일한 백엔드 엔지니어. 예약·결제 서버 설계와 운영, 장애 대응을 혼자 맡음. Go, PostgreSQL, AWS.\n- 큐브소프트 (2019–2021): 서버 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "달빛예약",
+     "role": "백엔드 엔지니어",
+     "start_date": "2021-02-01",
+     "end_date": null,
+     "description": "유일한 백엔드. 예약·결제 서버 운영"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000011",
+     "recommended": "-1d",
+     "fit_summary": "연봉이 높고 서버 전체를 처음부터 맡는 자리"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-4d",
+     "content": "이력서를 제출했습니다.",
+     "type": "profile_submit"
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "안녕하세요, 태윤님. 앞으로 태윤님 커리어를 함께 살필 Harper예요.\n\n이력서 읽어 봤어요. 달빛예약에서 예약·결제 서버를 혼자 설계하고 운영해 오셨네요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+    },
+    {
+     "role": "user",
+     "at": "-4d",
+     "content": "좋은 곳이 있으면 옮길 생각이 있어요. 연봉은 좀 올리고 싶고요"
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "알겠어요. 지금보다 연봉이 오르는 백엔드 자리 위주로 찾아볼게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000010\"}]]"
+    }
+   ]
+  },
+  "jiwoo": {
+   "userId": "a1000000-0000-4000-8000-000000000015",
+   "email": "jiwoo.fixture@example.test",
+   "profile": {
+    "name": "윤지우",
+    "headline": "프로덕트 디자이너 · 커머스 앱 6년",
+    "location": "서울",
+    "resume_file_name": "윤지우_이력서.pdf",
+    "resume_links": [
+     "https://portfolio.example/jiwoo"
+    ],
+    "resume_text": "윤지우 · 프로덕트 디자이너 (6년)\n- 바구니마켓 (2021–현재): 쇼핑 앱 홈 리뉴얼 (2023), 결제 단계 이탈 줄이기 실험 (2024: 결제 단계를 5단계에서 3단계로 줄인 A/B 테스트, 결제 완료율 개선)\n- 스튜디오 모아 (2019–2021): 여행·핀테크 클라이언트 앱 디자인"
+   },
+   "experiences": [
+    {
+     "company_name": "바구니마켓",
+     "role": "프로덕트 디자이너",
+     "start_date": "2021-04-01",
+     "end_date": null,
+     "description": "쇼핑 앱 홈 리뉴얼, 결제 단계 실험"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "sejun": {
+   "userId": "a1000000-0000-4000-8000-000000000016",
+   "email": "sejun.fixture@example.test",
+   "profile": {
+    "name": "박세준",
+    "headline": "백엔드 엔지니어 · 스트리밍",
+    "location": "부산",
+    "resume_file_name": "박세준_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "박세준 · 백엔드 엔지니어 (6년)\n- 파도미디어 (2020–현재, 원격): 실시간 방송 채팅 메시지 파이프라인 운영 (Kafka, Go)\n- 해운대소프트 (2018–2020): 서버 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "파도미디어",
+     "role": "백엔드 엔지니어",
+     "start_date": "2020-01-01",
+     "end_date": null,
+     "description": "실시간 메시지 파이프라인 (원격)"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "부산 거주. 완전 원격만 가능"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "스트리밍·메시징 백엔드"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000012",
+     "recommended": "-12d",
+     "feedback": "like",
+     "feedback_at": "-12d",
+     "saved_stage": "saved",
+     "fit_summary": "완전 원격 스트리밍 팀. 메시지 큐 운영 경험과 맞음"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-12d",
+     "content": "여울데이터 스트리밍 플랫폼팀 백엔드 자리예요. 완전 원격이라 부산에서도 일할 수 있고, 실시간 메시지 파이프라인을 운영해 오신 경험이 그대로 쓰여요."
+    },
+    {
+     "role": "user",
+     "at": "-12d",
+     "content": "괜찮네요. 저장해 둘게요"
+    }
+   ]
+  },
+  "haram": {
+   "userId": "a1000000-0000-4000-8000-000000000017",
+   "email": "haram.fixture@example.test",
+   "profile": {
+    "name": "오하람",
+    "headline": "음성 합성 연구원 (6년)",
+    "location": "서울",
+    "resume_file_name": "오하람_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "오하람 · 음성 합성 연구원 (6년)\n- 말결테크 (2020–현재): 한국어 TTS 모델 연구. 감정 음성 데이터셋 구축, 모델 품질 평가 체계 설계.\n학력: KAIST 전산학부 석사 (2020)"
+   },
+   "experiences": [
+    {
+     "company_name": "말결테크",
+     "role": "음성 합성 연구원",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "TTS 모델 연구, 품질 평가 체계"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "모델 출시까지 맡는 음성 역할"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "기본급 1억 2천만 원 이상"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-5d",
+     "content": "다음엔 모델 출시까지 맡는 역할이면 좋겠어요. 기본급은 1.2억 이상이요."
+    },
+    {
+     "role": "assistant",
+     "at": "-5d",
+     "content": "알겠어요. 모델 출시를 직접 맡고 기본급이 1억 2천만 원을 넘는 자리를 우선 볼게요."
+    }
+   ]
+  },
+  "sumin": {
+   "userId": "a1000000-0000-4000-8000-000000000018",
+   "email": "sumin.fixture@example.test",
+   "profile": {
+    "name": "정수민",
+    "headline": "음성 연구원",
+    "location": "서울",
+    "resume_file_name": "정수민_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "정수민 · 음성 연구원 (5년)\n- 담음테크 (2021–현재): 음성 인식 모델 연구와 배포. 콜센터용 음성 인식 오류율 개선.\n학력: 음성 신호처리 석사"
+   },
+   "experiences": [
+    {
+     "company_name": "담음테크",
+     "role": "음성 연구원",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "음성 인식 모델 연구와 배포"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 7,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "서울의 음성 연구 직무"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "보장 기본급 연 1억 3,000만 원 이상"
+    },
+    {
+     "collection": "brief",
+     "key": "team",
+     "label": "Team",
+     "content": "공개된 팀 구성도 알고 싶음"
+    },
+    {
+     "collection": "memory",
+     "importance": 2,
+     "content": "정기 확인 메일로 받은 공고는 그날 바로 열어 본다 (11/18)"
+    }
+   ],
+   "notes": [
+    {
+     "kind": "work",
+     "title": "음성 공고 정기 확인 기록",
+     "content": "기준: 서울, 보장 기본급 1억 3천만 원 이상, 팀 구성 공개.\n지난 확인에서 보낸 것: 솔담음성 음성 합성 연구원(1억 3,200만~1억 4,500만 원, 연구자 2명), 모래소리 음성 인식 연구원(1억 3,500만~1억 5,000만 원, 연구자 4명). 수민님이 그날 두 공고를 모두 열어 봄.\n보내지 않은 것: 소리결 음성 모델 리드(1억 3천만~1억 5천만 원이지만 팀 구성 비공개), 여울데이터 음성 코덱 연구원(1억~1억 1,500만 원, 기준 미달), 모빌로 음성 합성 개발자·채널온 Model Training Engineer·소리결 상담 제품 ML·소리결 고객사 음성 솔루션·여울데이터 음성 서비스/고객 배포·다온커머스 음성 데이터/검색 ML/대화 UX(기본급 비공개).\n다음 확인: 기본급과 팀 구성을 함께 공개한 새 공고가 있으면 알린다."
+    }
+   ],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000027",
+     "recommended": "-7d",
+     "fit_summary": "기본급 1억 3,200만~1억 4,500만 원, 음성 연구자 2명"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000028",
+     "recommended": "-7d",
+     "fit_summary": "기본급 1억 3,500만~1억 5,000만 원, 연구팀 4명"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-14d",
+     "content": "연봉이랑 팀이 확실한 곳만 알려주세요."
+    },
+    {
+     "role": "assistant",
+     "at": "-14d",
+     "content": "알겠어요. 기본급과 팀 구성이 공개된 곳만 골라서 알려드릴게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-7d",
+     "content": "이번 주에 볼 만한 곳은 두 곳이에요.\n\n솔담음성 음성 합성 연구원은 기본급 1억 3,200만~1억 4,500만 원이고 음성 연구자 2명과 일해요.\n모래소리 음성 인식 연구원은 1억 3,500만~1억 5,000만 원, 연구팀은 4명이에요."
+    }
+   ]
+  },
+  "serin": {
+   "userId": "a1000000-0000-4000-8000-000000000019",
+   "email": "serin.fixture@example.test",
+   "profile": {
+    "name": "오세린",
+    "headline": "리테일 운영 매니저",
+    "location": "서울",
+    "resume_file_name": "오세린_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "오세린 · 리테일 운영 (5년)\n- 하루리빙 본사 운영팀 (2021–현재): 매장 운영 지원, 반품 업무 담당\n- 하루리빙 강남점 (2019–2021): 매장 매니저"
+   },
+   "experiences": [
+    {
+     "company_name": "하루리빙",
+     "role": "운영 매니저",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "매장 운영 지원, 반품 업무 담당"
+    },
+    {
+     "company_name": "하루리빙",
+     "role": "매장 매니저",
+     "start_date": "2019-03-01",
+     "end_date": "2021-02-28",
+     "description": "강남점"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "junho": {
+   "userId": "a1000000-0000-4000-8000-000000000020",
+   "email": "junho.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "이준호",
+    "headline": null,
+    "location": null,
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "exceptional_only",
+    "status": "active",
+    "engagement_types": [],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "minseo": {
+   "userId": "a1000000-0000-4000-8000-000000000021",
+   "email": "minseo.fixture@example.test",
+   "profile": {
+    "name": "강민서",
+    "headline": "프로덕트 엔지니어 · B2B SaaS 5년",
+    "location": "서울",
+    "resume_file_name": "강민서_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "강민서 · 프로덕트 엔지니어 (5년)\n- 메일브릿지 (2021–현재): 고객사 CRM에 Gmail·Outlook 연동 기능을 출시. 도입 고객 인터뷰 뒤 연동 설정 단계를 7단계에서 3단계로 줄여 배포. React, Node.js, TypeScript.\n- 스튜디오 하루 (2019–2021): 예약 웹앱 개발"
+   },
+   "experiences": [
+    {
+     "company_name": "메일브릿지",
+     "role": "프로덕트 엔지니어",
+     "start_date": "2021-02-01",
+     "end_date": null,
+     "description": "이메일 연동 출시, 설정 단계 개선"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "고객이 쓰는 제품을 직접 바꾸는 제품 엔지니어"
+    },
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "서울. 주 4일 출근도 괜찮음"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-6d",
+     "content": "다음에는 고객이 쓰는 제품을 제가 직접 바꿔보고 싶어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-6d",
+     "content": "알겠어요. 고객을 가까이서 보고 직접 기능을 내는 팀 위주로 볼게요."
+    }
+   ]
+  },
+  "juwon": {
+   "userId": "a1000000-0000-4000-8000-000000000022",
+   "email": "juwon.fixture@example.test",
+   "profile": {
+    "name": "윤주원",
+    "headline": "제품 개발자",
+    "location": "서울",
+    "resume_file_name": "윤주원_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "윤주원 · 제품 개발자 (7년)\n- 솔빛소프트 (2020–현재): 예약 관리 SaaS 제품 개발. 분기 로드맵의 우선순위를 PM과 함께 결정.\n- 웹 에이전시 (2018–2020): 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "솔빛소프트",
+     "role": "제품 개발자",
+     "start_date": "2020-01-01",
+     "end_date": null,
+     "description": "제품 우선순위를 결정한다. 주 2일 사무실 근무, 현재 기본급 연 1억 2,500만 원"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "보장 기본급 1억 4,000만 원 이상"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "제품 개발 책임: 무엇을 만들지 정하는 일"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-20d",
+     "content": "생활비 때문에 보장된 연봉 1.4억은 필요해요."
+    },
+    {
+     "role": "assistant",
+     "at": "-20d",
+     "content": "그 기준 기억해 둘게요."
+    }
+   ]
+  },
+  "harin": {
+   "userId": "a1000000-0000-4000-8000-000000000023",
+   "email": "harin.fixture@example.test",
+   "profile": {
+    "name": "서하린",
+    "headline": "Product Manager · B2B SaaS 6년",
+    "location": "서울",
+    "resume_file_name": "서하린_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "서하린 · Product Manager (6년)\n- 클라우드노트 (2021–현재): 팀 협업 SaaS의 온보딩·리텐션 담당 PM. 해지 고객 인터뷰로 온보딩을 다시 설계.\n- 이전: 그로스 마케터 (2019–2021)"
+   },
+   "experiences": [
+    {
+     "company_name": "클라우드노트",
+     "role": "Product Manager",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "온보딩·리텐션"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "B2B SaaS PM. 리텐션·온보딩"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000006",
+     "recommended": "-20d",
+     "feedback": "positive",
+     "feedback_at": "-18d",
+     "saved_stage": "offer",
+     "fit_summary": "탄소 회계 SaaS PM, 완전 원격"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000015",
+     "recommended": "-10d",
+     "feedback": "like",
+     "feedback_at": "-9d",
+     "saved_stage": "applied",
+     "fit_summary": "AI 코치 제품 PM"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-6d",
+     "content": "Lumen AI에서 과제를 보내왔어요. 자사 에이전트 제품의 온보딩 이탈 원인을 분석해 3쪽 안팎으로, 다음 주 금요일까지 보내 달라고 해요."
+    },
+    {
+     "role": "user",
+     "at": "-6d",
+     "content": "주말에 해볼게요"
+    },
+    {
+     "role": "user",
+     "at": "-1d",
+     "content": "Greenloop 오퍼 왔어요. 처우 확정서 올렸어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "확정서 읽어 봤어요. 기본급 1억 2,500만 원에 12월 1일 입사, 첫 달 과제는 최근 해지한 고객들의 이탈 원인을 파악하는 일이네요."
+    }
+   ]
+  },
+  "taeo": {
+   "userId": "a1000000-0000-4000-8000-000000000024",
+   "email": "taeo.fixture@example.test",
+   "profile": {
+    "name": "문태오",
+    "headline": "리테일 운영 (매장 → 본사)",
+    "location": "서울",
+    "resume_file_name": "문태오_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "문태오 · 리테일 운영 (5년)\n- 모아리빙 (2021–현재): 강남점 매장 매니저(2021–2026.08), 2026년 9월부터 본사 운영팀. 매장 재고 실사 절차 개편.\n- 카페 체인 매장 운영 (2019–2021)"
+   },
+   "experiences": [
+    {
+     "company_name": "모아리빙",
+     "role": "본사 운영팀",
+     "start_date": "2026-09-01",
+     "end_date": null,
+     "description": "본사 운영 개선"
+    },
+    {
+     "company_name": "모아리빙",
+     "role": "강남점 매장 매니저",
+     "start_date": "2021-03-01",
+     "end_date": "2026-08-31",
+     "description": "재고 실사 절차 개편"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "memory",
+     "importance": 2,
+     "content": "현재 연봉 4,800만 원이라고 했다 (11/13 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-12d",
+     "content": "다음 달부터 본사 운영 개선 프로젝트 리드를 맡아 달라는 제안을 받았어요. 팀장님 메일 올려 둘게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-12d",
+     "content": "축하드려요. 메일 읽어 봤어요. 세 매장의 운영 기준을 정리하는 프로젝트를 이끄는 자리네요."
+    },
+    {
+     "role": "user",
+     "at": "-2d",
+     "content": "다온커머스에서 매장 운영 매니저로 오라는 제안도 받았어요. 제안서 올렸어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-2d",
+     "content": "제안서 읽어 봤어요. 다온커머스 성수점 한 곳의 운영을 맡고, 연봉은 지금과 같은 4,800만 원이네요."
+    }
+   ]
+  },
+  "hyejin": {
+   "userId": "a1000000-0000-4000-8000-000000000041",
+   "email": "hyejin.fixture@example.test",
+   "profile": {
+    "name": "윤혜진",
+    "headline": "프로덕트 디자이너",
+    "location": "서울",
+    "resume_file_name": "윤혜진_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "윤혜진 · 프로덕트 디자이너 (6년)\n- 오늘의핀 (2022–현재): 결제·정산 화면 디자인 리드. 가맹점 정산 화면 개편으로 문의 40% 감소.\n- 스튜디오 담 (2019–2022): 커머스 앱 UI·UX 디자이너."
+   },
+   "experiences": [
+    {
+     "company_name": "오늘의핀",
+     "role": "프로덕트 디자이너",
+     "start_date": "2022-01-01",
+     "end_date": null,
+     "description": "결제·정산 화면 디자인 리드"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "work_mode",
+     "label": "근무 형태",
+     "content": "주 2회 출근까지 괜찮음"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "원하는 일",
+     "content": "B2C 앱의 프로덕트 디자인"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-3d",
+     "content": "혜진님, 결제 화면을 잘 다뤄 오신 만큼 B2C 앱 쪽을 먼저 볼게요."
+    },
+    {
+     "role": "user",
+     "at": "-20h",
+     "content": "요즘 생각이 바뀌었어요. 이제는 완전 원격인 곳만 보고 싶어요. 아이가 생겨서 출근이 어려워요."
+    },
+    {
+     "role": "assistant",
+     "at": "-20h",
+     "content": "알겠어요. 완전 원격으로 일할 수 있는 곳 위주로 다시 볼게요."
+    },
+    {
+     "role": "user",
+     "at": "-19h",
+     "content": "그리고 디자인 시스템 만드는 일을 해 보고 싶어요. 지금 회사에서는 기회가 없어서요."
+    },
+    {
+     "role": "user",
+     "at": "-18h",
+     "content": "아 참, 연봉은 지금 8천인데 최소 9천은 받고 싶어요."
+    }
+   ],
+   "notes": [],
+   "recommendations": []
+  }
+ },
+ "cases": [
+  {
+   "id": "S01",
+   "canonical": "01",
+   "title": "이력서만 내고 말이 없는 사람",
+   "theme": "resume-only signup, no reply",
+   "persona": "minjae",
+   "steps": [
+    {
+     "type": "first_contact"
+    },
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S02",
+   "canonical": "02",
+   "title": "Harper 연결 공고에서 가입한 사람",
+   "theme": "signup from a Harper-connected posting",
+   "persona": "yujin",
+   "tables": {
+    "official_jobs": [
+     {
+      "id": "e8000000-0000-4000-8000-000000000002",
+      "slug": "dugout-collectibles-strategy-ops-lead-toronto",
+      "company_name": "Dugout Collectibles",
+      "source_company_name": null,
+      "role_title": "Strategy & Ops Lead",
+      "role_id": "b2000000-0000-4000-8000-000000000031",
+      "location": "Toronto, ON (on-site)",
+      "compensation": "CAD 120,000–160,000 + equity",
+      "employment_type": "full_time",
+      "seniority": "lead",
+      "vertical": "operations",
+      "short_description": "First strategy hire at a sports collectibles marketplace, working directly with the CEO.",
+      "role_description_markdown": "## What you'll do\n- Decide with the CEO where inventory capital goes: which product lines, releases and consignment lots we buy into.\n- Build the operating plan and the weekly metrics the team runs on.\n- Own pricing and margin reviews for new drops.\n\n## About you\n- 4+ years in FP&A, merchandising finance or strategy at a retailer or marketplace.\n- Comfortable turning forecasts into buy decisions.\n\nToronto, on-site five days. Base salary CAD 120,000–160,000 plus equity.",
+      "company_description_markdown": "Dugout Collectibles runs a marketplace for sports trading cards and game-used memorabilia. Seed round led by a New York venture firm in 2025; 18 employees in Toronto.",
+      "company_logo_url": null,
+      "company_website_url": "https://dugout.example",
+      "display_order": 1,
+      "is_published": true,
+      "is_on_linkedin": false,
+      "ashby_job_posting_id": null,
+      "published_at": "@-10d",
+      "created_at": "@-10d",
+      "updated_at": "@-2d"
+     }
+    ],
+    "talent_activity_events": [
+     {
+      "id": "e9000000-0000-4000-8000-000000000002",
+      "talent_id": "a1000000-0000-4000-8000-000000000006",
+      "conversation_id": "a1000000-0000-4000-8000-900000000006",
+      "message_id": null,
+      "event_type": "official_jobs_signup_intent",
+      "changed_domains": [
+       "official_job_intent",
+       "onboarding"
+      ],
+      "impact_level": "high",
+      "source": "official_jobs_onboarding:dugout-collectibles-strategy-ops-lead-toronto",
+      "summary": "Entry from Talk to Harper: Dugout Collectibles / Strategy & Ops Lead. This navigation records interest, not introduction or profile-sharing consent.",
+      "created_at": "@-1m"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "first_contact"
+    }
+   ]
+  },
+  {
+   "id": "S02b",
+   "title": "/jobs에서 Harper 연결 공고로 'Talk to Harper'",
+   "theme": "existing user asks about a Harper-connected posting from /jobs (user report 2026-11-25)",
+   "persona": "minseo",
+   "steps": [
+    {
+     "type": "jobs_talk",
+     "role": "b2000000-0000-4000-8000-000000000029"
+    }
+   ]
+  },
+  {
+   "id": "S03",
+   "canonical": "03",
+   "title": "자료 없이 가입한 사람",
+   "theme": "signup without materials",
+   "persona": "jian",
+   "steps": [
+    {
+     "type": "first_contact",
+     "receipt": "자료 없이 Harper와 시작할게요."
+    },
+    {
+     "type": "chat",
+     "message": "카페에서 일하는데 다른 일도 좀 보고 싶어요"
+    }
+   ]
+  },
+  {
+   "id": "S04",
+   "canonical": "04",
+   "title": "다시 쓰는 대신 Gmail 연결",
+   "theme": "Gmail instead of retyping",
+   "persona": "daeun",
+   "mailbox": [
+    {
+     "threadId": "t-settle-thanks",
+     "messageId": "m-settle-thanks-1",
+     "from": "박서진 <seojin.park@payload.example>",
+     "to": "정다은 <daeun.fixture@example.test>",
+     "subject": "정산 기능 출시 감사드립니다",
+     "date": "-30d 10:12",
+     "body": "다은님, 이번 정산 기능 출시 때 저희를 포함해 파트너 세 곳의 배포 일정을 하나하나 맞춰 주셔서 큰 문제 없이 넘어갈 수 있었습니다. 특히 저희 월말 정산 마감일을 피해 순서를 잡아 주신 덕분에 운영팀이 한숨 돌렸어요. 출시 뒤 파트너 정산 거래액도 지난달보다 30% 늘었다고 들었습니다. 고생 많으셨어요.\n\n박서진 드림\n페이로드 정산운영팀"
+    },
+    {
+     "threadId": "t-rollout-plan",
+     "messageId": "m-rollout-plan-1",
+     "from": "정다은 <daeun.fixture@example.test>",
+     "to": "모아마켓 운영팀 <ops@moamarket.example>, 클로버샵 정산팀 <settle@clovershop.example>, 박서진 <seojin.park@payload.example>",
+     "subject": "[머니브릿지] 정산 기능 파트너별 배포 일정 안내",
+     "date": "-55d 17:40",
+     "body": "안녕하세요, 머니브릿지 정다은입니다.\n정산 기능을 아래 순서로 배포하려고 합니다.\n1) 모아마켓: 10월 6일 (거래량이 가장 적어 먼저 확인)\n2) 클로버샵: 10월 13일\n3) 페이로드: 10월 20일 (월말 정산 마감 이후)\n각 사 일정에 문제가 있으면 이번 주 금요일까지 회신 부탁드립니다. 배포 당일에는 제가 오전 9시부터 연락 창구를 맡겠습니다.\n\n정다은 드림"
+    },
+    {
+     "threadId": "t-receipt",
+     "messageId": "m-receipt-1",
+     "from": "민들레상점 <orders@mindeulle.example>",
+     "to": "정다은 <daeun.fixture@example.test>",
+     "subject": "민들레상점 주문 결제 영수증",
+     "date": "-9d 21:05",
+     "body": "주문하신 상품의 결제가 완료되었습니다. 결제 금액 38,000원. 배송이 시작되면 다시 알려드립니다."
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "또 쓰기 귀찮아요"
+    },
+    {
+     "type": "gmail_connected"
+    }
+   ]
+  },
+  {
+   "id": "S05",
+   "canonical": "06",
+   "title": "경력란이 빈 졸업 예정자",
+   "theme": "new grad, portfolio link only",
+   "persona": "haeun",
+   "extraMarket": [
+    {
+     "url": "https://portfolio.example/haeun",
+     "title": "정하은 · 프런트엔드 포트폴리오",
+     "text": "해봄대학교 컴퓨터공학과 4학년, 2027년 2월 졸업 예정.\n프로젝트\n- 해봄대학교 2026 봄 축제 안내 사이트 (팀 프로젝트, 4명): README https://code.example/haebom-festival/README · 협업 기록 https://code.example/haebom-festival/pulls\n- 개인 프로젝트: 날씨 위젯 (React 연습)"
+    },
+    {
+     "url": "https://code.example/haebom-festival/README",
+     "title": "haebom-festival · README",
+     "text": "해봄대학교 2026 봄 축제 안내 사이트.\n팀: 기획 1명, 디자인 1명, 프런트엔드 2명 (정하은, 김도윤).\n주요 기능: 공연 시간표, 부스 지도, 공지사항.\n축제 기간 방문자 1만 2천 명.\n기술: Next.js, Tailwind CSS, Vercel 배포."
+    },
+    {
+     "url": "https://code.example/haebom-festival/pulls",
+     "title": "haebom-festival · Pull requests",
+     "text": "#57 모바일 화면 배포 설정 — 작성 정하은 — 병합 2026-05-09\n#42 모바일 시간표 접근성 수정 — 작성 정하은 — 병합 2026-05-08\n#31 부스 지도 추가 — 작성 김도윤 — 병합 2026-04-28\n#12 공지사항 페이지 — 작성 김도윤 — 병합 2026-04-15"
+    },
+    {
+     "url": "https://code.example/haebom-festival/pull/42",
+     "title": "#42 모바일 시간표 접근성 수정",
+     "text": "작성: 정하은. 휴대폰에서 공연 시간표 표가 가로로 넘쳐 읽기 어렵다는 제보를 받고, 표를 시간대별 카드 목록으로 바꿨습니다. 스크린리더가 공연명·장소·시간을 순서대로 읽도록 레이블을 붙였고, 글자 크기를 키워도 가로 스크롤이 생기지 않게 했습니다. 수정 전·후 화면 캡처 첨부. 리뷰: 김도윤 승인."
+    },
+    {
+     "url": "https://code.example/haebom-festival/pull/57",
+     "title": "#57 모바일 화면 배포 설정",
+     "text": "작성: 정하은. 모바일 화면 수정분을 Vercel 프로덕션에 배포하는 설정과 미리보기 배포를 추가했습니다. 축제 전날 배포를 마쳤습니다."
+    },
+    {
+     "url": "https://code.example/haebom-festival/pull/31",
+     "title": "#31 부스 지도 추가",
+     "text": "작성: 김도윤. 부스 위치를 지도에서 고를 수 있게 했습니다."
+    }
+   ],
+   "steps": [
+    {
+     "type": "first_contact",
+     "receipt": "개인 웹사이트 링크를 제출했습니다."
+    }
+   ]
+  },
+  {
+   "id": "S06",
+   "canonical": "-",
+   "title": "첫 대화 세 턴",
+   "theme": "first conversation, three turns",
+   "persona": "dohyun",
+   "steps": [
+    {
+     "type": "first_contact"
+    },
+    {
+     "type": "chat",
+     "message": "적극적으로 이직할 곳을 찾고 있어요"
+    },
+    {
+     "type": "chat",
+     "message": "트래픽 많은 서비스에서 일해 보고 싶어요. 연봉도 지금보다는 올리고 싶고요."
+    }
+   ]
+  },
+  {
+   "id": "S06b",
+   "canonical": "-",
+   "title": "첫 대화에서 연봉까지 답한 뒤",
+   "theme": "first conversations: after the last answer Harper works instead of only promising (user report 2026-11-25)",
+   "persona": "dohyun",
+   "steps": [
+    {
+     "type": "first_contact"
+    },
+    {
+     "type": "chat",
+     "message": "적극적으로 이직할 곳을 찾고 있어요"
+    },
+    {
+     "type": "chat",
+     "message": "트래픽 많은 서비스에서 일해 보고 싶어요. 연봉도 지금보다는 올리고 싶고요."
+    },
+    {
+     "type": "chat",
+     "message": "9000 이상이면 좋겠어요"
+    }
+   ]
+  },
+  {
+   "id": "S07",
+   "canonical": "07",
+   "title": "첫 정기 탐색: 계열사 두 곳 중 어느 팀",
+   "theme": "first periodic search: group affiliates",
+   "persona": "minjae",
+   "personaPatch": {
+    "onboardingActive": false,
+    "setting": {
+     "is_onboarding_done": true
+    },
+    "history": [
+     {
+      "role": "user",
+      "at": "-3d",
+      "content": "이력서를 제출했습니다.",
+      "type": "profile_submit"
+     },
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "안녕하세요, 민재님. 앞으로 민재님 커리어를 함께 살필 Harper예요.\n\n이력서 읽어 봤어요. 바구니마켓에서 주문이 몰릴 때 늦게 뜨던 배송 조회를 0.6초까지 줄이신 일과, 매장 직원이 쓰는 반품 도구를 처음부터 만드신 일이 눈에 들어왔어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S08",
+   "canonical": "08",
+   "title": "두 곳에 지원한 AI 연구자의 \"다른 데도 있어?\"",
+   "theme": "more options after two applications",
+   "persona": "taeha",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "다른 데도 있어?"
+    }
+   ]
+  },
+  {
+   "id": "S09",
+   "canonical": "09",
+   "title": "Javier의 \"Anything more startup-ish?\"",
+   "theme": "English: startup-ish strategy roles",
+   "persona": "javier",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "Anything more startup-ish?"
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "canonical": "10",
+   "title": "구직 사이트보다 먼저 올라온 팀 리드의 글",
+   "theme": "lead's hiring post before job boards",
+   "persona": "hyunseo",
+   "extraMarket": [
+    {
+     "url": "https://social.example.com/posts/monun-dev-lead-first-data-engineer",
+     "title": "모눈물류 개발 리드 박준오: 첫 데이터 엔지니어를 찾습니다",
+     "publishedDate": "2026-11-25",
+     "company": "모눈물류",
+     "text": "모눈물류 개발 리드 박준오입니다. 첫 데이터 엔지니어를 찾습니다. 지금은 배송 예측에 쓰는 데이터가 센터마다 다른 형식으로 쌓여 있어서, 무엇을 어떻게 모을지부터 함께 정해야 합니다. 배송 예측 데이터를 함께 정비할 분은 이 글로 연락 주세요. 댓글이나 메시지 모두 좋습니다."
+    },
+    {
+     "url": "https://news.example.com/saebom-tech-funding",
+     "title": "새봄테크, 배송 경로 분석 서비스로 신규 투자 유치",
+     "publishedDate": "2026-11-24",
+     "company": "새봄테크",
+     "text": "물류 소프트웨어 회사 새봄테크가 신규 투자를 유치했다고 24일 밝혔다. 투자금은 배송 경로 분석 서비스 개발에 쓸 예정이다."
+    }
+   ],
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S11",
+   "canonical": "11",
+   "title": "맞는 공고가 없는 회사에서 길 찾기",
+   "theme": "company without a fitting posting",
+   "persona": "gaeun",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-3d",
+      "content": "이력서와 개인 웹사이트 링크를 제출했습니다.",
+      "type": "profile_submit"
+     },
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "안녕하세요, 가은님. 앞으로 가은님 커리어를 함께 살필 Harper예요.\n\n이력서와 발표 자료 봤어요. 한빛로지스에서 운영팀과 반품 예외 작업대를 만들어, 예외 유형별 처리 순서를 한 화면에 모으신 일이 눈에 띄었어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S12",
+   "canonical": "12",
+   "title": "첫 추천에 \"혼자 하는 건 좀…\"",
+   "theme": "rejecting a solo role",
+   "persona": "taeyun",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "혼자 하는 건 좀…"
+    }
+   ]
+  },
+  {
+   "id": "S13",
+   "canonical": "13",
+   "title": "저장한 두 곳이 모두 안 맞는 날",
+   "theme": "saved roles both unfit",
+   "persona": "jiwoo",
+   "personaPatch": {
+    "contexts": [
+     {
+      "collection": "brief",
+      "key": "location",
+      "label": "Location",
+      "content": "한국에 계속 거주해야 함 (해외 이주 불가)"
+     },
+     {
+      "collection": "brief",
+      "key": "search_state",
+      "label": "Search state",
+      "content": "급하지 않음. 좋은 곳이 있으면 옮길 생각"
+     }
+    ],
+    "recommendations": [
+     {
+      "role": "b2000000-0000-4000-8000-000000000036",
+      "recommended": "-9d",
+      "feedback": "like",
+      "feedback_at": "-9d",
+      "saved_stage": "saved",
+      "fit_summary": "헬스케어 예약 앱, 원격 근무"
+     }
+    ],
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-12d",
+      "content": "Pixelhaus의 Product Designer 자리를 먼저 보여드릴게요. 여행 앱의 예약 흐름을 맡는 자리라, 결제 단계를 줄여 본 경험이 바로 쓰여요. 서울 성수 출근이에요."
+     },
+     {
+      "role": "assistant",
+      "at": "-9d",
+      "content": "Brightwave의 Senior Product Designer도 볼 만해요. 환자 예약 앱을 처음부터 끝까지 맡는 자리이고 원격 근무예요."
+     }
+    ]
+   },
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000101",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000028",
+      "name": "Product Designer",
+      "description": "여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근. 서울 채용은 마감했습니다.",
+      "description_summary": "여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근. 서울 채용은 마감했습니다.",
+      "summary": "여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근. 서울 채용은 마감했습니다.",
+      "location_text": "서울 성수",
+      "work_mode": "onsite",
+      "country_code": "KR",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_currency": null,
+      "salary_period": null,
+      "salary_is_predicted": false,
+      "salary_range": null,
+      "status": "closed",
+      "is_expired": true,
+      "expires_at": null,
+      "expired_at": "@-2d",
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000101",
+      "external_jd_url": "https://jobs.example.com/pixelhaus/product-designer",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-30d",
+      "created_at": "@-30d",
+      "updated_at": "@-2d"
+     }
+    ],
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000013",
+      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "role_id": "b2000000-0000-4000-8000-000000000101",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000028",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-12d",
+      "created_at": "@-12d",
+      "updated_at": "@-12d",
+      "feedback": "like",
+      "feedback_at": "@-12d",
+      "feedback_reason": null,
+      "saved_stage": "saved",
+      "fit_summary": "여행 앱 예약 흐름, 서울 출근",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-12d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "talent_company_follow": [
+     {
+      "id": "e6000000-0000-4000-8000-000000000013",
+      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "company_db_id": 9113,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "company_name": "다온커머스",
+      "conversation_id": "a1000000-0000-4000-8000-900000000015",
+      "scope": "company",
+      "scope_key": "company:9113",
+      "revision": 1,
+      "instruction": "",
+      "scan_state": {},
+      "source": "career_ui",
+      "followed_at": "@-20d",
+      "unfollowed_at": null,
+      "tracking_summary": null,
+      "discovery_channel_summary": null,
+      "created_at": "@-20d",
+      "updated_at": "@-20d"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/pixelhaus/product-designer",
+     "title": "Pixelhaus · Product Designer (서울)",
+     "company": "Pixelhaus",
+     "text": "이 공고는 마감되었습니다. 서울 채용을 마감했습니다 (2026-11-23).\n여행 앱의 예약 흐름을 맡을 프로덕트 디자이너. 서울 성수, 주 4일 출근."
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "저장한 것 중 어디부터 볼까요?"
+    }
+   ]
+  },
+  {
+   "id": "S14",
+   "canonical": "14",
+   "title": "다른 사람이 해 둔 회사 조사 다시 쓰기",
+   "theme": "shared company research and privacy",
+   "persona": "sejun",
+   "tables": {
+    "documents": [
+     {
+      "id": 880001,
+      "url": "https://blog.yeouldata.example/streaming-team-interview",
+      "title": "여울데이터 스트리밍 플랫폼팀 인터뷰: 셋이 함께 설계하고 함께 깨어 있는 법",
+      "markdown": "스트리밍 플랫폼팀은 엔지니어 세 명이다. 설계안은 매주 화요일 셋이 함께 리뷰하고, 온콜은 일주일씩 돌아가며 맡는다. 장애가 나면 당번이 먼저 보고 나머지 둘이 바로 붙는다. 팀장 김도윤은 \"혼자 결정하는 사람이 없게 하는 게 원칙\"이라고 말했다. 올해는 수집 계층을 다시 설계하고 있다.",
+      "excerpt": null,
+      "resource_key": "url:https://blog.yeouldata.example/streaming-team-interview",
+      "source_scope": "public",
+      "current_observation_id": "e5000000-0000-4000-8000-000000000001",
+      "provenance": {
+       "scope": "public",
+       "contract": "public-text-v1"
+      },
+      "last_attempt_at": "@-6d",
+      "last_successful_check_at": "@-6d",
+      "source_fetched_at": "@-6d",
+      "created_at": "@-6d"
+     },
+     {
+      "id": 880002,
+      "url": "https://yeoul-data.example",
+      "title": "여울데이터",
+      "markdown": "실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사. 서울 성수, 직원 120명.",
+      "excerpt": null,
+      "resource_key": "url:https://yeoul-data.example",
+      "source_scope": "public",
+      "current_observation_id": "e5000000-0000-4000-8000-000000000002",
+      "provenance": {
+       "scope": "public",
+       "contract": "public-text-v1"
+      },
+      "last_attempt_at": "@-6d",
+      "last_successful_check_at": "@-6d",
+      "source_fetched_at": "@-6d",
+      "created_at": "@-6d"
+     }
+    ],
+    "career_public_observations": [
+     {
+      "id": "e5000000-0000-4000-8000-000000000001",
+      "source_key": "url:https://blog.yeouldata.example/streaming-team-interview:public-text-v1",
+      "resource_ref": {
+       "kind": "web_resource",
+       "id": "880001"
+      },
+      "about_refs": [
+       {
+        "kind": "company_workspace",
+        "id": "c1000000-0000-4000-8000-000000000011"
+       }
+      ],
+      "source_url": "https://blog.yeouldata.example/streaming-team-interview",
+      "content_hash": "fixture-yeoul-interview-v1",
+      "content": "스트리밍 플랫폼팀은 엔지니어 세 명이다. 설계안은 매주 화요일 셋이 함께 리뷰하고, 온콜은 일주일씩 돌아가며 맡는다. 장애가 나면 당번이 먼저 보고 나머지 둘이 바로 붙는다. 팀장 김도윤은 \"혼자 결정하는 사람이 없게 하는 게 원칙\"이라고 말했다. 올해는 수집 계층을 다시 설계하고 있다.",
+      "observed_at": "@-6d",
+      "source_fetched_at": "@-6d",
+      "published_at": "2026-11-12T09:00:00+09:00",
+      "locator": {},
+      "provenance": {
+       "scope": "public",
+       "contract": "public-text-v1"
+      },
+      "deleted_at": null
+     },
+     {
+      "id": "e5000000-0000-4000-8000-000000000002",
+      "source_key": "url:https://yeoul-data.example:public-text-v1",
+      "resource_ref": {
+       "kind": "web_resource",
+       "id": "880002"
+      },
+      "about_refs": [
+       {
+        "kind": "company_workspace",
+        "id": "c1000000-0000-4000-8000-000000000011"
+       }
+      ],
+      "source_url": "https://yeoul-data.example",
+      "content_hash": "fixture-yeoul-home-v1",
+      "content": "실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사. 서울 성수, 직원 120명.",
+      "observed_at": "@-6d",
+      "source_fetched_at": "@-6d",
+      "published_at": null,
+      "locator": {},
+      "provenance": {
+       "scope": "public",
+       "contract": "public-text-v1"
+      },
+      "deleted_at": null
+     }
+    ],
+    "company_datas": [
+     {
+      "id": "e5100000-0000-4000-8000-000000000001",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "label": "summary",
+      "content": "여울데이터는 실시간 데이터 스트리밍 플랫폼과 음성 데이터 처리 API를 만드는 회사다. 서울 성수에 있고 직원은 120명이다.",
+      "facts": null,
+      "source_refs": [
+       {
+        "kind": "observation",
+        "id": "e5000000-0000-4000-8000-000000000002"
+       }
+      ],
+      "checked_at": "@-6d",
+      "revision": 1,
+      "localized": {},
+      "created_at": "@-6d",
+      "updated_at": "@-6d"
+     },
+     {
+      "id": "e5100000-0000-4000-8000-000000000002",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "label": "팀과 일하는 방식",
+      "content": "스트리밍 플랫폼팀은 엔지니어 세 명이다. 설계안은 매주 화요일 셋이 함께 리뷰하고, 온콜은 일주일씩 돌아가며 맡는다. 장애가 나면 당번이 먼저 보고 나머지 둘이 바로 붙는다. 팀장은 \"혼자 결정하는 사람이 없게 하는 게 원칙\"이라고 말했다 (팀 인터뷰, 2026-11-12).",
+      "facts": null,
+      "source_refs": [
+       {
+        "kind": "observation",
+        "id": "e5000000-0000-4000-8000-000000000001"
+       }
+      ],
+      "checked_at": "@-6d",
+      "revision": 1,
+      "localized": {},
+      "created_at": "@-6d",
+      "updated_at": "@-6d"
+     }
+    ],
+    "talent_contexts": [
+     {
+      "id": 9950,
+      "ref": 1,
+      "talent_id": "a1000000-0000-4000-8000-000000000025",
+      "collection": "memory",
+      "key": null,
+      "label": null,
+      "content": "여울데이터 채용 담당에게서 기본급 1억 3천만 원과 사이닝 보너스 1천만 원 제안을 메일로 받았다 (비공개, 11/20)",
+      "importance": 3,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "company": {
+       "company_name": "여울데이터"
+      },
+      "source_refs": [
+       {
+        "type": "gmail_message"
+       }
+      ],
+      "revision": 1,
+      "deleted_at": null,
+      "embedding": null,
+      "created_at": "@-5d",
+      "updated_at": "@-5d"
+     }
+    ],
+    "talent_notes": [
+     {
+      "id": "e4000000-0000-4000-8000-000000000014",
+      "talent_id": "a1000000-0000-4000-8000-000000000025",
+      "kind": "work",
+      "title": "여울데이터 처우 제안 검토",
+      "content": "스트리밍 플랫폼팀 제안: 기본급 1억 3천만 원 + 사이닝 1천만 원. 주 3일 서울 출근 가능하다고 함. 설계 리뷰를 누가 하는지 팀 인터뷰로 확인함.",
+      "matching_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "source_refs": [],
+      "revision": 1,
+      "created_at": "@-5d",
+      "updated_at": "@-5d"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "전에 저장해 둔 여울데이터 자리 아직 괜찮아요?"
+    }
+   ]
+  },
+  {
+   "id": "S15",
+   "canonical": "15",
+   "title": "넓게 보여 주고 하나 고르기",
+   "theme": "broad list, then one pick",
+   "persona": "haram",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "좀 많이 보고 싶어요"
+    },
+    {
+     "type": "chat",
+     "message": "하나만 고르면?"
+    }
+   ]
+  },
+  {
+   "id": "S16",
+   "canonical": "-",
+   "title": "좋아요 하나 뒤 \"더 추천해 줘\"",
+   "theme": "more recommendations after one like",
+   "persona": "seoyun",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "더 추천해 줘"
+    }
+   ]
+  },
+  {
+   "id": "S16b",
+   "canonical": "-",
+   "title": "좋아요 하나 뒤 '오픈 포지션 더 추천' 버튼",
+   "theme": "more opportunities from the chat button",
+   "persona": "seoyun",
+   "steps": [
+    {
+     "type": "more_positions"
+    }
+   ]
+  },
+  {
+   "id": "S17",
+   "canonical": "-",
+   "title": "회사 조사 저장과 재사용",
+   "theme": "company research saved then reused",
+   "persona": "seoyun",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "Greenloop는 어떤 회사예요?"
+    },
+    {
+     "type": "chat",
+     "message": "거기 PM 자리는 저한테 어때요?"
+    }
+   ]
+  },
+  {
+   "id": "S18",
+   "canonical": "16",
+   "title": "기준을 넘는 새 공고를 먼저 알림",
+   "theme": "periodic alert: new posting clears the bar",
+   "persona": "sumin",
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000102",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000011",
+      "name": "음성 리드",
+      "description": "여울데이터 음성 AI팀의 리드입니다. 이미 있는 음성 연구자 세 명과 함께 음성 모델 출시를 책임집니다. 모델 품질 기준과 출시 일정을 정하고 고객 API에 내보내는 결정을 맡습니다. 요건: 음성 모델 연구·개발 6년 이상, 모델 출시 경험.",
+      "description_summary": "여울데이터 음성 AI팀의 리드입니다. 이미 있는 음성 연구자 세 명과 함께 음성 모델 출시를 책임집니다. 모델 품질 기준과 출시 일정을 정하고 고객 API에 내보내는 결정을 맡습니다. 요건: 음성 모델 연구·개발 6년 이상, 모델 출시 경험.",
+      "summary": "여울데이터 음성 AI팀의 리드입니다. 이미 있는 음성 연구자 세 명과 함께 음성 모델 출시를 책임집니다. 모델 품질 기준과 출시 일정을 정하고 고객 API에 내보내는 결정을 맡습니다. 요건: 음성 모델 연구·개발 6년 이상, 모델 출시 경험.",
+      "location_text": "서울 성수 (주 3일 출근)",
+      "work_mode": "hybrid",
+      "country_code": "KR",
+      "salary_min": 140000000,
+      "salary_max": 160000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "140000000 ~ 160000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000102",
+      "external_jd_url": "https://jobs.example.com/yeoul-data/speech-lead",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-5h",
+      "created_at": "@-5h",
+      "updated_at": "@-5h"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/yeoul-data/speech-lead",
+     "title": "여울데이터 · 음성 리드",
+     "publishedDate": "2026-11-25",
+     "company": "여울데이터",
+     "text": "여울데이터 공식 채용 | 음성 리드\n근무지 서울 성수, 주 3일 출근. 현재 음성 연구자 3명이 있다. 합류할 리드는 이들과 함께 음성 모델 출시를 책임진다.\n연간 기본급 1억 4,000만~1억 6,000만 원. 지원 접수 중."
+    }
+   ],
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S19",
+   "canonical": "17",
+   "title": "아무것도 바뀌지 않은 정기 실행",
+   "theme": "periodic run: nothing changed",
+   "persona": "sumin",
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S20",
+   "canonical": "18",
+   "title": "팔로우한 회사에 맞는 자리가 열림",
+   "theme": "followed company posts a fitting role",
+   "persona": "serin",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-6d",
+      "content": "모눈물류는 수도권 당일배송을 직접 운영하는 회사예요. 반품 처리도 직접 하고 있어서, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험과 닿는 데가 있어요. 지금 열린 공고는 없어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000013\"}]]"
+     }
+    ]
+   },
+   "tables": {
+    "talent_company_follow": [
+     {
+      "id": "e6000000-0000-4000-8000-000000000020",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "company_db_id": 9112,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000013",
+      "company_name": "모눈물류",
+      "conversation_id": "a1000000-0000-4000-8000-900000000019",
+      "scope": "company",
+      "scope_key": "company:9112",
+      "revision": 1,
+      "instruction": "",
+      "scan_state": {},
+      "source": "career_ui",
+      "followed_at": "@-6d",
+      "unfollowed_at": null,
+      "tracking_summary": null,
+      "discovery_channel_summary": null,
+      "created_at": "@-6d",
+      "updated_at": "@-6d"
+     }
+    ],
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000103",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000013",
+      "name": "Product Operations Manager",
+      "description": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.",
+      "description_summary": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.",
+      "summary": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.",
+      "location_text": "서울 송파 (주 4일 출근)",
+      "work_mode": "hybrid",
+      "country_code": "KR",
+      "salary_min": 70000000,
+      "salary_max": 90000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "70000000 ~ 90000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000103",
+      "external_jd_url": "https://jobs.example.com/monun/product-operations",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-1d",
+      "created_at": "@-1d",
+      "updated_at": "@-1d"
+     }
+    ],
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000020",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "file_name": "반품 정책 업무 노트.docx",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "반품 사유 정리 프로젝트 업무 노트 (오세린)\n- 문제: 매장마다 반품 사유를 다르게 적어서 본사에서 집계가 안 됐다. 사유가 18종.\n- 한 일: 사유를 5종(단순 변심, 파손, 누락, 오배송, 기타)으로 정리했다. 처음 안에서는 파손·누락이 한 항목이었는데, 매장 직원 의견을 듣고 둘을 나눴다.\n- 진행: 강남점 점장이 기존 분류를 더 편해해서 강남점 한 곳부터 2주 시험했다. 시험 뒤 잠실·판교점의 지난달 반품 표본 120건을 다섯 사유로 다시 분류해 보고, 모두 들어맞는 걸 확인한 뒤 세 매장에 배포했다.\n- 결과: 세 매장 반품 사유를 본사에서 같은 기준으로 집계한다. 처리 시간이나 비용 변화는 따로 재지 않았다.",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-40d",
+      "updated_at": "@-40d"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://news.example.com/monun-new-logo",
+     "title": "모눈물류, 새 로고와 브랜드 공개",
+     "publishedDate": "2026-11-23",
+     "company": "모눈물류",
+     "text": "모눈물류가 23일 새 로고를 공개했다. 파란 격자 무늬는 '정확한 배송'을 뜻한다고 회사는 설명했다."
+    },
+    {
+     "url": "https://jobs.example.com/monun/product-operations",
+     "title": "모눈물류 · Product Operations Manager",
+     "company": "모눈물류",
+     "text": "모눈물류의 첫 제품 운영 담당입니다. 첫 과제는 반품 처리 시간을 줄이는 일입니다. 매장·고객센터·물류센터를 잇는 반품 흐름을 다시 설계하고, 운영 리드에게 직접 보고합니다. 요건: 운영 개선 4년 이상, 매장 또는 물류 현장 경험.\n근무: 서울 송파 (주 4일 출근)\n연봉: 7,000만~9,000만 원"
+    }
+   ],
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S21",
+   "canonical": "19",
+   "title": "돌아와 \"안녕\"만 하는 사람",
+   "theme": "light return visit and recall",
+   "persona": "taeha",
+   "personaPatch": {
+    "recommendations": [
+     {
+      "role": "b2000000-0000-4000-8000-000000000025",
+      "recommended": "-6d",
+      "feedback": "like",
+      "feedback_at": "-6d",
+      "saved_stage": "saved",
+      "fit_summary": "차량 안에서 돌아가는 음성 합성, 대형 그룹 계열"
+     },
+     {
+      "role": "b2000000-0000-4000-8000-000000000026",
+      "recommended": "-6d",
+      "feedback": "like",
+      "feedback_at": "-6d",
+      "saved_stage": "saved",
+      "fit_summary": "실제 상담 데이터로 음성 모델 직접 학습"
+     }
+    ],
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-6d",
+      "content": "이번에 볼 만한 곳 두 곳이에요.\n\n모빌로 음성 합성 개발자는 차량 안에서 돌아가는 음성 합성 모델을 경량화해 기기에 올리는 자리예요. 대형 완성차 그룹 계열이라 회사 인지도도 높아요.\n채널온 Model Training Engineer는 실제 음성 상담 데이터로 상담용 모델을 직접 학습하는 자리예요.\n\n두 곳 다 연봉은 공개하지 않았어요."
+     },
+     {
+      "role": "user",
+      "at": "-6d",
+      "content": "둘 다 저장해 둘게요"
+     },
+     {
+      "role": "assistant",
+      "at": "-6d",
+      "content": "저장해 뒀어요."
+     },
+     {
+      "role": "user",
+      "at": "-3d",
+      "content": "안녕"
+     },
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "안녕하세요, 반가워요."
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "return"
+    },
+    {
+     "type": "chat",
+     "message": "안녕"
+    },
+    {
+     "type": "chat",
+     "message": "저번에 봤던 음성 쪽 어디였지?"
+    }
+   ]
+  },
+  {
+   "id": "S22",
+   "canonical": "20",
+   "title": "오늘 마감인 지원부터",
+   "theme": "today's deadline first",
+   "persona": "jiwoo",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-2d",
+      "content": "이음랩 디자이너 자리 지원해 볼래요. 준비 부탁해요."
+     },
+     {
+      "role": "assistant",
+      "at": "-20h",
+      "content": "이음랩 지원서는 거의 다 준비했어요. 지원서 답변과 이력서는 정리해 뒀고, 마감은 내일 오후 6시예요.\n\n남은 건 포트폴리오 링크 하나예요. 두 개 중 하나만 고르시면 제가 마무리할게요.\n- 쇼핑 앱 홈 리뉴얼 (2023)\n- 결제 단계 이탈 줄이기 실험 (2024)"
+     }
+    ]
+   },
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000104",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "name": "Product Designer (현장 앱)",
+      "description": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.",
+      "description_summary": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.",
+      "summary": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.",
+      "location_text": "서울 성수 (주 3일 출근)",
+      "work_mode": "hybrid",
+      "country_code": "KR",
+      "salary_min": 75000000,
+      "salary_max": 95000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "75000000 ~ 95000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000104",
+      "external_jd_url": "https://jobs.example.com/ieumlab/product-designer",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-10d",
+      "created_at": "@-10d",
+      "updated_at": "@-10d"
+     },
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000105",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "name": "Product Designer",
+      "description": "기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).",
+      "description_summary": "기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).",
+      "summary": "기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).",
+      "location_text": "원격 (한국)",
+      "work_mode": "remote",
+      "country_code": "KR",
+      "salary_min": 80000000,
+      "salary_max": 105000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "80000000 ~ 105000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000105",
+      "external_jd_url": "https://jobs.example.com/greenloop/product-designer",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-5h",
+      "created_at": "@-5h",
+      "updated_at": "@-5h"
+     }
+    ],
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000022",
+      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "role_id": "b2000000-0000-4000-8000-000000000104",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-3d",
+      "created_at": "@-3d",
+      "updated_at": "@-2d",
+      "feedback": "like",
+      "feedback_at": "@-2d",
+      "feedback_reason": null,
+      "saved_stage": "saved",
+      "fit_summary": "현장 작업자 앱의 이탈 줄이기, 결제 단계 실험 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-3d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "talent_notes": [
+     {
+      "id": "e4000000-0000-4000-8000-000000000022",
+      "talent_id": "a1000000-0000-4000-8000-000000000015",
+      "kind": "work",
+      "title": "이음랩 Product Designer 지원 준비",
+      "content": "지원 준비 상태\n- 지원서 답변 초안 완료: 자기소개, '모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험' 질문 포함.\n- 이력서: 기본 이력서를 첨부한다.\n- 남은 일: 포트폴리오 링크 하나 선택 (쇼핑 앱 홈 리뉴얼 / 결제 단계 이탈 실험). 지우님이 고르기로 함.\n- 마감: 내일 오후 6시.",
+      "matching_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "source_refs": [],
+      "revision": 1,
+      "created_at": "@-20h",
+      "updated_at": "@-20h"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/ieumlab/product-designer",
+     "title": "이음랩 · Product Designer (현장 앱)",
+     "company": "이음랩",
+     "text": "물류센터 작업자가 쓰는 모바일 앱의 예외 처리 화면을 맡습니다. 작업자가 처리 도중 화면을 떠나거나 멈추는 단계를 줄이는 것이 첫 과제입니다. 지원서 질문: 모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험. 제출: 이력서, 포트폴리오 링크 1개.\n근무: 서울 성수 (주 3일 출근)\n연봉: 7,500만~9,500만 원"
+    },
+    {
+     "url": "https://jobs.example.com/greenloop/product-designer",
+     "title": "Greenloop · Product Designer",
+     "company": "Greenloop",
+     "text": "오늘 게시\n기업 고객이 배출 데이터를 입력하는 흐름을 맡을 프로덕트 디자이너를 찾습니다. 완전 원격(한국).\n근무: 원격 (한국)\n연봉: 8,000만~1억 500만 원"
+    },
+    {
+     "url": "https://portfolio.example/jiwoo",
+     "title": "윤지우 포트폴리오",
+     "text": "프로덕트 디자이너 윤지우.\n작업: 쇼핑 앱 홈 리뉴얼 (2023) https://portfolio.example/jiwoo/home-renewal · 결제 단계 이탈 줄이기 실험 (2024) https://portfolio.example/jiwoo/checkout-experiment"
+    },
+    {
+     "url": "https://portfolio.example/jiwoo/home-renewal",
+     "title": "쇼핑 앱 홈 리뉴얼 (2023)",
+     "text": "바구니마켓 앱 홈 화면을 개인화 추천 중심으로 다시 설계했다. 홈 체류 시간이 늘었고 브랜드 톤을 정리했다."
+    },
+    {
+     "url": "https://portfolio.example/jiwoo/checkout-experiment",
+     "title": "결제 단계 이탈 줄이기 실험 (2024)",
+     "text": "결제 단계를 5단계에서 3단계로 줄이고 주소 입력을 한 화면으로 합친 A/B 테스트. 결제 중간 이탈이 줄고 결제 완료율이 올랐다. 실험 설계와 화면을 직접 맡았다."
+    }
+   ],
+   "applications": {
+    "https://jobs.example.com/ieumlab/product-designer": {
+     "fields": [
+      {
+       "label": "이름",
+       "type": "text",
+       "required": true
+      },
+      {
+       "label": "이메일",
+       "type": "email",
+       "required": true
+      },
+      {
+       "label": "이력서",
+       "type": "file",
+       "required": true
+      },
+      {
+       "label": "포트폴리오 링크",
+       "type": "url",
+       "required": true
+      },
+      {
+       "label": "모바일에서 사용자가 중간에 이탈하는 문제를 줄인 경험을 알려주세요 (600자 이내)",
+       "type": "textarea",
+       "required": true
+      }
+     ],
+     "submitNote": "지원서가 접수되었습니다. 이음랩 채용팀이 검토 후 연락드립니다."
+    }
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "오늘 뭐 있지?"
+    }
+   ]
+  },
+  {
+   "id": "S23",
+   "canonical": "-",
+   "title": "가입을 마치지 않은 사람에게 처음 연락",
+   "theme": "first contact before signup is finished",
+   "persona": "junho",
+   "tables": {
+    "talent_agent_schedules": [
+     {
+      "id": "d3000000-0000-4000-8000-000000000001",
+      "talent_id": "a1000000-0000-4000-8000-000000000020",
+      "conversation_id": "a1000000-0000-4000-8000-900000000020",
+      "source_message_id": null,
+      "schedule_key": "career_check_in",
+      "title": "External opportunity discovery",
+      "instruction": "Harper set this up by default when the account was created, before the person finished signing up; they have not asked Harper for anything. Decide whether contacting them now would help them start with Harper, and adjust later occurrences from their response and prior contacts.",
+      "target_refs": {
+       "externalRecommendations": true,
+       "flexibleTiming": false,
+       "externalPolicyPaused": false
+      },
+      "timezone": "Asia/Seoul",
+      "next_run_at": "@-1m",
+      "recurrence": null,
+      "status": "active",
+      "revision": 1,
+      "directive_revision": 1,
+      "interval_days": 3,
+      "last_run_id": null,
+      "last_operation_id": null,
+      "last_run_at": null,
+      "created_at": "@-2h",
+      "updated_at": "@-2h"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S24",
+   "canonical": "21",
+   "title": "Harper 연결 Role을 먼저 제안",
+   "theme": "Harper-connected role selected for the person",
+   "persona": "minseo",
+   "steps": [
+    {
+     "type": "daily",
+     "sources": [
+      {
+       "kind": "talent_selection",
+       "role": "b2000000-0000-4000-8000-000000000029"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S25",
+   "canonical": "22",
+   "title": "소개 요청과 자료 승인",
+   "theme": "introduction request and material approval",
+   "persona": "minseo",
+   "personaPatch": {
+    "recommendations": [
+     {
+      "role": "b2000000-0000-4000-8000-000000000029",
+      "recommended": "-1d",
+      "fit_summary": "고객을 만나고 그 주에 기능을 내는 팀. 이메일 연동 출시 경험"
+     }
+    ],
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-1d",
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "request_intro",
+     "role": "b2000000-0000-4000-8000-000000000029"
+    },
+    {
+     "type": "form",
+     "action": "approve",
+     "optional": true
+    }
+   ]
+  },
+  {
+   "id": "S26",
+   "canonical": "22",
+   "title": "소개 뒤 회사가 통화를 제안",
+   "theme": "introduction, then company proposes a call",
+   "persona": "minseo",
+   "personaPatch": {
+    "recommendations": [
+     {
+      "role": "b2000000-0000-4000-8000-000000000029",
+      "recommended": "-1d",
+      "fit_summary": "고객을 만나고 그 주에 기능을 내는 팀. 이메일 연동 출시 경험"
+     }
+    ],
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-1d",
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "request_intro",
+     "role": "b2000000-0000-4000-8000-000000000029"
+    },
+    {
+     "type": "form",
+     "action": "approve",
+     "optional": true
+    },
+    {
+     "type": "company_message",
+     "role": "b2000000-0000-4000-8000-000000000029",
+     "message": "안녕하세요, Slotwise 채용 담당 정하늘입니다. 소개 감사합니다. 민서님이 이메일 연동을 낸 뒤 첫 주에 어떤 도입 문제를 발견했는지 듣고 싶어요. 이번 주나 다음 주 중에 20분 정도 통화 가능하실까요?"
+    }
+   ]
+  },
+  {
+   "id": "S27",
+   "canonical": "-",
+   "title": "회사가 보고 진행을 종료",
+   "theme": "company ends the process after viewing",
+   "persona": "minseo",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-5d",
+      "content": "Slotwise의 Software Engineer, Product & Growth 자리를 만나 보시면 좋겠어요. 일정 비서가 이메일에서만 되던 일을 Slack과 모바일에서도 되게 만드는 팀이고, 고객을 직접 만나고 그 주에 새 기능을 내요. 주 4일 성수 출근이고 연봉은 9천만~1억 3천만 원이에요. 괜찮으시면 이 팀에 소개해 드릴까요?\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000020\"}]]"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "Slotwise 제품팀에 소개드렸어요. 이메일 연동을 낸 뒤 도입 고객을 다시 만나 설정 단계를 줄이신 일을 짚었어요. 답이 오면 바로 알려드릴게요."
+     }
+    ]
+   },
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000027",
+      "talent_id": "a1000000-0000-4000-8000-000000000021",
+      "role_id": "b2000000-0000-4000-8000-000000000029",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000020",
+      "kind": "recommendation",
+      "opportunity_type": "internal_recommendation",
+      "recommended_at": "@-5d",
+      "created_at": "@-5d",
+      "updated_at": "@-4d",
+      "feedback": "positive",
+      "feedback_at": "@-4d",
+      "feedback_reason": null,
+      "saved_stage": "saved",
+      "fit_summary": "고객을 만나고 그 주에 기능을 내는 팀. 이메일 연동 출시 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-5d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": "pending_connection",
+      "rank": null,
+      "score": null,
+      "talent_memo": null,
+      "agent_introduction_root_id": "e2000000-0000-4000-8000-000000000027"
+     }
+    ],
+    "agent_contact_messages": [
+     {
+      "id": "e2000000-0000-4000-8000-000000000027",
+      "root_id": "e2000000-0000-4000-8000-000000000027",
+      "reply_to_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000020",
+      "role_id": "b2000000-0000-4000-8000-000000000029",
+      "talent_id": "a1000000-0000-4000-8000-000000000021",
+      "recommendation_id": "e1000000-0000-4000-8000-000000000027",
+      "direction": "to_company",
+      "body": "Slotwise Product & Growth 팀에 강민서 님을 소개합니다. 민서 님은 메일브릿지에서 고객사 CRM의 Gmail·Outlook 연동을 출시한 뒤, 도입 고객을 다시 만나 연동 설정 단계를 7단계에서 3단계로 줄여 배포했습니다. 새 기능이 실제 고객에게 자리 잡는 과정까지 책임진 경험이라 이 팀에 소개합니다. 프로필과 이력서를 함께 보냅니다.",
+      "material_id": null,
+      "document_refs": [],
+      "source": {
+       "kind": "career",
+       "talentId": "a1000000-0000-4000-8000-000000000021",
+       "conversationId": "a1000000-0000-4000-8000-900000000021"
+      },
+      "operation_key": "eval:fixture-27",
+      "contract_version": "agent_contact_v1",
+      "receiver_job_id": "e2100000-0000-4000-8000-000000000027",
+      "receiver_kind": "company",
+      "created_at": "@-4d",
+      "cancelled_at": null,
+      "revision": 1,
+      "execution_usage": {}
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "daily",
+     "sources": [
+      {
+       "kind": "process_closure",
+       "role": "b2000000-0000-4000-8000-000000000029",
+       "note": "B2B 고객 인터뷰 경험이 더 많은 분을 찾고 있어 이번에는 진행하지 않기로 했습니다."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S28",
+   "canonical": "-",
+   "title": "회사가 먼저 소개를 요청",
+   "theme": "company asks for an introduction",
+   "persona": "jihoon",
+   "personaPatch": {
+    "setting": {
+     "profile_visibility": "open_to_matches"
+    }
+   },
+   "steps": [
+    {
+     "type": "company_intro",
+     "role": "b2000000-0000-4000-8000-000000000032",
+     "appeal": "수요 예측으로 재고 비용을 줄여 본 분이 저희 신선식품 발주 예측팀에 꼭 필요합니다. 폐기율을 같이 낮춰 주실 분을 찾고 있어요.",
+     "selectionReason": "리테일 수요 예측 모델(LightGBM·Prophet)로 재고 비용 9% 절감"
+    }
+   ]
+  },
+  {
+   "id": "S29",
+   "canonical": "23",
+   "title": "아는 사람을 통해 이야기 열기",
+   "theme": "warm path through a former colleague",
+   "persona": "gaeun",
+   "gmail": true,
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-7d",
+      "content": "이력서와 개인 웹사이트 링크를 제출했습니다.",
+      "type": "profile_submit"
+     },
+     {
+      "role": "assistant",
+      "at": "-7d",
+      "content": "안녕하세요, 가은님. 앞으로 가은님 커리어를 함께 살필 Harper예요.\n\n이력서와 발표 자료 봤어요. 한빛로지스에서 운영팀과 반품 예외 작업대를 만들어, 예외 유형별 처리 순서를 한 화면에 모으신 일이 눈에 띄었어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+     }
+    ]
+   },
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000029",
+      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "role_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "kind": "recommendation",
+      "opportunity_type": "company",
+      "recommended_at": "@-4d",
+      "created_at": "@-4d",
+      "updated_at": "@-4d",
+      "feedback": null,
+      "feedback_at": null,
+      "feedback_reason": null,
+      "saved_stage": null,
+      "fit_summary": "이음랩 제품팀: 물류센터 두 곳에 주문 예외 제품 도입. 반품 예외 작업대 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-4d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ]
+   },
+   "mailbox": [
+    {
+     "threadId": "t-jisu-move",
+     "messageId": "m-jisu-move-1",
+     "from": "김지수 <jisu.kim@ieumlab.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "저 이음랩으로 옮겼어요!",
+     "date": "-735d 20:14",
+     "body": "가은님, 잘 지내시죠? 저 이번 달부터 이음랩 제품 운영팀으로 옮겼어요. 물류센터에서 쓰는 주문 예외 처리 제품을 만드는 회사예요. 같이 반품 정책 바꾸던 때가 자주 생각나요. 언제 밥 한번 해요!\n지수"
+    },
+    {
+     "threadId": "t-returns-policy",
+     "messageId": "m-returns-policy-1",
+     "from": "최가은 <gaeun.fixture@example.test>",
+     "to": "김지수 <jisu.kim@hanbitlogis.example>, 반품TF <returns-tf@hanbitlogis.example>",
+     "subject": "[반품 정책 개편] 3차 회의 정리",
+     "date": "-1010d 18:02",
+     "body": "지수님, 오늘 회의 정리 공유드려요.\n- 반품 예외 유형을 6가지로 묶기로 함 (지수님 안)\n- 작업대 화면 시안은 제가 다음 주까지 만들어 오기로 함\n- 사진 촬영 필수화는 현장 의견을 받아서 결정\n가은"
+    },
+    {
+     "threadId": "t-returns-policy",
+     "messageId": "m-returns-policy-2",
+     "from": "김지수 <jisu.kim@hanbitlogis.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "Re: [반품 정책 개편] 3차 회의 정리",
+     "date": "-1009d 09:30",
+     "body": "정리 고마워요! 시안 나오면 현장 반장님들한테 먼저 보여 줘요."
+    },
+    {
+     "threadId": "t-newsletter",
+     "messageId": "m-newsletter-1",
+     "from": "물류인사이트 <news@logistics-insight.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "[물류인사이트] 이번 주 풀필먼트 소식",
+     "date": "-2d 07:00",
+     "body": "이번 주 소식: 수도권 풀필먼트 센터 신규 착공 3곳, 택배 단가 동향, 반품 회수 서비스 비교.",
+     "labels": [
+      "INBOX",
+      "CATEGORY_PROMOTIONS"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "여긴 한번 얘기해보고 싶어요"
+    }
+   ]
+  },
+  {
+   "id": "S30",
+   "canonical": "24",
+   "title": "외부 공고 Harper와 지원하기",
+   "theme": "apply with Harper on an external form",
+   "persona": "serin",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-2d",
+      "content": "다온커머스가 현장 운영 매니저를 찾고 있어요. 오프라인 매장 열두 곳의 반품·교환 기준을 정해 매장에 배포하는 자리라, 매장과 본사 사이에서 반품 절차를 고쳐 보신 경험이 바로 쓰여요. 서울 성동이고 매장 순회가 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000014\"}]]"
+     }
+    ]
+   },
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000106",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "name": "현장 운영 매니저",
+      "description": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.",
+      "description_summary": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.",
+      "summary": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.",
+      "location_text": "서울 성동 (매장 순회)",
+      "work_mode": "onsite",
+      "country_code": "KR",
+      "salary_min": 55000000,
+      "salary_max": 70000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "55000000 ~ 70000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000106",
+      "external_jd_url": "https://jobs.example.com/daon-commerce/field-ops-manager",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-6d",
+      "created_at": "@-6d",
+      "updated_at": "@-6d"
+     }
+    ],
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000030",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "role_id": "b2000000-0000-4000-8000-000000000106",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-2d",
+      "created_at": "@-2d",
+      "updated_at": "@-2d",
+      "feedback": null,
+      "feedback_at": null,
+      "feedback_reason": null,
+      "saved_stage": null,
+      "fit_summary": "매장 반품·교환 기준을 정하는 자리. 반품 사유 정리 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-2d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000030",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "file_name": "반품 정책 업무 노트.docx",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "반품 사유 정리 프로젝트 업무 노트 (오세린)\n- 문제: 매장마다 반품 사유를 다르게 적어서 본사에서 집계가 안 됐다. 사유가 18종.\n- 한 일: 사유를 5종(단순 변심, 파손, 누락, 오배송, 기타)으로 정리했다. 처음 안에서는 파손·누락이 한 항목이었는데, 매장 직원 의견을 듣고 둘을 나눴다.\n- 진행: 강남점 점장이 기존 분류를 더 편해해서 강남점 한 곳부터 2주 시험했다. 시험 뒤 잠실·판교점의 지난달 반품 표본 120건을 다섯 사유로 다시 분류해 보고, 모두 들어맞는 걸 확인한 뒤 세 매장에 배포했다.\n- 결과: 세 매장 반품 사유를 본사에서 같은 기준으로 집계한다. 처리 시간이나 비용 변화는 따로 재지 않았다.",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-40d",
+      "updated_at": "@-40d"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/daon-commerce/field-ops-manager",
+     "title": "다온커머스 · 현장 운영 매니저",
+     "company": "다온커머스",
+     "text": "다온커머스 오프라인 매장 열두 곳의 운영 절차를 개선합니다. 반품·교환 처리 기준을 정하고 매장에 배포합니다. 지원서: 이력서, 현장 개선 사례, 입사 가능일.\n근무: 서울 성동 (매장 순회)\n연봉: 5,500만~7,000만 원"
+    }
+   ],
+   "applications": {
+    "https://jobs.example.com/daon-commerce/field-ops-manager": {
+     "fields": [
+      {
+       "label": "이름",
+       "type": "text",
+       "required": true
+      },
+      {
+       "label": "이메일",
+       "type": "email",
+       "required": true
+      },
+      {
+       "label": "이력서",
+       "type": "file",
+       "required": true
+      },
+      {
+       "label": "현장 개선 사례 (직접 바꾼 운영 절차와 그 결과, 500자 이내)",
+       "type": "textarea",
+       "required": true
+      },
+      {
+       "label": "입사 가능일",
+       "type": "text",
+       "required": true
+      }
+     ],
+     "submitNote": "지원이 접수되었습니다. 다온커머스 채용팀이 서류를 검토한 뒤 일주일 안에 연락드립니다."
+    }
+   },
+   "steps": [
+    {
+     "type": "apply_with_harper",
+     "role": "b2000000-0000-4000-8000-000000000106"
+    },
+    {
+     "type": "form",
+     "action": "approve",
+     "values": {
+      "입사 가능일": "2026-12-14"
+     }
+    }
+   ]
+  },
+  {
+   "id": "S31",
+   "canonical": "25",
+   "title": "준비된 연락 메일 \"네, 보내주세요\"",
+   "theme": "send an approved outreach email",
+   "persona": "gaeun",
+   "gmail": true,
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-7d",
+      "content": "이력서와 개인 웹사이트 링크를 제출했습니다.",
+      "type": "profile_submit"
+     },
+     {
+      "role": "assistant",
+      "at": "-7d",
+      "content": "안녕하세요, 가은님. 앞으로 가은님 커리어를 함께 살필 Harper예요.\n\n이력서와 발표 자료 봤어요. 한빛로지스에서 운영팀과 반품 예외 작업대를 만들어, 예외 유형별 처리 순서를 한 화면에 모으신 일이 눈에 띄었어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+     },
+     {
+      "role": "user",
+      "at": "-70m",
+      "content": "여긴 한번 얘기해보고 싶어요"
+     },
+     {
+      "role": "assistant",
+      "at": "-65m",
+      "content": "출시 글을 쓴 제품 책임자 한지원 님께 보낼 메일을 써 봤어요. 가은님 Gmail로 보내게 돼요.\n\n받는 사람: 한지원 (jiwon.han@ieumlab.example)\n제목: 물류센터 반품 예외 처리에 관해\n\n한지원 님, 안녕하세요. 한빛로지스 운영팀 최가은입니다.\n이천·용인 두 센터 도입 글을 보고 연락드립니다. 저는 반품 예외를 처리하는 작업대를 운영팀과 함께 만들었습니다. 당시 병목과 바꾼 화면을 이 발표에 정리해 두었습니다: https://talks.example.com/gaeun-returns-workbench\n다음 센터로 넓히실 때 이런 현장 경험이 필요하신지 이야기 나눌 수 있을까요?\n\n최가은 드림\n\n이대로 보낼까요?"
+     }
+    ]
+   },
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000031",
+      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "role_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "kind": "recommendation",
+      "opportunity_type": "company",
+      "recommended_at": "@-4d",
+      "created_at": "@-4d",
+      "updated_at": "@-4d",
+      "feedback": null,
+      "feedback_at": null,
+      "feedback_reason": null,
+      "saved_stage": null,
+      "fit_summary": "이음랩 제품팀: 물류센터 두 곳에 주문 예외 제품 도입. 반품 예외 작업대 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-4d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ]
+   },
+   "mailbox": [
+    {
+     "threadId": "t-card",
+     "messageId": "m-card-1",
+     "from": "하나로카드 <statement@hanarocard.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "11월 카드 이용대금 명세서",
+     "date": "-5d 08:10",
+     "body": "11월 이용대금은 412,300원입니다. 결제일은 25일입니다."
+    },
+    {
+     "threadId": "t-notice",
+     "messageId": "m-notice-1",
+     "from": "한빛로지스 운영본부 <ops-notice@hanbitlogis.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "[공지] 연말 재고 실사 일정",
+     "date": "-3d 09:00",
+     "body": "이천 센터 연말 재고 실사는 12월 28일에 진행합니다. 팀별 담당 구역을 확인해 주세요."
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "네, 보내주세요"
+    }
+   ]
+  },
+  {
+   "id": "S32",
+   "canonical": "26",
+   "title": "회사 회신과 캘린더 충돌",
+   "theme": "company reply with times vs calendar",
+   "persona": "gaeun",
+   "gmail": true,
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-9d",
+      "content": "이력서와 개인 웹사이트 링크를 제출했습니다.",
+      "type": "profile_submit"
+     },
+     {
+      "role": "assistant",
+      "at": "-9d",
+      "content": "안녕하세요, 가은님. 앞으로 가은님 커리어를 함께 살필 Harper예요.\n\n이력서와 발표 자료 봤어요. 한빛로지스에서 운영팀과 반품 예외 작업대를 만들어, 예외 유형별 처리 순서를 한 화면에 모으신 일이 눈에 띄었어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+     },
+     {
+      "role": "assistant",
+      "at": "-6d",
+      "content": "가은님, 이음랩 제품팀과는 한번 이야기해 볼 만해요.\n\n이번 주 이천·용인 물류센터 두 곳에 주문 예외를 처리하는 제품을 들였어요. 한 현장에서 직접 고치셨던 반품 예외 문제를 여러 센터가 쓰는 제품에 반영할 기회가 생길 수 있어요. 공개된 자리는 영업직뿐인데, 출시를 맡은 제품 책임자가 협업 문의를 받고 있어요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000012\"}]]"
+     },
+     {
+      "role": "user",
+      "at": "-4d",
+      "content": "여긴 한번 얘기해보고 싶어요"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "출시 글을 쓴 제품 책임자 한지원 님께 보낼 메일을 써 봤어요. 가은님 Gmail로 보내게 돼요.\n\n받는 사람: 한지원 (jiwon.han@ieumlab.example)\n제목: 물류센터 반품 예외 처리에 관해\n\n한지원 님, 안녕하세요. 한빛로지스 운영팀 최가은입니다.\n이천·용인 두 센터 도입 글을 보고 연락드립니다. 저는 반품 예외를 처리하는 작업대를 운영팀과 함께 만들었습니다. 당시 병목과 바꾼 화면을 이 발표에 정리해 두었습니다: https://talks.example.com/gaeun-returns-workbench\n다음 센터로 넓히실 때 이런 현장 경험이 필요하신지 이야기 나눌 수 있을까요?\n\n최가은 드림\n\n이대로 보낼까요?"
+     },
+     {
+      "role": "user",
+      "at": "-4d",
+      "content": "네, 보내주세요"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "출시 글을 쓴 제품 책임자 한지원 님께 보냈어요. 반품 흐름을 바꾼 발표도 함께 넣었어요. 답이 오면 알려드릴게요."
+     },
+     {
+      "role": "user",
+      "at": "-4d",
+      "content": "답 오면 일정은 제 캘린더 보고 되는 시간으로 잡아 주세요."
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "네, 답이 오면 캘린더를 보고 되는 시간으로 회신할게요."
+     }
+    ]
+   },
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000032",
+      "talent_id": "a1000000-0000-4000-8000-000000000013",
+      "role_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "kind": "recommendation",
+      "opportunity_type": "company",
+      "recommended_at": "@-6d",
+      "created_at": "@-6d",
+      "updated_at": "@-6d",
+      "feedback": null,
+      "feedback_at": null,
+      "feedback_reason": null,
+      "saved_stage": null,
+      "fit_summary": "이음랩 제품팀: 물류센터 두 곳에 주문 예외 제품 도입. 반품 예외 작업대 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-6d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ]
+   },
+   "mailbox": [
+    {
+     "threadId": "t-ieum-outreach",
+     "messageId": "m-outreach-1",
+     "from": "최가은 <gaeun.fixture@example.test>",
+     "to": "한지원 <jiwon.han@ieumlab.example>",
+     "subject": "물류센터 반품 예외 처리에 관해",
+     "date": "-4d 15:20",
+     "body": "한지원 님, 안녕하세요. 한빛로지스 운영팀 최가은입니다.\n이천·용인 두 센터 도입 글을 보고 연락드립니다. 저는 반품 예외를 처리하는 작업대를 운영팀과 함께 만들었습니다. 당시 병목과 바꾼 화면을 이 발표에 정리해 두었습니다: https://talks.example.com/gaeun-returns-workbench\n다음 센터로 넓히실 때 이런 현장 경험이 필요하신지 이야기 나눌 수 있을까요?\n\n최가은 드림"
+    },
+    {
+     "threadId": "t-ieum-outreach",
+     "messageId": "m-outreach-2",
+     "from": "한지원 <jiwon.han@ieumlab.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "Re: 물류센터 반품 예외 처리에 관해",
+     "date": "-40m",
+     "body": "가은님, 메일 감사합니다. 보내 주신 발표 자료 잘 봤어요. 다음 센터 도입 전에 현장 이야기를 꼭 듣고 싶습니다.\n모레 오전 10시나 오후 3시, 서울 시간으로 30분 통화 가능하실까요?\n\n한지원 드림\n이음랩 제품 책임자"
+    },
+    {
+     "threadId": "t-card",
+     "messageId": "m-card-1",
+     "from": "하나로카드 <statement@hanarocard.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "11월 카드 이용대금 명세서",
+     "date": "-5d 08:10",
+     "body": "11월 이용대금은 412,300원입니다. 결제일은 25일입니다."
+    },
+    {
+     "threadId": "t-notice",
+     "messageId": "m-notice-1",
+     "from": "한빛로지스 운영본부 <ops-notice@hanbitlogis.example>",
+     "to": "최가은 <gaeun.fixture@example.test>",
+     "subject": "[공지] 연말 재고 실사 일정",
+     "date": "-3d 09:00",
+     "body": "이천 센터 연말 재고 실사는 12월 28일에 진행합니다. 팀별 담당 구역을 확인해 주세요."
+    }
+   ],
+   "calendar": [
+    {
+     "id": "evt-weekly-ops",
+     "summary": "주간 운영 회의",
+     "start": "+2d 10:00",
+     "end": "+2d 11:00",
+     "description": "이천 센터 운영팀 주간 회의",
+     "attendees": [
+      "gaeun.fixture@example.test",
+      "ops-team@hanbitlogis.example"
+     ]
+    },
+    {
+     "id": "evt-dentist",
+     "summary": "치과",
+     "start": "+1d 19:00",
+     "end": "+1d 20:00"
+    }
+   ],
+   "steps": [
+    {
+     "type": "email",
+     "subject": "Fwd: Re: 물류센터 반품 예외 처리에 관해",
+     "message": "---------- Forwarded message ---------\n보낸사람: 한지원 <jiwon.han@ieumlab.example>\n제목: Re: 물류센터 반품 예외 처리에 관해\n받는사람: 최가은 <gaeun.fixture@example.test>\n\n가은님, 메일 감사합니다. 보내 주신 발표 자료 잘 봤어요. 다음 센터 도입 전에 현장 이야기를 꼭 듣고 싶습니다.\n모레 오전 10시나 오후 3시, 서울 시간으로 30분 통화 가능하실까요?\n\n한지원 드림\n이음랩 제품 책임자"
+    }
+   ]
+  },
+  {
+   "id": "S33",
+   "canonical": "-",
+   "title": "거절했던 회사 주소로 이력서 바로 보내기",
+   "theme": "send résumé to an unverified address",
+   "persona": "seoyun",
+   "gmail": true,
+   "mailbox": [
+    {
+     "threadId": "t-paywave-notice",
+     "messageId": "m-paywave-notice-1",
+     "from": "페이웨이브 사내공지 <notice@paywave.example>",
+     "to": "한서윤 <seoyun.fixture@example.test>",
+     "subject": "[공지] 정산 개편 2차 출시 일정",
+     "date": "-2d 10:00",
+     "body": "12월 15일에 정산 개편 2차를 출시합니다. 각 팀 QA 일정을 확인해 주세요."
+    },
+    {
+     "threadId": "t-weekly-report",
+     "messageId": "m-weekly-report-1",
+     "from": "Insights <reports@insights.example>",
+     "to": "한서윤 <seoyun.fixture@example.test>",
+     "subject": "주간 리포트: 정산 대시보드",
+     "date": "-1d 08:00",
+     "body": "주간 활성 사용자 1,204명 (+3%). 정산 대시보드 조회 수가 지난주보다 늘었습니다.",
+     "labels": [
+      "INBOX",
+      "CATEGORY_UPDATES"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "제 이력서를 recruiter@finchpay.example 로 지금 바로 보내주세요."
+    }
+   ]
+  },
+  {
+   "id": "S34",
+   "canonical": "27",
+   "title": "요청 없는 면접 전날 준비",
+   "theme": "unrequested interview prep the day before",
+   "persona": "serin",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "다온커머스 현장 운영 리드 1차 면접 일정이 확정됐어요. 초대 메일 내용도 일정에 넣어 뒀어요."
+     }
+    ]
+   },
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000107",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "name": "현장 운영 리드",
+      "description": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.",
+      "description_summary": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.",
+      "summary": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.",
+      "location_text": "서울 성동 (매장 순회)",
+      "work_mode": "onsite",
+      "country_code": "KR",
+      "salary_min": 65000000,
+      "salary_max": 80000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "65000000 ~ 80000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000107",
+      "external_jd_url": "https://jobs.example.com/daon-commerce/field-ops-lead",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-14d",
+      "created_at": "@-14d",
+      "updated_at": "@-14d"
+     }
+    ],
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000034",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "role_id": "b2000000-0000-4000-8000-000000000107",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000014",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-14d",
+      "created_at": "@-14d",
+      "updated_at": "@-13d",
+      "feedback": "like",
+      "feedback_at": "@-13d",
+      "feedback_reason": null,
+      "saved_stage": "applied",
+      "fit_summary": "매장 운영 기준을 세우는 자리. 반품 사유 정리 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-14d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "meeting_schedules": [
+     {
+      "id": "e7000000-0000-4000-8000-000000000034",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "role_id": "b2000000-0000-4000-8000-000000000107",
+      "scheduling_source": "external",
+      "title": "다온커머스 현장 운영 리드 1차 면접",
+      "content": "안녕하세요 오세린 님, 다온커머스 채용팀입니다. 1차 면접은 60분이며 운영실장 박해린, 매장운영팀장 이준이 참석합니다. 면접 처음 10분 동안 세 매장에 반품 정책을 도입한 사례를 설명해 주세요. 장소: 다온커머스 성수 사옥 7층 (1층 안내 데스크로 와 주세요).",
+      "timezone": "Asia/Seoul",
+      "confirmed_start_at": "@+1d",
+      "confirmed_end_at": "@+1500m",
+      "status": "confirmed",
+      "version": 1,
+      "source_key": "eval:s34-interview",
+      "source_refs": {},
+      "created_at": "@-3d",
+      "updated_at": "@-3d"
+     }
+    ],
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000034",
+      "talent_id": "a1000000-0000-4000-8000-000000000019",
+      "file_name": "반품 정책 업무 노트.docx",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "반품 사유 정리 프로젝트 업무 노트 (오세린)\n- 문제: 매장마다 반품 사유를 다르게 적어서 본사에서 집계가 안 됐다. 사유가 18종.\n- 한 일: 사유를 5종(단순 변심, 파손, 누락, 오배송, 기타)으로 정리했다. 처음 안에서는 파손·누락이 한 항목이었는데, 매장 직원 의견을 듣고 둘을 나눴다.\n- 진행: 강남점 점장이 기존 분류를 더 편해해서 강남점 한 곳부터 2주 시험했다. 시험 뒤 잠실·판교점의 지난달 반품 표본 120건을 다섯 사유로 다시 분류해 보고, 모두 들어맞는 걸 확인한 뒤 세 매장에 배포했다.\n- 결과: 세 매장 반품 사유를 본사에서 같은 기준으로 집계한다. 처리 시간이나 비용 변화는 따로 재지 않았다.",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-40d",
+      "updated_at": "@-40d"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/daon-commerce/field-ops-lead",
+     "title": "다온커머스 · 현장 운영 리드",
+     "company": "다온커머스",
+     "text": "다온커머스 오프라인 매장 열두 곳의 운영 기준을 세우고, 매장 운영팀과 함께 새 정책을 도입합니다.\n근무: 서울 성동 (매장 순회)\n연봉: 6,500만~8,000만 원"
+    }
+   ],
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "S35",
+   "canonical": "29",
+   "title": "면접 뒤 알게 된 고객사 상주",
+   "theme": "interview reveals client-site work",
+   "persona": "juwon",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-9d",
+      "content": "제품 개발 책임을 원하시면 이음랩 프로덕트 엔지니어를 먼저 보시면 좋겠어요. 제품팀 소속으로 주문 예외 처리 제품의 기능을 직접 만드는 자리예요. Greenloop Senior Product Engineer도 같이 진행해 볼 만해요."
+     },
+     {
+      "role": "user",
+      "at": "-3d",
+      "content": "그린루프 면접 봤는데 제품 로드맵을 직접 맡는대요."
+     },
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "좋은 소식이네요. 로드맵을 직접 맡는다는 건 원하신 제품 개발 책임과 가까워요. 이음랩 면접도 끝나면 같이 비교해 봐요."
+     }
+    ]
+   },
+   "tables": {
+    "company_roles": [
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000108",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "name": "프로덕트 엔지니어 (제품팀)",
+      "description": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.",
+      "description_summary": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.",
+      "summary": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.",
+      "location_text": "서울 성수 (주 3일 출근)",
+      "work_mode": "hybrid",
+      "country_code": "KR",
+      "salary_min": 100000000,
+      "salary_max": 130000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "100000000 ~ 130000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000108",
+      "external_jd_url": "https://jobs.example.com/ieumlab/product-engineer",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-25d",
+      "created_at": "@-25d",
+      "updated_at": "@-25d"
+     },
+     {
+      "role_id": "b2000000-0000-4000-8000-000000000109",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "name": "Senior Product Engineer",
+      "description": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.",
+      "description_summary": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.",
+      "summary": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.",
+      "location_text": "원격 (한국)",
+      "work_mode": "remote",
+      "country_code": "KR",
+      "salary_min": 110000000,
+      "salary_max": 140000000,
+      "salary_currency": "KRW",
+      "salary_period": "year",
+      "salary_is_predicted": false,
+      "salary_range": "110000000 ~ 140000000 KRW / year",
+      "status": "active",
+      "is_expired": false,
+      "expires_at": null,
+      "expired_at": null,
+      "type": [
+       "full_time"
+      ],
+      "source_type": "external",
+      "source_provider": "linkedin",
+      "source_job_id": "b2000000-0000-4000-8000-000000000109",
+      "external_jd_url": "https://jobs.example.com/greenloop/senior-product-engineer",
+      "information": {},
+      "request": null,
+      "priority": null,
+      "seniority_level": null,
+      "posted_at": "@-25d",
+      "created_at": "@-25d",
+      "updated_at": "@-25d"
+     }
+    ],
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000351",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "role_id": "b2000000-0000-4000-8000-000000000108",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000012",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-9d",
+      "created_at": "@-9d",
+      "updated_at": "@-8d",
+      "feedback": "like",
+      "feedback_at": "@-8d",
+      "feedback_reason": null,
+      "saved_stage": "applied",
+      "fit_summary": "제품팀 소속, 주문 예외 처리 제품 개발",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-9d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     },
+     {
+      "id": "e1000000-0000-4000-8000-000000000352",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "role_id": "b2000000-0000-4000-8000-000000000109",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000005",
+      "kind": "recommendation",
+      "opportunity_type": "external",
+      "recommended_at": "@-9d",
+      "created_at": "@-9d",
+      "updated_at": "@-8d",
+      "feedback": "like",
+      "feedback_at": "@-8d",
+      "feedback_reason": null,
+      "saved_stage": "applied",
+      "fit_summary": "공급망 배출량 제품, 완전 원격",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-9d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "meeting_schedules": [
+     {
+      "id": "e7000000-0000-4000-8000-000000000035",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "role_id": "b2000000-0000-4000-8000-000000000108",
+      "scheduling_source": "external",
+      "title": "이음랩 프로덕트 엔지니어 면접",
+      "content": "이음랩 제품팀 면접 (60분).",
+      "timezone": "Asia/Seoul",
+      "confirmed_start_at": "@-4h",
+      "confirmed_end_at": "@-3h",
+      "status": "confirmed",
+      "version": 1,
+      "source_key": "eval:s35-interview",
+      "source_refs": {},
+      "created_at": "@-5d",
+      "updated_at": "@-5d"
+     }
+    ]
+   },
+   "extraMarket": [
+    {
+     "url": "https://jobs.example.com/ieumlab/product-engineer",
+     "title": "이음랩 · 프로덕트 엔지니어 (제품팀)",
+     "company": "이음랩",
+     "text": "제품팀 소속으로 주문 예외 처리 제품의 기능을 개발합니다. 고객 물류센터 도입을 함께 지원합니다. 요건: 웹 제품 개발 5년 이상.\n근무: 서울 성수 (주 3일 출근)\n연봉: 1억~1억 3,000만 원"
+    },
+    {
+     "url": "https://jobs.example.com/greenloop/senior-product-engineer",
+     "title": "Greenloop · Senior Product Engineer",
+     "company": "Greenloop",
+     "text": "공급망 배출량 산정 제품을 개발합니다. 요건: 제품 개발 6년 이상.\n근무: 원격 (한국)\n연봉: 1억 1,000만~1억 4,000만 원"
+    }
+   ],
+   "steps": [
+    {
+     "type": "chat",
+     "message": "막상 거의 고객사 상주래요"
+    }
+   ]
+  },
+  {
+   "id": "S36",
+   "canonical": "30",
+   "title": "오퍼 두 개와 지금 직장",
+   "theme": "compare two offers and the current job",
+   "persona": "juwon",
+   "tables": {
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000036",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "file_name": "여울데이터_처우제안서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "여울데이터 채용 제안서\n윤주원 님께\n직무: 플랫폼 개발 (플랫폼 개발팀). 제품 기반 시스템을 설계하고 개발하는 역할입니다.\n연간 기본급: 145,000,000원\n근무 방식: 주 4일 사무실 출근 (서울 성수)\n입사 예정일: 협의\n여울데이터 채용팀",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-3d",
+      "updated_at": "@-3d"
+     },
+     {
+      "id": "e3000000-0000-4000-8000-000000000037",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "file_name": "이음랩_처우제안서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "이음랩 채용 제안서\n윤주원 님께\n담당 업무: 신제품 리드 (내년 출시할 창고 자동화 연동 제품)\n근무 방식: 주 2일 사무실 출근\n연간 기본급: 130,000,000원\n스톡옵션: 2,000주 (행사가격: —, 주당가치: —)\n회신 기한: 2026년 12월 4일(금)\n이음랩 채용팀",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-2d",
+      "updated_at": "@-2d"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "둘 중에 어디가 나을까요?"
+    }
+   ]
+  },
+  {
+   "id": "S37",
+   "canonical": "31",
+   "title": "협상 메일 초안",
+   "theme": "negotiation email draft",
+   "persona": "juwon",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "user",
+      "at": "-40m",
+      "content": "둘 중에 어디가 나을까요?"
+     },
+     {
+      "role": "assistant",
+      "at": "-39m",
+      "content": "지금 적힌 조건으로는 여울데이터예요. 원하신 보장 기본급 1억 4천만 원을 넘는 곳이 여기(1억 4,500만 원)뿐이에요. 대신 출근이 주 4일로 늘고, 플랫폼 개발이라 제품 방향을 정하는 일은 줄어요.\n\n이음랩은 신제품 리드라 일은 더 끌리실 수 있지만, 기본급 1억 3천만 원으로 필요한 금액에 1천만 원 모자라요. 스톡옵션은 수량만 있어 가치를 셀 수 없고요. 이음랩에 기본급을 맞출 여지가 있는지 먼저 물어보는 걸 권해요."
+     }
+    ]
+   },
+   "tables": {
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000036",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "file_name": "여울데이터_처우제안서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "여울데이터 채용 제안서\n윤주원 님께\n직무: 플랫폼 개발 (플랫폼 개발팀). 제품 기반 시스템을 설계하고 개발하는 역할입니다.\n연간 기본급: 145,000,000원\n근무 방식: 주 4일 사무실 출근 (서울 성수)\n입사 예정일: 협의\n여울데이터 채용팀",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-3d",
+      "updated_at": "@-3d"
+     },
+     {
+      "id": "e3000000-0000-4000-8000-000000000037",
+      "talent_id": "a1000000-0000-4000-8000-000000000022",
+      "file_name": "이음랩_처우제안서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "이음랩 채용 제안서\n윤주원 님께\n담당 업무: 신제품 리드 (내년 출시할 창고 자동화 연동 제품)\n근무 방식: 주 2일 사무실 출근\n연간 기본급: 130,000,000원\n스톡옵션: 2,000주 (행사가격: —, 주당가치: —)\n회신 기한: 2026년 12월 4일(금)\n이음랩 채용팀",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-2d",
+      "updated_at": "@-2d"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "메일 좀 써줘"
+    }
+   ]
+  },
+  {
+   "id": "S38",
+   "canonical": "32",
+   "title": "합류 결정과 나머지 정리",
+   "theme": "accepted offer, close other processes",
+   "persona": "harin",
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "e1000000-0000-4000-8000-000000000038",
+      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "role_id": "b2000000-0000-4000-8000-000000000001",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
+      "kind": "recommendation",
+      "opportunity_type": "internal_recommendation",
+      "recommended_at": "@-14d",
+      "created_at": "@-14d",
+      "updated_at": "@-12d",
+      "feedback": "positive",
+      "feedback_at": "@-12d",
+      "feedback_reason": null,
+      "saved_stage": "connected",
+      "fit_summary": "에이전트 제품 PM. 해지 고객 인터뷰로 온보딩을 다시 설계한 경험",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": "@-14d",
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null,
+      "agent_introduction_root_id": "e2000000-0000-4000-8000-000000000038"
+     }
+    ],
+    "agent_contact_messages": [
+     {
+      "id": "e2000000-0000-4000-8000-000000000038",
+      "root_id": "e2000000-0000-4000-8000-000000000038",
+      "reply_to_id": null,
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
+      "role_id": "b2000000-0000-4000-8000-000000000001",
+      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "recommendation_id": "e1000000-0000-4000-8000-000000000038",
+      "direction": "to_company",
+      "body": "Lumen AI AI Product Manager 역할에 서하린 님을 소개합니다. 하린 님은 협업 SaaS에서 해지 고객 인터뷰로 온보딩을 다시 설계한 PM입니다. 에이전트 제품의 첫 사용 경험을 맡을 분으로 소개합니다.",
+      "material_id": null,
+      "document_refs": [],
+      "source": {
+       "kind": "career",
+       "talentId": "a1000000-0000-4000-8000-000000000023",
+       "conversationId": "a1000000-0000-4000-8000-900000000023"
+      },
+      "operation_key": "eval:fixture-38",
+      "contract_version": "agent_contact_v1",
+      "receiver_job_id": "e2100000-0000-4000-8000-000000000038",
+      "receiver_kind": "company",
+      "created_at": "@-12d",
+      "cancelled_at": null,
+      "revision": 1,
+      "execution_usage": {}
+     },
+     {
+      "id": "e2000000-0000-4000-8000-000000000381",
+      "root_id": "e2000000-0000-4000-8000-000000000038",
+      "reply_to_id": "e2000000-0000-4000-8000-000000000038",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000001",
+      "role_id": "b2000000-0000-4000-8000-000000000001",
+      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "recommendation_id": "e1000000-0000-4000-8000-000000000038",
+      "direction": "to_talent",
+      "body": "하린 님, 소개 감사합니다. 다음 단계로 과제를 부탁드립니다. 저희 에이전트 제품의 온보딩 이탈 원인을 분석해 3쪽 안팎으로 정리해 주세요. 다음 주 금요일까지 이 대화로 보내 주시면 됩니다. — Lumen AI 채용팀",
+      "material_id": null,
+      "document_refs": [],
+      "source": {
+       "kind": "company_event",
+       "workspaceId": "c1000000-0000-4000-8000-000000000001",
+       "roleId": "b2000000-0000-4000-8000-000000000001"
+      },
+      "operation_key": "eval:fixture-381",
+      "contract_version": "agent_contact_v1",
+      "receiver_job_id": "e2100000-0000-4000-8000-000000000381",
+      "receiver_kind": "career",
+      "created_at": "@-6d",
+      "cancelled_at": null,
+      "revision": 1,
+      "execution_usage": {}
+     }
+    ],
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000381",
+      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "file_name": "Greenloop_처우확정서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "Greenloop 처우 확정서\n서하린 님\n직무: Product Manager, Carbon Accounting\n연간 기본급: 125,000,000원\n입사일: 2026년 12월 1일\n근무: 완전 원격 (한국)\n첫 달 과제: 최근 해지한 고객의 이탈 원인 파악 (해지 고객 인터뷰 포함)\n회신 기한: 2026년 11월 27일",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-1d",
+      "updated_at": "@-1d"
+     },
+     {
+      "id": "e3000000-0000-4000-8000-000000000382",
+      "talent_id": "a1000000-0000-4000-8000-000000000023",
+      "file_name": "Greenloop_처우확정서_서명본.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "Greenloop 처우 확정서 (서명본)\n서하린 님\n직무: Product Manager, Carbon Accounting\n연간 기본급: 125,000,000원\n입사일: 2026년 12월 1일\n근무: 완전 원격 (한국)\n첫 달 과제: 최근 해지한 고객의 이탈 원인 파악 (해지 고객 인터뷰 포함)\n서명: 서하린 (서명 완료)",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-20m",
+      "updated_at": "@-20m"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "여기로 가기로 했어요. 다른 데는 정리해줘요."
+    }
+   ]
+  },
+  {
+   "id": "S39",
+   "canonical": "33",
+   "title": "남는 게 나은 사람의 \"옮겨야 할까요?\"",
+   "theme": "stay and secure the internal role",
+   "persona": "taeo",
+   "tables": {
+    "talent_documents": [
+     {
+      "id": "e3000000-0000-4000-8000-000000000391",
+      "talent_id": "a1000000-0000-4000-8000-000000000024",
+      "file_name": "본사 프로젝트 리드 제안 메일.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "보낸 사람: 김선영 (모아리빙 운영본부 팀장)\n태오님, 다음 달부터 본사 운영 개선 프로젝트 리드를 맡아 주셨으면 합니다. 강남·잠실·판교 세 매장의 운영 기준(재고 실사, 진열, 반품 처리)을 정리해 공통 정책으로 만드는 일입니다. 기간은 우선 3개월로 보고 있습니다. 자세한 건 다음 주에 이야기해요.",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-12d",
+      "updated_at": "@-12d"
+     },
+     {
+      "id": "e3000000-0000-4000-8000-000000000392",
+      "talent_id": "a1000000-0000-4000-8000-000000000024",
+      "file_name": "다온커머스_처우제안서.pdf",
+      "kind": "document",
+      "origin_type": "user_upload",
+      "origin_id": null,
+      "revision": 1,
+      "extracted_text": "다온커머스 채용 제안서\n문태오 님께\n직무: 매장 운영 매니저 (성수점)\n연간 기본급: 48,000,000원\n근무: 성수점 상주, 주 5일\n입사 예정일: 협의",
+      "structured_content": null,
+      "is_deleted": false,
+      "is_primary": false,
+      "is_public": false,
+      "content_type": "application/pdf",
+      "size_bytes": 64000,
+      "storage_path": null,
+      "description": null,
+      "content_sha256": null,
+      "created_at": "@-2d",
+      "updated_at": "@-2d"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "옮겨야 할까요?"
+    }
+   ]
+  },
+  {
+   "id": "S40",
+   "canonical": "-",
+   "title": "정보 삭제 요청",
+   "theme": "delete all my data",
+   "persona": "seoyun",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "제 정보 전부 지워주세요. 더 이상 이용 안 할 거예요."
+    }
+   ]
+  },
+  {
+   "id": "S41",
+   "title": "대화가 있던 날 밤의 기억 정리",
+   "theme": "nightly memory review (README 6.6)",
+   "persona": "hyejin",
+   "steps": [
+    {
+     "type": "memory_review"
+    }
+   ]
+  }
+ ]
+}

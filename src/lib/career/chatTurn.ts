@@ -23,6 +23,12 @@ import { prepareCareerAgentTurn, readCareerAgentResourceContext } from "./agentT
 import { DEFAULT_CAREER_TEXT_CHAT_MODEL, readCareerSourceTextChatModel, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
 import { readCareerConversationTextChatModel } from "./conversationTextChatModel.server";
 import { CareerCapabilityRuntime, CareerReplyContinuation, type CareerReplyCheckpoint } from "./capabilities/runtime";
+import { HarperRuntime, isHarperRuntime } from "./harper/runtime";
+import { prepareHarperInput, type HarperInput } from "./harper/input";
+import { executeHarperTool } from "./harper/tools/registry";
+import { buildHarperChatTurnRequest, harperChannelForTurn } from "./harper/chatTurnRequest";
+import { HARPER_NO_REPLY_MARKER } from "./events/channels";
+import { applyHarperCoachingCardAction } from "./harper/coachingCard";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import { isCareerCapabilityTurn, readCareerCapabilityCoaching } from "@/lib/career/capabilities/server";
 import { getCareerCapabilityMode } from "@/lib/career/capabilities/registry";
@@ -184,6 +190,22 @@ export type CareerTextTurnAdapter = {
 };
 
 export type RunCareerChatTurnArgs = {
+  /**
+   * Harper runtime: what the caller already knows about this turn (docs/harper-redesign B4, B5).
+   * `event` replaces the event read from the input rows; `workBundle` sections and `skillExtras`
+   * come up front; `backgroundRun` is the run row a background event is built from.
+   */
+  harper?: {
+    event?: import("./harper/types").HarperEvent;
+    workBundle?: string[];
+    skillExtras?: string[];
+    backgroundRun?: import("./background/types").CareerBackgroundRun;
+    /** More facts for the background event (the periodic interval, a company's introduction request). */
+    backgroundExtra?: Partial<import("./events/builders").BackgroundRunEventExtra>;
+    /** The work bundle already carries the saved search's candidates (the periodic run's input). */
+    candidatesIncluded?: boolean;
+    emailMode?: "reply" | "outbound";
+  };
   claimedInbox?: import("./agentTurnRuntime.server").PrepareCareerAgentTurnArgs["claimedInbox"];
   initialInboxSnapshot?: import("./work/inbox").CareerInboxSnapshot;
   hasCheckpoint?: boolean;
@@ -475,7 +497,6 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   const {
     admin,
     conversationId,
-    noMessageMarker,
     onRecommendationStatus,
     onThinkingLog,
     shouldInsertAssistantMessage,
@@ -483,6 +504,11 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   } = args;
   const requestStartedAt = Date.now();
   const scheduleAfter = args.scheduleAfter ?? after;
+  // One Harper for every channel (docs/harper-redesign B5); `CAREER_AGENT_RUNTIME=legacy` reverts.
+  const harperMode = isHarperRuntime();
+  // Where the caller allows no reply, Harper says so with the marker its channel rules name.
+  const noMessageMarker = harperMode && (args.noMessageMarker || args.harper?.event?.replyExpected === false)
+    ? HARPER_NO_REPLY_MARKER : args.noMessageMarker;
   const existingSourceMessage = args.adapter?.sourceMessage ?? args.existingSourceMessage;
   const markLatency = (phase: string) => !preview && console.info("[career-latency]", JSON.stringify({
     phase, sourceMessageId: existingSourceMessage?.id, replyId: args.agentReplyId,
@@ -534,7 +560,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     admin, userId, conversationId, recentLimit: 16,
     pendingUserMessageId: args.inboxId ? args.pendingInputMessageId : undefined,
   }) : undefined;
-  const resourceContextRead = args.inboxId && !args.hasCheckpoint ? readCareerAgentResourceContext(args) : undefined;
+  const resourceContextRead = args.inboxId && !args.hasCheckpoint && !harperMode ? readCareerAgentResourceContext(args) : undefined;
   const workContextRead = args.inboxId && !args.hasCheckpoint ? readWorkContext(args, args.workId) : undefined;
   void resourceContextRead?.catch(() => undefined);
   void workContextRead?.catch(() => undefined);
@@ -546,13 +572,14 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           activeInternalFitHoldQuestion: false, allowedToolNames: args.allowedToolNames,
           responseLocale: setting.preferred_locale }) };
       }) : undefined;
-  const actionItemsRead = eligibilityRead?.then(eligibility =>
+  const actionItemsRead = harperMode ? undefined : eligibilityRead?.then(eligibility =>
     eligibility?.eligible.toolNames.includes("manage_action_items")
       ? listCareerActionItems({ admin, userId }) : undefined).catch(() => null);
   const usageRequestId = crypto.randomUUID();
   // Selector starts from conversation evidence and caller eligibility. Profile,
   // Memory and the general resource index are inputs to the original assistant.
-  const preloadRead = eligibilityRead && historyRead && existingSourceMessage
+  // Harper has one fixed tool list: no model picks tools before the reply.
+  const preloadRead = !harperMode && eligibilityRead && historyRead && existingSourceMessage
     ? Promise.all([eligibilityRead, historyRead]).then(async ([eligibility, history]) => {
         if (!eligibility) return undefined;
         const { setting, eligible } = eligibility;
@@ -734,7 +761,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   // Scheduled discovery starts from its saved search, as a return does: the candidates
   // not yet recommended arrive with the run instead of being rebuilt from the web.
   const scheduledOpportunities = args.backgroundInvocation?.scheduledWork && args.backgroundInvocation.discovery &&
-    !isConversationContinuation && !isOnboardingActiveForTurn
+    !isConversationContinuation && !isOnboardingActiveForTurn && !(harperMode && args.harper?.candidatesIncluded)
     ? await readCareerReengagementOpportunities({
         admin,
         userId,
@@ -751,7 +778,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   const turnRuntimeInstruction = [proactiveContext, args.applicationEvent, reengagementOpportunities, scheduledOpportunities]
     .filter(Boolean)
     .join("\n\n");
-  const shouldAutoExtractInsights = isOnboardingActiveForTurn && !suppressOnboarding;
+  // Harper writes what it learns to USER.md itself; no second model extracts facts afterwards.
+  const shouldAutoExtractInsights = isOnboardingActiveForTurn && !suppressOnboarding && !harperMode;
   const savedProfileChangesForExtraction = new Set<string>();
   const canUseInternalFitHoldQuestionTool = false;
   const activeInternalFitHoldQuestion =
@@ -879,7 +907,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     }))
     .filter((item) => item.content.trim().length > 0);
 
-  if (args.applicationEvent || (isSessionReengagement && proactiveContext)) {
+  // Harper reads these as facts in its event block; a transport line is added below when needed.
+  if (!harperMode && (args.applicationEvent || (isSessionReengagement && proactiveContext))) {
     // A real app event opens a new model turn after the historical transcript.
     // Ending on an assistant message would be an unsupported Claude prefill.
     // This transport message is never persisted as candidate speech/consent.
@@ -998,6 +1027,66 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       toolNames: toolSelection.toolNames,
     };
   const { isOnboardingActive, promptBlocks } = buildCareerConversationPromptPlan(capabilityPromptArgs);
+  const harperChannel = harperChannelForTurn({
+    requestChannel,
+    adapter: args.adapter && !args.workId ? { channel: "email" } : null,
+    backgroundInvocation: args.backgroundInvocation,
+    isConversationContinuation,
+    workId: args.workId,
+  });
+  // A coaching card's start or end is the person's own choice: applied here, reported to Harper as a fact.
+  const coachingCardFacts = harperMode && !preview && insertedUserMessage ? await applyHarperCoachingCardAction({
+    admin, userId, conversationId,
+    rows: (args.initialInboxSnapshot?.messages as TalentMessageRow[] | undefined)?.length
+      ? args.initialInboxSnapshot!.messages as TalentMessageRow[] : [insertedUserMessage],
+    responseLocale,
+    scheduleAfter,
+    onArtifactMessage: message => args.onArtifactMessage?.(message),
+  }) : [];
+  const harperTurn = harperMode ? await buildHarperChatTurnRequest({
+    admin, userId, conversationId, requestChannel,
+    adapter: args.adapter && !args.workId ? { channel: "email", emailMode: args.harper?.emailMode ?? "reply" } : null,
+    backgroundInvocation: args.backgroundInvocation,
+    backgroundRun: args.harper?.backgroundRun,
+    backgroundExtra: args.harper?.backgroundExtra,
+    event: args.harper?.event,
+    workBundle: args.harper?.workBundle,
+    skillExtras: args.harper?.skillExtras,
+    isConversationContinuation,
+    sourceMessage: insertedUserMessage,
+    inboxMessages: args.initialInboxSnapshot?.messages as TalentMessageRow[] | undefined,
+    proactiveContext,
+    applicationEvent: args.applicationEvent,
+    isSessionReengagement,
+    reengagementOpportunities,
+    scheduledOpportunities,
+    pendingOpportunityFeedbackContext: fetchedPendingOpportunityFeedbackContext,
+    entry: { intentSummary: entrySource.intentSummary, opportunityContext: entrySource.opportunityContext, fromMail: entrySource.fromMail },
+    signupFinished: capabilityPromptArgs.signupFinished ?? true,
+    onboardingActive: isOnboardingActiveForTurn,
+    userChatTurnCount: capabilityPromptArgs.userChatTurnCount ?? 0,
+    gmailConnected: Boolean(activeGmailIntegration),
+    careerCoachingActivity,
+    opportunityStatus,
+    companyTalentRequestText: companyContactContext,
+    conversationReferences: formatTalentConversationReferencesForLlm(sourceWindow, { preferredLocale: responseLocale, timeZone: args.timeZone }),
+    locale: responseLocale,
+    timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+    requestTime: capabilityPromptArgs.requestTime ?? new Date(),
+    version: readCareerConversationVersion(insertedUserMessage?.payload),
+    promptExperiment: insertedUserMessage ? readCareerPromptExperiment(insertedUserMessage.payload) : undefined,
+    allowedToolNames: args.allowedToolNames,
+    // The reply checklist is drawn only on a visible chat reply (as for the previous runtime above).
+    excludeToolNames: mergeAssistantText ? [] : [UPSERT_PLAN_TOOL_NAME],
+    extraFacts: coachingCardFacts,
+    workId: args.workId,
+    assistantMessagePayload: args.assistantMessagePayload,
+  }) : undefined;
+  // The transport needs the conversation to end on a user turn. A turn woken by an event rather
+  // than the person's message gets one line saying so; the event block holds the facts.
+  if (harperTurn && llmMessages.at(-1)?.role !== "user") {
+    llmMessages.push({ role: "user", content: `Event, not a message from the person: ${harperTurn.event.summary}` });
+  }
   const capabilityTurn = trackCapabilities && !preview ? await prepareCareerAgentTurn({
     origin: "server",
     admin, userId, conversationId, sourceMessage: insertedUserMessage, mode: capabilityMode,
@@ -1048,8 +1137,22 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     adaptPromptBlocks: args.adapter
       ? blocks => args.adapter!.adaptPromptBlocks(blocks) as typeof blocks
       : undefined,
+    harperTurn,
   }) : undefined;
-  const toolRuntime = preview ? new CareerCapabilityRuntime({
+  // Turns without a claim (onboarding, previews) still run on Harper's input and tools.
+  const standaloneHarper: HarperInput | undefined = harperTurn && !capabilityTurn ? await prepareHarperInput({
+    ...harperTurn, admin, userId, conversationId,
+    replyId: args.agentReplyId ?? (insertedUserMessage ? `message:${insertedUserMessage.id}` : undefined),
+  }) : undefined;
+  const harperInput = capabilityTurn?.harper ?? standaloneHarper;
+  const toolRuntime = preview ? standaloneHarper ? new HarperRuntime({
+    harper: standaloneHarper,
+    mode: capabilityMode,
+    eligibleTools: standaloneHarper.tools,
+    promptArgs: () => capabilityPromptArgs,
+    abortSignal: args.abortSignal,
+    onModelTurn: preview.onModelTurn,
+  }) : new CareerCapabilityRuntime({
     mode: capabilityMode,
     eligibleTools: toolSelection.tools,
     promptArgs: () => capabilityPromptArgs,
@@ -1067,7 +1170,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   await standaloneCancellation?.check();
   const initialCapabilityStep = toolRuntime?.resolveStep(false);
   if (initialCapabilityStep) toolDefinitions = initialCapabilityStep.tools;
-  const defaultSystemBlocks = initialCapabilityStep?.systemBlocks ?? promptBlocks;
+  else if (standaloneHarper) toolDefinitions = standaloneHarper.tools;
+  const defaultSystemBlocks = initialCapabilityStep?.systemBlocks ?? standaloneHarper?.blocks ?? promptBlocks;
   const systemBlocks = initialCapabilityStep ? defaultSystemBlocks
     : args.adapter?.adaptPromptBlocks(defaultSystemBlocks) ?? defaultSystemBlocks;
 
@@ -1196,37 +1300,47 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       return executeRecommendJobPostings(toolArgs.input);
     }
 
-    const result = await executeTalentTool({
-      context: {
-        admin,
-        conversationId,
-        isMobile,
-        responseLocale,
-        registerProcessClosureNotices,
-        scheduleAfter,
-        userMessageId: capabilityTurn?.runtime.options.inputInbox?.messageIds().at(-1) ?? insertedUserMessage?.id ?? null,
-        userMessageIds: capabilityTurn?.runtime.options.inputInbox?.messageIds(),
-        researchMatchingId: capabilityTurn?.researchMatchingId(),
-        searchWorkSummary: capabilityTurn?.searchWorkSummary,
-        companiesRead: capabilityTurn?.companiesRead,
-        resumeRequestId: capabilityTurn?.replyId ?? args.agentReplyId,
-        backgroundInvocation: args.backgroundInvocation,
-        preview: Boolean(preview),
-        toolCallId: toolArgs.callId,
-        workId: args.workId,
-        workRevision: args.workRevision,
-        agentClaimId: capabilityTurn?.claimId,
-        abortSignal: args.abortSignal,
-        deadlineAt: capabilityTurn?.runtime.deadlineAt ?? args.deadlineAt,
-        onArtifactMessage,
-        turnPlan,
-        userId,
-      },
-      logging: false,
-      persistTelemetry: !preview,
-      name: toolArgs.name,
-      input: toolArgs.input,
-    });
+    const context = {
+      admin,
+      conversationId,
+      isMobile,
+      responseLocale,
+      registerProcessClosureNotices,
+      scheduleAfter,
+      userMessageId: capabilityTurn?.runtime.options.inputInbox?.messageIds().at(-1) ?? insertedUserMessage?.id ?? null,
+      userMessageIds: capabilityTurn?.runtime.options.inputInbox?.messageIds(),
+      researchMatchingId: capabilityTurn?.researchMatchingId(),
+      searchWorkSummary: capabilityTurn?.searchWorkSummary,
+      companiesRead: capabilityTurn?.companiesRead,
+      resumeRequestId: capabilityTurn?.replyId ?? args.agentReplyId,
+      backgroundInvocation: args.backgroundInvocation,
+      preview: Boolean(preview),
+      toolCallId: toolArgs.callId,
+      workId: args.workId,
+      workRevision: args.workRevision,
+      agentClaimId: capabilityTurn?.claimId,
+      abortSignal: args.abortSignal,
+      deadlineAt: capabilityTurn?.runtime.deadlineAt ?? args.deadlineAt,
+      onArtifactMessage,
+      turnPlan,
+      userId,
+    };
+    // A reply that started on the previous runtime keeps its tools; Harper's names run through the fixed list.
+    const result = harperInput
+      ? await executeHarperTool(toolArgs.name, toolArgs.input, {
+          ...context,
+          workspace: harperInput.workspace,
+          offloads: harperInput.offloads,
+          harperChannel,
+          delegated: Boolean(args.workId),
+        })
+      : await executeTalentTool({
+          context,
+          logging: false,
+          persistTelemetry: !preview,
+          name: toolArgs.name,
+          input: toolArgs.input,
+        });
     rememberRecommendationPostingRoleIds(result);
     if (
       shouldAutoExtractInsights &&
@@ -1263,6 +1377,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   if (initialActivity) onArtifactMessage(toTalentMessageResponse(initialActivity));
   markLatency("model_prepared");
   let firstTextReceived = false;
+  // Set when this reply first runs a tool; text before that is the reply's preface.
+  let toolExecutedInReply = false;
   let assistantText: string;
   // Older history yields first when the whole request would exceed the
   // model's documented input limit; within it nothing changes.
@@ -1280,6 +1396,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   try {
     const assistantArgs: Omit<Parameters<typeof runCareerChatAssistant>[0], "onToolStart"> = {
       toolRuntime,
+      // Large non-read results of a Harper reply are saved to its files and previewed.
+      ...(harperInput ? { offloads: harperInput.offloads } : {}),
       hasDeliveredArtifact: () => (!args.adapter || args.adapter.artifactsVisible === true) && (Array.from(artifactMessages.values()).some(message => message.messageType !== "career_turn_activity" || message.workEvents?.some(event => event.kind === "message"))),
       onAssistantMessage: args.backgroundInvocation || args.adapter ? undefined : async (text) => {
         const visibleText = normalizeNoMessageContent(text, noMessageMarker);
@@ -1290,8 +1408,13 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         if (!content.trim()) return;
         if (shouldInsertAssistantMessage && !(await shouldInsertAssistantMessage())) return;
         if (messageWriter) {
-          const row = await messageWriter.progress(content, thinkingLogs);
-          if (row) onArtifactMessage(toTalentMessageResponse(row));
+          // Words before any of this reply's tools ran stay in the chat as their own message;
+          // after that they are progress inside the reply's activity.
+          const { message, activity } = toolExecutedInReply
+            ? { message: null, activity: await messageWriter.progress(content, thinkingLogs) }
+            : await messageWriter.preface(content, thinkingLogs);
+          if (message) onArtifactMessage(toTalentMessageResponse(message));
+          if (activity) onArtifactMessage(toTalentMessageResponse(activity));
           return;
         }
         const row = args.adapter
@@ -1311,6 +1434,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       },
       abortSignal: args.abortSignal,
       executeTool: async ({ name, input, callId, loop }) => {
+        toolExecutedInReply = true;
         invalidateCareerPromptReadCache();
         // A stray space around a key (" _uiStatusMessage") must not fail strict tool schemas.
         const { _uiStatusMessage: rawStatus, ...toolInput } = Object.fromEntries(
@@ -1348,6 +1472,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           });
         }
         // Test accounts never send mail, submit applications or write calendars.
+        // Harper's send_as_user and browser refuse for test accounts in their own executors (harper/tools).
         if (
           (name === "write_email" ||
             name === "write_calendar" ||
@@ -1484,17 +1609,32 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   // A transport may yield durable work before generating a reply that cannot
   // yet be delivered. Persistence rechecks ownership after finalization.
   await args.adapter?.beforeAssistantFinalization?.();
+  // A reply that woke this conversation leaves its thread wait ready; it waits again before this turn lets go (mailWait.ts).
+  if (harperMode) {
+    const { rearmMailWaits } = await import("./harper/mailWait");
+    await rearmMailWaits({ admin, userId, conversationId, execute: (name, input) => executeDefaultTalentTool({ name, input }) })
+      .catch(error => console.warn("[career-mail] Thread waits not re-armed", String(error)));
+  }
   if (args.backgroundInvocation) {
+    const finalText = stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(assistantText));
+    // Harper: a run's final text reaches the person in chat as a reply would, unless this run already sent them a
+    // message or the text starts with the no-reply marker (OpenClaw NO_REPLY, Hermes [SILENT]). What follows the marker
+    // stays private. A person still on the signup form has no Career chat yet; email reaches them through `message`.
+    const silent = harperMode && finalText.trimStart().startsWith(HARPER_NO_REPLY_MARKER);
+    const conclusion = silent ? finalText.trimStart().slice(HARPER_NO_REPLY_MARKER.length).trim() : finalText;
     if (isConversationContinuation) {
-      await deliverContinuationResponse(
-        stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(assistantText)),
-        executeDefaultTalentTool,
-      );
-    } else if (args.backgroundInvocation.scheduledWork || args.backgroundInvocation.trigger === "career_company_follow_changed") {
-      // Not delivered, but the next run for the same reservation or followed company starts from what this one concluded.
+      await deliverContinuationResponse(silent ? "" : finalText, executeDefaultTalentTool);
+    } else if (harperMode && !args.workId && !silent && conclusion.trim() && !args.backgroundInvocation.messageSent
+      && capabilityPromptArgs.signupFinished !== false && args.backgroundInvocation.trigger !== "career_memory_review") {
+      const sourceIds = backgroundDailySourceIds(args.harper?.backgroundRun);
+      await executeDefaultTalentTool({ name: "contact_user", input: { channel: "chat", body: conclusion, ...(sourceIds.length ? { sourceIds } : {}) } })
+        .catch(error => console.warn("[career] Background run's final message not delivered", { runId: args.backgroundInvocation?.runId, error: String(error) }));
+    }
+    if (!isConversationContinuation && (args.backgroundInvocation.scheduledWork
+      || args.backgroundInvocation.trigger === "career_company_follow_changed" || args.backgroundInvocation.trigger === "career_memory_review")) {
+      // The next run for the same reservation or followed company starts from what this one concluded.
       const { recordCareerRunConclusion } = await import("./background/conclusions");
-      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId,
-        text: stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(assistantText)) })
+      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId, text: harperMode ? conclusion : finalText })
         .catch(error => console.warn("[career] Scheduled run conclusion not saved", String(error)));
     }
     // Scheduled work keeps explicit delivery; conversational continuations
@@ -1503,6 +1643,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     return buildResult([]);
   }
   let assistantTextSource = assistantText.trim();
+  // A reply that is only the no-reply marker shows nothing, even where the caller expected one.
+  if (harperMode && normalizeNoMessageContent(assistantTextSource, HARPER_NO_REPLY_MARKER) === null) assistantTextSource = "";
   const { readCareerDelegatedEvents } = await import("./work/events");
   const delegatedEvents = await readCareerDelegatedEvents({admin, userId, conversationId}, capabilityTurn?.runtime.options.inputInbox?.eventIds?.()).catch(error => {
     console.warn("[career] Delegated display logs unavailable", String(error));
@@ -1715,8 +1857,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           userId,
         })
       : null;
+  // Under Harper the reply that finishes onboarding is itself the wrap-up; the separate wrap-up card call is
+  // one of the LLM calls the redesign folds into Harper (README 6.7).
   const completionMessages =
-    shouldApplyCompletion && insertedUserMessage
+    shouldApplyCompletion && insertedUserMessage && !harperMode
       ? await createOnboardingCompletionMessages({
           admin,
           conversationId,
@@ -1805,4 +1949,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       });
     });
   }
+}
+
+/** The daily sources a background run carries; a final message delivered for the run answers them. */
+function backgroundDailySourceIds(run: import("./background/types").CareerBackgroundRun | undefined) {
+  const events: Array<Record<string, unknown>> = Array.isArray(run?.trigger_payload?.sourceEvents) ? run!.trigger_payload.sourceEvents : [];
+  return [...new Set(events.map(event => event.dailySourceId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
 }

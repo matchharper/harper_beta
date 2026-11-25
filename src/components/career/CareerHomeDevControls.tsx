@@ -225,6 +225,8 @@ export default function CareerHomeDevControls({
     onRunOpportunityDiscoveryTest,
     onRunSessionReengagementTest,
     sessionReengagementTestPending,
+    onRunMoreOpportunitiesTest,
+    moreOpportunitiesTestPending,
   } = useCareerSidebarContext();
   const [devSqlRequest, setDevSqlRequest] = React.useState("");
   const [devSqlDraft, setDevSqlDraft] =
@@ -804,6 +806,31 @@ export default function CareerHomeDevControls({
               ? "초기화 중..."
               : "Harper Founding Engineer 초기화 · 새 기회"}
           </MuteButton>
+          {process.env.NODE_ENV === "development" && onRunMoreOpportunitiesTest ? (
+            <MuteButton
+              title="테스트 계정만: 외부 추천·탐색 기록과 이 대화를 지우고 '기회 더 찾아줘'를 보냅니다. 프로필·원하는 조건·기억·Harper 연결 추천은 그대로 둡니다."
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "외부 추천·탐색 기록과 이 대화의 메시지를 모두 지우고 '기회 더 찾아줘'를 보낼까요? 되돌릴 수 없어요."
+                  )
+                ) {
+                  onOpenChat();
+                  void onRunMoreOpportunitiesTest();
+                }
+              }}
+              disabled={!conversationId || moreOpportunitiesTestPending}
+            >
+              {moreOpportunitiesTestPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {moreOpportunitiesTestPending
+                ? "추천 기록 지우는 중..."
+                : "추천 기록 지우고 '기회 더 찾아줘'"}
+            </MuteButton>
+          ) : null}
         </div>
         {harperResetStatus ? (
           <Text as="div" type="caption" role="status">

@@ -369,33 +369,40 @@ test("source cancellation requeues only surviving facts and transfers receipt ow
   }
 });
 
-for (const caller of ['server', 'rpc'] as const) test(`settings resume a policy-paused external cadence while preserving an explicit ${caller} pause`, async () => {
+for (const caller of ['server', 'rpc'] as const) test(`stopped contact pauses Harper's periodic run and resuming restores it, while an explicit ${caller} pause survives`, async () => {
   const db=await fixture();
   try {
     const {writeCareerSchedule}=await import('./server');
+    const current=()=>queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
     await db.exec(`update talent_setting set is_onboarding_done=true where user_id='${other}';`);
-    let s=await queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
+    let s=await current();
     assert.equal(s.status,'paused');
     assert.equal(s.target_refs.externalPolicyPaused,true);
     await db.exec(`update talent_setting set status='active' where user_id='${other}'`);
-    s=await queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
+    s=await current();
     assert.equal(s.status,'active');
-    await db.exec(`update talent_setting set get_external_recommendation=false where user_id='${other}'`);
-    s=await queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
+    assert.equal(s.target_refs.externalPolicyPaused,undefined);
+    // Recommendation settings are facts in the run's input, not reasons to pause it.
+    await db.exec(`update talent_setting set get_external_recommendation=false,get_internal_recommendation=false where user_id='${other}'`);
+    assert.equal((await current()).status,'active');
+    await db.exec(`update talent_setting set status='stopped' where user_id='${other}'`);
+    s=await current();
+    assert.equal(s.status,'paused');
+    assert.equal(s.target_refs.externalPolicyPaused,true);
     const input={action:'pause',schedule_id:s.id,expected_revision:s.revision};
     if(caller==='server') await writeCareerSchedule({admin:localAdmin(db),userId:other,requestId:'explicit-pause',input});
     else {
-      // The currently deployed caller does not clear externalPolicyPaused.
+      // The deployed caller does not clear the settings marker itself.
       const args={p_user_id:other,p_conversation_id:null,p_request_id:'explicit-pause',p_input:input};
       const first=await localAdmin(db).rpc('write_career_schedule',args);
       assert.equal(first.error,null);
       assert.notEqual(first.data.target_refs.externalPolicyPaused,true);
-      assert.equal(first.data.target_refs.externalRecommendations,true);
+      assert.equal(first.data.target_refs.periodicMandate,true);
       const retry=await localAdmin(db).rpc('write_career_schedule',args);
       assert.deepEqual(retry,first);
     }
-    await db.exec(`update talent_setting set get_external_recommendation=true where user_id='${other}'`);
-    assert.equal((await queryOne(db,`select status from talent_agent_schedules where talent_id='${other}'`)).status,'paused');
+    await db.exec(`update talent_setting set status='active' where user_id='${other}'`);
+    assert.equal((await current()).status,'paused');
   } finally {await db.close();}
 });
 
@@ -433,7 +440,7 @@ test("the old collector cannot revive stopped discovery and shares candidate exe
     s=await queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
     const id=(await enqueue()).rows[0].id;
     assert.ok(id);
-    assert.equal((await queryOne(db,`select trigger_payload->>'contactScope' scope from opportunity_discovery_run where id='${id}'`)).scope,'external_recommendations');
+    assert.equal((await queryOne(db,`select trigger_payload->>'contactScope' scope from opportunity_discovery_run where id='${id}'`)).scope,'career_periodic');
     const second=await schedule(db,new Date(Date.now()-3600000).toISOString(),false,other);
     const another=await db.query<any>('select enqueue_career_schedule_occurrence($1,$2,$3,null) id',[second.id,second.revision,second.next_run_at]);
     assert.equal(another.rows[0].id,null);
@@ -523,7 +530,7 @@ test("a user-message reference alone does not turn automatic discovery into dele
    const s=await queryOne(db,`select * from talent_agent_schedules where talent_id='${other}'`);
    assert.equal(s.schedule_key,'career_check_in');
    assert.equal(s.status,'paused');
-   assert.match(s.instruction,/external opportunities/);
+   assert.match(s.instruction,/^Harper's default periodic run/);
    assert.equal(s.target_refs.internalRecommendations,undefined);
  } finally {await db.close();}
 });

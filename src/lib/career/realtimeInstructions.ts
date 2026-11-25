@@ -48,12 +48,15 @@ import {
   buildLiveBackendInstructions,
   buildLiveOnboardingContext,
 } from "./liveOnboarding";
+import { isHarperRuntime } from "./harper/runtime";
+import { prepareHarperInput } from "./harper/input";
+import { harperCallToolNames } from "./harper/voice";
+import { buildVoiceTurnEvent } from "./events/builders";
+import { CAREER_CONVERSATION_STARTER_IDS, type CareerConversationStarterId } from "./prompts/conversationStarters";
+import { countUserChatTurns } from "@/lib/talentOnboarding/messageStore";
+import type { CareerPromptPlan } from "./prompts/types";
 
-/**
- * Build realtime instructions from the shared Harper system prompt plus
- * voice-only guidance and dynamic context.
- */
-export async function buildCareerRealtimeSessionInstructions(args: {
+type RealtimeSessionArgs = {
   careerCoachingActivityMessageId?: number | null;
   careerCoachingActivityRevision?: number | null;
   conversationId: string;
@@ -64,7 +67,118 @@ export async function buildCareerRealtimeSessionInstructions(args: {
   timeZone?: string | null;
   toolNames: string[];
   userId: string;
-}) {
+};
+
+/**
+ * Harper runtime: the call's backend gets the same input as every other channel, with the voice
+ * channel rules and a voice event (docs/harper-redesign B5). A mock interview sees only the profile,
+ * as before; the person's files and chat history stay out of it.
+ */
+async function buildHarperRealtimeSessionInstructions(args: RealtimeSessionArgs) {
+  const admin = getTalentSupabaseAdmin();
+  const timeZone = args.timeZone ?? "Asia/Seoul";
+  const [talentSetting, mockInterviewContext] = await Promise.all([
+    fetchTalentSetting({ admin, userId: args.userId }),
+    args.mockInterviewOpportunityId
+      ? fetchMockInterviewContext({ admin, userId: args.userId, opportunityId: args.mockInterviewOpportunityId })
+      : Promise.resolve(null),
+  ]);
+  const locale = talentSetting?.preferred_locale ?? args.preferredLocale ?? null;
+  const internalCallRequest = !mockInterviewContext && args.internalCallRequestId?.trim()
+    ? await fetchInternalOpportunityCallRequestById({ admin, callId: args.internalCallRequestId.trim(), userId: args.userId })
+    : null;
+  const openInternalCallRequest = internalCallRequest && isOpenInternalOpportunityCallRequestStatus(internalCallRequest.status)
+    ? internalCallRequest : null;
+  const careerCoachingActivity = !mockInterviewContext && args.careerCoachingActivityMessageId
+    ? await fetchCurrentCareerCoachingActivity({
+        activityMessageId: args.careerCoachingActivityMessageId, admin,
+        conversationId: args.conversationId, userId: args.userId,
+      })
+    : null;
+  if (
+    !mockInterviewContext && args.careerCoachingActivityMessageId &&
+    (!careerCoachingActivity ||
+      careerCoachingActivity.revision !== args.careerCoachingActivityRevision ||
+      careerCoachingActivity.status !== "active" ||
+      careerCoachingActivity.channel !== "call")
+  ) {
+    throw new Error("Career coaching call activity is stale or unavailable");
+  }
+  const starterId = args.conversationStarterId?.trim();
+  const conversationStarterId = starterId && (CAREER_CONVERSATION_STARTER_IDS as readonly string[]).includes(starterId)
+    ? starterId as CareerConversationStarterId : null;
+  const onboardingActive = !mockInterviewContext && shouldUseCareerRealtimeOnboarding({
+    hasConversationStarter: Boolean(conversationStarterId || careerCoachingActivity),
+    hasMockInterview: false,
+    hasInternalOpportunityCall: Boolean(openInternalCallRequest),
+    isOnboardingDone: Boolean(talentSetting?.is_onboarding_done),
+  });
+  const [profile, visibleMessages, userChatTurnCount] = await Promise.all([
+    fetchTalentUserProfile({ admin, userId: args.userId }),
+    mockInterviewContext ? Promise.resolve([]) : fetchRecentMessagesWithSummary({ admin, conversationId: args.conversationId, userId: args.userId }),
+    countUserChatTurns({ admin, conversationId: args.conversationId, messageTypes: ["chat", "call_transcript", "mail"] }),
+  ]);
+  const structuredProfile = mockInterviewContext
+    ? await fetchTalentStructuredProfile({ admin, userId: args.userId, talentUser: profile })
+    : null;
+  const recentConversationSection = mockInterviewContext ? "" : buildCareerRealtimeRecentConversationSection(
+    visibleMessages.map((message) => ({
+      role: message.role,
+      content: formatTalentMessageContentForLlmPrompt(message, { preferredLocale: locale, timeZone }),
+      createdAt: message.created_at,
+    })),
+    locale,
+    timeZone,
+  );
+  const event = buildVoiceTurnEvent({
+    timeZone,
+    phase: "opening",
+    conversationStarterId,
+    coachingActivity: careerCoachingActivity,
+    mockInterview: mockInterviewContext ? { ...mockInterviewContext, opportunityId: args.mockInterviewOpportunityId ?? null } : null,
+    internalCall: openInternalCallRequest,
+    onboardingActive,
+    preferredLocale: locale,
+  });
+  const toolNames = harperCallToolNames(args.toolNames.map(name => ({ name })), { internalCall: Boolean(openInternalCallRequest) });
+  const harper = await prepareHarperInput({
+    admin, userId: args.userId, conversationId: args.conversationId,
+    channel: "voice", runKind: "chat", event, locale, timeZone, requestTime: new Date(),
+    onboardingActive, userChatTurnCount, signupFinished: Boolean(talentSetting?.is_onboarding_done),
+    voiceMode: mockInterviewContext ? "mock" : onboardingActive || careerCoachingActivity ? "focused" : "default",
+    workBundle: [recentConversationSection].filter(Boolean),
+    ...(mockInterviewContext && structuredProfile ? { workspaceText: buildMockInterviewCandidateContext(structuredProfile) } : {}),
+  });
+  const plan: CareerPromptPlan = {
+    enabledToolNames: toolNames,
+    isOnboardingActive: onboardingActive,
+    promptBlocks: harper.blocks,
+    toolPolicy: "",
+  };
+  return {
+    ...plan,
+    instructions: renderCareerPromptBlocks(plan.promptBlocks),
+    liveInstructions: buildLiveBackendInstructions(plan),
+    internalCallContext: openInternalCallRequest
+      ? {
+          callId: openInternalCallRequest.id,
+          revision: openInternalCallRequest.updatedAt,
+          text: buildInternalOpportunityRealtimeInstruction({
+            ...openInternalCallRequest,
+            preferredLocale: locale,
+          }),
+        }
+      : null,
+    liveOnboardingContext: onboardingActive ? buildLiveOnboardingContext({}) : null,
+  };
+}
+
+/**
+ * Build realtime instructions from the shared Harper system prompt plus
+ * voice-only guidance and dynamic context.
+ */
+export async function buildCareerRealtimeSessionInstructions(args: RealtimeSessionArgs) {
+  if (isHarperRuntime()) return buildHarperRealtimeSessionInstructions(args);
   const admin = getTalentSupabaseAdmin();
   const mockInterviewContext = args.mockInterviewOpportunityId
     ? await fetchMockInterviewContext({

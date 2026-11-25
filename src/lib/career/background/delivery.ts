@@ -17,6 +17,7 @@ import { resumeCareerAgentAfterWork } from "../agentContinuation";
 import { send } from "@vercel/queue";
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
 import { unlinkUnavailableCareerRoles } from "./emailRoleLinks";
+import { isCareerPeriodicRun } from "./scheduledModel";
 
 export const CAREER_DELIVERY_SOURCE_IDS = {
   type: "array", items: { type: "string" },
@@ -214,12 +215,18 @@ export async function deliverCareerEmailReceipt(
         .maybeSingle(),
     ]);
     if (talentError || settingError) throw talentError ?? settingError;
-    const external =
-      runRead.data.trigger_payload?.contactScope === "external_recommendations";
-    const checkIn = runRead.data.trigger_payload?.contactScope === "career_check_in";
+    const scope = runRead.data.trigger_payload?.contactScope;
+    // Harper's periodic run stops only for stopped contact; recommendation settings are
+    // facts it already weighed. Runs created before migration 20261125100000 carry
+    // external_recommendations, and a requeued one career_check_in.
+    const periodic = scope === "career_periodic" ||
+      ((scope === "external_recommendations" || scope === "career_check_in") && isCareerPeriodicRun(runRead.data));
+    const external = scope === "external_recommendations" && !periodic;
+    const checkIn = scope === "career_check_in" && !periodic;
     const internalAllowed = setting?.get_internal_recommendation !== false && setting?.profile_visibility !== "dont_share";
     const externalAllowed = setting?.get_external_recommendation !== false && setting?.status !== "stopped";
     if (
+      (periodic && setting?.status === "stopped") ||
       (checkIn && !internalAllowed && !externalAllowed) ||
       !talent ||
       talent.deleted_at ||
