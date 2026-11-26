@@ -91,8 +91,10 @@ slack_user_id
 
 Slack thread 동기화로 가져온 사용자 메시지는 `company_user_id = null`일 수 있다.
 실제 Slack 작성자는 `slack_user_id`에 저장하고, `users.info`로 해석한 표시 이름은 해당
-message의 `metadata.slackUserName`에 저장한다. 처리 중인 역할 등록 turn은 Slack email과
-일치하는 Harper 사용자도 함께 기록한다. Agent 권한 검증과 tool 실행에는 그 실제
+message의 `metadata.slackUserName`에 저장한다. Harper가 답하는 Slack 메시지는 역할 등록이든 일반 대화든 Slack email과
+일치하는 Harper 사용자를 `company_user_id`로 함께 기록한다. 후보 연락·미팅처럼 회사 이름으로 하는 도구가 웹 채팅과 같이
+원래 메시지의 작성자로 권한을 확인하기 때문이다. 일반 대화에서 이 값을 비워 두어 Slack에서 직접 부탁한 연락·미팅·주고받은 글
+읽기가 모두 실패한 적이 있다([harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136), 2026-11-26 수정). Agent 권한 검증과 tool 실행에는 그 실제
 Workspace Owner/Admin 계정을 사용한다.
 
 Slack thread context는 같은 `slack_thread_id`를 가진 `company_messages`만

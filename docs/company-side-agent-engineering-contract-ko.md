@@ -11,6 +11,12 @@
 
 모든 LLM tool result는 [도구 정보 설계 가이드의 텍스트화 계약](company-side-tool-information-guide-ko.md#모든-llm-tool-result의-텍스트화--필수)을 따른다. executor 원본을 그대로 직렬화하지 않고 목적별 최소 사실·참조를 텍스트화한다. 후보 목록의 기준 정의는 한 번만 제공하고, 경력·학력·관계는 짧은 문자열로 표현한다. 변경 검증에는 실제 provider 입력의 렌더링을 포함한다. DB·UI 원본과 모델 입력은 분리하며 실행 코드가 모델용 문자열을 재파싱하지 않는다.
 
+## 2026-11-26 로컬 변경: 연결 대기 후보와 만나는 것은 연결 결정이다
+
+연결 대기 후보와 어떤 형태로든 만나는 것(커피챗, 통화, 면접)은 회사가 이 후보를 다음 단계로 데려가겠다는 연결 결정이다. 연결하면 조직의 연결 1회를 쓴다. 회사가 연결 대기 후보와 만날 시간을 묻거나 정하라고 하면, Harper는 시간을 맞추기 전에 그 요청 안에서 연결을 회사와 정한다. 만남과 관계없는 질문은 지금처럼 연결 없이 후보의 Harper에게 보낸다. 소개 메일·직접 연락은 양쪽을 잇는 방법일 뿐이고, 연결과 Harper를 통한 조율 중 하나를 고르는 선택지가 아니다.
+
+이 정의는 `capabilities/policies.ts`의 connection_decisions·candidate_contact와 `meetings/coordination.ts`의 미팅 지침에 같은 뜻으로 있다. 예전 세 문장은 서로 다르게 읽혀서, vooy가 연결 대기 후보와 커피챗 시간을 Harper끼리 맞추는 동안 연결 수락이 끝내 없었다([harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136)). 평가는 [v42](evaluation/company-side-conversational-qa/README.md)에 있다. 같은 날 Slack 일반 대화의 작성자 기록, 실패한 도구의 서버 전용 진단(`toolResults[].diagnostic`, 화면·모델 입력에는 없음), 새 메시지로 밀린 Slack 답의 진행 표시 삭제도 고쳤다.
+
 ## 2026-10-25 로컬 변경: Slack의 새 역할 등록
 
 기존 company-side LLM이 받은 업무·JD·조건으로 초안을 만들 수 있는지 판단한다. 충분하면 `start_role_creation`의 `draft`에 확인된 공개 업무·자격과 비공개 찾는 사람, 근무·고용·보상 정보를 구분해 작성한다. 정보가 부족하면 핵심만 묻고, 미정 조건을 채워 넣지 않는다. 글자 수·키워드·조건 개수로 정보 충분성을 분류하지 않는다.

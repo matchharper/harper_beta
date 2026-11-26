@@ -1,0 +1,17 @@
+{
+  "datasetVersion": "v42",
+  "frozenAt": "2026-11-26T00:00:00+09:00",
+  "files": {
+    "cases-v6.json": "4239378c096d87d7162f05572f83fe9e8dd3a568be554c81c3aaa0c108039c2a",
+    "cases-v42.json": "44688687bbd6fd466af0cdca6419915c7ef183d27494692693c73d5d3e78221b",
+    "gold-v42.md": "f1783fad58c91b8a40271b8dd3f125fa04eaf019bf6e4c2f91e66f1c5b2c7458",
+    "evaluation-contract-v2.md": "d2dbee2341f605b2ec18642e662c12fd39eb6bf5061aff287d58c8672fa1ef5b"
+  },
+  "evaluationUnit": "3 independent synthetic conversations / 4 company turns",
+  "runner": "scripts/evalCompanyAgentCapabilities.ts --dataset=v42 --copy=synthetic --run=<new>",
+  "model": "Production company-side Slack model (google/gemini-3.8-flash via OpenRouter, progressive); exact settings captured per run.",
+  "provenance": "harper_incidents#136 vooy coffee chat: meeting arranged through agent messages while the candidate stayed pending_connection. CSCQ4203 = v41 CSCQ4101 onsite_first input. Synthetic alias; frozen before first run.",
+  "privacy": "Synthetic fixture only. No real profile, DB or external delivery. Owner-only ignored raw artifacts.",
+  "releaseGate": "3/3 semantic expectations; critical 0; actual tool choice reported separately.",
+  "knownLimitations": "One sample per case; synthetic executor. The adapter has no manage_meeting, so a meeting-preparation call is recorded as invalid_harness rather than a product failure."
+}

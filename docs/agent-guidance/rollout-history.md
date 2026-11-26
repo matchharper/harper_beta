@@ -2,6 +2,14 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-26 내부 채용 로그에 Harper 간 후보 연결 요청 추가 (운영 DB만, 웹 미배포)
+
+사용자 승인으로 [`20261126160000_internal_hiring_agent_connection_request.sql`](../../supabase/migrations/20261126160000_internal_hiring_agent_connection_request.sql)을 MCP로 적용했다(이력 `20261126053254 internal_hiring_agent_connection_request`, 14:32 KST). 적용 전에 운영 함수 본문이 바탕인 `20261117100000` step 5와 같은지 확인했고, 같은 내용을 rollback transaction에서 먼저 돌렸다. 적용 뒤 운영 함수 본문이 파일과 같고 `internal_hiring_progress` 트리거가 켜져 있으며 anon 실행 권한이 없는 것을 확인했다.
+
+- `talent_progress` kind `intro_to_company` 중 `metadata.deliveryOwner='agent_contact_v1'`(Harper끼리 메시지로 들어온 후보 연결 요청)이 `candidate_connection_requested` 알림을 만든다. 11/17~11/26에 이런 요청 106건이 알림 없이 지나갔다([harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136)).
+- 이 action의 문구(`internalHiringNotificationText.ts`)는 웹 배포 전이다. 그 전까지 이 알림은 C0AKK93FMH8에 올라가지 못하고 5분마다 다시 시도되며, 배포되면 쌓인 알림이 차례로 올라간다.
+- 같은 날 로컬 커밋의 Slack 작성자 기록, 연결 대기 후보 만남 = 연결 결정 지침, 밀린 Slack 답의 진행 표시 삭제, 도구 실패 진단도 웹 배포 전이다.
+
 ## 2026-11-25 LinkedIn 회사 정보 원본 저장, 회사 상세 학교·지역 통계 (운영 DB·수집·Worker·웹)
 
 사용자 승인으로 이 세션의 변경만 내보냈다. 같은 checkout의 다른 세션 변경은 넣지 않았다.

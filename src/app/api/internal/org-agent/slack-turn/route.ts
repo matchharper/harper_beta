@@ -568,6 +568,7 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
   let taskProgress: ReturnType<typeof createSlackTaskProgress> | null = null;
   let taskProgressSucceeded = false;
   let taskProgressFailed = false;
+  let taskProgressSuperseded = false;
 
   try {
     const jobId = clean(args.jobId);
@@ -1356,7 +1357,10 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
                 imageInputs: slackImageInputs,
                 message: prompt,
                 messageType: "slack",
-                messageUserId: null,
+                // The verified Owner/Admin who wrote this Slack message. Tools that
+                // act as the company (candidate contact, meetings) authorize the
+                // source message by its author, as for web chat.
+                messageUserId: actorUserId,
                 model: slackOrgAgentModel,
                 responseLocale: slackAccess.member.locale ?? undefined,
                 onAssistantProgress: async (progressMessage) => {
@@ -1772,6 +1776,7 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
       error instanceof SlackReplyJobSupersededError ||
       (slackTurnSignal?.aborted && !slackTurnTimeBudgetExpired)
     ) {
+      taskProgressSuperseded = true;
       if (activeAdmin && activeJobId) {
         await discardSupersededSlackReply({
           admin: activeAdmin,
@@ -1788,7 +1793,10 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
     console.error("[org-agent/slack-turn]", error);
     return toInternalApiErrorResponse(error, "Failed to run Slack agent turn");
   } finally {
-    await taskProgress?.finish(taskProgressSucceeded);
+    // A superseded turn did not fail; showing its progress as an error put
+    // "문제가 발생했습니다" in the company's thread (vooy, 11/24 16:53).
+    if (taskProgressSuperseded) await taskProgress?.discard();
+    else await taskProgress?.finish(taskProgressSucceeded);
     if (pendingSlackProgressDelivery.current) {
       await pendingSlackProgressDelivery.current.catch(() => false);
     }

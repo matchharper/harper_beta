@@ -16,6 +16,7 @@ const actions: Record<string, string> = {
   company_process_ended: "회사에서 기존 채용 진행 종료",
   company_intro_passed: "회사에서 Intro 후보 패스 — 후보자에게 연결 요청하지 않음",
   candidate_recommendation_accepted: "후보자가 역할 추천 수락 — 회사 연결 결정 대기",
+  candidate_connection_requested: "후보자가 Harper를 통해 역할 연결 요청 — 회사 연결 결정 대기",
   intro_requested: "회사에서 후보자에게 Intro 요청 — 발송 전",
   intro_sent: "후보자에게 회사 Intro 발송 완료",
   candidate_intro_accepted: "후보자가 회사 Intro 수락",

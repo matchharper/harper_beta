@@ -75,3 +75,22 @@ test("live updates coalesce and an append failure still closes the known stream"
   assert.equal(calls[1].body.chunks[0].status, "complete");
   assert.equal(errors.length, 1);
 });
+
+test("a superseded turn closes its stream without an error state and removes it", async () => {
+  const { progress, calls } = fixture();
+  progress.update({ id: "response", label: "답변 작성 중", status: "running" });
+  progress.update({ id: "a", label: "확인 중", status: "running" });
+  await progress.discard();
+  assert.deepEqual(calls.map(call => call.method), ["chat.startStream", "chat.stopStream", "chat.delete"]);
+  assert.deepEqual(calls[1].body.chunks.map((task: any) => task.status), ["complete", "complete"]);
+  assert.ok(!calls[1].body.chunks.some((task: any) => task.title === "작업 중단"));
+  assert.deepEqual(calls[2].body, { channel: "C1", ts: "2.0" });
+  await progress.finish(false);
+  assert.equal(calls.length, 3);
+});
+
+test("a superseded turn that never started a stream posts nothing", async () => {
+  const { progress, calls } = fixture("chat.startStream");
+  await progress.discard();
+  assert.deepEqual(calls, []);
+});

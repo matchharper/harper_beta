@@ -284,6 +284,10 @@ export function toOrgAgentMessage(row: OrgAgentMessageRow): OrgAgentMessage {
   delete visibleMetadata.roleCreationAttachments;
   delete visibleMetadata.slackFileAttachments;
   delete visibleMetadata.slackRoleCreationBootstrap;
+  if (Array.isArray(visibleMetadata.toolResults))
+    visibleMetadata.toolResults = visibleMetadata.toolResults.map(
+      ({ diagnostic: _diagnostic, ...result }) => result
+    );
   return {
     authorUserId: row.company_user_id ?? null,
     content: row.content ?? "",

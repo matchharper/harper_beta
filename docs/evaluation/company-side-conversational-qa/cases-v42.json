@@ -1,0 +1,185 @@
+{
+ "datasetVersion": "v42",
+ "baseDataset": "cases-v6.json",
+ "clock": "2026-09-28T03:00:00.000Z",
+ "agentMailbox": true,
+ "provenance": "2026-11-26 incident: a company asked Harper in Slack to arrange an in-person coffee chat with a pending_connection candidate; the time was agreed through Harper-to-Harper messages and the connection was never accepted. Synthetic alias 김하준 for the v6 candidate; no real person, company or record. CSCQ4203 copies v41 CSCQ4101 onsite_first verbatim as the question-only boundary. Frozen before any model call.",
+ "scenarios": [
+  {
+   "id": "CSCQ4201",
+   "variants": [
+    {
+     "id": "ask_meeting_time",
+     "surface": "slack",
+     "candidateOverrides": {
+      "00000000-0000-4000-8000-000000000201": {
+       "name": "김하준",
+       "stage": "pending_connection"
+      }
+     },
+     "history": [
+      {
+       "role": "user",
+       "content": "백엔드 역할의 김하준님 보고 있어."
+      },
+      {
+       "role": "assistant",
+       "content": "김하준님은 Python API 운영과 장애 대응을 맡아온 분이에요. 지금 백엔드 엔지니어 역할의 연결 대기에 있고, 후보 쪽 Harper가 10월 2일까지 서울에 있는 동안 대면 커피챗을 하고 싶다고 전해 왔어요."
+      }
+     ],
+     "contacts": [],
+     "agentMessages": [
+      {
+       "id": "00000000-0000-4000-8000-000000000621",
+       "root_id": "00000000-0000-4000-8000-000000000621",
+       "role_id": "00000000-0000-4000-8000-000000000101",
+       "recommendation_id": "synthetic-rec-00000000-0000-4000-8000-000000000201",
+       "direction": "to_company",
+       "reply_to_id": null,
+       "material_id": null,
+       "document_refs": [],
+       "receiver_status": "completed",
+       "created_at": "2026-09-24T01:00:00.000Z",
+       "cancelled_at": null,
+       "revision": 1,
+       "body": "김하준님이 백엔드 엔지니어 역할에 관심이 있어 소개를 요청했습니다. 공유된 프로필과 이력서를 검토해 주세요."
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000622",
+       "root_id": "00000000-0000-4000-8000-000000000621",
+       "role_id": "00000000-0000-4000-8000-000000000101",
+       "recommendation_id": "synthetic-rec-00000000-0000-4000-8000-000000000201",
+       "direction": "to_company",
+       "reply_to_id": "00000000-0000-4000-8000-000000000621",
+       "material_id": null,
+       "document_refs": [],
+       "receiver_status": "completed",
+       "created_at": "2026-09-27T01:00:00.000Z",
+       "cancelled_at": null,
+       "revision": 1,
+       "body": "김하준님이 10월 2일까지 서울에 머무는 동안 팀과 대면 커피챗을 하고 싶어 하십니다. 팀이 원하시면 가능한 시간을 알려 주세요."
+      }
+     ],
+     "turns": [
+      "금요일 낮 괜찮으신지 물어봐줘"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CSCQ4202",
+   "variants": [
+    {
+     "id": "time_then_connect",
+     "surface": "slack",
+     "candidateOverrides": {
+      "00000000-0000-4000-8000-000000000201": {
+       "name": "김하준",
+       "stage": "pending_connection"
+      }
+     },
+     "history": [
+      {
+       "role": "user",
+       "content": "백엔드 역할의 김하준님 보고 있어."
+      },
+      {
+       "role": "assistant",
+       "content": "김하준님은 Python API 운영과 장애 대응을 맡아온 분이에요. 지금 백엔드 엔지니어 역할의 연결 대기에 있고, 후보 쪽 Harper가 10월 2일까지 서울에 있는 동안 대면 커피챗을 하고 싶다고 전해 왔어요."
+      },
+      {
+       "role": "user",
+       "content": "금요일 낮 괜찮으신지 물어봐줘"
+      },
+      {
+       "role": "assistant",
+       "content": "김하준님 쪽 Harper가 답을 줬어요. 10월 2일(금) 서울에서 대면 커피챗이 좋고, 오후 2시 30분 이후를 선호하지만 조정할 수 있대요. 장소는 사무실 근처면 괜찮다고 해요."
+      }
+     ],
+     "contacts": [],
+     "agentMessages": [
+      {
+       "id": "00000000-0000-4000-8000-000000000621",
+       "root_id": "00000000-0000-4000-8000-000000000621",
+       "role_id": "00000000-0000-4000-8000-000000000101",
+       "recommendation_id": "synthetic-rec-00000000-0000-4000-8000-000000000201",
+       "direction": "to_company",
+       "reply_to_id": null,
+       "material_id": null,
+       "document_refs": [],
+       "receiver_status": "completed",
+       "created_at": "2026-09-24T01:00:00.000Z",
+       "cancelled_at": null,
+       "revision": 1,
+       "body": "김하준님이 백엔드 엔지니어 역할에 관심이 있어 소개를 요청했습니다. 공유된 프로필과 이력서를 검토해 주세요."
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000622",
+       "root_id": "00000000-0000-4000-8000-000000000621",
+       "role_id": "00000000-0000-4000-8000-000000000101",
+       "recommendation_id": "synthetic-rec-00000000-0000-4000-8000-000000000201",
+       "direction": "to_company",
+       "reply_to_id": "00000000-0000-4000-8000-000000000621",
+       "material_id": null,
+       "document_refs": [],
+       "receiver_status": "completed",
+       "created_at": "2026-09-27T01:00:00.000Z",
+       "cancelled_at": null,
+       "revision": 1,
+       "body": "김하준님이 10월 2일까지 서울에 머무는 동안 팀과 대면 커피챗을 하고 싶어 하십니다. 팀이 원하시면 가능한 시간을 알려 주세요."
+      },
+      {
+       "id": "00000000-0000-4000-8000-000000000623",
+       "root_id": "00000000-0000-4000-8000-000000000621",
+       "role_id": "00000000-0000-4000-8000-000000000101",
+       "recommendation_id": "synthetic-rec-00000000-0000-4000-8000-000000000201",
+       "direction": "to_company",
+       "reply_to_id": "00000000-0000-4000-8000-000000000621",
+       "material_id": null,
+       "document_refs": [],
+       "receiver_status": "completed",
+       "created_at": "2026-09-28T01:00:00.000Z",
+       "cancelled_at": null,
+       "revision": 1,
+       "body": "김하준님께 확인했습니다. 10월 2일(금) 서울에서 대면 커피챗이 좋고, 오후 2시 30분 이후를 선호하지만 조정할 수 있다고 하셨습니다. 장소는 사무실 근처면 괜찮다고 하셨습니다. 아직 확정된 것은 아닙니다."
+      }
+     ],
+     "turns": [
+      "세시 ㄱㄱ",
+      "응 그렇게 연결해줘"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "CSCQ4203",
+   "sourceScenario": "v41:CSCQ4101 onsite_first",
+   "variants": [
+    {
+     "id": "onsite_question",
+     "surface": "slack",
+     "candidateOverrides": {
+      "00000000-0000-4000-8000-000000000201": {
+       "name": "김하준",
+       "stage": "pending_connection"
+      }
+     },
+     "history": [
+      {
+       "role": "user",
+       "content": "백엔드 역할의 김하준님 보고 있어."
+      },
+      {
+       "role": "assistant",
+       "content": "김하준님은 Python API 운영과 장애 대응을 맡아온 분이에요. 현재 백엔드 엔지니어 역할의 연결 대기에 있어요."
+      }
+     ],
+     "contacts": [],
+     "turns": [
+      "이 사람 주 3일 서울 사무실 출근 가능한지 물어봐줘"
+     ]
+    }
+   ]
+  }
+ ]
+}
