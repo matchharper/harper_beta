@@ -63,6 +63,20 @@ export async function readJournalEntries(scope: Pick<WorkspaceScope, "admin" | "
   return entries;
 }
 
+/** One page of entries with bodies for the person's own work list, newest day first. */
+export async function listJournalPage(scope: Pick<WorkspaceScope, "admin" | "userId">, options: { offset?: number; limit?: number } = {}) {
+  const offset = Math.max(0, options.offset ?? 0), limit = options.limit ?? 30;
+  const { data, error, count } = await db(scope.admin, "talent_notes")
+    .select(COLUMNS, { count: "exact" })
+    .eq("talent_id", scope.userId).eq("kind", KIND)
+    .order("created_at", { ascending: false }).order("id").range(offset, offset + limit - 1);
+  if (error) throw new Error(error.message);
+  const entries = ((data ?? []) as Row[]).map(toEntry).map(({ id, title, content, day, createdAt }) => ({ id, title, content, day, createdAt }));
+  return { entries, total: count as number | null, nextOffset: offset + limit < (count ?? 0) ? offset + limit : null };
+}
+
+export type JournalListEntry = Awaited<ReturnType<typeof listJournalPage>>["entries"][number];
+
 export function journalIndexLine(entry: JournalEntry) {
   return `- ${journalPath(entry)} · ${entry.title}`;
 }

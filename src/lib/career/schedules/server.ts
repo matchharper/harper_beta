@@ -30,6 +30,8 @@ export type CareerSchedule = {
     request: Record<string, unknown>;
     created_at: string;
     source_message_text?: string;
+    /** When the person sent that message, for the screen. */
+    source_message_created_at?: string;
   } | null;
   status: string;
   revision: number;
@@ -114,11 +116,14 @@ export async function readCareerSchedule(args: {
       .eq("role", "user")
       .maybeSingle();
     if (source.error) throw new Error(source.error.message);
-    if (source.data && schedule.last_change)
+    if (source.data && schedule.last_change) {
       schedule.last_change.source_message_text =
         formatTalentMessageContentForLlmPrompt(source.data, {
           includeCreatedAt: false,
         });
+      if (source.data.created_at)
+        schedule.last_change.source_message_created_at = String(source.data.created_at);
+    }
   }
   return schedule;
 }

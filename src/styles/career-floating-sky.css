@@ -1534,3 +1534,10 @@
     translate: 2px -2px;
   }
 }
+@media (max-width: 767px) {
+  /* The profile page on a phone has no top bar: it starts under the status bar. */
+  .career-workspace[data-career-sheet] .career-right-scroll {
+    padding-top: max(12px, env(safe-area-inset-top));
+    scroll-padding-top: 0;
+  }
+}

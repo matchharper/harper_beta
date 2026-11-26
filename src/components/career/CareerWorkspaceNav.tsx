@@ -7,8 +7,6 @@ import {
 } from "./CareerSidebarContext";
 import CareerProfileMenu from "./CareerProfileMenu";
 import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
-import { CareerAutomationSettingsSection } from "./CareerAutomationSettingsSection";
-import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
 import { TabBoxes, type TabBoxItem } from "@/components/ui/tab-boxes";
 import { Tooltips } from "@/components/ui/tooltip";
@@ -28,6 +26,7 @@ export type CareerWorkspaceTab =
   | "brief"
   | "history"
   | "watchlist"
+  | "work"
   | "me";
 
 export const isCareerWorkspaceTab = (
@@ -41,6 +40,7 @@ export const isCareerWorkspaceTab = (
   value === "brief" ||
   value === "history" ||
   value === "watchlist" ||
+  value === "work" ||
   value === "me";
 
 export const getCareerWorkspaceHref = (tab: CareerWorkspaceTab) =>
@@ -133,7 +133,6 @@ const CareerWorkspaceNav = ({
   const { onLogout, onOpenSettings } = useCareerSidebarContext();
   const { talentProfile, user } = useCareerProfileContext();
   const [inquiryOpen, setInquiryOpen] = useState(false);
-  const [schedulesOpen, setSchedulesOpen] = useState(false);
   const profileName = String(
     talentProfile.talentUser?.name ??
       user?.user_metadata?.full_name ??
@@ -240,21 +239,9 @@ const CareerWorkspaceNav = ({
             onSuggestUpdate={() => setInquiryOpen(true)}
             onNavigate={onChangeTab}
             onOpenProfile={isMobile ? () => onChangeTab("me") : undefined}
-            onOpenSchedules={() => setSchedulesOpen(true)}
           />
         </div>
       </header>
-      <TalentCareerModal
-        open={schedulesOpen}
-        onClose={() => setSchedulesOpen(false)}
-        title={t("career.automation.schedules", "예약된 작업")}
-        panelClassName="max-w-[560px]"
-        bodyClassName="max-h-[70vh] overflow-y-auto px-5 pb-5"
-      >
-        {schedulesOpen && (
-          <CareerAutomationSettingsSection section="schedules" hideScheduleHeading />
-        )}
-      </TalentCareerModal>
       {inquiryOpen && (
         <CareerSupportInquiryModal
           onClose={() => setInquiryOpen(false)}

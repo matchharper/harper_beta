@@ -19,6 +19,7 @@ const CAREER_TAB_PATHS = [
   "/career/chat",
   "/career/history",
   "/career/watchlist",
+  "/career/work",
   "/career/profile",
   "/career/brief",
   "/career/documents",

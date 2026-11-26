@@ -11,6 +11,13 @@ export type TabBoxesVariant = "neutral" | "text";
 
 const neutralSelectedBackground = "bg-black";
 
+/** The neutral TabBoxes pill at rest, for tags that should look like an unselected tab. */
+export const neutralTabBoxClassName = (size: TabBoxesSize = "md") =>
+  cn(
+    badgeVariants({ size }),
+    "rounded-full font-normal h-8 px-3 bg-neutral-1000-a05 text-neutral-primary"
+  );
+
 export type TabBoxItem<T extends string> = {
   count?: React.ReactNode;
   countLabel?: React.ReactNode;
@@ -117,18 +124,14 @@ export function TabBoxes<T extends string>({
                         ? "text-neutral-primary"
                         : "text-neutral-muted hover:text-neutral-primary",
                     ]
-                  : [
-                      badgeVariants({ size }),
-                      "rounded-full font-normal h-8 px-3",
-                      selected
-                        ? [
-                            animated
-                              ? "bg-transparent"
-                              : neutralSelectedBackground,
-                            "text-white",
-                          ]
-                        : "bg-neutral-1000-a05 text-neutral-primary",
-                    ],
+                  : selected
+                    ? [
+                        badgeVariants({ size }),
+                        "rounded-full font-normal h-8 px-3",
+                        animated ? "bg-transparent" : neutralSelectedBackground,
+                        "text-white",
+                      ]
+                    : neutralTabBoxClassName(size),
                 itemClassName,
                 getItemClassName?.(item, selected),
                 animated && "relative isolate"

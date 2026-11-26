@@ -23,13 +23,11 @@ import {
   ActionDropdownItem,
   ActionDropdownSeparator,
 } from "@/components/ui/action-dropdown";
-import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Locale } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getCareerLinkLabels } from "@/components/career/constants";
-import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
-import { getResumeSignedUrlLogMetadata } from "@/lib/career/resumeSignedUrlLog";
+import { neutralTabBoxClassName } from "@/components/ui/tab-boxes";
 
 export type CareerProfileInsightItem = {
   key: string;
@@ -212,7 +210,6 @@ export const ProfileHeader = ({
   user: CareerTalentUser | null | undefined;
 }) => {
   const t = useCareerT();
-  const logCareerEvent = useCareerLogEvent();
   const profileSourceIndicators = useMemo<ProfileSourceIndicator[]>(() => {
     const items: ProfileSourceIndicator[] = [];
     const hasSavedResume = Boolean(
@@ -223,7 +220,7 @@ export const ProfileHeader = ({
       items.push({
         Icon: FileText,
         key: "resume",
-        label: t("career.common.career.0y7cerf", "저장된 이력서"),
+        label: t("career.profile.source_resume", "이력서"),
       });
     }
 
@@ -350,29 +347,31 @@ export const ProfileHeader = ({
         ) : null}
 
         {profileSourceIndicators.length > 0 ? (
-          <div className="mt-2 flex flex-wrap items-center gap-1">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {profileSourceIndicators.map(({ Icon, iconSrc, key, label }) => (
-              <Tooltips key={key} text={label} side="bottom">
-                <MuteButton
-                  type="button"
-                  variant="transparent"
-                  onClick={onOpenProfileSources}
-                  aria-label={`${label} 관리`}
-                  className="shrink-0"
-                >
-                  {iconSrc ? (
-                    <Image
-                      src={iconSrc}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className="h-4 w-4 rounded-sm object-contain"
-                    />
-                  ) : Icon ? (
-                    <Icon className="h-3.5 w-3.5" />
-                  ) : null}
-                </MuteButton>
-              </Tooltips>
+              <BareButton
+                key={key}
+                type="button"
+                onClick={onOpenProfileSources}
+                className={cn(
+                  // The same pill as the Profile / My resources tabs above.
+                  neutralTabBoxClassName("lg"),
+                  "shrink-0 outline-none transition-colors hover:bg-neutral-1000-a10 focus-visible:ring-2 focus-visible:ring-neutral-1000-a10"
+                )}
+              >
+                {iconSrc ? (
+                  <Image
+                    src={iconSrc}
+                    alt=""
+                    width={14}
+                    height={14}
+                    className="size-3.5 rounded-sm object-contain"
+                  />
+                ) : Icon ? (
+                  <Icon aria-hidden="true" />
+                ) : null}
+                {label}
+              </BareButton>
             ))}
           </div>
         ) : null}
@@ -384,27 +383,6 @@ export const ProfileHeader = ({
           isEditing ? "flex-wrap" : "flex-row items-end"
         )}
       >
-        {!isEditing && savedResumeDownloadUrl && (
-          <MuteButton asChild variant="default">
-            <a
-              href={savedResumeDownloadUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() =>
-                logCareerEvent(
-                  "click_profile_view_cv",
-                  getResumeSignedUrlLogMetadata({
-                    hasStoragePath: Boolean(savedResumeStoragePath),
-                    signedUrl: savedResumeDownloadUrl,
-                  })
-                )
-              }
-            >
-              <FileText className="h-3.5 w-3.5 text-neutral-muted" />
-              {t("career.application.steps.view_resume", "이력서 보기")}
-            </a>
-          </MuteButton>
-        )}
         {!isEditing && onEdit ? (
           <MuteButton type="button" variant="default" onClick={onEdit}>
             <EditIcon className="h-3.5 w-3.5 text-neutral-muted" />

@@ -56,7 +56,6 @@ const CareerProfileMenu = ({
   sidebarCollapsed = false,
   onNavigate,
   onOpenProfile,
-  onOpenSchedules,
 }: {
   profileImageUrl?: string | null;
   profileName: string;
@@ -68,7 +67,6 @@ const CareerProfileMenu = ({
   onNavigate?: (tab: CareerWorkspaceTab) => void;
   /** Opens a full profile screen from the avatar instead of the dropdown. */
   onOpenProfile?: () => void;
-  onOpenSchedules?: () => void;
 }) => {
   const t = useCareerT();
 
@@ -355,19 +353,17 @@ const CareerProfileMenu = ({
                 {label}
               </ActionDropdownItem>
             ))}
-            {onOpenSchedules && (
-              <ActionDropdownItem
-                className={menuRowClassName}
-                onSelect={() => {
-                  logCareerEvent("click_profile_menu_schedules");
-                  closeMenu();
-                  onOpenSchedules();
-                }}
-              >
-                <CalendarClock />
-                {t("career.automation.schedules", "예약된 작업")}
-              </ActionDropdownItem>
-            )}
+            <ActionDropdownItem
+              className={menuRowClassName}
+              onSelect={() => {
+                logCareerEvent("click_profile_menu_schedules");
+                closeMenu();
+                onNavigate("work");
+              }}
+            >
+              <CalendarClock />
+              {t("career.work.title", "작업")}
+            </ActionDropdownItem>
             <ActionDropdownItem
               className={menuRowClassName}
               onSelect={() => {

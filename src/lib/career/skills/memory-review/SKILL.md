@@ -31,7 +31,7 @@ During a conversation the files are written in the moment, between other work. S
 
 ## The journal
 
-What happened in the day's work goes in `journal/`, one entry per piece of work. Later, a reply sees the conversation only as a rolling summary and its latest messages, plus the journal's titles; when the person comes back to something from weeks ago, or another run picks it up, the entry is what gets opened. This run is the only one that writes the journal, after the day is over, so it can tell how things actually went, including what got no answer.
+What happened in the day's work goes in `journal/`, one entry per piece of work. Later, a reply sees the conversation only as a rolling summary and its latest messages, plus the journal's titles; when the person comes back to something from weeks ago, or another run picks it up, the entry is what gets opened. The person reads the entries too, as past work in their work list. This run is the only one that writes the journal, after the day is over, so it can tell how things actually went, including what got no answer.
 
 A piece of work starts with a request or a wake-up and runs to where it rested: delivered, waiting on someone, or dropped. Small things handled together can share an entry, and a day with nothing to carry forward needs none. Work that continues an earlier entry gets a new one that says so; earlier entries stay as written unless a fact in them was wrong.
 

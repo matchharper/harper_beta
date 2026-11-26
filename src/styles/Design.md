@@ -550,18 +550,38 @@ Keep back/close controls at the outer edges and allow long titles to wrap within
 the center column; unequal action widths must not shift the title off-center.
 
 Career settings is a desktop-only modal. On mobile there is no settings button
-or sheet: the top-bar avatar opens the `/career/me` page (`CareerMePanel`), a
-`GroupedList` menu of the account card, workspace pages, opportunity settings,
-support, About links and log out. Account, opportunity settings and scheduled
+or sheet: the top-bar avatar opens the `/career/me` page (`CareerMePanel`). It
+hides the top tabs and avatar (`data-career-sheet` on `.career-workspace`) and
+closes with a 48px round glass X at the top right, back to the screen it was
+opened from. Below are a large avatar, name and email, then `GroupedList` cards:
+workspace pages, account and opportunity settings, support, About links and log
+out. Sections opened inside it keep a titled header with a back arrow. Account, opportunity settings and scheduled
 work (`automation`) open in the same page through `?section=`; `?panel=settings`
 links redirect there on mobile.
 
 The desktop avatar dropdown (`CareerProfileMenu`) keeps the separate Settings
 button beside it. It is a 354px `bg-bg-basement` panel of `GroupedList` cards:
-the profile card, then my pages (My info, Documents, Preferences, Scheduled
-work, Companies), then service actions (Contact, About submenu, Log out), with
-46px rows. Scheduled work opens `CareerAutomationSettingsSection
-section="schedules"` in a `TalentCareerModal` titled by the modal. Pass a localized label and click handler through
+the profile card, then my pages (My info, Documents, Preferences, Work,
+Companies), then service actions (Contact, About submenu, Log out), with
+46px rows. Work (작업) opens `/career/work` in the right panel at the same
+width as Companies; on mobile `/career/me?section=automation` shows the same
+`CareerWorkSection`. Neutral `TabBoxes` with counts split 예약된 작업들
+(`CareerScheduleList`) from 수행한 작업들 (`CareerJournalList`: the nightly
+review's journal entries grouped by day). Schedules sit in two `GroupedList`
+sections, recurring first and one-time below. A row shows only the title and
+one line of cadence and state; an `AppleSwitch` turns an active or paused
+schedule on and off. Tapping a row opens its detail in place (`workItem` in the
+URL, so back returns to the list): what it does, frequency, state, last run,
+what the person asked with when they asked it in small type below, and cancel.
+The lists and the detail read the React Query cache (`useCareerWork`, keys
+`career-schedules` and `career-journal`), shared by the panel, `/career/me` and
+the chat card; finished work invalidates them with the other projections
+(`useCareerOpenForms`), so a change Harper makes in chat shows without a reload. Harper's default periodic run
+(`schedule_key = career_check_in`) shows localized copy instead of its stored
+model instruction. A journal row shows the title; its detail shows the body
+with `message:<id>` references left out (`journalDisplayText`). The chat's
+inline `automations` reference keeps the schedules-only
+`CareerAutomationSettingsSection` without details. Pass a localized label and click handler through
 `backAction` for detail panels. The modal renders the back and close buttons
 with matching styles at opposite edges. Settings owns the navigation state. Mobile sheets apply below 768px, with 28px top corners and no drag handle
 or snap points. Keep the desktop modal styling independent. Mobile account save
@@ -602,7 +622,7 @@ actions portal into `FloatingPortalContainer`, inside the modal's focus boundary
 | Career inline matching, opportunities and Search Brief | `chat/inline/CareerInlineUi.tsx` renders reference-backed content directly in `CareerMessageBubble`, in text order. Reuse the document preview's `career-glass` surface without a click-to-open gate. Matching rows use collapsed `OpportunityCard`; collections reuse `SavedOpportunityList` and `ProgressOpportunityRow`; Brief reuses `CareerTalentContextSection`. Data/actions come from existing authenticated readers and workspace contexts. The local `/career/preview/chat-ui` page runs the same renderer with synthetic data. |
 | Career recommendation search | `RecommendationSearchStatusPanel` + `RecommendationSearchProgress` use a 420px card, a CSS-only abstract wire ring and four compact 32px steps. A single gray highlight slides between steps; numbers/checkmarks have no badge background and counts animate upward without React updates per frame. Read progress from the existing status stream/run coverage; never advance steps on a timer in the real search. Dev controls lazily open `CareerRecommendationSearchPreview` for local stage selection and playback without a search request. Respect reduced motion. |
 | Labels/status chips | `Badge` |
-| Badge-style tabs | `TabBoxes variant="neutral"` from `src/components/ui/tab-boxes.tsx` uses Badge typography with a 32px pill. Resting tabs use `bg-neutral-1000-a05`. Selected tabs use a black background and white text, including the sliding indicator. For independent choices, `selectionMode="multiple"` accepts `activeValues` and returns the selected array through `onValueChange`; it exposes a named group of toggle buttons with `aria-pressed` instead of navigation tabs. Pass numbers through `count` to keep them inline with the label and in the same text style. Use `TabBoxes variant="text"` for larger semibold text navigation. Its counts use a 20px neutral pill with 13px tabular numerals. Selection changes the foreground color. Career history places New, My opportunities and the icon-only Hidden positions group beside the heading. |
+| Badge-style tabs | `TabBoxes variant="neutral"` from `src/components/ui/tab-boxes.tsx` uses Badge typography with a 32px pill. Resting tabs use `bg-neutral-1000-a05`. Selected tabs use a black background and white text, including the sliding indicator. For independent choices, `selectionMode="multiple"` accepts `activeValues` and returns the selected array through `onValueChange`; it exposes a named group of toggle buttons with `aria-pressed` instead of navigation tabs. Pass numbers through `count` to keep them inline with the label and in the same text style. Use `TabBoxes variant="text"` for larger semibold text navigation. Its counts use a 20px neutral pill with 13px tabular numerals. Selection changes the foreground color. Career history places New, My opportunities and the icon-only Hidden positions group beside the heading. A tag that should look like a resting tab (not a choice) uses `neutralTabBoxClassName(size)` from the same file instead of copying the classes. The Career profile header shows the saved resume and links this way, with icon and label (이력서, 링크드인, …), sized `lg` like the Profile / My resources tabs above it; each opens My resources (`/career/documents`). The header has no separate resume button beside Edit. |
 | Role 검색 진행 | `OrgRoleSearchActivity` from `src/components/org/role-overview/OrgRoleSearchActivity.tsx`: 등록된 Role 화면의 공통 상단에 진행 중일 때만 한 줄로 표시한다. 공통 `Loading`과 12px 상태 문구를 쓰고 별도 카드·탭·퍼센트를 만들지 않는다. 기존 검색 원장과 회사 후속 작업의 실제 상태를 읽으며, 완료되면 행을 제거한다. 채팅 전체 화면·모바일에서도 같은 한 행을 유지하고 reduced motion, 조회 실패와 접근 권한 변경을 처리한다. |
 | Org chat candidate references | `OrgTalentReferenceBadge` in `src/components/org/agent/` uses shared badge variants for named mentions, candidate links, and bare talent IDs. Keep the current chat and tab when opening a candidate. Existing company-visible pairs open their detail; an eligible unintroduced candidate opens `OrgCandidateProfilePreview`, which shares `OrgTalentProfileContent` and has no recommendation or contact actions. |
 | Org candidate presentation | `OrgTalentProfile` shows TL;DR and Harper Note; use its existing Markdown renderer for Note bullets, preserving older plain-text notes. The writer prompt asks for at most three one-sentence bullets, including role relevance and material uncertainty in one bullet. Do not render a separate recommendation-reason section or validate bullet/sentence counts in code. |
