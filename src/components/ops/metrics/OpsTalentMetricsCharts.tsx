@@ -807,11 +807,14 @@ function OverviewTrendChart({
   changeChart,
   lines = [],
   nested,
+  tooltipOnly = [],
   trend,
 }: {
   changeChart: OpsTalentChartKey;
   lines?: OverviewSeries[];
   nested?: { inner: OverviewSeries; outer: OverviewSeries };
+  /** Values the tooltip lists under the drawn series without drawing them. */
+  tooltipOnly?: OverviewSeries[];
   trend: OpsTalentMetricOverviewTrendPoint[];
 }) {
   const data: NestedOverviewPoint[] = trend.map((point) => {
@@ -824,7 +827,7 @@ function OverviewTrendChart({
       nestedRest: typeof outer === "number" ? Math.max(0, outer - (innerValue ?? 0)) : null,
     };
   });
-  const series = [...(nested ? [nested.outer, nested.inner] : []), ...lines];
+  const series = [...(nested ? [nested.outer, nested.inner] : []), ...lines, ...tooltipOnly];
   const left = nested?.outer ?? lines.find((line) => line.axis !== "right");
   const right = lines.find((line) => line.axis === "right");
   const marks = useOpsChangeMarks(changeChart, trend);
@@ -931,13 +934,25 @@ const APPLY_SUCCESS_RATE: OverviewSeries = {
   key: "applySuccessRate",
   label: "성공률",
 };
+const APPLY_IN_PROGRESS: OverviewSeries = {
+  color: "var(--color-neutral-600)",
+  format: formatCount("건"),
+  key: "applyInProgress",
+  label: "실행 중",
+};
+const APPLY_ATTEMPTS: OverviewSeries = {
+  color: "var(--color-neutral-600)",
+  format: formatCount("회"),
+  key: "applyAttempts",
+  label: "실행 시도",
+};
 
 function ApplySuccessChart({ trend }: { trend: OpsTalentMetricOverviewTrendPoint[] }) {
   return (
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="최종 컨펌은 talent가 Harper에게 실행을 승인한 지원이고, 제출 완료는 그중 Gmail 발송이 성공했거나 회사 사이트 제출이 확인된 지원입니다(컨펌한 기간 기준). 성공률은 제출 완료 ÷ 최종 컨펌입니다. 사이트 제출은 실행 보고의 첫 문장이 제출 완료를 말할 때만 셉니다."
+          description="최종 컨펌은 talent가 Harper에게 실행을 승인한 지원입니다. 같은 공고는 인증 코드·빠진 답 때문에 다시 실행해도 지원 하나로 세고, 처음 실행한 기간에 둡니다. 회사 메일은 문서나 후보 요약 링크가 든 지원 메일만 셉니다. 제출 완료는 그중 한 번이라도 Gmail 발송이 성공했거나 회사 사이트 제출이 확인된 지원입니다(실행 기록의 제출 여부, 11/19 전 실행은 보고 첫 문장). 성공률은 제출 완료 ÷ (최종 컨펌 − 실행 중)입니다. 기록이 시작되기 전 기간은 비워 둡니다."
           title="대신지원 성공률"
         />
         <SeriesLegend items={[APPLY_CONFIRMED, APPLY_SUBMITTED, APPLY_SUCCESS_RATE]} />
@@ -947,6 +962,7 @@ function ApplySuccessChart({ trend }: { trend: OpsTalentMetricOverviewTrendPoint
           changeChart="applySuccess"
           lines={[APPLY_SUCCESS_RATE]}
           nested={{ inner: APPLY_SUBMITTED, outer: APPLY_CONFIRMED }}
+          tooltipOnly={[APPLY_IN_PROGRESS, APPLY_ATTEMPTS]}
           trend={trend}
         />
       </div>
@@ -985,7 +1001,7 @@ function ApplyDelegationChart({ trend }: { trend: OpsTalentMetricOverviewTrendPo
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 기회 카드의 '지원하기'를 누른 사람과, 그 창에서 'Harper와 지원하기'를 한 번이라도 누른 사람의 비율입니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다."
+          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 기회 카드의 '지원하기'를 누른 사람과, 그 창에서 'Harper와 지원하기'를 한 번이라도 누른 사람의 비율입니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 버튼 기록이 시작되기 전에 가입한 사람은 분모에서 빼고, 그 전 기간은 비워 둡니다."
           title="대신 지원을 맡기는 비율"
         />
         <SeriesLegend
@@ -1013,7 +1029,7 @@ export function OpsTalentMetricsOverviewCharts({
     <div className="grid lg:grid-cols-2 lg:gap-x-8">
       <MetricChart
         data={trend}
-        description="외부 연결은 talent가 Harper에게 지원을 맡기고 최종 컨펌한 뒤 실제로 Gmail 발송이나 회사 사이트 제출이 끝난 수입니다. 내부 연결은 contact_company로 Harper 고객사 에이전트에 소개가 전달된 수입니다."
+        description="외부 연결은 Harper가 대신 낸 지원 중 Gmail 발송이나 회사 사이트 제출이 끝난 수입니다. 같은 공고를 여러 번 실행해도 처음 제출된 때 한 번 셉니다. 내부 연결은 contact_company로 Harper 고객사 에이전트에 소개가 전달된 수입니다. 두 기록이 시작되기 전 기간은 비워 둡니다."
         series={[
           {
             color: "var(--color-primary)",
@@ -1066,7 +1082,7 @@ export function OpsTalentMetricsOverviewCharts({
       />
       <MetricChart
         data={trend}
-        description="그 기간 가입자 전원 중 가입부터 24시간·7일 안에 Gmail을 연동한 비율입니다. 가입한 지 24시간·7일이 안 된 사람은 지금까지 연동한 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 연동을 끊으면 기록이 지워져 세지 않습니다."
+        description="그 기간 가입자 전원 중 가입부터 24시간·7일 안에 Gmail을 연동한 비율입니다. 가입한 지 24시간·7일이 안 된 사람은 지금까지 연동한 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 연동을 끊으면 기록이 지워져 세지 않습니다. 연동 기록이 시작되기 전에 가입한 사람은 분모에서 뺍니다."
         leftAxisFormatter={formatPercent}
         series={[
           {

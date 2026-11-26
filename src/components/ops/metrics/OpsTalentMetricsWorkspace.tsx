@@ -105,6 +105,16 @@ function formatPercent(value: number | null | undefined) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+/** External + internal connections; unmeasured when either source was not recording (an older snapshot has both). */
+function connectionTotal(summary: {
+  externalConnections: number | null;
+  internalConnections: number | null;
+}) {
+  return summary.externalConnections === null || summary.internalConnections === null
+    ? null
+    : summary.externalConnections + summary.internalConnections;
+}
+
 function formatSummaryDate(value: string | null | undefined) {
   const match = value ? /^\d{4}-(\d{2})-(\d{2})$/.exec(value) : null;
   return match ? `${match[1]}.${match[2]}` : null;
@@ -417,23 +427,14 @@ function OpsTalentMetricsWorkspace() {
           <section aria-label="Talent 핵심 지표">
             <MetricRow columns={4}>
               <MetricCell
-                current={
-                  overview.summary.externalConnections +
-                  overview.summary.internalConnections
-                }
-                detail={`외부 ${overview.summary.externalConnections.toLocaleString("ko-KR")}건(Harper에게 맡기고 최종 컨펌한 지원 중 Gmail 발송·사이트 제출이 끝난 것) · 내부 ${overview.summary.internalConnections.toLocaleString("ko-KR")}건(contact_company로 고객사에 전달된 소개) · 연결된 talent ${overview.summary.connectedTalents.toLocaleString("ko-KR")}명`}
+                current={connectionTotal(overview.summary)}
+                detail={`외부 ${formatNumber(overview.summary.externalConnections, 0)}건(Harper가 대신 낸 지원 중 Gmail 발송·사이트 제출이 끝난 것, 같은 공고는 한 번) · 내부 ${formatNumber(overview.summary.internalConnections, 0)}건(contact_company로 고객사에 전달된 소개) · 연결된 talent ${formatNumber(overview.summary.connectedTalents, 0)}명. 두 기록은 11/4에 시작해 그 전 기간과는 비교하지 않습니다.`}
                 label="연결 (North Star)"
-                previous={
-                  overview.comparison.externalConnections +
-                  overview.comparison.internalConnections
-                }
+                previous={connectionTotal(overview.comparison)}
               >
-                {(
-                  overview.summary.externalConnections +
-                  overview.summary.internalConnections
-                ).toLocaleString("ko-KR")}
+                {formatNumber(connectionTotal(overview.summary), 0)}
                 <span className="ml-1.5 text-sm font-normal tracking-normal text-neutral-muted">
-                  건 · {overview.summary.connectedTalents.toLocaleString("ko-KR")}명
+                  건 · {formatNumber(overview.summary.connectedTalents, 0)}명
                 </span>
               </MetricCell>
               <MetricCell
