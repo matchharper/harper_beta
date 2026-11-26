@@ -115,7 +115,8 @@ export class WorkspaceSession {
         text: `${file.path} does not exist yet; ${file.writable === "rows" ? "an edit with old \"\" adds its first row" : "write creates it"}.`,
       };
     }
-    const window = windowFile({ text: file.text, capTokens: READ_CAP_TOKENS[this.scope.runKind], offset: input.offset, limit: input.limit, pages: input.pages });
+    const window = windowFile({ text: file.text, capTokens: READ_CAP_TOKENS[this.scope.runKind], offset: input.offset, limit: input.limit, pages: input.pages,
+      plainWhenWhole: file.writable === "none" });
     this.recordCoverage(file, window);
     const meta = [file.path, file.revision ? `revision ${file.revision}` : "", file.updatedAt ? `updated ${formatTime(file.updatedAt, this.scope.timeZone)}` : "", file.pages ? `${file.pages} pages` : "", describeWritable(file)]
       .filter(Boolean).join(" · ");

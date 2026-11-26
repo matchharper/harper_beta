@@ -757,9 +757,9 @@ test("external search real executor with local I/O and synthetic Decisions recei
         fixture.data.external_recommendation_runs = [];
         const result: any = await searchTool();
         assert.equal(result.status, "completed");
-        assert.equal(result.evaluations.length, 30);
+        assert.equal(result.evaluations.length, 20);
         assert.equal(result.evaluationCount, count);
-        assert.equal(result.remainingEvaluationCount, count - 30);
+        assert.equal(result.remainingEvaluationCount, count - 20);
         assert.equal(result.evaluationCursor, result.evaluations.at(-1).id);
         for (const evaluation of fixture.data.talent_external_evaluations)
           assert.ok(!fixture.resultSqls[0].includes(evaluation.id));
@@ -829,14 +829,14 @@ test("external search real executor with local I/O and synthetic Decisions recei
         action: "read",
         runId: result.runId,
       });
-      assert.equal(page.evaluations.length, 30);
-      assert.equal(page.remainingEvaluationCount, 5);
+      assert.equal(page.evaluations.length, 20);
+      assert.equal(page.remainingEvaluationCount, 15);
       const last: any = await searchTool({
         action: "read",
         runId: result.runId,
         cursor: page.evaluationCursor,
       });
-      assert.equal(last.evaluations.length, 5);
+      assert.equal(last.evaluations.length, 15);
       assert.equal(last.remainingEvaluationCount, 0);
       assert.equal(last.evaluationCursor, null);
       assert.equal(fixture.calls.length, calls);
@@ -963,15 +963,15 @@ test("external search real executor with local I/O and synthetic Decisions recei
     }
   );
   await t.test(
-    "search returns the first 30 assessments and remaining count without Worker preparation or a continuation",
+    "search returns the first 20 assessments and remaining count without Worker preparation or a continuation",
     async () => {
       fixture = new SearchFixture(31);
       fixture.data.external_recommendation_runs = [];
       const raw: any = await searchTool();
       assert.equal(raw.status, "completed");
-      assert.equal(raw.evaluations.length, 30);
+      assert.equal(raw.evaluations.length, 20);
       assert.equal(raw.evaluationCount, 31);
-      assert.equal(raw.remainingEvaluationCount, 1);
+      assert.equal(raw.remainingEvaluationCount, 11);
       assert.equal(raw.evaluationCursor, raw.evaluations.at(-1).id);
       assert.equal(raw.careerContinuation, undefined);
       assert.deepEqual(fixture.queued, []);
@@ -1179,33 +1179,35 @@ test("external search real executor with local I/O and synthetic Decisions recei
               (item: any) => item.type === "function_call_output"
             );
             assert.equal(outputs.length, 1);
-            assert.match(outputs[0].output, /Search run /);
+            // Tool output reaches the provider as text parts.
+            const output: string = [outputs[0].output].flat().map((part: any) => typeof part === "string" ? part : part.text ?? "").join("\n");
+            assert.match(output, /Search run /);
             assert.equal(
-              (outputs[0].output.match(/^\[\d+\] /gm) ?? []).length,
-              30
+              (output.match(/^\[\d+\] /gm) ?? []).length,
+              20
             );
-            assert.match(outputs[0].output, /Showing 30 of 497/);
+            assert.match(output, /Showing 20 of 497/);
             assert.match(
-              outputs[0].output,
+              output,
               /Closed postings not listed: 3/
             );
             const expired = fixture.data.talent_external_evaluations.filter(
               (e) => [id(100), id(101), id(102)].includes(e.role_id)
             );
             for (const e of expired) {
-              assert.ok(!outputs[0].output.includes(e.id));
-              assert.ok(!outputs[0].output.includes(e.role_id));
+              assert.ok(!output.includes(e.id));
+              assert.ok(!output.includes(e.role_id));
             }
             const ordered = fixture.data.talent_external_evaluations
               .filter((e) => !expired.some((x) => x.id === e.id))
               .sort((a, b) => a.id.localeCompare(b.id));
-            // Listed options are numbered in the matching; the 30 shown are counted above.
-            for (const e of ordered.slice(30)) {
-              assert.ok(!outputs[0].output.includes(e.id));
-              assert.ok(!outputs[0].output.includes(e.role_id));
+            // Listed options are numbered in the matching; the 20 shown are counted above.
+            for (const e of ordered.slice(20)) {
+              assert.ok(!output.includes(e.id));
+              assert.ok(!output.includes(e.role_id));
             }
             assert.doesNotMatch(
-              outputs[0].output,
+              output,
               /"input_snapshot"|"assessment"|"raw"/
             );
           }

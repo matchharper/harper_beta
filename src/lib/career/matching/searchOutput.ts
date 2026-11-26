@@ -10,6 +10,11 @@ import {
 
 type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
+/**
+ * Options one search result shows. Of the options Harper went on to use, 87% were in the first 20 and 13% further
+ * down (2026-11-26, 11 recommendation replies); the rest of the list stays in the search's candidates.md.
+ */
+const SEARCH_PAGE_OPTIONS = 20;
 const scoreOf = (assessment: Row | null | undefined) => { try { const s = rankScore(assessment?.fit ?? assessment); return Number.isFinite(s) ? s : null; } catch { return null; } };
 
 /** Which companies near the top had their public information brought up to date before ranking, and
@@ -83,7 +88,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   let structured: Row;
   try {
     structured = await readExternalEvaluationResults({ admin, userId: args.userId, runId: run.id, cursor: args.cursor,
-      limit: args.limit, excludePreviouslyRecommended: true, includeCompanyResearch: false });
+      limit: args.limit ?? SEARCH_PAGE_OPTIONS, excludePreviouslyRecommended: true, includeCompanyResearch: false });
   } catch (readError) {
     const message = readError instanceof Error ? readError.message : String(readError);
     return { runId: run.id, matchingId, status: run.status, evaluationReadError: message,
@@ -115,6 +120,8 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     readCompanyCards(admin, employers.filter((id): id is string => Boolean(id)), { userId: args.userId, facts: false, personal: false }),
   ]);
   const lines = withEmployerCards(options, employers, cards);
+  // Employers whose overview this result showed; publishing them later in the request doesn't show the card again.
+  const companiesShown = [...new Set(employers.filter((id): id is string => Boolean(id && (cards.get(id)?.overview || cards.get(id)?.pension))))];
   const listed = Number(structured.evaluationCount ?? page.length);
   // Options already recommended are left out of the list; the count says they were found, not missing.
   const hidden = structured.previouslyRecommendedCount !== undefined ? Number(structured.previouslyRecommendedCount)
@@ -140,6 +147,6 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     `Search run ${run.id}.`,
     COMPANY_CARD_NOTE,
   ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
-  return { ...structured, runId: run.id, matchingId, status: run.status, failures: run.metrics?.errors ?? [], ...(ledger ? { ledger } : {}),
+  return { ...structured, runId: run.id, matchingId, status: run.status, failures: run.metrics?.errors ?? [], companiesShown, ...(ledger ? { ledger } : {}),
     ...(run.error ? { error: run.error } : {}), modelOutput };
 }

@@ -7,9 +7,10 @@ export const OFFLOAD_PREVIEW_CHARS = 2_000;
 /**
  * Results that always arrive in full. `read` is the reading itself. A search's page of options (30 at most,
  * the rest in the search's candidates.md) is what the choice is made from: offloaded, it showed two options and
- * the rest took a step of reading each time (three steps in one recommendation reply, 2026-11-25).
+ * the rest took a step of reading each time (three steps in one recommendation reply, 2026-11-25). Role reads
+ * are asked for in full: offloaded, the preview was read back whole in 7 of 11 recommendation replies (2026-11-26).
  */
-const NEVER_OFFLOADED = new Set(["read", "search_opportunities"]);
+const NEVER_OFFLOADED = new Set(["read", "search_opportunities", "get_role_context"]);
 
 /**
  * Large tool results of one run. They stay readable with `read` at

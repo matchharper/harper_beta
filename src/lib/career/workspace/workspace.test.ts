@@ -363,10 +363,11 @@ test("candidates.md attaches company cards, and says so when cards cannot be rea
   }));
   const goal = "goals/fintech-move--eeeeeeee";
   const search = await session.read({ path: `${goal}/search.md` });
-  assert.match(search, /## Fixed conditions\n\s*\d+\t- \[1\] Desired role: AI PM/);
+  // Read-only files that come back whole carry no line numbers.
+  assert.match(search, /## Fixed conditions\n- \[1\] Desired role: AI PM/);
   assert.doesNotMatch(search, /section=pool/);
   const candidates = await session.read({ path: `${goal}/candidates.md` });
-  assert.match(candidates, /\[1\] Acme · PM \(role r1\) · score 82\n\s*\d+\t  Seoul\n\s*\d+\t  Payments software for banks/);
+  assert.match(candidates, /\[1\] Acme · PM \(role r1\) · score 82\n  Seoul\n  Payments software for banks/);
   assert.equal(candidates.match(/Payments software for banks/g)?.length, 1, "a company's card is shown once");
   const failing = await sessionFor(scopeFor(admin, { poolOptions, renderCompanyCards: async () => { throw new Error("not ready"); } }));
   assert.match(await failing.read({ path: `${goal}/candidates.md` }), /Company cards are unavailable for this read\./);

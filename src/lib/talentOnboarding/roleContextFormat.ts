@@ -1,3 +1,4 @@
+import { descriptionText } from "@/lib/externalRecommendationsV2/descriptionText";
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { formatOpportunityOrigin } from "@/lib/agentContacts/introductionContext";
 import { careerOpportunityUrl } from "@/lib/career/opportunityLinks";
@@ -76,7 +77,7 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         role?.expiresAt ? `Expires: ${formatLlmDateTime(role.expiresAt)}` : null,
         role?.summary ? `Job summary: ${role.summary}` : null,
         role?.summaryUnavailable ? "Summary unavailable in the conversation language; full description follows." : null,
-        role?.description ? `Job description: ${role.description}` : null,
+        role?.description ? `Job description: ${descriptionText(String(role.description))}` : null,
         formatPublicRolePostings(role?.publicPostings),
         company?.shortDescription ? `Company summary: ${company.shortDescription}` : null,
         company?.description ? `Company detail: ${company.description}` : null,

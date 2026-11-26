@@ -19,7 +19,7 @@ test("a search says which companies near the top were brought up to date and whi
 
 test("each employer's overview and pension join its first option; the option lines keep their facts", async () => {
   const { withEmployerCards } = await import("./searchOutput");
-  const card = (overview: string, pension = "") => ({ companyWorkspaceId: "", name: "", overview, description: "", facts: "", pension,
+  const card = (overview: string, pension = "") => ({ companyWorkspaceId: "", name: "", overview, sources: [] as string[], description: "", facts: "", pension,
     personal: "", site: "", topics: [] });
   const lines = withEmployerCards([
     "[1] Acme · Backend Engineer · 82 · new\n  Seoul · team 120 (12 months +30/−10; as of 2026-11-01)\n  This person and the company: Memory [4]",

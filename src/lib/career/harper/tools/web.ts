@@ -2,6 +2,17 @@ import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
 import type { HarperToolDefinition } from "./registry";
 import { ALL_CHANNELS, HarperToolInputError, combine, int, legacy, list, oneOf, params, rolesForPostingUrl, str, strings, text, type Row } from "./shared";
 
+/**
+ * Pages are cited by URL (upsert_company resolves a URL read in this run), so the numeric source reference
+ * today's results print under each page is left out: 325 shown, none used (2026-11-26).
+ */
+const SOURCE_REFERENCE_LINE = /^Public source reference: kind=web_resource; id=[^\n]*\n?/gm;
+export function withoutSourceReferences(result: Row): Row {
+  return typeof result.modelOutput === "string"
+    ? { ...result, modelOutput: result.modelOutput.replace(SOURCE_REFERENCE_LINE, "") }
+    : result;
+}
+
 /** web_search → today's web_search (Exa). The matching a receipt joins is the one this request works on. */
 export function webSearchInput(input: Record<string, unknown>) {
   const query = text(input.query);
@@ -45,7 +56,7 @@ export const WEB_TOOLS: HarperToolDefinition[] = [
     channels: ALL_CHANNELS,
     legacy: ["web_search"],
     // Search results are short snippets; a page read (open_url) or mail marks the run as having read outside text.
-    execute: (input, context) => legacy("web_search", webSearchInput(input), context),
+    execute: async (input, context) => withoutSourceReferences(await legacy("web_search", webSearchInput(input), context)),
   },
   {
     name: "open_url",
@@ -72,7 +83,7 @@ export const WEB_TOOLS: HarperToolDefinition[] = [
       const parts: Array<{ label: string; result: Row }> = [];
       if (held.length) parts.push({ label: `Postings Harper holds, answered from its copy; Harper checks them against their sources and drops closed ones (${held.map(entry => entry.url).join(", ")})`,
         result: await legacy("get_role_context", { roleIds: [...new Set(held.flatMap(entry => entry.roles))], jd: "full" }, context) });
-      if (fetch.length) parts.push({ label: "Pages", result: await legacy("open_url", { ...parsed, url: Array.isArray(parsed.url) ? fetch : fetch[0] }, context) });
+      if (fetch.length) parts.push({ label: "Pages", result: withoutSourceReferences(await legacy("open_url", { ...parsed, url: Array.isArray(parsed.url) ? fetch : fetch[0] }, context)) });
       return !held.length ? parts[0].result : combine(parts);
     },
   },

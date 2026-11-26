@@ -471,13 +471,15 @@ export class CareerCapabilityRuntime {
     const research = captureCareerResearch(name, input, result);
     const successful = isSuccessfulCareerToolResult(result);
     const matchingId = successful ? observedMatchingId(name, result) : undefined;
+    const shown = result && typeof result === "object" && Array.isArray((result as { companiesShown?: unknown }).companiesShown)
+      ? ((result as { companiesShown: unknown[] }).companiesShown).filter((id): id is string => typeof id === "string") : [];
     // The reply checklist is display state for this reply, not an execution fact
     // for later replies, recovery or capability selection.
     // The receipts quote external text; the record is saved to jsonb with the reply (#95).
     if (name !== UPSERT_PLAN_TOOL_NAME) this.toolResults.push(stripPostgresUnsafeCharsDeep({
       name, successful, ...(callId ? { callId } : {}), ...(typeof status === "string" ? { status } : {}),
       execution: captureCareerExecution(input, result),
-      ...(research ? { research } : {}), ...(matchingId ? { matchingId } : {}),
+      ...(research ? { research } : {}), ...(matchingId ? { matchingId } : {}), ...(shown.length ? { companiesShown: shown } : {}),
     }));
     if (
       isSuccessfulCareerToolResult(result) &&

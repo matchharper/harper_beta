@@ -85,7 +85,7 @@ export function parseNpsHeadcount(
 }
 
 const UNKNOWN_FUNDING = /^(unknown|n\/a|none|미확인|알 수 없음|없음|-)\.?$/i;
-const usableFunding = (value: unknown, maxLength: number) => {
+export const usableFunding = (value: unknown, maxLength: number) => {
   const text = cleanText(value).replace(/\.$/, "");
   if (!text || UNKNOWN_FUNDING.test(text) || /unknown|미확인/i.test(text)) {
     return null;
@@ -94,7 +94,7 @@ const usableFunding = (value: unknown, maxLength: number) => {
 };
 
 /** "2026년 9월 · Series B · US$31.8M" is how the research step writes the last round. */
-function parseLastRound(description: unknown, stage: unknown) {
+export function parseLastRound(description: unknown, stage: unknown) {
   const text = cleanText(description);
   const match = text.match(
     /^(\d{4})년\s*(\d{1,2})월\s*·\s*([^·]+?)\s*·\s*(.+)$/
@@ -115,7 +115,7 @@ function parseLastRound(description: unknown, stage: unknown) {
 const ROUND_HEADLINE =
   /^((?:Pre[- ]?Seed|Seed|Angel|Venture|Corporate)(?: Round)?|Series [A-Z]\d?)\s+-\s+/i;
 
-function parseCrunchbaseRounds(crunchbase: unknown) {
+export function parseCrunchbaseRounds(crunchbase: unknown) {
   const events = (crunchbase as { timeline?: { recent_events?: unknown } })
     ?.timeline?.recent_events;
   if (!Array.isArray(events)) return [];

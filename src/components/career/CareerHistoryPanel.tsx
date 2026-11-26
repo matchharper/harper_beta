@@ -96,6 +96,7 @@ import {
 import { getHistoryOpportunityBucket, isSavedHistoryOpportunity } from "@/hooks/career/careerSessionData";
 import CareerJobLinkImportButton from "./history/CareerJobLinkImportButton";
 import OpportunitySearch from "./history/OpportunitySearch";
+import EvaluatedOptionsButton, { EvaluatedOptionsPage, type EvaluatedTab } from "./history/EvaluatedOptions";
 type HistoryTabId = "new" | "saved" | "archived";
 type HistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
 
@@ -106,6 +107,8 @@ const HISTORY_COMPANY_QUERY_KEY = "company";
 const HISTORY_ROLE_QUERY_KEY = "id";
 /** A posting opened from 비슷한 기회 before it is one of this person's opportunities: `posting=<role id>`. */
 const HISTORY_POSTING_QUERY_KEY = "posting";
+/** Every option Harper's searches evaluated, as a page of 새 기회: `reviewed=roles|companies`. */
+const HISTORY_REVIEWED_QUERY_KEY = "reviewed";
 const CAREER_HISTORY_PATHNAME = "/career/history";
 const CAREER_PREVIEW_PATHNAME = "/career/preview";
 
@@ -629,6 +632,11 @@ const CareerHistoryPanel = () => {
   const companyDetailCompanyDbId = requestedCompanyDbId;
   const requestedPostingRoleId =
     getNormalizedQueryValue(router.query[HISTORY_POSTING_QUERY_KEY]) || null;
+  const requestedReviewedTab: EvaluatedTab | null = (() => {
+    const value = getNormalizedQueryValue(router.query[HISTORY_REVIEWED_QUERY_KEY]);
+    return value === "roles" || value === "companies" ? value : null;
+  })();
+  const reviewedPagePushedRef = useRef(false);
   const postingPagesPushedRef = useRef(0);
   const requestedHistoryTab = getQueryValue(currentHistoryTabQuery);
   const activeTab: HistoryTabId = isHistoryTabId(requestedHistoryTab)
@@ -685,6 +693,8 @@ const CareerHistoryPanel = () => {
         mode?: "push" | "replace";
         /** Omitted keeps the open posting page; null closes it. */
         postingRoleId?: string | null;
+        /** Omitted keeps the evaluated-options page on 새 기회; null closes it. */
+        reviewed?: EvaluatedTab | null;
         roleId?: string | null;
       }
     ) => {
@@ -697,6 +707,13 @@ const CareerHistoryPanel = () => {
         options?.postingRoleId === undefined
           ? requestedPostingRoleId
           : options.postingRoleId;
+      // The page belongs to 새 기회; another tab closes it.
+      const nextReviewed =
+        nextTab !== "new"
+          ? null
+          : options?.reviewed === undefined
+            ? requestedReviewedTab
+            : options.reviewed;
 
       const normalizedHistoryTab = getQueryValue(currentHistoryTabQuery);
       const normalizedSavedStage = getQueryValue(currentSavedStageQuery);
@@ -714,7 +731,8 @@ const CareerHistoryPanel = () => {
         normalizedSavedStage === nextSavedStageQuery &&
         normalizedRoleId === nextRoleId &&
         requestedCompanyDbId === nextCompanyDbId &&
-        requestedPostingRoleId === nextPostingRoleId
+        requestedPostingRoleId === nextPostingRoleId &&
+        requestedReviewedTab === nextReviewed
       ) {
         return;
       }
@@ -745,6 +763,11 @@ const CareerHistoryPanel = () => {
       } else {
         delete query[HISTORY_POSTING_QUERY_KEY];
       }
+      if (nextReviewed) {
+        query[HISTORY_REVIEWED_QUERY_KEY] = nextReviewed;
+      } else {
+        delete query[HISTORY_REVIEWED_QUERY_KEY];
+      }
 
       const nextLocation = {
         pathname: nextPathname,
@@ -770,6 +793,7 @@ const CareerHistoryPanel = () => {
       currentSavedStageQuery,
       requestedCompanyDbId,
       requestedPostingRoleId,
+      requestedReviewedTab,
       router,
     ]
   );
@@ -1636,8 +1660,14 @@ const CareerHistoryPanel = () => {
 
   const showCompanyPage = companyDetailCompanyDbId !== null;
   const showPostingPage = !showCompanyPage && Boolean(requestedPostingRoleId);
+  const showReviewedPage =
+    activeTab === "new" &&
+    !modalOpportunity &&
+    !showCompanyPage &&
+    !showPostingPage &&
+    requestedReviewedTab !== null;
   const showInlineOpportunityPage =
-    Boolean(modalOpportunity) || showCompanyPage || showPostingPage;
+    Boolean(modalOpportunity) || showCompanyPage || showPostingPage || showReviewedPage;
   const companyPageOpportunity = companyPageSourceOpportunity ?? modalOpportunity;
   const companyPageOtherOpportunities = showCompanyPage
     ? sortedOpportunities.filter(
@@ -1686,8 +1716,53 @@ const CareerHistoryPanel = () => {
               onToggleOpportunity={openModalForItem}
               pendingOpportunityIds={pendingOpportunityIds}
               totalCount={historyOpportunityCounts.new}
+              footer={
+                <EvaluatedOptionsButton
+                  userId={user?.id}
+                  onOpen={() => {
+                    reviewedPagePushedRef.current = true;
+                    updateHistoryLocation("new", activeSavedStatus, {
+                      mode: "push",
+                      reviewed: "roles",
+                      roleId: null,
+                    });
+                  }}
+                />
+              }
             />
           )}
+
+          {showReviewedPage && requestedReviewedTab ? (
+            <EvaluatedOptionsPage
+              userId={user?.id}
+              tab={requestedReviewedTab}
+              backLabel={t("career.workspace.new_opportunities", "새 기회")}
+              onBack={() => {
+                if (reviewedPagePushedRef.current) {
+                  reviewedPagePushedRef.current = false;
+                  router.back();
+                  return;
+                }
+                updateHistoryLocation("new", activeSavedStatus, { mode: "replace", reviewed: null });
+              }}
+              onChangeTab={(tab) =>
+                updateHistoryLocation("new", activeSavedStatus, { mode: "replace", reviewed: tab })
+              }
+              onOpenPosting={(roleId) => {
+                postingPagesPushedRef.current += 1;
+                updateHistoryLocation("new", activeSavedStatus, {
+                  companyDbId: null,
+                  mode: "push",
+                  postingRoleId: roleId,
+                });
+              }}
+              onOpenCompany={(companyDbId) => {
+                setCompanyDetailOpportunity(null);
+                companyPagePushedRef.current = true;
+                updateHistoryLocation("new", activeSavedStatus, { companyDbId, mode: "push" });
+              }}
+            />
+          ) : null}
 
           {showCompanyPage && companyDetailCompanyDbId !== null ? (
             <CareerCompanyPage

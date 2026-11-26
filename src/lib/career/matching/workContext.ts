@@ -74,6 +74,8 @@ export async function prepareMatchingWorkContext(owner: Owner, scope: {
   };
   const pages = new Map(await Promise.all(ids.map(async id => [id, await read(id)] as const)));
   const work = createSearchWorkTally();
+  // A resumed reply keeps the employer cards it already showed.
+  for (const fact of scope.resumed ?? []) for (const id of fact.companiesShown ?? []) work.companiesRead.add(id);
   const reasons = new Map(ids.map(id => [id, reason] as const));
   return {
     /** The matchings whose notes this request carries: selected, used in the preceding turn, or the only one. */
@@ -149,8 +151,8 @@ export function createSearchWorkTally() {
       if (name === "read_companies") for (const company of asList(data.companies)) {
         if (typeof company.companyWorkspaceId === "string") companiesRead.add(company.companyWorkspaceId);
       }
-      // Role results carry the employer's card too (get_role_context).
-      if (name === "get_role_context" && Array.isArray(data.companiesShown))
+      // Role results and search results carry the employer's card too.
+      if ((name === "get_role_context" || name === "search_opportunities") && Array.isArray(data.companiesShown))
         for (const id of data.companiesShown) if (typeof id === "string") companiesRead.add(id);
       if (name === "web_search" && data.ok !== false) {
         const query = typeof input.query === "string" ? input.query : Array.isArray(input.queries) ? input.queries.join("; ") : "";

@@ -16,13 +16,15 @@ Postings under their current title are one view of the market. A good search loo
 
 ## Routes
 
-Each route sees what the others miss, so a good search usually takes more than one:
+Each route sees what the others miss:
 
 - postings with titles near what they want: what is open right now;
 - companies doing the work they want: good teams that don't post under that title;
 - companies like the ones they liked: sharper as reactions accumulate;
 - companies you know of or find on the web: teams Harper's index doesn't hold yet;
 - public hiring posts and news: teams being built, market entries, new funding.
+
+Looking for someone always covers companies themselves, not only postings. A posting search shows who is advertising this week; some of the best moves are companies building exactly what the person would do, where a new office, a round or a team being built says they will need people before a posting is up. Postings and companies can be looked at together in one search.
 
 Harper's postings are gathered from VC portfolio job boards, Korean job sites and LinkedIn Jobs, and its company list covers only some companies, so good options often sit outside both. A company from outside joins the comparison through its official site or its LinkedIn company page. A name alone doesn't register one, because a namesake registered by mistake would reach every user.
 
@@ -36,7 +38,7 @@ Evaluating hundreds of candidates is cheap; your reading is what costs. Read the
 
 ## Companies without a posting
 
-The evidence that a company would want someone like this person sits on its card: team size and its change over the year, where recent joiners came from, how many people from the person's schools and companies work there, and dated hiring signals. A signal's date is a fact; how much it still says is your judgment. When you recommend a company, say how they could join (the official application, a talent pool, the person leading the relevant work, or waiting for an opening) and which you would pursue.
+The evidence that a company would want someone like this person sits on its card: team size and its change over the year, where recent joiners came from, how many people from the person's schools and companies work there, and dated hiring signals. A signal's date is a fact; how much it still says is your judgment. When a company could make your recommendation and its card has no recent news, checking it is worth it: the news is usually the reason it is worth a conversation now. When you recommend a company, say how they could join (the official application, a talent pool, the person leading the relevant work, or waiting for an opening) and which you would pursue.
 
 ## Choosing what to bring
 

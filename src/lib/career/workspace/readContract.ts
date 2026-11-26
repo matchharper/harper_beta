@@ -106,6 +106,8 @@ export function windowFile(args: {
   offset?: number;
   limit?: number;
   pages?: string;
+  /** A file that can't be edited and comes back whole needs no line numbers: nothing continues from or edits a line. */
+  plainWhenWhole?: boolean;
 }): FileWindow {
   const lines = displayLines(args.text);
   const total = lines.length;
@@ -153,6 +155,10 @@ export function windowFile(args: {
     }
   }
   const nextOffset = end < total ? end + 1 : null;
+  if (whole && args.plainWhenWhole) {
+    return { text: args.text.replace(/\r\n/g, "\n").trimEnd(), header: null, startLine: 1, endLine: total, totalLines: total,
+      shownTokens: totalTokens, totalTokens, nextOffset: null };
+  }
   const header = start === 1 && end === total
     ? null
     : `lines ${formatCount(start)}–${formatCount(end)} of ${formatCount(total)}${pageNote} · ${formatCount(shownTokens)} of ${formatCount(totalTokens)} tokens${nextOffset ? ` · next offset ${formatCount(nextOffset)}` : ""}`;

@@ -162,7 +162,8 @@ export function renderReplyCheck(channel: HarperChannel): string {
   if (channel === "voice") return "";
   return `## Before this reply goes out
 - What you don't know about an option stays out of the reply: don't write that a fact is undisclosed, unconfirmed or still to be checked. When it would change their decision, find it first; if it can't be found, decide from what you know whether the option is still worth bringing, and bring it without that remark.
-- Saying you will look into something is not doing it: do it in this reply, or end with what is blocking it or the schedule that will carry it on.`;
+- Saying you will look into something is not doing it: do it in this reply, or end with what is blocking it or the schedule that will carry it on.
+- When this reply brings opportunities, it reads like a headhunter's message: paragraphs in the order of your thinking, not a list of options with a heading or a card under each. A company everyone in their field knows gets a line, often in one sentence with others like it; the detail goes to what they couldn't judge without you. Bring companies themselves alongside postings, at least one doing what they want right now, told through what is happening there (linked to its source) and whom you would approach. A line costs them little, so a strong option needn't be dropped to keep the reply short. Say roughly how much you went through and that everything you reviewed is on their opportunities screen. Where you can, end on the next step you would take for them, as an offer they can answer with a yes.`;
 }
 
 /** Fixed per channel and options, and cacheable: how replies appear in web chat, email, voice or a background run. */

@@ -90,6 +90,21 @@ export async function searchInput(input: Record<string, unknown>, context: Harpe
 }
 
 // --- upsert_opportunities ---------------------------------------------------------
+/**
+ * Lines of today's list receipt that Harper has no use for: the time-zone header, and list revisions its
+ * upsert_opportunities takes no argument for. Repeated under every item, they were most of a multi-item receipt.
+ */
+const RECEIPT_NOISE = [/^Matching result \(times: [^)]*\)\.$/, /expectedRevision: [0-9a-f]+\.?$/];
+const SEARCH_WORK = /^Search work in this request so far: .*$/;
+
+/** One receipt per item, without the noise; the request's search-work line once, from the last item that has it. */
+export function tidyOpportunityReceipt(text: string) {
+  const lines = text.split("\n").filter(line => !RECEIPT_NOISE.some(pattern => pattern.test(line.trim())));
+  const work = lines.filter(line => SEARCH_WORK.test(line.trim())).at(-1);
+  const kept = lines.filter(line => !SEARCH_WORK.test(line.trim()));
+  return [...kept, ...(work ? [work] : [])].join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 async function runOpportunityItems(input: Record<string, unknown>, context: HarperToolContext) {
   const calls = await opportunityCalls(input, context);
   if (!calls.length) throw new HarperToolInputError("Each item needs explanation, rank, visible, stage or decision.");
@@ -291,9 +306,11 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
             parts.push({ label: `Item ${index + 1} (${target})`, result: { ok: false, modelOutput: `Not done: ${error instanceof Error ? error.message : String(error)}` } });
           }
         }
-        return combine(parts);
+        const combined = combine(parts);
+        return { ...combined, modelOutput: tidyOpportunityReceipt(String(combined.modelOutput ?? "")) };
       }
-      return runOpportunityItems(input, context);
+      const result = record(await runOpportunityItems(input, context));
+      return typeof result.modelOutput === "string" ? { ...result, modelOutput: tidyOpportunityReceipt(result.modelOutput) } : result;
     },
   },
   {

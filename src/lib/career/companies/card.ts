@@ -15,6 +15,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { CompanyProfileHeadcountMonth } from "@/lib/career/companyProfileTypes";
 import type { CompanyFacts } from "./discovery";
 import type { CompanyPersonalContext } from "./personalContext";
+import { stripSentenceSourceLinks } from "./sourceLinks";
 
 // Formatters import this module for the card's text; the readers load only when cards are read.
 type Row = Record<string, any>;
@@ -30,7 +31,7 @@ const DESCRIPTION_CHARS = 300;
 export type CompanyCardOptions = {
   userId: string;
   /** Accepted for callers that know the reader's language. The card does not change with it: the model
-   * reads the overview in its source language, with its sources (11/23). */
+   * reads the overview in its source language; its sources are listed once where a reader may cite them. */
   locale?: string | null;
   /** Relative dates on the card ("3 months ago") are counted from here. Defaults to now. */
   now?: Date;
@@ -43,8 +44,10 @@ export type CompanyCardOptions = {
 export type CompanyCard = {
   companyWorkspaceId: string;
   name: string;
-  /** First paragraph of the saved, sourced overview (company_datas `summary`). */
+  /** First paragraph of the saved overview (company_datas `summary`), read without its per-sentence source links. */
   overview: string;
+  /** The overview paragraph's sources, each URL once, for readers that may cite them. */
+  sources: string[];
   /** The workspace's own description, shown when there is no saved overview. */
   description: string;
   /** One line of facts on record, with dated hiring signals. */
@@ -77,6 +80,22 @@ export function formatNationalPension(months: readonly CompanyProfileHeadcountMo
     joined !== null || left !== null ? `${months.length} months +${joined ?? 0}/−${left ?? 0}` : "",
   ].filter(Boolean).join("; ");
   return `National Pension (Korea): ${last.members} enrolled employees as of ${last.month}${detail ? ` (${detail})` : ""}`;
+}
+
+const SOURCE_URL = /\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g;
+const MAX_SOURCES = 6;
+
+/**
+ * The overview's first paragraph and its sources. The saved overview cites a source after each claim, the same
+ * URL often several times; in a card those links took about a seventh of a search result and were never what
+ * Harper cited (2026-11-26 audit). The card reads without them, and its sources are listed once for the readers
+ * that show them.
+ */
+function overviewParts(summary: string | undefined) {
+  const paragraph = summary?.trim().split(/\n\s*\n/, 1)[0] ?? "";
+  if (!paragraph) return { overview: "", sources: [] };
+  const sources = [...new Set([...paragraph.matchAll(SOURCE_URL)].map(match => match[1]))].slice(0, MAX_SOURCES);
+  return { overview: clip(stripSentenceSourceLinks(paragraph), OVERVIEW_CHARS), sources };
 }
 
 /**
@@ -126,7 +145,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
     cards.set(id, {
       companyWorkspaceId: id,
       name: String(row?.company_name ?? bundle?.name ?? "").trim(),
-      overview: bundle?.summary ? clip(bundle.summary.content.trim().split(/\n\s*\n/, 1)[0], OVERVIEW_CHARS) : "",
+      ...overviewParts(bundle?.summary?.content),
       description: clip(row?.company_description, DESCRIPTION_CHARS),
       facts: factLine,
       pension: pension && parse ? formatNationalPension(parse(pension)) : "",
@@ -143,9 +162,12 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
  * this person's history. savedOverview=false leaves out the overview paragraph, for a caller that
  * shows the whole overview with its sources.
  */
-export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: boolean } = {}) {
+export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: boolean; sources?: boolean } = {}) {
+  const shownOverview = options.savedOverview !== false && Boolean(card.overview);
   const about = options.savedOverview === false ? (card.overview ? "" : card.description) : card.overview || card.description;
-  return [about, card.facts, card.pension, card.personal].filter(Boolean).join("\n");
+  // A reader that may cite the overview gets its sources once; lists and receipts leave them out.
+  const sources = shownOverview && options.sources !== false && card.sources.length ? `Sources: ${card.sources.join(" · ")}` : "";
+  return [about, sources, card.facts, card.pension, card.personal].filter(Boolean).join("\n");
 }
 
 /** Lines indented under the item they belong to. */
@@ -153,7 +175,7 @@ export function indentLines(text: string, indent = "  ") {
   return text ? text.split("\n").map(line => indent + line).join("\n") : "";
 }
 
-/** company_workspace_id → card text. Companies without a card are left out, never researched here. */
+/** company_workspace_id → card text for lists, receipts and run inputs (without the sources line). Companies without a card are left out, never researched here. */
 export async function renderCompanyCards(
   admin: TalentAdminClient,
   companyWorkspaceIds: readonly string[],
@@ -161,7 +183,7 @@ export async function renderCompanyCards(
 ): Promise<Map<string, string>> {
   const cards = new Map<string, string>();
   for (const [id, card] of await readCompanyCards(admin, companyWorkspaceIds, options)) {
-    const text = formatCompanyCard(card);
+    const text = formatCompanyCard(card, { sources: false });
     if (text) cards.set(id, text);
   }
   return cards;

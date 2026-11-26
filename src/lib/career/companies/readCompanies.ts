@@ -82,6 +82,7 @@ export async function readCompanies(admin: TalentAdminClient, args: {
   });
   return {
     companies: ids.map(id => ({ companyWorkspaceId: id, name: cards.get(id)?.name })),
+    companiesShown: [...cards.keys()],
     modelOutput: [...notes, ...blocks, COMPANY_CARD_NOTE].join("\n\n"),
   };
 }

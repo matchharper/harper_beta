@@ -6,14 +6,17 @@ import { ACME_DETAIL, ACME_OVERVIEW, PENSION_MONTHS, companyFixture, ids, memory
 // The facts reader's module builds a model client on load; nothing here calls a model.
 process.env.OPENAI_API_KEY ??= "synthetic-no-network";
 const now = new Date("2026-11-24T03:00:00Z");
+// The overview as a card shows it: the same sentence without its per-sentence source link.
+const ACME_OVERVIEW_TEXT = ACME_OVERVIEW.replace(" ([1](https://news.example/acme-b))", "");
 
 test("a card is read from saved rows: overview, facts with dated signals, pension, history — never old funding fields", async () => {
   const { tables, rpcs } = companyFixture();
   const { admin, calls } = memoryAdmin(tables, rpcs);
   const cards = await renderCompanyCards(admin, [ids.acme, ids.blank, ids.robo, ids.acme], { userId: ids.user, locale: "ko", now });
   const acme = cards.get(ids.acme) ?? "";
-  // What the company does and its funding come from the sourced overview, first paragraph only.
-  assert.ok(acme.startsWith(ACME_OVERVIEW), acme);
+  // What the company does and its funding come from the overview's first paragraph; lists leave its links out.
+  assert.ok(acme.startsWith(ACME_OVERVIEW_TEXT), acme);
+  assert.doesNotMatch(acme, /https:\/\/news\.example/);
   assert.doesNotMatch(acme, new RegExp(ACME_DETAIL));
   for (const fact of [
     "team 120 (12 months +30/−10; came from Toss 3; as of 2026-11-01)",
@@ -44,7 +47,10 @@ test("a part that cannot be read leaves the rest of the card", async () => {
   const { tables, rpcs } = companyFixture({ facts: () => { throw new Error("facts timed out"); } });
   const { admin } = memoryAdmin(tables, rpcs);
   const [card] = (await readCompanyCards(admin, [ids.acme], { userId: ids.user, now })).values();
-  assert.equal(card.overview, ACME_OVERVIEW);
+  assert.equal(card.overview, ACME_OVERVIEW_TEXT);
+  assert.deepEqual(card.sources, ["https://news.example/acme-b"]);
+  // A reader that may cite the overview gets its sources once, beside it.
+  assert.match(formatCompanyCard(card), /^Acme builds payment APIs[^\n]*\nSources: https:\/\/news\.example\/acme-b\n/);
   assert.match(card.pension, /132 enrolled employees/);
   // Signals arrive with the facts read; without team facts the signal line still stands.
   assert.match(card.facts, /hiring signals as of 2026-11-10/);

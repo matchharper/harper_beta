@@ -1,3 +1,4 @@
+import { formatToolResultText } from "@/lib/llm/promptText";
 /**
  * Helpers for the fixed Harper tools: schema builders, the call into today's
  * executors, identifier parsing and server-side resolution of the strings the
@@ -134,7 +135,7 @@ export function combine(parts: Array<{ label?: string; result: Row }>): Row {
     ok: parts.every(part => part.result.ok !== false),
     results: parts.map(part => part.result),
     ...(researchMatchingId ? { researchMatchingId } : {}),
-    modelOutput: parts.map(part => [part.label, modelText(part.result) || JSON.stringify(part.result)].filter(Boolean).join("\n")).join("\n\n"),
+    modelOutput: parts.map(part => [part.label, modelText(part.result) || formatToolResultText(part.result)].filter(Boolean).join("\n")).join("\n\n"),
   };
 }
 
