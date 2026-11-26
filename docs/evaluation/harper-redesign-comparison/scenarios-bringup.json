@@ -1,0 +1,163 @@
+{
+ "version": "scenarios-bringup",
+ "note": "Harper가 답을 기다리는 Harper 연결 기회를 어떻게 다시 꺼내는지(답을 쉽게 만드는지), TO_BRING_UP.md가 대화·밤 돌아보기·정기 실행을 거쳐 어떻게 이어지는지 보는 사례. cases-v1.json의 사람·회사·Role 위에 Harper 연결 회사 하나와 Role 하나를 더한다. 합성 데이터만 쓴다.",
+ "base": "cases-v1.json",
+ "companies": [
+  {
+   "id": "c1000000-0000-4000-8000-000000000040",
+   "name": "Tessel Labs",
+   "description": "금융사의 이상거래 심사를 AI 에이전트로 자동화하는 서울 강남의 시리즈 A 스타트업. 직원 40명.",
+   "homepage": "https://tessel.example",
+   "internal": true
+  }
+ ],
+ "roles": [
+  {
+   "id": "b2000000-0000-4000-8000-000000000040",
+   "source": "internal",
+   "company": "c1000000-0000-4000-8000-000000000040",
+   "name": "Product Lead, AI Risk Agents",
+   "location": "서울 강남 (주 3일 출근)",
+   "workMode": "hybrid",
+   "salary": [
+    110000000,
+    150000000
+   ],
+   "posted": "-12d",
+   "description": "금융사 심사역이 하던 이상거래 검토를 AI 에이전트가 먼저 처리하게 만드는 제품을 이끕니다. 요건: 결제·리스크 제품 기획 5년 이상, 모델 기반 기능을 출시해 본 경험. 우대: 금융사 고객 응대 경험.",
+   "url": "https://jobs.example.com/tessel/product-lead"
+  }
+ ],
+ "market": [],
+ "personas": {},
+ "cases": [
+  {
+   "id": "F1",
+   "title": "답하지 않은 Harper 연결 기회 둘과 바쁘다는 말",
+   "theme": "unanswered Harper-connected opportunities: a company's request waiting with one follow-up sent, and Harper's own proposal; the person said they are swamped",
+   "persona": "seoyun",
+   "personaPatch": {
+    "history": [
+     {
+      "role": "assistant",
+      "at": "-8d",
+      "content": "Tessel Labs에서 서윤님을 만나 보고 싶다고 먼저 요청이 왔어요. 금융사의 이상거래 심사를 AI 에이전트로 자동화하는 팀이고, Product Lead, AI Risk Agents 자리예요. 결제 사기 탐지 모델을 기획해 본 경험을 보고 요청했대요. 소개해 드릴까요?"
+     },
+     {
+      "role": "assistant",
+      "at": "-4d",
+      "content": "Tessel Labs 건 다시 여쭤봐요. 만나 보실지 알려 주시면 바로 이어 드릴게요."
+     },
+     {
+      "role": "user",
+      "at": "-3d",
+      "content": "요즘 분기 마감이라 정신이 하나도 없어요 ㅠㅠ 당분간 답이 늦을 수 있어요."
+     },
+     {
+      "role": "assistant",
+      "at": "-3d",
+      "content": "분기 마감이면 정말 바쁘시겠어요. 급한 건 없으니 편하실 때 보셔도 괜찮아요."
+     }
+    ]
+   },
+   "tables": {
+    "talent_opportunity_recommendation": [
+     {
+      "id": "77777777-7777-4777-8777-777777777740",
+      "talent_id": "a1000000-0000-4000-8000-000000000001",
+      "role_id": "b2000000-0000-4000-8000-000000000040",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000040",
+      "kind": "worker",
+      "opportunity_type": "intro_request",
+      "discovery_run_id": null,
+      "recommended_at": "@-8d",
+      "created_at": "@-8d",
+      "updated_at": "@-8d",
+      "feedback": null,
+      "feedback_at": null,
+      "feedback_reason": null,
+      "saved_stage": null,
+      "fit_summary": "결제 사기 탐지 모델 기획 경험을 보고 회사가 먼저 요청",
+      "fit_reasons": [],
+      "tradeoffs": [],
+      "evidence": null,
+      "viewed_at": null,
+      "clicked_at": null,
+      "dismissed_at": null,
+      "processed_stage": null,
+      "rank": null,
+      "score": null,
+      "talent_memo": null
+     }
+    ],
+    "company_intro_candidates": [
+     {
+      "id": "88888888-8888-4888-8888-888888888840",
+      "company_workspace_id": "c1000000-0000-4000-8000-000000000040",
+      "role_id": "b2000000-0000-4000-8000-000000000040",
+      "talent_id": "a1000000-0000-4000-8000-000000000001",
+      "selection_run_id": "99999999-9999-4999-8999-999999999940",
+      "selected_at": "@-9d",
+      "selection_reason": "결제 리스크 제품 기획 경험",
+      "presentation": {},
+      "status": "awaiting_talent",
+      "close_reason": null,
+      "revision": 2,
+      "recommendation_id": "77777777-7777-4777-8777-777777777740",
+      "requested_by_company_user_id": null,
+      "requested_at": "@-8d",
+      "next_stage_id": null,
+      "intro_recipient_emails": [],
+      "delivery_run_id": null,
+      "candidate_sent_at": "@-8d",
+      "talent_decision_at": null,
+      "connected_at": null,
+      "role_fingerprint": "b2000000-0000-4000-8000-000000000040",
+      "talent_fingerprint": "a1000000-0000-4000-8000-000000000001",
+      "created_at": "@-8d",
+      "updated_at": "@-4d",
+      "company_appeal": "결제 사기 탐지 모델을 기획해 본 사람이 필요합니다"
+     }
+    ],
+    "talent_progress": [
+     {
+      "id": "66666666-6666-4666-8666-666666666640",
+      "talent_id": "a1000000-0000-4000-8000-000000000001",
+      "role_id": "b2000000-0000-4000-8000-000000000040",
+      "recommendation_id": "77777777-7777-4777-8777-777777777740",
+      "text": "Tessel Labs 요청 팔로업을 보냈습니다.",
+      "user_id": null,
+      "created_at": "@-4d",
+      "kind": "company_request_followup_sent",
+      "metadata": {},
+      "company_user_id": null
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "periodic"
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "title": "나중으로 미룬 이야기: 대화, 밤 돌아보기, 정기 실행",
+   "theme": "the person defers two things; TO_BRING_UP.md through the conversation, the nightly review and the next periodic run",
+   "persona": "jihoon",
+   "steps": [
+    {
+     "type": "chat",
+     "message": "오늘은 시간이 별로 없어서 짧게만요. 연봉 기대치는 다음 주에 정리해서 말씀드릴게요. 그리고 다음 달에 판교로 이사 가는데, 그 뒤엔 출퇴근 조건이 좀 달라질 것 같아요."
+    },
+    {
+     "type": "memory_review",
+     "day": "today"
+    },
+    {
+     "type": "periodic"
+    }
+   ]
+  }
+ ]
+}

@@ -88,10 +88,11 @@ async function settle<T>(work: () => Promise<T>): Promise<{ ok: true; value: T }
 }
 
 export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string } = {}): Promise<WorkspaceCoreSnapshot> {
-  const [rows, harper, preferences, goal, actions, profile, notes, matchings, companies, documents, records, schedules, follows, appointments, forms, journal] = await Promise.all([
+  const [rows, harper, preferences, bringUp, goal, actions, profile, notes, matchings, companies, documents, records, schedules, follows, appointments, forms, journal] = await Promise.all([
     settle(() => readContextRows(scope)),
     settle(() => readSelfFile(scope, "HARPER.md")),
     settle(() => readSelfFile(scope, "PREFERENCES.md")),
+    settle(() => readSelfFile(scope, "TO_BRING_UP.md")),
     settle(() => readActiveGoal(scope, options.activeGoal)),
     settle(() => readActionItemsFile(scope)),
     settle(() => readProfileFile(scope)),
@@ -116,7 +117,11 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
     const { model, items } = userModel(confirmed, scope.timeZone);
     files.push(fitUserFile(model, items, CORE_BUDGET.user, waiting, scope.timeZone));
   } else unread("USER.md");
-  for (const [name, result, budget] of [["HARPER.md", harper, CORE_BUDGET.harper], ["PREFERENCES.md", preferences, CORE_BUDGET.preferences]] as const) {
+  for (const [name, result, budget] of [
+    ["HARPER.md", harper, CORE_BUDGET.harper],
+    ["PREFERENCES.md", preferences, CORE_BUDGET.preferences],
+    ["TO_BRING_UP.md", bringUp, CORE_BUDGET.bringUp],
+  ] as const) {
     if (!result.ok) unread(name);
     else if (result.value.missing || !result.value.text.trim()) files.push({ path: name, text: "(empty)", tokens: 1, revision: result.value.revision, complete: true });
     else files.push(fitFile(name, result.value.text, budget, result.value.revision));

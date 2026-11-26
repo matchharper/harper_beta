@@ -166,7 +166,7 @@ function contextChanges(args: {
     const theirs = [...diff.deleted, ...diff.updated.filter(({ old, text }) => text !== old.row.content).map(({ old }) => old)]
       .filter(old => !unconfirmedSource(old.row));
     if (theirs.length)
-      throw new WorkspaceError(`Nothing was saved: ${theirs.map(old => old.id).join(", ")} ${theirs.length > 1 ? "are" : "is"} what they told Harper, and this run has no one to confirm a change with. New rows can be added now; write in HARPER.md what to confirm or change with them next time.`);
+      throw new WorkspaceError(`Nothing was saved: ${theirs.map(old => old.id).join(", ")} ${theirs.length > 1 ? "are" : "is"} what they told Harper, and this run has no one to confirm a change with. New rows can be added now; write in TO_BRING_UP.md what to confirm or change with them next time.`);
   }
   const changes: ContextChange[] = [];
   const labels: string[] = [];

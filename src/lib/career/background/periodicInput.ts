@@ -26,6 +26,7 @@ export const STALL_AFTER_DAYS = {
   interested_no_next_step: 3,
   prepared_not_approved: 2,
   applied_no_reply: 7,
+  connected_no_answer: 3,
 } as const;
 /** A step unchanged for longer than this is past history, not a next step. */
 export const STALL_MAX_AGE_DAYS = 45;
@@ -75,7 +76,7 @@ export const FACTS_SHOWN = { followChanges: 20, hiringSignals: 10, closedPosting
 const SIGNALS_PER_COMPANY = 3;
 
 export type StalledStep = {
-  kind: "interested_no_next_step" | "prepared_not_approved" | "applied_no_reply";
+  kind: "interested_no_next_step" | "prepared_not_approved" | "applied_no_reply" | "connected_no_answer";
   target: string;
   lastChangeAt: string;
   /** kind:target:lastChangeAt — the same stall wakes Harper once. */
@@ -244,17 +245,43 @@ export function periodicFactsSql(args: { userId: string; runId: string; schedule
     WHERE o.user_id=${owner} AND o.kind='browser_run' AND o.status='completed' AND o.request->>'mode'='prepare'
       AND ref.role_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     ORDER BY ref.role_id,o.created_at DESC
+  ), connected AS MATERIALIZED (
+    -- A Harper-connected opportunity shown to them that they have neither decided on nor moved: Harper's proposal,
+    -- or a company's request to meet them. Automatic follow-ups already sent count as its last change.
+    SELECT r.id,r.role_id,cr.name AS role_name,cw.company_name,cw.company_workspace_id,r.recommended_at,
+      coalesce(r.viewed_at,r.clicked_at) AS opened_at,(r.opportunity_type='intro_request') AS company_asked,
+      f.followups,greatest(r.recommended_at,f.last_followup_at) AS last_change_at
+    FROM public.talent_opportunity_recommendation r
+    JOIN public.company_roles cr ON cr.role_id=r.role_id AND cr.source_type='internal'
+    JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
+    CROSS JOIN LATERAL (SELECT count(*)::int AS followups,max(p.created_at) AS last_followup_at FROM public.talent_progress p
+      WHERE p.recommendation_id=r.id AND p.kind IN ('internal_followup_sent','company_request_followup_sent')) f
+    WHERE r.talent_id=${owner} AND r.dismissed_at IS NULL AND r.feedback IS NULL
+      AND r.saved_stage IS NULL AND r.processed_stage IS NULL
+      -- A company's request still waits on them only while it is awaiting their answer.
+      AND NOT EXISTS(SELECT 1 FROM public.company_intro_candidates ic
+        WHERE r.opportunity_type='intro_request' AND ic.recommendation_id=r.id AND ic.status<>'awaiting_talent')
+      AND lower(btrim(coalesce(cr.status,''))) IN ('active','top_priority','paused')
+      AND NOT coalesce(cr.is_expired,false) AND (cr.expires_at IS NULL OR cr.expires_at>${now})
+      AND coalesce(lower(btrim(cr.information->>'testOnly')),'') NOT IN ('true','1','yes','on')
   ), stalls AS (
     SELECT 'interested_no_next_step' AS kind,a.id AS recommendation_id,a.role_id::text AS role_id,a.role_name,
-      a.company_name,a.company_workspace_id,a.last_change_at
+      a.company_name,a.company_workspace_id,a.last_change_at,
+      NULL::boolean AS company_asked,NULL::timestamptz AS recommended_at,NULL::timestamptz AS opened_at,NULL::int AS followups
     FROM activity a WHERE coalesce(a.saved_stage,'saved')='saved' AND NOT a.application_started AND NOT a.closed
       AND a.last_change_at<${now}-${days(STALL_AFTER_DAYS.interested_no_next_step)}
     UNION ALL
-    SELECT 'applied_no_reply',a.id,a.role_id::text,a.role_name,a.company_name,a.company_workspace_id,a.last_change_at
+    SELECT 'applied_no_reply',a.id,a.role_id::text,a.role_name,a.company_name,a.company_workspace_id,a.last_change_at,
+      NULL,NULL,NULL,NULL
     FROM activity a WHERE a.saved_stage='applied' AND NOT a.closed
       AND a.last_change_at<${now}-${days(STALL_AFTER_DAYS.applied_no_reply)}
     UNION ALL
-    SELECT 'prepared_not_approved',rec.id,p.role_id,cr.name,cw.company_name,cw.company_workspace_id,p.prepared_at
+    SELECT 'connected_no_answer',c.id,c.role_id::text,c.role_name,c.company_name,c.company_workspace_id,c.last_change_at,
+      c.company_asked,c.recommended_at,c.opened_at,c.followups
+    FROM connected c WHERE c.last_change_at<${now}-${days(STALL_AFTER_DAYS.connected_no_answer)}
+    UNION ALL
+    SELECT 'prepared_not_approved',rec.id,p.role_id,cr.name,cw.company_name,cw.company_workspace_id,p.prepared_at,
+      NULL,NULL,NULL,NULL
     FROM prepared p
     JOIN public.company_roles cr ON cr.role_id=p.role_id::uuid
     JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
@@ -307,12 +334,28 @@ function stalledStep(row: Row, now: Date): StalledStep {
   const refs = [row.role_id ? `role ${row.role_id}` : "", row.recommendation_id ? `recommendation ${row.recommendation_id}` : ""]
     .filter(Boolean).join(", ");
   const since = dated(row.last_change_at, now);
-  const fact = kind === "interested_no_next_step"
-    ? `They showed interest in ${roleLabel(row)} (${refs}); nothing has moved since ${since}: no application started.`
-    : kind === "prepared_not_approved"
-      ? `Harper prepared an application for ${roleLabel(row)} (${refs}) on ${since}; it has not been approved or submitted.`
-      : `They applied to ${roleLabel(row)} (${refs}); no reply or other change is recorded since ${since}.`;
+  const fact = kind === "connected_no_answer"
+    ? connectedNoAnswer(row, refs, now)
+    : kind === "interested_no_next_step"
+      ? `They showed interest in ${roleLabel(row)} (${refs}); nothing has moved since ${since}: no application started.`
+      : kind === "prepared_not_approved"
+        ? `Harper prepared an application for ${roleLabel(row)} (${refs}) on ${since}; it has not been approved or submitted.`
+        : `They applied to ${roleLabel(row)} (${refs}); no reply or other change is recorded since ${since}.`;
   return { kind, target, lastChangeAt, key: `${kind}:${target}:${lastChangeAt}`, facts: [fact] };
+}
+
+/** Who is waiting decides what an answer does: a company that asked to meet them hears it; Harper's own
+ * proposal reaches the company only when they accept the introduction. */
+function connectedNoAnswer(row: Row, refs: string, now: Date) {
+  const shown = dated(row.recommended_at ?? row.last_change_at, now);
+  const followups = Number(row.followups) || 0;
+  return [
+    row.company_asked
+      ? `${row.company_name || "A company"} asked to meet them about ${row.role_name || "a role"} (${refs}) on ${shown}; they haven't answered, and the company is waiting for their answer.`
+      : `Harper proposed ${roleLabel(row)} (${refs}), a Harper-connected opportunity, on ${shown}; they haven't answered. The company hasn't been told about them; it hears of them only if they accept the introduction.`,
+    row.opened_at ? `They opened it ${dated(row.opened_at, now)}.` : "No view of it is recorded.",
+    followups ? `${followups} follow-up${followups === 1 ? "" : "s"} about it already went to them, the latest ${dated(row.last_change_at, now)}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 function settingFacts(setting: Row | null, schedule: Row | null, everyDays: number | null) {

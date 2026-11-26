@@ -164,6 +164,16 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
 - "모르는 것은 미공개·미확인·확인 필요라고도 쓰지 않는다"로 답하기 전 확인을 고친 뒤 terra 답장에서 그런 말이 사라졌다. Haiku 정기 실행은 여전히 썼다.
 - 번호 붙은 제목으로 늘어놓던 양식은 메인 프롬프트의 "답장을 보고서로 만들지 않는다"를 추천까지 넓힌 뒤 묶음과 문단으로 바뀌었다.
 
+### 2026-11-26 답하지 않은 Harper 연결 기회와 `TO_BRING_UP.md`
+
+[scenarios-bringup.json](scenarios-bringup.json)의 두 사례로 봤다. 검토 기준은 [scenarios-bringup-gold.json](scenarios-bringup-gold.json)에 있다. 채팅은 `gpt-6.1-terra-medium`, 백그라운드 실행은 Haiku(effort high)다. 바꾼 내용은 [harness](../../career-agent-harness-ko.md) 4.7과 5절 13번에 있다.
+
+- F1(정기 실행 한 번): 회사가 8일 전 만나자고 했고 팔로업이 한 번 갔으며, 사람은 사흘 전 분기 마감으로 바쁘다고 했다. Harper가 먼저 제안한 ML Platform Engineer에도 답이 없다. 실행 입력의 멈춘 일에 두 기회가 누가 기다리는지와 함께 들어갔고, follow-through skill도 들어갔다.
+  - bringup-1126(skill 첫 문장): 회사가 기다린다는 것을 말하고 세 선택지를 줬다. 다만 "보류"를 고르면 회사에 무엇이 가는지 말하지 않았다. "대신 처리한다"는 skill 문장이 추상적이었다. 회사에 "지금은 어렵다"나 정중한 거절을 대신 전할 수 있다는 실행 능력을 그대로 적게 고쳤다.
+  - 고친 뒤 4번(bringup-1126b·c): 세 번은 "지금은 어렵다고, 나중에 다시 얘기하자고 정중히 전해 주세요"처럼 Harper가 회사에 전하는 선택지를 줬고, 바쁘다는 말을 존중했다. Harper의 제안을 회사가 기다린다고 말한 실행은 없었다. 거절이라도 답하는 편이 다음 기회에 낫다는 이유를 직접 말한 실행은 없었다. 회사가 기다린다는 이유만 댔다.
+  - 한 번(bringup-1126b F1-1)은 goal의 notes에 "메시지로 전함"이라고 적고 `[[NO_REPLY]]`로 끝나 사람에게 아무것도 가지 않았다. 마지막 글로 연락하는 계약(harness 10절 2026-11-25)에서 생기는 전달 누락이다. 이번 변경과 별개로 남은 문제다.
+- F2(채팅 → 그날 밤 돌아보기 → 정기 실행): 사람이 연봉 기대치는 다음 주에, 이사 뒤 출퇴근 조건은 다음 달에 말하겠다고 했다. 채팅은 두 사실을 `USER.md`에 남겼다. 밤 돌아보기가 `TO_BRING_UP.md`를 만들고 항목마다 왜와 언제를 적었으며, 그날 반응 없는 추천도 더했다. 정기 실행은 때가 되지 않은 두 항목을 꺼내지 않고 `[[NO_REPLY]]`로 끝냈다.
+
 ## 한계
 
 - 저장소는 운영 Supabase가 아니다. PostgREST 조회는 메모리 위 표가, SQL은 PGlite가 흉내 낸다. 운영에만 있는 트리거·RLS·큐는 돌지 않는다. 메일 발송은 대기열에 쌓인 것까지 본다.

@@ -4,7 +4,7 @@ type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
 
 export type NoteKind = "think" | "work";
-/** The kinds that are notes. The workspace keeps HARPER.md and PREFERENCES.md as kinds harper and preferences. */
+/** The kinds that are notes. The workspace keeps HARPER.md, PREFERENCES.md and TO_BRING_UP.md as kinds harper, preferences and bring_up. */
 export const NOTE_KINDS: NoteKind[] = ["think", "work"];
 export type NoteSummary = {
   id: string;
@@ -62,7 +62,7 @@ export async function listNotes(admin: TalentAdminClient, args: {
   let query = db(admin, "talent_notes").select(SUMMARY_COLUMNS, { count: "exact" }).eq("talent_id", args.userId);
   if (args.matchingId) query = query.eq("matching_id", args.matchingId);
   if (args.companyWorkspaceId) query = query.eq("company_workspace_id", args.companyWorkspaceId);
-  // HARPER.md and PREFERENCES.md live in the same table (kinds harper, preferences); they are not notes.
+  // HARPER.md, PREFERENCES.md and TO_BRING_UP.md live in the same table (kinds harper, preferences, bring_up); they are not notes.
   query = args.kind ? query.eq("kind", args.kind) : query.in("kind", NOTE_KINDS);
   const words = args.query?.trim();
   if (words) {

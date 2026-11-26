@@ -1,6 +1,6 @@
 /**
- * HARPER.md and PREFERENCES.md: one `talent_notes` row per person with kind `harper` or
- * `preferences`. The note RPC creates only think and work notes, so these rows are written
+ * HARPER.md, PREFERENCES.md and TO_BRING_UP.md: one `talent_notes` row per person with kind `harper`,
+ * `preferences` or `bring_up`. The note RPC creates only think and work notes, so these rows are written
  * here directly, with the revision compared on every update.
  */
 import { db } from "../deps";
@@ -21,10 +21,18 @@ export const SELF_FILES = {
     kind: "preferences",
     description: "What the person wants from you when you reach out first: what, when and how, in their own words.",
   },
+  "TO_BRING_UP.md": {
+    kind: "bring_up",
+    description: "What you decided to tell or ask the person later rather than now, each with why it matters to them and when it fits; an item leaves once raised or no longer relevant.",
+  },
 } as const;
 
 export type SelfFileName = keyof typeof SELF_FILES;
-const SELF_BUDGET: Record<SelfFileName, number> = { "HARPER.md": CORE_BUDGET.harper, "PREFERENCES.md": CORE_BUDGET.preferences };
+const SELF_BUDGET: Record<SelfFileName, number> = {
+  "HARPER.md": CORE_BUDGET.harper,
+  "PREFERENCES.md": CORE_BUDGET.preferences,
+  "TO_BRING_UP.md": CORE_BUDGET.bringUp,
+};
 
 async function readSelfRow(scope: WorkspaceScope, kind: string): Promise<Row | null> {
   // One row per person; if two were ever created at once, the first one is the file.
@@ -75,7 +83,7 @@ function refuseUnattendedChange(scope: WorkspaceScope, name: SelfFileName, befor
   const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);
   const kept = new Set(lines(after));
   if (lines(before).some(line => !kept.has(line)))
-    throw new WorkspaceError("Nothing was saved: PREFERENCES.md holds what they said about hearing from Harper, and this run has no one to confirm a change with. Lines can be added now; write in HARPER.md what to confirm or change with them next time.");
+    throw new WorkspaceError("Nothing was saved: PREFERENCES.md holds what they said about hearing from Harper, and this run has no one to confirm a change with. Lines can be added now; write in TO_BRING_UP.md what to confirm or change with them next time.");
 }
 
 function selfAdapter(name: SelfFileName): WorkspaceAdapter {
@@ -123,3 +131,4 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
 
 export const harperFileAdapter = selfAdapter("HARPER.md");
 export const preferencesFileAdapter = selfAdapter("PREFERENCES.md");
+export const bringUpFileAdapter = selfAdapter("TO_BRING_UP.md");

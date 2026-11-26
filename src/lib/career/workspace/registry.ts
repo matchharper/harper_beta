@@ -2,7 +2,7 @@
  * Which adapter owns a path, and the folders no single adapter owns: the root, records/ and shared/.
  */
 import { companiesAdapter, userAdapter } from "./adapters/userContext";
-import { harperFileAdapter, preferencesFileAdapter } from "./adapters/selfFiles";
+import { bringUpFileAdapter, harperFileAdapter, preferencesFileAdapter } from "./adapters/selfFiles";
 import { goalsAdapter, searchesAdapter, workNotesAdapter } from "./adapters/notes";
 import { journalAdapter } from "./adapters/journal";
 import { conversationAdapter } from "./adapters/conversation";
@@ -20,6 +20,7 @@ export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
   userAdapter,
   harperFileAdapter,
   preferencesFileAdapter,
+  bringUpFileAdapter,
   actionItemsAdapter,
   profileAdapter,
   homeAdapter,

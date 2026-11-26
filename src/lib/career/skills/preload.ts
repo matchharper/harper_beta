@@ -55,6 +55,7 @@ export const EXTRA_SKILLS: Readonly<Record<string, SkillName>> = {
   stall_interested_route: "opportunity-access",
   stall_prepared: "application",
   stall_no_reply: "follow-through",
+  stall_connected: "follow-through",
 };
 
 /** redesign.json `aux[].skill`: a separate model call that now runs as a Harper turn. */

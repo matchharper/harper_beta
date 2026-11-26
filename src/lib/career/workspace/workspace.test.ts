@@ -207,18 +207,23 @@ test("HARPER.md: create, whole writes need the revision read to the end, edits c
   assert.equal(listed.total, 0, "HARPER.md and PREFERENCES.md are not notes");
 });
 
-test("PREFERENCES.md is their words: a run without them adds lines but changes none, and HARPER.md stays Harper's", async () => {
+test("PREFERENCES.md is their words: a run without them adds lines but changes none, and Harper's own files stay Harper's", async () => {
   const admin = new FakeAdmin(baseTables());
   await (await sessionFor(scopeFor(admin))).edit({ path: "PREFERENCES.md", edits: [{ old: "", new: "Weekly digest on Mondays.\nNo calls before 10am." }] });
   const unattended = await sessionFor(scopeFor(admin, {}, "background"));
   assert.match(await unattended.edit({ path: "PREFERENCES.md", edits: [{ old: "Weekly digest on Mondays.", new: "Daily digest." }] }),
-    /Nothing was saved: PREFERENCES\.md holds what they said[\s\S]*write in HARPER\.md/);
+    /Nothing was saved: PREFERENCES\.md holds what they said[\s\S]*write in TO_BRING_UP\.md/);
   await unattended.read({ path: "PREFERENCES.md" });
   assert.match(await unattended.write({ path: "PREFERENCES.md@1", content: "No calls before 10am.\n" }), /Nothing was saved/);
   assert.match(await unattended.edit({ path: "PREFERENCES.md", edits: [{ old: "No calls before 10am.", new: "No calls before 10am.\nEvents in Seoul are welcome (2026-11-24, they said)." }] }),
     /edited · revision 2/);
   assert.match(String(admin.tables.talent_notes[0].content), /Weekly digest on Mondays\.\nNo calls before 10am\.\nEvents in Seoul/);
-  assert.match(await unattended.write({ path: "HARPER.md", content: "Ask whether the Monday digest still suits them.\n" }), /created/);
+  assert.match(await unattended.write({ path: "HARPER.md", content: "Prefers a short list over a long one.\n" }), /created/);
+  // What to raise with them later is Harper's list: a run without them adds to it and takes items off.
+  assert.match(await unattended.write({ path: "TO_BRING_UP.md", content: "- Ask whether the Monday digest still suits them.\n- Tell them the design lead role reopened.\n" }), /created/);
+  assert.match(await unattended.edit({ path: "TO_BRING_UP.md", edits: [{ old: "- Tell them the design lead role reopened.\n", new: "" }] }), /edited · revision 2/);
+  const bringUp = admin.tables.talent_notes.find((row: any) => row.kind === "bring_up");
+  assert.equal(bringUp?.content, "- Ask whether the Monday digest still suits them.\n");
 });
 
 test("a file every reply reads whole can't grow past its budget, and one already past it can still shrink", async () => {

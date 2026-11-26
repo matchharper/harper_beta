@@ -38,7 +38,9 @@ async function fixture() {
     create table talent_company_follow(id uuid primary key default gen_random_uuid(),talent_id uuid,company_db_id bigint,company_workspace_id uuid,
       scope text,instruction text not null default '',unfollowed_at timestamptz);
     create table talent_opportunity_recommendation(id uuid primary key default gen_random_uuid(),talent_id uuid,role_id uuid,company_workspace_id uuid,
-      feedback text,feedback_at timestamptz,saved_stage text,processed_stage text,recommended_at timestamptz default now(),dismissed_at timestamptz,created_at timestamptz default now());
+      feedback text,feedback_at timestamptz,saved_stage text,processed_stage text,recommended_at timestamptz default now(),dismissed_at timestamptz,created_at timestamptz default now(),
+      opportunity_type text not null default 'recommendation',viewed_at timestamptz,clicked_at timestamptz);
+    create table company_intro_candidates(id uuid primary key default gen_random_uuid(),recommendation_id uuid,status text);
     create table talent_progress(id uuid primary key default gen_random_uuid(),talent_id uuid,recommendation_id uuid,kind text,created_at timestamptz default now());
     create table talent_external_operations(id uuid primary key default gen_random_uuid(),user_id uuid,kind text,status text,request jsonb default '{}',
       result jsonb default '{}',created_at timestamptz default now(),updated_at timestamptz default now());`);
@@ -83,6 +85,22 @@ async function fixture() {
       ('${role(18)}','${ws(3)}','Harper-connected role in process','internal','active','${ago(30)}','${ago(30)}','${ago(30)}');
     insert into talent_opportunity_recommendation(talent_id,role_id,feedback,feedback_at,saved_stage,processed_stage,recommended_at) values
       ('${owner}','${role(18)}','like','${ago(10)}','saved','pending_connection','${ago(11)}');
+    -- Harper-connected opportunities they haven't answered: Harper's proposal they opened, a company's request
+    -- with one follow-up already sent, one shown only yesterday, and a request the company has since closed.
+    insert into company_roles(role_id,company_workspace_id,name,source_type,status,created_at,posted_at,updated_at) values
+      ('${role(19)}','${ws(3)}','Proposed connected role','internal','active','${ago(30)}','${ago(30)}','${ago(30)}'),
+      ('${role(20)}','${ws(3)}','Requested connected role','internal','paused','${ago(30)}','${ago(30)}','${ago(30)}'),
+      ('${role(21)}','${ws(3)}','Fresh connected role','internal','active','${ago(30)}','${ago(30)}','${ago(30)}'),
+      ('${role(22)}','${ws(3)}','Withdrawn request role','internal','active','${ago(30)}','${ago(30)}','${ago(30)}');
+    insert into talent_opportunity_recommendation(id,talent_id,role_id,opportunity_type,recommended_at,viewed_at) values
+      ('77777777-7777-4777-8777-777777777719','${owner}','${role(19)}','recommendation','${ago(5)}','${ago(4)}'),
+      ('77777777-7777-4777-8777-777777777720','${owner}','${role(20)}','intro_request','${ago(8)}',null),
+      ('77777777-7777-4777-8777-777777777721','${owner}','${role(21)}','recommendation','${ago(1)}',null),
+      ('77777777-7777-4777-8777-777777777722','${owner}','${role(22)}','intro_request','${ago(8)}',null);
+    insert into company_intro_candidates(recommendation_id,status) values
+      ('77777777-7777-4777-8777-777777777720','awaiting_talent'),('77777777-7777-4777-8777-777777777722','closed');
+    insert into talent_progress(talent_id,recommendation_id,kind,created_at) values
+      ('${owner}','77777777-7777-4777-8777-777777777720','company_request_followup_sent','${ago(4)}');
     insert into talent_external_operations(user_id,kind,status,request,created_at,updated_at) values
       ('${owner}','browser_run','completed','{"mode":"prepare","role_refs":["${role(16)}"]}','${ago(3)}','${ago(3)}'),
       ('${owner}','browser_run','completed','{"mode":"prepare","role_refs":["${role(17)}"]}','${ago(5)}','${ago(5)}'),
@@ -141,11 +159,17 @@ test("the periodic input gathers changes since the last run, stalled steps and s
     assert.match(facts.closedPostings[0], /Recommended closed role.*showed interest/);
     assert.deepEqual(facts.stalled.map(step => [step.kind, step.target]).sort(), [
       ["applied_no_reply", `role:${role(12)}`],
+      ["connected_no_answer", `role:${role(19)}`],
+      ["connected_no_answer", `role:${role(20)}`],
       ["interested_no_next_step", `role:${role(10)}`],
       ["interested_no_next_step", `role:${role(11)}`],
       ["prepared_not_approved", `role:${role(16)}`],
     ]);
     for (const step of facts.stalled) assert.equal(step.key, `${step.kind}:${step.target}:${step.lastChangeAt}`);
+    // Who is waiting is stated: Harper's own proposal reaches the company only through the introduction.
+    const connected = (id: string) => facts.stalled.find(step => step.target === `role:${id}`)!.facts.join(" ");
+    assert.match(connected(role(19)), /^Harper proposed Proposed connected role at Other \(role [^)]+\), a Harper-connected opportunity, on \d{4}-\d\d-\d\d \(5 days ago\); they haven't answered\. The company hasn't been told about them; it hears of them only if they accept the introduction\. They opened it \d{4}-\d\d-\d\d \(4 days ago\)\.$/);
+    assert.match(connected(role(20)), /^Other asked to meet them about Requested connected role \(role [^)]+\) on \d{4}-\d\d-\d\d \(8 days ago\); they haven't answered, and the company is waiting for their answer\. No view of it is recorded\. 1 follow-up about it already went to them, the latest \d{4}-\d\d-\d\d \(4 days ago\)\.$/);
     assert.equal(facts.unchangedStalledCount, 0);
     assert.match(facts.previousConclusion, /Next: the design roles/);
     assert.ok(facts.settings.includes("External opportunity recommendations: off."));

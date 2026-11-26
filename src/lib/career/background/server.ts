@@ -44,6 +44,7 @@ const STALL_SKILL_EXTRAS: Record<string, string[]> = {
   interested_no_next_step: ["stall_interested", "stall_interested_route"],
   prepared_not_approved: ["stall_prepared"],
   applied_no_reply: ["stall_no_reply"],
+  connected_no_answer: ["stall_connected"],
 };
 
 export async function readCareerBackgroundRun(admin: TalentAdminClient, runId: string) {

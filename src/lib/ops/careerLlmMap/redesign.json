@@ -20,11 +20,11 @@
     },
     "r:workspace": {
       "title": "작업 공간 핵심 파일과 색인",
-      "summary": "USER.md, HARPER.md, PREFERENCES.md, 진행 중 목표의 GOAL.md, 열린 할 일은 전문. 문서·notes·회사 기록은 색인, records는 한 줄 색인.",
+      "summary": "USER.md, HARPER.md, PREFERENCES.md, TO_BRING_UP.md, 진행 중 목표의 GOAL.md, 열린 할 일은 전문. 문서·notes·회사 기록은 색인, records는 한 줄 색인.",
       "source": "research_notes/harper-agent-redesign/README.md · 6.2, 읽기와 맥락 계약",
       "inputType": "data",
       "when": "개선안: 모든 Harper 호출. 지금의 프로필·Memory·Brief·홈 할 일·note 목록·문서 색인 블록을 대신한다.",
-      "text": "[전문] USER.md — 이 사람이 말했거나 확인한 사실과 조건 (지금: Memory·Brief)\n[전문] HARPER.md — 이 사람과 일하며 배운 방식 (지금: 없음)\n[전문] PREFERENCES.md — 먼저 연락하는 일에 대한 바람 (지금: 없음)\n[전문] goals/<진행 중 목표>/GOAL.md — 방향과 근거, 판단을 바꿀 신호, 계획 (지금: think note)\n[열린 것] action_items — 열린 일, 누가 무엇을 기다리는지 (지금: 홈 할 일, 맡긴 일)\n[색인] goals/<목표>/notes/ (지금: work note), companies/ (지금: 회사에 연결한 Memory)\n[색인] documents/ — 이름·종류·revision·대표 여부·설명 (지금과 같은 형태)\n[한 줄 색인] records/recommendations/, records/applications/, records/activity/\n\n길어지는 폴더는 위치만 두고, 읽을 때는 읽기와 맥락 계약을 따른다."
+      "text": "[전문] USER.md — 이 사람이 말했거나 확인한 사실과 조건 (지금: Memory·Brief)\n[전문] HARPER.md — 이 사람과 일하며 배운 방식 (지금: 없음)\n[전문] PREFERENCES.md — 먼저 연락하는 일에 대한 바람 (지금: 없음)\n[전문] TO_BRING_UP.md — 지금 말고 나중에 그 사람에게 전하거나 물을 것, 왜와 언제 (지금: 없음)\n[전문] goals/<진행 중 목표>/GOAL.md — 방향과 근거, 판단을 바꿀 신호, 계획 (지금: think note)\n[열린 것] action_items — 열린 일, 누가 무엇을 기다리는지 (지금: 홈 할 일, 맡긴 일)\n[색인] goals/<목표>/notes/ (지금: work note), companies/ (지금: 회사에 연결한 Memory)\n[색인] documents/ — 이름·종류·revision·대표 여부·설명 (지금과 같은 형태)\n[한 줄 색인] records/recommendations/, records/applications/, records/activity/\n\n길어지는 폴더는 위치만 두고, 읽을 때는 읽기와 맥락 계약을 따른다."
     },
     "r:event": {
       "title": "사건",
@@ -100,7 +100,8 @@
     "stall_interested": {"label": "관심을 보이고 멈춘 기회", "fact": "관심을 보였는데 다음 단계가 없는 기회와 그 회사 카드(6.10)", "skill": "application"},
     "stall_interested_route": {"label": "멈춘 기회에 닿는 길", "fact": "관심을 보이고 멈춘 기회의 지원 경로와 담당자(6.10)", "skill": "opportunity-access"},
     "stall_prepared": {"label": "승인을 기다리는 지원", "fact": "지원 준비를 마쳤는데 승인이 없는 일(6.10)", "skill": "application"},
-    "stall_no_reply": {"label": "답이 없는 지원·소개", "fact": "지원·소개 뒤 회사의 답이 없는 일(6.10)", "skill": "follow-through"}
+    "stall_no_reply": {"label": "답이 없는 지원·소개", "fact": "지원·소개 뒤 회사의 답이 없는 일(6.10)", "skill": "follow-through"},
+    "stall_connected": {"label": "답하지 않은 Harper 연결 기회", "fact": "Harper가 제안했거나 회사가 만나자고 했는데 사람이 답하지 않은 기회. 회사가 기다리는지, 열어 봤는지, 이미 간 팔로업 수(6.10)", "skill": "follow-through"}
   },
   "aux": {
     "preload": {"fate": "gone", "note": "쓸 도구를 미리 고르는 LLM. 도구 목록이 고정되고 skills 색인이 늘 보여서 필요 없다(6.3·6.4)."},

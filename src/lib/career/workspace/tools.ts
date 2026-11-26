@@ -8,7 +8,7 @@ import type { WorkspaceResult } from "./session";
 
 const CHANNELS: HarperToolDefinition["channels"] = ["web_chat", "email", "voice", "background"];
 
-const READ_DESCRIPTION = `Read a file or list a folder of the workspace: your files about this person (USER.md, HARPER.md, PREFERENCES.md, goals/, notes/, companies/), Career home (action_items.md, home.md, appointments.md), what the server recorded (records/), profile.md, documents/, shared company material (shared/companies/), the person's Gmail (mail/) and Calendar (calendar/<YYYY-MM-DD>..<YYYY-MM-DD>), skills/, docs/ and tool-results/. "/" lists the top level.
+const READ_DESCRIPTION = `Read a file or list a folder of the workspace: your files about this person (USER.md, HARPER.md, PREFERENCES.md, TO_BRING_UP.md, goals/, notes/, companies/), Career home (action_items.md, home.md, appointments.md), what the server recorded (records/), profile.md, documents/, shared company material (shared/companies/), the person's Gmail (mail/) and Calendar (calendar/<YYYY-MM-DD>..<YYYY-MM-DD>), skills/, docs/ and tool-results/. "/" lists the top level.
 A folder lists its entries newest first, two levels deep, with each file's size in tokens; past 50 entries the result gives a cursor for the next page.
 A file comes back with numbered lines, whole when it fits one read (25,000 tokens in chat, 10,000 in background runs). A longer file returns its first lines under a line such as "lines 1–180 of 640 · 9,800 of 31,200 tokens · next offset 181"; reading again with that offset continues it. limit caps the lines; pages reads pages of a paged document ("3-5").
 The first line names the file's revision, which a whole-file write needs.`;

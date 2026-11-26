@@ -123,7 +123,7 @@ function memoryReviewRefusal(name: string, args: Record<string, unknown>): strin
   if (MEMORY_REVIEW_TOOLS.has(name)) return null;
   if (name !== "schedule") return MEMORY_REVIEW_REFUSAL;
   if (args.id || (args.status && args.status !== "active"))
-    return "Not done: a saved schedule changes only with the person, who isn't here in the memory review. Write in HARPER.md what to change with them.";
+    return "Not done: a saved schedule changes only with the person, who isn't here in the memory review. Write in TO_BRING_UP.md what to change with them.";
   if (args.every_days !== undefined && args.every_days !== null)
     return "Not done: a recurring run needs the person's agreement, which the memory review can't get. A one-time run (no every_days) can be set now.";
   return null;
