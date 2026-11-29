@@ -142,6 +142,34 @@ test("Harper's answer options become email buttons where the block was written",
   assert.doesNotMatch(email.text, /mailto:/);
 });
 
+test("answer options written with Markdown escapes still become buttons (#148)", () => {
+  // The writer escaped the markers and the array bracket; JSON's own escapes stay.
+  const content = String.raw`이번 주에 이야기 나눠 보실래요?
+
+\[\[CAREER\_CHOICE\_BUTTONS]]
+{"choices":\["네, \"소개\"받고 싶어요","이번엔 괜찮아요"]}
+\[\[/CAREER\_CHOICE\_BUTTONS]]
+
+다른 질문도 편하게 주세요.`;
+  const email = renderReplyEmail(content, {
+    choiceHref: (choice) => `mailto:reply+abc@reply.matchharper.com?body=${encodeURIComponent(choice.value)}`,
+  });
+  const question = email.html.indexOf("이번 주에");
+  const button = email.html.indexOf(">네, &quot;소개&quot;받고 싶어요</a>");
+  const after = email.html.indexOf("다른 질문도");
+  assert.ok(question < button && button < after, email.html);
+  for (const part of [email.html, email.text]) {
+    assert.doesNotMatch(part, /CAREER_CHOICE_BUTTONS|HARPEREMAILCHOICES|"choices"/);
+  }
+  assert.match(email.text, /• 네, "소개"받고 싶어요\n• 이번엔 괜찮아요/);
+  // Never closed: left out like an unfinished plain block, not shown as text.
+  const unfinished = renderReplyEmail(String.raw`고르시겠어요?
+
+\[\[CAREER\_CHOICE\_BUTTONS]]
+{"choices":\["A","B"]}`);
+  assert.equal(unfinished.text, "고르시겠어요?");
+});
+
 test("answer options without a destination are left out of the email", () => {
   const content = `어느 쪽이 좋으세요?\n\n[[CAREER_CHOICE_BUTTONS]]\n{"choices":["A","B"]}\n[[/CAREER_CHOICE_BUTTONS]]`;
   for (const email of [renderReplyEmail(content), renderReplyEmail(content, { choiceHref: () => "" })]) {
