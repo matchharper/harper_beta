@@ -22,6 +22,7 @@ import {
   agentRowsByKey, dayRunOf, periodDaysNewestFirst, runCountsByPlace, runCountsBySource, runCountsForConfig, runSearchCostUsd, searchConfigOf,
   type AgentDayConfigStart, type AgentDayPerson, type AgentDayRun, type AgentDayRunFacts, type AgentKeyRow,
 } from "./daily";
+import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import { isGiver } from "./funnel";
 import { candidateSearchPlace } from "./signals";
 import { addDays, AGENT_PERIOD_MAX_DAYS, periodDate } from "./period";
@@ -40,6 +41,8 @@ export const QUERY_ROWS_SHOWN = 30;
 
 export type NumbersPerson = AgentDayPerson & {
   personId: string; searchQuery?: string | null;
+  /** The search's group (gtm_agent_people.search_group): CUSTOMER_ROLE_GROUP for 고객사 공고 아웃리치's people. */
+  searchGroup?: string | null;
   /** What channelOf reads (with source): how they were found, why they wrote, author or commenter. */
   method?: string | null; intent?: AgentIntent | null; foundAs?: AgentFoundAs | null;
 };
@@ -63,6 +66,8 @@ export type NumbersSearchPeople = { day: string; source: string; query: string |
 export type NumbersRow = AgentKeyRow & {
   /** Where the row's people were found and searched: the source itself, a query's places (most people first); none for a day. */
   sources: string[];
+  /** A 검색어 row of 고객사 공고 아웃리치 (its query is the customer Role: agent/customerRoles.ts customerRoleQuery). */
+  customerRole?: boolean;
 };
 
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0);
@@ -143,7 +148,8 @@ function runParts(kind: NumbersRows, run: NumbersRun): Array<{ key: string; run:
 /**
  * The rows of one kind and the 합계 (the same people and searches whatever the kind). 날짜: every day of the period,
  * newest first. 찾은 곳: `always` first (the sources turned on, so an empty one still shows), then the others, most
- * people first. 검색어: most people first, the uploaded-file people one row (NO_QUERY). 채널: the channels anyone was
+ * people first. 검색어: 고객사 공고 아웃리치's rows first (customerRole), then most people first, the uploaded-file people
+ * one row (NO_QUERY). 채널: the channels anyone was
  * found in, in the queue's order (agent/channels.ts CANDIDATE_CHANNELS).
  */
 export function agentNumbersRows(args: {
@@ -195,11 +201,16 @@ export function agentNumbersRows(args: {
     for (const person of people) addPlace(numbersKeyOf(kind, person), person.source, 1_000_000);
     for (const run of runs) for (const item of run.yields ?? []) addPlace(item.query, item.source, 1);
   }
+  // 고객사 공고 아웃리치's rows (one per customer Role): marked, and shown first under the 합계 (Shaun 11/30).
+  const customerKeys = new Set(kind === "query"
+    ? people.filter((person) => person.searchGroup === CUSTOMER_ROLE_GROUP).map((person) => numbersKeyOf(kind, person))
+    : []);
   const out: NumbersRow[] = rows.map((row) => ({
     ...row,
     sources: kind === "source" ? [row.key as string] : kind === "query"
       ? [...(places.get(row.key as string) ?? new Map<string, number>())].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([source]) => source)
       : [],
+    ...(customerKeys.has(row.key as string) ? { customerRole: true } : {}),
   }));
   const totalRow: NumbersRow = { ...total, numbers: { ...total.numbers, givers }, sources: [] };
   if (kind === "source") {
@@ -209,7 +220,8 @@ export function agentNumbersRows(args: {
     return { total: totalRow, rows: [...out.filter((row) => always.has(row.key as string)), ...rest] };
   }
   if (kind === "query") {
-    out.sort((a, b) => b.numbers.found - a.numbers.found || b.run.searches - a.run.searches || String(a.key).localeCompare(String(b.key)));
+    out.sort((a, b) => Number(Boolean(b.customerRole)) - Number(Boolean(a.customerRole))
+      || b.numbers.found - a.numbers.found || b.run.searches - a.run.searches || String(a.key).localeCompare(String(b.key)));
   }
   if (kind === "channel") {
     const order = (key: string | null) => CANDIDATE_CHANNELS.indexOf(key as AgentCandidateChannel);

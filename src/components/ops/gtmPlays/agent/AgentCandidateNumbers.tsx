@@ -73,7 +73,7 @@ const ROWS: ReadonlyArray<{ id: NumbersRows; label: string }> = [
 const ROW_HINTS: Record<NumbersRows, string> = {
   source: FUNNEL_HINTS.source,
   day: DAY_HINTS.day,
-  query: `사람을 찾은 검색어예요(찾은 사람이 많은 순). 검색 비용은 검색어별로 나눌 수 없어서 이 보기에는 비용 칸이 없어요.`,
+  query: `사람을 찾은 검색어예요(찾은 사람이 많은 순). 파란 줄은 고객사 공고 아웃리치로 찾은 사람이에요: 공고마다 한 줄로 맨 위에 두고, 이름은 실제 검색어가 아니라 사람을 찾은 고객사 공고예요. 검색 비용은 검색어별로 나눌 수 없어서 이 보기에는 비용 칸이 없어요.`,
   channel: "사람을 찾은 곳과 글을 쓴 이유로 나눈 채널이에요. 검색 한 번이 여러 채널 사람을 찾아서 검색 칸이 없고, 비용에 검색 비용이 빠져요. 보충 채널 옆 '오늘 3/20'은 오늘 보낸 메일 수 / 하루 최대예요.",
 };
 
@@ -436,7 +436,9 @@ function QueryLabel({ row }: { row: NumbersRow }) {
   const places = row.sources.slice(0, 3).map(sourceLabel).join(" · ") + (row.sources.length > 3 ? ` 외 ${row.sources.length - 3}곳` : "");
   return (
     <span className="flex max-w-[420px] items-baseline gap-1.5">
-      <span className="truncate" title={query || undefined}>{query === NO_QUERY ? "지원자 파일 (검색어 없음)" : query}</span>
+      <span className={row.customerRole ? "truncate text-action" : "truncate"} title={row.customerRole ? `고객사 공고 아웃리치 · ${query}` : query || undefined}>
+        {query === NO_QUERY ? "지원자 파일 (검색어 없음)" : query}
+      </span>
       {places ? <span className="shrink-0 text-[11px] text-neutral-muted">{places}</span> : null}
     </span>
   );
