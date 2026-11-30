@@ -2,6 +2,17 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-30 Harper 재설계 런타임과 로컬 dev 11/25~30 (#485, worker 2bd0931) — 웹·운영 DB·Worker
+
+사용자 요청("전부 다 main에 배포까지 해줘", 같은 날 앞서 "필요한건 운영 DB에 다 적용해")으로 harper_beta `dev` 전체와 harper_worker `main`을 내보냈다.
+
+- **운영 DB(웹보다 먼저).** `career_delegated_work_pace`(10:38 KST, 아래 항목). 운영 main과 호환이라 먼저 적용했다.
+- **웹.** [#485](https://github.com/matchharper/harper_beta/pull/485)로 `dev`(`7cf5567f`)를 `main`에 머지했다(머지 커밋 `7c0ca431`). dev 빌드 세 번이 `resources` 자원 평가의 terra 타입 오류로 실패해 있어서 같은 배포에서 고쳤다(`7cf5567f`).
+- **운영 DB(웹 Ready 직후).** 운영 배포 `dpl_6zgpD51rEC983p6BJqbkebiUoXbo`가 12:17 KST에 Ready 된 뒤 12:18 KST에 `company_shared_resume_scope`(운영 `20261130031851`, 로컬 `20261127022608`)를 적용했다. 기본 공유를 대표 이력서만으로 좁힌다. 이 배포의 `agentContacts/materialSelection.ts`와 짝이라 순서가 바뀌면 소개 승인이 `default_documents_revision_conflict`로 막힌다. 세 함수 본문 md5가 파일과 같고 권한·`search_path`는 그대로다. 되돌리려면 `20261029182857`의 세 함수 정의를 다시 적용한다(웹도 함께 되돌려야 한다).
+- **바뀐 동작(크게).** 운영 환경에 `CAREER_AGENT_RUNTIME`이 없어 Career의 채팅·메일·음성·배경 실행이 Harper 재설계 런타임(`harper.md`, skills, 고정 도구)으로 돈다. 되돌리려면 Vercel 운영 환경에 `CAREER_AGENT_RUNTIME=legacy`를 넣고 다시 배포한다.
+- **Worker.** `main` `2bd0931`로 release를 만들어 Opportunity(`opportunity-current` 전환, scheduler만 재시작), company-first scheduler, external-sourcing worker를 옮겼다. company-first worker는 run 7개가 돌고 있어 `release.conf`만 바꾸고 정상 종료 대기(`restart --no-block`)를 걸었다. email-reply·slack-agent·found-items·role-start는 이번 변경(Decisions 모델 교체, `opp/matching`, `company_search_score`, `screen.py`)을 import하지 않아 그대로 뒀다. 서버 기록은 `deployment-records/20261130/worker-2bd0931`.
+- **확인.** 운영 도메인(matchharper.com)이 `7c0ca431` 배포를 서비스한다. 배포 직후 런타임 오류 묶음에 새 배포에서 난 것은 없었다. Notion은 'Career Harper — 현재 가능한 기능과 한계'와 '후보자 수락부터 회사 미팅까지'를 고쳤다.
+
 ## 2026-11-30 위임 작업 pace (운영 DB만)
 
 사용자 요청("필요한건 운영 DB에 다 적용해")으로 10:38 KST에 `career_delegated_work_pace`(운영 version `20261130013836`, 로컬 `20261130130000`)를 적용했다. 웹·Worker는 바꾸지 않았다.
