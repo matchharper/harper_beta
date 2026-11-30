@@ -437,7 +437,7 @@ function QueryLabel({ row }: { row: NumbersRow }) {
   return (
     <span className="flex max-w-[420px] items-baseline gap-1.5">
       <span className={row.customerRole ? "truncate text-action" : "truncate"} title={row.customerRole ? `고객사 공고 아웃리치 · ${query}` : query || undefined}>
-        {query === NO_QUERY ? "지원자 파일 (검색어 없음)" : query}
+        {query === NO_QUERY ? "검색어 없음 (지원자 파일 · 구매 DB)" : query}
       </span>
       {places ? <span className="shrink-0 text-[11px] text-neutral-muted">{places}</span> : null}
     </span>
