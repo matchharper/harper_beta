@@ -47,7 +47,7 @@ import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import { channelRoomToday, mailsToSendNow, sendWindowNow, sendWindowOf, sentTimingNote, spendTickMail, tickMailBudget } from "./sendPace.server";
-import { sendDay } from "./sendTiming";
+import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
 import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchBudgetNow } from "./budget";
 import { dayBudgetPlan } from "./budget.server";
 import { runDemand } from "./demand.server";
@@ -67,33 +67,37 @@ import {
   BRAKE_DAYS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
   SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, TICK_LIMIT_MS,
   bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
-  redoExpiredDraft, runErrorAfterTick, searchDeadline, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
+  redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
   stillOpenPostings, waitLabel, workPaused,
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
   addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday, laneSql,
-  closedOf, closedRoleIds, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
-  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, readAgentPerson, readAgentSenderUser, readAgentSettings,
-  readSearchOutcomes, readSignalLogs, readSignalMemory, releaseAgentRun, releaseAgentSendLease, resumeAgentRuns,
-  requeueAgentRun, setAgentRunConfig, takeAgentSendLease, updateAgentPerson, writeSignalLog, type AgentRun,
+  closedOf, closedRoleIds, companyMailsDue, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
+  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, noteAgentRunSendError, readAgentPerson, readAgentSenderUser,
+  readAgentSettings, readDailyAgentRun, readSearchOutcomes, readSignalLogs, readSignalMemory, releaseAgentRun, releaseAgentSendLease,
+  resumeAgentRuns, requeueAgentRun, setAgentRunConfig, takeAgentSendLease, updateAgentPerson, writeSignalLog, type AgentRun,
 } from "./store.server";
 import { pullDbPeople } from "./dbSource.server";
 import { EVENTS_PER_MAIL, findAgentEvents } from "./events.server";
 import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
 
 /**
- * #5 dispatcher tick (a web cron every few minutes, /api/internal/gtm-agent/dispatch). One tick leases one run
- * (turns: the run taken longest ago) and, in this order (agent/tickRules.ts has the time slices):
+ * #5 ticks: two web crons, each every 5 minutes (vercel.json), so sending and the paid work never share one 300 s
+ * call (Shaun 11/30: in send hours the sending used up the old single tick and no new person was handled).
+ * - Send tick (/api/internal/gtm-agent/dispatch, after the reply read and Ashley's replies; runAgentSendTick), on
+ *   today's daily run without taking the run lease:
  *   1. notices clicks / sign-ups / opt-outs / bounces and expires mails written too long ago;
- *   2. sends: mails stuck mid-send first, then what is approved (re-checked right before), then follow-ups, while
- *      the hours, the caps and the tick's time allow; a provider or settings error stops sending for the tick and
- *      keeps everyone approved;
- *   3. looks at email lookups started earlier (any run);
+ *   2. sends: mails stuck mid-send first, then what is approved (re-checked right before), then follow-ups, then
+ *      the interest-signal company mails, while the hours, the caps and the tick's time allow; a provider or
+ *      settings error stops sending for the tick and keeps everyone approved.
+ * - Work tick (/api/internal/gtm-agent/work, two minutes later; runAgentWorkTick) leases one run (turns: the run
+ *   taken longest ago) and:
+ *   3. looks at email lookups started earlier (any run) and the job-page requests;
  *   4. moves on a few of the run's new people (an applicant's profile → postings → a paid lookup only with a fit →
  *      mail: tickRules.ts personStep), unless the written mails already cover days of sending;
  *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search.
- * Sending comes before every paid step, so a slow search never holds back mails, follow-ups or reactions. A stop in
+ * A slow search never holds back mails, follow-ups or reactions, and sending never holds back new people. A stop in
  * the middle loses nothing: every step is a status on the person row, every cost is in the spend log the moment it
  * is spent (agent/spend.ts), and the next tick notes a tick that never ended on the run.
  * A matched person (a fitting posting) without an address the agent may mail gets a paid email lookup
@@ -996,8 +1000,13 @@ type ReactionRow = {
  */
 async function noticeReactions(limit: number) {
   // 가입 is the account made from the mail's link (signups.server.ts), or the mail's claim for an existing account.
+  // Only sign-ups since the earliest mail of the people still in 'sent' (the same rows, a small part of the log).
   const rows = await gtmRead((sql) => sql<ReactionRow[]>`
-    with gtm_signups as materialized ${gtmSignupsCte(sql)}
+    with gtm_signups as materialized ${gtmSignupsCte(sql, sql`(
+      select min(sm.created_at) from public.gtm_agent_people sp
+      join public.gtm_mails sm on sm.id in (sp.mail_id, sp.followup_mail_id)
+      where sp.status = 'sent'
+    )` as unknown as ReturnType<typeof sql>)}
     select p.id, p.events, m.first_opened_at, m.unsubscribed_at, m.delivery_status, p.followup_mail_id::text as followup_mail_id,
       coalesce(m.claimed_at, s.at) as claimed_at, p.method, to_jsonb(p) -> 'request' as request
     from public.gtm_agent_people p
@@ -1276,9 +1285,23 @@ async function followUps(
  * The sending part of a tick: stuck mails, first mails, follow-ups. A provider or settings error stops it and is
  * shown on the run (kept until a tick without problems).
  */
+/** A candidate's agreement decided this long ago still runs the company mails on the next send ticks. */
+const COMPANY_MAIL_FRESH_MINUTES = 15;
+
+/**
+ * Whether this send tick runs the company mails: each half hour (a tick starting in the first five minutes), or sooner
+ * when something new is there (store.server.ts companyMailsDue). Their step re-reads every agreement of the last 30
+ * days and their postings (~80 reads), which each tick did for nothing most of the time (Shaun 11/30).
+ */
+async function companyMailsThisTick(tick: Tick): Promise<boolean> {
+  if (new Date(tick.startedAt).getUTCMinutes() % 30 < SEND_TICK_MINUTES) return true;
+  return companyMailsDue(COMPANY_MAIL_FRESH_MINUTES);
+}
+
 /** The non-customer company mails of the tick (companyMail.server.ts); a failure there never stops the candidate mails. */
 async function companyMails(tick: Tick, sentBy: string): Promise<string | null> {
   try {
+    if (!(await companyMailsThisTick(tick))) { tick.bump("company_mail_rest"); return null; }
     const company = await runCompanyMails({
       store: conversationStore, now: tick.now, settings: tick.settings, sentBy, startedAt: tick.startedAt,
       runId: tick.run.id, configId: tick.configId,
@@ -1563,11 +1586,64 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   for (const [key, value] of Object.entries(added)) tick.bump(key, value);
 }
 
+/** One tick's shared facts, its counts starting empty. */
+function newTick(run: AgentRun, settings: AgentSettings, now: Date, startedAt: number, problems: string[]): Tick {
+  const counts: Record<string, number> = {};
+  return {
+    run, settings, configId: null, now, startedAt, counts, problems,
+    bump: (key, by = 1) => { counts[key] = Math.round(((counts[key] ?? 0) + by) * 1_000_000) / 1_000_000; },
+  };
+}
+
 /**
- * One dispatcher tick. `startedAt`: when the dispatch request started (the reply read runs before), so the tick's
- * time slices end before the route's limit.
+ * `startedAt`: when the route's request started (the dispatch route reads the mailboxes and runs Ashley first), so the
+ * tick's time slices (agent/tickRules.ts) end before the route's limit.
+ *
+ * The agent's five minutes come as two calls of their own (Shaun 11/30: in the send hours the sending part used the
+ * whole time and no new person was worked on), each with the route's full limit:
+ *   - sending (dispatch route, after the team mailboxes are read and Ashley answers): reactions, the automatic brake,
+ *     expired drafts, then mails, follow-ups and company mails under the one send lease. It takes no run's lease:
+ *     today's run carries its counts, spend and problems;
+ *   - working (work route): email lookups that ended, job-page requests, new people from the DB and customer Roles,
+ *     the run's people (postings, lookups, mails written), then a search; one run's lease, as before.
+ * They touch different people (sending: approved and sent; working: found and matched) and the steps they share check
+ * the person's status as they write.
  */
-export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}): Promise<TickResult> {
+export async function runAgentSendTick(args: { now?: Date; startedAt?: number } = {}): Promise<TickResult> {
+  const now = args.now ?? new Date();
+  const startedAt = args.startedAt ?? now.getTime();
+  const settings = await readAgentSettings();
+  if (!settings.enabled) return { ran: false, reason: "off" };
+  const today = kstClock(now).day;
+  await ensureDailyAgentRun(today);
+  const run = await readDailyAgentRun(today);
+  if (!run) return { ran: false, reason: "nothing_to_do" };
+  const tick = newTick(run, settings, now, startedAt, []);
+  try {
+    // What this tick runs with, once (settings saved during the tick count from the next one).
+    tick.configId = (await ensureAgentConfig(settings)).id;
+    await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
+    const sentBy = await readAgentSenderUser();
+    await noticeReactions(REACTIONS);
+    // Too many bounces or spam complaints lately: the agent turns itself off (the working half sees it off).
+    if (!(await brakeIfNeeded(tick))) {
+      await expireDrafts(tick);
+      if (sentBy) await sendMailsAlone(tick, sentBy);
+    }
+  } catch (error) {
+    console.error("[gtm-agent] send tick failed", run.id, error);
+    tick.problems.push(errorText(error));
+    tick.bump("errors");
+    await agentAlert("tick_error", errorText(error));
+  }
+  await addAgentRunCounts(run.id, tick.counts).catch((error) => console.error("[gtm-agent] send tick counts", errorText(error)));
+  // Its own line on the run (tickRules.ts SEND_ERROR_PREFIX), until its next tick without problems.
+  await noteAgentRunSendError(run.id, sendErrorAfterTick(tick.problems))
+    .catch((caught) => console.error("[gtm-agent] send tick error line", errorText(caught)));
+  return { ran: true, runId: run.id, counts: tick.counts };
+}
+
+export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } = {}): Promise<TickResult> {
   const now = args.now ?? new Date();
   const startedAt = args.startedAt ?? now.getTime();
   const settings = await readAgentSettings();
@@ -1579,27 +1655,13 @@ export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}
   const leased = await leaseAgentRun(LEASE_MS, KILLED_TICK_NOTE);
   if (!leased) return { ran: false, reason: "nothing_to_do" };
   const { run, leaseToken, expiredLease } = leased;
-  const counts: Record<string, number> = {};
-  const tick: Tick = {
-    run, settings, configId: null, now, startedAt, counts,
-    // The last tick on this run never ended: the note stays on the run until a later tick without problems.
-    problems: expiredLease ? [KILLED_TICK_NOTE] : [],
-    bump: (key, by = 1) => { counts[key] = Math.round(((counts[key] ?? 0) + by) * 1_000_000) / 1_000_000; },
-  };
+  // The last tick on this run never ended: the note stays on the run until a later tick without problems.
+  const tick = newTick(run, settings, now, startedAt, expiredLease ? [KILLED_TICK_NOTE] : []);
+  const { counts } = tick;
   try {
     // What this tick runs with, once (settings saved during the tick count from the next one).
     tick.configId = (await ensureAgentConfig(settings)).id;
     await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
-    const sentBy = await readAgentSenderUser();
-    await noticeReactions(REACTIONS);
-    // Too many bounces or spam complaints lately: the agent turns itself off, and this tick does nothing more.
-    if (await brakeIfNeeded(tick)) {
-      const { error } = runErrorAfterTick(tick.problems);
-      await releaseAgentRun({ id: run.id, leaseToken, status: "queued", addCounts: counts, error, clearError: false });
-      return { ran: true, runId: run.id, counts };
-    }
-    await expireDrafts(tick);
-    if (sentBy) await sendMailsAlone(tick, sentBy);
     await settleLookups(tick);
     await handleJobPageRequests(tick);
     // New people cost money (lookup, postings, writing): not while the written mails already cover days of sending,
@@ -1678,7 +1740,7 @@ async function nextStatus(tick: Tick, today: string): Promise<"queued" | "done">
 
 /** Exposed for tests and scripts: one tick right away (same rules as the cron). */
 export async function runAgentOnce() {
-  return runAgentTick();
+  return { send: await runAgentSendTick(), work: await runAgentWorkTick() };
 }
 
 /** Used by the cron route: gtm_mails exists (the #5 migration needs it). */

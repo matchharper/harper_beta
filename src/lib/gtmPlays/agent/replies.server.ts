@@ -26,8 +26,8 @@ import type { AgentPerson } from "./types";
 
 /**
  * #5 replies, read from the team's Google Workspace mailboxes (agent/replies.ts has the rules). Agent mails go out
- * through Resend with Reply-To = the sender, so a candidate's answer lands in that person's Gmail. Each dispatcher
- * tick (/api/internal/gtm-agent/dispatch, before the agent's own steps so a reply stops this tick's follow-up)
+ * through Resend with Reply-To = the sender, so a candidate's answer lands in that person's Gmail. Each send
+ * tick (/api/internal/gtm-agent/dispatch, before the agent's sending so a reply stops this tick's follow-up)
  * reads, per mailbox (GTM_AGENT_REPLY_MAILBOXES plus the sender):
  * - the messages added since the mailbox's last Gmail history cursor (gtm_agent_mailboxes), or on the first run /
  *   when the cursor is too old the last BACKFILL_DAYS of INBOX and SENT (at most BACKFILL_MAX); once per mailbox

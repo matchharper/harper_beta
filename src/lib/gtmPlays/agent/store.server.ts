@@ -13,6 +13,7 @@ import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
+import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
@@ -630,6 +631,24 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
   return rows.map(mapAgentPerson);
 }
 
+/**
+ * Whether the company mails have something new this tick (run.server.ts companyMails; the rest of the time they run
+ * each half hour): a candidate's agreement Ashley decided in the last COMPANY_MAIL_FRESH_MINUTES, one whose reply is
+ * waiting for its company mail (signals held on an undecided mail), or a company mail stuck mid-send.
+ */
+export async function companyMailsDue(freshMinutes: number): Promise<boolean> {
+  const [row] = await gtmRead((sql) => sql<Array<{ due: boolean }>>`
+    select exists (
+      select 1 from public.gtm_agent_messages c
+      where c.direction = 'inbound' and jsonb_array_length(c.signals) > 0
+        and (c.decided_at is null or c.decided_at >= now() - make_interval(mins => ${freshMinutes}::int))
+    ) or exists (
+      select 1 from public.gtm_mails m where m.campaign = 'agent' and m.audience = 'company' and m.status = 'sending'
+    ) as due
+  `);
+  return Boolean(row?.due);
+}
+
 /** Written mails waiting to go out (test people left out: their mails do not count on the cap). */
 export async function countAgentSendQueue(days: number): Promise<{ all: number; dated: number }> {
   const [row] = await gtmRead((sql) => sql<Array<{ all: number; dated: number }>>`
@@ -740,6 +759,27 @@ export async function ensureDailyAgentRun(day: string): Promise<void> {
 }
 
 /**
+ * Today's run (ensureDailyAgentRun first), as it is now, without taking its lease: the sending half of the agent's five
+ * minutes (run.server.ts runAgentSendTick) writes its counts and spend on it while the working half may hold it.
+ */
+export async function readDailyAgentRun(day: string): Promise<AgentRun | null> {
+  const [row] = await gtmRead((sql) => sql<RunRow[]>`
+    select * from public.gtm_agent_runs where run_date = ${day}::date and kind = 'daily' and not is_test limit 1
+  `);
+  return row ? mapRun(row) : null;
+}
+
+/**
+ * The send tick's error line on today's run, without its lease (tickRules.ts sendErrorAfterTick): set when the tick had
+ * problems, cleared when it had none (only its own line: the work tick's stays).
+ */
+export async function noteAgentRunSendError(runId: string, error: string | null): Promise<void> {
+  await gtmWrite((sql) => error
+    ? sql`update public.gtm_agent_runs set error = ${error} where id = ${runId}::uuid`
+    : sql`update public.gtm_agent_runs set error = null where id = ${runId}::uuid and starts_with(error, ${SEND_ERROR_PREFIX}::text)`);
+}
+
+/**
  * Runs stopped by the old 긴급 중지 (off used to stop every run; now it only turns the agent off) go back to the queue,
  * so their people are handled and today's run carries on (a past day's run only finishes its people). Called when the
  * agent is turned on and by every tick. Returns how many came back.
@@ -818,8 +858,8 @@ function addedCounts(sql: GtmWriteSql, added: Record<string, number>) {
 
 /**
  * Ends the lease: done / failed / stopped, or back to queued when more work is left for the next tick. `addCounts`
- * add to the run's counts. The run's error stays until a tick clears it (`clearError`: a tick without problems);
- * `error` replaces it.
+ * add to the run's counts. The run's error stays until a tick clears it (`clearError`: a tick without problems; the
+ * send tick's line, tickRules.ts SEND_ERROR_PREFIX, is cleared only by the send tick); `error` replaces it.
  */
 export async function releaseAgentRun(args: {
   id: string; leaseToken: string; status: "queued" | "done" | "failed" | "stopped"; addCounts?: Record<string, number>;
@@ -828,7 +868,8 @@ export async function releaseAgentRun(args: {
   await gtmWrite((sql) => sql`
     update public.gtm_agent_runs set status = ${args.status}, lease_token = null, lease_expires_at = null,
       counts = counts || ${addedCounts(sql, args.addCounts ?? {})}, cost_usd = cost_usd + ${args.addCostUsd ?? 0},
-      error = case when ${args.clearError ?? false}::boolean then null else coalesce(${args.error ?? null}::text, error) end,
+      error = case when ${args.clearError ?? false}::boolean and not coalesce(starts_with(error, ${SEND_ERROR_PREFIX}::text), false) then null
+        else coalesce(${args.error ?? null}::text, error) end,
       finished_at = case when ${args.status} in ('done', 'failed', 'stopped') then now() else finished_at end
     where id = ${args.id}::uuid and lease_token = ${args.leaseToken}::uuid
   `);
