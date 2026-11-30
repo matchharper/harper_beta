@@ -34,6 +34,7 @@ import { requestContentCleared } from "./request";
 import { sendWindowOf } from "./sendPace.server";
 import { sendWindowOpen } from "./sendTiming";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
+import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
 import { readAgentPerson, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
 import { SEND_LEASE_MS } from "./tickRules";
@@ -597,6 +598,9 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
         excludeCompanyNames: [...new Set(sent.map((posting) => posting.companyName))],
         // A job-page request: never the posting they asked from (agent/request.ts).
         ...(full.request?.roleId ? { excludeRoleIds: [full.request.roleId] } : {}),
+        // Someone mailed for a customer Role got its company's real name: customer Roles keep it in her reply too
+        // (agent/customerRoles.ts).
+        ...(isCustomerRolePerson(full) ? { realNames: true } : {}),
       });
       // Logged as Ashley's (step reply): her replies have no cost cap (Shaun 11/22).
       await recordAgentSpend({ step: "reply", usd: match.costUsd, personId: full.id, isTest: full.isTest });

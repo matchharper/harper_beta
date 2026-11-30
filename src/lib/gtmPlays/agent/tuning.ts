@@ -8,6 +8,7 @@
  * the agent makes (budget.ts), not from here. `signalTuningVersion` is a short, stable hash of the effective tuning (with the prompt revision), so each
  * found person can carry the version that found them and Ops can compare versions.
  */
+import { normalizeCustomerRoleSettings, type CustomerRoleSettings } from "./customerRoles";
 import { SIGNAL_MAX_AGE_DAYS } from "./people";
 import {
   EXPLORE_SOURCE, SIGNAL_PROMPT_REVISION, SIGNAL_SOURCES, cleanOpsText, isDomainSource, normalizeDomainList,
@@ -261,6 +262,11 @@ export type SignalSettings = {
    * the web search reads LinkedIn, as before.
    */
   freshPosts: boolean;
+  /**
+   * 고객사 공고 아웃리치 (Shaun 11/30, agent/customerRoles.ts): the customer Roles Ashley finds people for, its on/off and
+   * daily max. Kept with the 사람 찾기 settings (one saved bag, no column of its own). Off until Ops turns it on.
+   */
+  customerRoles: CustomerRoleSettings;
 };
 
 /** Both on until Ops turns one off (Shaun 11/26: "스위치 두 개를 처음부터 다 켜면 돼요"). */
@@ -279,7 +285,8 @@ function readSwitch(value: unknown, fallback: boolean): boolean {
 }
 
 /**
- * All signal settings from what is saved ({ sources, tuning, blockedDomains, vendorLookup, workAddresses, freshPosts }), cleaned. Earlier saves
+ * All signal settings from what is saved ({ sources, tuning, blockedDomains, vendorLookup, workAddresses, freshPosts,
+ * customerRoles }), cleaned. Earlier saves
  * kept a tuning per source and one for the open web ("explore"): the open web's is read as the one 찾는 기준.
  */
 export function normalizeSignalSettings(input: unknown): {
@@ -300,6 +307,7 @@ export function normalizeSignalSettings(input: unknown): {
       vendorLookup: readSwitch(record.vendorLookup, DEFAULT_VENDOR_LOOKUP),
       workAddresses: readSwitch(record.workAddresses, DEFAULT_WORK_ADDRESSES),
       freshPosts: readSwitch(record.freshPosts, DEFAULT_FRESH_POSTS),
+      customerRoles: normalizeCustomerRoleSettings(record.customerRoles),
     },
     issues,
   };

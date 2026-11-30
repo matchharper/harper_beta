@@ -3,13 +3,16 @@
  * picks the offer the first mail makes. Pure: the run, the queue, /ops and the tests share it.
  *
  * One queue policy for finding, writing and sending ("기다리면 손해가 큰 사람부터, 보낼 수 있는 만큼만 써 둔다", 11/23):
- *   1 follow-ups → 2 the existing channels' dated people (posts, open-to-work profiles, layoffs; newest first) →
- *   3 the new channels' dated people (career-help and event posts, comments, GitHub) → 4 the applicant file →
+ *   1 follow-ups → 1b the customer Roles' people (고객사 공고 아웃리치, 11/30: a purpose with its own daily max,
+ *   agent/customerRoles.ts) → 2 the existing channels' dated people (posts, open-to-work profiles, layoffs; newest
+ *   first) → 3 the new channels' dated people (career-help and event posts, comments, GitHub) → 4 the applicant file →
  *   5 the purchased DB.
  * The new channels (3 and 5, "보충") each send at most their daily max (every mail of theirs, follow-ups included)
  * and only that many are written ahead. One brake rule, measured per channel (that channel turns off) and in total
  * (the agent turns off), as before.
  */
+
+import { isCustomerRolePerson } from "./customerRoles";
 
 /** Why the person wrote, as the search's judge read it: job seeking, asking for career or résumé help, or for events. */
 export type AgentIntent = "job" | "coaching" | "event";
@@ -124,15 +127,31 @@ export function storedOffer(messageKind: string | null | undefined): AgentOffer 
 // The order (steps 2-5 of the policy; follow-ups are sent before any first mail)
 
 /**
- * Where a waiting person stands: 0 an existing channel's dated person, 1 a new channel's dated person, 2 an existing
- * channel without a date (the applicant file), 3 a new channel without one (the DB). Lower goes first.
+ * 고객사 공고 아웃리치's place in the queue (agent/customerRoles.ts): a purpose, not a channel. Its people's first mails
+ * go before every other first mail, within its own daily max, and its waiting and in-work people are counted apart
+ * from their channel's (their channel's on/off and brake still apply to them).
  */
-export function queueRank(person: { channel: AgentChannelKey; signalAt: string | null }): number {
+export const CUSTOMER_LANE = "customer_role" as const;
+/** Where a waiting person is counted and ranked: their channel, or the customer Roles' lane. */
+export type AgentQueueKey = AgentChannelKey | typeof CUSTOMER_LANE;
+
+/** The person's queue key: the customer Roles' lane for someone found for one, their channel otherwise. */
+export function laneOf(person: ChannelFacts & { searchGroup?: string | null }): AgentCandidateChannel | typeof CUSTOMER_LANE {
+  return isCustomerRolePerson(person) ? CUSTOMER_LANE : channelOf(person);
+}
+
+/**
+ * Where a waiting person stands: -1 the customer Roles' people (agent/customerRoles.ts), 0 an existing channel's dated
+ * person, 1 a new channel's dated person, 2 an existing channel without a date (the applicant file), 3 a new channel
+ * without one (the DB). Lower goes first.
+ */
+export function queueRank(person: { channel: AgentQueueKey; signalAt: string | null }): number {
+  if (person.channel === CUSTOMER_LANE) return -1;
   const dated = Number.isFinite(Date.parse(String(person.signalAt ?? "")));
   return (dated ? 0 : 2) + (isFillChannel(person.channel) ? 1 : 0);
 }
 
-export type QueuedPerson = { channel: AgentChannelKey; signalAt: string | null; updatedAt: string };
+export type QueuedPerson = { channel: AgentQueueKey; signalAt: string | null; updatedAt: string };
 
 /** The policy's order: by rank, then the newest signal, then the one waiting longest. */
 export function byQueueOrder(a: QueuedPerson, b: QueuedPerson): number {

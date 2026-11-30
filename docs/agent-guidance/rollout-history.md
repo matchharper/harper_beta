@@ -2,6 +2,14 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-30 Harper 도구가 role:<id> 참조를 받기 (#495) — 웹만
+
+사용자 요청("배포해")으로 [#495](https://github.com/matchharper/harper_beta/pull/495)를 `main`에 머지했다(머지 커밋 `27e833ab`, 운영 배포 `dpl_95hfXgmcW7Aq1QmD9jWcs6WHhaD1`, 14:58 KST Ready). 운영 DB 변경은 없다.
+
+- **바뀐 동작.** Harper `message`의 `related`와 `schedule`의 `targets`가 검색 후보·정기 실행의 멈춘 일에 찍힌 `role:<id>`·`recommendation:<id>` 형식을 받는다. `message`는 접두어를 떼고 기존 ID 판별로, `schedule`은 그 role·회사·추천을 담은 그 사람의 가장 최근 검색으로 잇는다. 11/30 #485 배포 뒤 운영에서 이 형식이 거절되는 도구 입력 오류가 났다.
+- 함께 나간 것: 운영 적용 기록 문서 #493, #494.
+- **확인.** 운영 도메인이 `27e833ab`을 서비스하고, Ready 뒤 런타임 오류는 없었다. 팀이 보는 동작은 바뀌지 않아 Notion은 고치지 않았다.
+
 ## 2026-11-30 회사 화면에서 Role 공유 자료 이력서 열기 수정 (웹만, #488)
 
 사용자 승인("최종 배포까지 바로 다 적용해")으로 `dev → main` [#492](https://github.com/matchharper/harper_beta/pull/492)(머지 커밋 `b82108bc`)를 Vercel 운영에 배포했다. 담긴 변경은 #488과 문서 PR #491이다. 운영 DB·Worker는 바꾸지 않았다.

@@ -9,7 +9,7 @@ import { filtersForColumn } from "@/lib/gtmPlays/agent/stage";
 import type { AgentRun } from "@/lib/gtmPlays/agent/store.server";
 import type { AgentSettings } from "@/lib/gtmPlays/agent/types";
 import type { AgentConversationHealth } from "@/lib/gtmPlays/agent/conversationViews.server";
-import type { AgentChannelsToday, AgentFunnel, AgentHealth } from "@/lib/gtmPlays/agent/views.server";
+import type { AgentChannelsToday, AgentFunnel, AgentHealth, CustomerRoleOptions } from "@/lib/gtmPlays/agent/views.server";
 import type { NumbersPick, NumbersRows } from "@/lib/gtmPlays/agent/numbers";
 import AgentApplicantUpload from "./agent/AgentApplicantUpload";
 import AgentCandidateNumbers, { NumbersRowsControl } from "./agent/AgentCandidateNumbers";
@@ -153,6 +153,11 @@ export default function AgentTab({ writes }: { writes: boolean }) {
   const loadChannels = channelList.run;
   useEffect(() => { void loadChannels("agent.channels"); }, [loadChannels, refreshKey]);
   const channelsToday = channelList.result;
+  // 고객사 공고 아웃리치's Roles to pick (설정), with the first mails each carried.
+  const customerRoleList = useGtmAction<CustomerRoleOptions>();
+  const loadCustomerRoles = customerRoleList.run;
+  useEffect(() => { void loadCustomerRoles("agent.customerRoles"); }, [loadCustomerRoles, refreshKey]);
+  const customerRoles = customerRoleList.result;
   const refresh = () => setRefreshKey((key) => key + 1);
   const data = overview.result;
   const settings = data?.settings ?? null;
@@ -259,6 +264,8 @@ export default function AgentTab({ writes }: { writes: boolean }) {
                   writes={writes}
                   newDomains={newDomainsOf(data?.runs ?? [])}
                   brakes={channelsToday?.brakes ?? {}}
+                  customerRoles={customerRoles?.companies ?? null}
+                  customerRolesError={customerRoleList.error}
                   onSaved={(next) => { overview.setResult(data ? { ...data, settings: next } : data); refresh(); }}
                 />
               ) : <p className="text-[12px] text-neutral-muted">불러오는 중…</p>}
@@ -286,6 +293,7 @@ export default function AgentTab({ writes }: { writes: boolean }) {
             sendWeekdays={settings?.sendWeekdays ?? null}
             channels={settings?.channels ?? null}
             channelsToday={channelsToday}
+            customerRoles={settings?.signals.customerRoles ?? null}
             rows={numbersRows}
             onRows={setNumbersRows}
             onPick={pickNumber}

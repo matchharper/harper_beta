@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { CUSTOMER_LANE, byQueueOrder, laneOf, queueRank } from "./channels";
+import {
+  CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, assignPoolToRoles, cleanPhrases, customerRoleQuery, customerRoleRoom, customerRoleSendRoom,
+  customerRolesOn, isCustomerRolePerson, normalizeCustomerRoleSettings, phraseScore,
+} from "./customerRoles";
+
+const A = "11111111-2222-4333-8444-555555555555";
+const B = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+
+test("customer Roles' settings: off with 20 a day by default, cleaned when saved", () => {
+  assert.deepEqual(normalizeCustomerRoleSettings(undefined), DEFAULT_CUSTOMER_ROLES);
+  assert.deepEqual(normalizeCustomerRoleSettings({ enabled: true, dailyMax: "25", roleIds: [A.toUpperCase(), A, "not-a-uuid", 3, B] }),
+    { enabled: true, dailyMax: 25, roleIds: [A, B] });
+  assert.equal(normalizeCustomerRoleSettings({ dailyMax: 500 }).dailyMax, 100);
+  assert.equal(normalizeCustomerRoleSettings({ dailyMax: -3 }).dailyMax, 0);
+  assert.equal(normalizeCustomerRoleSettings({ dailyMax: "x" }).dailyMax, 20);
+  // Only a real true turns it on.
+  assert.equal(normalizeCustomerRoleSettings({ enabled: "true" }).enabled, false);
+});
+
+test("customer Roles' rooms: QUEUE_DAYS of the daily max to work on, the daily max to send; none while off", () => {
+  const on = { enabled: true, dailyMax: 20, roleIds: [A] };
+  assert.equal(customerRolesOn(on), true);
+  assert.equal(customerRoleRoom(on, 12, 2), 28);
+  assert.equal(customerRoleRoom(on, 50, 2), 0);
+  assert.equal(customerRoleSendRoom(on, 7), 13);
+  assert.equal(customerRoleSendRoom(on, 25), 0);
+  for (const off of [{ ...on, enabled: false }, { ...on, roleIds: [] }, { ...on, dailyMax: 0 }]) {
+    assert.equal(customerRolesOn(off), false);
+    assert.equal(customerRoleRoom(off, 0, 2), 0);
+    assert.equal(customerRoleSendRoom(off, 0), 0);
+  }
+});
+
+test("a customer Role person: by the search that found them, in their own lane, first among first mails", () => {
+  assert.equal(isCustomerRolePerson({ searchGroup: CUSTOMER_ROLE_GROUP }), true);
+  assert.equal(isCustomerRolePerson({ searchGroup: null }), false);
+  // Found in the purchased DB: the lane is theirs, the channel stays the DB's.
+  assert.equal(laneOf({ source: "db", method: "db", searchGroup: CUSTOMER_ROLE_GROUP }), CUSTOMER_LANE);
+  assert.equal(laneOf({ source: "db", method: "db", searchGroup: null }), "db");
+  assert.equal(queueRank({ channel: CUSTOMER_LANE, signalAt: null }), -1);
+  const at = "2026-11-30T00:00:00.000Z";
+  const queue = [
+    { channel: "job" as const, signalAt: "2026-11-30T01:00:00.000Z", updatedAt: at },
+    { channel: "db" as const, signalAt: null, updatedAt: at },
+    { channel: CUSTOMER_LANE, signalAt: null, updatedAt: at },
+  ].sort(byQueueOrder);
+  assert.deepEqual(queue.map((item) => item.channel), [CUSTOMER_LANE, "job", "db"]);
+  assert.equal(customerRoleQuery({ companyName: "Customer A", title: "Forward Deployed Engineer" }), "Customer A · Forward Deployed Engineer");
+});
+
+test("a Role's words: plain, unique, no LIKE wildcards, 12 at most", () => {
+  assert.deepEqual(cleanPhrases([" Solutions  Engineer ", "solutions engineer", "a", "100%_off\\", "기술 영업", 3, "x".repeat(41)]),
+    ["Solutions Engineer", "100 off", "기술 영업"]);
+  assert.equal(cleanPhrases(Array.from({ length: 20 }, (_, index) => `phrase ${index}`)).length, 12);
+  assert.deepEqual(cleanPhrases("not a list"), []);
+});
+
+test("who goes in for which Role: best first, in turns across the Roles, each person once", () => {
+  const rows = [
+    { id: "1", headline: "Solutions Engineer at X", summary: "pre-sales", updatedAt: "2026-11-01" },
+    { id: "2", headline: "Backend engineer", summary: "LLM agents, solutions engineer before", updatedAt: "2026-11-20" },
+    { id: "3", headline: "Enterprise Account Executive", summary: "B2B 영업", updatedAt: "2026-10-01" },
+    { id: "4", headline: "Designer", summary: "brand", updatedAt: "2026-11-25" },
+    { id: "5", headline: "Account Executive", summary: null, updatedAt: "2026-11-29" },
+  ];
+  assert.equal(phraseScore(rows[0], ["solutions engineer", "pre-sales"]), 3);
+  const roles = [
+    { roleId: "se", phrases: ["solutions engineer", "pre-sales"] },
+    { roleId: "ae", phrases: ["account executive", "B2B 영업"] },
+    { roleId: "none", phrases: [] },
+  ];
+  assert.deepEqual(assignPoolToRoles(rows, roles, 10), [
+    { rowId: "1", roleId: "se" }, { rowId: "3", roleId: "ae" }, { rowId: "2", roleId: "se" }, { rowId: "5", roleId: "ae" },
+  ]);
+  assert.deepEqual(assignPoolToRoles(rows, roles, 2), [{ rowId: "1", roleId: "se" }, { rowId: "3", roleId: "ae" }]);
+  // A person both Roles want goes in once, for the Role whose turn came first.
+  const both = [{ id: "9", headline: "Solutions Engineer / Account Executive", summary: null, updatedAt: null }];
+  assert.deepEqual(assignPoolToRoles(both, roles, 5), [{ rowId: "9", roleId: "se" }]);
+  assert.deepEqual(assignPoolToRoles(rows, roles, 0), []);
+});

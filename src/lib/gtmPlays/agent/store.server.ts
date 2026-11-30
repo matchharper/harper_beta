@@ -5,7 +5,11 @@ import type {
   AgentChannel, AgentEmailLookup, AgentEmailSource, AgentEvent, AgentEventKind, AgentExcludeReason, AgentGiverKind, AgentJobPageRequest,
   AgentMethod, AgentOfferEvent, AgentPerson, AgentPersonInput, AgentPosting, AgentSettings, AgentSource, AgentStatus,
 } from "./types";
-import { AGENT_CHANNELS, FILL_CHANNELS, normalizeChannelSettings, type AgentChannelKey, type AgentFoundAs, type AgentIntent } from "./channels";
+import {
+  AGENT_CHANNELS, CUSTOMER_LANE, FILL_CHANNELS, normalizeChannelSettings, type AgentChannelKey, type AgentFoundAs, type AgentIntent,
+  type AgentQueueKey,
+} from "./channels";
+import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
@@ -226,6 +230,14 @@ export function channelSql(sql: GtmReadSql | GtmWriteSql, p: string) {
 }
 
 /**
+ * A person's queue key in SQL (agent/channels.ts laneOf): the customer Roles' lane for someone found for one
+ * (agent/customerRoles.ts), their channel otherwise. Keep in step with laneOf.
+ */
+export function laneSql(sql: GtmReadSql | GtmWriteSql, p: string) {
+  return sql`(case when ${sql.unsafe(`${p}.search_group`)} = ${CUSTOMER_ROLE_GROUP} then ${CUSTOMER_LANE} else ${channelSql(sql, p)} end)`;
+}
+
+/**
  * Each channel's mails of the last `days` days (as agentDeliveryStats, from when the agent was last turned on and
  * from when Ops turned the channel on again): sent, hard bounces, spam complaints.
  */
@@ -255,25 +267,33 @@ export async function agentDeliveryStatsByChannel(days: number): Promise<Partial
 
 /**
  * Today's candidate mails (Korea-time day, first mails and follow-ups, as countAgentMailsToday) per channel, and each
- * channel's written mails still waiting: what a channel's daily max is checked against.
+ * channel's written mails still waiting: what a channel's daily max is checked against. The customer Roles' people
+ * (agent/customerRoles.ts) are counted apart, under their lane: their first mails only (their follow-ups count in the
+ * day's cap alone), never in their channel's daily max.
  */
 export async function channelUseToday(now = new Date()): Promise<{
-  sent: Map<AgentChannelKey, number>; waiting: Map<AgentChannelKey, number>; inWork: Map<AgentChannelKey, number>;
+  sent: Map<AgentQueueKey, number>; waiting: Map<AgentQueueKey, number>; inWork: Map<AgentQueueKey, number>;
   /** People in work whose paid email lookup is running (out of the handling list until it ends). */
-  lookingUp: Map<AgentChannelKey, number>;
+  lookingUp: Map<AgentQueueKey, number>;
 }> {
   const day = kstDayWindow(now);
   const [mails, people] = await Promise.all([
-    gtmRead((sql) => sql<Array<{ channel: AgentChannelKey; n: number }>>`
-      select ${channelSql(sql, "p")} as channel, count(*)::int as n
-      from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
-      where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
-        and m.created_at >= ${day.start}::timestamptz and m.created_at < ${day.end}::timestamptz
-        and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+    gtmRead((sql) => sql<Array<{ channel: AgentQueueKey; n: number }>>`
+      select k.channel, count(*)::int as n from (
+        select case when p.search_group = ${CUSTOMER_ROLE_GROUP}
+            -- The first mail (its id is on the person once it went; before that, the mail being sent is the first).
+            then (case when p.mail_id is null or m.id = p.mail_id then ${CUSTOMER_LANE} end)
+            else ${channelSql(sql, "p")} end as channel
+        from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
+        where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
+          and m.created_at >= ${day.start}::timestamptz and m.created_at < ${day.end}::timestamptz
+          and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+      ) k
+      where k.channel is not null
       group by 1
     `),
-    gtmRead((sql) => sql<Array<{ channel: AgentChannelKey; status: string; looking_up: boolean; n: number }>>`
-      select ${channelSql(sql, "p")} as channel, p.status, (coalesce(p.email_lookup->>'state', '') = 'running') as looking_up,
+    gtmRead((sql) => sql<Array<{ channel: AgentQueueKey; status: string; looking_up: boolean; n: number }>>`
+      select ${laneSql(sql, "p")} as channel, p.status, (coalesce(p.email_lookup->>'state', '') = 'running') as looking_up,
         count(*)::int as n
       from public.gtm_agent_people p
       where p.status in ('found', 'matched', 'approved') and not p.is_test
@@ -281,10 +301,10 @@ export async function channelUseToday(now = new Date()): Promise<{
     `),
   ]);
   const sent = new Map(mails.map((row) => [row.channel, Number(row.n)] as const));
-  const waiting = new Map<AgentChannelKey, number>();
-  const inWork = new Map<AgentChannelKey, number>();
-  const lookingUp = new Map<AgentChannelKey, number>();
-  const add = (target: Map<AgentChannelKey, number>, channel: AgentChannelKey, n: number) => target.set(channel, (target.get(channel) ?? 0) + n);
+  const waiting = new Map<AgentQueueKey, number>();
+  const inWork = new Map<AgentQueueKey, number>();
+  const lookingUp = new Map<AgentQueueKey, number>();
+  const add = (target: Map<AgentQueueKey, number>, channel: AgentQueueKey, n: number) => target.set(channel, (target.get(channel) ?? 0) + n);
   for (const row of people) {
     add(row.status === "approved" ? waiting : inWork, row.channel, Number(row.n));
     if (row.looking_up) add(lookingUp, row.channel, Number(row.n));
@@ -557,12 +577,13 @@ export async function listAgentPeopleByStatus(status: AgentStatus, limit: number
  * The approved people waiting to go out, newest signal first (no signal last), then the one waiting longest: only
  * what deciding this tick's mails needs (agent/sendTiming.ts planSends); the chosen ones are read in full.
  */
-export async function listAgentSendQueue(limit: number): Promise<Array<{ id: string; channel: AgentChannelKey; signalAt: string | null; updatedAt: string }>> {
-  const rows = await gtmRead((sql) => sql<Array<{ id: string; channel: AgentChannelKey; signal_at: string | Date | null; updated_at: string | Date }>>`
-    select p.id, ${channelSql(sql, "p")} as channel, p.signal_at, p.updated_at from public.gtm_agent_people p
+export async function listAgentSendQueue(limit: number): Promise<Array<{ id: string; channel: AgentQueueKey; signalAt: string | null; updatedAt: string }>> {
+  const rows = await gtmRead((sql) => sql<Array<{ id: string; channel: AgentQueueKey; signal_at: string | Date | null; updated_at: string | Date }>>`
+    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at from public.gtm_agent_people p
     -- A job-page request's mail goes right away (agent/request.server.ts), never through the paced queue.
     where p.status = 'approved' and p.method <> 'request'
-    order by p.signal_at desc nulls last, p.updated_at limit ${limit}::int
+    -- The customer Roles' people go first (agent/channels.ts queueRank): they are never past the lookahead.
+    order by (p.search_group = ${CUSTOMER_ROLE_GROUP}) is true desc, p.signal_at desc nulls last, p.updated_at limit ${limit}::int
   `);
   return rows.map((row) => ({ id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "" }));
 }
@@ -586,11 +607,11 @@ export async function listRunningEmailLookups(limit: number): Promise<AgentPerso
  * (`room`: people left today per channel, a channel not named has no limit, 0 for one that is off), so one busy channel
  * never fills the list; in the queue's order (agent/channels.ts queueRank), then the newest signal.
  */
-export async function listAgentPeopleToHandle(runId: string, limit: number, room: Partial<Record<AgentChannelKey, number>> = {}): Promise<AgentPerson[]> {
+export async function listAgentPeopleToHandle(runId: string, limit: number, room: Partial<Record<AgentQueueKey, number>> = {}): Promise<AgentPerson[]> {
   const rows = await gtmRead((sql) => sql<PersonRow[]>`
     select * from (
-      select p.*, row_number() over (partition by ${channelSql(sql, "p")} order by p.signal_at desc nulls last, p.created_at) as channel_n,
-        ${channelSql(sql, "p")} as queue_channel
+      select p.*, row_number() over (partition by ${laneSql(sql, "p")} order by p.signal_at desc nulls last, p.created_at) as channel_n,
+        ${laneSql(sql, "p")} as queue_channel
       from public.gtm_agent_people p
       where p.run_id = ${runId}::uuid and p.status in ('found', 'matched')
         -- Job-page requests have their own step (agent/request.server.ts), with their own rules.
@@ -599,7 +620,10 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
         and coalesce(p.email_lookup->>'state', '') <> 'running'
     ) p
     where p.channel_n <= coalesce((${sql.json(room as never)}::jsonb ->> p.queue_channel)::int, 2147483647)
-    order by (case when p.signal_at is null then 2 else 0 end) + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) then 1 else 0 end),
+    -- The queue's order (agent/channels.ts queueRank), but the customer Roles' people after the dated ones (1.5): their
+    -- mails go first, yet they are written days ahead, while a dated person's 24 hours run.
+    order by (case when p.queue_channel = ${CUSTOMER_LANE} then 1.5
+        else (case when p.signal_at is null then 2 else 0 end) + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) then 1 else 0 end) end),
       p.signal_at desc nulls last, p.created_at
     limit ${limit}::int
   `);
@@ -612,8 +636,9 @@ export async function countAgentSendQueue(days: number): Promise<{ all: number; 
     select count(*)::int as all, count(*) filter (where signal_at is not null or status = 'sent')::int as dated
     from public.gtm_agent_people
     where not is_test and (
-      -- A job-page request's first mail never waits in the queue (agent/request.server.ts).
-      (status = 'approved' and method <> 'request')
+      -- A job-page request's first mail never waits in the queue (agent/request.server.ts); the customer Roles' first
+      -- mails have their own (agent/customerRoles.ts customerRoleRoom).
+      (status = 'approved' and method <> 'request' and search_group is distinct from ${CUSTOMER_ROLE_GROUP})
       -- The follow-ups due within the same days take the same cap (Shaun 11/23: written mails must still fit).
       or (status = 'sent' and followup_mail_id is null and followup_due_at <= now() + make_interval(days => ${days}::int)))
   `);

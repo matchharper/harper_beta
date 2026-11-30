@@ -40,7 +40,11 @@ async function sentPostingsTo(person: Pick<AgentPerson, "id" | "email" | "postin
 }
 
 /** New postings for the person's follow-up (followup.ts findFollowupPostings) with the live matcher and grader. */
-export async function searchFollowupPostings(person: AgentPerson, ctx: { runId: string; configId: string | null }): Promise<FollowupFound> {
+export async function searchFollowupPostings(person: AgentPerson, ctx: {
+  runId: string; configId: string | null;
+  /** 고객사 공고 아웃리치 (agent/customerRoles.ts): new postings only from these customer Roles, by their real names. */
+  customerRoleIds?: readonly string[];
+}): Promise<FollowupFound> {
   const spend = (usd: number) => recordAgentSpend({
     step: "followup", usd, runId: ctx.runId, personId: person.id, configId: ctx.configId, isTest: person.isTest,
   });
@@ -52,7 +56,12 @@ export async function searchFollowupPostings(person: AgentPerson, ctx: { runId: 
     // As the first mail: never their current company, nor the company whose own applicant list they came from.
     excludeCompanyNames: [person.currentCompany, applicantListCompany(person.source)],
     anyIntent: storedOffer(person.messageKind) === "general" || person.method === "request",
-  }, { match: matchAgentPostings, review: reviewAgentPostings, spend });
+  }, {
+    match: ctx.customerRoleIds
+      ? (input, options) => matchAgentPostings(input, { ...options, onlyRoleIds: ctx.customerRoleIds })
+      : matchAgentPostings,
+    review: reviewAgentPostings, spend,
+  });
 }
 
 /**
