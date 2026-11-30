@@ -2,6 +2,15 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-30 Ashley 답장이 최종 답만 보내게 함 (웹만, #487)
+
+사용자 승인("문제가 없다고 판단이 되면 배포까지 진행해")으로 12:49 KST에 `dev → main` #490(머지 커밋 `5b86f7ef`)을 Vercel 운영에 배포했다. 담긴 변경은 #487 하나다. 운영 DB·Worker는 바꾸지 않았다. 12:56 KST에 호진님이 머지한 #492(`b82108bc`)도 이 커밋을 포함한다.
+
+- 바뀐 것: Ashley 호출(`ashleyLlm`)만 `finalAnswerOnly`를 켜서, OpenAI Responses 응답 중 `phase: "commentary"` 메시지를 빼고 최종 답만 메일 본문으로 쓴다. 최종 답 없이 메모만 오면 빈 글이 되어 기존 규칙대로 사람에게 넘긴다. 다른 호출자(Career 채팅, 회사 쪽 LLM 등)는 옵션을 켜지 않아 동작이 같다.
+- 계기: 11/30 09:26 KST Ashley 답장 1통이 "I'll check … before drafting the reply." 메모로 시작해 나갔다(`gtm_agent_messages`, `llm_logs` 1348221: 도구를 다 쓴 뒤 도구 없이 부른 마지막 호출). 운영 `gpt-6.1-terra`가 진행 메모에 `phase: "commentary"`를 붙이는 것은 `talent_agent_runtime.state`에 저장된 응답으로 확인했다.
+- 확인: PR 미리보기 빌드와 운영 빌드(`5b86f7ef`, 13:03 KST Ready) 성공. 변환 테스트 10개 통과. 13:05·13:10 KST GTM 실행이 `gtm_agent_runs.code_version = 5b86f7ef5154`로 돌았고, 13:10 KST 후보 메일이 정상 발송됐다. Ashley 답장 작성 전체 흐름은 다음 답장이 생겨야 확인된다(`gtm_agent_messages`의 outbound `ashley` 본문이 진행 메모로 시작하지 않는지).
+- 되돌리기: `src/lib/gtmPlays/agent/ashleyReply.server.ts`에서 `finalAnswerOnly: true` 한 줄을 지운다.
+
 ## 2026-11-30 공고 한 화면 A/B를 실명 회사 공고로 넓힘 (웹만, #486)
 
 사용자 승인으로 12:48 KST에 `dev → main` #489(머지 커밋 `74a853b0`)를 Vercel 운영에 배포했다. 담긴 변경은 #486과 문서 커밋 `00c3f5fb`다. 운영 DB·Worker는 바꾸지 않았다.
