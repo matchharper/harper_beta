@@ -1711,6 +1711,8 @@ async function undecidedMailsOf(io: AshleyIO, message: ConversationMessage, batc
 export type AshleyTick = {
   ran: boolean;
   reason?: string;
+  /** The send lease Ashley took was never given back by the last sending call (killed): the send tick notes it. */
+  sendLeaseKilled?: boolean;
   /** Replies queued in an earlier tick, sent (or held) now. */
   flushed?: Partial<Record<SendOutcome, number>>;
   /** Companies' connection requests on Ashley's 외부 후보 cards: told, handed to Harper's member request, given back, or to a person. */

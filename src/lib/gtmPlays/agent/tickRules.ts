@@ -232,8 +232,9 @@ export function brakeReason(stats: { sent: number; bounced: number; complained: 
 // One sender at a time
 
 /**
- * Sending is leased for this long (two ticks on different runs must never send from the one queue at once: both
- * would read the same approved people and mail them twice). Under the route's limit, so a killed tick frees it.
+ * Sending is leased for this long (Ashley's replies and the send tick, and two overlapping dispatch calls, must never
+ * send from the one queue at once: both would read the same approved people and mail them twice). Under the route's
+ * limit, so a killed call frees it; the next taker notices it was never given back (KILLED_SEND_NOTE).
  */
 export const SEND_LEASE_MS = 290_000;
 
@@ -242,6 +243,9 @@ export const SEND_LEASE_MS = 290_000;
 
 /** Set by the next tick when the last one on the run never ended (killed at the time limit or crashed). */
 export const KILLED_TICK_NOTE = "지난 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
+
+/** Set by the next send tick when the last one never gave the send lease back (killed at the time limit). */
+export const KILLED_SEND_NOTE = "지난 보내기 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
 
 /**
  * The run's error after a tick: the tick's problems joined (kept until a tick without any), or null with clear when

@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   // at most ~60 s; it never throws, so it can never fail the tick.
   const ashley = await runAshleyReplies({ budgetMs: 60_000 });
   try {
-    return NextResponse.json({ ok: true, replies, ashley, ...(await runAgentSendTick({ startedAt })) });
+    return NextResponse.json({ ok: true, replies, ashley, ...(await runAgentSendTick({ startedAt, sendLeaseKilled: ashley.sendLeaseKilled })) });
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "42P01") return NextResponse.json({ ok: true, ran: false, reason: "not_migrated" });

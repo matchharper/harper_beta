@@ -315,16 +315,19 @@ export async function channelUseToday(now = new Date()): Promise<{
 
 /**
  * One sender at a time (agent/tickRules.ts SEND_LEASE_MS): the lease's token, or null while another tick holds it.
- * A tick that never released it (killed) frees it when it runs out.
+ * A tick that never released it (killed) frees it when it runs out; `killed`: the lease taken was such a one (its
+ * token was still there), so the caller can say the last sending call never ended.
  */
-export async function takeAgentSendLease(ms: number): Promise<string | null> {
-  const [row] = await gtmWrite((sql) => sql<Array<{ token: string }>>`
-    update public.gtm_agent_settings set send_lease_token = gen_random_uuid(),
+export async function takeAgentSendLease(ms: number): Promise<{ token: string; killed: boolean } | null> {
+  const [row] = await gtmWrite((sql) => sql<Array<{ token: string; killed: boolean }>>`
+    with before as (select send_lease_token as token from public.gtm_agent_settings where id)
+    update public.gtm_agent_settings s set send_lease_token = gen_random_uuid(),
       send_lease_until = now() + make_interval(secs => ${Math.round(ms / 1000)}::int)
-    where id and (send_lease_until is null or send_lease_until < now())
-    returning send_lease_token::text as token
+    from before
+    where s.id and (s.send_lease_until is null or s.send_lease_until < now())
+    returning s.send_lease_token::text as token, (before.token is not null) as killed
   `);
-  return row?.token ?? null;
+  return row ? { token: row.token, killed: Boolean(row.killed) } : null;
 }
 
 export async function releaseAgentSendLease(token: string): Promise<void> {
@@ -632,18 +635,16 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
 }
 
 /**
- * Whether the company mails have something new this tick (run.server.ts companyMails; the rest of the time they run
- * each half hour): a candidate's agreement Ashley decided in the last COMPANY_MAIL_FRESH_MINUTES, one whose reply is
- * waiting for its company mail (signals held on an undecided mail), or a company mail stuck mid-send.
+ * Whether the interest mails have something new this tick (run.server.ts interestMailsThisTick; the rest of the time
+ * they are looked at each half hour): a candidate's agreement Ashley decided in the last `freshMinutes`, or one whose
+ * reply is waiting for its company mail (signals held on a mail not decided yet).
  */
-export async function companyMailsDue(freshMinutes: number): Promise<boolean> {
+export async function interestMailsDue(freshMinutes: number): Promise<boolean> {
   const [row] = await gtmRead((sql) => sql<Array<{ due: boolean }>>`
     select exists (
       select 1 from public.gtm_agent_messages c
       where c.direction = 'inbound' and jsonb_array_length(c.signals) > 0
         and (c.decided_at is null or c.decided_at >= now() - make_interval(mins => ${freshMinutes}::int))
-    ) or exists (
-      select 1 from public.gtm_mails m where m.campaign = 'agent' and m.audience = 'company' and m.status = 'sending'
     ) as due
   `);
   return Boolean(row?.due);
@@ -865,13 +866,20 @@ export async function releaseAgentRun(args: {
   id: string; leaseToken: string; status: "queued" | "done" | "failed" | "stopped"; addCounts?: Record<string, number>;
   addCostUsd?: number; error?: string | null; clearError?: boolean;
 }): Promise<void> {
+  // "done" is checked again here: the send tick may have sent one of the run's people back to the start (an expired
+  // mail written again) after the work tick counted what was left, and requeueAgentRun skips a run still leased.
   await gtmWrite((sql) => sql`
-    update public.gtm_agent_runs set status = ${args.status}, lease_token = null, lease_expires_at = null,
-      counts = counts || ${addedCounts(sql, args.addCounts ?? {})}, cost_usd = cost_usd + ${args.addCostUsd ?? 0},
-      error = case when ${args.clearError ?? false}::boolean and not coalesce(starts_with(error, ${SEND_ERROR_PREFIX}::text), false) then null
-        else coalesce(${args.error ?? null}::text, error) end,
-      finished_at = case when ${args.status} in ('done', 'failed', 'stopped') then now() else finished_at end
-    where id = ${args.id}::uuid and lease_token = ${args.leaseToken}::uuid
+    update public.gtm_agent_runs r set status = n.status, lease_token = null, lease_expires_at = null,
+      counts = r.counts || ${addedCounts(sql, args.addCounts ?? {})}, cost_usd = r.cost_usd + ${args.addCostUsd ?? 0},
+      error = case when ${args.clearError ?? false}::boolean and not coalesce(starts_with(r.error, ${SEND_ERROR_PREFIX}::text), false) then null
+        else coalesce(${args.error ?? null}::text, r.error) end,
+      finished_at = case when n.status in ('done', 'failed', 'stopped') then now() else r.finished_at end
+    from (
+      select case when ${args.status}::text = 'done' and exists (
+        select 1 from public.gtm_agent_people p where p.run_id = ${args.id}::uuid and p.status in ('found', 'matched')
+      ) then 'queued' else ${args.status}::text end as status
+    ) n
+    where r.id = ${args.id}::uuid and r.lease_token = ${args.leaseToken}::uuid
   `);
 }
 
