@@ -32,6 +32,7 @@ import {
   enableAgent,
   listAgentPeopleLog,
   listAgentRuns,
+  listCustomerRoleOptions,
   markReplied,
   saveAgentSettingsFromForm,
   setPostingVerdict,
@@ -123,6 +124,8 @@ const handlers: Record<string, Handler> = {
   }).parse(data)),
   /** Today's mails per channel (and their people) and why the brake turned a channel off, read only. */
   "agent.channels": async () => agentChannelsToday(),
+  /** 고객사 공고 아웃리치 (설정): the customer Roles Ops can pick, by company, with the first mails each carried; read only. */
+  "agent.customerRoles": async () => listCustomerRoleOptions(),
   /** 수치 · 회사: what the period's candidates led to at outside companies (company mails) and Harper customers. */
   "agent.companyNumbers": async (data) => agentCompanyNumbers(z.object({ ...agentPeriod, includeTest }).parse(data)),
   /** 설정 묶음: every configuration the agent ran with (what each contained), the first used first. */

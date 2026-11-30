@@ -429,16 +429,18 @@ export function internalCandidate(source: InternalRoleSource): InternalCandidate
 }
 
 /**
- * The selector's picks as postings, in its order: known roles only, one per company, never an excluded company, at
- * most GRADE_CANDIDATES (the grader keeps up to MAX_FITS of them), each with its note as the why; fewer than MIN_FITS
- * left → none (no fit).
+ * The selector's picks as postings, in its order: known roles only, one per company (several of one company with
+ * `perCompany` false: the customer Roles' mail, Shaun 11/30), never an excluded company, at most GRADE_CANDIDATES (the
+ * grader keeps up to MAX_FITS of them), each with its note as the why; fewer than MIN_FITS left → none (no fit).
  */
 export function postingsFromSelection(
   selected: ReadonlyArray<{ roleId: string; note: string }>,
   metaByRoleId: ReadonlyMap<string, PostingMeta>,
   excludedCompanies: ReadonlyArray<string | null | undefined>,
+  { perCompany = true }: { perCompany?: boolean } = {},
 ): AgentPosting[] {
   const companies = new Set<string>();
+  const roles = new Set<string>();
   const postings: AgentPosting[] = [];
   for (const item of selected) {
     const meta = metaByRoleId.get(item.roleId);
@@ -446,8 +448,9 @@ export function postingsFromSelection(
     const why = mailPlainText(item.note, 600).replace(/\s+/g, " ").slice(0, 300).trim();
     if (!meta || !why) continue;
     const key = companyKey(meta.companyName);
-    if (companies.has(key) || postingExcluded(meta, excludedCompanies)) continue;
+    if ((perCompany && companies.has(key)) || roles.has(item.roleId) || postingExcluded(meta, excludedCompanies)) continue;
     companies.add(key);
+    roles.add(item.roleId);
     const { companyNames: _names, ...posting } = meta;
     postings.push({ ...posting, why });
     if (postings.length >= GRADE_CANDIDATES) break;

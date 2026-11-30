@@ -87,6 +87,8 @@ export type AgentConfigSettings = {
   workAddresses?: boolean;
   /** 링크드인 최신 글 (treg) (tuning.ts SignalSettings, 11/27); a 설정 묶음 from before has none. */
   freshPosts?: boolean;
+  /** 고객사 공고 아웃리치 (agent/customerRoles.ts, 11/30): its on/off, daily max and Roles; a 설정 묶음 from before has none. */
+  customerRoles?: { enabled: boolean; dailyMax: number; roleIds: string[] };
 };
 
 export type AgentConfigSnapshot = {
@@ -134,6 +136,10 @@ export function buildAgentConfigSnapshot(args: {
       vendorLookup: Boolean(signals.vendorLookup),
       workAddresses: Boolean(signals.workAddresses),
       freshPosts: Boolean(signals.freshPosts),
+      customerRoles: {
+        enabled: Boolean(signals.customerRoles?.enabled), dailyMax: Number(signals.customerRoles?.dailyMax ?? 0),
+        roleIds: [...new Set(signals.customerRoles?.roleIds ?? [])].sort(),
+      },
     },
     search: Object.fromEntries(SIGNAL_TUNING_FIELDS.map((field) => [field, signals.tuning[field]])) as SignalTuning,
     rules: { ...args.rules },
@@ -334,6 +340,10 @@ export function agentConfigEntries(snapshot: AgentConfigSnapshot, words: ConfigW
   add("sending", "settings.quietDaysAfterEnd", "끝난 뒤 쉬는 기간", settings.quietDaysAfterEnd, unit("일"));
   add("sending", "settings.vendorLookup", "treg로 이메일 찾기 (유료 찾기로 못 찾은 사람)", settings.vendorLookup, onOff);
   add("sending", "settings.workAddresses", "지금 회사 메일 주소로도 보내기", settings.workAddresses, onOff);
+  add("sending", "settings.customerRoles", "고객사 공고 아웃리치", settings.customerRoles, (value) => {
+    const item = value as { enabled: boolean; dailyMax: number; roleIds: string[] };
+    return item.enabled ? `켜짐 · 하루 최대 ${item.dailyMax}통 · 공고 ${item.roleIds.length}개` : `꺼짐 · 공고 ${item.roleIds.length}개`;
+  });
   const rules = (snapshot.rules ?? {}) as Partial<AgentConfigRules>;
   for (const field of Object.keys(RULE_LABEL) as Array<keyof AgentConfigRules>) {
     add("rules", `rules.${field}`, RULE_LABEL[field], rules[field], RULE_FORMAT[field]);

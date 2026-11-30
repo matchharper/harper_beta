@@ -1,6 +1,7 @@
 import "server-only";
 
-import { byQueueOrder, channelOf, channelRoomLeft, type AgentChannelKey } from "./channels";
+import { CUSTOMER_LANE, byQueueOrder, channelOf, channelRoomLeft, type AgentQueueKey } from "./channels";
+import { customerRoleSendRoom } from "./customerRoles";
 import { countAgentMailsToday } from "./send.server";
 import {
   hoursFromSignal, nextOpenTick, paceForTick, planSends, remainingOpenTicks, sendWindowOpen, signalDelayLabel,
@@ -50,8 +51,10 @@ export function spendTickMail(budget: TickMailBudget) {
 /**
  * Each channel's mails today (first mails and follow-ups), counted once per tick and kept up as the tick sends: how
  * many more a channel may send today (none while it is off; no limit but the shared cap for the existing channels).
+ * The customer Roles' lane (agent/customerRoles.ts): its first mails today against its daily max, none while it or the
+ * purchased DB channel it finds people in is off.
  */
-export type ChannelRoom = { left: (channel: AgentChannelKey) => number; spend: (channel: AgentChannelKey) => void };
+export type ChannelRoom = { left: (channel: AgentQueueKey) => number; spend: (channel: AgentQueueKey) => void };
 
 const rooms = new WeakMap<Date, ChannelRoom>();
 
@@ -60,7 +63,9 @@ export async function channelRoomToday(settings: AgentSettings, now: Date): Prom
   if (known) return known;
   const used = new Map((await channelUseToday(now)).sent);
   const room: ChannelRoom = {
-    left: (channel) => channelRoomLeft(settings.channels[channel], used.get(channel) ?? 0),
+    left: (channel) => (channel === CUSTOMER_LANE
+      ? (settings.channels.db.enabled ? customerRoleSendRoom(settings.signals.customerRoles, used.get(channel) ?? 0) : 0)
+      : channelRoomLeft(settings.channels[channel], used.get(channel) ?? 0)),
     spend: (channel) => { used.set(channel, (used.get(channel) ?? 0) + 1); },
   };
   rooms.set(now, room);
@@ -71,8 +76,9 @@ export async function channelRoomToday(settings: AgentSettings, now: Date): Prom
 export const personChannel = (person: Pick<AgentPerson, "source" | "method" | "intent" | "foundAs">) => channelOf(person);
 
 /**
- * The approved people to send to in this tick, in the queue's order (agent/channels.ts: the existing channels' dated
- * people, the new channels' dated people, the applicant file, the DB; newest signal first in each; the 24-hour rule's
+ * The approved people to send to in this tick, in the queue's order (agent/channels.ts: the customer Roles' people, the
+ * existing channels' dated people, the new channels' dated people, the applicant file, the DB; newest signal first in
+ * each; the 24-hour rule's
  * first, over the pace): none when the window is closed or today's cap is used up. A channel that is off or at its
  * daily max waits (at most its room is planned). `max`: paced mails in one tick at most.
  */
@@ -84,7 +90,7 @@ export async function mailsToSendNow(settings: AgentSettings, now: Date, max: nu
   const room = await channelRoomToday(settings, now);
   const queue = (await listAgentSendQueue(QUEUE_LOOKAHEAD)).sort(byQueueOrder);
   // At most each channel's room left today is planned (the plan never takes more than these, in this order).
-  const planned = new Map<AgentChannelKey, number>();
+  const planned = new Map<AgentQueueKey, number>();
   const open = queue.filter((person) => {
     const taken = planned.get(person.channel) ?? 0;
     if (taken >= room.left(person.channel)) return false;
