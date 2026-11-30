@@ -58,7 +58,9 @@
     ".next-health-3850/types/**/*.ts",
     ".next-health-3850/dev/types/**/*.ts",
     ".next-compare2-local/types/**/*.ts",
-    ".next-compare2-local/dev/types/**/*.ts"
+    ".next-compare2-local/dev/types/**/*.ts",
+    ".next-compare3-local/types/**/*.ts",
+    ".next-compare3-local/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
