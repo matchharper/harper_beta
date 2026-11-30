@@ -7,6 +7,7 @@ import { OpsChangeMarksProvider } from "@/components/ops/metrics/OpsChartTooltip
 import OpsMetricSnapshotStamp from "@/components/ops/metrics/OpsMetricSnapshotStamp";
 import {
   formatUpdateMetricDelta,
+  formatUpdateMetricSample,
   formatUpdateMetricValue,
   updateMetricPoints,
   updateMetricSeriesColors,
@@ -21,10 +22,14 @@ import { isInternalEmail } from "@/lib/internalAccess";
 import { OPS_TALENT_METRICS_QUICK_RANGE_DAYS } from "@/lib/ops/talentMetrics";
 import {
   OPS_HEADLINE_CHART,
+  OPS_JOBS_WITH_ROLE_CHART,
+  OPS_SURFACE_CHARTS,
   OPS_TRACKED_CHANGES,
   trackedChangeComparison,
   UPDATE_METRICS,
+  updateMetricPer,
   UPDATE_METRICS_BEFORE_DAYS,
+  updateMetricBetween,
   type OpsTrackedChange,
   type OpsUpdateMetricsResponse,
   type UpdateMetricChart,
@@ -37,7 +42,7 @@ import {
   type OpsUpdateMetricsInterval,
 } from "@/store/useOpsUpdateMetricsFilterStore";
 
-// 배포 후 실험중인 지표. 화면 원칙(대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
+// 배포 후 실험중인 지표. 화면 원칙(맨 위 화면별 반응 그래프 4개, 대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
 // 그래프에는 영향을 주는 중요한 변화만 표시)은 src/lib/ops/updateMetrics.ts 맨 위 주석에 있다. 이 화면을 고치기 전에 그
 // 주석을 먼저 읽는다. /ops 그래프의 변화 표시를 누르면 ?change=<key,...>로 이 화면에 와서 그 줄이 열린다.
 
@@ -49,7 +54,7 @@ const OpsUpdateMetricChart = dynamic(
   }
 );
 
-const shortDay = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
+const shortDay = (day: string | null) => (day === null ? "배포 전" : `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`);
 
 function InfoHint({ label, text }: { label: string; text: string }) {
   return (
@@ -196,6 +201,69 @@ function ChangeRow({
   );
 }
 
+function JobsWithRoleRow({
+  data,
+  from,
+  onToggleOpen,
+  open,
+  points,
+  to,
+}: {
+  data: OpsUpdateMetricsResponse;
+  from: string;
+  onToggleOpen: () => void;
+  open: boolean;
+  points: UpdateMetricPoint[];
+  to: string;
+}) {
+  const chart = OPS_JOBS_WITH_ROLE_CHART;
+  return (
+    <section className="border-b border-stroke-subtle" id={`change-${chart.key}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+        <button
+          aria-controls="jobs-with-role-chart"
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          onClick={onToggleOpen}
+          type="button"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cx("h-4 w-4 shrink-0 text-neutral-soft transition-transform", open && "rotate-90")}
+          />
+          <span className="text-sm font-medium text-neutral-primary">{chart.title}</span>
+        </button>
+        <InfoHint label={chart.title} text={chartDetail(chart)} />
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] tabular-nums">
+          {chart.lines.map((key) => {
+            const value = updateMetricBetween(data, key, from, to);
+            const sample = formatUpdateMetricSample(value, updateMetricPer(key));
+            return (
+              <span className="inline-flex items-baseline gap-1.5" key={key}>
+                <span className="text-neutral-muted">{UPDATE_METRICS[key].label}</span>
+                <span className="font-medium text-neutral-primary">
+                  {formatUpdateMetricValue("percent", value, "chart")}
+                </span>
+                {sample ? <span className="text-neutral-muted">({sample})</span> : null}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+      <div hidden={!open} id="jobs-with-role-chart">
+        {open ? (
+          <div className="pb-5 pl-6">
+            <Legend chart={chart} />
+            <div className="mt-2">
+              <OpsUpdateMetricChart chart={chart} points={points} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 export default function OpsUpdateMetricsWorkspace() {
   const from = useOpsUpdateMetricsFilterStore((state) => state.from);
   const to = useOpsUpdateMetricsFilterStore((state) => state.to);
@@ -299,6 +367,23 @@ export default function OpsUpdateMetricsWorkspace() {
 
       {data?.days ? (
         <>
+          <section className="grid grid-cols-1 gap-x-10 gap-y-6 border-b border-neutral-1000-a05 py-5 xl:grid-cols-2">
+            {OPS_SURFACE_CHARTS.map((chart) => (
+              <div className="min-w-0" key={chart.key}>
+                <div className="flex min-h-8 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex items-center gap-1">
+                    <h2 className="text-sm font-semibold text-neutral-primary">{chart.title}</h2>
+                    <InfoHint label={chart.title} text={chartDetail(chart)} />
+                  </div>
+                  <Legend chart={chart} />
+                </div>
+                <div className="mt-3">
+                  <OpsUpdateMetricChart chart={chart} height={200} points={points} />
+                </div>
+              </div>
+            ))}
+          </section>
+
           <section className="border-b border-neutral-1000-a05 py-5">
             <div className="flex min-h-8 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-center gap-1">
@@ -319,6 +404,15 @@ export default function OpsUpdateMetricsWorkspace() {
               />
             </div>
           </section>
+
+          <JobsWithRoleRow
+            data={data}
+            from={from}
+            onToggleOpen={() => toggleOpen(OPS_JOBS_WITH_ROLE_CHART.key)}
+            open={isOpen(OPS_JOBS_WITH_ROLE_CHART.key)}
+            points={points}
+            to={to}
+          />
 
           {tracking.mutation.error instanceof Error ? (
             <div className="border-b border-critical/25 py-2 text-sm text-critical">

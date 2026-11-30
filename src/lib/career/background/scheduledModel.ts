@@ -20,12 +20,26 @@ export function careerBackgroundPreload(invocation?: { scheduledWork?: boolean }
   return invocation?.scheduledWork ? CAREER_SCHEDULED_PRELOAD : CAREER_BACKGROUND_PRELOAD;
 }
 
-/** Scheduled work that continues opportunity discovery: the external check-in, a
+type PeriodicSource = { sourceKind?: string; sourceId?: string; scheduleKey?: string | null; intervalDays?: number | null; targetRefs?: { periodicMandate?: boolean } };
+
+/** The source event of Harper's default periodic run: the account reservation
+ * (schedule_key career_check_in). Rows written by migration 20261125100000 also
+ * carry targetRefs.periodicMandate; older source events have only the key. */
+export function periodicSourceOf(run: Pick<CareerBackgroundRun, "trigger_payload">): PeriodicSource | null {
+  const events: PeriodicSource[] = Array.isArray(run.trigger_payload?.sourceEvents) ? run.trigger_payload.sourceEvents : [];
+  return events.find(event => event?.sourceKind === "schedule" &&
+    (event.scheduleKey === "career_check_in" || event.targetRefs?.periodicMandate === true)) ?? null;
+}
+
+export function isCareerPeriodicRun(run: Pick<CareerBackgroundRun, "trigger_payload">) {
+  return periodicSourceOf(run) !== null;
+}
+
+/** Scheduled work that continues opportunity discovery: Harper's periodic run, a
  * reservation on a matching, or changed public resources for an active search. */
 export function isCareerDiscoveryRun(run: Pick<CareerBackgroundRun, "trigger_payload">) {
   const events = run.trigger_payload?.sourceEvents ?? [];
-  return events.some((event: { sourceKind?: string; scheduleKey?: string; targetRefs?: { matchingId?: string } }) =>
-    (event.sourceKind === "schedule" && event.scheduleKey === "career_check_in") ||
+  return isCareerPeriodicRun(run) || events.some((event: { sourceKind?: string; targetRefs?: { matchingId?: string } }) =>
     event.sourceKind === "public_discovery" || Boolean(event.targetRefs?.matchingId));
 }
 
@@ -47,8 +61,10 @@ export function getScheduledCareerModelOptions(
   const assistantModel = configuredModel?.trim() || CLAUDE_HAIKU_MODEL;
   return {
     assistantModel,
-    // Haiku 5.5 enables adaptive thinking and supplies its own default effort.
-    assistantAnthropicEffort: assistantModel === CLAUDE_HAIKU_MODEL ? null : undefined,
+    // Haiku 5.5's own default is medium. At medium, scheduled runs did not look
+    // beyond the gathered candidates and ranked mismatched roles first, so they
+    // run at high (user decision, 2026-11-26).
+    assistantAnthropicEffort: assistantModel === CLAUDE_HAIKU_MODEL ? "high" as const : undefined,
     assistantOpenAIResponsesReasoningEffort: "high" as const,
   };
 }

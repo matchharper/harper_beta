@@ -15,6 +15,7 @@ import CareerHistoryPanel from "./CareerHistoryPanel";
 import CareerTasksPanel from "./CareerTasksPanel";
 import CareerProfileWorkspace from "./profile/CareerProfileWorkspace";
 import CareerCompanyWatchlistPanel from "./watchlist/CareerCompanyWatchlistPanel";
+import { CareerWorkSection } from "./CareerWorkSection";
 import CareerWorkspaceNav, {
   type CareerWorkspaceTab,
 } from "./CareerWorkspaceNav";
@@ -176,7 +177,11 @@ function CareerWorkspaceRoot({
           )
         : activeTab === "watchlist"
           ? t("career.sky.companies", "관심 회사")
-          : t("career.workspace.my_information", "내 정보");
+          : activeTab === "work"
+            ? t("career.work.title", "작업")
+            : t("career.workspace.my_information", "내 정보");
+  // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
+  const meSheet = mobile && activeTab === "me";
 
   return (
     <CareerWorkspaceNavigationContext.Provider value={navContext}>
@@ -186,14 +191,17 @@ function CareerWorkspaceRoot({
           fillParent && "!h-full"
         )}
         data-career-theme="sky"
+        data-career-sheet={meSheet || undefined}
       >
-        <CareerWorkspaceNav
-          activeTab={activeTab}
-          isMobile={mobile}
-          opportunityCount={historyOpportunityCounts.new}
-          homeCount={contentSuggestions.newCount}
-          onChangeTab={(tab) => navigate(tab)}
-        />
+        {!meSheet && (
+          <CareerWorkspaceNav
+            activeTab={activeTab}
+            isMobile={mobile}
+            opportunityCount={historyOpportunityCounts.new}
+            homeCount={contentSuggestions.newCount}
+            onChangeTab={(tab) => navigate(tab)}
+          />
+        )}
         <div
           className="career-workspace-body"
           data-panel={
@@ -260,6 +268,8 @@ function CareerWorkspaceRoot({
                   (historyContent ?? (isResourceRoute ? <CareerResourcePanel/> : <CareerHistoryPanel />))
                 ) : activeTab === "watchlist" ? (
                   <CareerCompanyWatchlistPanel />
+                ) : activeTab === "work" ? (
+                  <CareerWorkSection />
                 ) : activeTab === "me" ? (
                   <CareerMePanel
                     section={meSection}

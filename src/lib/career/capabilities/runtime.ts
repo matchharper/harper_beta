@@ -1,12 +1,13 @@
 import { careerExecutionEnvironment } from "../executionEnvironment";
 import { captureCareerExecution } from "../executionHistory";
 import { stripPostgresUnsafeCharsDeep } from "@/lib/textSanitization";
-import { observedMatchingId } from "../matching/focus";
+import { observedMatchingId, searchWorkOf } from "../matching/focus";
 import { captureCareerResearch } from "../researchHistory";
 import { UPSERT_PLAN_TOOL_NAME } from "../turnPlan";
 import { reportToolDiagnostic } from "@/lib/llm/toolExecution";
 import { formatToolError, throwIfToolControlError, TOOL_RUNTIME_CONTROL } from "@/lib/llm/toolError";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
+import type { CareerBlockPlacement } from "../prompts/promptCaching";
 import { buildCareerConversationPromptPlan } from "../prompts/conversationPlan";
 import {
   CAREER_CAPABILITIES,
@@ -19,6 +20,7 @@ import {
   type ResolvedCareerCapabilities,
 } from "./resolver";
 import type { CareerCapabilityTurnRecord } from "./lease";
+import type { HarperCheckpointState } from "../harper/types";
 import { CareerHandbookRuntime } from "../handbooks/runtime";
 import { CAREER_HANDBOOK_LOADER, findCareerHandbook, isCareerHandbookAvailable, careerHandbookLoaderToolFor, renderCareerHandbookCatalog, type CareerHandbookId, type CareerHandbookLease } from "../handbooks/registry";
 import { orderCareerPromptBlocksForCaching } from "../prompts/promptCaching";
@@ -58,7 +60,7 @@ export type CareerReplyCheckpoint = {
   transport: "anthropic" | "chat";
   model?: string;
   messages: unknown[];
-  systemBlocks: Array<{ key?: string; text: string; cacheable?: boolean; placement?: "after_conversation" }>;
+  systemBlocks: Array<{ key?: string; text: string; cacheable?: boolean; placement?: CareerBlockPlacement }>;
   tools: TalentChatTool[];
   capabilityIds: CareerCapabilityId[];
   handbooks: CareerHandbookLease[];
@@ -67,6 +69,8 @@ export type CareerReplyCheckpoint = {
   /** Authenticated input rows included in this exact provider transcript. */
   inputMessageIds?: number[];
   inputEventIds?: string[];
+  /** Harper runtime only: the run's read ledger and offloaded results (docs/harper-redesign B5, B8). */
+  harper?: HarperCheckpointState;
   /** Delivery ownership and original context required to recover an unpublished continuation. */
   continuation?: {
     assistantModel?: string;
@@ -78,6 +82,8 @@ export type CareerReplyCheckpoint = {
     emailReplyJobId?: string;
     runtimeInstruction?: string;
     noMessageMarker?: string;
+    /** Harper runtime: the event that woke the reply, so a resumed reply keeps it. */
+    harperEvent?: unknown;
   };
 };
 export type CareerInputInbox = {
@@ -133,13 +139,13 @@ export class CareerCapabilityRuntime {
   readonly replyId: string;
   readonly maxToolCalls: number;
   readonly maxToolLoops: number;
-  private domainCalls = 0;
-  private loaderCalls = 0;
-  private stepCount = 0;
+  protected domainCalls = 0;
+  protected loaderCalls = 0;
+  protected stepCount = 0;
   private completionCount = 0;
   private readonly requestId: string;
   private gmailConnectionAvailable: boolean | undefined;
-  private readonly deferredWork = new Map<string, CareerDeferredWork>();
+  protected readonly deferredWork = new Map<string, CareerDeferredWork>();
   constructor(
     readonly options: {
       mode: CareerCapabilityMode;
@@ -213,7 +219,7 @@ export class CareerCapabilityRuntime {
       work
     );
   }
-  isInternalTool(name: string) {
+  isInternalTool(name: string): boolean {
     return name === CAREER_CAPABILITY_LOADER || name === CAREER_HANDBOOK_LOADER;
   }
   get abortSignal() { return this.options.abortSignal; }
@@ -226,8 +232,11 @@ export class CareerCapabilityRuntime {
     return resume?.messages;
   }
   async shouldDeferToolCall() {
+    // Both only read, so they run together; a Stop is answered first.
+    const pending = this.deferredWork.size ? undefined : this.options.inputInbox?.hasPending?.();
+    pending?.catch(() => undefined);
     await this.options.checkCancellation?.();
-    return this.deferredWork.size > 0 || (await this.options.inputInbox?.hasPending?.() ?? false);
+    return this.deferredWork.size > 0 || ((await pending) ?? false);
   }
   deferredToolMessage() {
     return this.deferredWork.size
@@ -235,15 +244,19 @@ export class CareerCapabilityRuntime {
       : "Not executed: new conversation input arrived. Read that input before choosing the next action.";
   }
   async beforeCompletion(step: CareerCapabilityStep, input: { transport: CareerReplyCheckpoint["transport"]; model?: string; messages: unknown[]; systemBlocks?: CareerReplyCheckpoint["systemBlocks"] }) {
+    // Accept new input without losing an unfinished tool's ownership or transcript. It is read while the
+    // Stop check runs; a stopped reply throws before anything of it is saved.
+    const appended = this.options.inputInbox?.append(input.messages);
+    appended?.catch(() => undefined);
     await this.options.checkCancellation?.();
     this.options.abortSignal?.throwIfAborted();
-    // Accept new input without losing an unfinished tool's ownership or transcript.
-    await this.options.inputInbox?.append(input.messages);
+    await appended;
     const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt);
     if (shouldYield || this.options.inputInbox) {
       const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, systemBlocks: input.systemBlocks ?? step.systemBlocks,
         tools: step.tools, capabilityIds: [...this.loaded], handbooks: this.handbooks.snapshot(), record: { ...this.completedRecord(), status: "in_progress" },
         continuation: this.options.continuation ?? this.options.resume?.continuation,
+        ...this.checkpointExtras(),
         ...(this.options.inputInbox ? { inputMessageIds: this.options.inputInbox.messageIds(), inputEventIds: this.options.inputInbox.eventIds?.() ?? [] } : {}),
         ...(this.deferredWork.size ? { waitFor: [...this.deferredWork.values()] } : {}) };
       if (shouldYield) {
@@ -256,6 +269,24 @@ export class CareerCapabilityRuntime {
       await this.options.inputInbox!.save(checkpoint);
     }
     this.handbooks.markInjected(step.handbooks);
+  }
+  /** Extra state a subclass keeps on the reply checkpoint. */
+  protected checkpointExtras(): Partial<CareerReplyCheckpoint> {
+    return {};
+  }
+  /** Scheduled work loads the recommendation-writing handbook matching the roles it read. */
+  protected observeScheduledSources(name: string, result: unknown) {
+    if (!this.options.promptArgs().scheduledWork || !isSuccessfulCareerToolResult(result)) return;
+    // These are source facts returned by the role readers, not a classification
+    // of the model's intended message. The same leases survive a suspended turn.
+    const value = result as any;
+    const sources = new Set([
+      ...(name === "get_role_context" ? (value.roles ?? []).map((item: any) => item.role?.sourceType) : []),
+      ...(name === "read_recommended_opportunities" ? (value.opportunities ?? []).map((item: any) => item.sourceType) : []),
+      ...(["read_matching", "search_opportunities"].includes(name) ? [value.source, ...(value.memberships ?? []).map((item: any) => item.role?.source_type)] : []),
+    ]);
+    if (sources.has("internal")) this.handbooks.load(["internal_recommendation_writing"], "selector");
+    if (sources.has("external")) this.handbooks.load(["external_recommendation_writing"], "selector");
   }
   async runCompletion<T>(
     step: CareerCapabilityStep,
@@ -420,18 +451,7 @@ export class CareerCapabilityRuntime {
     input: Record<string, unknown> = {},
     callId?: string,
   ) {
-    if (this.options.promptArgs().scheduledWork && isSuccessfulCareerToolResult(result)) {
-      // These are source facts returned by the role readers, not a classification
-      // of the model's intended message. The same leases survive a suspended turn.
-      const value = result as any;
-      const sources = new Set([
-        ...(name === "get_role_context" ? (value.roles ?? []).map((item: any) => item.role?.sourceType) : []),
-        ...(name === "read_recommended_opportunities" ? (value.opportunities ?? []).map((item: any) => item.sourceType) : []),
-        ...(["read_matching", "search_opportunities"].includes(name) ? [value.source, ...(value.memberships ?? []).map((item: any) => item.role?.source_type)] : []),
-      ]);
-      if (sources.has("internal")) this.handbooks.load(["internal_recommendation_writing"], "selector");
-      if (sources.has("external")) this.handbooks.load(["external_recommendation_writing"], "selector");
-    }
+    this.observeScheduledSources(name, result);
     // A use_browser preparation list returns one continuation per started run; the reply waits for all of them.
     const pendingList = result && typeof result === "object" && "careerContinuations" in result && Array.isArray(result.careerContinuations)
       ? result.careerContinuations as CareerDeferredWork[]
@@ -462,13 +482,17 @@ export class CareerCapabilityRuntime {
     const research = captureCareerResearch(name, input, result);
     const successful = isSuccessfulCareerToolResult(result);
     const matchingId = successful ? observedMatchingId(name, result) : undefined;
+    const searchWork = searchWorkOf(name, result, input ?? {});
+    const shown = result && typeof result === "object" && Array.isArray((result as { companiesShown?: unknown }).companiesShown)
+      ? ((result as { companiesShown: unknown[] }).companiesShown).filter((id): id is string => typeof id === "string") : [];
     // The reply checklist is display state for this reply, not an execution fact
     // for later replies, recovery or capability selection.
     // The receipts quote external text; the record is saved to jsonb with the reply (#95).
     if (name !== UPSERT_PLAN_TOOL_NAME) this.toolResults.push(stripPostgresUnsafeCharsDeep({
       name, successful, ...(callId ? { callId } : {}), ...(typeof status === "string" ? { status } : {}),
       execution: captureCareerExecution(input, result),
-      ...(research ? { research } : {}), ...(matchingId ? { matchingId } : {}),
+      ...(research ? { research } : {}), ...(matchingId ? { matchingId } : {}), ...(shown.length ? { companiesShown: shown } : {}),
+      ...(searchWork ? { searchWork } : {}),
     }));
     if (
       isSuccessfulCareerToolResult(result) &&

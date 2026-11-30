@@ -36,7 +36,7 @@ export function useSimilarOpportunities(
   });
 }
 
-/** Postings already scored for this person in the same search, closest company first. */
+/** Options of the same kind (postings, or companies) already scored for this person in the same search, closest company first. */
 export default function SimilarOpportunities({
   item,
   onOpen,
@@ -52,7 +52,6 @@ export default function SimilarOpportunities({
   const query = useSimilarOpportunities(item);
   const items = query.data ?? [];
   if (!query.isPending && !query.isError && items.length === 0) return null;
-  const isDevelopment = process.env.NODE_ENV === "development";
 
   return (
     <section className="mt-10 border-t border-neutral-1000-a05 pt-6">
@@ -79,24 +78,21 @@ export default function SimilarOpportunities({
                 item={similar.opportunity}
                 className="w-full"
                 onActivate={() => {
-                  logCareerEvent("click_similar_opportunity_open_detail", {
-                    roleId: similar.opportunity.roleId,
-                    fromRoleId: item.roleId,
-                  });
-                  // The page opens with what this card already holds.
-                  queryClient.setQueryData(
-                    postingDetailQueryKey(user?.id, similar.opportunity.roleId, locale),
-                    similar.opportunity
+                  logCareerEvent(
+                    "click_similar_opportunity_open_detail",
+                    similar.opportunity.targetKind === "company"
+                      ? { companyWorkspaceId: similar.opportunity.roleId, fromRoleId: item.roleId }
+                      : { roleId: similar.opportunity.roleId, fromRoleId: item.roleId }
                   );
+                  // The page opens with what this card already holds.
+                  if (similar.opportunity.targetKind !== "company")
+                    queryClient.setQueryData(
+                      postingDetailQueryKey(user?.id, similar.opportunity.roleId, locale),
+                      similar.opportunity
+                    );
                   onOpen(similar.opportunity);
                 }}
               />
-              {isDevelopment ? (
-                <p className="mt-1 px-1 text-[11.5px] tabular-nums text-neutral-soft">
-                  score {similar.fitScore} · company{" "}
-                  {similar.companySimilarity?.toFixed(2) ?? "–"}
-                </p>
-              ) : null}
             </div>
           ))}
         </div>

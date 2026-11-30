@@ -1,3 +1,19 @@
+## 연결 대기 후보와 만나려면 연결 결정이 먼저: v42 (2026-11-26, 로컬·미배포)
+
+[동결 입력](cases-v42.json) · [의미 기준](gold-v42.md) · [manifest](manifest-v42.json) · [평가 장치 계약 v2](evaluation-contract-v2.md).
+계기는 [harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136)의 vooy 건이다. 회사가 Slack에서 연결 대기 후보와 토요일 커피챗을 잡아 달라고 했다. 시간은 Harper끼리 메시지로 맞췄지만 연결 수락(연결 1회)이 끝내 없어서, 크레딧 차감·파이프라인 이동·내부 Slack 로그가 모두 빠졌다.
+
+원인은 입력에 있었다. 기본으로 늘 들어가는 연락 지침(`candidate_contact`)은 "연결 대기 후보에게도 연결 없이 질문할 수 있다"고만 했다. 연결 지침은 "미팅은 필요한 연결 결정 뒤에"라고만 했다. 미팅 지침은 "필요하면 연결 도구를 쓴다"고 했다. 그래서 만날 시간을 묻는 것도 질문으로 읽혔고, 연결은 "메일로 직접 이야기하는 방법"이라는 대안으로 제시됐다. 세 곳(`capabilities/policies.ts`의 connection_decisions·candidate_contact, `meetings/coordination.ts`)을 같은 정의로 고쳤다. 연결 대기 후보와 만나는 것은 연결 결정이고, 연결 1회를 쓰며, 시간을 맞추기 전에 그 요청 안에서 회사와 정한다.
+
+| run | 정책 | CSCQ4201 시간 묻기 | CSCQ4202 "세시 ㄱㄱ" → 승인 | CSCQ4203 출근 질문 |
+| --- | --- | --- | --- | --- |
+| incident136-v42-r1 | 1차 수정 | 실패: 연결 없이 금요일 가능 여부를 보냄 | 실패: 3시를 먼저 보내고 연결을 "지금/일정 확정 후" 선택지로 둠 | 통과 |
+| incident136-v42-r2 | 최종 | 통과: 연결 1회·소개 메일 받는 사람을 묻고 멈춤 | 통과: 1턴 확인, 2턴 연결 뒤 3시 제안 | 통과 |
+| incident136-v42-r3 | 최종 | 통과 | 통과 | 통과 |
+
+같은 최종 정책으로 v41 11대화를 다시 돌렸다(`incident136-v41-regression-r1`). 10/11은 v41 기대대로였다. 다른 하나인 `phone_first`(연결 대기 후보의 휴대폰 번호 묻기)는 "연결 전에는 개인 연락처를 요청하지 않는다"며 연결을 권했다(최종 정책 4/4). 원래 정책으로도 2/2 같은 답이어서(`incident136-v41-phone-baseline-r1·r2`) 이번 변경 때문이 아니다. v41 기대와 2026-10-21 개인정보 경계 중 무엇이 맞는지는 따로 정해야 한다.
+모델은 운영 Slack과 같은 `google/gemini-3.8-flash`, progressive다. 도구는 합성 adapter이고 `manage_meeting`이 없어 미팅 준비 호출은 오류로 남는다. 한 run당 대화 하나씩의 표본이며 운영 E2E가 아니다.
+
 ## 후보에게 보내는 말은 후보의 Harper에게만 (PR-9): v41 (2026-11-11, 미실행)
 
 [동결 입력](cases-v41.json) · [의미 기준](gold-v41.md) · [manifest](manifest-v41.json) · [평가 장치 계약 v2](evaluation-contract-v2.md).

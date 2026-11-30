@@ -287,6 +287,8 @@ export type OrgAgentMessageMetadata = {
     callId: string;
     /** Bounded, user-safe facts required to continue an incomplete tool flow. */
     continuationContext?: string;
+    /** Server-only execution error text for investigation; never shown or sent to the model. */
+    diagnostic?: string;
     name: string;
     status: "error" | "success" | "unchanged";
     summary: string;

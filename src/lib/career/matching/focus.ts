@@ -24,3 +24,47 @@ export function observedMatchingId(name: string, result: unknown): string | unde
   const id = row.workNoteMatchingId ?? row.matching?.id ?? row.matchingId;
   return typeof id === "string" ? id : undefined;
 }
+
+/** What one tool call adds to the search work a request has done (workContext's search work tally). */
+export type SearchWorkDelta = {
+  evaluated?: number;
+  freshPostings?: number;
+  freshCompanies?: number;
+  /** The search result carried no pool ledger, so its options cannot be counted once. */
+  unpooled?: boolean;
+  named?: string[];
+  webQuery?: string;
+  pages?: number;
+  roleReads?: number;
+  companyReads?: number;
+};
+
+const list = (value: unknown): Record<string, any>[] => (Array.isArray(value) ? value.map(object) : []);
+
+/** The search work a tool call did. A reply's checkpoint keeps it per call, so a resumed attempt counts
+ * what the earlier attempt already searched instead of starting from nothing. */
+export function searchWorkOf(name: string, result: unknown, input: Record<string, unknown>): SearchWorkDelta | undefined {
+  const data = object(result);
+  if (name === "search_opportunities" && (input.action ?? "search") === "search" && typeof data.evaluationCount === "number") {
+    const ledger = object(data.ledger);
+    const pooled = typeof ledger.freshPostings === "number" && typeof ledger.freshCompanies === "number";
+    const named = (Array.isArray(input.named) ? input.named : []).filter((company): company is string => typeof company === "string");
+    return { evaluated: data.evaluationCount,
+      ...(pooled ? { freshPostings: ledger.freshPostings, freshCompanies: ledger.freshCompanies } : { unpooled: true }),
+      ...(named.length ? { named } : {}) };
+  }
+  if (name === "web_search" && data.ok !== false) {
+    const query = typeof input.query === "string" ? input.query : Array.isArray(input.queries) ? input.queries.join("; ") : "";
+    return query ? { webQuery: query } : undefined;
+  }
+  if (name === "open_url") {
+    const pages = list(data.pages ?? [data]).filter(page => page.ok === true).length;
+    return pages ? { pages } : undefined;
+  }
+  if (name === "get_role_context") {
+    const roleReads = list(data.roles).filter(role => role.found === true).length;
+    return roleReads ? { roleReads } : undefined;
+  }
+  if (name === "read_companies") return { companyReads: list(input.companies).length || 1 };
+  return undefined;
+}

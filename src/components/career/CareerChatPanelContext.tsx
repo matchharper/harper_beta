@@ -13,7 +13,6 @@ import type {
   CareerHistoryOpportunityFeedback,
   CareerInterviewProgress,
   CareerMessage,
-  CareerOpportunityFeedbackFollowUpTrigger,
   CareerOpportunityRun,
   CareerOpportunitySavedStage,
   CareerRecommendationSearchStatus,
@@ -78,8 +77,6 @@ export type CareerChatPanelContextValue = {
   sessionReengagementThinkingLogs: string[];
   sessionReengagementRecommendationStatus: CareerRecommendationSearchStatus | null;
   sessionReengagementActionMessageId?: string | null;
-  opportunityFeedbackFollowUpPending: boolean;
-  opportunityFeedbackFollowUpTrigger: CareerOpportunityFeedbackFollowUpTrigger | null;
   opportunityRun: CareerOpportunityRun | null;
   unlinkedOpportunityRuns?: CareerOpportunityRun[];
   opportunitySearchLocked: boolean;
@@ -224,7 +221,6 @@ type CareerChatActivityContextValue = Pick<
   | "assistantTyping"
   | "sessionPending"
   | "onboardingWrapupPending"
-  | "opportunityFeedbackFollowUpPending"
   | "callWrapUpPending"
   | "pendingActionsOverride"
   | "tasksOverride"
@@ -279,7 +275,6 @@ export const CareerChatPanelProvider = ({
     assistantTyping,
     sessionPending,
     onboardingWrapupPending,
-    opportunityFeedbackFollowUpPending,
     callWrapUpPending,
     pendingActionsOverride,
     tasksOverride,
@@ -295,7 +290,6 @@ export const CareerChatPanelProvider = ({
       assistantTyping,
       sessionPending,
       onboardingWrapupPending,
-      opportunityFeedbackFollowUpPending,
       callWrapUpPending,
       pendingActionsOverride,
       tasksOverride,
@@ -310,7 +304,6 @@ export const CareerChatPanelProvider = ({
       assistantTyping,
       sessionPending,
       onboardingWrapupPending,
-      opportunityFeedbackFollowUpPending,
       callWrapUpPending,
       pendingActionsOverride,
       tasksOverride,

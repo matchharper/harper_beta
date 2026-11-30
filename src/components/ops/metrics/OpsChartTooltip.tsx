@@ -76,6 +76,7 @@ function useChangesAt(chart: OpsChangeChart | undefined, point: PointDates) {
     changes: context.changes.filter(
       (change) =>
         changeMovesChart(change, chart) &&
+        change.deployedOn !== null &&
         change.deployedOn >= days.start &&
         change.deployedOn <= days.end &&
         change.deployedOn <= todayKst()
@@ -96,7 +97,7 @@ function ChangeList({ chart, point }: { chart?: OpsChangeChart; point: PointDate
           <span aria-hidden className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
           <span className="min-w-0">
             <span className="font-medium">
-              {spansDays ? <span className="mr-1 tabular-nums opacity-60">{shortDay(change.deployedOn)}</span> : null}
+              {spansDays && change.deployedOn ? <span className="mr-1 tabular-nums opacity-60">{shortDay(change.deployedOn)}</span> : null}
               {change.title}
             </span>
             {withDetail ? <span className="block whitespace-normal opacity-75">{change.detail}</span> : null}
@@ -197,10 +198,11 @@ export function useOpsChangeMarks(chart: OpsChangeChart | undefined, points: Poi
   if (!context || !chart) return [];
   const marks = new Map<string, OpsTrackedChange[]>();
   for (const change of context.changes) {
-    if (!changeMovesChart(change, chart) || change.deployedOn > todayKst()) continue;
+    const deployedOn = change.deployedOn;
+    if (!changeMovesChart(change, chart) || deployedOn === null || deployedOn > todayKst()) continue;
     const point = points.find((item) => {
       const days = pointDays(item, context.interval);
-      return days && days.start <= change.deployedOn && change.deployedOn <= days.end;
+      return days && days.start <= deployedOn && deployedOn <= days.end;
     });
     if (!point || point.label === undefined) continue;
     const x = String(point.label);

@@ -2,6 +2,7 @@ import type { CareerMessage } from "@/components/career/types";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCareerApi } from "./useCareerApi";
+import { CAREER_JOURNAL_KEY, CAREER_SCHEDULES_KEY } from "./careerWorkKeys";
 import type { CareerForm } from "@/lib/career/forms/schema";
 import type { CareerWorkActivity } from "@/lib/career/work/activity";
 import type { CareerApplicationProgress } from "@/lib/career/applicationProgress/types";
@@ -81,6 +82,8 @@ export function useCareerOpenForms(conversationId?: string | null) {
         "career-task-progress",
         "career-pending-actions",
         "career-action-items",
+        CAREER_SCHEDULES_KEY,
+        CAREER_JOURNAL_KEY,
       ]) {
         void queryClient.invalidateQueries(
           { queryKey: [key] },

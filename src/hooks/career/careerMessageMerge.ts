@@ -47,6 +47,13 @@ export function createCareerMessageMerger() {
       const existing = byId.get(id) ?? (local.workReplyId ? byReplyId.get(`${local.workReplyId}:${local.messageType}`) : undefined) ?? (local.role === "user" && local.clientRequestId ? byRequestId.get(local.clientRequestId) : undefined);
       if (existing) {
         const persisted = existing.message;
+        // The attached stream owns in-progress output. A saved snapshot of the
+        // same running reply (sent when Harper speaks mid-turn) is older than it.
+        if (String(persisted.id).startsWith("live:") && persisted.workPending &&
+            !id.startsWith("live:") && local.workPending !== false && local.messageType === persisted.messageType) {
+          cursor = existing;
+          continue;
+        }
         // A history refresh may contain only an application reference. Preserve
         // the local streamed card until a newer hydrated result arrives.
         const newerSimulation =

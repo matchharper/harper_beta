@@ -19,7 +19,7 @@ export async function inspectWonderfulFdeReset() {
   });
 }
 
-async function cancelCalendar(schedule: any, delivery: any) {
+export async function cancelCalendar(schedule: any, delivery: any) {
   if (!delivery?.external_event_id) {
     if (delivery?.status && delivery.status !== "pending") throw new WonderfulFdeResetConflict("Calendar 발송 기록에 이벤트 ID가 없어 취소 여부를 확인할 수 없습니다.");
     return;
@@ -43,7 +43,7 @@ async function cancelCalendar(schedule: any, delivery: any) {
   if (![404, 410].includes(check.status) && !(check.status === 200 && check.data.status === "cancelled")) throw new WonderfulFdeResetConflict("Calendar 취소 결과를 확인하지 못했습니다. DB 기록은 유지합니다.");
 }
 
-async function deleteSlack(q: ResetQuery, posts: { channelId?: string; threadId?: string; ts: string }[]) {
+export async function deleteSlack(q: ResetQuery, posts: { channelId?: string; threadId?: string; ts: string }[]) {
   if (!posts.length) return;
   const [integration] = await q("select bot_token_ciphertext from company_slack_integrations where company_workspace_id=(select workspace_id from reset_scope) and status='active'");
   if (!integration) throw new WonderfulFdeResetConflict("Slack 연결을 확인할 수 없어 삭제를 중단했습니다.");

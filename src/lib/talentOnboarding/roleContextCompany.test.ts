@@ -168,3 +168,25 @@ test("role context selects localized summary, complete fallback or no JD for a b
   const skip = await runGetRoleContext({ ...args, jd: "skip" });
   assert.doesNotMatch(skip.modelOutput, /Full A|Full B|Job summary|PRIVATE/);
 });
+
+test("pay stored only as amounts is read with its currency and period", async () => {
+  const pay = { salary_min: 80000000, salary_max: 110000000, salary_currency: "KRW", salary_period: "year" };
+  const rows = [
+    { role_id: "published", ...pay },
+    { role_id: "no-currency", ...pay, salary_currency: null },
+    { role_id: "estimated", ...pay, salary_is_predicted: true },
+    { role_id: "internal", ...pay, source_type: "internal" },
+  ].map(row => ({ source_type: "external", name: "Engineer", company_workspace: { company_name: "Example" }, ...row }));
+  const admin = {
+    rpc: async () => ({ data: { name: "Engineer", companyName: "Example", factsSource: { kind: "role" } }, error: null }),
+    from(table: string) {
+      const q = { select() { return q; }, in() { return q; }, eq() { return q; }, order() { return q; },
+        then(resolve: (value: any) => unknown) { return Promise.resolve({ error: null, data: table === "company_roles" ? rows : [] }).then(resolve); } };
+      return q;
+    },
+  };
+  const result = await runGetRoleContext({ admin, userId: "user", roleIds: rows.map(row => row.role_id), activityOffset: 0 });
+  // An estimate stays in its own labelled field; an internal Role shares only the pay text the company wrote.
+  assert.deepEqual(result.roles.map(role => role.role?.salaryRange ?? null), ["year 80000000-110000000 KRW", null, null, null]);
+  assert.equal(result.modelOutput.match(/^Salary: year 80000000-110000000 KRW$/gm)?.length, 1);
+});

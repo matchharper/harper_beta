@@ -131,6 +131,8 @@ test("background execution waits for preparation, receives its context and reche
       return q;
     },
     rpc: async (name: string, args: any) => {
+      // Discovery events are admitted first (server.ts); they change nothing this test reads.
+      if (name === "career_admit_discovery_events_v1") return { data: null, error: null };
       assert.equal(name, "cancel_career_background_run");
       cancelled.push(args);
       run.status = "cancelled";

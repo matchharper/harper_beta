@@ -45,7 +45,6 @@ const opportunity: CareerHistoryOpportunity = {
 };
 
 for (const scenario of [
-  "chat cancels pending follow-up",
   "undo cancels feedback before commit",
   "elapsed undo window commits feedback",
 ] as const) {
@@ -98,7 +97,8 @@ for (const scenario of [
     const patchRequested = new Promise<void>((resolve) => {
       markPatchRequested = resolve;
     });
-    let followUpRequestCount = 0;
+    // Harper follows up from the server inbox; the browser sends nothing after the PATCH.
+    let otherRequestCount = 0;
     let feedbackPatchCount = 0;
     let resolveCommit!: (commit: boolean) => void;
     const commitDecision = new Promise<boolean>((resolve) => {
@@ -110,10 +110,7 @@ for (const scenario of [
         markPatchRequested();
         return feedbackPatch;
       }
-      if (url === "/api/talent/opportunities/feedback-followup") {
-        followUpRequestCount += 1;
-        return Response.json({ assistantMessage: null, ok: true });
-      }
+      otherRequestCount += 1;
       throw new Error(`Unexpected request: ${url}`);
     };
 
@@ -159,14 +156,11 @@ for (const scenario of [
         updatePromise = hookRef.current?.onUpdateHistoryOpportunityFeedback(
           opportunity.id,
           "positive",
-          scenario === "chat cancels pending follow-up"
-            ? undefined
-            : { beforeCommit: () => commitDecision, promptImmediately: true }
+          { beforeCommit: () => commitDecision, promptImmediately: true }
         );
-        if (scenario === "chat cancels pending follow-up") await patchRequested;
       });
 
-      if (scenario !== "chat cancels pending follow-up") {
+      {
         assert.equal(feedbackPatchCount, 0);
         assert.equal(
           hookRef.current?.historyOpportunityById.get(opportunity.id)?.feedback,
@@ -187,7 +181,7 @@ for (const scenario of [
           assert.equal(hookRef.current?.historyOpportunityCounts.saved, 0);
           assert.deepEqual(hookRef.current?.historyUpdatingOpportunityIds, []);
           assert.equal(feedbackPatchCount, 0);
-          assert.equal(followUpRequestCount, 0);
+          assert.equal(otherRequestCount, 0);
           return;
         }
         await act(async () => {
@@ -195,23 +189,12 @@ for (const scenario of [
           await patchRequested;
         });
         assert.equal(feedbackPatchCount, 1);
-      } else {
-        await act(async () => {
-          hookRef.current?.cancelPendingOpportunityFeedbackFollowUp();
-        });
       }
 
       await act(async () => {
         resolveFeedbackPatch(
           Response.json({
             assistantMessage: null,
-            feedbackFollowUp: {
-              delayMs: 0,
-              delayed: true,
-              feedback: "positive",
-              opportunityId: opportunity.id,
-              trigger: "delayed_external_feedback",
-            },
             historyShouldRefresh: false,
             opportunity: {
               ...opportunity,
@@ -228,10 +211,7 @@ for (const scenario of [
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
 
-      assert.equal(
-        followUpRequestCount,
-        scenario === "elapsed undo window commits feedback" ? 1 : 0
-      );
+      assert.equal(otherRequestCount, 0);
     } finally {
       await act(async () => root.unmount());
       queryClient.clear();

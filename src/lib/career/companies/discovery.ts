@@ -25,8 +25,19 @@ export type CompanyFacts = {
 /** An embedding of what a search is after; missing when it cannot be made, so callers carry on without it. */
 export async function embedHint(text: string | undefined, signal?: AbortSignal) {
   if (!text?.trim()) return undefined;
-  try { return (await embedTitles([text.slice(0, 2000)], signal))[0]; } catch { return undefined; }
+  const input = text.slice(0, 2000);
+  const known = hintVectors.get(input);
+  if (known) return known;
+  try {
+    const vector = (await embedTitles([input], signal))[0];
+    hintVectors.set(input, vector);
+    // A 1536-number vector is about 12 KB, so the server keeps only recent ones.
+    if (hintVectors.size > 50) hintVectors.delete(hintVectors.keys().next().value!);
+    return vector;
+  } catch { return undefined; }
 }
+/** A search embeds the same hint when it judges and again when it shows its results. */
+const hintVectors = new Map<string, number[]>();
 
 type DirectionContext = {
   search_brief?: unknown;
@@ -98,20 +109,59 @@ export async function readCompanyFacts(admin: TalentAdminClient, ids: string[],
   return facts;
 }
 
+/**
+ * LinkedIn profiles list gaps, self-employment, unnamed startups, military service and training programs as
+ * employers. None of them says where a company hires from, so they are left out of what is shown.
+ */
+const NOT_AN_EMPLOYER = /^(career break|sabbatical|unemployed|stealth\b.*|confidential.*|self[- ]?employed.*|.*freelanc.*|independent( contractor| consultant)?|startup|new venture|various.*|프리랜서|개인사업.*|military service|(대한민국|republic of korea|rok) ?(육군|해군|공군|army|navy|air force).*)$|sw ?마에스트로|sw ?maestro|ssafy|삼성 ?청년 ?sw|부스트캠프|boostcamp|우아한테크코스|멋쟁이사자|코드스테이츠|code ?states/i;
+const employerName = (name: string | undefined) => name && !NOT_AN_EMPLOYER.test(name.trim()) ? name.trim() : "";
+
+/** A title's parts, such as "Co-Founder & CEO" or "CEO (대표이사)". */
+const TITLE_PARTS = /\s*(?:,|&|\+|\/|\||·|—|\(|\)|\band\b)\s*/i;
+const FOUNDER = /^((co[-_ ]?)?founder( (at|of) .+)?|founding (ceo|cto)|창업자|공동 ?창업자)$/i;
+const TOP_EXECUTIVE = /^(ceo|cto|(co|joint)[- ]?ceo|chief executive officer|co[- ]?chief executive officer|chief technology officer|대표|대표이사|공동 ?대표|각자 ?대표)$/i;
+/** A person who works for the CEO, not as one. */
+const SUPPORTS_LEADER = /staff|\boffice\b|assistan|\bEA\b|accelerator|agenda|\bintern\b|비서/i;
+/** The head of a region, unit or subsidiary, or someone inside the CTO's or CEO's organization. */
+const PART_OF_COMPANY = /\b(us|usa|north america|japan|korea|apac|asia|mea|emea|europe|vietnam|china|india|country|regional|studio|division|cic|head of|engineer|developer|researcher|designer|analyst)\b|법인|지사|엔지니어|연구원/i;
+
+/**
+ * Whether a current title names a founder, CEO or CTO of the company. The records match any title containing
+ * those words, which also catches CEO staff, assistants to the CEO and heads of a region or unit.
+ */
+export function isCompanyLeaderTitle(title: string | undefined) {
+  const text = String(title ?? "").replace(/\s*@.*$/, "").trim();
+  if (!text || SUPPORTS_LEADER.test(text)) return false;
+  const parts = text.split(TITLE_PARTS).map(part => part.trim()).filter(Boolean);
+  if (parts.some(part => FOUNDER.test(part))) return true;
+  return !PART_OF_COMPANY.test(text) && parts.some(part => TOP_EXECUTIVE.test(part));
+}
+
 const sizeText = (size?: { start?: number; end?: number }) =>
   size?.start != null ? (size.end ? `${size.start}–${size.end} employees` : `${size.start}+ employees`) : "";
 
-/** One compact line of decision facts for a company. The agent's line passes `now`; see formatCompanySignals. */
-export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?: Date } = {}) {
+/**
+ * One compact line of decision facts for a company. The agent's line passes `now`; see formatCompanySignals.
+ * Team counts come from a partial copy of LinkedIn profiles that is months old, so where the company has a
+ * National Pension record (monthly, every enrolled employee) its counts are left to that line.
+ */
+export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?: Date; pensionOnRecord?: boolean } = {}) {
   if (!f) return "";
   const parts: string[] = [];
   const t = f.team;
   if (t?.staff || t?.left12m) {
-    const came = t.cameFrom?.length ? `; came from ${t.cameFrom.map(c => `${c.company} ${c.n}`).join(", ")}` : "";
-    parts.push(`team ${t.staff ?? 0} (12 months +${t.joined12m ?? 0}/−${t.left12m ?? 0}${came}; as of ${t.asOf ?? "?"})`);
+    const records = `Harper's partial LinkedIn records as of ${t.asOf ?? "an unknown date"}`;
+    const came = (t.cameFrom ?? []).flatMap(c => employerName(c.company) ? [`${employerName(c.company)} ${c.n}`] : []).join(", ");
+    if (!options.pensionOnRecord)
+      parts.push(`team in ${records}: ${t.staff ?? 0} current, ${t.joined12m ?? 0} joined and ${t.left12m ?? 0} left in the 12 months before${came ? `; recent joiners came from ${came}` : ""}`);
+    else if (came) parts.push(`recent joiners came from (${records}): ${came}`);
   }
-  if (f.leaders?.length)
-    parts.push(`leaders: ${f.leaders.map(l => [l.title, [l.school, l.before && `ex-${l.before}`].filter(Boolean).join(", ")].filter(Boolean).join(" (") + (l.school || l.before ? ")" : "")).join("; ")}`);
+  const leaders = (f.leaders ?? []).filter(leader => isCompanyLeaderTitle(leader.title)).map(leader => {
+    const before = employerName(leader.before);
+    const background = [leader.school, before && `previously ${before}`].filter(Boolean).join(", ");
+    return `${leader.title}${background ? ` (${background})` : ""}`;
+  });
+  if (leaders.length) parts.push(`founders, CEO or CTO on record: ${leaders.join("; ")}`);
   const h = f.hiring;
   if (h) parts.push(h.openRoles
     ? `open roles ${h.openRoles}${h.relatedTitles?.length ? ` (closest: ${h.relatedTitles.join("; ")})` : ""}`
@@ -119,7 +169,7 @@ export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?:
   const signals = formatCompanySignals(f.signals, options);
   if (signals) parts.push(signals);
   if (f.reach?.sameSchool || f.reach?.sameCompany)
-    parts.push(`staff from the candidate's schools ${f.reach.sameSchool ?? 0}, from their past companies ${f.reach.sameCompany ?? 0}`);
+    parts.push(`people on record there from the candidate's schools: ${f.reach.sameSchool ?? 0}, from their past companies: ${f.reach.sameCompany ?? 0}`);
   const p = f.profile;
   const foundedAgo = p?.founded && options.now ? formatLlmYearsAgo(p.founded, options.now) : "";
   const profile = [sizeText(p?.size), p?.founded ? `founded ${p.founded}${foundedAgo ? ` (${foundedAgo})` : ""}` : "", p?.location ?? ""].filter(Boolean).join(", ");
@@ -185,7 +235,10 @@ export async function indexCompanies(admin: TalentAdminClient, options: { ids?: 
   return { indexed: pending.length, last: ids[ids.length - 1] as string };
 }
 
+// Named by headcount, not by kind: a "startup" filter read a person's "top startups" as at most 50 people and
+// left out the well-funded startups they meant. The old names stay readable for searches already stored.
 const SIZE_BOUNDS: Record<string, [number | null, number | null]> = {
+  "1-50": [null, 50], "51-1000": [51, 1000], "1001+": [1001, null],
   startup: [null, 50], scaleup: [51, 1000], large: [1001, null],
 };
 

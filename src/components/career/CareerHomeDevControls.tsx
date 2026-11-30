@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import React from "react";
 import CareerScenarioDevControls from "./CareerScenarioDevControls";
+import CareerDemoDevControls from "./CareerDemoDevControls";
+import CareerTargetCompanyDevControl from "./CareerTargetCompanyDevControl";
 import CareerCheckpointDevControls from "./CareerCheckpointDevControls";
 import CareerTimedCheckpointDevControls from "./CareerTimedCheckpointDevControls";
 import WonderfulFdeResetDevControl from "./WonderfulFdeResetDevControl";
@@ -225,6 +227,9 @@ export default function CareerHomeDevControls({
     onRunOpportunityDiscoveryTest,
     onRunSessionReengagementTest,
     sessionReengagementTestPending,
+    onRunMoreOpportunitiesTest,
+    moreOpportunitiesTestPending,
+    onRunTargetCompanyStrategy,
   } = useCareerSidebarContext();
   const [devSqlRequest, setDevSqlRequest] = React.useState("");
   const [devSqlDraft, setDevSqlDraft] =
@@ -721,6 +726,7 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
       </div>
+      <CareerDemoDevControls user={user} />
       <fieldset className="mt-4 min-w-0 space-y-2">
         <MuteButton
           size="sm"
@@ -758,6 +764,15 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
       </fieldset>
+      {onRunTargetCompanyStrategy ? (
+        <CareerTargetCompanyDevControl
+          disabled={!user || !conversationId || stage === "profile" || currentDataJobPostingRecommendationTestPending}
+          onRun={async target => {
+            onOpenChat();
+            return onRunTargetCompanyStrategy(target);
+          }}
+        />
+      ) : null}
       <div className="mt-3 space-y-2">
         {process.env.NODE_ENV === "development" && user?.email ? (
           <CareerTimedCheckpointDevControls key={user.id} userId={user.id} />
@@ -804,6 +819,31 @@ export default function CareerHomeDevControls({
               ? "초기화 중..."
               : "Harper Founding Engineer 초기화 · 새 기회"}
           </MuteButton>
+          {process.env.NODE_ENV === "development" && onRunMoreOpportunitiesTest ? (
+            <MuteButton
+              title="테스트 계정만: 외부 추천·탐색 기록과 이 대화를 지우고 '기회 더 찾아줘'를 보냅니다. 프로필·원하는 조건·기억·Harper 연결 추천은 그대로 둡니다."
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "외부 추천·탐색 기록과 이 대화의 메시지를 모두 지우고 '기회 더 찾아줘'를 보낼까요? 되돌릴 수 없어요."
+                  )
+                ) {
+                  onOpenChat();
+                  void onRunMoreOpportunitiesTest();
+                }
+              }}
+              disabled={!conversationId || moreOpportunitiesTestPending}
+            >
+              {moreOpportunitiesTestPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              {moreOpportunitiesTestPending
+                ? "추천 기록 지우는 중..."
+                : "추천 기록 지우고 '기회 더 찾아줘'"}
+            </MuteButton>
+          ) : null}
         </div>
         {harperResetStatus ? (
           <Text as="div" type="caption" role="status">

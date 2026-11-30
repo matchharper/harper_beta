@@ -1,12 +1,19 @@
 import { readFile } from "node:fs/promises";
 import { setup, owner, role } from "./testSupport";
 export const rec = "77777777-7777-4777-8777-777777777777";
+/** Migrations after the daily collector that rewrite the account reservation, in order. */
+export const CHECK_IN_MIGRATIONS = [
+  "supabase/migrations/20261106082331_career_pre_onboarding_discovery.sql",
+  "supabase/migrations/20261124180000_career_presignup_reservation.sql",
+  "supabase/migrations/20261125100000_harper_periodic_run.sql",
+];
 export async function setupDaily(
   beforeMigration?: (db: Awaited<ReturnType<typeof setup>>) => Promise<void>,
   database?: Parameters<typeof setup>[0],
 ) {
   const db = await setup(database);
   await installDailyProcessing(db, beforeMigration);
+  await installCheckInMigrations(db);
   return db;
 }
 
@@ -41,4 +48,18 @@ export async function installDailyProcessing(
     )
   );
   await db.exec(await readFile("supabase/migrations/20261104165800_career_explicit_schedule_pause.sql", "utf8"));
+}
+
+/** The pre-signup reservation and Harper's periodic run. `beforeMigration` sees the
+ * state the deployed functions left, before these files rewrite it. */
+export async function installCheckInMigrations(
+  db: Awaited<ReturnType<typeof setup>>,
+  beforeMigration?: (db: Awaited<ReturnType<typeof setup>>) => Promise<void>,
+  migrations: readonly string[] = CHECK_IN_MIGRATIONS,
+) {
+  await db.exec(`create table if not exists contact_queue(id uuid primary key default gen_random_uuid(),user_id uuid,type text,
+    last_error text,status text default 'queued',scheduled_at timestamptz default now(),locked_by text,resend_email_id text,
+    payload jsonb default '{}',cancelled_at timestamptz,updated_at timestamptz default now());`);
+  if (beforeMigration) await beforeMigration(db);
+  for (const migration of migrations) await db.exec(await readFile(migration, "utf8"));
 }

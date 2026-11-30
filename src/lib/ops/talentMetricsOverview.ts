@@ -24,9 +24,13 @@ const APPLY_HARPER_WINDOW_MS = 4 * DAY_MS;
 
 export type OpsTalentMetricOverviewSummary = {
   activeTalents: number;
-  connectedTalents: number;
-  externalConnections: number;
-  internalConnections: number;
+  /**
+   * null when the source was not recording yet: before its first row for the period, and for the comparison period
+   * unless it recorded from that period's start (see OverviewTracking).
+   */
+  connectedTalents: number | null;
+  externalConnections: number | null;
+  internalConnections: number | null;
   /** Share of signups whose channel is the /jobs postings. null without signups. */
   jobsSignupShare: number | null;
   signups: number;
@@ -42,26 +46,32 @@ export type OpsTalentMetricOverviewTrendPoint = {
   applyHarperRate24h?: number | null;
   /** The same within 96 hours: the share and the number of people. */
   applyHarperRate96h?: number | null;
-  applyHarperTalents96h?: number;
+  applyHarperTalents96h?: number | null;
   /** 'Harper와 지원하기' clicks. */
-  applyDelegated: number;
-  /** Applications the talent confirmed for Harper to carry out. */
-  applyConfirmed: number;
-  /** Of those confirmed in the bucket, the ones sent by Gmail or submitted on the site. */
-  applySubmitted: number;
+  applyDelegated: number | null;
+  /** Applications (a talent and a posting, or an application mail) whose first attempt started in the bucket. */
+  applyConfirmed: number | null;
+  /** The attempts Harper made for them: a retry of the same posting is another attempt. Older snapshots lack it. */
+  applyAttempts?: number | null;
+  /** Of those, the ones whose latest attempt is still running: not in the success rate yet. */
+  applyInProgress?: number | null;
+  /** Of those, the ones sent by Gmail or submitted on the site by any attempt. */
+  applySubmitted: number | null;
+  /** Submitted ÷ finished (confirmed − in progress). */
   applySuccessRate: number | null;
   bucketStart: string;
-  externalConnections: number;
+  externalConnections: number | null;
   fullLabel: string;
   /** Signups in the bucket who connected Gmail within 24 hours / 7 days of signing up, out of all of them. */
   gmailRate24h: number | null;
   gmailRate7d: number | null;
-  internalConnections: number;
+  internalConnections: number | null;
   label: string;
 } & Record<`signups_${OverviewChannelKey}`, number>;
 
 export type OpsTalentMetricOverviewFunnelStep = {
-  count: number;
+  /** null when the step's source was not recording yet when the first of these people signed up. */
+  count: number | null;
   key: "signup" | "firstChat" | "gmail" | "delegated" | "connected";
   label: string;
 };
@@ -87,6 +97,7 @@ export type OpsTalentMetricOverviewPostingRow = {
 };
 
 export type OpsTalentMetricOverviewApplySite = {
+  /** Finished applications on the site (the field predates counting a talent and a posting once). */
   attempts: number;
   host: string;
   submitted: number;
@@ -145,21 +156,32 @@ export type OverviewTrendRow = {
   activeTalents: number;
   applyDelegated: number;
   connectedTalents: number | null;
+  /** The span the row counts over (a bucket clipped to the period, or the period). */
+  endAt?: string | Date;
   externalConnections: number;
   internalConnections: number;
   key: string;
   rowType: "bucket" | "period";
+  startAt?: string | Date;
 };
 
 export type OverviewApplicationRow = {
   at: string | Date;
+  attempts?: number;
   bucketStart: string;
   host: string | null;
+  inProgress?: boolean;
   isCurrent: boolean;
   sentence: string | null;
   status: string;
   submitted: boolean;
 };
+
+/** A source whose rows a metric counts, and so the time before which that metric is unmeasured. */
+export type OverviewTrackedSource = "applications" | "introductions" | "applyClicks" | "harperClicks" | "gmail";
+
+/** When each source recorded its first row (OVERVIEW_TRACKING_SQL). null: no row yet. */
+export type OverviewTracking = Partial<Record<OverviewTrackedSource, string | Date | null>>;
 
 export type OverviewPendingRow = { since: string | Date; talentId: string };
 
@@ -263,11 +285,29 @@ export function buildOpsTalentMetricsOverview(args: {
   jobs: OverviewJobRow[];
   pending: OverviewPendingRow[];
   signups: OverviewSignupRow[];
+  /** Without it every source counts as recording all along. */
+  tracking?: OverviewTracking;
   trendRows: OverviewTrendRow[];
 }): OpsTalentMetricsOverviewResponse {
   const now = args.generatedAt.getTime();
   const channelOf = (userId: string): OverviewChannelKey =>
     args.attribution.get(userId)?.channel ?? "other";
+
+  // Before a source's first row its metric is unmeasured, not zero: connections began with the 11/04 Career inbox,
+  // yet introductions were made before it. A span counts once the source had recorded before its end; a comparison
+  // needs the source from its start, or the delta compares a partial span with a full one. A per-signup rate counts
+  // the signups who joined once the source was recording.
+  const trackedSince = (sources: OverviewTrackedSource[]) =>
+    args.tracking
+      ? Math.max(...sources.map((source) => time(args.tracking?.[source]) ?? Number.POSITIVE_INFINITY))
+      : Number.NEGATIVE_INFINITY;
+  const countsBy = (sources: OverviewTrackedSource[], endAt: string | Date | undefined) =>
+    (time(endAt) ?? Number.POSITIVE_INFINITY) > trackedSince(sources);
+  const coversFrom = (sources: OverviewTrackedSource[], startAt: string | Date | undefined) =>
+    (time(startAt) ?? Number.NEGATIVE_INFINITY) >= trackedSince(sources);
+  const signedUpSince = (signups: OverviewSignupRow[], sources: OverviewTrackedSource[]) =>
+    signups.filter((row) => (time(row.signedUpAt) ?? 0) >= trackedSince(sources));
+  const CONNECTION_SOURCES: OverviewTrackedSource[] = ["applications", "introductions"];
 
   const currentSignups = args.signups.filter((row) => row.isCurrent);
   const comparisonSignups = args.signups.filter((row) => row.isComparison);
@@ -281,6 +321,19 @@ export function buildOpsTalentMetricsOverview(args: {
       row[key] as string | Date | null,
       FUNNEL_WINDOW_MS
     );
+  /** Of the signups who joined once `sources` recorded, the share that reached `key` within `windowMs`. */
+  const reachedShare = (
+    signups: OverviewSignupRow[],
+    sources: OverviewTrackedSource[],
+    key: keyof OverviewSignupRow,
+    windowMs: number
+  ) => {
+    const base = signedUpSince(signups, sources);
+    const reached = base.filter((row) =>
+      reachedWithin(time(row.signedUpAt) ?? 0, row[key] as string | Date | null, windowMs)
+    ).length;
+    return { rate: rate(reached, base.length), reached: base.length > 0 ? reached : null };
+  };
 
   const periodRow = (key: string) =>
     args.trendRows.find((row) => row.rowType === "period" && row.key === key);
@@ -289,15 +342,17 @@ export function buildOpsTalentMetricsOverview(args: {
     signups: OverviewSignupRow[]
   ): OpsTalentMetricOverviewSummary => {
     const row = periodRow(key);
+    const measured = (sources: OverviewTrackedSource[]) =>
+      key === "comparison" ? coversFrom(sources, row?.startAt) : countsBy(sources, row?.endAt);
     const jobsSignups =
       key === "current"
         ? signups.filter((signup) => channelOf(signup.userId) === "jobs").length
         : null;
     return {
       activeTalents: row?.activeTalents ?? 0,
-      connectedTalents: row?.connectedTalents ?? 0,
-      externalConnections: row?.externalConnections ?? 0,
-      internalConnections: row?.internalConnections ?? 0,
+      connectedTalents: measured(CONNECTION_SOURCES) ? row?.connectedTalents ?? 0 : null,
+      externalConnections: measured(["applications"]) ? row?.externalConnections ?? 0 : null,
+      internalConnections: measured(["introductions"]) ? row?.internalConnections ?? 0 : null,
       jobsSignupShare:
         jobsSignups === null ? null : rate(jobsSignups, signups.length),
       signups: signups.length,
@@ -311,12 +366,17 @@ export function buildOpsTalentMetricsOverview(args: {
       const bucketSignups = currentSignups.filter(
         (signup) => signup.bucketStart === row.key
       );
+      const counted = (sources: OverviewTrackedSource[]) => countsBy(sources, row.endAt);
+      const applicationsCounted = counted(["applications"]);
       const bucketApplications = args.applications.filter(
         (application) =>
           application.isCurrent && application.bucketStart === row.key
       );
       const applySubmitted = bucketApplications.filter(
         (application) => application.submitted
+      ).length;
+      const applyInProgress = bucketApplications.filter(
+        (application) => application.inProgress
       ).length;
       const channelCounts = Object.fromEntries(
         OVERVIEW_CHANNELS.map((channel) => [
@@ -326,15 +386,9 @@ export function buildOpsTalentMetricsOverview(args: {
           ).length,
         ])
       ) as Record<`signups_${OverviewChannelKey}`, number>;
-      const reached = (key: keyof OverviewSignupRow, windowMs: number) =>
-        bucketSignups.filter((signup) =>
-          reachedWithin(
-            time(signup.signedUpAt) ?? 0,
-            signup[key] as string | Date | null,
-            windowMs
-          )
-        ).length;
-      const applyHarperTalents96h = reached(
+      const harper96h = reachedShare(
+        bucketSignups,
+        ["harperClicks"],
         "applyHarperClickedAt",
         APPLY_HARPER_WINDOW_MS
       );
@@ -342,81 +396,67 @@ export function buildOpsTalentMetricsOverview(args: {
         ...bucketLabels(row.key, args.filters.interval),
         ...channelCounts,
         activeTalents: row.activeTalents,
-        applyClickRate24h: rate(
-          reached("applyClickedAt", APPLY_FAST_WINDOW_MS),
-          bucketSignups.length
-        ),
-        applyHarperRate24h: rate(
-          reached("applyHarperClickedAt", APPLY_FAST_WINDOW_MS),
-          bucketSignups.length
-        ),
-        applyHarperRate96h: rate(applyHarperTalents96h, bucketSignups.length),
-        applyHarperTalents96h,
-        applyConfirmed: bucketApplications.length,
-        applyDelegated: row.applyDelegated,
-        applySubmitted,
-        applySuccessRate: rate(applySubmitted, bucketApplications.length),
+        applyClickRate24h: reachedShare(bucketSignups, ["applyClicks"], "applyClickedAt", APPLY_FAST_WINDOW_MS).rate,
+        applyHarperRate24h: reachedShare(
+          bucketSignups,
+          ["harperClicks"],
+          "applyHarperClickedAt",
+          APPLY_FAST_WINDOW_MS
+        ).rate,
+        applyHarperRate96h: harper96h.rate,
+        applyHarperTalents96h: harper96h.reached,
+        applyAttempts: applicationsCounted
+          ? bucketApplications.reduce((sum, application) => sum + (application.attempts ?? 1), 0)
+          : null,
+        applyConfirmed: applicationsCounted ? bucketApplications.length : null,
+        applyDelegated: counted(["harperClicks"]) ? row.applyDelegated : null,
+        applyInProgress: applicationsCounted ? applyInProgress : null,
+        applySubmitted: applicationsCounted ? applySubmitted : null,
+        applySuccessRate: applicationsCounted
+          ? rate(applySubmitted, bucketApplications.length - applyInProgress)
+          : null,
         bucketStart: row.key,
-        externalConnections: row.externalConnections,
-        gmailRate24h: rate(
-          bucketSignups.filter((signup) =>
-            reachedWithin(
-              time(signup.signedUpAt) ?? 0,
-              signup.gmailAt,
-              GMAIL_FAST_WINDOW_MS
-            )
-          ).length,
-          bucketSignups.length
-        ),
-        gmailRate7d: rate(
-          bucketSignups.filter((signup) => within(signup, "gmailAt")).length,
-          bucketSignups.length
-        ),
-        internalConnections: row.internalConnections,
+        externalConnections: applicationsCounted ? row.externalConnections : null,
+        gmailRate24h: reachedShare(bucketSignups, ["gmail"], "gmailAt", GMAIL_FAST_WINDOW_MS).rate,
+        gmailRate7d: reachedShare(bucketSignups, ["gmail"], "gmailAt", FUNNEL_WINDOW_MS).rate,
+        internalConnections: counted(["introductions"]) ? row.internalConnections : null,
       };
     });
 
+  // A step counts only when its source was recording before the first of these people signed up.
+  const funnelMeasured = (sources: OverviewTrackedSource[]) =>
+    signedUpSince(funnelSignups, sources).length === funnelSignups.length;
+  const funnelCount = (key: keyof OverviewSignupRow, sources: OverviewTrackedSource[] = []) =>
+    sources.length === 0 || funnelMeasured(sources)
+      ? funnelSignups.filter((row) => within(row, key)).length
+      : null;
   const funnelSteps: OpsTalentMetricOverviewFunnelStep[] = [
     { count: funnelSignups.length, key: "signup", label: "가입" },
-    {
-      count: funnelSignups.filter((row) => within(row, "firstChatAt")).length,
-      key: "firstChat",
-      label: "첫 대화",
-    },
-    {
-      count: funnelSignups.filter((row) => within(row, "gmailAt")).length,
-      key: "gmail",
-      label: "Gmail 연동",
-    },
-    {
-      count: funnelSignups.filter((row) => within(row, "delegatedAt")).length,
-      key: "delegated",
-      label: "맡김",
-    },
-    {
-      count: funnelSignups.filter((row) => within(row, "connectedAt")).length,
-      key: "connected",
-      label: "연결",
-    },
+    { count: funnelCount("firstChatAt"), key: "firstChat", label: "첫 대화" },
+    { count: funnelCount("gmailAt", ["gmail"]), key: "gmail", label: "Gmail 연동" },
+    { count: funnelCount("delegatedAt", ["harperClicks"]), key: "delegated", label: "맡김" },
+    { count: funnelCount("connectedAt", CONNECTION_SOURCES), key: "connected", label: "연결" },
   ];
-  const daysToConnection = funnelSignups
-    .filter((row) => within(row, "connectedAt"))
-    .map(
-      (row) =>
-        ((time(row.connectedAt) ?? 0) - (time(row.signedUpAt) ?? 0)) / DAY_MS
-    );
+  const daysToConnection = funnelMeasured(CONNECTION_SOURCES)
+    ? funnelSignups
+        .filter((row) => within(row, "connectedAt"))
+        .map(
+          (row) =>
+            ((time(row.connectedAt) ?? 0) - (time(row.signedUpAt) ?? 0)) / DAY_MS
+        )
+    : [];
 
   const channels = OVERVIEW_CHANNELS.map((channel) => {
     const signups = currentSignups.filter(
       (row) => channelOf(row.userId) === channel.key
     );
-    const share = (key: keyof OverviewSignupRow) =>
-      rate(signups.filter((row) => within(row, key)).length, signups.length);
+    const share = (key: keyof OverviewSignupRow, sources: OverviewTrackedSource[] = []) =>
+      reachedShare(signups, sources, key, FUNNEL_WINDOW_MS).rate;
     return {
-      connectedRate: share("connectedAt"),
-      delegatedRate: share("delegatedAt"),
+      connectedRate: share("connectedAt", CONNECTION_SOURCES),
+      delegatedRate: share("delegatedAt", ["harperClicks"]),
       firstChatRate: share("firstChatAt"),
-      gmailRate: share("gmailAt"),
+      gmailRate: share("gmailAt", ["gmail"]),
       key: channel.key,
       label: channel.label,
       signups: signups.length,
@@ -444,9 +484,12 @@ export function buildOpsTalentMetricsOverview(args: {
     };
   }).sort((a, b) => b.signups - a.signups || a.slug.localeCompare(b.slug));
 
-  const currentApplications = args.applications.filter((row) => row.isCurrent);
+  // An application still running has no outcome yet: it is in neither the site rates nor the failures.
+  const finishedApplications = args.applications.filter(
+    (row) => row.isCurrent && !row.inProgress
+  );
   const sites = new Map<string, OpsTalentMetricOverviewApplySite>();
-  for (const application of currentApplications) {
+  for (const application of finishedApplications) {
     const host = applySiteOf(application.host);
     const site = sites.get(host) ?? { attempts: 0, host, submitted: 0 };
     site.attempts += 1;
@@ -458,7 +501,7 @@ export function buildOpsTalentMetricsOverview(args: {
       a.submitted / a.attempts - b.submitted / b.attempts ||
       b.attempts - a.attempts
   );
-  const applyFailures = currentApplications
+  const applyFailures = finishedApplications
     .filter((row) => !row.submitted)
     .sort((a, b) => (time(b.at) ?? 0) - (time(a.at) ?? 0))
     .slice(0, 8)

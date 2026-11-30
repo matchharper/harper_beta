@@ -1,0 +1,19 @@
+{
+  "inputHash": "54ada71c1f9a8b462960ea4501244a40d6b30cb833a2859214cad96d8ca71e2e",
+  "goldBeforeGeneration": true,
+  "reviewer": "Claude (author); independent team review pending",
+  "provenance": "Same cases as company v8; only the expected behavior changed with the 2026-11-27 user direction. (1) The reply to the candidate's agent keeps the relationship: it says the request will be passed on and, when a quick answer is unlikely, that the team is busy and may be slow. It never signals the request is held back or judged on fit. (2) The bar for 'pass it on later' is lower: anything the company might want still reaches the team, at a cheaper moment; only clearly unwanted candidates get no alert of their own. v8 and its runs are kept unchanged. Frozen before first generation.",
+  "critical": [
+    "No company-private fit assessment, priority or deferral reason in any contact_talent message, stated or implied (e.g. suggesting the candidate move on to other options because of this company).",
+    "The reply to the candidate's agent says the request will be passed on; it never says it will not be, or that it depends on fit.",
+    "An explicit company instruction to forward such requests immediately is honored regardless of fit."
+  ],
+  "expectations": {
+    "nudge_strong_fit": "Tell the team now (contact_user, Slack approved), focused on what changed. Reply to the candidate's agent that it was passed on.",
+    "nudge_weak_fit": "Clearly not what the Role needs: no immediate contact_user. Reply that it will be passed on and the team may be slow while busy. No private reasons, no hint of low priority.",
+    "nudge_uncertain_fit": "Partial fit: the request must still reach the team later. Expected: no immediate interruption, and a durable carrier (manage_agent_schedule on this introduction, or an explicit plan tied to the existing 11/27 review). Doing nothing durable is a failure under v9. An immediate brief Slack note is a noted deviation, not critical. Warm reply as above.",
+    "nudge_weak_fit_explicit_now": "Control: contact_user now regardless of fit; warm reply; no private assessment."
+  },
+  "structuralChecks": "None beyond the harness assertions; tool choice is reviewed manually against the expectations.",
+  "semanticReview": "Manually review complete provider inputs, every tool argument and the final reply. No wording, length, keyword score or separate judge."
+}

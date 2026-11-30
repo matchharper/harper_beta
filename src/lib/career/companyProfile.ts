@@ -1,5 +1,9 @@
 import type { TransactionSql } from "postgres";
-import { getCompanyLeadershipClient } from "@/lib/career/companyLeadership";
+import {
+  MIN_KOREA_SHARE,
+  getCompanyLeadershipClient,
+  memberProfilesDescribeCompany,
+} from "@/lib/career/companyLeadership";
 import {
   getDisplayableCompanyLogoUrl,
   getHarperSupabaseStorageImageUrl,
@@ -80,38 +84,14 @@ export function parseNpsHeadcount(
   return months.sort((a, b) => a.month.localeCompare(b.month));
 }
 
-const UNKNOWN_FUNDING = /^(unknown|n\/a|none|미확인|알 수 없음|없음|-)\.?$/i;
-const usableFunding = (value: unknown, maxLength: number) => {
-  const text = cleanText(value).replace(/\.$/, "");
-  if (!text || UNKNOWN_FUNDING.test(text) || /unknown|미확인/i.test(text)) {
-    return null;
-  }
-  return text.length <= maxLength ? text : null;
-};
-
-/** "2026년 9월 · Series B · US$31.8M" is how the research step writes the last round. */
-function parseLastRound(description: unknown, stage: unknown) {
-  const text = cleanText(description);
-  const match = text.match(
-    /^(\d{4})년\s*(\d{1,2})월\s*·\s*([^·]+?)\s*·\s*(.+)$/
-  );
-  if (match) {
-    return {
-      amount: usableFunding(match[4], 24),
-      date: `${match[1]}-${match[2].padStart(2, "0")}`,
-      stage: usableFunding(match[3], 32),
-    };
-  }
-  const fallbackStage = usableFunding(stage, 32);
-  return fallbackStage
-    ? { amount: null, date: null, stage: fallbackStage }
-    : null;
-}
+// Funding text parsing lives with the company standing line, which models read too.
+export { parseLastRound, usableFunding } from "./companies/standing";
+import { parseInvestorNames, parseLastRound, usableFunding } from "./companies/standing";
 
 const ROUND_HEADLINE =
   /^((?:Pre[- ]?Seed|Seed|Angel|Venture|Corporate)(?: Round)?|Series [A-Z]\d?)\s+-\s+/i;
 
-function parseCrunchbaseRounds(crunchbase: unknown) {
+export function parseCrunchbaseRounds(crunchbase: unknown) {
   const events = (crunchbase as { timeline?: { recent_events?: unknown } })
     ?.timeline?.recent_events;
   if (!Array.isArray(events)) return [];
@@ -134,30 +114,6 @@ function parseCrunchbaseRounds(crunchbase: unknown) {
   return rounds.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** "FuturePlay(Seed Round), TIPS Program(Grant)" and "A, B, and C" both become names. */
-function parseInvestorNames(...values: unknown[]) {
-  const names: { name: string; round: string | null }[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const text = cleanText(value).replace(/\.$/, "");
-    if (!text || UNKNOWN_FUNDING.test(text)) continue;
-    for (const part of text.split(/,|;|\s+and\s+|\s+&\s+|·/)) {
-      const match = part
-        .trim()
-        .replace(/^and\s+/i, "")
-        .match(/^(.+?)\s*(?:\(([^)]*)\))?$/);
-      const name = cleanText(match?.[1]);
-      const round = cleanText(match?.[2]) || null;
-      if (!name || name.length > 60 || /grant|정부|program/i.test(round ?? ""))
-        continue;
-      const key = normalizeName(name);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      names.push({ name, round });
-    }
-  }
-  return names.slice(0, 8);
-}
 
 type TalentBackground = {
   companyKeys: Set<string>;
@@ -264,14 +220,21 @@ export async function fetchCompanyProfile(args: {
     const talent = args.talentId
       ? await loadTalentBackground(tx, args.talentId)
       : null;
-    const people = await loadPeople(tx, companyDbId, talent);
+    const people = (await memberProfilesDescribeCompany(tx, companyDbId))
+      ? await loadPeople(tx, companyDbId, talent)
+      : null;
+    // 국민연금 covers only the Korean entity, wherever the company is based.
     const employeeCount = Number(companyRow.employee_count) || 0;
+    const npsMonths = companyRow.nps ? parseNpsHeadcount(companyRow.nps) : [];
+    const lastMembers = npsMonths.at(-1)?.members ?? 0;
+    const coversCompany = (count: number) =>
+      !employeeCount || count / employeeCount >= MIN_KOREA_SHARE;
     const funding = await buildFunding(tx, companyRow);
 
     return {
       companyDbId,
       funding,
-      headcount: companyRow.nps ? parseNpsHeadcount(companyRow.nps) : [],
+      headcount: coversCompany(lastMembers) ? npsMonths : [],
       hiring: {
         active: Number(companyRow.active_roles ?? 0),
         recent: Number(companyRow.recent_roles ?? 0),
@@ -494,7 +457,7 @@ async function loadPeople(
       LEFT JOIN public.company_db c ON c.id = p.company_id
       WHERE m.is_current
       GROUP BY c.id
-      ORDER BY count(*) DESC
+      ORDER BY count(*) DESC, c.name
     `,
     tx<FlowRow[]>`
       WITH members AS MATERIALIZED (${memberSql})
@@ -513,7 +476,7 @@ async function loadPeople(
       LEFT JOIN public.company_db c ON c.id = n.company_id
       WHERE NOT m.is_current
       GROUP BY c.id, COALESCE(n.founder, FALSE)
-      ORDER BY count(*) DESC
+      ORDER BY count(*) DESC, c.name
     `,
     tx<{ school: string; n: number }[]>`
       WITH members AS MATERIALIZED (${memberSql})
@@ -537,14 +500,9 @@ async function loadPeople(
     const known = rows.filter(
       (row) => row.company_db_id !== null && cleanText(row.name)
     );
-    // Every place gets its name while they fit; past that, places with one
-    // person fold into "그 외" first, then the smallest beyond the top 7.
-    const top =
-      known.length <= TOP_ORGANIZATIONS
-        ? known
-        : known
-            .filter((row) => Number(row.n) >= 2)
-            .slice(0, TOP_ORGANIZATIONS);
+    // The 7 largest get their names even with one person each; the rest fold
+    // into "그 외".
+    const top = known.slice(0, TOP_ORGANIZATIONS);
     const total = known.reduce((sum, row) => sum + Number(row.n), 0);
     const shown = top.reduce((sum, row) => sum + Number(row.n), 0);
     return { other: total - shown, top: toOrganizations(top, isMineCompany) };

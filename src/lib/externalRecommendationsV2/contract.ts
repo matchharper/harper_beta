@@ -1,20 +1,50 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { decisionsModel } from "../llm/decisions";
+import levelRubric from "./fitQuestions.v5.json";
 
 export const EXPERIMENT = "external-recommendations-2026-10-v1";
 export const V2_RUN_VERSION = "external-recommendations-v2";
 export const PROMPT_VERSION = "external-fit-questions-v11-company-itself";
+/** The rubric the terra evaluator answers (fitQuestions.v5.json): their interest judged as a step up or down. */
+export const LEVEL_PROMPT_VERSION = "external-fit-questions-v12-level";
 export const SEARCH_PLAN_VERSION = "external-search-v2-combined-title-v3";
-export const providerSchema = z.enum(["openai", "jev"]);
+export const providerSchema = z.enum(["openai", "jev", "terra"]);
 export type FitProvider = z.infer<typeof providerSchema>;
 export const providerModels = {
-  openai: "gpt-6-luna",
+  /** The configured Decisions model (src/lib/llm/decisions.ts); the request shape stays OpenAI's. */
+  get openai() {
+    return decisionsModel();
+  },
   jev: "typesafe/jev-1.13",
+  // OpenAI Responses with the same evidence and a rubric that judges level (decisions.ts).
+  terra: "gpt-6.1-terra",
 } as const;
+/** The web/Worker automatic engine's evaluator. */
 export function fitProvider(): FitProvider {
   return providerSchema.parse(process.env.EXTERNAL_FIT_V2_PROVIDER || "openai");
 }
-export function evaluatorKey(provider: FitProvider) {
+/**
+ * Harper's own searches: the configured Decisions model (pplx-decider since 2026-11-26) with the level rubric
+ * (fitQuestions.v5.json). On the frozen company set it scored AUC 0.79, gpt-6-luna 0.59–0.63 and gpt-6.1-terra 0.95
+ * at about ten times luna's cost; docs/evaluation/career-company-scoring. CAREER_FIT_PROVIDER=terra uses terra.
+ */
+export function careerFitProvider(): FitProvider {
+  return providerSchema.parse(process.env.CAREER_FIT_PROVIDER || "openai");
+}
+/** How the terra evaluator is asked to answer each question (decisions.ts). */
+export const RESPONSES_ANSWER_RULE = "for a score rubric a number from 0 to 4 with one decimal, where the whole numbers are its ordered criteria and a decimal places the option between the two it falls between; for a predicate rubric the probability (0–1) that its true criterion holds.";
+/**
+ * Which stored evaluations a search may reuse. For terra the key carries a hash of the rubric and the answer rule
+ * themselves: on 2026-11-26 the answer rule changed without a version bump, and 9–25% of later searches' options
+ * kept scores asked the old way. The Decisions key stays as it was, since changing it rescores every user's pool.
+ */
+export function evaluatorKey(provider: FitProvider, options: { level?: boolean } = {}) {
+  if (provider === "terra")
+    return `${LEVEL_PROMPT_VERSION}:${fingerprint({ rubric: levelRubric, answer: RESPONSES_ANSWER_RULE }).slice(0, 12)}:${provider}:${providerModels[provider]}`;
+  // Harper's searches ask a Decisions model the level rubric; the Worker engine keeps v4 under its own key.
+  if (options.level)
+    return `${LEVEL_PROMPT_VERSION}:${fingerprint({ rubric: levelRubric, rank: `interest-gated-${REACH_FLOOR}` }).slice(0, 12)}:${provider}:${providerModels[provider]}`;
   return `${PROMPT_VERSION}:${provider}:${providerModels[provider]}`;
 }
 export function fingerprint(value: unknown): string {
@@ -89,6 +119,23 @@ export function rankScore(fit: Fit | LegacyFit) {
   return fit.constraintPass <= 50
     ? base * 0.2 * (fit.constraintPass / 50) ** 2
     : base;
+}
+/**
+ * Harper's order for options judged with the level rubric: how much they would want the move over where they
+ * are and the moves open to them, among places that would plausibly take them. Below REACH_FLOOR the company's
+ * interest halves it rather than adding a tenth. On the frozen company set the weighted sum gave AUC 0.79 and
+ * this 0.94 (docs/evaluation/career-company-scoring, s10). Stored as the assessment's `rank`.
+ */
+export const REACH_FLOOR = 30;
+export function levelRank(fit: Fit) {
+  const base = fit.candidateInterest * (fit.companyInterest < REACH_FLOOR ? 0.5 : 1);
+  return fit.constraintPass <= 50 ? base * 0.2 * (fit.constraintPass / 50) ** 2 : base;
+}
+/** An assessment's order: the rank its evaluator stored, else the weighted score. */
+export function assessmentRank(assessment: unknown) {
+  const value = assessment as { rank?: unknown; fit?: unknown } | null | undefined;
+  if (typeof value?.rank === "number" && Number.isFinite(value.rank)) return value.rank;
+  return rankScore((value?.fit ?? value) as Fit | LegacyFit);
 }
 // Truncate, never round, only at the next LLM boundary; preserve stored precision.
 export function scoreForLlm(value: number) {

@@ -165,13 +165,13 @@ function escapeEmailHtml(value: string) {
 }
 
 /** Outlook desktop ignores padding on a link; `mso-padding-alt` gives its cell the same padding there. */
-const CHOICE_BUTTON_PADDING = "6px 12px";
+const CHOICE_BUTTON_PADDING = "5px 14px";
 
 function choiceButtonsHtml(links: { label: string; href: string }[]) {
   const rows = links.map(({ label, href }) =>
-    `<tr><td style="padding:0 0 8px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-radius:10px;background:#000000;mso-padding-alt:${CHOICE_BUTTON_PADDING};"><a href="${escapeEmailHtml(href)}" style="display:inline-block;padding:${CHOICE_BUTTON_PADDING};color:#ffffff;font-size:14px;line-height:1.4;font-weight:200;text-decoration:none;border-radius:8px;">${escapeEmailHtml(label)}</a></td></tr></table></td></tr>`
+    `<tr><td style="padding:0 0 8px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="harper-email-choice" style="border-radius:7px;background:#ffffff;border:1px solid #00000088;mso-padding-alt:${CHOICE_BUTTON_PADDING};"><a href="${escapeEmailHtml(href)}" style="display:inline-block;padding:${CHOICE_BUTTON_PADDING};color:#0072df;cursor:pointer;font-size:14px;line-height:1.4;font-weight:500;text-decoration:none;border-radius:7px;">${escapeEmailHtml(label)}</a></td></tr></table></td></tr>`
   );
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 8px 0;">${rows.join("")}</table>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0 8px 0;">${rows.join("")}</table>`;
 }
 
 /** A plain-text reader answers by replying; a web choice keeps its link. */

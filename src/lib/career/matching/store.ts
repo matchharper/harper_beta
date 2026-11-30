@@ -5,10 +5,20 @@ import { readExternalEvaluationResults } from "./externalEvaluationResults";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
+import { COMPANY_CARD_NOTE, renderCompanyCards } from "../companies/card";
+import { evaluationEmployerId } from "./formatters";
 
 type Owner = { admin: TalentAdminClient; userId: string };
 export const matchingTable = (admin: TalentAdminClient, name: string) =>
   admin.from(name as never) as any;
+
+/** A page of evaluations with each employer's card (companies/card.ts), shown under its first evaluation. */
+async function withCompanyCards<T extends { evaluations: unknown[] }>(owner: Owner, page: T, signal?: AbortSignal) {
+  const employers = page.evaluations.map(evaluationEmployerId).filter((id): id is string => Boolean(id));
+  if (!employers.length) return page;
+  const cards = await renderCompanyCards(owner.admin, employers, { userId: owner.userId, signal });
+  return cards.size ? { ...page, companyCards: Object.fromEntries(cards) } : page;
+}
 export async function readMatching(
   args: Owner & {
     matchingId: string;
@@ -82,8 +92,7 @@ export async function readMatching(
   for (const r of [runs, revision])
     if (r.error) throw new Error(r.error.message);
   const rows = members;
-  const evaluations = await readExternalEvaluationResults({
-    includeCompanyResearch: true,
+  const page = await readExternalEvaluationResults({
     admin: args.admin,
     userId: args.userId,
     matchingId: args.matchingId,
@@ -91,6 +100,10 @@ export async function readMatching(
     cursor: args.evaluationCursor,
     limit,
   });
+  // read_matching's overview leaves evaluations out (its pool is listed on request);
+  // a page or run read shows them, each employer with its card.
+  const evaluations = args.cursor || args.evaluationCursor || args.runCursor || args.runId
+    ? await withCompanyCards(args, page) : page;
   const currentBrief = await fetchAllTalentContexts({
     admin: args.admin,
     userId: args.userId,
@@ -236,9 +249,11 @@ export async function upsertOpportunities(
     signal?: AbortSignal;
     /** Employers whose overview this request already showed; not sent to the database. */
     alreadyRead?: Set<string>;
+    /** False for a caller that discards the receipt or describes the publication itself. */
+    describePublished?: boolean;
   }
 ) {
-  const { admin, userId, operationId, returnRoleIds, signal, alreadyRead, ...command } = args;
+  const { admin, userId, operationId, returnRoleIds, signal, alreadyRead, describePublished = true, ...command } = args;
   if (command.action === "set_stage") {
     const { setOpportunityStages } = await import("./opportunityStages");
     return setOpportunityStages({ admin, userId, items: command.items });
@@ -249,7 +264,7 @@ export async function upsertOpportunities(
   );
   if (error) throw new Error(error.message);
   // The write is already committed; a failed overview read never changes its outcome.
-  const companyOverviews = ["add", "replace"].includes(command.action)
+  const companyOverviews = describePublished && ["add", "replace"].includes(command.action)
     ? await (await import("./publishedFacts")).describePublishedOpportunities({ admin, userId }, (data as Record<string, any>)?.recommendationIds, signal, alreadyRead)
       .catch((overviewError: unknown) => {
         signal?.throwIfAborted();
@@ -276,19 +291,18 @@ export async function upsertOpportunities(
   return data;
 }
 
-/** A recommendation is published when Harper commits to it. Its employer's shared
- * overview (business, founders, reported financing) is completed then, if missing or
- * stale, so the explanation can rest on what makes the company worth moving for. */
+/** A recommendation is published when Harper commits to it. Each employer's card goes with it, so
+ * the explanation can rest on what makes the company worth moving for. An employer with no shared
+ * overview at all is researched now; a stale overview answers now and is refreshed after the response. */
 export async function readPublishedCompanyOverviews(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>) {
   const ids = Array.isArray(recommendationIds) ? recommendationIds.filter((id): id is string => typeof id === "string") : [];
   if (!ids.length) return undefined;
   const rows = await matchingTable(owner.admin, "talent_opportunity_recommendation")
     .select("role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids);
-  if (rows.error) return "Employer overviews could not be read for this write.";
+  if (rows.error) return "Employer cards could not be read for this write.";
   const targets = ((rows.data ?? []) as { role_id: string | null; company_workspace_id: string | null }[])
     .map(row => row.role_id ? { kind: "role", id: row.role_id } : { kind: "company_workspace", id: row.company_workspace_id! });
-  const { readCompanyProjections, formatCompanyProjection } = await import("../resources/companyData");
-  const seen = new Set<string>();
+  const { readCompanyProjections } = await import("../resources/companyData");
   const overviews = await Promise.all(targets.map(async target => {
     try {
       const projections = await readCompanyProjections(owner, [target as any], { mode: "detail", refresh: true, signal });
@@ -298,11 +312,17 @@ export async function readPublishedCompanyOverviews(owner: Owner, recommendation
       return [];
     }
   }));
-  // Overviews are still completed for every employer; only the text this request already showed is left out.
-  const text = overviews.flat().filter(company => !seen.has(company.companyRef.id) && seen.add(company.companyRef.id)
-    && !alreadyRead?.has(company.companyRef.id))
-    .map(company => { alreadyRead?.add(company.companyRef.id); return formatCompanyProjection(company); }).join("\n\n");
-  return text || undefined;
+  // Overviews are still completed for every employer; only the cards this request already showed are left out.
+  const employers = new Map(overviews.flat().map(company => [company.companyRef.id, company.name] as const));
+  const unseen = [...employers.keys()].filter(id => !alreadyRead?.has(id));
+  const cards = unseen.length ? await renderCompanyCards(owner.admin, unseen, { userId: owner.userId, signal }) : new Map<string, string>();
+  const text = unseen.flatMap(id => {
+    const card = cards.get(id);
+    if (!card) return [];
+    alreadyRead?.add(id);
+    return [`${employers.get(id) || "Employer"} — company_workspace:${id}\n${card}`];
+  }).join("\n\n");
+  return text ? `${text}\n\n${COMPANY_CARD_NOTE}` : undefined;
 }
 
 export async function readCareerMatchingIndexSnapshot(args: Owner) {
@@ -367,8 +387,9 @@ export async function readExternalEvaluation(
   };
   try {
     // A search shows options not yet recommended; existing recommendations are read with their own tool.
+    // The search's own result (searchOutput.ts) shows the options with their employers.
     return { ...receipt, previouslyRecommendedOmitted: true,
-      ...(await readExternalEvaluationResults({ ...args, includeCompanyResearch: true, excludePreviouslyRecommended: true })) };
+      ...(await readExternalEvaluationResults({ ...args, excludePreviouslyRecommended: true })) };
   } catch (error) {
     // The stored evaluation outcome survives a failure to read this page.
     return {

@@ -460,7 +460,7 @@ test("Responses tool loop sends structured unexpected errors back to the model",
   } finally { prototype.create = original; }
 });
 
-test("Career tool loop keeps each step's cached prefix and sends changing blocks after it", async () => {
+test("Career tool loop keeps each step's cached prefix, what woke the turn where it began, and changing blocks after it", async () => {
   const [{ client }, { runTalentAssistantToolLoop }] = await Promise.all([
     import("@/lib/llm/llm"),
     import("@/lib/talentOnboarding/llm"),
@@ -486,6 +486,7 @@ test("Career tool loop keeps each step's cached prefix and sends changing blocks
       { key: "profile_context", text: "Profile", cacheable: true },
       { key: "dynamic_state", text: "Runtime state" },
       { key: "current_time", text: "현재 시각: Nov 18, 19:06" },
+      { key: "event", text: "What woke you: a schedule came due.", placement: "turn_start" as const },
       { key: "matching_work_note", text: note, placement: "after_conversation" as const },
     ],
   });
@@ -520,7 +521,16 @@ test("Career tool loop keeps each step's cached prefix and sends changing blocks
       assert.equal(last.role, "developer");
       assert.equal(last.content, index === 0 ? "Matching note v1" : "Matching note v2 after an edit");
       assert.ok(!JSON.stringify(input.slice(0, -1)).includes("Matching note"));
-      if (index === 0) continue;
+      // What woke the turn follows the message that began it on every step, never the last tool result.
+      assert.equal(input[1].role, "user");
+      assert.equal(input[2].role, "developer");
+      assert.match(JSON.stringify(input[2].content), /What woke you: a schedule came due\./);
+      assert.equal(JSON.stringify(input).match(/What woke you/g)?.length, 1);
+      if (index === 0) {
+        // The first step writes the cache through it.
+        assert.deepEqual(input[2].content.at(-1).prompt_cache_breakpoint, { mode: "explicit" });
+        continue;
+      }
       // Everything the previous step sent before its trailing note is an exact prefix here.
       const previous = requests[index - 1].input.slice(0, -1);
       assert.deepEqual(withoutMarks(input.slice(0, previous.length)), withoutMarks(previous));

@@ -1,4 +1,5 @@
 import { resolveRoleSharedMaterials } from "@/lib/career/roleMaterials/store";
+import { readCompanyResumeFiles } from "@/lib/career/roleMaterials/company";
 import { canCacheOrgPermissions, memoOrgRequest, memoOrgRead } from "./requestScope.server";
 import { invalidateOrgPermissions } from "./permissionCache.server";
 import { traceStageStep } from "@/lib/org/stageTiming.server";
@@ -744,6 +745,7 @@ export type OrgTalentDetailResponse = {
     stage: OrgStageId;
   };
   resume: {
+    documentId?: string | null;
     fileName: string | null;
     hasStorageFile: boolean;
     links: string[];
@@ -6806,8 +6808,6 @@ export async function fetchOrgTalentDetail(args: {
     extrasResult,
     progressResult,
     candidateActivityProgressResult,
-    primaryResumeResult,
-    documentsResult,
     companyRequestHistoryResult,
     connectionConfirmationEmails,
     introEmails,
@@ -6873,20 +6873,6 @@ export async function fetchOrgTalentDetail(args: {
       ])
       .order("created_at", { ascending: false })
       .limit(100),
-    (admin.from("talent_documents" as any) as any)
-      .select("id, file_name, storage_path, is_public")
-      .or("origin_type.is.null,origin_type.neq.harper_generated_resume")
-      .eq("talent_id", talentId)
-      .eq("kind", "resume")
-      .eq("is_primary", true)
-      .maybeSingle(),
-    (admin.from("talent_documents" as any) as any)
-      .select("id, file_name, content_type, created_at")
-      .eq("talent_id", talentId)
-      .or("kind.eq.document,and(kind.eq.resume,origin_type.eq.harper_generated_resume)")
-      .eq("is_deleted", false)
-      .eq("is_public", true)
-      .order("created_at", { ascending: false }),
     (admin.from("company_talent_requests" as any) as any)
       .select(
         "id, role_id, contact_kind, expects_document, request_context, delivery_subject, delivery_body, workflow_status, expires_at, created_at, talent_source_message_id, deliveries:contact_queue(scheduled_at, sent_at, cancelled_at, status, last_error, payload, type)"
@@ -6941,9 +6927,6 @@ export async function fetchOrgTalentDetail(args: {
     experiencesResult.data = snapshot.talentExperiences;
     educationsResult.data = snapshot.talentEducations;
     extrasResult.data = [{ talent_id: talentId, content: { talent_extras: snapshot.talentExtras } }];
-    documentsResult.data = sharedMaterials.documents;
-    primaryResumeResult.data = sharedMaterials.documents.find(document => document.kind === "resume" && document.is_primary) ?? null;
-    if (primaryResumeResult.data) primaryResumeResult.data = { ...primaryResumeResult.data, is_public: true };
   }
   const talent = talentResult.data as TalentUserRow | null;
   if (talentResult.error) throw talentResult.error;
@@ -6959,12 +6942,10 @@ export async function fetchOrgTalentDetail(args: {
     "educations"
   );
   const extras = optionalRows<TalentExtraRow>(extrasResult, "extras");
-  const primaryResume = primaryResumeResult.error
-    ? null
-    : (primaryResumeResult.data as Pick<
-        TalentDocumentRow,
-        "id" | "file_name" | "storage_path" | "is_public"
-      > | null);
+  const companyFiles = companyIntro ? null : await readCompanyResumeFiles({
+    admin, userId: talentId, material: sharedMaterials,
+  });
+  const primaryResume = companyFiles?.primaryResume ?? null;
   const progressRows = optionalRows<TalentProgressRow>(
     progressResult,
     "progress"
@@ -7119,10 +7100,7 @@ export async function fetchOrgTalentDetail(args: {
       }
     )
   );
-  const visiblePrimaryResume = primaryResume?.is_public ? primaryResume : null;
-  const documents = optionalRows<
-    Pick<TalentDocumentRow, "id" | "file_name" | "content_type" | "created_at">
-  >(documentsResult, "documents");
+  const documents = companyFiles?.documents.filter(document => document.id !== primaryResume?.id) ?? [];
   const meetingSchedules = optionalRows<{
     active_round_id: string | null;
     confirmed_start_at: string | null;
@@ -7383,7 +7361,7 @@ export async function fetchOrgTalentDetail(args: {
       experiences,
       extras,
       talent:
-        sharedMaterials || companyIntro || (primaryResume && !visiblePrimaryResume)
+        sharedMaterials || companyIntro || !primaryResume
           ? { ...talent, resume_text: null }
           : talent,
     }),
@@ -7402,17 +7380,9 @@ export async function fetchOrgTalentDetail(args: {
       stage: stageInfo.stage,
     },
     resume: {
-      fileName: companyIntro
-        ? null
-        : (visiblePrimaryResume?.file_name ??
-          (!primaryResume ? talent.resume_file_name : null) ??
-          null),
-      hasStorageFile: companyIntro
-        ? false
-        : Boolean(
-            visiblePrimaryResume?.storage_path ??
-            (!primaryResume ? talent.resume_storage_path : null)
-          ),
+      documentId: primaryResume?.id ?? null,
+      fileName: primaryResume?.file_name ?? companyFiles?.legacyResume?.fileName ?? null,
+      hasStorageFile: Boolean(primaryResume || companyFiles?.legacyResume),
       links: companyIntro ? [] : registeredLinks,
     },
     role: toRole(roleRow),
@@ -7431,40 +7401,39 @@ export async function fetchOrgTalentDetail(args: {
   };
 }
 
-// Recheck company membership, candidate visibility and the owner's current sharing
-// choice on every HTML/PDF request. Accepted material files remain pinned to their immutable snapshot.
-export async function readOrgSharedGeneratedResume(args: {
-  documentId: string; talentId: string; workspaceId: string; roleId?: string; user: User;
-}): Promise<TalentDocumentRow> {
+// Use the same eligible files for the profile, preview and download endpoints.
+async function readOrgResumeFiles(args: {
+  talentId: string; workspaceId: string; roleId?: string | null; user: User;
+}) {
   const admin = getSupabaseAdmin();
   const workspaceId = normalizeText(args.workspaceId);
   const talentId = normalizeText(args.talentId);
-  if (!workspaceId || !talentId || !normalizeText(args.documentId)) throw new OrgHttpError(400, "Missing required fields");
+  if (!workspaceId || !talentId) throw new OrgHttpError(400, "Missing required fields");
   await assertOrgWorkspacePermission({ admin, permission: "view", user: args.user, workspaceId });
   await assertOrgTalentVisibleInWorkspace({ admin, talentId, user: args.user, workspaceId });
   await assertNoPendingCompanyIntroCompanyAction({ admin, talentId, workspaceId });
+  let material = null;
   if (args.roleId) {
     await fetchOrgTalentDetail({ admin, user: args.user, workspaceId, talentId, roleId: args.roleId });
-    const material = await resolveRoleSharedMaterials({ admin, userId: talentId, workspaceId, roleId: args.roleId });
-    if (material) {
-      const document = material.documents.find(row => row.id === args.documentId && row.origin_type === "harper_generated_resume");
-      if (!document) throw new OrgHttpError(404, "Document not found");
-      return { ...document, description: document.description ?? null, revision: document.revision ?? 1, structured_content: document.structured_content ?? null };
-    }
+    material = await resolveRoleSharedMaterials({ admin, userId: talentId, workspaceId, roleId: args.roleId });
   } else {
-    const { data: pins, error: pinsError } = await (admin.from("talent_opportunity_recommendation") as any)
-      .select("id,company_roles!inner(company_workspace_id)").eq("talent_id",talentId)
-      .eq("company_roles.company_workspace_id",workspaceId).not("shared_material_id","is",null).limit(1);
-    if(pinsError)throw pinsError;
-    if(pins?.length)throw new OrgHttpError(400,"Choose the Role for its shared materials");
+    const { data: pins, error } = await admin.from("talent_opportunity_recommendation")
+      .select("id,company_roles!inner(company_workspace_id)").eq("talent_id", talentId)
+      .eq("company_roles.company_workspace_id", workspaceId).not("shared_material_id", "is", null).limit(1);
+    if (error) throw error;
+    if (pins?.length) throw new OrgHttpError(400, "Choose the Role for its shared materials");
   }
-  const { data, error } = await admin.from("talent_documents").select("*")
-    .eq("id", args.documentId).eq("talent_id", talentId)
-    .eq("kind", "resume").eq("origin_type", "harper_generated_resume")
-    .eq("is_public", true).eq("is_deleted", false).maybeSingle();
-  if (error) throw error;
-  if (!data) throw new OrgHttpError(404, "Document not found");
-  return data as TalentDocumentRow;
+  return { admin, material, files: await readCompanyResumeFiles({ admin, userId: talentId, material }) };
+}
+
+export async function readOrgSharedGeneratedResume(args: {
+  documentId: string; talentId: string; workspaceId: string; roleId?: string; user: User;
+}): Promise<TalentDocumentRow> {
+  if (!normalizeText(args.documentId)) throw new OrgHttpError(400, "Missing required fields");
+  const { files } = await readOrgResumeFiles(args);
+  const document = files.documents.find(row => row.id === args.documentId && row.origin_type === "harper_generated_resume");
+  if (!document) throw new OrgHttpError(404, "Document not found");
+  return { ...document, description: document.description ?? null, revision: document.revision ?? 1, structured_content: document.structured_content ?? null };
 }
 
 export async function openOrgResume(args: {
@@ -7476,172 +7445,49 @@ export async function openOrgResume(args: {
   user: User;
   workspaceId: string;
 }): Promise<OrgResumeAccessResponse> {
-  const admin = getSupabaseAdmin();
-  const workspaceId = normalizeText(args.workspaceId);
-  const talentId = normalizeText(args.talentId);
-  if (!workspaceId || !talentId) {
-    throw new OrgHttpError(400, "Missing required fields");
-  }
-  await assertOrgWorkspacePermission({
-    admin,
-    permission: "view",
-    user: args.user,
-    workspaceId,
-  });
-  await assertOrgTalentVisibleInWorkspace({
-    admin,
-    talentId,
-    user: args.user,
-    workspaceId,
-  });
-  await assertNoPendingCompanyIntroCompanyAction({
-    admin,
-    talentId,
-    workspaceId,
-  });
-
-  if (args.roleId) {
-    await fetchOrgTalentDetail({ admin, user: args.user, workspaceId, talentId, roleId: args.roleId });
-    const material = await resolveRoleSharedMaterials({ admin, userId: talentId, roleId: args.roleId, workspaceId });
-    if (material) {
-      if (args.kind === "link") {
-        const links = material.profile_snapshot?.talentUser?.resume_links;
-        if (!Array.isArray(links) || !links.includes(args.link)) throw new OrgHttpError(404, "Link not found");
-        return { ok: true, url: String(args.link) };
-      }
-      const document = args.documentId ? material.documents.find(row => row.id === args.documentId)
-        : material.documents.find(row => row.kind === "resume" && row.is_primary) ?? material.documents.find(row => row.kind === "resume");
-      if (!document) throw new OrgHttpError(404, "Document not found");
-      return { ok: true, url: `/api/org/material-document?${new URLSearchParams({ workspaceId, talentId, roleId: args.roleId, materialId: material.id, documentId: document.id })}` };
-    }
-  } else {
-    const { data: pinned, error: pinnedError } = await (admin.from("talent_opportunity_recommendation") as any)
-      .select("id,company_roles!inner(company_workspace_id)").eq("talent_id",talentId)
-      .eq("company_roles.company_workspace_id",workspaceId).not("shared_material_id","is",null).limit(1);
-    if (pinnedError) throw pinnedError;
-    if (pinned?.length) throw new OrgHttpError(400, "Choose the Role for its shared materials");
-  }
-
-  const { data, error } = await (admin.from("talent_users" as any) as any)
-    .select("user_id, resume_storage_path, resume_links, resume_file_name")
-    .eq("user_id", talentId)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (error) throw error;
-  const talent = data as TalentUserRow | null;
-  if (!talent) throw new OrgHttpError(404, "Talent not found");
-
-  const { data: primaryResumeData, error: primaryResumeError } = await (
-    admin.from("talent_documents" as any) as any
-  )
-    .select("id, file_name, storage_path, is_public")
-    .or("origin_type.is.null,origin_type.neq.harper_generated_resume")
-    .eq("talent_id", talentId)
-    .eq("kind", "resume")
-    .eq("is_primary", true)
-    .maybeSingle();
-  const primaryResume = primaryResumeError
-    ? null
-    : (primaryResumeData as Pick<
-        TalentDocumentRow,
-        "id" | "file_name" | "storage_path" | "is_public"
-      > | null);
-  const resumeStoragePath = primaryResume
-    ? primaryResume.is_public
-      ? primaryResume.storage_path
-      : null
-    : talent.resume_storage_path;
-
-  const links = Array.isArray(talent.resume_links) ? talent.resume_links : [];
+  const { admin, material, files } = await readOrgResumeFiles(args);
+  const { workspaceId, talentId, roleId } = args;
+  const kind = args.kind ?? "storage";
+  const document = args.documentId
+    ? files.documents.find(row => row.id === args.documentId)
+    : files.primaryResume;
   let url = "";
-  let kind: "storage" | "link" | "document" =
-    args.kind === "link"
-      ? "link"
-      : args.kind === "document"
-        ? "document"
-        : "storage";
-  let openedFileName =
-    primaryResume?.file_name ?? talent.resume_file_name ?? null;
-
-  const recordResumeAccess = async () => {
-    try {
-      const { error: logError } = await (admin.from("logs" as any) as any).insert({
-        is_mobile: null,
-        meta_data: {
-          kind,
-          documentId: kind === "document" ? normalizeText(args.documentId) : null,
-          resumeFileName: openedFileName,
-          talentId,
-          workspaceId,
-        } satisfies Record<string, unknown>,
-        type: "org_resume_opened",
-        user_id: args.user.id,
-      });
-      if (logError) {
-        console.error("[org/resume-access] Failed to record resume access", logError);
-      }
-    } catch (logError) {
-      console.error("[org/resume-access] Failed to record resume access", logError);
-    }
-  };
-
-  if (kind === "document") {
-    const documentId = normalizeText(args.documentId);
-    if (!documentId) throw new OrgHttpError(400, "documentId is required");
-    const { data: documentData, error: documentError } = await (
-      admin.from("talent_documents" as any) as any
-    )
-      .select("id, file_name, storage_path, origin_type")
-      .eq("id", documentId)
-      .eq("talent_id", talentId)
-      .or("kind.eq.document,and(kind.eq.resume,origin_type.eq.harper_generated_resume)")
-      .eq("is_deleted", false)
-      .eq("is_public", true)
-      .maybeSingle();
-    if (documentError) throw documentError;
-    const document = documentData as Pick<
-      TalentDocumentRow,
-      "id" | "file_name" | "storage_path" | "origin_type"
-    > | null;
-    if (!document) throw new OrgHttpError(404, "Document not found");
-    if (document.origin_type === "harper_generated_resume") {
-      openedFileName = document.file_name;
-      await recordResumeAccess();
-      return { ok: true, url: `/org/resume?${new URLSearchParams({ documentId, talentId, workspaceId })}` };
-    }
-    if (!document.storage_path) {
-      throw new OrgHttpError(404, "Document file not found");
-    }
-    const { data: signed, error: signedError } = await admin.storage
-      .from(TALENT_RESUME_BUCKET)
-      .createSignedUrl(document.storage_path, 10 * 60);
-    if (signedError) throw signedError;
-    url = signed?.signedUrl ?? "";
-    openedFileName = document.file_name;
-  } else if (kind === "link") {
+  if (kind === "link") {
+    const { data: talent, error } = await admin.from("talent_users")
+      .select("resume_links").eq("user_id", talentId).is("deleted_at", null).maybeSingle();
+    if (error) throw error;
+    const links = material?.profile_snapshot?.talentUser?.resume_links ?? talent?.resume_links;
     const requested = normalizeText(args.link);
-    url = requested && links.includes(requested) ? requested : (links[0] ?? "");
-  } else if (resumeStoragePath) {
-    const { data: signed, error: signedError } = await admin.storage
-      .from(TALENT_RESUME_BUCKET)
-      .createSignedUrl(resumeStoragePath, 10 * 60);
-    if (signedError) throw signedError;
-    url = signed?.signedUrl ?? "";
-  }
-
-  if (kind === "storage" && primaryResume && !primaryResume.is_public) {
-    throw new OrgHttpError(404, "Resume not found");
-  }
-
-  if (kind !== "document" && !url && links.length > 0) {
-    kind = "link";
-    url = links[0] ?? "";
+    if (!requested || !Array.isArray(links) || !links.includes(requested)) throw new OrgHttpError(404, "Link not found");
+    url = requested;
+  } else {
+    if (args.documentId && !document) throw new OrgHttpError(404, "Document not found");
+    if (kind === "document" && !args.documentId) throw new OrgHttpError(400, "documentId is required");
+    if (document && files.materialId && files.materialDocumentIds.includes(document.id) && roleId) {
+      url = `/api/org/material-document?${new URLSearchParams({ workspaceId, talentId, roleId, materialId: files.materialId, documentId: document.id })}`;
+    } else if (document?.origin_type === "harper_generated_resume") {
+      url = `/org/resume?${new URLSearchParams({ workspaceId, talentId, documentId: document.id, ...(roleId ? { roleId } : {}) })}`;
+    } else {
+      const path = document?.storage_path ?? files.legacyResume?.storagePath;
+      if (!path) throw new OrgHttpError(404, "Resume not found");
+      const { data: signed, error } = await admin.storage.from(TALENT_RESUME_BUCKET).createSignedUrl(path, 10 * 60);
+      if (error) throw error;
+      url = signed?.signedUrl ?? "";
+    }
   }
   if (!url) throw new OrgHttpError(404, "Resume not found");
-
-  await recordResumeAccess();
-
+  try {
+    const { error } = await admin.from("logs").insert({
+      is_mobile: null,
+      meta_data: { kind, documentId: document?.id ?? null,
+        resumeFileName: document?.file_name ?? files.legacyResume?.fileName ?? null,
+        talentId, workspaceId },
+      type: "org_resume_opened", user_id: args.user.id,
+    });
+    if (error) console.error("[org/resume-access] Failed to record resume access", error);
+  } catch (error) {
+    console.error("[org/resume-access] Failed to record resume access", error);
+  }
   return { ok: true, url };
 }
 

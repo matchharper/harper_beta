@@ -9,7 +9,7 @@ import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite"
 import { runCareerChatTurn } from "@/lib/career/chatTurn";
 import { dispatchCareerCheckpoint } from "@/lib/career/agentContinuation";
 import { emailAssistantModel } from "./model";
-import { isOpsEmailTest, opsEmailTestInput } from "./opsTest";
+import { isOpsEmailTest, keepOwnConversationNewest, opsEmailTestInput } from "./opsTest";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { loadEmailReferenceContext, threadSubject } from "./context";
 import {
@@ -36,6 +36,8 @@ import {
   type EmailDelivery,
 } from "./transport";
 import { adaptEmailPromptBlocks } from "./prompt";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { buildEmailReplyEvent } from "@/lib/career/events/builders";
 import { storeEmailImageInputs } from "./images";
 import {
   EMAIL_SHARED_TOOL_NAMES,
@@ -327,6 +329,28 @@ export async function processEmailReply(
       ]
         .filter(Boolean)
         .join("\n\n");
+      // Harper runtime: the email is an event of facts; the email channel rules come with the
+      // Harper input, so the legacy email blocks are not added on top.
+      const signupFacts = isHarperRuntime() && !opsTest && !continuingCareer ? await signupFollowupContext(ctx) : "";
+      const harperEvent = isHarperRuntime() ? buildEmailReplyEvent({
+        subject: subject ?? "",
+        attachments: ctx.attachments.map(file => ({ filename: file.filename, contentType: file.contentType, size: file.size ?? null })),
+        thread: ctx.thread,
+        earlierEmails: (history ?? []).map((row: EmailRow) => ({
+          sentAt: String(row.occurred_at ?? ""),
+          subject: String(row.subject ?? ""),
+          body: String(row.body_text ?? "").slice(0, 6000),
+        })),
+        signupReply: Boolean(signupFacts),
+        companyRequestId: identity.companyRequestId ?? null,
+        referenceFacts: [
+          references.text,
+          ...(onboarding ? [] : [await emailCoachingContext(ctx)]),
+          signupFacts,
+        ].filter(Boolean),
+        opsTest: Boolean(opsTest),
+        messageId: sourceMessage.id,
+      }) : undefined;
       ctx.images = await storeEmailImageInputs({
         admin,
         talentId: ctx.talentId,
@@ -344,7 +368,9 @@ export async function processEmailReply(
         skipConversationWrites: true,
         assistantMessageType: "mail",
         usageLabel: "email-reply:career",
+        ...(harperEvent ? { harper: { event: harperEvent, emailMode: "reply" as const } } : {}),
         assistantModel: model.primaryModel,
+        assistantAnthropicEffort: model.anthropicEffort,
         assistantChatCompletionReasoningEffort:
           model.chatCompletionReasoningEffort,
         assistantOpenAIResponsesReasoningEffort:
@@ -360,7 +386,7 @@ export async function processEmailReply(
           sourceMessage,
           sourceImages: ctx.images,
           adaptPromptBlocks: (blocks) =>
-            adaptEmailPromptBlocks(blocks, ctx, extra),
+            harperEvent ? blocks : adaptEmailPromptBlocks(blocks, ctx, extra),
           adaptTools: (selection) => emailToolSelection(selection, onboarding),
           executeTool: (args) => executeEmailTool(ctx, args),
           persistAssistant: async ({ content, notices, agentTurn }) => {
@@ -436,10 +462,8 @@ export async function processEmailReply(
     });
   }
   if (isOpsEmailTest(job) || process.env.EMAIL_REPLY_DRY_RUN === "true") {
-    if (isOpsEmailTest(job))
-      await updateRow(admin, "talent_conversations", conversationId, {
-        updated_at: nowIso(),
-      });
+    if (isOpsEmailTest(job) && job.talent_id)
+      await keepOwnConversationNewest(admin, String(job.talent_id));
     await updateEmailJob(admin, "reply", job.id, owner, {
       status: "skipped",
       skip_reason: isOpsEmailTest(job) ? "ops_email_test" : "dry_run",

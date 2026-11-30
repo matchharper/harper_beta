@@ -57,6 +57,13 @@ export const criteriaSchema = z
         });
   });
 export type ResourceCriterion = z.infer<typeof criterionSchema>;
+/** Resource evaluation asks Decisions (OpenAI shape) or jev; the terra evaluator serves Harper's own searches only. */
+export function resourceFitProvider(): "openai" | "jev" {
+  const provider = fitProvider();
+  if (provider === "terra") throw new Error("Resource evaluation does not support the terra evaluator.");
+  return provider;
+}
+
 export function buildResourceDecisionRequest(input: {
   provider: "openai" | "jev";
   criteria: ResourceCriterion[];
@@ -133,7 +140,7 @@ export async function evaluateResource(input: {
     throw new Error(
       "Evaluation input is unavailable or an old version cannot be read."
     );
-  const provider = fitProvider(),
+  const provider = resourceFitProvider(),
     request = buildResourceDecisionRequest({ ...input, provider });
   const response = await callDecisionRequest(provider, request, input.signal);
   const answerEntries: Array<[string, Record<string, unknown>]> =

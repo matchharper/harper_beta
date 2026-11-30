@@ -94,3 +94,34 @@ for (const hasToolNames of [false, true]) {
     }
   });
 }
+
+test("on Anthropic what woke the turn stays where the turn began; the reply check follows the last tool result", async () => {
+  const { withConversationBlocks } = await import("./llm");
+  const blocks = [
+    { text: "What woke you: a schedule came due.", placement: "turn_start" as const },
+    { text: "## Candidates", placement: "turn_start" as const },
+    { text: "## Before this reply goes out", placement: "after_conversation" as const },
+  ];
+  const afterTools = withConversationBlocks([
+    { role: "assistant", content: "지난 답" },
+    { role: "user", content: "더 추천해 줘" },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }, { type: "text", text: "follow-up note" }] },
+  ], blocks);
+  assert.deepEqual(afterTools[1], { role: "user", content: [
+    { type: "text", text: "더 추천해 줘" },
+    { type: "text", text: "What woke you: a schedule came due.\n\n## Candidates" },
+  ] });
+  assert.deepEqual(afterTools.at(-1), { role: "user", content: [
+    { type: "tool_result", tool_use_id: "t1", content: "ok" },
+    { type: "text", text: "follow-up note" },
+    { type: "text", text: "## Before this reply goes out" },
+  ] });
+  // On the turn's first completion both land on its only message, in the same order as before.
+  assert.deepEqual(withConversationBlocks([{ role: "user", content: "안녕" }], blocks).at(-1)?.content, [
+    { type: "text", text: "안녕" },
+    { type: "text", text: "What woke you: a schedule came due.\n\n## Candidates" },
+    { type: "text", text: "## Before this reply goes out" },
+  ]);
+  assert.equal(withConversationBlocks([{ role: "user", content: "안녕" }], []).at(-1)?.content, "안녕");
+});

@@ -4,6 +4,8 @@ type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
 
 export type NoteKind = "think" | "work";
+/** The kinds that are notes. The workspace keeps HARPER.md, PREFERENCES.md and TO_BRING_UP.md as kinds harper, preferences and bring_up. */
+export const NOTE_KINDS: NoteKind[] = ["think", "work"];
 export type NoteSummary = {
   id: string;
   kind: NoteKind;
@@ -60,7 +62,8 @@ export async function listNotes(admin: TalentAdminClient, args: {
   let query = db(admin, "talent_notes").select(SUMMARY_COLUMNS, { count: "exact" }).eq("talent_id", args.userId);
   if (args.matchingId) query = query.eq("matching_id", args.matchingId);
   if (args.companyWorkspaceId) query = query.eq("company_workspace_id", args.companyWorkspaceId);
-  if (args.kind) query = query.eq("kind", args.kind);
+  // HARPER.md, PREFERENCES.md and TO_BRING_UP.md live in the same table (kinds harper, preferences, bring_up); they are not notes.
+  query = args.kind ? query.eq("kind", args.kind) : query.in("kind", NOTE_KINDS);
   const words = args.query?.trim();
   if (words) {
     const pattern = `%${words.replace(/[%_,()]/g, " ")}%`;
@@ -81,7 +84,7 @@ export async function listNotes(admin: TalentAdminClient, args: {
 
 export async function readNote(admin: TalentAdminClient, args: { userId: string; noteId: string }): Promise<Note> {
   const { data, error } = await db(admin, "talent_notes").select(`${SUMMARY_COLUMNS},content`)
-    .eq("talent_id", args.userId).eq("id", args.noteId).maybeSingle();
+    .eq("talent_id", args.userId).eq("id", args.noteId).in("kind", NOTE_KINDS).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error(`Note ${args.noteId} is unavailable.`);
   const names = await labels(admin, [data]);

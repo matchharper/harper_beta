@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { executeWriteEmail } from "./tool";
+import { executeWriteEmail, replyRecipients } from "./tool";
 import { getComposioGmailWriteAccess } from "@/lib/integrations/composio";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -69,6 +69,13 @@ function database(connected = true) {
   };
   return { admin: admin as unknown as TalentAdminClient, operations };
 }
+test("a reply without recipients goes where Gmail's Reply would", () => {
+  assert.deepEqual(replyRecipients({ from: "한지원 <jiwon.han@ieumlab.example>", to: "Gaeun <gaeun@example.com>" }), ["jiwon.han@ieumlab.example"]);
+  assert.deepEqual(replyRecipients({ from: "Jobs <noreply@acme.example>", replyTo: "hr@acme.example" }), ["hr@acme.example"]);
+  // The person's own message: Reply goes to the people it was sent to.
+  assert.deepEqual(replyRecipients({ from: "gaeun@example.com", to: "a@x.example, B <b@y.example>", labelIds: ["SENT"] }), ["a@x.example", "b@y.example"]);
+});
+
 test("Gmail permissions distinguish drafting, reading and direct sending", () => {
   const send = {
     grantedScopes: ["https://www.googleapis.com/auth/gmail.send"],

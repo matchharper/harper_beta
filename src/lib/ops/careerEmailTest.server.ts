@@ -9,6 +9,7 @@ import {
 import { readRow, updateRow } from "@/lib/email/runtime/store";
 import {
   isOpsEmailTest,
+  keepOwnConversationNewest,
   OPS_EMAIL_TEST_KIND,
 } from "@/lib/email/runtime/opsTest";
 import { processEmailRuntimeMessage } from "@/lib/email/runtime/consumer";
@@ -167,6 +168,8 @@ export async function createOpsEmailTest(
       { onConflict: "id", ignoreDuplicates: true }
     );
   if (jobError) throw jobError;
+  // The job now names its conversation as a test's, so the person's own one can be found and kept newest.
+  if (!command.previousJobId) await keepOwnConversationNewest(admin, command.userId);
   const saved = ownedTest(
     await readRow(admin, "email_reply_jobs", command.requestId),
     command.userId

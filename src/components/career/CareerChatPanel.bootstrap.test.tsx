@@ -145,7 +145,7 @@ test("jobs draft survives URL cleanup and session bootstrap without remounting t
     assert.equal(submissions, 0, "focusing the home composer does not navigate");
     assert.equal(composer().value, `${draft} 근무 방식도 궁금해요.`);
     panel = { ...panel, chatPending: true, assistantTyping: true, canStopChat: true,
-      onboardingWrapupPending: true, opportunityFeedbackFollowUpPending: true,
+      onboardingWrapupPending: true,
       onCancelChat: () => {}, onSendChatMessage: async ({onSuccess}) => { onSuccess?.(); } };
     await render();
     assert.equal(composer().disabled, false, "the composer remains editable while Harper thinks or streams");

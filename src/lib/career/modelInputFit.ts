@@ -45,6 +45,11 @@ function countTokens(text: string, stopAt = Infinity) {
   return total;
 }
 
+/** The o200k token count of `text`, as the workspace read contract measures it. */
+export function countCareerTokens(text: string) {
+  return countTokens(text);
+}
+
 /**
  * Every o200k token covers at least one UTF-8 byte, so the byte count is an
  * upper bound. Only text that could exceed `limit` is tokenized.

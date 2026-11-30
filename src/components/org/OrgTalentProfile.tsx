@@ -294,7 +294,7 @@ export function OrgTalentProfileContent({
       key: "stored-resume",
       kind: "resume",
       label: c("이력서", "Resume"),
-      onClick: () => onResumeClick("storage"),
+      onClick: () => onResumeClick("storage", null, detail.resume.documentId),
       title:
         detail.resume.fileName ?? c("저장된 이력서 파일", "Saved resume file"),
     });

@@ -10,5 +10,7 @@ Object.assign(process.env, {
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "unit-test",
   SUPABASE_SERVICE_ROLE_KEY: "unit-test",
+  // Provider fixtures are written in OpenAI's Decisions shape; src/lib/llm/decisions.test.ts covers the default.
+  DECISIONS_MODEL: "gpt-6-luna",
 });
 globalThis.fetch = async () => { throw new Error("Unit tests must mock network calls"); };

@@ -5,6 +5,8 @@ import { runWebSearch } from "@/lib/tools/webSearch";
 import { normalizeOpenUrl } from "@/lib/tools/documentCache";
 import { officialCompanySchema } from "../companies/publicTarget";
 import { HIRING_SIGNAL_LABEL } from "../companies/signals";
+import { SUMMARY_FUNDING_INSTRUCTION, saveSummaryFunding, splitSummaryFunding } from "../companies/summaryFunding";
+import { COMPANY_CARD_NOTE, formatCompanyCard, type CompanyCard } from "../companies/card";
 import { resourceDb, databaseError, fingerprint, resourceRefSchema, type ResourceContext, type ResourceRef } from "./types";
 
 export type OfficialCompany = z.infer<typeof officialCompanySchema>;
@@ -38,11 +40,19 @@ export interface CompanyProjection {
   items: CompanyDatum[];
   nextLabelOffset: number | null;
   state: "current" | "missing" | "stale";
+  /** A detailed read: the whole overview with its sources, not only its first paragraph. */
+  detail?: boolean;
+  /** Why a refresh this read attempted saved no overview. */
   refreshNote?: string;
+  /** A newer overview is being prepared after this response; the saved one answers now. */
+  refreshing?: boolean;
 }
 export type CompanyReadOptions = {
   mode: "detail" | "list";
   labels?: string[];
+  /** The caller's own read of these companies' saved research, reused for the overview instead of a second read.
+   * Resolving to nothing, or without one of the companies, reads here as usual. */
+  saved?: Promise<Awaited<ReturnType<typeof readCompanyBundles>> | undefined>;
   labelOffset?: number;
   refresh?: boolean;
   signal?: AbortSignal;
@@ -200,11 +210,11 @@ async function refreshCompanySummary(context: ResourceContext, company: Resoluti
     }
     const response = await search({
       admin: context.admin, query: companySummaryQuery(name, website),
-      structuredText: summaryInstruction, logging: { attribution: { source: "career/company-summary" } },
+      structuredText: summaryInstruction + SUMMARY_FUNDING_INSTRUCTION, logging: { attribution: { source: "career/company-summary" } },
     });
     signal?.throwIfAborted();
-    const raw = response.structuredContent ?? response.structuredText;
-    const content = raw && linkCitationMarkers(raw, response.structuredSourceUrls ?? []);
+    const { summary: briefing, funding } = splitSummaryFunding(response.structuredContent ?? response.structuredText ?? "");
+    const content = briefing && linkCitationMarkers(briefing, response.structuredSourceUrls ?? []);
     const refsByUrl = new Map(response.results.filter(hit => hit.resourceRef).map(hit => [normalizeOpenUrl(hit.url), hit.resourceRef!]));
     // A citation outside the captured results stays as a link in the text but
     // cannot be a stored source version; the captured ones support the entry.
@@ -214,7 +224,10 @@ async function refreshCompanySummary(context: ResourceContext, company: Resoluti
     })).values()];
     if (!content || !refs.length)
       return "The search did not supply a summary grounded in captured public sources.";
-    await finish(content, refs);
+    const saved = await finish(content, refs) as { dataRef?: { id?: string } } | null;
+    // Funding is optional enrichment of the saved summary; the summary stands without it.
+    if (saved?.dataRef?.id) await saveSummaryFunding(context.admin, saved.dataRef.id, funding)
+      .catch(error => console.warn("[career/company-summary] funding not saved", error instanceof Error ? error.message : String(error)));
     return undefined;
   } catch (error) {
     signal?.throwIfAborted();
@@ -265,8 +278,14 @@ export async function readCompanyDetails(context: ResourceContext, targets: Comp
   const readBundles = async () => new Map((await readCompanyBundles(context.admin, homes(),
     options.labels?.length ? options.labels : null, options.labelOffset ?? 0))
       .map(bundle => [bundle.companyRef.id, bundle]));
-  let bundles = await readBundles();
-  let refreshNote: string | undefined, refreshed = false;
+  // The caller's read carries its own saved topics; this reading asked for none, so it drops them.
+  const savedBundles = async () => {
+    const saved = !options.labels?.length && !options.labelOffset ? await options.saved : undefined;
+    const byHome = new Map((saved ?? []).map(bundle => [bundle.companyRef.id, { ...bundle, items: [], total: 0 }]));
+    return saved && homes().every(id => byHome.has(id)) ? byHome : undefined;
+  };
+  let bundles = await savedBundles() ?? await readBundles();
+  let refreshNote: string | undefined, refreshed = false, refreshing = false;
   if (options.mode === "detail" && options.refresh && resolved.length === 1) {
     const entry = resolved[0], bundle = entry.companyRef ? bundles.get(entry.companyRef.id) : undefined;
     const state = summaryState(bundle?.summary ?? null);
@@ -275,11 +294,12 @@ export async function readCompanyDetails(context: ResourceContext, targets: Comp
     const identified = entry.status === "found" || entry.status === "missing" && Boolean(entry.identity &&
       (entry.identity.officialWebsite || entry.identity.linkedinUrl || entry.identity.linkedinCompanyId));
     if (identified && state !== "current") {
+      // Only a company with no overview at all is researched before the response.
       if (state === "stale") {
         // The saved overview answers now; a newer one is ready for the next read.
         const refresh = () => refreshCompanySummary(context, entry, bundle?.summary ?? null, { ...options, signal: undefined });
         (options.defer ?? deferAfterResponse)(refresh);
-        refreshNote = "A newer overview is being prepared in the background; this one is from its last check.";
+        refreshing = true;
       } else {
         refreshNote = await refreshCompanySummary(context, entry, null, options);
         refreshed = true;
@@ -297,7 +317,8 @@ export async function readCompanyDetails(context: ResourceContext, targets: Comp
       ? { ...bundle.summary, content: bundle.summary.content.trim().split(/\n\s*\n/, 1)[0] } : bundle.summary ?? null;
     const end = (options.labelOffset ?? 0) + items.length;
     output.set(targetKey(entry.targetRef), {
-      companyRef, name: bundle.name || entry.name || "", labels, summary, items, state: summaryState(summary), refreshNote,
+      companyRef, name: bundle.name || entry.name || "", labels, summary, items, state: summaryState(summary),
+      detail: options.mode === "detail", refreshNote, refreshing,
       nextLabelOffset: end < bundle.total ? end : null,
     });
   }
@@ -334,7 +355,11 @@ export function formatCompanyOverview(company: CompanyProjection) {
   ].filter(Boolean).join("\n");
 }
 
-export function formatCompanyProjection(company: CompanyProjection, includeBody = true) {
+/**
+ * One employer: with its card (companies/card.ts), the card stands for the overview's first
+ * paragraph, and a detailed read adds the whole overview with its sources and the saved topics.
+ */
+export function formatCompanyProjection(company: CompanyProjection, includeBody = true, card?: CompanyCard) {
   if (!includeBody) return "Public employer: " + refText(company.companyRef);
   const datum = (value: CompanyDatum) => [
     value.label + " — " + refText(value.dataRef) + (value.checkedAt ? " (checked " + checkedText(value.checkedAt) + ")" : ""),
@@ -343,23 +368,28 @@ export function formatCompanyProjection(company: CompanyProjection, includeBody 
       return "Evidence: " + refText(ref) + (source ? " — " + [source.title, source.url].filter(Boolean).join(" · ") : "");
     }),
   ].filter(Boolean).join("\n");
+  const overview = company.summary ? datum(company.summary) : "No saved company summary.";
+  const labels = "Saved company labels: " + (company.labels.map(labelText).join(", ") || "none");
   return [
     "Public employer: " + company.name + " — " + refText(company.companyRef),
-    company.summary ? datum(company.summary) : "No saved company summary.",
-    company.state === "stale" ? "Summary last checked outside the cache window." : "", company.refreshNote,
-    "Saved company labels: " + (company.labels.map(labelText).join(", ") || "none"),
-    company.labels.some(label => label.label !== "summary") ? "Read saved label bodies with read_companies, using topics from the list above." : "",
+    ...(card ? [formatCompanyCard(card, { savedOverview: !company.detail }), company.detail ? overview : "", company.refreshNote,
+      company.detail ? labels : ""] : [overview, company.refreshNote, labels]),
     ...company.items.filter(item => item.dataRef.id !== company.summary?.dataRef.id).map(datum),
     company.nextLabelOffset !== null ? "More company data: use labelOffset " + company.nextLabelOffset + "." : "",
   ].filter(Boolean).join("\n");
 }
 
-/** Keep each Role/opportunity's exact company link and describe each distinct employer once. */
-export function formatCompanyTargets(projections: ReadonlyMap<string, CompanyProjection>) {
+/** Keep each Role/opportunity's exact company link and describe each distinct employer once, with its
+ * card when one is given (keyed by the employer's workspace). */
+export function formatCompanyTargets(projections: ReadonlyMap<string, CompanyProjection>, cards?: ReadonlyMap<string, CompanyCard>) {
   const seen = new Set<string>();
-  return [...projections].map(([key, company]) => {
+  let carded = false;
+  const text = [...projections].map(([key, company]) => {
     const include = !seen.has(company.companyRef.id);
     seen.add(company.companyRef.id);
-    return key + "\n" + formatCompanyProjection(company, include);
+    const card = include ? cards?.get(company.companyRef.id) : undefined;
+    carded ||= Boolean(card?.facts);
+    return key + "\n" + formatCompanyProjection(company, include, card);
   }).join("\n\n");
+  return carded ? text + "\n\n" + COMPANY_CARD_NOTE : text;
 }

@@ -1,12 +1,55 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildCareerConversationPromptPlan } from "./conversationPlan";
 import { renderCareerBackgroundInvocation } from "../background/prompt";
 import type { CareerBackgroundRun } from "../background/types";
 import { buildCareerUiVocabulary } from "./textChatDisplay";
-import { buildCareerMainPrompt } from "./mainPrompts";
+import { buildCareerMainPrompt, buildHarperPrompt, careerMainPromptForVersion, harperPromptForVersion } from "./mainPrompts";
+import type { CareerPromptExperiment } from "./promptExperiment";
 import { AGENT_COLLABORATION_GUIDE } from "@/lib/agentContacts/guidance";
 import { CAREER_OPTIONAL_FOLLOWUP_PROMPTS } from "./conversationSections";
+
+const promptFile = (name: string) => readFileSync(`src/lib/career/prompts/${name}`, "utf8");
+
+test("the Harper prompt is harper.md with only the output language filled in", () => {
+  const source = promptFile("harper.md");
+  for (const language of ["Korean", "English"]) {
+    const prompt = buildHarperPrompt({ outputLanguage: language });
+    assert.equal(prompt, source.replace("{output_language}", language).trim());
+    assert.doesNotMatch(prompt, /\{[a-z_]+\}/);
+  }
+  assert.equal(harperPromptForVersion(), source);
+});
+
+test("friendly Harper swaps only the first paragraph under How you talk", () => {
+  const professional = buildHarperPrompt({ outputLanguage: "Korean" });
+  const friendly = buildHarperPrompt({ outputLanguage: "Korean", conversationVersion: "friendly" });
+  const voice = promptFile("experiments/friendly-voice.md").trim();
+  const opening = professional.match(/\n## How you talk\n\n([^\n]+)\n\n/)![1];
+  assert.ok(opening.startsWith("Write like a person in a chat thread"));
+  assert.equal(friendly, professional.replace(opening, voice));
+  assert.ok(friendly.includes(`## How you talk\n\n${voice}\n\n- **Depth**`));
+  assert.equal(friendly.split("\n").length, professional.split("\n").length);
+});
+
+test("an experiment changes the Harper prompt only through a harper section", () => {
+  const experiment = (sections: Record<string, string>): CareerPromptExperiment => ({ variant: "v1", sha256: "x", sections });
+  const original = buildHarperPrompt({ outputLanguage: "Korean" });
+  assert.equal(buildHarperPrompt({ outputLanguage: "Korean", promptExperiment: experiment({ career_main: "Old main." }) }), original);
+  assert.equal(buildHarperPrompt({ outputLanguage: "Korean", promptExperiment: experiment({ harper: "Talk in {output_language}." }) }),
+    "Talk in Korean.");
+  assert.equal(buildHarperPrompt({ outputLanguage: "Korean", promptExperiment: experiment({ harper: "" }) }), "");
+  assert.equal(buildCareerMainPrompt({ outputLanguage: "Korean", positionsTabLabel: "새 기회", promptExperiment: experiment({ harper: "x" }) }), "");
+});
+
+test("the legacy friendly main.md keeps its own voice paragraph", () => {
+  const legacyVoice = promptFile("experiments/friendly-voice-legacy.md").trim();
+  const professional = careerMainPromptForVersion();
+  const friendly = careerMainPromptForVersion("friendly");
+  const paragraph = professional.split("\n\n").find(text => text.startsWith("Make a relaxed, friendly personal chat"))!;
+  assert.equal(friendly, professional.replace(paragraph, legacyVoice));
+});
 
 const base = {
   channel: "chat" as const,

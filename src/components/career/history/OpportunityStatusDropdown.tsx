@@ -95,8 +95,7 @@ export default function OpportunityStatusDropdown({
                   chat.chatPending ||
                   chat.assistantTyping ||
                   chat.sessionPending ||
-                  chat.profilePending ||
-                  chat.opportunityFeedbackFollowUpPending
+                  chat.profilePending
                 ))
             }
             onSelect={() => onChange(option.id)}

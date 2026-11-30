@@ -20,9 +20,9 @@ export const CAREER_CAPABILITIES = [
   {id:"calendar",turns:2,summary:"Read separately authorized Google Calendar availability and exact event versions, or create/update/cancel an event within the user's actual scope. Calendar connection is managed in Career settings independently of Gmail. Invitations and counterpart agreement are different facts.",tools:[["read_calendar","read calendars, event windows, exact event etags and busy intervals"],["write_calendar","create, update or cancel an authorized event with a durable effect receipt"]]},
   {
     id: "resources", turns: 3,
-    summary: "Read Harper's existing research on several companies at once by option number, name, official site or LinkedIn page: overview, team and hiring facts, research topics and sources, or a fresh check of recent hiring posts and news. For questions about a company, inspect the saved material before seeking external evidence for the same facts. Save reusable public facts.",
+    summary: "Read Harper's existing research on several companies at once by option number, name, official site or LinkedIn page: overview, team and hiring facts, research topics and sources, or a check that brings the overview and hiring signals up to date. For questions about a company, inspect the saved material before seeking external evidence for the same facts. Save reusable public facts.",
     tools: [
-      ["read_companies", "read several companies' overviews, facts and saved research, or check their recent hiring posts and news"],
+      ["read_companies", "read several companies' overviews, facts and saved research, or bring their overview and hiring signals up to date"],
       ["upsert_company", "save or correct labeled company research and directory facts from independent public sources"],
       ["upsert_opportunities", "present or update a grounded general opportunity, with or without a Role"],
     ],
@@ -133,7 +133,7 @@ export const CAREER_CAPABILITIES = [
     id: "schedules",
     turns: 2,
     summary:
-      "Read and record actual appointments, and reserve concrete future Career work. Nonurgent events and today's appointments are reviewed together; flexible same-day reservations can join that review. Preserve exact times explicitly requested by the user. The historical check-in schedule is only external discovery, disabled by stopped or external recommendations off. No generic recurring idle checks. Read current reservations before creating another.",
+      "Read and record actual appointments, and reserve concrete future Career work. Nonurgent events and today's appointments are reviewed together; flexible same-day reservations can join that review. Preserve exact times explicitly requested by the user. The account's reservation (key career_check_in) is Harper's default periodic run, paused only when contact is stopped; a cadence the person asks for changes its interval. No generic recurring idle checks. Read current reservations before creating another.",
     tools: [
       ["read_talent_schedules", "read actual appointments, times, related Roles and source references"],
       ["upsert_talent_schedules", "record, correct or cancel externally arranged appointments"],

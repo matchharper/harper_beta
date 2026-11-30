@@ -52,9 +52,7 @@ function optionalString(value: unknown) {
   return text || undefined;
 }
 
-export type WebSearchOptions = Pick<BaseSearchOptions, "startPublishedDate" | "endPublishedDate" | "includeDomains" | "excludeDomains" | "category"> & {
-  mode?: "auto" | "fast" | "deep" | "deep-reasoning";
-};
+export type WebSearchOptions = Pick<BaseSearchOptions, "startPublishedDate" | "endPublishedDate" | "includeDomains" | "excludeDomains" | "category">;
 
 export function parseWebSearchOptions(input: Record<string, unknown>): WebSearchOptions {
   const result: WebSearchOptions = {};
@@ -75,10 +73,6 @@ export function parseWebSearchOptions(input: Record<string, unknown>): WebSearch
   }
   if (["company", "people"].includes(result.category ?? "") && (result.startPublishedDate || result.endPublishedDate)) throw new Error("Exa company/people searches do not support published date filters. Search dated posts separately.");
   if (result.category === "people" && result.excludeDomains?.length) throw new Error("Exa people search does not support excludeDomains.");
-  if (input.mode !== undefined) {
-    if (!["auto", "fast", "deep", "deep-reasoning"].includes(String(input.mode))) throw new Error("Unsupported search mode.");
-    result.mode = input.mode as WebSearchOptions["mode"];
-  }
   return result;
 }
 
@@ -99,11 +93,11 @@ export async function runWebSearch(args: {
     throw new Error("query is required");
   }
 
-  const { mode, ...filters } = parseWebSearchOptions(args.options ?? {});
+  const filters = parseWebSearchOptions(args.options ?? {});
   const parameters = {
     ...filters,
     numResults: maxResults,
-    type: mode ?? "auto" as const,
+    type: "auto" as const,
     ...(args.structuredText
       ? { outputSchema: { type: "text" as const, description: args.structuredText } }
       : {}),

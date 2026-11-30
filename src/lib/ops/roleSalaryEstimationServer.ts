@@ -3,6 +3,7 @@ import { InternalApiError } from "@/lib/internalApi";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { flattenRpcRows } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { directUsageCost } from "@/lib/externalRecommendationsV2/usage";
+import { sendDecisions } from "@/lib/llm/decisions";
 import {
   buildSalaryDecisionRequest,
   decodeSalaryEstimate,
@@ -273,8 +274,6 @@ export async function requestSalaryEstimates(
   contract?: Parameters<typeof buildSalaryDecisionRequest>[2],
   maxReserveUsd = 0.25
 ) {
-  const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) throw new Error("Missing salary estimator credential");
   const request = buildSalaryDecisionRequest(roles, method, contract);
   const body = JSON.stringify(request);
   // Bound one paid call by payload size. Never retry a potentially billed call.
@@ -286,16 +285,7 @@ export async function requestSalaryEstimates(
       400,
       "입력이 너무 큽니다. 역할을 줄여 다시 실행하세요."
     );
-  const timeout = AbortSignal.timeout(40_000);
-  const response = await fetch("https://api.openai.com/v1/decisions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body,
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
+  const { response, call } = await sendDecisions(request, { signal, timeoutMs: 40_000 });
   if (!response.ok) {
     await response.body?.cancel();
     throw new InternalApiError(
@@ -303,7 +293,7 @@ export async function requestSalaryEstimates(
       `연봉 추정 요청에 실패했습니다 (${response.status}).`
     );
   }
-  const raw = await response.json();
+  const raw = call.readAnswers(await response.json());
   const inputTokens =
     Number.isSafeInteger(raw?.usage?.input_tokens) &&
     raw.usage.input_tokens >= 0

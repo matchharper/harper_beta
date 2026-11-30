@@ -253,6 +253,16 @@ test("external dislike reason stats count objective choices per response", async
         rate: 2 / 3,
       },
       {
+        count: 0,
+        label: "회사 수준이 기대에 못 미쳐요",
+        rate: 0,
+      },
+      {
+        count: 0,
+        label: "연봉·처우가 기대보다 낮아 보여요",
+        rate: 0,
+      },
+      {
         count: 1,
         label: "회사 혹은 조건이 기준을 충족하지 못해요",
         rate: 1 / 3,
@@ -287,6 +297,8 @@ test("external dislike reason stats count objective choices per response", async
       "*거절 사유*",
       "2026-07-20 ~ 2026-07-26 external 공고 dislike 중 객관식 선택 3건 기준 (복수 선택)",
       "- 역할이나 직무가 맞지 않아요: 2건 (66.7%)",
+      "- 회사 수준이 기대에 못 미쳐요: 0건 (0.0%)",
+      "- 연봉·처우가 기대보다 낮아 보여요: 0건 (0.0%)",
       "- 회사 혹은 조건이 기준을 충족하지 못해요: 1건 (33.3%)",
       "- 이미 지원했던 회사/역할입니다: 0건 (0.0%)",
       "- 만료된 공고에요: 1건 (33.3%)",

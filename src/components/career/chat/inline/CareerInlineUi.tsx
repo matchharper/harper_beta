@@ -36,7 +36,10 @@ import SavedOpportunityList from "../../history/SavedOpportunityList";
 import CareerOpportunityPreviewModal from "../../history/CareerOpportunityPreviewModal";
 import ExternalOpportunityApplyModal from "../../history/ExternalOpportunityApplyModal";
 import { useApplyWithHarper } from "../../history/ApplyWithHarperButton";
-import { getCompanyJoinRequestText, isCompanyOpportunity } from "../../history/hiringPost";
+import {
+  getCompanyJoinRequestText,
+  isCompanyOpportunity,
+} from "../../history/hiringPost";
 import { getCareerOpportunityManagementStatus } from "../../history/savedOpportunityStatus";
 import CareerTalentContextSection from "../../profile/CareerTalentContextSection";
 
@@ -72,12 +75,14 @@ export type CareerInlineUiRuntime = {
 };
 
 // The preview supplies synthetic readers/actions to the same renderer, without production requests.
-const CareerInlineWorkspaceUi = dynamic(() => import("./CareerInlineWorkspaceUi"));
+const CareerInlineWorkspaceUi = dynamic(
+  () => import("./CareerInlineWorkspaceUi")
+);
 const CareerInlineCard = dynamic(() => import("./CareerInlineCard"));
 
 const RuntimeContext = createContext<CareerInlineUiRuntime | null>(null);
 export const CareerInlineUiProvider = RuntimeContext.Provider;
-const surface = "career-glass w-full min-w-0 p-4 sm:px-[18px] sm:py-4";
+const surface = "w-full min-w-0 p-4 sm:px-[18px] sm:py-4";
 
 export function CareerInlineUiUnavailable() {
   const t = useCareerT();
@@ -253,9 +258,16 @@ function Matching({
         </div>
       </div>
       {runtime.onContinueMatching && query.data?.pages[0]?.matching?.id ? (
-        <MuteButton size="sm" className="mt-3" disabled={runtime.continueMatchingPending}
-          onClick={() => runtime.onContinueMatching?.(reference.matchingId)}>
-          {t("career.common.conversation_starters.more_open_positions", "기회 더 찾아줘")}
+        <MuteButton
+          size="sm"
+          className="mt-3"
+          disabled={runtime.continueMatchingPending}
+          onClick={() => runtime.onContinueMatching?.(reference.matchingId)}
+        >
+          {t(
+            "career.common.conversation_starters.more_open_positions",
+            "기회 더 찾아줘"
+          )}
         </MuteButton>
       ) : null}
       <label className="mt-5 flex items-center justify-between gap-3 text-xs text-neutral-muted">
@@ -298,7 +310,6 @@ function Matching({
                   item={item}
                   expanded={false}
                   showUnreadIndicator={false}
-
                   onOpenDetail={() => runtime.onOpen(item)}
                   collapsedActions={
                     <SaveAction item={item} runtime={runtime} />
@@ -389,7 +400,6 @@ function OpportunityRows({
             item={item}
             expanded={false}
             showUnreadIndicator={false}
-
             onOpenDetail={() => runtime.onOpen(item)}
             collapsedActions={<SaveAction item={item} runtime={runtime} />}
           />
@@ -591,8 +601,18 @@ function InlineUiView({
   if (!runtime.userId) return <CareerInlineUiUnavailable />;
   if (reference.type === "card")
     return <CareerInlineCard card={reference} runtime={runtime} />;
-  if (reference.type === "forms") return <CareerInlineForms formIds={reference.formIds} grouped={reference.grouped} />;
-  if (reference.type === "meetings" || reference.type === "automations" || reference.type === "actions")
+  if (reference.type === "forms")
+    return (
+      <CareerInlineForms
+        formIds={reference.formIds}
+        grouped={reference.grouped}
+      />
+    );
+  if (
+    reference.type === "meetings" ||
+    reference.type === "automations" ||
+    reference.type === "actions"
+  )
     return <CareerInlineWorkspaceUi reference={reference} />;
   if (reference.type === "matching")
     return <Matching reference={reference} runtime={runtime} />;
@@ -702,13 +722,21 @@ function ConnectedInlineUi({
       : history.historyUpdatingOpportunityIds,
     actionError: error,
     onOpen: open,
-    onContinueMatching: chat?.isOnboardingDone && chat.conversationId ? matchingId =>
-      void chat.onSendChatMessage({
-        selectedMatchingId: matchingId,
-        text: t("career.common.conversation_starters.more_open_positions", "기회 더 찾아줘"),
-      }) : undefined,
+    onContinueMatching:
+      chat?.isOnboardingDone && chat.conversationId
+        ? (matchingId) =>
+            void chat.onSendChatMessage({
+              selectedMatchingId: matchingId,
+              text: t(
+                "career.common.conversation_starters.more_open_positions",
+                "기회 더 찾아줘"
+              ),
+            })
+        : undefined,
     continueMatchingPending: chat?.chatPending,
-    onSendMessage: chat ? text => chat.onSendChatMessage({ text }) : undefined,
+    onSendMessage: chat
+      ? (text) => chat.onSendChatMessage({ text })
+      : undefined,
     onSave: save,
     onApply: (item) => {
       if (item.isInternal || item.sourceType === "internal") open(item);
@@ -717,11 +745,16 @@ function ConnectedInlineUi({
         void applyWithHarper.start(item, {
           source: "opportunity_card",
           onBeforeStart: async () =>
-            (await history.onUpdateHistoryOpportunityFeedback(item.id, "positive", {
-              fallbackOpportunity: item,
-              savedStage: "saved",
-            })) === true,
-          requestText: (opportunity) => getCompanyJoinRequestText(opportunity, t),
+            (await history.onUpdateHistoryOpportunityFeedback(
+              item.id,
+              "positive",
+              {
+                fallbackOpportunity: item,
+                savedStage: "saved",
+              }
+            )) === true,
+          requestText: (opportunity) =>
+            getCompanyJoinRequestText(opportunity, t),
         });
     },
   };
@@ -765,7 +798,13 @@ export default function CareerInlineUi({
   reference: CareerInlineUiReference;
 }) {
   const runtime = useContext(RuntimeContext);
-  if (reference.type === "forms") return <CareerInlineForms formIds={reference.formIds} grouped={reference.grouped} />;
+  if (reference.type === "forms")
+    return (
+      <CareerInlineForms
+        formIds={reference.formIds}
+        grouped={reference.grouped}
+      />
+    );
   return runtime ? (
     <InlineUiView reference={reference} runtime={runtime} />
   ) : (

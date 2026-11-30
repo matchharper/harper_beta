@@ -18,6 +18,8 @@ test("internal lines distinguish decision, delivery and meeting time without Sla
   assert.doesNotMatch(line,/\n/);
   const request = internalHiringNotificationText({...facts,action:"intro_requested"});
   assert.match(request,/Intro 요청 — 발송 전/);
+  const agentRequest = internalHiringNotificationText({...facts,action:"candidate_connection_requested",actor:"Candidate(후보자)",actorEmail:null});
+  assert.match(agentRequest,/Candidate\(후보자\) \| 후보자가 Harper를 통해 역할 연결 요청 — 회사 연결 결정 대기/);
   const email = internalHiringNotificationText({...facts,action:"connection_email_sent",actor:"Harper 시스템",actorEmail:null});
   assert.match(email,/소개 이메일 발송 완료/);
   const meeting = internalHiringNotificationText({...facts,action:"meeting_rescheduled",details:{

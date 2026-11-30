@@ -327,7 +327,11 @@ export default function CompanyJobsList({
       <CareerOpportunityPreviewModal
         item={selected}
         onClose={() => setSelected(null)}
-        onSaved={setSelected}
+        onSaved={(saved) => {
+          // Saving is the one reaction this list offers; /ops/update-metrics counts it.
+          logCareerEvent("click_company_job_save", { roleId: saved.roleId });
+          setSelected(saved);
+        }}
       />
     </section>
   );

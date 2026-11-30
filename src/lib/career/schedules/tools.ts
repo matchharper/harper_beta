@@ -10,6 +10,7 @@ import {
   readCareerSchedule,
   writeCareerSchedule,
   formatCareerSchedules,
+  savePeriodicIntervalSetting,
 } from "./server";
 const base = (context: TalentToolExecutionContext | undefined) => {
   if (!context?.admin || !context.userId)
@@ -120,9 +121,20 @@ export const CAREER_SCHEDULE_TOOLS: Record<string, TalentToolDefinition> = {
             ? Number(context?.userMessageId)
             : undefined,
       });
+      // A cadence for Harper's periodic run set while the person is in the conversation
+      // is theirs, so the setting follows it. A background run adjusting its own
+      // timing leaves the person's setting alone.
+      const everyDays = Number(input.interval_days);
+      const periodicIntervalDays = schedule.schedule_key === "career_check_in" && !context?.backgroundInvocation &&
+        input.interval_days != null && Number.isFinite(everyDays) && everyDays > 0
+        ? await savePeriodicIntervalSetting(base(context).admin, base(context).userId, everyDays)
+        : null;
       return {
         schedule,
-        modelOutput: `Schedule saved.\n${formatCareerSchedules([schedule])}`,
+        modelOutput: [
+          `Schedule saved.\n${formatCareerSchedules([schedule])}`,
+          periodicIntervalDays !== null ? `Their periodic-run setting is now every ${periodicIntervalDays} days.` : "",
+        ].filter(Boolean).join("\n"),
       };
     },
   },

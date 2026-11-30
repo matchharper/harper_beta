@@ -1,6 +1,5 @@
 {
   "version": "salary-decisions-v2-company-average",
-  "model": "gpt-6-luna",
   "anchors": {
     "KRW": [
       30000000, 40000000, 50000000, 60000000, 75000000, 90000000, 110000000,

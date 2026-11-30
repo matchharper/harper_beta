@@ -48,8 +48,7 @@ export function useOpportunityStatusChange({
         chat.chatPending ||
         chat.assistantTyping ||
         chat.sessionPending ||
-        chat.profilePending ||
-        chat.opportunityFeedbackFollowUpPending)
+        chat.profilePending)
     )
       return;
     pending.current.add(item.id);

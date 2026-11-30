@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ashleyInboxMailForModel, isAshleyInboxMail, mailStartedToolNames } from "./mailStartedTurn";
+import { ashleyInboxMailForModel, isAshleyInboxMail, mailStartedHarperToolNames, mailStartedToolNames } from "./mailStartedTurn";
 import { formatTalentMessageContentForLlmPrompt } from "./opportunityFeedbackNote";
 
 const NAMES = { CONTACT_COMPANY: "contact_company", APPLY_TO_INTERNAL_ROLE: "apply_to_internal_role", USE_BROWSER: "use_browser", WRITE_EMAIL: "write_email", MANAGE_WORK: "manage_work" } as const;
@@ -18,6 +18,12 @@ test("a turn of such mails only: every chat tool but the ones that act toward ot
   assert.deepEqual(mailStartedToolNames([mail, mail], ALL, NAMES), ["read_profile", "write_talent_context", "suggest_form", "read_calendar"]);
   assert.equal(mailStartedToolNames([mail, { message_type: "chat", payload: {} }], ALL, NAMES), null);
   assert.equal(mailStartedToolNames([], ALL, NAMES), null);
+});
+
+test("in the Harper runtime such a turn keeps every Harper tool but the ones that act toward others", () => {
+  const harper = ["read", "write", "edit", "search", "web_search", "message", "contact_company", "browser", "send_as_user", "delegate", "upsert_opportunities", "schedule"];
+  assert.deepEqual(mailStartedHarperToolNames([mail], harper), ["read", "write", "edit", "search", "web_search", "message", "schedule"]);
+  assert.equal(mailStartedHarperToolNames([mail, { message_type: "chat", payload: {} }], harper), null);
 });
 
 test("Harper's model reads such a mail as the person's message to it, with Ashley's mail and the roles it named", () => {

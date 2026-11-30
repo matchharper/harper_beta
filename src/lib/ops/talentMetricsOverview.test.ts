@@ -196,3 +196,87 @@ test("activity leaves out Harper's own logs: tool calls and outside-service cost
   assert.match(OVERVIEW_TREND_SQL, /left\(coalesce\(log\.type, ''\), 16\) <> 'career_tool_call'/);
   assert.match(OVERVIEW_TREND_SQL, /and log\.type <> 'career_provider_usage'/);
 });
+
+test("an application still running stays out of the success rate, the sites and the failures", () => {
+  const overview = buildOpsTalentMetricsOverview({
+    applications: [
+      // Two attempts at one posting: the retry submitted.
+      { at: at(-days(1)), attempts: 2, bucketStart: "2026-11-16", host: "jobs.ashbyhq.com", inProgress: false, isCurrent: true, sentence: null, status: "completed", submitted: true },
+      { at: at(-days(1)), attempts: 3, bucketStart: "2026-11-16", host: "boards.greenhouse.io", inProgress: false, isCurrent: true, sentence: "Not submitted.", status: "completed", submitted: false },
+      { at: at(0), attempts: 1, bucketStart: "2026-11-16", host: "jobs.lever.co", inProgress: true, isCurrent: true, sentence: null, status: "running", submitted: false },
+    ],
+    attribution: new Map(),
+    filters: { from: "2026-10-20", interval: "week", to: "2026-11-18" },
+    generatedAt: now,
+    jobs: [],
+    pending: [],
+    signups: [],
+    trendRows: [
+      { activeTalents: 0, applyDelegated: 0, connectedTalents: null, externalConnections: 1, internalConnections: 0, key: "2026-11-16", rowType: "bucket" },
+    ],
+  });
+
+  assert.deepEqual(
+    [overview.trend[0].applyConfirmed, overview.trend[0].applyInProgress, overview.trend[0].applySubmitted, overview.trend[0].applyAttempts],
+    [3, 1, 1, 6]
+  );
+  assert.equal(overview.trend[0].applySuccessRate, 1 / 2);
+  assert.deepEqual(overview.applySites, [
+    { attempts: 1, host: "greenhouse.io", submitted: 0 },
+    { attempts: 1, host: "ashbyhq.com", submitted: 1 },
+  ]);
+  assert.deepEqual(overview.applyFailures.map((row) => row.host), ["boards.greenhouse.io"]);
+});
+
+test("before a source's first row its metric is blank, and a comparison needs the source from its start", () => {
+  const kst = (date: string) => `${date}T00:00:00+09:00`;
+  const overview = buildOpsTalentMetricsOverview({
+    applications: [],
+    attribution: new Map(),
+    filters: { from: "2026-10-27", interval: "week", to: "2026-11-16" },
+    generatedAt: now,
+    jobs: [],
+    pending: [],
+    signups: [
+      // Signed up before Gmail connections were recorded: out of the Gmail base.
+      { ...signup("a", 10, { gmail: 0.5 }), bucketStart: "2026-11-03" },
+      { ...signup("b", 9), bucketStart: "2026-11-03" },
+      { ...signup("c", 5, { connected: 1 }, true), bucketStart: "2026-11-10" },
+      { ...signup("d", 4, { gmail: 0.2 }, true), bucketStart: "2026-11-10" },
+    ],
+    tracking: {
+      applications: kst("2026-11-04"),
+      applyClicks: null,
+      gmail: new Date(now.getTime() - days(9.5)).toISOString(),
+      harperClicks: kst("2026-10-20"),
+      introductions: kst("2026-11-04"),
+    },
+    trendRows: [
+      { activeTalents: 3, applyDelegated: 0, connectedTalents: null, endAt: kst("2026-11-03"), externalConnections: 0, internalConnections: 0, key: "2026-10-27", rowType: "bucket", startAt: kst("2026-10-27") },
+      { activeTalents: 3, applyDelegated: 2, connectedTalents: null, endAt: kst("2026-11-10"), externalConnections: 4, internalConnections: 5, key: "2026-11-03", rowType: "bucket", startAt: kst("2026-11-03") },
+      { activeTalents: 3, applyDelegated: 1, connectedTalents: null, endAt: kst("2026-11-17"), externalConnections: 1, internalConnections: 2, key: "2026-11-10", rowType: "bucket", startAt: kst("2026-11-10") },
+      { activeTalents: 9, applyDelegated: 3, connectedTalents: 7, endAt: kst("2026-11-17"), externalConnections: 5, internalConnections: 7, key: "current", rowType: "period", startAt: kst("2026-10-27") },
+      { activeTalents: 8, applyDelegated: 0, connectedTalents: 0, endAt: kst("2026-10-27"), externalConnections: 0, internalConnections: 0, key: "comparison", rowType: "period", startAt: kst("2026-10-06") },
+    ],
+  });
+
+  // The week before 11/04 has no connections or applications to count; the week it began in does.
+  assert.deepEqual(
+    overview.trend.map((point) => [point.externalConnections, point.internalConnections, point.applyConfirmed, point.applyDelegated]),
+    [[null, null, null, 0], [4, 5, 0, 2], [1, 2, 0, 1]]
+  );
+  // No 지원하기 click was ever recorded.
+  assert.deepEqual(overview.trend.map((point) => point.applyClickRate24h), [null, null, null]);
+  // a signed up before the first Gmail connection: the 11/03 bucket's base is b alone.
+  assert.deepEqual(overview.trend.map((point) => point.gmailRate24h), [null, 0, 1 / 2]);
+  // The current period counts what was recorded; the comparison predates the sources.
+  assert.deepEqual(
+    [overview.summary.externalConnections, overview.summary.internalConnections, overview.summary.connectedTalents],
+    [5, 7, 7]
+  );
+  assert.deepEqual(
+    [overview.comparison.externalConnections, overview.comparison.internalConnections, overview.comparison.connectedTalents],
+    [null, null, null]
+  );
+  assert.equal(overview.comparison.activeTalents, 8);
+});

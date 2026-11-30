@@ -1,4 +1,4 @@
-import { CareerAutomationSettingsSection } from "./CareerAutomationSettingsSection";
+import { CareerWorkSection } from "./CareerWorkSection";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,9 +18,11 @@ import {
   Trash2,
   User,
   UserCircle2,
+  X,
 } from "lucide-react";
 import Image from "next/image";
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { createPortal } from "react-dom";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { useFloatingPortalContainer } from "@/components/ui/floating-portal";
@@ -959,7 +961,7 @@ const MobileSettingsMenu = ({
   pageLinks.splice(Math.max(pageLinks.length - 1, 0), 0, {
     key: "schedules",
     Icon: CalendarClock,
-    label: t("career.automation.schedules", "예약된 작업"),
+    label: t("career.work.title", "작업"),
     onSelect: () => onSelectTab("automation"),
   });
 
@@ -987,36 +989,28 @@ const MobileSettingsMenu = ({
   return (
     <>
       <nav className="space-y-4 pb-6">
-        <GroupedList>
-          <GroupedListRow asChild className={mobileMenuRowClassName}>
-            <button type="button" onClick={() => onSelectTab("account")}>
-              <span className="inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-inverse text-sm text-neutral-00">
-                {profileImageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={profileImageUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  profileInitial
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">
-                  {account.name}
-                </span>
-                <span className="block truncate text-[13px] text-neutral-600">
-                  {account.email}
-                </span>
-              </span>
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-neutral-soft"
+        <header className="flex items-center gap-4 px-1 pb-2">
+          <span className="inline-flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-inverse text-xl text-neutral-00">
+            {profileImageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={profileImageUrl}
+                alt=""
+                className="h-full w-full object-cover"
               />
-            </button>
-          </GroupedListRow>
-        </GroupedList>
+            ) : (
+              profileInitial
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[28px] font-medium leading-9 tracking-[-0.4px]">
+              {account.name}
+            </span>
+            <span className="block truncate text-[15px] leading-6 text-neutral-600">
+              {account.email}
+            </span>
+          </span>
+        </header>
 
         {pageLinks.length > 0 && (
           <GroupedList>
@@ -1027,6 +1021,14 @@ const MobileSettingsMenu = ({
         )}
 
         <GroupedList>
+          <MobileSettingsMenuRow
+            link={{
+              key: "account",
+              Icon: UserCircle2,
+              label: t("career.settings.career_settings_modal.1lbfn2i", "계정"),
+              onSelect: () => onSelectTab("account"),
+            }}
+          />
           <MobileSettingsMenuRow
             link={{
               key: "opportunity-settings",
@@ -1120,7 +1122,7 @@ const renderSection = (
 ) => {
   if (tab === "automation")
     return (
-      <CareerAutomationSettingsSection section="schedules" hideScheduleHeading />
+      <CareerWorkSection />
     );
   if (tab === "profile") return <CareerOpportunitySettingsSection />;
   return (
@@ -1173,36 +1175,53 @@ export const CareerMePanel = ({
   onSelectSection: (section: CareerSettingsTab | null) => void;
 }) => {
   const t = useCareerT();
+  const router = useRouter();
   const logCareerEvent = useCareerLogEvent();
   const { account, onLogout, onUpdateAccountProfile, profileImageUrl } =
     useCareerSettingsAccount();
   const settingsTabs = getSettingsTabs(t);
   const title =
     section === "automation"
-      ? t("career.automation.schedules", "예약된 작업")
+      ? t("career.work.title", "작업")
       : section
         ? settingsTabs.find((tab) => tab.key === section)?.label
         : t("career.common.career.1338q8i", "설정");
 
+  const close = () => {
+    logCareerEvent("click_settings_close");
+    // Back to the screen the avatar was tapped on; a link straight to this page goes home.
+    if ((window.history.state as { idx?: number } | null)?.idx) router.back();
+    else onNavigate("home");
+  };
+
   return (
     <div className="relative">
-      <header className="career-panel-heading">
-        <h1>{title}</h1>
-        <MuteButton
-          variant="transparent"
-          aria-label={t("career.settings.career_settings_modal.0poe6eq", "뒤로")}
-          onClick={() => {
-            if (section) {
+      {section ? (
+        <header className="career-panel-heading">
+          <h1>{title}</h1>
+          <MuteButton
+            variant="transparent"
+            aria-label={t("career.settings.career_settings_modal.0poe6eq", "뒤로")}
+            onClick={() => {
               logCareerEvent("click_settings_back_to_menu");
               onSelectSection(null);
-            } else {
-              onNavigate("home");
-            }
-          }}
-        >
-          <ArrowLeft className="size-4" />
-        </MuteButton>
-      </header>
+            }}
+          >
+            <ArrowLeft className="size-4" />
+          </MuteButton>
+        </header>
+      ) : (
+        <div className="flex justify-end pb-3">
+          <BareButton
+            type="button"
+            aria-label={t("career.common.career_support_inquiry_modal.11apzn2", "닫기")}
+            onClick={close}
+            className="career-glass inline-flex size-12 items-center justify-center !rounded-full text-neutral-primary transition-opacity active:opacity-60"
+          >
+            <X aria-hidden="true" className="size-6" strokeWidth={1.75} />
+          </BareButton>
+        </div>
+      )}
       {section ? (
         <div className="relative">
           {renderSection(section, account, onLogout, onUpdateAccountProfile)}

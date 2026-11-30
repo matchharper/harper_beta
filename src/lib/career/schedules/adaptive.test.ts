@@ -19,12 +19,17 @@ test("onboarding creates one initial check-in; later reads preserve arbitrary ti
   const db = await setup(),
     admin = localAdmin(db);
   try {
-    assert.equal(await readCareerCheckIn({ admin, userId: owner }), null);
+    // The account already has Harper's pre-signup reservation; finishing signup
+    // turns that same row into Harper's periodic run.
+    const presignup = (await readCareerCheckIn({ admin, userId: owner }))!;
+    assert.equal(presignup.target_refs.flexibleTiming, false);
     await db.query(
       "update talent_setting set is_onboarding_done=true where user_id=$1",
       [owner]
     );
     const initial = (await readCareerCheckIn({ admin, userId: owner }))!;
+    assert.equal(initial.id, presignup.id);
+    assert.equal(initial.title, "Harper periodic run");
     assert.equal(initial.interval_days, 3);
     assert.equal(initial.status, "active");
     assert.ok(
@@ -416,7 +421,7 @@ test("intervals cross month boundaries exactly and quiet occurrences keep their 
         [due.runIds[0]]
       )
     ).rows[0];
-    assert.equal(run.trigger_payload.contactScope, "external_recommendations");
+    assert.equal(run.trigger_payload.contactScope, "career_periodic");
     assert.equal(run.trigger_payload.sourceEvents[0].intervalDays, 8);
     assert.equal((await collectDueCareerWork({ admin })).runIds.length, 0);
     await db.query(

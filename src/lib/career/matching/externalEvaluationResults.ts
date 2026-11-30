@@ -40,7 +40,9 @@ export type ExternalEvaluationResult = {
 const uuidSql = (id: string) =>
   `${sqlLiteral(z.string().uuid().parse(id))}::uuid`;
 
-const rankingScoreSql = `CASE WHEN e.assessment->'fit' ? 'roleFit' THEN
+// A rank stored by the evaluator (contract.ts levelRank) orders first; older assessments use the weights.
+const rankingScoreSql = `CASE WHEN jsonb_typeof(e.assessment->'rank') = 'number' THEN (e.assessment->>'rank')::numeric
+        WHEN e.assessment->'fit' ? 'roleFit' THEN
           ${LEGACY_FIT_RANKING_WEIGHTS.mutualFit} * (e.assessment#>>'{fit,mutualFit}')::numeric
           + ${LEGACY_FIT_RANKING_WEIGHTS.candidateInterest} * (e.assessment#>>'{fit,candidateInterest}')::numeric
           + ${LEGACY_FIT_RANKING_WEIGHTS.companyInterest} * (e.assessment#>>'{fit,companyInterest}')::numeric
@@ -116,6 +118,7 @@ export async function readExternalEvaluationResults(
     evaluationCount: number;
     remainingEvaluationCount: number;
     expiredRoleCount: number;
+    previouslyRecommendedCount: number;
     cursorValid: boolean;
   }>(
     args.admin,
@@ -186,6 +189,7 @@ export async function readExternalEvaluationResults(
       (SELECT count(*) FROM ranked WHERE ${visible} AND position > boundary.position)
         - (SELECT count(*) FROM page) AS "remainingEvaluationCount",
       (SELECT count(DISTINCT role_id) FROM scoped WHERE role_id IS NOT NULL AND expired${args.excludePreviouslyRecommended ? " AND NOT previously_recommended" : ""}) AS "expiredRoleCount",
+      ${args.excludePreviouslyRecommended ? "(SELECT count(*) FROM ranked WHERE NOT expired AND previously_recommended)" : "0"} AS "previouslyRecommendedCount",
       boundary.cursor_valid AS "cursorValid"
     FROM boundary
   `,

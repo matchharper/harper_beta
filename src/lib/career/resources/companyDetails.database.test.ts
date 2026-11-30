@@ -104,7 +104,9 @@ test("shared employer detail, resolver authority and cold overview refresh", { t
       const stale = [...failed.values()][0];
       assert.equal(stale.state, "stale");
       assert.equal(stale.summary?.content, response.structuredContent);
-      assert.match(stale.refreshNote ?? "", /background/);
+      assert.equal(stale.refreshing, true);
+      // The saved overview answers with its date; nothing tells the reader it is outdated.
+      assert.doesNotMatch(formatCompanyTargets(failed), /cache window|background|outdated/i);
       await Promise.all(pending.splice(0));
       assert.equal((await db.query("select * from career_company_summary_leases")).rows.length, 0);
       let resolveSearch!: () => void;
@@ -154,7 +156,7 @@ test("shared employer detail, resolver authority and cold overview refresh", { t
       assert.equal(model.match(/Updated overview/g)?.length, 1);
       assert.doesNotMatch(model, /Updated full detail/);
       assert.match(model, /Saved company labels: markets \(1 entry, last checked [^)]+\), summary \(1 entry/);
-      assert.match(model, /Read saved label bodies with read_companies/);
+      assert.doesNotMatch(model, /read_companies/);
       for (const target of [{ kind: "role" as const, id: anonymous }, { kind: "role" as const, id: badGtm },
         { kind: "posting" as const, id: anonymousPosting }, { kind: "opportunity" as const, id: personal }]) {
         assert.equal((await readCompanyProjections(a, [target], { mode: "detail", refresh: true, search })).size, 0);

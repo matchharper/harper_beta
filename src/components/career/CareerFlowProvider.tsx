@@ -1,4 +1,5 @@
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
+import { CAREER_DEV_SKILL, type CareerDevSkill } from "@/lib/career/devSkill";
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
 import type { SimulationCardRequest } from "@/lib/career/simulation/session";
 import CareerCompanyJobsDrawer from "./watchlist/CareerCompanyJobsDrawer";
@@ -16,7 +17,6 @@ import type {
   CareerInterviewProgress,
   CareerInternalOpportunityCallRequest,
   CareerMessagePayload,
-  CareerOpportunityFeedbackFollowUpTrigger,
   CareerOpportunityRun,
   SessionResponse,
 } from "@/components/career/types";
@@ -249,14 +249,6 @@ export const CareerFlowProvider = ({
     }
     wasReengagementPending.current = sessionReengagementPending;
   }, [queryClient, sessionReengagementPending]);
-  const [
-    opportunityFeedbackFollowUpPending,
-    setOpportunityFeedbackFollowUpPending,
-  ] = useState(false);
-  const [
-    opportunityFeedbackFollowUpTrigger,
-    setOpportunityFeedbackFollowUpTrigger,
-  ] = useState<CareerOpportunityFeedbackFollowUpTrigger | null>(null);
   const refreshLatestHistoryOpportunitiesRef = useRef<
     ((roleId?: string | null) => void | Promise<void>) | null
   >(null);
@@ -545,17 +537,6 @@ export const CareerFlowProvider = ({
     (state) => state.setCompanyJobsOpportunity
   );
 
-  const handleOpportunityFeedbackFollowUpPendingChanged = useCallback(
-    (state: {
-      pending: boolean;
-      trigger: CareerOpportunityFeedbackFollowUpTrigger | null;
-    }) => {
-      setOpportunityFeedbackFollowUpPending(state.pending);
-      setOpportunityFeedbackFollowUpTrigger(state.trigger);
-    },
-    []
-  );
-
   const requestCompanyFollowUp = useCallback(
     async (companyDbId: number) => {
       if (!conversationId) return;
@@ -657,7 +638,6 @@ export const CareerFlowProvider = ({
     onUpdateHistoryOpportunityFeedback,
     onUpdateHistoryOpportunitySavedStage,
     onUpdateHistoryOpportunityTalentMemo,
-    cancelPendingOpportunityFeedbackFollowUp,
     refreshLatestHistoryOpportunities,
     resetHistoryState,
   } = useCareerHistoryState({
@@ -672,8 +652,6 @@ export const CareerFlowProvider = ({
       mergePendingInternalOpportunityCallRequest,
     onPendingInternalOpportunityCallRequestsChanged:
       replacePendingInternalOpportunityCallRequests,
-    onOpportunityFeedbackFollowUpPendingChanged:
-      handleOpportunityFeedbackFollowUpPendingChanged,
     userId,
   });
 
@@ -885,6 +863,7 @@ export const CareerFlowProvider = ({
         expectedRevision: number;
       };
       conversationStarterId?: CareerConversationStarterId;
+      devSkill?: CareerDevSkill;
       text: string;
       link?: string;
       messageType?: TalentUserChatMessageType;
@@ -895,7 +874,6 @@ export const CareerFlowProvider = ({
     }) => {
       clearSessionReengagementAction();
       cancelPendingCompanyFollowUp();
-      cancelPendingOpportunityFeedbackFollowUp();
       setSentChatDraftKey(offeredChatDraftKey ?? null);
       await sendChatMessageBase(args, {
         profilePending,
@@ -903,7 +881,6 @@ export const CareerFlowProvider = ({
     },
     [
       cancelPendingCompanyFollowUp,
-      cancelPendingOpportunityFeedbackFollowUp,
       clearSessionReengagementAction,
       offeredChatDraftKey,
       profilePending,
@@ -1284,11 +1261,65 @@ export const CareerFlowProvider = ({
       messageType: TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST,
       text: t(
         "career.common.career_flow_provider.request_more_open_positions",
-        "다른 오픈 포지션 더 추천해줘"
+        "기회 더 찾아줘"
       ),
     });
     return true;
   }, [clearSessionReengagementAction, sendChatMessage, t]);
+
+  const handleRunTargetCompanyStrategy = useCallback(async (target: string) => {
+    if (isVoiceInteractionLocked || !target.trim()) return false;
+    let admitted = false;
+    await sendChatMessage({
+      devSkill: CAREER_DEV_SKILL,
+      // career-i18n-skip-next-line: internal developer action.
+      text: `목표: ${target.trim()}\n\n이 회사에 가기 위해 하면 좋은 것들을 전부 알려줘.`,
+      onSuccess: () => { admitted = true; },
+    });
+    return admitted;
+  }, [isVoiceInteractionLocked, sendChatMessage]);
+
+  // Dev controls: clear this test account's recommendations, searches and chat, then press
+  // "기회 더 찾아줘" through the same path as the real button.
+  const [moreOpportunitiesTestPending, setMoreOpportunitiesTestPending] =
+    useState(false);
+  const handleRunMoreOpportunitiesTest = useCallback(async () => {
+    if (!conversationId || moreOpportunitiesTestPending) return false;
+    setMoreOpportunitiesTestPending(true);
+    setChatError("");
+    try {
+      const response = await fetchWithAuth(
+        "/api/talent/dev-reset-opportunity-test",
+        { method: "POST", body: JSON.stringify({ conversationId }) }
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        deletedMessageIds?: number[];
+      };
+      if (!response.ok)
+        // career-i18n-skip-next-line: dev controls text is intentionally Korean-only.
+        throw new Error(payload.error || "추천 기록을 지우지 못했어요.");
+      removeMessagesFromCache(payload.deletedMessageIds ?? []);
+      await refreshLatestHistoryOpportunities();
+      return await handleRequestMoreOpenPositions();
+    } catch (error) {
+      setChatError(
+        // career-i18n-skip-next-line: dev controls text is intentionally Korean-only.
+        error instanceof Error ? error.message : "추천 기록을 지우지 못했어요."
+      );
+      return false;
+    } finally {
+      setMoreOpportunitiesTestPending(false);
+    }
+  }, [
+    conversationId,
+    fetchWithAuth,
+    handleRequestMoreOpenPositions,
+    moreOpportunitiesTestPending,
+    refreshLatestHistoryOpportunities,
+    removeMessagesFromCache,
+    setChatError,
+  ]);
 
   const logCompanyEvent = useCareerLogEvent();
   const handleUpdateCompanyFollow = useCallback(
@@ -2005,8 +2036,6 @@ export const CareerFlowProvider = ({
       sessionReengagementThinkingLogs,
       sessionReengagementRecommendationStatus,
       sessionReengagementActionMessageId,
-      opportunityFeedbackFollowUpPending,
-      opportunityFeedbackFollowUpTrigger,
       opportunityRun,
       unlinkedOpportunityRuns: visibleUnlinkedOpportunityRuns,
       opportunitySearchLocked: Boolean(opportunityRun?.inputLocked),
@@ -2067,8 +2096,6 @@ export const CareerFlowProvider = ({
       toolStatusMessage,
       sessionReengagementThinkingLogs,
       sessionReengagementRecommendationStatus,
-      opportunityFeedbackFollowUpPending,
-      opportunityFeedbackFollowUpTrigger,
       conversationId,
       handleAddProfileLink,
       handleEmailAuth,
@@ -2191,6 +2218,9 @@ export const CareerFlowProvider = ({
       onUseChatOnly: handleUseChatOnly,
       onStartConversationStarter: handleStartConversationStarter,
       onRequestMoreOpenPositions: handleRequestMoreOpenPositions,
+      onRunTargetCompanyStrategy: handleRunTargetCompanyStrategy,
+      onRunMoreOpportunitiesTest: handleRunMoreOpportunitiesTest,
+      moreOpportunitiesTestPending,
       pendingInternalOpportunityCallRequest,
       pendingInternalOpportunityCallRequests,
     }),
@@ -2204,6 +2234,9 @@ export const CareerFlowProvider = ({
       forceCompletePending,
       handleCareerLogout,
       handleRequestMoreOpenPositions,
+      handleRunTargetCompanyStrategy,
+      handleRunMoreOpportunitiesTest,
+      moreOpportunitiesTestPending,
       handleRunCurrentDataJobPostingRecommendationTest,
       handleRunOnboardingCompletionTest,
       handleRunOpportunityDiscoveryTest,

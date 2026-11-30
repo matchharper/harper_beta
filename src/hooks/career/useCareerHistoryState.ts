@@ -6,7 +6,6 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import {
-  CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER,
   type CareerHistoryOpportunity,
   type CareerHistoryOpportunityCounts,
   type CareerHistoryOpportunityFeedback,
@@ -14,7 +13,6 @@ import {
   type CareerHistoryOpportunityPageState,
   type CareerInternalOpportunityCallRequest,
   type CareerMessagePayload,
-  type CareerOpportunityFeedbackFollowUpTrigger,
   type CareerOpportunitySavedStage,
 } from "@/components/career/types";
 import { getErrorMessage } from "@/hooks/career/careerHelpers";
@@ -39,7 +37,6 @@ import {
 
 const CAREER_HISTORY_PAGE_SIZE = 10;
 const CAREER_HISTORY_GC_TIME = 30 * 60_000;
-const CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_DELAY_MS = 10_000;
 const NEW_HISTORY_PAGE_FILTER = {
   historyTab: "new",
 } satisfies CareerHistoryOpportunityPageFilter;
@@ -76,30 +73,6 @@ type FilteredPageState = {
 };
 
 type FilteredPageStateMap = Record<string, FilteredPageState | undefined>;
-
-type OpportunityFeedbackFollowUpRequestOptions = {
-  cancellationVersion?: number;
-  delayMs?: number | null;
-  feedback?: CareerHistoryOpportunityFeedback | null;
-  feedbackReason?: string | null;
-  opportunityId?: string | null;
-  refreshHistory?: boolean;
-  shouldCreateInternalCallRequest?: boolean;
-  trigger?: CareerOpportunityFeedbackFollowUpTrigger | null;
-};
-
-const FOLLOW_UP_TRIGGER_PRIORITY: Record<
-  CareerOpportunityFeedbackFollowUpTrigger,
-  number
-> = {
-  [CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback]: 1,
-  [CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.AllRecommendedOpportunitiesCleared]: 2,
-  [CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback]: 3,
-};
-
-const getFollowUpTriggerPriority = (
-  trigger: CareerOpportunityFeedbackFollowUpTrigger | null | undefined
-) => (trigger ? (FOLLOW_UP_TRIGGER_PRIORITY[trigger] ?? 0) : 0);
 
 export const careerHistoryOpportunitiesKey = (
   userId: string | null,
@@ -165,10 +138,6 @@ export function useCareerHistoryState(args: {
   onPendingInternalOpportunityCallRequestsChanged?: (
     callRequests: CareerInternalOpportunityCallRequest[]
   ) => void;
-  onOpportunityFeedbackFollowUpPendingChanged?: (state: {
-    pending: boolean;
-    trigger: CareerOpportunityFeedbackFollowUpTrigger | null;
-  }) => void;
   userId: string | null;
 }) {
   const {
@@ -181,7 +150,6 @@ export function useCareerHistoryState(args: {
     onHistoryActionUserMessage,
     onPendingInternalOpportunityCallRequestChanged,
     onPendingInternalOpportunityCallRequestsChanged,
-    onOpportunityFeedbackFollowUpPendingChanged,
     userId,
   } = args;
   const tCareer = useCareerMessageFormatter();
@@ -215,32 +183,9 @@ export function useCareerHistoryState(args: {
   const [filteredPageState, setFilteredPageState] =
     useState<FilteredPageStateMap>({});
   const filteredPageStateRef = useRef<FilteredPageStateMap>({});
-  const feedbackFollowUpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
-  );
-  const feedbackFollowUpRequestRef =
-    useRef<OpportunityFeedbackFollowUpRequestOptions | null>(null);
-  const feedbackFollowUpRunningRef = useRef(false);
-  // A chat can be sent before the feedback PATCH returns. Invalidate that late
-  // response so it cannot recreate a follow-up timer after the chat took over.
-  const feedbackFollowUpCancellationVersionRef = useRef(0);
-  const feedbackFollowUpPendingSequenceRef = useRef(0);
-  const feedbackActionSequenceRef = useRef(0);
   const refreshLatestHistoryOpportunitiesRef = useRef<
     (roleId?: string | null) => Promise<void>
   >(async () => undefined);
-
-  const clearPendingOpportunityFeedbackFollowUpTimer = useCallback(() => {
-    if (!feedbackFollowUpTimerRef.current) return;
-    clearTimeout(feedbackFollowUpTimerRef.current);
-    feedbackFollowUpTimerRef.current = null;
-    feedbackFollowUpRequestRef.current = null;
-  }, []);
-
-  const cancelPendingOpportunityFeedbackFollowUp = useCallback(() => {
-    feedbackFollowUpCancellationVersionRef.current += 1;
-    clearPendingOpportunityFeedbackFollowUpTimer();
-  }, [clearPendingOpportunityFeedbackFollowUpTimer]);
 
   const updateFilteredPageState = useCallback(
     (updater: (current: FilteredPageStateMap) => FilteredPageStateMap) => {
@@ -249,149 +194,6 @@ export function useCareerHistoryState(args: {
       setFilteredPageState(next);
     },
     []
-  );
-
-  const requestOpportunityFeedbackFollowUp = useCallback(
-    async (options?: OpportunityFeedbackFollowUpRequestOptions) => {
-      if (!conversationId) return;
-
-      const trigger =
-        options?.trigger ??
-        CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback;
-      const pendingSequence = feedbackFollowUpPendingSequenceRef.current + 1;
-      feedbackFollowUpPendingSequenceRef.current = pendingSequence;
-      feedbackFollowUpRunningRef.current = true;
-      onOpportunityFeedbackFollowUpPendingChanged?.({
-        pending: true,
-        trigger,
-      });
-
-      try {
-        const postFeedbackFollowUp = async (
-          requestOptions?: OpportunityFeedbackFollowUpRequestOptions
-        ) => {
-          const response = await fetchWithAuth(
-            "/api/talent/opportunities/feedback-followup",
-            {
-              method: "POST",
-              body: JSON.stringify({
-                conversationId,
-                feedback: requestOptions?.feedback ?? null,
-                feedbackReason: requestOptions?.feedbackReason ?? null,
-                opportunityId: requestOptions?.opportunityId ?? null,
-                trigger: requestOptions?.trigger ?? trigger,
-              }),
-            }
-          );
-          const payload = await response.json().catch(() => ({}));
-
-          if (!response.ok) {
-            throw new Error(
-              getErrorMessage(payload, tCareer(H.feedbackFollowUpCreateFailed))
-            );
-          }
-
-          return payload;
-        };
-        const applyFollowUpPayload = async (
-          payload: Record<string, unknown>
-        ) => {
-          if (payload.assistantMessage) {
-            await onHistoryActionAssistantMessage?.(
-              payload.assistantMessage as CareerMessagePayload
-            );
-          }
-          if (Array.isArray(payload.pendingInternalOpportunityCallRequests)) {
-            onPendingInternalOpportunityCallRequestsChanged?.(
-              payload.pendingInternalOpportunityCallRequests as CareerInternalOpportunityCallRequest[]
-            );
-          } else if (payload.pendingInternalOpportunityCallRequest) {
-            onPendingInternalOpportunityCallRequestChanged?.(
-              payload.pendingInternalOpportunityCallRequest as CareerInternalOpportunityCallRequest
-            );
-          }
-        };
-
-        await applyFollowUpPayload(await postFeedbackFollowUp(options));
-
-        if (options?.refreshHistory) {
-          await refreshLatestHistoryOpportunitiesRef.current();
-        }
-      } catch (error) {
-        setHistoryUpdateError(
-          error instanceof Error
-            ? error.message
-            : tCareer(H.feedbackFollowUpCreateFailed)
-        );
-      } finally {
-        if (feedbackFollowUpPendingSequenceRef.current === pendingSequence) {
-          feedbackFollowUpRunningRef.current = false;
-          onOpportunityFeedbackFollowUpPendingChanged?.({
-            pending: false,
-            trigger: null,
-          });
-        }
-      }
-    },
-    [
-      conversationId,
-      fetchWithAuth,
-      onHistoryActionAssistantMessage,
-      onOpportunityFeedbackFollowUpPendingChanged,
-      onPendingInternalOpportunityCallRequestChanged,
-      onPendingInternalOpportunityCallRequestsChanged,
-      tCareer,
-    ]
-  );
-
-  const scheduleOpportunityFeedbackFollowUp = useCallback(
-    (options?: OpportunityFeedbackFollowUpRequestOptions) => {
-      const currentRequest = feedbackFollowUpRequestRef.current;
-      if (
-        feedbackFollowUpTimerRef.current &&
-        getFollowUpTriggerPriority(currentRequest?.trigger) >
-          getFollowUpTriggerPriority(options?.trigger)
-      ) {
-        return;
-      }
-
-      clearPendingOpportunityFeedbackFollowUpTimer();
-      const delayMs =
-        typeof options?.delayMs === "number" && Number.isFinite(options.delayMs)
-          ? Math.max(0, Math.floor(options.delayMs))
-          : CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_DELAY_MS;
-      const cancellationVersion =
-        options?.cancellationVersion ??
-        feedbackFollowUpCancellationVersionRef.current;
-      feedbackFollowUpRequestRef.current = {
-        ...(options ?? {}),
-        cancellationVersion,
-      };
-      feedbackFollowUpTimerRef.current = setTimeout(() => {
-        feedbackFollowUpTimerRef.current = null;
-        const scheduledOptions =
-          feedbackFollowUpRequestRef.current ?? undefined;
-        feedbackFollowUpRequestRef.current = null;
-        if (
-          scheduledOptions?.cancellationVersion !==
-          feedbackFollowUpCancellationVersionRef.current
-        ) {
-          return;
-        }
-        void requestOpportunityFeedbackFollowUp(scheduledOptions);
-      }, delayMs);
-    },
-    [
-      clearPendingOpportunityFeedbackFollowUpTimer,
-      requestOpportunityFeedbackFollowUp,
-    ]
-  );
-
-  useEffect(
-    () => () => {
-      cancelPendingOpportunityFeedbackFollowUp();
-    },
-    [cancelPendingOpportunityFeedbackFollowUp]
   );
 
   const fetchHistoryPage = useCallback(
@@ -737,7 +539,6 @@ export function useCareerHistoryState(args: {
       opportunityId: string;
       promptImmediately?: boolean;
       savedStage?: CareerOpportunitySavedStage | null;
-      suppressNonPriorityFeedbackFollowUp?: boolean;
       interactionSource?: "position_tab";
       talentMemo?: string | null;
     }) => {
@@ -758,15 +559,6 @@ export function useCareerHistoryState(args: {
 
       return payload as {
         assistantMessage?: CareerMessagePayload | null;
-        feedbackFollowUp?: {
-          delayMs?: number | null;
-          delayed?: boolean;
-          feedback?: CareerHistoryOpportunityFeedback | null;
-          immediate?: boolean;
-          opportunityId?: string | null;
-          shouldCreateInternalCallRequest?: boolean;
-          trigger?: CareerOpportunityFeedbackFollowUpTrigger | null;
-        } | null;
         followUpRunId?: string | null;
         counts?: CareerHistoryOpportunityCounts | null;
         historyShouldRefresh?: boolean;
@@ -792,7 +584,6 @@ export function useCareerHistoryState(args: {
       const previousItem = historyOpportunityById.get(normalizedOpportunityId);
       if (!previousItem) return false;
 
-      cancelPendingOpportunityFeedbackFollowUp();
       beginHistoryUpdate(normalizedOpportunityId);
       try {
         const payload = await patchHistoryOpportunity({
@@ -842,7 +633,6 @@ export function useCareerHistoryState(args: {
     [
       applyHistoryOpportunityCountsTransition,
       beginHistoryUpdate,
-      cancelPendingOpportunityFeedbackFollowUp,
       endHistoryUpdate,
       historyOpportunityById,
       onPendingInternalOpportunityCallRequestsChanged,
@@ -880,11 +670,6 @@ export function useCareerHistoryState(args: {
       const localOpportunityId =
         cachedPreviousItem?.id ?? normalizedOpportunityId;
       const shouldUpdateHistoryCache = Boolean(cachedPreviousItem);
-      const feedbackActionSequence = feedback
-        ? (feedbackActionSequenceRef.current += 1)
-        : feedbackActionSequenceRef.current;
-      const feedbackFollowUpCancellationVersion =
-        feedbackFollowUpCancellationVersionRef.current;
       const now = new Date().toISOString();
       const nextSavedStage =
         feedback === "keep" ? "saved" : feedback === "positive"
@@ -955,8 +740,6 @@ export function useCareerHistoryState(args: {
           opportunityId: normalizedOpportunityId,
           promptImmediately: options?.promptImmediately === true,
           savedStage: nextSavedStage,
-          suppressNonPriorityFeedbackFollowUp:
-            feedbackFollowUpRunningRef.current,
         });
         const [updatedOpportunity] = normalizeHistoryOpportunities(
           payload.opportunity ? [payload.opportunity] : []
@@ -978,38 +761,9 @@ export function useCareerHistoryState(args: {
             payload.pendingInternalOpportunityCallRequest ?? null
           );
         }
+        // Harper's follow-up arrives through the conversation like a chat reply.
         if (payload.assistantMessage) {
-          cancelPendingOpportunityFeedbackFollowUp();
           onHistoryActionAssistantMessage?.(payload.assistantMessage);
-        } else {
-          const followUp = payload.feedbackFollowUp;
-          const followUpTrigger = followUp?.trigger ?? null;
-          const shouldScheduleFollowUp =
-            feedback &&
-            followUpTrigger &&
-            feedbackFollowUpCancellationVersion ===
-              feedbackFollowUpCancellationVersionRef.current &&
-            (feedbackActionSequence === feedbackActionSequenceRef.current ||
-              followUpTrigger ===
-                CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback);
-
-          if (shouldScheduleFollowUp) {
-            scheduleOpportunityFeedbackFollowUp({
-              cancellationVersion: feedbackFollowUpCancellationVersion,
-              delayMs: followUp?.delayMs,
-              feedback: followUp?.feedback ?? feedback,
-              feedbackReason: options?.feedbackReason ?? null,
-              opportunityId:
-                followUp?.opportunityId ??
-                updatedOpportunity?.id ??
-                normalizedOpportunityId,
-              refreshHistory:
-                payload.historyShouldRefresh || followUp?.immediate === true,
-              shouldCreateInternalCallRequest:
-                followUp?.shouldCreateInternalCallRequest === true,
-              trigger: followUpTrigger,
-            });
-          }
         }
         if (payload.opportunityDiscoveryQueued) {
           showOpportunityDiscoveryStartedToast(
@@ -1059,7 +813,6 @@ export function useCareerHistoryState(args: {
       applyHistoryOpportunityCountsInsertion,
       applyHistoryOpportunityCountsTransition,
       conversationId,
-      cancelPendingOpportunityFeedbackFollowUp,
       onHistoryActionAssistantMessage,
       onHistoryActionUserMessage,
       onPendingInternalOpportunityCallRequestChanged,
@@ -1069,7 +822,6 @@ export function useCareerHistoryState(args: {
       queryClient,
       userId,
       restoreHistoryOpportunity,
-      scheduleOpportunityFeedbackFollowUp,
       tCareer,
       updateHistoryOpportunityLocally,
       upsertHistoryOpportunityLocally,
@@ -1814,7 +1566,6 @@ export function useCareerHistoryState(args: {
   );
 
   const resetHistoryState = useCallback(() => {
-    cancelPendingOpportunityFeedbackFollowUp();
     queryClient.removeQueries({ queryKey: ["career-history-opportunities"] });
     setHistoryLoaded(false);
     setHistoryOpportunityCounts(null);
@@ -1822,7 +1573,7 @@ export function useCareerHistoryState(args: {
     setFilteredPageState({});
     setHistoryUpdatingOpportunityIds([]);
     setHistoryUpdateError("");
-  }, [cancelPendingOpportunityFeedbackFollowUp, queryClient]);
+  }, [queryClient]);
 
   const isFilteredPageLoading = Object.values(filteredPageState).some(
     (state) => state?.loading
@@ -1852,7 +1603,6 @@ export function useCareerHistoryState(args: {
     onUpdateHistoryOpportunityFeedback,
     onUpdateHistoryOpportunitySavedStage,
     onUpdateHistoryOpportunityTalentMemo,
-    cancelPendingOpportunityFeedbackFollowUp,
     refreshLatestHistoryOpportunities,
     resetHistoryState,
     setHistoryLoaded,

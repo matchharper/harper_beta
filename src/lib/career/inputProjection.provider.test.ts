@@ -28,11 +28,11 @@ test("a saved matching projects external scores, failures and the next page curs
   assert.doesNotMatch(text, /PRIVATE_DB_SENTINEL|\[object Object\]/);
 });
 
-test("an old internal matching receipt directs the agent to existing recommendations without exposing private screening", () => {
+test("an old internal matching receipt states that the screening is private without exposing it or prescribing a read", () => {
   const text = formatCareerMatchingResult({ source: "internal", evaluations: [{ role_id: "hidden-role",
     assessment: { companyFit: 83.78, criteria: [{ criterionDefinition: "Confidential criterion" }] } }] });
-  assert.match(text, /read_recommended_opportunities/);
-  assert.match(text, /get_role_context/);
+  assert.match(text, /Harper-connected/);
+  assert.doesNotMatch(text, /read_recommended_opportunities|get_role_context/);
   assert.doesNotMatch(text, /hidden-role|83\.78|Confidential criterion/);
 });
 

@@ -142,3 +142,29 @@ test("history marks Harper's emails, with the subject when saved; a reply keeps 
     "네, 소개받고 싶어요."
   );
 });
+
+test("a request whose reply ended unfinished carries that reply's work: a list in history, in full in the day record", () => {
+  const payload = {
+    careerTurnStopped: true,
+    careerUnfinishedWork: [{ replyId: "invocation:x", reason: "stopped", toolResults: [
+      { name: "web_search", successful: true, research: { text: "Web search: \"founding engineer\" remote\nResults returned: 5.\nMetorial — https://www.ycombinator.com/companies/metorial" } },
+      { name: "upsert_company", successful: true, status: "saved", execution: { input: "entries: Fieldguide · 서울 허브와 2026 시리즈 C\nmore", output: "Public company write: saved." } },
+      { name: "search_opportunities", successful: false, execution: { input: "titles: AI engineer", output: "timeout" } },
+    ] }],
+  };
+  const history = formatTalentMessageContentForLlmPrompt({ role: "user", content: "원격 근무가 꼭 됐으면 해요.", payload });
+  assert.match(history, /\[The user requested Stop for this request\.\]/);
+  assert.match(history, /already run these tools/);
+  assert.match(history, /- Web search: "founding engineer" remote \(Results returned: 5\)/);
+  assert.match(history, /- upsert_company \(saved\): entries: Fieldguide · 서울 허브와 2026 시리즈 C$/m);
+  assert.match(history, /- search_opportunities \(did not succeed\): titles: AI engineer/);
+  assert.match(history, /records\/conversation\//);
+  assert.doesNotMatch(history, /ycombinator|Public company write/);
+  const record = formatTalentMessageContentForLlmPrompt({ role: "user", content: "원격 근무가 꼭 됐으면 해요.", payload }, { unfinishedWork: "full" });
+  assert.match(record, /Metorial — https:\/\/www\.ycombinator\.com\/companies\/metorial/);
+  assert.match(record, /Observed result:\nPublic company write: saved\./);
+  assert.doesNotMatch(record, /records\/conversation\//);
+  // Nothing is added when the reply left no work, or on Harper's own messages.
+  assert.equal(formatTalentMessageContentForLlmPrompt({ role: "user", content: "hi", payload: { careerUnfinishedWork: [] } }), "hi");
+  assert.equal(formatTalentMessageContentForLlmPrompt({ role: "assistant", content: "hi", payload: { careerUnfinishedWork: payload.careerUnfinishedWork } }), "hi");
+});

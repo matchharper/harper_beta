@@ -20,7 +20,6 @@ export function OrgShareLinkClaimScreen({
       <OnboardingFrame
         progressStep={0}
         showProgress={false}
-        flexibleTitle
         title={
           <header className="pt-6">
             <h1 className="text-2xl font-normal leading-relaxed">

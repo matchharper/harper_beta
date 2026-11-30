@@ -4,12 +4,14 @@ import {
   type TalentExperienceCompanyResolutionResult,
 } from "@/lib/talentOnboarding/companyResolution";
 import { logger } from "@/utils/logger";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
 type ResumeCompanyResolutionRunner = <
   T extends TalentExperienceCompanyResolutionInput,
 >(args: {
   admin: any;
   experiences: readonly T[];
+  enableLlmResolution?: boolean;
 }) => Promise<TalentExperienceCompanyResolutionResult<T>>;
 
 export async function resolveResumeExperienceCompaniesSafely<
@@ -33,6 +35,9 @@ export async function resolveResumeExperienceCompaniesSafely<
     )({
       admin: args.admin,
       experiences: args.experiences,
+      // Harper runtime: only identity matches link a company; an ambiguous
+      // name stays unlinked instead of going to a separate judge model.
+      ...(isHarperRuntime() ? { enableLlmResolution: false } : {}),
     });
     logger.log(
       "[TalentIngest] company resolution finished",

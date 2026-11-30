@@ -2,6 +2,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { resolveCompanyNames } from "./companyNames";
 import { resolvePoolNumbers } from "./candidatePool";
 import { companyIdentityOf, looksLikeCompanyUrl } from "@/lib/career/companies/linked";
+import { writtenTargetRef } from "@/lib/career/companies/publicTarget";
 
 /** Turns the company references an agent writes (option numbers, workspace IDs,
  * names, official sites, LinkedIn pages) into public company workspaces. */
@@ -21,7 +22,11 @@ async function publicIds(admin: TalentAdminClient, ids: string[]) {
 /** Option numbers, workspace IDs or names → company workspace IDs. */
 export async function resolveCompanyRefs(admin: TalentAdminClient, matchingId: string | undefined, refs: unknown[] | undefined) {
   const notes: string[] = [];
-  const list = (refs ?? []).filter(r => r !== null && r !== undefined && String(r).trim() !== "");
+  // "company_workspace:<id>" is how receipts print a company; read it as that ID, not as a name.
+  const list = (refs ?? []).filter(r => r !== null && r !== undefined && String(r).trim() !== "").map(r => {
+    const ref = typeof r === "string" ? writtenTargetRef(r) : null;
+    return ref && (ref.kind === "company_workspace" || ref.kind === "company") ? ref.id : r;
+  });
   const numbers = list.filter(r => typeof r === "number" || /^\d+$/.test(String(r))).map(Number);
   const uuids = list.map(String).filter(r => UUID.test(r));
   const names = list.map(String).filter(r => !UUID.test(r) && !/^\d+$/.test(r));

@@ -5,14 +5,42 @@
 export type CareerChoice = { label: string; value: string };
 
 export const CAREER_CHOICE_BUTTONS_START = "[[CAREER_CHOICE_BUTTONS]]";
-const START_FRAGMENT = "[[CAREER_CHOICE_BUTTONS";
+const CAREER_CHOICE_BUTTONS_END = "[[/CAREER_CHOICE_BUTTONS]]";
+/** The start of a block that is not finished yet (still streaming, or never closed), plain or escaped. */
+const START_FRAGMENT_PATTERN = /\\?\[\\?\[CAREER\\?_CHOICE\\?_BUTTONS/;
 const BLOCK_PATTERN =
   /\[\[CAREER_CHOICE_BUTTONS\]\]\s*([\s\S]*?)\s*\[\[\/CAREER_CHOICE_BUTTONS\]\]/g;
 /** A code fence holding nothing but one choice block: the fence is a writing slip, the block still counts. */
 const FENCED_BLOCK_PATTERN =
   /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n\s*(\[\[CAREER_CHOICE_BUTTONS\]\][\s\S]*?\[\[\/CAREER_CHOICE_BUTTONS\]\])\s*\n[ \t]{0,3}\1[ \t]*$/gm;
+/** A block written with Markdown escapes (`\[\[CAREER\_CHOICE\_BUTTONS]]`, #148): the escapes are a writing slip too. */
+const ESCAPED_BLOCK_PATTERN =
+  /\\?\[\\?\[CAREER\\?_CHOICE\\?_BUTTONS\\?\]\\?\]([\s\S]*?)\\?\[\\?\[\\?\/CAREER\\?_CHOICE\\?_BUTTONS\\?\]\\?\]/g;
+/** The opening marker, plain or escaped. */
+const START_PATTERN = /\\?\[\\?\[CAREER\\?_CHOICE\\?_BUTTONS\\?\]\\?\]/;
 const MAX_CHOICES = 3;
 const MIN_CHOICES = 2;
+
+/** Drops Markdown escapes (`\[`, `\_`) and keeps JSON's own (`\"`, `\\`, `\n`, `\uXXXX`). */
+function withoutMarkdownEscapes(payload: string) {
+  return payload.replace(/\\([\s\S])/g, (escape, char: string) =>
+    '"\\/bfnrtu'.includes(char) ? escape : char
+  );
+}
+
+/** Rewrites escaped blocks to the plain form; plain blocks stay byte for byte. */
+function withPlainBlockMarkers(content: string) {
+  return content.replace(ESCAPED_BLOCK_PATTERN, (block, payload: string) =>
+    block.startsWith(CAREER_CHOICE_BUTTONS_START) && block.endsWith(CAREER_CHOICE_BUTTONS_END)
+      ? block
+      : `${CAREER_CHOICE_BUTTONS_START}${withoutMarkdownEscapes(payload)}${CAREER_CHOICE_BUTTONS_END}`
+  );
+}
+
+/** Whether a message holds a choice block, plain or written with Markdown escapes. */
+export function hasCareerChoiceBlock(content: string) {
+  return START_PATTERN.test(content);
+}
 
 function readChoice(value: unknown): CareerChoice | null {
   if (typeof value === "string") {
@@ -52,7 +80,7 @@ function readBlock(payload: string): CareerChoice[] {
 }
 
 function withoutIncompleteBlock(content: string) {
-  const incomplete = content.indexOf(START_FRAGMENT);
+  const incomplete = content.search(START_FRAGMENT_PATTERN);
   return incomplete === -1 ? content : content.slice(0, incomplete);
 }
 
@@ -65,7 +93,7 @@ export function extractCareerChoiceBlocks(
   marker: (index: number) => string = () => ""
 ) {
   const blocks: CareerChoice[][] = [];
-  const replaced = content
+  const replaced = withPlainBlockMarkers(content)
     .replace(FENCED_BLOCK_PATTERN, "$2")
     .replace(BLOCK_PATTERN, (_match, payload: string) => {
       const index = blocks.length;

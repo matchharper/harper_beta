@@ -23,9 +23,21 @@ const readTools = new Set([
 ]);
 
 function isReadTool(name: string, input: Record<string, unknown>) {
+  // Harper's file reads and searches, outside the person's mail and calendar, like the old read tools.
+  const path = typeof input.path === "string" ? input.path.replace(/^\/+/, "") : "";
+  if ((name === "read" || name === "search") && !/^(mail|calendar)(\/|$)/.test(path)) return true;
   return readTools.has(name) ||
     (name === "manage_action_items" && input.operation === "list") ||
     (name === "search_opportunities" && input.action === "read" && typeof input.runId === "string");
+}
+
+/** A delivery to the person, under its old or Harper name (message: to user with a body). */
+function contactCall(name: string, input: Record<string, unknown>) {
+  if (name === "message") return (input.to ?? "user") === "user" && typeof input.body === "string"
+    ? { channel: input.channel === "email" ? "email" : "chat", action: "deliver" } : undefined;
+  if (name === "contact_user") return { channel: input.channel, action: "deliver" };
+  if (name === "deliver_career_email") return { channel: "email", action: input.action ?? "deliver" };
+  return undefined;
 }
 
 // Without a selection the preview uses the scheduled-run model, like a real occurrence.
@@ -179,9 +191,9 @@ export async function runCareerRunDebug(
           send({ type: "turn", turn, phase, model, usage: readUsage() });
         },
         executeTool: async ({ name, input, executeRead }) => {
-          if (name === "contact_user" || name === "deliver_career_email") {
-            const channel = name === "deliver_career_email" ? "email" : input.channel;
-            const action = name === "deliver_career_email" ? input.action ?? "deliver" : "deliver";
+          const contactRequest = contactCall(name, input);
+          if (contactRequest) {
+            const { channel, action } = contactRequest;
             if (action === "read")
               return { status: "previewed", modelOutput: contacts.some(contact => contact.channel === "email") ? "An email is captured in this preview. No email was sent." : "No email is captured in this preview." };
             if (action === "deliver" && (channel === "email" || channel === "chat")) {

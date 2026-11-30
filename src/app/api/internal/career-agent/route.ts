@@ -11,6 +11,7 @@ import { recoverResourceOperations } from "@/lib/career/resources/queue";
 import { admitUnseenCareerReplies } from "@/lib/career/background/unseenReply";
 import { admitUnansweredCareerForms } from "@/lib/career/background/unansweredForm";
 import { startPendingGmailReviews } from "@/lib/career/background/gmailReview";
+import { recoverCareerCompletionEmails } from "@/lib/career/background/replyCompletionEmail";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -46,6 +47,10 @@ export async function POST(request: NextRequest) {
           return { admitted: 0, deferred: 0, error: "deferred" };
         }),
         gmailReviews: () => startPendingGmailReviews(admin, { limit: maxNewRuns }),
+        completionEmails: () => recoverCareerCompletionEmails(admin).catch((error) => {
+          console.warn("[career-agent] completion email scan deferred", String(error?.message ?? error));
+          return { due: 0, deferred: 0, error: "deferred" };
+        }),
       };
       const results = await Promise.allSettled(Object.entries(scans).map(async ([name, scan]) => {
         const startedAt = Date.now();
@@ -57,10 +62,10 @@ export async function POST(request: NextRequest) {
       }));
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
-      const [work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews] = results.map((result) =>
+      const [work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails] = results.map((result) =>
         result.status === "fulfilled" ? result.value : undefined
       );
-      return NextResponse.json({ work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews });
+      return NextResponse.json({ work, matching, internalMatching, recovery, deliveries, resources, unseenReplies, unansweredForms, gmailReviews, completionEmails });
     }
     if (["evaluation_complete", "external_follow_evaluation", "external_evaluation_ready"].includes(body.action)) {
       const { data: run, error } = await (admin.from as any)("opportunity_discovery_run").select("*").eq("id", body.discoveryRunId).single();

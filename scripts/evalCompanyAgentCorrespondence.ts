@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { formatIntroductionContext } from "../src/lib/agentContacts/introductionContext";
 import { companyAgentEventPrompt } from "../src/lib/agentContacts/contracts";
-import { companyAgentServiceTools, formatCompanyAgentServiceScope, withCompanyAgentScope } from "../src/lib/agentContacts/companyScope";
+import { companyAgentCorrespondenceTools, formatCompanyAgentServiceScope, withCompanyAgentScope } from "../src/lib/agentContacts/companyScope";
 import { formatRoleNotificationDestinations } from "../src/lib/org/roleNotificationDestinations";
 
 config({ path: ".env.local", quiet: true });
@@ -15,7 +15,7 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "synthetic";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "synthetic";
 const task = "docs/evaluation/career-internal-introduction";
 const dataset = process.argv[2] ?? "v1";
-if (!["v1", "v2", "v3", "v4", "v5", "v6", "v7"].includes(dataset)) throw Error("Unknown registered company fixture version");
+if (!["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"].includes(dataset)) throw Error("Unknown registered company fixture version");
 const fixture = JSON.parse(
   readFileSync(`${task}/company-agent-${dataset}.json`, "utf8")
 );
@@ -173,7 +173,7 @@ async function main() {
           harperInitiated: true,
           capabilityMode: "progressive",
           initialCapabilities: ["agent_correspondence"],
-          allowedToolNames: companyAgentServiceTools(),
+          allowedToolNames: companyAgentCorrespondenceTools(),
           source: "chat",
           readAudience: "company_safe",
           scopeKey: "synthetic-agent-event",

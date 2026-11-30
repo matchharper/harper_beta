@@ -116,7 +116,6 @@ export function OrgOrganizationCreationPage({
         progressStep={0}
         totalSteps={4}
         showProgress={false}
-        flexibleTitle
         title={
           <header className="space-y-3 pt-6">
             <h1 className="text-[24px] font-normal leading-relaxed">{title}</h1>

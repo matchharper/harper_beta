@@ -1,12 +1,17 @@
 "use client";
 
-import { ArrowRight, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowRight, ArrowUp, RefreshCw, Reply, Trash2, X } from "lucide-react";
 import { CardButton, MuteButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Typography } from "@/components/ui/typography";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ChatComposerSurface } from "@/components/chat/ChatComposer";
+import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerActionItems } from "@/hooks/career/useCareerActionItems";
+import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
+import { cn } from "@/lib/utils";
 import { CareerSwipeRow } from "./CareerSwipeRow";
 import {
   useCareerChatActivityContext,
@@ -17,6 +22,170 @@ import {
   type CareerActionItem,
   type CareerHighlightedAction,
 } from "@/lib/career/actionItems";
+
+/** What the card shows: its title and detail. The same body is lifted above the menu. */
+function CareerActionItemBody({ item }: { item: CareerActionItem }) {
+  const t = useCareerT();
+  return (
+    <>
+      {item.urgency === "urgent" && (
+        <Badge
+          tone="critical"
+          variant="faded"
+          size="xs"
+          className="absolute right-3 top-3"
+        >
+          {t("career.actions.urgent", "긴급")}
+        </Badge>
+      )}
+      <Typography as="span" variant="body-sm" className="career-followup-title">
+        {item.title}
+      </Typography>
+      {item.description && (
+        <Typography
+          as="span"
+          variant="description"
+          className="career-followup-description"
+        >
+          {item.description}
+        </Typography>
+      )}
+    </>
+  );
+}
+
+const sendAction = (item: CareerActionItem): CareerHighlightedAction => ({
+  ...item,
+  kind: "action_item",
+  action: { type: "send_message", text: item.action.text },
+});
+/** The card's button: its saved step at once, or a reply when the card has no button label. */
+const mainAction = (item: CareerActionItem): CareerHighlightedAction =>
+  item.buttonText.trim() ? { ...item, kind: "action_item" } : replyAction(item);
+/** Reply always attaches the card above the composer; nothing is sent until they write. */
+const replyAction = (item: CareerActionItem): CareerHighlightedAction => ({
+  ...item,
+  kind: "action_item",
+  action: {
+    type: "compose_reply",
+    text: item.action.type === "compose_reply" ? item.action.text : "",
+  },
+});
+
+const MENU_ITEM_CLASS_NAME =
+  "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left text-sm text-neutral-primary transition-colors hover:bg-bg-floating/20 active:bg-neutral-1000-a05 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-1000-a10";
+const VIEWPORT_MARGIN = 16;
+
+/**
+ * Tapping a card lifts it above a blurred home and opens its choices below: send the card's message,
+ * reply in their own words, or close it. Nothing is sent by the tap itself.
+ */
+function CareerActionItemMenu({
+  open,
+  onClose,
+  onSelect,
+  onDismiss,
+  disabled,
+}: {
+  open: { item: CareerActionItem; rect: DOMRect } | null;
+  onClose: () => void;
+  onSelect: (item: CareerHighlightedAction) => void;
+  onDismiss?: (item: CareerActionItem) => void;
+  disabled: boolean;
+}) {
+  const t = useCareerT();
+  const item = open?.item;
+  const rect = open?.rect;
+
+  // Keep the lifted card in its place, and move it up only when the menu would run off the screen.
+  // The dialog mounts its portal a render later, so the position is set when the node attaches.
+  const place = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !rect) return;
+      const limit = window.innerHeight - VIEWPORT_MARGIN - node.offsetHeight;
+      node.style.marginTop = `${Math.max(VIEWPORT_MARGIN, Math.min(rect.top, limit))}px`;
+      node.style.visibility = "visible";
+    },
+    [rect]
+  );
+
+  const choose = (action: () => void) => {
+    onClose();
+    action();
+  };
+  // The lifted card is placed where the card was; a new window size moves the card, so the menu closes.
+  useEffect(() => {
+    if (!item) return;
+    window.addEventListener("resize", onClose);
+    return () => window.removeEventListener("resize", onClose);
+  }, [item, onClose]);
+
+  const sendText = item?.action.type === "send_message" ? item.action.text.trim() : "";
+
+  return (
+    <TalentCareerModal
+      open={Boolean(item)}
+      onClose={onClose}
+      ariaLabel={item?.title ?? t("career.tasks.title", "할 일")}
+      showCloseButton={false}
+      overlayClassName="items-start justify-start p-0 sm:p-0"
+      backdropClassName="bg-surface/30 backdrop-blur-md"
+      panelClassName="chat-message-focus-panel pointer-events-none! w-full max-w-none max-h-none border-0 bg-transparent bg-none shadow-none backdrop-blur-none overflow-visible rounded-none"
+      bodyClassName="overflow-visible p-0"
+    >
+      {item && rect && (
+        <div
+          ref={place}
+          className="flex flex-col items-start gap-3"
+          style={{ marginLeft: rect.left, marginTop: rect.top, width: rect.width, visibility: "hidden" }}
+        >
+          <div
+            className="career-followup-card career-glass relative pointer-events-none shadow-(--shadow-menu)"
+            data-urgency={item.urgency}
+          >
+            <CareerActionItemBody item={item} />
+          </div>
+          <ChatComposerSurface className="chat-message-focus-menu pointer-events-auto w-60 max-w-full select-none rounded-2xl">
+            {sendText && (
+              <button
+                type="button"
+                className={MENU_ITEM_CLASS_NAME}
+                disabled={disabled}
+                onClick={() => choose(() => onSelect(sendAction(item)))}
+              >
+                <ArrowUp aria-hidden="true" className="size-5 shrink-0" />
+                <span className="line-clamp-2 break-words">
+                  {t("career.followup.send", "‘{text}’ 전송", {
+                    values: { text: sendText },
+                  })}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={cn(MENU_ITEM_CLASS_NAME, sendText && "border-t border-neutral-1000-a05")}
+              disabled={disabled}
+              onClick={() => choose(() => onSelect(replyAction(item)))}
+            >
+              <Reply aria-hidden="true" className="size-5 shrink-0" />
+              {t("career.followup.reply", "답장")}
+            </button>
+            {onDismiss && (
+              <button
+                type="button"
+                className={cn(MENU_ITEM_CLASS_NAME, "border-t border-neutral-1000-a05")}
+                onClick={() => choose(() => onDismiss(item))}
+              >
+                <Trash2 aria-hidden="true" className="size-5 shrink-0" />
+                {t("career.followup.close", "닫기")}
+              </button>
+            )}
+          </ChatComposerSurface>
+        </div>
+      )}
+    </TalentCareerModal>
+  );
+}
 
 export function CareerActionItemList({
   items,
@@ -30,6 +199,12 @@ export function CareerActionItemList({
   disabled?: boolean;
 }) {
   const t = useCareerT();
+  const logCareerEvent = useCareerLogEvent();
+  const [menu, setMenu] = useState<{ item: CareerActionItem; rect: DOMRect } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // Counted on /ops/update-metrics as people who clicked a 할 일; what they sent is on the chat message itself.
+  const logClick = (item: CareerActionItem) =>
+    logCareerEvent("click_action_item", { actionItemId: item.id });
   return (
     <div className="flex flex-col gap-3" data-career-action-items>
       {sortCareerActionItems(items).map((item) => (
@@ -38,9 +213,12 @@ export function CareerActionItemList({
           className="my-0 rounded-card py-0"
           disabled={disabled || !onClose}
           positive={{
-            label: item.buttonText,
+            label: item.buttonText.trim() || t("career.followup.reply", "답장"),
             icon: <ArrowRight aria-hidden />,
-            onSelect: () => onSelect({ ...item, kind: "action_item" }),
+            onSelect: () => {
+              logClick(item);
+              onSelect(mainAction(item));
+            },
           }}
           negative={{
             label: t("career.followup.close", "닫기"),
@@ -52,42 +230,26 @@ export function CareerActionItemList({
             <CardButton
               data-swipe-surface
               data-urgency={item.urgency}
-              disabled={disabled}
-              onClick={() => onSelect({ ...item, kind: "action_item" })}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                logClick(item);
+                // The button row runs the card's step at once; anywhere else opens the menu.
+                const onButtonRow = (event.target as HTMLElement).closest("[data-career-followup-run]");
+                if (onButtonRow && !disabled) return onSelect(mainAction(item));
+                setMenu({ item, rect: event.currentTarget.getBoundingClientRect() });
+              }}
               className="career-followup-card career-glass relative"
             >
-              {item.urgency === "urgent" && (
-                <Badge
-                  tone="critical"
-                  variant="faded"
-                  size="xs"
-                  className="absolute right-3 top-3"
-                >
-                  {t("career.actions.urgent", "긴급")}
-                </Badge>
-              )}
-              <Typography
-                as="span"
-                variant="body-sm"
-                className="career-followup-title"
-              >
-                {item.title}
-              </Typography>
-              {item.description && (
-                <Typography
-                  as="span"
-                  variant="description"
-                  className="career-followup-description"
-                >
-                  {item.description}
-                </Typography>
-              )}
+              <CareerActionItemBody item={item} />
               <Typography
                 as="div"
                 variant="body-xs"
                 className="career-followup-action"
+                data-career-followup-run
               >
-                <span className="break-words">{item.buttonText}</span>
+                <span className="break-words">
+                  {item.buttonText.trim() || t("career.followup.reply", "답장")}
+                </span>
                 <ArrowRight
                   aria-hidden="true"
                   className="size-4 shrink-0 text-neutral-soft"
@@ -107,6 +269,13 @@ export function CareerActionItemList({
           </div>
         </CareerSwipeRow>
       ))}
+      <CareerActionItemMenu
+        open={menu}
+        onClose={closeMenu}
+        onSelect={onSelect}
+        onDismiss={onClose}
+        disabled={disabled}
+      />
     </div>
   );
 }

@@ -1,9 +1,6 @@
 import type { Database } from "./database";
-import {
-  evaluateStage,
-  internalScoringContract,
-  type Stage,
-} from "./decisions";
+import { evaluateStage, type Stage } from "./decisions";
+import { decisionsModel } from "@/lib/llm/decisions";
 import type { Row } from "./evidence";
 
 /** Existing private LLM log, with original provider input/output for diagnosis. */
@@ -31,7 +28,7 @@ export async function scoreWithReceipt(
           `INSERT INTO public.llm_logs(source,model,user_id,estimated_cost_usd,cost_status,meta)
           VALUES('career_tool',$1,$2::uuid,$3,$4,$5::jsonb)`,
           [
-            internalScoringContract.MODEL,
+            call.model ?? call.raw?.model ?? decisionsModel(),
             run.talent_id,
             cost.usd ?? 0,
             cost.status,

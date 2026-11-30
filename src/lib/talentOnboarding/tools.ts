@@ -1,4 +1,6 @@
 import { careerSearchMatching, matchingResearchField, recordSearchExecution, readSearchHistory, resolveSearchReceiptMatching } from "@/lib/career/resources/searchHistory";
+import { estimatedBaseSalaryText, publishedCompensation, publishedPayText } from "@/lib/companyRoles/publishedCompensation";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { isTestTalentAccount } from "@/lib/testAccounts";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
@@ -130,6 +132,7 @@ import {
 } from "@/lib/career/internalRoleEligibility";
 import { IncomingWebhook } from "@slack/webhook";
 import { notifyInternalOpportunityDecisionSlack } from "@/lib/internalOpportunityDecisionSlack";
+import { runDetached } from "@/lib/server/runDetached";
 import {
   createCompanyTalentRelay,
   recordOpsCandidateDecision,
@@ -794,6 +797,11 @@ const ROLE_CONTEXT_ROLE_SELECT = `
   type,
   seniority_level,
   salary_range,
+  salary_min,
+  salary_max,
+  salary_currency,
+  salary_period,
+  salary_is_predicted,
   status,
   is_expired,
   posted_at,
@@ -971,25 +979,26 @@ export async function runGetRoleContext(args: {
       latestRecommendationByRoleId.set(roleId, latestRecommendation);
     }
   }
-  const detailedRecommendations = await fetchTalentOpportunityHistoryByIds({
-    admin: args.admin,
-    ids: Array.from(latestRecommendationByRoleId.values())
-      .map((row) => optionalToolString(row.id))
-      .filter((id): id is string => Boolean(id)),
-    includeActivityTimeline: true,
-    userId: args.userId,
-  });
+  const publicInternalRoles = new Map<string, Record<string, any>>();
+  const [detailedRecommendations] = await Promise.all([
+    fetchTalentOpportunityHistoryByIds({
+      admin: args.admin,
+      ids: Array.from(latestRecommendationByRoleId.values())
+        .map((row) => optionalToolString(row.id))
+        .filter((id): id is string => Boolean(id)),
+      includeActivityTimeline: true,
+      userId: args.userId,
+    }),
+    Promise.all(args.roleIds.map(async roleId => {
+      if (roleById.get(roleId)?.source_type !== "internal") return;
+      const { data, error } = await (args.admin.rpc as any)("read_career_internal_role_v1", {p_talent:args.userId,p_role:roleId});
+      if (!error && data) publicInternalRoles.set(roleId,data);
+      else if (error && !String(error.message).includes("internal_role_unavailable")) throw new TalentToolError(error.message);
+    })),
+  ]);
   const detailedRecommendationById = new Map(
     detailedRecommendations.map((item) => [item.id, item] as const)
   );
-
-  const publicInternalRoles = new Map<string, Record<string, any>>();
-  await Promise.all(args.roleIds.map(async roleId => {
-    if (roleById.get(roleId)?.source_type !== "internal") return;
-    const { data, error } = await (args.admin.rpc as any)("read_career_internal_role_v1", {p_talent:args.userId,p_role:roleId});
-    if (!error && data) publicInternalRoles.set(roleId,data);
-    else if (error && !String(error.message).includes("internal_role_unavailable")) throw new TalentToolError(error.message);
-  }));
   const roles = args.roleIds.map((roleId) => {
     const row = roleById.get(roleId);
     if (!row) {
@@ -1057,7 +1066,10 @@ export async function runGetRoleContext(args: {
         workMode: optionalToolString(row.work_mode),
         type: normalizeRoleContextStringArray(row.type),
         seniorityLevel: optionalToolString(row.seniority_level),
-        salaryRange: optionalToolString(row.salary_range),
+        // An internal Role shares only the pay text its company wrote.
+        salaryRange: isInternalRole ? optionalToolString(publishedCompensation(row).salary_range) : publishedPayText(row),
+        // The app shows this estimate to the person; Harper judges pay with it, labelled as an estimate.
+        ...(!isInternalRole && !args.externalFactsOnly ? { estimatedBaseSalary: estimatedBaseSalaryText(row) } : {}),
         ...(!isInternalRole ? {status: optionalToolString(row.status),
           hiring: !isExpiredOpportunityRole({ expiresAt: optionalToolString(row.expires_at), isExpired: row.is_expired === true, status: optionalToolString(row.status) })} : {}),
         postedAt: optionalToolString(row.posted_at),
@@ -1384,7 +1396,9 @@ async function updateRecommendedOpportunityFeedback(args: {
   const feedback = toTalentOpportunityFeedback(args.feedback);
   if (feedback === "positive" && resolved.opportunity?.sourceType === "internal") {
     return {ok:false,reason:"introduction_requires_agent_contact",recommendationId:resolved.updateOpportunityId,
-      modelOutput:`No acceptance or sharing occurred. Internal introduction is executed by contact_company with recommendationId=${resolved.updateOpportunityId}, acceptIntroduction=true and your authorized introduction message to the company's agent.`};
+      modelOutput:isHarperRuntime()
+        ? `No acceptance or sharing occurred. The introduction is started by contact_company with to=${resolved.updateOpportunityId}, introduce: true and the message to the company's agent they authorized.`
+        : `No acceptance or sharing occurred. Internal introduction is executed by contact_company with recommendationId=${resolved.updateOpportunityId}, acceptIntroduction=true and your authorized introduction message to the company's agent.`};
   }
   const savedStage =
     feedback === "positive" && resolved.opportunity?.sourceType === "internal"
@@ -1441,7 +1455,7 @@ async function updateRecommendedOpportunityFeedback(args: {
       userId: args.userId,
     });
 
-    await notifyInternalOpportunityDecisionSlack({
+    runDetached("internal decision team notice", () => notifyInternalOpportunityDecisionSlack({
       admin: args.admin,
       decision: feedback,
       deviceLabel:
@@ -1454,7 +1468,7 @@ async function updateRecommendedOpportunityFeedback(args: {
       opportunity: updatedOpportunity,
       sourceLabel: "Harper 채팅",
       userId: args.userId,
-    });
+    }));
   }
 
   return {
@@ -2964,6 +2978,8 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
             action: "add",
             matchingId: owned,
             items: suggested.map((item: any) => ({ roleId: item.roleId })),
+            // The facts below describe this publication; the list receipt is not returned.
+            describePublished: false,
           });
         }
       }
@@ -3580,12 +3596,27 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         userId,
       });
       const { readCompanyProjections, formatCompanyTargets } = await import("@/lib/career/resources/companyData");
+      const { readCompanyCards } = await import("@/lib/career/companies/card");
       const refs = result.roles.filter(role => role.found).map(role => ({ kind: "role" as const, id: role.roleId }));
       const labels = z.array(z.string()).optional().parse(input.labels);
+      // One role reads its employer in detail; an employer with no overview at all is researched first,
+      // a stale one answers now and is refreshed after the response.
       const projections = await readCompanyProjections({ admin: admin as TalentAdminClient, userId }, refs, { labels,
         mode: roleIds.length === 1 ? "detail" : "list", refresh: roleIds.length === 1 && !labels?.length, signal: context?.abortSignal });
-      const publicFacts = formatCompanyTargets(projections);
-      return { ...result, modelOutput: [result.modelOutput, publicFacts].filter(Boolean).join("\n\n") };
+      const { readReactedStanding } = await import("@/lib/career/companies/reactedStanding");
+      // Both follow the records read above, which may research an employer first; neither reads the other.
+      const [cards, beside] = await Promise.all([
+        // Each employer's card: what it does, the facts on record and this person's history with it.
+        readCompanyCards(admin as TalentAdminClient, [...projections.values()].map(company => company.companyRef.id),
+          { userId, locale: context.responseLocale, signal: context?.abortSignal }),
+        readReactedStanding(admin as TalentAdminClient, userId, refs.map(ref => ref.id)).catch(error => {
+          console.warn("[career] reacted companies unavailable", error instanceof Error ? error.message : String(error));
+          return "";
+        }),
+      ]);
+      const publicFacts = formatCompanyTargets(projections, cards);
+      // Employers whose card this result showed; the request does not show them again after publishing.
+      return { ...result, companiesShown: [...cards.keys()], modelOutput: [result.modelOutput, publicFacts, beside].filter(Boolean).join("\n\n") };
     },
   },
   [TALENT_TOOL_NAMES.READ_COMPANY_CONNECTIONS]: {
@@ -3728,8 +3759,8 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
             await dispatchOrgAgentWebActionJob({admin:context!.admin as any,jobId:result.message.receiver_job_id});
           }
         };
-        // The message/job transaction has committed. Publish now; only receiver execution is asynchronous.
-        await dispatch().catch(error=>console.error("[agent-contact] Dispatch recovery required",error instanceof Error?error.message:"dispatch failed"));
+        // The message/job transaction has committed. Publish now without making the answer wait; a lost publish is recovered.
+        runDetached("agent contact dispatch", () => dispatch().catch(error=>console.error("[agent-contact] Dispatch recovery required",error instanceof Error?error.message:"dispatch failed")));
         return {...agentContactReceipt(result.message,result.reused),ok:true,skipCommonAssistantInstruction:true};
       }
       const admin = context?.admin;
@@ -4179,11 +4210,15 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
           "write_talent_context requires user context.",
         );
       }
-      const setting = await fetchTalentSetting({ admin, userId });
-      if (!setting?.is_onboarding_done) {
-        throw new TalentToolError(
-          "Onboarding context is saved by the onboarding extraction flow.",
-        );
+      // The previous runtime saves onboarding facts with a separate extraction model; Harper has none
+      // and writes what it learns itself, during onboarding too (docs/harper-redesign C-10).
+      if (!isHarperRuntime()) {
+        const setting = await fetchTalentSetting({ admin, userId });
+        if (!setting?.is_onboarding_done) {
+          throw new TalentToolError(
+            "Onboarding context is saved by the onboarding extraction flow.",
+          );
+        }
       }
       const rawChanges = Array.isArray(input.changes) ? input.changes : [];
       const changes = rawChanges.flatMap(
@@ -4675,10 +4710,11 @@ export async function executeTalentTool(args: {
     ? { ...args.context, channel: args.channel }
     : args.context;
 
-  if (args.persistTelemetry !== false) await insertToolUsageLogFromContext({
+  // Usage statistics: nothing in this reply reads them.
+  if (args.persistTelemetry !== false) runDetached("talent tool usage log", () => insertToolUsageLogFromContext({
     context: executionContext,
     name: tool.name,
-  });
+  }));
 
   if (shouldLog) {
     logTalentToolCall({
@@ -4704,10 +4740,14 @@ export async function executeTalentTool(args: {
       await recordSearchExecution(tool.name, args.input, executionContext, { error }, matchingId);
       throw error;
     }
-    await recordSearchExecution(tool.name, args.input, executionContext, { result: rawResult }, matchingId);
     // A child may have been accepted while Stop was being saved. Preserve its
     // receipt and apply the same cancellation to that newly accepted work.
-    if (scope && await careerTurnIsStopped(scope)) await cancelCareerTurnWork(scope);
+    // Saving the receipt and checking Stop don't read each other.
+    const settled = await Promise.allSettled([
+      recordSearchExecution(tool.name, args.input, executionContext, { result: rawResult }, matchingId),
+      scope ? careerTurnIsStopped(scope).then(stopped => stopped ? cancelCareerTurnWork(scope) : undefined) : undefined,
+    ]);
+    for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
     const result = withCompactTalentToolModelResult(
       tool.name,
       withTalentToolAssistantInstruction(

@@ -28,7 +28,8 @@ export function formatSavedJobPosting(value: {
     value.recommendationId ? `Recommendation ID: ${value.recommendationId}` : "",
     value.savedStage ? `Saved stage: ${value.savedStage}` : "",
     value.observationId ? `Public source: ${value.observationId}` : "",
-    `Posting link: [posting](${value.roleId})`,
+    // An indexed posting is registered for everyone, not brought to this person, so it gets no card line to paste.
+    value.mode === "index" ? "" : `Posting link: [posting](${value.roleId})`,
     ...(value.publicFacts ? [
       `Posting read during this request: ${value.publicFacts.canonicalUrl}`,
       `Role: ${value.publicFacts.companyName} — ${value.publicFacts.title}`,

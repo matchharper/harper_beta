@@ -30,6 +30,14 @@ viewer's localStorage, never in code or the manifest.
   Missing files/symbols are shown as unavailable, never replaced with old content.
 - `map.html`, `compose.js`, `base.html`: original layout and comparison UI. Current
   main-call rows come from the server; proposed rows remain an authored proposal.
+- `redesign.json`: the "개선안" mode, authored from
+  `research_notes/harper-agent-redesign/README.md`. It lists the redesign's blocks
+  (skills index, workspace files, event, the 14 fixed tools, skills), what each
+  situational guide becomes (the event's fact plus a skill) and what each separate
+  call becomes (`kept`, `gone`, `folded` into Harper, `moved` to Harper's own run).
+  The proposed main prompt is read from `research_notes/harper-agent-redesign/main-prompt-ko.md`
+  next to this checkout on every request, never copied; without that folder it is
+  reported as unavailable. Change the redesign document first, then this file.
 
 The authenticated client loads the code when the page opens. Reload the page to
 see subsequent changes; there is no polling or focus/reconnection refetch.

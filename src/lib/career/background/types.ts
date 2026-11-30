@@ -10,6 +10,8 @@ export type CareerBackgroundInvocation = {
   gmailConnectionGeneration?: string;
   sourceMessageCursor: number;
   meetingScheduleVersions?: Record<string, number>;
+  /** Set when this run already sent the person a message (Harper `message`); its final text is then only the conclusion. */
+  messageSent?: boolean;
 };
 export type CareerBackgroundRun = {
   id: string; talent_id: string; conversation_id: string | null; status: string;

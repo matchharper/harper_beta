@@ -22,6 +22,7 @@ import {
 } from "@/components/ops/metrics/updateMetricPoints";
 import {
   UPDATE_METRICS,
+  updateMetricPer,
   type OpsChangeChart,
   type UpdateMetricChart,
   type UpdateMetricKey,
@@ -36,6 +37,7 @@ function axisFormatter(unit: UpdateMetricUnit) {
     if (unit === "percent") return `${Math.round(value * 100)}%`;
     if (unit === "usd") return `$${value.toFixed(value < 1 ? 2 : 1)}`;
     if (unit === "minutes") return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}분`;
+    if (unit === "times") return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}회`;
     return value.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
   };
 }
@@ -49,7 +51,7 @@ function PointTooltip({
 }: {
   active?: boolean;
   chart: UpdateMetricChart;
-  changeChart: OpsChangeChart;
+  changeChart?: OpsChangeChart;
   colors: Map<UpdateMetricKey, string>;
   payload?: ReadonlyArray<{ payload?: UpdateMetricPoint }>;
 }) {
@@ -62,7 +64,7 @@ function PointTooltip({
       point={point}
       rows={keys.map((key) => {
         const value = point.values[key];
-        const sample = formatUpdateMetricSample(value);
+        const sample = formatUpdateMetricSample(value, updateMetricPer(key));
         return {
           color: colors.get(key) ?? "currentColor",
           key,
@@ -83,8 +85,8 @@ export default function OpsUpdateMetricChart({
   showMarkNames = true,
 }: {
   chart: UpdateMetricChart;
-  /** Which tracked changes this chart marks: "headline" for all, or one change's own chart. */
-  changeChart: OpsChangeChart;
+  /** Which tracked changes this chart marks: "headline" for all, or one change's own chart; none when left out. */
+  changeChart?: OpsChangeChart;
   height?: number;
   points: UpdateMetricPoint[];
   /** A change's own chart already has its name above it, so its line needs no name. */

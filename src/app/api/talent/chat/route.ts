@@ -75,6 +75,11 @@ import { fetchActiveInternalFitHoldQuestion } from "@/lib/talentOnboarding/inter
 import { commitDeliveredProcessClosureNotices } from "@/lib/talentOnboarding/processClosureNotice";
 import type { PendingProcessClosureNotice } from "@/lib/talentOnboarding/tools";
 import { resolveCareerChatTools } from "@/lib/career/llmTools";
+import { isHarperRuntime } from "@/lib/career/harper/runtime";
+import { prepareHarperInput } from "@/lib/career/harper/input";
+import { buildHarperChatTurnRequest } from "@/lib/career/harper/chatTurnRequest";
+import { executeHarperTool } from "@/lib/career/harper/tools/registry";
+import { buildChatMessageEvent } from "@/lib/career/events/builders";
 import {
   fetchRecentMessagesWithSummary,
   maybeSummarizeTalentConversation,
@@ -154,6 +159,7 @@ import {
 import { buildFirstTurnUploadedDocumentContext } from "@/lib/talentOnboarding/documentPromptContext";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { canUseCareerDevControls } from "@/lib/internalAccess";
+import { resolveCareerDevSkill } from "@/lib/career/devSkill";
 import { resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModelConfig";
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
 import { resolveCareerRequestBrowserServiceTier } from "@/lib/career/browserServiceTier.server";
@@ -168,7 +174,7 @@ import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivity
 import type { TalentMessageResponse } from "@/lib/talentOnboarding/models";
 
 // Includes the bounded 7-minute analysis and its final chat response.
-export const maxDuration = 480;
+export const maxDuration = 1200;
 
 type Body = {
   durable?: boolean;
@@ -193,6 +199,7 @@ type Body = {
   textChatModel?: unknown;
   promptVariant?: unknown;
   conversationVersion?: unknown;
+  devSkill?: unknown;
   timeZone?: string;
   uploadedDocumentIds?: unknown;
   link?: string;
@@ -507,6 +514,24 @@ async function fetchStoppedRecommendationSourceMessage(args: {
   return data as TalentMessageRow;
 }
 
+/**
+ * A 할 일 reached chat: /ops/update-metrics counts these people. The message's payload keeps the item itself, but
+ * reading payloads over a period is too slow for a metric. Writing the log never changes the reply.
+ */
+async function logActionItemSent(args: {
+  actionItemId: string;
+  admin: ReturnType<typeof getTalentSupabaseAdmin>;
+  messageId: number;
+  userId: string;
+}) {
+  const { error } = await args.admin.from("logs").insert({
+    meta_data: { actionItemId: args.actionItemId, messageId: args.messageId },
+    type: "career_action_item_sent",
+    user_id: args.userId,
+  });
+  if (error) console.warn("[career-chat] action item log failed", error.message);
+}
+
 
 // ---------------------------------------------------------------------------
 // POST handler
@@ -518,7 +543,7 @@ export async function POST(req: NextRequest) {
   let executionSignal = req.signal;
   let standaloneCancellation: ReturnType<typeof watchCareerTurnCancellation> | undefined;
   let persistedSourceResponse: TalentMessageResponse | undefined;
-  const deadlineAt = Date.now() + 430_000;
+  const deadlineAt = Date.now() + 1_150_000;
   try {
     const user = await getRequestUser(req);
     if (!user) {
@@ -538,6 +563,13 @@ export async function POST(req: NextRequest) {
       body.messageType
     );
     const requestChannel = body.channel === "voice" ? "voice" : "chat";
+    const devSkill = resolveCareerDevSkill(body.devSkill, canUseCareerDevControls(user.email), requestChannel);
+    if (body.devSkill !== undefined && !devSkill) {
+      return NextResponse.json({ error: "This developer skill is not available for this request." }, { status: 403 });
+    }
+    if (devSkill && !isHarperRuntime()) {
+      return NextResponse.json({ error: "Developer skills require the Harper runtime." }, { status: 409 });
+    }
     const canUseInternalFitHoldQuestionTool = false;
     const opportunityMentions = normalizeCareerOpportunityMentions(
       body.opportunityMentions
@@ -818,6 +850,7 @@ export async function POST(req: NextRequest) {
           careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id) },
           ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
           careerConversationVersion: conversationVersion, clientRequestId: body.clientRequestId ?? crypto.randomUUID(),
+          ...(devSkill ? { careerDevSkill: devSkill } : {}),
           ...(promptExperiment ? { careerPromptExperiment: promptExperiment } : {}),
           ...(selectedMatchingId ? { selectedMatchingId } : {}),
           ...(viewedOpportunity ? { viewedOpportunity: { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } } : {}),
@@ -829,6 +862,9 @@ export async function POST(req: NextRequest) {
       const { streamCareerReply, startCareerReply } = await import("@/lib/career/directReply.server");
       const scope = { admin, userId: user.id, conversationId };
       const prepared = { initialSetting: talentSetting, initialConversation: conversation as TalentConversationRow, deadlineAt };
+      if (selectedActionItem) {
+        after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: data.id, userId: user.id }));
+      }
       if (streamResponse) return streamCareerReply(scope, data as TalentMessageRow, after, prepared);
       void startCareerReply(scope, data as TalentMessageRow, after, prepared);
       return NextResponse.json({ ok: true, accepted: true, userMessage: toResponseMessage(data as TalentMessageRow) }, { status: 202 });
@@ -968,7 +1004,9 @@ export async function POST(req: NextRequest) {
     const talentContextSection = renderTalentContextPrompt(
       talentContextSnapshot
     );
-    const shouldAutoExtractInsights = !Boolean(
+    // Harper writes what it learns to USER.md itself; no second model extracts facts afterwards.
+    const harperMode = isHarperRuntime();
+    const shouldAutoExtractInsights = !harperMode && !Boolean(
       talentSetting?.is_onboarding_done
     );
     const savedProfileChangesForExtraction = new Set<string>();
@@ -1014,6 +1052,7 @@ export async function POST(req: NextRequest) {
               careerTextChatModel: textChatModel.model,
               careerBrowserServiceTier: browserServiceTier,
               careerConversationVersion: conversationVersion,
+              ...(devSkill ? { careerDevSkill: devSkill } : {}),
               ...(selectedMatchingId ? { selectedMatchingId } : {}),
               ...(viewedOpportunity ? { viewedOpportunity: {
                 roleId: viewedOpportunity.roleId,
@@ -1048,6 +1087,10 @@ export async function POST(req: NextRequest) {
         { error: userMessageError.message ?? "Failed to insert user message" },
         { status: 500 }
       );
+    }
+
+    if (selectedActionItem) {
+      after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: insertedUserMessage.id, userId: user.id }));
     }
 
     // Saved form/call responses reuse their original message and retain the
@@ -1323,7 +1366,71 @@ export async function POST(req: NextRequest) {
     executionSignal = capabilityTurn?.runtime.abortSignal ?? executionSignal;
     const initialCapabilityStep = capabilityTurn?.runtime.resolveStep(false);
     if (initialCapabilityStep) toolDefinitions = initialCapabilityStep.tools;
-    const systemBlocks = initialCapabilityStep?.systemBlocks ?? promptBlocks;
+    // Harper runtime: the same input blocks and fixed tools as every other channel (docs/harper-redesign B5).
+    const coachingActionCurrent = Boolean(coachingActivityAction && careerCoachingActivity &&
+      coachingActivityAction.activityMessageId === careerCoachingActivity.messageId &&
+      coachingActivityAction.expectedRevision === careerCoachingActivity.revision);
+    const harperInput = harperMode && !capabilityTurn ? await prepareHarperInput({
+      ...(await buildHarperChatTurnRequest({
+        admin, userId: user.id, conversationId, requestChannel,
+        adapter: null,
+        isConversationContinuation: false,
+        sourceMessage: insertedUserMessage as TalentMessageRow,
+        event: requestChannel === "chat" ? buildChatMessageEvent({
+          timeZone: promptTimeZone,
+          messageId: insertedUserMessage.id,
+          uploads: uploadedDocuments.map(document => ({
+            documentId: document.id, fileName: document.file_name,
+            contentType: document.content_type ?? null, sizeBytes: document.size_bytes ?? null,
+          })),
+          pastedDocument: pastedDocument ? { documentId: pastedDocument.document.id, fileName: pastedDocument.document.file_name } : null,
+          link: link || null,
+          viewedOpportunity: viewedOpportunity ? { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } : null,
+          selectedMatchingId,
+          mentionedOpportunities: effectiveOpportunityMentions,
+          actionItem: selectedActionItem ? { id: selectedActionItem.id, revision: selectedActionItem.revision, title: selectedActionItem.title ?? null } : null,
+          companyRequest: selectedCompanyTalentRequest ? { id: selectedCompanyTalentRequest.id } : null,
+          internalOpportunity: selectedInternalOpportunity ? {
+            roleId: selectedInternalOpportunity.roleId, companyName: selectedInternalOpportunity.companyName,
+            title: selectedInternalOpportunity.title, recommendationId: selectedInternalOpportunity.id,
+          } : null,
+          reevaluationQuestion: selectedInternalFitHoldQuestion ? { fitId: selectedInternalFitHoldQuestion.fitId, question: selectedInternalFitHoldQuestion.summary } : null,
+          coachingCardAction: coachingActivityAction ? {
+            action: coachingActivityAction.action === "end" ? "end" : "start",
+            activityMessageId: coachingActivityAction.activityMessageId,
+            expectedRevision: coachingActivityAction.expectedRevision,
+            channel: coachingActivityAction.channel === "call" ? "call" : coachingActivityAction.channel === "chat" ? "chat" : null,
+            current: coachingActionCurrent,
+          } : null,
+          internalCallAnswers: savedInternalCallAnswers ? { callRequestId: savedInternalCallAnswers.call.id } : null,
+        }) : null,
+        proactiveContext: "",
+        isSessionReengagement: false,
+        reengagementOpportunities: "",
+        scheduledOpportunities: "",
+        pendingOpportunityFeedbackContext,
+        entry: { intentSummary: entrySource.intentSummary, opportunityContext: entrySource.opportunityContext, fromMail: entrySource.fromMail },
+        signupFinished: Boolean(talentSetting?.is_onboarding_done) || Boolean(conversation?.stage && conversation.stage !== "profile"),
+        onboardingActive: !talentSetting?.is_onboarding_done,
+        userChatTurnCount: userTurnCount,
+        gmailConnected: Boolean(activeGmailIntegration),
+        careerCoachingActivity,
+        opportunityStatus,
+        companyTalentRequestText: capabilityPromptArgs.companyTalentRequestText ?? null,
+        conversationReferences: formatTalentConversationReferencesForLlm(promptMessages, { preferredLocale: responseLocale, timeZone: promptTimeZone }),
+        locale: responseLocale ?? null,
+        timeZone: promptTimeZone,
+        requestTime: new Date(),
+        version: conversationVersion,
+        promptExperiment,
+        // The reply checklist is drawn only where this route writes a visible chat reply with activity.
+        excludeToolNames: !isOnboardingActive && conversationVersion === "professional" && requestChannel === "chat" ? [] : ["upsert_plan"],
+      })),
+      admin, userId: user.id, conversationId,
+      replyId: `message:${insertedUserMessage.id}`,
+    }) : undefined;
+    if (harperInput) toolDefinitions = harperInput.tools;
+    const systemBlocks = initialCapabilityStep?.systemBlocks ?? harperInput?.blocks ?? promptBlocks;
     // console.info("[career-chat:prompt-breakdown]", {
     //   cacheableSystemBlockKeys: systemBlocks
     //     .filter((block) => block.cacheable)
@@ -1585,28 +1692,37 @@ export async function POST(req: NextRequest) {
         return executeRecommendJobPostings(toolInput);
       }
 
-      let result = await executeTalentTool({
-        context: {
-          admin,
-          abortSignal: executionSignal,
-          deadlineAt,
-          onArtifactMessage,
-          conversationId,
-          isMobile,
-          responseLocale,
-          registerProcessClosureNotices,
-          scheduleAfter: (task) => after(task),
-          userMessageId: insertedUserMessage.id,
-          resumeRequestId: capabilityTurn?.replyId ?? `message:${insertedUserMessage.id}`,
-          toolCallId: toolArgs.callId,
-          researchMatchingId: capabilityTurn ? capabilityTurn.researchMatchingId() : selectedMatchingId ?? undefined,
-          searchWorkSummary: capabilityTurn?.searchWorkSummary,
-          userId: user.id,
-        },
-        logging: false,
-        name: toolArgs.name,
-        input: toolInput,
-      });
+      const toolContext = {
+        admin,
+        abortSignal: executionSignal,
+        deadlineAt,
+        onArtifactMessage,
+        conversationId,
+        isMobile,
+        responseLocale,
+        registerProcessClosureNotices,
+        scheduleAfter: (task: () => Promise<void>) => after(task),
+        userMessageId: insertedUserMessage.id,
+        resumeRequestId: capabilityTurn?.replyId ?? `message:${insertedUserMessage.id}`,
+        toolCallId: toolArgs.callId,
+        researchMatchingId: capabilityTurn ? capabilityTurn.researchMatchingId() : selectedMatchingId ?? undefined,
+        searchWorkSummary: capabilityTurn?.searchWorkSummary,
+        userId: user.id,
+      };
+      let result = harperInput
+        ? await executeHarperTool(toolArgs.name, toolInput, {
+            ...toolContext,
+            workspace: harperInput.workspace,
+            offloads: harperInput.offloads,
+            harperChannel: requestChannel === "voice" ? "voice" : "web_chat",
+            delegated: false,
+          })
+        : await executeTalentTool({
+            context: toolContext,
+            logging: false,
+            name: toolArgs.name,
+            input: toolInput,
+          });
       if ((toolArgs.name === TALENT_TOOL_NAMES.GENERATE_RESUME || toolArgs.name === TALENT_TOOL_NAMES.UPSERT_DOCUMENT) && isRecord(result) && result.ok === true && typeof result.documentId === "string" && typeof result.documentLink === "string") {
         generatedDocumentLinks.set(result.documentId, result.documentLink);
       }
@@ -1632,7 +1748,8 @@ export async function POST(req: NextRequest) {
         }
       }
       const changedRecommendedOpportunity =
-        (toolArgs.name === TALENT_TOOL_NAMES.UPDATE_RECOMMENDED_OPPORTUNITY_FEEDBACK || toolArgs.name === TALENT_TOOL_NAMES.SAVE_JOB_POSTING) &&
+        (toolArgs.name === TALENT_TOOL_NAMES.UPDATE_RECOMMENDED_OPPORTUNITY_FEEDBACK || toolArgs.name === TALENT_TOOL_NAMES.SAVE_JOB_POSTING ||
+          toolArgs.name === "upsert_opportunities") &&
         resultRecord?.ok === true;
       if (changedRecommendedOpportunity) {
         opportunityRecommendationsChanged = true;
@@ -1760,6 +1877,7 @@ export async function POST(req: NextRequest) {
               assistantText = await runCareerChatAssistantStream({
                 abortSignal: executionSignal,
                 toolRuntime: capabilityTurn?.runtime,
+                ...(harperInput ? { offloads: harperInput.offloads } : {}),
                 hasDeliveredArtifact: () => deliveredArtifact,
                 chatCompletionReasoningEffort:
                   textChatModel.chatCompletionReasoningEffort,
@@ -2140,6 +2258,7 @@ export async function POST(req: NextRequest) {
           if (!messageWriter) thinkingLogs = [];
         },
         toolRuntime: capabilityTurn?.runtime,
+        ...(harperInput ? { offloads: harperInput.offloads } : {}),
                 hasDeliveredArtifact: () => deliveredArtifact,
         chatCompletionReasoningEffort:
           textChatModel.chatCompletionReasoningEffort,

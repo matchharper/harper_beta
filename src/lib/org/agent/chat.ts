@@ -1098,9 +1098,10 @@ export async function runOrgAgentToolLoop(
         const errorMessage = billingNotice
           ? "This action is blocked; repeating the same request will not resolve it."
           : error;
+        const diagnostic = formatToolError(error);
         console.error("[org/agent:tool]", {
           callId: toolCall.id,
-          error: formatToolError(error),
+          error: diagnostic,
           name: toolName,
         });
         state.toolResults.push({
@@ -1108,6 +1109,7 @@ export async function runOrgAgentToolLoop(
           name: toolName,
           status: "error",
           summary: isInputError ? error.message : "도구 실행 실패",
+          ...(isInputError ? {} : { diagnostic }),
         });
         emitToolStatus("error");
         messages.push({

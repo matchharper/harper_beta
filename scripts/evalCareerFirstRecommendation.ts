@@ -597,7 +597,7 @@ export async function worldFactory() {
       const companiesInput = input.companies ?? {};
       if (companiesInput.about) {
         const places: string[] = (companiesInput.places ?? []).map((p: string) => p.toLowerCase());
-        const [min, max] = ({ startup: [null, 50], scaleup: [51, 1000], large: [1001, null] } as Record<string, (number | null)[]>)[companiesInput.size ?? ""] ?? [null, null];
+        const [min, max] = ({ "1-50": [null, 50], "51-1000": [51, 1000], "1001+": [1001, null], startup: [null, 50], scaleup: [51, 1000], large: [1001, null] } as Record<string, (number | null)[]>)[companiesInput.size ?? ""] ?? [null, null];
         for (const option of options.filter(o => o.kind === "company" && o.routes.includes("about"))) {
           const company = companyOf(option);
           const place = String(company.place ?? "").toLowerCase();
@@ -769,7 +769,7 @@ export async function worldFactory() {
       const list = resolved.companies.slice(0, 10);
       if (resolved.companies.length > 10) resolved.notes.push(`Read the first 10 of ${resolved.companies.length}; ask again for the rest.`);
       if (!list.length) return { companies: [], modelOutput: [...resolved.notes, "No company to read."].join("\n") };
-      const since = requestTime.getTime() - 90 * 86400000;
+      // A check brings the overview and hiring signals up to date; it no longer searches recent posts (readCompanies.ts).
       const blocks = list.map(company => {
         const option = companies[company.key] ? (companyOptionOf(company.key) ?? optionByKey.get(`${company.key}:company`) ?? { key: `${company.key}:company`, kind: "company", company: company.key, score: 0, routes: [] }) : optionForCompany(company, "named");
         const entry = pool ? [...pool.entries.values()].find(e => e.key === option.key) : undefined;
@@ -779,13 +779,10 @@ export async function worldFactory() {
           ...(input.topics.includes("summary") && company.overview ? [`— summary: ${clip(company.overview, 1500)} (sources: 1)`] : []),
           ...(input.topics.some((t: string) => /hiring|signal|신호/i.test(t)) ? (company.facts?.signals?.items ?? []).map((item: Row) => `— hiring signal: ${item.date} — ${item.content} (sources: 1)`) : []),
         ] : [];
-        const recent = input.check ? fixture.web.filter((page: Row) => Date.parse(page.publishedDate) >= since
-          && (norm(page.title).includes(norm(company.name)) || page.keywords.some((k: string) => norm(k) === norm(company.name))))
-          .map((page: Row) => `${page.publishedDate} "${clip(page.title, 90)}" (${page.url})`) : [];
         return [`${entry ? `[${entry.number}] ` : ""}${company.name} · company ${company.id}`,
           company.overview ? `  ${clip(company.overview.split(/\n\s*\n/, 1)[0], 600)}` : company.description ? `  ${clip(company.description, 300)}` : "",
           facts ? `  ${facts}` : "", labels.length ? `  Research topics: ${labels.map(l => l.label).join(", ")}` : "",
-          ...topics.map((t: string) => `  ${t}`), recent.length ? `  Recent public posts (90 days): ${recent.slice(0, 5).join(" · ")}` : input.check ? "  Recent public posts (90 days): none found" : "",
+          ...topics.map((t: string) => `  ${t}`),
           company.homepage ? `  Site: ${company.homepage}` : ""].filter(Boolean).join("\n");
       });
       return { companies: list.map(c => ({ companyWorkspaceId: c.id, name: c.name })),

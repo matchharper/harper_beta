@@ -40,7 +40,7 @@ async function retry<T>(
 export async function backfillRoleTitles(
   admin: TalentAdminClient,
   limit = 512,
-  options: Options = {}
+  options: Options & { roleIds?: string[] } = {}
 ) {
   const signal = options.signal ?? AbortSignal.timeout(240_000);
   let query = admin
@@ -50,6 +50,7 @@ export async function backfillRoleTitles(
     .order("role_id")
     .limit(Math.min(1000, Math.max(1, limit)));
   if (options.afterRoleId) query = query.gt("role_id", options.afterRoleId);
+  if (options.roleIds) query = query.in("role_id", options.roleIds);
   const { data, error } = await query.abortSignal(signal);
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as Array<{ role_id: string; name: string }>;

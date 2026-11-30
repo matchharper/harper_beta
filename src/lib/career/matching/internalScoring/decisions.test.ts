@@ -9,6 +9,7 @@ import {
   internalScoringContract as contract,
 } from "./decisions";
 import { evaluationText, inputFingerprint, type Row } from "./evidence";
+import { decisionsModel } from "@/lib/llm/decisions";
 export const sample: Row = {
   talentId: "candidate",
   profile: {
@@ -70,7 +71,7 @@ export const sample: Row = {
   evidenceScope: "default",
 };
 export const answer = (request: Row, exclude = false) => ({
-  model: contract.MODEL,
+  model: decisionsModel(),
   usage: { input_tokens: 100, output_tokens: 10 },
   answers: request.questions.map((q: Row) =>
     q.type === "choice"

@@ -1,3 +1,4 @@
+import type { CareerBlockPlacement } from "./promptCaching";
 import type { PreparedForPosting } from "@/lib/officialJobs/preparedRoles";
 
 export type CareerPromptProfile = {
@@ -97,8 +98,8 @@ export type CareerRealtimeRecentMessage = {
 export type CareerPromptBlock = {
   cacheable?: boolean;
   key: string;
-  /** Changes within a turn; see CAREER_AFTER_CONVERSATION. */
-  placement?: "after_conversation";
+  /** Follows the conversation; see CAREER_AFTER_CONVERSATION and CAREER_TURN_START. */
+  placement?: CareerBlockPlacement;
   text: string;
 };
 

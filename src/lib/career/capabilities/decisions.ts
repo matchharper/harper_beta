@@ -1,20 +1,24 @@
 import type { CareerExecutionReceipt } from "../executionHistory";
 import type { CareerResearchReceipt } from "../researchHistory";
-import { GPT_6_LUNA_MODEL } from "@/lib/llm/modelConfig";
+import { decisionsModel, sendDecisions } from "@/lib/llm/decisions";
 import { getLlmUsageContext } from "@/lib/llm/usageContext";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/admin";
 import { directUsageCost } from "@/lib/externalRecommendationsV2/usage";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import { countConversationSummaryTokens } from "@/lib/talentOnboarding/conversationSummaryPolicy";
 import { careerHandbookCatalog, findCareerHandbook, type CareerHandbookId, type CareerHandbookLease } from "../handbooks/registry";
+import type { SearchWorkDelta } from "../matching/focus";
 import { CAREER_CAPABILITIES, CAREER_CORE_TOOLS, type CareerCapabilityId } from "./registry";
 import type { CareerPromptExperiment } from "../prompts/promptExperiment";
 import { careerCapabilityDescription } from "./catalog";
 
-export const CAREER_DECISIONS_ENDPOINT = "https://api.openai.com/v1/decisions";
 export const CAREER_DECISIONS_VERSION = "career-preload-v1";
 export const CAREER_DECISIONS_MESSAGE_COUNT = 12;
-export type CareerToolUseFact = { callId?: string; name: string; successful: boolean; status?: string; research?: CareerResearchReceipt; execution?: CareerExecutionReceipt; matchingId?: string };
+export type CareerToolUseFact = { callId?: string; name: string; successful: boolean; status?: string; research?: CareerResearchReceipt; execution?: CareerExecutionReceipt; matchingId?: string;
+  /** Employers whose card the result showed; a resumed reply doesn't show them again. */
+  companiesShown?: string[];
+  /** The search work the call did; a resumed reply counts it in what this request has examined. */
+  searchWork?: SearchWorkDelta };
 export type CareerPreviousTurn = {
   offeredCapabilities?: readonly string[];
   toolResults?: readonly CareerToolUseFact[];
@@ -76,7 +80,7 @@ export function renderCareerDecisionInput(input: CareerSelectorInput, activeHand
 
 export function buildCareerDecisionRequest(catalog: readonly CareerDecisionCatalogItem[], input: CareerSelectorInput, activeHandbooks: readonly CareerHandbookLease[] = [], coreToolNames: readonly string[] = []) {
   return {
-    model: GPT_6_LUNA_MODEL,
+    model: decisionsModel(),
     input: [
       { role: "developer", content: [{ type: "input_text", text: [
         "Preload tools the assistant is likely to use soon and handbooks needed for its current judgment, based on the latest request and confirmed execution facts. The original assistant owns the complete user outcome and can load more as needed.",
@@ -121,9 +125,9 @@ export function parseCareerPreloadSelection(raw: unknown, catalog: readonly Care
   return { capabilityIds, handbookIds, status: valid === catalog.length ? "selected" : valid ? "partial" : "unavailable", elapsedMs: 0 };
 }
 
-async function recordCareerDecisionUsage(raw: any, selection: CareerPreloadSelection, error?: string) {
+async function recordCareerDecisionUsage(raw: any, selection: CareerPreloadSelection, endpoint: string | undefined, error?: string) {
   const context = getLlmUsageContext();
-  const meta = { ...context, endpoint: CAREER_DECISIONS_ENDPOINT, version: CAREER_DECISIONS_VERSION, status: selection.status, elapsedMs: selection.elapsedMs,
+  const meta = { ...context, endpoint, version: CAREER_DECISIONS_VERSION, status: selection.status, elapsedMs: selection.elapsedMs,
     capabilityIds: selection.capabilityIds, handbookIds: selection.handbookIds, ...(error ? { error } : {}) };
   console.info("[career-preload]", meta);
   if (!context) return;
@@ -131,7 +135,7 @@ async function recordCareerDecisionUsage(raw: any, selection: CareerPreloadSelec
   const cost = directUsageCost("openai_decisions", usage);
   try {
     const { error: logError } = await (getTalentSupabaseAdmin().from("llm_logs") as any).insert({
-      source: "career_preload", model: typeof raw?.model === "string" ? raw.model : GPT_6_LUNA_MODEL,
+      source: "career_preload", model: typeof raw?.model === "string" ? raw.model : decisionsModel(),
       user_id: context.userId, estimated_cost_usd: cost.usd ?? 0, cost_status: cost.status,
       meta: { ...meta, label: "career/preload:decisions", usage, costKind: cost.status, costKnown: cost.usd !== null },
     });
@@ -150,24 +154,19 @@ export async function selectCareerPreloads(args: {
   args.signal?.throwIfAborted();
   const started = Date.now();
   let raw: unknown;
+  let endpoint: string | undefined;
   const record = async (selection: CareerPreloadSelection, error?: string) => {
-    const receipt = recordCareerDecisionUsage(raw, selection, error);
+    const receipt = recordCareerDecisionUsage(raw, selection, endpoint, error);
     if (args.scheduleAfter) args.scheduleAfter(() => receipt);
     else await receipt;
   };
   try {
-    const key = process.env.OPENAI_API_KEY?.trim();
-    if (!key) throw new Error("Decisions credential unavailable");
     const catalog = buildCareerDecisionCatalog(args.eligibleNames, args.promptExperiment, args.eligibleTools, args.background);
-    const timeout = AbortSignal.timeout(args.timeoutMs ?? 5_000);
-    const response = await fetch(CAREER_DECISIONS_ENDPOINT, {
-      method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(buildCareerDecisionRequest(catalog, args.input, args.activeHandbooks,
-        CAREER_CORE_TOOLS.filter(name => args.eligibleNames.has(name)))),
-      signal: args.signal ? AbortSignal.any([args.signal, timeout]) : timeout,
-    });
+    const { response, call } = await sendDecisions(buildCareerDecisionRequest(catalog, args.input, args.activeHandbooks,
+      CAREER_CORE_TOOLS.filter(name => args.eligibleNames.has(name))), { signal: args.signal, timeoutMs: args.timeoutMs ?? 5_000 });
+    endpoint = call.url;
     if (!response.ok) { await response.body?.cancel(); throw new Error(`Decisions HTTP ${response.status}`); }
-    raw = await response.json();
+    raw = call.readAnswers(await response.json());
     args.signal?.throwIfAborted();
     const selection = { ...parseCareerPreloadSelection(raw, catalog), elapsedMs: Date.now() - started };
     await record(selection);

@@ -25,4 +25,6 @@ export const stripSentenceSourceLinks = (markdown: string) =>
     .replace(NUMBERED_CITATION, "")
     .replace(PARENTHESIZED_CITATION, "")
     .replace(TRAILING_CITATION, (_match, before: string) => before.trimEnd())
+    // "([1](url))" loses its marker first and would leave "()" behind.
+    .replace(/[ \t]*\([ \t]*\)/g, "")
     .replace(/[ \t]+$/gm, "");

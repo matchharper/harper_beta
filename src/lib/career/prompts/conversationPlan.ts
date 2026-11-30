@@ -59,6 +59,7 @@ import type {
   OnboardingChecklistCoverage,
 } from "@/lib/career/prompts/types";
 import { getCareerInterruptHandlingPrompt } from "./initialPrompts";
+import type { HarperInput } from "@/lib/career/harper/input";
 import { buildInternalOpportunityRealtimeInstruction } from "./cases/lifecyclePrompts";
 import {
   buildCareerCoachingPrompt,
@@ -93,7 +94,7 @@ function shouldIncludeToolPolicyDuringOnboarding(toolNames: string[]) {
 }
 
 // A new user's first messages are where connecting Gmail and getting to know them help most.
-const EARLY_USER_MESSAGE_COUNT = 6;
+export const EARLY_USER_MESSAGE_COUNT = 6;
 
 export function buildGmailCapabilityPrompt(capability: GmailCapability) {
   if (capability === "available") {
@@ -173,7 +174,17 @@ export function buildCareerConversationPromptPlan(args: {
   structuredProfileText: string;
   timeZone?: string | null;
   toolNames?: readonly string[] | string;
+  /** The Harper runtime's input; its blocks replace every block below (docs/harper-redesign B5). */
+  harper?: Pick<HarperInput, "blocks" | "toolNames">;
 }): CareerPromptPlan {
+  if (args.harper) {
+    return {
+      enabledToolNames: [...args.harper.toolNames],
+      isOnboardingActive: !args.isOnboardingDone,
+      promptBlocks: args.harper.blocks,
+      toolPolicy: "",
+    };
+  }
   if (args.conversationMode === "mock_interview") {
     if (args.channel !== "voice" || !args.mockInterviewContext) {
       throw new Error("Mock interview requires voice and position context");
@@ -566,7 +577,7 @@ ${args.gmailCapability === "not_connected"
       });
 
   const newUserSection = isMainChat && isEarlyConversation
-    ? "## Getting to know a new user\nThis person joined recently. In these first conversations it helps to learn what Harper does not know yet: how seriously they are thinking about a move, what kinds of companies they are drawn to, their current and expected compensation, where they would work, the work they want next, and the languages they can work in. Skip what is already known, and ask where it fits the conversation rather than holding up what they came for."
+    ? "## Getting to know a new user\nThis person joined recently. In these first conversations it helps to learn what Harper does not know yet: how seriously they are thinking about a move, what kinds of companies they are drawn to, their current and expected compensation, where they would work (including abroad), the work they want next, and the languages they can work in. Skip what is already known.\n\nLearn this before the first search for them. Without it Harper can only bring what resembles their past titles, and nothing in it shows it was chosen for them. So when they tell you where they stand, even that they are actively looking, the reply asks what you still need from the list above instead of searching yet. Ask one question per reply, the one whose answer would most change where you look, and no more than five before the first search; stop sooner once you know enough to look well. The reply that receives the last answer starts the search. If they would rather skip the questions or ask to see opportunities right away, search from what you know, and a question still open rides along with what you bring."
     : "";
 
   const runtimeOneTimeInstruction = args.runtimeInstruction

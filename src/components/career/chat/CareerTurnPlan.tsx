@@ -1,13 +1,15 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { Check, Circle, LoaderCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerTurnPlanItem } from "@/lib/career/turnPlan";
 
 /** Harper's checklist for the current reply. Harper writes and advances every row. */
-export const CareerTurnPlan = memo(function CareerTurnPlan({ items, active }: {
+export const CareerTurnPlan = memo(function CareerTurnPlan({ items, active, footer }: {
   items: CareerTurnPlanItem[];
   active: boolean;
+  /** Sits under the rows, inside the same card. */
+  footer?: ReactNode;
 }) {
   const t = useCareerT();
   if (!items.length) return null;
@@ -42,6 +44,7 @@ export const CareerTurnPlan = memo(function CareerTurnPlan({ items, active }: {
           );
         })}
       </ul>
+      {footer}
     </Card>
   );
 });

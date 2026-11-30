@@ -23,12 +23,16 @@ export function payFact(role: Row): string | null {
 
 /**
  * Facts for making the case for opportunities just published that this request has
- * not shown yet: pay an employer published, and the shared overview of employers
- * not already read. alreadyRead is updated with the employers described here.
+ * not shown yet: pay an employer published, and the card of employers not already
+ * read (companies/card.ts). alreadyRead is updated with the employers described here.
  */
 export async function describePublishedOpportunities(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>) {
   const ids = Array.isArray(recommendationIds) ? recommendationIds.filter((id): id is string => typeof id === "string") : [];
   if (!ids.length) return undefined;
+  // The employer cards come from their own reads, so they start alongside the pay lines.
+  const overviewRead = import("./store")
+    .then(({ readPublishedCompanyOverviews }) => readPublishedCompanyOverviews(owner, ids, signal, alreadyRead))
+    .catch(() => undefined);
   const { data: recs } = await (owner.admin.from("talent_opportunity_recommendation" as never) as any)
     .select("id,role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids);
   const roleIds = (recs ?? []).flatMap((rec: Row) => rec.role_id ? [rec.role_id] : []);
@@ -48,11 +52,10 @@ export async function describePublishedOpportunities(owner: Owner, recommendatio
     const company = role.source_type === "internal" ? "a Harper-connected company" : names.get(role.company_workspace_id) ?? "the employer";
     return [`${role.name} @ ${company}: ${pay}`];
   });
-  const { readPublishedCompanyOverviews } = await import("./store");
-  const overviews = await readPublishedCompanyOverviews(owner, ids, signal, alreadyRead).catch(() => undefined);
+  const overviews = await overviewRead;
   const text = [
     lines.length ? ["Pay published by the employer:", ...lines.map((line: string) => `- ${line}`)].join("\n") : "",
-    overviews ? `Employer overviews not yet shown in this request:\n${overviews}` : "",
+    overviews ? `Employer cards not yet shown in this request:\n${overviews}` : "",
   ].filter(Boolean).join("\n");
   return text || undefined;
 }

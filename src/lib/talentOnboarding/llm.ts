@@ -4,6 +4,7 @@ import { throwIfToolControlError } from "@/lib/llm/toolError";
 import { runToolCall, unwrapToolCall, prepareToolDelivery, observeToolCall } from "@/lib/llm/toolExecution";
 import { toolErrorResult, serializeToolResultForModel } from "@/lib/llm/toolError";
 import type { CareerCapabilityRuntime } from "@/lib/career/capabilities/runtime";
+import type { OffloadStore } from "@/lib/career/workspace/offloads";
 import {
   createChatCompletionStreamWithFallback,
   createChatCompletionWithFallback,
@@ -21,7 +22,9 @@ import {
 } from "@/lib/llm/modelConfig";
 import {
   CAREER_AFTER_CONVERSATION,
+  CAREER_TURN_START,
   careerSystemCacheBreakpoints,
+  type CareerBlockPlacement,
 } from "@/lib/career/prompts/promptCaching";
 import type { OpenAIResponsesReasoningEffort } from "@/lib/llm/responsesChatAdapter";
 import {
@@ -156,7 +159,7 @@ type CareerPromptLayoutBlock = {
   key?: string;
   text: string;
   cacheable?: boolean;
-  placement?: typeof CAREER_AFTER_CONVERSATION;
+  placement?: CareerBlockPlacement;
 };
 
 /** System blocks of one completion, plus notes that apply only to it. */
@@ -210,7 +213,8 @@ function layoutCareerPrompt(
     return out;
   }
 
-  const fixed = blocks.filter((block) => block.placement !== CAREER_AFTER_CONVERSATION);
+  const fixed = blocks.filter((block) => !block.placement);
+  const turnStart = blocks.filter((block) => block.placement === CAREER_TURN_START).map((block) => block.text);
   const later = [
     ...blocks.filter((block) => block.placement === CAREER_AFTER_CONVERSATION).map((block) => block.text),
     ...(layout.notes ?? []),
@@ -234,6 +238,12 @@ function layoutCareerPrompt(
     });
     out[systemIndex] = { role: "system", content: parts };
   }
+  // What woke the turn follows the message that began it, so every completion of the turn reads it there
+  // and keeps it in the cached prefix. Indexes from the previous completion shift past it.
+  const start = turnStart.length ? out.findLastIndex((message, index) => index > systemIndex && message.role === "user") : -1;
+  if (turnStart.length && start < 0) later.unshift(...turnStart);
+  if (start >= 0) out.splice(start + 1, 0, { role: "developer", content: turnStart.join("\n\n") });
+  const shifted = (index: number | undefined) => index === undefined || start < 0 || index < start ? index : index + 1;
   // One shape for every step, so marking a message later does not change the prefix.
   for (const [index, message] of out.entries()) {
     if (index > systemIndex && message.role !== "assistant" && typeof message.content === "string" && message.content.trim()) {
@@ -242,7 +252,7 @@ function layoutCareerPrompt(
   }
   // The previous completion ended at readEnd; this one writes up to its last item.
   const last = out.length - 1;
-  for (const index of new Set([explicit.readEnd, last])) {
+  for (const index of new Set([shifted(explicit.readEnd), last])) {
     if (index !== undefined && index > systemIndex && index <= last) {
       out[index] = withCacheBreakpoint(out[index]);
     }
@@ -504,6 +514,8 @@ export async function runTalentAssistantToolLoop(args: {
   maxToolLoops?: number;
   maxTotalToolCalls?: number;
   modelConfig?: TalentAssistantModelConfig;
+  /** Harper runs: large non-read results are saved here and previewed (README "읽기와 맥락 계약" 6). */
+  offloads?: OffloadStore;
   messages: TalentChatMessage[];
   /** Commit visible prose before executing this completion's tool batch. */
   onAssistantMessage?: (text: string) => void | Promise<void>;
@@ -573,6 +585,8 @@ export async function runTalentAssistantToolLoop(args: {
   }
 
   const workingMessages = (args.toolRuntime?.resumedMessages("chat") as TalentChatMessage[] | undefined) ?? [...messages];
+  const deliver = (tool: string, callId: string, text: string) =>
+    args.offloads ? args.offloads.maybeOffload({ tool, callId, text }) : text;
   let totalToolCalls = 0;
   let pendingToolResultAttribution: string[] = [];
   // Last message of the previous completion; its cache entry ends there.
@@ -767,7 +781,7 @@ export async function runTalentAssistantToolLoop(args: {
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
-          content: prepareToolDelivery(toolCapture, formatToolResultText),
+          content: deliver(toolName, toolCallId, prepareToolDelivery(toolCapture, formatToolResultText)),
         });
         if (stopAfterToolNameSet.has(toolName) || args.toolRuntime?.shouldFinishAfterTool(toolName, parsedArguments, result) || (result !== null && typeof result === "object" && "awaitingUserInput" in result && result.awaitingUserInput === true)) {
           for (const pending of executableToolCalls.slice(executableToolCalls.indexOf(toolCall) + 1)) {
@@ -796,7 +810,7 @@ export async function runTalentAssistantToolLoop(args: {
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
-          content: failureOutput,
+          content: deliver(toolName, toolCallId, failureOutput),
         });
       }
     }

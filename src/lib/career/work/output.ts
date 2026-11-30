@@ -1,15 +1,19 @@
 import type { CareerTextTurnAdapter } from "../chatTurn";
 import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
-import type { WorkScope } from "./store";
+import { workRpc, type WorkScope } from "./store";
+import { isHarperRuntime } from "../harper/runtimeSwitch";
 
 /** Delegates return private results; only the originating conversation addresses the user. */
 export function createDelegatedTurnAdapter(
   scope: WorkScope, invocationId: string, source: TalentMessageRow, flush: () => Promise<unknown>, claim: () => string | undefined,
+  work?: { id: string; revision: number },
 ): CareerTextTurnAdapter {
   return {
     sourceMessage: source,
     artifactsVisible: true,
     adaptPromptBlocks: blocks => blocks,
+    // The legacy list drops its contact tools. Harper's fixed list keeps `message`, which refuses in a
+    // delegated run (harper/tools/registry.ts), so the list and its cache stay the same for every step.
     adaptTools: selection => ({ ...selection,
       tools: selection.tools.filter(tool => !["contact_user", "suggest_form"].includes(tool.function.name)),
       toolNames: selection.toolNames.filter(name => !["contact_user", "suggest_form"].includes(name)),
@@ -22,6 +26,15 @@ export function createDelegatedTurnAdapter(
         p_invocation_id: invocationId, p_claim_id: claim(), p_output: { content: output.content, agentTurn: output.agentTurn },
       });
       if (error) throw error;
+      // Harper runtime: a delegated run reports by finishing; its final text is the outcome the
+      // conversation that delegated it reads. A work changed since this run started stays open
+      // (its next invocation is already queued), so a revision conflict is not an error here.
+      if (work && isHarperRuntime()) {
+        await workRpc(scope, "finish", {
+          work_id: work.id, expected_revision: work.revision, caller_work_id: work.id,
+          note: output.content.slice(0, 20_000), refs: [],
+        }).catch(finishError => console.warn("[career-work] Delegated work left open", { workId: work.id, error: String(finishError) }));
+      }
       // Adapter receipts are internal to the turn. No assistant chat row is inserted.
       return { ...source, role: "assistant", content: output.content,
         payload: { agentTurn: output.agentTurn } } as TalentMessageRow;

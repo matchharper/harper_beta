@@ -15,7 +15,15 @@ import { Input } from "@/components/ui/input";
 import RichText from "@/components/ui/rich-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CareerActionItemList } from "@/components/career/CareerActionItemsPanel";
-import { CareerScheduleList } from "@/components/career/CareerAutomationSettingsSection";
+import {
+  CareerScheduleDetail,
+  CareerScheduleList,
+} from "@/components/career/CareerAutomationSettingsSection";
+import {
+  CareerJournalDetail,
+  CareerJournalList,
+} from "@/components/career/CareerWorkSection";
+import { TabBoxes } from "@/components/ui/tab-boxes";
 import { AppointmentList } from "@/components/career/UpcomingAppointments";
 import { CareerWorkActivityStatus } from "@/components/career/chat/CareerWorkActivity";
 import { ChatComposerFrame } from "@/components/chat/ChatComposer";
@@ -35,8 +43,8 @@ const actions: CareerActionItem[] = [
     revision: 1,
     title: "스텔라AI가 먼저 만나보고 싶어 해요",
     description: "오늘 답하시면 이번 주에 첫 통화를 잡을 수 있어요.",
-    buttonText: "채팅에서 답하기",
-    action: { type: "compose_reply", text: "스텔라AI 연결 제안에 답변할게요." },
+    buttonText: "첫 통화 잡기",
+    action: { type: "send_message", text: "스텔라AI와 첫 통화를 잡아 주세요" },
     priority: 3,
     urgency: "normal",
   },
@@ -80,6 +88,59 @@ const initialSchedule: CareerSchedule = {
   directive_revision: 1,
   last_run_id: null,
 };
+const periodicSchedule: CareerSchedule = {
+  id: "demo-periodic",
+  talent_id: "demo",
+  conversation_id: null,
+  title: "Harper periodic run",
+  instruction: "Harper's default periodic run; the person did not ask for it.",
+  target_refs: {},
+  timezone: "Asia/Seoul",
+  next_run_at: "2026-11-28T06:00:00Z",
+  recurrence: null,
+  schedule_key: "career_check_in",
+  interval_days: 3,
+  status: "active",
+  revision: 1,
+  directive_revision: 1,
+  last_run_id: null,
+};
+const finishedSchedule: CareerSchedule = {
+  ...initialSchedule,
+  id: "demo-finished",
+  title: "루미너스랩 디자인 팀 리드 찾아 알리기",
+  instruction: "공개 자료로 팀 리드를 찾아 채팅으로 알려 주세요.",
+  status: "completed",
+  next_run_at: null,
+  last_run_id: "demo-run",
+  last_run: { id: "demo-run", status: "completed", completed_at: "2026-11-25T12:15:00Z" },
+};
+const journalEntries = [
+  {
+    id: "demo-journal-3",
+    title: "루미너스랩 지원서 초안 준비, 포트폴리오 기다리는 중",
+    content:
+      "지수님이 루미너스랩에 지원하기로 했다(message:509). 지원서 초안의 경력 요약과 디자인 시스템 사례 두 개를 채웠고, 포트폴리오 링크만 비워 두었다.\n\n멈춘 자리: 주말에 포트폴리오를 보내 주시기로 했다(message:512). 받으면 초안을 마무리해 보여 드린다.",
+    day: "2026-11-25",
+    createdAt: "2026-11-24T15:00:01Z",
+  },
+  {
+    id: "demo-journal-2",
+    title: "루미너스랩 디자인 팀 리드 확인해 전달: 박서연 리드",
+    content:
+      "앞 편에서 약속한 팀 리드 확인을 이어받았다. 회사 블로그의 팀 소개 글(2026-09-02 게시, 2026-11-25 확인)에 디자인 팀 리드는 박서연으로 나와 있다. 이 내용을 전했고(message:508), 지수님은 \"토스 출신이면 좋네요. 지원할게요\"라고 답했다.",
+    day: "2026-11-25",
+    createdAt: "2026-11-24T15:00:00Z",
+  },
+  {
+    id: "demo-journal-1",
+    title: "루미너스랩을 고르고 연봉 협상 시점 상담",
+    content:
+      "지수님은 완전 원격 디자인 시스템 자리 두 곳 중 루미너스랩을 골랐다. 플로우핏은 주 1회 출근 때문에 뺐다(message:502).\n\n연봉: 지금 8천만 원이고 9천만 원 이상을 원한다고 했다(message:504). 나는 첫 면접에서 먼저 숫자를 꺼내지 말고, 회사가 물으면 \"9,500만 원 이상\"으로 말하라고 권했다(message:505).\n\n멈춘 자리: 디자인 팀 리드를 다음 날 알려 드리기로 했다(message:506, message:507).",
+    day: "2026-11-24",
+    createdAt: "2026-11-23T15:00:00Z",
+  },
+];
 const meeting: TalentMeetingSchedule = {
   id: "demo-meeting",
   talent_id: "demo",
@@ -246,6 +307,8 @@ export default function CareerDesignSystemPage({
     [feedback, setFeedback] = useState("");
   const [draft, setDraft] = useState("");
   const [schedule, setSchedule] = useState(initialSchedule);
+  const [workTab, setWorkTab] = useState<"schedules" | "journal">("schedules");
+  const [workItem, setWorkItem] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const demo = () =>
     setFeedback("디자인 예시입니다. 실제 저장·발송은 실행하지 않습니다.");
@@ -418,7 +481,9 @@ export default function CareerDesignSystemPage({
                 <p>
                   실제 CareerActionItemList입니다. 22px의 가벼운 제목, 14px
                   설명, 18px 안쪽 여백과 12px 간격을 맞췄습니다. 카드 전체가
-                  버튼이며 긴 제목은 잘리지 않습니다.
+                  버튼이며 긴 제목은 잘리지 않습니다. 아래 버튼 줄은 바로
+                  실행하고, 나머지를 누르면 카드를 띄운 채 전송·답장·닫기
+                  메뉴를 엽니다.
                 </p>
                 <div className="handoff-followup">
                   <p className="career-followups-date">
@@ -427,7 +492,7 @@ export default function CareerDesignSystemPage({
                   <h4 className="mb-5 mt-1 text-base font-medium">
                     지금 팔로업 3
                   </h4>
-                  <CareerActionItemList items={actions} onSelect={demo} />
+                  <CareerActionItemList items={actions} onSelect={demo} onClose={demo} />
                   <div className="career-summary career-glass">
                     <h2>지원 현황</h2>
                     <dl>
@@ -460,16 +525,17 @@ export default function CareerDesignSystemPage({
                   </div>
                 </div>
                 <div>
-                  <h3>예약된 작업</h3>
+                  <h3>작업</h3>
                   <p>
-                    기존 일정 목록을 공유합니다. 제목을 펼쳐 지시 내용을 읽고
-                    중지·재개·취소할 수 있습니다. 아래 버튼은 예시 상태만
-                    바꿉니다.
+                    프로필 메뉴의 작업 목록입니다. 예약된 작업들(반복·한 번으로
+                    나눔, 스위치로 켜고 끔)과 밤 돌아보기가 남긴 수행한
+                    작업들을 탭으로 나누고, 누르면 자세한 내용이 열립니다.
+                    스위치와 취소는 예시 상태만 바꿉니다.
                   </p>
-                  <div className="career-glass p-[18px]">
-                    <CareerScheduleList
-                      schedules={[schedule]}
-                      onAction={(_, action) =>
+                  <div className="career-glass space-y-4 p-[18px]">
+                    {(() => {
+                      const schedules = [finishedSchedule, periodicSchedule, schedule];
+                      const setStatus = (action: "pause" | "resume" | "cancel") =>
                         setSchedule({
                           ...schedule,
                           status:
@@ -478,9 +544,56 @@ export default function CareerDesignSystemPage({
                               : action === "resume"
                                 ? "active"
                                 : "cancelled",
-                        })
-                      }
-                    />
+                        });
+                      const openSchedule = schedules.find((item) => item.id === workItem);
+                      const openEntry = journalEntries.find((item) => item.id === workItem);
+                      if (openSchedule)
+                        return (
+                          <CareerScheduleDetail
+                            schedule={openSchedule}
+                            requestText={openSchedule.id === schedule.id ? "핀플로우에서 답이 없으면 다음 주에 다시 챙겨 줘" : null}
+                            requestAt={openSchedule.id === schedule.id ? "2026-10-29T06:42:00Z" : null}
+                            backLabel="예약된 작업들"
+                            onBack={() => setWorkItem(null)}
+                            onAction={(item, action) => item.id === schedule.id && setStatus(action)}
+                          />
+                        );
+                      if (openEntry)
+                        return (
+                          <CareerJournalDetail
+                            entry={openEntry}
+                            backLabel="수행한 작업들"
+                            onBack={() => setWorkItem(null)}
+                          />
+                        );
+                      return (
+                        <>
+                          <TabBoxes
+                            aria-label="작업"
+                            activeValue={workTab}
+                            onValueChange={setWorkTab}
+                            variant="neutral"
+                            animateSelection
+                            items={[
+                              { value: "schedules", label: "예약된 작업들", count: schedules.length },
+                              { value: "journal", label: "수행한 작업들", count: journalEntries.length },
+                            ]}
+                          />
+                          {workTab === "schedules" ? (
+                            <CareerScheduleList
+                              schedules={schedules}
+                              onAction={(item, action) => item.id === schedule.id && setStatus(action)}
+                              onOpen={(item) => setWorkItem(item.id)}
+                            />
+                          ) : (
+                            <CareerJournalList
+                              entries={journalEntries}
+                              onOpen={(item) => setWorkItem(item.id)}
+                            />
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
                 <div>
@@ -673,7 +786,6 @@ export default function CareerDesignSystemPage({
                 progressStep={0}
                 totalSteps={3}
                 showProgress={false}
-                flexibleTitle
                 title={
                   <div className="pt-8">
                     <h3 className="text-2xl font-light">

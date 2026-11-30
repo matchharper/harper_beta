@@ -721,6 +721,10 @@
   .career-workspace-body[data-panel="history"]:not([data-call="true"]):has(:is([data-opportunity-detail], [data-career-wide-page])) {
     grid-template-columns: minmax(0, 1fr) clamp(var(--career-panel-width), 50%, 660px);
   }
+  /* The panel glass turns opaque right at the column edge; keep detail text off it. */
+  .career-right-column [data-career-wide-page] {
+    padding-left: 24px;
+  }
 }
 @media (max-width: 1023px) and (min-width: 768px) {
   .career-workspace-body {
@@ -874,7 +878,6 @@
   }
   .career-onboarding [data-onboarding-card] {
     padding: 20px;
-    height: auto;
     min-height: calc(100dvh - 40px);
   }
 }
@@ -1529,5 +1532,12 @@
 @media (hover: hover) {
   .career-content-open:hover svg {
     translate: 2px -2px;
+  }
+}
+@media (max-width: 767px) {
+  /* The profile page on a phone has no top bar: it starts under the status bar. */
+  .career-workspace[data-career-sheet] .career-right-scroll {
+    padding-top: max(12px, env(safe-area-inset-top));
+    scroll-padding-top: 0;
   }
 }

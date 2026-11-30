@@ -14,22 +14,22 @@ import React, {
 } from "react";
 import {
   ArrowUp,
+  AudioLines,
   Building2,
+  Check,
   Clock3,
   FileUp,
   Loader2,
   Plus,
   Square,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/router";
 import {
   useCareerChatPanelContext,
   type CareerChatPanelCoreContextValue,
 } from "@/components/career/CareerChatPanelContext";
-import {
-  useCareerProfileContext,
-  useCareerSidebarContext,
-} from "@/components/career/CareerSidebarContext";
+import { useCareerProfileContext } from "@/components/career/CareerSidebarContext";
 import { isOnboardingPaused } from "@/hooks/career/careerHelpers";
 import { cn } from "@/lib/utils";
 import { ActionButton, BareButton, MuteButton } from "@/components/ui/button";
@@ -62,7 +62,6 @@ import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionTe
 import type { ChatComposerToken } from "@/lib/chat/composerTokens";
 import { CareerQueuedMessageList } from "./CareerQueuedMessageList";
 import { CareerApplicationBrowserDock, CareerApplicationProgressPanel } from "./CareerApplicationProgressPanel";
-import type { CareerConversationStarterId } from "@/lib/career/prompts/conversationStarters";
 import {
   toCareerPendingActionReference,
   type CareerComposerPendingAction,
@@ -89,6 +88,13 @@ import HistoryOpportunityRoleActions, {
 } from "@/components/career/history/HistoryOpportunityRoleActions";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { shouldShowCareerComposerRoleActions } from "@/lib/career/composerRoleActions";
+import { useMessages } from "@/i18n/useMessage";
+import {
+  useCareerDictation,
+  useDictationSupported,
+  type CareerDictationError,
+} from "@/hooks/career/useCareerDictation";
+import CareerDictationWaveform from "./CareerDictationWaveform";
 
 const RECENT_CHAT_HISTORY_WINDOW_MS = 60 * 60 * 1000;
 const CAREER_COMPOSER_MAX_ROWS = 4;
@@ -145,7 +151,6 @@ const selectComposerChat = (chat: CareerChatPanelCoreContextValue) => ({
   stopPending: chat.stopPending,
   sessionReengagementPending: chat.sessionReengagementPending,
   assistantTyping: chat.assistantTyping,
-  opportunityFeedbackFollowUpPending: chat.opportunityFeedbackFollowUpPending,
   initialChatDraft: chat.initialChatDraft,
   initialChatDraftKey: chat.initialChatDraftKey,
   initialChatOpportunityMention: chat.initialChatOpportunityMention,
@@ -173,10 +178,6 @@ type CareerComposerContentProps = CareerComposerSectionProps & {
   onboardingPaused: boolean;
   hasRecentChatHistory: boolean;
 } & Pick<
-    ReturnType<typeof useCareerSidebarContext>,
-    "onRequestMoreOpenPositions"
-  > &
-  Pick<
     ReturnType<typeof useCareerProfileContext>,
     "onSaveTalentProfile" | "profileSavePending"
   >;
@@ -187,7 +188,6 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
   const [recentChatCutoffMs] = useState(
     () => Date.now() - RECENT_CHAT_HISTORY_WINDOW_MS
   );
-  const { onRequestMoreOpenPositions } = useCareerSidebarContext();
   const { onSaveTalentProfile, profileSavePending } = useCareerProfileContext();
   const hasRecentChatHistory = panel.messages.some((message) => {
     if ((message.messageType ?? "chat") !== "chat") return false;
@@ -198,7 +198,6 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
     <CareerComposerContent
       {...props}
       chat={chat}
-      onRequestMoreOpenPositions={onRequestMoreOpenPositions}
       onSaveTalentProfile={onSaveTalentProfile}
       profileSavePending={profileSavePending}
       onboardingPaused={isOnboardingPaused(panel.messages)}
@@ -212,7 +211,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   onMessageSubmit,
   onPendingActionHandlerChange,
   chat,
-  onRequestMoreOpenPositions,
   onSaveTalentProfile,
   profileSavePending,
   onboardingPaused,
@@ -231,7 +229,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     stopPending,
     sessionReengagementPending,
     assistantTyping,
-    opportunityFeedbackFollowUpPending,
     initialChatDraft,
     initialChatDraftKey,
     initialChatOpportunityMention,
@@ -288,10 +285,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     CareerComposerSubmission[]
   >([]);
   const [queuedDispatchPending, setQueuedDispatchPending] = useState(false);
-  const [recommendationRequestPending, setRecommendationRequestPending] =
-    useState(false);
-  const [conversationStarterPending, setConversationStarterPending] =
-    useState(false);
   const [mobileActionMenuOpen, setMobileActionMenuOpen] = useState(false);
   const [desktopActionMenuOpen, setDesktopActionMenuOpen] = useState(false);
   const [selectedPendingAction, setSelectedPendingAction] = useState<
@@ -344,6 +337,39 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       value: draft,
     });
   const isComposingRef = useRef(false);
+  const { locale } = useMessages();
+  const dictationSupported = useDictationSupported();
+  const dictation = useCareerDictation({
+    lang: locale === "ko" ? "ko-KR" : locale === "en" ? "en-US" : locale,
+    onText: (value) => {
+      opportunityTokens.updateValue(value);
+      window.requestAnimationFrame(() => {
+        const textarea = textareaRef.current;
+        if (textarea) textarea.scrollTop = textarea.scrollHeight;
+      });
+    },
+    onError: (error: CareerDictationError) => {
+      showToast({
+        message:
+          error === "not-allowed"
+            ? t(
+                "career.chat.career_composer_section.dictation_not_allowed",
+                "마이크 권한을 허용하면 말로 입력할 수 있어요."
+              )
+            : error === "unsupported"
+              ? t(
+                  "career.chat.career_composer_section.dictation_unsupported",
+                  "이 브라우저에서는 음성 입력을 쓸 수 없어요."
+                )
+              : t(
+                  "career.chat.career_composer_section.dictation_failed",
+                  "음성을 받아 적지 못했어요. 다시 시도해 주세요."
+                ),
+        variant: "white",
+      });
+    },
+  });
+  const isDictating = dictation.state !== "idle";
   const initialDraftFocusKey =
     initialChatDraftKey?.trim() || initialDraftText || null;
   const focusedInitialDraftKeyRef = useRef<string | null>(null);
@@ -370,7 +396,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const isComposerActionLocked =
     isTextInputLocked || stopPending;
   const isComposerBusy =
-    chatPending || assistantTyping || opportunityFeedbackFollowUpPending;
+    chatPending || assistantTyping;
   const opportunityMentions = useCareerOpportunityMentions({
     enabled: Boolean(opportunityMentionSearch) && !isTextInputLocked,
     userId: user?.id,
@@ -497,6 +523,12 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   ]);
 
   const composerPlaceholder = (() => {
+    if (isDictating) {
+      return t(
+        "career.chat.career_composer_section.dictation_listening",
+        "듣고 있어요. 편하게 말씀해 주세요."
+      );
+    }
     if (!user) {
       return t(
         "career.chat.career_composer_section.1g4p5ul",
@@ -537,12 +569,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       return t(
         "career.chat.career_composer_section.041n9nc",
         "이력서와 링크를 분석 중입니다."
-      );
-    }
-    if (opportunityFeedbackFollowUpPending) {
-      return t(
-        "career.chat.career_timeline_section.0qzkj18",
-        "다음 프로세스를 확인하고 있어요."
       );
     }
     if (selectedPendingAction) {
@@ -590,8 +616,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     forceCompletePending ||
     onboardingWrapupPending ||
     chatPending ||
-    assistantTyping ||
-    opportunityFeedbackFollowUpPending;
+    assistantTyping;
 
   const closeOpportunityMentionPicker = useCallback(
     () => setOpportunityMentionSearch(null),
@@ -1040,6 +1065,18 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const isComposing = event.nativeEvent.isComposing || isComposingRef.current;
+    if (isDictating) {
+      // While listening, Enter waits for the last words and Escape stops at once;
+      // either way what was written stays.
+      if (event.key === "Enter" && !isComposing) {
+        event.preventDefault();
+        dictation.finish();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        dictation.stop();
+      }
+      return;
+    }
     if (
       opportunityMentionSearch &&
       !(event.key === "Enter" && isComposing) &&
@@ -1142,63 +1179,23 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     input.click();
   };
 
-  const handleRequestMoreOpenPositions = async () => {
-    if (
-      recommendationRequestPending ||
-      isComposerActionLocked ||
-      !isOnboardingDone ||
-      !onRequestMoreOpenPositions
-    ) {
-      return;
-    }
-
-    logCareerEvent("click_chat_composer_request_more_open_positions");
-    setRecommendationRequestPending(true);
-    try {
-      await onRequestMoreOpenPositions();
-    } finally {
-      setRecommendationRequestPending(false);
-    }
+  const handleStartDictation = () => {
+    if (isComposerActionLocked || isDictating) return;
+    logCareerEvent("click_chat_composer_dictation");
+    closeOpportunityMentionPicker();
+    dictation.start(textareaRef.current?.value ?? draft);
   };
 
-  const handleStartConversationStarter = async (
-    starterId: CareerConversationStarterId
-  ) => {
-    if (
-      conversationStarterPending ||
-      isComposerActionLocked ||
-      !isOnboardingDone ||
-      !onStartConversationStarter
-    ) {
-      return;
-    }
-
-    logCareerEvent("click_chat_composer_conversation_starter", {
-      starterId,
-    });
-    setConversationStarterPending(true);
-    try {
-      await onStartConversationStarter({
-        mode: starterId === "career_coaching" ? "chat" : "call",
-        starterId,
-      });
-    } finally {
-      setConversationStarterPending(false);
-    }
+  // Ready-made requests sent as the user's own message.
+  const handleSendQuickPrompt = (id: string, text: string) => {
+    if (isComposerActionLocked) return;
+    logCareerEvent("click_chat_composer_quick_prompt", { promptId: id });
+    onMessageSubmit?.();
+    void onSendChatMessage({ text });
   };
 
   const fileUploadDisabled =
     !user || fileUploadPending || profileSavePending || isComposerActionLocked;
-  const recommendationRequestDisabled =
-    !isOnboardingDone ||
-    !onRequestMoreOpenPositions ||
-    recommendationRequestPending ||
-    isComposerActionLocked;
-  const conversationStarterDisabled =
-    !isOnboardingDone ||
-    !onStartConversationStarter ||
-    conversationStarterPending ||
-    isComposerActionLocked;
   const composerActionMenuItems: ChatComposerActionMenuItem[] = [
     {
       disabled: fileUploadDisabled,
@@ -1216,6 +1213,42 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       ),
       // trailingText: "PDF, DOCX, TXT",
     },
+    ...[
+      {
+        id: "more-opportunities",
+        label: t(
+          "career.chat.career_composer_section.quick_prompt_more_opportunities",
+          "기회 더 찾아줘"
+        ),
+      },
+      {
+        id: "career-coaching",
+        label: t(
+          "career.chat.career_composer_section.quick_prompt_career_coaching",
+          "커리어 상담"
+        ),
+        message: t(
+          "career.chat.career_composer_section.quick_prompt_career_coaching_message",
+          "커리어 상담해줘"
+        ),
+      },
+      {
+        id: "recommend-companies",
+        label: t(
+          "career.chat.career_composer_section.quick_prompt_recommend_companies",
+          "나에게 맞는 회사를 추천해줘"
+        ),
+      },
+    ].map(
+      (prompt): ChatComposerActionMenuItem => ({
+        disabled: !user || isComposerActionLocked,
+        icon: <ArrowUp />,
+        id: `quick-prompt-${prompt.id}`,
+        label: prompt.label,
+        onSelect: () =>
+          handleSendQuickPrompt(prompt.id, prompt.message ?? prompt.label),
+      })
+    ),
   ];
 
   const composerActionsHidden = !shouldShowCareerComposerRoleActions(draft);
@@ -1233,38 +1266,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
             }
           />
         </div>
-      ) : isOnboardingDone ? (
-        <>
-          <MuteButton
-            size="sm"
-            disabled={recommendationRequestDisabled}
-            aria-busy={recommendationRequestPending || undefined}
-            onClick={() => void handleRequestMoreOpenPositions()}
-          >
-            {recommendationRequestPending
-              ? t(
-                  "career.common.conversation_starters.requesting_more_open_positions",
-                  "요청 중..."
-                )
-              : t(
-                  "career.common.conversation_starters.more_open_positions",
-                  "기회 더 찾아줘"
-                )}
-          </MuteButton>
-          <MuteButton
-            size="sm"
-            disabled={conversationStarterDisabled}
-            aria-busy={conversationStarterPending || undefined}
-            onClick={() =>
-              void handleStartConversationStarter("career_coaching")
-            }
-          >
-            {conversationStarterPending ? (
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-            ) : null}
-            {t("career.common.conversation_starters.1sfi8z4", "커리어 상담")}
-          </MuteButton>
-        </>
       ) : null
     ) : null;
 
@@ -1421,8 +1422,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 mobileMinRows={2}
                 disabled={isComposerActionLocked}
                 aria-busy={isComposerBusy || undefined}
+                readOnly={isDictating}
                 mobileLeadingAction={
-                  <ChatComposerActionMenu
+                  isDictating ? undefined : <ChatComposerActionMenu
                     animated={false}
                     className="border-transparent! bg-transparent! backdrop-blur-none! hover:bg-transparent! active:bg-transparent! data-[state=open]:bg-transparent!"
                     triggerIcon={
@@ -1486,6 +1488,38 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                   </>
                 }
                 action={
+                  isDictating ? (
+                    <div className="flex w-full min-w-0 items-center gap-2 md:pl-1">
+                      <CareerDictationWaveform className="w-24 flex-1 md:w-auto" />
+                      <MuteButton
+                        type="button"
+                        variant="transparent"
+                        onClick={dictation.stop}
+                        aria-label={t(
+                          "career.chat.career_composer_section.dictation_stop",
+                          "듣기 멈추기"
+                        )}
+                      >
+                        <X className="size-4" />
+                      </MuteButton>
+                      <MuteButton
+                        type="button"
+                        variant="dark"
+                        onClick={dictation.finish}
+                        disabled={dictation.state === "finishing"}
+                        aria-label={t(
+                          "career.chat.career_composer_section.dictation_done",
+                          "음성 입력 완료"
+                        )}
+                      >
+                        {dictation.state === "finishing" ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Check className="size-4" />
+                        )}
+                      </MuteButton>
+                    </div>
+                  ) : (
                   <div className="flex w-full items-end justify-between gap-2">
                     <ChatComposerActionMenu
                       align="start"
@@ -1514,7 +1548,19 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                           )}
                         </MuteButton>
                       ) : null}
-                      {hasSendableDraft || !canStopChat ? (
+                      {!hasSendableDraft && !canStopChat && dictationSupported ? (
+                        <MuteButton
+                          onClick={handleStartDictation}
+                          disabled={stopPending || isComposerActionLocked}
+                          variant="dark"
+                          aria-label={t(
+                            "career.chat.career_composer_section.dictation_start",
+                            "말로 입력하기"
+                          )}
+                        >
+                          <AudioLines className="size-4" />
+                        </MuteButton>
+                      ) : hasSendableDraft || !canStopChat ? (
                         <MuteButton
                           onClick={() => void handleSend()}
                           disabled={
@@ -1533,6 +1579,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                       ) : null}
                     </div>
                   </div>
+                  )
                 }
               />
               {showInterviewComposerFrame ? (

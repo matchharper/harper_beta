@@ -9,6 +9,8 @@ import {
   fetchTalentSetting,
   type TalentAdminClient,
 } from "@/lib/talentOnboarding/server";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { buildButtonEvent } from "@/lib/career/events/builders";
 
 export const TALENT_MESSAGE_TYPE_COMPANY_FOLLOW_UP = "company_follow_followup";
 
@@ -68,9 +70,23 @@ export async function createTalentCompanyFollowFollowUpReply(args: {
   });
   if (!item?.following) return null;
 
+  // Harper runtime: following a company is an event of facts; no reply is required.
+  const harperEvent = isHarperRuntime() ? buildButtonEvent({
+    button: {
+      kind: "follow_company",
+      companyName: item.name,
+      companyRef: companyDbId,
+      details: [
+        item.shortDescription ? `Short description: ${item.shortDescription}` : "",
+        item.location ? `Location: ${item.location}` : "",
+        item.specialities.length > 0 ? `Specialities: ${item.specialities.slice(0, 6).join(", ")}` : "",
+      ].filter(Boolean),
+    },
+  }) : undefined;
   const result = await runCareerChatTurn({
     assistantModel: CLAUDE_HAIKU_MODEL,
     admin: args.admin,
+    ...(harperEvent ? { harper: { event: harperEvent } } : {}),
     allowedToolNames: [],
     assistantMessageType: TALENT_MESSAGE_TYPE_COMPANY_FOLLOW_UP,
     conversationId,

@@ -193,6 +193,29 @@ type RawTalentProgressRow = {
   text: string;
 };
 
+/** A company opportunity's workspace, as its card shows it. */
+const TARGET_COMPANY_SELECT = `
+    company_workspace_id,
+    company_name,
+    published_name,
+    company_description,
+    company_db_id,
+    homepage_url,
+    linkedin_url,
+    logo_url,
+    company_db:company_db (
+      id,
+      name,
+      website_url,
+      linkedin_url,
+      short_description,
+      logo,
+      founded_year,
+      location,
+      employee_count_range
+    )
+`;
+
 const TALENT_OPPORTUNITY_HISTORY_SELECT = `
   id,
   updated_at,
@@ -214,27 +237,7 @@ const TALENT_OPPORTUNITY_HISTORY_SELECT = `
   viewed_at,
   clicked_at,
   company_workspace_id,
-  target_company:company_workspace!talent_opportunity_recommendation_company_workspace_id_fkey (
-    company_workspace_id,
-    company_name,
-    published_name,
-    company_description,
-    company_db_id,
-    homepage_url,
-    linkedin_url,
-    logo_url,
-    company_db:company_db (
-      id,
-      name,
-      website_url,
-      linkedin_url,
-      short_description,
-      logo,
-      founded_year,
-      location,
-      employee_count_range
-    )
-  ),
+  target_company:company_workspace!talent_opportunity_recommendation_company_workspace_id_fkey (${TARGET_COMPANY_SELECT}),
   company_role:company_roles (
     salary_min,
     salary_max,
@@ -2914,6 +2917,54 @@ export async function fetchTalentOpportunityActivityTimeline(args: {
     confirmedMeetings: meetings.get(args.recommendationId) ?? [],
     talentRoleActivities: activities.get(args.roleId) ?? [],
   };
+}
+
+/** Cards for companies that are not yet this person's opportunities, in the order given. */
+export async function fetchTalentCompanyCardsByWorkspaceIds(args: {
+  admin: AdminClient;
+  companyWorkspaceIds: string[];
+}) {
+  const ids = Array.from(new Set(args.companyWorkspaceIds.filter(Boolean)));
+  if (ids.length === 0) return [];
+  const { data, error } = await ((
+    args.admin.from("company_workspace" as any) as any
+  )
+    .select(TARGET_COMPANY_SELECT)
+    .in("company_workspace_id", ids) as any);
+  if (error) throw new Error(error.message ?? "Failed to load company cards");
+
+  const recommendedAt = new Date().toISOString();
+  const byId = new Map(
+    coerceJsonArray<NonNullable<RawRecommendationRow["target_company"]>>(data).map((workspace) => [
+      workspace.company_workspace_id,
+      mapCompanyRecommendationRow(
+        {
+          clicked_at: null,
+          created_at: recommendedAt,
+          feedback: null,
+          feedback_at: null,
+          feedback_reason: null,
+          fit_reasons: [],
+          fit_summary: null,
+          id: "",
+          kind: "",
+          opportunity_type: OpportunityType.Company,
+          preference_fit: null,
+          rank: null,
+          role_id: null,
+          saved_stage: null,
+          score: null,
+          tradeoffs: [],
+          viewed_at: null,
+          company_role: null,
+        },
+        workspace
+      ),
+    ])
+  );
+  return ids
+    .map((id) => byId.get(id))
+    .filter((item): item is TalentOpportunityHistoryItem => item !== undefined);
 }
 
 export async function fetchTalentPostingCardsByRoleIds(args: {

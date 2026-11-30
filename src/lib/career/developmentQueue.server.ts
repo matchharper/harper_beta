@@ -17,7 +17,9 @@ export function scheduleCareerDevelopmentJob(
     schedule: (callback: () => Promise<void>) => void;
     wait: (milliseconds: number) => Promise<unknown>;
     now: () => number;
-  } = { schedule: after, wait: delay, now: Date.now }
+  } = { schedule: after, wait: delay, now: Date.now },
+  /** Like a queue message's delay: the first attempt waits this long. */
+  startAfterMs = 0
 ) {
   if (process.env.NODE_ENV !== "development" || process.env.VERCEL)
     return false;
@@ -27,6 +29,7 @@ export function scheduleCareerDevelopmentJob(
   try {
     runtime.schedule(async () => {
       try {
+        if (startAfterMs > 0) await runtime.wait(startAfterMs);
         while (runtime.now() < expiresAt) {
           let waitMs = 5000;
           try {

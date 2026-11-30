@@ -32,6 +32,14 @@
     "checkedAt": "2026-10-20"
   },
   {
+    "domain": "worxphere.ai",
+    "companyName": "웍스피어(잡코리아)",
+    "category": "채용 플랫폼·커리어 서비스",
+    "sourceUrl": "https://www.koreatimes.co.kr/amp/business/companies/20260129/jobkorea-rebrands-as-worxphere-unveils-ai-driven-vision",
+    "evidence": "user_request",
+    "checkedAt": "2026-11-25"
+  },
+  {
     "domain": "wantedlab.com",
     "companyName": "원티드랩",
     "category": "채용 플랫폼·커리어 서비스",
@@ -1022,5 +1030,13 @@
     "sourceUrl": "",
     "evidence": "user_request",
     "checkedAt": "2026-10-27"
+  },
+  {
+    "domain": "jnpartners.kr",
+    "companyName": "jnpartners",
+    "category": "사용자 지정 검토 대상",
+    "sourceUrl": "",
+    "evidence": "user_request",
+    "checkedAt": "2026-11-27"
   }
 ]

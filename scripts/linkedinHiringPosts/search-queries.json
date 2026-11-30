@@ -1,0 +1,111 @@
+{
+  "name": "korea-ai-startup",
+  "queries": {
+    "anyapi": [
+      {
+        "query": "AI 스타트업 채용합니다",
+        "datePosted": "last-week"
+      },
+      {
+        "query": "AI 엔지니어 채용합니다",
+        "datePosted": "last-week"
+      },
+      {
+        "query": "채용합니다 AI",
+        "datePosted": "last-week"
+      },
+      {
+        "query": "함께할 동료를 찾습니다",
+        "datePosted": "last-week"
+      },
+      "AI 스타트업 채용합니다",
+      "AI 스타트업 함께할 팀원을 찾습니다",
+      "AI 엔지니어 채용합니다",
+      "LLM 엔지니어 채용",
+      "AI 에이전트 팀 합류하실 분",
+      "파운딩 엔지니어 채용",
+      "AI 스타트업 개발자 모십니다",
+      "백엔드 개발자 채용 AI 스타트업",
+      "프론트엔드 개발자 채용 AI",
+      "머신러닝 엔지니어 모십니다",
+      "프로덕트 디자이너 채용 AI 스타트업",
+      "AI 스타트업 PM 채용",
+      "AI 스타트업 마케터 채용",
+      "AI 스타트업 세일즈 사업개발 채용",
+      "AI 스타트업 인턴 채용",
+      "저희 팀에서 동료를 찾고 있습니다 AI",
+      "AX 스타트업 채용",
+      "시리즈A AI 채용",
+      "채용합니다 AI",
+      "함께할 동료를 찾습니다",
+      "팀에 합류할 분을 찾습니다",
+      "엔지니어를 찾고 있습니다 스타트업",
+      "AI 팀 채용",
+      "초기 멤버 채용",
+      "투자 유치 채용",
+      "We're hiring Seoul AI",
+      "hiring in Korea startup",
+      "인재를 모십니다 AI"
+    ],
+    "harvest": [
+      {
+        "search": "we're hiring Korea AI",
+        "postedLimit": "week",
+        "sortBy": "date"
+      },
+      {
+        "search": "채용 AI 스타트업",
+        "postedLimit": "week",
+        "sortBy": "date"
+      },
+      {
+        "search": "hiring AI engineer in Korea",
+        "postedLimit": "week",
+        "sortBy": "date"
+      },
+      {
+        "search": "채용합니다 AI",
+        "postedLimit": "week",
+        "sortBy": "date"
+      },
+      {
+        "search": "we are hiring Seoul",
+        "postedLimit": "week",
+        "sortBy": "date"
+      },
+      {
+        "search": "AI 팀원 채용"
+      },
+      {
+        "search": "AI 인재 채용 스타트업"
+      },
+      {
+        "search": "we're hiring Korea startup AI team"
+      },
+      {
+        "search": "Seoul AI company we're hiring engineers"
+      },
+      {
+        "search": "AI 서비스 함께 만들 분 채용"
+      },
+      "hiring Seoul AI startup",
+      "we're hiring Korea AI",
+      "join our team Seoul AI startup",
+      "founding engineer Seoul",
+      "hiring AI engineer in Korea",
+      "채용 AI 스타트업",
+      "we're hiring Korea",
+      "we are hiring Seoul",
+      "Seoul team is hiring engineer",
+      "hiring Pangyo AI",
+      "AI startup Korea open roles",
+      "채용합니다 AI",
+      "함께할 동료 AI",
+      "팀원 모집 스타트업",
+      "채용 개발자 서울",
+      "join us in Seoul founding team",
+      "Korean AI startup we are looking for",
+      "AI 스타트업 채용 서울"
+    ]
+  }
+}

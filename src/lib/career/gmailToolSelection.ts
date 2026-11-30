@@ -18,6 +18,11 @@ export function shouldExposeConnectedGmailTool(args: {
 
 export const GMAIL_DISCONNECTED_TOOL_DESCRIPTION = "Gmail 미연결으로 사용할 수 없음";
 
+/**
+ * Marks the legacy Gmail tools while Gmail is not connected. Harper's fixed tools (`search` over mail/,
+ * `send_as_user`) keep one description: they report a missing connection in their result, so the list
+ * a reply sees does not change when the person connects Gmail.
+ */
 export function withCareerGmailConnectionDescription<
   T extends { function: { name: string; description: string } },
 >(tool: T, hasActiveGmailIntegration?: boolean | null): T {

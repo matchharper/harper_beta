@@ -23,6 +23,19 @@ const jobSchema = z.object({
   proactiveContext: z.string().optional(),
   noMessageMarker: z.string().optional(),
   backgroundRunId: z.string().uuid().optional(),
+  completionEmailFor: z.string().uuid().optional(),
+  harperEvent: z.object({
+    kind: z.string(),
+    scenario: z.string(),
+    channel: z.enum(["web_chat", "email", "voice", "background"]),
+    summary: z.string(),
+    facts: z.array(z.string()),
+    refs: z.array(z.string()).optional(),
+    observedAt: z.string().optional(),
+    targets: z.array(z.object({ kind: z.string(), id: z.string() })).optional(),
+    replyExpected: z.boolean(),
+  }).optional(),
+  harperEventKey: z.string().optional(),
 });
 
 /** Both queue transports resume through the same ownership checks and reply claim. */
@@ -34,11 +47,25 @@ export async function processCareerAgentReply(raw: unknown) {
     .select("id").eq("id", job.conversationId).eq("user_id", job.userId).maybeSingle();
   if (error) throw error;
   if (!conversation) return;
+  if (job.completionEmailFor) {
+    const { sendCareerCompletionEmail } = await import("./background/replyCompletionEmail");
+    return sendCareerCompletionEmail({ admin, userId: job.userId }, job.completionEmailFor);
+  }
   if (job.invocationId) {
     const { processCareerInvocation } = await import("./work/invocations");
     return processCareerInvocation({ admin, userId: job.userId, conversationId: job.conversationId }, job.invocationId);
   }
   if (job.backgroundRunId) return processCareerBackgroundRun({ admin, userId: job.userId, conversationId: job.conversationId, runId: job.backgroundRunId });
+  if (job.harperEvent && job.harperEventKey) {
+    const { executeHarperEventTurn } = await import("./harper/turn");
+    const result = await executeHarperEventTurn({
+      admin, userId: job.userId, conversationId: job.conversationId,
+      event: job.harperEvent as import("./harper/types").HarperEvent, idempotencyKey: job.harperEventKey,
+    });
+    // A failed turn, or one that found the conversation busy, is retried by the queue.
+    if (result.status === "failed" || result.error === "busy") throw new Error(result.error ?? "Harper event turn failed");
+    return;
+  }
   let source: TalentMessageRow | undefined;
   if (job.sourceMessageId) {
     const result = await admin.from("talent_messages").select("*")
@@ -55,7 +82,9 @@ export async function processCareerAgentReply(raw: unknown) {
       textChatModel: job.textChatModel,
       assistantModel: job.assistantModel,
       proactiveContext: job.proactiveContext, noMessageMarker: job.noMessageMarker,
-      deadlineAt: Date.now() + 430_000,
+      // A queued reply keeps the event it was made for.
+      ...(job.harperEvent ? { harper: { event: job.harperEvent as import("./harper/types").HarperEvent } } : {}),
+      deadlineAt: Date.now() + 1_150_000,
       onAgentCheckpoint: async (checkpoint) => {
         await dispatchCareerCheckpoint({ admin, userId: job.userId, conversationId: job.conversationId, checkpoint });
       },

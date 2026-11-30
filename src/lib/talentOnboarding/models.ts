@@ -153,6 +153,8 @@ export type TalentMessageResponse = {
   workUnprompted?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
+  /** This chat row is what that reply said before its work started. */
+  prefaceReplyId?: string;
   workStartedAt?: string;
   workCompletedAt?: string;
   workPending?: boolean;
@@ -225,6 +227,7 @@ export function toTalentMessageResponse(
     ...(payload.workApplicationCheck === true ? { workApplicationCheck: true } : {}),
     ...(payload.workUnprompted === true ? { workUnprompted: true } : {}),
     workReplyId: typeof payload.careerTextReplyId === "string" ? payload.careerTextReplyId : undefined,
+    ...(typeof payload.careerPrefaceReplyId === "string" ? { prefaceReplyId: payload.careerPrefaceReplyId } : {}),
     workStartedAt: typeof payload.workStartedAt === "string" ? payload.workStartedAt : undefined,
     workCompletedAt: typeof payload.workCompletedAt === "string" ? payload.workCompletedAt : undefined,
     workPending: payload.workPending === true && !isCareerTurnStopped(item.payload),

@@ -2,14 +2,103 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-30 위임 작업 pace (운영 DB만)
+
+사용자 요청("필요한건 운영 DB에 다 적용해")으로 10:38 KST에 `career_delegated_work_pace`(운영 version `20261130013836`, 로컬 `20261130130000`)를 적용했다. 웹·Worker는 바꾸지 않았다.
+
+- 바뀐 것: `manage_career_work`가 start에서 `p_input.pace='quick'`이면 `request.pace`를 저장한다. 적용 전 운영 본문은 파일에서 이 한 줄만 뺀 것과 md5가 같았다(`2ca0031f…`). 운영 `main` 코드는 pace를 넘기지 않으므로 동작이 같다. 적용 뒤 본문 md5는 파일과 같고(`aa017f4a…`), 실행 권한(service_role)·`search_path`는 그대로다.
+- 되돌리기: 이 파일에서 `||case when p_input->>'pace'…` 한 줄을 뺀 정의를 다시 적용한다.
+- 같이 확인했지만 적용하지 않은 것. 로컬 migration 중 운영 이력에 이름이 없는 40개를 운영 객체(테이블·인덱스·칼럼·함수)로 대조했다. 아래 둘과 11/23 메일 기록 정리 말고는 모두 이미 있다.
+  - `20261127022608_company_shared_resume_scope.sql`: 운영 함수 3개는 아직 이전 버전이다(기본 공유 때 공개 문서 전부). 새 함수는 대표 이력서만 계산하고, `pin_agent_contact_material_v1`은 앱이 넘긴 문서 목록이 다르면 거절한다. 운영 `main`의 `materialSelection.ts`는 아직 공개 문서 전부를 넘기므로 지금 적용하면 소개 승인이 `default_documents_revision_conflict`로 막힌다. dev의 같은 코드가 운영에 나갈 때 함께 적용한다.
+  - `20261116064407_career_gmail_history_claim.sql`: 부르는 코드가 없다(11/24 기록과 같음).
+  - `20261123170000`의 기존 메일 기록 정리(update 2개): 11/24 기록대로 대상이 73,798행이라 따로 승인을 받는다.
+
+## 2026-11-30 공고 저장 함수의 기존 공고 조회 (운영 DB만)
+
+사용자 승인으로 09:23 KST에 `import_job_link_lookup_uses_indexes`(운영 version `20261130002314`, 로컬 `20261130010000`)를 적용했다. 함수 `import_talent_job_link`의 후보 조회 조건 `lower(coalesce(candidate.source_type, '')) = 'external'`을 `candidate.source_type = 'external'`로 바꾼 것이 전부다. 새 인덱스·테이블 잠금·행 변경은 없고 웹·Worker·수집 release는 바꾸지 않았다.
+
+- 이유: 바꾸기 전 조건은 부분 인덱스를 못 써서 조회마다 `company_roles` 본체 531MB를 읽었다. 11/28 11:15부터 11/30 09:23까지 함수가 371번 불려 110GB를 버퍼 밖에서 읽었고 평균 2.2초였다.
+- 확인: 적용 전 운영 함수 본문은 `20261118110000`과 같았다(md5 `e93da78610664d5f268ed339d8a195e4`). 적용 뒤 본문 md5는 조건만 바꾼 값 `bc3d3ef3f0548f87b4eba620186c5a98`이고 권한·소유자·설정은 같다. 적용 전 읽기 비교에서 조회가 3.7~8.2초·531MB → 0.1ms·0.1MB였고 표본 6건의 결과가 같았다. 적용 뒤 실제 호출은 아직 없었다.
+- 되돌리기: `20261118110000`의 함수 정의를 다시 적용한다.
+
+## 2026-11-28 VC 공고 제목 벡터 저장 (수집 release만)
+
+사용자 승인으로 23:57 KST에 수집 release `26e0303-collection-20261128-1140b31bf57e`로 `collection-current`만 바꿨다. VC 저장 코드 3개 파일만 바뀌었고 web·Worker·수집 timer와 service는 바꾸지 않았다. 아래의 트리거 migration이 먼저 적용돼 있다. 코드는 아직 commit하지 않았다. 서버 기록, 확인 범위, 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+
+- **확인.** 서버에서 import, 임베딩 1건, 새 저장 SQL의 읽기 전용 `EXPLAIN`을 확인했다. 새 release의 첫 VC 실행 결과는 아직 확인하지 않았다.
+- **지연.** 서버 디스크 부족으로 11/28 밤 수집이 11/29 09:11까지 시작하지 못했다. 승인을 받아 옛 실행 결과 3.2GB를 지웠다.
+- **Notion.** 채용 공고 수집 문서에 VC 직무명 검색 정보 저장을 반영했다.
+- **남은 일.** 빈 벡터 약 4만 2천 건 채우기, 서버 실행 결과 보관 방식.
+
+## 2026-11-28 제목이 바뀐 공고의 새 벡터 보존 (운영 DB만)
+
+사용자 승인으로 18:09 KST에 `keep_supplied_title_vector_on_rename`(운영 version `20261128090952`, 로컬 `20261128120000`)을 적용했다. 함수 `invalidate_external_role_derived_data` 교체뿐이며 테이블 잠금과 행 재작성은 없다. 웹·Worker·수집 release는 바꾸지 않았고 빈 벡터도 채우지 않았다.
+
+- 이유: `20261105190128`이 `20261016085955`의 보존 조건을 빠뜨려, 제목을 바꾸며 함께 넣은 새 벡터까지 지워졌다. 그 공고는 제목 검색에서 빠진다.
+- 확인: 적용 전 운영 함수 본문은 `20261105190128`과 같았고, 적용 뒤 본문 md5는 시험한 로컬 파일과 같다(`906ea97d79703dcbdcc2bbaeaf3d8274`). trigger는 켜져 있다. 적용 뒤 실제 수집이 제목을 바꾼 행은 아직 확인하지 않았다.
+- 되돌리기: `20261105190128`의 함수 정의를 다시 적용한다.
+- 남은 일(적용 당시): VC 저장 코드의 수집 release 배포, 빈 벡터 약 4만 2천 건 채우기. 배포는 위 항목에서 마쳤다.
+
+## 2026-11-28 `company_roles` 인덱스 정리 (운영 DB만)
+
+사용자 요청으로 10:23~10:26 KST에 운영 DB에 직접 반영했다. 모두 `CONCURRENTLY`로 실행했고 웹·Worker·수집기 코드는 바꾸지 않았다. `supabase_migrations.schema_migrations`에는 기록하지 않았으므로 두 migration 파일을 다시 일괄 적용하지 않는다.
+
+- 만듦: `company_roles_external_jd_url_idx`(`external_jd_url text_pattern_ops`). 로컬 정본 `20261128103000_company_roles_lookup_indexes.sql`. 이 열로 찾는 조회는 매번 본체 531MB를 읽었고, 반영 뒤 URL 200개 조회가 5ms·6MB다.
+- 지움: 옛 제목 HNSW 19개 1.7GB(`20261127120000_drop_legacy_title_hnsw_indexes.sql`). 11/25 이후 사용 0회였다. 되돌리는 정의는 `indexedTitleSearch.ts`의 `titleIndexSql`이다. 운영 웹에서 국가 조건을 끈 `/ops` 검색 비교만 이 인덱스를 썼고, 그 화면은 이제 느린 정확 검색이 된다.
+- (`source_provider`, `source_job_id`) 인덱스도 만들었다가 바로 지웠다. 아래의 수집 release가 같은 조회를 기존 인덱스로 보내기 때문이다.
+- 결과: 인덱스 197개 4.7GB → 179개 3.0GB, invalid 0. KR, US+KR 검색 계획은 국가별 `_b*` 인덱스를 그대로 쓴다.
+- 관측: 10:33~10:35 KST에 같은 공고 한 건의 저장 요청 2번이 50초 제한으로 실패했다. 같은 시간에 검색 테이블 설계용 읽기 실험을 운영 DB에 돌리고 있었다. 잠금 대기 기록은 없었고 원인은 확정하지 않았다. 그 뒤 10:44까지 `company_roles` 시간 초과는 더 없었다.
+
+## 2026-11-28 수집기 공고 조회 조건 반영 (수집 release만)
+
+사용자 승인으로 10:14 KST에 수집 release `26e0303-collection-20261128-64c502809c1e`로 `collection-current`만 바꿨다. `vc_jobs_transition.source_collision_map`의 `company_roles` 조회에 `source_type = 'external'`을 넣어 인덱스를 쓰게 한 것이 전부다. 웹·Worker·DB·수집 timer와 service는 바꾸지 않았다. 서버 기록과 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+
+- **확인.** 서버에서 읽기 전용으로 새·옛 조회의 결과가 같고 3.7~3.8초가 0.57~0.88초가 된 것을 봤다. 전환 때 실행 중이던 LinkedIn 수집은 그대로 이어졌다.
+- **Notion.** 수집 동작이 바뀌지 않아 고칠 문서가 없다.
+- **확인 남음.** 새 release의 첫 예약 실행(11/28 23:30 포트폴리오, 11/29 00:30 VC)과, 그 뒤 DB 읽기량과 Career 후보 검색 시간의 변화는 아직 보지 않았다. 로컬 `data_sc`의 이 수정은 커밋하지 않았다.
+
+## 2026-11-28 대신 지원 한 번 묻기·끊기지 않는 제출·진행 패널 (#479, #480) — 운영 DB 함수 먼저, 웹 배포
+
+사용자 승인(11/27 23:36 KST "지금까지 수정사항 모두 배포진행하자", 23:36~23:37 "옵스 페이지 어떻게 추적할지도 같이고민하고 배포해", "따로 추척을 하든 아니면 점선으로 추가를하든")으로 이 브랜치의 변경을 내보냈다.
+
+- **운영 DB(웹보다 먼저).** 11/28 00:08 KST에 migration 2개를 `apply_migration`으로 적용했다. 둘 다 함수 추가·교체만 한다. `career_release_unknown_application_effect`는 `release_unsubmitted_career_effect_v1`을 바꾸고(브라우저에 닿지 못한 취소·실패 시도도 해제) `release_confirmed_career_effect_v1`을 더한다. `career_unanswered_form_mail`은 `career_unanswered_forms_current_v1`, `career_reply_shows_form_v1`, `admit_career_unanswered_forms_v1`을 더하고 `mark_career_page_presence_v1`을 바꾼다(Harper를 다시 열면 남은 질문 메일도 취소). 적용 전에 운영의 두 교체 대상 정의가 저장소의 바로 앞 정의(20261123100100, 20261124120000)와 같은 것을 확인했다. 00:14 KST에 새 화면 문구 88개의 ko·en 행 176개를 `translation_entries`에 더했다(`on conflict do nothing`, `updated_by` = `translation:sync:claude-direct`). 화면은 코드 안 문구를 쓰므로 이 행은 /ops/translation에서 고치기 위한 것이다.
+- **웹.** #479를 `dev`에 머지(`70ac0840`)하고 #480으로 `main`에 올렸다(머지 커밋 `fb2ad9d8`, 11/28 00:15 KST). 그때 `dev`와 `main`의 차이는 #479와 11/27 treg 배포 기록 문서뿐이었다. 합친 코드로 `tsc`, 번역 검사(실패 목록 `dev`와 같음), 바뀐 영역 테스트 파일 599개를 `dev`와 파일마다 비교해 새 실패가 없음을 확인했다. 운영은 00:28 KST부터 이 커밋으로 돈다(새 함수 `admit_career_unanswered_forms_v1` 첫 호출 00:28, gtm agent 실행 기록의 `code_version` `fb2ad9d85f96`). 00:28~00:33 KST Supabase API 5xx는 0건이었다.
+- **바뀐 동작.** 대신 지원은 시작 확인 폼 한 장에서 공고, 맡길 범위(기본 "제출까지 맡기기"), 공고별 이력서(올린 실제 파일 중), 로그인 유지(기본 체크)를 묻는다. 마감 공고는 브라우저를 열기 전에 거르고, 준비는 아는 답으로 양식을 마지막 페이지까지 채우며 한 번에 5개까지 동시에 돈다. 새로 물을 것이 없으면 검토 없이 제출한다. 제출 중 채팅은 돌던 실행을 끊지 않고, 결과를 모르는 제출은 후보가 다시 내 달라고 한 메시지로만 다시 낸다. 브라우저는 마지막 실행 뒤 30분 열려 있고, 제출이 확인되면 완료 화면 사진을 남긴 뒤 놓는다. 입력창 위 진행 패널이 지원마다 제출까지의 단계를 보여 준다. 보고도 답하지 않고 떠난 지원 질문은 페이지를 모두 닫고 30분 뒤 메일로 한 번 알린다.
+- **/ops.** 대신지원 성공률 차트와 /ops/update-metrics의 추적 줄 `2026-11-28-apply-confirm-progress`가 11/28에 점선을 그린다. 이 차트는 제출 단계(최종 컨펌 → 제출 완료)의 성공률이라 요청 → 실제 제출 비율, 걸린 시간, 물어본 횟수는 아직 /ops에 없다.
+- **첫 남은 질문 메일.** 배포 뒤 첫 검사(00:28 KST)가 11/27 낮에 질문을 보고 떠난 대화 3개를 골랐고, Harper가 그중 2개에 메일을 보냈다(`talent_opportunity_delivery` sent 2, 1개는 보내지 않기로 함). 대상은 지난 24시간에 남은 질문이라, 배포 시각 때문에 자정에 나갔다. Career 메일에는 원래 시간대 제한이 없다.
+- 확인 못 한 것: 11/27 재측정 뒤 고친 것(로그인 창 다시 열기, 기존 계정 로그인 방법, 먼저 짧게 답하기, 옛 확인 메일 기다림, 화면 밖 "답하기")의 실제 사이트 확인, LLM 평가(클라우드 키 만료).
+
+## 2026-11-27 공고 수집 예약을 새벽으로 이동 (수집 timer만)
+
+사용자 승인으로 20:19 KST에 직행·VC 공고·VC 포트폴리오 timer 3개만 바꿨다. 직행 00:00, VC 공고 00:30, 포트폴리오 토요일 23:30 KST다. 수집 코드 release·service·DB·Worker·웹은 바꾸지 않았다. 설치 때 실행 중인 수집은 없었고 바로 시작된 실행도 없다. 서버 기록 위치와 이유는 data_sc의 `deploy/README.md`에 있다. data_sc의 수정은 커밋하지 않았다.
+
+- **Notion.** "채용 공고 수집" 문서의 예약 시각과 변경 이력을 고쳤다.
+- **확인 남음.** 새 시각의 첫 실행(11/28 00:00 KST)이 실제로 시작해 끝나는지는 아직 보지 않았다. 같은 날 VC 중복 확인 조회 수정은 이 배포에 넣지 않았다.
+
 ## 2026-11-27 [gtm agent] 링크드인 최신 글 treg 검색 출처 (#475, #476)와 Exa 검색 설정 v19 — 운영 설정 먼저, 웹 배포
 
 사용자 승인(11/27 16:41 KST 결정 카드 "새 출처로 붙이기", 16:43 "켜 그냥 배포하면서", 16:49 "배포까지 알아서해")으로 이 작업의 변경만 내보냈다. 스키마·함수 변경은 없다.
 
 - **운영 설정(웹보다 먼저).** 16:5x KST에 `gtm_agent_settings`를 v18 → v19로 한 번 바꿨다(`where version = 18`). Exa 검색의 `signals.tuning.maxRounds` 2 → 3, `resultsPerSearch` 10 → 20이다. 11/20~27 Exa 링크드인 1라운드 결과 60개 중 42~56개가 이미 판정한 글이었고, 2라운드는 매번 새 사람을 더 찾았다. 코드 변경과 독립적이며 다음 일일 실행부터 적용된다. 적용·되돌리기·확인 SQL은 프로젝트 파일 `notes/gtm-search-tuning-20261127/raise_rounds_results.sql`에 있다.
 - **웹.** #475를 `dev`에 머지(`cffc5ee3`)하고, 같은 브랜치를 `main`(`3cb19f79`) 위에 그 커밋 하나만 cherry-pick해 #476으로 `main`에 올렸다(머지 커밋 `8f912229`, 17:41 KST). `dev`에 평가 자료 커밋이 남아 있어 `dev` 전체를 올리지 않았다. 그 사이 `main`에 먼저 들어간 #477(공고 유입, #474)과 바뀐 파일이 겹치지 않고, 합친 `main` 코드로 agent 테스트 667개와 `tsc`를 다시 돌려 통과했다. Vercel production 빌드는 18:00 KST에 끝났고, gtm agent 실행 기록의 `code_version`이 18:00 tick까지 `7995f8550cfe`(#477), 18:05 tick부터 `8f912229fa8f`인 것으로 확인했다.
-- **바뀐 동작.** 오늘의 검색에 `linkedin_fresh`("링크드인 최신 글 (treg)")가 더해졌다. treg의 `harvestapi.linkedin.post.search`를 최신순·최근 7일(LinkedIn의 posted-within 필터)로 부르고, 계획 → 검색 → 판정 → 수정 순서와 판정·중복 제거·30일 기억·제외 규칙은 Exa 링크드인 검색과 같다. 검색어는 LinkedIn 키워드형(2~6단어)으로 계획한다. 회사 페이지 글과 작성자 프로필이 없는 글은 판정에 넘기지 않는다. 사람 키는 작성자 프로필(`linkedin.com/in/<handle>`)이라 Exa가 찾은 같은 사람과 묶이고 메일은 한 번만 나간다. 구직 글 채널 ON, `signals.freshPosts` ON(기본값 켜짐), 서버에 treg 키가 있을 때만 돌며, /ops 설정 "1. 기본으로 찾는 곳"의 `treg 검색: 링크드인 최신 글`로 끈다. 검색 1번은 catalog $0.004(11/27 Mac 시험 실제 $0.002)로 계획하고, 실패한 검색어도 과금됐으면 비용을 기록한다. 오늘(11/27) 실행의 예산 배분에는 이 검색이 없어서 첫 실제 검색은 11/28 00:00 KST 일일 실행이다.
+- **바뀐 동작.** 오늘의 검색에 `linkedin_fresh`("링크드인 최신 글 (treg)")가 더해졌다. treg의 `harvestapi.linkedin.post.search`를 최신순·최근 7일(LinkedIn의 posted-within 필터)로 부르고, 계획 → 검색 → 판정 → 수정 순서와 판정·중복 제거·30일 기억·제외 규칙은 Exa 링크드인 검색과 같다. 검색어는 LinkedIn 키워드형(2~6단어)으로 계획한다. 회사 페이지 글과 작성자 프로필이 없는 글은 판정에 넘기지 않는다. 사람 키는 작성자 프로필(`linkedin.com/in/<handle>`)이라 Exa가 찾은 같은 사람과 묶이고 메일은 한 번만 나간다. 구직 글 채널 ON, `signals.freshPosts` ON(기본값 켜짐), 서버에 treg 키가 있을 때만 돌며, /ops 설정 "1. 기본으로 찾는 곳"의 `treg 검색: 링크드인 최신 글`로 끈다. 검색 1번은 catalog $0.004(11/27 Mac 시험 실제 $0.002)로 계획하고, 실패한 검색어도 과금됐으면 비용을 기록한다. 오늘(11/27) 실행의 예산 배분에는 이 검색이 없고, 주말은 보내는 날이 아니어서 새 사람을 찾지 않으므로(`run.server.ts`의 `rest_day`) 첫 실제 검색은 11/30(월) 00:00 KST 일일 실행이다. 11/28 실행은 검색 없이 `rest_day`만 셌다.
 - 운영 서버에서 treg 글 검색을 실제로 부른 결과와 판정 모델 평가는 아직 없다. 답 형식은 11/27 Mac 시험의 필드에 맞췄다.
+
+## 2026-11-26 지표 차트 메모 테이블 (운영 DB만, 웹 미배포)
+
+사용자 승인으로 [`20261126180000_ops_metric_annotations.sql`](../../supabase/migrations/20261126180000_ops_metric_annotations.sql)을 MCP로 적용했다(이력 `20261126061656 ops_metric_annotations`, 15:16 KST).
+
+- 새 `/ops/metrics`(Talent 지표 개선안, Chris 11/24)의 차트 메모를 담는 `ops_metric_annotations`다. RLS를 켜고 anon·authenticated 권한을 거둬 서버(service role)만 읽고 쓴다.
+- 개선안의 처음 넣을 메모 15건을 함께 넣었다. 로그에서 날짜를 추정한 11건은 `needs_review`라 담당자가 화면에서 확인하거나 이유를 적어야 한다.
+- 이 표를 쓰는 화면과 API(`/ops/metrics` 새 화면, `/api/internal/ops/metrics/annotations`, 이전 화면은 `/ops/metrics/archived`)는 로컬에만 있고 커밋·배포 전이다.
+
+## 2026-11-26 내부 채용 로그에 Harper 간 후보 연결 요청 추가 (운영 DB만, 웹 미배포)
+
+사용자 승인으로 [`20261126160000_internal_hiring_agent_connection_request.sql`](../../supabase/migrations/20261126160000_internal_hiring_agent_connection_request.sql)을 MCP로 적용했다(이력 `20261126053254 internal_hiring_agent_connection_request`, 14:32 KST). 적용 전에 운영 함수 본문이 바탕인 `20261117100000` step 5와 같은지 확인했고, 같은 내용을 rollback transaction에서 먼저 돌렸다. 적용 뒤 운영 함수 본문이 파일과 같고 `internal_hiring_progress` 트리거가 켜져 있으며 anon 실행 권한이 없는 것을 확인했다.
+
+- `talent_progress` kind `intro_to_company` 중 `metadata.deliveryOwner='agent_contact_v1'`(Harper끼리 메시지로 들어온 후보 연결 요청)이 `candidate_connection_requested` 알림을 만든다. 11/17~11/26에 이런 요청 106건이 알림 없이 지나갔다([harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136)).
+- 이 action의 문구(`internalHiringNotificationText.ts`)는 웹 배포 전이다. 그 전까지 이 알림은 C0AKK93FMH8에 올라가지 못하고 5분마다 다시 시도되며, 배포되면 쌓인 알림이 차례로 올라간다.
+- 같은 날 로컬 커밋의 Slack 작성자 기록, 연결 대기 후보 만남 = 연결 결정 지침, 밀린 Slack 답의 진행 표시 삭제, 도구 실패 진단도 웹 배포 전이다.
 
 ## 2026-11-26 연락 중단·수신 거부를 '모두 멈춤'과 같게 (#467, #471) — 운영 DB 데이터 정리 후 웹 배포
 
@@ -29,6 +118,26 @@
 - **웹.** #462를 `dev`에 머지(`f524fa30`)하고, `dev`의 그 커밋까지만 담은 #469로 `main`에 올렸다(머지 커밋 `9955c0e5`, 18:39 KST). 그 사이 `main`에 먼저 들어간 #470과 합친 코드로 테스트와 `tsc`를 다시 돌렸다. #462 뒤에 `dev`에 올라온 평가 자료(`a1a1a894`)와 #467은 이번 범위가 아니어서 넣지 않았다. treg 하루 제한 변경(#466)은 #470으로 먼저 `main`에 들어가 있었다. 운영은 18:50 KST부터 이 커밋으로 돈다. gtm agent 실행 기록의 `code_version`(`9955c0e5c144`)으로 확인했다.
 - **바뀐 동작.** 회사 후보 메일은 한 사람을 내세운 제목, 이름 인사, 한 명 자세히 + 두 명 한 줄 + "전체 N명 보기", 박스·버튼 없는 텍스트 링크와 답장 안내로 바뀌었다. Harper가 쓰는 소개 메일 초안은 소개받는 사람 이름으로 시작하는 제목과 다섯 줄 안팎이며, 줄마다 한 문단이다. 메일에서 부르는 이름은 `mailCallName`을 따른다. 이미 만든 메일의 재시도는 저장된 내용 그대로 보낸다.
 
+## 2026-11-25 LinkedIn 회사 정보 원본 저장, 회사 상세 학교·지역 통계 (운영 DB·수집·Worker·웹)
+
+사용자 승인으로 이 세션의 변경만 내보냈다. 같은 checkout의 다른 세션 변경은 넣지 않았다.
+
+- **운영 DB.** 스키마 변경은 없다. S3 `harper-raw/company_li/`의 `harvestapi/linkedin-company` 원본 31,389개로 `company_db.harvestapi_information`·`last_harvestapi_updated_at`을 채웠다(29,198행, 15:5x KST). 이미 더 최신 원본이 있는 423행은 그대로 두었고, 주소로 맞춘 행에도 `linkedin_company_id`는 채우지 않았다. 원본 보유 3,522 → 32,717곳, 학교 통계 12,213곳.
+- **수집.** data_sc `372081e`(로컬 커밋, 미push)의 7개 파일을 직전 release에 overlay해 `26e0303-collection-20261125-57b85c37aa16`을 만들고 `collection-current`만 바꿨다. 모든 수집 경로가 회사 정보 원본을 저장하고, 매월 회사 정보 작업이 최근 90일 추천 상위 3,000곳을 90일마다 다시 수집한다(서버 dry-run 2,132곳, 약 $8.5). 다음 실행은 12/2 06:00 KST.
+- **Worker.** [harper_worker#77](https://github.com/matchharper/harper_worker/pull/77)을 머지하고 `b8afd98` release로 `opportunity-current`를 바꿔 scheduler만 재시작했다. 바뀐 `company/tools.py`를 불러오는 상시 서비스는 없어 다른 서비스는 그대로 두었다. 기록은 `deployment-records/20261125/worker-b8afd98/`.
+- **웹.** [#455](https://github.com/matchharper/harper_beta/pull/455)를 `dev`에 합치고 [#458](https://github.com/matchharper/harper_beta/pull/458)로 `main`에 머지했다(`cb67a62b`). Vercel production `dpl_D2UMqTN3WBFU7RjdkWLbWKwchrNa` Ready, `matchharper.com`이 이 커밋을 서비스한다(16:5x KST 전후). `baekbeans-projects` 쪽 배포 기록은 이번에도 실패로 끝났고 운영과 무관하다.
+- **Notion.** "채용 공고 수집" 문서에 회사 정보 갱신 대상과 원본 저장을 반영했다.
+
+## 2026-11-25 정기 실행의 기회 도구, 기회 상세 화면, 프롬프트 파일 분리 (#445) — 웹 배포
+
+#445를 #446(dev → main, 머지 커밋 `09e06bf2`)으로 운영에 배포했다. Vercel production `dpl_7xLaWXzXUM5d6qp2jgXS9ZgANk6n` Ready, `matchharper.com`이 이 커밋을 서비스한다(11/25 10:53 KST 전후). Worker 변경은 없다.
+
+- 정기 Career 실행이 첫 호출부터 opportunities 능력(`search_opportunities` 등)과 `opportunity_search` handbook을 받는다. 기회 탐색 실행이면 그 매칭에서 아직 추천하지 않은 후보를 실행 입력에 넣는다.
+- 기회 상세·공고 상세·회사 탭·비슷한 기회 화면과 회사 프로필 API, Career 프롬프트의 Markdown 파일 분리, `/ops/update-metrics`의 변화 추적과 차트가 함께 나갔다.
+- 함께 쓰는 운영 DB 변경 `20261124150000_ops_tracked_changes.sql`은 11/24에 먼저 적용했다(아래 기록). 배포 전에 운영에 표가 있는 것을 다시 확인했다.
+- 같은 커밋으로 다른 Vercel 계정(`baekbeans-projects`)에도 production 배포 기록이 생겨 곧바로 실패로 끝났다. 지난 배포(#444)에는 없던 기록이다. 운영 도메인은 `harper-108ca378/harper-beta` 배포가 서비스한다.
+
+
 ## 2026-11-25 CRM 단체 메일마다 보내는 사람 정하기, 웹 발송에 수신거부 추가 (운영 DB·Worker·웹)
 
 사용자 승인으로 이 세션의 변경만 내보냈다. 같은 checkout의 다른 세션 변경은 넣지 않았다.
@@ -36,6 +145,9 @@
 - **운영 DB.** [`20261125120000_crm_broadcast_sender.sql`](../../supabase/migrations/20261125120000_crm_broadcast_sender.sql)을 적용했다(이력 `20261125051712 crm_broadcast_sender`, 14:17 KST 전후, 한 transaction, `lock_timeout` 3초). `crm_email_broadcasts.from_email`을 더했고, `list_crm_email_broadcasts`는 이 값을 돌려주며(반환 칸이 바뀌어 drop 후 다시 만들고 `service_role`에만 실행 권한), `queue_crm_email_broadcast`는 이 값을 각 발송 행의 `payload.from`에 복사한다. 적용 전 진행 중인 CRM 발송은 0건이었고, 같은 내용을 rollback transaction에서 먼저 돌려 확인했다.
 - **Worker.** [harper_worker#76](https://github.com/matchharper/harper_worker/pull/76)을 머지하고 `551a769f`로 release를 만들었다. 14:19 KST에 이메일 답장 worker의 `release.conf`만 바꾸고(이전 파일 `release.conf.bak-20261125`) 재시작했다. 직전 처리 중인 `email_reply_jobs`·`contact_queue`는 0건이었다. Opportunity(`opportunity-current`는 `0884198f`)와 company-first, external-sourcing, found-items-expiry, slack-agent는 바뀐 모듈(`email_reply.*`)을 쓰지 않아 그대로 두었다. 서버 기록은 `/home/ec2-user/deployment-records/20261125/`, [사건 #1 댓글](https://github.com/matchharper/harper_incidents/issues/1#issuecomment-7153664833)에 있다.
 - **실제 발송 경로.** chris@로 250명씩 다시 확정하자 첫 6통이 hello@로 나갔다. 단체 메일(`contact_queue` type `crm_broadcast`)은 Worker가 아니라 웹 메일 런타임(`src/lib/email/runtime/contact.ts`)이 보내고 있었다. 이 런타임에는 11/23의 수신거부 링크와 `List-Unsubscribe` 헤더도 없어서, 11/25 오전의 500통과 이 6통(모두 506통)이 수신거부 링크 없이 나갔다(Resend 원문으로 확인). 두 메일을 일시중지하고 런타임이 발신자·수신거부 줄·원클릭 헤더를 쓰도록 고쳤다. 위 Worker 변경은 CRM 발송에 쓰이지 않는다.
+- **웹.** [#447](https://github.com/matchharper/harper_beta/pull/447)을 `dev`에 합치고 [#448](https://github.com/matchharper/harper_beta/pull/448)로 `main`에 머지했다(`9bbc950e`). 운영으로 나간 커밋은 `d33e8d75`·`53c7dfef`뿐이고, 같은 checkout의 다른 세션 변경은 넣지 않았다. Vercel 운영 배포 `dpl_FAkJKb3LxJpyNz2Wyye4cBhJQHSh`가 14:48 KST에 Ready가 되어 `matchharper.com`에 붙었다.
+- **배포 뒤 확인과 재개.** 같은 본문의 '발송 확인용' 단체 메일(본인 계정 1명)을 실제 런타임으로 보내, 받은 메일에서 발신자 `Chris Heo <chris@matchharper.com>`, 수신거부 링크, `List-Unsubscribe`·`List-Unsubscribe-Post`, DKIM·SPF·DMARC 통과를 확인했다(Gmail은 프로모션 탭). 14:51 KST에 두 메일을 다시 시작했다.
+- **Notion.** "Career Harper — 현재 가능한 기능과 한계"의 11/25 항목에 단체 메일(발신자, 실제 수신거부, 이메일당 최근 가입 계정)을 넣고, 11/24에 적은 수신거부가 이번 배포 전에는 실제 발송에 없었다고 밝혔다.
 - 이 migration을 다시 적용하지 않는다.
 
 ## 2026-11-25 CRM 단체 메일은 이메일마다 가장 최근 가입 계정에만 (운영 DB만, 웹·Worker 변경 없음)
@@ -46,6 +158,20 @@
 - 적용 뒤 두 함수 본문이 로컬 정본과 같고, 실행 권한은 그대로 `service_role`뿐이다. 대상(온보딩 완료자)은 ko 2,493 → 2,487명, en 3,703 → 3,701명이다.
 - 테스트 계정(`talent_test_accounts`)은 이 변경 전부터 빠진다. 등록되면 `dont_share`로 고정되고, `contact_queue` 트리거가 큐 행을 취소한다. 적용 시점에 대상 안의 테스트 계정은 0명이었다. 팀원 계정(@matchharper.com 등)은 테스트 계정이 아니어서 대상에 남는다.
 - 이 migration을 다시 적용하지 않는다.
+
+## 2026-11-25 Harper 재설계 migration 5개 (운영 DB만, 웹·Worker 미배포)
+
+사용자 승인("전부 운영 DB에 적용해도 되니까 좀 제대로 테스트해봐")으로 재설계 브랜치(`claude/harper-redesign`)의 migration 5개를 운영에 적용했다(20:16~20:18 KST). 운영 웹은 여전히 `main`의 이전 런타임이다.
+
+- 이력 `20261125111631 career_closure_notice_after_own_close` ← [`20261125120000`](../../supabase/migrations/20261125120000_career_closure_notice_after_own_close.sql): 회사 결정 뒤 카드를 닫아도 종료 소식이 전달된다.
+- 이력 `20261125111700 career_appointment_day_before` ← [`20261125130000`](../../supabase/migrations/20261125130000_career_appointment_day_before.sql): 하루 확인이 내일 약속까지 모은다. 이전 런타임의 하루 실행도 약속 전날 깨어난다.
+- 이력 `20261125111722 career_memory_review`, `20261125111820 career_memory_review_harper_days` ← [`20261125150000`](../../supabase/migrations/20261125150000_career_memory_review.sql), [`20261125200000`](../../supabase/migrations/20261125200000_career_memory_review_harper_days.sql): `enqueue_career_memory_reviews`. 재설계 코드(`schedules/daily.ts`)만 부른다.
+- 이력 `20261125111726 career_mail_contexts_cleared` ← [`20261125151000`](../../supabase/migrations/20261125151000_career_mail_contexts_cleared.sql): Gmail 연결이 지워지거나 상태가 바뀌면(만료 포함) 마지막 출처가 메일인 `talent_contexts` 행을 지운다. 운영에 이미 있는 메일 출처 note 정리 trigger(`20261119210000`)와 같은 조건이다. trigger가 쓰는 열이 운영에 모두 있는지 확인했다.
+- 적용 전 `career_daily_source_current`·`collect_career_daily_sources`의 운영 본문이 로컬 기준본과 같은지 보고, 바뀐 곳이 의도한 부분(종료 소식, 약속 전날)뿐임을 확인했다.
+
+**같은 날 추가 적용:** 사용자가 위험(아래)을 듣고 "운영 DB 반영해"라고 해서 [`20261125100000_harper_periodic_run.sql`](../../supabase/migrations/20261125100000_harper_periodic_run.sql)도 적용했다(이력 `20261125115054 harper_periodic_run`, 20:50 KST 전후). 예약 9,625건의 제목과 표시가 바뀌는 데 약 4분 걸렸다(행마다 `career_discovery_schedule_index` trigger). 외부 추천을 꺼서 멈췄던 예약이 다시 켜져 활성 예약이 4,631건에서 4,968건이 됐고, 다음 실행 시각은 한 주기 안에 흩어 놓았다.
+- 운영 웹은 아직 이전 런타임이다. 이전 런타임은 외부 추천 범위(`external_recommendations`)로 추천을 끈 사람을 걸러 왔는데, 새 실행 범위는 `career_periodic`이다. 재설계 웹이 배포되기 전까지는 추천을 끈 사람에게 외부 추천이 갈 수 있다.
+- `complete_career_follow_evaluation`은 더 이상 실행을 만들지 않는다. 재설계는 팔로우 변화를 3일 실행 입력으로 읽는다. 이전 런타임에서는 배포 전까지 팔로우한 회사의 변화로 깨어나는 실행이 없다.
 
 ## 2026-11-24 가입을 마치지 않은 사람의 첫 연락과 가입 양식 이동 (#441) — 웹 배포 후 운영 DB 적용
 
@@ -719,3 +845,7 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-11-23 Career 진입 시 내부 Role 전체 채점 중단
 
 사용자 승인으로 운영 migration `20261123072923`(`career_entry_without_internal_warmup`)을 적용했다. 로컬 정본은 `supabase/migrations/20261123130000_career_entry_without_internal_warmup.sql`이다. `enqueue_career_onboarding_continuation`은 이제 원본 Career agent 이어가기 run만 만들고 `onboarding_internal_evaluation` run을 만들지 않는다. 호출하는 곳이 없던 `enqueue_career_onboarding_invocation`은 지웠다. 적용할 때 대기·실행 중인 채점 run은 0건이었다. 적용 뒤 함수 본문, `service_role`만 실행할 수 있는 권한, 옛 함수 삭제를 확인했다. 검색 카드 기준을 바꾼 웹 코드(`serializeOpportunityRun`)와 처리 분기를 지운 Worker 코드는 아직 배포하지 않았다.
+
+## 2026-11-26 끝나지 못한 답의 작업 보존 (운영 DB 선반영·웹 미배포)
+
+사용자 승인으로 운영 migration `career_keep_unfinished_reply_work`를 적용했다. 로컬 정본은 `supabase/migrations/20261126230000_career_keep_unfinished_reply_work.sql`이다. `stop_career_conversation`과 `record_career_invocation_failure`가 체크포인트를 지우기 전에 `keep_career_unfinished_work`로 끝난 도구 결과를 그 답이 맡은 요청 메시지의 `payload.careerUnfinishedWork`에 남긴다. 남기다 실패해도 중단·실패 처리는 그대로 진행된다. 이 필드를 읽어 모델 입력에 보여 주는 코드(`turnCancellation.ts`, `opportunityFeedbackNote.ts`, `conversationDays.ts`)는 아직 배포 전이라, 운영 웹은 이 필드를 읽지 않는다. 같은 날 엉뚱한 회사(`company_workspace:<id>`라는 이름의 회사 8개)에 붙어 있던 회사 자료 10건을 원래 회사로 옮기고 그 회사 기록을 지웠다.

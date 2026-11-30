@@ -38,8 +38,7 @@ export function useApplyWithHarper() {
     !chat.isOnboardingDone ||
     chat.stage === "profile" ||
     chat.sessionPending ||
-    chat.profilePending ||
-    chat.opportunityFeedbackFollowUpPending;
+    chat.profilePending;
 
   const start = useCallback(
     async (

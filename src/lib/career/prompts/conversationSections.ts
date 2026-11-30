@@ -82,7 +82,8 @@ export function buildExtractionInsightChecklistSection(args: {
 }
 
 // What each sign-up choice told the person it means (the onboarding option descriptions).
-const ENGAGEMENT_MEANING: Record<string, string> = {
+/** What each saved engagement type means; it is the kind of work, not where it is done (remote, office). */
+export const ENGAGEMENT_MEANING: Record<string, string> = {
   full_time: "full-time: open to changing jobs for the right opportunity",
   fractional: "part-time or project work alongside their current job",
   advisor: "advisory: helping early teams or contributing strategically",

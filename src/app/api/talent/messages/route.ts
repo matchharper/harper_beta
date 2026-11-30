@@ -312,6 +312,8 @@ export async function DELETE(req: NextRequest) {
       const results = await Promise.all([
         replyRows().in("message_type", ["chat", "career_turn_activity"]).eq("payload->>careerTextReplyId", replyId),
         replyRows().eq("message_type", "browser_session").eq("payload->>artifactReplyId", replyId),
+        // The words the reply said before its work began belong to the same reply.
+        replyRows().eq("message_type", "chat").eq("payload->>careerPrefaceReplyId", replyId),
       ]);
       for (const result of results) {
         if (result.error) throw result.error;

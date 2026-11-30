@@ -209,23 +209,22 @@ test("external result reader uses real HTTP and Postgres for large, shared evalu
     );
   };
 
-  await t.test("evaluation reads across a rolling database migration retain both Roles and reuse one company overview", async () => {
+  await t.test("evaluation reads across a rolling database migration retain both Roles; employers are left to the search's own result", async () => {
     await setReferences(2);
     const before = requests.length;
     const legacy = await readExternalEvaluation(args);
     assert.ok("evaluations" in legacy);
     assert.equal(legacy.evaluations.length, 2);
     assert.ok(!("publicCompanyResearch" in legacy));
-    assert.ok(requests.slice(before).some(r => r.url.endsWith("/rpc/career_read_public_company_targets_v1")));
     companyResearchInstalled = true;
     try {
       const current = await readExternalEvaluation(args);
       assert.ok("evaluations" in current);
       assert.deepEqual(current.evaluations.map(e => e.id), legacy.evaluations.map(e => e.id));
-      const model = formatCareerMatchingResult(current);
-      assert.equal(model.split("Japanese office opened.").length - 1, 1);
-      assert.match(model, /Saved company labels: markets \(1 entry, last checked [^)]+\), summary \(1 entry/);
-      assert.doesNotMatch(model, /Full briefing/);
+      // This page backs the search result (searchOutput.ts), which shows each employer with its card;
+      // it reads no employer research of its own.
+      assert.ok(!requests.slice(before).some(r => /career_read_public_company_targets_v1|career_read_company_datas_v2/.test(r.url)));
+      assert.doesNotMatch(formatCareerMatchingResult(current), /Japanese office opened|Saved company labels|Full briefing/);
     } finally {
       companyResearchInstalled = false;
     }

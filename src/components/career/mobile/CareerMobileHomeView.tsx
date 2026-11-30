@@ -306,7 +306,6 @@ const CareerMobileHomeView = ({
     forceCompletePending = false,
     interviewProgress,
     onboardingWrapupPending,
-    opportunityFeedbackFollowUpPending,
     onForceCompleteOnboarding,
   } = useCareerChatPanelContext();
   const { historyOpportunityCounts } = useCareerHistoryContext();
@@ -452,8 +451,7 @@ const CareerMobileHomeView = ({
             forceCompletePending ||
             onboardingWrapupPending ||
             chatPending ||
-            assistantTyping ||
-            opportunityFeedbackFollowUpPending
+            assistantTyping
           }
           forceCompletePending={forceCompletePending || onboardingWrapupPending}
           isOnboardingCompleted={callCardUsesCompletedLayout}

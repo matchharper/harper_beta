@@ -15,22 +15,32 @@ import {
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
+  type UpdateMetricsBackgroundRunRow,
+  type UpdateMetricsChatReplyRow,
+  type UpdateMetricsDelegatedWorkRow,
   type UpdateMetricsEmailRow,
+  type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
   type UpdateMetricsSignupRow,
+  type UpdateMetricsSurfaceRow,
   type UpdateMetricsUnseenReplyRow,
   type UpdateMetricsUsageRow,
 } from "@/lib/ops/updateMetrics";
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
+  UPDATE_METRICS_BACKGROUND_RUNS_SQL,
+  UPDATE_METRICS_CHAT_REPLIES_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
+  UPDATE_METRICS_DELEGATED_WORK_SQL,
   UPDATE_METRICS_EMAILS_SQL,
-  UPDATE_METRICS_JOBS_WITHOUT_ROLE_SQL,
+  UPDATE_METRICS_JOBS_SQL,
+  UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
   UPDATE_METRICS_LLM_USAGE_SQL,
   UPDATE_METRICS_RECOMMENDATIONS_SQL,
   UPDATE_METRICS_SIGNUPS_SQL,
+  UPDATE_METRICS_SURFACES_SQL,
   UPDATE_METRICS_UNSEEN_REPLIES_SQL,
 } from "@/lib/ops/updateMetrics.sql";
 
@@ -63,7 +73,7 @@ export async function fetchOpsUpdateMetrics(args: {
     UPDATE_METRICS_SIGNUPS_SQL,
     withPeople
   ).then(async (signups) => {
-    const [attribution, jobsWithoutRole] = await Promise.all([
+    const [attribution, jobs] = await Promise.all([
       attributeTalentSignups({
         excludedEmails,
         readAccountSignIns: ({ emails, endIso, startIso }) =>
@@ -76,38 +86,46 @@ export async function fetchOpsUpdateMetrics(args: {
           userId: row.userId,
         })),
       }),
-      readOnly<{ slug: string }>(UPDATE_METRICS_JOBS_WITHOUT_ROLE_SQL, []),
+      readOnly<{ roleId: string | null; slug: string }>(UPDATE_METRICS_JOBS_SQL, []),
     ]);
-    const slugsWithoutRole = new Set(jobsWithoutRole.map((job) => job.slug));
+    const jobsBySlug = new Map(jobs.map((job) => [job.slug, job]));
     const jobsWithoutRoleUserIds = new Set<string>();
     const jobsUserIds = new Set<string>();
+    const linkedSignups: Array<{ roleId: string; userId: string }> = [];
     for (const [userId, item] of attribution) {
       if (!item.jobSlug) continue;
+      // Any /jobs posting counts for the jobsUnfinished rows; the Role cohorts use current, non-test linkage only.
       jobsUserIds.add(userId);
-      if (slugsWithoutRole.has(item.jobSlug)) jobsWithoutRoleUserIds.add(userId);
+      const job = jobsBySlug.get(item.jobSlug);
+      if (!job) continue;
+      if (job.roleId) linkedSignups.push({ roleId: job.roleId, userId });
+      else jobsWithoutRoleUserIds.add(userId);
     }
-    return { jobsUserIds, jobsWithoutRoleUserIds, signups };
+    const jobsWithRole = linkedSignups.length
+      ? await readOnly<UpdateMetricsJobRoleRow>(UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL, [linkedSignups])
+      : [];
+    return { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups };
   });
 
   const [
-    { jobsUserIds, jobsWithoutRoleUserIds, signups },
+    { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups },
     usage,
     recommendations,
     landing,
     emails,
     unseenReplies,
+    surfaces,
     applications,
     connections,
   ] = await Promise.all([
     signupsWithJobs,
-    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople, {
-      enable_indexscan: "off",
-    }),
+    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople),
     readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
     readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
     readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
     readOnly<UpdateMetricsUnseenReplyRow>(UPDATE_METRICS_UNSEEN_REPLIES_SQL, withPeople),
-    // The same submitted-sentence rules as /ops/metrics, passed as parameters like there.
+    readOnly<UpdateMetricsSurfaceRow>(UPDATE_METRICS_SURFACES_SQL, withPeople),
+    // The same application rules as /ops/metrics, with the sentence parameters passed like there.
     readOnly<UpdateMetricsApplicationRow>(UPDATE_METRICS_APPLICATIONS_SQL, [
       ...withPeople,
       SUBMITTED_SENTENCE,
@@ -119,15 +137,26 @@ export async function fetchOpsUpdateMetrics(args: {
       NOT_SUBMITTED_SENTENCE,
     ]),
   ]);
+  // The Harper redesign's rows (OPS_TRACKED_CHANGES "harper-redesign-*") run after the rest: started alongside them,
+  // the extra load pushed the 3-day usage query past its 90s statement timeout (2026-11-30, measured).
+  const [chatReplies, backgroundRuns, delegatedWorks] = await Promise.all([
+    readOnly<UpdateMetricsChatReplyRow>(UPDATE_METRICS_CHAT_REPLIES_SQL, withPeople),
+    readOnly<UpdateMetricsBackgroundRunRow>(UPDATE_METRICS_BACKGROUND_RUNS_SQL, withPeople),
+    readOnly<UpdateMetricsDelegatedWorkRow>(UPDATE_METRICS_DELEGATED_WORK_SQL, withPeople),
+  ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   const usageByUser = new Map(usage.map((row) => [row.userId, row]));
   return buildOpsUpdateMetrics({
     applications,
+    backgroundRuns,
+    chatReplies,
+    delegatedWorks,
     emails,
     from: range.from,
     jobsUserIds,
     jobsWithoutRoleUserIds,
+    jobsWithRole,
     landing,
     nowMs,
     recommendations,
@@ -138,6 +167,7 @@ export async function fetchOpsUpdateMetrics(args: {
       appliedAt: stepsByUser.get(row.userId)?.appliedAt ?? null,
       connectedAt: stepsByUser.get(row.userId)?.connectedAt ?? null,
     })),
+    surfaces,
     to: range.to,
     unseenReplies,
   });

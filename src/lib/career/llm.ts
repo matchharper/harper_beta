@@ -50,7 +50,30 @@ import {
 import { getCareerPromptLanguageName } from "@/lib/career/promptLocale";
 import { careerToolCallGroups } from "@/lib/career/browser/concurrentPreparation";
 import { buildCareerToolPolicyPrompt } from "@/lib/career/prompts/toolPolicyPrompt";
-import { careerSystemCacheBreakpoints, orderCareerPromptBlocksForCaching } from "@/lib/career/prompts/promptCaching";
+import { CAREER_AFTER_CONVERSATION, CAREER_TURN_START, careerSystemCacheBreakpoints, orderCareerPromptBlocksForCaching, type CareerBlockPlacement } from "@/lib/career/prompts/promptCaching";
+import {
+  CAREER_CONTEXT_EDITING_BETA,
+  careerContextManagement,
+  readAppliedContextEdits,
+} from "@/lib/career/contextEditing";
+import type { OffloadStore } from "@/lib/career/workspace/offloads";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+
+/** Server-side tool-result clearing belongs to the Harper runtime; legacy requests stay as they were. */
+function harperContextManagement(model: string) {
+  return isHarperRuntime() ? careerContextManagement(model) : undefined;
+}
+
+/** The model-facing text of one executed tool call, saved to the run's files when it is large. */
+function deliverToolText(
+  offloads: OffloadStore | undefined,
+  call: { name: string; id: string },
+  text: string
+) {
+  return offloads
+    ? offloads.maybeOffload({ tool: call.name, callId: call.id, text })
+    : text;
+}
 
 export const CAREER_LLM_CONFIG = {
   // 커리어 제품군의 LLM/Realtime 기본 설정 모음.
@@ -205,7 +228,7 @@ type DirectOpenAIMessage = {
 type CareerChatSystemBlock = {
   cacheable?: boolean;
   key?: string;
-  placement?: "after_conversation";
+  placement?: CareerBlockPlacement;
   text: string;
 };
 
@@ -313,6 +336,8 @@ type AnthropicStreamEvent = {
     stop_reason?: string | null;
     usage?: Record<string, unknown>;
   };
+  /** message_delta: edits the server applied to this request (context management beta). */
+  context_management?: unknown;
   type?: string;
   usage?: Record<string, unknown>;
 };
@@ -351,6 +376,38 @@ function flattenCareerSystemBlocks(blocks: CareerChatSystemBlock[]) {
     .map((block) => block.text.trim())
     .filter((text) => text.length > 0)
     .join("\n\n");
+}
+
+/**
+ * Blocks that change on every reply follow the conversation, as on the Responses transport, so the
+ * system prompt before them stays cached. What woke the turn and what it starts from
+ * (CAREER_TURN_START) join the message that began the turn; the rest (CAREER_AFTER_CONVERSATION)
+ * join the final user turn, after its tool results, as the last thing read before the reply.
+ */
+export function withConversationBlocks<T extends { role: string; content: unknown }>(
+  messages: T[],
+  blocks: Array<{ text: string; placement?: CareerBlockPlacement }>
+): T[] {
+  const textOf = (placement: CareerBlockPlacement) => blocks.filter((block) => block.placement === placement)
+    .map((block) => block.text.trim()).filter(Boolean).join("\n\n");
+  const isToolResults = (message: T) => Array.isArray(message.content)
+    && message.content.some((part: any) => part?.type === "tool_result");
+  const start = messages.findLastIndex((message) => message.role === "user" && !isToolResults(message));
+  return appendUserText(appendUserText(messages, start, textOf(CAREER_TURN_START)), -1, textOf(CAREER_AFTER_CONVERSATION));
+}
+
+/** Adds a text part to the user message at `index` (-1: the last one), or a new user turn when there is none. */
+function appendUserText<T extends { role: string; content: unknown }>(messages: T[], index: number, text: string): T[] {
+  if (!text) return messages;
+  const at = index < 0 ? messages.length - 1 : index;
+  const target = messages[at];
+  if (!target || target.role !== "user") {
+    return [...messages, { role: "user", content: [{ type: "text", text }] } as unknown as T];
+  }
+  const content = typeof target.content === "string"
+    ? [{ type: "text", text: target.content }]
+    : Array.isArray(target.content) ? target.content : [];
+  return messages.map((message, i) => i === at ? { ...message, content: [...content, { type: "text", text }] } : message);
 }
 
 export function buildAnthropicSystemBlocks(blocks: CareerChatSystemBlock[]) {
@@ -876,8 +933,11 @@ async function createAnthropicMessage(args: {
   const requestBody = {
     model: args.model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks),
-    messages: await renderCareerImageMessages(args.messages, "anthropic"),
+    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
+    messages: withConversationBlocks(
+      await renderCareerImageMessages(args.messages, "anthropic"),
+      args.systemBlocks.filter((block) => block.placement)
+    ),
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
       model: args.model,
@@ -907,15 +967,29 @@ async function createAnthropicMessage(args: {
     // The existing agent runtime owns retries and durable continuation.
     maxRetries: 0,
   });
-  const json = await client.messages.create(
-    requestBody as Anthropic.MessageCreateParamsNonStreaming,
-    { signal: args.abortSignal },
-  ) as AnthropicMessageResponse;
+  const contextManagement = harperContextManagement(args.model);
+  const json = (contextManagement
+    ? await client.beta.messages.create(
+        {
+          ...requestBody,
+          betas: [CAREER_CONTEXT_EDITING_BETA],
+          context_management: contextManagement,
+        } as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming,
+        { signal: args.abortSignal },
+      )
+    : await client.messages.create(
+        requestBody as Anthropic.MessageCreateParamsNonStreaming,
+        { signal: args.abortSignal },
+      )) as AnthropicMessageResponse;
+  const appliedEdits = readAppliedContextEdits(
+    (json as { context_management?: unknown }).context_management
+  );
   logLlmTokenUsage({
     label: args.usageLabel,
     meta: {
       offeredToolNames: tools.map(getTalentChatToolName),
       systemChars: args.systemBlocks.reduce((n, b) => n + b.text.length, 0),
+      ...(appliedEdits ? { contextManagement: { appliedEdits } } : {}),
     },
     model: args.model,
     response: json,
@@ -988,11 +1062,15 @@ async function createAnthropicMessageStreamResponse(args: {
     throw new Error("ANTHROPIC_API_KEY is required for Anthropic Messages API");
   }
   const tools = args.tools?.length ? buildAnthropicTools(args.tools) : [];
+  const contextManagement = harperContextManagement(args.model);
   const requestBody = {
     model: args.model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks),
-    messages: args.messages,
+    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
+    messages: withConversationBlocks(
+      args.messages,
+      args.systemBlocks.filter((block) => block.placement)
+    ),
     stream: true,
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
@@ -1008,6 +1086,7 @@ async function createAnthropicMessageStreamResponse(args: {
           tools,
         }
       : {}),
+    ...(contextManagement ? { context_management: contextManagement } : {}),
   };
   logCareerChatLlmRequestBody({
     requestBody,
@@ -1021,6 +1100,9 @@ async function createAnthropicMessageStreamResponse(args: {
       "content-type": "application/json",
       "x-api-key": apiKey,
       "anthropic-version": "2023-06-01",
+      ...(contextManagement
+        ? { "anthropic-beta": CAREER_CONTEXT_EDITING_BETA }
+        : {}),
     },
     body: JSON.stringify(requestBody),
     cache: "no-store",
@@ -1044,6 +1126,7 @@ async function createAnthropicMessageStreamResponse(args: {
   let messageModel: string | undefined;
   let stopReason: string | null = null;
   let usage: Record<string, unknown> = {};
+  let appliedEdits: ReturnType<typeof readAppliedContextEdits>;
   const contentBlocks: AnthropicAssistantContentBlock[] = [];
   const toolStates = new Map<number, AnthropicStreamToolState>();
 
@@ -1109,6 +1192,8 @@ async function createAnthropicMessageStreamResponse(args: {
       if (parsed.usage) {
         usage = { ...usage, ...parsed.usage };
       }
+      appliedEdits =
+        readAppliedContextEdits(parsed.context_management) ?? appliedEdits;
       return;
     }
 
@@ -1246,6 +1331,7 @@ async function createAnthropicMessageStreamResponse(args: {
     meta: {
       offeredToolNames: (args.tools ?? []).map(getTalentChatToolName),
       systemChars: args.systemBlocks.reduce((n, b) => n + b.text.length, 0),
+      ...(appliedEdits ? { contextManagement: { appliedEdits } } : {}),
     },
     model: args.model,
     response: { id: messageId, model: messageModel, usage },
@@ -1546,6 +1632,8 @@ async function runCareerChatAssistantImpl(args: {
   }) => void | Promise<void>;
   modelConfig?: CareerAssistantModelConfig;
   openAIResponsesReasoningEffort?: OpenAIResponsesReasoningEffort;
+  /** Harper runs: large non-read results are saved here and previewed (README "읽기와 맥락 계약" 6). */
+  offloads?: OffloadStore;
   primaryModel?: string;
   responseLocale?: string | null;
   temperature?: number;
@@ -1606,6 +1694,7 @@ async function runCareerChatAssistantImpl(args: {
         executeTool: args.executeTool,
         messages: fallbackMessages,
         modelConfig: activeModelConfig,
+        offloads: args.offloads,
         onToolStart: args.onToolStart,
         onAssistantMessage: args.onAssistantMessage,
         openAIResponsesReasoningEffort,
@@ -1893,7 +1982,11 @@ async function runCareerChatAssistantImpl(args: {
             block: {
               type: "tool_result",
               tool_use_id: toolCall.id,
-              content: prepareToolDelivery(toolCapture, renderCareerToolResult),
+              content: deliverToolText(
+                args.offloads,
+                toolCall,
+                prepareToolDelivery(toolCapture, renderCareerToolResult)
+              ),
             },
             raw: { value: result },
             stop:
@@ -1934,7 +2027,7 @@ async function runCareerChatAssistantImpl(args: {
           return { block: {
             type: "tool_result",
             tool_use_id: toolCall.id,
-            content: failureOutput,
+            content: deliverToolText(args.offloads, toolCall, failureOutput),
             is_error: true,
           } };
         }
@@ -2102,6 +2195,8 @@ async function runCareerChatAssistantStreamImpl(args: {
   isOnboardingActive?: boolean;
   modelConfig?: CareerAssistantModelConfig;
   openAIResponsesReasoningEffort?: OpenAIResponsesReasoningEffort;
+  /** Harper runs: large non-read results are saved here and previewed (README "읽기와 맥락 계약" 6). */
+  offloads?: OffloadStore;
   primaryModel?: string;
   responseLocale?: string | null;
   temperature?: number;
@@ -2148,6 +2243,7 @@ async function runCareerChatAssistantStreamImpl(args: {
       executeTool: args.executeTool,
       messages: [{ role: "system", content: systemPrompt }, ...currentMessages],
       modelConfig: activeModelConfig,
+      offloads: args.offloads,
       onAssistantMessage: args.onAssistantMessage,
       onStopToolStart: args.onStopToolStart
         ? ({ id, name }) => args.onStopToolStart?.({ id, name })
@@ -2472,7 +2568,11 @@ async function runCareerChatAssistantStreamImpl(args: {
             block: {
               type: "tool_result",
               tool_use_id: toolCall.id,
-              content: serializeCareerToolResultForModel(result),
+              content: deliverToolText(
+                args.offloads,
+                toolCall,
+                serializeCareerToolResultForModel(result)
+              ),
             },
             raw: { value: result },
             stop:
@@ -2513,7 +2613,7 @@ async function runCareerChatAssistantStreamImpl(args: {
           return { block: {
             type: "tool_result",
             tool_use_id: toolCall.id,
-            content: failureOutput,
+            content: deliverToolText(args.offloads, toolCall, failureOutput),
             is_error: true,
           } };
         }

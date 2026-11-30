@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import test, { afterEach, mock } from "node:test";
 import { internalEvaluationBackend } from "../matching/internalScoring/backend";
 import Ajv from "ajv";
@@ -22,8 +23,15 @@ test('both original Career receivers can access correspondence tools and voice c
   assert.ok(chat.toolNames.includes('read_agent_messages'));
   assert.ok(background.toolNames.includes('read_agent_messages'));
   assert.ok(background.toolNames.includes('contact_user'));
-  const voice=getCareerRealtimeToolCandidates('ko').map(t=>t.name);
-  for(const name of ['apply_to_internal_role','assign_to_role','contact_company','read_agent_messages']) assert.ok(voice.includes(name),name);
+  const voice=(runtime:string)=>{
+    const previous=process.env.CAREER_AGENT_RUNTIME;
+    process.env.CAREER_AGENT_RUNTIME=runtime;
+    try { return getCareerRealtimeToolCandidates('ko').map(t=>t.name); }
+    finally { if(previous===undefined) delete process.env.CAREER_AGENT_RUNTIME; else process.env.CAREER_AGENT_RUNTIME=previous; }
+  };
+  for(const name of ['apply_to_internal_role','assign_to_role','contact_company','read_agent_messages']) assert.ok(voice('legacy').includes(name),name);
+  // Harper: contact_company introduces, upsert_opportunities saves a chosen role, read and search open correspondence.
+  for(const name of ['contact_company','upsert_opportunities','read','search']) assert.ok(voice('harper').includes(name),name);
 });
 
 test("empty material read tells the model the exact revision needed for its first write", () => {
@@ -48,6 +56,9 @@ test("chat and voice application schemas accept a role without profile selection
     assert.equal(validate({ roleId: "role", profileRevision: 99 }), false);
   }
 });
+
+// The evaluation is requested after the tool answers.
+const afterAnswer = () => delay(20);
 
 function scenario(status = "queued", hasAssignment = true) {
   const queued: any[] = [];
@@ -161,6 +172,7 @@ test("application evaluates the prepared profile version and queues a review wit
     { roleId: "role" },
     context
   );
+  await afterAnswer();
   assert.equal("evaluatedProfile" in result, false);
   assert.equal(result.assignedMaterial?.profileRevision, 1);
   assert.equal(queued[0].p_payload.profileRevision, 1);
@@ -183,6 +195,7 @@ test("caller profile arguments cannot override the assigned evaluation profile o
       { ...input, userId: "other", publishRecommendation: false },
       context
     );
+    await afterAnswer();
     assert.equal("evaluatedProfile" in result, false);
     assert.equal(queued[0].p_talent, "owner");
     assert.equal(queued[0].p_payload.publishRecommendation, false);
@@ -194,6 +207,7 @@ test("missing or cleared preparation evaluates the current default profile", asy
     const { context, assignment, queued } = scenario("queued", hasAssignment);
     assignment.action = "clear";
     const result = await executeApplyToInternalRole({ roleId: "role" }, context);
+    await afterAnswer();
     assert.equal("evaluatedProfile" in result, false);
     assert.equal(result.assignedMaterial, null);
     assert.equal(queued[0].p_payload.profileId, "default");
@@ -204,6 +218,7 @@ test("missing or cleared preparation evaluates the current default profile", asy
 test("completed low-fit reapplication preserves its card and exposes only public Role facts", async () => {
   const { context, queued } = scenario("completed");
   const result = await executeApplyToInternalRole({ roleId: "role" }, context);
+  await afterAnswer();
   assert.equal(queued.length, 1);
   const rendered = formatInternalApplicationToolResult(
     "apply_to_internal_role",

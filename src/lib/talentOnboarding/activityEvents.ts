@@ -1,3 +1,4 @@
+import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import { listCoverage } from "@/lib/career/listCoverage";
 import { readTalentContactHistory } from "@/lib/career/talentContactHistory";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
@@ -184,28 +185,7 @@ function formatQuotedValue(value: string) {
 }
 
 function parseFeedbackReasonText(value: string | null | undefined) {
-  const raw = String(value ?? "").trim();
-  if (!raw) return null;
-
-  try {
-    const parsed = JSON.parse(raw) as {
-      customReason?: unknown;
-      selectedOptions?: unknown;
-    };
-    const selectedOptions = Array.isArray(parsed.selectedOptions)
-      ? parsed.selectedOptions
-          .map((item) => String(item ?? "").trim())
-          .filter(Boolean)
-      : [];
-    const customReason =
-      typeof parsed.customReason === "string" ? parsed.customReason.trim() : "";
-    const combined = [...selectedOptions, customReason]
-      .filter(Boolean)
-      .join(" / ");
-    return combined || null;
-  } catch {
-    return raw;
-  }
+  return readableFeedbackReason(value) || null;
 }
 
 function getPreferenceFieldLabel(field: string) {

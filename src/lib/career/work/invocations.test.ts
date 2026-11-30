@@ -3,11 +3,11 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
-import { isAshleyInboxMail, mailStartedToolNames } from "../mailStartedTurn";
+import { isAshleyInboxMail, mailStartedHarperToolNames, mailStartedToolNames } from "../mailStartedTurn";
 
 /** Exercise the actual orchestration with isolated DB/provider boundaries.
  * SQL locking and idempotency are exercised separately in database.test.ts. */
-function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean } = {}) {
+function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean; harper?: boolean; feedbackTurn?: Record<string, unknown> } = {}) {
   const calls: Array<{ name: string; args: any }> = [];
   const reads: string[] = [];
   const turns: any[] = [];
@@ -15,6 +15,7 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
     kind: "career_invocation", parent_id: null, status: "ready", request: { source_message_id: index + 1, input_message_ids: [index + 1] },
     provider_refs: options.waitUntil ? { failures: { count: 1, nextAttemptAt: options.waitUntil } } : {} }));
   const failureNotices: any[] = [];
+  const completionEmails: string[] = [];
   const sources = [1, 2].map(id => ({ id, user_id: "owner", conversation_id: "conversation", role: "user", content: `Input ${id}`,
     ...(options.ashleyMail ? { message_type: "mail", payload: { via: "ashley_inbox" } } : {}) }));
   const admin = {
@@ -43,7 +44,11 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
       context: { setting: { is_onboarding_done: true, invocationId: id }, conversation: { id: "conversation" }, gmail: null, summary: null, messages: [] },
     }),
     readBrowserControlReturns: async () => "",
-    isAshleyInboxMail, mailStartedToolNames,
+    isAshleyInboxMail, mailStartedToolNames, mailStartedHarperToolNames,
+    opportunityFeedbackTurnOptions: async () => options.feedbackTurn ?? null,
+    scheduleCareerCompletionEmail: async (_scope: unknown, id: string, trigger: string) => { completionEmails.push(`${id}:${trigger}`); },
+    isHarperRuntime: () => options.harper === true,
+    resolveHarperTools: () => ({ names: ["read", "write", "message", "contact_company", "browser", "send_as_user", "delegate", "upsert_opportunities", "schedule"] }),
     careerChatToolNames: () => ["read_profile", "suggest_form", "contact_company", "apply_to_internal_role", "use_browser", "write_email", "manage_work"],
     TALENT_TOOL_NAMES: { CONTACT_COMPANY: "contact_company", APPLY_TO_INTERNAL_ROLE: "apply_to_internal_role", USE_BROWSER: "use_browser", WRITE_EMAIL: "write_email", MANAGE_WORK: "manage_work" },
     careerCheckpointIsReady: async () => true,
@@ -63,7 +68,7 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
     require: () => new Proxy({}, { get: (_, key) => dependencies[String(key)] }),
   });
   const scope = { admin: admin as any, userId: "owner", conversationId: "conversation" };
-  return { ...compiledModule.exports, scope, calls, reads, turns, failureNotices, retryLater: dependencies.CareerInvocationRetryLater as any,
+  return { ...compiledModule.exports, scope, calls, reads, turns, failureNotices, completionEmails, retryLater: dependencies.CareerInvocationRetryLater as any,
     delivery: { initialInvocation: invocations[0] as any, initialSourceMessage: sources[0] as any,
       initialSetting: { is_onboarding_done: true } as any, initialConversation: { id: "conversation" } as any } };
 }
@@ -77,6 +82,7 @@ test("idle input reuses admission reads, obtains one claim and runs without publ
   assert.equal(f.calls.filter(call => call.name === "finish_career_invocation").length, 0);
   assert.equal(f.calls.filter(call => call.name === "release_career_agent_turn").length, 0);
   assert.ok(!f.calls.some(call => call.name === "claim_career_invocations"));
+  assert.deepEqual(f.completionEmails, ["first:completed"]);
 });
 
 test("a busy conversation does not enter preparation or start another model", async () => {
@@ -132,6 +138,12 @@ test("a delivery before the next attempt time waits without running or counting 
   assert.ok(!f.calls.some(call => call.name === "record_career_invocation_failure"));
 });
 
+test("Harper runtime: a turn started only by a member's mail to Ashley keeps the Harper tools that act toward no one", async () => {
+  const mail = fixture({ ashleyMail: true, harper: true });
+  await mail.processCareerInvocation(mail.scope, "first", mail.delivery);
+  assert.deepEqual(mail.turns[0].allowedToolNames, ["read", "write", "message", "schedule"]);
+});
+
 test("a turn started only by a member's mail to Ashley gets every chat tool but those that act toward others; a person's input gets all", async () => {
   const mail = fixture({ ashleyMail: true });
   await mail.processCareerInvocation(mail.scope, "first", mail.delivery);
@@ -139,4 +151,17 @@ test("a turn started only by a member's mail to Ashley gets every chat tool but 
   const chat = fixture();
   await chat.processCareerInvocation(chat.scope, "first", chat.delivery);
   assert.equal(chat.turns[0].allowedToolNames, undefined);
+});
+
+test("a turn started only by recommendation buttons runs in the same claimed execution with the feedback options", async () => {
+  const feedback = fixture({ feedbackTurn: { noMessageMarker: "[[CAREER_FEEDBACK_SILENT]]", assistantModel: "claude-haiku-5-5" } });
+  await feedback.processCareerInvocation(feedback.scope, "first", feedback.delivery);
+  assert.equal(feedback.turns.length, 1);
+  assert.equal(feedback.turns[0].inboxId, "first");
+  assert.equal(feedback.turns[0].noMessageMarker, "[[CAREER_FEEDBACK_SILENT]]");
+  assert.equal(feedback.turns[0].assistantModel, "claude-haiku-5-5");
+  assert.equal(feedback.calls.filter(call => call.name === "claim_career_inbox").length, 1);
+  const chat = fixture();
+  await chat.processCareerInvocation(chat.scope, "first", chat.delivery);
+  assert.equal(chat.turns[0].noMessageMarker, undefined);
 });

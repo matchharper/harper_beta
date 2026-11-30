@@ -4,6 +4,8 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { operationSchema, type ExternalOperation } from "../externalOperations/store";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatTalentMessageContentForModel } from "../messageForModel";
+import type { DelegatedTaskEventInput } from "../events/builders";
+import { isHarperRuntime } from "../harper/runtimeSwitch";
 
 export type WorkScope = { admin: TalentAdminClient; userId: string; conversationId: string };
 export async function workRpc(scope: WorkScope, action: string, input: Record<string, unknown>) {
@@ -102,19 +104,37 @@ export function formatWorkIndex(work: ExternalOperation, includeTarget = true) {
   ].filter(Boolean).join("\n");
 }
 
+/** One delegated work with the person's messages it cites, the other work and its mail facts. */
+async function readDelegatedWork(scope: WorkScope, workId: string) {
+  const work = await readWork(scope, workId);
+  const ids = [...new Set((Array.isArray(work.request.source_refs) ? work.request.source_refs : []).map(Number))];
+  const sources = ids.length ? await scope.admin.from("talent_messages").select("*")
+    .eq("user_id", scope.userId).eq("role", "user").in("id", ids).order("id", { ascending: true }) : { data: [], error: null };
+  if (sources.error || sources.data?.length !== ids.length) throw new Error("Original work instructions unavailable");
+  const { works, nextCursor } = await listWork(scope, undefined, true,undefined,true);
+  const others = works.filter(other => other.id !== work.id);
+  const mail=await (await import("../emailWriting/context")).readWorkMailContext(scope,work);
+  return { work, sources: sources.data ?? [], others, nextCursor, mail };
+}
+
+/** Input of the delegated_task event (events/builders.ts `buildDelegatedTaskEvent`): the same facts as data. */
+export async function readDelegatedTaskEventInput(scope: WorkScope, workId: string): Promise<DelegatedTaskEventInput> {
+  const { work, sources, others, nextCursor, mail } = await readDelegatedWork(scope, workId);
+  return {
+    work,
+    sourceMessages: sources.map(row => ({ id: row.id, text: formatTalentMessageContentForModel(row, { includeCreatedAt: false }) })),
+    otherWork: others,
+    moreOtherWork: Boolean(nextCursor),
+    mailFacts: mail,
+  };
+}
+
 /** Only execution facts enter context. The saved transcript stays private. */
 export async function readWorkContext(scope: WorkScope, workId?: string) {
   if (workId) {
-    const work = await readWork(scope, workId);
-    const ids = [...new Set((Array.isArray(work.request.source_refs) ? work.request.source_refs : []).map(Number))];
-    const sources = ids.length ? await scope.admin.from("talent_messages").select("*")
-      .eq("user_id", scope.userId).eq("role", "user").in("id", ids).order("id", { ascending: true }) : { data: [], error: null };
-    if (sources.error || sources.data?.length !== ids.length) throw new Error("Original work instructions unavailable");
-    const { works, nextCursor } = await listWork(scope, undefined, true,undefined,true);
-    const others = works.filter(other => other.id !== work.id);
-    const mail=await (await import("../emailWriting/context")).readWorkMailContext(scope,work);
+    const { work, sources, others, nextCursor, mail } = await readDelegatedWork(scope, workId);
     return { works: [work, ...others], text: [formatWork(work),mail,
-      ...(sources.data ?? []).map(row => `Original user message ${row.id}:\n${formatTalentMessageContentForModel(row, { includeCreatedAt: false })}`),
+      ...sources.map(row => `Original user message ${row.id}:\n${formatTalentMessageContentForModel(row, { includeCreatedAt: false })}`),
       `Other work (${listCoverage(others.length, Boolean(nextCursor))}); observed ${formatLlmDateTime(new Date().toISOString())}; manage_work reads details:`,
       ...others.map(other => formatWorkIndex(other)),
       ...(nextCursor ? [`More work; nextCursor ${nextCursor}`] : []),
@@ -125,7 +145,11 @@ export async function readWorkContext(scope: WorkScope, workId?: string) {
   const [{ works, nextCursor }, pending] = await Promise.all([
     listWork(scope,undefined,false,undefined,true), listPendingReplies(scope),
   ]);
-  return { works, text: works.length || pending.length ? ["Unfinished responsibilities for this user (manage_work reads original instructions and results; another origin remains its executor):",
+  // Harper has no manage_work: it changes open delegated work with delegate's replaces (harper/tools/work.ts).
+  const heading = isHarperRuntime()
+    ? "Open delegated work and unfinished replies for this person (delegate with replaces changes a delegated one; work from another conversation stays with it):"
+    : "Unfinished responsibilities for this user (manage_work reads original instructions and results; another origin remains its executor):";
+  return { works, text: works.length || pending.length ? [heading,
     ...pending.map(formatPendingReply), ...works.map(work => formatWorkIndex(work)), nextCursor ? `More work; nextCursor ${nextCursor}` : "End of list."].join("\n\n")
     : "Unfinished work / suspended replies in this conversation: none." };
 }

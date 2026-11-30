@@ -19,6 +19,7 @@ import {
   type OfficialJobsOneScreenEntryInput,
   type OfficialJobsOneScreenIntroduction,
 } from "@/lib/officialJobs/oneScreenEntry.server";
+import { saveOfficialJobsEntryRole } from "@/lib/officialJobs/entryRole.server";
 import { isInternalDomainEmail } from "@/lib/internalAccess";
 import {
   TalentConversationRow,
@@ -688,6 +689,14 @@ export async function POST(req: NextRequest) {
         userMessageId: Number(insertedUserMessage.id),
         entry: oneScreenEntry,
         hasResume,
+      });
+    } else if (atomicResult.inserted !== false) {
+      // Also before the first turn: the Harper posting they came from is already in their opportunities.
+      await saveOfficialJobsEntryRole({
+        admin,
+        userId: user.id,
+        conversationId: updatedConversation.id,
+        userMessageId: Number(insertedUserMessage.id),
       });
     }
     scheduleCareerConversationContinuation(atomicResult.run);

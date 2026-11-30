@@ -731,7 +731,9 @@ function PeopleSection({
             items={schools}
             mineLabel={t("career.company.page.my_school", "회원님 모교")}
             school
-            total={linkedinSchools ? linkedinTotal : (people?.profileCount ?? 0)}
+            total={
+              linkedinSchools ? linkedinTotal : (people?.profileCount ?? 0)
+            }
           />
         </>
       ) : null}
@@ -747,15 +749,6 @@ function PeopleSection({
             total={linkedinTotal}
           />
         </>
-      ) : null}
-      {(linkedinSchools || locations.length > 0) && linkedinTotal > 0 ? (
-        <p className="mt-2 text-[12.5px] leading-5 text-neutral-muted">
-          {t(
-            "career.company.page.linkedin_people_caption",
-            "LinkedIn에 이 회사를 적은 {count}명 기준이에요.",
-            { values: { count: linkedinTotal.toLocaleString() } }
-          )}
-        </p>
       ) : null}
     </Section>
   );

@@ -9,6 +9,8 @@ import {
 import { normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
 import { scopeCareerChatToolForOnboarding } from "@/lib/career/onboardingToolSchema";
 import { shouldExposeConnectedGmailTool, withCareerGmailConnectionDescription } from "@/lib/career/gmailToolSelection";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { harperRealtimeToolCandidates } from "@/lib/career/harper/voice";
 
 export type CareerOpenAIChatTool = ReturnType<
   typeof getOpenAIChatTools
@@ -300,6 +302,8 @@ export function getCareerRealtimeToolCandidates(
   preferredLocale?: string | null,
   options?: { includeCareerCoachingActivity?: boolean }
 ) {
+  // Harper runtime: a call offers Harper's voice tool list plus the call's own tools (harper/voice.ts).
+  if (isHarperRuntime()) return harperRealtimeToolCandidates(preferredLocale) as CareerRealtimeTool[];
   const enabledVoiceToolNames = new Set<string>([
     ...CAREER_REALTIME_VOICE_ONBOARDING_TOOL_NAMES,
     ...CAREER_REALTIME_VOICE_POST_ONBOARDING_TOOL_NAMES,

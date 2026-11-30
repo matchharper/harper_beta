@@ -1,3 +1,4 @@
+import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
 import { readCareerInboxContext } from "../chatInputCache.server";
 import type { RunCareerChatTurnArgs } from "../chatTurn";
 import { ownsCareerExecution } from "../executionEnvironment";
@@ -32,7 +33,7 @@ export type CareerInvocationDelivery = Pick<RunCareerChatTurnArgs, "onLiveMessag
 };
 
 export async function processCareerInvocation(scope: WorkScope, invocationId: string, delivery: CareerInvocationDelivery = {}) {
-  const deadlineAt = Math.min(delivery.deadlineAt ?? Infinity, Date.now() + 430_000);
+  const deadlineAt = Math.min(delivery.deadlineAt ?? Infinity, Date.now() + 1_150_000);
   let currentId: string | false | void = invocationId;
   do {
     const attemptedId: string = currentId;
@@ -179,18 +180,26 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     const inputSnapshot = prepared?.inbox;
     // A turn started only by a member's mail to Ashley acts toward no one; the person starts those steps in Harper.
     const mailStarted = workId ? null : await mailStartedAllowedTools(inputSnapshot?.messages?.length ? inputSnapshot.messages : [source]);
+    // A turn started only by recommendation buttons answers the reactions; a chat input makes it an ordinary turn.
+    const feedbackStarted = workId ? null : await (await import("../opportunityFeedbackTurn")).opportunityFeedbackTurnOptions({
+      ...scope, inputs: inputSnapshot?.messages?.length ? inputSnapshot.messages : [source],
+    });
     const activity = createCareerInvocationActivity(scope, invocationId, browserReturns);
     let executionClaim = claimedInbox?.claimId;
     if (executionClaim) void activity.start(executionClaim);
     try {
       await executeCareerChatTurn({ ...scope, ...delivery, existingSourceMessage: source, userMessage: null, agentReplyId: replyId,
         workId, workRevision: work?.revision,
-        ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim) } : {}),
+        // A run Harper marked quick (delegate quick) reads and reports on the cheaper model.
+        ...(work?.request?.pace === "quick" ? { workQuick: true, assistantModel: CLAUDE_HAIKU_MODEL, assistantAnthropicEffort: "medium" as const } : {}),
+        ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim,
+          work ? { id: work.id, revision: work.revision } : undefined) } : {}),
         inboxId, claimedInbox, resumeDependenciesPending, initialInboxSnapshot: inputSnapshot, hasCheckpoint: Boolean(checkpoint),
         ...(prepared ? { initialChatInputs: prepared.context, initialSetting: prepared.context.setting,
           initialConversation: prepared.context.conversation } : {}),
         invocationBrowserReturns: browserReturns,
         ...(mailStarted ? { allowedToolNames: mailStarted } : {}),
+        ...(feedbackStarted ?? {}),
         onInvocationCompleted: next => { completionCommitted = true; nextInvocationId = next ?? undefined; },
         previousTurn: saved.data?.state?.previous ? { offeredCapabilities: saved.data.state.previous.offered, toolResults: saved.data.state.previous.toolResults, handbooks: saved.data.state.previous.handbooks } : undefined,
         previousHandbooks: saved.data?.state?.handbooks,
@@ -210,7 +219,9 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
         onApplicationCheck: () => activity.applicationCheck(),
       });
       await activity.flush();
-      return completionCommitted ? nextInvocationId : await complete();
+      const next = completionCommitted ? nextInvocationId : await complete();
+      await (await import("../background/replyCompletionEmail")).scheduleCareerCompletionEmail(scope, invocationId, "completed");
+      return next;
     } catch (error) {
       await activity.flush();
       if (error instanceof CareerReplyContinuation) {
@@ -242,8 +253,14 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
 
 /** The allow list of a turn whose every input is a member's mail to Ashley (career/mailStartedTurn.ts); null otherwise. */
 async function mailStartedAllowedTools(inputs: readonly TalentMessageRow[]): Promise<string[] | null> {
-  const { isAshleyInboxMail, mailStartedToolNames } = await import("../mailStartedTurn");
+  const { isAshleyInboxMail, mailStartedToolNames, mailStartedHarperToolNames } = await import("../mailStartedTurn");
   if (!inputs.length || !inputs.every(isAshleyInboxMail)) return null;
+  const { isHarperRuntime } = await import("../harper/runtime");
+  if (isHarperRuntime()) {
+    // The Harper list names its own tools; the old names would admit a tool that also acts toward others.
+    const { resolveHarperTools } = await import("../harper/tools/registry");
+    return mailStartedHarperToolNames(inputs, resolveHarperTools({ channel: "web_chat", delegated: false }).names);
+  }
   const [{ careerChatToolNames }, { TALENT_TOOL_NAMES }] = await Promise.all([import("../llmTools"), import("@/lib/talentOnboarding/tools")]);
   return mailStartedToolNames(inputs, careerChatToolNames(), TALENT_TOOL_NAMES);
 }

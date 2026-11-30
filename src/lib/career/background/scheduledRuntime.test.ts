@@ -85,7 +85,8 @@ test("publication resolves its saved owned recommendation IDs into role IDs for 
       return { data: { action: "add", recommendationIds: ["saved-rec"] }, error: null };
     } };
   const result = await upsertOpportunities({ admin, userId: "owner", operationId: "operation", action: "add", returnRoleIds: true, items: [{ roleId: "requested-role" }] });
-  assert.deepEqual(predicates, [["talent_id", "owner"]]);
+  // Every read of the recommendations is the owner's (role IDs, then the published employers' cards).
+  assert.ok(predicates.length > 0 && predicates.every(item => JSON.stringify(item) === JSON.stringify(["talent_id", "owner"])), JSON.stringify(predicates));
   const text = formatCareerMatchingResult(result, "ko", { roleIdsOnly: true });
   assert.match(text, /saved-role/);
   assert.match(text, /opportunity:owned-opportunity/);

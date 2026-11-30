@@ -26,7 +26,7 @@ export default function CareerInlineWorkspaceUi({
           onOpenRole={chat?.onOpenHistoryOpportunity}
         />
       ) : reference.type === "automations" ? (
-        <CareerAutomationSettingsSection section="schedules" />
+        <CareerAutomationSettingsSection />
       ) : reference.type === "actions" && navigation ? (
         <>
           <h2 className="mb-4 text-[16px] font-medium">

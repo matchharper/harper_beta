@@ -15,7 +15,7 @@ export async function readNoteIndexContext(owner: Owner) {
  * The work note of a matching this request continues and that matching's
  * exploration summary, so the request starts where the last one stopped.
  */
-export async function readMatchingWorkNoteContext(owner: Owner, matchingId: string, options: { exploration?: boolean } = {}) {
+export async function readMatchingWorkNoteContext(owner: Owner, matchingId: string, options: { exploration?: boolean; workspacePaths?: boolean } = {}) {
   const [notes, exploration, matching] = await Promise.all([
     readMatchingWorkNotes(owner.admin, { userId: owner.userId, matchingId }),
     options.exploration === false ? undefined
@@ -29,5 +29,6 @@ export async function readMatchingWorkNoteContext(owner: Owner, matchingId: stri
     latest: notes.latest,
     others: notes.others,
     exploration,
+    workspacePaths: options.workspacePaths,
   });
 }

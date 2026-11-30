@@ -4,6 +4,8 @@
   "private": true,
   "packageManager": "pnpm@10.0.0",
   "scripts": {
+    "eval:workspace-fit": "NODE_ENV=development NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react-server tsx --tsconfig scripts/tsconfig.json scripts/workspaceFit/run.ts",
+    "workspace-fit:restore": "NODE_ENV=development NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react-server tsx --tsconfig scripts/tsconfig.json scripts/workspaceFit/restore.ts",
     "phone:check": "tsx --tsconfig scripts/tsconfig.json scripts/clawops-phone.ts --check",
     "phone:test-call": "tsx --tsconfig scripts/tsconfig.json scripts/clawops-phone.ts --call",
     "test:phone": "tsx --tsconfig scripts/tsconfig.json --test scripts/clawops-phone.test.ts",

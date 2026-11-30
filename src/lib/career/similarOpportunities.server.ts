@@ -11,9 +11,10 @@ import type { CareerHistoryOpportunity } from "@/components/career/types";
 
 /**
  * Opportunities like one this person opened, without evaluating anything new: the
- * other postings already scored for them in the same matching (or, without a
- * matching, the same search run), reordered by how close each company is to the
- * opened one so that different opportunities surface different neighbours.
+ * other options of the same kind (postings next to a posting, companies next to a
+ * company) already scored for them in the same matching (or, without a matching,
+ * the same search run), reordered by how close each company is to the opened one
+ * so that different opportunities surface different neighbours.
  */
 export const SIMILAR_OPPORTUNITY_LIMIT = 6;
 const COMPANY_SIMILARITY_WEIGHT = 0.5;
@@ -27,7 +28,7 @@ export type SimilarOpportunity = {
 };
 
 type CandidateRow = {
-  role_id: string;
+  role_id: string | null;
   company_workspace_id: string;
   fit: unknown;
   latest_score: number | null;
@@ -53,7 +54,7 @@ function percentRanks(values: number[]) {
   return values.map((value) => (below.get(value) ?? 0) / span);
 }
 
-/** Every option already scored for this person next to the opened one, with its company's closeness. One request. */
+/** Every option of the opened one's kind already scored for this person next to it, with its company's closeness. One request. */
 export async function fetchSimilarCandidates(
   admin: TalentAdminClient,
   args: { userId: string; targetId: string; targetKind: "role" | "company" }
@@ -61,6 +62,8 @@ export async function fetchSimilarCandidates(
   const user = `${sqlLiteral(args.userId)}::uuid`;
   const role = args.targetKind === "role" ? `${sqlLiteral(args.targetId)}::uuid` : "null::uuid";
   const workspace = args.targetKind === "company" ? `${sqlLiteral(args.targetId)}::uuid` : "null::uuid";
+  const companies = args.targetKind === "company";
+  const sameKind = (alias: string) => `${alias}.role_id is ${companies ? "" : "not "}null`;
   const isTarget = (alias: string) =>
     `(${alias}.role_id = ${role} or (${role} is null and ${alias}.role_id is null and ${alias}.company_workspace_id = ${workspace}))`;
   return executeSql<CandidateRow>(
@@ -88,42 +91,48 @@ export async function fetchSimilarCandidates(
     ), seed_run as (
       select o.run_id from own o where o.run_id is not null order by o.evaluated_at desc limit 1
     ), pool as (
-      select c.role_id, c.latest_evaluation_id as evaluation_id, c.latest_score
+      select c.role_id, c.company_workspace_id, c.latest_evaluation_id as evaluation_id, c.latest_score
       from public.talent_matching_candidates c join seed_matching using (matching_id)
-      where c.role_id is not null
+      where ${sameKind("c")}
       union all
       select * from (
-        select distinct on (e.role_id) e.role_id, e.id as evaluation_id, null::real as latest_score
+        select distinct on (coalesce(e.role_id, e.company_workspace_id))
+          e.role_id, e.company_workspace_id, e.id as evaluation_id, null::real as latest_score
         from public.talent_external_evaluations e join seed_run using (run_id)
-        where e.talent_id = ${user} and e.role_id is not null
+        where e.talent_id = ${user} and ${sameKind("e")}
           and not exists (select 1 from seed_matching)
-        order by e.role_id, e.evaluated_at desc
+        order by coalesce(e.role_id, e.company_workspace_id), e.evaluated_at desc
       ) run_siblings
     )
-    select p.role_id, r.company_workspace_id, e.assessment->'fit' as fit, p.latest_score,
+    select p.role_id, w.company_workspace_id, e.assessment->'fit' as fit, p.latest_score,
       case when cs.embedding is not null and seed.embedding is not null
         then 1 - (cs.embedding operator(public.<=>) seed.embedding) end as company_similarity
     from pool p
     cross join seed
-    join public.company_roles r on r.role_id = p.role_id
-    join public.company_workspace w on w.company_workspace_id = r.company_workspace_id
+    left join public.company_roles r on r.role_id = p.role_id
+    join public.company_workspace w on w.company_workspace_id = coalesce(r.company_workspace_id, p.company_workspace_id)
     -- The matching already keeps each option's score; only run siblings need their evaluation read.
     left join public.talent_external_evaluations e on e.id = p.evaluation_id and p.latest_score is null
-    left join public.career_company_search cs on cs.company_workspace_id = r.company_workspace_id
-    where r.company_workspace_id <> seed.company_workspace_id
+    left join public.career_company_search cs on cs.company_workspace_id = w.company_workspace_id
+    where w.company_workspace_id <> seed.company_workspace_id
       and (w.company_db_id is null or seed.company_db_id is null or w.company_db_id <> seed.company_db_id)
       and not coalesce(w.is_internal, false)
-      and r.source_type = 'external'
-      and coalesce(r.source_provider, '') <> 'user_submitted'
-      and coalesce(r.information->>'testOnly', 'false') <> 'true'
-      and coalesce(r.is_expired, false) = false
-      and lower(trim(coalesce(r.status, 'active'))) not in (
-        'archived', 'closed', 'deleted', 'ended', 'expired', 'inactive'
-      )
-      and (r.expires_at is null or r.expires_at >= now())
+      and (p.role_id is null or (
+        r.role_id is not null
+        and r.source_type = 'external'
+        and coalesce(r.source_provider, '') <> 'user_submitted'
+        and coalesce(r.information->>'testOnly', 'false') <> 'true'
+        and coalesce(r.is_expired, false) = false
+        and lower(trim(coalesce(r.status, 'active'))) not in (
+          'archived', 'closed', 'deleted', 'ended', 'expired', 'inactive'
+        )
+        and (r.expires_at is null or r.expires_at >= now())
+      ))
       and not exists (
         select 1 from public.talent_opportunity_recommendation t
-        where t.talent_id = ${user} and t.role_id = p.role_id
+        where t.talent_id = ${user}
+          and (case when p.role_id is not null then t.role_id = p.role_id
+               else t.role_id is null and t.company_workspace_id = w.company_workspace_id end)
       )
   `,
     MAX_POOL_ROWS
@@ -166,18 +175,39 @@ export async function fetchSimilarOpportunities(args: {
   // Rank a few extra so postings that turn out closed can drop without shrinking the list.
   const ranked = rankSimilarCandidates(rows, SIMILAR_OPPORTUNITY_LIMIT * 2);
   if (!ranked.length) return [];
-  const { fetchTalentPostingCardsByRoleIds, isExpiredOpportunityRole } =
-    await import("@/lib/talentOpportunity");
+  const {
+    fetchTalentCompanyCardsByWorkspaceIds,
+    fetchTalentPostingCardsByRoleIds,
+    isExpiredOpportunityRole,
+  } = await import("@/lib/talentOpportunity");
+  const similarityOf = (row: CandidateRow) =>
+    row.company_similarity === null ? null : Number(row.company_similarity);
+  if (args.targetKind === "company") {
+    const cards = await fetchTalentCompanyCardsByWorkspaceIds({
+      admin: args.admin,
+      companyWorkspaceIds: ranked.map((item) => item.row.company_workspace_id),
+    });
+    const byWorkspaceId = new Map(cards.map((card) => [card.roleId, card]));
+    return ranked
+      .flatMap((item) => {
+        const opportunity = byWorkspaceId.get(item.row.company_workspace_id);
+        // A company with neither a page nor a link has nowhere to open.
+        return opportunity && (opportunity.companyDbId || opportunity.href)
+          ? [{ opportunity, fitScore: Math.round(item.score), companySimilarity: similarityOf(item.row) }]
+          : [];
+      })
+      .slice(0, SIMILAR_OPPORTUNITY_LIMIT);
+  }
   const cards = await fetchTalentPostingCardsByRoleIds({
     admin: args.admin,
     locale: args.locale,
-    roleIds: ranked.map((item) => item.row.role_id),
+    roleIds: ranked.flatMap((item) => (item.row.role_id ? [item.row.role_id] : [])),
     userId: args.userId,
   });
   const byRoleId = new Map(cards.map((card) => [card.roleId, card]));
   return ranked
     .flatMap((item) => {
-      const opportunity = byRoleId.get(item.row.role_id);
+      const opportunity = item.row.role_id ? byRoleId.get(item.row.role_id) : undefined;
       if (
         !opportunity ||
         isExpiredOpportunityRole({
@@ -191,10 +221,7 @@ export async function fetchSimilarOpportunities(args: {
         {
           opportunity,
           fitScore: Math.round(item.score),
-          companySimilarity:
-            item.row.company_similarity === null
-              ? null
-              : Number(item.row.company_similarity),
+          companySimilarity: similarityOf(item.row),
         },
       ];
     })

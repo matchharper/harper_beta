@@ -19,8 +19,16 @@ function formatPercent(value: number | null | undefined) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-function formatCount(value: number) {
-  return value.toLocaleString("ko-KR");
+function formatCount(value: number | null) {
+  return value === null ? "-" : value.toLocaleString("ko-KR");
+}
+
+/** A median wait in days, read in minutes or hours when it is under a day. */
+function formatWait(days: number) {
+  const hours = days * 24;
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60)).toLocaleString("ko-KR")}분`;
+  if (days < 1) return `${hours.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}시간`;
+  return `${days.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}일`;
 }
 
 function DetailTitle({
@@ -73,7 +81,7 @@ function BarRow({
   share,
   suffix,
 }: {
-  count: number;
+  count: number | null;
   emphasis?: boolean;
   label: string;
   share: number | null;
@@ -99,17 +107,24 @@ function BarRow({
   );
 }
 
-function FunnelSection({
+export function FunnelSection({
   funnel,
 }: {
   funnel: OpsTalentMetricsOverviewResponse["funnel"];
 }) {
   const base = funnel.steps[0]?.count ?? 0;
+  // A step whose source was not recording yet has no count; it takes no part in the narrowest step.
+  const conversionOf = (index: number) => {
+    const count = funnel.steps[index].count;
+    const previous = index === 0 ? base : funnel.steps[index - 1].count;
+    if (count === null || previous === null) return null;
+    return previous > 0 ? count / previous : 0;
+  };
   const narrowest = funnel.steps
     .slice(1)
-    .reduce<number | null>((lowest, step, index, steps) => {
-      const previous = index === 0 ? base : steps[index - 1].count;
-      const conversion = previous > 0 ? step.count / previous : 0;
+    .reduce<number | null>((lowest, _step, index) => {
+      const conversion = conversionOf(index + 1);
+      if (conversion === null) return lowest;
       return lowest === null || conversion < lowest ? conversion : lowest;
     }, null);
   return (
@@ -129,28 +144,19 @@ function FunnelSection({
         </p>
       ) : (
         <div className="mt-4 space-y-2">
-          {funnel.steps.map((step, index) => {
-            const previous =
-              index === 0 ? base : funnel.steps[index - 1].count;
-            const conversion = previous > 0 ? step.count / previous : 0;
-            return (
-              <BarRow
-                count={step.count}
-                emphasis={index > 0 && conversion === narrowest}
-                key={step.key}
-                label={step.label}
-                share={step.count / base}
-                suffix="명"
-              />
-            );
-          })}
+          {funnel.steps.map((step, index) => (
+            <BarRow
+              count={step.count}
+              emphasis={index > 0 && conversionOf(index) === narrowest}
+              key={step.key}
+              label={step.label}
+              share={step.count === null ? null : step.count / base}
+              suffix="명"
+            />
+          ))}
           {funnel.medianDaysToConnection !== null ? (
             <p className="pt-1 text-xs text-neutral-soft">
-              첫 연결까지 중앙값{" "}
-              {funnel.medianDaysToConnection.toLocaleString("ko-KR", {
-                maximumFractionDigits: 1,
-              })}
-              일
+              첫 연결까지 중앙값 {formatWait(funnel.medianDaysToConnection)}
             </p>
           ) : null}
         </div>
@@ -159,7 +165,7 @@ function FunnelSection({
   );
 }
 
-function PendingSection({
+export function PendingSection({
   pending,
 }: {
   pending: OpsTalentMetricsOverviewResponse["pendingConnections"];
@@ -192,7 +198,7 @@ function PendingSection({
   );
 }
 
-function ApplySection({
+export function ApplySection({
   failures,
   sites,
 }: {
@@ -202,7 +208,7 @@ function ApplySection({
   return (
     <Section>
       <DetailTitle
-        description="선택 기간에 talent가 최종 컨펌한 지원을 사이트(공고 주소의 도메인)별로 묶었습니다. 메일 지원은 'Gmail 메일' 한 줄입니다. 성공률이 낮은 사이트부터 보여 줍니다. 아래는 컨펌했지만 제출되지 않은 최근 지원의 실행 보고 첫 문장입니다."
+        description="선택 기간에 시작한 대신 지원을 사이트(지원을 연 주소의 도메인, 없으면 공고 주소)별로 묶었습니다. 같은 공고를 다시 시도해도 지원 하나이고, 한 번이라도 제출되면 성공입니다. 메일 지원(문서나 후보 요약 링크가 든 메일)은 'Gmail 메일' 한 줄입니다. 아직 실행 중인 지원은 빼고, 성공률이 낮은 사이트부터 보여 줍니다. 아래는 끝내 제출되지 않은 최근 지원의 마지막 실행 보고 첫 문장입니다."
         title="사이트별 대신 지원"
       />
       {sites.length === 0 ? (
@@ -265,7 +271,7 @@ function ApplySection({
   );
 }
 
-function ChannelSection({
+export function ChannelSection({
   channels,
 }: {
   channels: OpsTalentMetricsOverviewResponse["channels"];
@@ -273,7 +279,7 @@ function ChannelSection({
   return (
     <Section>
       <DetailTitle
-        description="선택 기간 가입자를 채널별로 나눴습니다. 비율은 그 채널 가입자 전원 중 가입부터 7일 안에 각 단계에 도달한 비율입니다. 가입한 지 7일이 안 된 사람은 지금까지 도달한 단계만 셉니다. 맡김·연결의 정의는 퍼널과 같습니다."
+        description="선택 기간 가입자를 채널별로 나눴습니다. 비율은 그 채널 가입자 전원 중 가입부터 7일 안에 각 단계에 도달한 비율입니다. 가입한 지 7일이 안 된 사람은 지금까지 도달한 단계만 셉니다. 맡김·연결의 정의는 퍼널과 같습니다. 그 단계의 기록이 시작되기 전(Gmail 9/7, 'Harper와 지원하기' 10/20, 연결 11/4)에 가입한 사람은 그 칸의 분모에서 뺍니다."
         title="채널별 전환"
       />
       <div className="mt-3 overflow-x-auto">
@@ -318,7 +324,7 @@ function ChannelSection({
   );
 }
 
-function PostingSection({
+export function PostingSection({
   postings,
 }: {
   postings: OpsTalentMetricsOverviewResponse["postings"];

@@ -4,9 +4,11 @@ import { getLlmModelPricing } from "../llm/pricing";
 import { GPT_6_LUNA_MODEL } from "../llm/modelConfig";
 
 // Decisions has endpoint-specific pricing; never price it as a normal Luna completion.
+export type DirectUsageEndpoint = "openai_decisions" | "jev_decisions" | "embeddings" | "openai_responses";
 export function directUsageCost(
-  endpoint: "openai_decisions" | "jev_decisions" | "embeddings",
-  usage: any
+  endpoint: DirectUsageEndpoint,
+  usage: any,
+  model?: string
 ) {
   const reported =
     typeof usage?.cost === "number" && Number.isFinite(usage.cost)
@@ -51,17 +53,28 @@ export function directUsageCost(
       status: "estimated" as const,
     };
   }
+  if (endpoint === "openai_responses" && model && typeof input === "number" && Number.isFinite(input)) {
+    // A Responses evaluator (decisions.ts callResponsesFit): uncached input, cached input and output, reasoning included.
+    const pricing = getLlmModelPricing(model);
+    const output = Number(usage?.output_tokens ?? 0);
+    if (pricing)
+      return {
+        usd: (Math.max(0, input - cached) * pricing.inputUsdPerMtok + cached * (pricing.cacheReadUsdPerMtok ?? pricing.inputUsdPerMtok) +
+          output * pricing.outputUsdPerMtok) / 1_000_000,
+        status: "estimated" as const,
+      };
+  }
   return { usd: null, status: "unpriced" as const };
 }
 export async function recordDirectUsage(
-  endpoint: "openai_decisions" | "jev_decisions" | "embeddings",
+  endpoint: DirectUsageEndpoint,
   model: string,
   usage: unknown,
   elapsedMs: number
 ) {
   const context = getLlmUsageContext();
   if (!context) return; // Offline evaluation owns its own private receipt.
-  const cost = directUsageCost(endpoint, usage);
+  const cost = directUsageCost(endpoint, usage, model);
   const { error } = await (
     getTalentSupabaseAdmin().from("llm_logs") as any
   ).insert({

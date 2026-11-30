@@ -40,6 +40,9 @@ export function careerPromptText(
     return ["chat_core", "default_conversation_guidance", "autonomous_career_work"]
       .map(section => experiment.sections[section] ?? "").filter(Boolean).join("\n\n");
   }
+  // harper.md is newer than every saved file. Only a file with a `harper` section (even an
+  // empty one, which removes it) changes the Harper prompt; the others were written for main.md.
+  if (experiment && key === "harper" && !Object.hasOwn(experiment.sections, key)) return original;
   // A deleted/empty section means removal, never a silent return to the old prompt.
   return experiment ? experiment.sections[key] ?? "" : original;
 }

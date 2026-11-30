@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { resolveRoleSharedMaterials } from "@/lib/career/roleMaterials/store";
+import { hasAssignedDocuments } from "@/lib/career/roleMaterials/company";
 import { exportRoleMaterialDocument } from "@/lib/career/roleMaterials/export";
 import type { NextRequest } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/server/candidateAccess";
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     const scope = params(req);
     const row = await readOrgSharedGeneratedResume({ ...scope, user });
     const material = scope.roleId ? await resolveRoleSharedMaterials({ admin: getSupabaseAdmin(), userId: scope.talentId, roleId: scope.roleId, workspaceId: scope.workspaceId }) : null;
-    const snapshotArtifact = material ? await exportRoleMaterialDocument({ admin: getSupabaseAdmin(), material, documentId: row.id }) : null;
+    const snapshotArtifact = hasAssignedDocuments(material) && material.documents.some(document => document.id === row.id) ? await exportRoleMaterialDocument({ admin: getSupabaseAdmin(), material, documentId: row.id }) : null;
     const artifact = snapshotArtifact ? { pdf: snapshotArtifact.bytes, fileName: snapshotArtifact.fileName } : await exportResume({
       cache: createPdfArtifactCache(getSupabaseAdmin()),
       expectedRevision: body.expected_revision,

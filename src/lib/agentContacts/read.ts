@@ -1,4 +1,8 @@
+import { readCompanyResumeFiles } from "@/lib/career/roleMaterials/company";
+import type { RoleMaterial } from "@/lib/career/roleMaterials/store";
+import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { formatProfileToolResult } from "@/lib/career/profiles/tools";
+import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { formatAgentContacts, type AgentContactSource } from "./contracts";
 import { agentContactDatabase, readAgentContacts } from "./store";
 import type { Database } from "@/lib/career/matching/internalScoring/database";
@@ -63,6 +67,10 @@ export async function readAgentCorrespondence(
       ? readCompanyIntroductionNotices(db, source.workspaceId, roots)
       : Promise.resolve([]),
   ]);
+  const sharedMaterials = materials as RoleMaterial[];
+  const visibleMaterials = source.kind === "career" ? sharedMaterials : await Promise.all(sharedMaterials.map(async material => ({
+    ...material, documents: (await readCompanyResumeFiles({ admin: getSupabaseAdmin(), userId: material.talent_id, material })).documents,
+  })));
   const nextDeliveryOffset =
     deliveries.length > deliveryPageSize
       ? (input.deliveryOffset ?? 0) + deliveryPageSize
@@ -74,7 +82,7 @@ export async function readAgentCorrespondence(
     deliveries: deliveries.slice(0, deliveryPageSize),
     nextDeliveryOffset,
     modelOutput: [
-      ...("contextQuery" in page ? [`Current incoming message: ${input.contextMessageId}. Recent correspondence for this candidate, company and Role, plus the incoming message, its root and direct parent. ${page.nextOffset === null ? "No older page in this read." : `Older messages: read_agent_messages with ${JSON.stringify(page.contextQuery)} and offset=${page.nextOffset}.`}`] : []),
+      ...("contextQuery" in page ? [`Current incoming message: ${input.contextMessageId}. Recent correspondence for this candidate, company and Role, plus the incoming message, its root and direct parent. ${page.nextOffset === null ? "No older page in this read." : (isHarperRuntime() ? "Older messages are in records/messages/." : `Older messages: read_agent_messages with ${JSON.stringify(page.contextQuery)} and offset=${page.nextOffset}.`)}`] : []),
       ...introductions.map(formatIntroductionContext),
       ...pairs.flatMap(({ talentId, roleId }) => {
         const closure = closures.get(`${talentId}:${roleId}`);
@@ -95,9 +103,9 @@ export async function readAgentCorrespondence(
             `More own-company email receipts: repeat the same correspondence references with deliveryOffset=${nextDeliveryOffset}.`,
           ]
         : []),
-      ...materials.map((m) =>
+      ...visibleMaterials.map((m) =>
         [
-          `Shared material ${m.id}; Role ${m.role_id}. Snapshot at the time of sharing.`,
+          `Shared material ${m.id}; Role ${m.role_id}. Profile snapshot at sharing; currently available shared files.`,
           formatProfileToolResult("read_profile", {
             profileId: m.profile_id,
             revision: m.profile_revision,

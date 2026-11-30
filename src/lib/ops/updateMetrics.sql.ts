@@ -101,18 +101,25 @@ gmail_proposals as materialized (
     and message.created_at < $2::timestamptz + interval '3 days'
     and position('[[integration:gmail' in message.content) > 0
   group by message.user_id
+),
+-- The first chat turn after signing up, read from the window's user turns once
+-- (talent_messages_user_created_idx leads with created_at, so a per-signup lookup walks it from the start).
+first_chats as materialized (
+  select message.user_id, min(message.created_at) as first_chat_at
+  from public.talent_messages message
+  join signups on signups.user_id = message.user_id
+  where message.role = 'user'
+    and message.created_at >= $1::timestamptz
+    and message.created_at < $2::timestamptz + interval '3 days'
+    and message.created_at >= signups.created_at
+    and coalesce(message.message_type, 'chat') in ${CHAT_MESSAGE_TYPES}
+  group by message.user_id
 )
 select
   signups.user_id::text as "userId",
   signups.created_at as "signedUpAt",
   signups.has_materials as "hasMaterials",
-  (
-    select min(message.created_at)
-    from public.talent_messages message
-    where message.user_id = signups.user_id
-      and message.role = 'user'
-      and coalesce(message.message_type, 'chat') in ${CHAT_MESSAGE_TYPES}
-  ) as "firstChatAt",
+  first_chats.first_chat_at as "firstChatAt",
   (
     select min(log.created_at)
     from public.logs log
@@ -135,14 +142,15 @@ select
 from signups
 left join recommendations on recommendations.talent_id = signups.user_id
 left join gmail_proposals on gmail_proposals.user_id = signups.user_id
+left join first_chats on first_chats.user_id = signups.user_id
 order by signups.created_at
 `;
 
 /**
  * 비용·시간 of the talents who signed up in [$1, $2): llm_logs for that talent in the first 3 days, without the
  * per-tool attribution rows (they repeat the parent call's cost). Talents with no calls have no row.
- * Run with index scans off: these calls are spread over a third of the window's heap pages, and reading them in page
- * order (bitmap heap scan) measured twice as fast as following llm_logs_user_key_created_idx row by row.
+ * llm_logs rows are wide, so the heap pages read decide the time: each signup reads only its own first 3 days
+ * through llm_logs_user_key_created_idx, not every call it made in the window.
  */
 export const UPDATE_METRICS_LLM_USAGE_SQL = String.raw`
 with ${BASE_CTES},
@@ -151,27 +159,19 @@ signups as materialized (
   from included_users users
   where users.created_at >= $1::timestamptz
     and users.created_at < $2::timestamptz
-),
-llm_calls as materialized (
-  select
-    coalesce(log.user_id::text, log.meta ->> 'userId') as user_key,
-    log.created_at,
-    log.estimated_cost_usd as cost_usd,
-    case when (log.meta ->> 'elapsedMs') ~ '^[0-9]+(\.[0-9]+)?$' then (log.meta ->> 'elapsedMs')::numeric end as elapsed_ms
-  from public.llm_logs log
-  where coalesce(log.user_id::text, log.meta ->> 'userId') = any(array(select signups.user_id::text from signups))
-    and log.created_at >= $1::timestamptz
-    and log.created_at < $2::timestamptz + interval '3 days'
-    and coalesce(log.meta ->> 'costKind', '') <> 'attribution'
 )
 select
   signups.user_id::text as "userId",
-  coalesce(sum(call.cost_usd), 0)::float8 as "costUsd3d",
-  coalesce(sum(call.elapsed_ms), 0)::float8 as "llmMs3d"
-from llm_calls call
-join signups on signups.user_id::text = call.user_key
-where call.created_at >= signups.created_at
-  and call.created_at < signups.created_at + interval '3 days'
+  coalesce(sum(log.estimated_cost_usd), 0)::float8 as "costUsd3d",
+  coalesce(sum(
+    case when (log.meta ->> 'elapsedMs') ~ '^[0-9]+(\.[0-9]+)?$' then (log.meta ->> 'elapsedMs')::numeric end
+  ), 0)::float8 as "llmMs3d"
+from signups
+join public.llm_logs log
+  on coalesce(log.user_id::text, log.meta ->> 'userId') = signups.user_id::text
+  and log.created_at >= signups.created_at
+  and log.created_at < signups.created_at + interval '3 days'
+where coalesce(log.meta ->> 'costKind', '') <> 'attribution'
 group by signups.user_id
 `;
 
@@ -283,26 +283,87 @@ join steps on steps.user_id = signups.user_id
 group by signups.user_id
 `;
 
-/** /jobs postings with no internal Role behind them (official_jobs.role_id is empty). */
-export const UPDATE_METRICS_JOBS_WITHOUT_ROLE_SQL = String.raw`
-select slug
-from public.official_jobs
-where role_id is null
+/** Current /jobs linkage; test Roles and links to external Roles do not enter either cohort. */
+export const UPDATE_METRICS_JOBS_SQL = String.raw`
+select job.slug, job.role_id::text as "roleId"
+from public.official_jobs job
+left join public.company_roles role on role.role_id = job.role_id
+where job.role_id is null
+  or (role.source_type = 'internal' and lower(coalesce(role.information ->> 'testOnly', 'false')) <> 'true')
 `;
+
+/**
+ * $1: JSON of { userId, roleId } for included signups attributed to linked /jobs postings.
+ * Requests count when durably admitted, even before the introduction is sent. Acceptance and introduction
+ * progress also cover older flows and requests made in conversation. A click alone is not a submitted request.
+ */
+export const UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL = String.raw`
+with signups as materialized (
+  select users.user_id, users.created_at, role.role_id
+  from jsonb_to_recordset($1::jsonb) entry("userId" uuid, "roleId" uuid)
+  join public.talent_users users on users.user_id = entry."userId"
+  join public.company_roles role on role.role_id = entry."roleId"
+  where role.source_type = 'internal'
+    and lower(coalesce(role.information ->> 'testOnly', 'false')) <> 'true'
+)
+select
+  signups.user_id::text as "userId",
+  exists (
+    select 1 from public.talent_opportunity_recommendation recommendation
+    where recommendation.talent_id = signups.user_id
+      and recommendation.role_id = signups.role_id
+      and recommendation.recommended_at >= signups.created_at
+      and recommendation.recommended_at < signups.created_at + interval '3 days'
+  ) as "recommended3d",
+  (
+    exists (
+      select 1 from public.talent_messages message
+      where message.user_id = signups.user_id
+        and message.role = 'user'
+        and message.message_type = 'agent_introduction_action'
+        and message.payload ->> 'roleId' = signups.role_id::text
+        and message.created_at >= signups.created_at
+        and message.created_at < signups.created_at + interval '3 days'
+    )
+    or exists (
+      select 1 from public.talent_opportunity_recommendation recommendation
+      where recommendation.talent_id = signups.user_id
+        and recommendation.role_id = signups.role_id
+        and lower(recommendation.feedback) in ('like', 'positive')
+        and recommendation.feedback_at >= signups.created_at
+        and recommendation.feedback_at < signups.created_at + interval '3 days'
+    )
+    or exists (
+      select 1 from public.talent_progress progress
+      where progress.talent_id = signups.user_id
+        and progress.role_id = signups.role_id
+        and (
+          progress.kind = 'candidate_role_recommendation_accepted'
+          or (progress.kind = 'intro_to_company' and progress.metadata ->> 'deliveryOwner' = 'agent_contact_v1')
+        )
+        and progress.created_at >= signups.created_at
+        and progress.created_at < signups.created_at + interval '3 days'
+    )
+  ) as "connectionRequested3d"
+from signups
+`;
+
+/** Whether the person emailed Harper within 72 hours after `${at}`. `${talent}` is their id. */
+const REPLIED_AFTER = (talent: string, at: string) => String.raw`exists (
+  select 1
+  from public.career_email_messages reply
+  where reply.talent_id = ${talent}
+    and reply.direction = 'inbound'
+    and reply.occurred_at > ${at}
+    and reply.occurred_at <= ${at} + interval '${EMAIL_ACTION_WINDOW_HOURS} hours'
+)`;
 
 /**
  * Whether the person acted within 72 hours after `${at}`: a reply email, a chat turn, or a reaction to an opportunity
  * (feedback or a saved-stage change). `${talent}` is their id. Used for every email Harper sent.
  */
 const ACTED_AFTER = (talent: string, at: string) => String.raw`(
-  exists (
-    select 1
-    from public.career_email_messages reply
-    where reply.talent_id = ${talent}
-      and reply.direction = 'inbound'
-      and reply.occurred_at > ${at}
-      and reply.occurred_at <= ${at} + interval '${EMAIL_ACTION_WINDOW_HOURS} hours'
-  )
+  ${REPLIED_AFTER(talent, at)}
   or exists (
     select 1
     from public.talent_messages turn
@@ -330,8 +391,12 @@ const ACTED_AFTER = (talent: string, at: string) => String.raw`(
 )`;
 
 /**
- * Every email Harper sent a talent (career_email_messages, outbound and sent) per KST send day, split by whether it
- * carried choice buttons, and how many of each the person acted on within 72 hours. An email had buttons when its
+ * Every email a scheduled Career run sent a talent (career_email_messages, outbound and sent, linked through
+ * metadata.discoveryRunId) per KST send day. A run is scheduled by the rule of isScheduledCareerRun
+ * (src/lib/career/background/scheduledModel.ts), plus periodic_refresh_due, the periodic recommendation that sent
+ * these emails until 2026-11-04. Replies to the person's own email, /ops/crm broadcasts and mail from other runs
+ * are left out. Split by whether it carried choice buttons, and how many of each the person acted on within 72
+ * hours. An email had buttons when its
  * saved Markdown holds a choice block with at least two choices, the rule the renderer uses
  * (src/lib/career/choiceButtons.ts).
  */
@@ -358,9 +423,34 @@ emails as materialized (
     ) as has_choices
   from public.career_email_messages mail
   join included_users users on users.user_id = mail.talent_id
+  join public.opportunity_discovery_run run on run.id = case
+    when pg_input_is_valid(mail.metadata ->> 'discoveryRunId', 'uuid') then (mail.metadata ->> 'discoveryRunId')::uuid
+  end
   left join public.talent_messages message on message.id = mail.talent_message_id
   where mail.direction = 'outbound'
     and mail.status = 'sent'
+    and (
+      run.trigger in ('career_schedule_due', 'career_daily_due', 'periodic_refresh_due')
+      or (
+        run.trigger = 'career_source_reconciled'
+        and exists (
+          select 1
+          from jsonb_array_elements(
+            case when jsonb_typeof(run.trigger_payload -> 'sourceEvents') = 'array'
+              then run.trigger_payload -> 'sourceEvents' else '[]'::jsonb end
+          ) event
+          where event ->> 'sourceKind' = 'schedule' or coalesce(event ->> 'dailySourceId', '') <> ''
+        )
+        and not exists (
+          select 1
+          from jsonb_array_elements(
+            case when jsonb_typeof(run.trigger_payload -> 'sourceEvents') = 'array'
+              then run.trigger_payload -> 'sourceEvents' else '[]'::jsonb end
+          ) event
+          where event ->> 'sourceKind' = 'agent_contact'
+        )
+      )
+    )
     and mail.occurred_at >= $1::timestamptz
     and mail.occurred_at < $2::timestamptz
 ),
@@ -368,7 +458,8 @@ acted as (
   select
     to_char(emails.occurred_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day,
     emails.has_choices,
-    ${ACTED_AFTER("emails.talent_id", "emails.occurred_at")} as acted
+    ${ACTED_AFTER("emails.talent_id", "emails.occurred_at")} as acted,
+    ${REPLIED_AFTER("emails.talent_id", "emails.occurred_at")} as replied
   from emails
 )
 select
@@ -376,7 +467,9 @@ select
   count(*) filter (where has_choices)::int as "choiceEmails",
   count(*) filter (where has_choices and acted)::int as "choiceActed",
   count(*) filter (where not has_choices)::int as "plainEmails",
-  count(*) filter (where not has_choices and acted)::int as "plainActed"
+  count(*) filter (where not has_choices and acted)::int as "plainActed",
+  count(*) filter (where has_choices and replied)::int as "choiceReplied",
+  count(*) filter (where not has_choices and replied)::int as "plainReplied"
 from acted
 group by day
 order by day
@@ -415,6 +508,84 @@ group by 1
 order by 1
 `;
 
+/** A log of `type` by `log`'s person, at or before `log`, for the same `key` in meta_data (roleId or companyId). */
+const OPENED_BEFORE = (log: string, type: string, key: string) => String.raw`exists (
+  select 1
+  from public.logs opened
+  where opened.type = '${type}'
+    and opened.user_id = ${log}.user_id
+    and opened.created_at <= ${log}.created_at
+    and opened.meta_data ->> '${key}' = ${log}.meta_data ->> '${key}'
+)`;
+
+/**
+ * Who clicked each watched place on Career and who reacted after, one row per (KST day, metric, person); the keys
+ * are SURFACE_PEOPLE_METRICS (updateMetrics.ts). A reaction belongs to a place when the person opened that posting
+ * or company there first: 관심 있어요·지원하기 on a posting page (career_click_posting_positive|apply, roleId), or a
+ * follow (career_click_company_follow, companyId). A 할 일 reaching chat is logged by the chat route
+ * (career_action_item_sent); counting it from talent_messages.payload would read every message's payload.
+ */
+export const UPDATE_METRICS_SURFACES_SQL = String.raw`
+with ${BASE_CTES},
+logs as materialized (
+  select log.type, log.user_id, log.created_at, log.meta_data
+  from public.logs log
+  where log.type in (
+      'career_click_action_item',
+      'career_action_item_sent',
+      'career_click_similar_opportunity_open_detail',
+      'career_click_company_job_open_detail',
+      'career_click_company_job_save',
+      'career_click_reviewed_open',
+      'career_click_reviewed_role_open',
+      'career_click_reviewed_company_open',
+      'career_click_posting_positive',
+      'career_click_posting_apply',
+      'career_click_company_follow'
+    )
+    and log.created_at >= $1::timestamptz
+    and log.created_at < $2::timestamptz
+),
+events as (
+  select
+    case log.type
+      when 'career_click_action_item' then 'actionItemClickers'
+      when 'career_action_item_sent' then 'actionItemSenders'
+      when 'career_click_similar_opportunity_open_detail' then 'similarClickers'
+      when 'career_click_company_job_open_detail' then 'companyJobClickers'
+      when 'career_click_company_job_save' then 'companyJobFeedbackers'
+      when 'career_click_reviewed_open' then 'reviewedOpeners'
+      else 'reviewedClickers'
+    end as event,
+    log.user_id,
+    log.created_at
+  from logs log
+  where log.type not in ('career_click_posting_positive', 'career_click_posting_apply', 'career_click_company_follow')
+  union all
+  select 'similarFeedbackers', log.user_id, log.created_at
+  from logs log
+  where log.type in ('career_click_posting_positive', 'career_click_posting_apply')
+    and ${OPENED_BEFORE("log", "career_click_similar_opportunity_open_detail", "roleId")}
+  union all
+  select 'reviewedFeedbackers', log.user_id, log.created_at
+  from logs log
+  where (
+    log.type in ('career_click_posting_positive', 'career_click_posting_apply')
+    and ${OPENED_BEFORE("log", "career_click_reviewed_role_open", "roleId")}
+  ) or (
+    log.type = 'career_click_company_follow'
+    and ${OPENED_BEFORE("log", "career_click_reviewed_company_open", "companyId")}
+  )
+)
+select distinct
+  to_char(events.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  events.event as "event",
+  events.user_id::text as "userId"
+from events
+join included_users users on users.user_id = events.user_id
+order by 1, 2
+`;
+
 /**
  * 대신 지원 the talent confirmed in [$1, $2), per KST day of the confirmation, and how many were submitted. The
  * application rules are /ops/metrics' own (confirmedApplicationCtes), so the days of a week add up to that week's
@@ -430,6 +601,114 @@ select
 from applications application
 where application.confirmed_at >= $1::timestamptz
   and application.confirmed_at < $2::timestamptz
+group by 1
+order by 1
+`;
+
+/**
+ * The Career chat model's replies per KST day ($1, $2; $3 excluded emails). One reply is one requestId of the chat
+ * model's own call rows (career/chat:assistant); the per-tool attribution rows repeat the same responses and are left
+ * out. Background runs log under another label, so these are replies to a person's message.
+ */
+export const UPDATE_METRICS_CHAT_REPLIES_SQL = String.raw`
+with ${BASE_CTES},
+calls as (
+  select
+    log.created_at,
+    log.meta ->> 'requestId' as request_id,
+    coalesce(log.estimated_cost_usd, 0) as cost_usd,
+    case when (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd') ~ '^[0-9.eE+-]+$'
+      then (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd')::numeric else 0 end as cache_write_usd
+  from public.llm_logs log
+  join included_users users on users.user_id::text = coalesce(log.user_id::text, log.meta ->> 'userId')
+  where log.created_at >= $1::timestamptz
+    and log.created_at < $2::timestamptz
+    and log.source = 'career/chat'
+    and log.meta ->> 'label' = 'career/chat:assistant'
+    and coalesce(log.meta ->> 'costKind', '') <> 'attribution'
+)
+select
+  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(distinct request_id)::int as "replies",
+  count(*)::int as "calls",
+  sum(cost_usd)::float8 as "costUsd",
+  sum(cache_write_usd)::float8 as "cacheWriteUsd"
+from calls
+group by 1
+order by 1
+`;
+
+/**
+ * Background runs that ended per KST day. 3-day runs (career_schedule_due) and whether one reached the person: a
+ * visible chat message or a sent email that carries the run id (backgroundRunId in the Harper runtime, discoveryRunId
+ * in the previous one), then whether they acted within 72 hours of the first one. Nightly memory reviews too.
+ * Runs a local development environment put into this database carry its marker and are left out.
+ */
+export const UPDATE_METRICS_BACKGROUND_RUNS_SQL = String.raw`
+with ${BASE_CTES},
+runs as materialized (
+  select run.id, run.talent_id, run.trigger, run.completed_at
+  from public.opportunity_discovery_run run
+  join included_users users on users.user_id = run.talent_id
+  where run.trigger in ('career_schedule_due', 'career_memory_review')
+    and run.status = 'completed'
+    and run.completed_at >= $1::timestamptz
+    and run.completed_at < $2::timestamptz
+    and coalesce(run.trigger_payload -> 'agentInvocation' ->> 'executionEnvironment', 'production') not like 'development%'
+),
+-- Read the messages that carry a run id first (a day around the window covers a run saving its message before it
+-- ends), then match them to runs by id: going from each run to the person's messages took most of the time.
+run_messages as (
+  select
+    coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') as run_id,
+    min(message.created_at) as contacted_at
+  from public.talent_messages message
+  where message.role = 'assistant'
+    and message.created_at >= $1::timestamptz - interval '1 day'
+    and message.created_at < $2::timestamptz + interval '1 day'
+    and coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') is not null
+    and coalesce(message.payload ->> 'hidden', 'false') <> 'true'
+    and (message.message_type is distinct from 'mail' or message.payload ? 'sentAt')
+  group by 1
+),
+contacts as (
+  select runs.id, runs.talent_id, run_messages.contacted_at
+  from runs
+  join run_messages on run_messages.run_id = runs.id::text
+  where runs.trigger = 'career_schedule_due'
+)
+select
+  to_char(runs.completed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*) filter (where runs.trigger = 'career_schedule_due')::int as "periodicRuns",
+  count(contacts.id)::int as "periodicContacts",
+  count(contacts.id) filter (
+    where ${ACTED_AFTER("contacts.talent_id", "contacts.contacted_at")}
+  )::int as "periodicActed",
+  count(*) filter (where runs.trigger = 'career_memory_review')::int as "memoryReviews"
+from runs
+left join contacts on contacts.id = runs.id
+group by 1
+order by 1
+`;
+
+/** Work Harper delegated per KST day, and the minutes the finished ones took (local development work left out). */
+export const UPDATE_METRICS_DELEGATED_WORK_SQL = String.raw`
+with ${BASE_CTES},
+works as (
+  select work.created_at, work.status, work.updated_at
+  from public.talent_external_operations work
+  join included_users users on users.user_id = work.user_id
+  where work.kind = 'delegated_work'
+    and work.created_at >= $1::timestamptz
+    and work.created_at < $2::timestamptz
+    and coalesce(work.request ->> 'execution_environment', 'production') not like 'development%'
+)
+select
+  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*)::int as "works",
+  count(*) filter (where status = 'completed')::int as "finished",
+  coalesce(sum(extract(epoch from updated_at - created_at) / 60) filter (where status = 'completed'), 0)::float8 as "finishedMinutes"
+from works
 group by 1
 order by 1
 `;

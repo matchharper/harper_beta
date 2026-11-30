@@ -100,5 +100,31 @@ export function createSlackTaskProgress(args: {
         args.onError(error);
       }
     },
+    /**
+     * A newer message took over this turn, so nothing failed: the newer turn
+     * shows its own progress and answer. Close this stream without an error
+     * state and remove it from the thread.
+     */
+    async discard() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      await chain;
+      if (!ts) return;
+      const chunks = [...tasks.values()].map(task => ({
+        ...task,
+        status: task.status === "error" ? "error" : "complete",
+      }));
+      try {
+        await args.call("chat.stopStream", { channel: args.channelId, ts, chunks });
+      } catch (error) {
+        args.onError(error);
+      }
+      try {
+        await args.call("chat.delete", { channel: args.channelId, ts });
+      } catch (error) {
+        args.onError(error);
+      }
+    },
   };
 }

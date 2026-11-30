@@ -1,4 +1,5 @@
 import type { CareerMessage } from "@/components/career/types";
+import { hasCareerChoiceBlock } from "./choiceButtons";
 
 function isSupplementaryMessage(message: CareerMessage) {
   return Boolean(message.simulationSession || message.simulationAction ||
@@ -12,7 +13,7 @@ const offersChoice = new WeakMap<CareerMessage, boolean>();
 function hasChoice(message: CareerMessage) {
   const known = offersChoice.get(message);
   if (known !== undefined) return known;
-  const found = message.content.includes("[[CAREER_CHOICE_BUTTONS]]");
+  const found = hasCareerChoiceBlock(message.content);
   if (!message.typing) offersChoice.set(message, found);
   return found;
 }

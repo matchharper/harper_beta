@@ -1,7 +1,7 @@
 import "server-only";
 
 import { runCareerChatAssistant } from "@/lib/career/llm";
-import { emailAssistantModel } from "@/lib/email/runtime/model";
+import { ashleyAssistantModel } from "@/lib/email/runtime/model";
 import { getResendEmail, sendResendEmail } from "@/lib/email/send";
 import type { OrgAgentAdminClient } from "@/lib/org/agent/data";
 import { externalEmailHash, notifyAshleyIntroUnreachable, returnClosedConnectionHolds } from "@/lib/org/agent/externalInvite.server";
@@ -43,7 +43,7 @@ import type { AgentPosting } from "./types";
  * #5 Ashley's reply agent, wired to the database, the model, Resend and Slack (the rules: ashleyAgent.ts). The
  * dispatcher calls runAshleyReplies after the reply sync, every tick; it never throws.
  *
- * Model calls: Harper's chat loop (runCareerChatAssistant) with the member email model (emailAssistantModel), Ashley's
+ * Model calls: Harper's chat loop (runCareerChatAssistant) with Ashley's own model (ashleyAssistantModel), Ashley's
  * fixed prompt as the "career_main" block (so Career's tool policy is not added) and her own tools; the cost is
  * measured per mail and logged as spend step "reply" (a re-search too). Ashley's replies have no cost cap (Shaun 11/22).
  */
@@ -509,12 +509,12 @@ async function stopContact(args: { personId: string | null; mailId: string | nul
 // The tick
 
 /**
- * One Ashley model call through Harper's chat loop with the member email model; what it cost is measured (the caller
+ * One Ashley model call through Harper's chat loop with Ashley's own model; what it cost is measured (the caller
  * logs it). Also used by the replay.
  */
 export const ashleyLlm: AshleyIO["llm"] = async (call) => {
   const { value, costUsd } = await measured("reply", () => runCareerChatAssistant({
-    ...emailAssistantModel(),
+    ...ashleyAssistantModel(),
     systemBlocks: call.system.map((block) => ({ key: block.key, text: block.text })),
     messages: [{ role: "user", content: call.message }],
     tools: call.tools,

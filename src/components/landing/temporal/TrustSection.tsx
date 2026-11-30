@@ -76,7 +76,7 @@ function useTrustCopy() {
         ],
       },
       free: {
-        title: c("후보자는 무료예요", "Free for candidates"),
+        title: c("완전 무료예요", "Completely free"),
         body: c(
           "대화, 추천, 지원서 작성, 회사 연결까지 모두 무료예요. 비용은 채용하는 회사가 내요.",
           "Chat, recommendations, applications and intros are all free. Hiring companies pay."

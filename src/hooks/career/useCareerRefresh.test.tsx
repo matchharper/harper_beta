@@ -129,6 +129,8 @@ test("messages and work admission do not reload the workspace; completed work re
         "career-task-progress",
         "career-pending-actions",
         "career-action-items",
+        "career-schedules",
+        "career-journal",
       ].sort()
     );
     invalidated.length = 0;

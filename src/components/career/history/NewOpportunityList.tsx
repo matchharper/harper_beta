@@ -1,7 +1,7 @@
 import NewOpportunityCard from "./NewOpportunityCard";
 import { CareerMatchingTabs } from "./CareerMatchingList";
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Typography } from "@/components/ui/typography";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -17,6 +17,8 @@ type OpportunityAction = (item: CareerHistoryOpportunity) => void;
 
 type NewOpportunityListProps = {
   expandedOpportunityId?: string | null;
+  /** Shown under the whole list, after its last page. */
+  footer?: ReactNode;
   hasMore?: boolean;
   items: readonly CareerHistoryOpportunity[];
   loadingMore?: boolean;
@@ -34,6 +36,7 @@ type NewOpportunityListProps = {
 
 export default function NewOpportunityList({
   expandedOpportunityId,
+  footer,
   hasMore = false,
   items,
   loadingMore = false,
@@ -229,6 +232,7 @@ export default function NewOpportunityList({
           </MuteButton>
         </div>
       ) : null}
+      {footer}
     </div>
   );
 }

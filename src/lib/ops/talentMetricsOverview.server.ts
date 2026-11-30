@@ -12,6 +12,7 @@ import {
   type OverviewJobRow,
   type OverviewPendingRow,
   type OverviewSignupRow,
+  type OverviewTracking,
   type OverviewTrendRow,
 } from "@/lib/ops/talentMetricsOverview";
 
@@ -21,12 +22,14 @@ import {
   OVERVIEW_OFFICIAL_JOBS_SQL,
   OVERVIEW_PENDING_CONNECTIONS_SQL,
   OVERVIEW_SIGNUPS_SQL,
+  OVERVIEW_TRACKING_SQL,
   OVERVIEW_TREND_SQL,
 } from "@/lib/ops/talentMetricsOverview.sql";
 import { parseOpsTalentMetricsRange } from "@/lib/ops/talentMetricsServer";
 
-// Whether a run really submitted is not stored as a field: the browser reports in prose, and its first sentence
-// states the outcome ("Submitted once." / "Stopped before submission."). These read that sentence.
+// Whether a run really submitted: the run's receipt field (result.submitted yes/no/unclear) when it has one. Runs from
+// before that field (11/19) report only in prose, and their first sentence states the outcome ("Submitted once." /
+// "Stopped before submission."). These read that sentence.
 export const SUBMITTED_SENTENCE = String.raw`(^\s*(application )?submitted\M|submitted [^.]{0,160}\monce\M|successfully submitted|submitted successfully|was submitted|has been submitted|application submitted|application (has been|was) (received|accepted)|confirmed (the )?(successful )?submission|submission confirmation|application-submitted|thank you for (applying|your application)|successfully applied|제출(했|완료|되었|됐)|지원(이|을)? ?완료)`;
 export const NOT_SUBMITTED_SENTENCE = String.raw`(not (yet )?submitted|unsubmitted|without submitting|before (submission|submitting)|no application|nothing was submitted|did not submit|didn't submit|was not submitted|already (been )?submitted|no new application|rejected|no longer accepting|not accepting|could not submit|unable to submit|failed to submit|submission failed|no (prior )?(submission )?confirmation|제출하지|제출 전|제출 안|제출되지)`;
 
@@ -113,7 +116,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
     }),
     signups,
   }));
-  const [{ attribution, signups }, trendRows, applications, pending, jobs] =
+  const [{ attribution, signups }, trendRows, applications, pending, jobs, tracking] =
     await Promise.all([
       signupsWithAttribution,
       readOnly<OverviewTrendRow>(OVERVIEW_TREND_SQL, period),
@@ -122,6 +125,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
         excludedEmails,
       ]),
       readOnly<OverviewJobRow>(OVERVIEW_OFFICIAL_JOBS_SQL, []),
+      readOnly<OverviewTracking>(OVERVIEW_TRACKING_SQL, []).then((rows) => rows[0] ?? {}),
     ]);
   return buildOpsTalentMetricsOverview({
     applications,
@@ -131,6 +135,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
     jobs,
     pending,
     signups,
+    tracking,
     trendRows,
   });
 }

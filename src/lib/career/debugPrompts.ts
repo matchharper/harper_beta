@@ -57,6 +57,11 @@ import {
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import type { CareerRealtimeTool } from "@/lib/career/llmTools";
 import { fetchCareerPostOnboardingContext } from "@/lib/career/postOnboardingContext";
+import { isHarperRuntime } from "./harper/runtime";
+import { prepareHarperInput } from "./harper/input";
+import { buildHarperChatTurnRequest } from "./harper/chatTurnRequest";
+import { readCareerConversationVersion } from "./conversationVersion";
+import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 
 type DebugMessage = {
   content: string;
@@ -373,13 +378,41 @@ export async function buildCareerTextChatDebugPrompt(args: {
     timeZone: args.timeZone,
     toolNames: toolSelection.toolNames,
   };
-  const capabilityStep = isCareerCapabilityTurn({ channel: "chat", isOnboardingDone: Boolean(talentSetting?.is_onboarding_done), allowedToolNames: args.allowedToolNames })
+  // Harper runtime: the input the next reply to the latest message would get (docs/harper-redesign B5).
+  const latestUserMessage = [...recentMessages].reverse().find(item => item.role === "user" && item.message_type !== "conversation_summary") as TalentMessageRow | undefined;
+  const harperInput = isHarperRuntime() ? await prepareHarperInput({
+    ...(await buildHarperChatTurnRequest({
+      admin, userId, conversationId, requestChannel: "chat",
+      isConversationContinuation: false,
+      sourceMessage: latestUserMessage ?? null,
+      proactiveContext: "",
+      isSessionReengagement: false,
+      reengagementOpportunities: "",
+      scheduledOpportunities: "",
+      pendingOpportunityFeedbackContext,
+      entry: { opportunityContext: postOnboardingContext },
+      signupFinished: Boolean(talentSetting?.is_onboarding_done),
+      onboardingActive: !talentSetting?.is_onboarding_done,
+      userChatTurnCount: promptArgs.userChatTurnCount ?? 0,
+      gmailConnected: Boolean(activeGmailIntegration),
+      careerCoachingActivity,
+      opportunityStatus,
+      conversationReferences: promptArgs.runtimeInstruction ?? "",
+      locale: responseLocale,
+      timeZone: args.timeZone ?? "Asia/Seoul",
+      requestTime: new Date(),
+      version: readCareerConversationVersion(latestUserMessage?.payload),
+      allowedToolNames: args.allowedToolNames,
+    })),
+    admin, userId, conversationId,
+  }) : undefined;
+  const capabilityStep = harperInput ? undefined : isCareerCapabilityTurn({ channel: "chat", isOnboardingDone: Boolean(talentSetting?.is_onboarding_done), allowedToolNames: args.allowedToolNames })
     ? new CareerCapabilityRuntime({
         mode: getCareerCapabilityMode(), eligibleTools: toolSelection.tools, promptArgs: () => promptArgs,
         remembered: await readCareerCapabilityLeases({ admin, userId, conversationId, currentCreatedAt: new Date().toISOString() }),
       }).resolveStep(false)
     : undefined;
-  const promptBlocks = capabilityStep?.systemBlocks ?? buildCareerConversationPromptPlan(promptArgs).promptBlocks;
+  const promptBlocks = harperInput?.blocks ?? capabilityStep?.systemBlocks ?? buildCareerConversationPromptPlan(promptArgs).promptBlocks;
 
   const messages = recentMessages
     .filter(
@@ -397,7 +430,7 @@ export async function buildCareerTextChatDebugPrompt(args: {
       }),
     }))
     .filter((item) => item.content.trim().length > 0);
-  const tools = capabilityStep?.tools ?? toolSelection.tools as TalentChatTool[];
+  const tools = harperInput?.tools ?? capabilityStep?.tools ?? toolSelection.tools as TalentChatTool[];
   const renderedPrompt = renderTextDebugPrompt({
     messages,
     promptBlocks,

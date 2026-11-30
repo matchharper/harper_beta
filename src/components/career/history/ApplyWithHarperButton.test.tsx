@@ -143,7 +143,6 @@ test("role CTA sends the selected role immediately, opens chat during streaming 
       { profilePending: true },
       { isOnboardingDone: false },
       { stage: "profile" as const },
-      { opportunityFeedbackFollowUpPending: true },
       { user: null },
       { messages: [], conversationId: null },
     ]) {

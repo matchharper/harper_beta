@@ -24,12 +24,21 @@ before(async () => {
         lastTurn = args;
         assert.equal(args.userId, "talent");
         assert.equal(args.assistantMessageType, "mail");
-        const blocks = args.adapter.adaptPromptBlocks([]);
-        const text = blocks.map((b: any) => b.text).join("\n");
-        assert.match(text, /communicating through Email/);
-        assert.match(text, /Subject: 지원 문의/);
-        assert.match(text, /Ops email test/);
-        assert.doesNotMatch(text, /\{"subject"/);
+        if (args.harper) {
+          // Harper runtime: the email is an event of facts; the email channel rules come with the Harper input.
+          assert.equal(args.harper.emailMode, "reply");
+          const facts = [args.harper.event.summary, ...args.harper.event.facts].join("\n");
+          assert.match(facts, /Subject: 지원 문의/);
+          assert.match(facts, /internal email test/);
+          assert.doesNotMatch(facts, /\{"subject"/);
+        } else {
+          const blocks = args.adapter.adaptPromptBlocks([]);
+          const text = blocks.map((b: any) => b.text).join("\n");
+          assert.match(text, /communicating through Email/);
+          assert.match(text, /Subject: 지원 문의/);
+          assert.match(text, /Ops email test/);
+          assert.doesNotMatch(text, /\{"subject"/);
+        }
         const { resolveCareerChatTools } = await import("@/lib/career/llmTools");
         const selection = args.adapter.adaptTools(resolveCareerChatTools({ channel: "chat", isOnboardingDone: true, allowedToolNames: args.allowedToolNames }));
         assert.ok(selection.toolNames.includes("use_browser"));
@@ -84,6 +93,10 @@ function fixture() {
       const q: any = {
         select: () => q, contains: () => q, order: () => q, limit: () => q,
         eq: (key: string, value: unknown) => { filters.push(row => String(row[key]) === String(value)); return q; },
+        not: (key: string, _op: string, value: string) => {
+          const excluded = value.replace(/^\(|\)$/g, "").split(",");
+          filters.push(row => !excluded.includes(String(row[key]))); return q;
+        },
         update: (value: any) => { patch = value; return q; },
         maybeSingle: async () => { const result = run(); return { ...result, data: result.data[0] ?? null }; },
         then: (resolve: any, reject: any) => Promise.resolve(run()).then(resolve, reject),
@@ -124,8 +137,10 @@ test("Ops uses the email adapter, persists both sides, renders links and never c
     assert.match(f.job.metadata.delivery.html, /href="https:\/\/example.com\/resume"/);
     assert.equal(turns, 1);
     assert.equal(lastTurn.assistantModel, EMAIL_ASSISTANT_MODEL);
-    assert.equal(lastTurn.assistantModel, "gpt-6.1-terra");
-    assert.equal(lastTurn.assistantOpenAIResponsesReasoningEffort, "medium");
+    // Email replies run on Haiku 5.5 at effort high (2026-11-27).
+    assert.equal(lastTurn.assistantModel, "claude-haiku-5-5");
+    assert.equal(lastTurn.assistantAnthropicEffort, "high");
+    assert.equal(lastTurn.assistantOpenAIResponsesReasoningEffort, undefined);
     Object.assign(f.job, { status: "processing", locked_by: "owner" });
     await processEmailReply(f.admin, f.job, "owner");
     assert.equal(turns, 1);

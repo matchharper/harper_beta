@@ -24,6 +24,8 @@ const inputSchema = z.object({
   refs: z.array(z.string()).optional(),
   before: z.string().uuid().optional(),
   include_closed: z.boolean().optional(),
+  /** Set by Harper's delegate (quick): the run uses the cheaper model and only reads. */
+  pace: z.enum(["quick"]).optional(),
 });
 
 /**

@@ -1,6 +1,5 @@
-import { readCompanyFacts, formatCompanyFacts, embedHint, directionHint } from "@/lib/career/companies/discovery";
-import { formatCompanyPersonalContext, readCompanyPersonalContext, type CompanyPersonalContext } from "@/lib/career/companies/personalContext";
-import { formatCompanySignals, readCompanySignals, type CompanySignals } from "@/lib/career/companies/signals";
+import { directionHint } from "@/lib/career/companies/discovery";
+import { companyKey, describeForEvaluation, loadEvaluationMaterial } from "./evaluationInput";
 import {
   chooseCompaniesToFill,
   needsInformation,
@@ -18,31 +17,24 @@ import {
   getTalentSupabaseAdmin,
   type TalentAdminClient,
 } from "@/lib/talentOnboarding/admin";
-import {
-  roleCard,
-  attachCompanyContextToCards,
-  sqlLiteral,
-} from "@/lib/talentOnboarding/jobPostingRecommendations";
+import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import {
   loadExternalContext,
   loadExternalSearchAccess,
 } from "@/lib/externalRecommendationsV2/context";
 import { readProfileSnapshot } from "@/lib/career/profiles/store";
-import {
-  buildScoringInput,
-  buildScoringInputParts,
-  v2PromptCandidate,
-} from "@/lib/externalRecommendationsV2/scoringInput";
+import { buildScoringInputParts } from "@/lib/externalRecommendationsV2/scoringInput";
 import { callDecisions } from "@/lib/externalRecommendationsV2/decisions";
 import { fillExternalRoleSalaries } from "@/lib/externalRecommendationsV2/salaryEstimation.server";
 import {
   cachedFitEligible,
   chunks,
   evaluatorKey,
+  careerFitProvider,
   fitProvider,
-  fingerprint,
+  assessmentRank,
+  levelRank,
   mapConcurrent,
-  rankScore,
 } from "@/lib/externalRecommendationsV2/contract";
 import {
   retrieveRoles,
@@ -55,44 +47,10 @@ import type { V2SearchPlan } from "@/lib/externalRecommendationsV2/countries";
 import { ownSubmittedRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
 import { companyWorkspaceFilterSql, companyWorkspaceIdsSchema } from "@/lib/externalRecommendationsV2/indexedTitleSearch";
 import { matchingTable, readExternalEvaluation } from "./store";
+import { mergeRunMetrics } from "./runMetrics";
 import { EXTERNAL_EVALUATION_PAGE_SIZE, readExternalEvaluationResults } from "./externalEvaluationResults";
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
-import { formatCompanyOverview, readCompanyProjections, readRoleCompanyList } from "../resources/companyData";
-import { throwIfToolControlError } from "@/lib/llm/toolError";
-import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
-
-type CompanyOpportunityRow = Record<string, any> & {
-  company_workspace_id: string;
-  open_role_count: number;
-  open_role_titles: string[] | null;
-};
-/** Company opportunities use the same company columns as Role cards. Only public
- * external Roles describe current openings; anonymous internal Roles stay private. */
-async function readCompanyOpportunityRows(admin: TalentAdminClient, userId: string, ids: string[]) {
-  const valid = [...new Set(companyWorkspaceIdsSchema.parse(ids))];
-  const open = `r.company_workspace_id=cw.company_workspace_id AND r.source_type='external'
-    AND NOT ${expiredExternalRoleSql("r")} AND lower(coalesce(r.information->>'testOnly','false'))<>'true'`;
-  return executeSql<CompanyOpportunityRow>(admin, `
-    SELECT cw.company_workspace_id::text, cw.company_name, cw.company_description, cw.test_score AS company_test_score,
-      cd.name AS company_db_name, cd.description AS company_db_description, cd.short_description AS company_db_short_description,
-      cd.location AS company_db_location, cd.founded_year AS company_db_founded_year, cd.employee_count_range AS company_db_employee_count_range,
-      (SELECT count(*) FROM public.company_roles r WHERE ${open})::int AS open_role_count,
-      (SELECT array_agg(name) FROM (SELECT r.name FROM public.company_roles r WHERE ${open}
-        ORDER BY r.posted_at DESC NULLS LAST, r.role_id LIMIT 20) recent) AS open_role_titles
-    FROM public.company_workspace cw LEFT JOIN public.company_db cd ON cd.id=cw.company_db_id
-    WHERE cw.company_workspace_id = ANY(ARRAY[${valid.map(id => `${sqlLiteral(id)}::uuid`).join(",")}])
-      AND NOT COALESCE(cw.is_internal, false)
-      AND NOT public.career_company_blocked_v1(${sqlLiteral(userId)}::uuid, cw.company_workspace_id)
-    ORDER BY array_position(ARRAY[${valid.map(id => `${sqlLiteral(id)}::uuid`).join(",")}], cw.company_workspace_id)`, valid.length);
-}
-async function readCompanyWorkspaceList(context: { admin: TalentAdminClient; userId: string }, ids: string[]) {
-  try {
-    return { projections: await readCompanyProjections(context, ids.map(id => ({ kind: "company_workspace", id })), { mode: "list" }), unavailable: false };
-  } catch (error) {
-    throwIfToolControlError(error);
-    return { projections: new Map(), unavailable: true };
-  }
-}
+import { runDetached } from "@/lib/server/runDetached";
 
 type EvaluationKey = { role_id?: string | null; company_workspace_id?: string | null; input_fingerprint: string };
 type EvaluationRef = EvaluationKey & { id: string };
@@ -111,7 +69,7 @@ async function readEvaluationScores(admin: TalentAdminClient, userId: string, id
     if (error) throw new Error(error.message);
     for (const row of (data ?? []) as { id: string; assessment?: { fit?: unknown } }[]) {
       try {
-        const score = rankScore((row.assessment?.fit ?? row.assessment) as Parameters<typeof rankScore>[0]);
+        const score = assessmentRank(row.assessment);
         if (Number.isFinite(score)) scores.set(optionOfId.get(row.id)!, score);
       } catch { /* An evaluation without a score has no rank. */ }
     }
@@ -122,8 +80,6 @@ async function readEvaluationScores(admin: TalentAdminClient, userId: string, id
 export const opportunityKinds = ["postings", "hiring_posts", "companies"] as const;
 export type OpportunityKind = (typeof opportunityKinds)[number];
 const DEFAULT_KINDS: OpportunityKind[] = ["postings", "hiring_posts"];
-const COMPANY_KEY_PREFIX = "company:";
-const companyKey = (workspaceId: string) => COMPANY_KEY_PREFIX + workspaceId;
 
 async function readCachedEvaluations(
   admin: TalentAdminClient,
@@ -232,8 +188,9 @@ export async function requestExternalMatchingSearch(
   if (!args.roleIds?.length && !args.plan && !exactCompanies)
     throw new Error("Provide a retrieval plan, exact role IDs, or companies to evaluate.");
   const plan = args.plan === undefined ? undefined : parseExternalSearchPlan(args.plan);
+  // Harper's evaluator judges each option with a reasoning model, so a posting search reads its 300 closest.
   const limit = args.evaluationLimit ?? (args.roleIds?.length || (!plan && exactCompanies
-    ? (companyCandidateIds ?? companyWorkspaceIds!).length : 600));
+    ? (companyCandidateIds ?? companyWorkspaceIds!).length : 300));
   // One retrieval returns at most 1200 rows.
   if (
     !Number.isInteger(limit) ||
@@ -303,7 +260,7 @@ export async function requestExternalMatchingSearch(
       operation_id: args.operationId,
       conversation_id: args.conversationId ?? null,
       locale: args.locale ?? "ko",
-      provider: fitProvider(),
+      provider: careerFitProvider(),
       request,
       input_snapshot: input,
     })
@@ -502,7 +459,12 @@ async function executeCareerMatchingSearch(
     errors: [],
     reused: 0,
     retryable: false,
+    // Milliseconds from the executor's start to the end of each phase; the batches carry their own times.
+    phaseMs: {},
   };
+  const mark = (phase: string) => { metrics.phaseMs[phase] = Date.now() - start; };
+  let endSearch!: () => void;
+  const searchEnded = new Promise<void>((resolve) => { endSearch = resolve; });
   const ids = new Set<string>(run.evaluation_ids ?? []);
   const update = async (patch: Record<string, unknown>) => {
     const r = await db
@@ -621,6 +583,7 @@ async function executeCareerMatchingSearch(
           signal,
         })
       ).rows;
+    mark("retrieved");
     const kinds = new Set<OpportunityKind>(request.kinds?.length ? request.kinds : DEFAULT_KINDS);
     // Exact roleIds are explicit choices; kinds select among retrieved roles.
     const selectedRows = (requested?.length ? rows : rows.filter((row: any) =>
@@ -631,86 +594,42 @@ async function executeCareerMatchingSearch(
       ? [...new Set<string>(request.companyWorkspaceIds?.length ? request.companyWorkspaceIds
         : rows.map((row: any) => String(row.company_workspace_id)))].slice(0, request.evaluationLimit)
       : [];
-    const companyRows = companyIds.length ? await readCompanyOpportunityRows(admin, run.talent_id, companyIds) : [];
     // Team, leader, hiring and access facts are part of judging a company itself. Its open roles closest
     // to the searched titles are named; without a title, the ones closest to what this person wants.
     const titleHint = [request.plan?.roleTitles].flat().filter(Boolean).join("; ") || directionHint(context) || request.titleHint;
-    const titleVector = companyRows.length ? await embedHint(titleHint ? String(titleHint) : undefined, signal) : undefined;
-    const companyFacts = companyRows.length
-      ? await readCompanyFacts(admin, companyRows.map(row => row.company_workspace_id), { userId: run.talent_id, titleVector, signal })
-      : new Map();
-    const [cards, companyResearch, companyCards, companyOverviews] = await Promise.all([
-      attachCompanyContextToCards({ admin, cards: selectedRows.map(roleCard) }),
-      readRoleCompanyList({ admin, userId: run.talent_id }, selectedRows.flatMap(row => row.role_id ? [row.role_id] : [])),
-      attachCompanyContextToCards({ admin, cards: companyRows.map(row => roleCard({ ...row, role_id: companyKey(row.company_workspace_id) })) }),
-      readCompanyWorkspaceList({ admin, userId: run.talent_id }, companyRows.map(row => row.company_workspace_id)),
-      (async () => {
-        const began = Date.now();
-        // Persist for subsequent retrievals. Fit evaluation and public cards
-        // continue to receive published compensation only.
-        metrics.salaryFill = await fillExternalRoleSalaries(
-          admin,
-          selectedRows.filter((row) => !row.salary_is_predicted &&
-            row.salary_min == null && row.salary_max == null &&
-            !String(row.salary_range ?? "").trim()).flatMap((row) =>
-              row.role_id ? [row.role_id] : []),
-          signal
-        );
-        metrics.salaryFillMs = Date.now() - began;
-      })(),
-    ]);
+    // Salary estimates are stored for later retrievals; this search never reads them
+    // (fit evaluation and public cards keep published compensation), so it does not wait.
+    const unpaidRoleIds: string[] = selectedRows.filter((row) => !row.salary_is_predicted &&
+      row.salary_min == null && row.salary_max == null &&
+      !String(row.salary_range ?? "").trim()).flatMap((row) => row.role_id ? [row.role_id] : []);
+    runDetached("external salary fill", async () => {
+      const began = Date.now();
+      metrics.salaryFill = await fillExternalRoleSalaries(admin, unpaidRoleIds);
+      metrics.salaryFillMs = Date.now() - began;
+      // The search has saved its metrics by then, and its result may have added to them: add only the
+      // receipt, while this execution still owns the run (a later execution holds another token).
+      await searchEnded;
+      await mergeRunMetrics(admin, runId, { salaryFill: metrics.salaryFill, salaryFillMs: metrics.salaryFillMs }, { leaseToken: token });
+    });
+    const material = await loadEvaluationMaterial({ admin, userId: run.talent_id, context, roleRows: selectedRows, companyIds,
+      titleHint: titleHint ? String(titleHint) : undefined, signal });
+    const { companyRows, cards, companyCards, companyOverviews, companyFacts } = material;
     signal?.throwIfAborted();
+    mark("cardsReady");
     await update({ candidate_role_ids: cards.map((c) => c.roleId),
       ...(companyRows.length ? { candidate_company_workspace_ids: companyRows.map(row => row.company_workspace_id) } : {}) });
-    if (companyResearch.unavailable || companyOverviews.unavailable) metrics.companyResearchUnavailable = true;
+    if (material.unavailable) metrics.companyResearchUnavailable = true;
     const scoringContext = { ...context };
     delete scoringContext.behavior_source_watermark; // Stored provenance is not scoring evidence.
-    const openRoles = new Map(companyRows.map(row => [companyKey(row.company_workspace_id),
-      { total: Number(row.open_role_count ?? 0), titles: row.open_role_titles ?? [] }]));
-    // What this person said about a company and how they reacted to it judges every option there;
-    // a change to it changes the input fingerprint, so the option is evaluated again.
-    const employerOf = new Map<string, string>(selectedRows.flatMap((row: any) =>
-      row.role_id && row.company_workspace_id ? [[String(row.role_id), String(row.company_workspace_id)] as [string, string]] : []));
-    const [personal, employerSignals] = await Promise.all([
-      readCompanyPersonalContext(admin, run.talent_id,
-        [...companyRows.map(row => String(row.company_workspace_id)), ...employerOf.values()])
-        .catch(() => new Map<string, CompanyPersonalContext>()),
-      // A posting is judged with its employer's dated hiring signals; a company's own are among its facts.
-      readCompanySignals(admin, [...new Set(employerOf.values())], undefined, signal)
-        .catch(() => new Map<string, CompanySignals>()),
-    ]);
     const describe = (card: (typeof cards)[number]) => {
       signal?.throwIfAborted();
-      const companyId = card.roleId.startsWith(COMPANY_KEY_PREFIX) ? card.roleId.slice(COMPANY_KEY_PREFIX.length) : null;
-      const employerId = companyId ?? employerOf.get(card.roleId) ?? "";
-      const company = companyId
-        ? companyOverviews.projections.get("company_workspace:" + companyId)
-        : companyResearch.projections.get("role:" + card.roleId);
-      const overview = [company ? formatCompanyOverview(company) : "",
-        companyId ? formatCompanyFacts(companyFacts.get(companyId)) : formatCompanySignals(employerSignals.get(employerId)),
-        formatCompanyPersonalContext(personal.get(employerId), "evaluator")].filter(Boolean).join("\n");
-      const rendered = v2PromptCandidate(
-        card,
-        run.locale === "en" ? "en" : "ko",
-        overview || undefined
-      );
-      const candidate = companyId
-        ? { ...rendered, opportunityKind: "company" as const, openRoles: openRoles.get(card.roleId) }
-        : rendered;
-      const key = fingerprint({
-        evaluator: evaluatorKey(provider),
+      return describeForEvaluation(material, card, {
+        locale: run.locale === "en" ? "en" : "ko",
+        provider,
+        scoringContext,
         profileId: request.profileId,
         profileRevision: request.profileRevision,
-        input: buildScoringInput(scoringContext, [candidate]),
       });
-      return {
-        card,
-        candidate,
-        key,
-        role_id: companyId ? null : card.roleId,
-        company_workspace_id: companyId,
-        input_fingerprint: key,
-      };
     };
     const candidates = [...cards, ...companyCards].map(describe);
     // This execution's evaluation of each option. Judging a company again after its information was
@@ -741,18 +660,18 @@ async function executeCareerMatchingSearch(
           metrics.reused++;
         } else pending.push(candidate);
       }
-      await mapConcurrent(chunks(pending, 10), 4, async (batch) => {
-        if (!(await alive())) return;
+      type Batch = typeof pending;
+      const failBatch = (batch: Batch, error: unknown) => {
+        metrics.retryable = true;
+        metrics.errors.push(
+          ...batch.map((b) => ({
+            roleId: b.card.roleId,
+            error: error instanceof Error ? error.message : String(error),
+          }))
+        );
+      };
+      const save = async (batch: Batch, result: Awaited<ReturnType<typeof callDecisions>>, batchStarted: number) => {
         try {
-          const result = await callDecisions(
-            provider,
-            buildScoringInputParts(
-              scoringContext,
-              batch.map((b) => b.candidate)
-            ),
-            batch.map((b) => b.card.roleId),
-            signal
-          );
           // Successful evaluation receipts survive partial failures and cancellation.
           const evaluations = result.evaluations.map((evaluation) => {
             const b = batch.find((b) => b.card.roleId === evaluation.roleId)!;
@@ -762,13 +681,13 @@ async function executeCareerMatchingSearch(
               ...(b.company_workspace_id ? { company_workspace_id: b.company_workspace_id } : {}),
               run_id: runId,
               input_fingerprint: b.key,
-              assessment: { fit: evaluation.fit, raw: evaluation.raw },
+              assessment: { fit: evaluation.fit, raw: evaluation.raw, rank: levelRank(evaluation.fit) },
               input_snapshot: {
                 context,
                 candidate: b.candidate,
                 profileId: request.profileId,
                 profileRevision: request.profileRevision,
-                evaluator: evaluatorKey(provider),
+                evaluator: evaluatorKey(provider, { level: true }),
               },
             };
           });
@@ -817,24 +736,60 @@ async function executeCareerMatchingSearch(
             usage: result.usage,
             attempts: result.attempts,
             elapsedMs: result.elapsedMs,
+            // With the lease check and saving the evaluations; the model call alone is elapsedMs.
+            totalMs: Date.now() - batchStarted,
             unknownCostAttempts: result.unknownCostAttempts,
           });
           metrics.errors.push(
             ...result.invalid.map((v) => ({ roleId: v.roleId, error: v.error }))
           );
         } catch (error) {
-          metrics.retryable = true;
-          metrics.errors.push(
-            ...batch.map((b) => ({
-              roleId: b.card.roleId,
-              error: error instanceof Error ? error.message : String(error),
-            }))
-          );
+          failBatch(batch, error);
         }
         await update({ evaluation_ids: [...ids], metrics });
-      });
+      };
+      // A batch's results are saved while the next batch is already being scored. At most as many
+      // saves as scoring calls are in flight, so a slow database holds scoring back instead of piling up.
+      const saving = new Set<Promise<void>>();
+      const saveErrors: unknown[] = [];
+      try {
+        // Up to eight batches of ten are scored at once. On 2026-11-27 up to eleven concurrent calls
+        // to the Decisions model answered as fast as one to four.
+        await mapConcurrent(chunks(pending, 10), 8, async (batch) => {
+          const batchStarted = Date.now();
+          if (!(await alive())) return;
+          let result: Awaited<ReturnType<typeof callDecisions>>;
+          try {
+            result = await callDecisions(
+              provider,
+              buildScoringInputParts(
+                scoringContext,
+                batch.map((b) => b.candidate)
+              ),
+              batch.map((b) => b.card.roleId),
+              signal,
+              { level: true }
+            );
+          } catch (error) {
+            failBatch(batch, error);
+            await update({ evaluation_ids: [...ids], metrics });
+            return;
+          }
+          while (saving.size >= 8) await Promise.race(saving);
+          const saved: Promise<void> = save(batch, result, batchStarted)
+            .catch((error: unknown) => { saveErrors.push(error); })
+            .finally(() => saving.delete(saved));
+          saving.add(saved);
+        });
+      } finally {
+        // Nothing scored is abandoned, whatever else failed.
+        await Promise.all(saving);
+      }
+      if (saveErrors.length) throw new AggregateError(saveErrors, `${saveErrors.length} batch(es) could not be recorded`);
     };
+    mark("contextReady");
     await evaluate(candidates);
+    mark("evaluated");
     // Companies are judged first with what Harper has. Those that could reach the top while their
     // overview or hiring signals are missing or stale get them now, within a budget, and are judged
     // again; what is not ready in time finishes in the background for the next search
@@ -860,12 +815,7 @@ async function executeCareerMatchingSearch(
           metrics.companyFill = { ready: prepared.ready, pending: prepared.pending, failed: prepared.failed,
             deferred: prepared.deferred, judgedAgain: 0 };
           if (prepared.ready.length && (await alive())) {
-            const [overviews, facts] = await Promise.all([
-              readCompanyWorkspaceList({ admin, userId: run.talent_id }, prepared.ready),
-              readCompanyFacts(admin, prepared.ready, { userId: run.talent_id, titleVector, signal }),
-            ]);
-            for (const [key, value] of overviews.projections) companyOverviews.projections.set(key, value);
-            for (const [key, value] of facts) companyFacts.set(key, value);
+            await material.refresh(prepared.ready);
             const ready = new Set(prepared.ready);
             const again = candidates.flatMap(candidate => {
               if (!candidate.company_workspace_id || !ready.has(candidate.company_workspace_id)) return [];
@@ -881,12 +831,14 @@ async function executeCareerMatchingSearch(
         metrics.companyFill = { ...metrics.companyFill, error: error instanceof Error ? error.message : String(error) };
       }
     }
+    mark("companiesFilled");
     const stopped = !(await alive());
     const timedOut = deadlineSignal?.aborted && !options.signal?.aborted;
     const cancelled = stopped && !timedOut;
     await update({
       evaluation_ids: [...ids],
-      metrics: { ...metrics, elapsedMs: Date.now() - start },
+      // Kept on the same object so a late salary receipt does not drop it.
+      metrics: Object.assign(metrics, { elapsedMs: Date.now() - start }),
       status: cancelled
         ? "cancelled"
         : timedOut || metrics.errors.length
@@ -921,6 +873,8 @@ async function executeCareerMatchingSearch(
       finished_at: new Date().toISOString(),
       lease_expires_at: null,
     });
+  } finally {
+    endSearch();
   }
   const finished = await db.select("*").eq("id", runId).single();
   if (finished.error) throw new Error(finished.error.message);

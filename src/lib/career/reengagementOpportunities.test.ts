@@ -15,7 +15,8 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text);
       CREATE TABLE company_roles(role_id uuid,name text,company_workspace_id uuid,source_type text DEFAULT 'external',source_provider text,
         is_expired boolean DEFAULT false,expires_at timestamptz,status text DEFAULT 'active',information jsonb DEFAULT '{}',summary jsonb,
-        location_text text,work_mode text,salary_range jsonb,external_jd_url text);
+        location_text text,work_mode text,salary_range text,external_jd_url text,
+        salary_min numeric,salary_max numeric,salary_currency text,salary_period text,salary_is_predicted boolean DEFAULT false);
       CREATE TABLE talent_matchings(id uuid,talent_id uuid,title text,criteria jsonb,revision int,archived_at timestamptz);
       CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}');
       CREATE TABLE talent_external_evaluations(id uuid,talent_id uuid,role_id uuid,assessment jsonb,evaluated_at timestamptz,input_fingerprint text,input_snapshot jsonb,company_workspace_id uuid);
@@ -33,6 +34,8 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
         SELECT md5(i::text)::uuid,'Role '||i,'${id(50)}','{"ko":"Backend ownership"}','Seoul' FROM generate_series(1,18) g(i);
       INSERT INTO talent_external_evaluations
         SELECT md5(('eval'||i)::text)::uuid,'${id(1)}',md5(i::text)::uuid,jsonb_build_object('fit',jsonb_build_object('mutualFit',100-i,'candidateInterest',100-i,'companyInterest',100-i)),'2026-10-30',i::text,'{}' FROM generate_series(1,18) g(i);
+      UPDATE company_roles SET salary_min=80000000,salary_max=110000000,salary_currency='KRW',salary_period='year' WHERE name IN ('Role 6','Role 7');
+      UPDATE company_roles SET salary_is_predicted=true WHERE name='Role 7';
       UPDATE company_roles SET is_expired=true WHERE name='Role 1';
       INSERT INTO talent_opportunity_recommendation VALUES('${id(1)}',md5('2')::uuid,'external_jd');
       UPDATE company_roles SET information='{"testOnly":true}' WHERE name='Role 3';
@@ -45,12 +48,14 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
         name === "career_opportunity_list_revision"
           ? { data: "revision-1", error: null }
           : { data: (await db.query(args.sql_query)).rows, error: null },
-      from: (table: string) => ({
-        select: () => ({
+      // Employer cards are tested below; this fixture holds no card tables, so those reads come back empty.
+      from: (table: string) => table !== "company_roles" ? (() => { const q: any = { then: (done: any) => Promise.resolve({ data: [], error: null }).then(done) };
+        for (const step of ["select", "in", "eq", "gte", "order", "limit"]) q[step] = () => q; return q; })() : ({
+        select: (columns: string) => ({
           in: async (_key: string, ids: string[]) => ({
             data: (
               await db.query(
-                `SELECT * FROM ${table} WHERE role_id=ANY($1::uuid[])`,
+                `SELECT ${columns} FROM ${table} WHERE role_id=ANY($1::uuid[])`,
                 [ids]
               )
             ).rows,
@@ -80,6 +85,10 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
     assert.match(context, /Opportunity list \(matchingId: [^)]+\): expectedRevision: revision-1/);
     assert.match(context, /Backend ownership/);
     assert.doesNotMatch(context, /T\d\d:\d\d:\d\d/);
+    // Pay stored only as amounts is the employer's; an estimate (Role 7) is never read as posted.
+    assert.equal(context.match(/^  Compensation: year 80000000-110000000 KRW$/gm)?.length, 1);
+    const page = await readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true });
+    assert.equal(page.match(/^  Posted pay: year 80000000-110000000 KRW$/gm)?.length, 1);
     // A scheduled run reads the matching it continues; one without saved runs shows none,
     // not unrelated historical candidates.
     const scheduled = await readCareerReengagementOpportunities({
@@ -108,11 +117,136 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
     assert.match(historical, /Allowed \/ Role 6/);
     assert.match(historical, /Allowed \/ Role 7/);
     assert.match(historical, /mutualFit: 81/);
+    assert.equal(historical.match(/^  Compensation: year 80000000-110000000 KRW$/gm)?.length, 1);
     assert.match(historical, /Backend ownership/);
     assert.match(
       historical,
       /not a new search or a current evaluation reference/
     );
+  } finally {
+    await db.close();
+  }
+});
+
+test("each candidate's employer card sits under its first candidate, with one hiring word for the list", async () => {
+  const { formatCareerReengagementOpportunities } = await import("./reengagementOpportunities");
+  const { COMPANY_CARD_NOTE } = await import("./companies/card");
+  const evaluation = (n: number, extra: Record<string, unknown>) => ({ id: id(900 + n), is_recommended: false, evaluated_at: "2026-11-20T01:00:00Z",
+    input_fingerprint: String(n), assessment: { fit: { mutualFit: 80 - n, candidateInterest: 70, companyInterest: 60 } }, ...extra });
+  const text = formatCareerReengagementOpportunities({
+    matching: { id: id(7), title: "Backend roles", criteria: {}, revision: 1 },
+    latestRun: null, lastCompletedRun: null, activeRuns: [], listRevision: "revision-1",
+    results: {
+      evaluations: [
+        evaluation(1, { role_id: id(11), company_workspace_id: null, company: null,
+          role: { name: "Backend Engineer", summary: { en: { content: "Owns payments APIs" } }, company_workspace_id: id(50), company_workspace: { company_name: "Acme" } } }),
+        evaluation(2, { role_id: id(12), company_workspace_id: null, company: null,
+          role: { name: "Platform Engineer", summary: null, company_workspace_id: id(50), company_workspace: { company_name: "Acme" } } }),
+        evaluation(3, { role_id: null, company_workspace_id: id(51), role: null,
+          company: { company_workspace_id: id(51), company_name: "Robo", homepage_url: null, description: "Description the evaluation saw", open_role_count: 0 } }),
+      ] as any,
+      evaluationCount: 3, remainingEvaluationCount: 0, expiredRoleCount: 1, evaluationCursor: null,
+    },
+    companyCards: { [id(50)]: "Acme builds payment APIs.\nteam 120 (12 months +30/−10; as of 2026-11-01)", [id(51)]: "Warehouse robotics startup" },
+  }, { heading: "## Saved search for this run", requestedMatching: true });
+  assert.equal(text.split("Acme builds payment APIs.").length - 1, 1);
+  // The card follows the first Acme candidate, before the second one starts.
+  assert.ok(text.indexOf("Acme builds payment APIs.") > text.indexOf(`roleId: ${id(11)}`));
+  assert.ok(text.indexOf("Acme builds payment APIs.") < text.indexOf(`roleId: ${id(12)}`));
+  assert.match(text, /\n  team 120 \(12 months/);
+  // A company opportunity's card says what it does now, in place of what the evaluation saw.
+  assert.match(text, /\n  Warehouse robotics startup/);
+  assert.doesNotMatch(text, /Description the evaluation saw/);
+  assert.equal(text.match(/roles are hiring/g)?.length, 1);
+  assert.equal(text.split(COMPANY_CARD_NOTE).length - 1, 1);
+  assert.doesNotMatch(text, /read_recommended_opportunities|read_matching|read_companies/);
+});
+
+test("Harper's compact candidate page gives one weighted score, the caveats once and each role's public facts on its item", async () => {
+  const { formatCareerReengagementOpportunities } = await import("./reengagementOpportunities");
+  const estimate = (range: string) => `Model-estimated base salary: KRW ${range} per year; rough prediction; may be substantially inaccurate; not employer-disclosed; bonus and equity excluded.`;
+  const run = { id: id(101), status: "completed", created_at: "2026-11-20T01:00:00Z", finished_at: "2026-11-20T01:05:00Z" };
+  const snapshot = {
+    matching: { id: id(7), title: "Backend roles", criteria: { brief: [{ ref: "1", label: "Next role", content: "Owns a product area" }], scope: "Seoul backend roles" }, revision: 1 },
+    latestRun: run, lastCompletedRun: run, activeRuns: [], listRevision: "revision-1",
+    results: {
+      evaluations: [
+        { id: id(901), role_id: id(11), evaluated_at: "2026-11-20T01:00:00Z", estimated_base_salary: estimate("90,000,000–120,000,000"),
+          assessment: { fit: { mutualFit: 80, candidateInterest: 90, companyInterest: 70, constraintPass: 95 } },
+          role: { name: "Backend Engineer", summary: { en: { content: "Owns payments APIs" } }, company_workspace_id: id(50), company_workspace: { company_name: "Acme" } } },
+        { id: id(902), role_id: id(12), evaluated_at: "2026-11-20T01:00:00Z", estimated_base_salary: estimate("80,000,000–100,000,000"),
+          assessment: { fit: { mutualFit: 70, candidateInterest: 60 } },
+          role: { name: "Platform Engineer", summary: null, company_workspace_id: id(51), company_workspace: { company_name: "Robo" } } },
+      ] as any,
+      evaluationCount: 2, remainingEvaluationCount: 0, expiredRoleCount: 0, evaluationCursor: id(902),
+    },
+    roleFacts: [
+      { role_id: id(11), name: "Backend Engineer", summary: { en: { content: "Owns payments APIs" }, ko: { content: "결제 API" } }, location_text: "Seoul", work_mode: "hybrid", external_jd_url: "https://jobs.example.test/1" },
+      { role_id: id(12), name: "Platform Engineer", location_text: "Busan" },
+    ],
+  };
+  const text = formatCareerReengagementOpportunities(snapshot as any, { heading: "## Candidates", compact: true });
+  assert.match(text, /^Last search: completed, started 2026-11-20 10:00, finished 2026-11-20 10:05\.$/m);
+  assert.doesNotMatch(text, new RegExp(id(101)));
+  assert.match(text, /Search "Backend roles" \(matchingId [^)]+\): Seoul backend roles/);
+  assert.doesNotMatch(text, /Owns a product area|expectedRevision|evaluationCursor|Private assessment|Public role facts|Expired or closed/);
+  assert.match(text, /showing 2 of 2/);
+  // 0.55*80 + 0.35*90 + 0.1*70
+  assert.match(text, new RegExp(`- roleId ${id(11)}: Acme / Backend Engineer\n  fit 82\\.5 · evaluated 2026-11-20 · Seoul · hybrid · https://jobs\\.example\\.test/1\n  Owns payments APIs\n  Est\\. base KRW 90,000,000–120,000,000/year`));
+  assert.equal(text.split("Owns payments APIs").length - 1, 1);
+  assert.equal(text.match(/not employer-disclosed/g)?.length, 1);
+  // A fit missing some inputs of the weighted score shows what it has.
+  assert.match(text, /- roleId [^\n]+Robo \/ Platform Engineer\n  evaluated 2026-11-20 · Busan\n  Est\. base [^\n]+\n  assessment: mutualFit: 70; candidateInterest: 60/);
+});
+
+test("the return and periodic-run reader attaches each employer's card from saved rows", async () => {
+  process.env.OPENAI_API_KEY ??= "synthetic-no-network";
+  const { companyFixture, ids, memoryAdmin } = await import("./companies/card.testSupport");
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE TABLE company_db(id uuid,name text,website_url text);
+      CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text,is_internal boolean DEFAULT false);
+      CREATE TABLE company_roles(role_id uuid,name text,company_workspace_id uuid,source_type text DEFAULT 'external',source_provider text,
+        is_expired boolean DEFAULT false,expires_at timestamptz,status text DEFAULT 'active',information jsonb DEFAULT '{}',summary jsonb,
+        location_text text,work_mode text,salary_range jsonb,external_jd_url text);
+      CREATE TABLE talent_matchings(id uuid,talent_id uuid,title text,criteria jsonb,revision int,archived_at timestamptz);
+      CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}');
+      CREATE TABLE talent_external_evaluations(id uuid,talent_id uuid,role_id uuid,assessment jsonb,evaluated_at timestamptz,input_fingerprint text,input_snapshot jsonb,company_workspace_id uuid);
+      CREATE VIEW talent_external_evaluation_index AS SELECT e.*,(assessment#>>'{fit,mutualFit}')::float AS mutual_fit_score FROM talent_external_evaluations e;
+      CREATE TABLE talent_opportunity_recommendation(talent_id uuid,role_id uuid,opportunity_type text DEFAULT 'external_jd',company_workspace_id uuid);
+      CREATE TABLE talent_external_fit(talent_id uuid,role_id uuid,evaluations jsonb,meta jsonb,created_at timestamptz);
+      INSERT INTO company_workspace(company_workspace_id,company_name) VALUES('${ids.acme}','Acme');
+      INSERT INTO talent_matchings VALUES('${id(7)}','${ids.user}','Backend roles','{}',1,null);
+      INSERT INTO company_roles(role_id,name,company_workspace_id,summary) VALUES
+        ('${ids.backend}','Backend Engineer','${ids.acme}','{"en":{"content":"Owns payments APIs"}}'),
+        ('${ids.platform}','Platform Engineer','${ids.acme}','{"en":{"content":"Runs the platform"}}');
+      INSERT INTO talent_external_evaluations VALUES
+        ('${id(901)}','${ids.user}','${ids.backend}','{"fit":{"mutualFit":90,"candidateInterest":90,"companyInterest":90}}','2026-11-20','a','{}',null),
+        ('${id(902)}','${ids.user}','${ids.platform}','{"fit":{"mutualFit":80,"candidateInterest":80,"companyInterest":80}}','2026-11-20','b','{}',null);
+      INSERT INTO external_recommendation_runs(id,talent_id,matching_id,status,created_at,finished_at,evaluation_ids) VALUES
+        ('${id(101)}','${ids.user}','${id(7)}','completed','2026-11-20','2026-11-20 01:00Z',ARRAY['${id(901)}'::uuid,'${id(902)}'::uuid]);
+    `);
+    const { tables, rpcs } = companyFixture();
+    const memory = memoryAdmin(tables, rpcs);
+    const admin = {
+      rpc: async (name: string, args: any) => name === "set_timeout_and_execute_raw_sql"
+        ? { data: (await db.query(args.sql_query)).rows, error: null }
+        : name === "career_opportunity_list_revision" ? { data: "revision-1", error: null } : memory.admin.rpc(name, args),
+      from: (table: string) => table === "company_roles"
+        ? { select: () => ({ in: async (_key: string, roleIds: string[]) => ({
+            data: (await db.query("SELECT * FROM company_roles WHERE role_id=ANY($1::uuid[])", [roleIds])).rows, error: null }) }) }
+        : memory.admin.from(table),
+    } as any;
+    const text = await readCareerReengagementOpportunities({ admin, userId: ids.user, blockedCompanies: [], matchingId: id(7),
+      heading: "## Saved search for this run" });
+    assert.match(text, /Acme \/ Backend Engineer/);
+    assert.equal(text.split("Acme builds payment APIs").length - 1, 1);
+    assert.match(text, /National Pension \(Korea\): 132 enrolled employees/);
+    assert.match(text, /This person and the company: Memory \[4\]/);
+    assert.doesNotMatch(text, /USD 4M/);
+    assert.equal(text.match(/roles are hiring/g)?.length, 1);
+    assert.ok(!memory.calls.some(call => call.name === "company_data"));
   } finally {
     await db.close();
   }

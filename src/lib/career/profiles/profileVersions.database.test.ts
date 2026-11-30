@@ -855,3 +855,31 @@ test("profile revision reader returns its owned original form response without t
     assert.doesNotMatch(formatProfileToolResult("read_profile",isolated),/PRIVATE OTHER USER/);
   } finally { await db.close(); }
 });
+
+test("default introduction pinning shares only the primary; explicit selection and empty defaults remain supported", async () => {
+  const db = await database();
+  try {
+    await db.exec(await readFile("supabase/migrations/20261127022608_company_shared_resume_scope.sql", "utf8"));
+    const extra = "00000000-0000-4000-8000-000000000006";
+    await db.query(`insert into talent_documents(id,talent_id,file_name,kind,is_public,is_primary) values
+      ($1,$2,'Primary.pdf','resume',true,true),($3,$2,'Other.pdf','resume',true,false)`, [doc, owner, extra]);
+    const pin = async (sql: string, values: string[]) => {
+      const saved = await db.query<{id: string}>(sql, values);
+      return db.query<{documents: Array<{id: string}>}>("select documents from talent_role_materials where id=$1", [saved.rows[0].id]);
+    };
+    const pinned = await pin("select pin_agent_contact_material_v1($1,$2,'default-one',null,'{}') id", [owner, role]);
+    assert.deepEqual(pinned.rows[0].documents.map(d => d.id), [doc]);
+    const legacy = await pin("select pin_talent_role_material_v1($1,$2) id", [owner, rec]);
+    assert.deepEqual(legacy.rows[0].documents.map(d => d.id), [doc]);
+    await db.query("update talent_documents set is_deleted=true,is_primary=false where id=$1", [doc]);
+    await db.query("update talent_users set resume_storage_path='deleted-primary' where user_id=$1", [owner]);
+    const empty = await pin("select pin_agent_contact_material_v1($1,$2,'default-empty',null,'{}') id", [owner, role]);
+    assert.deepEqual(empty.rows[0].documents, [], "no mandatory-material guard or deleted legacy revival");
+    await db.query("update talent_documents set is_public=false where id=$1", [extra]);
+    const assigned = await db.query<{ result: { id: string } }>(
+      `select assign_talent_role_materials_v1($1,$2,'set',(select max(revision) from talent_role_materials where talent_id=$1 and role_id=$2),null,null,$3,'explicit','{}') result`,
+      [owner, role, JSON.stringify([{ documentId: extra, revision: 1 }])]);
+    const selected = await db.query<{ id: string }>("select pin_agent_contact_material_v1($1,$2,'selected',null,'{}') id", [owner, role]);
+    assert.equal(selected.rows[0].id, assigned.rows[0].result.id);
+  } finally { await db.close(); }
+});

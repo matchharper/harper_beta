@@ -1,6 +1,6 @@
 import Head from "next/head";
 import OpsShell from "@/components/ops/OpsShell";
-import OpsTalentMetricsWorkspace from "@/components/ops/metrics/OpsTalentMetricsWorkspace";
+import OpsTalentHealthWorkspace from "@/components/ops/metrics/health/OpsTalentHealthWorkspace";
 
 export default function OpsTalentMetricsPage() {
   return (
@@ -13,7 +13,7 @@ export default function OpsTalentMetricsPage() {
         />
       </Head>
       <OpsShell compactHeader title="Talent 지표">
-        <OpsTalentMetricsWorkspace />
+        <OpsTalentHealthWorkspace />
       </OpsShell>
     </>
   );

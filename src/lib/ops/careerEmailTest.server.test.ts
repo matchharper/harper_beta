@@ -101,6 +101,12 @@ function fixture() {
           filters.push((row) => values.includes(row[key]));
           return q;
         },
+        not: (key: string, op: string, value: string) => {
+          const excluded = op === "in" ? value.replace(/^\(|\)$/g, "").split(",") : [value];
+          filters.push((row) => !excluded.includes(String(row[key])));
+          return q;
+        },
+        limit: () => q,
         range: (from: number, to: number) => {
           start = from;
           end = to;
@@ -327,4 +333,16 @@ test("runner preserves continuation and capacity retries but surfaces execution 
       }),
     /Provider unavailable/
   );
+});
+
+test("a test's own conversation never becomes the one Career opens", async () => {
+  const { admin, tables } = fixture();
+  tables.talent_conversations[0].updated_at = "2026-11-26T06:29:00Z";
+  const { jobId } = await createOpsEmailTest(command, "operator", admin);
+  const job = tables.email_reply_jobs.find((row) => row.id === jobId)!;
+  assert.notEqual(job.conversation_id, "live-conversation");
+  // The person's own conversation was touched after the test conversation was made.
+  assert.notEqual(tables.talent_conversations[0].updated_at, "2026-11-26T06:29:00Z");
+  const test = tables.talent_conversations.find((row) => row.id === job.conversation_id)!;
+  assert.equal(test.updated_at, undefined);
 });

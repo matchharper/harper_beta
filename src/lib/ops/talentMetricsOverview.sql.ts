@@ -39,49 +39,107 @@ test_only_roles as materialized (
   where lower(coalesce(role.information ->> 'testOnly', 'false')) = 'true'
 )`;
 
-/**
- * 대신 지원: each application the talent confirmed for Harper to carry out (a work_effect), with the send or browser
- * run it was bound to. It is submitted when the Gmail send succeeded, or the browser run's report opens by
- * confirming the submission. Needs an `included_users` CTE before it. /ops/update-metrics reuses this so its daily
- * 대신 지원 counts stay the same as here; each caller passes where its SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE
- * parameters sit.
- */
+// 대신 지원: an application Harper carried out for the talent, the unit /ops/gtm-plays #1 counts (applyFunnel.server.ts).
+// - 회사 사이트로: one talent and one Role is one application. Its attempts are the browser runs Harper ran to submit
+//   for that Role: runs record their mode since 11/18, and earlier ones are the runs a work_effect points to. Since
+//   11/23 a run that stopped before submitting releases its work_effect and the retry takes it over, so counting
+//   work_effects would drop every attempt before the last. A run not for a Role (a page edit, an upload, a note) is
+//   not an application.
+// - 회사 메일로: a Gmail send the talent confirmed (a work_effect points to it) that carries a document or the
+//   candidate link: an application mail. Inquiries, outreach and test mails have neither.
+// A run submitted when its receipt (result.submitted) says yes; runs from before that field (11/19) state the outcome
+// in their report's first sentence. A mail submitted when Gmail accepted it.
+// An application is confirmed when its first attempt started, submitted when any attempt submitted (finished at the
+// first one that did), and in progress while its latest attempt has not ended.
+// Needs the included_users and test_only_roles CTEs before it. /ops/update-metrics reuses this so its daily 대신 지원
+// counts stay the same as here; each caller passes where its SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE parameters sit.
 export function confirmedApplicationCtes(sentence: { notSubmitted: string; submitted: string }) {
   return String.raw`
-confirmed_applications as materialized (
-  select
-    effect.id,
-    effect.user_id,
-    effect.created_at as confirmed_at,
-    effect.status as effect_status,
-    bound.kind as bound_kind,
-    bound.status as bound_status,
-    coalesce(bound.updated_at, bound.created_at, effect.created_at) as finished_at,
-    case
-      when bound.kind = 'browser_run' then lower(regexp_replace(regexp_replace(regexp_replace(
-        btrim(coalesce(bound.request ->> 'url', '')), '^[a-z][a-z0-9+.-]*://', '', 'i'), '^www\.', '', 'i'), '[/:?#].*$', ''))
-    end as host,
-    nullif(btrim(substring(coalesce(bound.result ->> 'summary', '') from '^[^.!?。]*[.!?。]?')), '') as sentence
+bound_operations as materialized (
+  select (effect.result ->> 'operation_id')::uuid as id
   from public.talent_external_operations effect
-  join included_users users on users.user_id = effect.user_id
-  -- Compare as uuid so the bound run is a primary-key lookup; the pattern is exactly what id::text prints.
-  left join public.talent_external_operations bound on bound.id = case
-    when effect.result ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      then (effect.result ->> 'operation_id')::uuid
-  end
   where effect.kind = 'work_effect'
+    and effect.result ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+),
+application_attempts as materialized (
+  select
+    run.user_id,
+    run.request -> 'role_refs' ->> 0 as application_key,
+    run.created_at as started_at,
+    coalesce(run.updated_at, run.created_at) as finished_at,
+    run.status,
+    -- A run that continues where the browser is has no starting URL; the page it ended on is the site. A closed
+    -- browser reopens on about:blank, which is no site.
+    (
+      select page.url
+      from (values (1, btrim(run.request ->> 'url')), (2, btrim(run.result ->> 'url'))) page(rank, url)
+      where page.url ~* '^https?://'
+      order by page.rank
+      limit 1
+    ) as url,
+    lead.sentence,
+    run.status = 'completed' and case
+      when lower(btrim(coalesce(run.result ->> 'submitted', ''))) in ('yes', 'no', 'unclear')
+        then lower(btrim(run.result ->> 'submitted')) = 'yes'
+      else coalesce(lead.sentence, '') ~* ${sentence.submitted} and coalesce(lead.sentence, '') !~* ${sentence.notSubmitted}
+    end as submitted
+  from public.talent_external_operations run
+  join included_users users on users.user_id = run.user_id
+  cross join lateral (
+    select nullif(btrim(substring(coalesce(run.result ->> 'summary', '') from '^[^.!?。]*[.!?。]?')), '') as sentence
+  ) lead
+  where run.kind = 'browser_run'
+    and jsonb_typeof(run.request -> 'role_refs') = 'array'
+    and jsonb_array_length(run.request -> 'role_refs') > 0
+    and (run.request ->> 'mode' = 'execute' or run.id in (select id from bound_operations))
+    and not exists (
+      select 1 from test_only_roles role where role.role_id::text = run.request -> 'role_refs' ->> 0
+    )
+
+  union all
+
+  select
+    mail.user_id,
+    'mail:' || mail.id::text,
+    mail.created_at,
+    coalesce(mail.updated_at, mail.created_at),
+    mail.status,
+    null,
+    null,
+    mail.status = 'succeeded'
+  from public.talent_external_operations mail
+  join included_users users on users.user_id = mail.user_id
+  where mail.kind = 'email_send'
+    and mail.id in (select id from bound_operations)
+    and (
+      (
+        jsonb_typeof(mail.request -> 'snapshot' -> 'documents') = 'array'
+        and jsonb_array_length(mail.request -> 'snapshot' -> 'documents') > 0
+      )
+      or exists (
+        select 1
+        from public.talent_share_links link
+        where link.talent_id = mail.user_id
+          and strpos(coalesce(mail.request -> 'snapshot' ->> 'body', ''), '/c/' || link.token) > 0
+      )
+    )
 ),
 applications as materialized (
   select
-    application.*,
-    (application.bound_kind = 'email_send' and application.bound_status = 'succeeded')
-      or (
-        application.bound_kind = 'browser_run'
-        and application.bound_status = 'completed'
-        and coalesce(application.sentence, '') ~* ${sentence.submitted}
-        and coalesce(application.sentence, '') !~* ${sentence.notSubmitted}
-      ) as submitted
-  from confirmed_applications application
+    attempt.user_id,
+    attempt.application_key,
+    min(attempt.started_at) as confirmed_at,
+    coalesce(
+      min(attempt.finished_at) filter (where attempt.submitted),
+      max(attempt.finished_at)
+    ) as finished_at,
+    bool_or(attempt.submitted) as submitted,
+    count(*)::int as attempts,
+    (array_agg(attempt.status order by attempt.started_at desc))[1] as latest_status,
+    (array_agg(attempt.sentence order by attempt.started_at desc))[1] as latest_sentence,
+    (array_agg(attempt.url order by attempt.started_at) filter (where attempt.url is not null))[1] as url
+  from application_attempts attempt
+  group by attempt.user_id, attempt.application_key
 )`;
 }
 
@@ -91,7 +149,7 @@ applications as materialized (
 export const applicationCtes = (params: { submitted: string; notSubmitted: string }) =>
   String.raw`${confirmedApplicationCtes(params)},
 external_connections as materialized (
-  select id, user_id, finished_at as connected_at
+  select user_id, finished_at as connected_at
   from applications
   where submitted
 ),
@@ -152,9 +210,10 @@ select
   least(steps.clicked_at, steps.confirmed_at, steps.introduced_at) as "delegatedAt",
   least(steps.submitted_at, steps.introduced_at) as "connectedAt",
   -- 지원하기 opens the apply modal; a 'Harper와 지원하기' click in that modal also means they opened it
-  -- (the chat card opens the same modal without logging 지원하기).
-  least(steps.apply_clicked_at, steps.modal_harper_at) as "applyClickedAt",
-  steps.modal_harper_at as "applyHarperClickedAt"
+  -- (the chat card opens the same modal without logging 지원하기). Harper와 지원하기 also counts an application
+  -- Harper started without that click, as when the talent asked in chat.
+  least(steps.apply_clicked_at, steps.modal_harper_at, steps.confirmed_at) as "applyClickedAt",
+  least(steps.modal_harper_at, steps.confirmed_at) as "applyHarperClickedAt"
 from signups
 cross join lateral (
   select
@@ -264,6 +323,8 @@ connections as (
 bucket_rows as (
   select
     bucket.bucket_start,
+    bucket.start_at,
+    bucket.end_at,
     (select count(*) from connections c where c.kind = 'external' and c.connected_at >= bucket.start_at and c.connected_at < bucket.end_at) as external_connections,
     (select count(*) from connections c where c.kind = 'internal' and c.connected_at >= bucket.start_at and c.connected_at < bucket.end_at) as internal_connections,
     (select count(*) from delegation_clicks click where click.kind = 'external' and click.created_at >= bucket.start_at and click.created_at < bucket.end_at) as apply_delegated,
@@ -278,6 +339,8 @@ bucket_rows as (
 periods as (
   select
     period.key,
+    period.start_at,
+    period.end_at,
     (select count(*) from connections c where c.kind = 'external' and c.connected_at >= period.start_at and c.connected_at < period.end_at) as external_connections,
     (select count(*) from connections c where c.kind = 'internal' and c.connected_at >= period.start_at and c.connected_at < period.end_at) as internal_connections,
     (select count(distinct c.user_id) from connections c where c.connected_at >= period.start_at and c.connected_at < period.end_at) as connected_talents,
@@ -292,6 +355,8 @@ periods as (
 select
   'bucket'::text as "rowType",
   bucket_start::text as "key",
+  start_at as "startAt",
+  end_at as "endAt",
   external_connections::int as "externalConnections",
   internal_connections::int as "internalConnections",
   null::int as "connectedTalents",
@@ -300,13 +365,15 @@ select
 from bucket_rows
 union all
 select
-  'period', key, external_connections::int, internal_connections::int, connected_talents::int, apply_delegated::int, active_talents::int
+  'period', key, start_at, end_at, external_connections::int, internal_connections::int, connected_talents::int,
+  apply_delegated::int, active_talents::int
 from periods
 `;
 
 /**
- * 대신 지원 confirmed in the period or the comparison period: one row per confirmation, placed at when it finished
- * (submitted or stopped), with the site of a browser run and the opening sentence of its report.
+ * 대신 지원 confirmed in the period or the comparison period: one row per application, placed at when it finished (its
+ * first submission, else its latest attempt), with its site and the opening sentence of its latest attempt's report.
+ * The site is where the first attempt opened, else the Role's posting.
  */
 export const OVERVIEW_APPLICATIONS_SQL = String.raw`
 with ${PERIOD_CTES},
@@ -315,14 +382,52 @@ select
   application.finished_at as "at",
   date_trunc((select unit from params), application.confirmed_at at time zone 'Asia/Seoul')::date::text as "bucketStart",
   application.confirmed_at >= (select start_at from params) as "isCurrent",
-  case when application.bound_kind = 'email_send' then 'Gmail 메일' else nullif(application.host, '') end as "host",
-  coalesce(application.bound_status, application.effect_status) as "status",
-  case when application.bound_kind = 'email_send' then null else application.sentence end as "sentence",
-  application.submitted as "submitted"
+  case
+    when application.application_key like 'mail:%' then 'Gmail 메일'
+    else nullif(lower(regexp_replace(regexp_replace(regexp_replace(
+      btrim(coalesce(application.url, role.external_jd_url, '')), '^[a-z][a-z0-9+.-]*://', '', 'i'),
+      '^www\.', '', 'i'), '[/:?#].*$', '')), '')
+  end as "host",
+  application.latest_status as "status",
+  case when application.application_key like 'mail:%' then null else application.latest_sentence end as "sentence",
+  application.submitted as "submitted",
+  application.attempts as "attempts",
+  not application.submitted
+    and application.latest_status not in ('completed', 'cancelled', 'failed', 'succeeded', 'uncertain')
+    as "inProgress"
 from applications application
+-- A mail's key is not a Role id; the case keeps the cast to the keys that are.
+left join public.company_roles role on role.role_id = case
+  when application.application_key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    then application.application_key::uuid
+end
 where application.confirmed_at >= (select comparison_start_at from params)
   and application.confirmed_at < (select end_at from params)
 order by application.confirmed_at
+`;
+
+/**
+ * When each source the overview counts recorded its first row. Before that a count is not zero but unmeasured:
+ * 대신 지원 and introductions began with the 11/04 Career inbox, the apply buttons' clicks in October, Gmail
+ * connections in September.
+ */
+export const OVERVIEW_TRACKING_SQL = String.raw`
+select
+  (select min(effect.created_at) from public.talent_external_operations effect where effect.kind = 'work_effect')
+    as "applications",
+  (
+    select min(contact.created_at)
+    from public.agent_contact_messages contact
+    where contact.direction = 'to_company'
+      and contact.id = contact.root_id
+      and coalesce(contact.source ->> 'legacyCorrespondence', '') <> 'true'
+  ) as "introductions",
+  (select min(log.created_at) from public.logs log where log.type = 'career_click_history_external_apply')
+    as "applyClicks",
+  (select min(log.created_at) from public.logs log where log.type = 'career_click_apply_with_harper')
+    as "harperClicks",
+  (select min(integration.created_at) from public.talent_integrations integration where integration.provider = 'gmail')
+    as "gmail"
 `;
 
 /**
