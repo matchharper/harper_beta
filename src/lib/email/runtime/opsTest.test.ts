@@ -93,6 +93,10 @@ function fixture() {
       const q: any = {
         select: () => q, contains: () => q, order: () => q, limit: () => q,
         eq: (key: string, value: unknown) => { filters.push(row => String(row[key]) === String(value)); return q; },
+        not: (key: string, _op: string, value: string) => {
+          const excluded = value.replace(/^\(|\)$/g, "").split(",");
+          filters.push(row => !excluded.includes(String(row[key]))); return q;
+        },
         update: (value: any) => { patch = value; return q; },
         maybeSingle: async () => { const result = run(); return { ...result, data: result.data[0] ?? null }; },
         then: (resolve: any, reject: any) => Promise.resolve(run()).then(resolve, reject),
@@ -133,8 +137,10 @@ test("Ops uses the email adapter, persists both sides, renders links and never c
     assert.match(f.job.metadata.delivery.html, /href="https:\/\/example.com\/resume"/);
     assert.equal(turns, 1);
     assert.equal(lastTurn.assistantModel, EMAIL_ASSISTANT_MODEL);
-    assert.equal(lastTurn.assistantModel, "gpt-6.1-terra");
-    assert.equal(lastTurn.assistantOpenAIResponsesReasoningEffort, "medium");
+    // Email replies run on Haiku 5.5 at effort high (2026-11-27).
+    assert.equal(lastTurn.assistantModel, "claude-haiku-5-5");
+    assert.equal(lastTurn.assistantAnthropicEffort, "high");
+    assert.equal(lastTurn.assistantOpenAIResponsesReasoningEffort, undefined);
     Object.assign(f.job, { status: "processing", locked_by: "owner" });
     await processEmailReply(f.admin, f.job, "owner");
     assert.equal(turns, 1);

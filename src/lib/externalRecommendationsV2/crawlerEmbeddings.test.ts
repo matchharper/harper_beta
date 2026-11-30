@@ -74,3 +74,60 @@ test("crawler vectors survive renames and search works without a title dictionar
     await db.close();
   }
 });
+
+test("the salary-era trigger keeps a vector supplied with a rename", async () => {
+  const db = new PGlite({ extensions: { vector } });
+  try {
+    await db.exec(`CREATE EXTENSION vector;
+      CREATE TABLE company_roles (
+        role_id text, name text, title_embedding vector(1536), title_embedding_text text,
+        source_type text DEFAULT 'external', description text, company_workspace_id uuid,
+        location_text text, country_code text, type text[], information jsonb DEFAULT '{}',
+        salary_min numeric, salary_max numeric, salary_currency text, salary_period text,
+        salary_range text, salary_is_predicted boolean DEFAULT false);`);
+    for (const name of [
+      "20261105190128_salary_predictions_during_ingestion",
+      "20261128120000_keep_supplied_title_vector_on_rename",
+    ])
+      await db.exec(
+        await readFile(
+          new URL(
+            `../../../supabase/migrations/${name}.sql`,
+            import.meta.url
+          ),
+          "utf8"
+        )
+      );
+    const vectorAt = (index: number) =>
+      JSON.stringify(
+        Array.from({ length: 1536 }, (_, i) => (i === index ? 1 : 0))
+      );
+    const stored = async () =>
+      (
+        await db.query(
+          "SELECT title_embedding::text AS v,title_embedding_text AS t FROM company_roles"
+        )
+      ).rows;
+    await db.query(
+      `INSERT INTO company_roles(role_id,name,title_embedding,title_embedding_text)
+      VALUES ('role','Old',$1,'Old')`,
+      [vectorAt(0)]
+    );
+    await db.query(
+      `UPDATE company_roles SET name='New',title_embedding=$1,title_embedding_text='New'`,
+      [vectorAt(1)]
+    );
+    assert.deepEqual(await stored(), [{ v: vectorAt(1), t: "New" }]);
+    // A rename without its own vector must still drop the old title's vector.
+    await db.exec("UPDATE company_roles SET name='Unembedded'");
+    assert.deepEqual(await stored(), [{ v: null, t: null }]);
+    // A vector for some other title is not accepted either.
+    await db.query(
+      `UPDATE company_roles SET name='Renamed',title_embedding=$1,title_embedding_text='Old'`,
+      [vectorAt(0)]
+    );
+    assert.deepEqual(await stored(), [{ v: null, t: null }]);
+  } finally {
+    await db.close();
+  }
+});

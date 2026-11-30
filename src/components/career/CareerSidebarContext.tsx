@@ -94,6 +94,7 @@ export type CareerSidebarContextValue = {
     starterId: CareerConversationStarterId;
   }) => boolean | Promise<boolean>;
   onRequestMoreOpenPositions?: () => boolean | Promise<boolean>;
+  onRunTargetCompanyStrategy?: (target: string) => Promise<boolean>;
   /** Dev controls: clear a test account's recommendations, searches and chat, then press the button. */
   onRunMoreOpportunitiesTest?: () => boolean | Promise<boolean>;
   moreOpportunitiesTestPending?: boolean;

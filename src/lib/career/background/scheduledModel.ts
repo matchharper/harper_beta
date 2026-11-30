@@ -61,8 +61,10 @@ export function getScheduledCareerModelOptions(
   const assistantModel = configuredModel?.trim() || CLAUDE_HAIKU_MODEL;
   return {
     assistantModel,
-    // Haiku 5.5 enables adaptive thinking and supplies its own default effort.
-    assistantAnthropicEffort: assistantModel === CLAUDE_HAIKU_MODEL ? null : undefined,
+    // Haiku 5.5's own default is medium. At medium, scheduled runs did not look
+    // beyond the gathered candidates and ranked mismatched roles first, so they
+    // run at high (user decision, 2026-11-26).
+    assistantAnthropicEffort: assistantModel === CLAUDE_HAIKU_MODEL ? "high" as const : undefined,
     assistantOpenAIResponsesReasoningEffort: "high" as const,
   };
 }

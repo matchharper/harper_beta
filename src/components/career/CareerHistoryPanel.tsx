@@ -1126,6 +1126,21 @@ const CareerHistoryPanel = () => {
   }, [activeSavedStatus, activeTab, requestedRoleId, router, updateHistoryLocation]);
 
   const openPostingPage = useEventCallback((item: CareerHistoryOpportunity) => {
+    // 비슷한 기회 next to a company are companies: they open as company pages.
+    if (item.targetKind === "company") {
+      if (!item.companyDbId) {
+        openUrl(item.companyHomepageUrl ?? item.companyLinkedinUrl);
+        return;
+      }
+      setCompanyDetailOpportunity(item);
+      companyPagePushedRef.current = true;
+      updateHistoryLocation(activeTab, activeSavedStatus, {
+        companyDbId: item.companyDbId,
+        mode: "push",
+        roleId: requestedRoleId,
+      });
+      return;
+    }
     postingPagesPushedRef.current += 1;
     updateHistoryLocation(activeTab, activeSavedStatus, {
       companyDbId: null,

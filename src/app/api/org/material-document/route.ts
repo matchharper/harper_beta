@@ -5,6 +5,7 @@ import {
 } from "@/lib/server/candidateAccess";
 import { fetchOrgTalentDetail, OrgHttpError } from "@/lib/org/server";
 import { resolveRoleSharedMaterials } from "@/lib/career/roleMaterials/store";
+import { readCompanyResumeFiles } from "@/lib/career/roleMaterials/company";
 import { exportRoleMaterialDocument } from "@/lib/career/roleMaterials/export";
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -17,14 +18,21 @@ export async function GET(req: NextRequest) {
       talentId = value("talentId"),
       roleId = value("roleId");
     await fetchOrgTalentDetail({ admin, user, workspaceId, talentId, roleId });
-    const material = await resolveRoleSharedMaterials({
+    const readMaterial = () => resolveRoleSharedMaterials({
       admin,
       userId: talentId,
       roleId,
       workspaceId,
     });
-    if (!material || material.id !== value("materialId"))
-      throw new OrgHttpError(404, "Document not found");
+    const checkMaterial = async () => {
+      const material = await readMaterial();
+      const files = await readCompanyResumeFiles({ admin, userId: talentId, material });
+      if (!material || files.materialId !== value("materialId") ||
+        !files.materialDocumentIds.includes(value("documentId")))
+        throw new OrgHttpError(404, "Document not found");
+      return material;
+    };
+    const material = await checkMaterial();
     const artifact = await exportRoleMaterialDocument({
       admin,
       material,
@@ -32,6 +40,7 @@ export async function GET(req: NextRequest) {
     });
     // Recheck visibility after rendering, before sending any bytes.
     await fetchOrgTalentDetail({ admin, user, workspaceId, talentId, roleId });
+    await checkMaterial();
     return new Response(new Uint8Array(artifact.bytes), {
       headers: {
         "Content-Type": artifact.contentType,

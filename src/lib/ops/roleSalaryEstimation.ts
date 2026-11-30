@@ -1,5 +1,6 @@
 import { z } from "zod";
 import prompts from "./roleSalaryEstimation.prompts.json";
+import { decisionsModel } from "@/lib/llm/decisions";
 import { formatPromptText } from "../llm/promptText";
 
 export const MAX_SALARY_ROLES = 20;
@@ -108,7 +109,7 @@ export function buildSalaryDecisionRequest(
   )
     throw new Error(`역할 1–${MAX_SALARY_ROLES}개를 선택하세요.`);
   return {
-    model: prompts.model,
+    model: decisionsModel(),
     input:
       (contract?.prompt ??
         prompts.basePrompt +

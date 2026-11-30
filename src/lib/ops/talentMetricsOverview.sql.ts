@@ -199,9 +199,10 @@ select
   least(steps.clicked_at, steps.confirmed_at, steps.introduced_at) as "delegatedAt",
   least(steps.submitted_at, steps.introduced_at) as "connectedAt",
   -- 지원하기 opens the apply modal; a 'Harper와 지원하기' click in that modal also means they opened it
-  -- (the chat card opens the same modal without logging 지원하기).
-  least(steps.apply_clicked_at, steps.modal_harper_at) as "applyClickedAt",
-  steps.modal_harper_at as "applyHarperClickedAt"
+  -- (the chat card opens the same modal without logging 지원하기). Harper와 지원하기 also counts an application
+  -- Harper started without that click, as when the talent asked in chat.
+  least(steps.apply_clicked_at, steps.modal_harper_at, steps.confirmed_at) as "applyClickedAt",
+  least(steps.modal_harper_at, steps.confirmed_at) as "applyHarperClickedAt"
 from signups
 cross join lateral (
   select

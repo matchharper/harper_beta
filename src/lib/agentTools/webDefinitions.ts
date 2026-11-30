@@ -33,7 +33,6 @@ export const WEB_SEARCH_TOOL_DEFINITION = {
           enum: ["company", "publication", "news", "personal site", "financial report", "people"],
           description: "company and people search the provider's dedicated indexes of company and person profiles, which support semantic search only: both reject published-date filters, and people also rejects excludeDomains.",
         },
-        mode: { type: "string", enum: ["auto", "fast", "deep", "deep-reasoning"], description: "Provider search mode. Deeper search has its own latency and cost." },
       },
       required: ["query"],
       additionalProperties: false,

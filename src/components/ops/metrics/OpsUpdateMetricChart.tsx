@@ -49,7 +49,7 @@ function PointTooltip({
 }: {
   active?: boolean;
   chart: UpdateMetricChart;
-  changeChart: OpsChangeChart;
+  changeChart?: OpsChangeChart;
   colors: Map<UpdateMetricKey, string>;
   payload?: ReadonlyArray<{ payload?: UpdateMetricPoint }>;
 }) {
@@ -83,8 +83,8 @@ export default function OpsUpdateMetricChart({
   showMarkNames = true,
 }: {
   chart: UpdateMetricChart;
-  /** Which tracked changes this chart marks: "headline" for all, or one change's own chart. */
-  changeChart: OpsChangeChart;
+  /** Which tracked changes this chart marks: "headline" for all, or one change's own chart; none when left out. */
+  changeChart?: OpsChangeChart;
   height?: number;
   points: UpdateMetricPoint[];
   /** A change's own chart already has its name above it, so its line needs no name. */

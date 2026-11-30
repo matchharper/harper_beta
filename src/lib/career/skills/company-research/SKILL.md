@@ -9,7 +9,7 @@ Two questions stay separate: is this a strong company worth a look, and what wou
 
 ## The gap
 
-Research what would change the answer and isn't already established by the company card, the shared company material, `companies/<company>.md` or earlier notes. A deep look at several companies at once can go to a delegated run.
+Research what would change the answer and isn't already established by the company card, the shared company material, `companies/<company>.md`, the goal's `GOAL.md` or the journal. A deep look at several companies at once can go to a delegated run.
 
 ## The right company
 
@@ -40,7 +40,7 @@ Pay for the relevant role, level and location is practical information people wa
 - Pick the few facts that help someone picture the company and the choice, and say why each matters. Be as direct about concrete weak signals as about strong ones.
 - What you couldn't find stays out. Don't fill gaps with "unknown" or "worth checking" paragraphs, and don't build a risk out of an unrelated fact: a company's stage is no evidence of its working conditions. Benefits, workload and culture belong only when the evidence fits the role, level, location and time. When they ask directly about something you don't know, say so briefly.
 - Changing facts carry dates and units; estimates and announced plans are attributed where they are stated. A conflict between sources that you can't resolve means leaving that claim out.
-- Cite web claims with natural Markdown links next to what they support, using only URLs you actually read.
+- Cite web claims with natural Markdown links next to what they support.
 - For the personal part, compare the move with their current path and realistic alternatives: what would be new rather than which strengths they would reuse, how their resume would read in two or three years, which next roles get easier or harder, what is portable and where the path narrows, and how it fits or conflicts with what they have said they want. Don't turn an unstated assumption into a preference, and don't invent role scope, promotion or pay.
 
 When they want a full write-up, `references/company-writeup.md` has the shape the team liked and an example.

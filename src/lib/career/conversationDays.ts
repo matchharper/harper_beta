@@ -52,7 +52,8 @@ export async function readConversationMessages(admin: TalentAdminClient, args: {
 const CHANNELS: Record<string, string> = { mail: "email", call_wrapup: "call" };
 
 function messageText(message: TalentMessageRow) {
-  return (formatTalentMessageReferenceForLlm(message) || formatTalentMessageContentForModel(message)).trim();
+  // The day's record holds the full results of a reply that ended unfinished; the history shows a short list.
+  return (formatTalentMessageReferenceForLlm(message) || formatTalentMessageContentForModel(message, { unfinishedWork: "full" })).trim();
 }
 
 /** One message as a transcript entry: id, time, channel and speaker, then its text. */

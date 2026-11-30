@@ -15,9 +15,10 @@ export async function recordCareerRunConclusion(admin: TalentAdminClient, args: 
   if (error) throw new Error(error.message);
 }
 
-/** How a conclusion's text was kept: what the person saw, or the run's private record. */
+/** Whether the run reached the person, and its final text. Runs before 2026-11-26 could deliver their final text
+ * to chat; since then a run reaches them only by email (in the sent email history) and its final text stays private. */
 export function conclusionDelivery(delivered: unknown) {
-  return delivered === true ? "Its final text, which reached them in chat:" : "Its final text, kept private (it did not reach them):";
+  return delivered === true ? "It reached them with a message (in their chat and sent email history). Its final text:" : "Nothing from it reached them. Its final text, kept private:";
 }
 
 const CONTINUED_SOURCES = new Set(["schedule", "company_follow"]);

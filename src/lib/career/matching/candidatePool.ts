@@ -1,7 +1,8 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatCompanyPersonalContext, readCompanyPersonalContext, type CompanyPersonalContext } from "../companies/personalContext";
-import { rankScore, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
+import { assessmentRank, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
 import { readCompanyFacts, formatCompanyFacts, embedHint, type CompanyFacts } from "@/lib/career/companies/discovery";
+import { mergeRunMetrics } from "./runMetrics";
 
 /**
  * A matching's pool: every option evaluated for it, numbered once. A search
@@ -30,7 +31,7 @@ export type Ledger = {
 };
 
 function scoreOf(assessment: Row | null | undefined) {
-  try { const s = rankScore(assessment?.fit ?? assessment); return Number.isFinite(s) ? s : null; } catch { return null; }
+  try { const s = assessmentRank(assessment); return Number.isFinite(s) ? s : null; } catch { return null; }
 }
 
 async function readPool(admin: TalentAdminClient, matchingId: string): Promise<PoolEntry[]> {
@@ -69,14 +70,17 @@ function bestNewRank(order: PoolEntry[], fresh: Set<string>): NewRank | null {
 export async function recordSearchInPool(admin: TalentAdminClient, args: { userId: string; matchingId: string; run: Row }) {
   const { userId, matchingId, run } = args;
   const ids: string[] = Array.isArray(run.evaluation_ids) ? run.evaluation_ids : [];
-  const evaluations: Row[] = [];
-  // Small batches keep the id list inside the request URL limit.
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error } = await db(admin, "talent_external_evaluations")
-      .select("id,role_id,company_workspace_id,assessment").in("id", ids.slice(i, i + 100));
-    if (error) throw new Error(error.message);
-    evaluations.push(...(data ?? []));
-  }
+  // Small batches keep the id list inside the request URL limit. They and the pool as it was are read together.
+  const [evaluationParts, before] = await Promise.all([
+    Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
+      const { data, error } = await db(admin, "talent_external_evaluations")
+        .select("id,role_id,company_workspace_id,assessment").in("id", ids.slice(i * 100, (i + 1) * 100));
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Row[];
+    })),
+    readPool(admin, matchingId),
+  ]);
+  const evaluations: Row[] = evaluationParts.flat();
   const angleMap: Record<string, string[]> = run.request?.angles ?? {};
   const roleAngle = run.request?.roleIds?.length && !run.request?.plan ? "roles" : "postings";
   const items = evaluations.map(e => ({
@@ -85,17 +89,16 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
     angles: e.role_id ? [roleAngle] : angleMap[e.company_workspace_id] ?? ["companies"],
   })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 
-  const before = await readPool(admin, matchingId);
   const known = new Set(before.map(keyOf));
   const { error } = await (admin.rpc as any)("career_record_matching_candidates_v1", {
     p_matching: matchingId, p_talent: userId, p_run: run.id, p_items: items,
   });
   if (error) throw new Error(error.message);
-  const after = await readPool(admin, matchingId);
-  const skip = await unavailable(admin, userId, after);
-
-  const { data: runs } = await db(admin, "external_recommendation_runs").select("id,created_at")
-    .eq("matching_id", matchingId).eq("talent_id", userId).lte("created_at", run.created_at);
+  const [{ after, skip }, { data: runs }] = await Promise.all([
+    readPool(admin, matchingId).then(async after => ({ after, skip: await unavailable(admin, userId, after) })),
+    db(admin, "external_recommendation_runs").select("id,created_at")
+      .eq("matching_id", matchingId).eq("talent_id", userId).lte("created_at", run.created_at),
+  ]);
   const angles = [...new Set(items.flatMap(i => i.angles))];
   const freshItems = items.filter(i => !known.has(keyOf(i)));
   const order = ranked(after, skip);
@@ -116,7 +119,8 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
     bestNewByAngle,
     angles,
   };
-  await db(admin, "external_recommendation_runs").update({ metrics: { ...(run.metrics ?? {}), ledger } }).eq("id", run.id);
+  await mergeRunMetrics(admin, run.id, { ledger })
+    .catch((error: unknown) => console.warn("[career/matching-pool] ledger not saved", String(error)));
   return { ledger, pool: after };
 }
 
@@ -178,16 +182,19 @@ const money = (n: number) => {
   const eok = Math.floor(man / 1e4), rest = man % 1e4;
   return eok ? `${eok}억${rest ? ` ${rest.toLocaleString("en")}만` : ""}` : `${man.toLocaleString("en")}만`;
 };
-/** Pay the employer published. A model estimate already shapes the score and is not a fact to report. */
+/**
+ * Pay on the posting: the employer's, or a model's estimate marked as one. Whether it clears what the person
+ * expects is part of judging the level of the move, so it is shown with the option.
+ */
 function payText(r: Row) {
-  if (r.salary_is_predicted || (r.salary_min == null && r.salary_max == null)) return "";
+  if (r.salary_min == null && r.salary_max == null) return "";
   const krw = r.salary_currency === "KRW" && (r.salary_period ?? "year") === "year";
   const range = krw ? ([r.salary_min, r.salary_max].filter((v: unknown) => v != null) as number[]).map(money).join("–")
     : `${[r.salary_min, r.salary_max].filter((v: unknown) => v != null).join("–")} ${r.salary_currency ?? ""}/${r.salary_period ?? "year"}`;
-  return `pay ${range}`;
+  return `pay ${range}${r.salary_is_predicted ? " (model estimate)" : ""}`;
 }
 
-/** Compact lines for options, highest weighted score first. */
+/** Compact lines for options, highest score first. */
 export async function formatPoolOptions(admin: TalentAdminClient, args: {
   userId: string; options: { key: PoolKey; number?: number; score: number | null; fresh?: boolean; angles?: string[] }[];
   /** What the search was after; picks each company's closest open roles. */

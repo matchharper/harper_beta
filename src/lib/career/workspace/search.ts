@@ -99,17 +99,20 @@ export async function searchWorkspace(scope: WorkspaceScope, input: { query: str
   // With a company named, only files about that company match.
   const companyScoped = company ? adapters.filter(adapter => ["companies/", "records/recommendations/", "records/applications/", "records/messages/", "shared/companies/", "goals/", "notes/"].includes(adapter.prefix)) : adapters;
   const failed: string[] = [];
-  const lexical = (await Promise.all(companyScoped.map(async adapter => {
-    try {
-      return await adapter.search!(scope, q);
-    } catch (error) {
-      failed.push(`${adapter.prefix} (${error instanceof WorkspaceError ? error.message : "unavailable"})`);
-      return [] as WorkspaceHit[];
-    }
-  }))).flat();
   const memoryInScope = !path || ["USER.md", "companies", "companies/"].some(prefix => path === prefix || path.startsWith("companies/"));
-  const semantic = memoryInScope && (!company || companyScoped.includes(companiesAdapter))
-    ? await semanticHits(scope, q, limit * 2).catch(() => []) : [];
+  // Meaning is looked up while the files are searched for words; neither reads the other's result.
+  const [lexical, semantic] = await Promise.all([
+    Promise.all(companyScoped.map(async adapter => {
+      try {
+        return await adapter.search!(scope, q);
+      } catch (error) {
+        failed.push(`${adapter.prefix} (${error instanceof WorkspaceError ? error.message : "unavailable"})`);
+        return [] as WorkspaceHit[];
+      }
+    })).then(found => found.flat()),
+    memoryInScope && (!company || companyScoped.includes(companiesAdapter))
+      ? semanticHits(scope, q, limit * 2).catch(() => [] as WorkspaceHit[]) : [] as WorkspaceHit[],
+  ]);
   const merged = new Map<string, WorkspaceHit>();
   for (const hit of [...lexical, ...semantic]) {
     if (path && !(hit.path === path || hit.path.startsWith(path.endsWith("/") ? path : `${path}/`) || hit.path === path.replace(/\/$/, ""))) continue;

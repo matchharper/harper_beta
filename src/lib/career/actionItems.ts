@@ -16,6 +16,9 @@ export const careerActionItemContentSchema = z.object({
 export const careerActionItemSchema = careerActionItemContentSchema.extend({
   id: z.string().uuid(),
   revision: z.number().int().positive(),
+  /** When the card was added and last changed; shown to Harper so it can tell how long a step has waited. */
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
 });
 export type CareerActionItem = z.infer<typeof careerActionItemSchema>;
 export type CareerActionItemContent = z.infer<
@@ -49,7 +52,7 @@ Curate useful highlights from the available user context and current list. Reuse
 Create with title, buttonText and action. description is optional (empty by default); priority defaults to 0 and urgency to normal. These last two fields have separate meanings:
 - priority is the display position, with higher numbers above lower numbers. It is not urgency or execution priority. Follow any viewing order the user specified; otherwise select the display order yourself.
 - urgency records time sensitivity: normal (no time pressure), soon (attention needed soon), urgent (attention needed now). Urgent cards have a subtly emphasized border; no urgency text label is shown. Use normal without a timing reason. Urgency does not affect display position.
-Write user-facing fields in the user's language. The whole card is clickable; buttonText is its action caption with a right arrow, not a separate button. Keep this caption consistent with the card's click effect. send_message sends action.text as visible user chat text; write a natural user request for Harper to respond, retrieve or present the relevant content. compose_reply attaches the item's title and description above the composer so the user can answer or attach files; it sends nothing until the user replies, and does not open a form or retrieve content. Its action.text supplies context for that later reply and may include exact work/form references.
+Write user-facing fields in the user's language. The card's button shows buttonText with an arrow and runs its action in one tap; keep this caption consistent with that effect. send_message posts action.text as the user's visible chat message; write it as a natural request in their words for Harper to respond, retrieve or present the relevant content. compose_reply attaches the card's title and description above the composer so the user can answer in their own words or attach files; it sends nothing until they do, and action.text is model context for that later reply that may include exact work/form references. Tapping the rest of the card opens a menu with send (send_message only), reply and close.
 Publishing or selecting a highlight neither grants consent nor executes an application, email or external action. Authority comes from the user's actual message and existing execution contracts. Detailed reviews and response/revision records remain in the original forms and work tools.`;
 
 export function buildCareerActionItemsContext(

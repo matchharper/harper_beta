@@ -1,7 +1,9 @@
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { normalizeCareerPromptLocale } from "../promptLocale";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
-import { FIT_RANKING_WEIGHTS, LEGACY_FIT_RANKING_WEIGHTS, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
+import { formatPromptText } from "@/lib/llm/promptText";
+import { FIT_RANKING_WEIGHTS, LEGACY_FIT_RANKING_WEIGHTS, rankScore, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
+import { publishedPayText, shortEstimatedBaseSalary } from "@/lib/companyRoles/publishedCompensation";
 import { careerOpportunityUrl } from "../opportunityLinks";
 import { COMPANY_CARD_NOTE, indentLines } from "../companies/card";
 const list = (value: any) => (Array.isArray(value) ? value : []);
@@ -17,7 +19,22 @@ export function evaluationEmployerId(evaluation: any): string | undefined {
 /** Deliberately compact evidence projection. Raw receipts stay available to executors.
  * value.companyCards (employer workspace → card text, companies/card.ts) puts each employer's card
  * under its first evaluation. */
-export function formatCareerMatchingResult(value: any, locale?: string | null, options: { roleIdsOnly?: boolean } = {}): string {
+/** One weighted score when the fit has every input of rankScore; otherwise null. */
+function weightedFit(fit: any): number | null {
+  const keys = ["mutualFit", "candidateInterest", "companyInterest", "constraintPass", ...("roleFit" in (fit ?? {}) ? ["roleFit"] : [])];
+  return keys.every(key => typeof fit?.[key] === "number") ? scoreForLlm(rankScore(fit)) : null;
+}
+/** Public role facts by role, for compact items. */
+type RoleFacts = { role_id: string; location_text?: string; work_mode?: string; external_jd_url?: string } &
+  Parameters<typeof publishedPayText>[0];
+
+/**
+ * options.compact is for a page of candidates in Harper's own input (periodic runs, recommendation requests): one
+ * weighted score per option, the caveats once, each role's public facts on its item, and none of the list revisions,
+ * run ids or cursors its tools take no argument for.
+ */
+export function formatCareerMatchingResult(value: any, locale?: string | null, options: { roleIdsOnly?: boolean; compact?: boolean } = {}): string {
+  const compact = Boolean(options.compact);
   if (typeof value?.modelOutput === "string") return value.modelOutput;
   if (Array.isArray(value?.stageUpdates)) return value.stageUpdates.map((item: any) =>
     item.error ? `${options.roleIdsOnly ? `Role ${item.roleId ?? "unavailable"}` : `Recommendation ${item.recommendationId ?? item.roleId}`}: stage unchanged; ${item.error}` :
@@ -27,7 +44,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
   if (value?.source === "internal") return "Harper-connected roles are screened privately; this result shows none of that screening.";
   if (value?.error && !value.runId)
     return `Matching operation failed: ${value.error}`;
-  const lines: string[] = ["Matching result (times: Asia/Seoul)."];
+  const lines: string[] = compact ? [] : ["Matching result (times: Asia/Seoul)."];
   const runs = list(value?.runs);
   const requestedRun = runs.find((run) => run.id === value?.runId);
   if (value?.runId && !requestedRun)
@@ -45,7 +62,10 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     lines.push(
       `Evaluation profile ${value.profileId}, revision ${value.profileRevision}.`
     );
-  if (value?.matching) {
+  if (value?.matching && compact) {
+    const m = value.matching;
+    lines.push(`Search "${m.title}" (matchingId ${m.id})${typeof m.criteria?.scope === "string" && m.criteria.scope ? `: ${m.criteria.scope}` : "."}`);
+  } else if (value?.matching) {
     const m = value.matching;
     lines.push(
       `Matching ${m.id}; ${m.title}; matching metadata revision: ${m.revision}; ${m.archived_at ? "archived" : "active"}.`,
@@ -69,7 +89,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     lines.push(
       `- ${m.title} | matchingId: ${m.id}${m.listRevision != null ? ` | opportunity list expectedRevision: ${m.listRevision}` : ""} | matching metadata revision: ${m.revision} | ${m.archived_at ? "archived" : "active"} | ${m.description ?? ""}`
     );
-  if (value?.listRevision != null) {
+  if (value?.listRevision != null && !compact) {
     const matchingId = value.matching?.id ?? value.matchingId;
     const target = value.allLists
       ? "All opportunity lists (allLists: true, omit matchingId)"
@@ -113,6 +133,8 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
   if (typeof value?.poolSummary === "string") lines.push(value.poolSummary);
   else if (value?.evaluationsOmitted && value?.evaluationCount !== undefined)
     lines.push(`Saved evaluations for this matching: ${value.evaluationCount}.`);
+  else if (value?.evaluationCount !== undefined && compact)
+    lines.push(`Evaluations${value.expiredRoleCount !== undefined && evaluations.some(e => e.role_id) ? " (roles are hiring)" : ""}: showing ${evaluations.length} of ${value.evaluationCount}, highest fit first.`);
   else if (value?.evaluationCount !== undefined)
     lines.push(
       // Closed roles are left out of a stored page (expiredRoleCount), so the listed roles are hiring.
@@ -120,7 +142,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     );
   if (value?.previouslyRecommendedOmitted)
     lines.push("Roles already recommended to this user are left out of these results.");
-  if (value?.expiredRoleCount !== undefined)
+  if (value?.expiredRoleCount !== undefined && !compact)
     lines.push(`Expired or closed roles excluded: ${value.expiredRoleCount}. Evaluation totals and remaining counts include only non-expired roles.`);
   if (value?.evaluationReadError)
     lines.push(
@@ -137,7 +159,11 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     if (index < 0) index = criteriaSets.push({ roleId: evaluation.role_id, criteria }) - 1;
     criteriaSetByEvaluation.set(evaluation, index + 1);
   }
-  if (evaluations.length)
+  if (evaluations.length && compact)
+    lines.push(
+      `fit is a private 0–100 judgment for your reasoning: mutual value ${Math.round(FIT_RANKING_WEIGHTS.mutualFit * 100)}%, their interest ${Math.round(FIT_RANKING_WEIGHTS.candidateInterest * 100)}%, the company's interest ${Math.round(FIT_RANKING_WEIGHTS.companyInterest * 100)}%, far lower when a stated constraint fails. Est. base is a model's rough prediction of base salary that may be far off; it is not employer-disclosed and leaves out bonus and equity.`
+    );
+  else if (evaluations.length)
     lines.push(
       "Private assessment (reasoning-only). Scores use 0–100, higher is stronger: candidateInterest/candidateFit = candidate-side fit; companyInterest/companyFit = employer-side fit; mutualFit = mutual value, including work capability in current external scoring; constraintPass = stated constraints. Older external records may include separate roleFit (work fit) and evidence coverage. Criterion labels are stored judgments, not hiring outcomes; missing scores were not assessed."
     );
@@ -148,6 +174,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     ...set.criteria.map((criterion, i) => `criteria${i + 1}: ${criterion.name ?? ""}${criterion.criterionDefinition ? ` — ${criterion.criterionDefinition}` : ""}`)
   ));
   const cards = value?.companyCards && typeof value.companyCards === "object" ? value.companyCards as Record<string, unknown> : {};
+  const roleFacts = new Map<string, RoleFacts>(list(value?.roleFacts).map((role: RoleFacts) => [role.role_id, role]));
   const carded = new Set<string>();
   for (const e of evaluations) {
     const a = e.assessment ?? {};
@@ -155,6 +182,26 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     const employer = evaluationEmployerId(e);
     const card = employer && !carded.has(employer) && typeof cards[employer] === "string" ? cards[employer] as string : "";
     if (card) carded.add(employer!);
+    if (compact) {
+      const score = weightedFit(fit);
+      const facts = e.role_id ? roleFacts.get(e.role_id) : undefined;
+      const summary = e.role_id ? getLocalizedRoleSummaryContent(e.role?.summary, normalizeCareerPromptLocale(locale)) : null;
+      const posted = facts ? publishedPayText(facts) : null;
+      lines.push(
+        e.role_id
+          ? `- roleId ${e.role_id}: ${[e.publicEmployerName ?? e.role?.company_workspace?.company_name, e.role?.name].filter(Boolean).join(" / ") || "role details not included"}`
+          : `- companyWorkspaceId ${e.company_workspace_id}: ${e.company?.company_name ?? "company details not included"}, the company itself as an opportunity${typeof e.company?.open_role_count === "number" ? ` (${e.company.open_role_count} open public roles when evaluated)` : ""}`,
+        `  ${[score != null ? `fit ${score}` : "", `evaluated ${formatLlmDateTime(e.evaluated_at).slice(0, 10)}`,
+          facts?.location_text, facts?.work_mode, e.role_id ? facts?.external_jd_url : e.company?.homepage_url].filter(Boolean).join(" · ")}`,
+        summary ? `  ${summary}` : "",
+        card ? indentLines(card) : !e.role_id && e.company?.description ? `  Company: ${e.company.description}` : "",
+        posted ? `  Posted pay: ${formatPromptText(posted)}` : "",
+        e.estimated_base_salary ? `  ${shortEstimatedBaseSalary(e.estimated_base_salary)}` : "",
+        score == null ? `  assessment: ${["mutualFit", "candidateInterest", "companyInterest", "roleFit", "constraintPass"]
+          .filter(key => typeof fit[key] === "number").map(key => `${key}: ${scoreForLlm(fit[key])}`).join("; ") || "no numeric scores"}` : "",
+      );
+      continue;
+    }
     lines.push(...(e.role_id ? [
       `- roleId: ${e.role_id}; evaluated ${formatLlmDateTime(e.evaluated_at)}`,
       `  info: ${[e.publicEmployerName ?? e.role?.company_workspace?.company_name, e.role?.name].filter(Boolean).join(" / ") || "role details not included"}`,
@@ -207,7 +254,7 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     "nextRunCursor",
     "evaluationCursor",
   ])
-    if (value?.[key] != null)
+    if (value?.[key] != null && !compact)
       lines.push(`${key}: ${value[key]}`);
   const savedRoleIds = new Set<string>([
     ...list(value?.memberships).map(m => m.role_id),

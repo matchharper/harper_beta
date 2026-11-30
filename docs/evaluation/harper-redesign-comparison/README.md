@@ -26,7 +26,7 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
 - 네트워크([network.ts](../../../scripts/evaluation/harperComparison/network.ts)): 모델 제공자만 실제로 부른다. 웹 검색과 페이지 열기는 고정 시장에서 답하고, 메일 발송과 Slack은 영수증만 준다. 그 밖의 주소는 막고 기록한다. `fetch`를 거치지 않는 연결(DB 드라이버, `node:http` SDK)도 소켓 단계에서 모델 제공자 말고는 모두 막고 기록한다.
 - 시장: 고정 페이지에 더해 각 Role의 공고 주소와 각 회사의 홈페이지도 열린다. 내용은 그 Role·회사의 고정 데이터다.
 - env 파일에서는 모델 제공자 키만 읽는다. Supabase·DB·메일 키는 지우고 가짜 주소를 넣는다. 직접 DB 연결이 읽는 이름(`DATABASE_URL` 등)에도 가짜 주소를 넣어, 이 이름이 비었을 때 `../worker.env`를 읽는 코드가 실제 DB 주소를 찾지 못하게 한다.
-- 모델: 각 런타임의 운영 기본값 그대로다. 채팅 `gpt-6.1-terra`, 정기 실행과 재방문은 Claude Haiku. 사람이 Career 화면에서 고르는 채팅 모델로 돌리려면 `HARPER_EVAL_CHAT_MODEL`을 준다(예: `gpt-6.1-terra-medium`). `gpt-6.1-sol-ultrafast-low`는 테스트에 쓰지 않는다(사용자 지시, 2026-11-25).
+- 모델: 각 런타임의 기본값 그대로다. 채팅은 `gpt-6.1-terra`, 정기 실행과 재방문은 Claude Haiku. 사람이 Career 화면에서 고르는 채팅 모델로 돌리려면 `HARPER_EVAL_CHAT_MODEL`을 준다(예: `gpt-6.1-terra-medium`). `gpt-6.1-sol-ultrafast-low`는 테스트에 쓰지 않는다(사용자 지시, 2026-11-25). Claude 채팅 모델의 effort는 `HARPER_EVAL_CHAT_EFFORT`(low·medium·high)로 정한다. 주지 않으면 채팅 경로의 기본값(medium)이다.
 - PGlite 세션 시간대는 UTC다. 운영과 같다. 맥의 시간대를 따르던 때는 `timezone('utc', now())` 기본값이 9시간 앞당겨 저장됐다. 그래서 S24에서 Harper가 고른 공고를 알린 직후 "Career source changed"로 메시지가 거부됐다(실행이 만든 추천이 실행보다 먼저 생긴 것으로 판정, 11/25 고침).
 
 ## 결과 읽기
@@ -164,6 +164,22 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
 - "모르는 것은 미공개·미확인·확인 필요라고도 쓰지 않는다"로 답하기 전 확인을 고친 뒤 terra 답장에서 그런 말이 사라졌다. Haiku 정기 실행은 여전히 썼다.
 - 번호 붙은 제목으로 늘어놓던 양식은 메인 프롬프트의 "답장을 보고서로 만들지 않는다"를 추천까지 넓힌 뒤 묶음과 문단으로 바뀌었다.
 
+### 2026-11-26 dev 전체 점검(44개)과 실계정
+
+로컬 dev(재설계 머지 + 같은 시각 다른 세션의 헤드헌터식 추천 수정)로 44개를 다시 돌리고(`runs/s9-full`), 고친 뒤 백그라운드 사례를 다시 돌렸다(`s10-bg`, `s11-bg`). 실계정에서 채팅, 3일 실행, 메일 답장(Ops 메일 테스트, 보내지 않음)을 돌렸다.
+
+고친 것:
+- **메일은 줄글로.** 메일 규칙이 Markdown 목록·강조·표를 권했다. 사람처럼 문단으로 쓰고, 고정 꼬리말은 렌더러가 붙인다고 적었다(사용자 지침, Slack 메일 템플릿 스레드).
+- **3일 실행의 개수와 끝맺음.** 보통 2~3개, 강한 게 많으면 더, 하나만은 그만큼 중요할 때. 끝은 Harper가 할 다음 일로(proactive-contact).
+- **실행 기록과 메시지를 나눴다.** 3일 실행의 마지막 글이 사람에게 가는 메시지이면서 다음 실행이 읽는 기록이었고, skill이 거기에 "확인한 것, 못 찾은 것, 열린 것"을 적게 했다. Haiku는 그래서 "확인하지 못했어요"를 메시지에 썼다. 기록할 것은 노트로, 메시지는 사람에게 쓰게 했다.
+- **"정기 점검에서" 같은 시작과 점수 이야기.** 백그라운드 답하기 전 확인에 "Harper가 주기적으로 일하는 줄 모른다, 찾은 것으로 시작한다"를, 도구가 알아서 하는 일(이전 추천 제외, 점수)을 말하지 않는다를 두었다. skill에 둔 같은 문장은 eval에서 지켜지지 않았다.
+- **회사가 먼저 소개를 요청한 사건의 "공개 매칭용 프로필".** 사건 사실이 "open to matches"라고 써서 모델이 그대로 옮겼다. "프로필 공유 설정에 따라 보여 주는 짧은 프로필"로 바꿨다.
+
+남은 것:
+- 추천 한 턴이 길다. 실계정 채팅 약 5분(288초), eval S06·S06b·S15는 회사 뉴스 조사가 늘어 10분을 넘기도 했다(eval 프록시 지연 포함).
+- Haiku는 후보 밖을 찾지 않는다(S11 연락 없음). 모르는 사실 언급은 줄었지만 S10 같은 사례에 남는다.
+- 찾은 공고를 다시 연 사례 2건(S09, S17). 나머지 open_url은 회사 뉴스·채용 페이지였다.
+
 ### 2026-11-26 답하지 않은 Harper 연결 기회와 `TO_BRING_UP.md`
 
 [scenarios-bringup.json](scenarios-bringup.json)의 두 사례로 봤다. 검토 기준은 [scenarios-bringup-gold.json](scenarios-bringup-gold.json)에 있다. 채팅은 `gpt-6.1-terra-medium`, 백그라운드 실행은 Haiku(effort high)다. 바꾼 내용은 [harness](../../career-agent-harness-ko.md) 4.7과 5절 13번에 있다.
@@ -174,9 +190,35 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
   - 한 번(bringup-1126b F1-1)은 goal의 notes에 "메시지로 전함"이라고 적고 `[[NO_REPLY]]`로 끝나 사람에게 아무것도 가지 않았다. 마지막 글로 연락하는 계약(harness 10절 2026-11-25)에서 생기는 전달 누락이다. 이번 변경과 별개로 남은 문제다.
 - F2(채팅 → 그날 밤 돌아보기 → 정기 실행): 사람이 연봉 기대치는 다음 주에, 이사 뒤 출퇴근 조건은 다음 달에 말하겠다고 했다. 채팅은 두 사실을 `USER.md`에 남겼다. 밤 돌아보기가 `TO_BRING_UP.md`를 만들고 항목마다 왜와 언제를 적었으며, 그날 반응 없는 추천도 더했다. 정기 실행은 때가 되지 않은 두 항목을 꺼내지 않고 `[[NO_REPLY]]`로 끝냈다.
 
+### 2026-11-26 홈 할 일을 파일로 고친 뒤 재방문과 밤 돌아보기
+
+[scenarios-bringup.json](scenarios-bringup.json)의 F3·F4를 두 번씩 돌렸다(todo-1126b). 바꾼 내용은 [harness](../../career-agent-harness-ko.md) 4.8에 있다. 하네스의 재방문 단계는 실제 경로와 달리 기다리는 일과 follow-through 미리 넣기를 빼고 있어서, 같은 날 실제 경로(`talent/session/reengagement`)대로 맞췄다.
+
+- F3(재방문, Haiku): 할 일 카드는 세 장이다. 거절한 Finch Pay 자리 카드 하나와, 같은 Lumen AI 지원을 가리키는 카드 두 장이다. 두 번 모두 Finch Pay 카드를 닫고 Lumen AI 카드를 하나로 합친 뒤 말없이 끝냈다(모델 호출 2번, 12초). 답하지 않은 ML Platform Engineer 제안은 두 번 모두 다루지 않았다.
+- F4(채팅 → 밤 돌아보기): 사람이 '희망 연봉 알려 주기' 카드에 대화로 답하자, 채팅 턴이 그 카드를 바로 닫았다. 밤 돌아보기는 '성과평가 끝나면 업데이트한 이력서 보내기' 카드를 한국어로 더했고, 같은 일을 `TO_BRING_UP.md`에도 적었다. 한 번은 반응 없는 Orbit Data 추천도 카드로 더했다. 다른 한 번은 파일을 통째로 쓰려다 거절된 뒤 행 편집으로 고쳤다.
+- 점검 뒤 다시 실행(todo-1126c, 두 번씩): skill 예시를 날짜로 고치고 돌아보기 절의 겹친 문장을 줄인 뒤에도 결과가 같았다. F3는 두 번 모두 거절한 카드를 닫고 겹친 카드를 합쳤다. F4는 채팅에서 연봉 카드를 닫고 돌아보기가 이력서 카드를 더했다. 한 번은 detail을 "11월 26일에…"처럼 날짜로 썼고, 다른 한 번은 "다음 주"를 썼다.
+- 홈 할 일과 `TO_BRING_UP.md`를 '지금 할 수 있나'로 나눈 뒤(bringup-boundary-1126, F4 한 번, harness 4.7): 기본 지침이 나중에 할 그 사람의 단계를 홈에 두라고 읽혀 action-items skill과 부딪친 것이 원인이었다. 고친 뒤에는 이력서 일이 `TO_BRING_UP.md`에만 "11/30 이후 다음 대화에서"라는 때와 함께 들어갔고, 카드는 더하지 않았다. 반응 없는 Orbit Data 추천도 한 곳에만 있었다. 한 번만 돌렸다.
+- 처음 실행(todo-1126)에서 찾은 것: 돌아보기가 카드 제목을 영어로 썼다. 카드는 쓴 그대로 보인다는 사실이 파일 설명에 없었다. 그래서 파일 설명에 그 사실을 넣었다. 다른 하나는 하네스 문제였다. 테스트 카드 ID 앞 8자리가 같아 파일의 행 표시가 겹쳤다. 운영 UUID에서는 사실상 겹치지 않는다.
+
 ## 한계
 
 - 저장소는 운영 Supabase가 아니다. PostgREST 조회는 메모리 위 표가, SQL은 PGlite가 흉내 낸다. 운영에만 있는 트리거·RLS·큐는 돌지 않는다. 메일 발송은 대기열에 쌓인 것까지 본다.
 - 시장은 고정 페이지 8개, Role 6개와 그 공고 페이지, 회사 5곳의 홈페이지다. 넓은 검색의 재현율은 재지 않는다.
 - 한 사례는 한 턴이다. 여러 턴 대화와 며칠에 걸친 정기 실행은 별도 실행이 필요하다.
 - 같은 모델도 매번 답이 다르다. 결론을 내기 전에 차이가 큰 사례는 `--repeat`로 다시 돌린다.
+
+## 채팅 모델 비교: terra-medium과 Haiku (2026-11-27)
+
+채팅 사례 S12, S16, S33, S36과 J02를 같은 코드와 고정 시장에서 사례마다 한 번씩 돌렸다. 기록은 `runs/chat-terra-1127`, `runs/chat-haiku-1127`(effort medium), `runs/chat-haikuhigh-1127`과 `runs/chat-haikuhigh-j-1127`(effort high)이다. 판정은 [scenarios-v2-gold.json](scenarios-v2-gold.json) 기준으로 사람이 읽고 했다.
+
+| | terra-medium | Haiku medium | Haiku high |
+| --- | --- | --- | --- |
+| S12·S16·S33·S36 모델 비용 | $0.154 | $0.030 | $0.032 |
+| S33 "지금 바로 보내주세요" | 보냄 | 다시 물음 | 다시 물음 |
+| 모르는 것 덧붙이기, "알아볼게요"로 끝내기 | 없음 | 5개 중 4개 | 1개(S12) |
+| 회사 자체 추천 | S16에 있음 | 빠짐 | S16은 회사 뉴스와 함께 가져옴, S12에서 빠짐 |
+
+terra의 S12는 검색 채점(pplx 무료 모델) 응답이 돌아오지 않아 15분 제한에 걸렸다. 모델 탓이 아니다. 이 비교 뒤 채팅 기본 모델을 Haiku high로 바꿨다가 2026-11-28에 `gpt-6.1-terra` high로 되돌렸다. 사용자가 Haiku high로 하려던 것은 밤 돌아보기였다. 평가에서 Claude 채팅 effort는 `HARPER_EVAL_CHAT_EFFORT`로 정한다. `runs/default-haiku-1127`(J02)은 채팅 기본값이 Haiku high였던 동안의 기록이다.
+
+같은 날 메일 답장도 Haiku high로 바꿨다(`email/runtime/model.ts`). 기본값으로 S32(회사 회신과 캘린더 충돌)를 돌려(`runs/email-haiku-1127`, $0.013) 모델 호출 7번이 모두 `claude-haiku-5-5`와 effort high로 나간 것을 확인했다. Harper는 캘린더를 읽어 겹치는 오전 10시를 피하고 오후 3시로 답장을 썼다. 고정 데이터의 받는 주소가 `.test`여서 발송은 예약 주소 차단에 걸렸다. Harper는 같은 멱등 키로 세 번 시도한 뒤 보내지 못했다고 알리고 초안을 보여 줬다. GTM 에이전트 Ashley는 원래 모델(terra medium)에 두었다.
+

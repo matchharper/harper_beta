@@ -7,6 +7,8 @@
  */
 import "@/lib/llm/registerMarkdownText";
 import { createHash } from "node:crypto";
+import { CAREER_DEV_SKILL } from "../devSkill";
+import TARGET_COMPANY_STRATEGY from "./target-company-strategy/SKILL.md";
 import APPLICATION from "./application/SKILL.md";
 import CAREER_COACHING from "./career-coaching/SKILL.md";
 import CAREER_COACHING_TOPICS from "./career-coaching/references/topics.md";
@@ -14,10 +16,12 @@ import COMPANY_RESEARCH from "./company-research/SKILL.md";
 import COMPANY_WRITEUP from "./company-research/references/company-writeup.md";
 import FIRST_CONVERSATION from "./first-conversation/SKILL.md";
 import FOLLOW_THROUGH from "./follow-through/SKILL.md";
+import ACTION_ITEMS from "./action-items/SKILL.md";
 import INBOX_REVIEW from "./inbox-review/SKILL.md";
 import INTERVIEW from "./interview/SKILL.md";
 import OFFER_DECISION from "./offer-decision/SKILL.md";
 import OPPORTUNITY_ACCESS from "./opportunity-access/SKILL.md";
+import PRACTITIONER_INSIGHTS from "./opportunity-access/references/practitioner-insights.md";
 import OPPORTUNITY_SEARCH from "./opportunity-search/SKILL.md";
 import OUTREACH from "./outreach/SKILL.md";
 import PROACTIVE_CONTACT from "./proactive-contact/SKILL.md";
@@ -43,11 +47,15 @@ export const SKILL_NAMES = [
   "career-coaching",
   "inbox-review",
   "follow-through",
+  "action-items",
   "proactive-contact",
   "memory-review",
 ] as const;
 
-export type SkillName = (typeof SKILL_NAMES)[number];
+/** Never exposed through the ordinary index, workspace listing, search or read. */
+export const HIDDEN_SKILL_NAMES = [CAREER_DEV_SKILL] as const;
+const ALL_SKILL_NAMES = [...SKILL_NAMES, ...HIDDEN_SKILL_NAMES] as const;
+export type SkillName = (typeof ALL_SKILL_NAMES)[number];
 
 export type Skill = {
   name: SkillName;
@@ -61,6 +69,7 @@ export type Skill = {
 };
 
 const SOURCES: Record<SkillName, { markdown: string; references?: Record<string, string> }> = {
+  "target-company-strategy": { markdown: TARGET_COMPANY_STRATEGY },
   "first-conversation": { markdown: FIRST_CONVERSATION },
   "opportunity-search": { markdown: OPPORTUNITY_SEARCH },
   "recommendation-writing": {
@@ -71,7 +80,10 @@ const SOURCES: Record<SkillName, { markdown: string; references?: Record<string,
     markdown: COMPANY_RESEARCH,
     references: { "references/company-writeup.md": COMPANY_WRITEUP },
   },
-  "opportunity-access": { markdown: OPPORTUNITY_ACCESS },
+  "opportunity-access": {
+    markdown: OPPORTUNITY_ACCESS,
+    references: { "references/practitioner-insights.md": PRACTITIONER_INSIGHTS },
+  },
   application: { markdown: APPLICATION },
   resume: {
     markdown: RESUME,
@@ -86,12 +98,13 @@ const SOURCES: Record<SkillName, { markdown: string; references?: Record<string,
   },
   "inbox-review": { markdown: INBOX_REVIEW },
   "follow-through": { markdown: FOLLOW_THROUGH },
+  "action-items": { markdown: ACTION_ITEMS },
   "proactive-contact": { markdown: PROACTIVE_CONTACT },
   "memory-review": { markdown: MEMORY_REVIEW },
 };
 
 export function isSkillName(value: string): value is SkillName {
-  return (SKILL_NAMES as readonly string[]).includes(value);
+  return (ALL_SKILL_NAMES as readonly string[]).includes(value);
 }
 
 /** Where `read` finds a skill in the workspace. Paths inside a body are relative to its folder. */
@@ -167,7 +180,7 @@ let loaded: ReadonlyMap<SkillName, Skill> | undefined;
 function registry(): ReadonlyMap<SkillName, Skill> {
   if (loaded) return loaded;
   const skills = new Map<SkillName, Skill>();
-  for (const folder of SKILL_NAMES) {
+  for (const folder of ALL_SKILL_NAMES) {
     const { markdown, references = {} } = SOURCES[folder];
     const parsed = parseSkillMarkdown(markdown);
     if (parsed.name !== folder) throw new Error(`skills/${folder}/SKILL.md names itself "${parsed.name}".`);
@@ -181,11 +194,11 @@ function registry(): ReadonlyMap<SkillName, Skill> {
 }
 
 export function listSkills(): Skill[] {
-  return [...registry().values()];
+  return SKILL_NAMES.map(name => registry().get(name)!);
 }
 
 export function findSkill(name: string): Skill | undefined {
-  return isSkillName(name) ? registry().get(name) : undefined;
+  return (SKILL_NAMES as readonly string[]).includes(name) ? registry().get(name as SkillName) : undefined;
 }
 
 /** Every skill file as the workspace shows it: `skills/<name>/SKILL.md` and its references. */
@@ -214,7 +227,7 @@ export function renderSkillsIndex(): string {
 /** Bodies of the given skills in index order, each marked with its name and path. */
 export function renderSkillBodies(names: readonly SkillName[]): string {
   const wanted = new Set(names);
-  return listSkills()
+  return [...registry().values()]
     .filter(skill => wanted.has(skill.name))
     .map(skill => `<skill name="${skill.name}" path="${skillPath(skill.name)}">\n${skill.body}\n</skill>`)
     .join("\n\n");

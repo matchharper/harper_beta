@@ -12,22 +12,17 @@ export async function executeRoleContext(input: Record<string, unknown>, context
   if (!values.length) throw new HarperToolInputError("roles is needed.");
   const ids: Array<string | number> = [];
   const notes: string[] = [];
-  for (const value of values) {
+  // Posting URLs are looked up together; IDs and notes keep the order they were given in.
+  const posted = await Promise.all(values.map(value =>
+    !isOptionNumber(value) && !UUID.test(value) && isUrl(value) ? rolesForPostingUrl(context, value) : undefined));
+  for (const [index, value] of values.entries()) {
+    const found = posted[index];
     if (isOptionNumber(value)) ids.push(Number(value));
     else if (UUID.test(value)) ids.push(value);
-    else if (isUrl(value)) {
-      const found = await rolesForPostingUrl(context, value);
+    else if (found) {
       if (found.length) ids.push(...found);
       else notes.push(`${value}: no saved posting has this URL.`);
-    } else {
-      // A Harper-connected posting the person named, matched by its title and company.
-      const found = await legacy("get_internal_roles", { keywords: [value] }, context);
-      const roles = (Array.isArray(found.roles) ? found.roles : []).map(record).filter(role => typeof role.id === "string");
-      notes.push(roles.length
-        ? `"${value}": ${roles.length} Harper-connected posting${roles.length > 1 ? "s" : ""} by name (possible matches): ${roles.map(role => role.id).join(", ")}.`
-        : `"${value}": no Harper-connected posting matches this name. Names find only Harper-connected postings; a public posting is read by its option number, role ID or saved posting URL.`);
-      ids.push(...roles.slice(0, 5).map(role => String(role.id)));
-    }
+    } else notes.push(`"${value}": not a role ID, option number or posting URL.`);
   }
   if (!ids.length) return { ok: false, modelOutput: notes.join("\n") };
   const result = await legacy("get_role_context", { roleIds: [...new Set(ids)], jd: input.full === true ? "full" : "summary" }, context);
@@ -63,9 +58,10 @@ async function createSearch(context: HarperToolContext, title: string, scope: st
 export async function searchInput(input: Record<string, unknown>, context: HarperToolContext, goal?: { matchingId?: string }) {
   const titles = strings(input.titles), keywords = strings(input.keywords), at = strings(input.at);
   const countries = strings(input.countries).map(country => country.toUpperCase());
-  const like = strings(input.like), named = strings(input.named), places = strings(input.places);
-  const about = text(input.about), size = text(input.size);
-  const companies = about || like.length || places.length || size;
+  // Company size and place are weighed by the evaluation, not filtered (docs/career-good-opportunity-recommendation-ko.md 2.18).
+  const like = strings(input.like), named = strings(input.named);
+  const about = text(input.about);
+  const companies = about || like.length;
   // keywords, countries and at narrow a posting search. Beside a company route without titles they have
   // nothing to narrow, so the company route runs and the result says they were not used.
   const narrowers = keywords.length + countries.length + at.length > 0;
@@ -83,7 +79,7 @@ export async function searchInput(input: Record<string, unknown>, context: Harpe
         ? keywords.map(entry => ({ terms: entry.split("|").map(term => term.trim()).filter(Boolean), weight: 1 })) : undefined,
       at: at.length ? at : undefined,
     }) : undefined,
-    companies: companies ? withoutUndefined({ about, like: like.length ? like : undefined, size, places: places.length ? places : undefined }) : undefined,
+    companies: companies ? withoutUndefined({ about, like: like.length ? like : undefined }) : undefined,
     named: named.length ? named : undefined,
     evaluationLimit: typeof input.limit === "number" ? input.limit : undefined,
   });
@@ -235,10 +231,8 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
       at: list(),
       about: str(),
       like: list(),
-      size: oneOf(["startup", "scaleup", "large"], "≤50, 51–1000, >1000 people"),
-      places: list("e.g. Seoul, South Korea"),
       named: list(),
-      limit: int("Options a route evaluates (default 600 postings, 150 companies; max 1200)."),
+      limit: int("Options a route evaluates (default 300 postings, 150 companies; max 1200)."),
     }),
     channels: ALL_CHANNELS,
     legacy: ["search_opportunities"],
@@ -248,7 +242,7 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
       if (goal.goalId && !goal.matchingId) {
         try {
           goal = { ...goal, matchingId: await startGoalSearch(context, goal.goalId) };
-          started = "This was the goal's first search, so it became the goal's search: its search.md, candidates.md and notes/ are under the goal's folder, and its option numbers carry over to later searches.";
+          started = "This was the goal's first search, so it became the goal's search: its search.md and candidates.md are under the goal's folder, and its option numbers carry over to later searches.";
         } catch (error) {
           started = `The goal's search could not be started, so this search ran on its own: ${(error as Error).message}`;
         }

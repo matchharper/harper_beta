@@ -3,8 +3,14 @@
 Harper가 일의 종류마다 어떻게 일하는지 담은 [Agent Skills](https://agentskills.io) 문서다. 폴더마다 `SKILL.md`가 있고, 긴 자료는 필요할 때만 읽는 `references/`에 둔다. frontmatter의 `description`은 늘 보이는 색인에 들어간다. 본문은 일이 설명과 맞을 때 읽고, 런타임이 일의 종류를 알면 처음부터 넣는다. 설계는 [재설계 문서 6.4](../../../../../research_notes/harper-agent-redesign/README.md)에 있다.
 
 - 상태(2026-11-24, 재설계 브랜치, 미배포): `registry.ts`가 SKILL.md와 references를 읽고, `preload.ts`가 사건마다 처음부터 넣을 skill을 정한다(redesign.json의 표와 `preload.test.ts`로 맞춘다). Harper 런타임에서는 skills 색인이 늘 들어가고, 본문은 일의 종류를 알 때 `work_bundle`에 들어간다. `CAREER_AGENT_RUNTIME=legacy`이면 handbook과 상황별 지침이 그대로 돈다.
-- 전제: 재설계의 작업 공간 파일(`USER.md`, `GOAL.md`, `notes/`, `companies/`, `PREFERENCES.md`, `action_items`), 회사 카드, 3일 실행이 받는 입력을 전제로 쓴 문장이 있다. 지금 구조에 먼저 넣으려면 [새 프롬프트 설명](../../../../../research_notes/harper-agent-redesign/main-prompt-notes.md) 3절의 표대로 바꿔 읽거나, 해당 장치를 넣는 날 함께 넣는다.
+- 전제: 재설계의 작업 공간 파일(`USER.md`, `GOAL.md`, `journal/`, `companies/`, `PREFERENCES.md`, `action_items`), 회사 카드, 3일 실행이 받는 입력을 전제로 쓴 문장이 있다. 지금 구조에 먼저 넣으려면 [새 프롬프트 설명](../../../../../research_notes/harper-agent-redesign/main-prompt-notes.md) 3절의 표대로 바꿔 읽거나, 해당 장치를 넣는 날 함께 넣는다.
 - 본문은 [harper.md](../prompts/harper.md)와 겹치지 않게 썼다. 도구 이름은 쓰지 않았다.
+
+## Dev controls에서만 쓰는 skill
+
+`target-company-strategy`는 목표 회사에 합류할 방법을 넓게 찾는 실험용 skill이다(2026-11-27, 로컬 구현·미배포). 직접 연락할 사람과 접점, 지원, 공개 작업·연구, 현재 직장에서 쌓을 경험, 선발 준비를 이 사람의 자료와 회사 사실에 맞춰 판단한다. 연구 출처와 적용 한계는 [본문](target-company-strategy/SKILL.md)에 있다.
+
+일반 skills 16개와 달리 색인·파일 목록·검색·읽기에 노출하지 않고 사건별로 자동 로드하지 않는다. Dev controls에서 회사·역할을 적고 **합류 방법 찾기**를 누른 요청만 서버가 권한을 확인한 뒤 본문을 받는다. 선택은 사용자 메시지 payload에 남아 같은 요청을 재개할 때도 유지된다. 실행 중 도착한 버튼 요청은 입력 inbox로 본문을 전달한다. 다음 일반 요청·음성·메일·백그라운드에는 새로 넣지 않는다. 대화에 남은 답변과 이미 저장한 사용자 사실까지 지우는 기능은 아니다. 기존 실행 도구와 발송 권한은 그대로 쓴다.
 
 ## skill과 원본
 
@@ -23,6 +29,7 @@ Harper가 일의 종류마다 어떻게 일하는지 담은 [Agent Skills](https
 | `career-coaching` | 상담 | 코칭 지침(`cases/coachingPrompts.ts`), 코칭 통화 지침(`prompts/conversationStarters.ts`), 코칭 주제 목록(`careerCoachingList.ts`, references에 원문 그대로) |
 | `inbox-review` | Gmail을 볼 때 | `proactive_career` handbook의 Gmail 부분, Gmail 연결 사건 지침(`background/prompt.ts`), Gmail 설명 |
 | `follow-through` | 기다림, 일정, 후속 | `follow_through` handbook, `proactive_career` handbook의 일정·후속 의무, 면접 시간 안내·선택 호출(`meetings/invitationCopy.ts`, `meetings/selection.ts`), 도구 정책의 일정 조율과 진행 상태 읽기, 재설계 6.10의 멈춘 곳 |
+| `action-items` | 그 사람에게 할 일을 직접 제안할 때, 재방문, 밤 돌아보기 | 홈 할 일 카드 규칙(`CAREER_ACTION_ITEMS_GUIDE`)과 `manage_action_items` 도구 설명, 재방문 지침(`cases/lifecyclePrompts.ts`)의 할 일 정리 문장, Dots `action-items` skill의 날짜·중복 규칙(2026-11-26) |
 | `proactive-contact` | 먼저 연락할지 정할 때 | `proactive_career` handbook의 나머지, 백그라운드 지침(`background/prompt.ts`), 정기 실행 지침(`prompts/scheduledWork.ts`), 재설계 6.5의 3일 실행과 하루 확인 |
 
 ## 덜지 않고 옮긴 것

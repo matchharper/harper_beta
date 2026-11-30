@@ -59,3 +59,11 @@ next-env.d.ts
 
 # Harper redesign evaluation runs: raw run logs and model output stay local (see the README there)
 /docs/evaluation/harper-redesign-comparison/runs/
+
+# Company scoring evaluation: the persona pointer and run outputs stay local (docs/evaluation/career-company-scoring/README.md)
+/docs/evaluation/career-company-scoring/private/
+/docs/evaluation/career-company-scoring/runs/
+
+# Workspace fit evaluation: account pointer, backups and run outputs stay local (docs/evaluation/career-workspace-fit/README.md)
+/docs/evaluation/career-workspace-fit/private/
+/docs/evaluation/career-workspace-fit/runs/

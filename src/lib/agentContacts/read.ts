@@ -1,3 +1,6 @@
+import { readCompanyResumeFiles } from "@/lib/career/roleMaterials/company";
+import type { RoleMaterial } from "@/lib/career/roleMaterials/store";
+import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { formatProfileToolResult } from "@/lib/career/profiles/tools";
 import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { formatAgentContacts, type AgentContactSource } from "./contracts";
@@ -64,6 +67,10 @@ export async function readAgentCorrespondence(
       ? readCompanyIntroductionNotices(db, source.workspaceId, roots)
       : Promise.resolve([]),
   ]);
+  const sharedMaterials = materials as RoleMaterial[];
+  const visibleMaterials = source.kind === "career" ? sharedMaterials : await Promise.all(sharedMaterials.map(async material => ({
+    ...material, documents: (await readCompanyResumeFiles({ admin: getSupabaseAdmin(), userId: material.talent_id, material })).documents,
+  })));
   const nextDeliveryOffset =
     deliveries.length > deliveryPageSize
       ? (input.deliveryOffset ?? 0) + deliveryPageSize
@@ -96,9 +103,9 @@ export async function readAgentCorrespondence(
             `More own-company email receipts: repeat the same correspondence references with deliveryOffset=${nextDeliveryOffset}.`,
           ]
         : []),
-      ...materials.map((m) =>
+      ...visibleMaterials.map((m) =>
         [
-          `Shared material ${m.id}; Role ${m.role_id}. Snapshot at the time of sharing.`,
+          `Shared material ${m.id}; Role ${m.role_id}. Profile snapshot at sharing; currently available shared files.`,
           formatProfileToolResult("read_profile", {
             profileId: m.profile_id,
             revision: m.profile_revision,

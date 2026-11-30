@@ -8,12 +8,12 @@ import type { WorkspaceResult } from "./session";
 
 const CHANNELS: HarperToolDefinition["channels"] = ["web_chat", "email", "voice", "background"];
 
-const READ_DESCRIPTION = `Read a file or list a folder of the workspace: your files about this person (USER.md, HARPER.md, PREFERENCES.md, TO_BRING_UP.md, goals/, notes/, companies/), Career home (action_items.md, home.md, appointments.md), what the server recorded (records/), profile.md, documents/, shared company material (shared/companies/), the person's Gmail (mail/) and Calendar (calendar/<YYYY-MM-DD>..<YYYY-MM-DD>), skills/, docs/ and tool-results/. "/" lists the top level.
+const READ_DESCRIPTION = `Read a file or list a folder of the workspace: your files about this person (USER.md, HARPER.md, PREFERENCES.md, TO_BRING_UP.md, goals/, companies/, journal/), Career home (action_items.md, home.md, appointments.md), what the server recorded (records/), profile.md, documents/, shared company material (shared/companies/), the person's Gmail (mail/) and Calendar (calendar/<YYYY-MM-DD>..<YYYY-MM-DD>), skills/, docs/ and tool-results/. "/" lists the top level.
 A folder lists its entries newest first, two levels deep, with each file's size in tokens; past 50 entries the result gives a cursor for the next page.
 A file comes back with numbered lines, whole when it fits one read (25,000 tokens in chat, 10,000 in background runs). A longer file returns its first lines under a line such as "lines 1–180 of 640 · 9,800 of 31,200 tokens · next offset 181"; reading again with that offset continues it. limit caps the lines; pages reads pages of a paged document ("3-5").
 The first line names the file's revision, which a whole-file write needs.`;
 
-const WRITE_DESCRIPTION = `Create a file, or replace a whole file. A new file: path. Replacing one: path@revision, where revision is the one this reply read the file to the end at; content is the complete new text and anything left out is gone. goals/<name>/GOAL.md creates a goal, notes/<name>.md a work note and goals/<goal>/notes/<name>.md a work note of that goal's search; a note's first "# " line is its title. Files made of rows (USER.md, companies/, home.md, appointments.md) change through edit.`;
+const WRITE_DESCRIPTION = `Create a file, or replace a whole file. A new file: path. Replacing one: path@revision, where revision is the one this reply read the file to the end at; content is the complete new text and anything left out is gone. goals/<name>/GOAL.md creates a goal; its first "# " line is the goal's title. In files made of rows (USER.md, companies/, home.md, appointments.md, action_items.md), each line is a row: a write by path adds its rows, and path@revision makes them the whole file.`;
 
 const EDIT_DESCRIPTION = `Change part of a file. Each {old, new} replaces old, which must appear exactly once in the file, copied without the line numbers; otherwise nothing changes and the result says how many times it appears. old "" appends new at the end; new "" removes old. Edits apply in order, all or none.
 In files made of rows (USER.md, companies/<company>.md, home.md, appointments.md) a row starts with a marker such as [m12 · 2026-11-20] and indented lines continue it. Removing a marker or emptying a row's text deletes the row, changed text updates it, and a line without a marker adds a row in the section above it. In USER.md a line starting with [brief] adds a Brief row ("label: content"), and moving a Memory row to another section changes how much it counts for matching.`;
@@ -104,7 +104,7 @@ export const WORKSPACE_TOOLS: HarperToolDefinition[] = [
       additionalProperties: false,
     },
     channels: CHANNELS,
-    legacy: ["write_talent_context", "upsert_talent_schedules", "manage_content_suggestions"],
+    legacy: ["write_talent_context", "upsert_talent_schedules", "manage_content_suggestions", "manage_action_items"],
     async execute(input, context) {
       const edits = Array.isArray(input.edits)
         ? input.edits.map(edit => ({

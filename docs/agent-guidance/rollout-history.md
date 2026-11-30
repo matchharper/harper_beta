@@ -2,6 +2,57 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-28 VC 공고 제목 벡터 저장 (수집 release만)
+
+사용자 승인으로 23:57 KST에 수집 release `26e0303-collection-20261128-1140b31bf57e`로 `collection-current`만 바꿨다. VC 저장 코드 3개 파일만 바뀌었고 web·Worker·수집 timer와 service는 바꾸지 않았다. 아래의 트리거 migration이 먼저 적용돼 있다. 코드는 아직 commit하지 않았다. 서버 기록, 확인 범위, 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+
+- **확인.** 서버에서 import, 임베딩 1건, 새 저장 SQL의 읽기 전용 `EXPLAIN`을 확인했다. 새 release의 첫 VC 실행 결과는 아직 확인하지 않았다.
+- **지연.** 서버 디스크 부족으로 11/28 밤 수집이 11/29 09:11까지 시작하지 못했다. 승인을 받아 옛 실행 결과 3.2GB를 지웠다.
+- **Notion.** 채용 공고 수집 문서에 VC 직무명 검색 정보 저장을 반영했다.
+- **남은 일.** 빈 벡터 약 4만 2천 건 채우기, 서버 실행 결과 보관 방식.
+
+## 2026-11-28 제목이 바뀐 공고의 새 벡터 보존 (운영 DB만)
+
+사용자 승인으로 18:09 KST에 `keep_supplied_title_vector_on_rename`(운영 version `20261128090952`, 로컬 `20261128120000`)을 적용했다. 함수 `invalidate_external_role_derived_data` 교체뿐이며 테이블 잠금과 행 재작성은 없다. 웹·Worker·수집 release는 바꾸지 않았고 빈 벡터도 채우지 않았다.
+
+- 이유: `20261105190128`이 `20261016085955`의 보존 조건을 빠뜨려, 제목을 바꾸며 함께 넣은 새 벡터까지 지워졌다. 그 공고는 제목 검색에서 빠진다.
+- 확인: 적용 전 운영 함수 본문은 `20261105190128`과 같았고, 적용 뒤 본문 md5는 시험한 로컬 파일과 같다(`906ea97d79703dcbdcc2bbaeaf3d8274`). trigger는 켜져 있다. 적용 뒤 실제 수집이 제목을 바꾼 행은 아직 확인하지 않았다.
+- 되돌리기: `20261105190128`의 함수 정의를 다시 적용한다.
+- 남은 일(적용 당시): VC 저장 코드의 수집 release 배포, 빈 벡터 약 4만 2천 건 채우기. 배포는 위 항목에서 마쳤다.
+
+## 2026-11-28 `company_roles` 인덱스 정리 (운영 DB만)
+
+사용자 요청으로 10:23~10:26 KST에 운영 DB에 직접 반영했다. 모두 `CONCURRENTLY`로 실행했고 웹·Worker·수집기 코드는 바꾸지 않았다. `supabase_migrations.schema_migrations`에는 기록하지 않았으므로 두 migration 파일을 다시 일괄 적용하지 않는다.
+
+- 만듦: `company_roles_external_jd_url_idx`(`external_jd_url text_pattern_ops`). 로컬 정본 `20261128103000_company_roles_lookup_indexes.sql`. 이 열로 찾는 조회는 매번 본체 531MB를 읽었고, 반영 뒤 URL 200개 조회가 5ms·6MB다.
+- 지움: 옛 제목 HNSW 19개 1.7GB(`20261127120000_drop_legacy_title_hnsw_indexes.sql`). 11/25 이후 사용 0회였다. 되돌리는 정의는 `indexedTitleSearch.ts`의 `titleIndexSql`이다. 운영 웹에서 국가 조건을 끈 `/ops` 검색 비교만 이 인덱스를 썼고, 그 화면은 이제 느린 정확 검색이 된다.
+- (`source_provider`, `source_job_id`) 인덱스도 만들었다가 바로 지웠다. 아래의 수집 release가 같은 조회를 기존 인덱스로 보내기 때문이다.
+- 결과: 인덱스 197개 4.7GB → 179개 3.0GB, invalid 0. KR, US+KR 검색 계획은 국가별 `_b*` 인덱스를 그대로 쓴다.
+- 관측: 10:33~10:35 KST에 같은 공고 한 건의 저장 요청 2번이 50초 제한으로 실패했다. 같은 시간에 검색 테이블 설계용 읽기 실험을 운영 DB에 돌리고 있었다. 잠금 대기 기록은 없었고 원인은 확정하지 않았다. 그 뒤 10:44까지 `company_roles` 시간 초과는 더 없었다.
+
+## 2026-11-28 수집기 공고 조회 조건 반영 (수집 release만)
+
+사용자 승인으로 10:14 KST에 수집 release `26e0303-collection-20261128-64c502809c1e`로 `collection-current`만 바꿨다. `vc_jobs_transition.source_collision_map`의 `company_roles` 조회에 `source_type = 'external'`을 넣어 인덱스를 쓰게 한 것이 전부다. 웹·Worker·DB·수집 timer와 service는 바꾸지 않았다. 서버 기록과 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+
+- **확인.** 서버에서 읽기 전용으로 새·옛 조회의 결과가 같고 3.7~3.8초가 0.57~0.88초가 된 것을 봤다. 전환 때 실행 중이던 LinkedIn 수집은 그대로 이어졌다.
+- **Notion.** 수집 동작이 바뀌지 않아 고칠 문서가 없다.
+- **확인 남음.** 새 release의 첫 예약 실행(11/28 23:30 포트폴리오, 11/29 00:30 VC)과, 그 뒤 DB 읽기량과 Career 후보 검색 시간의 변화는 아직 보지 않았다. 로컬 `data_sc`의 이 수정은 커밋하지 않았다.
+
+## 2026-11-27 공고 수집 예약을 새벽으로 이동 (수집 timer만)
+
+사용자 승인으로 20:19 KST에 직행·VC 공고·VC 포트폴리오 timer 3개만 바꿨다. 직행 00:00, VC 공고 00:30, 포트폴리오 토요일 23:30 KST다. 수집 코드 release·service·DB·Worker·웹은 바꾸지 않았다. 설치 때 실행 중인 수집은 없었고 바로 시작된 실행도 없다. 서버 기록 위치와 이유는 data_sc의 `deploy/README.md`에 있다. data_sc의 수정은 커밋하지 않았다.
+
+- **Notion.** "채용 공고 수집" 문서의 예약 시각과 변경 이력을 고쳤다.
+- **확인 남음.** 새 시각의 첫 실행(11/28 00:00 KST)이 실제로 시작해 끝나는지는 아직 보지 않았다. 같은 날 VC 중복 확인 조회 수정은 이 배포에 넣지 않았다.
+
+## 2026-11-26 지표 차트 메모 테이블 (운영 DB만, 웹 미배포)
+
+사용자 승인으로 [`20261126180000_ops_metric_annotations.sql`](../../supabase/migrations/20261126180000_ops_metric_annotations.sql)을 MCP로 적용했다(이력 `20261126061656 ops_metric_annotations`, 15:16 KST).
+
+- 새 `/ops/metrics`(Talent 지표 개선안, Chris 11/24)의 차트 메모를 담는 `ops_metric_annotations`다. RLS를 켜고 anon·authenticated 권한을 거둬 서버(service role)만 읽고 쓴다.
+- 개선안의 처음 넣을 메모 15건을 함께 넣었다. 로그에서 날짜를 추정한 11건은 `needs_review`라 담당자가 화면에서 확인하거나 이유를 적어야 한다.
+- 이 표를 쓰는 화면과 API(`/ops/metrics` 새 화면, `/api/internal/ops/metrics/annotations`, 이전 화면은 `/ops/metrics/archived`)는 로컬에만 있고 커밋·배포 전이다.
+
 ## 2026-11-26 내부 채용 로그에 Harper 간 후보 연결 요청 추가 (운영 DB만, 웹 미배포)
 
 사용자 승인으로 [`20261126160000_internal_hiring_agent_connection_request.sql`](../../supabase/migrations/20261126160000_internal_hiring_agent_connection_request.sql)을 MCP로 적용했다(이력 `20261126053254 internal_hiring_agent_connection_request`, 14:32 KST). 적용 전에 운영 함수 본문이 바탕인 `20261117100000` step 5와 같은지 확인했고, 같은 내용을 rollback transaction에서 먼저 돌렸다. 적용 뒤 운영 함수 본문이 파일과 같고 `internal_hiring_progress` 트리거가 켜져 있으며 anon 실행 권한이 없는 것을 확인했다.
@@ -736,3 +787,7 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-11-23 Career 진입 시 내부 Role 전체 채점 중단
 
 사용자 승인으로 운영 migration `20261123072923`(`career_entry_without_internal_warmup`)을 적용했다. 로컬 정본은 `supabase/migrations/20261123130000_career_entry_without_internal_warmup.sql`이다. `enqueue_career_onboarding_continuation`은 이제 원본 Career agent 이어가기 run만 만들고 `onboarding_internal_evaluation` run을 만들지 않는다. 호출하는 곳이 없던 `enqueue_career_onboarding_invocation`은 지웠다. 적용할 때 대기·실행 중인 채점 run은 0건이었다. 적용 뒤 함수 본문, `service_role`만 실행할 수 있는 권한, 옛 함수 삭제를 확인했다. 검색 카드 기준을 바꾼 웹 코드(`serializeOpportunityRun`)와 처리 분기를 지운 Worker 코드는 아직 배포하지 않았다.
+
+## 2026-11-26 끝나지 못한 답의 작업 보존 (운영 DB 선반영·웹 미배포)
+
+사용자 승인으로 운영 migration `career_keep_unfinished_reply_work`를 적용했다. 로컬 정본은 `supabase/migrations/20261126230000_career_keep_unfinished_reply_work.sql`이다. `stop_career_conversation`과 `record_career_invocation_failure`가 체크포인트를 지우기 전에 `keep_career_unfinished_work`로 끝난 도구 결과를 그 답이 맡은 요청 메시지의 `payload.careerUnfinishedWork`에 남긴다. 남기다 실패해도 중단·실패 처리는 그대로 진행된다. 이 필드를 읽어 모델 입력에 보여 주는 코드(`turnCancellation.ts`, `opportunityFeedbackNote.ts`, `conversationDays.ts`)는 아직 배포 전이라, 운영 웹은 이 필드를 읽지 않는다. 같은 날 엉뚱한 회사(`company_workspace:<id>`라는 이름의 회사 8개)에 붙어 있던 회사 자료 10건을 원래 회사로 옮기고 그 회사 기록을 지웠다.

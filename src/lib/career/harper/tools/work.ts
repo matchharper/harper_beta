@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
-  ALL_CHANNELS, HarperToolInputError, UUID, bool, integerRevision, legacy, list, modelText, objectItems, oneOf, owner, params,
-  readRows, record, resolveGoalMatching, splitRevision, str, strings, table, text, withoutUndefined, int, type Row,
+  ALL_CHANNELS, HarperToolInputError, UUID, bool, integerRevision, legacy, list, objectItems, oneOf, owner, params,
+  readRows, record, resolveGoalMatching, splitRevision, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 import { parseRecordName, uuidPrefixRange } from "@/lib/career/workspace/paths";
 
@@ -87,6 +87,10 @@ export async function scheduleInput(input: Record<string, unknown>, context: Har
 }
 
 export async function delegateInput(input: Record<string, unknown>, context: HarperToolContext) {
+  // One level only (OpenClaw leaf, Claude Code fork). A delegated run carries the person's message as its source,
+  // so the message check below would pass and each level could start or restart runs the conversation never asked for.
+  if (context.delegated)
+    throw new HarperToolInputError("This run is itself delegated work: do this part here and put what remains in your report.");
   const task = text(input.task);
   if (!task) throw new HarperToolInputError("task is needed.");
   const instruction = [
@@ -111,44 +115,6 @@ export async function delegateInput(input: Record<string, unknown>, context: Har
   const reply = context.resumeRequestId ?? context.userMessageId ?? context.backgroundInvocation?.runId ?? context.toolCallId ?? "turn";
   const identity = `delegate:${reply}:${createHash("sha256").update(task).digest("hex").slice(0, 16)}`;
   return { action: "start", mode: "independent", identity, instruction };
-}
-
-const ACTION_TYPES: Record<string, string> = { send_message: "send_message", compose_reply: "compose_reply" };
-
-/** One home item change → today's manage_action_items change. A missing revision is read, as an edit names its item. */
-export async function actionItemChange(context: HarperToolContext, raw: unknown) {
-  const change = record(raw);
-  const op = text(change.op);
-  const item = withoutUndefined({
-    title: text(change.title),
-    description: typeof change.description === "string" ? change.description : undefined,
-    buttonText: text(change.button),
-    action: text(change.click) || text(change.text)
-      ? { type: ACTION_TYPES[text(change.click) ?? ""] ?? text(change.click), text: typeof change.text === "string" ? change.text : "" } : undefined,
-    priority: typeof change.priority === "number" ? change.priority : undefined,
-    urgency: text(change.urgency),
-  });
-  if (op === "create") {
-    for (const field of ["title", "buttonText", "action"] as const)
-      if (item[field] === undefined) throw new HarperToolInputError(`${field === "buttonText" ? "button" : field === "action" ? "click and text" : field} is needed to create an item.`);
-    return { operation: "create", item };
-  }
-  if (op !== "update" && op !== "delete") throw new HarperToolInputError("op is needed: create, update or delete.");
-  const ref = text(change.id);
-  if (!ref) throw new HarperToolInputError(`id is needed to ${op} an item.`);
-  const { id, revision } = splitRevision(ref);
-  const partialAction = op === "update" && Boolean(text(change.click)) !== (typeof change.text === "string");
-  const [current] = revision === undefined || partialAction
-    ? await readRows(table(context, "career_action_items").select("id,revision,action").eq("user_id", owner(context).userId).eq("id", id).is("deleted_at", null).limit(1))
-    : [];
-  if ((revision === undefined || partialAction) && !current) throw new HarperToolInputError(`No home item ${id}.`);
-  const expectedRevision = integerRevision(revision) ?? Number(current.revision);
-  if (op === "delete") return { operation: "delete", id, expectedRevision };
-  // Changing only the click type or only its text keeps the other half.
-  const action = partialAction
-    ? { ...record(current.action), ...withoutUndefined({ type: text(change.click), text: typeof change.text === "string" ? change.text : undefined }) }
-    : item.action;
-  return { operation: "update", id, expectedRevision, item: { ...item, ...(action ? { action } : {}) } };
 }
 
 export const WORK_TOOLS: HarperToolDefinition[] = [
@@ -184,35 +150,5 @@ export const WORK_TOOLS: HarperToolDefinition[] = [
     channels: ["web_chat"],
     legacy: ["upsert_plan"],
     execute: (input, context) => legacy("upsert_plan", { changes: Array.isArray(input.changes) ? input.changes : [] }, context),
-  },
-  {
-    name: "manage_action_items",
-    description: D.manage_action_items,
-    parameters: params({
-      changes: list(undefined, objectItems({
-        op: oneOf(["create", "update", "delete"], "create needs title, button, click and text."),
-        id: str(),
-        title: str(), description: str(), button: str(),
-        click: oneOf(["send_message", "compose_reply"]),
-        text: str(),
-        priority: int(),
-        urgency: oneOf(["normal", "soon", "urgent"]),
-      }, ["op"])),
-    }, ["changes"]),
-    channels: ALL_CHANNELS,
-    legacy: ["manage_action_items"],
-    async execute(input, context) {
-      const raw = Array.isArray(input.changes) ? input.changes : [];
-      if (!raw.length) throw new HarperToolInputError("changes is needed.");
-      // A change naming a missing item is that change's failure; the rest go through.
-      const changes: Row[] = [], failed: string[] = [];
-      for (const [index, change] of raw.entries()) {
-        try { changes.push(await actionItemChange(context, change)); }
-        catch (error) { failed.push(`Change ${index + 1} not made: ${error instanceof Error ? error.message : String(error)}`); }
-      }
-      if (!changes.length) throw new HarperToolInputError(failed.join("\n"));
-      const result = record(await legacy("manage_action_items", { operation: "batch", changes }, context));
-      return failed.length ? { ...result, modelOutput: [modelText(result), ...failed].filter(Boolean).join("\n") } : result;
-    },
   },
 ];

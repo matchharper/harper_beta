@@ -1,6 +1,6 @@
 import {renderResourceInteraction} from "./resources/interactionContext";
 import { parseCareerFormResponses } from "./forms/schema";
-import { CAREER_TURN_FAILED_FACT, CAREER_TURN_STOP_FACT, isCareerTurnFailed, isCareerTurnStopped } from "./turnCancellation";
+import { CAREER_TURN_FAILED_FACT, CAREER_TURN_STOP_FACT, formatCareerUnfinishedWork, isCareerTurnFailed, isCareerTurnStopped } from "./turnCancellation";
 import { careerT } from "@/lib/career/translatedCareerMessage";
 import { stripOpportunityRunMarkers } from "@/lib/opportunityDiscovery/messageMarker";
 import { formatCareerOpportunityMentionsForLlm } from "@/lib/career/opportunityMentionText";
@@ -168,7 +168,11 @@ export function formatTalentConversationReferencesForLlm(
 
 export function formatTalentMessageContentForLlmPrompt(
   message: TalentPromptMessage,
-  options?: CareerPromptDateTimeOptions & { includeCreatedAt?: boolean; preserveUserText?: boolean; currentInput?: boolean }
+  options?: CareerPromptDateTimeOptions & {
+    includeCreatedAt?: boolean; preserveUserText?: boolean; currentInput?: boolean;
+    /** How a request whose reply ended unfinished shows that reply's work: a short list (history) or in full (the day's record). */
+    unfinishedWork?: "summary" | "full";
+  }
 ) {
   const payload =
     message.payload &&
@@ -238,6 +242,8 @@ export function formatTalentMessageContentForLlmPrompt(
     formattedContent += `\n${CAREER_TURN_STOP_FACT}`;
   else if (isCareerTurnFailed(payload))
     formattedContent += `\n${CAREER_TURN_FAILED_FACT}`;
+  const unfinished = message.role === "user" ? formatCareerUnfinishedWork(payload, options?.unfinishedWork) : "";
+  if (unfinished) formattedContent += `\n${unfinished}`;
 
   const createdAt = message.created_at ?? message.createdAt;
   if (!options?.includeCreatedAt || !createdAt) return formattedContent;

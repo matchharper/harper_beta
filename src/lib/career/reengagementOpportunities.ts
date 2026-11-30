@@ -4,6 +4,7 @@ import { eligibilitySql } from "@/lib/externalRecommendationsV2/roleSql";
 import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatPromptText } from "@/lib/llm/promptText";
+import { publishedPayText } from "@/lib/companyRoles/publishedCompensation";
 import { readExternalEvaluationResults } from "./matching/externalEvaluationResults";
 import { evaluationEmployerId, formatCareerMatchingResult } from "./matching/formatters";
 import { COMPANY_CARD_NOTE, indentLines, renderCompanyCards } from "./companies/card";
@@ -30,9 +31,8 @@ type RoleFact = {
   summary?: unknown;
   location_text?: string;
   work_mode?: string;
-  salary_range?: unknown;
   external_jd_url?: string;
-};
+} & Parameters<typeof publishedPayText>[0];
 export type ReengagementOpportunitySnapshot = {
   matching: {
     id: string;
@@ -62,34 +62,41 @@ export type ReengagementOpportunitySnapshot = {
 
 export function formatCareerReengagementOpportunities(
   snapshot: ReengagementOpportunitySnapshot,
-  options: { heading?: string; requestedMatching?: boolean } = {}
+  options: { heading?: string; requestedMatching?: boolean; compact?: boolean } = {}
 ) {
+  const compact = Boolean(options.compact);
   const run = (label: string, value: SearchRun | null) =>
-    value
-      ? `${label}: ${value.id}; ${value.status}; started ${formatLlmDateTime(value.created_at)}; finished ${formatLlmDateTime(value.finished_at)}.`
-      : `${label}: none recorded.`;
+    !value ? `${label}: none recorded.`
+      : compact ? `${label}: ${value.status}, started ${formatLlmDateTime(value.created_at)}${value.finished_at ? `, finished ${formatLlmDateTime(value.finished_at)}` : ""}.`
+        : `${label}: ${value.id}; ${value.status}; started ${formatLlmDateTime(value.created_at)}; finished ${formatLlmDateTime(value.finished_at)}.`;
+  // Compact input names a search once when the latest attempt is the last completed one.
+  const sameRun = compact && snapshot.latestRun?.id && snapshot.latestRun.id === snapshot.lastCompletedRun?.id;
   const heading = options.heading ?? "## Available opportunities on this return (times: Asia/Seoul)";
   if (!snapshot.matching && !options.requestedMatching && !snapshot.latestRun && !snapshot.activeRuns.length && !snapshot.legacy?.length)
     return [heading, "No search has been run for them yet, and no earlier candidates are on record."].join("\n");
   const lines = [
     heading,
-    run("Latest search attempt", snapshot.latestRun),
-    run("Last completed search", snapshot.lastCompletedRun),
+    ...(sameRun ? [run("Last search", snapshot.latestRun)] : [
+      run("Latest search attempt", snapshot.latestRun),
+      run("Last completed search", snapshot.lastCompletedRun),
+    ]),
     ...snapshot.activeRuns.map((value) =>
       run("Search still in progress", value)
     ),
   ];
   if (snapshot.matching) {
     lines.push(
-      options.requestedMatching
-        ? "The matching this run continues. Candidates below have not previously been recommended."
-        : "Most recently searched active matching. Candidates below have not previously been recommended.",
+      compact ? (options.requestedMatching ? "The matching this run continues:" : "The most recently searched matching:")
+        : options.requestedMatching
+          ? "The matching this run continues. Candidates below have not previously been recommended."
+          : "Most recently searched active matching. Candidates below have not previously been recommended.",
       formatCareerMatchingResult({
         matching: snapshot.matching,
         listRevision: snapshot.listRevision,
         ...snapshot.results,
         companyCards: snapshot.companyCards,
-      })
+        ...(compact ? { roleFacts: snapshot.roleFacts } : {}),
+      }, undefined, { compact })
     );
   } else if (options.requestedMatching) {
     lines.push("The matching this run continues has no saved search results yet.");
@@ -118,7 +125,8 @@ export function formatCareerReengagementOpportunities(
     }
     if (carded.size) lines.push(COMPANY_CARD_NOTE);
   }
-  for (const role of snapshot.roleFacts ?? snapshot.legacy ?? []) {
+  // Compact items carry their role's public facts; the summary is already on the item.
+  for (const role of compact && snapshot.matching ? [] : snapshot.roleFacts ?? snapshot.legacy ?? []) {
     lines.push(
       `Public role facts ${role.role_id}: ${role.name}`,
       ...[role.location_text, role.work_mode, role.external_jd_url]
@@ -127,8 +135,8 @@ export function formatCareerReengagementOpportunities(
     );
     if (role.summary)
       lines.push(`  Summary: ${formatPromptText(role.summary)}`);
-    if (role.salary_range)
-      lines.push(`  Compensation: ${formatPromptText(role.salary_range)}`);
+    const posted = publishedPayText(role);
+    if (posted) lines.push(`  Compensation: ${formatPromptText(posted)}`);
   }
   return lines.join("\n");
 }
@@ -140,6 +148,8 @@ export async function readCareerReengagementOpportunities(args: {
   /** Read this matching's search instead of the most recently searched one. */
   matchingId?: string;
   heading?: string;
+  /** Harper's own input: see formatCareerMatchingResult's compact option. */
+  compact?: boolean;
 }) {
   const owner = `${sqlLiteral(args.userId)}::uuid`;
   const [snapshot] = await executeSql<ReengagementOpportunitySnapshot>(
@@ -183,7 +193,7 @@ export async function readCareerReengagementOpportunities(args: {
       const { data, error } = await args.admin
         .from("company_roles")
         .select(
-          "role_id,name,summary,location_text,work_mode,salary_range,external_jd_url"
+          "role_id,name,summary,location_text,work_mode,external_jd_url,salary_range,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted"
         )
         .in(
           "role_id",
@@ -191,6 +201,14 @@ export async function readCareerReengagementOpportunities(args: {
         );
       if (error) throw new Error(error.message);
       snapshot.roleFacts = data as RoleFact[];
+      if (args.compact) {
+        // Compact input links each posting without its tracking parameters.
+        const { parseCareerJobUrl } = await import("./jobLinkImport");
+        for (const role of snapshot.roleFacts) {
+          if (!role.external_jd_url) continue;
+          try { role.external_jd_url = parseCareerJobUrl(role.external_jd_url).canonicalUrl; } catch { /* kept as stored */ }
+        }
+      }
     }
   } else if (!args.matchingId) {
     snapshot.legacy = await executeSql<
@@ -198,7 +216,8 @@ export async function readCareerReengagementOpportunities(args: {
     >(
       args.admin,
       `
-      SELECT cr.role_id,cr.name,cr.summary,cr.location_text,cr.work_mode,cr.salary_range,cr.external_jd_url,
+      SELECT cr.role_id,cr.name,cr.summary,cr.location_text,cr.work_mode,cr.external_jd_url,
+        cr.salary_range,cr.salary_min,cr.salary_max,cr.salary_currency,cr.salary_period,cr.salary_is_predicted,
         cw.company_name,cr.company_workspace_id,cached.value AS fit,f.meta,f.created_at,count(*) OVER () AS total
       FROM public.talent_external_fit f
       JOIN public.company_roles cr ON cr.role_id=f.role_id
@@ -214,8 +233,8 @@ export async function readCareerReengagementOpportunities(args: {
         (cached.value->>'mutualFit')::float DESC NULLS LAST,
         (coalesce(f.meta->>'score',f.meta->>'score100',f.meta->>'fitScore',f.meta->>'fit_score'))::float DESC NULLS LAST,
         cr.role_id
-      LIMIT ${INITIAL_CANDIDATES}
     `,
+      // execute_raw_sql appends this LIMIT itself; a LIMIT in the query above would be a syntax error.
       INITIAL_CANDIDATES
     );
   }
@@ -229,5 +248,6 @@ export async function readCareerReengagementOpportunities(args: {
   return formatCareerReengagementOpportunities(snapshot, {
     heading: args.heading,
     requestedMatching: Boolean(args.matchingId),
+    compact: args.compact,
   });
 }

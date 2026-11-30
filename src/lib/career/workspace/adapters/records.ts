@@ -126,7 +126,7 @@ function timelineLine(activity: TalentRoleActivityItem, actors: Map<string, stri
   return activity.content ? `- ${when} · ${activity.kind === "memo" ? "memo: " : ""}${activity.content.replace(/\s+/g, " ").trim()}` : "";
 }
 
-export function applicationText(item: Item, actors: Map<string, string>, timeZone: string) {
+export function applicationText(item: Item, actors: Map<string, string>, timeZone: string, browser: readonly BrowserSession[] = []) {
   const timeline = newestFirst((item.talentRoleActivities ?? []).map(activity => ({ activity, updatedAt: activity.createdAt })))
     .map(({ activity }) => timelineLine(activity, actors, timeZone)).filter(Boolean);
   const progress = item.internalProgress;
@@ -136,50 +136,106 @@ export function applicationText(item: Item, actors: Map<string, string>, timeZon
     item.externalJdUrl ? `Posting: ${item.externalJdUrl}` : "",
     progress ? `Harper-connected progress: ${[progress.message, progress.stage ? `stage ${progress.stage}` : "", progress.stageChangedAt ? `since ${formatTime(progress.stageChangedAt, timeZone)}` : ""].filter(Boolean).join(" · ")}` : "",
     item.upcomingMeeting ? `Upcoming meeting: ${formatPromptText(item.upcomingMeeting)}` : "",
+    browser.length ? ["Browser sessions for it, newest first (recorded states; browser read shows the live page):", ...browser.map(session => browserLine(session, timeZone))].join("\n") : "",
     timeline.length ? ["Timeline, newest first:", ...timeline].join("\n") : "No stage changes recorded.",
   ].filter(Boolean).join("\n") + "\n";
 }
 
+/**
+ * Browser sessions the server keeps for an application (talent_external_operations): what the next reply needs to
+ * pick the work up, since a tool result does not carry over to it (harness 3.4) and nobody has to copy the IDs down.
+ */
+export type BrowserSession = {
+  id: string; status: string; updatedAt: string; roleRefs: string[];
+  run?: { id: string; status: string; mode: string | null; page: string | null };
+};
+
+const BROWSER_SESSIONS_READ = 100;
+
+async function browserSessions(scope: WorkspaceScope): Promise<Map<string, BrowserSession[]>> {
+  const byRole = new Map<string, BrowserSession[]>();
+  const { data, error } = await db(scope.admin, "talent_external_operations").select("id,status,updated_at,request,provider_refs")
+    .eq("user_id", scope.userId).eq("kind", "browser_session").order("updated_at", { ascending: false }).limit(BROWSER_SESSIONS_READ);
+  if (error || !data?.length) return byRole;
+  const sessions = (data as Row[]).map(row => ({
+    row,
+    roleRefs: Array.isArray(row.request?.role_refs) ? row.request.role_refs.map(String) : [],
+    runId: typeof row.provider_refs?.current_execution_id === "string" ? row.provider_refs.current_execution_id : null,
+  })).filter(session => session.roleRefs.length);
+  const runIds = sessions.flatMap(session => session.runId ? [session.runId] : []);
+  const runs = new Map<string, Row>();
+  if (runIds.length) {
+    const read = await db(scope.admin, "talent_external_operations").select("id,status,request,result")
+      .eq("user_id", scope.userId).eq("kind", "browser_run").in("id", runIds);
+    for (const run of (read.data ?? []) as Row[]) runs.set(String(run.id), run);
+  }
+  for (const { row, roleRefs, runId } of sessions) {
+    const run = runId ? runs.get(runId) : undefined;
+    const session: BrowserSession = {
+      id: String(row.id), status: String(row.status ?? ""), updatedAt: String(row.updated_at ?? ""), roleRefs,
+      ...(run ? { run: {
+        id: String(run.id), status: String(run.status ?? ""),
+        mode: typeof run.request?.mode === "string" ? run.request.mode : null,
+        page: typeof run.result?.url === "string" ? run.result.url : typeof run.request?.url === "string" ? run.request.url : null,
+      } } : {}),
+    };
+    for (const role of roleRefs) byRole.set(role, [...(byRole.get(role) ?? []), session]);
+  }
+  return byRole;
+}
+
+function browserLine(session: BrowserSession, timeZone: string) {
+  const run = session.run;
+  return [`- session ${session.id} · ${session.status} · updated ${formatTime(session.updatedAt, timeZone)}`,
+    run ? `latest run ${run.id} · ${run.mode ? `${run.mode} · ` : ""}${run.status}${run.page ? ` · ${run.page}` : ""}` : ""].filter(Boolean).join(" · ");
+}
+
+
 async function applications(scope: WorkspaceScope) {
-  const items = (await history(scope)).filter(isApplication);
-  if (!items.length) return { items, actors: new Map<string, string>() };
+  const [all, browser] = await Promise.all([history(scope), browserSessions(scope).catch(() => new Map<string, BrowserSession[]>())]);
+  const items = all.filter(item => isApplication(item) || browser.has(item.roleId));
+  if (!items.length) return { items, actors: new Map<string, string>(), browser };
   const detailed = await workspaceDeps(scope).opportunityHistoryByIds(scope.admin, { userId: scope.userId, ids: items.map(item => item.id), locale: scope.locale });
   const byId = new Map(detailed.map(item => [item.id, item]));
   const merged = items.map(item => byId.get(item.id) ?? item);
   const actors = await stageActors(scope, [...new Set(merged.map(item => item.roleId))]);
-  const lastChange = (item: Item) => newestFirst((item.talentRoleActivities ?? []).map(activity => ({ updatedAt: activity.createdAt })))[0]?.updatedAt ?? item.updatedAt ?? item.recommendedAt;
+  const lastChange = (item: Item) => newestFirst([
+    ...(item.talentRoleActivities ?? []).map(activity => ({ updatedAt: activity.createdAt })),
+    ...(browser.get(item.roleId) ?? []).map(session => ({ updatedAt: session.updatedAt })),
+  ])[0]?.updatedAt ?? item.updatedAt ?? item.recommendedAt;
   return {
     items: newestFirst(merged.map(item => ({ item, updatedAt: lastChange(item) }))).map(entry => entry.item),
     actors,
+    browser,
     lastChange,
   };
 }
 
 export const applicationsAdapter: WorkspaceAdapter = {
   prefix: "records/applications/",
-  description: "Each application or introduction: its stage and who changed it, with the timeline. Newest change first.",
+  description: "Each application or introduction, and each opportunity a browser was started for: its stage and who changed it, its browser sessions and their latest run, and the timeline. Newest change first.",
   async list(scope, folder, cursor) {
     if (asFolder(folder) !== "records/applications/") throw notFound(folder);
-    const { items, actors, lastChange } = await applications(scope);
+    const { items, actors, browser, lastChange } = await applications(scope);
     return pageEntries(items.map((item): WorkspaceListing => ({
       path: applicationPath(item, scope.timeZone),
       kind: "file",
-      tokens: fileTokens(applicationText(item, actors, scope.timeZone)),
+      tokens: fileTokens(applicationText(item, actors, scope.timeZone, browser.get(item.roleId))),
       updatedAt: lastChange ? lastChange(item) : item.recommendedAt,
-      description: `${item.companyName} · ${item.title} · ${item.savedStage ?? "in progress"}`,
+      description: `${item.companyName} · ${item.title} · ${item.savedStage ?? "in progress"}${!isApplication(item) && browser.has(item.roleId) ? " · started in a browser" : ""}`,
     })), cursor);
   },
   async read(scope, path) {
-    const { items, actors, lastChange } = await applications(scope);
+    const { items, actors, browser, lastChange } = await applications(scope);
     const item = findItem(items, path);
-    return { path, text: applicationText(item, actors, scope.timeZone), revision: null, updatedAt: lastChange?.(item) ?? null, writable: "none", dated: true };
+    return { path, text: applicationText(item, actors, scope.timeZone, browser.get(item.roleId)), revision: null, updatedAt: lastChange?.(item) ?? null, writable: "none", dated: true };
   },
   async write(_scope, path) { throw refuse(path); },
   async edit(_scope, path) { throw refuse(path); },
   async search(scope, query) {
-    const { items, actors, lastChange } = await applications(scope);
+    const { items, actors, browser, lastChange } = await applications(scope);
     return items.filter(item => !query.companyWorkspaceId || item.roleId === query.companyWorkspaceId || item.companyName === query.companyName)
-      .flatMap(item => locateMatches(applicationText(item, actors, scope.timeZone), query.query)
+      .flatMap(item => locateMatches(applicationText(item, actors, scope.timeZone, browser.get(item.roleId)), query.query)
       .map(range => ({ path: applicationPath(item, scope.timeZone), ...range, date: lastChange?.(item) ?? null, dated: true })));
   },
 };
@@ -349,8 +405,9 @@ function questionActivity(item: { ref: string; sentAt: string; question: string;
 const activityPath = (activity: Activity, timeZone: string) =>
   `records/activity/${formatDay(activity.at, timeZone)}--${activity.kind}--${activity.kind === "question" ? slugify(activity.id, 24) : id8(activity.id)}.md`;
 
-async function readActivities(scope: WorkspaceScope, count: number) {
+async function readActivities(scope: WorkspaceScope, count: number, options: { searches?: boolean } = {}) {
   const [searches, events, questions] = await Promise.all([
+    options.searches === false ? Promise.resolve([] as Row[]) :
     (scope.admin.rpc as any)("career_search_history_v1", { p_user: scope.userId, p_query: "", p_since: null, p_offset: 0, p_limit: count })
       .then((result: { data: Row[] | null; error: unknown }) => (result.error ? [] : result.data ?? []) as Row[]) as Promise<Row[]>,
     // The reader behind read_talent_activity_events; it leaves out settings the person never sees.
@@ -416,7 +473,10 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /** One line per records folder for the starting input. */
 export async function recordIndexLines(scope: WorkspaceScope) {
   const lines: string[] = [];
-  const items = await history(scope).catch(() => null);
+  const [items, browser] = await Promise.all([
+    history(scope).catch(() => null),
+    browserSessions(scope).catch(() => new Map<string, BrowserSession[]>()),
+  ]);
   if (items) {
     const reacted = items.filter(item => item.feedback)
       .sort((a, b) => String(b.feedbackAt ?? b.recommendedAt).localeCompare(String(a.feedbackAt ?? a.recommendedAt)));
@@ -429,7 +489,9 @@ export async function recordIndexLines(scope: WorkspaceScope) {
     if (reacted.length > RECENT_REACTIONS) lines.push(`  ${reacted.length - RECENT_REACTIONS} earlier reactions in the folder`);
     const applied = items.filter(isApplication);
     const stages = [...new Set(applied.map(item => item.savedStage ?? "in progress"))].map(stage => `${stage} ${applied.filter(item => (item.savedStage ?? "in progress") === stage).length}`);
-    lines.push(`records/applications/ · ${plural(applied.length, "application or introduction", "applications or introductions")}${stages.length ? ` (${stages.join(", ")})` : ""}`);
+    // Not a stage: the server only knows a browser was started for these and nothing was submitted through it yet.
+    const started = items.filter(item => !isApplication(item) && browser.has(item.roleId)).length;
+    lines.push(`records/applications/ · ${plural(applied.length, "application or introduction", "applications or introductions")}${stages.length ? ` (${stages.join(", ")})` : ""}${started ? ` · ${started} more started in a browser` : ""}`);
   } else {
     lines.push("records/recommendations/ and records/applications/ could not be read for this input.");
   }
@@ -439,8 +501,12 @@ export async function recordIndexLines(scope: WorkspaceScope) {
     const name = latest ? (await companyNames(scope, [latest.company_workspace_id])).get(latest.company_workspace_id) : null;
     lines.push(latest ? `records/messages/ · latest ${formatTime(latest.created_at, scope.timeZone)} with ${name || latest.company_workspace_id}` : "records/messages/ · no messages with companies");
   }
-  const activity = await readActivities(scope, 1).catch(() => null);
-  if (activity) lines.push(activity[0] ? `records/activity/ · latest ${formatTime(activity[0].at, scope.timeZone)}: ${activity[0].title}` : "records/activity/ · empty");
+  // Harper's own search and read receipts land here on every tool call, so the line names the person's
+  // latest event or question instead; otherwise it would change mid-reply and between replies.
+  const activity = await readActivities(scope, 1, { searches: false }).catch(() => null);
+  if (activity) lines.push(activity[0]
+    ? `records/activity/ · search receipts, events and questions · latest event or question ${formatTime(activity[0].at, scope.timeZone)}: ${activity[0].title}`
+    : "records/activity/ · search receipts, events and questions · no events or questions yet");
   return lines;
 }
 

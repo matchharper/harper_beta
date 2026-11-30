@@ -84,33 +84,9 @@ export function parseNpsHeadcount(
   return months.sort((a, b) => a.month.localeCompare(b.month));
 }
 
-const UNKNOWN_FUNDING = /^(unknown|n\/a|none|미확인|알 수 없음|없음|-)\.?$/i;
-export const usableFunding = (value: unknown, maxLength: number) => {
-  const text = cleanText(value).replace(/\.$/, "");
-  if (!text || UNKNOWN_FUNDING.test(text) || /unknown|미확인/i.test(text)) {
-    return null;
-  }
-  return text.length <= maxLength ? text : null;
-};
-
-/** "2026년 9월 · Series B · US$31.8M" is how the research step writes the last round. */
-export function parseLastRound(description: unknown, stage: unknown) {
-  const text = cleanText(description);
-  const match = text.match(
-    /^(\d{4})년\s*(\d{1,2})월\s*·\s*([^·]+?)\s*·\s*(.+)$/
-  );
-  if (match) {
-    return {
-      amount: usableFunding(match[4], 24),
-      date: `${match[1]}-${match[2].padStart(2, "0")}`,
-      stage: usableFunding(match[3], 32),
-    };
-  }
-  const fallbackStage = usableFunding(stage, 32);
-  return fallbackStage
-    ? { amount: null, date: null, stage: fallbackStage }
-    : null;
-}
+// Funding text parsing lives with the company standing line, which models read too.
+export { parseLastRound, usableFunding } from "./companies/standing";
+import { parseInvestorNames, parseLastRound, usableFunding } from "./companies/standing";
 
 const ROUND_HEADLINE =
   /^((?:Pre[- ]?Seed|Seed|Angel|Venture|Corporate)(?: Round)?|Series [A-Z]\d?)\s+-\s+/i;
@@ -138,30 +114,6 @@ export function parseCrunchbaseRounds(crunchbase: unknown) {
   return rounds.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** "FuturePlay(Seed Round), TIPS Program(Grant)" and "A, B, and C" both become names. */
-function parseInvestorNames(...values: unknown[]) {
-  const names: { name: string; round: string | null }[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const text = cleanText(value).replace(/\.$/, "");
-    if (!text || UNKNOWN_FUNDING.test(text)) continue;
-    for (const part of text.split(/,|;|\s+and\s+|\s+&\s+|·/)) {
-      const match = part
-        .trim()
-        .replace(/^and\s+/i, "")
-        .match(/^(.+?)\s*(?:\(([^)]*)\))?$/);
-      const name = cleanText(match?.[1]);
-      const round = cleanText(match?.[2]) || null;
-      if (!name || name.length > 60 || /grant|정부|program/i.test(round ?? ""))
-        continue;
-      const key = normalizeName(name);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      names.push({ name, round });
-    }
-  }
-  return names.slice(0, 8);
-}
 
 type TalentBackground = {
   companyKeys: Set<string>;

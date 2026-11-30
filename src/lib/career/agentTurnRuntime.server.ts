@@ -32,6 +32,8 @@ import { readSelectedOpportunityContext } from "./selectedOpportunityContext.ser
 import { readInternalProposalContext } from "./internalSelections";
 import { readCareerResourceValue } from "./promptReadCache.server";
 import { prepareHarperInput, type PrepareHarperInputArgs } from "./harper/input";
+import { careerDevSkillsForMessages } from "./devSkill";
+import { renderSkillBodies } from "./skills";
 
 /** What the caller knows about a Harper reply; the claim adds resume state and the work bundle. */
 export type HarperTurnRequest = Omit<PrepareHarperInputArgs, "admin" | "userId" | "conversationId" | "replyId" | "resume">;
@@ -352,6 +354,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       readContext: async messages => (await Promise.all([
         readSelectedOpportunityContext({ ...args, messages, knownWorkRevisions }),
         workContext.newlySelected(messages),
+        harperTurn?.channel === "web_chat" ? renderSkillBodies(careerDevSkillsForMessages(messages)) : "",
       ])).filter(Boolean).join("\n\n"),
       deliveredIds: inboxSnapshot.deliveredIds,
       deliveredEventIds: inboxSnapshot.deliveredEventIds,
@@ -367,11 +370,15 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       admin: args.admin, userId: args.userId, conversationId: args.conversationId,
       replyId, resume: saved?.harper,
       delegated: harperTurn.delegated ?? Boolean(args.workId),
+      // The goal of the search this work continues comes whole, as the search's work note did (harness 4.1, 4.6).
+      activeGoal: harperTurn.activeGoal ?? workContext.researchMatchingId()
+        ?? (workContext.matchingIds().length === 1 ? workContext.matchingIds()[0] : undefined),
       // Facts this work already has: its search notes, delegated work, later input and selections.
       workBundle: [
         ...(harperTurn.workBundle ?? []),
         ...workContext.blocks().map(block => block.text), searchCandidates,
-        delegatedContext.text, laterUserMessages, selectedOpportunityContext,
+        // A delegated run's event already carries its task, sources and the other work (chatTurn.ts).
+        harperTurn.event.kind === "delegated_task" ? "" : delegatedContext.text, laterUserMessages, selectedOpportunityContext,
       ].filter(Boolean),
     }) : undefined;
     harperWorkspace = harper?.workspace;
@@ -472,7 +479,7 @@ async function readSearchCandidates(args: Pick<PrepareCareerAgentTurnArgs, "admi
   const [candidates, recent] = await Promise.all([
     readCareerReengagementOpportunities({
       admin: args.admin, userId: args.userId, blockedCompanies: data?.blocked_companies ?? [], matchingId,
-      heading: "## Candidates not yet recommended (times: Asia/Seoul)",
+      heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
     }).catch(() => "Saved search results could not be read for this request. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     readRecentRecommendations(args.admin, args.userId, new Date()),
   ]);

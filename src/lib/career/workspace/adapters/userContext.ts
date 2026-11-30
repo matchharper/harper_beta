@@ -9,7 +9,7 @@ import { db, executorContext, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound } from "../errors";
 import { asFolder, contentRevision, formatDay, matchesId, parseRecordName, recordName, uuidPrefixRange, UUID } from "../paths";
 import { fileTokens, locateMatches, newestFirst, pageEntries, plural } from "../readContract";
-import { applyTextEdits, diffRows, parseRowText, renderRowFile, type RowFileModel, type RowItem, type RowSection } from "../rows";
+import { applyTextEdits, diffRows, parseRowText, renderRowFile, rowWriteEdits, type RowFileModel, type RowItem, type RowSection } from "../rows";
 import type { WorkspaceAdapter, WorkspaceCallOptions, WorkspaceFile, WorkspaceHit, WorkspaceListing, WorkspaceQuery, WorkspaceScope } from "../types";
 
 type Row = Record<string, any>;
@@ -157,6 +157,8 @@ function contextChanges(args: {
   company?: string;
   /** A run without the person (background): rows they stated are changed only once they confirm (README 6.6, 6.8). */
   unattended?: boolean;
+  /** Rows this run wrote itself, which it may still correct. */
+  own?: readonly number[];
 }) {
   const parsed = parseRowText(args.text, { preamble: args.preamble, sections: args.sections, idPattern: USER_ID_PATTERN });
   if (parsed.problems.length) throw new WorkspaceError(`Nothing was saved: in ${args.path}, ${parsed.problems.join("; ")}.`);
@@ -164,7 +166,7 @@ function contextChanges(args: {
   if (args.unattended) {
     // What came from mail or the web and is still unconfirmed is Harper's to correct; what they stated waits for them.
     const theirs = [...diff.deleted, ...diff.updated.filter(({ old, text }) => text !== old.row.content).map(({ old }) => old)]
-      .filter(old => !unconfirmedSource(old.row));
+      .filter(old => !unconfirmedSource(old.row) && !args.own?.includes(old.row.ref));
     if (theirs.length)
       throw new WorkspaceError(`Nothing was saved: ${theirs.map(old => old.id).join(", ")} ${theirs.length > 1 ? "are" : "is"} what they told Harper, and this run has no one to confirm a change with. New rows can be added now; write in TO_BRING_UP.md what to confirm or change with them next time.`);
   }
@@ -250,6 +252,7 @@ async function applyContextChanges(scope: WorkspaceScope, args: {
   const written = args.changes.flatMap((change, index) => change.op === "delete" ? [] : [Number(applied[index]?.ref)])
     .filter(ref => Number.isSafeInteger(ref));
   await markExternalRows(scope, written);
+  scope.provenance.writtenRefs = [...(scope.provenance.writtenRefs ?? []), ...written];
   const labels = args.labels.map((label, index) => {
     const change = args.changes[index];
     const ref = applied[index]?.ref;
@@ -300,8 +303,11 @@ export const userAdapter: WorkspaceAdapter = {
     const { model, items } = userModel(rows, scope.timeZone);
     return rowFile("USER.md", model, items);
   },
-  async write(_scope, path) {
-    throw new WorkspaceError(`${path} is written row by row; edit adds, changes or removes rows.`);
+  async write(scope, path, content, revision, options) {
+    if (path !== "USER.md") throw notFound(path);
+    const { model, items } = userModel(await readContextRows(scope), scope.timeZone);
+    const edits = rowWriteEdits(model, items, content, revision, path, { idPattern: USER_ID_PATTERN, defaultSection: MEMORY_SECTIONS[1].key });
+    return userAdapter.edit!(scope, path, edits, options);
   },
   async edit(scope, path, edits, options) {
     const rows = await readContextRows(scope);
@@ -309,7 +315,7 @@ export const userAdapter: WorkspaceAdapter = {
     const current = renderRowFile(model).text;
     const text = applyTextEdits(current, edits, path);
     refuseOversizeWrite("USER.md", CORE_BUDGET.user, current, text);
-    const plan = contextChanges({ items, text, path, preamble: model.preamble, sections: model.sections, unattended: scope.runKind === "background" });
+    const plan = contextChanges({ items, text, path, preamble: model.preamble, sections: model.sections, unattended: scope.runKind === "background", own: scope.provenance.writtenRefs });
     const summary = await applyContextChanges(scope, { path, ...plan, options });
     const after = await userAdapter.read(scope, path);
     return { path, revision: after.revision, summary };
@@ -460,13 +466,15 @@ export const companiesAdapter: WorkspaceAdapter = {
   async read(scope, path) {
     return (await companyFile(scope, path)).file;
   },
-  async write(_scope, path) {
-    throw new WorkspaceError(`${path} is written row by row; edit adds, changes or removes rows.`);
+  async write(scope, path, content, revision, options) {
+    const { model, items, file } = await companyFile(scope, path);
+    const edits = rowWriteEdits(model, items, content, revision, file.path, { idPattern: USER_ID_PATTERN, defaultSection: MEMORY_SECTIONS[1].key });
+    return companiesAdapter.edit!(scope, file.path, edits, options);
   },
   async edit(scope, path, edits, options) {
     const { record, model, items, file } = await companyFile(scope, path);
     const text = applyTextEdits(file.text, edits, file.path);
-    const plan = contextChanges({ items, text, path: file.path, preamble: model.preamble, sections: model.sections, company: record.id, unattended: scope.runKind === "background" });
+    const plan = contextChanges({ items, text, path: file.path, preamble: model.preamble, sections: model.sections, company: record.id, unattended: scope.runKind === "background", own: scope.provenance.writtenRefs });
     const summary = await applyContextChanges(scope, { path: file.path, ...plan, options });
     const after = await companiesAdapter.read(scope, file.path);
     return { path: file.path, revision: after.revision, summary };

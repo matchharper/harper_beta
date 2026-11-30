@@ -11,19 +11,23 @@ import {
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
   type UpdateMetricsEmailRow,
+  type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
   type UpdateMetricsSignupRow,
+  type UpdateMetricsSurfaceRow,
   type UpdateMetricsUnseenReplyRow,
   type UpdateMetricsUsageRow,
 } from "@/lib/ops/updateMetrics";
 import {
   UPDATE_METRICS_EMAILS_SQL,
-  UPDATE_METRICS_JOBS_WITHOUT_ROLE_SQL,
+  UPDATE_METRICS_JOBS_SQL,
+  UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
   UPDATE_METRICS_LLM_USAGE_SQL,
   UPDATE_METRICS_RECOMMENDATIONS_SQL,
   UPDATE_METRICS_SIGNUPS_SQL,
+  UPDATE_METRICS_SURFACES_SQL,
   UPDATE_METRICS_UNSEEN_REPLIES_SQL,
 } from "@/lib/ops/updateMetrics.sql";
 
@@ -56,7 +60,7 @@ export async function fetchOpsUpdateMetrics(args: {
     UPDATE_METRICS_SIGNUPS_SQL,
     withPeople
   ).then(async (signups) => {
-    const [attribution, jobsWithoutRole] = await Promise.all([
+    const [attribution, jobs] = await Promise.all([
       attributeTalentSignups({
         excludedEmails,
         readAccountSignIns: ({ emails, endIso, startIso }) =>
@@ -69,17 +73,24 @@ export async function fetchOpsUpdateMetrics(args: {
           userId: row.userId,
         })),
       }),
-      readOnly<{ slug: string }>(UPDATE_METRICS_JOBS_WITHOUT_ROLE_SQL, []),
+      readOnly<{ roleId: string | null; slug: string }>(UPDATE_METRICS_JOBS_SQL, []),
     ]);
-    const slugsWithoutRole = new Set(jobsWithoutRole.map((job) => job.slug));
+    const jobsBySlug = new Map(jobs.map((job) => [job.slug, job]));
     const jobsWithoutRoleUserIds = new Set<string>();
+    const linkedSignups: Array<{ roleId: string; userId: string }> = [];
     for (const [userId, item] of attribution) {
-      if (item.jobSlug && slugsWithoutRole.has(item.jobSlug)) jobsWithoutRoleUserIds.add(userId);
+      const job = item.jobSlug ? jobsBySlug.get(item.jobSlug) : undefined;
+      if (!job) continue;
+      if (job.roleId) linkedSignups.push({ roleId: job.roleId, userId });
+      else jobsWithoutRoleUserIds.add(userId);
     }
-    return { jobsWithoutRoleUserIds, signups };
+    const jobsWithRole = linkedSignups.length
+      ? await readOnly<UpdateMetricsJobRoleRow>(UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL, [linkedSignups])
+      : [];
+    return { jobsWithoutRoleUserIds, jobsWithRole, signups };
   });
 
-  const [{ jobsWithoutRoleUserIds, signups }, usage, recommendations, landing, emails, unseenReplies] =
+  const [{ jobsWithoutRoleUserIds, jobsWithRole, signups }, usage, recommendations, landing, emails, unseenReplies, surfaces] =
     await Promise.all([
       signupsWithJobs,
       readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople, {
@@ -89,6 +100,7 @@ export async function fetchOpsUpdateMetrics(args: {
       readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
       readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
       readOnly<UpdateMetricsUnseenReplyRow>(UPDATE_METRICS_UNSEEN_REPLIES_SQL, withPeople),
+      readOnly<UpdateMetricsSurfaceRow>(UPDATE_METRICS_SURFACES_SQL, withPeople),
     ]);
 
   const usageByUser = new Map(usage.map((row) => [row.userId, row]));
@@ -96,6 +108,7 @@ export async function fetchOpsUpdateMetrics(args: {
     emails,
     from: range.from,
     jobsWithoutRoleUserIds,
+    jobsWithRole,
     landing,
     nowMs,
     recommendations,
@@ -104,6 +117,7 @@ export async function fetchOpsUpdateMetrics(args: {
       costUsd3d: usageByUser.get(row.userId)?.costUsd3d ?? 0,
       llmMs3d: usageByUser.get(row.userId)?.llmMs3d ?? 0,
     })),
+    surfaces,
     to: range.to,
     unseenReplies,
   });

@@ -107,7 +107,7 @@ function BarRow({
   );
 }
 
-function FunnelSection({
+export function FunnelSection({
   funnel,
 }: {
   funnel: OpsTalentMetricsOverviewResponse["funnel"];
@@ -165,7 +165,7 @@ function FunnelSection({
   );
 }
 
-function PendingSection({
+export function PendingSection({
   pending,
 }: {
   pending: OpsTalentMetricsOverviewResponse["pendingConnections"];
@@ -198,7 +198,7 @@ function PendingSection({
   );
 }
 
-function ApplySection({
+export function ApplySection({
   failures,
   sites,
 }: {
@@ -271,7 +271,7 @@ function ApplySection({
   );
 }
 
-function ChannelSection({
+export function ChannelSection({
   channels,
 }: {
   channels: OpsTalentMetricsOverviewResponse["channels"];
@@ -324,7 +324,7 @@ function ChannelSection({
   );
 }
 
-function PostingSection({
+export function PostingSection({
   postings,
 }: {
   postings: OpsTalentMetricsOverviewResponse["postings"];

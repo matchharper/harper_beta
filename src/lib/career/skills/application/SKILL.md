@@ -52,4 +52,4 @@ An application email from their own address reads as a one-to-one email they wro
 - Prepared, submitted, received and answered are different facts; say which ones the confirmation page and receipts actually show. A saved form or draft is not an application.
 - The stage changes on evidence: a submission Harper confirmed, or their own word that they applied, recorded with that source.
 - Later news continues from the original application. Forms that no longer need answers are closed.
-- The goal's notes keep the application's story, so the next conversation or run can pick it up without asking them again.
+- Where the application stands is in its record (`records/applications/`: stage, timeline, browser sessions) and the reviewed form; what you plan next for it belongs in the goal's `GOAL.md`. The next conversation or run picks it up from there without asking them again.

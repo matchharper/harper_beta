@@ -1,13 +1,21 @@
 import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
+import { writtenTargetRef } from "@/lib/career/companies/publicTarget";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, classifyOpportunityId, isOptionNumber, isUrl, legacy, list, modelText, objectItems, oneOf,
   owner, params, readRows, record, splitRevision, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 
+/** "company_workspace:<id>" (how receipts print a company) → that ID; anything else as written. */
+function companyIdText(value: string) {
+  const ref = writtenTargetRef(value);
+  return ref && (ref.kind === "company_workspace" || ref.kind === "company") ? ref.id : value;
+}
+
 // --- upsert_company ----------------------------------------------------------------
 /** A company string → today's public company target: a workspace, a public employer ref, or the official name. */
-export async function companyTarget(context: HarperToolContext, value: string) {
+export async function companyTarget(context: HarperToolContext, written: string) {
+  const value = companyIdText(written);
   if (UUID.test(value)) {
     const kind = await classifyOpportunityId(context, value);
     if (kind === "company") return { kind: "company_workspace", id: value };
@@ -64,21 +72,51 @@ export async function correctedEntry(context: HarperToolContext, value: string) 
   return { kind: "company_datum", id, revision: String(row.revision) };
 }
 
-export async function companyEntries(input: Record<string, unknown>, context: HarperToolContext) {
+/** Lookups shared by one write: entries about the same company or page resolve it once. */
+type EntryLookups = Map<string, Promise<unknown>>;
+
+function once<T>(lookups: EntryLookups, key: string, read: () => Promise<T>): Promise<T> {
+  if (!lookups.has(key)) lookups.set(key, read());
+  return lookups.get(key) as Promise<T>;
+}
+
+/** The same company written two ways ("site" and "site/") is one lookup, so it is added at most once. */
+async function companyKey(written: string) {
+  const value = companyIdText(written).trim();
+  if (!isUrl(value)) return `company:${value}`;
+  const { companyIdentityOf } = await import("@/lib/career/companies/linked");
+  try {
+    const identity = companyIdentityOf(value);
+    return `company:${identity.column}:${identity.match}`;
+  } catch {
+    return `company:${value}`;
+  }
+}
+
+/** All results, or the first failure in the given order (not the first to arrive). */
+async function inOrder<T extends readonly unknown[]>(promises: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(promises as readonly Promise<unknown>[]);
+  const failed = settled.find(result => result.status === "rejected");
+  if (failed) throw (failed as PromiseRejectedResult).reason;
+  return settled.map(result => (result as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
+export async function companyEntries(input: Record<string, unknown>, context: HarperToolContext, lookups: EntryLookups = new Map()) {
   const entries = Array.isArray(input.entries) ? input.entries.map(record) : [];
   if (!entries.length) throw new HarperToolInputError("entries is needed.");
-  return Promise.all(entries.map(async (entry, index) => {
+  return inOrder(entries.map(async (entry, index) => {
     const company = text(entry.company), label = text(entry.label), content = text(entry.content);
     const sources = strings(entry.sources);
     if (!company || !label || !content || !sources.length)
       throw new HarperToolInputError(`Entry ${index + 1} needs company, label, content and sources.`);
-    return withoutUndefined({
-      target: await companyTarget(context, company),
-      label,
-      content,
-      sourceRefs: await Promise.all(sources.map(source => companySource(context, source))),
-      dataRef: text(entry.replaces) ? await correctedEntry(context, text(entry.replaces)!) : undefined,
-    });
+    const replaces = text(entry.replaces);
+    const key = await companyKey(company);
+    const [target, sourceRefs, dataRef] = await inOrder([
+      once(lookups, key, () => companyTarget(context, company)),
+      inOrder(sources.map(source => once(lookups, `source:${source}`, () => companySource(context, source)))),
+      replaces ? correctedEntry(context, replaces) : Promise.resolve(undefined),
+    ] as const);
+    return withoutUndefined({ target, label, content, sourceRefs, dataRef });
   }));
 }
 
@@ -103,7 +141,7 @@ export async function followItems(input: Record<string, unknown>, context: Harpe
   const instruction = typeof input.instruction === "string" ? input.instruction : undefined;
   const follows = await activeFollows(context);
   const items: Row[] = [], notFollowed: string[] = [];
-  for (const value of companies) {
+  for (const value of companies.map(companyIdText)) {
     const follow = follows.find(item => item.id === value || item.company_workspace_id === value || item.names.includes(value.toLowerCase()));
     if (action === "unfollow") {
       if (!follow) { notFollowed.push(value); continue; }
@@ -147,9 +185,11 @@ export const COMPANY_TOOLS: HarperToolDefinition[] = [
       const raw = Array.isArray(input.entries) ? input.entries : [];
       if (raw.length <= 1) return legacy("upsert_company", { entries: await companyEntries(input, context) }, context);
       const entries: Row[] = [], failed: string[] = [];
-      for (const [index, entry] of raw.entries()) {
-        try { entries.push(...await companyEntries({ entries: [entry] }, context)); }
-        catch (error) { failed.push(`Entry ${index + 1} not saved: ${error instanceof Error ? error.message : String(error)}`); }
+      const lookups: EntryLookups = new Map();
+      const resolved = await Promise.allSettled(raw.map(entry => companyEntries({ entries: [entry] }, context, lookups)));
+      for (const [index, result] of resolved.entries()) {
+        if (result.status === "fulfilled") entries.push(...result.value);
+        else failed.push(`Entry ${index + 1} not saved: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`);
       }
       if (!entries.length) throw new HarperToolInputError(failed.join("\n"));
       const result = record(await legacy("upsert_company", { entries }, context));

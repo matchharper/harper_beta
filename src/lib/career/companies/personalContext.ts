@@ -1,3 +1,4 @@
+import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 
@@ -48,7 +49,7 @@ export async function readCompanyPersonalContext(admin: TalentAdminClient, userI
     const companyId = role?.company_workspace_id ?? row.company_workspace_id;
     if (!companyId || !ids.includes(companyId)) continue;
     entry(companyId).reactions.push({
-      feedback: String(row.feedback), reason: row.feedback_reason ? String(row.feedback_reason) : null,
+      feedback: String(row.feedback), reason: readableFeedbackReason(row.feedback_reason) || null,
       title: role?.name ? String(role.name) : "the company itself", at: row.updated_at,
     });
   }

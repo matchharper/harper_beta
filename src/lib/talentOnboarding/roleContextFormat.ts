@@ -1,3 +1,4 @@
+import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import { descriptionText } from "@/lib/externalRecommendationsV2/descriptionText";
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { formatOpportunityOrigin } from "@/lib/agentContacts/introductionContext";
@@ -72,6 +73,7 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         detailLine("Employment type", role?.type),
         role?.seniorityLevel ? `Seniority: ${role.seniorityLevel}` : null,
         role?.salaryRange ? `Salary: ${role.salaryRange}` : null,
+        role?.estimatedBaseSalary ? `${role.estimatedBaseSalary}` : null,
         role?.externalJdUrl ? `Job posting: ${role.externalJdUrl}` : null,
         role?.postedAt ? `Posted: ${formatLlmDateTime(role.postedAt)}` : null,
         role?.expiresAt ? `Expires: ${formatLlmDateTime(role.expiresAt)}` : null,
@@ -90,7 +92,7 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         role?.sourceType !== "internal" ? detailLine("Tradeoffs", recommendation?.tradeoffs) : null,
         role?.sourceType !== "internal" ? detailLine("Preference fit", recommendation?.preferenceFit) : null,
         recommendation?.feedback ? `Your feedback: ${recommendation.feedback}` : null,
-        recommendation?.feedbackReason ? `Your feedback reason: ${recommendation.feedbackReason}` : null,
+        readableFeedbackReason(recommendation?.feedbackReason) ? `Your feedback reason: ${readableFeedbackReason(recommendation?.feedbackReason)}` : null,
         recommendation?.savedStage ? `Saved stage: ${recommendation.savedStage}` : null,
         recommendation?.upcomingMeeting ? String(recommendation.upcomingMeeting) : null,
         recommendation?.recentActivity ? `Recent activity:\n${recommendation.recentActivity}` : null,

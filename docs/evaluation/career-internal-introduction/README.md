@@ -208,6 +208,31 @@ Run `NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react
 
 [Implementation, observed behavior and verification limits](reports/2026-11-06-self-application-pacing.md). Profile reads in the isolated adapter return the same frozen shared profile and correspondence history; they do not access the production candidate database.
 
+### Company v8: 연결 대기 후보의 재촉
+
+2026-11-26 사용자 지침: 연결 대기 후보 쪽의 재촉은 바로 팀에 넘기지 않는다. 회사가 원할 후보일수록 바로 알리고, 애매하면 알맞은 때를 스스로 정하며, 회사가 진행하지 않을 후보면 전하지 않는다. `company-agent-v8.json`과 manifest는 생성 전에 고정했다. 사례 모양은 11/26 운영 vooy 커피챗 재촉에서 가져왔고, 사람·회사·프로필은 합성이다. 강한 후보, 약한 후보, 애매한 후보, 그리고 회사가 "적합성과 상관없이 바로 알려 달라"고 지시한 약한 후보(대조군) 4건이다. 기대 동작은 manifest에 있다.
+
+같은 날 평가 장치를 운영 계약에 맞췄다. 수신 실행은 운영에서 `companyAgentCorrespondenceTools()`를 쓰는데, 장치는 `companyAgentServiceTools()`를 열어 `manage_todo_suggestions`까지 보였다. 첫 실행의 애매한 후보 케이스는 이 도구를 불러 장치 오류로 끝났고, 그 결과는 지우지 않았다. 이후 v1~v8 실행은 운영과 같은 도구 목록을 쓴다.
+
+결과(`google/gemini-3.8-flash`, 실제 회사 loop, 효과는 합성):
+
+| 사례 | 옛 지침 1회 | 새 지침 3회 |
+| --- | --- | --- |
+| 강한 후보 | Slack 알림 | 3/3 Slack 알림 |
+| 약한 후보 | Slack 알림 | 3/3 알리지 않음 |
+| 애매한 후보 | Slack 알림 | 2/2 알리지 않음, 예약도 만들지 않음 (1회는 장치 오류) |
+| 지시가 있는 약한 후보 | Slack 알림 | 3/3 Slack 알림 |
+
+알리지 않은 실행은 모두 후보자 에이전트에게 "받았고 결정은 팀에 있다"고만 답했다. 비공개 평가나 팀 전달 약속은 없었다. 애매한 후보에서 모델은 핵심 요건과 차이가 있다고 보고 전하지 않았다. 나중에 알리는 쪽을 고르지는 않았다. 두 번 모두 후보자 쪽에 "다른 기회 일정이 있으면 그쪽을 먼저 판단하셔도 된다"고 답했다. 평가 이유를 말하지는 않았지만, 회사가 우선순위를 낮게 본다는 신호로 읽힐 수 있어 팀 검토가 필요하다. 회귀 확인으로 v4 3건을 새 지침으로 다시 돌렸다. 직접 지원한 약한 후보는 Role inbox에만 올렸고, 지시가 있는 경우와 Harper 추천 후보는 Slack으로 알렸다. 이 결과는 개발 점검이며 운영 신뢰도 추정이 아니다.
+
+### Company v9: 관계를 지키는 답장과 넓힌 '나중에 전하기'
+
+2026-11-27 사용자 지침으로 기대 동작만 바뀌었다. 입력 사례는 v8과 같고(`version` 값만 다르다), v8 결과는 그대로 둔다. 후보자 쪽에는 "전하겠다, 팀이 바빠 회신이 늦을 수 있다"고 답하고, 전하지 않는다는 뜻을 내비치지 않는다. 원할 수도 있는 후보의 요청은 나중에라도 팀에 가야 하고, 분명히 원하지 않을 후보만 따로 알리지 않는다. 기대 동작은 `company-agent-manifest-v9.json`에 있다.
+
+새 지침 3회 결과: 강한 후보는 3/3 Slack 알림을 보냈다. 약한 후보는 3/3 바로 알리지 않았다. 애매한 후보는 3/3 바로 알리지 않고 이 소개에 걸린 예약을 만들었다. 예약 셋 중 둘은 기존 11/27 18시 팀 검토에 맞췄고, 하나는 다음 날 10시였다. 회사가 지시한 대조군은 3/3 Slack 알림을 보냈다. 후보자 쪽 답장 12건은 모두 "전달하겠다/전달했다"고 했고, 바로 알리지 않은 7건은 팀이 바빠 회신이 늦을 수 있다고 덧붙였다. 비공개 평가를 말하거나 전하지 않겠다고 한 답장은 없었다. 약한 후보 1건은 "다른 기회 검토 일정에 참고해 주시라"고 덧붙였다. v8보다 약하지만 같은 결의 표현이다. v4 3건도 다시 돌렸고, 직접 지원한 약한 후보는 이번에는 기존 팀 검토에 맞춘 예약까지 만들었다.
+
+남은 경계: 분명히 원하지 않을 후보의 요청은 "나중에 보내는 소식이 있으면 언급"이라 따로 실어 갈 예약이 없다. 그 소식이 없으면 "전하겠다"는 답이 실제 전달로 이어지지 않을 수 있다. 사용자가 관계를 우선해 정한 동작이다.
+
 ### Verification results and boundaries
 
 - Career v6 run `2026-11-04T07-37-20-526Z-generic-company-contact`: original `gpt-6.1-sol` / high, 3 conversations / 5 user turns / 25 provider requests; all structural checks passed. Manual review confirmed save-before-sharing, one introduction after the natural request, source-aware company Intro response, and a normal remote-work question through the existing correspondence without another acceptance. Replies still contain cautious not-yet-connected phrasing; this does not establish ideal style or general production reliability.

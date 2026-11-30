@@ -1,6 +1,7 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "@/lib/sqlLiteral";
+import { resolveCompanyLogoUrl } from "@/lib/imageUrl";
 import { MIN_KOREA_SHARE } from "@/lib/career/companyLeadership";
 import { parseCrunchbaseRounds, parseLastRound, parseNpsHeadcount, usableFunding } from "@/lib/career/companyProfile";
 import { getReliableHeadcount, smoothHeadcountMonths } from "@/lib/career/companyProfileTypes";
@@ -54,6 +55,7 @@ type Row = {
   posted_at: string | null;
   company_name: string | null;
   logo_url: string | null;
+  company_db_logo: string | null;
   company_db_id: number | null;
   recommendation_id: string | null;
   feedback: string | null;
@@ -138,11 +140,12 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
     )
     select p.role_id, w.company_workspace_id,
       r.name as title, r.location_text, r.posted_at,
-      coalesce(nullif(trim(w.published_name), ''), w.company_name) as company_name, w.logo_url, w.company_db_id,
+      coalesce(nullif(trim(w.published_name), ''), w.company_name) as company_name, w.logo_url, cd.logo as company_db_logo, w.company_db_id,
       t.id as recommendation_id, t.feedback
     from pool p
     left join public.company_roles r on r.role_id = p.role_id
     join public.company_workspace w on w.company_workspace_id = coalesce(r.company_workspace_id, p.company_workspace_id)
+    left join public.company_db cd on cd.id = w.company_db_id
     left join lateral (
       select o.id, o.feedback from public.talent_opportunity_recommendation o
       where o.talent_id = ${user}
@@ -161,6 +164,8 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
   `,
     MAX_ROWS
   );
+  const logoOf = (row: Row) =>
+    resolveCompanyLogoUrl({ companyDbLogoUrl: row.company_db_logo, workspaceLogoUrl: row.logo_url });
   const roles: EvaluatedRole[] = [];
   const companyRows: Row[] = [];
   for (const row of rows) {
@@ -172,7 +177,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       roleId: row.role_id,
       title: row.title,
       companyName: row.company_name,
-      companyLogoUrl: row.logo_url,
+      companyLogoUrl: logoOf(row),
       companyDbId: row.company_db_id,
       location: row.location_text,
       postedAt: row.posted_at,
@@ -187,7 +192,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       companyWorkspaceId: row.company_workspace_id,
       companyDbId: row.company_db_id,
       name: row.company_name,
-      logoUrl: row.logo_url,
+      logoUrl: logoOf(row),
       headcount: headcountOf(fact),
       funding: fundingOf(fact),
       hq: fact?.location ?? null,

@@ -34,7 +34,8 @@ export function renderResumedWork(
 }
 
 const SENT_TO_USER_BY_EMAIL = (name: string, input: Record<string, unknown>) =>
-  (name === "message" && (input.to ?? "user") === "user" && input.channel === "email") ||
+  // A run without the person present reaches them only by email (tools/message.ts).
+  (name === "message" && (input.to ?? "user") === "user" && typeof input.body === "string" && input.body.trim() !== "") ||
   (name === "deliver_career_email" && ["deliver", "retry"].includes(String(input.action ?? "deliver"))) ||
   (name === "contact_user" && input.channel === "email");
 
@@ -79,6 +80,7 @@ export class HarperRuntime extends CareerCapabilityRuntime {
         contract: "harper_v1",
         readLedger: this.harper.workspace.ledger(),
         offloads: this.harper.offloads.snapshot(),
+        workspace: this.harper.blocks.find(block => block.key === "workspace")?.text,
       },
     };
   }

@@ -255,10 +255,12 @@ export async function rolesForPostingUrl(context: HarperToolContext, url: string
 /** What a UUID names among the person's opportunities, roles and companies. */
 export async function classifyOpportunityId(context: HarperToolContext, id: string): Promise<"recommendation" | "role" | "company" | undefined> {
   const { admin, userId } = owner(context);
-  if ((await rows(db(admin).from("talent_opportunity_recommendation").select("id").eq("talent_id", userId).eq("id", id).limit(1))).length) return "recommendation";
-  if ((await rows(db(admin).from("company_roles").select("role_id").eq("role_id", id).limit(1))).length) return "role";
-  if ((await rows(db(admin).from("company_workspace").select("company_workspace_id").eq("company_workspace_id", id).limit(1))).length) return "company";
-  return undefined;
+  const [recommendation, role, company] = await Promise.all([
+    rows(db(admin).from("talent_opportunity_recommendation").select("id").eq("talent_id", userId).eq("id", id).limit(1)),
+    rows(db(admin).from("company_roles").select("role_id").eq("role_id", id).limit(1)),
+    rows(db(admin).from("company_workspace").select("company_workspace_id").eq("company_workspace_id", id).limit(1)),
+  ]);
+  return recommendation.length ? "recommendation" : role.length ? "role" : company.length ? "company" : undefined;
 }
 
 export async function readRows(query: PromiseLike<{ data: unknown; error: { message?: string } | null }>) {

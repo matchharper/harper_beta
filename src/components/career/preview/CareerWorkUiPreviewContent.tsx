@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { Typography } from "@/components/ui/typography";
 import { CareerTurnPlan } from "@/components/career/chat/CareerTurnPlan";
+import { CareerReplyEmailRow } from "@/components/career/chat/CareerReplyEmailToggle";
 import { CareerChecklistRows } from "@/components/career/chat/CareerChecklistRows";
 import { CareerWorkActivityStatus } from "@/components/career/chat/CareerWorkActivity";
 import { CareerPendingActionContextCard } from "@/components/career/chat/CareerPendingActionContextCard";
@@ -99,6 +100,7 @@ export default function CareerWorkUiPreviewContent() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [activityStartedAt] = useState(() => new Date().toISOString());
+  const [replyEmail, setReplyEmail] = useState(false);
   const applyChecklistRow = async (itemId: string, actionId: string, requestId: string) => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     setResponses((current) => [
@@ -163,7 +165,8 @@ export default function CareerWorkUiPreviewContent() {
           {plans.map((plan) => (
             <div key={plan.label} className="space-y-2">
               <Typography variant="description" className="text-neutral-muted">{plan.label}</Typography>
-              <CareerTurnPlan items={plan.items} active={plan.active} />
+              <CareerTurnPlan items={plan.items} active={plan.active}
+                footer={plan.active ? <CareerReplyEmailRow checked={replyEmail} onCheckedChange={setReplyEmail} /> : null} />
             </div>
           ))}
         </div>

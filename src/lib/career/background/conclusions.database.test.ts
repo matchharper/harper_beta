@@ -47,11 +47,11 @@ test("a reservation's next run reads what its latest earlier run concluded", asy
   assert.equal(own[0].conclusion, "첫 확인: 새 공고 없음, 알리지 않음");
   assert.equal(own[0].delivered, false);
   const text = formatPreviousConclusions(rows.filter(row => row.source_id === schedule));
-  assert.match(text, /^Previous run for reservation .+, concluded \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(Asia\/Seoul\)\. Its final text, which reached them in chat:/);
+  assert.match(text, /^Previous run for reservation .+, concluded \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(Asia\/Seoul\)\. It reached them with a message \(in their chat and sent email history\)\. Its final text:/);
   assert.match(text, /A사 공고 1건/);
   // A conclusion kept before delivery was recorded (the legacy runtime never delivered it) reads as private.
   assert.equal(rows.find(row => row.source_id === otherSchedule).delivered, false);
-  assert.match(formatPreviousConclusions(own), /kept private \(it did not reach them\)/);
+  assert.match(formatPreviousConclusions(own), /Nothing from it reached them\. Its final text, kept private:/);
 });
 
 test("reservations and followed companies are the sources a run continues", () => {

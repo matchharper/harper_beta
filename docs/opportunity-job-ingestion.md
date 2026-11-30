@@ -38,7 +38,8 @@ GitHub 수집 workflow는 비활성화되어 있다. 옛 Zighang watchdog을 현
 [수집 급여 추정 문서](../../data_sc/jobpostings/salary_estimation.md)에 있다.
 
 Career 검색도 검색된 급여 미상 공고에 기존 `fillExternalRoleSalaries`를
-호출하고 실행 metrics에 결과를 남기도록 연결했다. 검색 단계에서 채운 값은
+호출하고 실행 metrics에 결과를 남기도록 연결했다. 검색은 이 일을 기다리지 않고,
+끝나면 같은 실행의 metrics에 결과를 덧붙인다(2026-11-27). 검색 단계에서 채운 값은
 이후 검색의 급여 가중치에 사용하며, 적합성 평가나 공개 카드에는 추정값을
 노출하지 않는다. 이 문단의 코드·migration은 아직 운영에 적용하지 않았다.
 

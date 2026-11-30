@@ -25,7 +25,6 @@ import {
   type TalentOpportunityHistoryItem,
   toCandidateOpportunityResponse,
 } from "@/lib/talentOpportunity";
-import { type TalentOpportunityFeedbackReplyTrigger } from "@/lib/career/historyActionReply";
 import { insertTalentOpportunityFeedbackActivityEvent } from "@/lib/talentOnboarding/activityEvents";
 import {
   buildOpportunityFeedbackNoteContent,
@@ -36,7 +35,10 @@ import {
   notifySlackActivity,
 } from "@/lib/slackActivity";
 import { isMobileRequest, withIsMobile } from "@/lib/requestDevice";
-import { CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER } from "@/lib/career/prompts/types";
+import {
+  CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER,
+  type CareerOpportunityFeedbackFollowUpTrigger,
+} from "@/lib/career/prompts/types";
 import {
   buildOpsCareerUserUrl,
   getInternalOpportunityDecisionSlackChannelId,
@@ -53,10 +55,10 @@ import { careerT } from "@/lib/career/translatedCareerMessage";
 import { OpportunityType } from "@/lib/opportunityType";
 import { OrgHttpError } from "@/lib/org/server";
 import { isPostingRoleId } from "@/lib/career/postingLinks";
+import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
 
 const POSITION_TAB_INTERACTION_SOURCE = "position_tab";
-const IMMEDIATE_FEEDBACK_FOLLOW_UP_DELAY_MS = 500;
-const DELAYED_FEEDBACK_FOLLOW_UP_DELAY_MS = 10_000;
+const EXTERNAL_FEEDBACK_DISPATCH_DELAY_SECONDS = 10;
 const FEEDBACK_FOLLOW_UP_TRIGGER =
   CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER;
 
@@ -185,6 +187,45 @@ async function insertOpportunityFeedbackNoteMessage(args: {
     throw new Error(error.message ?? "Failed to insert feedback note message");
   }
 
+  return toTalentMessageResponse(data as TalentMessageRow);
+}
+
+/**
+ * A recommendation button that Harper follows up: the note enters the
+ * conversation inbox like a chat message, so its turn queues behind or joins
+ * whatever Harper is already doing instead of writing alongside it.
+ */
+async function admitOpportunityFeedbackNote(args: {
+  action: "positive" | "negative";
+  admin: TalentAdminClient;
+  conversationId: string;
+  isMobile?: boolean | null;
+  locale?: string | null;
+  opportunity: TalentOpportunityHistoryItem;
+  textChatModel: string;
+  trigger: CareerOpportunityFeedbackFollowUpTrigger;
+  userId: string;
+}) {
+  const { opportunity } = args;
+  const { data, error } = await (args.admin.rpc as any)("admit_career_request", {
+    p_user_id: args.userId,
+    p_conversation_id: args.conversationId,
+    p_content: buildOpportunityFeedbackNoteContent({
+      action: args.action,
+      companyName: opportunity.companyName,
+      locale: args.locale,
+      sourceType: opportunity.sourceType,
+      title: opportunity.title,
+    }),
+    p_message_type: TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE,
+    p_is_mobile: args.isMobile ?? null,
+    p_payload: {
+      opportunityFeedback: { recommendationId: opportunity.id, trigger: args.trigger },
+      careerTextChatModel: args.textChatModel,
+      clientRequestId: `opportunity-feedback:${opportunity.id}:${opportunity.feedbackAt ?? crypto.randomUUID()}`,
+    },
+  });
+  if (error) throw error;
   return toTalentMessageResponse(data as TalentMessageRow);
 }
 
@@ -532,7 +573,6 @@ export async function PATCH(req: NextRequest) {
       opportunityId?: string;
       promptImmediately?: boolean;
       savedStage?: TalentOpportunitySavedStage | null;
-      suppressNonPriorityFeedbackFollowUp?: boolean;
       talentMemo?: string | null;
     };
     const isMobile = isMobileRequest(req);
@@ -955,15 +995,8 @@ export async function PATCH(req: NextRequest) {
         body.promptImmediately === true) &&
       historyCounts?.new === 0;
 
-    let userMessage: Awaited<
-      ReturnType<typeof insertOpportunityFeedbackNoteMessage>
-    > | null = null;
+    let userMessage: ReturnType<typeof toTalentMessageResponse> | null = null;
     const conversationId = String(body.conversationId ?? "").trim() || null;
-    let shouldScheduleDelayedFollowUp = false;
-    let feedbackFollowUpTrigger: TalentOpportunityFeedbackReplyTrigger | null =
-      null;
-    let feedbackFollowUpDelayMs: number | null = null;
-    let feedbackFollowUpOpportunityId: string | null = null;
     if (
       action === "feedback" &&
       (body.feedback === "positive" || body.feedback === "negative") &&
@@ -990,98 +1023,88 @@ export async function PATCH(req: NextRequest) {
             }
           );
         }
-        let declineNoteAdmitted = false;
-        try {
-          const declineMessage =
-            body.feedback === "negative"
-              ? await admitInternalDeclineNote({
-                  admin,
-                  conversationId,
-                  feedbackReason: body.feedbackReason ?? null,
-                  isMobile,
-                  locale: responseLocale,
-                  opportunity: opportunity ?? null,
+        const declineMessage =
+          body.feedback === "negative"
+            ? await admitInternalDeclineNote({
+                admin,
+                conversationId,
+                feedbackReason: body.feedbackReason ?? null,
+                isMobile,
+                locale: responseLocale,
+                opportunity: opportunity ?? null,
+                userId: user.id,
+              }).catch((declineError) => {
+                console.error("[career-history:decline-note]", {
+                  error:
+                    declineError instanceof Error
+                      ? declineError.message
+                      : String(declineError),
+                  opportunityId,
                   userId: user.id,
-                }).catch((declineError) => {
-                  console.error("[career-history:decline-note]", {
-                    error:
-                      declineError instanceof Error
-                        ? declineError.message
-                        : String(declineError),
-                    opportunityId,
-                    userId: user.id,
-                  });
-                  return null;
-                })
-              : null;
-          declineNoteAdmitted = Boolean(declineMessage);
-          if (declineNoteAdmitted)
-            after(async () => {
-              const { publishCareerInvocations } = await import(
-                "@/lib/career/work/invocations"
-              );
-              await publishCareerInvocations({ admin, userId: user.id, conversationId });
-            });
-          userMessage =
-            declineMessage ??
-            (await insertOpportunityFeedbackNoteMessage({
-              action: body.feedback,
-              admin,
-              conversationId,
-              isMobile,
-              locale: responseLocale,
-              opportunity: opportunity ?? null,
-              userId: user.id,
-            }));
-        } catch (noteError) {
-          console.error("[career-history:feedback-note]", {
-            error:
-              noteError instanceof Error
-                ? noteError.message
-                : String(noteError),
-            opportunityId,
-            userId: user.id,
+                });
+                return null;
+              })
+            : null;
+        // An admitted decline note has its own durable Career turn.
+        const followUpTrigger: CareerOpportunityFeedbackFollowUpTrigger | null =
+          declineMessage || !opportunity
+            ? null
+            : opportunity.sourceType === "internal"
+              ? FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback
+              : shouldPromptAfterClearedPositionTab
+                ? FEEDBACK_FOLLOW_UP_TRIGGER.AllRecommendedOpportunitiesCleared
+                : activityInserted && opportunity.sourceType === "external"
+                  ? FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback
+                  : null;
+        userMessage =
+          declineMessage ??
+          (followUpTrigger
+            ? await admitOpportunityFeedbackNote({
+                action: body.feedback,
+                admin,
+                conversationId,
+                isMobile,
+                locale: responseLocale,
+                opportunity,
+                textChatModel: resolveCareerRequestTextChatModel(req, user).model,
+                trigger: followUpTrigger,
+                userId: user.id,
+              })
+            : await insertOpportunityFeedbackNoteMessage({
+                action: body.feedback,
+                admin,
+                conversationId,
+                isMobile,
+                locale: responseLocale,
+                opportunity: opportunity ?? null,
+                userId: user.id,
+              }));
+        if (declineMessage || followUpTrigger) {
+          // The note is an input of the conversation's single execution: a running
+          // turn reads it at its next step, otherwise it starts the next turn. External
+          // reactions start theirs a little later so a run of clicks gets one answer.
+          const delaySeconds =
+            followUpTrigger ===
+              FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback &&
+            body.promptImmediately !== true
+              ? EXTERNAL_FEEDBACK_DISPATCH_DELAY_SECONDS
+              : 0;
+          after(async () => {
+            const [{ publishCareerInvocations }, { enqueueCareerAgentReply }] =
+              await Promise.all([
+                import("@/lib/career/work/invocations"),
+                import("@/lib/career/agentReplyQueue"),
+              ]);
+            await publishCareerInvocations(
+              { admin, userId: user.id, conversationId },
+              (job) => enqueueCareerAgentReply(job, { delaySeconds })
+            );
           });
         }
-        shouldScheduleDelayedFollowUp =
-          activityInserted && opportunity?.sourceType === "external";
-        const isInternalAcceptance =
-          opportunity?.sourceType === "internal" && body.feedback === "positive";
-        // An admitted decline note has its own durable Career turn.
-        feedbackFollowUpTrigger = declineNoteAdmitted
-          ? null
-          : opportunity?.sourceType === "internal"
-          ? FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback
-          : shouldPromptAfterClearedPositionTab
-            ? FEEDBACK_FOLLOW_UP_TRIGGER.AllRecommendedOpportunitiesCleared
-            : shouldScheduleDelayedFollowUp
-              ? FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback
-              : null;
-        feedbackFollowUpDelayMs = feedbackFollowUpTrigger
-          ? feedbackFollowUpTrigger ===
-            FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback
-            ? body.promptImmediately === true
-              ? IMMEDIATE_FEEDBACK_FOLLOW_UP_DELAY_MS
-              : DELAYED_FEEDBACK_FOLLOW_UP_DELAY_MS
-            : IMMEDIATE_FEEDBACK_FOLLOW_UP_DELAY_MS
-          : null;
-        feedbackFollowUpOpportunityId = opportunity?.id ?? null;
-
-        if (
-          body.suppressNonPriorityFeedbackFollowUp === true &&
-          !isInternalAcceptance &&
-          !shouldPromptAfterClearedPositionTab
-        ) {
-          feedbackFollowUpTrigger = null;
-          feedbackFollowUpDelayMs = null;
-          feedbackFollowUpOpportunityId = null;
-        }
-      } catch (replyError) {
-        console.error("[career-history:feedback-follow-up]", {
+      } catch (noteError) {
+        console.error("[career-history:feedback-note]", {
           error:
-            replyError instanceof Error
-              ? replyError.message
-              : String(replyError),
+            noteError instanceof Error ? noteError.message : String(noteError),
           opportunityId,
           userId: user.id,
         });
@@ -1108,21 +1131,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({
       ...result,
       assistantMessage: null,
-      feedbackFollowUp: {
-        delayed:
-          feedbackFollowUpTrigger ===
-            FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback &&
-          feedbackFollowUpDelayMs !== null,
-        delayMs: feedbackFollowUpDelayMs,
-        feedback: body.feedback ?? null,
-        immediate:
-          feedbackFollowUpTrigger !== null &&
-          feedbackFollowUpTrigger !==
-            FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback,
-        opportunityId: feedbackFollowUpOpportunityId,
-        shouldCreateInternalCallRequest: false,
-        trigger: feedbackFollowUpTrigger,
-      },
       followUpRunId: null,
       counts: historyCounts,
       historyShouldRefresh: shouldPromptAfterClearedPositionTab,

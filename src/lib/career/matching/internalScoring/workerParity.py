@@ -13,6 +13,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 root = Path(sys.argv[1])
+sys.path.insert(0, str(root))
+from decisions_api import decisions_model  # MODEL = decisions_model() in the loaded Worker module
 scope = dict(globals())
 
 def load(path, names=None):

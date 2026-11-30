@@ -5,6 +5,7 @@ import { operationSchema, type ExternalOperation } from "../externalOperations/s
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatTalentMessageContentForModel } from "../messageForModel";
 import type { DelegatedTaskEventInput } from "../events/builders";
+import { isHarperRuntime } from "../harper/runtimeSwitch";
 
 export type WorkScope = { admin: TalentAdminClient; userId: string; conversationId: string };
 export async function workRpc(scope: WorkScope, action: string, input: Record<string, unknown>) {
@@ -107,7 +108,11 @@ export async function readWorkContext(scope: WorkScope, workId?: string) {
   const [{ works, nextCursor }, pending] = await Promise.all([
     listWork(scope,undefined,false,undefined,true), listPendingReplies(scope),
   ]);
-  return { works, text: works.length || pending.length ? ["Unfinished responsibilities for this user (manage_work reads original instructions and results; another origin remains its executor):",
+  // Harper has no manage_work: it changes open delegated work with delegate's replaces (harper/tools/work.ts).
+  const heading = isHarperRuntime()
+    ? "Open delegated work and unfinished replies for this person (delegate with replaces changes a delegated one; work from another conversation stays with it):"
+    : "Unfinished responsibilities for this user (manage_work reads original instructions and results; another origin remains its executor):";
+  return { works, text: works.length || pending.length ? [heading,
     ...pending.map(formatPendingReply), ...works.map(work => formatWorkIndex(work)), nextCursor ? `More work; nextCursor ${nextCursor}` : "End of list."].join("\n\n")
     : "Unfinished work / suspended replies in this conversation: none." };
 }

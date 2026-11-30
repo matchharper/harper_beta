@@ -15,7 +15,7 @@ export function useOpsUpdateMetrics(
     enabled: enabled && Boolean(filters.from && filters.to),
     params,
     path: "/api/internal/ops/update-metrics",
-    queryKey: ["ops-update-metrics", "v2", filters.from, filters.to, ...filters.excludedEmails],
+    queryKey: ["ops-update-metrics", "v3", filters.from, filters.to, ...filters.excludedEmails],
   });
 }
 

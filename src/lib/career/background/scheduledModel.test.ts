@@ -6,11 +6,11 @@ import { getScheduledCareerModelOptions, isScheduledCareerRun } from "./schedule
 test("scheduled Career defaults to Haiku and preserves explicit provider overrides", () => {
   assert.deepEqual(getScheduledCareerModelOptions("  "), {
     assistantModel: CLAUDE_HAIKU_MODEL,
-    assistantAnthropicEffort: null,
+    assistantAnthropicEffort: "high",
     assistantOpenAIResponsesReasoningEffort: "high",
   });
   assert.equal(getScheduledCareerModelOptions(undefined).assistantModel, CLAUDE_HAIKU_MODEL);
-  assert.equal(getScheduledCareerModelOptions(` ${CLAUDE_HAIKU_MODEL} `).assistantAnthropicEffort, null);
+  assert.equal(getScheduledCareerModelOptions(` ${CLAUDE_HAIKU_MODEL} `).assistantAnthropicEffort, "high");
   assert.deepEqual(getScheduledCareerModelOptions(` ${GPT_6_LUNA_MODEL} `), {
     assistantModel: GPT_6_LUNA_MODEL,
     assistantAnthropicEffort: undefined,

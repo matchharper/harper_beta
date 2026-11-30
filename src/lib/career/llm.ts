@@ -50,7 +50,7 @@ import {
 import { getCareerPromptLanguageName } from "@/lib/career/promptLocale";
 import { careerToolCallGroups } from "@/lib/career/browser/concurrentPreparation";
 import { buildCareerToolPolicyPrompt } from "@/lib/career/prompts/toolPolicyPrompt";
-import { CAREER_AFTER_CONVERSATION, careerSystemCacheBreakpoints, orderCareerPromptBlocksForCaching } from "@/lib/career/prompts/promptCaching";
+import { CAREER_AFTER_CONVERSATION, CAREER_TURN_START, careerSystemCacheBreakpoints, orderCareerPromptBlocksForCaching, type CareerBlockPlacement } from "@/lib/career/prompts/promptCaching";
 import {
   CAREER_CONTEXT_EDITING_BETA,
   careerContextManagement,
@@ -228,7 +228,7 @@ type DirectOpenAIMessage = {
 type CareerChatSystemBlock = {
   cacheable?: boolean;
   key?: string;
-  placement?: "after_conversation";
+  placement?: CareerBlockPlacement;
   text: string;
 };
 
@@ -379,24 +379,35 @@ function flattenCareerSystemBlocks(blocks: CareerChatSystemBlock[]) {
 }
 
 /**
- * Blocks that change on every completion (the event, the work bundle, the reply check) follow the
- * conversation, as on the Responses transport: the system prompt before them stays cached, and they
- * are the last thing read before the reply. They join the final user turn (after its tool results).
+ * Blocks that change on every reply follow the conversation, as on the Responses transport, so the
+ * system prompt before them stays cached. What woke the turn and what it starts from
+ * (CAREER_TURN_START) join the message that began the turn; the rest (CAREER_AFTER_CONVERSATION)
+ * join the final user turn, after its tool results, as the last thing read before the reply.
  */
-export function withAfterConversation<T extends { role: string; content: unknown }>(
+export function withConversationBlocks<T extends { role: string; content: unknown }>(
   messages: T[],
-  blocks: Array<{ text: string }>
+  blocks: Array<{ text: string; placement?: CareerBlockPlacement }>
 ): T[] {
-  const text = blocks.map((block) => block.text.trim()).filter(Boolean).join("\n\n");
+  const textOf = (placement: CareerBlockPlacement) => blocks.filter((block) => block.placement === placement)
+    .map((block) => block.text.trim()).filter(Boolean).join("\n\n");
+  const isToolResults = (message: T) => Array.isArray(message.content)
+    && message.content.some((part: any) => part?.type === "tool_result");
+  const start = messages.findLastIndex((message) => message.role === "user" && !isToolResults(message));
+  return appendUserText(appendUserText(messages, start, textOf(CAREER_TURN_START)), -1, textOf(CAREER_AFTER_CONVERSATION));
+}
+
+/** Adds a text part to the user message at `index` (-1: the last one), or a new user turn when there is none. */
+function appendUserText<T extends { role: string; content: unknown }>(messages: T[], index: number, text: string): T[] {
   if (!text) return messages;
-  const last = messages.at(-1);
-  if (!last || last.role !== "user") {
+  const at = index < 0 ? messages.length - 1 : index;
+  const target = messages[at];
+  if (!target || target.role !== "user") {
     return [...messages, { role: "user", content: [{ type: "text", text }] } as unknown as T];
   }
-  const content = typeof last.content === "string"
-    ? [{ type: "text", text: last.content }]
-    : Array.isArray(last.content) ? last.content : [];
-  return [...messages.slice(0, -1), { ...last, content: [...content, { type: "text", text }] }];
+  const content = typeof target.content === "string"
+    ? [{ type: "text", text: target.content }]
+    : Array.isArray(target.content) ? target.content : [];
+  return messages.map((message, i) => i === at ? { ...message, content: [...content, { type: "text", text }] } : message);
 }
 
 export function buildAnthropicSystemBlocks(blocks: CareerChatSystemBlock[]) {
@@ -922,10 +933,10 @@ async function createAnthropicMessage(args: {
   const requestBody = {
     model: args.model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => block.placement !== CAREER_AFTER_CONVERSATION)),
-    messages: withAfterConversation(
+    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
+    messages: withConversationBlocks(
       await renderCareerImageMessages(args.messages, "anthropic"),
-      args.systemBlocks.filter((block) => block.placement === CAREER_AFTER_CONVERSATION)
+      args.systemBlocks.filter((block) => block.placement)
     ),
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
@@ -1055,10 +1066,10 @@ async function createAnthropicMessageStreamResponse(args: {
   const requestBody = {
     model: args.model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => block.placement !== CAREER_AFTER_CONVERSATION)),
-    messages: withAfterConversation(
+    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
+    messages: withConversationBlocks(
       args.messages,
-      args.systemBlocks.filter((block) => block.placement === CAREER_AFTER_CONVERSATION)
+      args.systemBlocks.filter((block) => block.placement)
     ),
     stream: true,
     ...buildAnthropicOutputConfig({

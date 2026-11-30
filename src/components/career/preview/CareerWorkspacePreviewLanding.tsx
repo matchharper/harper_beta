@@ -1191,8 +1191,6 @@ const CareerWorkspacePreviewLanding = ({
       sessionReengagementPending: false,
       sessionReengagementThinkingLogs: [],
       sessionReengagementRecommendationStatus: null,
-      opportunityFeedbackFollowUpPending: false,
-      opportunityFeedbackFollowUpTrigger: null,
       opportunityRun: null,
       opportunitySearchLocked: false,
       historyUpdatingOpportunityIds: [],

@@ -17,6 +17,7 @@ export function memoryAdmin(tables: Record<string, Row[]>, rpcs: Record<string, 
         select: () => query,
         eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return query; },
         in: (key: string, values: unknown[]) => { filters.push(row => values.includes(row[key])); return query; },
+        gte: (key: string, value: number) => { filters.push(row => Number(row[key]) >= value); return query; },
         is: (key: string, value: unknown) => { filters.push(row => (row[key] ?? null) === value); return query; },
         not: (key: string, op: string, value: unknown) => {
           if (op === "is" && value === null) filters.push(row => row[key] != null);
@@ -83,8 +84,12 @@ export function companyFixture(options: { summaryCheckedAt?: string; facts?: (ar
       { company_workspace_id: ids.acme, company_name: "Acme", company_description: "Payments infrastructure", homepage_url: "https://acme.example" },
       { company_workspace_id: ids.robo, company_name: "Robo", company_description: "Warehouse robotics startup", homepage_url: null },
     ],
-    // The old funding fields stay out of every card.
-    company_data: [{ company_workspace_id: ids.acme, total_funding_raised: "USD 4M", last_funding_type: "Seed" }],
+    // Researched funding reaches the card only with enough confidence; the low-confidence row stays out.
+    company_data: [
+      { company_workspace_id: ids.acme, total_funding_raised: "USD 24M", last_funding_stage: "Series B", main_investors: "Altos Ventures, Kakao Ventures",
+        confidence: 95, searched_at: "2026-10-09T00:00:00Z", updated_at: "2026-10-09T00:00:00Z" },
+      { company_workspace_id: ids.robo, total_funding_raised: "USD 4M", last_funding_stage: "Seed", confidence: 40, updated_at: "2026-10-01T00:00:00Z" },
+    ],
     talent_contexts: [{ talent_id: ids.user, collection: "memory", deleted_at: null, company_workspace_id: ids.acme, ref: 4,
       content: "Wants product-facing backend work", updated_at: "2026-11-02T01:00:00Z" }],
     talent_experiences: [],

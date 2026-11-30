@@ -1,3 +1,4 @@
+import { runDetached } from "@/lib/server/runDetached";
 import type { ResourceContext } from "../resources/types";
 import { checkCompanySignals, signalsDue, type CompanySignals } from "./signals";
 
@@ -32,10 +33,13 @@ export async function prepareCompany(context: ResourceContext, workspaceId: stri
     refreshCompanySummaryIfDue(context, workspaceId, { signal }),
     checkCompanySignals(context, workspaceId, { signal }),
   ]);
-  // Company search reads the overview; a new one enters the index for the next search.
+  // Company search reads the overview; a new one enters the index for the next search,
+  // which nothing here waits for.
   if (summary.status === "fulfilled" && summary.value === "refreshed") {
-    const { indexCompanies } = await import("./discovery");
-    await indexCompanies(context.admin, { ids: [workspaceId], signal }).catch(() => undefined);
+    runDetached("company search index", async () => {
+      const { indexCompanies } = await import("./discovery");
+      await indexCompanies(context.admin, { ids: [workspaceId] });
+    });
   }
   // One part failing still leaves the other's information for the company.
   if (summary.status === "rejected" && signals.status === "rejected") throw summary.reason;
@@ -117,7 +121,7 @@ export function needsInformation(summary: SummaryState | undefined, signals: Pic
   return summary !== "current" || signalsDue(signals, now);
 }
 
-/** 1-based rank of each option by weighted score, highest first; unscored options have none. */
+/** 1-based rank of each option by score, highest first; unscored options have none. */
 export function scoreRanks(options: { key: string; score: number | null | undefined }[]) {
   const ranked = options.filter(option => typeof option.score === "number" && Number.isFinite(option.score))
     .sort((a, b) => b.score! - a.score!);

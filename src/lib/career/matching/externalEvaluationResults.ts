@@ -40,7 +40,9 @@ export type ExternalEvaluationResult = {
 const uuidSql = (id: string) =>
   `${sqlLiteral(z.string().uuid().parse(id))}::uuid`;
 
-const rankingScoreSql = `CASE WHEN e.assessment->'fit' ? 'roleFit' THEN
+// A rank stored by the evaluator (contract.ts levelRank) orders first; older assessments use the weights.
+const rankingScoreSql = `CASE WHEN jsonb_typeof(e.assessment->'rank') = 'number' THEN (e.assessment->>'rank')::numeric
+        WHEN e.assessment->'fit' ? 'roleFit' THEN
           ${LEGACY_FIT_RANKING_WEIGHTS.mutualFit} * (e.assessment#>>'{fit,mutualFit}')::numeric
           + ${LEGACY_FIT_RANKING_WEIGHTS.candidateInterest} * (e.assessment#>>'{fit,candidateInterest}')::numeric
           + ${LEGACY_FIT_RANKING_WEIGHTS.companyInterest} * (e.assessment#>>'{fit,companyInterest}')::numeric

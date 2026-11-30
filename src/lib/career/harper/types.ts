@@ -2,6 +2,7 @@
  * Shared contract of the one-Harper runtime (docs/harper-redesign/implementation-plan-ko.md B1).
  * Every Harper call, in every channel and run, is assembled from these blocks and events.
  */
+import type { CareerBlockPlacement } from "@/lib/career/prompts/promptCaching";
 
 export type HarperChannel = "web_chat" | "email" | "voice" | "background";
 
@@ -65,7 +66,7 @@ export type HarperBlock = {
   key: HarperBlockKey;
   text: string;
   cacheable: boolean;
-  placement?: "after_conversation";
+  placement?: CareerBlockPlacement;
 };
 
 /** A large non-read tool result saved for this run and readable with `read`. */
@@ -83,4 +84,7 @@ export type HarperCheckpointState = {
   /** path → revision the run read to the end (whole-file writes need it). */
   readLedger: Record<string, string>;
   offloads: OffloadEntry[];
+  /** The workspace block this reply started with. A resumed attempt sends the same block, so the
+   * conversation behind it stays a cached prefix instead of being written to the cache again. */
+  workspace?: string;
 };

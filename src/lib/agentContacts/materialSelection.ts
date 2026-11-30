@@ -33,6 +33,8 @@ export async function readAcceptanceSelections(
       .from("talent_documents")
       .select("id,revision,file_name")
       .eq("talent_id", talentId)
+      .eq("kind", "resume")
+      .eq("is_primary", true)
       .eq("is_public", true)
       .eq("is_deleted", false)
       .order("id"),

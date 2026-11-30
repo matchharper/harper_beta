@@ -2,6 +2,7 @@ import type { TalentAdminClient } from '@/lib/talentOnboarding/admin';
 import { isTestOnlyInternalRole } from '@/lib/internalRoleSafety';
 import { formatLlmDateTime, PROMPT_TIME_ZONE } from '@/lib/llm/promptDateTime';
 import { z } from 'zod';
+import { careerReplyOfferedEmail } from '@/lib/career/background/replyEmailChoice';
 
 const db = (admin: TalentAdminClient) => admin as any;
 export const COMPANY_FOLLOW_COVERAGE = 'Following saves interest in a company by name or an existing company/workspace identity. Scheduled Career checks receive the followed company names, user instructions and follow dates, along with external roles and existing internal recommendations when a directory identity is linked. A follow does not expose unrecommended internal roles. Company changes do not start a separate contact run. Timing follows the existing Career schedule, including pauses.';
@@ -150,6 +151,9 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
     });
     if (error) throw new Error(error.message);
     if (!data) throw new CareerSourceChangedError();
+    // A reply with a checklist is emailed only by the switch under it (background/replyCompletionEmail).
+    const { talent_id: userId, conversation_id: conversationId } = args.run as unknown as { talent_id: string; conversation_id: string };
+    if (await careerReplyOfferedEmail({ admin: args.admin, userId }, conversationId, unseenReply)) throw new CareerSourceChangedError();
   }
   if ((args.run.trigger_payload as any)?.companyIntroCandidateId) {
     const { data, error } = await db(args.admin).rpc('career_company_intro_is_current', {

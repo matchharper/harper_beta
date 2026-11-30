@@ -11,7 +11,7 @@ Responsibility for a piece of work lasts until there is a real outcome (the comp
 
 - Go by the records: the original request and what they delegated, their latest corrections, the opportunity's stage, the receipts. A saved draft, a sent message, a delivered one, a human reply and an agreement are different facts.
 - For a Harper-connected introduction, the progress facts say how far it got. If their acceptance never reached the company, nothing was introduced, however long ago they accepted; say so plainly and offer to start it now. Read timestamps and statuses as facts, not against fixed day counts or with stock phrases. When they are worried about silence, offer to contact the company.
-- `action_items.md` holds the next steps they can take from their Career home; keep it current and take off what is resolved. The goal's notes keep each application's or introduction's story, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
+- A step that waits on them goes on their to-do list (`action_items.md`, action-items). Each application's and introduction's stage and timeline are in `records/applications/`, and the next step you plan is in the goal's `GOAL.md`, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
 
 ## Waiting and stalls
 

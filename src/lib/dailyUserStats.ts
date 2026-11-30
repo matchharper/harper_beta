@@ -563,6 +563,15 @@ const EXTERNAL_NEGATIVE_FEEDBACK_REASON_OPTIONS = [
     value: "역할이나 직무가 맞지 않아요",
   },
   {
+    label: "회사 수준이 기대에 못 미쳐요",
+    value: "회사 수준이 기대에 못 미쳐요",
+  },
+  {
+    label: "연봉·처우가 기대보다 낮아 보여요",
+    value: "연봉·처우가 기대보다 낮아 보여요",
+  },
+  // Replaced by the two above on 2026-11-26; earlier feedback still carries it.
+  {
     label: "회사 혹은 조건이 기준을 충족하지 못해요",
     value: "회사 혹은 조건이 기준을 충족하지 못해요.",
   },

@@ -261,12 +261,15 @@ test("delegated work tells the run where its result goes, without the old manage
   assert.equal(task.channel, "background");
   assert.equal(task.replyExpected, false);
   const text = renderEvent(task, NOW, "Asia/Seoul");
-  assert.match(text, /nothing from this run reaches the person/);
+  assert.match(text, /returns to the conversation that handed it over/);
+  assert.doesNotMatch(text, /nothing from this run reaches the person/, "what it saves or publishes does reach them");
+  assert.match(text, /This run ends with your final text\. That text is the whole report/);
   assert.match(text, /The person's message 5 behind it:\n  Cedar 팀이 어떤지 알아봐 줘/);
   assert.match(text, /Expected result: 리더 배경/);
   assert.doesNotMatch(text, /manage_work|Use manage_work|Do not start another delegate/);
   const origin = buildDelegatedTaskEvent({ work: work({ instruction: "x", execution_route: "origin" }) });
   assert.match(origin.facts[0], /carries the work itself/);
+  assert.ok(!origin.facts.some(fact => /final text/.test(fact)), "work this conversation carries has no separate report");
 });
 
 test("channel rules: fixed text per channel, display syntax kept, delivery facts stated", () => {
@@ -287,9 +290,15 @@ test("channel rules: fixed text per channel, display syntax kept, delivery facts
   assert.doesNotMatch(outbound, /The latest inbound body/);
 
   const background = renderChannelRules("background", base);
-  assert.match(background, /final text reaches them as a message in Career chat/);
-  assert.match(background, /\[\[NO_REPLY\]\]; what follows stays private as this run's conclusion/);
-  assert.doesNotMatch(background, /contact_user|deliver_career_email|proactive_career|read tools/);
+  assert.match(background, /What reaches them is an email you send with the message tool/);
+  assert.match(background, /Your final text never reaches them/);
+  // A run reaches them only by email, so chat display syntax and the no-reply marker are not part of it.
+  assert.doesNotMatch(background, /contact_user|deliver_career_email|proactive_career|read tools|\[\[NO_REPLY\]\]|\[posting\]\(roleId\)/);
+  // A delegated run reports to the conversation that handed it the work: no email, and what it saves still reaches them.
+  const delegated = renderChannelRules("background", { ...base, delegated: true });
+  assert.match(delegated, /Your final text is your report to that conversation/);
+  assert.match(delegated, /What it saves or publishes still reaches them/);
+  assert.doesNotMatch(delegated, /message tool|email you send/);
 
   const voice = renderChannelRules("voice", base);
   const focused = renderChannelRules("voice", { ...base, voiceMode: "focused" });
@@ -309,8 +318,11 @@ test("channel rules: fixed text per channel, display syntax kept, delivery facts
   // 2026-11-24: web_chat 5,452 · email 3,793 · email_outbound 1,424 · background 2,270 · voice 1,689 · focused 1,294 · mock 1,060.
   // 2026-11-25: background 5,850 (a message a run sends to chat renders as a chat reply, so the chat display rules come with it).
   // 2026-11-25 evening: background 6,346 (what a run without the person may do in their name, harper/tools/authority.ts).
+  // 2026-11-26: background 2,778 (a run reaches them only by email, so the chat display rules left it).
+  // 2026-11-26: web_chat 6,143 (the card says it is how a proposed next step gets its yes or no).
+  // 2026-11-26: web_chat 4,466 (where each setting lives stays in docs/product.md; repeated sentences merged).
   const bounds: Record<keyof typeof sizes, [number, number]> = {
-    web_chat: [4_900, 6_100], email: [3_400, 4_300], email_outbound: [1_300, 1_700], background: [5_900, 6_700],
+    web_chat: [4_000, 5_000], email: [3_400, 4_300], email_outbound: [1_300, 1_700], background: [2_500, 3_100],
     voice: [1_500, 1_900], voice_focused: [1_150, 1_450], voice_mock: [950, 1_200],
   };
   for (const [key, size] of Object.entries(sizes) as Array<[keyof typeof sizes, number]>)

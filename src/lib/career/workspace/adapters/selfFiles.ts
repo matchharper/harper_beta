@@ -23,7 +23,7 @@ export const SELF_FILES = {
   },
   "TO_BRING_UP.md": {
     kind: "bring_up",
-    description: "What you decided to tell or ask the person later rather than now, each with why it matters to them and when it fits; an item leaves once raised or no longer relevant.",
+    description: "What you decided to tell or ask the person later rather than now, and their steps that can't be taken yet, each with why it matters to them and when it fits; an item leaves once raised, on their to-do list or no longer relevant.",
   },
 } as const;
 

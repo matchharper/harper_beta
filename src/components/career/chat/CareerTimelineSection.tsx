@@ -29,7 +29,6 @@ import {
   getChatMessageDateKey,
 } from "@/components/chat/ChatTimeline";
 import {
-  CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER,
   type CareerCallStartRequest,
   type CareerMessage,
   type CareerHistoryOpportunity,
@@ -82,6 +81,7 @@ import { OpportunityPreviewCards } from "./elements/OpportunityPreviewCards";
 import { RecommendationSearchStatusPanel } from "./elements/RecommendationSearchStatusPanel";
 import { ThinkingLogPanel } from "./elements/ThinkingLogPanel";
 import { CareerTurnPlan } from "./CareerTurnPlan";
+import { CareerReplyEmailToggle } from "./CareerReplyEmailToggle";
 import { CareerWorkActivity, CareerWorkActivityStatus } from "./CareerWorkActivity";
 import { CareerGmailWaitOffer } from "./CareerGmailWaitOffer";
 import { TimelinePendingPanel } from "./elements/TimelinePendingPanel";
@@ -367,7 +367,14 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
         />
       )}
       {!isUser && message.workPlan?.length ? (
-        <CareerTurnPlan items={message.workPlan} active={Boolean(message.workPending || isAssistantStreamActive)} />
+        <CareerTurnPlan
+          items={message.workPlan}
+          active={Boolean(message.workPending || isAssistantStreamActive)}
+          // Only while the reply is still being made, and only for replies the unseen-reply email covers.
+          footer={(message.workPending || isAssistantStreamActive) && message.workReplyId?.startsWith("invocation:")
+            ? <CareerReplyEmailToggle key={message.workReplyId} replyId={message.workReplyId} />
+            : null}
+        />
       ) : null}
       {!isUser && message.workApplicationCheck && message.workReplyId ? (
         <CareerGmailWaitOffer replyId={message.workReplyId} active={Boolean(message.workPending || isAssistantStreamActive)} />
@@ -794,8 +801,6 @@ const CareerTimelineSection = ({
     sessionReengagementThinkingLogs,
     sessionReengagementRecommendationStatus,
     sessionReengagementActionMessageId,
-    opportunityFeedbackFollowUpPending,
-    opportunityFeedbackFollowUpTrigger,
     unlinkedOpportunityRuns,
     onboardingBeginPending,
     callStartPending = false,
@@ -895,34 +900,6 @@ const CareerTimelineSection = ({
     stage !== "profile"
       ? sessionReengagementActionMessageId
       : null;
-  const showOpportunityFeedbackFollowUpPending =
-    opportunityFeedbackFollowUpPending &&
-    !isConversationActionLocked &&
-    !chatPending &&
-    !assistantTyping &&
-    !onboardingWrapupPending &&
-    !onboardingPausePending &&
-    !profilePending &&
-    !sessionPending &&
-    inputMode !== "call" &&
-    stage !== "profile";
-  const opportunityFeedbackFollowUpPendingDetail =
-    opportunityFeedbackFollowUpTrigger ===
-    CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback
-      ? t(
-          "career.chat.career_timeline_section.0qzkj18",
-          "다음 프로세스를 확인하고 있어요."
-        )
-      : opportunityFeedbackFollowUpTrigger ===
-          CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER.AllRecommendedOpportunitiesCleared
-        ? t(
-            "career.chat.career_timeline_section.1ct6hfb",
-            "방금 남긴 피드백을 바탕으로 다음 추천 방향을 정리하고 있어요."
-          )
-        : t(
-            "career.chat.career_timeline_section.0hm90b7",
-            "남겨주신 피드백을 반영해서 다음 메시지를 준비하고 있어요."
-          );
   const initialBottomSyncDoneRef = useRef(false);
 
   const handleEmailAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -1096,7 +1073,6 @@ const CareerTimelineSection = ({
     inputMode,
     latestTimelineMessageKey,
     scrollToBottom,
-    showOpportunityFeedbackFollowUpPending,
     showSessionReengagementPending,
     stickToBottom,
     syncScrollState,
@@ -1459,13 +1435,6 @@ const CareerTimelineSection = ({
               )}
             />
           )}
-
-        {showOpportunityFeedbackFollowUpPending && (
-          <TimelinePendingPanel
-            label="Thinking..."
-            detail={opportunityFeedbackFollowUpPendingDetail}
-          />
-        )}
 
         {!sessionPending &&
           stage !== "profile" &&

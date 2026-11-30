@@ -100,7 +100,7 @@ const PLAN_B6: Record<string, string[]> = {
     "read_company_connections", "read_profile", "list_profiles", "read_document", "list_documents", "read_talent_schedules",
     "list_schedules", "read_schedule", "list_matchings", "read_matching", "read_career_coaching_list", "read_calendar"],
   write: ["upsert_note"],
-  edit: ["write_talent_context", "upsert_talent_schedules", "manage_content_suggestions"],
+  edit: ["write_talent_context", "upsert_talent_schedules", "manage_content_suggestions", "manage_action_items"],
   search: ["search_connected_gmail"],
   web_search: ["web_search"], open_url: ["open_url"], browser: ["use_browser"],
   message: ["contact_user", "deliver_career_email", "suggest_form", "contact_harper_team", "manage_career_coaching_activity"],
@@ -113,7 +113,7 @@ const PLAN_B6: Record<string, string[]> = {
   read_companies: ["read_companies"], upsert_company: ["upsert_company"], save_job_posting: ["save_job_posting"],
   update_profile: ["update_talent_profile"], upsert_document: ["upsert_document"],
   update_settings: ["update_setting", "update_language_setting"],
-  follow_company: ["follow_company"], manage_action_items: ["manage_action_items"],
+  follow_company: ["follow_company"],
 };
 
 test("every legacy name in plan B6 has its alias", () => {

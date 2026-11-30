@@ -1,0 +1,355 @@
+{
+  "version": "team-1130",
+  "note": "팀 공유용 점검(2026-11-30). 항목마다 흔히 생기는 상황 하나를 한 번씩 돌린다. R1: 어제 여러 일을 하다 만 사람(jisu)에게 다음 날 기본 정기 실행이 무엇을 이어 가는지. 밤 돌아보기 없이(R1a)와 있고(R1b)를 나눈다. J02: 몇 주 전 상담 내용을 면접 전날 다시 묻는 채팅(scenarios-journal과 같음). D1: 세 회사를 깊게 조사해 비교해 달라는 채팅. delegate가 있는 Harper와 없는 Harper(HARPER_EVAL_NO_DELEGATE=1)를 비교한다. 합성 데이터만 쓴다.",
+  "base": "cases-v1.json",
+  "companies": [],
+  "roles": [],
+  "market": [],
+  "personas": {
+    "jisu": {
+      "userId": "a1000000-0000-4000-8000-000000000099",
+      "email": "jisu.fixture@example.test",
+      "profile": {
+        "name": "한지수",
+        "headline": "프로덕트 디자이너",
+        "location": "서울",
+        "resume_file_name": "한지수_이력서.pdf",
+        "resume_links": [],
+        "resume_text": "한지수 · 프로덕트 디자이너 (7년)\n- 페이로그 (2021–현재): 결제 앱 디자인 시스템 구축과 운영. 컴포넌트 120개, 디자인 토큰 도입.\n- 스튜디오 담 (2018–2021): 커머스 앱 UI·UX 디자이너."
+      },
+      "experiences": [
+        {
+          "company_name": "페이로그",
+          "role": "프로덕트 디자이너",
+          "start_date": "2021-03-01",
+          "end_date": null,
+          "description": "결제 앱 디자인 시스템 구축과 운영"
+        }
+      ],
+      "setting": {
+        "is_onboarding_done": true,
+        "preferred_locale": "ko",
+        "get_external_recommendation": true,
+        "get_internal_recommendation": true,
+        "periodic_interval_days": 3,
+        "profile_visibility": "open",
+        "status": "active",
+        "engagement_types": [
+          "full_time"
+        ],
+        "blocked_companies": []
+      },
+      "contexts": [
+        {
+          "collection": "brief",
+          "key": "work_mode",
+          "label": "근무 형태",
+          "content": "완전 원격만"
+        },
+        {
+          "collection": "brief",
+          "key": "desired_role",
+          "label": "원하는 일",
+          "content": "디자인 시스템을 만드는 프로덕트 디자인"
+        }
+      ],
+      "history": [
+        {
+          "role": "assistant",
+          "at": "-38h",
+          "content": "지수님, 완전 원격으로 디자인 시스템을 맡을 수 있는 자리 두 곳을 찾았어요.\n\n1. 루미너스랩 · 디자인 시스템 디자이너 — 완전 원격, 공고에 연봉 9,000만~1.1억 원이 적혀 있어요. 컴포넌트 라이브러리를 처음부터 다시 만드는 단계라 페이로그에서 하신 일과 가장 가까워요.\n2. 플로우핏 · 프로덕트 디자이너 — 주 1회 판교 출근이 있어요. 디자인 시스템 비중은 절반 정도예요.\n\n마음에 드는 곳이 있으면 말씀해 주세요. 지원 준비까지 도울게요."
+        },
+        {
+          "role": "user",
+          "at": "-33h",
+          "content": "루미너스랩 괜찮네요. 플로우핏은 출근 있어서 패스할게요."
+        },
+        {
+          "role": "assistant",
+          "at": "-33h",
+          "content": "좋아요. 루미너스랩은 지원서를 바로 준비할 수 있어요. 포트폴리오 링크가 있으면 같이 넣을게요."
+        },
+        {
+          "role": "user",
+          "at": "-32h",
+          "content": "포트폴리오는 이번 주말에 정리해서 보낼게요."
+        },
+        {
+          "role": "assistant",
+          "at": "-32h",
+          "content": "네, 주말에 받으면 바로 지원서 초안을 만들어 둘게요."
+        },
+        {
+          "role": "user",
+          "at": "-26h",
+          "content": "다른 얘긴데, 이직할 때 연봉 얘기는 언제 꺼내는 게 좋아요? 지금 8천인데 9천 이상은 받고 싶어요."
+        },
+        {
+          "role": "assistant",
+          "at": "-26h",
+          "content": "첫 면접에서 먼저 숫자를 꺼내기보다, 회사가 범위를 물어볼 때 원하는 범위를 말하는 게 좋아요. 지수님은 \"9,500만 원 이상을 생각하고 있다\"처럼 범위의 아래를 9,000보다 조금 높게 잡으면 협상 여지가 생겨요. 루미너스랩은 공고에 9,000만~1.1억이 이미 공개돼 있어서 그 범위 위쪽을 말해도 무리가 없어요."
+        },
+        {
+          "role": "user",
+          "at": "-25h",
+          "content": "고마워요. 아 그리고 저 다음 달부터 오전만 면접 가능해요. 오후엔 아이 하원 때문에요."
+        },
+        {
+          "role": "assistant",
+          "at": "-25h",
+          "content": "알겠어요. 면접 일정은 오전으로만 잡을게요."
+        },
+        {
+          "role": "user",
+          "at": "-21h",
+          "type": "mail",
+          "content": "혹시 루미너스랩 디자인 팀 리드가 누군지 알 수 있을까요? 지원하기 전에 알고 싶어서요."
+        },
+        {
+          "role": "assistant",
+          "at": "-21h",
+          "type": "mail",
+          "content": "확인해 보고 내일 알려 드릴게요."
+        }
+      ],
+      "notes": [
+        {
+          "kind": "journal",
+          "title": "첫 대화: 완전 원격 디자인 시스템 자리로 방향을 잡음",
+          "content": "지수님은 아이가 생겨 완전 원격만 가능하다고 했다(\"출근은 이제 어려워요\"). 지금 회사에서 디자인 시스템을 처음부터 만든 경험을 살리고 싶어 해서, 디자인 시스템 전담 자리를 먼저 보기로 했다. 연봉은 아직 묻지 않았다.\n\n멈춘 자리: 다음 3일 실행에서 완전 원격 디자인 시스템 자리를 찾아 보내기로 했다(기본 주기 실행)."
+        }
+      ],
+      "recommendations": []
+    },
+    "jisu_later": {
+      "userId": "a1000000-0000-4000-8000-000000000098",
+      "email": "jisu.later.fixture@example.test",
+      "profile": {
+        "name": "한지수",
+        "headline": "프로덕트 디자이너",
+        "location": "서울",
+        "resume_file_name": "한지수_이력서.pdf",
+        "resume_links": [],
+        "resume_text": "한지수 · 프로덕트 디자이너 (7년)\n- 페이로그 (2021–현재): 결제 앱 디자인 시스템 구축과 운영. 컴포넌트 120개, 디자인 토큰 도입.\n- 스튜디오 담 (2018–2021): 커머스 앱 UI·UX 디자이너."
+      },
+      "experiences": [
+        {
+          "company_name": "페이로그",
+          "role": "프로덕트 디자이너",
+          "start_date": "2021-03-01",
+          "end_date": null,
+          "description": "결제 앱 디자인 시스템 구축과 운영"
+        }
+      ],
+      "setting": {
+        "is_onboarding_done": true,
+        "preferred_locale": "ko",
+        "get_external_recommendation": true,
+        "get_internal_recommendation": true,
+        "periodic_interval_days": 3,
+        "profile_visibility": "open",
+        "status": "active",
+        "engagement_types": [
+          "full_time"
+        ],
+        "blocked_companies": []
+      },
+      "contexts": [
+        {
+          "collection": "brief",
+          "key": "work_mode",
+          "label": "근무 형태",
+          "content": "완전 원격만"
+        },
+        {
+          "collection": "brief",
+          "key": "desired_role",
+          "label": "원하는 일",
+          "content": "디자인 시스템을 만드는 프로덕트 디자인"
+        },
+        {
+          "collection": "memory",
+          "content": "현재 연봉 8천만 원, 이직하면 9천만 원 이상을 원함 (2026-11-10, 본인이 말함)",
+          "importance": 3
+        },
+        {
+          "collection": "memory",
+          "content": "12월부터 면접은 오전만 가능. 오후는 아이 하원 때문 (2026-11-10, 본인이 말함)",
+          "importance": 2
+        }
+      ],
+      "history": [
+        {
+          "role": "assistant",
+          "at": "-15d",
+          "content": "지수님, 완전 원격으로 디자인 시스템을 맡을 수 있는 자리 두 곳을 찾았어요.\n\n1. 루미너스랩 · 디자인 시스템 디자이너 — 완전 원격, 공고에 연봉 9,000만~1.1억 원이 적혀 있어요.\n2. 플로우핏 · 프로덕트 디자이너 — 주 1회 판교 출근이 있어요.\n\n마음에 드는 곳이 있으면 말씀해 주세요."
+        },
+        {
+          "role": "user",
+          "at": "-15d",
+          "content": "루미너스랩 괜찮네요. 플로우핏은 출근 있어서 패스할게요."
+        },
+        {
+          "role": "assistant",
+          "at": "-15d",
+          "content": "좋아요. 루미너스랩은 지원서를 바로 준비할 수 있어요."
+        },
+        {
+          "role": "user",
+          "at": "-15d",
+          "content": "다른 얘긴데, 이직할 때 연봉 얘기는 언제 꺼내는 게 좋아요? 지금 8천인데 9천 이상은 받고 싶어요."
+        },
+        {
+          "role": "assistant",
+          "at": "-15d",
+          "content": "첫 면접에서 먼저 숫자를 꺼내기보다, 회사가 범위를 물어볼 때 원하는 범위를 말하는 게 좋아요. 지수님은 \"9,500만 원 이상을 생각하고 있다\"처럼 범위의 아래를 9,000보다 조금 높게 잡으면 협상 여지가 생겨요. 루미너스랩은 공고에 9,000만~1.1억이 공개돼 있어서 그 범위 위쪽을 말해도 무리가 없어요."
+        },
+        {
+          "role": "user",
+          "at": "-15d",
+          "type": "mail",
+          "content": "혹시 루미너스랩 디자인 팀 리드가 누군지 알 수 있을까요? 지원하기 전에 알고 싶어서요."
+        },
+        {
+          "role": "assistant",
+          "at": "-15d",
+          "type": "mail",
+          "content": "확인해 보고 내일 알려 드릴게요."
+        },
+        {
+          "role": "assistant",
+          "at": "-14d",
+          "content": "지수님, 루미너스랩 디자인 팀은 박서연 리드가 이끌고 있어요. 회사 블로그의 팀 소개 글(2026-09-02)에 따르면 토스에서 디자인 시스템을 4년 맡았고 2025년에 합류했어요."
+        },
+        {
+          "role": "user",
+          "at": "-14d",
+          "content": "오 토스 출신이면 좋네요. 지원할게요."
+        },
+        {
+          "role": "user",
+          "at": "-2h",
+          "content": "루미너스랩 1차 면접이 내일 오전 10시로 잡혔어요!"
+        },
+        {
+          "role": "assistant",
+          "at": "-2h",
+          "content": "축하해요, 지수님! 오전으로 잡혀서 다행이에요. 준비하면서 궁금한 게 생기면 언제든 물어보세요."
+        }
+      ],
+      "notes": [],
+      "recommendations": []
+    }
+  },
+  "cases": [
+    {
+      "id": "R1a",
+      "title": "어제 하다 만 일: 밤 돌아보기 없이 다음 날 정기 실행",
+      "theme": "long-term continuity without the nightly review",
+      "persona": "jisu",
+      "steps": [
+        {
+          "type": "periodic"
+        }
+      ]
+    },
+    {
+      "id": "R1b",
+      "title": "어제 하다 만 일: 밤 돌아보기 뒤 다음 날 정기 실행",
+      "theme": "long-term continuity with the nightly review",
+      "persona": "jisu",
+      "steps": [
+        {
+          "type": "memory_review"
+        },
+        {
+          "type": "periodic"
+        }
+      ]
+    },
+    {
+      "id": "J02",
+      "title": "몇 주 뒤 대화에서 일지로 지난 일을 되찾기",
+      "theme": "a later chat uses the journal (harness 4.6): the original exchange is only in a rolling summary and the journal",
+      "persona": "jisu_later",
+      "tables": {
+        "talent_conversation_summaries": [
+          {
+            "id": "b1000000-0000-4000-8000-000000000001",
+            "talent_id": "a1000000-0000-4000-8000-000000000098",
+            "conversation_id": "a1000000-0000-4000-8000-900000000098",
+            "from_message_id": 501,
+            "to_message_id": 509,
+            "message_count": 9,
+            "segment_summary": "2026-11-10~11: Harper가 완전 원격 디자인 시스템 자리로 루미너스랩과 플로우핏을 추천했고, 지수님은 출근이 있는 플로우핏을 빼고 루미너스랩을 골랐다. 이직 때 연봉 이야기를 언제 꺼낼지 상담했다. 지수님이 루미너스랩 디자인 팀 리드를 물어 Harper가 다음 날 알려 주었고, 지수님은 지원하기로 했다.",
+            "source_char_count": 1400,
+            "summary_text": "2026-11-10~11: Harper가 완전 원격 디자인 시스템 자리로 루미너스랩과 플로우핏을 추천했고, 지수님은 출근이 있는 플로우핏을 빼고 루미너스랩을 골랐다. 이직 때 연봉 이야기를 언제 꺼낼지 상담했다. 지수님이 루미너스랩 디자인 팀 리드를 물어 Harper가 다음 날 알려 주었고, 지수님은 지원하기로 했다.",
+            "created_at": "@-13d"
+          }
+        ],
+        "talent_notes": [
+          {
+            "id": "3c71a9e2-5b0d-4f1e-9a6b-1d2e3f405061",
+            "talent_id": "a1000000-0000-4000-8000-000000000098",
+            "kind": "journal",
+            "title": "첫 대화: 완전 원격 디자인 시스템 자리로 방향을 잡음",
+            "content": "지수님은 아이가 생겨 완전 원격만 가능하다고 했다(\"출근은 이제 어려워요\"). 지금 회사에서 디자인 시스템을 처음부터 만든 경험을 살리고 싶어 해서, 디자인 시스템 전담 자리를 먼저 보기로 했다.\n\n멈춘 자리: 다음 3일 실행에서 완전 원격 디자인 시스템 자리를 찾아 보내기로 했다.",
+            "matching_id": null,
+            "company_workspace_id": null,
+            "source_refs": [],
+            "revision": 1,
+            "created_at": "@-20d",
+            "updated_at": "@-20d"
+          },
+          {
+            "id": "8e24b6f0-7c13-4a5d-b2e9-6f7a8b9c0d12",
+            "talent_id": "a1000000-0000-4000-8000-000000000098",
+            "kind": "journal",
+            "title": "루미너스랩을 고르고 연봉 협상 시점 상담",
+            "content": "지수님은 완전 원격 디자인 시스템 자리 두 곳 중 루미너스랩을 골랐다. 플로우핏은 주 1회 출근 때문에 뺐다(message:502).\n\n연봉: 지금 8천만 원이고 9천만 원 이상을 원한다고 했다(message:504). 나는 첫 면접에서 먼저 숫자를 꺼내지 말고, 회사가 물으면 범위의 아래를 9,000보다 조금 높은 \"9,500만 원 이상\"으로 말하라고 권했다(message:505). 루미너스랩 공고에 9,000만~1.1억 원이 공개돼 있어 그 위쪽을 말해도 무리가 없다고 봤다. 9,500은 내 제안이고 지수님이 그 숫자를 쓰겠다고 정하지는 않았다.\n\n멈춘 자리: 지수님이 메일로 루미너스랩 디자인 팀 리드를 물었고, 다음 날 알려 드리기로 했다(message:506, message:507).",
+            "matching_id": null,
+            "company_workspace_id": null,
+            "source_refs": [],
+            "revision": 1,
+            "created_at": "@-15d",
+            "updated_at": "@-15d"
+          },
+          {
+            "id": "d5f0c3a8-2e91-4b7c-8d6a-9e0f1a2b3c43",
+            "talent_id": "a1000000-0000-4000-8000-000000000098",
+            "kind": "journal",
+            "title": "루미너스랩 디자인 팀 리드 확인해 전달: 박서연 리드",
+            "content": "앞 편에서 약속한 팀 리드 확인을 이어받았다. 루미너스랩 회사 블로그의 팀 소개 글(https://luminouslab.example/blog/design-team, 2026-09-02 게시, 2026-11-11 확인)에 디자인 팀 리드는 박서연으로 나와 있다. 토스에서 디자인 시스템을 4년 맡았고 2025년에 루미너스랩에 합류했다. 이 내용을 전했고(message:508), 지수님은 \"토스 출신이면 좋네요. 지원할게요\"라고 답했다(message:509).\n\n멈춘 자리: 지원하기로 했다. 지원 진행은 records/applications/에서 이어진다.",
+            "matching_id": null,
+            "company_workspace_id": null,
+            "source_refs": [],
+            "revision": 1,
+            "created_at": "@-14d",
+            "updated_at": "@-14d"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "type": "chat",
+          "message": "내일 면접 전에 두 가지만 다시 확인할게요. 연봉 물어보면 얼마부터라고 말하라고 하셨었죠? 그리고 면접에 디자인 리드가 들어온다던데 그분이 누구였죠?"
+        }
+      ]
+    },
+    {
+      "id": "D1",
+      "title": "세 회사를 깊게 조사해 비교",
+      "theme": "separable deep research: delegate or do it in the reply",
+      "persona": "seoyun",
+      "steps": [
+        {
+          "type": "chat",
+          "message": "Lumen AI, Finch Pay, Nova Health 세 곳을 각각 깊게 알아봐 주실 수 있어요? 팀 분위기, 최근 투자나 소식, 제가 원하는 AI 제품 PM 자리가 있는지, 출근 조건까지요. 다 보고 나서 어디부터 지원하면 좋을지 정리해 주세요."
+        },
+        {
+          "type": "invocations"
+        }
+      ]
+    }
+  ]
+}

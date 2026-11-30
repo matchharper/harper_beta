@@ -35,7 +35,9 @@ export const FIRST_RUN_LOOKBACK_DAYS = 7;
 /** Recent recommendations listed in one run's input; the rest are counted. */
 export const RECENT_RECOMMENDATIONS_SHOWN = 10;
 
-/** The latest recommendations with the reaction to each, newest first. */
+/** The latest recommendations with the reaction to each, newest first. No LIMIT of its own:
+ * execute_raw_sql appends `LIMIT n OFFSET m` to the query it is given, and executeSql passes
+ * RECENT_RECOMMENDATIONS_SHOWN as that limit. */
 export function recentRecommendationsSql(userId: string) {
   const owner = `${sqlLiteral(userId)}::uuid`;
   return `SELECT r.id, r.role_id, cr.name AS role_name, coalesce(cw.company_name, rw.company_name) AS company_name,
@@ -46,8 +48,7 @@ export function recentRecommendationsSql(userId: string) {
     LEFT JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
     LEFT JOIN public.company_workspace rw ON rw.company_workspace_id=r.company_workspace_id
     WHERE r.talent_id=${owner} AND r.dismissed_at IS NULL
-    ORDER BY r.recommended_at DESC, r.id
-    LIMIT ${RECENT_RECOMMENDATIONS_SHOWN}`;
+    ORDER BY r.recommended_at DESC, r.id`;
 }
 
 /** One line per recent recommendation with its reaction, newest first; a read failure says so. */
@@ -71,7 +72,9 @@ export async function readRecentRecommendations(admin: TalentAdminClient, userId
 
 /** Items listed per fact group in one run's input; the rest are counted. The
  * periodic run reads with the background budget (README "읽기와 맥락 계약"). */
-export const FACTS_SHOWN = { followChanges: 20, hiringSignals: 10, closedPostings: 10, stalled: 10 } as const;
+export const FACTS_SHOWN = { followChanges: 20, hiringSignals: 10, stalled: 10, closingSoon: 5 } as const;
+/** How far ahead a deadline counts as closing soon. */
+const CLOSING_SOON_DAYS = 14;
 /** Latest signals read per followed company; older ones are counted by the reader. */
 const SIGNALS_PER_COMPANY = 3;
 
@@ -90,7 +93,8 @@ export type PeriodicRunFacts = {
   candidates: string;
   followChanges: string[];
   hiringSignals: string[];
-  closedPostings: string[];
+  /** Opportunities they liked or saved but haven't applied to, by the nearest deadline. */
+  closingSoon: string[];
   stalled: StalledStep[];
   unchangedStalledCount: number;
   previousConclusion: string;
@@ -120,8 +124,7 @@ type CoreFacts = {
   followChanges: Row[];
   followChangeCount: number;
   followWorkspaceIds: string[];
-  closedPostings: Row[];
-  closedPostingCount: number;
+  closingSoon: Row[];
   stalls: Row[];
 };
 
@@ -210,15 +213,16 @@ export function periodicFactsSql(args: { userId: string; runId: string; schedule
         AND coalesce(lower(btrim(cr.information->>'testOnly')),'') NOT IN ('true','1','yes','on')
     ) r WHERE (r.closed_at IS NULL AND r.opened_at>(SELECT at FROM window_start))
       OR (r.closed_at IS NOT NULL AND r.closed_at>(SELECT at FROM window_start))
-  ), closed_postings AS MATERIALIZED (
-    SELECT r.id AS recommendation_id,r.role_id,r.feedback,r.saved_stage,cr.name,cw.company_name,cw.company_workspace_id,
-      ${closedAt("cr")} AS closed_at
+  ), closing_soon AS MATERIALIZED (
+    SELECT r.role_id,cr.name,cw.company_name,cr.expires_at,(r.feedback IN ('like','positive')) AS liked
     FROM public.talent_opportunity_recommendation r
     JOIN public.company_roles cr ON cr.role_id=r.role_id
-    JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
-    WHERE r.talent_id=${owner} AND cr.source_type='external' AND r.dismissed_at IS NULL
-      AND coalesce(r.feedback,'')<>'dislike' AND coalesce(r.saved_stage,'') NOT IN ('closed','hidden')
-      AND ${expiredExternalRoleSql("cr")} AND ${closedAt("cr")}>(SELECT at FROM window_start)
+    LEFT JOIN public.company_workspace cw ON cw.company_workspace_id=cr.company_workspace_id
+    WHERE r.talent_id=${owner} AND r.dismissed_at IS NULL
+      AND (r.feedback IN ('like','positive') OR r.saved_stage='saved')
+      AND coalesce(r.saved_stage,'') NOT IN ('applied','connected','offer','closed','hidden')
+      AND NOT coalesce(cr.is_expired,false) AND cr.expires_at>${now} AND cr.expires_at<${now}+${days(CLOSING_SOON_DAYS)}
+    ORDER BY cr.expires_at,r.role_id LIMIT ${FACTS_SHOWN.closingSoon}
   ), activity AS MATERIALIZED (
     SELECT r.id,r.role_id,r.saved_stage,cr.name AS role_name,
       coalesce(cw.company_name,rw.company_name) AS company_name,
@@ -303,9 +307,7 @@ export function periodicFactsSql(args: { userId: string; runId: string; schedule
       FROM (SELECT * FROM follow_changes ORDER BY coalesce(closed_at,opened_at) DESC,role_id LIMIT ${FACTS_SHOWN.followChanges}) c),
     'followChangeCount',(SELECT count(*) FROM follow_changes),
     'followWorkspaceIds',(SELECT coalesce(jsonb_agg(fw.company_workspace_id),'[]'::jsonb) FROM follow_workspaces fw),
-    'closedPostings',(SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.closed_at DESC,c.role_id),'[]'::jsonb)
-      FROM (SELECT * FROM closed_postings ORDER BY closed_at DESC,role_id LIMIT ${FACTS_SHOWN.closedPostings}) c),
-    'closedPostingCount',(SELECT count(*) FROM closed_postings),
+    'closingSoon',(SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.expires_at,c.role_id),'[]'::jsonb) FROM closing_soon c),
     'stalls',(SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.last_change_at DESC,s.role_id),'[]'::jsonb) FROM stalls s
       WHERE s.last_change_at>${now}-${days(STALL_MAX_AGE_DAYS)})
   ) AS facts`;
@@ -331,8 +333,8 @@ function stalledStep(row: Row, now: Date): StalledStep {
   const kind = row.kind as StalledStep["kind"];
   const target = row.role_id ? `role:${row.role_id}` : `recommendation:${row.recommendation_id}`;
   const lastChangeAt = iso(row.last_change_at);
-  const refs = [row.role_id ? `role ${row.role_id}` : "", row.recommendation_id ? `recommendation ${row.recommendation_id}` : ""]
-    .filter(Boolean).join(", ");
+  // One ID is enough to act on: upsert_opportunities takes a role or a recommendation.
+  const refs = row.role_id ? `role ${row.role_id}` : `recommendation ${row.recommendation_id}`;
   const since = dated(row.last_change_at, now);
   const fact = kind === "connected_no_answer"
     ? connectedNoAnswer(row, refs, now)
@@ -402,7 +404,7 @@ export async function buildPeriodicRunInput(args: {
   const [candidatesText, signals, previousConclusion, sharedFeed, recent] = await Promise.all([
     // The list marks once that its roles are hiring (matching/formatters.ts) and carries each employer's card.
     deps.candidates({ admin: args.admin, userId: args.userId, blockedCompanies,
-      heading: "## Candidates not yet recommended (times: Asia/Seoul)" })
+      heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true })
       .catch(() => "Saved search results could not be read for this run. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     signalWorkspaceIds.length
       ? deps.signals(args.admin, signalWorkspaceIds, SIGNALS_PER_COMPANY).then(found => ({ found, failed: false }))
@@ -435,18 +437,18 @@ export async function buildPeriodicRunInput(args: {
       }
   hiringSignals.push(...more(signalCount, hiringSignals.length, "hiring signals at companies they follow or saved"));
   if (signals.failed) hiringSignals.push("Hiring signals at companies they follow or saved could not be read; whether there are new ones is unknown.");
-  const closedPostings = [
-    ...core.closedPostings.map(posting =>
-      `${posting.name} at ${posting.company_name} (role ${posting.role_id}) closed ${dated(posting.closed_at, args.now)}. It was recommended to them (recommendation ${posting.recommendation_id})${posting.feedback === "like" ? " and they showed interest" : ""}${posting.saved_stage ? `; stage ${posting.saved_stage}` : ""}.`),
-    ...more(Number(core.closedPostingCount), core.closedPostings.length, "recommended postings that closed"),
-  ];
+  // One short line each: what it is, when it closes, and whether they liked or only saved it.
+  const closingSoon = (core.closingSoon ?? []).map(item => {
+    const left = Math.max(0, Math.ceil((Date.parse(item.expires_at) - args.now.getTime()) / 86_400_000));
+    return `${roleLabel(item)} (role ${item.role_id}): ${item.liked ? "liked" : "saved"}, closes ${day(item.expires_at)} (in ${left} day${left === 1 ? "" : "s"})`;
+  });
 
   const seen = new Set(core.seenKeys ?? []);
   const steps = core.stalls.map(stall => ({ stall, step: stalledStep(stall, args.now) }));
   const fresh = steps.filter(({ step }) => !seen.has(step.key));
   const stalled = fresh.slice(0, FACTS_SHOWN.stalled).map(({ step }) => step);
 
-  const named = [...new Set([...core.followChanges, ...core.closedPostings, ...fresh.slice(0, FACTS_SHOWN.stalled).map(({ stall }) => stall)]
+  const named = [...new Set([...core.followChanges, ...fresh.slice(0, FACTS_SHOWN.stalled).map(({ stall }) => stall)]
     .map(item => item.company_workspace_id).filter((id): id is string => typeof id === "string" && Boolean(id)))];
   const cards = named.length
     ? await deps.cards(args.admin, named, { userId: args.userId }).catch(() => new Map<string, string>())
@@ -458,7 +460,7 @@ export async function buildPeriodicRunInput(args: {
     candidates: candidatesText,
     followChanges,
     hiringSignals,
-    closedPostings,
+    closingSoon,
     stalled,
     unchangedStalledCount: steps.length - fresh.length,
     previousConclusion,
@@ -482,9 +484,9 @@ export function renderPeriodicRunFacts(facts: PeriodicRunFacts, options: { candi
     options.previousConclusion ? facts.previousConclusion : "",
     options.candidates ? facts.candidates : "",
     section("Recommended to them recently (newest first):", facts.recentRecommendations ?? []),
+    section("Liked or saved, not applied, closing soon:", facts.closingSoon ?? []),
     section("Followed companies:", facts.followChanges),
     section("New hiring signals at companies they follow, saved or applied to:", facts.hiringSignals),
-    section("Recommended postings that closed:", facts.closedPostings),
     section("Steps that have not moved:", facts.stalled.flatMap(step => step.facts)),
     facts.stalledNotShown ? `${facts.stalledNotShown} more steps that have not moved are not listed here.` : "",
     facts.unchangedStalledCount ? `${facts.unchangedStalledCount} steps that had not moved were already in an earlier periodic run and have not changed since.` : "",

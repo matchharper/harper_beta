@@ -456,6 +456,8 @@ export async function POST(req: NextRequest) {
         openItems: pendingActionsForTurn,
         earlierReturnMessages: recentReengagementHistory.slice(-3),
       }),
+      // Steps waiting on them come with how to move them (follow-through).
+      skillExtras: pendingActionsForTurn.length ? ["return_waiting"] : [],
     } : undefined;
 
     if (wantsSseStream(req)) {

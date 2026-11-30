@@ -2,11 +2,12 @@ import {
   isCareerTextChatModelId,
   resolveCareerTextChatModel,
 } from "@/lib/career/textChatModelConfig";
-import { GPT_61_TERRA_MODEL } from "@/lib/llm/modelConfig";
+import { CLAUDE_HAIKU_MODEL, GPT_61_TERRA_MODEL } from "@/lib/llm/modelConfig";
 import { isOpsEmailTest } from "./opsTest";
 import { asObject, type EmailRow } from "./types";
 
-export const EMAIL_ASSISTANT_MODEL = GPT_61_TERRA_MODEL;
+/** Harper's email replies run on Haiku 5.5 at effort high (2026-11-27), apart from the chat default. */
+export const EMAIL_ASSISTANT_MODEL = CLAUDE_HAIKU_MODEL;
 
 export function emailAssistantModel(job?: EmailRow) {
   const override = job && isOpsEmailTest(job)
@@ -22,9 +23,23 @@ export function emailAssistantModel(job?: EmailRow) {
     : undefined;
   return {
     primaryModel: model,
+    // Haiku 5.5's own default effort is medium.
+    anthropicEffort: model === CLAUDE_HAIKU_MODEL ? "high" as const : undefined,
     chatCompletionReasoningEffort: config?.chatCompletionReasoningEffort,
-    openAIResponsesReasoningEffort: model === EMAIL_ASSISTANT_MODEL
+    // terra in email ran at medium before the switch; an ops test that picks it keeps that.
+    openAIResponsesReasoningEffort: model === GPT_61_TERRA_MODEL
       ? "medium" as const
       : config?.openAIResponsesReasoningEffort,
+  };
+}
+
+/**
+ * Ashley (GTM) runs Harper's chat loop with the model it was tuned on, terra at medium. It was not part of
+ * the 2026-11-27 Haiku comparison, so the email switch leaves it as it was.
+ */
+export function ashleyAssistantModel() {
+  return {
+    primaryModel: GPT_61_TERRA_MODEL,
+    openAIResponsesReasoningEffort: "medium" as const,
   };
 }

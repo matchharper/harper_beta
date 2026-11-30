@@ -17,8 +17,8 @@ const blocks: HarperBlock[] = [
   { key: "skills_index", text: "## Skills\n- first-conversation — first contact", cacheable: true },
   { key: "event_channel", text: "Web chat display rules", cacheable: true },
   { key: "workspace", text: "### USER.md\n[m1] Prefers remote work", cacheable: true },
-  { key: "event", text: "What woke you: a message\nNow: 2026-11-24 21:05 (Asia/Seoul)", cacheable: false, placement: "after_conversation" },
-  { key: "work_bundle", text: "## Skill: opportunity-search", cacheable: false, placement: "after_conversation" },
+  { key: "event", text: "What woke you: a message\nNow: 2026-11-24 21:05 (Asia/Seoul)", cacheable: false, placement: "turn_start" },
+  { key: "work_bundle", text: "## Skill: opportunity-search", cacheable: false, placement: "turn_start" },
 ];
 
 function harperInput(overrides: Partial<HarperInput> = {}): HarperInput {
@@ -91,6 +91,7 @@ test("the checkpoint carries the read ledger and offloaded results", async () =>
   await runtime.beforeCompletion(step, { transport: "anthropic", messages: [{ role: "user", content: "hi" }] });
   assert.equal(saved?.harper?.contract, "harper_v1");
   assert.deepEqual(saved?.harper?.readLedger, { "USER.md": "r3" });
+  assert.equal(saved?.harper?.workspace, blocks.find(block => block.key === "workspace")?.text);
   assert.equal(saved?.harper?.offloads[0]?.path, "tool-results/call_1.txt");
   assert.deepEqual(saved?.capabilityIds, []);
 });
@@ -111,11 +112,11 @@ test("a resumed reply gets the dependencies it waited on as facts", () => {
 
 test("a scheduled run ends after its email to the person was sent, in either tool shape", () => {
   const runtime = make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) });
-  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "email", body: "x" }, { status: "sent" }), true);
-  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "chat", body: "x" }, { status: "sent" }), false);
-  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", channel: "email", body: "x" }, { status: "draft" }), false);
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", subject: "s", body: "x" }, { status: "sent" }), true);
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", form_items: [{ label: "x", type: "text" }] }, { status: "sent" }), false);
+  assert.equal(runtime.shouldFinishAfterTool("message", { to: "user", subject: "s", body: "x" }, { status: "draft" }), false);
   assert.equal(runtime.shouldFinishAfterTool("deliver_career_email", { action: "deliver" }, { status: "sent" }), true);
-  assert.equal(make().shouldFinishAfterTool("message", { to: "user", channel: "email" }, { status: "sent" }), false);
+  assert.equal(make().shouldFinishAfterTool("message", { to: "user", subject: "s", body: "x" }, { status: "sent" }), false);
 });
 
 test("blocks keep the cache order and breakpoints fall after the channel rules and the workspace", () => {

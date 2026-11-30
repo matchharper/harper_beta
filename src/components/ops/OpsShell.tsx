@@ -140,9 +140,9 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
     items: [
       {
         description: "talent 서비스의 연결·활동·유지·전환 지표 확인",
+        exact: true,
         href: "/ops/metrics",
         label: "Talent 지표",
-        matchPrefix: "/ops/metrics",
       },
       {
         description: "배포한 변화를 지표로 추적",
@@ -179,6 +179,12 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         href: "/ops/cost",
         label: "비용",
         matchPrefix: "/ops/cost",
+      },
+      {
+        description: "이전 Talent 지표 페이지",
+        href: "/ops/metrics/archived",
+        label: "Archived",
+        matchPrefix: "/ops/metrics/archived",
       },
     ],
   },

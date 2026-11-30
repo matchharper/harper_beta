@@ -17,7 +17,7 @@ import { readCareerConversationVersion } from "./conversationVersion";
 import { readCareerReengagementOpportunities, REENGAGEMENT_OPPORTUNITY_PRELOAD } from "./reengagementOpportunities";
 import { watchCareerTurnCancellation } from "./turnCancellation.server";
 import { formatCareerInboxMessages } from "./work/inbox";
-import { readWorkContext } from "./work/store";
+import { readDelegatedTaskEventInput, readWorkContext } from "./work/store";
 import { listCareerActionItems } from "./actionItems.server";
 import { prepareCareerAgentTurn, readCareerAgentResourceContext } from "./agentTurnRuntime.server";
 import { DEFAULT_CAREER_TEXT_CHAT_MODEL, readCareerSourceTextChatModel, resolveCareerTextChatModel, type CareerTextChatModelId } from "./textChatModelConfig";
@@ -28,6 +28,7 @@ import { prepareHarperInput, type HarperInput } from "./harper/input";
 import { executeHarperTool } from "./harper/tools/registry";
 import { buildHarperChatTurnRequest, harperChannelForTurn } from "./harper/chatTurnRequest";
 import { HARPER_NO_REPLY_MARKER } from "./events/channels";
+import { buildDelegatedTaskEvent } from "./events/builders";
 import { applyHarperCoachingCardAction } from "./harper/coachingCard";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import { isCareerCapabilityTurn, readCareerCapabilityCoaching } from "@/lib/career/capabilities/server";
@@ -497,6 +498,11 @@ export function previewCareerBackgroundTurn(
   return runCareerChatTurnImpl({
     ...args, skipConversationWrites: true, suppressOnboarding: true,
   }, false, preview);
+}
+
+/** The ordinary chat turn with the same preview boundary: no claim, no saved reply (scripts/workspaceFit/run.ts). */
+export function previewCareerChatTurn(args: RunCareerChatTurnArgs, preview: CareerBackgroundPreview) {
+  return runCareerChatTurnImpl(args, false, preview);
 }
 
 async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult: false, preview?: CareerBackgroundPreview): Promise<void>;
@@ -1059,7 +1065,11 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     backgroundInvocation: args.backgroundInvocation,
     backgroundRun: args.harper?.backgroundRun,
     backgroundExtra: args.harper?.backgroundExtra,
-    event: args.harper?.event,
+    // A delegated run starts from its task: what it is, the person's messages behind it, where its report goes.
+    event: args.harper?.event ?? (args.workId ? buildDelegatedTaskEvent({
+      ...await readDelegatedTaskEventInput({ admin, userId, conversationId }, args.workId),
+      timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+    }) : undefined),
     workBundle: args.harper?.workBundle,
     skillExtras: args.harper?.skillExtras,
     externalSources: args.harper?.externalSources,
@@ -1094,9 +1104,9 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     assistantMessagePayload: args.assistantMessagePayload,
   }) : undefined;
   // The transport needs the conversation to end on a user turn. A turn woken by an event rather
-  // than the person's message gets one line saying so; the event block holds the facts.
+  // than the person's message gets one line saying so; the event block that follows it holds what woke it.
   if (harperTurn && llmMessages.at(-1)?.role !== "user") {
-    llmMessages.push({ role: "user", content: `Event, not a message from the person: ${harperTurn.event.summary}` });
+    llmMessages.push({ role: "user", content: "An event woke this turn; it is not a message from the person." });
   }
   const capabilityTurn = trackCapabilities && !preview ? await prepareCareerAgentTurn({
     origin: "server",
@@ -1370,7 +1380,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     return result;
   };
 
-  messageWriter = mergeAssistantText ? await createCareerAssistantMessageWriter({
+  messageWriter = mergeAssistantText && !preview ? await createCareerAssistantMessageWriter({
     admin, userId, conversationId, isMobile, onLiveMessage: args.onLiveMessage,
     replyId: capabilityTurn?.replyId ?? args.agentReplyId ?? `message:${insertedUserMessage?.id ?? requestStartedAt}`,
     startedAt: new Date(requestStartedAt).toISOString(),
@@ -1628,30 +1638,20 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   }
   if (args.backgroundInvocation) {
     const finalText = stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(assistantText));
-    // Harper: a run's final text reaches the person in chat as a reply would, unless this run already sent them a
-    // message or the text starts with the no-reply marker (OpenClaw NO_REPLY, Hermes [SILENT]). What follows the marker
-    // stays private. A person still on the signup form has no Career chat yet; email reaches them through `message`.
+    // Harper: a run without the person present reaches them only by email through `message`, and a sent email also
+    // appears in their Career chat. Its final text stays private as the run's conclusion; a leading no-reply marker
+    // (OpenClaw NO_REPLY, Hermes [SILENT]) left over from older habits is dropped.
     const silent = harperMode && finalText.trimStart().startsWith(HARPER_NO_REPLY_MARKER);
     const conclusion = silent ? finalText.trimStart().slice(HARPER_NO_REPLY_MARKER.length).trim() : finalText;
-    // Whether the person saw this text: the next run and the nightly review read the conclusion with it.
-    let finalDelivered = false;
     if (isConversationContinuation) {
       await deliverContinuationResponse(silent ? "" : finalText, executeDefaultTalentTool);
-    } else if (harperMode && !args.workId && !silent && conclusion.trim() && !args.backgroundInvocation.messageSent
-      && capabilityPromptArgs.signupFinished !== false && args.backgroundInvocation.trigger !== "career_memory_review") {
-      const sourceIds = backgroundDailySourceIds(args.harper?.backgroundRun);
-      finalDelivered = await executeDefaultTalentTool({ name: "contact_user", input: { channel: "chat", body: conclusion, ...(sourceIds.length ? { sourceIds } : {}) } })
-        .then(result => (result as { ok?: unknown } | null)?.ok !== false)
-        .catch(error => {
-          console.warn("[career] Background run's final message not delivered", { runId: args.backgroundInvocation?.runId, error: String(error) });
-          return false;
-        });
     }
     if (!isConversationContinuation && (args.backgroundInvocation.scheduledWork
       || args.backgroundInvocation.trigger === "career_company_follow_changed" || args.backgroundInvocation.trigger === "career_memory_review")) {
-      // The next run for the same reservation or followed company starts from what this one concluded.
+      // The next run for the same reservation or followed company starts from what this one concluded, and whether it
+      // reached them: the next run and the nightly review read the conclusion with that.
       const { recordCareerRunConclusion } = await import("./background/conclusions");
-      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId, text: harperMode ? conclusion : finalText, delivered: finalDelivered })
+      await recordCareerRunConclusion(admin, { userId, runId: args.backgroundInvocation.runId, text: harperMode ? conclusion : finalText, delivered: Boolean(args.backgroundInvocation.messageSent) })
         .catch(error => console.warn("[career] Scheduled run conclusion not saved", String(error)));
     }
     // Scheduled work keeps explicit delivery; conversational continuations
@@ -1966,10 +1966,4 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       });
     });
   }
-}
-
-/** The daily sources a background run carries; a final message delivered for the run answers them. */
-function backgroundDailySourceIds(run: import("./background/types").CareerBackgroundRun | undefined) {
-  const events: Array<Record<string, unknown>> = Array.isArray(run?.trigger_payload?.sourceEvents) ? run!.trigger_payload.sourceEvents : [];
-  return [...new Set(events.map(event => event.dailySourceId).filter((id): id is string => typeof id === "string" && Boolean(id)))];
 }

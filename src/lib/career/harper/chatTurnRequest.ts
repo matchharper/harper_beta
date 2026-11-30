@@ -30,6 +30,7 @@ import {
 } from "@/lib/career/events/builders";
 import { formatEventTime } from "@/lib/career/events/render";
 import type { HarperChannel, HarperEvent, HarperRunKind } from "./types";
+import { careerDevSkillsForMessages } from "../devSkill";
 
 export type HarperChatTurnFacts = {
   admin: TalentAdminClient;
@@ -312,6 +313,9 @@ export async function buildHarperChatTurnRequest(facts: HarperChatTurnFacts): Pr
       facts.scheduledOpportunities,
     ].filter(Boolean),
     skillExtras: [...new Set(skillExtras)],
+    devSkills: channel === "web_chat" ? careerDevSkillsForMessages(
+      facts.inboxMessages?.length ? facts.inboxMessages : facts.sourceMessage ? [facts.sourceMessage] : [],
+    ) : [],
     ...(facts.externalSources?.length ? { externalSources: facts.externalSources } : {}),
   };
 }

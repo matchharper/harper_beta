@@ -249,9 +249,11 @@ export async function upsertOpportunities(
     signal?: AbortSignal;
     /** Employers whose overview this request already showed; not sent to the database. */
     alreadyRead?: Set<string>;
+    /** False for a caller that discards the receipt or describes the publication itself. */
+    describePublished?: boolean;
   }
 ) {
-  const { admin, userId, operationId, returnRoleIds, signal, alreadyRead, ...command } = args;
+  const { admin, userId, operationId, returnRoleIds, signal, alreadyRead, describePublished = true, ...command } = args;
   if (command.action === "set_stage") {
     const { setOpportunityStages } = await import("./opportunityStages");
     return setOpportunityStages({ admin, userId, items: command.items });
@@ -262,7 +264,7 @@ export async function upsertOpportunities(
   );
   if (error) throw new Error(error.message);
   // The write is already committed; a failed overview read never changes its outcome.
-  const companyOverviews = ["add", "replace"].includes(command.action)
+  const companyOverviews = describePublished && ["add", "replace"].includes(command.action)
     ? await (await import("./publishedFacts")).describePublishedOpportunities({ admin, userId }, (data as Record<string, any>)?.recommendationIds, signal, alreadyRead)
       .catch((overviewError: unknown) => {
         signal?.throwIfAborted();

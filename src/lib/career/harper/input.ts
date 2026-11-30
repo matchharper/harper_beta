@@ -10,6 +10,7 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import type { CareerDevSkill } from "@/lib/career/devSkill";
 import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
 import { buildHarperPrompt } from "@/lib/career/prompts/mainPrompts";
 import { EARLY_USER_MESSAGE_COUNT } from "@/lib/career/prompts/conversationPlan";
@@ -69,6 +70,8 @@ export type PrepareHarperInputArgs = {
   workBundle?: readonly string[];
   /** Skills the runtime knows this work needs beyond the event table (redesign.json `extras`). */
   skillExtras?: readonly string[];
+  /** Server-authorized skill selected for this input, not a conversation setting. */
+  devSkills?: readonly CareerDevSkill[];
   /** A channel adapter's allow list (old or new tool names). An empty list offers no tools. */
   allowedToolNames?: readonly string[] | null;
   /** Tools a channel leaves out for this call. */
@@ -119,15 +122,16 @@ export function filterHarperTools(
 }
 
 /** The first contact, the early conversation, or a stated kind of work brings skill bodies up front. */
-export function harperSkillsForInput(args: Pick<PrepareHarperInputArgs, "event" | "channel" | "runKind" | "onboardingActive" | "userChatTurnCount" | "skillExtras" | "signupFinished">): SkillName[] {
+export function harperSkillsForInput(args: Pick<PrepareHarperInputArgs, "event" | "channel" | "runKind" | "onboardingActive" | "userChatTurnCount" | "skillExtras" | "signupFinished" | "devSkills">): SkillName[] {
   const firstContact = args.event.kind === "first_contact" ||
     (args.channel !== "voice" && !args.onboardingActive && args.userChatTurnCount === 0 && args.event.kind !== "delegated_task");
   const earlyConversation = args.channel === "web_chat" && args.runKind === "chat" &&
     args.userChatTurnCount <= EARLY_USER_MESSAGE_COUNT;
-  return skillsForEvent(args.event, {
+  const skills = skillsForEvent(args.event, {
     firstContact, earlyConversation, extras: args.skillExtras,
     signupUnfinished: args.signupFinished === false,
   });
+  return [...new Set<SkillName>([...skills, ...(args.channel === "web_chat" ? args.devSkills ?? [] : [])])];
 }
 
 async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, activeGoal?: string) {
@@ -160,8 +164,10 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
   };
   const workspace = new WorkspaceSession(scope, { offloads, ledger: args.resume?.readLedger });
   const skills = harperSkillsForInput(args);
-  const core = args.workspaceText !== undefined
-    ? { text: args.workspaceText, tokens: 0 }
+  // A resumed reply keeps the workspace it started with; the files it changed since are in its transcript.
+  const workspaceText = args.workspaceText ?? args.resume?.workspace;
+  const core = workspaceText !== undefined
+    ? { text: workspaceText, tokens: 0 }
     : await renderCore(scope, workspace, args.activeGoal);
   const bundle = await buildWorkBundle({ scope, targets: args.event.targets ?? [], skills, sections: args.workBundle });
   const candidates: HarperBlock[] = [
@@ -185,16 +191,18 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
         emailMode: args.emailMode,
         voiceMode: args.voiceMode,
         signupFinished: args.signupFinished,
+        delegated: args.delegated,
       }),
       cacheable: true,
     },
-    // These change on every reply. Transports with explicit cache breakpoints send them
-    // after the conversation so the history before them stays reusable.
-    { key: "event", text: renderEvent(args.event, args.requestTime, args.timeZone), cacheable: false, placement: "after_conversation" },
-    { key: "work_bundle", text: bundle, cacheable: false, placement: "after_conversation" },
-    // The memory review sends nothing (its final text stays private), and its records must keep what is still
-    // unknown, so the check on an outgoing reply doesn't belong in it.
-    { key: "reply_check", text: args.event.kind === "memory_review" ? "" : renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
+    // These change on every reply, so transports with explicit cache breakpoints send them after the
+    // conversation. What woke the reply and what it starts from stay where the reply began; the check
+    // on the outgoing reply is the last thing read before writing it.
+    { key: "event", text: renderEvent(args.event, args.requestTime, args.timeZone), cacheable: false, placement: "turn_start" },
+    { key: "work_bundle", text: bundle, cacheable: false, placement: "turn_start" },
+    // The memory review and a delegated run send nothing to the person (their final text is a record or a report),
+    // and both must keep what is still unknown, so the check on an outgoing reply doesn't belong in them.
+    { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
   ];
   const blocks = orderHarperBlocks(candidates.filter(block => block.text.trim()));
   const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });

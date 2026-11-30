@@ -1,3 +1,4 @@
+import { runDetached } from "@/lib/server/runDetached";
 import { externalSearchPlanSchema as plan } from "./searchPlan";
 import { executeGeneralOpportunity, generalOpportunityProperties } from "../opportunities/tool";
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
@@ -15,6 +16,7 @@ import {
   upsertOpportunities,
   readExternalEvaluation,
 } from "./store";
+import { mergeRunMetrics } from "./runMetrics";
 import {
   requestExternalMatchingSearch,
   controlExternalMatchingSearch,
@@ -150,7 +152,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         properties: {
           about: { ...str, description: "What the company does or the kind of team, in plain words." },
           like: { ...companyRefs, description: "Companies like these (option numbers, company IDs or names)." },
-          size: { type: "string", enum: ["startup", "scaleup", "large"], description: "startup: up to 50 people; scaleup: 51–1000; large: over 1000." },
+          size: { type: "string", enum: ["1-50", "51-1000", "1001+"], description: "Headcount; it says nothing about stage, funding or how good a company is." },
           places: { type: "array", items: str, description: "Places as written on LinkedIn, e.g. Seoul, South Korea; San Francisco." },
         },
         additionalProperties: false,
@@ -169,6 +171,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
     },
     ["action"],
     async (i, c) => {
+      const toolStarted = Date.now();
       // Older tool calls included a source discriminator; Harper-connected roles have their own tools.
       if (i.source !== undefined && i.source !== "external")
         throw new Error("search_opportunities reads external opportunities. Harper-connected roles are read with read_recommended_opportunities.");
@@ -230,7 +233,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
           await prepareCompanies({ admin: args.admin, userId: args.userId }, byName.ids,
             { budgetMs: NAMED_COMPANY_PREPARATION_BUDGET_MS, signal: c?.abortSignal });
           // A company added from the web enters company search with what was prepared for it.
-          if (byName.registered.length) await indexCompanies(args.admin, { ids: byName.registered }).catch(() => undefined);
+          if (byName.registered.length) runDetached("company search index", () => indexCompanies(args.admin, { ids: byName.registered }));
         }
       }
       const companyCandidateIds = Object.keys(angles);
@@ -264,7 +267,14 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       });
       const runId = (found as { runId?: string }).runId;
       if (!runId) return found;
-      return renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found });
+      const searched = Date.now();
+      const rendered = await renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found });
+      // The run's own phases are in metrics.phaseMs; these add the tool around it (named-company
+      // preparation and planning before, reading and writing the result after).
+      // Not awaited: two database round trips (~0.5 s from the server's region) would otherwise delay every search.
+      void mergeRunMetrics(args.admin, runId, { toolMs: { untilResultMs: searched - toolStarted, renderMs: Date.now() - searched } })
+        .catch(() => undefined);
+      return rendered;
     }
   ),
   upsert_opportunities: tool(

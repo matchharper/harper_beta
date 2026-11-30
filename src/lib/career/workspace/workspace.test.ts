@@ -124,8 +124,36 @@ test("editing USER.md goes through the write_talent_context executor, row by row
   assert.equal(calls.length, 2);
   const unknown = await session.edit({ path: "USER.md", edits: [{ old: "", new: "[m99 · 2026-11-01] invented" }] });
   assert.match(unknown, /USER\.md has no row m99/);
-  const whole = await session.write({ path: "USER.md", content: "anything" });
-  assert.match(whole, /written row by row; edit adds, changes or removes rows/);
+});
+
+test("a write of a row file is read as rows: by path it adds them, at a revision it makes them the whole file", async () => {
+  const admin = new FakeAdmin(baseTables());
+  const calls: Row[] = [];
+  const scope = scopeFor(admin, { writeTalentContext: fakeContextExecutor(admin, calls) as WorkspaceDeps["writeTalentContext"] });
+  const session = await sessionFor(scope);
+  // A title and bullets written freely: the title is not a row, a known heading keeps its section, a repeated row is that row.
+  const added = await session.write({ path: "USER.md", content: "# What I know\n- Likes tea\n- Prefers small teams (said 2026-11-26)\n\n## Brief\n[brief] Location: Seoul\n" });
+  assert.deepEqual(calls[0].changes, [
+    { op: "add", collection: "brief", content: "Seoul", label: "Location" },
+    { op: "add", collection: "memory", content: "Prefers small teams (said 2026-11-26)", importance: 2 },
+  ]);
+  assert.match(added, /^USER\.md: b6 added · m7 added under Memory · supporting context\./);
+
+  // A company file that has no rows yet is created by a write.
+  const company = await session.write({ path: "companies/acme.md", content: "# Acme — their view\n\n- 2026-11-26 passed on Strategy Lead: \"not startup-like, pay is low\"\n- Acme then: founded 2010, 111 people; pay unconfirmed (my estimate)\n" });
+  assert.deepEqual(calls[1].changes.map((change: Row) => [change.op, change.collection, change.company, change.importance]), [
+    ["add", "memory", ACME, 2], ["add", "memory", ACME, 2],
+  ]);
+  assert.match(company, /companies\/acme--3f2a9c1b\.md: m8 added under Memory · supporting context · m9 added under Memory · supporting context\./);
+
+  // At a revision read to the end, the written rows are the whole file: a row left out is removed.
+  const read = await session.read({ path: "USER.md" });
+  const revision = /revision (\w+)/.exec(read)![1];
+  const kept = read.split("\n").slice(1).map(line => line.replace(/^\s*\d+\t/, "")).filter(line => !line.includes("Likes tea")).join("\n");
+  await session.write({ path: `USER.md@${revision}`, content: kept });
+  assert.deepEqual(calls[2].changes, [{ op: "delete", ref: 3 }]);
+  const stale = await session.write({ path: `USER.md@${revision}`, content: kept });
+  assert.match(stale, /Nothing was saved/);
 });
 
 test("editing a keyed Brief row keeps its label and key: the key annotation has its own colon", async () => {
@@ -239,7 +267,7 @@ test("a file every reply reads whole can't grow past its budget, and one already
   assert.match(await session.edit({ path: "HARPER.md", edits: [{ old: "", new: "- 2026-11-25: one more line" }] }), /Nothing was saved: HARPER\.md would be/);
 });
 
-test("goals and notes are think and work notes written through the note RPC", async () => {
+test("goals are think notes written through the note RPC; work notes are earlier records, read-only", async () => {
   const admin = new FakeAdmin(baseTables(), { write_career_note_v1: fakeWriteCareerNote });
   const session = await sessionFor(scopeFor(admin));
   const created = await session.write({ path: "goals/llm-search/GOAL.md", content: "# LLM 백엔드 이직\n\n연구와 제품을 함께 하는 팀으로 간다.\n" });
@@ -254,29 +282,33 @@ test("goals and notes are think and work notes written through the note RPC", as
   assert.equal(goal.content, "연구와 제품을 함께 하는 팀으로 옮긴다.\nSignals: two passes on infra roles.");
   const twice = await session.edit({ path, edits: [{ old: "o", new: "0" }] });
   assert.match(twice, /old appears \d+ times/);
-  await session.write({ path: "notes/acme-research.md", content: "# Acme 조사\n\n리드가 바뀌었다." });
+  // What was done is told by the journal now (harness 4.6); a work note is neither created nor changed.
+  assert.match(await session.write({ path: "notes/acme-research.md", content: "# Acme 조사\n\n리드가 바뀌었다." }),
+    /read-only; work notes are earlier records .*journal\//);
+  admin.tables.talent_notes.push({ id: "5d0c4f1e-0000-4000-8000-000000000001", talent_id: USER, kind: "work", title: "Acme 조사", content: "리드가 바뀌었다.", matching_id: null, company_workspace_id: null, source_refs: [], revision: 1, created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-20T00:00:00Z" });
   const listing = await session.read({ path: "notes/" });
-  assert.match(listing, /^notes\/ · 1 entry, newest first\nnotes\/acme-조사--[0-9a-f]{8}\.md · \d+ tokens · /);
+  assert.match(listing, /^notes\/ · 1 entry, newest first\nnotes\/acme-조사--5d0c4f1e\.md · \d+ tokens · /);
+  assert.match(await session.read({ path: "notes/acme-조사--5d0c4f1e.md" }), /리드가 바뀌었다/);
+  assert.match(await session.edit({ path: "notes/acme-조사--5d0c4f1e.md", edits: [{ old: "", new: "더" }] }), /read-only/);
   const goals = await session.read({ path: "goals" });
   assert.match(goals, /goals\/llm-백엔드-이직--[0-9a-f]{8}\/ · folder · 1 entry/);
   assert.match(goals, /\n  goals\/llm-백엔드-이직--[0-9a-f]{8}\/GOAL\.md · \d+ tokens/);
   assert.match(await session.write({ path: `${path.replace("GOAL.md", "search.md")}`, content: "x" }), /does not exist|read-only/);
-  // A goal without a search has no notes/ yet; the refusal says where a work note goes instead.
   assert.match(await session.write({ path: path.replace("GOAL.md", "notes/first.md"), content: "# First\n" }),
-    /this goal has no search yet, and a goal's notes\/ belongs to its search .* A work note without a search goes in notes\//);
+    /this goal has no search, so it has no earlier work notes/);
 });
 
-test("action_items.md carries the home card facts and is read-only", async () => {
+test("action_items.md says what the list is and is written row by row", async () => {
   const admin = new FakeAdmin({
     ...baseTables(),
     career_action_items: [{ id: "8c1d3c62-2f6e-4a5e-9f0b-7d7f9f1d2e3a", user_id: USER, deleted_at: null, revision: 2, title: "Review the Acme draft", description: "", button_text: "Review", action: { type: "send_message", text: "Show me the Acme draft" }, priority: 1, urgency: "soon" }],
   });
   const session = await sessionFor(scopeFor(admin));
   const text = await session.read({ path: "action_items.md" });
-  assert.match(text, /The person sees this saved list on Career home/);
-  assert.match(text, /not consent/);
-  assert.match(text, /Title: Review the Acme draft/);
-  assert.match(await session.edit({ path: "action_items.md", edits: [{ old: "Review", new: "x" }] }), /read-only; manage_action_items changes the list/);
+  assert.match(text, /The person's to-do list on Career home/);
+  assert.match(text, /\[a8c1d3c62\] Review the Acme draft/);
+  assert.match(text, /send: Show me the Acme draft/);
+  assert.match(await session.edit({ path: "action_items.md", edits: [{ old: "urgency: soon", new: "urgency: asap" }] }), /use soon or urgent/);
 });
 
 test("large tool results are saved for the run and read back; read results never are", async () => {
@@ -323,6 +355,23 @@ test("search returns locations by words and meaning, older dated records rank lo
   assert.match(await session.search({ query: "payments", since: "2026-11-01", path: "notes/" }), /^search "payments" in notes\/ · 1 hit\nnotes\/payments-again/);
 });
 
+test("search looks up meaning while it looks for words", async () => {
+  const admin = new FakeAdmin(baseTables(), { match_talent_context_memories: () => [{ ref: 3, score: 0.8 }] });
+  const log: string[] = [];
+  const from = admin.from.bind(admin);
+  admin.from = (table: string) => {
+    const query = from(table);
+    const then = query.then.bind(query);
+    // Every table read takes a round trip.
+    query.then = ((resolve: any, reject: any) => new Promise(done => setTimeout(done, 15))
+      .then(() => { log.push(`read ${table}`); return then(resolve, reject); })) as typeof query.then;
+    return query;
+  };
+  const session = await sessionFor(scopeFor(admin, { embed: async () => { log.push("meaning started"); return [0.1, 0.2]; } }));
+  await session.search({ query: "payments" });
+  assert.ok(log.indexOf("meaning started") === 0, log.slice(0, 4).join(", "));
+});
+
 test("the starting input keeps each file within its budget and says what it left out", async () => {
   const tables = baseTables();
   for (let ref = 10; ref < 400; ref++)
@@ -346,7 +395,8 @@ test("the starting input keeps each file within its budget and says what it left
   assert.match(rendered, /### action_items\.md/);
   assert.match(rendered, /### profile\.md\n# profile\.md/);
   assert.match(rendered, /## Settings\n- Recommendations: Harper-connected on · direct applications on\n- Default periodic run: every 3 days/);
-  assert.match(rendered, /notes\/ · no work notes yet/);
+  // Work notes are earlier records only; an account with none gets no notes/ line.
+  assert.doesNotMatch(rendered, /^notes\//m);
   assert.match(rendered, /records\/recommendations\/ · 0 recommendations/);
   assert.doesNotMatch(rendered, /read_\w+|read it first|read more/i);
 });
@@ -403,4 +453,22 @@ test("a run without the person adds to USER.md but leaves what they stated for t
   assert.equal(calls.length, 0, "nothing reached the executor");
   await session.edit({ path: "USER.md", edits: [{ old: "", new: "Prefers mornings for calls" }] });
   assert.deepEqual(calls[0].changes.map((change: Row) => change.op), ["add"]);
+  // A row this run wrote itself is still its own to correct.
+  await session.edit({ path: "USER.md", edits: [{ old: "Prefers mornings for calls", new: "" }] });
+  assert.deepEqual(calls[1].changes.map((change: Row) => change.op), ["delete"]);
+});
+
+test("the core's activity line leaves out Harper's own search and read receipts, so a reply's tool calls don't change it", async () => {
+  const admin = new FakeAdmin(baseTables(), {
+    career_search_history_v1: async () => [{ id: "s1", created_at: new Date().toISOString(), status: "completed",
+      request: { tool: "open_url", scope: { detail: "page" } }, result: {} }],
+  });
+  const { readWorkspaceCore, renderWorkspaceCore } = await workspace;
+  const rendered = renderWorkspaceCore(await readWorkspaceCore(scopeFor(admin, {
+    opportunityHistory: async () => [],
+    readAgentContacts: async () => ({ messages: [], nextOffset: null }),
+  })));
+  assert.match(rendered, /records\/activity\/ · search receipts, events and questions · no events or questions yet/);
+  assert.doesNotMatch(rendered, /open_url/);
+  assert.equal(admin.rpcCalls.some(call => call.name === "career_search_history_v1"), false);
 });

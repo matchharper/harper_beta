@@ -4,25 +4,25 @@
  * `read_companies` shows: what the company does (the first paragraph of its saved, sourced
  * overview, else its own description), the facts on record (team size and 12-month change with
  * where recent joiners came from, leaders' backgrounds, open roles, dated hiring signals, staff
- * from this person's schools and past companies, size, founding year, location), Korea's
- * National Pension enrollment when it is saved, and this person's history with the company.
+ * from this person's schools and past companies, size, founding year, location), the company's
+ * standing (National Pension enrollment and average reported pay, researched funding, LinkedIn size;
+ * companies/standing.ts) and this person's history with the company.
  *
- * Funding reaches the card only through the saved overview, which cites its sources; the old
- * company_data funding fields are never read. Everything is read in batches from what is saved.
- * Nothing is researched here, and a company with nothing saved gets no card.
+ * Everything is read in batches from what is saved. Nothing is researched here, and a company with
+ * nothing saved gets no card.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { CompanyProfileHeadcountMonth } from "@/lib/career/companyProfileTypes";
 import type { CompanyFacts } from "./discovery";
 import type { CompanyPersonalContext } from "./personalContext";
 import { stripSentenceSourceLinks } from "./sourceLinks";
+import { NATIONAL_PENSION_LABEL, formatCompanyStanding, formatPensionStanding, formatSchoolMix, readCompanyStanding } from "./standing";
 
 // Formatters import this module for the card's text; the readers load only when cards are read.
 type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
 
-/** company_datas label of a company's monthly National Pension enrollment (scripts/nps/README.md). */
-export const NATIONAL_PENSION_LABEL = "국민연금 가입 현황";
+export { NATIONAL_PENSION_LABEL };
 /** Where a card's team numbers come from. Said once wherever cards are shown. */
 export const COMPANY_CARD_NOTE = "Team numbers come from Harper's career records as of the date shown.";
 const OVERVIEW_CHARS = 600;
@@ -52,8 +52,10 @@ export type CompanyCard = {
   description: string;
   /** One line of facts on record, with dated hiring signals. */
   facts: string;
-  /** One line of National Pension enrollment. */
-  pension: string;
+  /** One line of the company's standing: National Pension enrollment and pay, funding, LinkedIn size. */
+  standing: string;
+  /** One line of the schools LinkedIn shows for its members, as background. */
+  schools?: string;
   /** One line of this person's history with the company. */
   personal: string;
   site: string;
@@ -66,7 +68,7 @@ const clip = (value: unknown, size: number) => {
   return text.length > size ? `${text.slice(0, size - 1)}…` : text;
 };
 
-/** One line from the monthly enrollment table: latest count, the first month's, and joins and leaves in between. */
+/** One line from the monthly enrollment table without pay: latest count, the first month's, and joins and leaves in between. */
 export function formatNationalPension(months: readonly CompanyProfileHeadcountMonth[]) {
   if (!months.length) return "";
   const first = months[0], last = months[months.length - 1];
@@ -74,12 +76,11 @@ export function formatNationalPension(months: readonly CompanyProfileHeadcountMo
     const values = months.map(pick).filter((value): value is number => value !== null);
     return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
   };
-  const joined = total(month => month.hires), left = total(month => month.leaves);
-  const detail = [
-    months.length > 1 ? `${first.members} in ${first.month}` : "",
-    joined !== null || left !== null ? `${months.length} months +${joined ?? 0}/−${left ?? 0}` : "",
-  ].filter(Boolean).join("; ");
-  return `National Pension (Korea): ${last.members} enrolled employees as of ${last.month}${detail ? ` (${detail})` : ""}`;
+  return formatPensionStanding({
+    month: last.month, members: last.members,
+    firstMonth: months.length > 1 ? { month: first.month, members: first.members } : undefined,
+    joined: total(month => month.hires), left: total(month => month.leaves),
+  }, months.length);
 }
 
 const SOURCE_URL = /\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g;
@@ -114,41 +115,48 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
     console.warn(`[career/company-card] ${part} unavailable`, error instanceof Error ? error.message : String(error));
     return empty;
   });
-  const [workspaces, bundles, facts, personal] = await Promise.all([
-    settle(async () => {
-      const { data, error } = await db(admin, "company_workspace")
-        .select("company_workspace_id,company_name,company_description,homepage_url").in("company_workspace_id", ids);
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Row[];
-    }, [] as Row[], "workspaces"),
-    // The overview and the saved enrollment table, in one read.
-    settle(() => readCompanyBundles(admin, ids, [NATIONAL_PENSION_LABEL]), [], "saved research"),
+  const workspaceRead = settle(async () => {
+    const { data, error } = await db(admin, "company_workspace")
+      .select("company_workspace_id,company_name,company_description,homepage_url,company_db_id").in("company_workspace_id", ids);
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Row[];
+  }, [] as Row[], "workspaces");
+  // The overview and the saved enrollment table, in one read.
+  const bundleRead = settle(() => readCompanyBundles(admin, ids, [NATIONAL_PENSION_LABEL]), [], "saved research");
+  // The standing reuses those two reads and does not wait for the facts or the history.
+  const standingRead = Promise.all([workspaceRead, bundleRead]).then(([workspaces, bundles]) => {
+    const bundleOf = new Map(bundles.map(bundle => [bundle.requestedId ?? bundle.companyRef.id, bundle]));
+    const pensionTables = new Map(ids.flatMap(id => {
+      const row = bundleOf.get(id)?.items.find(item => item.label === NATIONAL_PENSION_LABEL);
+      return row ? [[id, row.content] as const] : [];
+    }));
+    return settle(() => readCompanyStanding(admin, ids, { pensionTables, workspaces, signal: options.signal }), new Map(), "standing");
+  });
+  const [workspaces, bundles, facts, personal, standingOf] = await Promise.all([
+    workspaceRead,
+    bundleRead,
     options.facts === false ? new Map<string, CompanyFacts>()
       : settle(() => readCompanyFacts(admin, ids, { userId: options.userId, signal: options.signal }), new Map<string, CompanyFacts>(), "facts"),
     options.personal === false ? new Map<string, CompanyPersonalContext>()
       : settle(() => readCompanyPersonalContext(admin, options.userId, ids), new Map<string, CompanyPersonalContext>(), "personal context"),
+    standingRead,
   ]);
   const workspaceOf = new Map(workspaces.map(row => [String(row.company_workspace_id), row]));
   const bundleOf = new Map(bundles.map(bundle => [bundle.requestedId ?? bundle.companyRef.id, bundle]));
-  const pensionOf = new Map(ids.flatMap(id => {
-    const row = bundleOf.get(id)?.items.find(item => item.label === NATIONAL_PENSION_LABEL);
-    return row ? [[id, row.content] as const] : [];
-  }));
-  const parse = pensionOf.size ? (await import("../companyProfile")).parseNpsHeadcount : undefined;
   const now = options.now ?? new Date();
   for (const id of ids) {
     const row = workspaceOf.get(id), bundle = bundleOf.get(id);
-    const factLine = formatCompanyFacts(facts.get(id), { now });
+    const factLine = formatCompanyFacts(facts.get(id), { now, pensionOnRecord: Boolean(standingOf.get(id)?.pension) });
     const personalLine = formatCompanyPersonalContext(personal.get(id));
     if (!row && !bundle && !factLine && !personalLine) continue;
-    const pension = pensionOf.get(id);
     cards.set(id, {
       companyWorkspaceId: id,
       name: String(row?.company_name ?? bundle?.name ?? "").trim(),
       ...overviewParts(bundle?.summary?.content),
       description: clip(row?.company_description, DESCRIPTION_CHARS),
       facts: factLine,
-      pension: pension && parse ? formatNationalPension(parse(pension)) : "",
+      standing: formatCompanyStanding(standingOf.get(id)),
+      schools: formatSchoolMix(standingOf.get(id)?.schools),
       personal: personalLine,
       site: String(row?.homepage_url || bundle?.website || "").trim(),
       topics: (bundle?.labels ?? []).map(label => label.label),
@@ -158,8 +166,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
 }
 
 /**
- * The card as lines: what the company does, the facts on record, National Pension enrollment and
- * this person's history. savedOverview=false leaves out the overview paragraph, for a caller that
+ * The card as lines: what the company does, the facts on record, its standing and this person's history. savedOverview=false leaves out the overview paragraph, for a caller that
  * shows the whole overview with its sources.
  */
 export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: boolean; sources?: boolean } = {}) {
@@ -167,7 +174,7 @@ export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: 
   const about = options.savedOverview === false ? (card.overview ? "" : card.description) : card.overview || card.description;
   // A reader that may cite the overview gets its sources once; lists and receipts leave them out.
   const sources = shownOverview && options.sources !== false && card.sources.length ? `Sources: ${card.sources.join(" · ")}` : "";
-  return [about, sources, card.facts, card.pension, card.personal].filter(Boolean).join("\n");
+  return [about, sources, card.facts, card.standing, card.schools, card.personal].filter(Boolean).join("\n");
 }
 
 /** Lines indented under the item they belong to. */

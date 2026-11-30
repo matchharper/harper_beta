@@ -145,7 +145,12 @@ test("the periodic input gathers changes since the last run, stalled steps and s
   const db = await fixture();
   try {
     const { renderPeriodicRunFacts } = await load();
+    // Liked and closing in three days is listed; applied, or closing after two weeks, is not.
+    await db.exec(`update company_roles set expires_at=now()+interval '3 days' where role_id in ('${role(10)}','${role(12)}');
+      update company_roles set expires_at=now()+interval '20 days' where role_id='${role(15)}';`);
     const facts = await input(db);
+    assert.equal(facts.closingSoon.length, 1);
+    assert.match(facts.closingSoon[0], new RegExp(`^Liked role at Other \\(role ${role(10)}\\): liked, closes \\d{4}-\\d\\d-\\d\\d \\(in 3 days\\)$`));
     assert.ok(facts.since && Math.abs(Date.parse(facts.since) - Date.parse(ago(2))) < 60_000);
     assert.equal(facts.everyDays, 3);
     assert.match(facts.followChanges.join("\n"), /Opened at Followed: New platform role/);
@@ -155,8 +160,6 @@ test("the periodic input gathers changes since the last run, stalled steps and s
     assert.doesNotMatch(facts.followChanges.join("\n"), /Old open role|Harper-connected|Test role|Blocked new role/);
     assert.equal(facts.hiringSignals.length, 1);
     assert.match(facts.hiringSignals[0], /Seoul office/);
-    assert.equal(facts.closedPostings.length, 1);
-    assert.match(facts.closedPostings[0], /Recommended closed role.*showed interest/);
     assert.deepEqual(facts.stalled.map(step => [step.kind, step.target]).sort(), [
       ["applied_no_reply", `role:${role(12)}`],
       ["connected_no_answer", `role:${role(19)}`],
@@ -178,6 +181,7 @@ test("the periodic input gathers changes since the last run, stalled steps and s
     assert.ok(facts.companyCards.includes(`Card for ${ws(3)}`));
     const text = renderPeriodicRunFacts(facts);
     assert.match(text, /default periodic run, every 3 days; the person did not ask for it/);
+    assert.match(text, /Liked or saved, not applied, closing soon:\n- Liked role at Other/);
     assert.doesNotMatch(text, /Candidates not yet recommended/);
     assert.doesNotMatch(text, /Next: the design roles/);
     assert.match(renderPeriodicRunFacts(facts, { candidates: true, previousConclusion: true }), /Candidates not yet recommended[\s\S]*/);

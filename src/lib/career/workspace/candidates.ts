@@ -1,6 +1,6 @@
 /**
  * A matching's options for `candidates.md`: the pool `talent_matching_candidates` keeps, highest
- * weighted score first, with each role's basic facts and whether it was recommended. Company facts
+ * score first, with each role's basic facts and whether it was recommended. Company facts
  * come from the company cards the adapter attaches, so they are not repeated here.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";

@@ -75,6 +75,7 @@
     "r:s:career-coaching": {"title": "skill · career-coaching", "summary": "상담.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: 코칭 지침\n그만하겠다는 결정을 존중하는 계약은 기본 지침에 남긴다\n본문은 아직 쓰지 않았다."},
     "r:s:inbox-review": {"title": "skill · inbox-review", "summary": "Gmail을 볼 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: proactive handbook의 Gmail 부분\n담을 것: 무엇을 찾고 어느 지원에 잇는지\n본문은 아직 쓰지 않았다."},
     "r:s:follow-through": {"title": "skill · follow-through", "summary": "기다림, 일정, 후속.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: follow_through handbook, proactive handbook\n본문은 아직 쓰지 않았다."},
+    "r:s:action-items": {"title": "skill · action-items", "summary": "홈 할 일 목록(action_items.md)을 지금 할 일로 유지한다.", "source": "harness 4.8", "inputType": "conditional", "text": "대신하는 것: manage_action_items 도구와 홈 할 일 카드 규칙(CAREER_ACTION_ITEMS_GUIDE). 재방문과 밤 돌아보기에 미리 넣는다."},
     "r:s:proactive-contact": {"title": "skill · proactive-contact", "summary": "먼저 연락할지 정할 때.", "source": "README · 6.4", "inputType": "conditional", "text": "대신하는 것: proactive handbook 일부\n담을 것: PREFERENCES.md를 쓰는 법\n본문은 아직 쓰지 않았다."},
     "r:s:memory-review": {"title": "skill · memory-review", "summary": "Harper가 그 사람을 위해 일한 날 밤, 기억을 정리하고 일지를 쓸 때.", "source": "README · 6.6, harness 4.6", "inputType": "conditional", "text": "그날 대화와 반응, 기록을 다시 읽고 파일을 정리한다. 그날 그 사람의 말은 원래 자리에서 고치고, 암시만 있으면 HARPER.md에 확인할 것으로 남긴다. 일 하나마다 journal/에 무슨 일이 있었는지 쓴다. 일지는 이 실행만 쓴다."}
   },
@@ -101,6 +102,7 @@
     "stall_interested_route": {"label": "멈춘 기회에 닿는 길", "fact": "관심을 보이고 멈춘 기회의 지원 경로와 담당자(6.10)", "skill": "opportunity-access"},
     "stall_prepared": {"label": "승인을 기다리는 지원", "fact": "지원 준비를 마쳤는데 승인이 없는 일(6.10)", "skill": "application"},
     "stall_no_reply": {"label": "답이 없는 지원·소개", "fact": "지원·소개 뒤 회사의 답이 없는 일(6.10)", "skill": "follow-through"},
+    "return_waiting": {"label": "기다리는 일이 있는 재방문", "fact": "회사 요청이나 답하지 않은 Harper 연결 기회처럼 그 사람의 답을 기다리는 일", "skill": "follow-through"},
     "stall_connected": {"label": "답하지 않은 Harper 연결 기회", "fact": "Harper가 제안했거나 회사가 만나자고 했는데 사람이 답하지 않은 기회. 회사가 기다리는지, 열어 봤는지, 이미 간 팔로업 수(6.10)", "skill": "follow-through"}
   },
   "aux": {
@@ -147,7 +149,7 @@
     "feedback_internal": {"event": "Harper 연결 추천에 관심·거절", "bundle": "그 추천과 회사 카드, 지금 진행 상태"},
     "feedback_external": {"event": "외부 추천에 관심·거절", "bundle": "그 추천과 회사 카드, 같은 탐색에서 아직 추천하지 않은 후보"},
     "feedback_empty": {"event": "새 기회를 모두 처리함", "bundle": "대상 목표의 GOAL.md와 탐색 노트, 아직 추천하지 않은 후보와 회사 카드, 최근 반응"},
-    "return": {"event": "오랜만에 다시 들어옴", "bundle": "그사이 바뀐 것(새 추천·반응·관심 회사 소식)과 열린 일"},
+    "return": {"event": "오랜만에 다시 들어옴", "bundle": "그사이 바뀐 것(새 추천·반응·관심 회사 소식)과 열린 일", "skills": ["action-items"], "note": "홈 할 일 목록을 이 턴에서 지금 상태로 고친다. 목록만 고치고 말없이 끝나도 된다."},
     "return_onboarding": {"event": "가입 중에 다시 들어옴"},
     "company_contact": {"event": "회사가 연락함", "bundle": "그 회사와 주고받은 메시지, 관련 추천·지원 기록, companies/<회사>.md", "skills": ["follow-through"]},
     "company_intro": {"event": "회사가 소개를 요청함", "bundle": "그 회사와 주고받은 메시지, 관련 추천, companies/<회사>.md", "skills": ["recommendation-writing"]},
@@ -181,7 +183,7 @@
     "legacy_contact": {"event": "기존 회사 연락 메일", "skills": ["outreach"]},
     "meeting_invite": {"event": "면접 시간을 정해야 함", "skills": ["follow-through"]},
     "meeting_select": {"event": "가능한 면접 시간을 여러 개 고름"},
-    "memory_review": {"event": "사람의 메시지·반응이나 Harper의 메시지가 있던 날 밤의 기억 정리와 일지(6.6, harness 4.6)", "bundle": "그날 대화 원문 전부, 다른 실행의 결론, 추천·검색 기록, 반응, 지난 일지, 지금 파일", "skills": ["memory-review"], "note": "파일만 읽고 고친다. journal/은 이 실행만 쓴다. 연락·바깥 행동·새 탐색은 코드가 막는다. 실행 전 파일은 실행 기록에 남긴다."},
+    "memory_review": {"event": "사람의 메시지·반응이나 Harper의 메시지가 있던 날 밤의 기억 정리와 일지(6.6, harness 4.6)", "bundle": "그날 대화 원문 전부, 다른 실행의 결론, 추천·검색 기록, 반응, 지난 일지, 지금 파일", "skills": ["memory-review", "action-items"], "note": "파일만 읽고 고친다. journal/은 이 실행만 쓴다. 연락·바깥 행동·새 탐색은 코드가 막는다. 실행 전 파일은 실행 기록에 남긴다."},
     "search_external": {"event": "기회를 더 찾아 달라는 버튼·검색 결과 카드", "bundle": "그 탐색의 노트와 아직 추천하지 않은 후보와 회사 카드", "skills": ["opportunity-search", "recommendation-writing"]},
     "search_internal": {"event": "기회 하나를 두고 보낸 메시지(고른 Harper 연결 제안, 보던 공고, 언급한 공고)", "bundle": "그 역할의 사실과 회사 카드", "skills": ["recommendation-writing"]},
     "search_engine": {"event": "3일 실행: 가장 도움이 될 일", "skills": ["opportunity-search", "recommendation-writing"], "note": "기존 Worker 추천 엔진의 검색 계획·공고 설명·최종 선택은 같은 Harper의 3일 실행으로 모은다. 공고 평가 모델만 남는다(7절 4단계)."},

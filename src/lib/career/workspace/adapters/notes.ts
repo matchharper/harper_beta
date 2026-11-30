@@ -175,7 +175,7 @@ async function candidatesText(scope: WorkspaceScope, matching: MatchingRecord) {
   });
   return [
     `# Options of "${matching.title}"`,
-    `${pool.total} options evaluated, highest weighted score first${pool.total > pool.options.length ? `; the ${pool.options.length} highest are below` : ""}. A company's card follows its first option.`,
+    `${pool.total} options evaluated, highest score first${pool.total > pool.options.length ? `; the ${pool.options.length} highest are below` : ""}. A company's card follows its first option.`,
     cardsNote,
     "",
     ...options,
@@ -222,7 +222,7 @@ function resolveTarget(state: NotesState, path: string): Target {
       return { kind: "note", note: findById(notes, parts[3], path, "note"), name: parts[3], matchingId: goal.matchingId };
     }
     if (parts.length === 4 && parts[2] === "notes")
-      throw new WorkspaceError(`${path}: this goal has no search yet, and a goal's notes/ belongs to its search (search_opportunities with goal starts it). A work note without a search goes in notes/.`);
+      throw new WorkspaceError(`${path}: this goal has no search, so it has no earlier work notes.`);
     throw notFound(path);
   }
   if (parts[0] === "searches" && parts.length >= 3) {
@@ -288,7 +288,7 @@ function folderEntries(state: NotesState, scope: WorkspaceScope, folder: string)
     { path: `${base}candidates.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "options evaluated for this search, highest score first, with company cards", depth },
   ];
   const notesFolder = (base: string, notes: NoteRecord[], depth: 1 | 2): WorkspaceListing[] => notes.length
-    ? [{ path: `${base}notes/`, kind: "folder", tokens: 0, updatedAt: newestFirst(notes)[0].updatedAt, description: "work notes of this search", count: notes.length, depth }]
+    ? [{ path: `${base}notes/`, kind: "folder", tokens: 0, updatedAt: newestFirst(notes)[0].updatedAt, description: "earlier work notes of this search, read-only", count: notes.length, depth }]
     : [];
   if (folder === "goals/") {
     return newestFirst(think).flatMap(goal => {
@@ -367,25 +367,24 @@ async function writeTarget(scope: WorkspaceScope, path: string, compute: (curren
     const target = resolveTarget(state, path);
     if (target.kind === "goal" && target.file !== "GOAL.md") throw readOnly(path, "it is computed from the search's records");
     if (target.kind === "search") throw readOnly(path, "it is computed from the search's records");
+    // Work notes are what the previous runtime wrote while working. What was done is now told once, by the
+    // nightly review's journal, and judgment lives in GOAL.md (harness 4.1, 4.6).
+    if (target.kind === "note") throw readOnly(path, `work notes are earlier records and stay as written. Judgment goes in the goal's GOAL.md; what was done is in the server's records, and the nightly review tells it in journal/`);
     const current = await readTarget(scope, path, state);
     const next = compute(current);
-    // The active goal is read whole by every reply (budget.ts); work notes are listed, not read whole.
-    if (target.kind === "goal" || target.kind === "new-goal") refuseOversizeWrite("GOAL.md", CORE_BUDGET.goal, current.missing ? "" : current.text, next.text);
-    const note = target.kind === "goal" ? target.goal : target.kind === "note" ? target.note : null;
-    const kind = target.kind === "goal" || target.kind === "new-goal" ? "think" : "work";
-    const name = target.kind === "new-goal" ? target.name : target.kind === "note" ? target.name : "";
+    // The active goal is read whole by every reply (budget.ts).
+    refuseOversizeWrite("GOAL.md", CORE_BUDGET.goal, current.missing ? "" : current.text, next.text);
+    const note = target.kind === "goal" ? target.goal : null;
     try {
       const saved = await saveNote(scope, {
         note,
-        kind,
+        kind: "think",
         text: next.text,
-        fallbackTitle: titleFromName(name),
-        matchingId: target.kind === "note" ? target.matchingId : null,
+        fallbackTitle: titleFromName(target.kind === "new-goal" ? target.name : ""),
+        matchingId: null,
         expectedRevision: next.expectedRevision,
       });
-      const savedPath = kind === "think" ? goalPath(saved) : target.kind === "note" && target.matchingId
-        ? `${path.slice(0, path.lastIndexOf("/") + 1)}${recordName(saved.title, saved.id)}.md`
-        : notePath(saved);
+      const savedPath = goalPath(saved);
       return { saved, savedPath, created: !note };
     } catch (error) {
       // A concurrent edit of the same note: apply the edit again to what was saved.
@@ -442,20 +441,50 @@ function notesAdapter(prefix: "goals/" | "searches/" | "notes/", description: st
   };
 }
 
-export const goalsAdapter = notesAdapter("goals/", "Goals: each GOAL.md holds a goal's direction, reasons, signals that would change it and the plan; a goal's search files and work notes sit beside it.");
-export const searchesAdapter = notesAdapter("searches/", "Searches no goal points at: fixed conditions, exploration so far, options and work notes.");
-export const workNotesAdapter = notesAdapter("notes/", "Work notes: records of larger work such as a search, an application or research.");
+export const goalsAdapter = notesAdapter("goals/", "Goals: each GOAL.md holds a goal's direction, reasons, signals that would change it and the plan; the goal's search files (and any earlier work notes) sit beside it.");
+export const searchesAdapter = notesAdapter("searches/", "Searches no goal points at: fixed conditions, exploration so far, options and any earlier work notes.");
+export const workNotesAdapter = notesAdapter("notes/", "Earlier work notes: records of larger work written while working, before the journal kept what was done. Read-only.");
 
 /** The goal the starting input shows: the one named, else the most recently edited. */
+/**
+ * Searches made before goals existed (the matchings of the earlier runtime, 3,843 of 3,854 active ones on
+ * 2026-11-26) have no GOAL.md, so Harper kept working in the search's notes and its judgment never had a home.
+ * Each active one gets its goal the first time the workspace is read, started from the conditions the search
+ * was set up with and dated to the search's last change, so it does not jump ahead of a goal touched since.
+ */
+async function goalsWithSearches(scope: WorkspaceScope, goals: NoteRecord[], matchings: MatchingRecord[]) {
+  const linked = new Set(goals.flatMap(goal => goal.matchingId ? [goal.matchingId] : []));
+  const orphans = matchings.filter(matching => !matching.archivedAt && !linked.has(matching.id));
+  if (!orphans.length) return goals;
+  for (const matching of orphans) {
+    // A reply and a run of the same person can read at once; the later one finds the goal already made.
+    const { data: made } = await db(scope.admin, "talent_notes").select("id").eq("talent_id", scope.userId)
+      .eq("kind", "think").eq("matching_id", matching.id).limit(1);
+    if (made?.length) continue;
+    const criteria = matching.criteria && typeof matching.criteria === "object" ? matching.criteria as Record<string, unknown> : {};
+    const content = [`Conditions this search was set up with on ${formatDay(matching.createdAt, scope.timeZone)}:`,
+      matching.description, typeof criteria.scope === "string" ? criteria.scope : ""].filter(Boolean).join("\n");
+    const created = await writeNote(scope.admin, scope.userId, {
+      action: "create", kind: "think", title: matching.title || "Finding a better opportunity", content, matchingId: matching.id, sourceRefs: [],
+    });
+    if (!created.deleted) await db(scope.admin, "talent_notes").update({ updated_at: matching.updatedAt })
+      .eq("id", created.note.id).eq("talent_id", scope.userId);
+  }
+  return readNoteRecords(scope, "think");
+}
+
 export async function readActiveGoal(scope: WorkspaceScope, activeGoal?: string) {
-  const goals = await readNoteRecords(scope, "think");
+  const [think, matchings] = await Promise.all([readNoteRecords(scope, "think"), readMatchingRecords(scope)]);
+  const goals = await goalsWithSearches(scope, think, matchings);
   if (!goals.length) return null;
   let goal: NoteRecord | undefined;
   if (activeGoal) {
     const name = activeGoal.replace(/^goals\//, "").split("/")[0];
     const { id } = parseRecordName(name);
     const wanted = id ?? name;
-    goal = goals.find(candidate => matchesId(candidate.id, wanted));
+    // A goal by its id, or the goal whose search this work continues (a search id).
+    goal = goals.find(candidate => matchesId(candidate.id, wanted))
+      ?? goals.find(candidate => candidate.matchingId && matchesId(candidate.matchingId, wanted));
   }
   goal ??= newestFirst(goals)[0];
   return { goal, path: goalPath(goal), text: noteText(goal), revision: String(goal.revision), others: newestFirst(goals).filter(other => other.id !== goal!.id) };

@@ -246,7 +246,13 @@ export async function createCareerAssistantMessageWriter(args: {
     async logs(nextLogs: string[]) {
       if (finished) return null;
       appendLogs(nextLogs);
-      if (args.onLiveMessage) { live(); return null; }
+      if (args.onLiveMessage) {
+        live();
+        // Once Harper's words saved this activity, readers without the stream
+        // (another tab, a reconnect) read it; it must not stop at those words.
+        if (row) void display();
+        return null;
+      }
       return display();
     },
   };

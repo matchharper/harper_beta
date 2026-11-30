@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import contract from "./workerContract.json";
 import { evaluationText, type Row } from "./evidence";
 import { tracedLlmFetch } from "@/lib/llm/providerTrace";
+import { decisionsModel, sendDecisions } from "@/lib/llm/decisions";
 export type Stage = 1 | 2;
 export type Criterion = {
   name?: string;
@@ -69,7 +70,7 @@ export function buildRequest(
           .join("\n\n")
       : "");
   return {
-    model: contract.MODEL,
+    model: decisionsModel(),
     input: [
       {
         role: "developer",
@@ -199,8 +200,6 @@ export async function evaluateStage(
     wait?: (ms: number) => Promise<unknown>;
   } = {}
 ) {
-  const apiKey = options.apiKey ?? process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error("Missing OpenAI scoring credential");
   const payload = buildRequest(
     stage,
     evaluationText(source, stage, options.now),
@@ -227,18 +226,14 @@ export async function evaluateStage(
     for (let attempt = 1; attempt <= 3; attempt++) {
       options.signal?.throwIfAborted();
       let response: Response;
+      let call: Awaited<ReturnType<typeof sendDecisions>>["call"];
       try {
-        response = await (options.fetch ?? tracedLlmFetch)(contract.ENDPOINT, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(request),
-          signal: options.signal
-            ? AbortSignal.any([options.signal, AbortSignal.timeout(90_000)])
-            : AbortSignal.timeout(90_000),
-        });
+        ({ response, call } = await sendDecisions(request, {
+          apiKey: options.apiKey,
+          fetch: options.fetch ?? tracedLlmFetch,
+          signal: options.signal,
+          timeoutMs: 90_000,
+        }));
       } catch (error) {
         options.onCall?.({
           stage,
@@ -282,7 +277,7 @@ export async function evaluateStage(
         }
         throw new Error(`Decisions HTTP ${response.status}`);
       }
-      const raw = await response.json();
+      const raw = call.readAnswers(await response.json());
       const expected = new Set(request.questions.map((q) => q.name));
       if (
         !Array.isArray(raw?.answers) ||
@@ -323,7 +318,7 @@ export async function evaluateStage(
             }
       }
     raw = {
-      model: raw.model ?? contract.MODEL,
+      model: raw.model ?? decisionsModel(),
       usage,
       answers: parts.flatMap((p) => p.raw.answers),
     };
@@ -344,7 +339,7 @@ export async function evaluateStage(
   }
   const result = {
     assessment,
-    model: raw.model ?? contract.MODEL,
+    model: raw.model ?? decisionsModel(),
     usage: raw.usage ?? {},
     elapsedMs: Date.now() - started,
     attempts: parts.reduce((n, p) => n + p.attempts, 0),

@@ -23,7 +23,8 @@ import type { CareerHistoryOpportunity } from "../../types";
 import type { CareerInlineUiRuntime } from "./CareerInlineUi";
 
 const HIGHLIGHTS_TAB = "__card_items__";
-const surface = "career-glass w-full min-w-0 p-4 sm:px-[18px] sm:py-4";
+const surface =
+  "rounded-xl border border-black/5 bg-white/40 mt-2 w-full md:w-[80%] min-w-0 p-4 sm:px-[18px] sm:py-4";
 
 const formatCheckedDate = (value: string | null, locale: string) => {
   const date = value ? new Date(value) : null;
@@ -38,7 +39,9 @@ const formatCheckedDate = (value: string | null, locale: string) => {
 const hostname = (url: string | null) => {
   if (!url) return "";
   try {
-    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "");
+    return new URL(
+      /^https?:\/\//i.test(url) ? url : `https://${url}`
+    ).hostname.replace(/^www\./, "");
   } catch {
     return "";
   }
@@ -53,7 +56,12 @@ function Logo({ url }: { url: string | null | undefined }) {
     <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-white/80 ring-1 ring-stroke-subtle">
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img alt="" className="size-full object-contain" loading="lazy" src={url} />
+        <img
+          alt=""
+          className="size-full object-contain"
+          loading="lazy"
+          src={url}
+        />
       ) : (
         <Building2 aria-hidden className="size-4 text-neutral-muted" />
       )}
@@ -196,6 +204,7 @@ function CardButton({
       aria-pressed={done ? chosen : undefined}
       className={cn(
         "min-w-0 flex-1 sm:min-w-[72px] sm:flex-none",
+        dark && "font-medium",
         chosen && "disabled:opacity-100"
       )}
       onClick={onClick}
@@ -258,7 +267,12 @@ export default function CareerInlineCard({
   const recordTitle = role ? roleTitle || role.companyName : company?.name;
   const title = card.title || recordTitle || "";
   const subtitle = role
-    ? [roleTitle ? role.companyName : "", formatCareerLocation(role.location, locale)].filter(Boolean).join(" · ")
+    ? [
+        roleTitle ? role.companyName : "",
+        formatCareerLocation(role.location, locale),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : company && !card.roleId
       ? hostname(company.website)
       : "";
@@ -269,14 +283,30 @@ export default function CareerInlineCard({
           positive: {
             label: t("career.chat.inline_ui.card.interested", "관심 있어요"),
             message: roleMessage
-              ? t("career.chat.inline_ui.card.role_interested_message", "{company}의 {title} 포지션에 관심 있어요.", { values })
-              : t("career.chat.inline_ui.card.company_interested_message", "{company}에 관심 있어요.", { values }),
+              ? t(
+                  "career.chat.inline_ui.card.role_interested_message",
+                  "{company}의 {title} 포지션에 관심 있어요.",
+                  { values }
+                )
+              : t(
+                  "career.chat.inline_ui.card.company_interested_message",
+                  "{company}에 관심 있어요.",
+                  { values }
+                ),
           },
           negative: {
             label: t("career.chat.inline_ui.card.pass", "넘길게요"),
             message: roleMessage
-              ? t("career.chat.inline_ui.card.role_pass_message", "{company}의 {title} 포지션은 이번엔 넘길게요.", { values })
-              : t("career.chat.inline_ui.card.company_pass_message", "{company} 쪽은 이번엔 넘길게요.", { values }),
+              ? t(
+                  "career.chat.inline_ui.card.role_pass_message",
+                  "{company}의 {title} 포지션은 이번엔 넘길게요.",
+                  { values }
+                )
+              : t(
+                  "career.chat.inline_ui.card.company_pass_message",
+                  "{company} 쪽은 이번엔 넘길게요.",
+                  { values }
+                ),
           },
         }
       : null;
@@ -293,7 +323,12 @@ export default function CareerInlineCard({
 
   const tabs = [
     ...(card.items.length
-      ? [{ value: HIGHLIGHTS_TAB, label: t("career.chat.inline_ui.card.highlights", "핵심") }]
+      ? [
+          {
+            value: HIGHLIGHTS_TAB,
+            label: t("career.chat.inline_ui.card.highlights", "핵심"),
+          },
+        ]
       : []),
     ...topics.map((topic) => ({
       value: topic.label,
@@ -309,7 +344,10 @@ export default function CareerInlineCard({
     ? tab
     : (tabs[0]?.value ?? HIGHLIGHTS_TAB);
   const activeTopic = topics.find((topic) => topic.label === activeTab);
-  const send = (side: "negative" | "positive", button: CareerInlineCardButton) => {
+  const send = (
+    side: "negative" | "positive",
+    button: CareerInlineCardButton
+  ) => {
     if (chosen || !runtime.onSendMessage) return;
     setChosen(side);
     void runtime.onSendMessage(button.message);
@@ -321,7 +359,9 @@ export default function CareerInlineCard({
     <section
       aria-label={title || undefined}
       className={surface}
-      data-career-inline-card={card.roleId ? "role" : card.companyId ? "company" : "content"}
+      data-career-inline-card={
+        card.roleId ? "role" : card.companyId ? "company" : "content"
+      }
     >
       {title || loading ? (
         <header className="flex items-center gap-3">
@@ -350,7 +390,10 @@ export default function CareerInlineCard({
             <MuteButton
               size="sm"
               variant="transparent"
-              aria-label={t("career.chat.inline_ui.card.open_detail", "자세히 보기")}
+              aria-label={t(
+                "career.chat.inline_ui.card.open_detail",
+                "자세히 보기"
+              )}
               onClick={() => runtime.onOpen(role)}
             >
               <ChevronRight className="size-4" />
@@ -370,7 +413,11 @@ export default function CareerInlineCard({
         />
       ) : null}
       {activeTab === HIGHLIGHTS_TAB && card.items.length ? (
-        <div className={cn(title || loading || tabs.length > 1 ? "mt-4" : undefined)}>
+        <div
+          className={cn(
+            title || loading || tabs.length > 1 ? "mt-4" : undefined
+          )}
+        >
           <Items items={card.items} />
         </div>
       ) : activeTopic ? (

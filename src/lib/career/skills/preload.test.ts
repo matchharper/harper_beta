@@ -31,7 +31,11 @@ test("the event's scenario, its extras and folded calls bring their skills", () 
   assert.deepEqual(skillsForEvent({ kind: "periodic_run", scenario: "checkin" }, none), ["opportunity-search", "recommendation-writing", "proactive-contact"]);
   assert.deepEqual(skillsForEvent({ kind: "opportunity_feedback", scenario: "feedback_external" }, none), ["recommendation-writing"]);
   assert.deepEqual(skillsForEvent({ kind: "opportunity_feedback", scenario: "feedback_empty" }, none), ["opportunity-search"]);
-  assert.deepEqual(skillsForEvent({ kind: "return", scenario: "return" }, none), ["first-conversation"]);
+  assert.deepEqual(skillsForEvent({ kind: "return", scenario: "return" }, none), ["first-conversation", "action-items"]);
+  // A return with steps waiting on them also brings how to move them.
+  assert.deepEqual(skillsForEvent({ kind: "return", scenario: "return" }, { ...none, extras: ["return_waiting"] }),
+    ["first-conversation", "follow-through", "action-items"]);
+  assert.deepEqual(skillsForEvent({ kind: "memory_review", scenario: "memory_review" }, none), ["action-items", "memory-review"]);
   assert.deepEqual(skillsForEvent({ kind: "application_event", scenario: "meeting_select" }, none), ["follow-through"]);
   assert.deepEqual(skillsForEvent({ kind: "user_message", scenario: "chat" }, { ...none, extras: ["coaching", "mock_plan"] }),
     ["interview", "career-coaching"]);

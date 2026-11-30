@@ -8,14 +8,30 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 export async function readRoleContextBundle(admin: TalentAdminClient, userId: string, roleIds: readonly string[]) {
   const ids = [...new Set(roleIds.filter(Boolean))];
   if (!ids.length) return "";
-  const [{ runGetRoleContext }, { readCompanyProjections, formatCompanyTargets }, { readCompanyCards }] = await Promise.all([
-    import("@/lib/talentOnboarding/tools"), import("@/lib/career/resources/companyData"), import("@/lib/career/companies/card"),
-  ]);
+  const { runGetRoleContext } = await import("@/lib/talentOnboarding/tools");
   const result = await runGetRoleContext({ admin, userId, roleIds: ids, activityOffset: 0 });
-  const refs = result.roles.filter(role => role.found).map(role => ({ kind: "role" as const, id: role.roleId }));
-  const projections = refs.length ? await readCompanyProjections({ admin, userId }, refs, { mode: "list", refresh: false }) : new Map();
-  const cards = projections.size ? await readCompanyCards(admin, [...projections.values()].map(company => company.companyRef.id), { userId }) : undefined;
-  return [result.modelOutput, projections.size ? formatCompanyTargets(projections, cards) : ""].filter(Boolean).join("\n\n");
+  const found = result.roles.filter(role => role.found).map(role => role.roleId);
+  const [cards, { readReactedStanding }] = await Promise.all([
+    readEmployerCards(admin, userId, found), import("@/lib/career/companies/reactedStanding"),
+  ]);
+  const beside = await readReactedStanding(admin, userId, found).catch(error => {
+    console.warn("[career] reacted companies unavailable", error instanceof Error ? error.message : String(error));
+    return "";
+  });
+  return [result.modelOutput, cards, beside].filter(Boolean).join("\n\n");
+}
+
+/** The employers' cards for these roles (size and its change, funding, pay records, hiring signals), as get_role_context shows them. */
+export async function readEmployerCards(admin: TalentAdminClient, userId: string, roleIds: readonly string[]) {
+  const refs = [...new Set(roleIds.filter(Boolean))].map(id => ({ kind: "role" as const, id }));
+  if (!refs.length) return "";
+  const [{ readCompanyProjections, formatCompanyTargets }, { readCompanyCards }] = await Promise.all([
+    import("@/lib/career/resources/companyData"), import("@/lib/career/companies/card"),
+  ]);
+  const projections = await readCompanyProjections({ admin, userId }, refs, { mode: "list", refresh: false });
+  if (!projections.size) return "";
+  const cards = await readCompanyCards(admin, [...projections.values()].map(company => company.companyRef.id), { userId });
+  return formatCompanyTargets(projections, cards);
 }
 
 /** Role IDs behind a turn's targets: roles as they are, recommendations through the role they recommend. */

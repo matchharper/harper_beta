@@ -27,6 +27,23 @@ test("live activity text survives an older history snapshot without marking an e
   assert.equal(merge([{ ...saved, workPending: false }], [live])[0].workPending, false);
 });
 
+test("a saved activity snapshot sent mid-turn does not replace the live steps that follow Harper's words", () => {
+  const merge = createCareerMessageMerger();
+  // Harper spoke mid-turn: the server saved the activity up to those words and
+  // sent that row too, while the live frame kept receiving later steps.
+  const saved = message("520949", { messageType: "career_turn_activity", content: "", workReplyId: "reply", workPending: true,
+    thinkingLogs: ["a"], workEvents: [{ id: "tool:0", kind: "tool", text: "a" }, { id: "message:1", kind: "message", text: "Found some." }] });
+  const live = message("live:reply", { ...saved, id: "live:reply", typing: false, typingMode: "stream",
+    thinkingLogs: ["a", "b"], workEvents: [...saved.workEvents!, { id: "tool:2", kind: "tool", text: "b" }] });
+  const merged = merge([saved], [live, saved]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].id, "live:reply");
+  assert.equal(merged[0].workEvents?.at(-1)?.text, "b");
+  // Once the reply is saved as finished, the saved row takes over.
+  const done = { ...saved, workPending: false, workEvents: live.workEvents };
+  assert.equal(merge([done], [live, done])[0].id, "520949");
+});
+
 test("a final reply hydrated after disconnect replaces live text even without its older activity row", () => {
   const merge = createCareerMessageMerger();
   const live = message("live:reply", { messageType: "career_turn_activity", workReplyId: "reply", workPending: true, typing: true });

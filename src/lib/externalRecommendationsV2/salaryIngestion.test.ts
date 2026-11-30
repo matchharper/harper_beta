@@ -8,7 +8,6 @@ import {
   SALARY_ESTIMATION_VERSION,
 } from "./salaryEstimation.server";
 import fx from "./salaryFx.json";
-import prompts from "../ops/roleSalaryEstimation.prompts.json";
 
 const root = new URL("../../../../data_sc/", import.meta.url);
 const id = (n: number) =>
@@ -47,7 +46,6 @@ test("collector contract matches production anchors, local-market prompt and FX"
     )
   );
   assert.equal(exported.version, SALARY_ESTIMATION_VERSION);
-  assert.equal(exported.model, prompts.model);
   assert.deepEqual(exported.fx, fx);
   for (const country of ["US", "JP"]) {
     const current = productionSalaryRequest([

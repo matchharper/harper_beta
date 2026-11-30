@@ -17,6 +17,8 @@ import { JOURNAL_TIME_ZONE, journalPath, readJournalEntries } from "@/lib/career
 import { noteText } from "@/lib/career/workspace/adapters/notes";
 import { conclusionDelivery } from "./conclusions";
 import { formatTime } from "@/lib/career/workspace/paths";
+import { readableFeedbackReason } from "@/lib/career/feedbackReason";
+import { readEmployerCards } from "@/lib/career/harper/roleBundle";
 
 type Row = Record<string, any>;
 
@@ -246,9 +248,14 @@ export async function reviewDayReactions(admin: TalentAdminClient, userId: strin
   if (error) return "Their reactions that day could not be read.";
   const rows: Row[] = data ?? [];
   if (!rows.length) return "";
-  return [`## Their reactions on ${day} (times: Asia/Seoul)`, ...rows.map(row => {
+  const lines = rows.map(row => {
     const role = row.company_roles;
     const label = [role?.name, role?.company_workspace?.company_name].filter(Boolean).join(" at ") || `recommendation ${row.id}`;
-    return `- ${formatLlmDateTime(row.feedback_at)}: ${label} — ${row.feedback}${row.feedback_reason ? ` ("${String(row.feedback_reason).replace(/\s+/g, " ").trim()}")` : ""}${row.saved_stage ? `; stage ${row.saved_stage}` : ""}.`;
-  })].join("\n");
+    const reason = readableFeedbackReason(row.feedback_reason).replace(/\s+/g, " ");
+    return `- ${formatLlmDateTime(row.feedback_at)}: ${label} — ${row.feedback}${reason ? ` ("${reason}")` : ""}${row.saved_stage ? `; stage ${row.saved_stage}` : ""}.`;
+  });
+  // What they reacted to, as the companies stood that day: their words judge these facts.
+  const cards = await readEmployerCards(admin, userId, rows.flatMap(row => row.role_id ? [String(row.role_id)] : [])).catch(() => "");
+  return [`## Their reactions on ${day} (times: Asia/Seoul)`, ...lines, cards ? `\n## The companies they reacted to, as their cards show them now\n${cards}` : ""]
+    .filter(Boolean).join("\n");
 }

@@ -34,6 +34,7 @@ async function main() {
   const { initialCareerCapabilityPayload } = await import("@/lib/career/capabilities/lease");
   const { getCareerCapabilityMode } = await import("@/lib/career/capabilities/registry");
   const { startCareerReply } = await import("@/lib/career/directReply.server");
+  const { careerExecutionEnvironment } = await import("@/lib/career/executionEnvironment");
   const admin = getTalentSupabaseAdmin() as any;
 
   const { data: user, error: userError } = await admin.from("talent_users").select("user_id")
@@ -62,7 +63,8 @@ async function main() {
         sourceEvents: [{ sourceKind: "schedule", scheduleKey: "career_check_in", sourceId: schedule.id, revision: schedule.directive_revision ?? 1,
           scheduleRevision: schedule.revision, intervalDays: schedule.interval_days ?? 3, instruction: schedule.instruction,
           title: schedule.title, targetRefs: schedule.target_refs, occurredAt: at }],
-        agentInvocation: { replyId: `background:${runId}`, sourceMessageCursor: before, acceptedAt: at },
+        // The mark keeps a deployed recovery from taking this run (background/server.ts).
+        agentInvocation: { replyId: `background:${runId}`, sourceMessageCursor: before, acceptedAt: at, executionEnvironment: careerExecutionEnvironment() },
       },
     });
     if (insertError) throw insertError;

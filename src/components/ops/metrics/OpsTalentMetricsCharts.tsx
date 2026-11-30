@@ -1001,7 +1001,7 @@ function ApplyDelegationChart({ trend }: { trend: OpsTalentMetricOverviewTrendPo
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 기회 카드의 '지원하기'를 누른 사람과, 그 창에서 'Harper와 지원하기'를 한 번이라도 누른 사람의 비율입니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 버튼 기록이 시작되기 전에 가입한 사람은 분모에서 빼고, 그 전 기간은 비워 둡니다."
+          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 기회 카드의 '지원하기'를 누른 사람과, 그 창에서 'Harper와 지원하기'를 한 번이라도 누른 사람의 비율입니다. 버튼 없이 채팅 등으로 맡겨 Harper가 대신 지원을 시작한 사람도 'Harper와 지원하기'(와 '지원하기')에 셉니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 버튼 기록이 시작되기 전에 가입한 사람은 분모에서 빼고, 그 전 기간은 비워 둡니다."
           title="대신 지원을 맡기는 비율"
         />
         <SeriesLegend

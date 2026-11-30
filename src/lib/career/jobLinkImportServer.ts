@@ -2,6 +2,7 @@ import "server-only";
 import { capturePublicSource, publicResourceKey } from "./resources/capture";
 import { resourceDb, databaseError, record, text } from "./resources/types";
 import { runWebSearch } from "@/lib/tools/webSearch";
+import { backfillRoleTitles } from "@/lib/externalRecommendationsV2/embeddings";
 
 import type { Json } from "@/types/database.types";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
@@ -496,8 +497,21 @@ export async function indexCareerJobLink(args: { admin: TalentAdminClient; url: 
   const result = await db.rpc("career_index_public_job_v1", { p_existing_role: existing?.role_id ?? null,
     p_workspace_id: workspace?.company_workspace_id ?? null, p_role: buildRolePayload(draft, identity),
     p_workspace: buildWorkspacePayload(draft, companyDbId), p_observation: observationId });
-  databaseError(result.error); const value = record(result.data);
-  return { roleId: String(value.roleId), observationId, publicFacts: publicPostingFacts(draft) };
+  databaseError(result.error); const roleId = String(record(result.data).roleId);
+  await saveIndexedTitleVector(args.admin, roleId);
+  return { roleId, observationId, publicFacts: publicPostingFacts(draft) };
+}
+
+/** Title search finds only roles whose vector matches the saved name, and indexing leaves it
+ * empty. This runs after the index transaction; a failure keeps the posting and its gap. */
+async function saveIndexedTitleVector(admin: TalentAdminClient, roleId: string) {
+  let errors: string[];
+  try {
+    errors = (await backfillRoleTitles(admin, 1, { roleIds: [roleId], signal: AbortSignal.timeout(30_000) })).errors;
+  } catch (error) {
+    errors = [error instanceof Error ? error.message : String(error)];
+  }
+  if (errors.length) console.error("[career-public-discovery] title vector not saved", { roleId, errors });
 }
 
 export async function importCareerJobLink(

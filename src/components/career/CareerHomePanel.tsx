@@ -200,7 +200,6 @@ const CareerHomePanel = (props: CareerHomePanelProps) => {
     forceCompletePending = false,
     interviewProgress,
     onboardingWrapupPending,
-    opportunityFeedbackFollowUpPending,
     onForceCompleteOnboarding,
   } = useCareerChatActivityContext();
   const { historyOpportunityCounts } = useCareerHistoryContext();
@@ -381,8 +380,7 @@ const CareerHomePanel = (props: CareerHomePanelProps) => {
         forceCompletePending ||
         onboardingWrapupPending ||
         chatPending ||
-        assistantTyping ||
-        opportunityFeedbackFollowUpPending
+        assistantTyping
       }
       forceCompletePending={forceCompletePending || onboardingWrapupPending}
       isOnboardingCompleted={callCardUsesCompletedLayout}

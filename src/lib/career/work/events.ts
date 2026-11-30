@@ -55,7 +55,11 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
       onOutsideText?.({ type: "gmail", originId: String(request.account_generation ?? request.generation ?? "") || null });
     } else if (event.request.kind === "delegated_result") {
       const work = await readWork(scope, row.parent_id!);
-      facts = [formatWork(work), String((row.result.output as { content?: string } | undefined)?.content ?? "")].filter(Boolean).join("\n");
+      const report = String((row.result.output as { content?: string } | undefined)?.content ?? "").trim();
+      // Same facts as buildDelegatedResultEvent: whose report this is, and that the person hasn't seen it.
+      facts = [formatWork(work), report
+        ? `The delegated run's report (the person has not seen it):\n${report}`
+        : "The delegated run left no report."].join("\n");
     } else if (event.request.kind === "gmail_connected") {
       const { formatBrowserToolResult } = await import("../browser/tool");
       facts = [

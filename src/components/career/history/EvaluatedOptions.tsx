@@ -12,9 +12,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
+import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
+import { cn } from "@/lib/utils";
 import type {
   EvaluatedCompany,
   EvaluatedOptions,
@@ -53,6 +55,7 @@ export default function EvaluatedOptionsButton({
   onOpen: () => void;
 }) {
   const t = useCareerT();
+  const logCareerEvent = useCareerLogEvent();
   const query = useEvaluatedOptions(userId);
   const total = (query.data?.roles.length ?? 0) + (query.data?.companies.length ?? 0);
   if (!userId || (query.isSuccess && total === 0)) return null;
@@ -62,7 +65,10 @@ export default function EvaluatedOptionsButton({
       size="lg"
       className="w-full justify-between"
       disabled={query.isPending}
-      onClick={onOpen}
+      onClick={() => {
+        logCareerEvent("click_reviewed_open");
+        onOpen();
+      }}
     >
       <span>{t("career.history.evaluated.open", "Harper가 검토한 기회 전체 보기")}</span>
       <span className="flex items-center gap-1 text-neutral-muted">
@@ -77,9 +83,17 @@ export default function EvaluatedOptionsButton({
   );
 }
 
+/** A host that no longer serves the image shows the blank mark, not a broken image. */
 function Logo({ url }: { url: string | null }) {
-  return url ? (
-    <img src={url} alt="" loading="lazy" className="size-5 shrink-0 rounded-sm object-cover" />
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  return url && url !== failedUrl ? (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailedUrl(url)}
+      className="size-5 shrink-0 rounded-sm object-cover"
+    />
   ) : (
     <span aria-hidden className="size-5 shrink-0 rounded-sm bg-bg-weak" />
   );
@@ -110,6 +124,15 @@ const rowProps = (open: (() => void) | null) =>
       }
     : {};
 
+function RoleCompany({ row }: { row: EvaluatedRole }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Logo url={row.companyLogoUrl} />
+      <span className="truncate">{row.companyName}</span>
+    </span>
+  );
+}
+
 function RolesTable({
   rows,
   showStatus,
@@ -127,8 +150,10 @@ function RolesTable({
     <Table className="text-[13px]">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
+          {/* Mobile reads the company first; desktop keeps the role first. */}
+          <TableHead className="md:hidden">{t("career.history.evaluated.company", "회사")}</TableHead>
           <TableHead>{t("career.history.evaluated.role", "역할")}</TableHead>
-          <TableHead>{t("career.history.evaluated.company", "회사")}</TableHead>
+          <TableHead className="hidden md:table-cell">{t("career.history.evaluated.company", "회사")}</TableHead>
           <TableHead className="hidden md:table-cell">{t("career.history.evaluated.location", "위치")}</TableHead>
           <TableHead className="hidden w-16 md:table-cell">{t("career.history.evaluated.posted", "게시")}</TableHead>
           {showStatus ? <TableHead className="w-12" /> : null}
@@ -137,14 +162,14 @@ function RolesTable({
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.roleId} {...rowProps(() => onOpen(row))}>
+            <TableCell className="max-w-[140px] md:hidden">
+              <RoleCompany row={row} />
+            </TableCell>
             <TableCell className="max-w-[260px]">
               <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
             </TableCell>
-            <TableCell className="max-w-[180px]">
-              <span className="flex min-w-0 items-center gap-2">
-                <Logo url={row.companyLogoUrl} />
-                <span className="truncate">{row.companyName}</span>
-              </span>
+            <TableCell className="hidden max-w-[180px] md:table-cell">
+              <RoleCompany row={row} />
             </TableCell>
             <TableCell className="hidden max-w-[160px] truncate text-neutral-muted md:table-cell">
               {formatCareerLocation(row.location, lang) ?? row.location}
@@ -281,6 +306,7 @@ export function EvaluatedOptionsPage({
   onOpenCompany: (companyDbId: number) => void;
 }) {
   const t = useCareerT();
+  const logCareerEvent = useCareerLogEvent();
   const query = useEvaluatedOptions(userId);
   const [hideRecommended, setHideRecommended] = useState(true);
   const [shown, setShown] = useState(PAGE_ROWS);
@@ -321,13 +347,18 @@ export function EvaluatedOptionsPage({
         <MuteButton
           size="sm"
           variant={hideRecommended ? "selected" : "default"}
+          // The sky theme draws buttons without a border; this one keeps 1px so the checked state can show it.
+          className={cn(
+            "[--button-border-width:1px]",
+            hideRecommended && "border-action hover:border-action active:border-action"
+          )}
           aria-pressed={hideRecommended}
           onClick={() => {
             setHideRecommended((value) => !value);
             setShown(PAGE_ROWS);
           }}
         >
-          {hideRecommended ? <Check aria-hidden className="size-3.5" /> : null}
+          {hideRecommended ? <Check aria-hidden className="size-3.5 text-action" /> : null}
           {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
         </MuteButton>
       </div>
@@ -343,13 +374,24 @@ export function EvaluatedOptionsPage({
           </MuteButton>
         </div>
       ) : tab === "roles" ? (
-        <RolesTable rows={roles.slice(0, shown)} showStatus={!hideRecommended} onOpen={(row) => onOpenPosting(row.roleId)} />
+        <RolesTable
+          rows={roles.slice(0, shown)}
+          showStatus={!hideRecommended}
+          onOpen={(row) => {
+            // /ops/update-metrics attributes a later 관심·지원 on this posting to this page by roleId.
+            logCareerEvent("click_reviewed_role_open", { roleId: row.roleId });
+            onOpenPosting(row.roleId);
+          }}
+        />
       ) : (
         <CompaniesTable
           rows={companies.slice(0, shown)}
           showStatus={!hideRecommended}
           onOpen={(row) => {
-            if (row.companyDbId !== null) onOpenCompany(row.companyDbId);
+            if (row.companyDbId === null) return;
+            // A later follow of this company counts as a reaction from this page (companyId, as the follow log has it).
+            logCareerEvent("click_reviewed_company_open", { companyId: row.companyDbId });
+            onOpenCompany(row.companyDbId);
           }}
         />
       )}

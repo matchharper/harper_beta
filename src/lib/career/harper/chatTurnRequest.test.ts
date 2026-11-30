@@ -3,6 +3,8 @@ import test from "node:test";
 import { buildHarperChatTurnRequest, harperChannelForTurn, type HarperChatTurnFacts } from "./chatTurnRequest";
 import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 import type { CareerBackgroundRun } from "@/lib/career/background/types";
+import { CAREER_DEV_SKILL } from "../devSkill";
+import { prepareHarperInput } from "./input";
 
 const now = new Date("2026-11-24T12:05:00.000Z");
 
@@ -32,6 +34,32 @@ test("each turn gets the channel and read cap of where it runs", async () => {
   const delegated = await buildHarperChatTurnRequest(facts({ workId: "w1", sourceMessage: row({}) }));
   assert.equal(delegated.runKind, "background");
   assert.equal(delegated.delegated, true);
+});
+
+test("the dev button loads its skill into actual model input only for the selected web request", async () => {
+  const selected = row({ payload: { careerDevSkill: CAREER_DEV_SKILL } });
+  const makeInput = async (overrides: Partial<HarperChatTurnFacts>) => {
+    const request = await buildHarperChatTurnRequest(facts({ userChatTurnCount: 20, ...overrides }));
+    const input = await prepareHarperInput({ ...request, admin: {} as HarperChatTurnFacts["admin"],
+      userId: "u1", conversationId: "c1", workspaceText: "Synthetic user context." });
+    return { request, input, text: input.blocks.map(block => block.text).join("\n") };
+  };
+  const ordinary = await makeInput({ sourceMessage: row({ content: `Use ${CAREER_DEV_SKILL}` }) });
+  assert.ok(!ordinary.input.skills.includes(CAREER_DEV_SKILL));
+  assert.ok(!ordinary.text.includes(`<skill name="${CAREER_DEV_SKILL}"`));
+  const pressed = await makeInput({ sourceMessage: selected });
+  assert.ok(pressed.input.skills.includes(CAREER_DEV_SKILL));
+  assert.ok(pressed.text.includes(`<skill name="${CAREER_DEV_SKILL}"`));
+  assert.ok(!pressed.input.blocks.find(block => block.key === "skills_index")?.text.includes(CAREER_DEV_SKILL));
+  const resumed = await makeInput({ sourceMessage: selected, event: pressed.request.event });
+  assert.ok(resumed.input.skills.includes(CAREER_DEV_SKILL));
+  const batched = await makeInput({ sourceMessage: row({}), inboxMessages: [row({}), selected] });
+  assert.ok(batched.input.skills.includes(CAREER_DEV_SKILL));
+  const next = await makeInput({ sourceMessage: row({ id: 102, content: "다른 질문이 있어" }) });
+  assert.ok(!next.input.skills.includes(CAREER_DEV_SKILL));
+  for (const overrides of [{ requestChannel: "voice" as const }, { adapter: { channel: "email" as const } }, { workId: "w1" }]) {
+    assert.ok(!(await makeInput({ sourceMessage: selected, ...overrides })).input.skills.includes(CAREER_DEV_SKILL));
+  }
 });
 
 test("a chat message carries what the person selected with it as facts", async () => {

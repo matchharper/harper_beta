@@ -79,7 +79,7 @@ export const CAREER_COMPANY_TOOLS: Record<string, TalentToolDefinition> = {
         companies: { type: "array", minItems: 1, items: { type: ["integer", "string"] },
           description: "Option numbers from this matching, company IDs, names, official websites or LinkedIn company pages." },
         topics: { type: "array", items: { type: "string" }, description: "Saved research topics to read in full, with their sources." },
-        check: { type: "boolean", description: "Refresh the public overview now and look for hiring posts and news from the last 90 days." },
+        check: { type: "boolean", description: "Bring the public overview and hiring signals up to date where their last check is old; a recent check is reused." },
         matchingId: { type: "string", description: "Matching whose option numbers are used. Defaults to the matching this request works on." },
       },
       required: ["companies"],

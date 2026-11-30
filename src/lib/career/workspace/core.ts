@@ -5,7 +5,7 @@
  */
 import { countCareerTokens } from "@/lib/career/modelInputFit";
 import { CORE_BUDGET } from "./budget";
-import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines, ACTION_ITEMS_FACTS } from "./adapters/home";
+import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines } from "./adapters/home";
 import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource, userModel, type ContextItem } from "./adapters/userContext";
 import { readSelfFile } from "./adapters/selfFiles";
 import { goalIndexLine, notePath, readActiveGoal, readMatchingRecords, readNoteRecords, searchFolder } from "./adapters/notes";
@@ -129,7 +129,7 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
   if (goal.ok && goal.value) files.push(fitFile(goal.value.path, goal.value.text, CORE_BUDGET.goal, goal.value.revision));
   else if (!goal.ok) unread("goals/");
   if (actions.ok) {
-    const text = `${ACTION_ITEMS_FACTS}\n${actions.value.text}`;
+    const text = actions.value.text;
     files.push({ path: "action_items.md", text, tokens: countCareerTokens(text), revision: null, complete: true });
   } else unread("action_items.md");
   if (profile.ok) files.push(fitFile("profile.md", profile.value.text, CORE_BUDGET.profile, null));
@@ -137,6 +137,7 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
 
   const indexes: string[] = [];
   const unavailable = (folder: string) => indexes.push(`${folder} could not be read for this input.`);
+  if (goal.ok && !goal.value) indexes.push("goals/ · no goal yet");
   if (goal.ok && goal.value?.others.length) {
     const others = goal.value.others;
     indexes.push([`goals/ · ${plural(others.length + 1, "goal")}; the others, most recently edited first:`,
@@ -150,10 +151,9 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
         ...searches.slice(0, CORE_INDEX_SIZE).map(matching => `- ${searchFolder(matching)} · ${formatDay(matching.updatedAt, scope.timeZone)} · ${matching.title}`)].join("\n"));
   } else unavailable("searches/");
   if (notes.ok) {
-    indexes.push(notes.value.length
-      ? [`notes/ · ${plural(notes.value.length, "work note")}${notes.value.length > CORE_INDEX_SIZE ? `, ${CORE_INDEX_SIZE} most recently edited` : ""}:`,
-        ...notes.value.slice(0, CORE_INDEX_SIZE).map(note => `- ${notePath(note)} · ${formatDay(note.updatedAt, scope.timeZone)} · ${note.title}`)].join("\n")
-      : "notes/ · no work notes yet");
+    // Earlier records only (the journal now tells what was done), so an account without any shows no line.
+    if (notes.value.length) indexes.push([`notes/ · ${plural(notes.value.length, "earlier work note")}, read-only${notes.value.length > CORE_INDEX_SIZE ? `; ${CORE_INDEX_SIZE} most recently edited` : ""}:`,
+      ...notes.value.slice(0, CORE_INDEX_SIZE).map(note => `- ${notePath(note)} · ${formatDay(note.updatedAt, scope.timeZone)} · ${note.title}`)].join("\n"));
   } else unavailable("notes/");
   if (journal.ok) {
     // Written by the nightly review, so a day shows up from the next morning (harness 4.6).

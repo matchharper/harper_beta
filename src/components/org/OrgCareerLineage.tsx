@@ -131,7 +131,7 @@ export function OrgCareerLineage({
                     />
                   ) : null}
                   {step.months ? (
-                    <span className="relative rounded-full border border-neutral-1000-a10 bg-bg-default px-2 py-1 text-sm font-light tabular-nums leading-4 text-neutral-800">
+                    <span className="relative rounded-full border border-neutral-1000-a10 bg-neutral-100 px-2 py-1 text-sm font-light tabular-nums leading-4 text-neutral-800">
                       {duration(step.months)}
                     </span>
                   ) : null}

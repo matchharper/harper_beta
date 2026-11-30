@@ -1,7 +1,7 @@
 import { sqlLiteral } from "../sqlLiteral";
 import { countriesSchema, type CountryWeight, type V2SearchPlan } from "../externalRecommendationsV2/countries";
 import { roleTitleNeighborsSql } from "../externalRecommendationsV2/roleTitleSearchSql";
-import { estimatedBaseSalaryText, publishedCompensation } from "../companyRoles/publishedCompensation";
+import { estimatedBaseSalaryText, publishedCompensation, publishedPayText } from "../companyRoles/publishedCompensation";
 import {
   SEARCH_TITLE_INSTRUCTION,
 } from "../externalRecommendationsV2/searchTitles";
@@ -2893,25 +2893,6 @@ function roleSummaryFromValue(value: unknown): JsonRecord | null {
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
-function roleCompensationRange(row: RawRoleRow) {
-  if (row.salary_is_predicted === true) return null;
-  const salaryRange = cleanText(row.salary_range, 240);
-  if (salaryRange) return salaryRange;
-  const salaryMin = cleanText(row.salary_min, 60);
-  const salaryMax = cleanText(row.salary_max, 60);
-  const salaryCurrency = cleanText(row.salary_currency, 40);
-  const salaryPeriod = cleanText(row.salary_period, 40);
-  if ((!salaryMin && !salaryMax) || !salaryCurrency || !salaryPeriod)
-    return null;
-  const range =
-    salaryMin && salaryMax
-      ? `${salaryMin}-${salaryMax}`
-      : salaryMin
-        ? `≥${salaryMin}`
-        : `≤${salaryMax}`;
-  return `${salaryPeriod} ${range} ${salaryCurrency}`;
-}
-
 export function roleCard(row: RawRoleRow): RoleCard {
   const companyScore = normalizeCompanyTestScore(row.company_test_score);
   const roleSummary = roleSummaryFromValue(row.summary);
@@ -2935,7 +2916,7 @@ export function roleCard(row: RawRoleRow): RoleCard {
     roleDescription: normalizeMultiline(row.description, 4000),
     roleId: cleanText(row.role_id, 120),
     roleName: cleanText(row.role_name, 180),
-    salaryRange: roleCompensationRange(row),
+    salaryRange: cleanText(publishedPayText(row), 240) || null,
     row: publishedCompensation(row),
     score: companyScore,
     searchRank: Number(row.search_rank ?? 0) || 0,

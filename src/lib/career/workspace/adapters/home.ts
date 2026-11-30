@@ -5,7 +5,7 @@
  * is read-only here.
  */
 import { createHash } from "node:crypto";
-import { formatCareerActionItem } from "@/lib/career/actionItems";
+import type { CareerActionItem } from "@/lib/career/actionItems";
 import { listCareerActionItems } from "@/lib/career/actionItems.server";
 import { careerContentDateOnly, type CareerContentSuggestion } from "@/lib/career/contentSuggestions";
 import { listCareerContentSuggestions } from "@/lib/career/contentSuggestions.server";
@@ -18,7 +18,7 @@ import { executorContext, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound, readOnly } from "../errors";
 import { asFolder, contentRevision, formatDay, formatTime, id8, matchesId, parseRecordName, recordName, slugify, zonedIso } from "../paths";
 import { fileTokens, locateMatches, newestFirst, pageEntries } from "../readContract";
-import { applyTextEdits, diffRows, parseRowText, renderRowFile, rowFields, type RowFileModel, type RowItem } from "../rows";
+import { applyTextEdits, diffRows, parseRowText, renderRowFile, rowFields, rowWriteEdits, type RowFileModel, type RowItem } from "../rows";
 import type { WorkspaceAdapter, WorkspaceFile, WorkspaceListing, WorkspaceScope } from "../types";
 
 type Row = Record<string, any>;
@@ -28,38 +28,141 @@ const searchFile = (file: WorkspaceFile, query: { query: string }, dated: boolea
 
 // action_items.md
 
-export const ACTION_ITEMS_DESCRIPTION =
-  "Open items on Career home that the person sees before sending a message; a card is an entry point for their own action, never consent. Read-only; manage_action_items changes the list.";
+/**
+ * The person's to-do list on Career home, written row by row like home.md. A row's changes go through the
+ * existing to-do executor (manage_action_items), which keeps its revision checks and creation identity.
+ * The file's order is the display order; the server dates each card so Harper can tell how long it has waited.
+ */
+const ACTION_PREAMBLE = [
+  "# action_items.md",
+  "The person's to-do list on Career home, the first thing they see there: what they could do now, so they never have to work out what comes next. A card's button does its step in one tap; tapping the rest of the card offers send, reply and close.",
+];
+const ACTION_SECTION = { key: "items", heading: "## Open" };
+const ACTION_NOTE = "Cards show exactly as written, so write them in the language you use with the person. A row is a title line, then optional indented detail (why now, what happens), button (the short label on the card's button), send (what the button sends as their message; without it the button opens a reply with the card attached) and urgency (soon or urgent, only for a real time reason). The top row shows first. Removing a row closes the card; the work behind it stays.";
+const ACTION_FIELDS = ["detail", "button", "send", "urgency"] as const;
+const URGENCIES = new Set(["normal", "soon", "urgent"]);
 
-export const ACTION_ITEMS_FACTS = [
-  "The person sees this saved list on Career home (the right panel on desktop, the Home screen on mobile) before sending a message; chat text, forms and work status never add to it.",
-  "A card is an entry point for the person's later action: it does not do the work or watch anything, and showing or clicking it is not consent to apply, send or act outside.",
-  "Higher priority shows above; urgency (normal, soon, urgent) marks time pressure, gives urgent cards a subtle border and does not change the order.",
-  "Clicking a send_message card sends its action text as the person's chat message; a compose_reply card puts its title and description above the composer and sends nothing until they reply.",
-  "This file is read-only; manage_action_items changes the list.",
-].join(" ");
+type ActionRow = RowItem & { item: CareerActionItem };
+
+function actionRow(item: CareerActionItem, timeZone: string): ActionRow {
+  const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+  const lines = [
+    oneLine(item.title),
+    item.description.trim() ? `detail: ${oneLine(item.description)}` : "",
+    item.buttonText.trim() ? `button: ${oneLine(item.buttonText)}` : "",
+    item.action.type === "send_message" && item.action.text.trim() ? `send: ${oneLine(item.action.text)}` : "",
+    item.urgency !== "normal" ? `urgency: ${item.urgency}` : "",
+  ].filter(Boolean);
+  const added = item.createdAt ? formatDay(item.createdAt, timeZone) : "";
+  const changed = item.updatedAt ? formatDay(item.updatedAt, timeZone) : "";
+  const meta = [added && `added ${added}`, changed && changed !== added ? `changed ${changed}` : ""].filter(Boolean).join(" · ");
+  return { id: `a${id8(item.id)}`, text: lines.join("\n"), section: ACTION_SECTION.key, ...(meta ? { meta } : {}), item };
+}
+
+async function actionModel(scope: WorkspaceScope) {
+  const items = (await listCareerActionItems({ admin: scope.admin, userId: scope.userId })).map(item => actionRow(item, scope.timeZone));
+  const model: RowFileModel = { preamble: ACTION_PREAMBLE, sections: [{ ...ACTION_SECTION, note: ACTION_NOTE, rows: items }] };
+  return { model, items };
+}
+
+function actionFile(model: RowFileModel, items: ActionRow[]): WorkspaceFile {
+  const rendered = renderRowFile(model);
+  return {
+    path: "action_items.md", text: rendered.text, revision: contentRevision(rendered.text),
+    updatedAt: newestFirst(items.map(row => ({ updatedAt: row.item.updatedAt ?? null })))[0]?.updatedAt ?? null,
+    writable: "rows", rows: rendered.rows, dated: true,
+  };
+}
 
 export async function readActionItemsFile(scope: WorkspaceScope): Promise<WorkspaceFile> {
-  const items = await listCareerActionItems({ admin: scope.admin, userId: scope.userId });
-  const text = items.length ? `${items.map(formatCareerActionItem).join("\n\n")}\n` : "No open items.\n";
-  return { path: "action_items.md", text, revision: contentRevision(text), updatedAt: null, writable: "none", header: ACTION_ITEMS_FACTS };
+  const { model, items } = await actionModel(scope);
+  return actionFile(model, items);
+}
+
+/** A row's text → the card it saves. A card without send still lets them reply; an old reply note is kept. */
+function actionContent(text: string, old: CareerActionItem | null, priority: number) {
+  const { title, fields, free } = rowFields(text, ACTION_FIELDS);
+  const detail = [fields.detail, ...free].filter(Boolean).join(" ").trim();
+  const send = (fields.send ?? "").trim();
+  const urgency = (fields.urgency ?? "normal").trim().toLowerCase() || "normal";
+  if (!title) throw new WorkspaceError("Nothing was saved: every row needs a title line.");
+  if (!URGENCIES.has(urgency)) throw new WorkspaceError(`Nothing was saved: "${title}" has urgency "${urgency}"; use soon or urgent, or leave it out.`);
+  const action = send
+    ? { type: "send_message" as const, text: send }
+    : old?.action.type === "compose_reply" ? old.action : { type: "compose_reply" as const, text: "" };
+  return { title, description: detail, buttonText: (fields.button ?? "").trim(), action, priority, urgency };
+}
+
+/**
+ * The file's order is the display order (higher priority shows first). Cards that keep their order keep their
+ * priorities, and a card added above or below them takes one past the end, so adding a card changes no other.
+ * A reorder, or a card added between others, numbers the list again from the top.
+ */
+function displayPriorities(stored: Array<number | undefined>, renderedIds: string[], keptIds: Array<string | null>) {
+  const oldIds = keptIds.filter((id): id is string => Boolean(id));
+  const sameOrder = renderedIds.filter(id => oldIds.includes(id)).join() === oldIds.join();
+  const first = stored.findIndex(value => value !== undefined);
+  const last = stored.length - 1 - [...stored].reverse().findIndex(value => value !== undefined);
+  const between = first >= 0 && stored.some((value, index) => value === undefined && index > first && index < last);
+  if (first < 0 || !sameOrder || between) return stored.map((_, index) => stored.length - index);
+  const known = stored.filter((value): value is number => value !== undefined);
+  const top = Math.max(...known), bottom = Math.min(...known);
+  return stored.map((value, index) => value ?? (index < first ? top + (first - index) : bottom - (index - last)));
 }
 
 export const actionItemsAdapter: WorkspaceAdapter = {
   prefix: "action_items.md",
-  description: ACTION_ITEMS_DESCRIPTION,
+  description: "The person's to-do list on Career home: what they could do now. Written row by row: add a row for a step, remove one to close it, reorder to change what shows first.",
   async read(scope, path) {
     if (path !== "action_items.md") throw notFound(path);
     return readActionItemsFile(scope);
   },
-  async write(_scope, path) {
-    throw readOnly(path, "manage_action_items changes the list");
+  async write(scope, path, content, revision, options) {
+    if (path !== "action_items.md") throw notFound(path);
+    const { model, items } = await actionModel(scope);
+    return actionItemsAdapter.edit!(scope, path, rowWriteEdits(model, items, content, revision, path, { idPattern: /^a[0-9a-f]{8}$/ }), options);
   },
-  async edit(_scope, path) {
-    throw readOnly(path, "manage_action_items changes the list");
+  async edit(scope, path, edits, options) {
+    const { model, items } = await actionModel(scope);
+    const text = applyTextEdits(renderRowFile(model).text, edits, path);
+    const parsed = parseRowText(text, { preamble: model.preamble, sections: model.sections, idPattern: /^a[0-9a-f]{8}$/ });
+    if (parsed.problems.length) throw new WorkspaceError(`Nothing was saved: in ${path}, ${parsed.problems.join("; ")}.`);
+    const diff = diffRows(items, parsed.rows, path);
+    const removed = new Set(diff.deleted.map(row => row.id));
+    const edited = new Map(diff.updated.map(change => [change.old.id, change.text]));
+    const byId = new Map(items.map(row => [row.id, row]));
+    const kept = parsed.rows.filter(row => row.text.trim() && !(row.id && removed.has(row.id)));
+    const priorities = displayPriorities(kept.map(row => (row.id ? byId.get(row.id)?.item.priority : undefined)), items.map(row => row.id), kept.map(row => row.id));
+    const changes: Row[] = diff.deleted.map(row => ({ operation: "delete", id: row.item.id, expectedRevision: row.item.revision }));
+    for (const [index, row] of kept.entries()) {
+      const priority = priorities[index];
+      const old = row.id ? byId.get(row.id) : undefined;
+      if (!old) {
+        changes.push({ operation: "create", item: actionContent(row.text.trim(), null, priority) });
+        continue;
+      }
+      const text = edited.get(old.id);
+      if (text === undefined && old.item.priority === priority) continue;
+      const item = text === undefined ? { priority } : actionContent(text, old.item, priority);
+      changes.push({ operation: "update", id: old.item.id, expectedRevision: old.item.revision, item });
+    }
+    if (!changes.length) return { path, revision: contentRevision(text), summary: `${path}: the edited text has the same rows; nothing changed.` };
+    const context = executorContext(scope, options?.toolContext, options?.callId);
+    const result = await workspaceDeps(scope).manageActionItems({ operation: "batch", changes }, context) as Row | null;
+    const titleOf = (change: Row) => change.item?.title ?? items.find(row => row.item.id === change.id)?.item.title ?? "a card";
+    const verbs: Record<string, string> = { create: "added", update: "changed", delete: "closed" };
+    const done = new Set(["created", "already_created", "updated", "deleted"]);
+    const results: Row[] = Array.isArray(result?.results) ? result.results : [];
+    const lines = changes.map((change, index) => {
+      const status = String(results[index]?.status ?? "unconfirmed");
+      const what = change.operation === "update" && Object.keys(change.item).length === 1 ? "moved" : verbs[change.operation];
+      return `- ${what} "${titleOf(change)}"${done.has(status) ? "" : `: ${status}`}`;
+    });
+    const after = await actionItemsAdapter.read(scope, path);
+    return { path, revision: after.revision, summary: [`${path}:`, ...lines].join("\n") };
   },
   async search(scope, query) {
-    return searchFile(await readActionItemsFile(scope), query, false);
+    return searchFile(await readActionItemsFile(scope), query, true);
   },
 };
 
@@ -119,8 +222,10 @@ export const homeAdapter: WorkspaceAdapter = {
     const { model, items } = await homeModel(scope);
     return homeFile(model, items);
   },
-  async write(_scope, path) {
-    throw new WorkspaceError(`${path} is written row by row; edit adds or removes rows.`);
+  async write(scope, path, content, revision, options) {
+    if (path !== "home.md") throw notFound(path);
+    const { model, items } = await homeModel(scope);
+    return homeAdapter.edit!(scope, path, rowWriteEdits(model, items, content, revision, path, { idPattern: /^c[0-9a-f]{8}$/ }), options);
   },
   async edit(scope, path, edits, options) {
     const { model, items } = await homeModel(scope);
@@ -258,8 +363,10 @@ export const appointmentsAdapter: WorkspaceAdapter = {
     const rendered = renderRowFile(model);
     return { path, text: rendered.text, revision: contentRevision(rendered.text), updatedAt: null, writable: "rows", rows: rendered.rows };
   },
-  async write(_scope, path) {
-    throw new WorkspaceError(`${path} is written row by row; edit adds, changes or cancels rows.`);
+  async write(scope, path, content, revision, options) {
+    if (path !== "appointments.md") throw notFound(path);
+    const { model, items } = await appointmentModel(scope);
+    return appointmentsAdapter.edit!(scope, path, rowWriteEdits(model, items, content, revision, path, { idPattern: /^a[0-9a-f]{8}$/ }), options);
   },
   async edit(scope, path, edits, options) {
     const { model, items } = await appointmentModel(scope);

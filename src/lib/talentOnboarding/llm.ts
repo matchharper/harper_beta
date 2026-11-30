@@ -22,7 +22,9 @@ import {
 } from "@/lib/llm/modelConfig";
 import {
   CAREER_AFTER_CONVERSATION,
+  CAREER_TURN_START,
   careerSystemCacheBreakpoints,
+  type CareerBlockPlacement,
 } from "@/lib/career/prompts/promptCaching";
 import type { OpenAIResponsesReasoningEffort } from "@/lib/llm/responsesChatAdapter";
 import {
@@ -157,7 +159,7 @@ type CareerPromptLayoutBlock = {
   key?: string;
   text: string;
   cacheable?: boolean;
-  placement?: typeof CAREER_AFTER_CONVERSATION;
+  placement?: CareerBlockPlacement;
 };
 
 /** System blocks of one completion, plus notes that apply only to it. */
@@ -211,7 +213,8 @@ function layoutCareerPrompt(
     return out;
   }
 
-  const fixed = blocks.filter((block) => block.placement !== CAREER_AFTER_CONVERSATION);
+  const fixed = blocks.filter((block) => !block.placement);
+  const turnStart = blocks.filter((block) => block.placement === CAREER_TURN_START).map((block) => block.text);
   const later = [
     ...blocks.filter((block) => block.placement === CAREER_AFTER_CONVERSATION).map((block) => block.text),
     ...(layout.notes ?? []),
@@ -235,6 +238,12 @@ function layoutCareerPrompt(
     });
     out[systemIndex] = { role: "system", content: parts };
   }
+  // What woke the turn follows the message that began it, so every completion of the turn reads it there
+  // and keeps it in the cached prefix. Indexes from the previous completion shift past it.
+  const start = turnStart.length ? out.findLastIndex((message, index) => index > systemIndex && message.role === "user") : -1;
+  if (turnStart.length && start < 0) later.unshift(...turnStart);
+  if (start >= 0) out.splice(start + 1, 0, { role: "developer", content: turnStart.join("\n\n") });
+  const shifted = (index: number | undefined) => index === undefined || start < 0 || index < start ? index : index + 1;
   // One shape for every step, so marking a message later does not change the prefix.
   for (const [index, message] of out.entries()) {
     if (index > systemIndex && message.role !== "assistant" && typeof message.content === "string" && message.content.trim()) {
@@ -243,7 +252,7 @@ function layoutCareerPrompt(
   }
   // The previous completion ended at readEnd; this one writes up to its last item.
   const last = out.length - 1;
-  for (const index of new Set([explicit.readEnd, last])) {
+  for (const index of new Set([shifted(explicit.readEnd), last])) {
     if (index !== undefined && index > systemIndex && index <= last) {
       out[index] = withCacheBreakpoint(out[index]);
     }

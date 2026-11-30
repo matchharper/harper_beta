@@ -48,7 +48,17 @@
     ".next-company-3400/types/**/*.ts",
     ".next-company-3400/dev/types/**/*.ts",
     ".next-similar/types/**/*.ts",
-    ".next-similar/dev/types/**/*.ts"
+    ".next-similar/dev/types/**/*.ts",
+    ".next-compare-local/types/**/*.ts",
+    ".next-compare-local/dev/types/**/*.ts",
+    ".next-persona-work/types/**/*.ts",
+    ".next-persona-work/dev/types/**/*.ts",
+    ".next-metrics-3840/types/**/*.ts",
+    ".next-metrics-3840/dev/types/**/*.ts",
+    ".next-health-3850/types/**/*.ts",
+    ".next-health-3850/dev/types/**/*.ts",
+    ".next-compare2-local/types/**/*.ts",
+    ".next-compare2-local/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

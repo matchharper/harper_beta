@@ -22,6 +22,10 @@ const defaults: WorkspaceDeps = {
     const { CAREER_CONTENT_SUGGESTION_TOOLS } = await import("@/lib/career/contentSuggestionsTool");
     return CAREER_CONTENT_SUGGESTION_TOOLS.manage_content_suggestions.execute!(input, context);
   },
+  async manageActionItems(input, context) {
+    const { CAREER_ACTION_ITEM_TOOLS } = await import("@/lib/career/actionItemsTool");
+    return CAREER_ACTION_ITEM_TOOLS.manage_action_items.execute!(input, context);
+  },
   async upsertTalentSchedules(input, context) {
     const { TALENT_MEETING_TOOLS } = await import("@/lib/career/meetings/tools");
     return TALENT_MEETING_TOOLS.upsert_talent_schedules.execute!(input, context);

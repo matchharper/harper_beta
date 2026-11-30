@@ -4,6 +4,7 @@ import type { TalentToolExecutionContext } from "@/lib/talentOnboarding/tools";
 import { formatToolError, throwIfToolControlError } from "@/lib/llm/toolError";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { companyRpcMissing, readCompanyBundles } from "../resources/companyData";
+import { mapConcurrent } from "@/lib/externalRecommendationsV2/contract";
 import {
   databaseError,
   fingerprint,
@@ -18,6 +19,7 @@ import {
   isEmployerTarget,
   publicCompanyTargetInput,
   publicCompanyTargetSchema,
+  readWrittenRefTarget,
 } from "./publicTarget";
 
 const stringInput = { type: "string" };
@@ -283,45 +285,65 @@ export async function upsertPublicCompany(
     execution?.voiceEventId ??
     execution?.toolCallId ??
     randomUUID();
-  const results = [];
+  // Different companies are written together. One company's entries stay in order,
+  // so a later label or correction sees the earlier write.
+  const results: Array<Record<string, unknown> & { index: number; ok: boolean }> = [];
+  const byCompany = new Map<string, Array<{ index: number; entry: PublicCompanyEntry }>>();
+  const failure = (index: number, error: unknown) => {
+    throwIfToolControlError(error);
+    results[index] = {
+      index,
+      ok: false,
+      status: "failed",
+      error: formatToolError(error instanceof Error ? error.message : error),
+    };
+  };
   for (const [index, raw] of entries.entries()) {
-    execution?.abortSignal?.throwIfAborted();
     try {
-      const entry = entrySchema.parse(raw);
-      const targetKey =
-        "kind" in entry.target
-          ? [entry.target.kind, entry.target.id]
-          : entry.target;
-      const sourceKeys = [...new Set(entry.sourceRefs.map(fingerprint))].sort();
-      const requestId = requestUuid(
-        fingerprint([
-          context.userId,
-          execution?.conversationId,
-          origin,
-          "company_datum",
-          targetKey,
-          entry.label,
-          entry.content,
-          sourceKeys,
-          entry.dataRef,
-        ])
-      );
-      const receipt = await writePublicCompanyDatum(context, entry, requestId);
-      results.push({
-        index,
-        ...receipt,
-        ok: receipt.status === "saved" || receipt.status === "unchanged",
-      });
+      const parsed = entrySchema.parse(raw);
+      const entry = { ...parsed, target: readWrittenRefTarget(parsed.target) };
+      // A role or opportunity may name the same company as another one, so those share a queue.
+      const company = !("kind" in entry.target)
+        ? `name:${String(record(entry.target).name ?? "").trim().toLowerCase()}`
+        : entry.target.kind === "company_workspace" ? `workspace:${entry.target.id}` : "via-opportunity";
+      byCompany.set(company, [...(byCompany.get(company) ?? []), { index, entry }]);
     } catch (error) {
-      throwIfToolControlError(error);
-      results.push({
-        index,
-        ok: false,
-        status: "failed",
-        error: formatToolError(error instanceof Error ? error.message : error),
-      });
+      failure(index, error);
     }
   }
+  await mapConcurrent([...byCompany.values()], 4, async (writes) => {
+    for (const { index, entry } of writes) {
+      execution?.abortSignal?.throwIfAborted();
+      try {
+        const targetKey =
+          "kind" in entry.target
+            ? [entry.target.kind, entry.target.id]
+            : entry.target;
+        const sourceKeys = [...new Set(entry.sourceRefs.map(fingerprint))].sort();
+        const requestId = requestUuid(
+          fingerprint([
+            context.userId,
+            execution?.conversationId,
+            origin,
+            "company_datum",
+            targetKey,
+            entry.label,
+            entry.content,
+            sourceKeys,
+            entry.dataRef,
+          ])
+        );
+        const receipt = await writePublicCompanyDatum(context, entry, requestId);
+        results[index] = {
+          index,
+          ...receipt,
+          ok: receipt.status === "saved" || receipt.status === "unchanged",
+        };
+      } catch (error) {
+        failure(index, error);
+      }
+    }
+  });
   // Show each company's current label set so later entries can reuse a topic name.
   const homes = [...new Set(results.flatMap((result) => {
     const ref = record(record(result).companyRef);

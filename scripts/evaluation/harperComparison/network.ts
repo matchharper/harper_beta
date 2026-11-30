@@ -135,6 +135,12 @@ export function installNetworkGuard(realFetch: typeof fetch) {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const body = parseBody(init);
     if (PROVIDERS.has(url.hostname)) {
+      // Ablation (e.g. HARPER_EVAL_DROP_TOOLS=delegate): the model never sees these tools, whatever built the request.
+      const dropped = (process.env.HARPER_EVAL_DROP_TOOLS ?? "").split(",").map(name => name.trim()).filter(Boolean);
+      if (dropped.length && Array.isArray((body as any)?.tools)) {
+        (body as any).tools = (body as any).tools.filter((tool: any) => !dropped.includes(tool?.name ?? tool?.function?.name));
+        init = { ...init, body: JSON.stringify(body) };
+      }
       const began = Date.now();
       const record: ProviderExchange = {
         caseId: scope?.caseId ?? "unscoped", arm: scope?.arm ?? "unscoped", index: exchanges.length,

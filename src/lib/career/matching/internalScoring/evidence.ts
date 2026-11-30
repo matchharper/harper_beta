@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import contract from "./workerContract.json";
+import { decisionsModel } from "@/lib/llm/decisions";
 
 // Literal port of opp/utils/llm_input_text.py, matching/text.py and
 // company_requested.evaluation_text. Keep source snapshots separate from prose.
@@ -199,7 +200,7 @@ export function inputFingerprint(source: Row): string {
     .update(
       canonicalJson({
         input: { ...source, role: pythonRole(source.role) },
-        model: contract.MODEL,
+        model: decisionsModel(),
         prompt: contract.PROMPT_VERSION,
       })
     )

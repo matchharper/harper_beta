@@ -2,7 +2,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { CareerToolUseFact } from "../capabilities/decisions";
 import { readCareerResourceValue } from "../promptReadCache.server";
 import { readMatchingWorkNoteContext } from "../notes/context";
-import { observedMatchingId } from "./focus";
+import { observedMatchingId, searchWorkOf, type SearchWorkDelta } from "./focus";
 import { readCareerMatchingIndexSnapshot } from "./store";
 
 type Owner = { admin: TalentAdminClient; userId: string };
@@ -74,8 +74,11 @@ export async function prepareMatchingWorkContext(owner: Owner, scope: {
   };
   const pages = new Map(await Promise.all(ids.map(async id => [id, await read(id)] as const)));
   const work = createSearchWorkTally();
-  // A resumed reply keeps the employer cards it already showed.
-  for (const fact of scope.resumed ?? []) for (const id of fact.companiesShown ?? []) work.companiesRead.add(id);
+  // A resumed reply keeps the employer cards it already showed and the search work it already did.
+  for (const fact of scope.resumed ?? []) {
+    for (const id of fact.companiesShown ?? []) work.companiesRead.add(id);
+    if (fact.searchWork) work.apply(fact.searchWork);
+  }
   const reasons = new Map(ids.map(id => [id, reason] as const));
   return {
     /** The matchings whose notes this request carries: selected, used in the preceding turn, or the only one. */
@@ -97,8 +100,10 @@ export async function prepareMatchingWorkContext(owner: Owner, scope: {
       const row = result as { workNoteMatchingId?: string; matchingId?: string | null } | null;
       // The tool result already carries this work note.
       if (name === "read_matching" && row?.workNoteMatchingId && pages.has(row.workNoteMatchingId)) pages.set(row.workNoteMatchingId, "");
-      // An edited note, or a search that changed the exploration, refreshes the block.
-      const changed = name === "upsert_note" ? row?.matchingId : name === "search_opportunities" ? focusMatchingId : undefined;
+      // An edited note, or a search that changed the exploration, refreshes the block. Harper's input is
+      // assembled once (blocks() is not read again), so there it would be a read nothing shows.
+      const changed = scope.workspacePaths ? undefined
+        : name === "upsert_note" ? row?.matchingId : name === "search_opportunities" ? focusMatchingId : undefined;
       if (changed && pages.has(changed) && (name === "upsert_note" || pages.get(changed))) pages.set(changed, await read(changed));
     },
     async newlySelected(messages: readonly { role: string; payload?: unknown }[]) {
@@ -136,31 +141,31 @@ export function createSearchWorkTally() {
   let pages = 0, roleReads = 0, companyReads = 0;
   /** Employers whose shared overview this request already showed. */
   const companiesRead = new Set<string>();
+  const apply = (delta: SearchWorkDelta) => {
+    if (typeof delta.evaluated === "number") {
+      evaluated.push(delta.evaluated);
+      if (delta.unpooled) unpooled = true;
+      else { freshPostings += delta.freshPostings ?? 0; freshCompanies += delta.freshCompanies ?? 0; }
+    }
+    for (const company of delta.named ?? []) named.add(company);
+    if (delta.webQuery) webQueries.push(delta.webQuery);
+    pages += delta.pages ?? 0;
+    roleReads += delta.roleReads ?? 0;
+    companyReads += delta.companyReads ?? 0;
+  };
   return {
     companiesRead,
+    apply,
     add(name: string, result: unknown, input: Row) {
       const data = asRow(result);
-      if (name === "search_opportunities" && (input.action ?? "search") === "search" && typeof data.evaluationCount === "number") {
-        evaluated.push(data.evaluationCount);
-        const ledger = asRow(data.ledger);
-        if (typeof ledger.freshPostings === "number" && typeof ledger.freshCompanies === "number") {
-          freshPostings += ledger.freshPostings; freshCompanies += ledger.freshCompanies;
-        } else unpooled = true;
-        for (const company of Array.isArray(input.named) ? input.named : []) if (typeof company === "string") named.add(company);
-      }
+      const delta = searchWorkOf(name, result, input);
+      if (delta) apply(delta);
       if (name === "read_companies") for (const company of asList(data.companies)) {
         if (typeof company.companyWorkspaceId === "string") companiesRead.add(company.companyWorkspaceId);
       }
       // Role results and search results carry the employer's card too.
       if ((name === "get_role_context" || name === "search_opportunities") && Array.isArray(data.companiesShown))
         for (const id of data.companiesShown) if (typeof id === "string") companiesRead.add(id);
-      if (name === "web_search" && data.ok !== false) {
-        const query = typeof input.query === "string" ? input.query : Array.isArray(input.queries) ? input.queries.join("; ") : "";
-        if (query) webQueries.push(query);
-      }
-      if (name === "open_url") pages += asList(data.pages ?? [data]).filter(page => page.ok === true).length;
-      if (name === "get_role_context") roleReads += asList(data.roles).filter(role => role.found === true).length;
-      if (name === "read_companies") companyReads += asList(input.companies).length || 1;
     },
     block() {
       if (!evaluated.length && !webQueries.length && !pages && !roleReads) return [];

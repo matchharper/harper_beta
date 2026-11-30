@@ -1,4 +1,5 @@
 import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments";
+import type { CareerDevSkill } from "@/lib/career/devSkill";
 import { receiveCareerReply } from "./careerReplyStream";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { createCareerMessageMerger } from "./careerMessageMerge";
@@ -53,6 +54,7 @@ type SendChatArgs = {
     expectedRevision: number;
   };
   conversationStarterId?: CareerConversationStarterId;
+  devSkill?: CareerDevSkill;
   text: string;
   link?: string;
   messageType?: TalentUserChatMessageType;
@@ -741,7 +743,7 @@ export const useCareerChat = ({
         // Exact failed transport envelopes retain identity on an explicit retry.
         // This does not deduplicate new successful messages by their wording.
         const draftKey = JSON.stringify([user.id, conversationId, args.text, args.link, args.messageType,
-          args.opportunityMentions, args.viewedRoleId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, fileIds]);
+          args.opportunityMentions, args.viewedRoleId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
         const admission = failedAdmissions.current.get(draftKey) ?? { requestId: queued?.clientRequestId ?? crypto.randomUUID(), body: undefined };
         const clientRequestId = admission.requestId;
         const pendingAdmission = { conversationId, stopped: false };
@@ -771,6 +773,7 @@ export const useCareerChat = ({
             link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions,
             viewedRoleId: args.viewedRoleId, selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
+            devSkill: args.devSkill,
             coachingActivityAction: args.coachingActivityAction, internalCallAnswerSubmission: args.internalCallAnswerSubmission, pendingAction: args.pendingAction,
             locale, textChatModel, conversationVersion, promptVariant, timeZone: getCareerBrowserTimeZone() });
           admission.body = body;
@@ -947,6 +950,7 @@ export const useCareerChat = ({
             internalCallAnswerSubmission: args.internalCallAnswerSubmission,
             coachingActivityAction: args.coachingActivityAction,
             conversationStarterId: activeConversationStarterId,
+            devSkill: args.devSkill,
             conversationId,
             clientRequestId,
             locale,

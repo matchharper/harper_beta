@@ -23,6 +23,7 @@ const jobSchema = z.object({
   proactiveContext: z.string().optional(),
   noMessageMarker: z.string().optional(),
   backgroundRunId: z.string().uuid().optional(),
+  completionEmailFor: z.string().uuid().optional(),
   harperEvent: z.object({
     kind: z.string(),
     scenario: z.string(),
@@ -46,6 +47,10 @@ export async function processCareerAgentReply(raw: unknown) {
     .select("id").eq("id", job.conversationId).eq("user_id", job.userId).maybeSingle();
   if (error) throw error;
   if (!conversation) return;
+  if (job.completionEmailFor) {
+    const { sendCareerCompletionEmail } = await import("./background/replyCompletionEmail");
+    return sendCareerCompletionEmail({ admin, userId: job.userId }, job.completionEmailFor);
+  }
   if (job.invocationId) {
     const { processCareerInvocation } = await import("./work/invocations");
     return processCareerInvocation({ admin, userId: job.userId, conversationId: job.conversationId }, job.invocationId);
@@ -77,7 +82,7 @@ export async function processCareerAgentReply(raw: unknown) {
       textChatModel: job.textChatModel,
       assistantModel: job.assistantModel,
       proactiveContext: job.proactiveContext, noMessageMarker: job.noMessageMarker,
-      // A queued reply keeps the event it was made for (historyActionReply, for example).
+      // A queued reply keeps the event it was made for.
       ...(job.harperEvent ? { harper: { event: job.harperEvent as import("./harper/types").HarperEvent } } : {}),
       deadlineAt: Date.now() + 430_000,
       onAgentCheckpoint: async (checkpoint) => {

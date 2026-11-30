@@ -17,7 +17,7 @@ export type WorkspaceScope = {
   timeZone: string;
   runKind: HarperRunKind;
   /** Set once the run read web pages or mail; rows written afterwards carry that source. */
-  provenance: { externalRead: boolean; sourceRefs: TalentContextSourceRef[] };
+  provenance: { externalRead: boolean; sourceRefs: TalentContextSourceRef[]; /** Brief/Memory refs this run wrote itself. */ writtenRefs?: number[] };
   /** Replaces the readers and executors the workspace calls (tests, scripts). Production leaves it unset. */
   deps?: Partial<WorkspaceDeps>;
 };
@@ -137,6 +137,8 @@ export type WorkspaceDeps = {
   writeTalentContext(input: Record<string, unknown>, context: TalentToolExecutionContext): Promise<unknown>;
   /** The existing manage_content_suggestions executor. */
   manageContentSuggestions(input: Record<string, unknown>, context: TalentToolExecutionContext): Promise<unknown>;
+  /** The existing Career home to-do executor (manage_action_items), behind action_items.md. */
+  manageActionItems(input: Record<string, unknown>, context: TalentToolExecutionContext): Promise<unknown>;
   /** The existing upsert_talent_schedules executor. */
   upsertTalentSchedules(input: Record<string, unknown>, context: TalentToolExecutionContext): Promise<unknown>;
   renderCompanyCards(admin: TalentAdminClient, ids: readonly string[], options: { userId: string; locale?: string | null }): Promise<Map<string, string>>;

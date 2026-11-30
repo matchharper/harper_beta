@@ -29,8 +29,9 @@ test("company facts fit on one line and leave out what is not on record", () => 
     reach: { sameSchool: 0, sameCompany: 2 },
     profile: { size: { start: 11, end: 50 }, founded: 2025 },
   });
-  assert.equal(line, "team 14 (12 months +12/−7; came from HAECHI LABS 2; as of 2026-04-08) · leaders: Co-Founder and CEO (Stanford University) · "
-    + "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · staff from the candidate's schools 0, from their past companies 2 · 11–50 employees, founded 2025");
+  assert.equal(line, "team in Harper's partial LinkedIn records as of 2026-04-08: 14 current, 12 joined and 7 left in the 12 months before; recent joiners came from HAECHI LABS 2 · "
+    + "founders, CEO or CTO on record: Co-Founder and CEO (Stanford University) · "
+    + "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · people on record there from the candidate's schools: 0, from their past companies: 2 · 11–50 employees, founded 2025");
   assert.equal(formatCompanyFacts({ hiring: { openRoles: 0, careersUrl: "https://jobs.ashbyhq.com/x" } }),
     "no open role indexed; careers page https://jobs.ashbyhq.com/x");
   assert.equal(formatCompanyFacts(undefined), "");

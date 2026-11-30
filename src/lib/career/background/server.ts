@@ -5,6 +5,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { ensureEmailConversation } from "@/lib/email/runtime/store";
 import { runCareerChatTurn } from "../chatTurn";
 import { enqueueCareerAgentReply } from "../agentReplyQueue";
+import { ownsCareerExecution } from "../executionEnvironment";
 import { dispatchCareerCheckpoint, resumeCareerAgentAfterWork } from "../agentContinuation";
 import { CareerAgentReplyUnavailable } from "../agentTurnRuntime.server";
 import { CareerReplyContinuation } from "../capabilities/runtime";
@@ -255,6 +256,9 @@ export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
     // waiting first page cannot starve later candidates.
     const touched = await (admin.from as any)("opportunity_discovery_run").update({ updated_at: new Date().toISOString() }).eq("id", run.id).eq("status", run.status);
     if (touched.error) throw touched.error;
+    // A run started from a developer's machine on the shared database is that machine's to finish; production
+    // took such runs and answered them with its own code (2026-11-27). Runs without the mark are production's.
+    if (!ownsCareerExecution(run.trigger_payload?.agentInvocation?.executionEnvironment)) return;
     if (run.status === "completed") { await finishCareerSourceEvents({ admin, run }); return; }
     const replyId = run.trigger_payload.agentInvocation?.replyId;
     if (!replyId || !run.conversation_id) return;

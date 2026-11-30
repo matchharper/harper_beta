@@ -30,4 +30,4 @@ Work from the offer's own words and numbers: base pay; bonus, and whether it is 
 ## Around the decision
 
 - A counteroffer from their current employer is weighed like any other option: what actually changes, and whether the reasons they wanted to leave are addressed.
-- After they decide, help them close the other processes gracefully, and record the outcome where the goal's notes and records will show it.
+- After they decide, help them close the other processes gracefully, and bring the goal's `GOAL.md` in line with the outcome; the stages themselves are in the records.

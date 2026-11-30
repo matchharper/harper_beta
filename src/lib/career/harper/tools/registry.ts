@@ -47,7 +47,7 @@ export const HARPER_TOOL_ORDER = [
   "schedule", "delegate", "upsert_plan",
   "get_role_context", "search_opportunities", "upsert_opportunities",
   "read_companies", "upsert_company", "save_job_posting",
-  "update_profile", "upsert_document", "update_settings", "follow_company", "manage_action_items",
+  "update_profile", "upsert_document", "update_settings", "follow_company",
 ] as const;
 
 /** Old tool name → new tool name, for logs, cost attribution and old transcripts (plan B6). */

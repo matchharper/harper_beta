@@ -25,6 +25,7 @@ export type UpdateMetricPoint = {
 const BAR_COLORS = [
   "color-mix(in srgb, var(--color-action) 45%, transparent)",
   "var(--color-neutral-1000-a10)",
+  "color-mix(in srgb, var(--color-positive) 45%, transparent)",
 ];
 const LINE_COLORS = ["var(--color-primary)", "var(--color-positive)", "var(--color-info)"];
 

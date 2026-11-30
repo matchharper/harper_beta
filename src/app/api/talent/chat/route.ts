@@ -159,6 +159,7 @@ import {
 import { buildFirstTurnUploadedDocumentContext } from "@/lib/talentOnboarding/documentPromptContext";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { canUseCareerDevControls } from "@/lib/internalAccess";
+import { resolveCareerDevSkill } from "@/lib/career/devSkill";
 import { resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModelConfig";
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
 import { resolveCareerRequestBrowserServiceTier } from "@/lib/career/browserServiceTier.server";
@@ -198,6 +199,7 @@ type Body = {
   textChatModel?: unknown;
   promptVariant?: unknown;
   conversationVersion?: unknown;
+  devSkill?: unknown;
   timeZone?: string;
   uploadedDocumentIds?: unknown;
   link?: string;
@@ -512,6 +514,24 @@ async function fetchStoppedRecommendationSourceMessage(args: {
   return data as TalentMessageRow;
 }
 
+/**
+ * A 할 일 reached chat: /ops/update-metrics counts these people. The message's payload keeps the item itself, but
+ * reading payloads over a period is too slow for a metric. Writing the log never changes the reply.
+ */
+async function logActionItemSent(args: {
+  actionItemId: string;
+  admin: ReturnType<typeof getTalentSupabaseAdmin>;
+  messageId: number;
+  userId: string;
+}) {
+  const { error } = await args.admin.from("logs").insert({
+    meta_data: { actionItemId: args.actionItemId, messageId: args.messageId },
+    type: "career_action_item_sent",
+    user_id: args.userId,
+  });
+  if (error) console.warn("[career-chat] action item log failed", error.message);
+}
+
 
 // ---------------------------------------------------------------------------
 // POST handler
@@ -543,6 +563,13 @@ export async function POST(req: NextRequest) {
       body.messageType
     );
     const requestChannel = body.channel === "voice" ? "voice" : "chat";
+    const devSkill = resolveCareerDevSkill(body.devSkill, canUseCareerDevControls(user.email), requestChannel);
+    if (body.devSkill !== undefined && !devSkill) {
+      return NextResponse.json({ error: "This developer skill is not available for this request." }, { status: 403 });
+    }
+    if (devSkill && !isHarperRuntime()) {
+      return NextResponse.json({ error: "Developer skills require the Harper runtime." }, { status: 409 });
+    }
     const canUseInternalFitHoldQuestionTool = false;
     const opportunityMentions = normalizeCareerOpportunityMentions(
       body.opportunityMentions
@@ -823,6 +850,7 @@ export async function POST(req: NextRequest) {
           careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id) },
           ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
           careerConversationVersion: conversationVersion, clientRequestId: body.clientRequestId ?? crypto.randomUUID(),
+          ...(devSkill ? { careerDevSkill: devSkill } : {}),
           ...(promptExperiment ? { careerPromptExperiment: promptExperiment } : {}),
           ...(selectedMatchingId ? { selectedMatchingId } : {}),
           ...(viewedOpportunity ? { viewedOpportunity: { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } } : {}),
@@ -834,6 +862,9 @@ export async function POST(req: NextRequest) {
       const { streamCareerReply, startCareerReply } = await import("@/lib/career/directReply.server");
       const scope = { admin, userId: user.id, conversationId };
       const prepared = { initialSetting: talentSetting, initialConversation: conversation as TalentConversationRow, deadlineAt };
+      if (selectedActionItem) {
+        after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: data.id, userId: user.id }));
+      }
       if (streamResponse) return streamCareerReply(scope, data as TalentMessageRow, after, prepared);
       void startCareerReply(scope, data as TalentMessageRow, after, prepared);
       return NextResponse.json({ ok: true, accepted: true, userMessage: toResponseMessage(data as TalentMessageRow) }, { status: 202 });
@@ -1021,6 +1052,7 @@ export async function POST(req: NextRequest) {
               careerTextChatModel: textChatModel.model,
               careerBrowserServiceTier: browserServiceTier,
               careerConversationVersion: conversationVersion,
+              ...(devSkill ? { careerDevSkill: devSkill } : {}),
               ...(selectedMatchingId ? { selectedMatchingId } : {}),
               ...(viewedOpportunity ? { viewedOpportunity: {
                 roleId: viewedOpportunity.roleId,
@@ -1055,6 +1087,10 @@ export async function POST(req: NextRequest) {
         { error: userMessageError.message ?? "Failed to insert user message" },
         { status: 500 }
       );
+    }
+
+    if (selectedActionItem) {
+      after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: insertedUserMessage.id, userId: user.id }));
     }
 
     // Saved form/call responses reuse their original message and retain the

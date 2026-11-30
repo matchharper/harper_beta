@@ -35,7 +35,7 @@ test('two forms remain editable during a chat turn and save independently while 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRoot(dom.window.document.getElementById('root')!);
   const chatSubmissions: Parameters<CareerChatPanelContextValue['onSendChatMessage']>[0][] = [];
-  const context = { conversationId: 'conversation', user: { id: 'user' }, messages: [], stage: 'chat', chatPending: true, assistantTyping: true, opportunityFeedbackFollowUpPending: true, onSendChatMessage: (args: Parameters<CareerChatPanelContextValue['onSendChatMessage']>[0]) => {
+  const context = { conversationId: 'conversation', user: { id: 'user' }, messages: [], stage: 'chat', chatPending: true, assistantTyping: true, onSendChatMessage: (args: Parameters<CareerChatPanelContextValue['onSendChatMessage']>[0]) => {
     chatSubmissions.push(args);
     if (context.chatPending) args.onError?.();
     else args.onSuccess?.();

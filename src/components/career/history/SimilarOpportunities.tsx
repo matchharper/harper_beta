@@ -36,7 +36,7 @@ export function useSimilarOpportunities(
   });
 }
 
-/** Postings already scored for this person in the same search, closest company first. */
+/** Options of the same kind (postings, or companies) already scored for this person in the same search, closest company first. */
 export default function SimilarOpportunities({
   item,
   onOpen,
@@ -78,15 +78,18 @@ export default function SimilarOpportunities({
                 item={similar.opportunity}
                 className="w-full"
                 onActivate={() => {
-                  logCareerEvent("click_similar_opportunity_open_detail", {
-                    roleId: similar.opportunity.roleId,
-                    fromRoleId: item.roleId,
-                  });
-                  // The page opens with what this card already holds.
-                  queryClient.setQueryData(
-                    postingDetailQueryKey(user?.id, similar.opportunity.roleId, locale),
-                    similar.opportunity
+                  logCareerEvent(
+                    "click_similar_opportunity_open_detail",
+                    similar.opportunity.targetKind === "company"
+                      ? { companyWorkspaceId: similar.opportunity.roleId, fromRoleId: item.roleId }
+                      : { roleId: similar.opportunity.roleId, fromRoleId: item.roleId }
                   );
+                  // The page opens with what this card already holds.
+                  if (similar.opportunity.targetKind !== "company")
+                    queryClient.setQueryData(
+                      postingDetailQueryKey(user?.id, similar.opportunity.roleId, locale),
+                      similar.opportunity
+                    );
                   onOpen(similar.opportunity);
                 }}
               />

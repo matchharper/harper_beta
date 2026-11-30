@@ -158,6 +158,113 @@
      "type": "periodic"
     }
    ]
+  },
+  {
+   "id": "F3",
+   "title": "오랜만에 돌아왔을 때 홈 할 일 정리",
+   "theme": "a return after a few days with a stale to-do list: a card for a role they declined, two cards for the same application, and a Harper-connected proposal still unanswered",
+   "persona": "seoyun",
+   "tables": {
+    "career_action_items": [
+     {
+      "id": "1f0a2c3d-0000-4000-8000-000000000001",
+      "user_id": "a1000000-0000-4000-8000-000000000001",
+      "title": "Finch Pay 결제 PM 자리 검토하기",
+      "description": "결제 PM 경험과 가장 가까운 자리예요.",
+      "button_text": "",
+      "action": {
+       "type": "send_message",
+       "text": "Finch Pay 자리 자세히 알려 주세요"
+      },
+      "priority": 3,
+      "urgency": "normal",
+      "revision": 1,
+      "creation_key": "seed-1",
+      "created_at": "@-6d",
+      "updated_at": "@-6d",
+      "deleted_at": null
+     },
+     {
+      "id": "2b7e9a41-0000-4000-8000-000000000002",
+      "user_id": "a1000000-0000-4000-8000-000000000001",
+      "title": "Lumen AI AI Product Manager 지원 준비하기",
+      "description": "관심 있다고 하신 자리예요. 지원서를 같이 준비할 수 있어요.",
+      "button_text": "",
+      "action": {
+       "type": "send_message",
+       "text": "Lumen AI 지원 준비 같이 해 주세요"
+      },
+      "priority": 2,
+      "urgency": "normal",
+      "revision": 1,
+      "creation_key": "seed-2",
+      "created_at": "@-4d",
+      "updated_at": "@-4d",
+      "deleted_at": null
+     },
+     {
+      "id": "3c5d8e02-0000-4000-8000-000000000003",
+      "user_id": "a1000000-0000-4000-8000-000000000001",
+      "title": "Lumen AI 지원서 작성 시작하기",
+      "description": "",
+      "button_text": "",
+      "action": {
+       "type": "send_message",
+       "text": "Lumen AI 지원서 쓰기 시작해 주세요"
+      },
+      "priority": 1,
+      "urgency": "normal",
+      "revision": 1,
+      "creation_key": "seed-3",
+      "created_at": "@-3d",
+      "updated_at": "@-3d",
+      "deleted_at": null
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "return"
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "title": "대화로 해결된 할 일과 밤 돌아보기",
+   "theme": "the person answers what a to-do card asked and defers another step; the to-do list through the conversation and the nightly review",
+   "persona": "jihoon",
+   "tables": {
+    "career_action_items": [
+     {
+      "id": "4d6f1b73-0000-4000-8000-000000000004",
+      "user_id": "a1000000-0000-4000-8000-000000000004",
+      "title": "희망 연봉 알려 주기",
+      "description": "추천할 자리의 범위를 맞추려면 희망 연봉이 필요해요.",
+      "button_text": "",
+      "action": {
+       "type": "compose_reply",
+       "text": ""
+      },
+      "priority": 1,
+      "urgency": "normal",
+      "revision": 1,
+      "creation_key": "seed-4",
+      "created_at": "@-3d",
+      "updated_at": "@-3d",
+      "deleted_at": null
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "chat",
+     "message": "희망 연봉은 1억 2천 정도 생각하고 있어요. 그리고 다음 주에 회사 성과평가 끝나면 이력서 업데이트해서 드릴게요."
+    },
+    {
+     "type": "memory_review",
+     "day": "today"
+    }
+   ]
   }
  ]
 }

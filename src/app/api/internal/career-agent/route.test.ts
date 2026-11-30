@@ -22,6 +22,7 @@ before(async () => {
     "@/lib/career/resources/queue": { recoverResourceOperations: scan("resources") },
     "@/lib/career/background/unseenReply": { admitUnseenCareerReplies: scan("unseenReplies") },
     "@/lib/career/background/gmailReview": { startPendingGmailReviews: scan("gmailReviews") },
+    "@/lib/career/background/replyCompletionEmail": { recoverCareerCompletionEmails: scan("completionEmails") },
   };
   module._load = function (name: string, ...args: unknown[]) {
     return stubs[name] ?? load.call(this, name, ...args);
@@ -41,7 +42,7 @@ test("collection capacity only paces new work; recovery continues at zero and va
       }));
       assert.equal(response.status, 200);
       assert.deepEqual(limits, [limit]);
-      assert.deepEqual(calls.sort(), ["background", "deliveries", "gmailReviews", "internalMatching", "matching", "resources", "unseenReplies"]);
+      assert.deepEqual(calls.sort(), ["background", "completionEmails", "deliveries", "gmailReviews", "internalMatching", "matching", "resources", "unseenReplies"]);
     }
     for (const maxNewRuns of [-1, 1.5, "6"]) {
       calls.length = 0; limits.length = 0;

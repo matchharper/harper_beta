@@ -4,6 +4,7 @@
  * and the result is read back into rows: a missing marker deletes its row, a changed row is
  * updated, an unmarked line adds a row. Every change then goes through the row's own executor.
  */
+import { contentRevision } from "./paths";
 import { displayLines } from "./readContract";
 
 export type RowSection = { key: string; heading: string };
@@ -179,4 +180,81 @@ export function rowFields(text: string, names: readonly string[]) {
     else if (line.trim()) free.push(line.trim());
   }
   return { title: first.trim(), fields, free };
+}
+
+/**
+ * A whole text written to a row file, turned into the file's own layout so it goes through the same edit.
+ * Titles, the file's own header lines and section notes are not rows; a known heading starts its section,
+ * and lines before any heading go to `defaultSection`. A marked line names a row already in the file; an
+ * unmarked line that repeats a row's text is that row. Without `replace` the written rows join the file
+ * (a marked one changes its row); with it, the written rows are the whole file.
+ */
+export function writtenRowText(model: RowFileModel, items: readonly RowItem[], content: string, options: {
+  idPattern: RegExp;
+  replace: boolean;
+  defaultSection?: string;
+}) {
+  const headingName = (line: string) => line.replace(/^\s*#+\s*/, "").trim().toLowerCase();
+  const sectionOf = new Map(model.sections.map(section => [headingName(section.heading), section.key]));
+  const header = new Set(model.preamble.map(line => line.trim()).filter(Boolean));
+  type Written = { id: string | null; section: string; lines: string[] };
+  const written: Written[] = [];
+  let section = options.defaultSection ?? model.sections[0]?.key ?? "";
+  let current: Written | null = null;
+  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) continue;
+    if (/^\s*#/.test(line)) {
+      section = sectionOf.get(headingName(line)) ?? section;
+      current = null;
+      continue;
+    }
+    if (header.has(line.trim()) || /^>/.test(line)) continue;
+    if (/^\s/.test(raw) && current) {
+      current.lines.push(line.trim());
+      continue;
+    }
+    const marker = /^\[([^\]\s·]+)(?:\s*·[^\]]*)?\](?:\s(.*))?$/.exec(line.trim());
+    current = marker && options.idPattern.test(marker[1])
+      ? { id: marker[1], section, lines: [(marker[2] ?? "").trim()] }
+      : { id: null, section, lines: [line.trim().replace(/^[-*]\s+/, "")] };
+    written.push(current);
+  }
+  const textOf = (entry: Written) => entry.lines.join("\n").trim();
+  const named = new Set(written.flatMap(entry => entry.id ? [entry.id] : []));
+  for (const entry of written) {
+    if (entry.id) continue;
+    const same = items.find(item => !named.has(item.id) && item.text.trim() === textOf(entry));
+    if (!same) continue;
+    entry.id = same.id;
+    entry.section = same.section;
+    named.add(same.id);
+  }
+  const rows = options.replace ? written : [
+    ...items.map(item => written.find(entry => entry.id === item.id) ?? { id: item.id, section: item.section, lines: item.text.split("\n") }),
+    ...written.filter(entry => !entry.id),
+  ];
+  const lines = [...model.preamble];
+  for (const part of model.sections) {
+    if (lines.length) lines.push("");
+    lines.push(part.heading);
+    if (part.note) lines.push(`> ${part.note}`);
+    for (const entry of rows.filter(row => row.section === part.key)) {
+      const [first = "", ...rest] = textOf(entry).split("\n");
+      if (!entry.id && !first) continue;
+      lines.push(entry.id ? `[${entry.id}]${first ? ` ${first}` : ""}` : first, ...rest.map(next => `  ${next}`));
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** A write of a row file as the one edit that turns the file as it is into the written text. */
+export function rowWriteEdits(model: RowFileModel, items: readonly RowItem[], content: string, revision: string | null, path: string, options: {
+  idPattern: RegExp;
+  defaultSection?: string;
+}) {
+  const current = renderRowFile(model).text;
+  if (revision !== null && contentRevision(current) !== revision)
+    throw new RowEditError(`Nothing was saved: ${path} is at revision ${contentRevision(current)} now, not ${revision}.`);
+  return [{ old: current, new: writtenRowText(model, items, content, { ...options, replace: revision !== null }) }];
 }

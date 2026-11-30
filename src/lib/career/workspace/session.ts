@@ -54,7 +54,7 @@ export class WorkspaceSession {
   }
 
   private recordCoverage(file: WorkspaceFile, window: FileWindow) {
-    if (!file.revision || file.writable !== "whole") return;
+    if (!file.revision || file.writable === "none") return;
     const key = ledgerKey(file.path);
     if (!window.totalLines) {
       this.readLedger.set(key, file.revision);
@@ -112,7 +112,7 @@ export class WorkspaceSession {
         ok: true,
         path: file.path,
         revision: null,
-        text: `${file.path} does not exist yet; ${file.writable === "rows" ? "an edit with old \"\" adds its first row" : "write creates it"}.`,
+        text: `${file.path} does not exist yet; write creates it.`,
       };
     }
     const window = windowFile({ text: file.text, capTokens: READ_CAP_TOKENS[this.scope.runKind], offset: input.offset, limit: input.limit, pages: input.pages,

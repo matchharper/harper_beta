@@ -9,7 +9,7 @@ import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite"
 import { runCareerChatTurn } from "@/lib/career/chatTurn";
 import { dispatchCareerCheckpoint } from "@/lib/career/agentContinuation";
 import { emailAssistantModel } from "./model";
-import { isOpsEmailTest, opsEmailTestInput } from "./opsTest";
+import { isOpsEmailTest, keepOwnConversationNewest, opsEmailTestInput } from "./opsTest";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { loadEmailReferenceContext, threadSubject } from "./context";
 import {
@@ -369,6 +369,7 @@ export async function processEmailReply(
         usageLabel: "email-reply:career",
         ...(harperEvent ? { harper: { event: harperEvent, emailMode: "reply" as const } } : {}),
         assistantModel: model.primaryModel,
+        assistantAnthropicEffort: model.anthropicEffort,
         assistantChatCompletionReasoningEffort:
           model.chatCompletionReasoningEffort,
         assistantOpenAIResponsesReasoningEffort:
@@ -457,10 +458,8 @@ export async function processEmailReply(
     });
   }
   if (isOpsEmailTest(job) || process.env.EMAIL_REPLY_DRY_RUN === "true") {
-    if (isOpsEmailTest(job))
-      await updateRow(admin, "talent_conversations", conversationId, {
-        updated_at: nowIso(),
-      });
+    if (isOpsEmailTest(job) && job.talent_id)
+      await keepOwnConversationNewest(admin, String(job.talent_id));
     await updateEmailJob(admin, "reply", job.id, owner, {
       status: "skipped",
       skip_reason: isOpsEmailTest(job) ? "ops_email_test" : "dry_run",

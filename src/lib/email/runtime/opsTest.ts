@@ -1,8 +1,31 @@
-import { asObject, EmailPermanentError, type EmailRow } from "./types";
+import { asObject, EmailPermanentError, nowIso, type EmailAdmin, type EmailRow } from "./types";
 
 export const OPS_EMAIL_TEST_KIND = "ops_email_test";
 export const isOpsEmailTest = (job: EmailRow) =>
   job.kind === OPS_EMAIL_TEST_KIND;
+
+/**
+ * A test runs in its own conversation, and every message it writes makes that conversation the newest.
+ * Career, mail and scheduled runs open a person's newest conversation, so without this the person's own
+ * chat would move into the test (2026-11-26: a test at 06:31 took over the chat for the rest of the day).
+ * Touching the newest conversation that no test owns keeps the person where they were.
+ */
+export async function keepOwnConversationNewest(admin: EmailAdmin, userId: string) {
+  const { data: tests, error: testError } = await (admin as any)
+    .from("email_reply_jobs").select("conversation_id")
+    .eq("talent_id", userId).eq("kind", OPS_EMAIL_TEST_KIND);
+  if (testError) throw testError;
+  const testIds = [...new Set((tests ?? []).map((row: EmailRow) => row.conversation_id).filter(Boolean))];
+  let query = (admin as any).from("talent_conversations").select("id")
+    .eq("user_id", userId).order("updated_at", { ascending: false }).limit(1);
+  if (testIds.length) query = query.not("id", "in", `(${testIds.join(",")})`);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!data?.id) return;
+  const { error: touchError } = await (admin as any).from("talent_conversations")
+    .update({ updated_at: nowIso() }).eq("id", data.id);
+  if (touchError) throw touchError;
+}
 
 // Only the authenticated Ops endpoint creates this envelope. Webhook input
 // cannot set job.kind or copy arbitrary metadata into a job.

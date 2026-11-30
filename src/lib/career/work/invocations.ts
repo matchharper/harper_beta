@@ -179,6 +179,10 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     const inputSnapshot = prepared?.inbox;
     // A turn started only by a member's mail to Ashley acts toward no one; the person starts those steps in Harper.
     const mailStarted = workId ? null : await mailStartedAllowedTools(inputSnapshot?.messages?.length ? inputSnapshot.messages : [source]);
+    // A turn started only by recommendation buttons answers the reactions; a chat input makes it an ordinary turn.
+    const feedbackStarted = workId ? null : await (await import("../opportunityFeedbackTurn")).opportunityFeedbackTurnOptions({
+      ...scope, inputs: inputSnapshot?.messages?.length ? inputSnapshot.messages : [source],
+    });
     const activity = createCareerInvocationActivity(scope, invocationId, browserReturns);
     let executionClaim = claimedInbox?.claimId;
     if (executionClaim) void activity.start(executionClaim);
@@ -192,6 +196,7 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
           initialConversation: prepared.context.conversation } : {}),
         invocationBrowserReturns: browserReturns,
         ...(mailStarted ? { allowedToolNames: mailStarted } : {}),
+        ...(feedbackStarted ?? {}),
         onInvocationCompleted: next => { completionCommitted = true; nextInvocationId = next ?? undefined; },
         previousTurn: saved.data?.state?.previous ? { offeredCapabilities: saved.data.state.previous.offered, toolResults: saved.data.state.previous.toolResults, handbooks: saved.data.state.previous.handbooks } : undefined,
         previousHandbooks: saved.data?.state?.handbooks,
@@ -211,7 +216,9 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
         onApplicationCheck: () => activity.applicationCheck(),
       });
       await activity.flush();
-      return completionCommitted ? nextInvocationId : await complete();
+      const next = completionCommitted ? nextInvocationId : await complete();
+      await (await import("../background/replyCompletionEmail")).scheduleCareerCompletionEmail(scope, invocationId, "completed");
+      return next;
     } catch (error) {
       await activity.flush();
       if (error instanceof CareerReplyContinuation) {

@@ -5,7 +5,9 @@ import {
   changeMovesChart,
   kstMidnightMs,
   OPS_HEADLINE_CHART,
+  OPS_SURFACE_CHARTS,
   OPS_TRACKED_CHANGES,
+  sumValues,
   trackedChangeComparison,
   UPDATE_METRICS,
   updateMetricChartValue,
@@ -44,9 +46,11 @@ const at = (offsetDays: number) => new Date(day0 + offsetDays * DAY).toISOString
 const empty = {
   emails: [],
   jobsWithoutRoleUserIds: new Set<string>(),
+  jobsWithRole: [],
   landing: [],
   recommendations: [],
   signups: [],
+  surfaces: [],
   unseenReplies: [],
 };
 
@@ -93,7 +97,7 @@ test("cohort values sit on the signup day and count only the first 24 hours or 3
 test("mail and unseen-reply rows become counts and rates per day", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
-    emails: [{ choiceActed: 2, choiceEmails: 4, day: "2026-11-21", plainActed: 1, plainEmails: 6 }],
+    emails: [{ choiceActed: 2, choiceEmails: 4, day: "2026-11-21", plainActed: 1, plainEmails: 6, choiceReplied: 1, plainReplied: 1 }],
     from: "2026-11-20",
     nowMs,
     to: "2026-11-23",
@@ -104,6 +108,42 @@ test("mail and unseen-reply rows become counts and rates per day", () => {
   assert.equal(updateMetricChartValue(result.metrics.unseenReviewed?.[2]), 5);
   assert.equal(updateMetricChartValue(result.metrics.unseenEmailActionRate?.[2]), 0.5);
   assert.equal(updateMetricChartValue(result.metrics.unseenEmailActionRate?.[0]), null);
+});
+
+test("linked job rates use all attributed signups, stay on signup day, and pool people across days", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    nowMs,
+    signups: [
+      signup("recommended", 0.1),
+      signup("no-recommendation", 0.2),
+      signup("unlinked", 0.3, { recommendations3d: 1 }),
+      signup("other-channel", 0.4, { recommendations3d: 1 }),
+      signup("requested", 1.1),
+      signup("recent", 3.2),
+    ],
+    jobsWithoutRoleUserIds: new Set(["unlinked"]),
+    jobsWithRole: [
+      { userId: "recommended", recommended3d: true, connectionRequested3d: false },
+      { userId: "no-recommendation", recommended3d: false, connectionRequested3d: false },
+      { userId: "requested", recommended3d: true, connectionRequested3d: true },
+      { userId: "recent", recommended3d: false, connectionRequested3d: false },
+      // A row outside the included signup cohort cannot enter the numerator or denominator.
+      { userId: "excluded", recommended3d: true, connectionRequested3d: true },
+    ],
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.jobsWithRoleRecommended?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.jobsWithRoleConnectionRequested?.[0], { denominator: 2, kind: "rate", numerator: 0 });
+  assert.deepEqual(result.metrics.jobsWithRoleRecommended?.[3], { denominator: 1, kind: "rate", numerator: 0 });
+  assert.equal(updateMetricChartValue(result.metrics.jobsWithRoleSignups?.[0]), 2);
+  assert.equal(updateMetricChartValue(result.metrics.jobsWithoutRoleRecommended?.[0]), 1);
+  assert.equal(updateMetricChartValue(result.metrics.jobsWithRoleRecommended?.[2]), null);
+  const [week] = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-23" }, "week");
+  assert.equal(week?.jobsWithRoleSignups, 3);
+  assert.equal(week?.jobsWithRoleRecommended, 2 / 3);
+  assert.equal(week?.jobsWithRoleConnectionRequested, 1 / 3);
 });
 
 test("weeks start on Monday and pool their days", () => {
@@ -172,5 +212,38 @@ test("a chart marks only the changes that move it", () => {
   for (const change of OPS_TRACKED_CHANGES) {
     assert.ok(change.links.every((link) => link.url.startsWith("https://")), change.key);
     assert.equal(new Set(change.talentCharts).size, change.talentCharts.length, change.key);
+  }
+});
+
+test("people who clicked a place count once in a week, however many days they came back", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    nowMs,
+    surfaces: [
+      { day: "2026-11-20", event: "similarClickers", userId: "a" },
+      { day: "2026-11-21", event: "similarClickers", userId: "a" },
+      { day: "2026-11-21", event: "similarClickers", userId: "b" },
+      { day: "2026-11-21", event: "similarFeedbackers", userId: "b" },
+      // Outside the days read: ignored.
+      { day: "2026-11-30", event: "similarClickers", userId: "c" },
+    ],
+    to: "2026-11-23",
+  });
+  assert.equal(updateMetricChartValue(result.metrics.similarClickers?.[0]), 1);
+  assert.equal(updateMetricChartValue(result.metrics.similarClickers?.[1]), 2);
+  assert.equal(updateMetricChartValue(result.metrics.similarFeedbackers?.[1]), 1);
+  assert.equal(updateMetricChartValue(result.metrics.actionItemClickers?.[1]), 0);
+
+  // 11/20 (Fri) to 11/23 (Mon) is two weeks on the screen; a and b are 2 people in the first, not 3.
+  const [firstWeek] = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-23" }, "week");
+  assert.equal(firstWeek?.similarClickers, 2);
+  // Pooled, the two days hold 2 people; compared over a period, it is people per day: 3 person-days over 2 days.
+  const pooled = sumValues(result.metrics.similarClickers?.slice(0, 2) ?? []);
+  assert.equal(updateMetricChartValue(pooled), 2);
+  assert.equal(updateMetricPeriodValue(pooled), 1.5);
+
+  for (const chart of OPS_SURFACE_CHARTS) {
+    for (const key of chart.bars ?? []) assert.ok(UPDATE_METRICS[key], key);
   }
 });

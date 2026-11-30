@@ -7,6 +7,8 @@ import {
 } from "./shared";
 
 const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "change", "markdown", "action"] as const;
+/** Email receipts that were sent or are still being sent (background/delivery.ts). */
+const EMAIL_ON_ITS_WAY = new Set(["sent", "queued", "sending", "retry"]);
 
 /** A related reference's kind, found from the ID: role, opportunity, document, browser session, work, or a URL. */
 export async function relatedRef(context: HarperToolContext, value: string) {
@@ -94,11 +96,9 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
   }
   if (to !== "user") throw new HarperToolInputError('to is "user" or "harper_team".');
   const parts: Array<{ label?: string; result: Row }> = [];
-  let formRef: string | undefined;
   if (Array.isArray(input.form_items) && input.form_items.length) {
     if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
     const saved = await legacy("suggest_form", { action: "create", form: await formDraft(context, input) }, context);
-    if (saved.formId) formRef = `[[form:${saved.formId}]]`;
     parts.push({ label: "Form", result: saved });
   }
   const topic = text(input.coaching_topic);
@@ -107,18 +107,15 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
     parts.push({ label: "Coaching", result: await coachingCard(context, topic, input.coaching_minutes) });
   }
   if (body && background) {
+    // A run without the person present reaches them by email only. A sent email is also written into their
+    // Career chat (finish_career_agent_email), so there is no separate chat message from a run.
     const covers = strings(input.covers);
-    const sourceIds = covers.length ? covers : undefined;
-    if (text(input.channel) === "email") {
-      const subject = text(input.subject);
-      if (!subject) throw new HarperToolInputError("subject is needed for an email.");
-      parts.push({ label: "Email", result: await legacy("deliver_career_email", { action: "deliver", subject, body, sourceIds }, context) });
-    } else {
-      const content = formRef && !body.includes(formRef) ? `${body}\n\n${formRef}` : body;
-      parts.push({ label: "Chat", result: await legacy("contact_user", { channel: "chat", body: content, sourceIds }, context) });
-    }
-    // This run has spoken to the person; its final text is then kept only as the run's conclusion (chatTurn.ts).
-    if (parts.at(-1)?.result?.ok !== false && context.backgroundInvocation) context.backgroundInvocation.messageSent = true;
+    const subject = text(input.subject);
+    if (!subject) throw new HarperToolInputError("subject is needed: a message from a run reaches them as an email.");
+    const sent = await legacy("deliver_career_email", { action: "deliver", subject, body, sourceIds: covers.length ? covers : undefined }, context);
+    parts.push({ label: "Email", result: sent });
+    // The run's conclusion records that it reached them (chatTurn.ts); a refused or cancelled email did not.
+    if (EMAIL_ON_ITS_WAY.has(String(sent.status)) && context.backgroundInvocation) context.backgroundInvocation.messageSent = true;
   } else if (body) {
     const note = "body was not sent: in this live conversation your reply reaches the person.";
     if (!parts.length) return { ok: false, status: "not_sent", modelOutput: note };
@@ -142,7 +139,6 @@ const formItemSchema = objectItems({
 
 const coreProperties = {
   to: oneOf(["user", "harper_team"]),
-  channel: oneOf(["chat", "email"]),
   subject: str(),
   body: str(),
 };
@@ -162,8 +158,8 @@ const restProperties = {
 function view(channel: HarperChannel) {
   const voice = channel === "voice";
   return {
-    // A background run's chat message gets its form appended by the executor; the channel rules say so.
-    description: voice || channel === "background" ? D.message : `${D.message}\n${channel === "email" ? N.message_email : N.message_chat}`,
+    // A run without the person present reaches them by email, like an email reply: its forms show no card.
+    description: voice ? D.message : `${D.message}\n${channel === "web_chat" ? N.message_chat : N.message_email}`,
     parameters: params({ ...coreProperties, ...(voice ? {} : formProperties), ...restProperties }),
   };
 }

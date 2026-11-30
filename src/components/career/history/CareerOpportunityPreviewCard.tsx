@@ -65,7 +65,8 @@ export default function CareerOpportunityPreviewCard({
   const t = useCareerT();
   const { locale } = useMessages();
   const metaItems = getChatOpportunityMetaItems(item, t, locale);
-  const postingStatus = getOpportunityPostingStatus(item, locale, t);
+  const isCompany = item.targetKind === "company";
+  const postingStatus = isCompany ? null : getOpportunityPostingStatus(item, locale, t);
   return (
     <ClickablePanel
       onActivate={onActivate}
@@ -73,11 +74,17 @@ export default function CareerOpportunityPreviewCard({
         "group relative flex min-w-0 shrink-0 cursor-pointer flex-col gap-4 rounded-md border border-neutral-1000-a05 bg-bg-floating px-4 py-4 text-left transition-colors hover:border-neutral-400 hover:bg-bg-weak",
         className
       )}
-      aria-label={t(
-        "career.chat.opportunity_preview_cards.open_posting_label",
-        "{companyName} {title} 포지션 열기",
-        { values: { companyName: item.companyName, title: item.title } }
-      )}
+      aria-label={
+        isCompany
+          ? t("career.chat.opportunity_preview_cards.open_company_label", "{companyName} 회사 열기", {
+              values: { companyName: item.companyName },
+            })
+          : t(
+              "career.chat.opportunity_preview_cards.open_posting_label",
+              "{companyName} {title} 포지션 열기",
+              { values: { companyName: item.companyName, title: item.title } }
+            )
+      }
     >
       {(isRecommended || isFit) && (
         <div className="absolute right-3 top-3 z-10 flex flex-wrap justify-end gap-1.5">
@@ -143,9 +150,17 @@ export default function CareerOpportunityPreviewCard({
           </div>
         </div>
 
-        <div className="w-full text-[15px] leading-6 font-medium text-neutral-primary truncate">
-          {item.title}
-        </div>
+        {isCompany ? (
+          item.companyDescription ? (
+            <div className="w-full text-[14px] leading-5 text-neutral-secondary line-clamp-2">
+              {item.companyDescription}
+            </div>
+          ) : null
+        ) : (
+          <div className="w-full text-[15px] leading-6 font-medium text-neutral-primary truncate">
+            {item.title}
+          </div>
+        )}
       </div>
     </ClickablePanel>
   );

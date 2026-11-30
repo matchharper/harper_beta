@@ -11,6 +11,7 @@ test("recovery advances independent runs and waits for all receipts before retur
     if (parent?.filename?.endsWith("/career/background/server.ts")) {
       if (name === "../schedules/server")
         return { finishCareerSourceEvents: ({ run }: any) => finish(run.id) };
+      if (name === "../executionEnvironment") return original.call(this, name, parent, ...args);
       // Other imports belong to normal agent execution, not this recovery scan.
       return {};
     }
@@ -52,4 +53,37 @@ test("recovery advances independent runs and waits for all receipts before retur
     else assert.deepEqual(await pending, { inspected: 2 });
     assert.deepEqual(completed, ["fast", "slow"]);
   }
+});
+
+test("recovery leaves a run another environment started to that environment", async (t) => {
+  const modules = Module as any;
+  const original = modules._load;
+  const finished: string[] = [];
+  t.mock.method(modules, "_load", function (this: unknown, name: string, parent: any, ...args: any[]) {
+    if (parent?.filename?.endsWith("/career/background/server.ts")) {
+      if (name === "../schedules/server") return { finishCareerSourceEvents: async ({ run }: any) => { finished.push(run.id); } };
+      if (name === "../executionEnvironment") return original.call(this, name, parent, ...args);
+      return {};
+    }
+    return original.call(this, name, parent, ...args);
+  });
+  delete require.cache[require.resolve("./server")];
+  const { recoverCareerBackgroundRuns } = require("./server");
+  const rows = [
+    { id: "production", status: "completed", trigger_payload: { agentInvocation: { replyId: "background:production" } } },
+    { id: "laptop", status: "completed", trigger_payload: { agentInvocation: { replyId: "background:laptop", executionEnvironment: "development:laptop" } } },
+  ];
+  const query: any = {
+    select: () => query, eq: () => query, in: () => query, is: () => query, order: () => query, update: () => query,
+    limit: async () => ({ data: rows, error: null }),
+    then: (resolve: (value: unknown) => void) => resolve({ error: null }),
+  };
+  const previous = process.env.NODE_ENV;
+  (process.env as any).NODE_ENV = "production";
+  try {
+    assert.deepEqual(await recoverCareerBackgroundRuns({ from: () => query }), { inspected: 2 });
+  } finally {
+    (process.env as any).NODE_ENV = previous;
+  }
+  assert.deepEqual(finished, ["production"]);
 });

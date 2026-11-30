@@ -35,7 +35,8 @@ export const SCENARIO_SKILLS: Readonly<Record<string, readonly SkillName[]>> = {
   application_draft: ["application"],
   application_browser: ["application"],
   delivery_retry: ["proactive-contact"],
-  memory_review: ["memory-review"],
+  memory_review: ["memory-review", "action-items"],
+  return: ["action-items"],
 };
 
 /** redesign.json `extras[].skill`: a fact the event carries, such as a reaction or a return after a while. */
@@ -56,6 +57,8 @@ export const EXTRA_SKILLS: Readonly<Record<string, SkillName>> = {
   stall_prepared: "application",
   stall_no_reply: "follow-through",
   stall_connected: "follow-through",
+  // A return with steps waiting on them (a company's request, a Harper-connected opportunity) brings how to move them.
+  return_waiting: "follow-through",
 };
 
 /** redesign.json `aux[].skill`: a separate model call that now runs as a Harper turn. */

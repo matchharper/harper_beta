@@ -1,6 +1,11 @@
 import { readCareerChatInputs } from "@/lib/career/chatInputCache.server";
 import { hasDeliveredCareerContact } from "@/lib/career/background/contactHistory";
 import { hydrateMockInterviewOffers } from "@/lib/career/mockInterviewOffers.server";
+import {
+  attachSessionMessageDetails,
+  settle,
+  unwrapSettled,
+} from "./messageDetails";
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestUser } from "@/lib/supabaseServer";
 import {
@@ -281,15 +286,9 @@ export async function GET(req: NextRequest) {
 
     const admin = getTalentSupabaseAdmin();
     const isMobile = isMobileRequest(req);
-    await ensureTalentUserRecord({ admin, user });
-    await syncVerifiedTalentAccountEmail({ admin, user }).catch((error) => {
-      console.warn("[TalentSession] verified email sync skipped", {
-        error: error instanceof Error ? error.message : "Unknown error",
-        userId: user.id,
-      });
-    });
-    await markTalentUserLoggedIn({ admin, userId: user.id });
-    const initialTalentSetting = await withSessionFallback({
+    // The account writes below change only talent_users (and what its triggers write), so the
+    // setting, conversation and document reads start alongside them.
+    const initialTalentSettingRead = withSessionFallback({
       fallback: null,
       label: "initial talent setting",
       promise: fetchTalentSetting({
@@ -298,13 +297,35 @@ export async function GET(req: NextRequest) {
       }),
       userId: user.id,
     });
-    const { data: existing, error: existingError } = await admin
-      .from("talent_conversations")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const existingConversationRead = settle(() =>
+      admin
+        .from("talent_conversations")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    );
+    const readTalentDocuments = () =>
+      withSessionFallback({
+        fallback: [],
+        label: "talent documents",
+        promise: fetchTalentDocuments({ admin, userId: user.id }),
+        userId: user.id,
+      });
+    let talentDocumentsRead = readTalentDocuments();
+    await ensureTalentUserRecord({ admin, user });
+    await syncVerifiedTalentAccountEmail({ admin, user }).catch((error) => {
+      console.warn("[TalentSession] verified email sync skipped", {
+        error: error instanceof Error ? error.message : "Unknown error",
+        userId: user.id,
+      });
+    });
+    await markTalentUserLoggedIn({ admin, userId: user.id });
+    const initialTalentSetting = await initialTalentSettingRead;
+    const { data: existing, error: existingError } = unwrapSettled(
+      await existingConversationRead
+    );
 
     if (existingError) {
       return NextResponse.json(
@@ -356,14 +377,11 @@ export async function GET(req: NextRequest) {
         conversation = seeded.conversation;
         profile = await fetchTalentUserProfile({ admin, userId: user.id });
       }
+      // Starting the conversation can save documents, so read them again after it.
+      talentDocumentsRead = readTalentDocuments();
     }
 
-    const talentDocuments = await withSessionFallback({
-      fallback: [],
-      label: "talent documents",
-      promise: fetchTalentDocuments({ admin, userId: user.id }),
-      userId: user.id,
-    });
+    const talentDocuments = await talentDocumentsRead;
     const latestResumeDocument = pickLatestResumeDocument(talentDocuments);
 
     if (req.nextUrl.searchParams.get("statusOnly") === "1") {
@@ -596,6 +614,8 @@ export async function GET(req: NextRequest) {
       latestOpportunityRun,
       activeCompanyRoleCount,
       pendingInternalOpportunityCallRequests,
+      serializedDocuments,
+      activeConversationRuns,
     ] = await Promise.all([
       withSessionFallback({
         fallback: { messages: [], nextBeforeMessageId: null },
@@ -695,15 +715,25 @@ export async function GET(req: NextRequest) {
         }),
         userId: user.id,
       }),
+      withSessionFallback({
+        fallback: [],
+        label: "talent document URLs",
+        promise: serializeTalentDocuments({ admin, documents: talentDocuments }),
+        userId: user.id,
+      }),
+      withSessionFallback({
+        fallback: [],
+        label: "active conversation opportunity runs",
+        promise: fetchActiveOpportunityRunsForConversation({
+          admin,
+          conversationId: conversation.id,
+          userId: user.id,
+        }),
+        userId: user.id,
+      }),
     ]);
     const pendingInternalOpportunityCallRequest =
       pendingInternalOpportunityCallRequests[0] ?? null;
-    const serializedDocuments = await withSessionFallback({
-      fallback: [],
-      label: "talent document URLs",
-      promise: serializeTalentDocuments({ admin, documents: talentDocuments }),
-      userId: user.id,
-    });
     const latestResume = serializedDocuments.find(
       (document) => document.kind === "resume"
     );
@@ -719,128 +749,50 @@ export async function GET(req: NextRequest) {
       : [];
     const talentSettingsUpdatedAt = talentSetting?.updated_at ?? null;
     const talentPreferencesUpdatedAt = talentSetting?.updated_at ?? null;
-    const messageIds = visibleMessages
-      .map((message) => message.id)
-      .filter((id): id is number => typeof id === "number");
-    const previewByMessageId = new Map<number, typeof historyOpportunities>();
-    const postingRoleIdsByMessageId = new Map<number, string[]>();
-
-    if (messageIds.length > 0) {
-      const { data: previewRows, error: previewError } = await ((
-        admin.from("talent_opportunity_chat_preview" as any) as any
-      )
-        .select("assistant_message_id, recommendation_id, rank")
-        .in("assistant_message_id", messageIds)
-        .order("rank", { ascending: true }) as any);
-
-      if (!previewError && Array.isArray(previewRows)) {
-        const opportunityById = new Map(
-          historyOpportunities.map((item) => [item.id, item])
-        );
-        const missingRecommendationIds = previewRows
-          .map((row) => String(row.recommendation_id ?? "").trim())
-          .filter((id) => id && !opportunityById.has(id));
-
-        if (missingRecommendationIds.length > 0) {
-          const previewOpportunities = await fetchTalentOpportunityHistoryByIds(
-            {
-              admin,
-              ids: missingRecommendationIds,
-              locale:
-                req.nextUrl.searchParams.get("locale") ??
-                initialTalentSetting?.preferred_locale,
-              userId: user.id,
-            }
-          );
-
-          for (const item of previewOpportunities) {
-            opportunityById.set(item.id, item);
-          }
-        }
-
-        for (const row of previewRows) {
-          const messageId = Number(row.assistant_message_id);
-          const item = opportunityById.get(String(row.recommendation_id));
-          if (!Number.isFinite(messageId) || !item) continue;
-          const current = previewByMessageId.get(messageId) ?? [];
-          current.push(item);
-          previewByMessageId.set(messageId, current);
-        }
-      }
-    }
-
-    for (const message of visibleMessages) {
-      const messageId = Number(message.id);
-      if (!Number.isFinite(messageId)) continue;
-      const postingRoleIds = extractPostingRoleIdsFromText(
-        String(message.content ?? "")
-      );
-      if (postingRoleIds.length > 0) {
-        postingRoleIdsByMessageId.set(messageId, postingRoleIds);
-      }
-    }
-
-    const postingRoleIds = Array.from(
-      new Set(
-        Array.from(postingRoleIdsByMessageId.values()).flatMap((ids) => ids)
-      )
-    );
-    if (postingRoleIds.length > 0) {
-      const postingCards = await fetchTalentPostingCardsByRoleIds({
-        admin,
-        locale:
-          req.nextUrl.searchParams.get("locale") ??
-          initialTalentSetting?.preferred_locale,
-        roleIds: postingRoleIds,
-        userId: user.id,
-      });
-      const postingCardByRoleId = new Map(
-        postingCards.map((item) => [item.roleId, item])
-      );
-
-      for (const [messageId, roleIds] of Array.from(
-        postingRoleIdsByMessageId.entries()
-      )) {
-        const current = previewByMessageId.get(messageId) ?? [];
-        const seenRoleIds = new Set(current.map((item) => item.roleId));
-        const next = [...current];
-
-        for (const roleId of roleIds) {
-          const item = postingCardByRoleId.get(roleId);
-          if (!item || seenRoleIds.has(item.roleId)) continue;
-          seenRoleIds.add(item.roleId);
-          next.push(item);
-        }
-
-        if (next.length > 0) {
-          previewByMessageId.set(messageId, next);
-        }
-      }
-    }
-
-    const serializedMessages = await hydrateMockInterviewOffers({
-      admin,
-      userId: user.id,
-      messages: visibleMessages.map((message) => ({
-        ...toTalentMessageResponse(message as TalentMessageRow),
-        opportunityPreview: (previewByMessageId.get(message.id) ?? []).map(
-          toCandidateOpportunityResponse
-        ),
-      })),
-    });
-    const hydratedMessages: Awaited<
-      ReturnType<typeof hydrateOpportunityRunsForMessages>
-    > = await withSessionFallback({
-      fallback: serializedMessages as Awaited<
-        ReturnType<typeof hydrateOpportunityRunsForMessages>
-      >,
-      label: "message-linked opportunity runs",
-      promise: hydrateOpportunityRunsForMessages({
-        admin,
-        messages: serializedMessages,
-        userId: user.id,
-      }),
-      userId: user.id,
+    const opportunityLocale =
+      req.nextUrl.searchParams.get("locale") ??
+      initialTalentSetting?.preferred_locale;
+    const hydratedMessages = await attachSessionMessageDetails({
+      rows: visibleMessages,
+      knownOpportunities: historyOpportunities,
+      toMessage: (message) => toTalentMessageResponse(message as TalentMessageRow),
+      toPreview: toCandidateOpportunityResponse,
+      postingRoleIdsOf: (message) =>
+        extractPostingRoleIdsFromText(String(message.content ?? "")),
+      readPreviewRows: (messageIds) =>
+        (admin.from("talent_opportunity_chat_preview" as any) as any)
+          .select("assistant_message_id, recommendation_id, rank")
+          .in("assistant_message_id", messageIds)
+          .order("rank", { ascending: true }),
+      readOpportunitiesByIds: (ids) =>
+        fetchTalentOpportunityHistoryByIds({
+          admin,
+          ids,
+          locale: opportunityLocale,
+          userId: user.id,
+        }),
+      readPostingCards: (roleIds) =>
+        fetchTalentPostingCardsByRoleIds({
+          admin,
+          locale: opportunityLocale,
+          roleIds,
+          userId: user.id,
+        }),
+      addMockInterviewOffers: (messages) =>
+        hydrateMockInterviewOffers({ admin, userId: user.id, messages }),
+      addOpportunityRuns: (messages) => {
+        const promise = hydrateOpportunityRunsForMessages({
+          admin,
+          messages,
+          userId: user.id,
+        });
+        return withSessionFallback<Awaited<typeof promise>>({
+          fallback: messages,
+          label: "message-linked opportunity runs",
+          promise,
+          userId: user.id,
+        });
+      },
     });
     const linkedOpportunityRunIds = new Set(
       hydratedMessages
@@ -848,16 +800,6 @@ export async function GET(req: NextRequest) {
         .filter((runId): runId is string => Boolean(runId))
         .map((runId) => runId.toLowerCase())
     );
-    const activeConversationRuns = await withSessionFallback({
-      fallback: [],
-      label: "active conversation opportunity runs",
-      promise: fetchActiveOpportunityRunsForConversation({
-        admin,
-        conversationId: conversation.id,
-        userId: user.id,
-      }),
-      userId: user.id,
-    });
     const unlinkedOpportunityRuns = activeConversationRuns
       .filter((run) => !linkedOpportunityRunIds.has(run.id.toLowerCase()))
       .map((run) => serializeOpportunityRun(run))

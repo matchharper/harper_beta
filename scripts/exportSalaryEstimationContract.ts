@@ -35,7 +35,6 @@ const role = {
 };
 const contract = {
   version: SALARY_ESTIMATION_VERSION,
-  model: prompts.model,
   fx,
   maxRequestBytes: lower,
   contracts: Object.fromEntries(

@@ -58,6 +58,61 @@ test("home.md adds and removes items through the content suggestion executor and
   assert.equal(calls.length, 2);
 });
 
+const actionItem = (id: string, fields: Row = {}): Row => ({
+  id, user_id: USER, title: "A step", description: "", button_text: "Open", action: { type: "send_message", text: "Show me" },
+  priority: 0, urgency: "normal", revision: 2, creation_key: id, deleted_at: null,
+  created_at: "2026-11-20T01:00:00Z", updated_at: "2026-11-24T01:00:00Z", ...fields,
+});
+
+test("action_items.md adds, changes, reorders and closes cards through the to-do executor", async () => {
+  const A = "aaaaaaaa-0000-4000-a000-000000000001", B = "bbbbbbbb-0000-4000-a000-000000000002";
+  const admin = new FakeAdmin({ career_action_items: [
+    actionItem(A, { title: "Tessel Labs에 답하기", description: "회사가 답을 기다려요", action: { type: "send_message", text: "지금은 어렵다고 전해 주세요" }, priority: 5, urgency: "soon" }),
+    actionItem(B, { title: "이력서 확인", action: { type: "compose_reply", text: "form f1" }, priority: 3, created_at: "2026-11-24T02:00:00Z" }),
+  ] });
+  const calls: Row[] = [];
+  const statuses: Record<string, string> = { create: "created", update: "updated", delete: "deleted" };
+  const session = await sessionFor(scopeFor(admin, {
+    manageActionItems: async input => {
+      calls.push(input);
+      return { results: (input.changes as Row[]).map(change => ({ status: statuses[change.operation] })) };
+    },
+  }));
+  const text = await session.read({ path: "action_items.md" });
+  assert.match(text, /\[aaaaaaaaa · added 2026-11-20 · changed 2026-11-24\] Tessel Labs에 답하기/);
+  assert.match(text, /detail: 회사가 답을 기다려요/);
+  assert.match(text, /button: Open/);
+  assert.match(text, /send: 지금은 어렵다고 전해 주세요/);
+  assert.match(text, /urgency: soon/);
+  // Added and changed on the same day shows one date; a reply-only card has no send line.
+  assert.match(text, /\[abbbbbbbb · added 2026-11-24\] 이력서 확인/);
+  assert.doesNotMatch(text, /form f1/);
+
+  // A card added at the bottom changes no other card.
+  const added = await session.edit({ path: "action_items.md", edits: [{ old: "", new: "포트폴리오 보내기\n  button: 링크 보내기\n  send: 포트폴리오 링크 보낼게요" }] });
+  assert.match(added, /added "포트폴리오 보내기"/);
+  assert.deepEqual(calls[0], { operation: "batch", changes: [{ operation: "create", item: {
+    title: "포트폴리오 보내기", description: "", buttonText: "링크 보내기", action: { type: "send_message", text: "포트폴리오 링크 보낼게요" }, priority: 2, urgency: "normal",
+  } }] });
+
+  // A changed card keeps its reply note; a move renumbers from the top.
+  await session.edit({ path: "action_items.md", edits: [{ old: "이력서 확인", new: "이력서 확인하기\n  urgency: urgent" }] });
+  assert.deepEqual(calls[1].changes, [{ operation: "update", id: B, expectedRevision: 2, item: {
+    title: "이력서 확인하기", description: "", buttonText: "Open", action: { type: "compose_reply", text: "form f1" }, priority: 3, urgency: "urgent",
+  } }]);
+
+  const closed = await session.edit({ path: "action_items.md", edits: [{ old: "[aaaaaaaaa · added 2026-11-20 · changed 2026-11-24] Tessel Labs에 답하기\n  detail: 회사가 답을 기다려요\n  button: Open\n  send: 지금은 어렵다고 전해 주세요\n  urgency: soon\n", new: "" }] });
+  assert.match(closed, /closed "Tessel Labs에 답하기"/);
+  assert.deepEqual(calls[2].changes, [{ operation: "delete", id: A, expectedRevision: 2 }]);
+
+  const wrong = await session.edit({ path: "action_items.md", edits: [{ old: "", new: "Something\n  urgency: later" }] });
+  assert.match(wrong, /use soon or urgent/);
+  assert.equal(calls.length, 3);
+  // A write by path adds its lines as cards.
+  assert.match(await session.write({ path: "action_items.md", content: "- 포트폴리오 링크 보내기\n" }), /added "포트폴리오 링크 보내기"/);
+  assert.equal(calls[3].changes.filter((change: Row) => change.operation === "create").length, 1);
+});
+
 test("appointments.md records, updates and cancels through the appointment executor", async () => {
   const admin = new FakeAdmin({
     meeting_schedules: [{
@@ -187,4 +242,54 @@ test("the evaluation context is empty when the workspace holds nothing, so calle
   const { renderEvaluationUserContext } = await workspace;
   const empty = await renderEvaluationUserContext({ admin: new FakeAdmin({ talent_contexts: [], talent_notes: [] }).asClient(), userId: USER });
   assert.equal(empty.text, "");
+});
+
+test("records/applications shows the browser sessions of an application, and of an opportunity a browser was started for", async () => {
+  const item = (id: string, roleId: string, title: string, savedStage: string | null) => ({ id, roleId, targetKind: "role", companyName: "Acme", title, sourceType: "external", opportunityType: "external", recommendedAt: "2026-11-20T00:00:00Z", recommendationReasons: [], recommendationConcerns: [], feedback: null, feedbackAt: null, feedbackReason: null, savedStage, status: "active", isExpired: false, employmentTypes: [], location: null, workMode: null, externalJdUrl: null, talentRoleActivities: [] });
+  const items = [
+    item("aaaa1111-0000-4000-a000-000000000001", "11111111-0000-4000-a000-00000000000a", "Research Engineer", "saved"),
+    item("bbbb2222-0000-4000-a000-000000000002", "22222222-0000-4000-a000-00000000000b", "Backend Engineer", "applied"),
+    item("cccc3333-0000-4000-a000-000000000003", "33333333-0000-4000-a000-00000000000c", "Data Engineer", null),
+  ];
+  const admin = new FakeAdmin({
+    talent_progress: [],
+    talent_external_operations: [
+      { id: "5e551011-0000-4000-a000-000000000001", user_id: USER, kind: "browser_session", status: "idle", updated_at: "2026-11-23T04:49:00Z", request: { role_refs: [items[0].roleId] }, provider_refs: { current_execution_id: "7a110001-0000-4000-a000-000000000001" } },
+      { id: "7a110001-0000-4000-a000-000000000001", user_id: USER, kind: "browser_run", status: "completed", updated_at: "2026-11-23T04:49:00Z", request: { mode: "prepare", url: "https://acme.com/apply" }, result: { url: "https://acme.com/apply/form" } },
+      { id: "5e551011-0000-4000-a000-000000000009", user_id: "00000000-0000-4000-a000-000000000099", kind: "browser_session", status: "idle", updated_at: "2026-11-23T04:49:00Z", request: { role_refs: [items[2].roleId] }, provider_refs: {} },
+    ],
+  });
+  const session = await sessionFor(scopeFor(admin, {
+    opportunityHistory: async () => items as never,
+    opportunityHistoryByIds: async (_admin, args) => items.filter(entry => args.ids.includes(entry.id)) as never,
+  }));
+  const listing = await session.read({ path: "records/applications/" });
+  // The saved one a browser was started for is listed with that fact; another person's session doesn't count.
+  assert.match(listing, /acme-research-engineer--aaaa1111\.md · .* · Acme · Research Engineer · saved · started in a browser/);
+  assert.match(listing, /acme-backend-engineer--bbbb2222\.md · .* · applied$/m);
+  assert.doesNotMatch(listing, /Data Engineer/);
+  const file = await session.read({ path: "records/applications/acme-research-engineer--aaaa1111.md" });
+  assert.match(file, /^Stage: saved · /m);
+  assert.match(file, /- session 5e551011-0000-4000-a000-000000000001 · idle · updated 2026-11-23 13:49 · latest run 7a110001-0000-4000-a000-000000000001 · prepare · completed · https:\/\/acme\.com\/apply\/form/);
+  const { recordIndexLines } = await import("./adapters/records");
+  const lines = await recordIndexLines(scopeFor(admin, { opportunityHistory: async () => items as never }));
+  assert.ok(lines.includes("records/applications/ · 1 application or introduction (applied 1) · 1 more started in a browser"), lines.join("\n"));
+});
+
+test("the starting input carries the goal of the search the work continues, found by the search's id", async () => {
+  const { readWorkspaceCore } = await workspace;
+  const search = (id: string, title: string) => ({ id, talent_id: USER, title, description: "", criteria: null, revision: 1, archived_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
+  const goal = (id: string, title: string, matchingId: string, updatedAt: string) => ({ id, talent_id: USER, kind: "think", title, content: `${title} 방향`, matching_id: matchingId, company_workspace_id: null, source_refs: [], revision: 1, created_at: "2026-11-01T00:00:00Z", updated_at: updatedAt });
+  const OLD_SEARCH = "aaaa0000-0000-4000-a000-000000000001", NEW_SEARCH = "bbbb0000-0000-4000-a000-000000000002";
+  const admin = new FakeAdmin({
+    talent_matchings: [search(OLD_SEARCH, "LLM 연구"), search(NEW_SEARCH, "핀테크")],
+    talent_notes: [
+      goal("cccc0000-0000-4000-a000-000000000001", "LLM 연구 이직", OLD_SEARCH, "2026-11-10T00:00:00Z"),
+      goal("dddd0000-0000-4000-a000-000000000002", "핀테크 이직", NEW_SEARCH, "2026-11-20T00:00:00Z"),
+    ],
+  });
+  const newest = await readWorkspaceCore(scopeFor(admin));
+  assert.ok(newest.files.some(file => /^goals\/핀테크-이직--dddd0000\/GOAL\.md$/.test(file.path)));
+  const continued = await readWorkspaceCore(scopeFor(admin), { activeGoal: OLD_SEARCH });
+  assert.ok(continued.files.some(file => /^goals\/llm-연구-이직--cccc0000\/GOAL\.md$/.test(file.path)), continued.files.map(file => file.path).join(", "));
 });

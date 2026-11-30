@@ -203,7 +203,6 @@ function CareerMobileChatLauncher({
     isOnboardingDone,
     messages,
     onboardingWrapupPending,
-    opportunityFeedbackFollowUpPending,
     sessionPending,
     sessionReengagementPending,
     stage,
@@ -225,7 +224,6 @@ function CareerMobileChatLauncher({
     assistantTyping ||
     activeThinkingLogs.length > 0 ||
     sessionReengagementPending ||
-    opportunityFeedbackFollowUpPending ||
     onboardingWrapupPending ||
     callWrapUpPending
   );

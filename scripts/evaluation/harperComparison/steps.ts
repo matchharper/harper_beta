@@ -49,6 +49,8 @@ async function chatTurn(ctx: StepContext, row: Row) {
         usageLabel: `eval/harper-redesign/${ctx.caseId}`, scheduleAfter: ctx.scheduleAfter,
         // The chat model the person picked in Career (CareerTextModelPicker); unset runs the default.
         ...(process.env.HARPER_EVAL_CHAT_MODEL ? { textChatModel: process.env.HARPER_EVAL_CHAT_MODEL } : {}),
+        // Anthropic effort for that chat model (low|medium|high); unset keeps the chat path's own setting (medium).
+        ...(process.env.HARPER_EVAL_CHAT_EFFORT ? { assistantAnthropicEffort: process.env.HARPER_EVAL_CHAT_EFFORT } : {}),
       } as any);
     } catch (error) {
       // A reply that reached its deadline is saved at its checkpoint; the reply queue resumes the same reply (agentReplyWorker).
@@ -262,6 +264,29 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       return backgroundRun(ctx, { id: runId, trigger: "career_daily_due", trigger_payload: { contactScope: "delegated_work",
         dailyBatchDate: new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10), sourceEvents: events } });
     }
+    // Delegated work and the reports it sends back, as the reply queue delivers them (publishCareerInvocations →
+    // processCareerInvocation). Pieces run side by side like separate queue jobs; a report wakes the next round.
+    case "invocations": {
+      const { processCareerInvocation } = await import("@/lib/career/work/invocations");
+      const scope = { admin: ctx.admin, userId: ctx.userId, conversationId: ctx.conversationId };
+      const rounds: Row[] = [];
+      for (let round = 0; round < (step.rounds ?? 6); round++) {
+        // The turn's own publish already claimed them for a minute; the queue would have delivered them by now.
+        for (const row of ctx.admin.tables.talent_external_operations ?? [])
+          if (row.kind === "career_invocation" && row.provider_refs?.dispatch_after) delete row.provider_refs.dispatch_after;
+        const { data, error } = await ctx.admin.rpc("claim_career_invocations", { p_limit: 20, p_user: ctx.userId, p_conversation: ctx.conversationId });
+        if (error) throw error;
+        if (!data?.length) break;
+        const started = Date.now();
+        const results = await Promise.allSettled(data.map(async (row: Row) => {
+          const at = Date.now();
+          await processCareerInvocation(scope as any, row.id);
+          return { id: row.id, parentId: row.parent_id ?? null, ms: Date.now() - at };
+        }));
+        rounds.push({ round, ms: Date.now() - started, results: results.map(item => item.status === "fulfilled" ? item.value : { error: String(item.reason?.message ?? item.reason) }) });
+      }
+      return rounds;
+    }
     // The nightly memory review (enqueue_career_memory_reviews): yesterday's messages, Harper's messages
     // to them and reactions in Seoul. `day: "today"` reviews the day the earlier steps ran in, since the
     // clock does not move between steps.
@@ -335,14 +360,17 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       const previousChatAt = [...ctx.admin.tables.talent_messages].sort((a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.created_at ?? null;
       const idleMs = previousChatAt ? now.getTime() - Date.parse(previousChatAt) : 0;
       const history = await fetchCareerReengagementHistory(scope as any);
+      // The steps waiting on them, as the return route reads them (talent/session/reengagement).
+      const { fetchCareerReengagementPendingActions } = await import("@/lib/career/reengagementPendingActions.server");
+      const openItems = (await fetchCareerReengagementPendingActions({ ...scope, includeReevaluationQuestion: true, locale: "ko" } as any)).promptActions;
       const event = isHarperRuntime() ? buildSessionReturnEvent({ timeZone: TIME_ZONE, previousMessageAt: previousChatAt, now,
-        onboardingDone: true, earlierReturnMessages: history.slice(-3) } as any) : undefined;
+        onboardingDone: true, openItems, earlierReturnMessages: history.slice(-3) } as any) : undefined;
       const { runCareerChatTurn } = await import("@/lib/career/chatTurn");
       return runCareerChatTurn({
         ...scope, assistantModel: CLAUDE_HAIKU_MODEL, assistantMessagePayload: CAREER_REENGAGEMENT_MESSAGE_PAYLOAD,
-        ...(event ? { harper: { event } } : {}), noMessageMarker: CAREER_SESSION_START_NO_MESSAGE_MARKER,
+        ...(event ? { harper: { event, skillExtras: openItems.length ? ["return_waiting"] : [] } } : {}), noMessageMarker: CAREER_SESSION_START_NO_MESSAGE_MARKER,
         proactiveContext: buildCareerSessionStartTurnInstruction({ currentAccessAt: now.toISOString(), idleMs, isOnboardingDone: true, preferredLocale: "ko",
-          previousChatAt, recentReengagementHistory: history, timeZone: TIME_ZONE } as any),
+          previousChatAt, pendingActions: openItems, recentReengagementHistory: history, timeZone: TIME_ZONE } as any),
         transformAssistantTextBeforeInsert: (content: string) => resolveCareerReengagementActionKeys({ content, resolvePendingActionRef: () => null }),
         usageLabel: "career/chat:session_start_greeting", timeZone: TIME_ZONE, scheduleAfter: ctx.scheduleAfter,
       } as any);

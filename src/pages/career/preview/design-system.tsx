@@ -43,8 +43,8 @@ const actions: CareerActionItem[] = [
     revision: 1,
     title: "스텔라AI가 먼저 만나보고 싶어 해요",
     description: "오늘 답하시면 이번 주에 첫 통화를 잡을 수 있어요.",
-    buttonText: "채팅에서 답하기",
-    action: { type: "compose_reply", text: "스텔라AI 연결 제안에 답변할게요." },
+    buttonText: "첫 통화 잡기",
+    action: { type: "send_message", text: "스텔라AI와 첫 통화를 잡아 주세요" },
     priority: 3,
     urgency: "normal",
   },
@@ -481,7 +481,9 @@ export default function CareerDesignSystemPage({
                 <p>
                   실제 CareerActionItemList입니다. 22px의 가벼운 제목, 14px
                   설명, 18px 안쪽 여백과 12px 간격을 맞췄습니다. 카드 전체가
-                  버튼이며 긴 제목은 잘리지 않습니다.
+                  버튼이며 긴 제목은 잘리지 않습니다. 아래 버튼 줄은 바로
+                  실행하고, 나머지를 누르면 카드를 띄운 채 전송·답장·닫기
+                  메뉴를 엽니다.
                 </p>
                 <div className="handoff-followup">
                   <p className="career-followups-date">
@@ -490,7 +492,7 @@ export default function CareerDesignSystemPage({
                   <h4 className="mb-5 mt-1 text-base font-medium">
                     지금 팔로업 3
                   </h4>
-                  <CareerActionItemList items={actions} onSelect={demo} />
+                  <CareerActionItemList items={actions} onSelect={demo} onClose={demo} />
                   <div className="career-summary career-glass">
                     <h2>지원 현황</h2>
                     <dl>

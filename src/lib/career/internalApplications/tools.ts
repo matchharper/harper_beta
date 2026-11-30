@@ -11,6 +11,7 @@ import {
   type RoleMaterial,
 } from "../roleMaterials/store";
 import { requestInternalRoleEvaluation } from "../matching/internalEvaluation";
+import { runDetached } from "@/lib/server/runDetached";
 import { encodeMaterialSelection } from "@/lib/agentContacts/contracts";
 import { readAcceptanceSelections } from "@/lib/agentContacts/materialSelection";
 import { careerOpportunityUrl } from "@/lib/career/opportunityLinks";
@@ -33,6 +34,11 @@ export async function executeApplyToInternalRole(
   let assignedMaterial: {
     materialId: string; profileId: string | null; profileRevision: number | null; revision: number;
   } | null | undefined;
+  const unavailable = (error: unknown) =>
+    console.warn("[internal-application] Opportunity saved; background preparation unavailable", {
+      recommendationId: opportunity.recommendationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   try {
     const assignment = await readRoleMaterials({ ...args, roleId });
     const prepared = assignment.current?.action === "set" ? assignment.current : null;
@@ -40,19 +46,23 @@ export async function executeApplyToInternalRole(
       materialId: prepared.id, profileId: prepared.profile_id,
       profileRevision: prepared.profile_revision, revision: prepared.revision,
     } : null;
-    const profile = await readProfileSnapshot({
-      ...args, profileId: prepared?.profile_id ?? undefined, revision: prepared?.profile_revision ?? undefined,
-    });
-    await requestInternalRoleEvaluation({
-      ...args, conversationId: context!.conversationId!, roleIds: [roleId],
-      profileId: profile.profileId, profileRevision: profile.revision,
-      requestedOpportunityId: opportunity.recommendationId, signal: context?.abortSignal,
+    // The saved card does not read the evaluation, so it is requested without making the answer wait.
+    runDetached("internal application preparation", async () => {
+      try {
+        const profile = await readProfileSnapshot({
+          ...args, profileId: prepared?.profile_id ?? undefined, revision: prepared?.profile_revision ?? undefined,
+        });
+        await requestInternalRoleEvaluation({
+          ...args, conversationId: context!.conversationId!, roleIds: [roleId],
+          profileId: profile.profileId, profileRevision: profile.revision,
+          requestedOpportunityId: opportunity.recommendationId,
+        });
+      } catch (error) {
+        unavailable(error);
+      }
     });
   } catch (error) {
-    console.warn("[internal-application] Opportunity saved; background preparation unavailable", {
-      recommendationId: opportunity.recommendationId,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    unavailable(error);
   }
   return { ...saved, ...(assignedMaterial !== undefined ? { assignedMaterial } : {}) };
 }

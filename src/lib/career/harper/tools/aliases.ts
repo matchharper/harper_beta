@@ -12,7 +12,7 @@ export const TOOL_NAME_ALIASES: Record<string, string> = {
   read_talent_schedules: "read", list_schedules: "read", read_schedule: "read",
   list_matchings: "read", read_matching: "read", read_career_coaching_list: "read", read_calendar: "read",
   upsert_note: "write", upsert_matching: "write",
-  write_talent_context: "edit", upsert_talent_schedules: "edit", manage_content_suggestions: "edit",
+  write_talent_context: "edit", upsert_talent_schedules: "edit", manage_content_suggestions: "edit", manage_action_items: "edit",
   search_connected_gmail: "search",
   // Web and browser.
   web_search: "web_search", open_url: "open_url", use_browser: "browser",
@@ -32,7 +32,7 @@ export const TOOL_NAME_ALIASES: Record<string, string> = {
   // The person's records and settings.
   update_talent_profile: "update_profile", upsert_document: "upsert_document", generate_resume: "upsert_document",
   update_setting: "update_settings", update_language_setting: "update_settings",
-  follow_company: "follow_company", manage_action_items: "manage_action_items",
+  follow_company: "follow_company",
 };
 
 /** The new name for an old one; a new or unknown name is returned as is. */

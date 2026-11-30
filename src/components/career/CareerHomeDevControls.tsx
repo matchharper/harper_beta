@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import React from "react";
 import CareerScenarioDevControls from "./CareerScenarioDevControls";
+import CareerDemoDevControls from "./CareerDemoDevControls";
+import CareerTargetCompanyDevControl from "./CareerTargetCompanyDevControl";
 import CareerCheckpointDevControls from "./CareerCheckpointDevControls";
 import CareerTimedCheckpointDevControls from "./CareerTimedCheckpointDevControls";
 import WonderfulFdeResetDevControl from "./WonderfulFdeResetDevControl";
@@ -227,6 +229,7 @@ export default function CareerHomeDevControls({
     sessionReengagementTestPending,
     onRunMoreOpportunitiesTest,
     moreOpportunitiesTestPending,
+    onRunTargetCompanyStrategy,
   } = useCareerSidebarContext();
   const [devSqlRequest, setDevSqlRequest] = React.useState("");
   const [devSqlDraft, setDevSqlDraft] =
@@ -723,6 +726,7 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
       </div>
+      <CareerDemoDevControls user={user} />
       <fieldset className="mt-4 min-w-0 space-y-2">
         <MuteButton
           size="sm"
@@ -760,6 +764,15 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
       </fieldset>
+      {onRunTargetCompanyStrategy ? (
+        <CareerTargetCompanyDevControl
+          disabled={!user || !conversationId || stage === "profile" || currentDataJobPostingRecommendationTestPending}
+          onRun={async target => {
+            onOpenChat();
+            return onRunTargetCompanyStrategy(target);
+          }}
+        />
+      ) : null}
       <div className="mt-3 space-y-2">
         {process.env.NODE_ENV === "development" && user?.email ? (
           <CareerTimedCheckpointDevControls key={user.id} userId={user.id} />

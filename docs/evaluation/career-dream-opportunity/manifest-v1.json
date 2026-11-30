@@ -1,0 +1,9 @@
+{
+  "version": "v1",
+  "createdAt": "2026-11-26",
+  "status": "human-authored reference examples; no product-model runs",
+  "files": {
+    "cases-v1.json": "793c7ec11ba8bd3897d875d6e09dec4152ce2318679d731bdef28ff73b7dd7fa",
+    "examples-v1.md": "4c179989f4487c593818d5b8fabddbe538254ffb2df203de30a8badca57d66a7"
+  }
+}

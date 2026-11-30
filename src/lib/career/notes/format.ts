@@ -50,13 +50,14 @@ export function formatMatchingWorkNote(args: {
 }) {
   const name = args.matchingTitle ? `${quote(args.matchingTitle)} (${args.matchingId})` : args.matchingId;
   const heading = (note: Note) => args.workspacePaths
-    ? `notes/${recordName(note.title, note.id)}.md, the work note of search ${name}, in full:`
+    ? `notes/${recordName(note.title, note.id)}.md, an earlier work note of search ${name} (read-only), in full:`
     : `Work note for matching ${name}:`;
   return [
     args.latest
       ? `${heading(args.latest)}\n${formatNoteBody(args.latest, { links: false })}`
-      : `Matching ${name} has no work note yet.`,
-    args.others.length ? `Earlier work notes for this matching:\n${args.others.map(formatNoteLine).join("\n")}` : "",
+      // Harper's workspace has no work notes to write; its search's goal is in the input instead.
+      : args.workspacePaths ? `Search ${name}.` : `Matching ${name} has no work note yet.`,
+    args.others.length ? `${args.workspacePaths ? "Other earlier work notes of this search" : "Earlier work notes for this matching"}:\n${args.others.map(formatNoteLine).join("\n")}` : "",
     args.exploration ? `Exploration so far, computed from records:\n${args.exploration}` : "",
   ].filter(Boolean).join("\n\n");
 }

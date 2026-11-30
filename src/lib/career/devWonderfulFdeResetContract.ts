@@ -2,7 +2,7 @@
 export const WONDERFUL_FDE_TEST_ACCOUNTS = [
   { id: "0c28e543-f525-4780-84eb-0152679cf530", email: "khj6051@optimizerai.xyz" },
   { id: "111fe5c4-8f66-4392-9a27-e81fb8dfa7dd", email: "khj605123@gmail.com" },
-  { id: "2c3a9d50-d392-4764-8bd1-6d9c036ddc87", email: "daniel@matchharper.com" },
+  { id: "d07f9787-1252-468e-adb4-f67bf18e80a9", email: "daniel@matchharper.com" },
 ] as const;
 
 export function canResetWonderfulFde(user: { id: string; email?: string | null } | null) {

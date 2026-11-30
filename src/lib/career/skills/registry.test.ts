@@ -5,6 +5,7 @@ import test from "node:test";
 import { getEncoding } from "js-tiktoken";
 import {
   SKILL_NAMES,
+  HIDDEN_SKILL_NAMES,
   findSkill,
   listSkillFiles,
   listSkills,
@@ -17,12 +18,12 @@ import {
 const folder = path.join(process.cwd(), "src/lib/career/skills");
 const tokens = (text: string) => getEncoding("o200k_base").encode(text).length;
 
-test("all 15 skills load from their folders with valid frontmatter", () => {
+test("all 16 skills load from their folders with valid frontmatter", () => {
   const skills = listSkills();
   assert.deepEqual(skills.map(skill => skill.name), [...SKILL_NAMES]);
-  assert.equal(skills.length, 15);
+  assert.equal(skills.length, 16);
   const folders = readdirSync(folder, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
-  assert.deepEqual(folders.sort(), [...SKILL_NAMES].sort());
+  assert.deepEqual(folders.sort(), [...SKILL_NAMES, ...HIDDEN_SKILL_NAMES].sort());
   for (const skill of skills) {
     const markdown = readFileSync(path.join(folder, skill.name, "SKILL.md"), "utf8");
     assert.deepEqual(parseSkillMarkdown(markdown), { name: skill.name, description: skill.description, body: skill.body });
@@ -60,7 +61,7 @@ test("every reference file on disk is registered and readable at its workspace p
     }
     assert.equal(readSkillFile(`/skills/${name}/SKILL.md`), readFileSync(path.join(folder, name, "SKILL.md"), "utf8"));
   }
-  assert.equal(listSkillFiles().length, SKILL_NAMES.length + 5);
+  assert.equal(listSkillFiles().length, SKILL_NAMES.length + 6);
   assert.equal(readSkillFile("skills/unknown/SKILL.md"), undefined);
   assert.equal(readSkillFile("skills/resume/references/missing.md"), undefined);
   assert.equal(findSkill("unknown"), undefined);
@@ -74,6 +75,19 @@ test("the index is one stable line per skill under a short heading", () => {
   const entries = lines.filter(line => line.startsWith("- "));
   assert.deepEqual(entries, listSkills().map(skill => `- ${skill.name} — ${skill.description}`));
   assert.equal(lines.length, entries.length + 2);
+});
+
+test("developer skills are available for explicit rendering but absent from all workspace discovery", () => {
+  for (const name of HIDDEN_SKILL_NAMES) {
+    const markdown = readFileSync(path.join(folder, name, "SKILL.md"), "utf8");
+    const skill = parseSkillMarkdown(markdown);
+    assert.ok(renderSkillBodies([name]).includes(skill.body));
+    assert.equal(findSkill(name), undefined);
+    assert.equal(readSkillFile(`skills/${name}/SKILL.md`), undefined);
+    assert.equal(readSkillFile(`/skills/${name}/SKILL.md`), undefined);
+    assert.ok(!listSkillFiles().some(file => file.path.includes(name)));
+    assert.ok(!renderSkillsIndex().includes(name));
+  }
 });
 
 test("bodies render once each, in index order, marked with name and path", () => {

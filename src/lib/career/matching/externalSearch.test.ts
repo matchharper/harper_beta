@@ -4,6 +4,10 @@ import Module from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 
+// These tests drive the executor's I/O with synthetic Decisions receipts and its batch concurrency of eight;
+// Harper's searches otherwise default to the terra evaluator (contract.careerFitProvider).
+process.env.CAREER_FIT_PROVIDER ??= "openai";
+
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const plan = {
@@ -20,6 +24,7 @@ class SearchFixture {
   retrievalPlan?: unknown;
   retrievalWorkspaceIds?: string[];
   salaryCalls: string[][] = [];
+  salaryGate?: Promise<void>;
   calls: { input: string; ids: string[] }[] = [];
   data: Record<string, any[]>;
   evaluate?: (ids: string[], signal?: AbortSignal) => void | Promise<void>;
@@ -40,6 +45,10 @@ class SearchFixture {
   }[] = [];
   beforeUpsert?: (rows: any[]) => void;
   failUpsert?: (rows: any[]) => boolean;
+  /** Holds evaluation writes until it resolves, when set. */
+  upsertGate?: Promise<void>;
+  /** Awaited before a search run is updated, when set. */
+  beforeRunUpdate?: (patch: any) => Promise<void> | undefined;
   searchBlocked: string[] = [];
   /** Companies evaluated as opportunities themselves, and their facts on record. */
   companyRows: any[] = [];
@@ -262,6 +271,8 @@ class Query {
           : this.table
       ];
     assert.ok(rows, `Unexpected table ${this.table}`);
+    if (this.action === "update" && this.table === "external_recommendation_runs")
+      await this.fixture.beforeRunUpdate?.(this.patch);
     let selected = rows.filter((row) => this.filters.every((f) => f(row)));
     if (this.action === "update")
       selected.forEach((row) => Object.assign(row, copy(this.patch)));
@@ -281,6 +292,7 @@ class Query {
         "Evaluations must be written as a batch"
       );
       this.fixture.beforeUpsert?.(this.patch);
+      await this.fixture.upsertGate;
       if (this.fixture.failUpsert?.(this.patch))
         return {
           data: null,
@@ -370,6 +382,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
           fillExternalRoleSalaries: async (_admin: unknown, ids: string[], signal?: AbortSignal) => {
             signal?.throwIfAborted();
             fixture.salaryCalls.push([...ids]);
+            await fixture.salaryGate;
             return { requested: ids.length, estimated: 0, saved: 0, failed: ids.length, calls: ids.length ? 1 : 0 };
           },
         };
@@ -723,7 +736,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
     assert.ok(!input.includes("Other-language summary"));
     for (const row of fixture.data.talent_external_evaluations) {
       assert.deepEqual(row.assessment.fit, expectedFit);
-      assert.match(row.input_snapshot.evaluator, /^external-fit-questions-v11-company-itself:/);
+      assert.match(row.input_snapshot.evaluator, /^external-fit-questions-v12-level:/);
     }
     const stored = copy(fixture.data.talent_external_evaluations);
     fixture.run.status = "queued";
@@ -748,6 +761,71 @@ test("external search real executor with local I/O and synthetic Decisions recei
     assert.equal(fixture.run.metrics.salaryFill.saved, 0);
     assert.equal(fixture.data.talent_external_evaluations.length, 4);
     assert.ok(fixture.calls.every(call => !/65432109|87654321/.test(call.input)));
+  });
+  await t.test("returns results without waiting for salary estimates, which are recorded when they finish", async () => {
+    fixture = new SearchFixture(2);
+    let release!: () => void;
+    fixture.salaryGate = new Promise<void>((resolve) => { release = resolve; });
+    const search = runSearch();
+    try {
+      const first = await Promise.race([search.then(() => "search"), delay(3000).then(() => "salary")]);
+      assert.equal(first, "search");
+      assert.equal(fixture.run.status, "completed");
+      assert.equal(fixture.data.talent_external_evaluations.length, 2);
+      assert.deepEqual(fixture.salaryCalls, [fixture.rows.map((row) => row.role_id)]);
+      assert.equal(fixture.run.metrics.salaryFill, undefined);
+    } finally {
+      release();
+    }
+    await search;
+    await delay(20);
+    assert.equal(fixture.run.metrics.salaryFill.failed, 2);
+    assert.ok(Number.isFinite(fixture.run.metrics.salaryFillMs));
+    assert.ok(Number.isFinite(fixture.run.metrics.elapsedMs), "the late receipt keeps the search's own metrics");
+    assert.equal(fixture.run.status, "completed");
+  });
+  await t.test("a salary receipt that finishes after the result was recorded adds to the run's metrics", async () => {
+    fixture = new SearchFixture(2);
+    fixture.data.external_recommendation_runs = [];
+    let release!: () => void;
+    fixture.salaryGate = new Promise<void>((resolve) => { release = resolve; });
+    const result: any = await searchTool();
+    assert.equal(result.ledger.fresh, 2);
+    assert.equal(fixture.run.metrics.salaryFill, undefined);
+    release();
+    for (let waited = 0; waited < 1000 && !fixture.run.metrics.salaryFill; waited += 10) await delay(10);
+    assert.equal(fixture.run.metrics.salaryFill.failed, 2);
+    assert.equal(fixture.run.metrics.ledger?.fresh, 2, "the receipt keeps the ledger");
+    const again: any = await searchTool({ action: "read", runId: result.runId });
+    assert.equal(again.ledger.fresh, 2);
+  });
+  await t.test("a salary receipt and the result's record written at the same time are both kept", async () => {
+    fixture = new SearchFixture(2);
+    fixture.data.external_recommendation_runs = [];
+    let releaseSalary!: () => void, releaseLedger!: () => void;
+    fixture.salaryGate = new Promise<void>((resolve) => { releaseSalary = resolve; });
+    const ledgerGate = new Promise<void>((resolve) => { releaseLedger = resolve; });
+    let ledgerWriting = false;
+    fixture.beforeRunUpdate = (patch) => {
+      if (!patch.metrics?.ledger || ledgerWriting) return undefined;
+      ledgerWriting = true;
+      return ledgerGate;
+    };
+    const search = searchTool();
+    try {
+      for (let waited = 0; waited < 1000 && !ledgerWriting; waited += 10) await delay(10);
+      assert.equal(ledgerWriting, true);
+      releaseSalary();
+      await delay(50);
+    } finally {
+      releaseSalary();
+      releaseLedger();
+    }
+    await search;
+    for (let waited = 0; waited < 1000 && !fixture.run.metrics.salaryFill; waited += 10) await delay(10);
+    await delay(30);
+    assert.equal(fixture.run.metrics.salaryFill?.failed, 2);
+    assert.equal(fixture.run.metrics.ledger?.fresh, 2);
   });
   await t.test(
     "cold and warm searches use batched DB calls, including the existing 500-row RPC boundary",
@@ -878,6 +956,52 @@ test("external search real executor with local I/O and synthetic Decisions recei
         );
         assert.ok(fixture.run.evaluation_ids.includes(row.id));
       }
+    }
+  );
+  await t.test(
+    "scoring does not wait for earlier batches to be saved, and the search finishes only after all are saved",
+    async () => {
+      // Twenty-four batches: more than run at once.
+      fixture = new SearchFixture(240);
+      fixture.data.external_recommendation_runs = [];
+      let release!: () => void;
+      fixture.upsertGate = new Promise<void>((resolve) => { release = resolve; });
+      let finished = false;
+      const search = searchTool().then((result: any) => { finished = true; return result; });
+      try {
+        for (let waited = 0; waited < 2000 && fixture.calls.length < 16; waited += 20) await delay(20);
+        await delay(100);
+        // Eight saves are waiting and eight more batches are scored; a slow database holds back the rest.
+        assert.equal(fixture.calls.length, 16);
+        assert.equal(finished, false);
+        assert.equal(fixture.run.status, "running");
+      } finally {
+        release();
+      }
+      const result: any = await search;
+      assert.equal(result.status, "completed");
+      assert.equal(fixture.data.talent_external_evaluations.length, 240);
+      assert.equal(fixture.run.evaluation_ids.length, 240);
+      assert.equal(fixture.run.metrics.batches.length, 24);
+    }
+  );
+  await t.test(
+    "a search whose progress could not be recorded after a batch was saved ends as partial, not completed",
+    async () => {
+      fixture = new SearchFixture(12);
+      fixture.data.external_recommendation_runs = [];
+      let failed = false;
+      fixture.beforeRunUpdate = (patch) => {
+        if (failed || patch.status || !patch.evaluation_ids) return undefined;
+        failed = true;
+        return Promise.reject(new Error("Synthetic progress write failure"));
+      };
+      const result: any = await searchTool();
+      assert.equal(failed, true);
+      assert.equal(result.status, "partial");
+      assert.match(fixture.run.error, /could not be recorded/);
+      // What was scored is kept.
+      assert.equal(fixture.data.talent_external_evaluations.length, 12);
     }
   );
   await t.test(
@@ -1068,7 +1192,8 @@ test("external search real executor with local I/O and synthetic Decisions recei
   await t.test(
     "caller cancellation reaches scoring and stops further batches",
     async () => {
-      fixture = new SearchFixture(60);
+      // Twelve batches, so some are still waiting when the first eight have started.
+      fixture = new SearchFixture(120);
       fixture.data.external_recommendation_runs = [];
       const controller = new AbortController();
       fixture.evaluate = async (_ids, signal) => {
@@ -1081,7 +1206,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
         /User stopped search/
       );
       assert.equal(fixture.run.status, "cancelled");
-      assert.ok(fixture.calls.length <= 4);
+      assert.ok(fixture.calls.length <= 8);
       assert.deepEqual(fixture.queued, []);
     }
   );
@@ -1471,7 +1596,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
     assert.equal(evaluations.length, 3);
     const latest = evaluations.at(-1);
     assert.equal(latest.company_workspace_id, alpha);
-    assert.match(JSON.stringify(latest.input_snapshot.candidate), /team 12 \(12 months \+4\/−1; as of 2026-11-01\)/);
+    assert.match(JSON.stringify(latest.input_snapshot.candidate), /team in Harper's partial LinkedIn records as of 2026-11-01: 12 current, 4 joined and 1 left/);
     // The run lists each company once: Alpha by its second evaluation.
     assert.deepEqual([...fixture.run.evaluation_ids].sort(), [evaluations[1].id, latest.id].sort());
     assert.deepEqual(fixture.run.metrics.companyFill, { ready: [alpha], pending: [beta], failed: [], deferred: [], judgedAgain: 1 });

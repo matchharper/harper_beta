@@ -1,12 +1,13 @@
 import { careerExecutionEnvironment } from "../executionEnvironment";
 import { captureCareerExecution } from "../executionHistory";
 import { stripPostgresUnsafeCharsDeep } from "@/lib/textSanitization";
-import { observedMatchingId } from "../matching/focus";
+import { observedMatchingId, searchWorkOf } from "../matching/focus";
 import { captureCareerResearch } from "../researchHistory";
 import { UPSERT_PLAN_TOOL_NAME } from "../turnPlan";
 import { reportToolDiagnostic } from "@/lib/llm/toolExecution";
 import { formatToolError, throwIfToolControlError, TOOL_RUNTIME_CONTROL } from "@/lib/llm/toolError";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
+import type { CareerBlockPlacement } from "../prompts/promptCaching";
 import { buildCareerConversationPromptPlan } from "../prompts/conversationPlan";
 import {
   CAREER_CAPABILITIES,
@@ -59,7 +60,7 @@ export type CareerReplyCheckpoint = {
   transport: "anthropic" | "chat";
   model?: string;
   messages: unknown[];
-  systemBlocks: Array<{ key?: string; text: string; cacheable?: boolean; placement?: "after_conversation" }>;
+  systemBlocks: Array<{ key?: string; text: string; cacheable?: boolean; placement?: CareerBlockPlacement }>;
   tools: TalentChatTool[];
   capabilityIds: CareerCapabilityId[];
   handbooks: CareerHandbookLease[];
@@ -231,8 +232,11 @@ export class CareerCapabilityRuntime {
     return resume?.messages;
   }
   async shouldDeferToolCall() {
+    // Both only read, so they run together; a Stop is answered first.
+    const pending = this.deferredWork.size ? undefined : this.options.inputInbox?.hasPending?.();
+    pending?.catch(() => undefined);
     await this.options.checkCancellation?.();
-    return this.deferredWork.size > 0 || (await this.options.inputInbox?.hasPending?.() ?? false);
+    return this.deferredWork.size > 0 || ((await pending) ?? false);
   }
   deferredToolMessage() {
     return this.deferredWork.size
@@ -240,10 +244,13 @@ export class CareerCapabilityRuntime {
       : "Not executed: new conversation input arrived. Read that input before choosing the next action.";
   }
   async beforeCompletion(step: CareerCapabilityStep, input: { transport: CareerReplyCheckpoint["transport"]; model?: string; messages: unknown[]; systemBlocks?: CareerReplyCheckpoint["systemBlocks"] }) {
+    // Accept new input without losing an unfinished tool's ownership or transcript. It is read while the
+    // Stop check runs; a stopped reply throws before anything of it is saved.
+    const appended = this.options.inputInbox?.append(input.messages);
+    appended?.catch(() => undefined);
     await this.options.checkCancellation?.();
     this.options.abortSignal?.throwIfAborted();
-    // Accept new input without losing an unfinished tool's ownership or transcript.
-    await this.options.inputInbox?.append(input.messages);
+    await appended;
     const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt);
     if (shouldYield || this.options.inputInbox) {
       const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, systemBlocks: input.systemBlocks ?? step.systemBlocks,
@@ -471,6 +478,7 @@ export class CareerCapabilityRuntime {
     const research = captureCareerResearch(name, input, result);
     const successful = isSuccessfulCareerToolResult(result);
     const matchingId = successful ? observedMatchingId(name, result) : undefined;
+    const searchWork = searchWorkOf(name, result, input ?? {});
     const shown = result && typeof result === "object" && Array.isArray((result as { companiesShown?: unknown }).companiesShown)
       ? ((result as { companiesShown: unknown[] }).companiesShown).filter((id): id is string => typeof id === "string") : [];
     // The reply checklist is display state for this reply, not an execution fact
@@ -480,6 +488,7 @@ export class CareerCapabilityRuntime {
       name, successful, ...(callId ? { callId } : {}), ...(typeof status === "string" ? { status } : {}),
       execution: captureCareerExecution(input, result),
       ...(research ? { research } : {}), ...(matchingId ? { matchingId } : {}), ...(shown.length ? { companiesShown: shown } : {}),
+      ...(searchWork ? { searchWork } : {}),
     }));
     if (
       isSuccessfulCareerToolResult(result) &&

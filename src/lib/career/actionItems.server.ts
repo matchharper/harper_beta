@@ -9,12 +9,17 @@ type Scope = { admin: TalentAdminClient; userId: string };
 export function readCareerActionItemRow(
   row: Record<string, unknown>
 ): CareerActionItem {
-  return careerActionItemSchema.parse({ ...row, buttonText: row.button_text });
+  return careerActionItemSchema.parse({
+    ...row,
+    buttonText: row.button_text,
+    createdAt: typeof row.created_at === "string" ? row.created_at : undefined,
+    updatedAt: typeof row.updated_at === "string" ? row.updated_at : undefined,
+  });
 }
 export async function listCareerActionItems({ admin, userId }: Scope) {
   const { data, error } = await admin
     .from("career_action_items" as never)
-    .select("id,revision,title,description,button_text,action,priority,urgency")
+    .select("id,revision,title,description,button_text,action,priority,urgency,created_at,updated_at")
     .eq("user_id", userId)
     .is("deleted_at", null);
   if (error) throw error;
@@ -29,7 +34,7 @@ export async function readCareerActionItem({
 }: Scope & { id: string }) {
   const { data, error } = await admin
     .from("career_action_items" as never)
-    .select("id,revision,title,description,button_text,action,priority,urgency")
+    .select("id,revision,title,description,button_text,action,priority,urgency,created_at,updated_at")
     .eq("user_id", userId)
     .eq("id", id)
     .is("deleted_at", null)

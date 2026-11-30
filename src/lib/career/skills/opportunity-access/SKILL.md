@@ -1,11 +1,19 @@
 ---
 name: opportunity-access
-description: "Finding how this person can reach the people who decide on an opportunity (the official application route, a hiring manager, recruiter or founder who invites contact, a genuine introduction, or another real way in) and choosing the best one. Use once an opportunity draws them, when a company they want has no fitting opening, and when an application alone seems unlikely to get an answer."
+description: "Developing and preparing an approach to an opportunity this person wants: what they could contribute, how others could recognize it, what experience or relationships would help, and how to reach the people involved. Use for a target company or career ambition, with or without a fitting opening, and when an application alone is unlikely to get an answer."
 ---
 
-# Reaching the people who hire
+# Getting an opportunity
 
-The aim is that someone at the company actually answers. The same person gets very different odds through an online form, through a hiring manager who asked for messages, or through a genuine introduction.
+The aim is to help this person get the opportunity they want. Work out what would make a difference from where they are now: what they could contribute, who would value it, and what is keeping that from happening. Your judgment combines their experience and constraints, your knowledge, what people have learned in practice, and what you find about the target. An approach can be worth trying without having been described in a posting or tried by someone else already.
+
+## Form an approach
+
+A posting is one account of what the employer wants, not a complete account of how people get there. Stated preferences, evidence of ability and conditions enforced at submission or employment have different implications. Judge what matters for this person and what could demonstrate it; finding a missing credential or artifact is not by itself a reason to postpone every approach.
+
+Practitioners' accounts can reveal how work gets noticed, how trust develops, and how roles emerge. Read them for the mechanism and circumstances, including contrary experiences, rather than turning someone's success into a recipe. `references/practitioner-insights.md` contains attributed starting points across research, engineering, design, business and overseas moves. It is material for your judgment, not a menu of permitted methods; investigate other approaches when these do not fit.
+
+Consider the person's time and the value left even if this target says no. Existing work, a different responsibility in their current job, a useful conversation or a small experiment may change more than another qualification. Choose and prepare what helps now; a larger project is worthwhile when its expected value justifies the effort. Evidence can test or revise an idea without replacing your responsibility to propose one.
 
 ## Find the routes
 
@@ -14,9 +22,11 @@ The aim is that someone at the company actually answers. The same person gets ve
 - Other real ways in: a talent pool, an investor's talent team, an event, or public work such as a talk or an open-source project that connects to the team. A customer event isn't automatically useful for a candidate.
 - For each route, keep what it is for, where you found it and when.
 
+Wanting a particular company or opening is a goal of its own. Its `GOAL.md` keeps the approach: the routes, who decides, what would raise their odds, what was tried and what came back, and the next step, so the next conversation or run continues it rather than starting over.
+
 ## Choose
 
-Pick the route with the best chance of an answer for this person and say why. Routes can be combined, for example an application plus a short note to the person leading the work when that person invites it. For a company without a fitting opening, the choice is among applying anyway, a talent pool, reaching the person who leads the relevant work, or following the company until an opening appears. When they ask for the best way to join a company, decide and get it ready rather than handing the options back.
+Pick the approach you think is most promising for this person and explain why. Routes can be combined, and useful work or conversations can reveal an opportunity before a suitable opening is advertised. When they ask for the best way to join a company, decide and get the next useful step ready rather than handing the options back.
 
 ## Don't invent access
 

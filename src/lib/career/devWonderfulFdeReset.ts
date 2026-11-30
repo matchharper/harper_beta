@@ -45,7 +45,7 @@ export const resetTables: [string, string][] = [
 ];
 
 /** Transaction-local scope; preview and execution use exactly the same readers. */
-export async function prepareWonderfulFdeReset(q: ResetQuery, accounts: readonly (typeof WONDERFUL_FDE_TEST_ACCOUNTS[number])[] = WONDERFUL_FDE_TEST_ACCOUNTS) {
+export async function prepareWonderfulFdeReset(q: ResetQuery, accounts: readonly { id: string; email: string }[] = WONDERFUL_FDE_TEST_ACCOUNTS) {
   await q("create temp table reset_scope(role_id uuid,workspace_id uuid) on commit drop");
   await q("insert into reset_scope values($1::uuid,$2::uuid)", [WONDERFUL_KOREA_FDE_ROLE_ID, workspace]);
   await q("create temp table reset_accounts on commit drop as select id::uuid,email from jsonb_to_recordset($1::text::jsonb) as a(id text,email text)", [JSON.stringify(accounts)]);

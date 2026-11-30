@@ -37,7 +37,7 @@
 | `profile_context`, `future_matching_insights`, 자원 색인 | `workspace` |
 | `post_onboarding_conversation_guide`, `signup_unfinished`, "Getting to know a new user", Gmail 권유 | `first-conversation` 본문(미리 넣기)과 사건의 사실 |
 | `dynamic_state`, `call_mode_instruction`, `career_coaching_*`, `gmail_capability`, runtimeInstruction·proactiveContext, `current_time` | `event` |
-| 매칭 work note와 탐색 요약 | `work_bundle` |
+| 매칭 탐색 요약과 옛 work note(읽기 전용). 그 검색의 목표 `GOAL.md`는 기본 입력에 전문으로(2026-11-27, harness 4.6) | `work_bundle` |
 
 ### A3. 백그라운드
 - Worker `handoff_career_agent` → `prepare_career_behavior`(Behavior LLM) → web accept → `processCareerBackgroundRun` → `runCareerChatTurn({ backgroundInvocation, proactiveContext })`.
@@ -81,9 +81,9 @@
 | `goals/<slug>--<id8>/GOAL.md` | `talent_notes` kind think | 통째(`path@rev`), edit |
 | `goals/<g>/search.md`, `candidates.md` | think note의 `matching_id` → 고정 조건 + `readPoolSummary`, 후보 + 회사 카드 | 읽기만 |
 | `searches/<slug>--<id8>/…` | 목표 note가 없는 매칭 | 읽기만 |
-| `notes/<slug>--<id8>.md` | `talent_notes` kind work | 통째, edit |
+| `notes/<slug>--<id8>.md` | `talent_notes` kind work | 읽기만(2026-11-27). 한 일은 서버 기록과 일지가 남긴다(harness 4.6) |
 | `companies/<slug>--<ws8>.md` | 그 회사에 연결한 memory 행 + 그 회사 note 경로 줄 | 행 단위. append하면 그 회사에 연결된 memory 행 |
-| `action_items.md` | `career_action_items`(열린 것) | 읽기만. 쓰기는 `manage_action_items` |
+| `action_items.md` | `career_action_items`(열린 것) | 행 단위 → 기존 할 일 실행기(2026-11-26, [harness](../career-agent-harness-ko.md) 4.8) |
 | `home.md` | content suggestions | 행 단위 → 기존 executor |
 | `appointments.md` | talent schedules | 행 단위 → `upsert_talent_schedules` executor |
 | `schedules/`, `follows.md`, `forms/` | `talent_agent_schedules`, follow, 폼 | 읽기만 |
@@ -134,12 +134,12 @@
 | `read_companies`, `upsert_company` `{entries:[{company, label, content, sources[], replaces?}]}` | 같다 | 800·1,200 |
 | `save_job_posting`, `update_profile`, `upsert_document` | 같다(이력서 형식은 skill references로) | 1,200·1,000·1,200 |
 | `update_settings` `{recommendations?, language?, every_days?}` | update_setting, update_language_setting(주기를 말하면 `periodic_interval_days`와 check-in `interval_days`를 함께) | 800 |
-| `follow_company`, `manage_action_items` | 같다 | 700·1,400 |
+| `follow_company` | 같다 | 700 |
 
 합계 약 30K자(지금 133.8K). `upsert_plan`은 web_chat에만. 위임 실행에서 `message`는 거부. 음성 생각 모델에는 browser, upsert_plan, 폼을 뺀다.
 
 ### B7. 3일 실행 입력 `src/lib/career/background/periodicInput.ts` (P6)
-후보(`readCareerReengagementOpportunities` + P5 카드), 팔로우(`readFollowInventory`: 지난 실행 이후 열리거나 닫힌 역할), 새 채용 신호(`readCompanySignals`), 닫힌 외부 공고, 지난 실행의 결론과 멈춘 자리(`readPreviousConclusions`), 설정(사실로만). 멈춘 일의 멱등 키 = 종류:대상:마지막 변경. 지난 실행에 이미 보였고 바뀌지 않은 멈춤은 개수 한 줄. opportunity-search와 recommendation-writing을 미리 넣는다.
+후보(`readCareerReengagementOpportunities` + P5 카드), 팔로우(`readFollowInventory`: 지난 실행 이후 열리거나 닫힌 역할), 새 채용 신호(`readCompanySignals`), 좋아요나 저장을 했지만 아직 지원하지 않았고 2주 안에 마감되는 기회(마감이 가까운 5개, 한 줄씩), 지난 실행의 결론과 멈춘 자리(`readPreviousConclusions`), 설정(사실로만). 멈춘 일의 멱등 키 = 종류:대상:마지막 변경. 지난 실행에 이미 보였고 바뀌지 않은 멈춤은 개수 한 줄. opportunity-search와 recommendation-writing을 미리 넣는다.
 
 ### B8. 큰 결과 넘기기 `src/lib/career/workspace/offloads.ts` (P2)
 `OFFLOAD_THRESHOLD_CHARS = 30_000`, `OFFLOAD_PREVIEW_CHARS = 2_000`, `OffloadStore`(read 결과는 넘기지 않는다, checkpoint.harper.offloads에 저장). 머리말 `Saved as tool-results/<callId>.txt · 41,200 chars · first 2,000 below`.
@@ -237,7 +237,7 @@ cd /Users/gimhojin/Desktop/harper/harper_worker-redesign && python -m compileall
 - **도구 허용 목록은 보수적으로 읽는다.** 새 도구 하나가 옛 도구 여럿을 대신한다. 그래서 새 이름이 목록에 있거나, 그 도구가 대신하는 옛 이름이 **모두** 목록에 있을 때만 들어온다. 예를 들어 Ashley 메일로 시작한 턴에서 `contact_company`와 지원 결정(`upsert_opportunities`)은 빠진다.
 - **코칭 카드의 시작·끝은 코드가 적용한다.** Harper 도구는 코칭 카드를 제안만 한다. 카드의 버튼은 그 활동에 대한 사람의 행동이다. 그래서 답장 전에 적용하고 결과를 사건의 사실로 넘긴다(`harper/coachingCard.ts`).
 - **위임 실행은 끝날 때 그 일을 닫는다.** Harper 도구에는 `manage_work finish·wait`이 없다. 위임 실행의 마지막 글을 결과로 남기며 일을 끝낸다. 그 사이 일이 바뀌었으면(revision 충돌) 닫지 않는다. 다음 실행이 이미 대기열에 있기 때문이다. 메일 답장을 기다리는 일은 원래 대화가 예약이나 메일 확인으로 잇는다(`work/output.ts`).
-- **사건으로만 깨운 턴의 대화 끝에는 사실 한 줄을 둔다.** 전송 규약상 대화가 사용자 차례로 끝나야 한다. 그래서 "Event, not a message from the person: <요약>"을 붙인다. 이 줄은 사용자 말이나 동의가 아니다.
+- **사건으로만 깨운 턴의 대화 끝에는 사실 한 줄을 둔다.** 전송 규약상 대화가 사용자 차례로 끝나야 한다. 그래서 "An event woke this turn; it is not a message from the person."을 붙인다. 이 줄은 사용자 말이나 동의가 아니다. 사건 블록이 바로 뒤에 붙으므로 요약을 되풀이하지 않는다(2026-11-27, 그전에는 "Event, not a message from the person: <요약>").
 - **응답하지 않아도 되는 사건**(재방문, 외부 추천 반응, 팔로우)은 `[[NO_REPLY]]`로 침묵한다. 호출자가 침묵을 허락했거나 사건이 `replyExpected=false`일 때 이 표지를 쓴다.
 - **남겨 둔 별도 호출**(P7 판단): 가입 메일의 단계 추출(`email_first`·`extract`), 회사 측 연락 초안(`contact_draft`), 면접 시간 안내·선택(`meeting_invite`·`select`), 이력서 수정안·지원 초안(`application_suggest`·`draft`). 앞의 셋은 회사나 후보자가 검토하는 산출물이거나 단계와 RPC를 움직이는 구조화 결과다. 마지막은 simulation 카드가 쓰는 구조화된 제안이다. Harper 고정 도구로는 같은 계약을 지킬 수 없어 그대로 둔다. 첫 인사(kickoff), 나중에 하기(defer), 온보딩 사실 추출, 회사 식별 판정, 통화 노트는 없앴다.
 - **외부 출처 표시는 페이지와 메일을 읽은 실행에만 붙인다.** README 6.2대로, 메일이나 웹 페이지를 읽은 뒤 USER.md·companies/에 쓴 행에는 그 출처가 붙고, 다시 대화에서 저장되기 전까지 기본 입력에서 빠지며 개수만 보인다. 웹 검색 결과는 짧은 발췌라 표시하지 않는다. 같은 답장에서 사람이 직접 말한 사실까지 빠지는 일을 줄이기 위해서다(`harper/tools/web.ts`).
