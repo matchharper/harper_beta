@@ -83,6 +83,25 @@ const LINK_LINE = /^\s*([^:\n]{1,20}):\s*((?:https?:\/\/|mailto:)\S+)\s*$/;
 const URL = /(?:https?:\/\/|mailto:)\S+/g;
 
 /**
+ * A line cut into its words and its links. A link's last ")" (or "." "," "]") belongs to the words around it when the
+ * link itself has no "(" to close: "자세히 보기 (https://…)" shows "자세히 보기 (링크)", not "(링크" with ")" in the link.
+ */
+function linkParts(line: string): Array<{ text: string } | { url: string }> {
+  const parts: Array<{ text: string } | { url: string }> = [];
+  let at = 0;
+  for (const match of line.matchAll(URL)) {
+    let url = match[0];
+    while (/[).,\]]$/.test(url) && !(url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) >= (url.match(/\)/g)?.length ?? 0))) {
+      url = url.slice(0, -1);
+    }
+    parts.push({ text: line.slice(at, match.index) }, { url });
+    at = (match.index ?? 0) + url.length;
+  }
+  parts.push({ text: line.slice(at) });
+  return parts.filter((part) => !("text" in part) || part.text);
+}
+
+/**
  * A mail's plain text as a person reads it: a line that is only "label: link" (공고 보기: http…, 답장하기: mailto:…)
  * becomes that label as a link, and any other link in a line becomes "링크". Never the raw address.
  */
@@ -98,10 +117,9 @@ export function MailText({ text, clamp }: { text: string; clamp?: boolean }) {
           const labelled = LINK_LINE.exec(line);
           const body = labelled ? (
             <a href={labelled[2]} target="_blank" rel="noreferrer" onClick={stop} className={opsTheme.link}>{labelled[1].trim()}</a>
-          ) : line.split(URL).map((part, partIndex, parts) => (
+          ) : linkParts(line).map((part, partIndex) => (
             <Fragment key={partIndex}>
-              {part}
-              {partIndex < parts.length - 1 ? <a href={line.match(URL)?.[partIndex]} target="_blank" rel="noreferrer" onClick={stop} className={opsTheme.link}>링크</a> : null}
+              {"url" in part ? <a href={part.url} target="_blank" rel="noreferrer" onClick={stop} className={opsTheme.link}>링크</a> : part.text}
             </Fragment>
           ));
           return <Fragment key={index}>{body}{index < lines.length - 1 ? "\n" : ""}</Fragment>;

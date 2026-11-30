@@ -63,7 +63,7 @@ type FunnelSqlRow = {
   found_day: string; lookup_tried: boolean | null; lookup_found: boolean | null; sent_at: string | Date | null; signal_at: string | Date | null; replied_at: string | Date | null; cost_usd: string | number;
   clicked_at: string | Date | null; signed_up_at: string | Date | null; interested: boolean; connected: boolean;
   delivery_status: string | null; unsubscribed: boolean | null;
-  method: string | null; has_fit: boolean | null; search_query: string | null; has_email: boolean | null;
+  method: string | null; has_fit: boolean | null; search_query: string | null; search_group?: string | null; has_email: boolean | null;
   intent: AgentIntent | null; found_as: AgentFoundAs | null; giver_kind: string | null;
 };
 
@@ -113,6 +113,8 @@ export type AgentFunnelFact = AgentFunnelRow & {
   method: string | null; hasFit: boolean;
   /** The search query that found them (수치 · 후보's 검색어 row); null for the uploaded-file people. */
   searchQuery: string | null;
+  /** That search's group: CUSTOMER_ROLE_GROUP marks 고객사 공고 아웃리치's people (their 검색어 rows go first, in blue). */
+  searchGroup: string | null;
   /** They have an address the agent may write to (수치 · 후보's 연락 가능). */
   hasEmail: boolean;
   /** What their channel reads with source and method (agent/channels.ts channelOf; numbers.ts channelOfPerson). */
@@ -125,7 +127,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
     select p.id::text as person_id, p.run_id::text as run_id, p.updated_at,
       to_char((p.created_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as found_day,
       (p.email_lookup is not null) as lookup_tried, (p.email_source in ('lookup', 'vendor')) as lookup_found,
-      p.method, p.search_query, (p.email is not null) as has_email, p.intent, p.found_as, p.giver_kind, (jsonb_typeof(p.postings) = 'array' and jsonb_array_length(p.postings) >= 1 and p.status <> 'no_fit') as has_fit,
+      p.method, p.search_query, p.search_group, (p.email is not null) as has_email, p.intent, p.found_as, p.giver_kind, (jsonb_typeof(p.postings) = 'array' and jsonb_array_length(p.postings) >= 1 and p.status <> 'no_fit') as has_fit,
       (select coalesce(array_agg(distinct r.value->>'kind'), '{}') from jsonb_array_elements(
         case when jsonb_typeof(p.events) = 'array' then p.events else '[]'::jsonb end) r(value)) as event_kinds, p.source, p.status, p.exclude_reason, p.channel, p.sent_at, p.signal_at, p.replied_at,
       -- What this person cost (email lookup, posting pick, writing, follow-up) from the spend log, the one ledger the
@@ -168,6 +170,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
     repliedAt: iso(row.replied_at), interested: Boolean(row.interested), connected: Boolean(row.connected),
     deliveryStatus: row.delivery_status ?? null, unsubscribed: Boolean(row.unsubscribed),
     costUsd: Number(row.cost_usd), method: row.method ?? null, hasFit: Boolean(row.has_fit), searchQuery: row.search_query ?? null,
+    searchGroup: row.search_group ?? null,
     hasEmail: Boolean(row.has_email), intent: row.intent ?? null, foundAs: row.found_as ?? null, giverKind: row.giver_kind ?? null,
   })));
 }
