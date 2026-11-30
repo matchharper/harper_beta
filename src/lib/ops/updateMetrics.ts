@@ -64,6 +64,12 @@ export type UpdateMetricDefinition = {
 
 const SINCE_SO_FAR = "가입한 지 기간이 안 된 사람은 지금까지 한 것으로 셉니다.";
 const ONCE_PER_PERSON = "한 점(하루·한 주) 안에서 같은 사람은 한 번만 셉니다.";
+/** What "지원" counts for the /jobs entry rows: the /ops/metrics 맡김 plus the person's own 직접 지원. */
+const APPLIED_7D =
+  "가입 후 7일 안에 지원한 사람의 비율입니다. 지원은 다음 중 하나라도 한 것입니다: ① 공고의 'Harper와 지원하기'를 누름 ② 하퍼 자리에 연결 요청을 보냄 ③ 대신 지원을 확정함(제출에 실패해도 셈) ④ Harper가 회사에 소개를 보냄 ⑤ 공고의 '직접 지원했어요'(채용 글이면 '직접 연락했어요')를 누름. ①~④는 /ops/metrics의 '맡김'과 같습니다. ⑤는 본인이 누른 표시라 실제로 냈는지는 확인하지 못합니다.";
+/** What "연결" counts: the /ops/metrics rule. */
+const CONNECTED_7D =
+  "가입 후 7일 안에 회사에 실제로 닿은 사람의 비율입니다. 연결은 /ops/metrics와 같이 대신 지원이 실제로 제출됨(메일 지원은 발송 성공, 사이트 지원은 실행 기록이 제출을 확인함) 또는 Harper가 회사에 소개를 보낸 것입니다. 직접 지원은 제출을 확인할 수 없어 들어가지 않습니다.";
 
 /** Every metric the screen can draw. Keys are stable: tracked changes and stored snapshots refer to them. */
 export const UPDATE_METRICS = {
@@ -171,7 +177,7 @@ export const UPDATE_METRICS = {
   jobsWithoutRoleSignups: {
     better: null,
     detail:
-      "/jobs 공고로 가입했는데 그 공고에 연결된 내부 Role이 없는 사람 수입니다. 가입 경로는 /ops/metrics와 같은 규칙으로 정합니다.",
+      "하퍼 자리(내부 Role)가 없는 /jobs 공고(묶음 공고 등)로 가입한 사람 수입니다. 가입한 날로 셉니다. 어느 공고로 왔는지는 /ops/metrics 가입 경로와 같은 규칙으로 정합니다.",
     label: "미연결 공고로 가입",
     unit: "count",
   },
@@ -198,6 +204,37 @@ export const UPDATE_METRICS = {
     better: "up",
     detail: `연결 공고로 가입한 사람 중 가입 후 3일 안에 그 공고의 내부 Role에 연결을 요청한 비율입니다. 저장된 소개 요청, 추천 수락, Harper를 통한 소개 기록을 셉니다. 분모는 추천받은 사람이 아니라 연결 공고 가입자 전체이며, 회사의 수락 여부는 무관합니다. ${SINCE_SO_FAR}`,
     label: "3일 안 연결요청",
+    unit: "percent",
+  },
+  jobsWithoutRoleApplied7d: {
+    better: "up",
+    detail: `${APPLIED_7D} 계산: 지원한 사람 ÷ 미연결 공고로 가입한 사람. 예: 10명 가입, 그중 3명이 지원 → 30%. ${SINCE_SO_FAR}`,
+    label: "미연결 공고 7일 안 지원",
+    unit: "percent",
+  },
+  jobsWithoutRoleConnected7d: {
+    better: "up",
+    detail: `${CONNECTED_7D} 계산: 연결된 사람 ÷ 미연결 공고로 가입한 사람. 예: 10명 가입, 그중 1명 연결 → 10%. ${SINCE_SO_FAR}`,
+    label: "미연결 공고 7일 안 연결",
+    unit: "percent",
+  },
+  jobsUnfinishedSignups: {
+    better: null,
+    detail:
+      "/jobs 공고(하퍼 자리 유무와 상관없이)로 가입하고 가입 후 3일 안에 가입 양식을 내지 않은 사람 수입니다. 가입한 날로 셉니다. 가입한 지 3일이 안 된 사람은 아직 양식을 안 냈으면 들어갑니다.",
+    label: "양식 미완료 공고 가입",
+    unit: "count",
+  },
+  jobsUnfinishedApplied7d: {
+    better: "up",
+    detail: `${APPLIED_7D} 양식을 안 낸 사람은 주로 Harper 메일에 답해서 맡깁니다. 계산: 지원한 사람 ÷ 양식 미완료 공고 가입자. ${SINCE_SO_FAR}`,
+    label: "양식 미완료 7일 안 지원",
+    unit: "percent",
+  },
+  jobsUnfinishedConnected7d: {
+    better: "up",
+    detail: `${CONNECTED_7D} 계산: 연결된 사람 ÷ 양식 미완료 공고 가입자. ${SINCE_SO_FAR}`,
+    label: "양식 미완료 7일 안 연결",
     unit: "percent",
   },
   choiceEmails: {
@@ -320,6 +357,27 @@ export const UPDATE_METRICS = {
     label: "관심·지원·팔로우한 사람",
     unit: "count",
   },
+  applyConfirmed: {
+    better: null,
+    detail:
+      "talent가 Harper에게 실행을 승인한 대신 지원 수입니다. 같은 공고는 다시 실행해도 지원 하나로 세고, 처음 실행한 날에 둡니다. /ops/metrics ‘대신지원 성공률’의 최종 컨펌과 같습니다.",
+    label: "최종 컨펌",
+    unit: "count",
+  },
+  applySubmitted: {
+    better: "up",
+    detail:
+      "승인한 대신 지원 중 한 번이라도 제출된 지원 수입니다. 회사 메일은 Gmail 발송 성공, 회사 사이트는 실행 기록의 제출 확인(11/19 전 실행은 보고의 첫 문장)으로 봅니다. 처음 실행한 날로 셉니다.",
+    label: "제출 완료",
+    unit: "count",
+  },
+  applySuccessRate: {
+    better: "up",
+    detail:
+      "처음 실행한 날이 같은 대신 지원 중 제출 완료의 비율(제출 완료 ÷ 최종 컨펌)입니다. 아직 진행 중인 지원은 제출 전으로 세므로 최근 값은 오를 수 있습니다.",
+    label: "대신지원 성공률",
+    unit: "percent",
+  },
 } as const satisfies Record<string, UpdateMetricDefinition>;
 
 export type UpdateMetricKey = keyof typeof UPDATE_METRICS;
@@ -361,8 +419,21 @@ export type OpsTrackedChange = UpdateMetricChart & {
   title: string;
 };
 
+const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
+const PR_474 = { label: "PR #474", url: "https://github.com/matchharper/harper_beta/pull/474" };
 const PR_436 = { label: "PR #436", url: "https://github.com/matchharper/harper_beta/pull/436" };
+const PR_433 = { label: "PR #433", url: "https://github.com/matchharper/harper_beta/pull/433" };
 const PR_400 = { label: "PR #400", url: "https://github.com/matchharper/harper_beta/pull/400" };
+const PR_363 = { label: "PR #363", url: "https://github.com/matchharper/harper_beta/pull/363" };
+
+/** 대신 지원 changes all read the same chart: confirmations, submissions among them, and the share submitted. */
+const applySuccessChart = (): Pick<OpsTrackedChange, "bars" | "lines" | "primary" | "talentCharts"> => ({
+  // Submitted is a part of confirmed, so stacking would count it twice; the bars stand side by side.
+  bars: ["applyConfirmed", "applySubmitted"],
+  lines: ["applySuccessRate"],
+  primary: "applySuccessRate",
+  talentCharts: ["applySuccess"],
+});
 
 /**
  * The top of the screen (2026-11-26): how many people click each of these places and then react. Drawn open, not as
@@ -415,6 +486,39 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   {
+    ...applySuccessChart(),
+    deployedOn: "2026-11-28",
+    detail:
+      "시작 확인 폼 한 장에서 공고, 맡길 범위, 공고별 이력서, 로그인 유지를 한 번에 묻고, 마감된 공고는 브라우저를 열기 전에 거릅니다. 준비할 때 아는 답으로 회사 양식을 끝까지 채우고(한 번에 5개까지) 새로 물을 것이 없으면 다시 검토하지 않고 제출하며, 진행 중에 채팅을 보내도 제출이 끊기지 않습니다. 채팅 입력창 위 패널에 지원마다 제출까지의 단계를 보여 주고, 답하지 않고 떠난 지원 질문은 메일로 한 번 알립니다.",
+    key: "2026-11-28-apply-confirm-progress",
+    links: [PR_479],
+    title: "지원 확인폼·패널",
+  },
+  {
+    bars: ["jobsWithoutRoleSignups"],
+    deployedOn: "2026-11-27",
+    detail:
+      "하퍼 자리가 없는 /jobs 공고로 가입한 사람에게, 첫 메시지부터 그 공고에 맞춰 매일 미리 골라 둔 하퍼 자리(추천받기)와 비슷한 공개 공고(대신 지원)를 제안합니다.",
+    key: "2026-11-27-jobs-entry-connection",
+    links: [PR_474],
+    lines: ["jobsWithoutRoleApplied7d", "jobsWithoutRoleConnected7d"],
+    primary: "jobsWithoutRoleApplied7d",
+    talentCharts: ["connections", "applyDelegation"],
+    title: "미연결 공고 첫 제안",
+  },
+  {
+    bars: ["jobsUnfinishedSignups"],
+    deployedOn: "2026-11-27",
+    detail:
+      "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다.",
+    key: "2026-11-27-jobs-unfinished-mail",
+    links: [PR_474],
+    lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
+    primary: "jobsUnfinishedApplied7d",
+    talentCharts: ["connections", "applyDelegation"],
+    title: "양식 미완료 메일",
+  },
+  {
     bars: ["signups"],
     deployedOn: "2026-11-24",
     detail:
@@ -450,6 +554,16 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     stackBars: true,
     talentCharts: ["messages", "activeTalents", "dau"],
     title: "메일 선택지 버튼",
+  },
+  {
+    ...applySuccessChart(),
+    // main merge of PR #433: 2026-11-23 22:36 KST.
+    deployedOn: "2026-11-23",
+    detail:
+      "여러 지원을 먼저 모두 준비한 뒤 한 번에 승인하고, 서로 다른 지원의 준비는 동시에 돌립니다. 확인 폼은 필수 칸을 표시하고 아는 내용은 미리 채우며, 제출 안 됨으로 끝난 지원은 다시 제출할 수 있고, 준비를 기다리는 동안 절반의 사람에게(A/B) Gmail 연결 카드를 보여 줍니다.",
+    key: "2026-11-23-apply-batch",
+    links: [PR_433],
+    title: "지원 한번에 승인",
   },
   {
     bars: ["landingVisitors"],
@@ -528,6 +642,16 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     talentCharts: [],
     title: "1인당 비용·LLM 시간",
   },
+  {
+    ...applySuccessChart(),
+    // main merge of PR #363: 2026-11-18 18:15 KST.
+    deployedOn: "2026-11-18",
+    detail:
+      "사이트가 보내는 인증 코드를 Harper가 직접 받아 같은 브라우저에 넣고, 로그인은 Harper 브라우저에서 맞는 로그인 입구까지 가서 합니다. 사람이 동의하면 사이트 로그인을 저장해 다음 지원부터 다시 로그인하지 않습니다.",
+    key: "2026-11-18-apply-login-code",
+    links: [PR_363],
+    title: "지원 코드·로그인",
+  },
 ];
 
 export const OPS_TRACKED_CHANGE_KEYS = new Set(OPS_TRACKED_CHANGES.map((change) => change.key));
@@ -564,6 +688,10 @@ export type UpdateMetricsSignupRow = {
   liked3d: number;
   llmMs3d: number;
   onboardingSubmittedAt: Date | string | null;
+  /** First connection (a submitted 대신 지원 or a delivered introduction), at any time. */
+  connectedAt?: Date | string | null;
+  /** First application: a connection, a 맡김 (the /ops/metrics rule) or their own '직접 지원했어요', at any time. */
+  appliedAt?: Date | string | null;
   recommendations3d: number;
   signedUpAt: Date | string;
   userId: string;
@@ -614,6 +742,13 @@ export type UpdateMetricsSurfaceRow = {
   day: string;
   event: SurfacePeopleMetric;
   userId: string;
+};
+
+/** 대신 지원 confirmed on a KST day, and how many of them were submitted. */
+export type UpdateMetricsApplicationRow = {
+  confirmed: number;
+  day: string;
+  submitted: number;
 };
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -771,12 +906,15 @@ export function trackedChangeComparison(response: OpsUpdateMetricsResponse, chan
 }
 
 export function buildOpsUpdateMetrics(args: {
+  applications: UpdateMetricsApplicationRow[];
   emails: UpdateMetricsEmailRow[];
   /** KST dates [from, to] the rows were read for. */
   from: string;
   /** Signups attributed to a /jobs posting with no internal Role behind it. */
   jobsWithoutRoleUserIds: Set<string>;
   jobsWithRole: UpdateMetricsJobRoleRow[];
+  /** Signups attributed to any /jobs posting. */
+  jobsUserIds?: Set<string>;
   landing: UpdateMetricsLandingRow[];
   nowMs: number;
   recommendations: UpdateMetricsRecommendationRow[];
@@ -819,6 +957,14 @@ export function buildOpsUpdateMetrics(args: {
   const jobsSignups = signups.map((rows) => rows.filter((row) => args.jobsWithoutRoleUserIds.has(row.userId)));
   const jobRoleByUser = new Map(args.jobsWithRole.map((row) => [row.userId, row]));
   const linkedJobsSignups = signups.map((rows) => rows.filter((row) => jobRoleByUser.has(row.userId)));
+  const connectedWithin7d = (row: UpdateMetricsSignupRow) => within(row.connectedAt ?? null, signedUpMs(row), 7);
+  const appliedWithin7d = (row: UpdateMetricsSignupRow) => within(row.appliedAt ?? null, signedUpMs(row), 7);
+  // Signed up from a posting and had not finished the signup form 3 days later.
+  const jobsUnfinished = signups.map((rows) =>
+    rows.filter((row) =>
+      args.jobsUserIds?.has(row.userId) && !within(row.onboardingSubmittedAt, signedUpMs(row), COHORT_DAYS)
+    )
+  );
 
   const recommendations = byDay(args.recommendations, (row) => row.day).map((rows) =>
     rows.reduce(
@@ -882,6 +1028,15 @@ export function buildOpsUpdateMetrics(args: {
       kind: "people",
       personDays: ids.size,
     }));
+  const applications = byDay(args.applications, (row) => row.day).map((rows) =>
+    rows.reduce(
+      (sum, row) => ({
+        confirmed: sum.confirmed + row.confirmed,
+        submitted: sum.submitted + row.submitted,
+      }),
+      { confirmed: 0, submitted: 0 }
+    )
+  );
 
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
     actionItemClickers: people("actionItemClickers"),
@@ -922,6 +1077,11 @@ export function buildOpsUpdateMetrics(args: {
     jobsWithRoleConnectionRequested: linkedJobsSignups.map((rows) =>
       share(rows, (row) => jobRoleByUser.get(row.userId)?.connectionRequested3d === true)
     ),
+    jobsWithoutRoleApplied7d: jobsSignups.map((rows) => share(rows, appliedWithin7d)),
+    jobsWithoutRoleConnected7d: jobsSignups.map((rows) => share(rows, connectedWithin7d)),
+    jobsUnfinishedSignups: count(jobsUnfinished.map((rows) => rows.length)),
+    jobsUnfinishedApplied7d: jobsUnfinished.map((rows) => share(rows, appliedWithin7d)),
+    jobsUnfinishedConnected7d: jobsUnfinished.map((rows) => share(rows, connectedWithin7d)),
     choiceEmails: count(emails.map((item) => item.choiceEmails)),
     plainEmails: count(emails.map((item) => item.plainEmails)),
     emailActionRate: emails.map((item) =>
@@ -934,6 +1094,9 @@ export function buildOpsUpdateMetrics(args: {
     unseenReviewed: count(unseen.map((item) => item.reviewed)),
     unseenEmailed: count(unseen.map((item) => item.emailed)),
     unseenEmailActionRate: unseen.map((item) => rate(item.acted, item.emailed)),
+    applyConfirmed: count(applications.map((item) => item.confirmed)),
+    applySubmitted: count(applications.map((item) => item.submitted)),
+    applySuccessRate: applications.map((item) => rate(item.submitted, item.confirmed)),
   };
 
   return { days, generatedAt: new Date(args.nowMs).toISOString(), metrics };

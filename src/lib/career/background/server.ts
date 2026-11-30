@@ -19,8 +19,8 @@ import { withCareerBackgroundToolTrace } from "./toolTrace.server";
 import { readCompanyIntroContext, readCompanyIntroFacts } from "./companyIntro";
 import { isHarperRuntime } from "../harper/runtimeSwitch";
 import { getScheduledCareerModelOptions, isCareerDiscoveryRun, isCareerPeriodicRun, isScheduledCareerRun, periodicSourceOf } from "./scheduledModel";
-import { CAREER_REPLY_UNSEEN_TRIGGER } from "./unseenReply";
 import type { PeriodicRunFacts } from "./periodicInput";
+import { isCareerEmailNoticeRun } from "./unansweredForm";
 
 /** The facts Harper's periodic run starts from. The stalled steps it is shown are
  * recorded on the run, so the next periodic run only counts them while unchanged.
@@ -89,9 +89,9 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     throw error;
   }
   const continuesChat = run.trigger === "conversation_completed" || run.trigger === "gmail_connected";
-  const unseenReply = run.trigger === CAREER_REPLY_UNSEEN_TRIGGER;
-  // Pending discovery events belong to their own runs, not to a notice about one reply.
-  if (!continuesChat && !unseenReply) {
+  const emailNotice = isCareerEmailNoticeRun(run);
+  // Pending discovery events belong to their own runs, not to a notice.
+  if (!continuesChat && !emailNotice) {
     const { admitDiscoveryEvents } = await import("../resources/discovery");
     await admitDiscoveryEvents(args.admin, args.userId, run.id);
     run = await readCareerBackgroundRun(args.admin, args.runId);
@@ -213,7 +213,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       admin: args.admin, userId: args.userId, conversationId: args.conversationId, userMessage: null,
       ...(run.trigger === "gmail_connected" ? { applicationEvent: GMAIL_CONNECTED_APPLICATION_EVENT } : {}),
       agentReplyId: invocation.replyId,
-      ...(isScheduledCareerRun(run) || unseenReply || memoryReview ? getScheduledCareerModelOptions() : {}),
+      ...(isScheduledCareerRun(run) || emailNotice || memoryReview ? getScheduledCareerModelOptions() : {}),
       backgroundInvocation: {
         runId: run.id,
         trigger: run.trigger,

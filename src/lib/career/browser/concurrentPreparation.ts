@@ -1,8 +1,9 @@
 /**
- * Tool calls of one reply that run at the same time. Only preparation runs of use_browser (Harper's `browser`) qualify: they read an
- * application form without filling, uploading or submitting, so two of them in different browsers for different roles
- * cannot affect each other. A group never mixes in another tool, an execute run, a saved-login run, a run with
+ * Tool calls of one reply that run at the same time. Only preparation runs of use_browser (Harper's `browser`) qualify: they fill an
+ * application form with the facts they are given but never upload, check consents, verify or submit, so two of them
+ * in different browsers for different roles cannot affect each other. A group never mixes in another tool, an execute run, a saved-login run, a run with
  * documents, a second run on the same browser or a second run for the same role; those run one after another as before.
+ * A call with a preparation list (use_browser runs) is one preparation that holds every role in its list.
  */
 type ToolCall = { name: string; input: unknown };
 type Preparation = { session?: string; roles: string[]; key: string };
@@ -17,9 +18,13 @@ function preparationRun(call: ToolCall): Preparation | null {
   if (input[harper ? "attachments" : "documents"] !== undefined) return null;
   const session = input[harper ? "session" : "session_id"];
   if (session !== undefined && typeof session !== "string") return null;
-  const roles = input[harper ? "roles" : "role_refs"] ?? [];
-  if (!Array.isArray(roles) || roles.some((role) => typeof role !== "string")) return null;
-  return { session: session as string | undefined, roles: roles as string[], key: JSON.stringify(input) };
+  const rolesKey = harper ? "roles" : "role_refs";
+  // A preparation list (runs) counts every role it prepares.
+  const list = input.runs ?? [];
+  if (!Array.isArray(list) || list.some((run) => !run || typeof run !== "object" || Array.isArray(run))) return null;
+  const roles = [input[rolesKey] ?? [], ...list.map((run) => (run as Record<string, unknown>)[rolesKey] ?? [])];
+  if (roles.some((group) => !Array.isArray(group) || group.some((role) => typeof role !== "string"))) return null;
+  return { session: session as string | undefined, roles: (roles as string[][]).flat(), key: JSON.stringify(input) };
 }
 
 function fitsWith(group: Preparation[], run: Preparation) {

@@ -50,8 +50,11 @@ test_only_roles as materialized (
 // A run submitted when its receipt (result.submitted) says yes; runs from before that field (11/19) state the outcome
 // in their report's first sentence. A mail submitted when Gmail accepted it.
 // An application is confirmed when its first attempt started, submitted when any attempt submitted (finished at the
-// first one that did), and in progress while its latest attempt has not ended. 외부 연결 = a submitted application.
-const APPLICATION_CTES = String.raw`
+// first one that did), and in progress while its latest attempt has not ended.
+// Needs the included_users and test_only_roles CTEs before it. /ops/update-metrics reuses this so its daily 대신 지원
+// counts stay the same as here; each caller passes where its SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE parameters sit.
+export function confirmedApplicationCtes(sentence: { notSubmitted: string; submitted: string }) {
+  return String.raw`
 bound_operations as materialized (
   select (effect.result ->> 'operation_id')::uuid as id
   from public.talent_external_operations effect
@@ -78,7 +81,7 @@ application_attempts as materialized (
     run.status = 'completed' and case
       when lower(btrim(coalesce(run.result ->> 'submitted', ''))) in ('yes', 'no', 'unclear')
         then lower(btrim(run.result ->> 'submitted')) = 'yes'
-      else coalesce(lead.sentence, '') ~* $5 and coalesce(lead.sentence, '') !~* $6
+      else coalesce(lead.sentence, '') ~* ${sentence.submitted} and coalesce(lead.sentence, '') !~* ${sentence.notSubmitted}
     end as submitted
   from public.talent_external_operations run
   join included_users users on users.user_id = run.user_id
@@ -137,7 +140,14 @@ applications as materialized (
     (array_agg(attempt.url order by attempt.started_at) filter (where attempt.url is not null))[1] as url
   from application_attempts attempt
   group by attempt.user_id, attempt.application_key
-),
+)`;
+}
+
+// 외부 연결 = a submitted application.
+// `submitted` and `notSubmitted` name the query parameters holding SUBMITTED_SENTENCE and NOT_SUBMITTED_SENTENCE.
+// Needs the included_users and test_only_roles CTEs before it.
+export const applicationCtes = (params: { submitted: string; notSubmitted: string }) =>
+  String.raw`${confirmedApplicationCtes(params)},
 external_connections as materialized (
   select user_id, finished_at as connected_at
   from applications
@@ -167,6 +177,7 @@ delegation_clicks as materialized (
   join included_users users on users.user_id = log.user_id
   where log.type = 'career_click_history_submit_internal_connection_acceptance'
 )`;
+const APPLICATION_CTES = applicationCtes({ submitted: "$5", notSubmitted: "$6" });
 
 /**
  * One row per talent who signed up in the period, the comparison period or the funnel's 7 days, with when they

@@ -2,7 +2,11 @@ import "server-only";
 
 import { attributeTalentSignups } from "@/lib/growthTalentGtmReport";
 import { listTestTalentAccountEmails } from "@/lib/testAccounts";
-import { readOnly } from "@/lib/ops/talentMetricsOverview.server";
+import {
+  NOT_SUBMITTED_SENTENCE,
+  readOnly,
+  SUBMITTED_SENTENCE,
+} from "@/lib/ops/talentMetricsOverview.server";
 import { OVERVIEW_ACCOUNT_SIGN_INS_SQL } from "@/lib/ops/talentMetricsOverview.sql";
 import {
   addDays,
@@ -10,6 +14,7 @@ import {
   kstMidnightMs,
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
+  type UpdateMetricsApplicationRow,
   type UpdateMetricsEmailRow,
   type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
@@ -20,6 +25,8 @@ import {
   type UpdateMetricsUsageRow,
 } from "@/lib/ops/updateMetrics";
 import {
+  UPDATE_METRICS_APPLICATIONS_SQL,
+  UPDATE_METRICS_CONNECTIONS_SQL,
   UPDATE_METRICS_EMAILS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
@@ -77,9 +84,13 @@ export async function fetchOpsUpdateMetrics(args: {
     ]);
     const jobsBySlug = new Map(jobs.map((job) => [job.slug, job]));
     const jobsWithoutRoleUserIds = new Set<string>();
+    const jobsUserIds = new Set<string>();
     const linkedSignups: Array<{ roleId: string; userId: string }> = [];
     for (const [userId, item] of attribution) {
-      const job = item.jobSlug ? jobsBySlug.get(item.jobSlug) : undefined;
+      if (!item.jobSlug) continue;
+      // Any /jobs posting counts for the jobsUnfinished rows; the Role cohorts use current, non-test linkage only.
+      jobsUserIds.add(userId);
+      const job = jobsBySlug.get(item.jobSlug);
       if (!job) continue;
       if (job.roleId) linkedSignups.push({ roleId: job.roleId, userId });
       else jobsWithoutRoleUserIds.add(userId);
@@ -87,26 +98,49 @@ export async function fetchOpsUpdateMetrics(args: {
     const jobsWithRole = linkedSignups.length
       ? await readOnly<UpdateMetricsJobRoleRow>(UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL, [linkedSignups])
       : [];
-    return { jobsWithoutRoleUserIds, jobsWithRole, signups };
+    return { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups };
   });
 
-  const [{ jobsWithoutRoleUserIds, jobsWithRole, signups }, usage, recommendations, landing, emails, unseenReplies, surfaces] =
-    await Promise.all([
-      signupsWithJobs,
-      readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople, {
-        enable_indexscan: "off",
-      }),
-      readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
-      readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
-      readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
-      readOnly<UpdateMetricsUnseenReplyRow>(UPDATE_METRICS_UNSEEN_REPLIES_SQL, withPeople),
-      readOnly<UpdateMetricsSurfaceRow>(UPDATE_METRICS_SURFACES_SQL, withPeople),
-    ]);
+  const [
+    { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups },
+    usage,
+    recommendations,
+    landing,
+    emails,
+    unseenReplies,
+    surfaces,
+    applications,
+    connections,
+  ] = await Promise.all([
+    signupsWithJobs,
+    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople, {
+      enable_indexscan: "off",
+    }),
+    readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
+    readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
+    readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
+    readOnly<UpdateMetricsUnseenReplyRow>(UPDATE_METRICS_UNSEEN_REPLIES_SQL, withPeople),
+    readOnly<UpdateMetricsSurfaceRow>(UPDATE_METRICS_SURFACES_SQL, withPeople),
+    // The same application rules as /ops/metrics, with the sentence parameters passed like there.
+    readOnly<UpdateMetricsApplicationRow>(UPDATE_METRICS_APPLICATIONS_SQL, [
+      ...withPeople,
+      SUBMITTED_SENTENCE,
+      NOT_SUBMITTED_SENTENCE,
+    ]),
+    readOnly<{ appliedAt: string; connectedAt: string | null; userId: string }>(UPDATE_METRICS_CONNECTIONS_SQL, [
+      ...withPeople,
+      SUBMITTED_SENTENCE,
+      NOT_SUBMITTED_SENTENCE,
+    ]),
+  ]);
+  const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   const usageByUser = new Map(usage.map((row) => [row.userId, row]));
   return buildOpsUpdateMetrics({
+    applications,
     emails,
     from: range.from,
+    jobsUserIds,
     jobsWithoutRoleUserIds,
     jobsWithRole,
     landing,
@@ -116,6 +150,8 @@ export async function fetchOpsUpdateMetrics(args: {
       ...row,
       costUsd3d: usageByUser.get(row.userId)?.costUsd3d ?? 0,
       llmMs3d: usageByUser.get(row.userId)?.llmMs3d ?? 0,
+      appliedAt: stepsByUser.get(row.userId)?.appliedAt ?? null,
+      connectedAt: stepsByUser.get(row.userId)?.connectedAt ?? null,
     })),
     surfaces,
     to: range.to,

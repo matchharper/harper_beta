@@ -523,6 +523,8 @@ export type CareerMessage = {
   workEvents?: CareerTurnEvent[];
   workPlan?: CareerTurnPlanItem[];
   workApplicationCheck?: boolean;
+  /** An empty final reply to a turn that read no message from the person. */
+  workUnprompted?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
   /** A chat bubble holding what this reply said before its work started; shown above that reply's activity. */
@@ -574,6 +576,8 @@ export type CareerMessagePayload = {
   workEvents?: CareerTurnEvent[];
   workPlan?: CareerTurnPlanItem[];
   workApplicationCheck?: boolean;
+  /** An empty final reply to a turn that read no message from the person. */
+  workUnprompted?: boolean;
   workFinalEvent?: CareerTurnEvent;
   workReplyId?: string;
   prefaceReplyId?: string;

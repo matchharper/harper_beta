@@ -38,12 +38,32 @@
 - **Notion.** 수집 동작이 바뀌지 않아 고칠 문서가 없다.
 - **확인 남음.** 새 release의 첫 예약 실행(11/28 23:30 포트폴리오, 11/29 00:30 VC)과, 그 뒤 DB 읽기량과 Career 후보 검색 시간의 변화는 아직 보지 않았다. 로컬 `data_sc`의 이 수정은 커밋하지 않았다.
 
+## 2026-11-28 대신 지원 한 번 묻기·끊기지 않는 제출·진행 패널 (#479, #480) — 운영 DB 함수 먼저, 웹 배포
+
+사용자 승인(11/27 23:36 KST "지금까지 수정사항 모두 배포진행하자", 23:36~23:37 "옵스 페이지 어떻게 추적할지도 같이고민하고 배포해", "따로 추척을 하든 아니면 점선으로 추가를하든")으로 이 브랜치의 변경을 내보냈다.
+
+- **운영 DB(웹보다 먼저).** 11/28 00:08 KST에 migration 2개를 `apply_migration`으로 적용했다. 둘 다 함수 추가·교체만 한다. `career_release_unknown_application_effect`는 `release_unsubmitted_career_effect_v1`을 바꾸고(브라우저에 닿지 못한 취소·실패 시도도 해제) `release_confirmed_career_effect_v1`을 더한다. `career_unanswered_form_mail`은 `career_unanswered_forms_current_v1`, `career_reply_shows_form_v1`, `admit_career_unanswered_forms_v1`을 더하고 `mark_career_page_presence_v1`을 바꾼다(Harper를 다시 열면 남은 질문 메일도 취소). 적용 전에 운영의 두 교체 대상 정의가 저장소의 바로 앞 정의(20261123100100, 20261124120000)와 같은 것을 확인했다. 00:14 KST에 새 화면 문구 88개의 ko·en 행 176개를 `translation_entries`에 더했다(`on conflict do nothing`, `updated_by` = `translation:sync:claude-direct`). 화면은 코드 안 문구를 쓰므로 이 행은 /ops/translation에서 고치기 위한 것이다.
+- **웹.** #479를 `dev`에 머지(`70ac0840`)하고 #480으로 `main`에 올렸다(머지 커밋 `fb2ad9d8`, 11/28 00:15 KST). 그때 `dev`와 `main`의 차이는 #479와 11/27 treg 배포 기록 문서뿐이었다. 합친 코드로 `tsc`, 번역 검사(실패 목록 `dev`와 같음), 바뀐 영역 테스트 파일 599개를 `dev`와 파일마다 비교해 새 실패가 없음을 확인했다. 운영은 00:28 KST부터 이 커밋으로 돈다(새 함수 `admit_career_unanswered_forms_v1` 첫 호출 00:28, gtm agent 실행 기록의 `code_version` `fb2ad9d85f96`). 00:28~00:33 KST Supabase API 5xx는 0건이었다.
+- **바뀐 동작.** 대신 지원은 시작 확인 폼 한 장에서 공고, 맡길 범위(기본 "제출까지 맡기기"), 공고별 이력서(올린 실제 파일 중), 로그인 유지(기본 체크)를 묻는다. 마감 공고는 브라우저를 열기 전에 거르고, 준비는 아는 답으로 양식을 마지막 페이지까지 채우며 한 번에 5개까지 동시에 돈다. 새로 물을 것이 없으면 검토 없이 제출한다. 제출 중 채팅은 돌던 실행을 끊지 않고, 결과를 모르는 제출은 후보가 다시 내 달라고 한 메시지로만 다시 낸다. 브라우저는 마지막 실행 뒤 30분 열려 있고, 제출이 확인되면 완료 화면 사진을 남긴 뒤 놓는다. 입력창 위 진행 패널이 지원마다 제출까지의 단계를 보여 준다. 보고도 답하지 않고 떠난 지원 질문은 페이지를 모두 닫고 30분 뒤 메일로 한 번 알린다.
+- **/ops.** 대신지원 성공률 차트와 /ops/update-metrics의 추적 줄 `2026-11-28-apply-confirm-progress`가 11/28에 점선을 그린다. 이 차트는 제출 단계(최종 컨펌 → 제출 완료)의 성공률이라 요청 → 실제 제출 비율, 걸린 시간, 물어본 횟수는 아직 /ops에 없다.
+- **첫 남은 질문 메일.** 배포 뒤 첫 검사(00:28 KST)가 11/27 낮에 질문을 보고 떠난 대화 3개를 골랐고, Harper가 그중 2개에 메일을 보냈다(`talent_opportunity_delivery` sent 2, 1개는 보내지 않기로 함). 대상은 지난 24시간에 남은 질문이라, 배포 시각 때문에 자정에 나갔다. Career 메일에는 원래 시간대 제한이 없다.
+- 확인 못 한 것: 11/27 재측정 뒤 고친 것(로그인 창 다시 열기, 기존 계정 로그인 방법, 먼저 짧게 답하기, 옛 확인 메일 기다림, 화면 밖 "답하기")의 실제 사이트 확인, LLM 평가(클라우드 키 만료).
+
 ## 2026-11-27 공고 수집 예약을 새벽으로 이동 (수집 timer만)
 
 사용자 승인으로 20:19 KST에 직행·VC 공고·VC 포트폴리오 timer 3개만 바꿨다. 직행 00:00, VC 공고 00:30, 포트폴리오 토요일 23:30 KST다. 수집 코드 release·service·DB·Worker·웹은 바꾸지 않았다. 설치 때 실행 중인 수집은 없었고 바로 시작된 실행도 없다. 서버 기록 위치와 이유는 data_sc의 `deploy/README.md`에 있다. data_sc의 수정은 커밋하지 않았다.
 
 - **Notion.** "채용 공고 수집" 문서의 예약 시각과 변경 이력을 고쳤다.
 - **확인 남음.** 새 시각의 첫 실행(11/28 00:00 KST)이 실제로 시작해 끝나는지는 아직 보지 않았다. 같은 날 VC 중복 확인 조회 수정은 이 배포에 넣지 않았다.
+
+## 2026-11-27 [gtm agent] 링크드인 최신 글 treg 검색 출처 (#475, #476)와 Exa 검색 설정 v19 — 운영 설정 먼저, 웹 배포
+
+사용자 승인(11/27 16:41 KST 결정 카드 "새 출처로 붙이기", 16:43 "켜 그냥 배포하면서", 16:49 "배포까지 알아서해")으로 이 작업의 변경만 내보냈다. 스키마·함수 변경은 없다.
+
+- **운영 설정(웹보다 먼저).** 16:5x KST에 `gtm_agent_settings`를 v18 → v19로 한 번 바꿨다(`where version = 18`). Exa 검색의 `signals.tuning.maxRounds` 2 → 3, `resultsPerSearch` 10 → 20이다. 11/20~27 Exa 링크드인 1라운드 결과 60개 중 42~56개가 이미 판정한 글이었고, 2라운드는 매번 새 사람을 더 찾았다. 코드 변경과 독립적이며 다음 일일 실행부터 적용된다. 적용·되돌리기·확인 SQL은 프로젝트 파일 `notes/gtm-search-tuning-20261127/raise_rounds_results.sql`에 있다.
+- **웹.** #475를 `dev`에 머지(`cffc5ee3`)하고, 같은 브랜치를 `main`(`3cb19f79`) 위에 그 커밋 하나만 cherry-pick해 #476으로 `main`에 올렸다(머지 커밋 `8f912229`, 17:41 KST). `dev`에 평가 자료 커밋이 남아 있어 `dev` 전체를 올리지 않았다. 그 사이 `main`에 먼저 들어간 #477(공고 유입, #474)과 바뀐 파일이 겹치지 않고, 합친 `main` 코드로 agent 테스트 667개와 `tsc`를 다시 돌려 통과했다. Vercel production 빌드는 18:00 KST에 끝났고, gtm agent 실행 기록의 `code_version`이 18:00 tick까지 `7995f8550cfe`(#477), 18:05 tick부터 `8f912229fa8f`인 것으로 확인했다.
+- **바뀐 동작.** 오늘의 검색에 `linkedin_fresh`("링크드인 최신 글 (treg)")가 더해졌다. treg의 `harvestapi.linkedin.post.search`를 최신순·최근 7일(LinkedIn의 posted-within 필터)로 부르고, 계획 → 검색 → 판정 → 수정 순서와 판정·중복 제거·30일 기억·제외 규칙은 Exa 링크드인 검색과 같다. 검색어는 LinkedIn 키워드형(2~6단어)으로 계획한다. 회사 페이지 글과 작성자 프로필이 없는 글은 판정에 넘기지 않는다. 사람 키는 작성자 프로필(`linkedin.com/in/<handle>`)이라 Exa가 찾은 같은 사람과 묶이고 메일은 한 번만 나간다. 구직 글 채널 ON, `signals.freshPosts` ON(기본값 켜짐), 서버에 treg 키가 있을 때만 돌며, /ops 설정 "1. 기본으로 찾는 곳"의 `treg 검색: 링크드인 최신 글`로 끈다. 검색 1번은 catalog $0.004(11/27 Mac 시험 실제 $0.002)로 계획하고, 실패한 검색어도 과금됐으면 비용을 기록한다. 오늘(11/27) 실행의 예산 배분에는 이 검색이 없고, 주말은 보내는 날이 아니어서 새 사람을 찾지 않으므로(`run.server.ts`의 `rest_day`) 첫 실제 검색은 11/30(월) 00:00 KST 일일 실행이다. 11/28 실행은 검색 없이 `rest_day`만 셌다.
+- 운영 서버에서 treg 글 검색을 실제로 부른 결과와 판정 모델 평가는 아직 없다. 답 형식은 11/27 Mac 시험의 필드에 맞췄다.
 
 ## 2026-11-26 지표 차트 메모 테이블 (운영 DB만, 웹 미배포)
 
@@ -60,6 +80,24 @@
 - `talent_progress` kind `intro_to_company` 중 `metadata.deliveryOwner='agent_contact_v1'`(Harper끼리 메시지로 들어온 후보 연결 요청)이 `candidate_connection_requested` 알림을 만든다. 11/17~11/26에 이런 요청 106건이 알림 없이 지나갔다([harper_incidents#136](https://github.com/matchharper/harper_incidents/issues/136)).
 - 이 action의 문구(`internalHiringNotificationText.ts`)는 웹 배포 전이다. 그 전까지 이 알림은 C0AKK93FMH8에 올라가지 못하고 5분마다 다시 시도되며, 배포되면 쌓인 알림이 차례로 올라간다.
 - 같은 날 로컬 커밋의 Slack 작성자 기록, 연결 대기 후보 만남 = 연결 결정 지침, 밀린 Slack 답의 진행 표시 삭제, 도구 실패 진단도 웹 배포 전이다.
+
+## 2026-11-26 연락 중단·수신 거부를 '모두 멈춤'과 같게 (#467, #471) — 운영 DB 데이터 정리 후 웹 배포
+
+사용자 승인(11/26 18:09 KST, "SQL + 모두 멈춤 + 되묻기 규칙"과 "배포까지해")으로 이 작업의 변경만 내보냈다. 스키마·함수 변경은 없다. 관련 사건은 harper_incidents#139다.
+
+- **운영 DB 데이터(웹보다 먼저).** 18:10 KST 전후에 `talent_setting` 73행을 한 transaction(DO block)으로 바꿨다. '모든 연락 중단'(stop_all)을 했는데 `dont_share` + 외부 추천 켜짐으로 남은 61명은 외부 추천만 껐다(웹 Career 도구 25명, 10/25까지 쓰던 Worker 옛 메일 답장 처리 36명). 수신 거부·메일 그만을 요청했는데 Harper가 범위만 되물었거나 한쪽만 꺼진 12명은 외부 추천을 끄고 `dont_share`로 바꿨다(설정 화면 '모두 멈춤'과 같은 값). 두 묶음 모두 조사 때 값과 같은 행만 바꾸고 바뀐 행이 61·12가 아니면 전부 되돌리게 했으며, 그대로 반영됐다. 중단 뒤 스스로 다시 켠 2명은 그대로 두었다.
+- **같이 일어난 일.** `updated_at`은 그대로 두었고(`/ops`가 온보딩 완료일 대용으로 씀) `talent_activity_events`도 넣지 않았다(넣으면 73명 분 맥락 갱신 작업이 돎). 설정 트리거로 73행 모두 새 revision이 생겼고, 소개 이력이 있는 1명의 회사 화면에 `candidate_contact_preferences_changed` 메모가 1줄 생겼다(회사에 메일·Slack 없음). 적용 뒤 중단을 요청했는데 덜 꺼진 사람 0명, 그 뒤 나간 메일 0통이다. 남은 정기 점검 예약 4건은 외부 추천이 꺼져 있어 실행 시작 때 취소된다(`src/lib/career/companies/server.ts`의 `assertCareerSourceEventsCurrent`).
+- **웹.** #467을 `dev`에 머지(`42254c9e`, 18:30 KST)하고, 같은 브랜치에서 #471로 `main`에 올렸다(머지 커밋 `3cb19f79`, 18:58 KST). `dev`에 평가 자료 `a1a1a894`가 남아 있어 `dev` 전체를 올리지 않았다. #462는 #469로 먼저 `main`에 들어가 있었다. AGENTS.md 기록은 #462 기록과 같은 자리라 #471에서 되돌리고, 배포 뒤 이 기록과 함께 `dev`에 다시 더했다. 합친 코드(`main` `9955c0e5` + 이 브랜치)로 `tsc`와 새 테스트 4개를 다시 돌려 통과했다. 운영은 19:15 KST부터 이 커밋으로 돈다. gtm agent 실행 기록의 `code_version`이 19:10 실행까지 `9955c0e5c144`, 19:15 실행부터 `3cb19f790b6a`인 것으로 확인했다.
+- **바뀐 동작.** 채팅의 '모든 연락 중단'(`update_setting` stop_all)은 설정 화면 '모두 멈춤'과 같은 함수(`resolveAccountSubscriptionUpdate`)로 외부 공고 추천과 프로필 공유를 같이 끈다(전에는 프로필 공유만). 범위를 말하지 않은 수신 거부·연락 중단은 되묻지 않고 바로 stop_all이고, 회사 직접 제안을 계속 받을지는 끈 뒤에 한 번만 묻는다. 외부 공고만 그만(stop_external), 지금 이야기 중인 회사·기회·예약의 그만, 다시 받기(resume)는 그대로다. 실제 모델로 수신 거부 사례를 돌리는 평가는 클라우드 LLM 키가 만료돼 하지 못했다. Worker의 옛 메일 답장 처리(`email_reply/tools.py`)도 stop_all이 프로필 공유만 끄지만, 10/26 이후 이 경로의 설정 변경이 0건이라 고치지 않았다.
+- 이 데이터 정리를 다시 실행하지 않는다. 대상 id는 공개 저장소에 적지 않는다.
+
+## 2026-11-26 회사 메일 새 말투: 후보 메일·소개 메일 (#462, worker#78) (Worker·웹)
+
+사용자 승인(11/26 17:45 KST)으로 이 작업의 변경만 내보냈다. 운영 DB 변경은 없다.
+
+- **Worker.** [harper_worker#78](https://github.com/matchharper/harper_worker/pull/78)을 머지하고 `8bf95fbc`로 release를 만들었다. 18:13 KST에 `harper-company-first-worker`의 `release.conf`만 바꾸고(이전 파일 `release.conf.bak-20261126`) 재시작했다. 이 서비스는 `dfda792f`에 있어서 #75·#76·#77도 함께 들어갔다. 세 PR은 다른 서비스에 이미 나가 있었고, 바뀐 파일은 company-first worker가 불러오지 않는다. 직전 진행 중인 company-first run과 Slack outbox는 0건이었다. company-first scheduler는 실행을 대기열에 넣기만 하고 메일 글은 worker가 쓰므로 그대로 두었고, external-sourcing·found-items-expiry 등 나머지도 바뀐 모듈을 쓰지 않아 그대로 두었다. 서버 기록은 `/home/ec2-user/deployment-records/20261126/company-first-worker-8bf95fbc.md`, [사건 #1 댓글](https://github.com/matchharper/harper_incidents/issues/1#issuecomment-7187709033)에 있다.
+- **웹.** #462를 `dev`에 머지(`f524fa30`)하고, `dev`의 그 커밋까지만 담은 #469로 `main`에 올렸다(머지 커밋 `9955c0e5`, 18:39 KST). 그 사이 `main`에 먼저 들어간 #470과 합친 코드로 테스트와 `tsc`를 다시 돌렸다. #462 뒤에 `dev`에 올라온 평가 자료(`a1a1a894`)와 #467은 이번 범위가 아니어서 넣지 않았다. treg 하루 제한 변경(#466)은 #470으로 먼저 `main`에 들어가 있었다. 운영은 18:50 KST부터 이 커밋으로 돈다. gtm agent 실행 기록의 `code_version`(`9955c0e5c144`)으로 확인했다.
+- **바뀐 동작.** 회사 후보 메일은 한 사람을 내세운 제목, 이름 인사, 한 명 자세히 + 두 명 한 줄 + "전체 N명 보기", 박스·버튼 없는 텍스트 링크와 답장 안내로 바뀌었다. Harper가 쓰는 소개 메일 초안은 소개받는 사람 이름으로 시작하는 제목과 다섯 줄 안팎이며, 줄마다 한 문단이다. 메일에서 부르는 이름은 `mailCallName`을 따른다. 이미 만든 메일의 재시도는 저장된 내용 그대로 보낸다.
 
 ## 2026-11-25 LinkedIn 회사 정보 원본 저장, 회사 상세 학교·지역 통계 (운영 DB·수집·Worker·웹)
 
@@ -79,6 +117,7 @@
 - 기회 상세·공고 상세·회사 탭·비슷한 기회 화면과 회사 프로필 API, Career 프롬프트의 Markdown 파일 분리, `/ops/update-metrics`의 변화 추적과 차트가 함께 나갔다.
 - 함께 쓰는 운영 DB 변경 `20261124150000_ops_tracked_changes.sql`은 11/24에 먼저 적용했다(아래 기록). 배포 전에 운영에 표가 있는 것을 다시 확인했다.
 - 같은 커밋으로 다른 Vercel 계정(`baekbeans-projects`)에도 production 배포 기록이 생겨 곧바로 실패로 끝났다. 지난 배포(#444)에는 없던 기록이다. 운영 도메인은 `harper-108ca378/harper-beta` 배포가 서비스한다.
+
 
 ## 2026-11-25 CRM 단체 메일마다 보내는 사람 정하기, 웹 발송에 수신거부 추가 (운영 DB·Worker·웹)
 
