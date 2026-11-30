@@ -33,8 +33,8 @@ export async function GET(req: NextRequest) {
         compute: () =>
           fetchOpsUpdateMetrics({ excludedEmails, ...range.resolve(Date.now()) }),
         force: req.nextUrl.searchParams.get("refresh") === "1",
-        // v3 adds the linked /jobs signup funnel; old snapshots do not contain its series.
-        key: `update-metrics:v3:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // v4 adds the Harper redesign rows (replies, background runs, delegated work); old snapshots lack them.
+        key: `update-metrics:v4:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

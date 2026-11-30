@@ -27,6 +27,7 @@ import {
   OPS_TRACKED_CHANGES,
   trackedChangeComparison,
   UPDATE_METRICS,
+  updateMetricPer,
   UPDATE_METRICS_BEFORE_DAYS,
   updateMetricBetween,
   type OpsTrackedChange,
@@ -53,7 +54,7 @@ const OpsUpdateMetricChart = dynamic(
   }
 );
 
-const shortDay = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
+const shortDay = (day: string | null) => (day === null ? "배포 전" : `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`);
 
 function InfoHint({ label, text }: { label: string; text: string }) {
   return (
@@ -236,7 +237,7 @@ function JobsWithRoleRow({
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] tabular-nums">
           {chart.lines.map((key) => {
             const value = updateMetricBetween(data, key, from, to);
-            const sample = formatUpdateMetricSample(value);
+            const sample = formatUpdateMetricSample(value, updateMetricPer(key));
             return (
               <span className="inline-flex items-baseline gap-1.5" key={key}>
                 <span className="text-neutral-muted">{UPDATE_METRICS[key].label}</span>

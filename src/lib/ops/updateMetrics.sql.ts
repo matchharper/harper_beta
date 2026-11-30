@@ -604,3 +604,111 @@ where application.confirmed_at >= $1::timestamptz
 group by 1
 order by 1
 `;
+
+/**
+ * The Career chat model's replies per KST day ($1, $2; $3 excluded emails). One reply is one requestId of the chat
+ * model's own call rows (career/chat:assistant); the per-tool attribution rows repeat the same responses and are left
+ * out. Background runs log under another label, so these are replies to a person's message.
+ */
+export const UPDATE_METRICS_CHAT_REPLIES_SQL = String.raw`
+with ${BASE_CTES},
+calls as (
+  select
+    log.created_at,
+    log.meta ->> 'requestId' as request_id,
+    coalesce(log.estimated_cost_usd, 0) as cost_usd,
+    case when (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd') ~ '^[0-9.eE+-]+$'
+      then (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd')::numeric else 0 end as cache_write_usd
+  from public.llm_logs log
+  join included_users users on users.user_id::text = coalesce(log.user_id::text, log.meta ->> 'userId')
+  where log.created_at >= $1::timestamptz
+    and log.created_at < $2::timestamptz
+    and log.source = 'career/chat'
+    and log.meta ->> 'label' = 'career/chat:assistant'
+    and coalesce(log.meta ->> 'costKind', '') <> 'attribution'
+)
+select
+  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(distinct request_id)::int as "replies",
+  count(*)::int as "calls",
+  sum(cost_usd)::float8 as "costUsd",
+  sum(cache_write_usd)::float8 as "cacheWriteUsd"
+from calls
+group by 1
+order by 1
+`;
+
+/**
+ * Background runs that ended per KST day. 3-day runs (career_schedule_due) and whether one reached the person: a
+ * visible chat message or a sent email that carries the run id (backgroundRunId in the Harper runtime, discoveryRunId
+ * in the previous one), then whether they acted within 72 hours of the first one. Nightly memory reviews too.
+ * Runs a local development environment put into this database carry its marker and are left out.
+ */
+export const UPDATE_METRICS_BACKGROUND_RUNS_SQL = String.raw`
+with ${BASE_CTES},
+runs as materialized (
+  select run.id, run.talent_id, run.trigger, run.completed_at
+  from public.opportunity_discovery_run run
+  join included_users users on users.user_id = run.talent_id
+  where run.trigger in ('career_schedule_due', 'career_memory_review')
+    and run.status = 'completed'
+    and run.completed_at >= $1::timestamptz
+    and run.completed_at < $2::timestamptz
+    and coalesce(run.trigger_payload -> 'agentInvocation' ->> 'executionEnvironment', 'production') not like 'development%'
+),
+-- Read the messages that carry a run id first (a day around the window covers a run saving its message before it
+-- ends), then match them to runs by id: going from each run to the person's messages took most of the time.
+run_messages as (
+  select
+    coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') as run_id,
+    min(message.created_at) as contacted_at
+  from public.talent_messages message
+  where message.role = 'assistant'
+    and message.created_at >= $1::timestamptz - interval '1 day'
+    and message.created_at < $2::timestamptz + interval '1 day'
+    and coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') is not null
+    and coalesce(message.payload ->> 'hidden', 'false') <> 'true'
+    and (message.message_type is distinct from 'mail' or message.payload ? 'sentAt')
+  group by 1
+),
+contacts as (
+  select runs.id, runs.talent_id, run_messages.contacted_at
+  from runs
+  join run_messages on run_messages.run_id = runs.id::text
+  where runs.trigger = 'career_schedule_due'
+)
+select
+  to_char(runs.completed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*) filter (where runs.trigger = 'career_schedule_due')::int as "periodicRuns",
+  count(contacts.id)::int as "periodicContacts",
+  count(contacts.id) filter (
+    where ${ACTED_AFTER("contacts.talent_id", "contacts.contacted_at")}
+  )::int as "periodicActed",
+  count(*) filter (where runs.trigger = 'career_memory_review')::int as "memoryReviews"
+from runs
+left join contacts on contacts.id = runs.id
+group by 1
+order by 1
+`;
+
+/** Work Harper delegated per KST day, and the minutes the finished ones took (local development work left out). */
+export const UPDATE_METRICS_DELEGATED_WORK_SQL = String.raw`
+with ${BASE_CTES},
+works as (
+  select work.created_at, work.status, work.updated_at
+  from public.talent_external_operations work
+  join included_users users on users.user_id = work.user_id
+  where work.kind = 'delegated_work'
+    and work.created_at >= $1::timestamptz
+    and work.created_at < $2::timestamptz
+    and coalesce(work.request ->> 'execution_environment', 'production') not like 'development%'
+)
+select
+  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*)::int as "works",
+  count(*) filter (where status = 'completed')::int as "finished",
+  coalesce(sum(extract(epoch from updated_at - created_at) / 60) filter (where status = 'completed'), 0)::float8 as "finishedMinutes"
+from works
+group by 1
+order by 1
+`;

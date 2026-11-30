@@ -71,7 +71,7 @@ export async function acceptCareerBackgroundRun(args: { admin: TalentAdminClient
 }
 
 export async function processCareerBackgroundRun(args: { admin: TalentAdminClient; userId: string; conversationId: string; runId: string }) {
-  let deadlineAt = Date.now() + 430_000;
+  let deadlineAt = Date.now() + 1_150_000;
   let run = await readCareerBackgroundRun(args.admin, args.runId);
   if (run.talent_id !== args.userId || run.conversation_id !== args.conversationId) throw new Error("Background invocation owner mismatch");
   if (run.status === "completed") {

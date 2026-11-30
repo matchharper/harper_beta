@@ -1,3 +1,4 @@
+import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
 import { readCareerInboxContext } from "../chatInputCache.server";
 import type { RunCareerChatTurnArgs } from "../chatTurn";
 import { ownsCareerExecution } from "../executionEnvironment";
@@ -32,7 +33,7 @@ export type CareerInvocationDelivery = Pick<RunCareerChatTurnArgs, "onLiveMessag
 };
 
 export async function processCareerInvocation(scope: WorkScope, invocationId: string, delivery: CareerInvocationDelivery = {}) {
-  const deadlineAt = Math.min(delivery.deadlineAt ?? Infinity, Date.now() + 430_000);
+  const deadlineAt = Math.min(delivery.deadlineAt ?? Infinity, Date.now() + 1_150_000);
   let currentId: string | false | void = invocationId;
   do {
     const attemptedId: string = currentId;
@@ -189,6 +190,8 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     try {
       await executeCareerChatTurn({ ...scope, ...delivery, existingSourceMessage: source, userMessage: null, agentReplyId: replyId,
         workId, workRevision: work?.revision,
+        // A run Harper marked quick (delegate quick) reads and reports on the cheaper model.
+        ...(work?.request?.pace === "quick" ? { workQuick: true, assistantModel: CLAUDE_HAIKU_MODEL, assistantAnthropicEffort: "medium" as const } : {}),
         ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim,
           work ? { id: work.id, revision: work.revision } : undefined) } : {}),
         inboxId, claimedInbox, resumeDependenciesPending, initialInboxSnapshot: inputSnapshot, hasCheckpoint: Boolean(checkpoint),

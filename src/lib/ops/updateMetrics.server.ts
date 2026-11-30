@@ -15,6 +15,9 @@ import {
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
+  type UpdateMetricsBackgroundRunRow,
+  type UpdateMetricsChatReplyRow,
+  type UpdateMetricsDelegatedWorkRow,
   type UpdateMetricsEmailRow,
   type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
@@ -26,7 +29,10 @@ import {
 } from "@/lib/ops/updateMetrics";
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
+  UPDATE_METRICS_BACKGROUND_RUNS_SQL,
+  UPDATE_METRICS_CHAT_REPLIES_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
+  UPDATE_METRICS_DELEGATED_WORK_SQL,
   UPDATE_METRICS_EMAILS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
@@ -113,9 +119,7 @@ export async function fetchOpsUpdateMetrics(args: {
     connections,
   ] = await Promise.all([
     signupsWithJobs,
-    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople, {
-      enable_indexscan: "off",
-    }),
+    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople),
     readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
     readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
     readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
@@ -133,11 +137,21 @@ export async function fetchOpsUpdateMetrics(args: {
       NOT_SUBMITTED_SENTENCE,
     ]),
   ]);
+  // The Harper redesign's rows (OPS_TRACKED_CHANGES "harper-redesign-*") run after the rest: started alongside them,
+  // the extra load pushed the 3-day usage query past its 90s statement timeout (2026-11-30, measured).
+  const [chatReplies, backgroundRuns, delegatedWorks] = await Promise.all([
+    readOnly<UpdateMetricsChatReplyRow>(UPDATE_METRICS_CHAT_REPLIES_SQL, withPeople),
+    readOnly<UpdateMetricsBackgroundRunRow>(UPDATE_METRICS_BACKGROUND_RUNS_SQL, withPeople),
+    readOnly<UpdateMetricsDelegatedWorkRow>(UPDATE_METRICS_DELEGATED_WORK_SQL, withPeople),
+  ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   const usageByUser = new Map(usage.map((row) => [row.userId, row]));
   return buildOpsUpdateMetrics({
     applications,
+    backgroundRuns,
+    chatReplies,
+    delegatedWorks,
     emails,
     from: range.from,
     jobsUserIds,

@@ -1238,7 +1238,10 @@ export function buildDelegatedTaskEvent(args: DelegatedTaskEventInput): HarperEv
         : `What you finish with returns to the conversation that handed it over (conversation ${work.conversation_id}).`,
       origin
         ? ""
-        : "This run ends with your final text. That text is the whole report the conversation reads: what you found with its sources, what you did, and what still needs the person or isn't done.",
+        : "This run ends with your final text. That text is the whole report the conversation answers from, without looking again: what you found with its sources, what you did, and what still needs the person or isn't done.",
+      work.request?.pace === "quick"
+        ? "This is a quick run on a lighter model: it reads and can save company research, nothing else."
+        : "",
       ...workFacts(work, zone),
       ...(args.sourceMessages ?? []).map(message => sourceText(`The person's message ${message.id} behind it`, message.text)),
       clean(args.mailFacts),

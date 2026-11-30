@@ -84,7 +84,7 @@ export async function processCareerAgentReply(raw: unknown) {
       proactiveContext: job.proactiveContext, noMessageMarker: job.noMessageMarker,
       // A queued reply keeps the event it was made for.
       ...(job.harperEvent ? { harper: { event: job.harperEvent as import("./harper/types").HarperEvent } } : {}),
-      deadlineAt: Date.now() + 430_000,
+      deadlineAt: Date.now() + 1_150_000,
       onAgentCheckpoint: async (checkpoint) => {
         await dispatchCareerCheckpoint({ admin, userId: job.userId, conversationId: job.conversationId, checkpoint });
       },

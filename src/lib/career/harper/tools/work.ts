@@ -114,7 +114,7 @@ export async function delegateInput(input: Record<string, unknown>, context: Har
   // The work row needs an identity: the same task in the same reply (a retried reply) reuses its work.
   const reply = context.resumeRequestId ?? context.userMessageId ?? context.backgroundInvocation?.runId ?? context.toolCallId ?? "turn";
   const identity = `delegate:${reply}:${createHash("sha256").update(task).digest("hex").slice(0, 16)}`;
-  return { action: "start", mode: "independent", identity, instruction };
+  return { action: "start", mode: "independent", identity, instruction, ...(input.quick === true ? { pace: "quick" } : {}) };
 }
 
 export const WORK_TOOLS: HarperToolDefinition[] = [
@@ -136,7 +136,7 @@ export const WORK_TOOLS: HarperToolDefinition[] = [
   {
     name: "delegate",
     description: D.delegate,
-    parameters: params({ task: str(), expected_result: str(), constraints: str(), replaces: str() }, ["task"]),
+    parameters: params({ task: str(), expected_result: str(), constraints: str(), quick: bool(), replaces: str() }, ["task"]),
     channels: ALL_CHANNELS,
     legacy: ["manage_work"],
     execute: async (input, context) => legacy("manage_work", await delegateInput(input, context), context),

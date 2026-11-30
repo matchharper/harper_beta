@@ -87,19 +87,20 @@ export function formatUpdateMetricValue(
   if (unit === "percent") return `${(number * 100).toFixed(1)}%`;
   if (unit === "usd") return `$${number.toFixed(2)}`;
   if (unit === "minutes") return `${number.toFixed(1)}분`;
+  if (unit === "times") return `${number.toFixed(1)}회`;
   if (mode === "period") return `${number.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}/일`;
   return number.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
 }
 
-/** The people or rows behind a value, for tooltips: "5/40" for a rate, "8명" for an average. */
-export function formatUpdateMetricSample(value: UpdateMetricValue | null | undefined) {
+/** The people or rows behind a value, for tooltips: "5/40" for a rate, "8명" for an average (its `per` noun). */
+export function formatUpdateMetricSample(value: UpdateMetricValue | null | undefined, per = "명") {
   if (!value) return "";
   if (value.kind === "rate") {
     return value.denominator > 0
       ? `${value.numerator.toLocaleString("ko-KR")}/${value.denominator.toLocaleString("ko-KR")}`
       : "";
   }
-  if (value.kind === "average") return value.denominator > 0 ? `${value.denominator.toLocaleString("ko-KR")}명` : "";
+  if (value.kind === "average") return value.denominator > 0 ? `${value.denominator.toLocaleString("ko-KR")}${per}` : "";
   return "";
 }
 

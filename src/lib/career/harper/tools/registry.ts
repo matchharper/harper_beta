@@ -26,6 +26,8 @@ export type HarperToolContext = TalentToolExecutionContext & {
   offloads: OffloadStore;
   harperChannel: HarperChannel;
   delegated: boolean;
+  /** A quick delegated run (delegate quick): reads, and saves company research, nothing else. */
+  delegatedQuick?: boolean;
 };
 
 export type HarperToolDefinition = {
@@ -129,8 +131,14 @@ function memoryReviewRefusal(name: string, args: Record<string, unknown>): strin
   return null;
 }
 
+/** What a quick delegated run may do: it runs on a cheaper model, so it reads and reports. */
+const QUICK_RUN_TOOLS = new Set(["read", "search", "web_search", "open_url", "get_role_context", "read_companies", "upsert_company"]);
+const QUICK_RUN_REFUSAL =
+  "Not done: a quick run only reads and saves company research. Put what should be done next in your report.";
+
 export async function executeHarperTool(name: string, input: Record<string, unknown>, context: HarperToolContext): Promise<unknown> {
   const { [STATUS_PARAMETER]: _status, ...args } = input ?? {};
+  if (context.delegatedQuick && !QUICK_RUN_TOOLS.has(name)) return { ok: false, status: "refused", modelOutput: QUICK_RUN_REFUSAL };
   // The list stays fixed for the run's cache; the boundary is kept here, at execution.
   const reviewRefusal = context.backgroundInvocation?.trigger === "career_memory_review" ? memoryReviewRefusal(name, args) : null;
   if (reviewRefusal) return { ok: false, status: "refused", modelOutput: reviewRefusal };

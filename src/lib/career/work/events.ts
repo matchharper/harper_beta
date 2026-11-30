@@ -35,6 +35,8 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
   /** Mail someone else wrote that the context carries (harper/input.ts `externalSources`). */
   onOutsideText?: (source: { type: "gmail"; originId: string | null }) => void) {
   const blocks: string[] = [];
+  // Reports already in this input: a batch of results from one message shows each report once.
+  const reported = new Set<string>();
   for (const event of events) {
     const { data: source, error } = await scope.admin.from("talent_messages").select("*")
       .eq("id", event.request.source_message_id).eq("user_id", scope.userId)
@@ -57,9 +59,10 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
       const work = await readWork(scope, row.parent_id!);
       const report = String((row.result.output as { content?: string } | undefined)?.content ?? "").trim();
       // Same facts as buildDelegatedResultEvent: whose report this is, and that the person hasn't seen it.
-      facts = [formatWork(work), report
-        ? `The delegated run's report (the person has not seen it):\n${report}`
-        : "The delegated run left no report."].join("\n");
+      facts = [formatWork(work), reported.has(work.id) ? "Its report is above." : report
+        ? `The delegated run's report (the person has not seen it; what it says it couldn't find, it already looked for):\n${report}`
+        : "The delegated run left no report.", ...await siblingWorkFacts(scope, work, reported)].join("\n");
+      reported.add(work.id);
     } else if (event.request.kind === "gmail_connected") {
       const { formatBrowserToolResult } = await import("../browser/tool");
       const { browserRunAwaitsEmailLink } = await import("../browser/submissionReceipt");
@@ -144,4 +147,32 @@ export async function reconcileCareerDependencies(scope: { admin: WorkScope["adm
         .eq("id",row.id).eq("user_id",row.user_id).eq("status","reserved");
     }
   }
+}
+
+/**
+ * The other work handed off from the same message. A result can wake the conversation while its siblings still run,
+ * and a reply that then waits leaves no trace of the report it read: every result therefore carries the finished
+ * siblings' reports and says which still run, so the reply that answers has them all without looking again.
+ */
+async function siblingWorkFacts(scope: WorkScope, work: { id: string; request: Record<string, unknown> }, reported: Set<string>) {
+  const source = Array.isArray(work.request.source_refs) ? String(work.request.source_refs[0] ?? "") : "";
+  if (!source) return [];
+  const { data, error } = await (scope.admin.from as any)("talent_external_operations").select("*")
+    .eq("user_id", scope.userId).eq("conversation_id", scope.conversationId).eq("kind", "delegated_work")
+    .order("created_at", { ascending: false }).limit(50);
+  if (error) throw error;
+  const siblings = operationSchema.array().parse(data ?? []).filter(other => other.id !== work.id
+    && Array.isArray(other.request.source_refs) && String(other.request.source_refs[0] ?? "") === source);
+  return siblings.reverse().flatMap(other => {
+    const task = String(other.request.instruction ?? "").split("\n")[0].slice(0, 160);
+    if (other.status === "completed") {
+      if (reported.has(other.id)) return [];
+      reported.add(other.id);
+      const note = String(other.result.note ?? "").trim();
+      return [`Work ${other.id} from the same message (${task}) finished earlier.`, note
+        ? `Its report (the person has not seen it):\n${note}` : "It left no report."];
+    }
+    if (other.status === "cancelled") return [];
+    return [`Work ${other.id} from the same message (${task}) is still running; its report will wake this conversation again.`];
+  });
 }

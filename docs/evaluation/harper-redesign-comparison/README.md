@@ -222,3 +222,21 @@ terra의 S12는 검색 채점(pplx 무료 모델) 응답이 돌아오지 않아 
 
 같은 날 메일 답장도 Haiku high로 바꿨다(`email/runtime/model.ts`). 기본값으로 S32(회사 회신과 캘린더 충돌)를 돌려(`runs/email-haiku-1127`, $0.013) 모델 호출 7번이 모두 `claude-haiku-5-5`와 effort high로 나간 것을 확인했다. Harper는 캘린더를 읽어 겹치는 오전 10시를 피하고 오후 3시로 답장을 썼다. 고정 데이터의 받는 주소가 `.test`여서 발송은 예약 주소 차단에 걸렸다. Harper는 같은 멱등 키로 세 번 시도한 뒤 보내지 못했다고 알리고 초안을 보여 줬다. GTM 에이전트 Ashley는 원래 모델(terra medium)에 두었다.
 
+
+## 팀 공유용 점검 (2026-11-30)
+
+[scenarios-team-1130.json](scenarios-team-1130.json)의 사례를 한 번씩 돌렸다. 결과 정리는 Notion '변경 결과' 페이지에 있다.
+
+- R1a·R1b(jisu, 어제 여러 일을 하다 만 사람): 밤 돌아보기 없이(R1a)와 있고(R1b) 다음 날 정기 실행. 이전 런타임은 R1a만 돈다(`runs/team-1130`). 고정 시장에 루미너스랩이 없어 두 런타임 모두 팀 리드를 찾지 못했고, 메일은 `.test` 주소라 발송되지 않았다. 돌아보기는 "내일 알려 드릴게요"를 찾아 다음 날 10시 한 번짜리 실행을 예약했고, 자기가 예로 든 9,500만 원이 그 사람 기준이 아님을 `TO_BRING_UP.md`에 남겼다. 회사 파일 쓰기는 회사 목록에서 이름을 찾지 못해 실패했다.
+- J02: scenarios-journal과 같다. 이전 런타임은 연봉 조언과 리드 이름을 모두 찾지 못했다(6번 호출, $0.081). Harper는 일지 두 편을 열어 둘 다 맞혔다(2번, $0.015).
+- D1(seoyun, 세 회사를 깊게 비교): `delegate`가 있는 Harper 4번(`team-1130`, `team-1130-delegate-rep2~4`)과 모델에게 `delegate`를 보여 주지 않은 Harper 1번(`team-1130-nodelegate`). 맡긴 쪽은 4번 모두 세 회사를 맡겼고 3.4~3.9분, $0.30~0.34였다. 안 맡긴 쪽은 1.8분, $0.10이었다. 결론은 같았다. 고정 시장이 작아 깊게 조사할 거리가 적다는 한계가 있다.
+- 하네스에 더한 것: `invocations` 단계(맡긴 일과 그 보고를 큐가 하듯 처리한다, [steps.ts](../../../scripts/evaluation/harperComparison/steps.ts)), `HARPER_EVAL_DROP_TOOLS`(모델 제공자로 가는 요청에서 그 도구 정의를 뺀다, [network.ts](../../../scripts/evaluation/harperComparison/network.ts)). 앱 모듈의 도구 정의를 바꾸는 방식은 이 러너에서 채팅 요청에 반영되지 않아 쓰지 않았다(rep3·rep4가 그 시도에서 나온 '맡긴 쪽' 표본이다). 비용은 `src/lib/llm/pricing.ts`의 terra·Haiku 가격으로 요청마다 계산했다.
+
+### 2026-11-30 delegate 고친 뒤 (quick, 같은 요청의 보고 함께)
+
+`delegate`에 `quick`을 더하고(Haiku 5.5 medium, 읽기와 회사 조사 저장만), 보고마다 같은 메시지에서 맡긴 다른 일의 보고와 아직 도는 일을 싣게 했다. 기본 지침의 "quick lookups stay with you"가 `quick`과 부딪쳐 고쳤다. 기록은 `runs/team-1130-quick*`.
+
+- 처음 D1에서 원래 대화가 다시 조사한 원인: 먼저 끝난 보고가 대화를 깨우고 그 답장이 `[[NO_REPLY]]`로 끝나면, 그 보고는 다음 답장 입력에 남지 않았다.
+- D1(깊게, 2번): 두 번 모두 quick 없이 맡겼다. 3.0~3.8분, $0.31~0.34. 마지막 보고 뒤 재조회 1번(전에는 7~8번).
+- D2(빠르게만, 1번): 맡기지 않고 직접 했다. 36초, $0.03.
+- D3(회사별로 따로 알아봐도 됨, 지침 고친 뒤 2번): 두 번 모두 맡겼고 quick은 한 번. quick일 때 $0.09, 아닐 때 $0.14. quick 실행은 Haiku로 read_companies·web_search·open_url·get_role_context·upsert_company만 썼다. 보고가 "찾지 못했다"고 한 것을 원래 대화가 다시 찾아서(웹 검색 3번), 보고 사실에 "찾지 못했다고 한 것은 이미 찾아봤다"를 더했고 그 뒤 재조회는 0번이었다. 그 실행에서 최종 답은 Lumen 보고에 있던 투자 기사(검색 발췌)를 "발표 원문을 찾지 못했다"로 묶어 말했다. 한 번 본 것이다.

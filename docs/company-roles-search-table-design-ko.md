@@ -221,6 +221,8 @@ candidates as materialized (
 
 `career_public_discovery`는 `indexCareerJobLink`가 부르는 `career_index_public_job_v1`이 벡터 없이 저장한다. 직행은 종료 공고를 다시 살리며 제목이 바뀌면 벡터가 지워질 수 있었다. 두 경로는 2026-11-28 로컬에서 고쳤고 아직 배포하지 않았다. 직행의 이름 변경은 `20261128120000_keep_supplied_title_vector_on_rename.sql`을 운영에 적용해야 새 벡터가 남는다. 저장할 때 임베딩이 실패한 `career_public_discovery` 공고는 비어 있게 되고, 빈 벡터를 채우는 route(`/api/internal/external-recommendations/embeddings`)의 정기 호출은 2026-10-16에 없앴다.
 
+**2026-11-30 확인.** 제목이 바뀌면 새 벡터까지 지우던 DB 트리거는 11/28에 고쳤고 VC 저장 코드도 같은 날 배포했다. 배포 뒤 만든 VC 856건과 직행 302건은 모두 벡터가 있다. 기존의 빈 행은 남아 있다(VC 40,820건, `career_public_discovery` 411건). `career_public_discovery` 쓰기 경로 수정은 배포되지 않았다.
+
 고칠 것
 
 1. 수집 경로에서 저장할 때 벡터를 만든다.

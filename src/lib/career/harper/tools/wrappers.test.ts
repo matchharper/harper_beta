@@ -301,6 +301,23 @@ test("a delegated run can't hand work on, neither new work nor a change to open 
   }
 });
 
+test("a quick delegate is kept on the work, and a quick run only reads and saves company research", async () => {
+  const quick = await run("delegate", { task: "Find Acme's latest funding", quick: true });
+  assert.equal(quick.calls[0].input.pace, "quick");
+  assert.equal((await run("delegate", { task: "Find Acme's latest funding" })).calls[0].input.pace, undefined);
+  const recorder = recordLegacyCalls();
+  try {
+    const context = { ...toolContext(), delegated: true, delegatedQuick: true, userMessageId: 5 };
+    for (const name of ["upsert_opportunities", "write", "search_opportunities", "schedule", "contact_company"]) {
+      const result = await executeHarperTool(name, {}, context) as { status: string };
+      assert.equal(result.status, "refused", name);
+    }
+    assert.deepEqual(recorder.calls, []);
+  } finally {
+    setHarperToolDeps();
+  }
+});
+
 test("upsert_plan keeps its executor with flat changes", async () => {
   const plan = await run("upsert_plan", { changes: [{ text: "Search postings" }] });
   assert.deepEqual(plan.calls[0], { name: "upsert_plan", input: { changes: [{ text: "Search postings" }] } });

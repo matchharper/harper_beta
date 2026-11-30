@@ -23,6 +23,8 @@
 // 새 변화를 추적하려면 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게 무엇이 바뀌었는지 한두 문장으로 쓰고,
 // talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가 없으면 UPDATE_METRICS에 정의를 더하고
 // buildOpsUpdateMetrics에서 날마다 값을 만든다.
+// 아직 배포하지 않은 변화는 deployedOn을 null로 둔다. 접힌 줄에 "배포 전"과 최근 28일 기준값만 보이고, 배포한 날을 넣으면
+// 그날부터 전후를 비교한다(Harper 재설계: HARPER_REDESIGN_DEPLOYED_ON).
 //
 // 값은 KST 날짜마다 만든다. 가입 코호트 지표는 그날 가입한 사람, 그 밖의 지표는 그날 일어난 일로 센다. 화면이 날을 주로
 // 묶는다. 사람 수 지표(kind "people")는 주로 묶을 때도 같은 사람을 한 번만 센다. 가입 N일 안 지표는 가입한 지 N일이 안 된 사람도 지금까지 한 것으로 센다(2026-11-21·11-23 기준). 그래서 최근
@@ -38,7 +40,8 @@ const LANDING_CONVERSION_DAYS = 1;
 /** The folded row compares the days since the deploy with this many days before it. */
 export const UPDATE_METRICS_BEFORE_DAYS = 28;
 
-export type UpdateMetricUnit = "count" | "minutes" | "percent" | "usd";
+/** "times": a per-item average count, such as model calls per reply. */
+export type UpdateMetricUnit = "count" | "minutes" | "percent" | "times" | "usd";
 
 export type UpdateMetricValue =
   /** A share: numerator out of denominator. */
@@ -59,6 +62,8 @@ export type UpdateMetricDefinition = {
   /** ⓘ text: what is counted and how. */
   detail: string;
   label: string;
+  /** For an average: what it is per, shown after the count in tooltips ("명" when absent). */
+  per?: string;
   unit: UpdateMetricUnit;
 };
 
@@ -378,9 +383,83 @@ export const UPDATE_METRICS = {
     label: "대신지원 성공률",
     unit: "percent",
   },
+  chatReplies: {
+    better: null,
+    detail:
+      "Harper 채팅 모델이 답한 답장 수입니다. llm_logs의 채팅 모델 호출(career/chat:assistant)을 답장(requestId)마다 한 번 셉니다. 정기 실행처럼 사람 없이 도는 실행은 들어가지 않습니다.",
+    label: "답장",
+    unit: "count",
+  },
+  chatCostPerReply: {
+    better: "down",
+    detail:
+      "답장 하나에 든 채팅 모델 추정 비용 평균입니다(llm_logs, 도구별 배분 행 제외). 검색 채점처럼 채팅 모델이 아닌 호출은 들어가지 않습니다.",
+    label: "답장당 비용",
+    per: "개 답장",
+    unit: "usd",
+  },
+  chatCallsPerReply: {
+    better: "down",
+    detail: "답장 하나를 끝내기까지 채팅 모델을 부른 횟수 평균입니다.",
+    label: "답장당 모델 호출",
+    per: "개 답장",
+    unit: "times",
+  },
+  chatCacheWriteShare: {
+    better: "down",
+    detail:
+      "채팅 모델 비용 중 캐시 쓰기 비용의 비율입니다(costBreakdown.cacheWriteCostUsd ÷ 추정 비용). 캐시 쓰기는 캐시 읽기의 25배 가격이라, 답하는 도중 입력 앞부분이 바뀌어 캐시가 깨지면 오릅니다.",
+    label: "비용 중 캐시 쓰기",
+    unit: "percent",
+  },
+  periodicRuns: {
+    better: null,
+    detail: "끝난 3일 정기 실행(career_schedule_due) 수입니다. 끝난 날로 셉니다.",
+    label: "정기 실행",
+    unit: "count",
+  },
+  periodicContacts: {
+    better: null,
+    detail:
+      "정기 실행 중 그 사람에게 채팅 메시지나 메일이 실제로 간 실행 수입니다. 메일은 발송된 것만, 채팅은 숨기지 않은 메시지만 셉니다. 할 말이 없어 연락하지 않은 실행은 들어가지 않습니다.",
+    label: "연락한 실행",
+    unit: "count",
+  },
+  periodicContactActionRate: {
+    better: "up",
+    detail:
+      "정기 실행이 보낸 연락 중 받은 사람이 72시간 안에 행동한 비율입니다. 행동은 답장 메일, 채팅, 기회 반응(좋아요·싫어요, 저장 단계 변경)입니다. 72시간이 안 된 연락은 지금까지 한 것으로 셉니다.",
+    label: "연락 뒤 행동",
+    unit: "percent",
+  },
+  memoryReviews: {
+    better: null,
+    detail:
+      "끝난 밤 돌아보기(career_memory_review) 수입니다. 로컬 개발 환경이 운영 DB에 넣은 실행은 표시가 있는 것만 뺍니다. 표시가 생기기 전(2026-11-27 전)의 로컬 시험은 섞여 있을 수 있습니다.",
+    label: "밤 돌아보기",
+    unit: "count",
+  },
+  delegatedWorks: {
+    better: null,
+    detail:
+      "Harper가 다른 실행에 맡긴 일(talent_external_operations의 delegated_work) 수입니다. 맡긴 날로 셉니다. 로컬 개발 환경의 일은 뺍니다.",
+    label: "맡긴 일",
+    unit: "count",
+  },
+  delegatedWorkMinutes: {
+    better: "down",
+    detail:
+      "그날 맡긴 일 중 끝난 일이 맡긴 뒤 끝나기까지 걸린 시간 평균입니다. 이전 구조의 맡긴 일은 메일 답장을 기다리는 일도 있어 길게 나옵니다.",
+    label: "맡긴 일 끝나기까지",
+    per: "건",
+    unit: "minutes",
+  },
 } as const satisfies Record<string, UpdateMetricDefinition>;
 
 export type UpdateMetricKey = keyof typeof UPDATE_METRICS;
+
+/** What an average metric is per ("명" when its definition doesn't say). */
+export const updateMetricPer = (key: UpdateMetricKey) => (UPDATE_METRICS[key] as UpdateMetricDefinition).per;
 
 /** One chart: bars on the left axis, lines on the right axis (the left when there are no bars). */
 export type UpdateMetricChart = {
@@ -405,8 +484,11 @@ export type OpsTalentChartKey =
   | "wau";
 
 export type OpsTrackedChange = UpdateMetricChart & {
-  /** KST date (YYYY-MM-DD) the change reached production. The charts draw a line there. */
-  deployedOn: string;
+  /**
+   * KST date (YYYY-MM-DD) the change reached production. The charts draw a line there. null: not deployed yet; the
+   * folded row shows the last 28 days as the baseline the change will be compared against.
+   */
+  deployedOn: string | null;
   /** What changed for users, in a sentence or two. Shown under the date when hovering a marked chart. */
   detail: string;
   key: string;
@@ -481,10 +563,89 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
 } satisfies UpdateMetricChart & { key: string; title: string };
 
 /**
- * Changes followed on /ops/update-metrics, newest deploy first. A team member ends or resumes one on the screen
- * (ops_tracked_changes); the definition stays here.
+ * The Harper redesign (one Harper for every channel, workspace files, the nightly review, delegate). Set this to the
+ * KST date it reaches production; until then its rows show the baseline only. What each row checks:
+ * docs/career-agent-harness-ko.md 3.5, and the team write-up '변경 결과' in Notion.
+ */
+const HARPER_REDESIGN_DEPLOYED_ON: string | null = null;
+const HARPER_REDESIGN_LINKS = [
+  { label: "변경 결과", url: "https://app.notion.com/p/4247277d26df80be87f5cb5037eac4ea" },
+];
+
+/**
+ * Changes followed on /ops/update-metrics, newest deploy first (not yet deployed at the top). A team member ends or
+ * resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
+  {
+    bars: ["chatReplies"],
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "모든 채널이 같은 지침 하나로 시작하고, 답하는 도중에는 입력 앞부분(도구 목록, 프로필·기억 블록)을 바꾸지 않습니다. 같은 요청의 채팅 모델 비용이 20~35% 줄 것으로 봤습니다.",
+    key: "harper-redesign-reply-cost",
+    links: HARPER_REDESIGN_LINKS,
+    lines: ["chatCostPerReply"],
+    primary: "chatCostPerReply",
+    talentCharts: [],
+    title: "Harper 재설계 · 답장당 비용",
+  },
+  {
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "답하는 도중 캐시가 깨지지 않게 했습니다. 배포 전 채팅 모델 비용의 약 81%가 캐시 쓰기였습니다.",
+    key: "harper-redesign-cache-write",
+    links: HARPER_REDESIGN_LINKS,
+    lines: ["chatCacheWriteShare"],
+    primary: "chatCacheWriteShare",
+    talentCharts: [],
+    title: "Harper 재설계 · 캐시 쓰기",
+  },
+  {
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "기억을 파일(USER.md, TO_BRING_UP.md, 일지)로 처음부터 넣어, 지난 일을 찾느라 도구를 여러 번 부르지 않습니다. 평가에서 지난 상담을 다시 묻는 답장이 6번에서 2번 호출로 줄었습니다.",
+    key: "harper-redesign-calls",
+    links: HARPER_REDESIGN_LINKS,
+    lines: ["chatCallsPerReply"],
+    primary: "chatCallsPerReply",
+    talentCharts: [],
+    title: "Harper 재설계 · 답장당 모델 호출",
+  },
+  {
+    bars: ["periodicRuns", "periodicContacts"],
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "3일 정기 실행이 외부 탐색 대신 그 사람에게 지금 가장 도움이 될 일을 합니다. 때가 된 '다음에 꺼낼 것'과 멈춘 일을 연락 한 번에 모으고, 할 말이 없으면 연락하지 않습니다. 마지막 글은 채팅으로 갑니다.",
+    key: "harper-redesign-periodic",
+    links: HARPER_REDESIGN_LINKS,
+    lines: ["periodicContactActionRate"],
+    primary: "periodicContactActionRate",
+    talentCharts: ["messages", "activeTalents"],
+    title: "Harper 재설계 · 정기 연락 뒤 행동",
+  },
+  {
+    bars: ["memoryReviews"],
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "활동이 있던 날 밤 한 번, Harper가 그날 원문을 다시 읽고 기억 파일과 일지를 고칩니다. 지켜보는 것 없는 약속을 찾으면 한 번짜리 실행을 예약합니다.",
+    key: "harper-redesign-review",
+    links: HARPER_REDESIGN_LINKS,
+    primary: "memoryReviews",
+    talentCharts: [],
+    title: "Harper 재설계 · 밤 돌아보기",
+  },
+  {
+    bars: ["delegatedWorks"],
+    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    detail:
+      "길고 떼어 낼 수 있는 일(여러 회사 깊은 조사 등)을 다른 Harper 실행에 맡기고, 결과는 같은 요청의 보고끼리 함께 원래 대화로 돌아옵니다. 찾아서 보고만 하면 되는 일은 quick으로 맡겨 Haiku가 읽기만 합니다.",
+    key: "harper-redesign-delegate",
+    links: HARPER_REDESIGN_LINKS,
+    lines: ["delegatedWorkMinutes"],
+    primary: "delegatedWorkMinutes",
+    talentCharts: [],
+    title: "Harper 재설계 · 다른 실행에 맡기기",
+  },
   {
     ...applySuccessChart(),
     deployedOn: "2026-11-28",
@@ -751,6 +912,32 @@ export type UpdateMetricsApplicationRow = {
   submitted: number;
 };
 
+/** The chat model's replies on a KST day: replies, model calls and their estimated cost. */
+export type UpdateMetricsChatReplyRow = {
+  cacheWriteUsd: number;
+  calls: number;
+  costUsd: number;
+  day: string;
+  replies: number;
+};
+
+/** Background runs that ended on a KST day: 3-day runs, those that reached the person and were acted on, reviews. */
+export type UpdateMetricsBackgroundRunRow = {
+  day: string;
+  memoryReviews: number;
+  periodicActed: number;
+  periodicContacts: number;
+  periodicRuns: number;
+};
+
+/** Work Harper delegated on a KST day, and the minutes those that finished took. */
+export type UpdateMetricsDelegatedWorkRow = {
+  day: string;
+  finished: number;
+  finishedMinutes: number;
+  works: number;
+};
+
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export function kstDateOnly(ms: number) {
@@ -783,6 +970,7 @@ export function daysBetween(start: string, end: string) {
 export function updateMetricsWindow(range: { from: string; to: string }) {
   const earliestBefore = OPS_TRACKED_CHANGES.reduce(
     (min, change) => {
+      if (change.deployedOn === null) return min;
       const start = addDays(change.deployedOn, -UPDATE_METRICS_BEFORE_DAYS);
       return start < min ? start : min;
     },
@@ -888,13 +1076,28 @@ export function updateMetricBetween(
   );
 }
 
-/** The days since the deploy against the 28 days before it, for a change's primary metric. */
-export function trackedChangeComparison(response: OpsUpdateMetricsResponse, change: { deployedOn: string; primary: UpdateMetricKey }) {
-  const lastDay = response.days.at(-1) ?? change.deployedOn;
+/**
+ * The days since the deploy against the 28 days before it, for a change's primary metric. A change not deployed yet
+ * has only its before: the last 28 days read.
+ */
+export function trackedChangeComparison(
+  response: OpsUpdateMetricsResponse,
+  change: { deployedOn: string | null; primary: UpdateMetricKey }
+) {
+  const lastDay = response.days.at(-1);
+  if (change.deployedOn === null) {
+    return {
+      after: null,
+      before: lastDay
+        ? updateMetricBetween(response, change.primary, addDays(lastDay, 1 - UPDATE_METRICS_BEFORE_DAYS), lastDay)
+        : null,
+    };
+  }
+  const end = lastDay ?? change.deployedOn;
   return {
     after:
-      lastDay >= change.deployedOn
-        ? updateMetricBetween(response, change.primary, change.deployedOn, lastDay)
+      end >= change.deployedOn
+        ? updateMetricBetween(response, change.primary, change.deployedOn, end)
         : null,
     before: updateMetricBetween(
       response,
@@ -907,6 +1110,9 @@ export function trackedChangeComparison(response: OpsUpdateMetricsResponse, chan
 
 export function buildOpsUpdateMetrics(args: {
   applications: UpdateMetricsApplicationRow[];
+  backgroundRuns?: UpdateMetricsBackgroundRunRow[];
+  chatReplies?: UpdateMetricsChatReplyRow[];
+  delegatedWorks?: UpdateMetricsDelegatedWorkRow[];
   emails: UpdateMetricsEmailRow[];
   /** KST dates [from, to] the rows were read for. */
   from: string;
@@ -1038,7 +1244,26 @@ export function buildOpsUpdateMetrics(args: {
     )
   );
 
+  // The SQL returns one row per day; summing keeps a repeated day harmless.
+  const daily = <T extends { day: string }, K extends keyof T>(rows: T[] | undefined, keys: K[]) =>
+    byDay(rows ?? [], (row) => row.day).map((items) =>
+      Object.fromEntries(keys.map((key) => [key, items.reduce((sum, row) => sum + Number(row[key] ?? 0), 0)])) as Record<K, number>
+    );
+  const chat = daily(args.chatReplies, ["cacheWriteUsd", "calls", "costUsd", "replies"]);
+  const background = daily(args.backgroundRuns, ["memoryReviews", "periodicActed", "periodicContacts", "periodicRuns"]);
+  const delegated = daily(args.delegatedWorks, ["finished", "finishedMinutes", "works"]);
+
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
+    chatReplies: count(chat.map((item) => item.replies)),
+    chatCostPerReply: chat.map((item) => average(item.costUsd, item.replies)),
+    chatCallsPerReply: chat.map((item) => average(item.calls, item.replies)),
+    chatCacheWriteShare: chat.map((item) => rate(item.cacheWriteUsd, item.costUsd)),
+    periodicRuns: count(background.map((item) => item.periodicRuns)),
+    periodicContacts: count(background.map((item) => item.periodicContacts)),
+    periodicContactActionRate: background.map((item) => rate(item.periodicActed, item.periodicContacts)),
+    memoryReviews: count(background.map((item) => item.memoryReviews)),
+    delegatedWorks: count(delegated.map((item) => item.works)),
+    delegatedWorkMinutes: delegated.map((item) => average(item.finishedMinutes, item.finished)),
     actionItemClickers: people("actionItemClickers"),
     actionItemSenders: people("actionItemSenders"),
     similarClickers: people("similarClickers"),

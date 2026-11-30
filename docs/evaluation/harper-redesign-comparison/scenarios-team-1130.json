@@ -350,6 +350,36 @@
           "type": "invocations"
         }
       ]
+    },
+    {
+      "id": "D2",
+      "title": "세 회사의 최근 투자와 출근 조건만 빠르게",
+      "theme": "a light lookup across companies: delegate quick or do it in the reply",
+      "persona": "seoyun",
+      "steps": [
+        {
+          "type": "chat",
+          "message": "Lumen AI, Finch Pay, Nova Health 세 곳 최근 투자 소식이랑 출근 조건만 빠르게 정리해 줄 수 있어요? 깊게까진 필요 없어요."
+        },
+        {
+          "type": "invocations"
+        }
+      ]
+    },
+    {
+      "id": "D3",
+      "title": "회사별로 나눠 가볍게 찾기",
+      "theme": "separable light lookups: delegate quick",
+      "persona": "seoyun",
+      "steps": [
+        {
+          "type": "chat",
+          "message": "Lumen AI, Finch Pay, Nova Health 각각 최근 투자 소식이랑 출근 조건만 찾아봐 주세요. 회사별로 따로 알아보셔도 되고, 저는 그동안 다른 얘기 좀 할게요."
+        },
+        {
+          "type": "invocations"
+        }
+      ]
     }
   ]
 }

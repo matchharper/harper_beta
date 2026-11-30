@@ -174,7 +174,7 @@ import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivity
 import type { TalentMessageResponse } from "@/lib/talentOnboarding/models";
 
 // Includes the bounded 7-minute analysis and its final chat response.
-export const maxDuration = 480;
+export const maxDuration = 1200;
 
 type Body = {
   durable?: boolean;
@@ -543,7 +543,7 @@ export async function POST(req: NextRequest) {
   let executionSignal = req.signal;
   let standaloneCancellation: ReturnType<typeof watchCareerTurnCancellation> | undefined;
   let persistedSourceResponse: TalentMessageResponse | undefined;
-  const deadlineAt = Date.now() + 430_000;
+  const deadlineAt = Date.now() + 1_150_000;
   try {
     const user = await getRequestUser(req);
     if (!user) {

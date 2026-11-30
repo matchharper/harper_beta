@@ -10,6 +10,7 @@ import {
   sumValues,
   trackedChangeComparison,
   UPDATE_METRICS,
+  updateMetricBetween,
   updateMetricChartValue,
   updateMetricPeriodValue,
   updateMetricsWindow,
@@ -191,7 +192,8 @@ test("a folded row compares the days since the deploy with the 28 days before it
 });
 
 test("the server reads 28 days before the earliest tracked deploy", () => {
-  const earliest = OPS_TRACKED_CHANGES.map((change) => change.deployedOn).sort()[0];
+  const earliest = OPS_TRACKED_CHANGES.flatMap((change) => change.deployedOn ?? []).sort()[0];
+  assert.ok(earliest);
   const window = updateMetricsWindow({ from: "2026-11-20", to: "2026-11-24" });
   assert.equal(window.to, "2026-11-24");
   assert.ok(window.from <= earliest);
@@ -366,4 +368,33 @@ test("posting entrants count as applied for a 맡김 or their own 직접 지원,
   assert.deepEqual(result.metrics.jobsUnfinishedSignups?.[0], { days: 1, kind: "count", value: 2 });
   assert.deepEqual(result.metrics.jobsUnfinishedApplied7d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
   assert.deepEqual(result.metrics.jobsUnfinishedConnected7d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+});
+
+test("the Harper redesign rows: per-reply averages, contacts acted on, and a baseline before any deploy", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    backgroundRuns: [{ day: "2026-11-22", memoryReviews: 3, periodicActed: 1, periodicContacts: 4, periodicRuns: 10 }],
+    chatReplies: [
+      { cacheWriteUsd: 8, calls: 50, costUsd: 10, day: "2026-11-22", replies: 10 },
+      { cacheWriteUsd: 1, calls: 20, costUsd: 2, day: "2026-11-23", replies: 10 },
+    ],
+    delegatedWorks: [{ day: "2026-11-23", finished: 2, finishedMinutes: 7, works: 3 }],
+    from: "2026-11-20",
+    nowMs: kstMidnightMs("2026-11-24") + 12 * 60 * 60 * 1000,
+    to: "2026-11-24",
+  });
+  const at = (key: Parameters<typeof updateMetricBetween>[1], day: string) =>
+    updateMetricPeriodValue(updateMetricBetween(result, key, day, day));
+  assert.equal(at("chatCostPerReply", "2026-11-22"), 1);
+  assert.equal(at("chatCallsPerReply", "2026-11-22"), 5);
+  assert.equal(at("chatCacheWriteShare", "2026-11-22"), 0.8);
+  assert.equal(at("periodicContactActionRate", "2026-11-22"), 0.25);
+  assert.equal(at("memoryReviews", "2026-11-22"), 3);
+  assert.equal(at("delegatedWorkMinutes", "2026-11-23"), 3.5);
+  // Pooled over both days: $12 over 20 replies, not the average of the two daily averages.
+  assert.equal(updateMetricPeriodValue(updateMetricBetween(result, "chatCostPerReply", "2026-11-20", "2026-11-24")), 0.6);
+  // Not deployed: no after, and the last 28 days read are the before.
+  const comparison = trackedChangeComparison(result, { deployedOn: null, primary: "chatCostPerReply" });
+  assert.equal(comparison.after, null);
+  assert.equal(updateMetricPeriodValue(comparison.before), 0.6);
 });

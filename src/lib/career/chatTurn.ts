@@ -231,6 +231,8 @@ export type RunCareerChatTurnArgs = {
   resumeDependenciesPending?: boolean;
   workId?: string;
   workRevision?: number;
+  /** A delegated run Harper marked quick (delegate quick): it may only read and save company research. */
+  workQuick?: boolean;
   backgroundInvocation?: import("./background/types").CareerBackgroundInvocation;
   scheduleAfter?: (task: () => Promise<void>) => void;
   adapter?: CareerTextTurnAdapter;
@@ -1354,6 +1356,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           offloads: harperInput.offloads,
           harperChannel,
           delegated: Boolean(args.workId),
+          delegatedQuick: Boolean(args.workId && args.workQuick),
         })
       : await executeTalentTool({
           context,
