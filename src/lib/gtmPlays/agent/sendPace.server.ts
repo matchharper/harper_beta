@@ -30,7 +30,7 @@ export const sendWindowNow = (settings: AgentSettings, now: Date) => sendWindowO
 /** This tick's mails: `left` by the pace, `quota` left of today's cap. */
 export type TickMailBudget = { left: number; quota: number };
 
-// One budget per tick: first mails and follow-ups get the same `now` from runAgentTick, so they share it.
+// One budget per tick: first mails and follow-ups get the same `now` from runAgentSendTick, so they share it.
 const budgets = new WeakMap<Date, TickMailBudget>();
 
 export async function tickMailBudget(settings: AgentSettings, now: Date): Promise<TickMailBudget> {
