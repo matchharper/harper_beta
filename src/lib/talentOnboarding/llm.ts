@@ -26,7 +26,7 @@ import {
   careerSystemCacheBreakpoints,
   type CareerBlockPlacement,
 } from "@/lib/career/prompts/promptCaching";
-import type { OpenAIResponsesReasoningEffort } from "@/lib/llm/responsesChatAdapter";
+import { finalAnswerTextOf, type OpenAIResponsesReasoningEffort } from "@/lib/llm/responsesChatAdapter";
 import {
   logLlmTokenUsage,
   logLlmTokenUsageForToolCalls,
@@ -531,11 +531,20 @@ export async function runTalentAssistantToolLoop(args: {
   }) => void | Promise<void>;
   onTextDelta?: (delta: string) => void | Promise<void>;
   openAIResponsesReasoningEffort?: OpenAIResponsesReasoningEffort;
+  /**
+   * The returned reply is only the model's final answer: a Responses message item labelled as intermediate
+   * commentary is left out (finalAnswerTextOf). For callers that send the reply on as written (Ashley's mails).
+   */
+  finalAnswerOnly?: boolean;
   stopAfterToolNames?: string[];
   temperature?: number;
   tools: TalentChatTool[];
   usageLabel?: string;
 }) {
+  const replyText = (message: any) =>
+    cleanModelText(
+      (args.finalAnswerOnly ? finalAnswerTextOf(message) : null) ?? getMessageContent(message)
+    );
   const {
     executeTool,
     maxToolLoops = 3,
@@ -655,7 +664,7 @@ export async function runTalentAssistantToolLoop(args: {
       : [];
 
     if (toolCalls.length === 0) {
-      return assistantContent;
+      return args.finalAnswerOnly ? replyText(message) : assistantContent;
     }
 
     if (assistantContent) await args.onAssistantMessage?.(assistantContent);
@@ -848,5 +857,5 @@ export async function runTalentAssistantToolLoop(args: {
     usageLabel,
   });
 
-  return cleanModelText(getMessageContent(fallback.choices[0]?.message));
+  return replyText(fallback.choices[0]?.message);
 }

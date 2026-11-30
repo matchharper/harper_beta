@@ -515,6 +515,9 @@ async function stopContact(args: { personId: string | null; mailId: string | nul
 export const ashleyLlm: AshleyIO["llm"] = async (call) => {
   const { value, costUsd } = await measured("reply", () => runCareerChatAssistant({
     ...ashleyAssistantModel(),
+    // What comes back is mailed as written: a progress note the model labels as commentary ("I'll check … before
+    // drafting the reply.") would open the mail (sent 2026-11-30 09:26 KST).
+    finalAnswerOnly: true,
     systemBlocks: call.system.map((block) => ({ key: block.key, text: block.text })),
     messages: [{ role: "user", content: call.message }],
     tools: call.tools,

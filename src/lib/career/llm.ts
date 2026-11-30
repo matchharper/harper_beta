@@ -1632,6 +1632,11 @@ async function runCareerChatAssistantImpl(args: {
   }) => void | Promise<void>;
   modelConfig?: CareerAssistantModelConfig;
   openAIResponsesReasoningEffort?: OpenAIResponsesReasoningEffort;
+  /**
+   * Return only the model's final answer, without a message it labelled as intermediate commentary (OpenAI
+   * Responses `phase`; runTalentAssistantToolLoop). For replies sent on as written (Ashley's mails).
+   */
+  finalAnswerOnly?: boolean;
   /** Harper runs: large non-read results are saved here and previewed (README "읽기와 맥락 계약" 6). */
   offloads?: OffloadStore;
   primaryModel?: string;
@@ -1698,6 +1703,7 @@ async function runCareerChatAssistantImpl(args: {
         onToolStart: args.onToolStart,
         onAssistantMessage: args.onAssistantMessage,
         openAIResponsesReasoningEffort,
+        finalAnswerOnly: args.finalAnswerOnly,
         stopAfterToolNames: args.stopAfterToolNames,
         temperature,
         tools: args.tools,
