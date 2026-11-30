@@ -12,6 +12,7 @@ import {
   criteriaSchema,
   buildResourceDecisionRequest,
   evaluateResource,
+  resourceFitProvider,
 } from "./evaluate";
 import { fitProvider } from "@/lib/externalRecommendationsV2/contract";
 import { readResource } from "./read";
@@ -292,7 +293,7 @@ export async function processResourceOperation(
       const actualInput =
         operation.kind === "resource_evaluation"
           ? buildResourceDecisionRequest({
-              provider: fitProvider(),
+              provider: resourceFitProvider(),
               criteria: criteriaSchema.parse(input.criteria),
               resource,
               context: contextItems,
