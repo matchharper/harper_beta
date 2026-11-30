@@ -162,6 +162,7 @@ export async function createCareerResourceFixture(beforeCompanyDatas?: (db: PGli
       const start = unflagged.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
       await db.exec(unflagged.slice(start, unflagged.indexOf("$function$;", start) + "$function$;".length));
     }
+    await db.exec(await readFile("supabase/migrations/20261130170000_career_public_source_capture_without_index.sql", "utf8"));
     return db;
   } catch (error) {
     await db.close();

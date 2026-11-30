@@ -441,7 +441,11 @@ test("read_companies, upsert_company and follow_company resolve companies, sourc
     sourceRefs: [{ kind: "web_resource", id: page }, { kind: "web_resource", id: "W1", revision: "obs2" }],
     dataRef: { kind: "company_datum", id: entry, revision: "3" },
   }] } });
-  await assert.rejects(run("upsert_company", { entries: [{ company: "Acme", label: "summary", content: "x", sources: ["https://unread.example"] }] }), /no page from this URL/);
+  // A URL with no saved page is captured as the URL alone, which claims no read.
+  const cited = await run("upsert_company", { entries: [{ company: "Acme", label: "summary", content: "x", sources: ["https://unread.example"] }] });
+  assert.deepEqual(cited.calls[0].input.entries[0].sourceRefs, [{ kind: "web_resource", id: "501", revision: "observation:https://unread.example/" }]);
+  const capture = (cited.context.admin as Row).rpcCalls.find((call: Row) => call.name === "career_capture_public_source_v1");
+  assert.equal(capture.args.p_provenance.contract, "cited-url-v1");
   // A Harper-connected company's own site names its public record (found or made by name and site): public research is
   // not written into the customer's workspace, and search's refusal of such companies does not apply here.
   const documents = [{ id: page, url: "https://acme.ai/about", source_scope: "public", markdown: "About", current_observation_id: "o1" }];

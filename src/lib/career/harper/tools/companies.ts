@@ -47,13 +47,16 @@ export async function companyTarget(context: HarperToolContext, written: string)
   return { name: value };
 }
 
-/** A source string → a public observation: the URL of a page read in this run, or a source reference. */
+/** A source string → a public observation: a URL (its saved page, or the URL alone when none is saved), or a source reference. */
 export async function companySource(context: HarperToolContext, value: string) {
   if (isUrl(value)) {
     const { fetchCachedDocument, getUrlCacheVariants, normalizeOpenUrl } = await import("@/lib/tools/documentCache");
-    const saved = await fetchCachedDocument({ admin: owner(context).admin, urlVariants: getUrlCacheVariants(value, normalizeOpenUrl(value)) });
-    if (!saved) throw new HarperToolInputError(`${value}: no page from this URL was saved; sources are pages read in a web search or opened.`);
-    return { kind: "web_resource", id: String(saved.documentId) };
+    const url = normalizeOpenUrl(value);
+    const saved = await fetchCachedDocument({ admin: owner(context).admin, urlVariants: getUrlCacheVariants(value, url) });
+    if (saved) return { kind: "web_resource", id: String(saved.documentId) };
+    const { citedUrlRef } = await import("@/lib/career/resources/webResult");
+    try { return await citedUrlRef({ admin: owner(context).admin }, url); }
+    catch (error) { throw new HarperToolInputError(`${value}: ${(error as Error).message}`); }
   }
   const [, kind = "web_resource", rest] = /^(?:(observation|web_resource):)?(.+)$/.exec(value) ?? [];
   const { id, revision } = splitRevision(rest ?? value);

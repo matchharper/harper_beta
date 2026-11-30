@@ -3,8 +3,8 @@ import type { HarperToolDefinition } from "./registry";
 import { ALL_CHANNELS, HarperToolInputError, combine, int, legacy, list, oneOf, params, rolesForPostingUrl, str, strings, text, type Row } from "./shared";
 
 /**
- * Pages are cited by URL (upsert_company resolves a URL read in this run), so the numeric source reference
- * today's results print under each page is left out: 325 shown, none used (2026-11-26).
+ * Pages are cited by URL (upsert_company takes a URL), so the numeric source reference today's open_url
+ * prints under each page is left out: 325 shown, none used (2026-11-26). web_search prints none for Harper.
  */
 const SOURCE_REFERENCE_LINE = /^Public source reference: kind=web_resource; id=[^\n]*\n?/gm;
 export function withoutSourceReferences(result: Row): Row {
@@ -56,7 +56,7 @@ export const WEB_TOOLS: HarperToolDefinition[] = [
     channels: ALL_CHANNELS,
     legacy: ["web_search"],
     // Search results are short snippets; a page read (open_url) or mail marks the run as having read outside text.
-    execute: async (input, context) => withoutSourceReferences(await legacy("web_search", webSearchInput(input), context)),
+    execute: (input, context) => legacy("web_search", webSearchInput(input), context),
   },
   {
     name: "open_url",

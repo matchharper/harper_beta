@@ -16,6 +16,8 @@ export function fakeAdmin(tables: Record<string, Row[]>) {
       rpcCalls.push({ name, args });
       // Every role in these tables is one the person may read.
       if (name === "career_resource_direct_available_v1") return Promise.resolve({ data: true, error: null });
+      // A captured public source answers with its page and version.
+      if (name === "career_capture_public_source_v1") return Promise.resolve({ data: { documentId: 501, observationId: `observation:${args.p_url}` }, error: null });
       return Promise.resolve({ data: { id: args.p_note ?? "note", kind: args.p_kind ?? "think", title: args.p_title ?? "", content: "", revision: 2,
         matching_id: args.p_matching ?? null, company_workspace_id: null, created_at: "2026-11-25T00:00:00Z", updated_at: "2026-11-25T00:00:00Z" }, error: null });
     },

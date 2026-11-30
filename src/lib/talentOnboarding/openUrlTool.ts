@@ -217,7 +217,7 @@ async function prepareOpenUrl(args: OpenUrlOptions & { url: string }) {
 
   if (cached) {
     const { contract, searchTextLimitReached } = cached.provenance;
-    const needsPageBody = contract === "exa-search-metadata-v1" ||
+    const needsPageBody = contract === "exa-search-metadata-v1" || contract === "cited-url-v1" ||
       (contract === "exa-search-text-v1" && (searchTextLimitReached !== false || offset >= cached.markdown.length));
     // A live read (0) reuses a page Harper captured within the last day; the receipt says cached.
     const lastCapturedAt = Date.parse(cached.lastSuccessfulCheckAt ?? cached.sourceFetchedAt ?? "");

@@ -2768,7 +2768,8 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
       }
       return executeSharedWebSearch(input, {
         admin: admin as TalentAdminClient,
-        resourceRefs: true,
+        // Harper cites a result by its URL (upsert_company sources); the legacy tools take its printed reference.
+        resourceRefs: !isHarperRuntime(),
         logging: {
           scheduleAfter: context?.scheduleAfter,
           attribution: {
