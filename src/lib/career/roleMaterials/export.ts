@@ -45,7 +45,7 @@ export async function ensureRoleMaterialFile(args: MaterialFileArgs) {
     const context = { cache: createPdfArtifactCache(args.admin), document: {
       userId: args.material.talent_id, documentId: document.id, revision: document.revision ?? null,
     } };
-    let bytes: Buffer, rendererVersion: string;
+    let bytes: Buffer, rendererVersion: string, sourceType: string | null = null;
     if (document.origin_type === GENERATED_RESUME_ORIGIN) {
       bytes = (
         await renderResumePdf(readResumeContent(document.structured_content), context)
@@ -68,6 +68,7 @@ export async function ensureRoleMaterialFile(args: MaterialFileArgs) {
         throw error ?? new Error("Stored source file unavailable.");
       bytes = Buffer.from(await data.arrayBuffer());
       rendererVersion = "uploaded-file";
+      sourceType = data.type || null;
     } else throw new Error("This material has no downloadable file.");
     const contentHash = hash(
       JSON.stringify({
@@ -86,7 +87,7 @@ export async function ensureRoleMaterialFile(args: MaterialFileArgs) {
           document.origin_type === GENERATED_RESUME_ORIGIN ||
           document.origin_type === AUTHORED_DOCUMENT_ORIGIN
             ? "application/pdf"
-            : (document.content_type ?? "application/octet-stream"),
+            : (document.content_type ?? sourceType ?? "application/octet-stream"),
         upsert: false,
       });
     if (uploadError) throw uploadError;
