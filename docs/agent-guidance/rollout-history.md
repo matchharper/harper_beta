@@ -2,6 +2,17 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-11-30 위임 작업 pace (운영 DB만)
+
+사용자 요청("필요한건 운영 DB에 다 적용해")으로 11:38 KST에 `career_delegated_work_pace`(운영 version `20261130013836`, 로컬 `20261130130000`)를 적용했다. 웹·Worker는 바꾸지 않았다.
+
+- 바뀐 것: `manage_career_work`가 start에서 `p_input.pace='quick'`이면 `request.pace`를 저장한다. 적용 전 운영 본문은 파일에서 이 한 줄만 뺀 것과 md5가 같았다(`2ca0031f…`). 운영 `main` 코드는 pace를 넘기지 않으므로 동작이 같다. 적용 뒤 본문 md5는 파일과 같고(`aa017f4a…`), 실행 권한(service_role)·`search_path`는 그대로다.
+- 되돌리기: 이 파일에서 `||case when p_input->>'pace'…` 한 줄을 뺀 정의를 다시 적용한다.
+- 같이 확인했지만 적용하지 않은 것. 로컬 migration 중 운영 이력에 이름이 없는 40개를 운영 객체(테이블·인덱스·칼럼·함수)로 대조했다. 아래 둘과 11/23 메일 기록 정리 말고는 모두 이미 있다.
+  - `20261127022608_company_shared_resume_scope.sql`: 운영 함수 3개는 아직 이전 버전이다(기본 공유 때 공개 문서 전부). 새 함수는 대표 이력서만 계산하고, `pin_agent_contact_material_v1`은 앱이 넘긴 문서 목록이 다르면 거절한다. 운영 `main`의 `materialSelection.ts`는 아직 공개 문서 전부를 넘기므로 지금 적용하면 소개 승인이 `default_documents_revision_conflict`로 막힌다. dev의 같은 코드가 운영에 나갈 때 함께 적용한다.
+  - `20261116064407_career_gmail_history_claim.sql`: 부르는 코드가 없다(11/24 기록과 같음).
+  - `20261123170000`의 기존 메일 기록 정리(update 2개): 11/24 기록대로 대상이 73,798행이라 따로 승인을 받는다.
+
 ## 2026-11-30 공고 저장 함수의 기존 공고 조회 (운영 DB만)
 
 사용자 승인으로 09:23 KST에 `import_job_link_lookup_uses_indexes`(운영 version `20261130002314`, 로컬 `20261130010000`)를 적용했다. 함수 `import_talent_job_link`의 후보 조회 조건 `lower(coalesce(candidate.source_type, '')) = 'external'`을 `candidate.source_type = 'external'`로 바꾼 것이 전부다. 새 인덱스·테이블 잠금·행 변경은 없고 웹·Worker·수집 release는 바꾸지 않았다.
