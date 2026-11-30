@@ -12,7 +12,7 @@ import {
 } from "./companyMail";
 
 /**
- * #5 email lookup against Exa (agent/emailLookup.ts has the rules). A run takes minutes and a dispatcher tick has a
+ * #5 email lookup against Exa (agent/emailLookup.ts has the rules). A run takes minutes and a work tick has a
  * time limit, so it is started on one tick (startEmailLookup: one POST, no waiting) and looked at once on each later
  * tick (checkEmailLookup: one GET; when it has ended, its source page is read and the address checked).
  */

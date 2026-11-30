@@ -581,7 +581,7 @@ async function writeCompanyLines(request: LineRequest, ctx: TickContext): Promis
   return parseCompanyLines(value);
 }
 
-/** A timeline line on the interested candidate, once per text (a waiting posting is looked at every tick). */
+/** A timeline line on the interested candidate, once per text (a waiting posting is looked at again and again). */
 async function noteOnce(personId: string, text: string): Promise<void> {
   if (!UUID.test(personId)) return;
   const person = await readAgentPerson(personId);
@@ -944,10 +944,15 @@ export type RunCompanyMailsInput = {
   configId?: string | null;
   /** Ashley's writer for a thread the company answered; without one such a thread goes to a human. */
   writeWithHistory?: CompanyHistoryWriter;
+  /**
+   * false: this tick skips the interest mails (no agreement read; run.server.ts interestMailsThisTick), the stop,
+   * mails stuck mid-send and company sourcing still run.
+   */
+  interest?: boolean;
 };
 
 /**
- * One dispatcher tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
+ * One send tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
  * a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the stop's red
  * line), a provider pause, and why postings wait.
  */
@@ -982,7 +987,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     timeLeft: () => maySendNow(input.startedAt, Date.now()),
     quotaLeft: async () => quota,
     stopped: async () => false,
-    signals: (since) => input.store.interestSignals({ since }),
+    signals: (since) => input.interest === false ? Promise.resolve([]) : input.store.interestSignals({ since }),
     posting: readCompanyPosting,
     previousMails: readPreviousMails,
     mailedToday: () => readMailedToday(now),

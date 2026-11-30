@@ -647,21 +647,27 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
  */
 export async function runAshleyReplies(args: AshleyDeps = {}): Promise<AshleyTick> {
   const now = args.now ?? new Date();
+  let killed = false;
   try {
     if (!gtmWritesEnabled()) return { ran: false, reason: "writes_off", outcomes: {}, errors: [] };
     // The one send lease (agent/tickRules.ts SEND_LEASE_MS): Ashley sends mail too, and two overlapping dispatches
     // must never decide (and hand off) the same mail twice. Busy: this tick skips, the next one answers.
     const lease = await takeAgentSendLease(SEND_LEASE_MS);
     if (!lease) return { ran: false, reason: "send_lease_busy", outcomes: {}, errors: [] };
+    killed = lease.killed;
     try {
       const io = await ashleyServerIO(args);
-      return await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline: Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS) });
+      const tick = await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline: Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS) });
+      return killed ? { ...tick, sendLeaseKilled: true } : tick;
     } finally {
-      await releaseAgentSendLease(lease).catch((error) => console.error("[gtm-agent] send lease not released after Ashley", error));
+      await releaseAgentSendLease(lease.token).catch((error) => console.error("[gtm-agent] send lease not released after Ashley", error));
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[gtm-agent] Ashley replies failed", message);
-    return { ran: false, reason: missingSchema(error) ? "not_migrated" : "error", outcomes: {}, errors: [message.slice(0, 300)] };
+    return {
+      ran: false, reason: missingSchema(error) ? "not_migrated" : "error", outcomes: {}, errors: [message.slice(0, 300)],
+      ...(killed ? { sendLeaseKilled: true } : {}),
+    };
   }
 }

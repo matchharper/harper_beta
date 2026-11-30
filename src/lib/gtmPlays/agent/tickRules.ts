@@ -1,12 +1,13 @@
 /**
- * #5 dispatcher tick rules (agent/run.server.ts): the tick's time slices, the send-queue throttle, when a written
- * mail expires, the last check before sending, retries of a step that failed for a passing reason, and the run's
- * error line. Pure, so the run and the tests agree.
+ * #5 tick rules (agent/run.server.ts, the send and work ticks): the ticks' time slices, the send-queue throttle, when a
+ * written mail expires, the last check before sending, retries of a step that failed for a passing reason, and the
+ * run's error line. Pure, so the run and the tests agree.
  *
- * A tick does, in order: reactions → mails stuck mid-send → expired drafts → sending (first mails, follow-ups) →
- * email lookups started earlier → the run's new people → a search. Sending comes before any paid step, so a slow or
- * failing search or posting pick never holds back mails, follow-ups or reactions; a search runs only when the run has
- * no new people left to handle and the tick still has time for it.
+ * Two ticks every 5 minutes (agent/run.server.ts). The send tick (dispatch route): reactions → expired drafts →
+ * mails stuck mid-send → sending (first mails, follow-ups, company mails). The work tick (work route, two minutes
+ * later): email lookups started earlier → job-page requests → the run's new people → a search. A slow or failing
+ * search or posting pick never holds back mails, follow-ups or reactions, and sending never holds back new people; a
+ * search runs only when the run has no new people left to handle and the tick still has time for it.
  */
 import type { AgentEvent, AgentPosting } from "./types";
 
@@ -14,9 +15,10 @@ const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Time slices (from the dispatch request's start; the route's limit is 300 s, the reply read takes up to ~30 s first)
+// Time slices (from the request's start; both routes' limit is 300 s; in the send tick the reply read and Ashley's
+// replies take up to ~90 s first, the work tick starts at once)
 
-/** The dispatch route's limit (route.ts maxDuration). */
+/** The dispatch and work routes' limit (route.ts maxDuration). */
 export const TICK_LIMIT_MS = 300_000;
 /** No new mail after this (one provider call takes seconds; what it sent must still be recorded). */
 export const SEND_UNTIL_MS = 240_000;
@@ -230,8 +232,9 @@ export function brakeReason(stats: { sent: number; bounced: number; complained: 
 // One sender at a time
 
 /**
- * Sending is leased for this long (two ticks on different runs must never send from the one queue at once: both
- * would read the same approved people and mail them twice). Under the route's limit, so a killed tick frees it.
+ * Sending is leased for this long (Ashley's replies and the send tick, and two overlapping dispatch calls, must never
+ * send from the one queue at once: both would read the same approved people and mail them twice). Under the route's
+ * limit, so a killed call frees it; the next taker notices it was never given back (KILLED_SEND_NOTE).
  */
 export const SEND_LEASE_MS = 290_000;
 
@@ -241,6 +244,9 @@ export const SEND_LEASE_MS = 290_000;
 /** Set by the next tick when the last one on the run never ended (killed at the time limit or crashed). */
 export const KILLED_TICK_NOTE = "지난 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
 
+/** Set by the next send tick when the last one never gave the send lease back (killed at the time limit). */
+export const KILLED_SEND_NOTE = "지난 보내기 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
+
 /**
  * The run's error after a tick: the tick's problems joined (kept until a tick without any), or null with clear when
  * the tick went through without one. A tick that started after a killed one never clears (Ops sees it first).
@@ -249,6 +255,18 @@ export function runErrorAfterTick(problems: readonly string[]): { error: string 
   const lines = [...new Set(problems.map((line) => line.trim()).filter(Boolean))];
   if (!lines.length) return { error: null, clear: true };
   return { error: lines.join(" · ").slice(0, 1_000), clear: false };
+}
+
+/**
+ * The send tick's line on today's run starts with this (agent/run.server.ts runAgentSendTick): the work tick's clean
+ * tick leaves it, and only the send tick's own clean tick clears it.
+ */
+export const SEND_ERROR_PREFIX = "보내기 · ";
+
+/** The send tick's error line after it: its problems under SEND_ERROR_PREFIX, or null (clear it) when it had none. */
+export function sendErrorAfterTick(problems: readonly string[]): string | null {
+  const { error } = runErrorAfterTick(problems);
+  return error ? `${SEND_ERROR_PREFIX}${error}`.slice(0, 1_000) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

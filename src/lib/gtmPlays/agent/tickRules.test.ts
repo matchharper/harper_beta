@@ -4,7 +4,7 @@ import {
   DRAFT_EXPIRED_REASON, KILLED_TICK_NOTE, MIN_POSTINGS, PEOPLE_UNTIL_MS, QUEUE_DAYS, SEARCH_END_BY_MS, SEARCH_MAX_MS,
   SEND_CALL_TIMEOUT_MS, SEND_UNTIL_MS, STEP_MAX_ATTEMPTS, TICK_LIMIT_MS, bodyWithPostings, draftExpired, draftedAt,
   mayStartPerson, maySendNow, retryDelayMs, runErrorAfterTick, searchDeadline, searchStep, searchesLeft, sendCallTimeoutMs,
-  sendQueueFull, stillOpenPostings,
+  sendErrorAfterTick, sendQueueFull, stillOpenPostings, SEND_ERROR_PREFIX,
   personStep, BRAKE_COMPLAINTS, BRAKE_MIN_SENT, FOLLOWUP_MAX_LATE_DAYS, SEND_LEASE_MS, brakeReason, followupTooLate, waitLabel,
 } from "./tickRules";
 import type { AgentPosting } from "./types";
@@ -157,6 +157,14 @@ test("the run's error: kept while ticks have problems, cleared by a tick without
   assert.equal(both.error, "메일 보내기를 잠시 멈췄어요 · 사람 찾기 실패");
   assert.equal(both.clear, false);
   assert.ok((runErrorAfterTick(["x".repeat(2_000)]).error ?? "").length <= 1_000);
+});
+
+test("the send tick's error line: its own prefix (only it clears that line), or null to clear it", () => {
+  assert.equal(sendErrorAfterTick([]), null);
+  assert.equal(sendErrorAfterTick(["  "]), null);
+  assert.equal(sendErrorAfterTick(["회사 메일 실패", "회사 메일 실패"]), `${SEND_ERROR_PREFIX}회사 메일 실패`);
+  const long = sendErrorAfterTick(["x".repeat(2_000)]) ?? "";
+  assert.ok(long.startsWith(SEND_ERROR_PREFIX) && long.length <= 1_000);
 });
 
 test("one person's order: exclusions, free contact paths, the pick, then a paid lookup only with 2+ fits, then the mail", () => {
