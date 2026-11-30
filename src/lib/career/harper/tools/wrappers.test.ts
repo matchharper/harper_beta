@@ -541,3 +541,21 @@ test("update_settings changes scope, language and the default run's cadence as f
   assert.deepEqual(none.calls.map(call => call.input), [{ action: "stop_external" }, { action: "stop_all" }]);
   assert.match(String(none.result.modelOutput), /public postings off; profile sharing dont_share/);
 });
+
+test("role:<id> and recommendation:<id>, as search candidates and stalled steps print them, work as message and schedule targets", async () => {
+  const tables = {
+    company_roles: [{ role_id: ROLE }],
+    talent_opportunity_recommendation: [{ id: REC, talent_id: USER, role_id: ROLE }],
+    talent_matchings: [{ id: MATCHING, talent_id: USER }],
+    talent_matching_candidates: [{ matching_id: MATCHING, talent_id: USER, role_id: ROLE, updated_at: "2026-11-30T00:00:00Z" }],
+  };
+  const sent = await run("message", { form_title: "Apply?", form_items: [{ label: "Apply", type: "checkbox" }], related: [`role:${ROLE}`] },
+    { tables, responses: { suggest_form: () => ({ ok: true, formId: 3, revision: 1, modelOutput: "Saved" }) } });
+  assert.deepEqual(sent.calls[0].input.form.relatedRefs, [{ type: "role", id: ROLE }]);
+  for (const target of [`role:${ROLE}`, `recommendation:${REC}`]) {
+    const scheduled = await run("schedule", { instruction: "Check back on this role.", when: "2026-12-02T09:00:00+09:00", targets: [target] }, { tables });
+    assert.deepEqual(scheduled.calls[0].input.target_refs, { matchingId: MATCHING }, target);
+  }
+  await assert.rejects(run("schedule", { instruction: "Check back.", when: "2026-12-02T09:00:00+09:00", targets: [`role:${ROLE2}`] }, { tables }),
+    /role .* is in none of their searches/);
+});

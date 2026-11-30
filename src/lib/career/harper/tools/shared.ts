@@ -203,6 +203,15 @@ export async function resolveProfile(context: HarperToolContext, value: string) 
  * The matching behind a goal: a goals/ or searches/ path, a goal (think note) or matching ID, or a title.
  * A goal with no search yet resolves to nothing.
  */
+/**
+ * A reference written the way results print it ("role:<id>", "company:<id>", "recommendation:<id>"; search candidates
+ * and the periodic run's stalled steps print them so) → its kind and ID. The model copies these into tool inputs.
+ */
+export function printedRef(value: string): { kind: string; id: string } | null {
+  const match = /^(role|company|company_workspace|recommendation|opportunity)\s*:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(value.trim());
+  return match ? { kind: match[1].toLowerCase(), id: match[2].toLowerCase() } : null;
+}
+
 export async function resolveGoalMatching(context: HarperToolContext, value: string | undefined) {
   return (await resolveGoal(context, value)).matchingId;
 }
