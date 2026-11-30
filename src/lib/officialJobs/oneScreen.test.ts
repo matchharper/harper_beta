@@ -20,7 +20,9 @@ test("at release only the A/B workspaces' open role postings get the one screen"
   assert.deepEqual(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.allRolePostings, false);
   assert.deepEqual(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.bundlePostings, false);
   assert.deepEqual(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.closedRoleCard, false);
-  assert.equal(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.length, 1);
+  // Only workspaces whose published postings show the company's real name (see the type).
+  assert.equal(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.length, 3);
+  assert.equal(new Set(OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds).size, 3);
 
   assert.deepEqual(
     decideOfficialJobsOneScreenScope({
