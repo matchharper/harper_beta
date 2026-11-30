@@ -223,6 +223,6 @@ origin/dev의 11/26~28 지원·연락 변경은 옛 경로(main.md, application 
 - `update_settings` none: 메일까지 멈춘다는 사실과, 범위를 말하지 않은 중단 요청은 none이라는 계약(11/26 사용자 결정).
 - application skill: 한 번에 묻는 시작 폼(`apply_postings`, `submit_scope`, 이력서, `save_login`, `account_…`), 검토 없이 제출하는 조건, 동의, 막는 질문은 폼으로, 메일 인증 링크, 불확실한 제출의 재제출.
 - harper.md: 일하는 중 받은 질문에는 기다리는 작업 전에 먼저 짧게 답한다.
-- 사건 입력: 남은 질문 메일 실행(`career_form_unanswered`)이 정기 실행으로 떨어지지 않고 폼과 함께 들어간다. /jobs 공고(Harper 자리 없음)에 준비된 공고는 첫 연락에 사실로만 넣었다. 첫 메시지에서 보여 줄지는 로컬 first-conversation skill("가입 직후 첫 메시지는 추천하지 않는다")과 origin 지침("맞는 2~3개를 보여 주고 대신 지원을 제안")이 부딪쳐 사용자 결정을 기다린다.
+- 사건 입력: 남은 질문 메일 실행(`career_form_unanswered`)이 정기 실행으로 떨어지지 않고 폼과 함께 들어간다. /jobs 공고(Harper 자리 없음)에 준비된 공고는 첫 연락에 사실로만 넣었다. 첫 메시지에서 보여 줄지는 로컬 first-conversation skill("가입 직후 첫 메시지는 추천하지 않는다")과 origin 지침("맞는 2~3개를 보여 주고 대신 지원을 제안")이 부딪쳤고, 사용자가 origin 쪽을 골라 first-conversation skill에 그 경우를 예외로 적었다.
 
 도구 설명 전체 30,278 → 30,847자(예산 31,000). 실제 모델로는 아직 돌려 보지 않았다.
