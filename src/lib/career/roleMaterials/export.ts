@@ -15,12 +15,15 @@ import type { RoleMaterial } from "./store";
 const hash = (value: string | Uint8Array) =>
   createHash("sha256").update(value).digest("hex");
 
-/** Material files are immutable and scoped by pair; never re-read mutable document rows. */
-export async function exportRoleMaterialDocument(args: {
+type MaterialFileArgs = {
   admin: TalentAdminClient;
   material: RoleMaterial;
   documentId: string;
-}) {
+};
+
+/** Material files are immutable and scoped by pair; never re-read mutable document rows.
+ * Renders and stores the file on first use, then returns the stored row. */
+export async function ensureRoleMaterialFile(args: MaterialFileArgs) {
   const document = args.material.documents.find(
     (row) => row.id === args.documentId
   );
@@ -101,19 +104,25 @@ export async function exportRoleMaterialDocument(args: {
     stored = await readFile();
   }
   if (!stored) throw new Error("Material file was not persisted.");
-  const { data, error } = await args.admin.storage
-    .from(TALENT_RESUME_BUCKET)
-    .download(stored.storage_path);
-  if (error || !data) throw error ?? new Error("Material file unavailable.");
-  const bytes = Buffer.from(await data.arrayBuffer());
-  if (hash(bytes) !== stored.file_hash)
-    throw new Error("Material file integrity mismatch.");
   return {
-    bytes,
-    fileName: document.file_name,
+    document,
+    storagePath: stored.storage_path as string,
+    fileHash: stored.file_hash as string,
     contentType:
       stored.renderer_version === "uploaded-file"
         ? (document.content_type ?? "application/octet-stream")
         : "application/pdf",
   };
+}
+
+export async function exportRoleMaterialDocument(args: MaterialFileArgs) {
+  const stored = await ensureRoleMaterialFile(args);
+  const { data, error } = await args.admin.storage
+    .from(TALENT_RESUME_BUCKET)
+    .download(stored.storagePath);
+  if (error || !data) throw error ?? new Error("Material file unavailable.");
+  const bytes = Buffer.from(await data.arrayBuffer());
+  if (hash(bytes) !== stored.fileHash)
+    throw new Error("Material file integrity mismatch.");
+  return { bytes, fileName: stored.document.file_name, contentType: stored.contentType };
 }
