@@ -4,7 +4,7 @@
 
 ## 2026-11-30 위임 작업 pace (운영 DB만)
 
-사용자 요청("필요한건 운영 DB에 다 적용해")으로 11:38 KST에 `career_delegated_work_pace`(운영 version `20261130013836`, 로컬 `20261130130000`)를 적용했다. 웹·Worker는 바꾸지 않았다.
+사용자 요청("필요한건 운영 DB에 다 적용해")으로 10:38 KST에 `career_delegated_work_pace`(운영 version `20261130013836`, 로컬 `20261130130000`)를 적용했다. 웹·Worker는 바꾸지 않았다.
 
 - 바뀐 것: `manage_career_work`가 start에서 `p_input.pace='quick'`이면 `request.pace`를 저장한다. 적용 전 운영 본문은 파일에서 이 한 줄만 뺀 것과 md5가 같았다(`2ca0031f…`). 운영 `main` 코드는 pace를 넘기지 않으므로 동작이 같다. 적용 뒤 본문 md5는 파일과 같고(`aa017f4a…`), 실행 권한(service_role)·`search_path`는 그대로다.
 - 되돌리기: 이 파일에서 `||case when p_input->>'pace'…` 한 줄을 뺀 정의를 다시 적용한다.
