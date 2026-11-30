@@ -53,6 +53,8 @@ export async function browserInput(input: Record<string, unknown>, context: Harp
     role_refs: roles.length ? roles : undefined,
     effect_key: text(input.key),
     save_login: typeof input.save_login === "boolean" ? input.save_login : undefined,
+    ignore_closed: input.ignore_closed === true ? true : undefined,
+    resubmit_confirmed_by: typeof input.resubmit_confirmed_by === "number" ? input.resubmit_confirmed_by : undefined,
     offset: typeof input.offset === "number" ? input.offset : undefined,
     documents: input.attachments === undefined ? undefined : await attachmentRefs(context, strings(input.attachments)),
     profile_link: input.summary_link === false ? false : input.summary_link === true ? await postingForRole(context, roles[0]) : undefined,
@@ -70,6 +72,8 @@ const parameters = params({
   key: str("e.g. apply:<role>"),
   summary_link: bool("Overrides the reviewed form's 'Harper 후보 요약 링크 넣기' box only when the person said so in chat."),
   save_login: bool(),
+  ignore_closed: bool(),
+  resubmit_confirmed_by: int("Message ID."),
   offset: int(),
 }, ["action"]);
 

@@ -24,6 +24,7 @@ export type HarperEventKind =
   | "voice_turn"
   | "gmail_connected"
   | "unseen_reply"
+  | "unanswered_forms"
   | "delegated_task"
   | "delegated_result"
   | "application_event"

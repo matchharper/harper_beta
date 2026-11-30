@@ -79,7 +79,7 @@ export async function documentInput(input: Record<string, unknown>, context: Har
 // --- update_settings -----------------------------------------------------------------
 /**
  * Each choice is the state it names, made from today's update_setting actions: resume turns profile sharing
- * and public postings on, stop_external turns public postings off, stop_all turns profile sharing off.
+ * and public postings on, stop_external turns public postings off, stop_all turns all Harper email and matching contact off.
  */
 const RECOMMENDATIONS: Record<string, string[]> = {
   all: ["resume"],

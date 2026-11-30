@@ -370,3 +370,32 @@ test("a /jobs signup whose Harper role has closed says so instead of nothing", (
     entry: { opportunity: { roleTitle: "Backend Engineer", companyName: "Cedar", hasLinkedRole: true, verifiedActiveRoleId: null } as never } });
   assert.match(event.facts.join("\n"), /signed up from the Harper \/jobs posting Backend Engineer at Cedar\. The Harper role behind this posting is no longer open\./);
 });
+
+test("unanswered forms wake Harper with the forms themselves, not as a default run", () => {
+  const form = { formId: 81, revision: 2, kind: "form", title: "Company A · Backend Engineer", relatedRefs: [{ type: "role", id: "role-a" }],
+    items: [{ id: "salary", label: "What is your expected annual salary?", type: "text", content: { value: "" }, required: true }] };
+  const event = buildBackgroundRunEvent({
+    id: "run-forms", trigger: "career_form_unanswered", created_at: "2026-11-30T01:00:00Z",
+    trigger_payload: { chatSeenAt: "2026-11-30T00:20:00Z", leftAt: "2026-11-30T00:25:00Z",
+      unansweredForms: [{ formId: 81, revision: 2, createdAt: "2026-11-30T00:10:00Z", form }] },
+  } as unknown as CareerBackgroundRun, { timeZone: "Asia/Seoul" });
+  assert.equal(event.kind, "unanswered_forms");
+  assert.equal(event.scenario, "delivery_retry");
+  const text = renderEvent(event, new Date("2026-11-30T01:00:00Z"), "Asia/Seoul");
+  assert.ok(text.includes("What is your expected annual salary?"));
+  assert.ok(text.includes("closed 2026-11-30 09:25"));
+  assert.ok(text.includes("form 81@2"));
+});
+
+test("roles prepared for a /jobs posting without a Harper role reach the first contact as facts", () => {
+  const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, timeZone: "Asia/Seoul", entry: { opportunity: {
+    companyName: "Acme", roleTitle: "Backend Engineer", verifiedActiveRoleId: null, hasLinkedRole: false,
+    preparedForPosting: { preparedAt: "2026-11-29T15:00:00Z",
+      harperRoles: [{ roleId: "role-h", companyName: "Beta", roleTitle: "Platform Engineer", reason: "same platform work" }],
+      publicPostings: [{ roleId: "role-p", companyName: "Gamma", roleTitle: "Server Engineer", location: "Seoul" }] },
+  } } });
+  const text = renderEvent(event, new Date("2026-11-30T01:00:00Z"), "Asia/Seoul");
+  assert.ok(text.includes("chosen for the posting, not for this person"));
+  assert.ok(text.includes("Harper-connected: Platform Engineer at Beta (role role-h)"));
+  assert.ok(text.includes("Public posting: Server Engineer at Gamma, Seoul (role role-p)"));
+});
