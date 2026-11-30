@@ -10,7 +10,11 @@ export const OFFICIAL_JOBS_ONESCREEN_COOKIE =
   "harper_official_jobs_onescreen_v1";
 
 export type OfficialJobsOneScreenRollout = {
-  /** Role postings of these company workspaces run the A/B. */
+  /**
+   * Role postings of these company workspaces run the A/B. Only workspaces whose published postings show the
+   * company's real name: arm B's card takes consent to send the profile to the company the posting names and sends
+   * it right away, so on an anonymous posting the candidate would agree without knowing the company (decided 11/30).
+   */
   abWorkspaceIds: readonly string[];
   /** Every open role posting shows the one screen, without an A/B. */
   allRolePostings: boolean;
@@ -21,7 +25,12 @@ export type OfficialJobsOneScreenRollout = {
 };
 
 export const OFFICIAL_JOBS_ONESCREEN_ROLLOUT: OfficialJobsOneScreenRollout = {
-  abWorkspaceIds: ["a9a8ba6e-7db1-4247-992f-7672cbf91286"],
+  // From 11/25 the first; from 11/30 two more, to fill the A/B faster.
+  abWorkspaceIds: [
+    "a9a8ba6e-7db1-4247-992f-7672cbf91286",
+    "e9b05c19-bee1-4439-87d4-0acc47c64fad",
+    "204a6717-004d-42a8-8860-99489a0a1b68",
+  ],
   allRolePostings: false,
   bundlePostings: false,
   closedRoleCard: false,
