@@ -60,6 +60,7 @@ export type PrepareHarperInputArgs = {
   voiceMode?: "default" | "focused" | "mock";
   /** The goal the runtime already knows this work is about (a goal note id or path). */
   activeGoal?: string;
+  workspaceProfile?: NonNullable<Parameters<typeof readWorkspaceCore>[1]>["profile"];
   /**
    * Outside text this input already carries (a company's message, mail from someone else, the mailbox). What the run
    * writes into USER.md and companies/ carries these sources and waits unconfirmed, as after reading mail or a page
@@ -134,9 +135,9 @@ export function harperSkillsForInput(args: Pick<PrepareHarperInputArgs, "event" 
   return [...new Set<SkillName>([...skills, ...(args.channel === "web_chat" ? args.devSkills ?? [] : [])])];
 }
 
-async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, activeGoal?: string) {
+async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, options: Parameters<typeof readWorkspaceCore>[1]) {
   try {
-    const core = await readWorkspaceCore(scope, activeGoal ? { activeGoal } : {});
+    const core = await readWorkspaceCore(scope, options);
     // Files the input shows whole count as read to the end, so a whole-file write can name their revision.
     workspace.noteCoreRead(core);
     return { text: renderWorkspaceCore(core), tokens: core.files.reduce((sum, file) => sum + file.tokens, 0) };
@@ -149,7 +150,10 @@ async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, ac
   }
 }
 
-export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<HarperInput> {
+export async function prepareHarperInput(
+  args: PrepareHarperInputArgs,
+  work?: Promise<{ activeGoal?: string; sections: readonly string[] }>,
+): Promise<HarperInput> {
   const locale = normalizeCareerPromptLocale(args.locale);
   const offloads = new OffloadStore(args.replyId ?? crypto.randomUUID(), args.resume?.offloads ?? []);
   const scope: WorkspaceScope = {
@@ -166,10 +170,15 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
   const skills = harperSkillsForInput(args);
   // A resumed reply keeps the workspace it started with; the files it changed since are in its transcript.
   const workspaceText = args.workspaceText ?? args.resume?.workspace;
-  const core = workspaceText !== undefined
-    ? { text: workspaceText, tokens: 0 }
-    : await renderCore(scope, workspace, args.activeGoal);
-  const bundle = await buildWorkBundle({ scope, targets: args.event.targets ?? [], skills, sections: args.workBundle });
+  const [core, bundle] = await Promise.all([
+    workspaceText !== undefined ? { text: workspaceText, tokens: 0 } : renderCore(scope, workspace, {
+      activeGoal: work ? work.then(context => args.activeGoal ?? context.activeGoal) : args.activeGoal,
+      profile: args.workspaceProfile,
+    }),
+    (work ?? Promise.resolve(undefined)).then(context => buildWorkBundle({
+      scope, targets: args.event.targets ?? [], skills, sections: context?.sections ?? args.workBundle,
+    })),
+  ]);
   const candidates: HarperBlock[] = [
     {
       key: "harper",

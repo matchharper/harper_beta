@@ -338,8 +338,8 @@ type CompanyRecord = {
 };
 
 /** The companies this person has Memory or notes about, with what they hold. */
-async function readCompanyRecords(scope: WorkspaceScope, onlyIds?: string[]) {
-  const rows = (await readContextRows(scope)).filter(row => row.collection === "memory" && row.companyWorkspaceId);
+async function readCompanyRecords(scope: WorkspaceScope, onlyIds?: string[], startingRows?: Promise<ContextRow[]>) {
+  const rows = (await (startingRows ?? readContextRows(scope))).filter(row => row.collection === "memory" && row.companyWorkspaceId);
   let notesQuery = db(scope.admin, "talent_notes").select("id,kind,title,updated_at,company_workspace_id")
     .eq("talent_id", scope.userId).not("company_workspace_id", "is", null).in("kind", ["think", "work"]);
   if (onlyIds?.length) notesQuery = notesQuery.in("company_workspace_id", onlyIds);
@@ -354,7 +354,7 @@ async function readCompanyRecords(scope: WorkspaceScope, onlyIds?: string[]) {
   if (!ids.length) return records;
   const [names, personal] = await Promise.all([
     db(scope.admin, "company_workspace").select("company_workspace_id,company_name").in("company_workspace_id", ids),
-    import("@/lib/career/companies/personalContext").then(module => module.readCompanyPersonalContext(scope.admin, scope.userId, ids)).catch(() => new Map()),
+    startingRows ? Promise.resolve(new Map()) : import("@/lib/career/companies/personalContext").then(module => module.readCompanyPersonalContext(scope.admin, scope.userId, ids)).catch(() => new Map()),
   ]);
   const nameOf = new Map<string, string>(((names.data ?? []) as Row[]).map(row => [String(row.company_workspace_id), String(row.company_name ?? "")]));
   for (const id of ids) {

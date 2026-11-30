@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
+import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerOpenForms, type CareerOpenFormsSnapshot } from "@/hooks/career/useCareerOpenForms";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
@@ -434,6 +436,40 @@ function useApplicationRequest() {
   };
 }
 
+/**
+ * "그만두기": saves the person's drop (/api/talent/work/drop) and takes the row out of the polled list at once. The next
+ * poll leaves it out too, until something follows for that application (applicationProgress/build.ts, drops).
+ */
+function useApplicationDrop(conversationId: string | null | undefined) {
+  const { fetchWithAuth } = useCareerApi();
+  const queryClient = useQueryClient();
+  const [dropping, setDropping] = useState<string | null>(null);
+  const drop = useCallback(async (applicationId: string) => {
+    if (!conversationId || dropping) return;
+    setDropping(applicationId);
+    try {
+      const response = await fetchWithAuth("/api/talent/work/drop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, applicationId }),
+      });
+      if (!response.ok) return;
+      const key = ["career-open-forms", conversationId];
+      queryClient.setQueryData<CareerOpenFormsSnapshot>(key, (data) => data && Array.isArray(data.applications)
+        ? { ...data, applications: data.applications.filter((app) => app.id !== applicationId) }
+        : data);
+      void queryClient.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
+    } catch {
+      // Left as it was: the row stays and can be dropped again.
+    } finally {
+      setDropping(null);
+    }
+  }, [conversationId, dropping, fetchWithAuth, queryClient]);
+  return { drop, dropping, available: Boolean(conversationId) };
+}
+
+type ApplicationDrop = ReturnType<typeof useApplicationDrop>;
+
 const reopenText = (name: string, t: T) =>
   t("career.applicationProgress.reopen_message", "{name} 로그인 창을 다시 열어 줘.", { values: { name } });
 const continueText = (name: string, t: T) =>
@@ -451,13 +487,14 @@ const PRIMARY = "shrink-0 border-action bg-action text-on-inverse hover:border-a
 
 type ApplicationRequest = ReturnType<typeof useApplicationRequest>;
 
-function ApplicationRow({ app, open, onToggle, onAnswer, onAnswered, request, now, t, locale }: {
+function ApplicationRow({ app, open, onToggle, onAnswer, onAnswered, request, drop, now, t, locale }: {
   app: CareerApplicationProgress;
   open: boolean;
   onToggle: () => void;
   onAnswer: (formId: number, name: string) => void;
   onAnswered: () => void;
   request: ApplicationRequest;
+  drop: ApplicationDrop;
   now: number;
   t: T;
   locale: Locale;
@@ -482,6 +519,9 @@ function ApplicationRow({ app, open, onToggle, onAnswer, onAnswered, request, no
   const resume = asks && action?.kind === "continue";
   // A Harper turn on hold in the chat: points there, instead of a second request to go on.
   const reply = Boolean(chat) && action?.kind === "reply_in_chat";
+  // Any row Harper is not working on now can be dropped from the panel: one waiting on the person, paused, stopped or
+  // finished. A running one is stopped with the chat's Stop instead.
+  const droppable = drop.available && app.status !== "running" && app.status !== "waiting";
   const send = (text: string) => { if (mention) { onAnswered(); void request.send(text, mention); } };
   return (
     <li className="border-t border-stroke-subtle first:border-t-0">
@@ -571,6 +611,18 @@ function ApplicationRow({ app, open, onToggle, onAnswer, onAnswered, request, no
             {t("career.applicationProgress.view_browser", "보기")}
           </MuteButton>
         ) : null}
+        {droppable ? (
+          <MuteButton
+            size="sm"
+            variant="default"
+            aria-label={t("career.applicationProgress.drop_label", "{name} 그만두기", { values: { name } })}
+            className="shrink-0"
+            disabled={Boolean(drop.dropping)}
+            onClick={() => void drop.drop(app.id)}
+          >
+            {t("career.applicationProgress.drop", "그만두기")}
+          </MuteButton>
+        ) : null}
       </div>
       <CareerAnimatedRegion open={open}>
         <div id={stepsId} className="pb-2.5">
@@ -648,6 +700,7 @@ export function CareerApplicationProgressPanel({ conversationId }: { conversatio
     || app.steps.some(step => step.subSteps?.some(sub => sub.state === "current" && sub.expiresAt))));
   const { canReveal, inView, reveal } = useCareerFormRevealer();
   const request = useApplicationRequest();
+  const drop = useApplicationDrop(conversationId);
   // A form not in view: it opens in a sheet, for the revision open then.
   const [sheet, setSheet] = useState<{ formId: number; name: string; revision: number } | null>(null);
   const sheetFor = (target: { formId: number; name: string }) => {
@@ -711,6 +764,7 @@ export function CareerApplicationProgressPanel({ conversationId }: { conversatio
                     onAnswer={answer}
                     onAnswered={() => setExpanded(false)}
                     request={request}
+                    drop={drop}
                     now={now}
                     t={t}
                     locale={locale}

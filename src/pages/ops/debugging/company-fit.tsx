@@ -4,23 +4,14 @@ import {
   DebuggingPageShell,
   useCanFetchInternal,
 } from "@/components/ops/debugging/shared";
-import { cx, opsTheme } from "@/components/ops/theme";
+import { opsTheme } from "@/components/ops/theme";
 import { MuteButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { CompanyFitResults } from "@/components/ops/debugging/CompanyFitResults";
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
 import type { FitOption, FitSearchResult } from "@/lib/ops/externalFitPlayground";
 import type { CompanyFitDebugResponse } from "@/lib/ops/companyFitDebug";
-
-const score = (value: number | null) => (value === null ? "—" : value.toFixed(1));
 
 export default function OpsCompanyFitPage() {
   const canFetch = useCanFetchInternal();
@@ -65,7 +56,7 @@ export default function OpsCompanyFitPage() {
         await fetchWithInternalAuth<CompanyFitDebugResponse>("/api/internal/debug/company-fit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ talentId: talent.id, companyNames: names }),
+          body: JSON.stringify({ talentId: talent.id, named: names, limit: names.length }),
         })
       );
     } catch (cause) {
@@ -122,7 +113,7 @@ export default function OpsCompanyFitPage() {
             }}
           >
             <label className="grid min-w-60 flex-1 gap-1.5 text-sm">
-              회사 이름 (한 줄에 하나, search_opportunities의 companyNames)
+              회사 이름 (한 줄에 하나, search_opportunities의 named)
               <Textarea value={namesText} onChange={(e) => setNamesText(e.target.value)} rows={4} />
             </label>
             <MuteButton type="submit" variant="dark" disabled={!canFetch || loading || !talent || !names.length}>
@@ -134,69 +125,7 @@ export default function OpsCompanyFitPage() {
         </div>
       }
     >
-      {result ? (
-        <>
-          <section className={cx(opsTheme.panel, "overflow-hidden")}>
-            <div role="status" className="flex flex-wrap gap-3 px-4 py-3 text-sm">
-              <strong>{result.rows.length}곳</strong>
-              <span>status {result.status}</span>
-              <span className="text-neutral-muted">{(result.durationMs / 1000).toFixed(1)}초</span>
-              <span className="font-mono text-xs text-neutral-muted">run {result.runId ?? "—"}</span>
-            </div>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>#</TableHead>
-                  <TableHead>회사</TableHead>
-                  <TableHead>최종 점수</TableHead>
-                  <TableHead>mutualFit</TableHead>
-                  <TableHead>candidateInterest</TableHead>
-                  <TableHead>companyInterest</TableHead>
-                  <TableHead>constraintPass</TableHead>
-                  <TableHead>열린 공고</TableHead>
-                  <TableHead>Workspace ID</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {result.rows.map((row, index) => (
-                  <TableRow key={row.companyWorkspaceId}>
-                    <TableCell>{index + 1}</TableCell>
-                    <TableCell className="min-w-36 font-medium">
-                      {row.homepage && /^https?:\/\//i.test(row.homepage) ? (
-                        <a href={row.homepage} target="_blank" rel="noopener noreferrer" className="text-link hover:underline">
-                          {row.name}
-                        </a>
-                      ) : (
-                        row.name
-                      )}
-                    </TableCell>
-                    <TableCell className="font-semibold">{score(row.rankScore)}</TableCell>
-                    <TableCell>{score(row.mutualFit)}</TableCell>
-                    <TableCell>{score(row.candidateInterest)}</TableCell>
-                    <TableCell>{score(row.companyInterest)}</TableCell>
-                    <TableCell>{score(row.constraintPass)}</TableCell>
-                    <TableCell>{row.openRoleCount ?? "—"}</TableCell>
-                    <TableCell className="font-mono text-xs">{row.companyWorkspaceId}</TableCell>
-                  </TableRow>
-                ))}
-                {!result.rows.length ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="py-8 text-center text-neutral-muted">
-                      평가된 회사 없음
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-              </TableBody>
-            </Table>
-          </section>
-          <section className={cx(opsTheme.panel, "p-4")}>
-            <h2 className="text-sm font-semibold">LLM 전달 원문</h2>
-            <pre className="mt-3 max-h-[480px] overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-5">
-              {result.modelOutput}
-            </pre>
-          </section>
-        </>
-      ) : null}
+      {result ? <CompanyFitResults result={result} /> : null}
     </DebuggingPageShell>
   );
 }

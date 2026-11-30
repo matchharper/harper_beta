@@ -1,3 +1,4 @@
+import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 import { fetchTalentDocumentsByIds } from "@/lib/talentOnboarding/documentStore";
 import { careerDocumentImages } from "@/lib/talentOnboarding/documentImages.server";
 import { formatLatestCareerSearch, readSearchHistory } from "./resources/searchHistory";
@@ -23,7 +24,7 @@ import { matchingIndexForTurn, selectedMatchingForMessages, prepareMatchingWorkC
 import { readNoteIndexContext } from "./notes/context";
 import { readUpcomingTalentScheduleContext } from "./meetings/server";
 import { readCareerScheduleFollowIndex } from "./schedules/server";
-import { careerTurnIsStopped, cancelCareerTurnWork, watchCareerTurnCancellation } from "./turnCancellation.server";
+import { careerTurnIsStopped, cancelCareerTurnWork, CareerTurnCancelled, watchCareerTurnCancellation } from "./turnCancellation.server";
 import { CAREER_TURN_STOP_FACT, isCareerTurnStopped } from "./turnCancellation";
 import { createCareerInputInbox, formatCareerInboxMessages, readCareerInbox, type CareerInboxSnapshot } from "./work/inbox";
 import { readTalentDocumentMetadataPage } from "@/lib/talentOnboarding/documentTool";
@@ -31,6 +32,8 @@ import type { ExternalOperation } from "./externalOperations/store";
 import { readSelectedOpportunityContext } from "./selectedOpportunityContext.server";
 import { readInternalProposalContext } from "./internalSelections";
 import { readCareerResourceValue } from "./promptReadCache.server";
+import { callCareerChatRpc } from "./chatPersistence.server";
+import type { CareerFinalMessage } from "./assistantMessageWriter";
 import { prepareHarperInput, type PrepareHarperInputArgs } from "./harper/input";
 import { careerDevSkillsForMessages } from "./devSkill";
 import { renderSkillBodies } from "./skills";
@@ -52,7 +55,7 @@ export type PrepareCareerAgentTurnArgs = Omit<
   workId?: string;
   workRevision?: number;
   inboxId?: string;
-  onInvocationCompleted?: (nextInvocationId: string | null) => void;
+  onInvocationCompleted?: (nextInvocationId: string | null, completionEmail?: boolean) => void;
   invocationBrowserReturns?: unknown[];
   updateConversationOnComplete?: boolean;
   backgroundRunId?: string;
@@ -295,7 +298,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       harperTurn ? Promise.resolve("") : args.resourceContextRead ?? dependencyState.then(() => readCareerAgentResourceContext(args)),
       !args.inboxId && (resume || args.agentReplyId)
         ? readCareerContinuationUserContext(args) : Promise.resolve(""),
-      args.workContextRead ?? readWorkContext(args, args.workId),
+      args.workContextRead ?? readWorkContext(args, args.workId, args.claimedInbox?.state),
       args.inboxId ? (args.initialInboxSnapshot ?? readCareerInbox(args, args.inboxId)) : Promise.resolve(undefined),
       dependencyState,
     ]);
@@ -315,7 +318,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       selectedMessages = (data ?? []).map(message => ({ role: message.role, payload: { selectedMatchingId: message.selectedMatchingId } }));
     }
     const selected = selectedMatchingForMessages(selectedMessages);
-    const workContext = await prepareMatchingWorkContext(args, {
+    const workContextRead = prepareMatchingWorkContext(args, {
       selected: args.scheduledMatchingIds ?? selected.ids,
       acceptedMatchingId: args.backgroundRunId ? args.scheduledResearchMatchingId : selected.unambiguous,
       resumed: resume?.record.toolResults,
@@ -323,10 +326,34 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       allowConversationFallback: !args.backgroundRunId && !args.workId,
       workspacePaths: Boolean(harperTurn),
     });
-    const selectedOpportunityContext = !args.inboxId && args.sourceMessage
-      ? await readSelectedOpportunityContext({ ...args, messages: [args.sourceMessage], knownWorkRevisions }) : "";
-    const saveCheckpoint = async (raw: CareerReplyCheckpoint) => {
-      await cancellation.check();
+    const selectedOpportunityRead = !args.inboxId && args.sourceMessage
+      ? readSelectedOpportunityContext({ ...args, messages: [args.sourceMessage], knownWorkRevisions }) : "";
+    const harperRead = harperTurn ? prepareHarperInput({
+      ...harperTurn,
+      admin: args.admin, userId: args.userId, conversationId: args.conversationId,
+      replyId, resume: saved?.harper && {
+        ...saved.harper,
+        workspace: saved.harper.workspace ?? saved.systemBlocks?.find(block => block.key === "workspace")?.text,
+      },
+      delegated: harperTurn.delegated ?? Boolean(args.workId),
+    }, Promise.all([workContextRead, selectedOpportunityRead]).then(async ([workContext, selectedOpportunityContext]) => {
+      const matchingIds = workContext.matchingIds();
+      // A request for more opportunities starts from its search's remaining candidates.
+      const searchCandidates = harperTurn.event.scenario === "search_external" ? await readSearchCandidates(args, matchingIds[0]) : "";
+      return {
+        activeGoal: workContext.researchMatchingId() ?? (matchingIds.length === 1 ? matchingIds[0] : undefined),
+        sections: [
+          ...(harperTurn.workBundle ?? []),
+          ...workContext.blocks().map(block => block.text), searchCandidates,
+          // A delegated task's event already carries its task, sources and the other work.
+          harperTurn.event.kind === "delegated_task" ? "" : delegatedContext.text, laterUserMessages, selectedOpportunityContext,
+        ].filter(Boolean),
+      };
+    })) : undefined;
+    const [workContext, selectedOpportunityContext, harper] = await Promise.all([workContextRead, selectedOpportunityRead, harperRead]);
+    const saveCheckpoint = async (raw: CareerReplyCheckpoint, check = true) => {
+      if (check) await cancellation.check();
+      else cancellation.signal.throwIfAborted();
       // Tool results can quote a page or file with NUL; jsonb refuses the whole checkpoint then (#95).
       const checkpoint = stripPostgresUnsafeCharsDeep(raw);
       if (args.inboxId) {
@@ -341,9 +368,16 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       }
     };
     // A reply in a mail thread arrives as an event during the reply; what the run writes from it waits unconfirmed.
-    let harperWorkspace: { markExternalRead(source: { type: string; originId?: string | null }): void } | undefined;
+    const harperWorkspace = harper?.workspace;
+    let observedMailEvent = Boolean(saved || delegatedContext.nextCursor ||
+      inboxSnapshot?.events?.some(event => event.request.kind === "mail_event") ||
+      delegatedContext.works.some(work => work.conversation_id === args.conversationId && work.status === "ready" &&
+        record(work.request.waiting_on).kind === "gmail_thread"));
     const inputInbox = args.inboxId && inboxSnapshot ? createCareerInputInbox({
-      read: () => readCareerInbox(args, args.inboxId!), save: saveCheckpoint,
+      read: () => readCareerInbox(args, args.inboxId!),
+      // beforeCompletion has just checked Stop. The checkpoint RPC fences a
+      // concurrent Stop or takeover by rechecking the claim under the lock.
+      save: checkpoint => saveCheckpoint(checkpoint, false),
       readImages: async messages => (await Promise.all(messages.map(async message => {
         const payload = message.payload as { careerInputAction?: { documentIds?: string[] } } | null;
         const ids = payload?.careerInputAction?.documentIds;
@@ -358,31 +392,15 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       ])).filter(Boolean).join("\n\n"),
       deliveredIds: inboxSnapshot.deliveredIds,
       deliveredEventIds: inboxSnapshot.deliveredEventIds,
-      readEvents: events => readCareerEventContext(args, events, source => harperWorkspace?.markExternalRead(source)),
+      readEvents: events => {
+        observedMailEvent ||= events.some(event => event.request.kind === "mail_event");
+        return readCareerEventContext(args, events, source => harperWorkspace?.markExternalRead(source));
+      },
       timeZone: args.promptArgs.timeZone, preferredLocale: args.promptArgs.currentPreferences?.preferredLocale,
     }) : undefined;
-    // A request the runtime knows is for more opportunities (the button or a search card) starts from its search's
-    // candidates not yet recommended, with their company cards (redesign README 6.1 item 6).
-    const searchCandidates = harperTurn?.event.scenario === "search_external" ? await readSearchCandidates(args, workContext.matchingIds()[0]) : "";
     const resources = [delegatedContext.text, resourceIndex, laterUserMessages, selectedOpportunityContext].filter(Boolean).join("\n\n");
-    const harper = harperTurn ? await prepareHarperInput({
-      ...harperTurn,
-      admin: args.admin, userId: args.userId, conversationId: args.conversationId,
-      replyId, resume: saved?.harper,
-      delegated: harperTurn.delegated ?? Boolean(args.workId),
-      // The goal of the search this work continues comes whole, as the search's work note did (harness 4.1, 4.6).
-      activeGoal: harperTurn.activeGoal ?? workContext.researchMatchingId()
-        ?? (workContext.matchingIds().length === 1 ? workContext.matchingIds()[0] : undefined),
-      // Facts this work already has: its search notes, delegated work, later input and selections.
-      workBundle: [
-        ...(harperTurn.workBundle ?? []),
-        ...workContext.blocks().map(block => block.text), searchCandidates,
-        // A delegated run's event already carries its task, sources and the other work (chatTurn.ts).
-        harperTurn.event.kind === "delegated_task" ? "" : delegatedContext.text, laterUserMessages, selectedOpportunityContext,
-      ].filter(Boolean),
-    }) : undefined;
-    harperWorkspace = harper?.workspace;
     const appendResources = (instruction?: string | null) => [instruction, resources].filter(Boolean).join("\n\n");
+    let finalCommitted = false;
     const turn = await createCareerCapabilityTurn({
       ...args,
       harper,
@@ -432,6 +450,7 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
         await args.onCheckpoint?.(checkpoint);
       },
       persistCompletion: async (record, handbooks) => {
+        if (finalCommitted) return true;
         const completionStartedAt = Date.now();
         await cancellation.check();
         if (args.inboxId && args.onInvocationCompleted && !args.backgroundRunId) {
@@ -462,7 +481,33 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       record: turn.runtime.completedRecord(),
       handbooks: turn.runtime.handbooks.afterDeliveredReply(),
     });
-    return { ...turn, harper, release, replyId, claimId, getCompletionPayload, researchMatchingId: workContext.researchMatchingId, searchWorkSummary: workContext.searchWorkSummary, companiesRead: workContext.companiesRead };
+    const commitFinal = args.inboxId && args.onInvocationCompleted && !args.workId && !args.backgroundRunId
+      ? async (message: CareerFinalMessage) => {
+          cancellation.signal.throwIfAborted();
+          const { record, handbooks } = getCompletionPayload();
+          const completionStartedAt = Date.now();
+          const result = await callCareerChatRpc<{
+            stopped?: boolean;
+            message: TalentMessageRow;
+            nextInvocationId: string | null;
+            completionEmail: boolean;
+          }>(args.admin, "commit_career_chat_reply", {
+            p_user_id: args.userId, p_conversation_id: args.conversationId, p_invocation_id: args.inboxId,
+            p_claim_id: claimId, p_record: record, p_handbooks: handbooks, p_message: message,
+            p_update_conversation: args.updateConversationOnComplete ?? false,
+            p_observed_browser_returns: args.invocationBrowserReturns ?? [],
+          });
+          if (!result) return undefined;
+          if (result.stopped) throw new CareerTurnCancelled();
+          finalCommitted = finished = true;
+          cancellation.dispose();
+          args.onInvocationCompleted!(result.nextInvocationId ?? null, result.completionEmail);
+          console.info("[career-completion]", JSON.stringify({ replyId, elapsedMs: Date.now() - completionStartedAt }));
+          return result.message;
+        }
+      : undefined;
+    return { ...turn, harper, release, replyId, claimId, getCompletionPayload, commitFinal,
+      hasMailToRearm: () => observedMailEvent, researchMatchingId: workContext.researchMatchingId, searchWorkSummary: workContext.searchWorkSummary, companiesRead: workContext.companiesRead };
   } catch (error) {
     await release().catch(releaseError => console.warn("[career-agent] release failed", { replyId, error: String(releaseError) }));
     throw error;

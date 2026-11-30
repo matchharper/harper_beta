@@ -276,8 +276,11 @@ test("records/applications shows the browser sessions of an application, and of 
   assert.ok(lines.includes("records/applications/ · 1 application or introduction (applied 1) · 1 more started in a browser"), lines.join("\n"));
 });
 
-test("the starting input carries the goal of the search the work continues, found by the search's id", async () => {
+test("the starting input reads documents while resolving the search whose goal it should carry", async t => {
   const { readWorkspaceCore } = await workspace;
+  const [{ prepareHarperInput }, { buildChatMessageEvent }] = await Promise.all([
+    import("../harper/input"), import("../events/builders"),
+  ]);
   const search = (id: string, title: string) => ({ id, talent_id: USER, title, description: "", criteria: null, revision: 1, archived_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
   const goal = (id: string, title: string, matchingId: string, updatedAt: string) => ({ id, talent_id: USER, kind: "think", title, content: `${title} 방향`, matching_id: matchingId, company_workspace_id: null, source_refs: [], revision: 1, created_at: "2026-11-01T00:00:00Z", updated_at: updatedAt });
   const OLD_SEARCH = "aaaa0000-0000-4000-a000-000000000001", NEW_SEARCH = "bbbb0000-0000-4000-a000-000000000002";
@@ -290,6 +293,20 @@ test("the starting input carries the goal of the search the work continues, foun
   });
   const newest = await readWorkspaceCore(scopeFor(admin));
   assert.ok(newest.files.some(file => /^goals\/핀테크-이직--dddd0000\/GOAL\.md$/.test(file.path)));
-  const continued = await readWorkspaceCore(scopeFor(admin), { activeGoal: OLD_SEARCH });
-  assert.ok(continued.files.some(file => /^goals\/llm-연구-이직--cccc0000\/GOAL\.md$/.test(file.path)), continued.files.map(file => file.path).join(", "));
+  const { deps, userId, conversationId, locale, timeZone, runKind } = scopeFor(admin);
+  assert.ok(conversationId);
+  const workFacts = { activeGoal: OLD_SEARCH, sections: ["Matching work already done"] };
+  let resolveWork!: (facts: typeof workFacts) => void;
+  const work = new Promise<typeof workFacts>(resolve => { resolveWork = resolve; });
+  const from = t.mock.method(admin, "from");
+  const input = prepareHarperInput({
+    admin: admin.asClient(), userId, conversationId, channel: "web_chat", runKind, locale, timeZone,
+    event: buildChatMessageEvent({ messageId: 1, timeZone }), requestTime: NOW,
+    onboardingActive: false, userChatTurnCount: 6, workspaceDeps: deps,
+  }, work);
+  assert.ok(from.mock.calls.some(call => call.arguments[0] === "talent_documents"));
+  resolveWork(workFacts);
+  const continued = await input;
+  assert.match(continued.blocks.find(block => block.key === "workspace")!.text, /goals\/llm-연구-이직--cccc0000\/GOAL\.md/);
+  assert.match(continued.blocks.find(block => block.key === "work_bundle")!.text, /Matching work already done/);
 });

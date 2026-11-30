@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, ArrowUp, RefreshCw, Reply, Trash2, X } from "lucide-react";
-import { CardButton, MuteButton } from "@/components/ui/button";
+import { Button, CardButton, MuteButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Typography } from "@/components/ui/typography";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -241,20 +241,18 @@ export function CareerActionItemList({
               className="career-followup-card career-glass relative"
             >
               <CareerActionItemBody item={item} />
-              <Typography
-                as="div"
-                variant="body-xs"
-                className="career-followup-action"
-                data-career-followup-run
-              >
-                <span className="break-words">
-                  {item.buttonText.trim() || t("career.followup.reply", "답장")}
-                </span>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-neutral-soft"
-                />
-              </Typography>
+              <span className="career-followup-action" data-career-followup-run>
+                <Button
+                  asChild
+                  variant="black"
+                  size="sm"
+                  className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere py-1.5"
+                >
+                  <span>
+                    {item.buttonText.trim() || t("career.followup.reply", "답장")}
+                  </span>
+                </Button>
+              </span>
             </CardButton>
             {onClose && (
               <button

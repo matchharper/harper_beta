@@ -40,8 +40,7 @@ const LANDING_CONVERSION_DAYS = 1;
 /** The folded row compares the days since the deploy with this many days before it. */
 export const UPDATE_METRICS_BEFORE_DAYS = 28;
 
-/** "times": a per-item average count, such as model calls per reply. */
-export type UpdateMetricUnit = "count" | "minutes" | "percent" | "times" | "usd";
+export type UpdateMetricUnit = "count" | "minutes" | "percent";
 
 export type UpdateMetricValue =
   /** A share: numerator out of denominator. */
@@ -102,20 +101,6 @@ export const UPDATE_METRICS = {
       "그 기간 가입자 중 이력서·LinkedIn 없이 3일 안에 온보딩을 제출하거나 채팅을 시작한 비율입니다. 자료 여부는 지금 프로필 기준입니다.",
     label: "자료 없이 시작",
     unit: "percent",
-  },
-  costPerChatter: {
-    better: "down",
-    detail:
-      "가입 후 3일 안에 채팅한 사람의 첫 3일 LLM 추정 비용 평균입니다(llm_logs, 도구별 배분 행 제외).",
-    label: "1인당 비용 (3일)",
-    unit: "usd",
-  },
-  llmMinutesPerChatter: {
-    better: "down",
-    detail:
-      "가입 후 3일 안에 채팅한 사람의 첫 3일 LLM 호출 시간(elapsedMs) 합계 평균입니다. 병렬 호출은 겹쳐 더해집니다.",
-    label: "1인당 LLM 시간 (3일)",
-    unit: "minutes",
   },
   companyRecommendations: {
     better: "up",
@@ -383,35 +368,6 @@ export const UPDATE_METRICS = {
     label: "대신지원 성공률",
     unit: "percent",
   },
-  chatReplies: {
-    better: null,
-    detail:
-      "Harper 채팅 모델이 답한 답장 수입니다. llm_logs의 채팅 모델 호출(career/chat:assistant)을 답장(requestId)마다 한 번 셉니다. 정기 실행처럼 사람 없이 도는 실행은 들어가지 않습니다.",
-    label: "답장",
-    unit: "count",
-  },
-  chatCostPerReply: {
-    better: "down",
-    detail:
-      "답장 하나에 든 채팅 모델 추정 비용 평균입니다(llm_logs, 도구별 배분 행 제외). 검색 채점처럼 채팅 모델이 아닌 호출은 들어가지 않습니다.",
-    label: "답장당 비용",
-    per: "개 답장",
-    unit: "usd",
-  },
-  chatCallsPerReply: {
-    better: "down",
-    detail: "답장 하나를 끝내기까지 채팅 모델을 부른 횟수 평균입니다.",
-    label: "답장당 모델 호출",
-    per: "개 답장",
-    unit: "times",
-  },
-  chatCacheWriteShare: {
-    better: "down",
-    detail:
-      "채팅 모델 비용 중 캐시 쓰기 비용의 비율입니다(costBreakdown.cacheWriteCostUsd ÷ 추정 비용). 캐시 쓰기는 캐시 읽기의 25배 가격이라, 답하는 도중 입력 앞부분이 바뀌어 캐시가 깨지면 오릅니다.",
-    label: "비용 중 캐시 쓰기",
-    unit: "percent",
-  },
   periodicRuns: {
     better: null,
     detail: "끝난 3일 정기 실행(career_schedule_due) 수입니다. 끝난 날로 셉니다.",
@@ -577,40 +533,6 @@ const HARPER_REDESIGN_LINKS = [
  * resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
-  {
-    bars: ["chatReplies"],
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
-    detail:
-      "모든 채널이 같은 지침 하나로 시작하고, 답하는 도중에는 입력 앞부분(도구 목록, 프로필·기억 블록)을 바꾸지 않습니다. 같은 요청의 채팅 모델 비용이 20~35% 줄 것으로 봤습니다.",
-    key: "harper-redesign-reply-cost",
-    links: HARPER_REDESIGN_LINKS,
-    lines: ["chatCostPerReply"],
-    primary: "chatCostPerReply",
-    talentCharts: [],
-    title: "Harper 재설계 · 답장당 비용",
-  },
-  {
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
-    detail:
-      "답하는 도중 캐시가 깨지지 않게 했습니다. 배포 전 채팅 모델 비용의 약 81%가 캐시 쓰기였습니다.",
-    key: "harper-redesign-cache-write",
-    links: HARPER_REDESIGN_LINKS,
-    lines: ["chatCacheWriteShare"],
-    primary: "chatCacheWriteShare",
-    talentCharts: [],
-    title: "Harper 재설계 · 캐시 쓰기",
-  },
-  {
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
-    detail:
-      "기억을 파일(USER.md, TO_BRING_UP.md, 일지)로 처음부터 넣어, 지난 일을 찾느라 도구를 여러 번 부르지 않습니다. 평가에서 지난 상담을 다시 묻는 답장이 6번에서 2번 호출로 줄었습니다.",
-    key: "harper-redesign-calls",
-    links: HARPER_REDESIGN_LINKS,
-    lines: ["chatCallsPerReply"],
-    primary: "chatCallsPerReply",
-    talentCharts: [],
-    title: "Harper 재설계 · 답장당 모델 호출",
-  },
   {
     bars: ["periodicRuns", "periodicContacts"],
     deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
@@ -793,17 +715,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "/jobs 미연결 공고 유입",
   },
   {
-    bars: ["costPerChatter"],
-    deployedOn: "2026-11-20",
-    detail: "가입·첫 추천을 바꾼 뒤 1인당 비용과 LLM 시간이 얼마나 늘었는지 봅니다.",
-    key: "2026-11-20-cost",
-    links: [PR_400],
-    lines: ["llmMinutesPerChatter"],
-    primary: "costPerChatter",
-    talentCharts: [],
-    title: "1인당 비용·LLM 시간",
-  },
-  {
     ...applySuccessChart(),
     // main merge of PR #363: 2026-11-18 18:15 KST.
     deployedOn: "2026-11-18",
@@ -839,7 +750,6 @@ export type OpsUpdateMetricsResponse = {
 
 export type UpdateMetricsSignupRow = {
   applyWithHarperAt: Date | string | null;
-  costUsd3d: number;
   disliked3d: number;
   firstChatAt: Date | string | null;
   gmailAt: Date | string | null;
@@ -847,7 +757,6 @@ export type UpdateMetricsSignupRow = {
   gmailProposedAt: Date | string | null;
   hasMaterials: boolean;
   liked3d: number;
-  llmMs3d: number;
   onboardingSubmittedAt: Date | string | null;
   /** First connection (a submitted 대신 지원 or a delivered introduction), at any time. */
   connectedAt?: Date | string | null;
@@ -857,8 +766,6 @@ export type UpdateMetricsSignupRow = {
   signedUpAt: Date | string;
   userId: string;
 };
-
-export type UpdateMetricsUsageRow = Pick<UpdateMetricsSignupRow, "costUsd3d" | "llmMs3d" | "userId">;
 
 /** One attributed signup, with outcomes for the internal Role linked to their entry job only. */
 export type UpdateMetricsJobRoleRow = {
@@ -910,15 +817,6 @@ export type UpdateMetricsApplicationRow = {
   confirmed: number;
   day: string;
   submitted: number;
-};
-
-/** The chat model's replies on a KST day: replies, model calls and their estimated cost. */
-export type UpdateMetricsChatReplyRow = {
-  cacheWriteUsd: number;
-  calls: number;
-  costUsd: number;
-  day: string;
-  replies: number;
 };
 
 /** Background runs that ended on a KST day: 3-day runs, those that reached the person and were acted on, reviews. */
@@ -1111,7 +1009,6 @@ export function trackedChangeComparison(
 export function buildOpsUpdateMetrics(args: {
   applications: UpdateMetricsApplicationRow[];
   backgroundRuns?: UpdateMetricsBackgroundRunRow[];
-  chatReplies?: UpdateMetricsChatReplyRow[];
   delegatedWorks?: UpdateMetricsDelegatedWorkRow[];
   emails: UpdateMetricsEmailRow[];
   /** KST dates [from, to] the rows were read for. */
@@ -1155,10 +1052,6 @@ export function buildOpsUpdateMetrics(args: {
     chattedWithin(row, COHORT_DAYS) || within(row.onboardingSubmittedAt, signedUpMs(row), COHORT_DAYS);
   const share = (rows: UpdateMetricsSignupRow[], test: (row: UpdateMetricsSignupRow) => boolean) =>
     rate(rows.filter(test).length, rows.length);
-  const chatterAverage = (rows: UpdateMetricsSignupRow[], amount: (row: UpdateMetricsSignupRow) => number) => {
-    const people = rows.filter((row) => chattedWithin(row, COHORT_DAYS));
-    return average(people.reduce((sum, row) => sum + amount(row), 0), people.length);
-  };
   const recipients = signups.map((rows) => rows.filter((row) => row.recommendations3d > 0));
   const jobsSignups = signups.map((rows) => rows.filter((row) => args.jobsWithoutRoleUserIds.has(row.userId)));
   const jobRoleByUser = new Map(args.jobsWithRole.map((row) => [row.userId, row]));
@@ -1249,15 +1142,10 @@ export function buildOpsUpdateMetrics(args: {
     byDay(rows ?? [], (row) => row.day).map((items) =>
       Object.fromEntries(keys.map((key) => [key, items.reduce((sum, row) => sum + Number(row[key] ?? 0), 0)])) as Record<K, number>
     );
-  const chat = daily(args.chatReplies, ["cacheWriteUsd", "calls", "costUsd", "replies"]);
   const background = daily(args.backgroundRuns, ["memoryReviews", "periodicActed", "periodicContacts", "periodicRuns"]);
   const delegated = daily(args.delegatedWorks, ["finished", "finishedMinutes", "works"]);
 
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
-    chatReplies: count(chat.map((item) => item.replies)),
-    chatCostPerReply: chat.map((item) => average(item.costUsd, item.replies)),
-    chatCallsPerReply: chat.map((item) => average(item.calls, item.replies)),
-    chatCacheWriteShare: chat.map((item) => rate(item.cacheWriteUsd, item.costUsd)),
     periodicRuns: count(background.map((item) => item.periodicRuns)),
     periodicContacts: count(background.map((item) => item.periodicContacts)),
     periodicContactActionRate: background.map((item) => rate(item.periodicActed, item.periodicContacts)),
@@ -1277,8 +1165,6 @@ export function buildOpsUpdateMetrics(args: {
     chatRate24h: signups.map((rows) => share(rows, (row) => chattedWithin(row, 1))),
     chatRate3d: signups.map((rows) => share(rows, (row) => chattedWithin(row, COHORT_DAYS))),
     startedWithoutMaterials: signups.map((rows) => share(rows, (row) => started(row) && !row.hasMaterials)),
-    costPerChatter: signups.map((rows) => chatterAverage(rows, (row) => row.costUsd3d)),
-    llmMinutesPerChatter: signups.map((rows) => chatterAverage(rows, (row) => row.llmMs3d / 60_000)),
     companyRecommendations: count(recommendations.map((item) => item.company)),
     hiringPostRecommendations: count(recommendations.map((item) => item.hiringPost)),
     nonPostingShare: recommendations.map((item) => rate(item.company + item.hiringPost, item.total)),

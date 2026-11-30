@@ -12,6 +12,8 @@ import { readCareerTurnPlan, type CareerTurnPlanItem } from "./turnPlan";
  * chat row (payload `careerPrefaceReplyId`) that stays in the conversation and
  * is shown above the reply's activity.
  */
+export type CareerFinalMessage = Pick<TalentMessageRow, "content" | "thinking_logs" | "payload"> & { is_mobile?: boolean | null };
+
 export async function createCareerAssistantMessageWriter(args: {
   admin: TalentAdminClient;
   userId: string;
@@ -20,13 +22,15 @@ export async function createCareerAssistantMessageWriter(args: {
   startedAt: string;
   isMobile?: boolean | null;
   check?: () => Promise<unknown>;
+  commitFinal?: (message: CareerFinalMessage) => Promise<TalentMessageRow | undefined>;
+  restoreActivity?: boolean;
   /** Direct transport; transient text never needs a DB round trip to be visible. */
   onLiveMessage?: (message: Omit<TalentMessageResponse, "id"> & { id: string }) => void;
   /** Local development only: the tool call behind the log at this index. */
   toolOfLog?: (index: number) => CareerTurnToolCall | undefined;
 }) {
   const table = () => args.admin.from("talent_messages");
-  const { data: previous, error } = await table().select("*")
+  const { data: previous, error } = args.restoreActivity === false ? { data: null, error: null } : await table().select("*")
     .eq("user_id", args.userId).eq("conversation_id", args.conversationId)
     .eq("message_type", CAREER_TURN_ACTIVITY)
     .eq("payload->>careerTextReplyId", args.replyId)
@@ -179,28 +183,33 @@ export async function createCareerAssistantMessageWriter(args: {
     },
     progress,
     preface,
-    async finish(text: string, nextLogs: string[], payload?: Record<string, unknown>, completedEvents: CareerTurnEvent[] = []) {
+    async finish(text: string, nextLogs: string[], payload?: Record<string, unknown>, completedEvents: CareerTurnEvent[] = [], commit = false) {
       appendLogs(nextLogs);
       for (const event of completedEvents) if (!events.some(existing => existing.id === event.id)) events.push(event);
       await writes;
-      if ((await args.check?.()) === false) return null;
-      // The final row contains the display snapshot too, so paginated history
-      // can render it even when the older activity row is outside the page.
-      const { data: existing, error: readError } = await table().select("*")
-        .eq("user_id", args.userId).eq("conversation_id", args.conversationId)
-        .eq("message_type", "chat").eq("payload->>careerTextReplyId", args.replyId)
-        .order("id", { ascending: false }).limit(1).maybeSingle();
-      if (readError) throw readError;
-      let final = existing as TalentMessageRow | null;
+      // Both paths return the same final projection, including for history reads.
+      const finalMessage = () => withIsMobile({
+        content: text, thinking_logs: logs,
+        payload: { ...payload, ...snapshot(true, false),
+          ...(segment ? { workFinalEvent: { id: `message:${events.length}`, kind: "message", text: segment, createdAt: segmentStartedAt, chunks: [...segmentChunks] } } : {}) } as TalentMessageRow["payload"],
+      }, args.isMobile);
+      let final = commit ? await args.commitFinal?.(finalMessage()) : undefined;
       if (!final) {
-        const result = await table().insert(withIsMobile({
-          conversation_id: args.conversationId, user_id: args.userId, role: "assistant",
-          message_type: "chat", content: text, thinking_logs: logs,
-          payload: { ...payload, ...snapshot(true, false),
-            ...(segment ? { workFinalEvent: { id: `message:${events.length}`, kind: "message", text: segment, createdAt: segmentStartedAt, chunks: [...segmentChunks] } } : {}) } as TalentMessageRow["payload"],
-        }, args.isMobile)).select("*").single();
-        if (result.error || !result.data) throw result.error ?? new Error("Could not save Career reply");
-        final = result.data as TalentMessageRow;
+        if ((await args.check?.()) === false) return null;
+        const { data: existing, error: readError } = await table().select("*")
+          .eq("user_id", args.userId).eq("conversation_id", args.conversationId)
+          .eq("message_type", "chat").eq("payload->>careerTextReplyId", args.replyId)
+          .order("id", { ascending: false }).limit(1).maybeSingle();
+        if (readError) throw readError;
+        final = existing as TalentMessageRow | undefined;
+        if (!final) {
+          const { data, error } = await table().insert({
+            conversation_id: args.conversationId, user_id: args.userId, role: "assistant",
+            message_type: "chat", ...finalMessage(),
+          }).select("*").single();
+          if (error || !data) throw error ?? new Error("Could not save Career reply");
+          final = data as TalentMessageRow;
+        }
       }
       finished = true;
       segment = "";

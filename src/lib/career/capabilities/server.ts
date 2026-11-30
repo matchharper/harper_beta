@@ -97,15 +97,19 @@ export async function readCareerCapabilityCoaching(args: {
   userId: string;
   conversationId: string;
   expire?: boolean;
+  activityMessageId?: number | null;
 }) {
-  const { data, error } = await args.admin
-    .from("talent_conversations")
-    .select("career_coaching_activity_message_id")
-    .eq("id", args.conversationId)
-    .eq("user_id", args.userId)
-    .maybeSingle();
-  if (error) throw error;
-  const activityMessageId = data?.career_coaching_activity_message_id;
+  let activityMessageId = args.activityMessageId;
+  if (activityMessageId === undefined) {
+    const { data, error } = await args.admin
+      .from("talent_conversations")
+      .select("career_coaching_activity_message_id")
+      .eq("id", args.conversationId)
+      .eq("user_id", args.userId)
+      .maybeSingle();
+    if (error) throw error;
+    activityMessageId = data?.career_coaching_activity_message_id;
+  }
   if (!activityMessageId) return null;
   // Expiration is only requested BEFORE inserting the new source user message.
   if (

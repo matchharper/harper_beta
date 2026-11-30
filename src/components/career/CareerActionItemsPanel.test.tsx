@@ -81,6 +81,8 @@ test("a to-do card's button row runs its step, Close closes it, and the rest of 
     );
     const run = doc.querySelector<HTMLElement>("[data-career-followup-run]")!;
     assert.equal(run.textContent, "첫 통화 잡기");
+    assert.ok(run.querySelector(".bg-surface-inverse"));
+    assert.equal(run.querySelector("svg"), null);
 
     // The button row runs the saved step at once, with no menu.
     await act(async () => run.click());

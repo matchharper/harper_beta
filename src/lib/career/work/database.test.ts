@@ -62,6 +62,92 @@ const saveInbox = (db: PGlite, id: string, ids: number[], claim = "owner") => sc
 const deliverInbox = (db: PGlite, id: string) => scalar(db, "finish_career_agent_turn($1,$2,$3,'owner','{}','[]')", [user, conversation, `invocation:${id}`]);
 const finishInbox = (db: PGlite, id: string) => scalar(db, "finish_career_inbox($1,$2,$3)", [user, conversation, id]);
 
+async function installFailureAndHistory(db: PGlite) {
+  await db.exec(`
+    alter table talent_messages add column thinking_logs jsonb;
+    create table talent_setting(user_id uuid primary key);
+    create table talent_integrations(talent_id uuid,provider text,status text);
+    create table talent_conversation_summaries(id uuid,talent_id uuid,conversation_id uuid,to_message_id bigint,segment_summary text,created_at timestamptz);
+  `);
+  for (const name of ["20261111095048_career_chat_input_reuse_and_completion.sql",
+    "20261126230000_career_keep_unfinished_reply_work.sql",
+    "20261130072855_career_invocation_failure_and_model_history.sql"]) {
+    await db.exec(await readFile(`supabase/migrations/${name}`, "utf8"));
+  }
+}
+
+test("overlapping invocation failures count once and keep an active claim and its saved reply", async () => {
+  const db = await setup();
+  try {
+    await installFailureAndHistory(db);
+    const source = await admit(db, "concurrent-failure");
+    const [{ id }] = await inbox(db);
+    const record = (startedAt: string, invocationId = id) => scalar(db, "record_career_invocation_failure($1,$2,$3,'network',$4)",
+      [user, conversation, invocationId, startedAt]);
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
+    const overlapping = await Promise.all(Array.from({ length: 5 }, () => record(startedAt)));
+    assert.deepEqual(overlapping.map(result => result.state).sort(), ["deferred", "deferred", "deferred", "deferred", "retry"]);
+    assert.equal(await scalar(db, "(select provider_refs#>>'{failures,count}' from talent_external_operations where id=$1)", [id]), "1");
+
+    await db.query(`update talent_external_operations set provider_refs=jsonb_set(provider_refs,'{failures,nextAttemptAt}',
+      to_jsonb(clock_timestamp()-interval '1 second')) where id=$1`, [id]);
+    assert.equal((await record(startedAt)).state, "deferred", "a late report still belongs to the older attempt");
+    assert.equal((await claimInbox(db, id)).accepted, true);
+    assert.equal((await record(new Date().toISOString())).state, "deferred", "a duplicate cannot close a valid owner");
+    await saveInbox(db, id, [source.id]);
+    const late = await admit(db, "arrived-before-completion");
+    const replyId = `invocation:${id}`;
+    await db.query(`insert into talent_messages(user_id,conversation_id,role,message_type,content,payload)
+      values($1,$2,'assistant','chat','Saved answer',$3)`,
+      [user, conversation, { careerTextReplyId: replyId, agentTurn: { replyId, record: {}, handbooks: [] } }]);
+    const recovered = await record(new Date().toISOString());
+    assert.equal(recovered.state, "recovered");
+    assert.equal((await readInbox(db, recovered.nextInvocationId)).messages[0].id, late.id);
+    assert.equal(await scalar(db, "(select payload->'careerTurnFailed' from talent_messages where id=$1)", [source.id]), null);
+    assert.equal(await scalar(db, "(select status from talent_external_operations where id=$1)", [id]), "completed");
+    assert.equal((await record(new Date().toISOString())).state, "gone");
+
+    // Distinct attempts after each wait still reach the failure limit.
+    const successor = recovered.nextInvocationId;
+    for (let count = 1; count <= 5; count++) {
+      const result = await record(new Date().toISOString(), successor);
+      assert.equal(result.count, count);
+      assert.equal(result.state, count === 5 ? "failed" : "retry");
+      if (count !== 5) await db.query(`update talent_external_operations set provider_refs=jsonb_set(provider_refs,
+        '{failures,nextAttemptAt}',to_jsonb(clock_timestamp()-interval '1 second')) where id=$1`, [successor]);
+    }
+    assert.equal(await scalar(db, "(select payload->'careerTurnFailed' from talent_messages where id=$1)", [late.id]), true);
+  } finally { await db.close(); }
+});
+
+test("model history and inbox keep actual conversation facts without sending execution records", async () => {
+  const db = await setup();
+  try {
+    await installFailureAndHistory(db);
+    const source = await admit(db, "compact-history");
+    const [{ id }] = await inbox(db);
+    await db.query(`update talent_messages set payload=payload||$2 where id=$1`,
+      [source.id, { careerCapabilityTurn: { transcript: "x".repeat(1_000_000) },
+        viewedOpportunity: { label: "Example role" }, careerTurnFailed: true }]);
+    await db.query(`insert into talent_messages(user_id,conversation_id,role,message_type,content,payload)
+      values($1,$2,'assistant','chat','Answer',$3)`,
+      [user, conversation, { agentTurn: { record: "x".repeat(1_000_000) }, workEvents: [{ text: "UI event" }],
+        workFinalEvent: { text: "UI event" }, careerTextReplyId: "another-reply" }]);
+
+    const history = await scalar(db, "read_career_chat_inputs($1,$2)", [user, conversation]);
+    const inboxRead = await readInbox(db, id);
+    assert.equal(JSON.stringify(history.messages).length < 5_000, true);
+    assert.deepEqual(history.messages.map((message: any) => message.content), ["Please apply", "Answer"]);
+    assert.equal(inboxRead.messages[0].payload.careerCapabilityTurn, undefined);
+    assert.equal(inboxRead.messages[0].payload.viewedOpportunity.label, "Example role");
+    assert.equal(inboxRead.messages[0].payload.careerTurnFailed, true);
+    assert.equal(history.messages[1].payload.careerTextReplyId, "another-reply");
+    assert.equal(await scalar(db, "has_table_privilege('service_role','career_model_messages','SELECT')"), true);
+    assert.equal(await scalar(db, "has_table_privilege('authenticated','career_model_messages','SELECT')"), false);
+    assert.equal(await scalar(db, "(select length(payload#>>'{careerCapabilityTurn,transcript}') from talent_messages where id=$1)", [source.id]), 1_000_000);
+  } finally { await db.close(); }
+});
+
 test("restoring the reported checklist preserves selected tasks without queueing or replaying them", async () => {
   const db = await setup();
   try {
@@ -1114,5 +1200,48 @@ test("combined chat completion atomically releases the claim, finishes the inbox
     assert.deepEqual((await readInbox(db,result.nextInvocationId)).messages.map((row:any)=>row.id),[later.id]);
     await finish("owner");
     assert.equal((await inbox(db)).length,1,"retry cannot create a duplicate successor");
+  } finally { await db.close(); }
+});
+
+test("bundled admission reuses the inbox, and final reply commit is fenced and idempotent", async () => {
+  const db = await setup();
+  try {
+    await db.exec(`alter table talent_conversations add column stage text, add column updated_at timestamptz;
+      alter table talent_messages add column thinking_logs jsonb;
+      create table talent_setting(user_id uuid primary key);
+      create table talent_integrations(talent_id uuid,provider text,status text);
+      create table talent_conversation_summaries(id uuid,talent_id uuid,conversation_id uuid,to_message_id bigint,segment_summary text,created_at timestamptz);`);
+    for (const name of ["20261111095048_career_chat_input_reuse_and_completion.sql",
+      "20261111095851_career_chat_completion_trace_reuse.sql", "20261130160000_career_chat_roundtrips.sql"])
+      await db.exec(await readFile(`supabase/migrations/${name}`, "utf8"));
+    const admitReply = (key: string) => scalar(db, "admit_career_chat_input($1,$2,'hi','chat',$3)", [
+      user, conversation, { clientRequestId: key },
+    ]);
+    const { source, invocation } = await admitReply("atomic");
+    const duplicate = await admitReply("atomic");
+    assert.equal(duplicate.source.id, source.id);
+    assert.equal(duplicate.invocation.id, invocation.id);
+    const claimed = await scalar(db, "claim_career_chat_inputs($1,$2,$3,'owner')", [user, conversation, invocation.id]);
+    assert.equal(claimed.claim.accepted, true);
+    assert.deepEqual(claimed.prepared.inbox.messages.map((row: { id: number }) => row.id), [source.id]);
+    assert.equal((await scalar(db, "claim_career_chat_inputs($1,$2,$3,'other')", [user, conversation, invocation.id])).claim.accepted, false);
+    await saveInbox(db, invocation.id, [source.id]);
+    const later = await admitReply("later");
+    const finish = (claim: string, id = invocation.id) => scalar(db,
+      "commit_career_chat_reply($1,$2,$3,$4,'{}','[]',true,'[]',$5)", [user, conversation, id, claim,
+        { content: "hello", payload: { agentTurn: { replyId: `invocation:${id}` } }, thinking_logs: [] },
+      ]);
+    await assert.rejects(finish("other"), /claim lost/);
+    assert.equal((await db.query("select id from talent_messages where role='assistant'")).rows.length, 0);
+    const completed = await finish("owner");
+    assert.equal(completed.message.content, "hello");
+    assert.equal(completed.completionEmail, false);
+    assert.deepEqual((await readInbox(db, completed.nextInvocationId)).messages.map((row: { id: number }) => row.id), [later.source.id]);
+    assert.equal((await finish("owner")).message.id, completed.message.id);
+    assert.equal((await db.query("select id from talent_messages where role='assistant'")).rows.length, 1);
+    await claimInbox(db, completed.nextInvocationId);
+    await scalar(db, "stop_career_conversation($1,$2,'[]',$3)", [user, conversation, later.source.id]);
+    assert.equal((await finish("owner", completed.nextInvocationId)).stopped, true);
+    assert.equal((await db.query("select id from talent_messages where role='assistant'")).rows.length, 1);
   } finally { await db.close(); }
 });

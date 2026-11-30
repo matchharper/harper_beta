@@ -35,9 +35,7 @@ import {
 function axisFormatter(unit: UpdateMetricUnit) {
   return (value: number) => {
     if (unit === "percent") return `${Math.round(value * 100)}%`;
-    if (unit === "usd") return `$${value.toFixed(value < 1 ? 2 : 1)}`;
     if (unit === "minutes") return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}분`;
-    if (unit === "times") return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}회`;
     return value.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
   };
 }

@@ -3,6 +3,7 @@
  * full and indexes of the folders that grow. It is read once per reply and stays fixed for the whole
  * reply; writes reach the model as tool results and the next reply reads the files again.
  */
+import { readCareerPromptValue, readCareerResourceValue } from "@/lib/career/promptReadCache.server";
 import { countCareerTokens } from "@/lib/career/modelInputFit";
 import { CORE_BUDGET } from "./budget";
 import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines } from "./adapters/home";
@@ -10,7 +11,7 @@ import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource
 import { readSelfFile } from "./adapters/selfFiles";
 import { goalIndexLine, notePath, readActiveGoal, readMatchingRecords, readNoteRecords, searchFolder } from "./adapters/notes";
 import { journalIndexLine, readJournalEntries } from "./adapters/journal";
-import { documentIndexLine, readDocumentRows, readProfileFile } from "./adapters/profile";
+import { documentIndexLine, readDocumentRows, readProfileFile, type WorkspaceProfileInputs } from "./adapters/profile";
 import { recordIndexLines } from "./adapters/records";
 import { formatDay } from "./paths";
 import { displayLines, formatCount, newestFirst, plural } from "./readContract";
@@ -87,19 +88,22 @@ async function settle<T>(work: () => Promise<T>): Promise<{ ok: true; value: T }
   }
 }
 
-export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string } = {}): Promise<WorkspaceCoreSnapshot> {
+export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string | Promise<string | undefined>; profile?: WorkspaceProfileInputs } = {}): Promise<WorkspaceCoreSnapshot> {
+  const contextRead = readCareerPromptValue(scope.userId, "workspace-context-rows", () => readContextRows(scope));
+  const matchingRead = readCareerResourceValue(scope.userId, "workspace-matchings", () => readMatchingRecords(scope));
   const [rows, harper, preferences, bringUp, goal, actions, profile, notes, matchings, companies, documents, records, schedules, follows, appointments, forms, journal] = await Promise.all([
-    settle(() => readContextRows(scope)),
+    settle(() => contextRead),
     settle(() => readSelfFile(scope, "HARPER.md")),
     settle(() => readSelfFile(scope, "PREFERENCES.md")),
     settle(() => readSelfFile(scope, "TO_BRING_UP.md")),
-    settle(() => readActiveGoal(scope, options.activeGoal)),
+    // Reading the goal can create a missing note for an old search. Wait for focus before that path.
+    settle(async () => readActiveGoal(scope, await options.activeGoal, matchingRead)),
     settle(() => readActionItemsFile(scope)),
-    settle(() => readProfileFile(scope)),
+    settle(() => readProfileFile(scope, options.profile)),
     settle(() => readNoteRecords(scope, "work")),
-    settle(() => readMatchingRecords(scope)),
-    settle(() => readCompanyRecords(scope)),
-    settle(() => readDocumentRows(scope)),
+    settle(() => matchingRead),
+    settle(() => readCompanyRecords(scope, undefined, contextRead)),
+    settle(() => readCareerResourceValue(scope.userId, "workspace-documents", () => readDocumentRows(scope))),
     settle(() => recordIndexLines(scope)),
     settle(() => scheduleIndexLines(scope)),
     settle(() => followsSummary(scope)),

@@ -5,9 +5,9 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/router";
 import { FaceLoading } from "@/components/ui/face-loading";
+import { CareerBackButton } from "./CareerBackButton";
 import CareerChatPanel from "./CareerChatPanel";
 import { useCareerChatActivityContext } from "./CareerChatPanelContext";
 import CareerResourcePanel from "./resources/CareerResourcePanel";
@@ -26,7 +26,6 @@ import {
   type CareerWorkspaceNavigationOptions,
 } from "./CareerWorkspaceNavigationContext";
 import { DocumentEditorPanelProvider } from "@/components/ui/document-editor";
-import { MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useIsMobile } from "@/hooks/useMediaQuery";
 import { CareerMePanel } from "./CareerSettingsModal";
@@ -166,7 +165,12 @@ function CareerWorkspaceRoot({
       ? router.query.section
       : null;
   const isResourceRoute = /^\/career\/(opportunities|views|resources)(?:\/|$)/.test(router.asPath);
-  const showWorkspaceHeading = (isDetail && activeTab !== "me") || (activeTab === "history" && Boolean(historyContent || isResourceRoute) && !router.query.id);
+  const showPanelBack = isDetail && activeTab !== "me";
+  const showWorkspaceHeading =
+    showPanelBack ||
+    (activeTab === "history" &&
+      Boolean(historyContent || isResourceRoute) &&
+      !router.query.id);
   const detailTitle =
     activeTab === "documents"
       ? t("career.sky.documents", "자료")
@@ -182,6 +186,18 @@ function CareerWorkspaceRoot({
             : t("career.workspace.my_information", "내 정보");
   // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
   const meSheet = mobile && activeTab === "me";
+  const panelBackButton = showPanelBack ? (
+    <CareerBackButton
+      aria-label={t("career.sky.back_to_chat", "채팅으로 돌아가기")}
+      className={
+        mobile
+          ? "fixed top-[max(0.5rem,env(safe-area-inset-top))] left-2 z-40 size-10"
+          : undefined
+      }
+      iconClassName={mobile ? "size-5" : undefined}
+      onClick={() => navigate("chat")}
+    />
+  ) : null;
 
   return (
     <CareerWorkspaceNavigationContext.Provider value={navContext}>
@@ -193,6 +209,7 @@ function CareerWorkspaceRoot({
         data-career-theme="sky"
         data-career-sheet={meSheet || undefined}
       >
+        {mobile && panelBackButton}
         {!meSheet && (
           <CareerWorkspaceNav
             activeTab={activeTab}
@@ -232,7 +249,7 @@ function CareerWorkspaceRoot({
             hidden={mobile && isConversation}
             aria-label={
               isConversation
-                ? t("career.sky.followups", "지금 팔로업")
+                ? t("career.sky.followups", "Harper의 제안")
                 : activeTab === "history"
                   ? t("career.workspace.opportunities", "기회")
                   : detailTitle
@@ -242,23 +259,12 @@ function CareerWorkspaceRoot({
               <div ref={scrollRef} className="career-right-scroll no-scrollbar">
                 {showWorkspaceHeading && (
                   <header className="career-panel-heading">
-                    <h1>
+                    {!mobile && panelBackButton}
+                    <h1 className="me-auto">
                       {activeTab === "history"
                         ? t("career.workspace.opportunities", "기회")
                         : detailTitle}
                     </h1>
-                    {isDetail && (
-                      <MuteButton
-                        variant="transparent"
-                        aria-label={t(
-                          "career.sky.back_to_chat",
-                          "채팅으로 돌아가기"
-                        )}
-                        onClick={() => navigate("chat")}
-                      >
-                        <ArrowLeft className="size-4" />
-                      </MuteButton>
-                    )}
                   </header>
                 )}
 

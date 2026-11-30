@@ -74,13 +74,14 @@ export class HarperRuntime extends CareerCapabilityRuntime {
     // Skills arrive with the event; nothing is loaded from tool results.
   }
 
+  protected override get canOverlapInitialCheckpoint() { return true; }
+
   protected override checkpointExtras(): Partial<CareerReplyCheckpoint> {
     return {
       harper: {
         contract: "harper_v1",
         readLedger: this.harper.workspace.ledger(),
         offloads: this.harper.offloads.snapshot(),
-        workspace: this.harper.blocks.find(block => block.key === "workspace")?.text,
       },
     };
   }

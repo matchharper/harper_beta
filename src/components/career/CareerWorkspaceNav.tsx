@@ -8,6 +8,7 @@ import {
 import CareerProfileMenu from "./CareerProfileMenu";
 import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
 import { MuteButton } from "@/components/ui/button";
+import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
 import { TabBoxes, type TabBoxItem } from "@/components/ui/tab-boxes";
 import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -181,6 +182,7 @@ const CareerWorkspaceNav = ({
           {isMobile ? null : (
             <Tooltips text={t("career.sky.home", "홈")}>
               <MuteButton
+                variant="glass"
                 aria-label={t("career.sky.home", "홈")}
                 onClick={() => onChangeTab("home")}
               >
@@ -192,7 +194,7 @@ const CareerWorkspaceNav = ({
         <TabBoxes<TopTab>
           animateSelection
           aria-label="Career"
-          className="career-top-tabs career-glass"
+          className={cn("career-top-tabs", GLASS_CONTROL_SURFACE_CLASS_NAME)}
           variant="neutral"
           size="lg"
           activeValue={selected}
@@ -222,6 +224,7 @@ const CareerWorkspaceNav = ({
           {!isMobile && (
             <MuteButton
               className="relative"
+              variant="glass"
               aria-label={t("career.common.career.1338q8i", "설정")}
               onClick={onOpenSettings}
             >

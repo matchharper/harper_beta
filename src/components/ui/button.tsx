@@ -3,6 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { motion, type HTMLMotionProps } from "motion/react";
 
+import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
@@ -73,6 +74,12 @@ const muteButtonVariants = cva(
           "border-critical bg-critical text-on-inverse hover:border-critical/90 hover:bg-critical/90 active:border-critical/80 active:bg-critical/80",
         default:
           "border-button-border bg-button bg-button-image text-button-foreground hover:border-button-border hover:bg-button-hover active:bg-button-pressed",
+        glass: [
+          GLASS_CONTROL_SURFACE_CLASS_NAME,
+          "font-glass text-glass-ink",
+          "hover:bg-button-glass-hover active:bg-button-glass-pressed focus-visible:ring-glass-focus focus-visible:ring-offset-transparent",
+          "glass-button-interaction transition-[background-color,border-color,color,box-shadow,opacity,translate] duration-(--duration-glass-state) ease-(--ease-glass) motion-reduce:transition-none",
+        ],
         transparent:
           "border-transparent bg-transparent text-neutral-muted shadow-none hover:border-transparent hover:bg-button-hover hover:text-button-foreground active:bg-button-pressed",
         warn: "border-critical/25 bg-critical-faded text-critical hover:border-critical/40 hover:bg-critical-faded/70 active:border-critical/50 active:bg-critical-faded",

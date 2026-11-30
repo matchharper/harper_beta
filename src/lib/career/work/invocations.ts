@@ -1,5 +1,5 @@
 import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
-import { readCareerInboxContext } from "../chatInputCache.server";
+import { claimCareerChatInputs, readCareerInboxContext } from "../chatInputCache.server";
 import type { RunCareerChatTurnArgs } from "../chatTurn";
 import { ownsCareerExecution } from "../executionEnvironment";
 import { createDelegatedTurnAdapter } from "./output";
@@ -29,7 +29,7 @@ export async function publishCareerInvocations(args: { admin: TalentAdminClient;
 export type CareerInvocationDelivery = Pick<RunCareerChatTurnArgs, "onLiveMessage" | "onArtifactMessage" | "initialSetting" | "initialConversation" | "scheduleAfter" | "deadlineAt"> & {
   initialSourceMessage?: TalentMessageRow;
   /** An owner-scoped server read, never supplied by the browser. */
-  initialInvocation?: ExternalOperation;
+  initialInvocation?: ExternalOperation | null;
 };
 
 export async function processCareerInvocation(scope: WorkScope, invocationId: string, delivery: CareerInvocationDelivery = {}) {
@@ -37,14 +37,17 @@ export async function processCareerInvocation(scope: WorkScope, invocationId: st
   let currentId: string | false | void = invocationId;
   do {
     const attemptedId: string = currentId;
+    const attemptStartedAt = new Date().toISOString();
     try {
       currentId = await processInvocation(scope, attemptedId, deadlineAt, delivery);
     } catch (error) {
       if (error instanceof CareerInvocationRetryLater) throw error;
-      // Any failure counts; consecutive failures without progress end it.
-      const outcome = await recordCareerInvocationFailure(scope, attemptedId, error);
-      if (outcome.state === "retry") throw new CareerInvocationRetryLater(outcome.retryAfterSeconds, error);
-      return;
+      const outcome = await recordCareerInvocationFailure(scope, attemptedId, attemptStartedAt, error);
+      if (outcome.state === "retry" || outcome.state === "deferred") {
+        throw new CareerInvocationRetryLater(outcome.retryAfterSeconds, error);
+      }
+      if (outcome.state !== "recovered") return;
+      currentId = outcome.nextInvocationId ?? undefined;
     }
     delivery = { ...delivery, initialSetting: undefined, initialConversation: undefined, initialSourceMessage: undefined, initialInvocation: undefined };
   } while (typeof currentId === "string" && Date.now() < deadlineAt);
@@ -58,21 +61,32 @@ export async function processCareerInvocation(scope: WorkScope, invocationId: st
 
 type InvocationFailureOutcome =
   | { state: "retry"; count: number; retryAfterSeconds: number }
+  | { state: "deferred"; retryAfterSeconds: number }
+  | { state: "recovered"; nextInvocationId: string | null }
   | { state: "failed"; count: number }
   | { state: "gone" };
 
-async function recordCareerInvocationFailure(scope: WorkScope, invocationId: string, error: unknown): Promise<InvocationFailureOutcome> {
+async function recordCareerInvocationFailure(scope: WorkScope, invocationId: string, attemptStartedAt: string, error: unknown): Promise<InvocationFailureOutcome> {
   const message = typeof (error as { message?: unknown } | null)?.message === "string"
     ? (error as { message: string }).message : String(error);
-  const { data, error: rpcError } = await (scope.admin.rpc as any)("record_career_invocation_failure", {
+  const rpc = scope.admin.rpc.bind(scope.admin) as any;
+  const input = {
     p_user_id: scope.userId, p_conversation_id: scope.conversationId, p_invocation_id: invocationId, p_error: message,
+  };
+  let { data, error: rpcError } = await rpc("record_career_invocation_failure", {
+    ...input, p_attempt_started_at: attemptStartedAt,
   });
+  // An older database can record the error with the original signature.
+  if (rpcError?.code === "PGRST202") {
+    ({ data, error: rpcError } = await rpc("record_career_invocation_failure", input));
+  }
   // Without the record the old behaviour stays: the queue redelivers.
   if (rpcError) {
     console.error("[career-invocation] failure not recorded", { invocationId, error: rpcError.message });
     throw error;
   }
   const outcome = data as InvocationFailureOutcome;
+  if (outcome.state === "deferred" || outcome.state === "recovered") return outcome;
   const log = { userId: scope.userId, conversationId: scope.conversationId, invocationId, outcome: outcome.state,
     attempts: "count" in outcome ? outcome.count : null, error: message.slice(0, 2000) };
   console.warn("[career-invocation] attempt failed", log);
@@ -149,11 +163,15 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
   }
   const source = sourceResult.data as TalentMessageRow;
   let claimedInbox: RunCareerChatTurnArgs["claimedInbox"];
+  let preparedInputs: Awaited<ReturnType<typeof readCareerInboxContext>> | undefined;
   let completionCommitted = false;
   let nextInvocationId: string | undefined;
+  let needsCompletionEmail: boolean | undefined;
   if (inboxId) {
     const claimId = crypto.randomUUID();
-    const { data, error } = await (scope.admin.rpc as any)("claim_career_inbox", {
+    const bundled = await claimCareerChatInputs(scope, inboxId, claimId);
+    preparedInputs = bundled?.prepared;
+    const { data, error } = bundled ? { data: bundled.claim, error: null } : await (scope.admin.rpc as any)("claim_career_inbox", {
       p_user_id: scope.userId, p_conversation_id: scope.conversationId,
       p_invocation_id: inboxId, p_claim_id: claimId,
     });
@@ -173,10 +191,11 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
       const input = inboxId ? await readCareerInbox(scope, inboxId) : undefined;
       if (!input || (!input.messages.length && !input.events?.length)) return false;
     }
-    const { readBrowserControlReturns } = await import("../browser/control");
-    const browserReturnContext = await readBrowserControlReturns(scope, browserReturns);
-    const { executeCareerChatTurn } = await import("../chatTurn");
-    const prepared = inboxId ? await readCareerInboxContext(scope, inboxId) : undefined;
+    const [browserReturnContext, { executeCareerChatTurn }, prepared] = await Promise.all([
+      browserReturns.length ? import("../browser/control").then(module => module.readBrowserControlReturns(scope, browserReturns)) : undefined,
+      import("../chatTurn"),
+      preparedInputs ?? (inboxId ? readCareerInboxContext(scope, inboxId) : undefined),
+    ]);
     const inputSnapshot = prepared?.inbox;
     // A turn started only by a member's mail to Ashley acts toward no one; the person starts those steps in Harper.
     const mailStarted = workId ? null : await mailStartedAllowedTools(inputSnapshot?.messages?.length ? inputSnapshot.messages : [source]);
@@ -200,7 +219,11 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
         invocationBrowserReturns: browserReturns,
         ...(mailStarted ? { allowedToolNames: mailStarted } : {}),
         ...(feedbackStarted ?? {}),
-        onInvocationCompleted: next => { completionCommitted = true; nextInvocationId = next ?? undefined; },
+        onInvocationCompleted: (next, completionEmail) => {
+          completionCommitted = true;
+          nextInvocationId = next ?? undefined;
+          needsCompletionEmail = completionEmail;
+        },
         previousTurn: saved.data?.state?.previous ? { offeredCapabilities: saved.data.state.previous.offered, toolResults: saved.data.state.previous.toolResults, handbooks: saved.data.state.previous.handbooks } : undefined,
         previousHandbooks: saved.data?.state?.handbooks,
         pendingInputMessageId: inputSnapshot?.historyBeforeMessageId,
@@ -220,7 +243,13 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
       });
       await activity.flush();
       const next = completionCommitted ? nextInvocationId : await complete();
-      await (await import("../background/replyCompletionEmail")).scheduleCareerCompletionEmail(scope, invocationId, "completed");
+      if (needsCompletionEmail !== false) {
+        const scheduleEmail = async () => {
+          await (await import("../background/replyCompletionEmail")).scheduleCareerCompletionEmail(scope, invocationId, "completed");
+        };
+        if (delivery.scheduleAfter) delivery.scheduleAfter(scheduleEmail);
+        else await scheduleEmail();
+      }
       return next;
     } catch (error) {
       await activity.flush();

@@ -5,6 +5,8 @@
  * activity events and questions sent to the person).
  */
 import type { TalentOpportunityHistoryItem, TalentRoleActivityItem } from "@/lib/talentOpportunity";
+import { careerOpportunityIndexSql } from "@/lib/career/opportunityHistorySql";
+import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { readTalentContactHistory } from "@/lib/career/talentContactHistory";
 import { db, formatAgentMessages, workspaceDeps } from "../deps";
@@ -473,9 +475,31 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 /** One line per records folder for the starting input. */
 export async function recordIndexLines(scope: WorkspaceScope) {
   const lines: string[] = [];
-  const [items, browser] = await Promise.all([
-    history(scope).catch(() => null),
+  // Folder headings need dates, reactions and stages, not the cards' detail readers.
+  const itemsRead = scope.deps?.opportunityHistory ? history(scope).then(items => items.map(item => ({
+    roleId: item.roleId, recommendedAt: item.recommendedAt, feedbackAt: item.feedbackAt, feedback: item.feedback,
+    feedbackReason: item.feedbackReason, title: item.title, companyName: item.companyName,
+    savedStage: item.savedStage, applied: isApplication(item),
+  }))) : executeSql<{ items: Array<Pick<Item, "roleId" | "recommendedAt" | "feedbackAt" | "feedback" | "feedbackReason" | "title" | "companyName" | "savedStage"> & { applied: boolean }> }>(
+    scope.admin,
+    `${careerOpportunityIndexSql(scope.userId)}
+      SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'roleId', e.role_id, 'recommendedAt', e.created_at, 'feedbackAt', e.feedback_at,
+        'feedback', CASE e.feedback WHEN 'like' THEN 'positive' WHEN 'dislike' THEN 'negative' WHEN 'keep' THEN 'keep' END,
+        'feedbackReason', r.feedback_reason, 'title', coalesce(c.name, w.company_name), 'companyName', w.company_name,
+        'savedStage', e.saved_stage,
+        'applied', coalesce(e.saved_stage IN ('applied','connected','offer','closed'), false)
+          OR coalesce(e.source_type='internal' AND e.opportunity_type<>'intro_request' AND e.feedback='like', false)
+      ) ORDER BY e.created_at DESC,e.id), '[]') AS items
+      FROM effective e JOIN public.talent_opportunity_recommendation r ON r.id=e.id
+      LEFT JOIN public.company_roles c ON c.role_id=r.role_id
+      JOIN public.company_workspace w ON w.company_workspace_id=coalesce(c.company_workspace_id,r.company_workspace_id)`, 1,
+  ).then(rows => rows[0]?.items ?? []);
+  const [items, browser, messages, activity] = await Promise.all([
+    itemsRead.catch(() => null),
     browserSessions(scope).catch(() => new Map<string, BrowserSession[]>()),
+    agentMessages(scope, { limit: 1 }).catch(() => null),
+    readActivities(scope, 1, { searches: false }).catch(() => null),
   ]);
   if (items) {
     const reacted = items.filter(item => item.feedback)
@@ -487,15 +511,14 @@ export async function recordIndexLines(scope: WorkspaceScope) {
       lines.push(`  ${[item.companyName, item.title].filter(Boolean).join(" · ")}: ${item.feedback}${item.feedbackAt ? ` ${formatDay(item.feedbackAt, scope.timeZone)}` : ""}${item.feedbackReason ? ` — ${clip(item.feedbackReason, 160)}` : ""}`);
     }
     if (reacted.length > RECENT_REACTIONS) lines.push(`  ${reacted.length - RECENT_REACTIONS} earlier reactions in the folder`);
-    const applied = items.filter(isApplication);
+    const applied = items.filter(item => item.applied);
     const stages = [...new Set(applied.map(item => item.savedStage ?? "in progress"))].map(stage => `${stage} ${applied.filter(item => (item.savedStage ?? "in progress") === stage).length}`);
     // Not a stage: the server only knows a browser was started for these and nothing was submitted through it yet.
-    const started = items.filter(item => !isApplication(item) && browser.has(item.roleId)).length;
+    const started = items.filter(item => !item.applied && browser.has(item.roleId)).length;
     lines.push(`records/applications/ · ${plural(applied.length, "application or introduction", "applications or introductions")}${stages.length ? ` (${stages.join(", ")})` : ""}${started ? ` · ${started} more started in a browser` : ""}`);
   } else {
     lines.push("records/recommendations/ and records/applications/ could not be read for this input.");
   }
-  const messages = await agentMessages(scope, { limit: 1 }).catch(() => null);
   if (messages) {
     const latest = messages.messages[0];
     const name = latest ? (await companyNames(scope, [latest.company_workspace_id])).get(latest.company_workspace_id) : null;
@@ -503,7 +526,6 @@ export async function recordIndexLines(scope: WorkspaceScope) {
   }
   // Harper's own search and read receipts land here on every tool call, so the line names the person's
   // latest event or question instead; otherwise it would change mid-reply and between replies.
-  const activity = await readActivities(scope, 1, { searches: false }).catch(() => null);
   if (activity) lines.push(activity[0]
     ? `records/activity/ · search receipts, events and questions · latest event or question ${formatTime(activity[0].at, scope.timeZone)}: ${activity[0].title}`
     : "records/activity/ · search receipts, events and questions · no events or questions yet");

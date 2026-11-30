@@ -85,9 +85,7 @@ export function formatUpdateMetricValue(
   const number = mode === "chart" ? updateMetricChartValue(value) : updateMetricPeriodValue(value);
   if (number === null || !Number.isFinite(number)) return "–";
   if (unit === "percent") return `${(number * 100).toFixed(1)}%`;
-  if (unit === "usd") return `$${number.toFixed(2)}`;
   if (unit === "minutes") return `${number.toFixed(1)}분`;
-  if (unit === "times") return `${number.toFixed(1)}회`;
   if (mode === "period") return `${number.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}/일`;
   return number.toLocaleString("ko-KR", { maximumFractionDigits: 0 });
 }
@@ -120,13 +118,11 @@ export function formatUpdateMetricDelta(
   const text =
     definition.unit === "percent"
       ? `${sign}${(abs * 100).toFixed(1)}%p`
-      : definition.unit === "usd"
-        ? `${sign}$${abs.toFixed(2)}`
-        : definition.unit === "minutes"
-          ? `${sign}${abs.toFixed(1)}분`
-          : from > 0
-            ? `${sign}${Math.round((abs / from) * 100)}%`
-            : `${sign}${abs.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}`;
+      : definition.unit === "minutes"
+        ? `${sign}${abs.toFixed(1)}분`
+        : from > 0
+          ? `${sign}${Math.round((abs / from) * 100)}%`
+          : `${sign}${abs.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}`;
   const better =
     diff === 0 || definition.better === null ? null : (diff > 0) === (definition.better === "up");
   return { better, text };

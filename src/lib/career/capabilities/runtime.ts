@@ -243,6 +243,12 @@ export class CareerCapabilityRuntime {
       ? "Not executed: an earlier tool is still running. Continue choosing actions after its result arrives."
       : "Not executed: new conversation input arrived. Read that input before choosing the next action.";
   }
+  private initialCheckpointWrite?: Promise<void>;
+
+  /** A fresh model request can stream while its input receipt is being saved.
+   * Wait for it before returning any tool calls or committing a final reply. */
+  protected get canOverlapInitialCheckpoint() { return false; }
+
   async beforeCompletion(step: CareerCapabilityStep, input: { transport: CareerReplyCheckpoint["transport"]; model?: string; messages: unknown[]; systemBlocks?: CareerReplyCheckpoint["systemBlocks"] }) {
     // Accept new input without losing an unfinished tool's ownership or transcript. It is read while the
     // Stop check runs; a stopped reply throws before anything of it is saved.
@@ -251,9 +257,15 @@ export class CareerCapabilityRuntime {
     await this.options.checkCancellation?.();
     this.options.abortSignal?.throwIfAborted();
     await appended;
+    await this.initialCheckpointWrite;
     const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt);
     if (shouldYield || this.options.inputInbox) {
-      const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, systemBlocks: input.systemBlocks ?? step.systemBlocks,
+      const systemBlocks = input.systemBlocks ?? step.systemBlocks;
+      const messages = this.canOverlapInitialCheckpoint && input.transport === "chat" && systemBlocks.length
+        ? input.messages.map((message, index) => index === 0 && (message as { role?: string } | null)?.role === "system"
+          ? { role: "system", content: "" } : message)
+        : input.messages;
+      const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, messages, systemBlocks,
         tools: step.tools, capabilityIds: [...this.loaded], handbooks: this.handbooks.snapshot(), record: { ...this.completedRecord(), status: "in_progress" },
         continuation: this.options.continuation ?? this.options.resume?.continuation,
         ...this.checkpointExtras(),
@@ -266,7 +278,13 @@ export class CareerCapabilityRuntime {
       }
       // Persist before the provider call, including completed tool results.
       // This does not publish a continuation while the executor still owns it.
-      await this.options.inputInbox!.save(checkpoint);
+      const write = this.options.inputInbox!.save(checkpoint);
+      if (this.canOverlapInitialCheckpoint && !this.completionCount && !this.options.resume) {
+        this.initialCheckpointWrite = write;
+        void write.catch(() => undefined);
+      } else {
+        await write;
+      }
     }
     this.handbooks.markInjected(step.handbooks);
   }
@@ -302,6 +320,7 @@ export class CareerCapabilityRuntime {
     this.options.onModelTurn?.(turn, "started", input.model);
     try {
       const result = await work(signal);
+      await this.initialCheckpointWrite;
       this.options.onModelTurn?.(turn, "returned", input.model);
       return result;
     } catch (error) {

@@ -253,7 +253,6 @@ export async function fetchOpsAbTests(args: {
       const outcomes = await fetchExternalExperimentOutcomes(
         admin,
         selected.runs,
-        startIso,
         endIso
       );
       experiment = buildExternalRecommendationExperiment({

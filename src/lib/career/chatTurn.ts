@@ -41,6 +41,7 @@ import type { ChatCompletionReasoningEffort } from "@/lib/llm/llm";
 import {
   buildCareerInsightExtractionPrompt,
   buildCareerConversationPromptPlan,
+  EARLY_USER_MESSAGE_COUNT,
 } from "@/lib/career/prompts";
 import {
   runCareerChatAssistant,
@@ -224,7 +225,7 @@ export type RunCareerChatTurnArgs = {
   initialConversation?: TalentConversationRow;
   initialSetting?: Awaited<ReturnType<typeof fetchTalentSetting>>;
   initialChatInputs?: import("./chatInputCache.server").CareerChatInputs;
-  onInvocationCompleted?: (nextInvocationId: string | null) => void;
+  onInvocationCompleted?: (nextInvocationId: string | null, completionEmail?: boolean) => void;
   invocationBrowserReturns?: unknown[];
   inboxId?: string;
   pendingInputMessageId?: number;
@@ -521,7 +522,9 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   const requestStartedAt = Date.now();
   const scheduleAfter = args.scheduleAfter ?? after;
   // One Harper for every channel (docs/harper-redesign B5); `CAREER_AGENT_RUNTIME=legacy` reverts.
-  const harperMode = isHarperRuntime();
+  const savedInboxCheckpoint = args.hasCheckpoint ? args.claimedInbox?.state.checkpoint : undefined;
+  const harperMode = isHarperRuntime() && (!savedInboxCheckpoint || savedInboxCheckpoint.harper?.contract === "harper_v1");
+  const prepareLegacyInput = !harperMode || (args.hasCheckpoint && !args.claimedInbox);
   // Where the caller allows no reply, Harper says so with the marker its channel rules name.
   const noMessageMarker = harperMode && (args.noMessageMarker || args.harper?.event?.replyExpected === false)
     ? HARPER_NO_REPLY_MARKER : args.noMessageMarker;
@@ -577,10 +580,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     pendingUserMessageId: args.inboxId ? args.pendingInputMessageId : undefined,
   }) : undefined;
   const resourceContextRead = args.inboxId && !args.hasCheckpoint && !harperMode ? readCareerAgentResourceContext(args) : undefined;
-  const workContextRead = args.inboxId && !args.hasCheckpoint ? readWorkContext(args, args.workId) : undefined;
+  const workContextRead = args.inboxId && !args.hasCheckpoint ? readWorkContext(args, args.workId, args.claimedInbox?.state) : undefined;
   void resourceContextRead?.catch(() => undefined);
   void workContextRead?.catch(() => undefined);
-  const eligibilityRead = args.inboxId && !args.hasCheckpoint
+  const eligibilityRead = prepareLegacyInput && args.inboxId && !args.hasCheckpoint
     ? Promise.all([settingsRead, gmailRead]).then(([setting, gmail]) => {
         if (!setting?.is_onboarding_done) return undefined;
         return { setting, eligible: resolveCareerChatTools({ channel: requestChannel,
@@ -673,13 +676,15 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     settingsRead.then(setting => setting?.is_onboarding_done ? fetchTalentCompanyContactContext({ admin: admin as any, talentId: userId }) : null),
     settingsRead.then(setting => isCareerCapabilityTurn({ channel: requestChannel,
       isOnboardingDone: Boolean(setting?.is_onboarding_done) || suppressOnboarding, allowedToolNames: args.allowedToolNames })
-      ? readCareerCapabilityCoaching({ admin, userId, conversationId, expire: !preview }) : null),
+      ? Promise.resolve(conversationRead).then(({ data }) => readCareerCapabilityCoaching({
+          admin, userId, conversationId, expire: !preview, activityMessageId: data?.career_coaching_activity_message_id ?? null,
+        })) : null),
     activeRunRead,
-    fetchTalentStructuredProfile({ admin, userId }),
-    fetchTalentUserProfile({ admin, userId }),
-    (async () => {
+    prepareLegacyInput ? fetchTalentStructuredProfile({ admin, userId }) : null,
+    prepareLegacyInput ? fetchTalentUserProfile({ admin, userId }) : null,
+    prepareLegacyInput ? (async () => {
       const recentContextMessages = historyRead ? await historyRead : await fetchRecentMessages({
-        admin, conversationId, limit: 6,
+        admin, conversationId, limit: 6, forModel: true,
       });
       return fetchTalentContextPromptSnapshot({
         admin,
@@ -691,20 +696,23 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         ]),
         userId,
       });
-    })(),
+    })() : null,
     settingsRead,
-    fetchLatestTalentActivityEvent({
+    prepareLegacyInput ? fetchLatestTalentActivityEvent({
       admin,
       conversationId,
       eventType: "onboarding_completed",
       userId,
-    }),
-    fetchCareerEntrySource({
-      admin,
-      conversationId,
-      userId,
-      includePostingDetails: args.backgroundInvocation?.trigger === "conversation_completed",
-    }),
+    }) : null,
+    // An admitted message supplies the chat event. Its signup entry is used by
+    // first contact and background work, where a person may not have written.
+    harperMode && args.inboxId && existingSourceMessage && !args.backgroundInvocation
+      ? null : fetchCareerEntrySource({
+          admin,
+          conversationId,
+          userId,
+          includePostingDetails: args.backgroundInvocation?.trigger === "conversation_completed",
+        }),
     explicitPendingOpportunityFeedbackContext === undefined
       ? fetchPendingOpportunityFeedbackPromptContext({
           admin,
@@ -713,40 +721,37 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           userId,
         })
       : Promise.resolve(explicitPendingOpportunityFeedbackContext),
-    fetchRecentTalentActivitySummaries({
+    prepareLegacyInput ? fetchRecentTalentActivitySummaries({
       admin,
       limit: 5,
       userId,
-    }),
-    fetchRecentRecommendedOpportunitiesForPrompt({
+    }) : null,
+    prepareLegacyInput ? fetchRecentRecommendedOpportunitiesForPrompt({
       admin,
       limit: 10,
       userId,
-    }),
+    }) : [],
     gmailRead,
-    hasActiveConversationCompletedOpportunityRun({ admin, userId }),
+    prepareLegacyInput ? hasActiveConversationCompletedOpportunityRun({ admin, userId }) : false,
   ]);
 
   markLatency("context_loaded");
   if (conversationResult.error) throw conversationResult.error;
   const conversation = conversationResult.data;
   if (!conversation) throw new Error("Conversation not found");
-  const structuredProfileText = buildTalentProfileContext({
+  const structuredProfileText = prepareLegacyInput ? buildTalentProfileContext({
     profile,
     structuredProfile,
     setting: talentSetting,
     includeResumeText: args.backgroundInvocation?.trigger === "conversation_completed",
     maxResumeChars: 3000,
-  });
+  }) : "";
   const recentRecommendedOpportunitiesText =
     formatRecentRecommendedOpportunitiesForPrompt(
       recentRecommendedOpportunities
     );
 
-  const currentInsightContent = projectBriefsToLegacyInsights(
-    talentContextSnapshot.allBriefs
-  );
-  const talentContextSection = renderTalentContextPrompt(talentContextSnapshot);
+  const talentContextSection = talentContextSnapshot ? renderTalentContextPrompt(talentContextSnapshot) : "";
   // The reply language comes from the saved language only. A lasting request
   // goes through update_language_setting and a one-off request is followed by
   // the model for that reply; conversation text such as "영어로 문서 작성 가능"
@@ -996,6 +1001,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       : null;
 
   completeConversationInTransaction = Boolean(args.inboxId && args.onInvocationCompleted && !isOnboardingActiveForTurn && !args.adapter);
+  const conversationReferences = formatTalentConversationReferencesForLlm(sourceWindow, {
+    preferredLocale: responseLocale,
+    timeZone: args.timeZone,
+  });
 
   const capabilityPromptArgs: Parameters<typeof buildCareerConversationPromptPlan>[0] = {
       isMobile,
@@ -1013,7 +1022,11 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       // Email replies count: the person has written to Harper. A message this turn answers
       // but did not save (an email reply) is also theirs.
       userChatTurnCount: isOnboardingActiveForTurn ? userTurnCount
-        : await countUserChatTurns({ admin, conversationId, messageTypes: ["chat", "call_transcript", "mail"] })
+        : harperMode && args.initialChatInputs &&
+          args.initialChatInputs.messages.filter(message => message.role === "user" &&
+            ["chat", "call_transcript", "mail"].includes(message.message_type ?? "")).length > EARLY_USER_MESSAGE_COUNT
+          ? EARLY_USER_MESSAGE_COUNT + 1
+          : await countUserChatTurns({ admin, conversationId, messageTypes: ["chat", "call_transcript", "mail"] })
           + (rawUserMessage && !insertedUserMessage ? 1 : 0),
       isConversationCompletedOpportunityRunActive,
       isOnboardingDone: !isOnboardingActiveForTurn,
@@ -1021,20 +1034,17 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       signupFinished: Boolean(talentSetting?.is_onboarding_done) ||
         Boolean(conversation?.stage && conversation.stage !== "profile"),
       // A Harper outreach mail's entry record is read after onboarding too (its first chat turns, conversationPlan.ts).
-      officialJobSignupIntentPrompt: isOnboardingActiveForTurn || entrySource.fromMail
-        ? entrySource.intentSummary
+      officialJobSignupIntentPrompt: isOnboardingActiveForTurn || entrySource?.fromMail
+        ? entrySource?.intentSummary
         : null,
       opportunityStatus,
       pendingOpportunityFeedbackContext:
         fetchedPendingOpportunityFeedbackContext,
-      postOnboardingContext: entrySource.opportunityContext,
+      postOnboardingContext: entrySource?.opportunityContext,
       profile,
       runtimeInstruction: [
         isSessionReengagement ? reengagementOpportunities : turnRuntimeInstruction,
-        formatTalentConversationReferencesForLlm(sourceWindow, {
-          preferredLocale: responseLocale,
-          timeZone: args.timeZone,
-        }),
+        conversationReferences,
       ].filter(Boolean).join("\n\n"),
       recentActivitySummaries,
       recentRecommendedOpportunitiesText,
@@ -1044,7 +1054,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       timeZone: args.timeZone,
       toolNames: toolSelection.toolNames,
     };
-  const { isOnboardingActive, promptBlocks } = buildCareerConversationPromptPlan(capabilityPromptArgs);
+  const legacyPrompt = prepareLegacyInput ? buildCareerConversationPromptPlan(capabilityPromptArgs) : null;
+  const isOnboardingActive = legacyPrompt?.isOnboardingActive ?? isOnboardingActiveForTurn;
   const harperChannel = harperChannelForTurn({
     requestChannel,
     adapter: args.adapter && !args.workId ? { channel: "email" } : null,
@@ -1061,7 +1072,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     scheduleAfter,
     onArtifactMessage: message => args.onArtifactMessage?.(message),
   }) : [];
-  const harperTurn = harperMode ? await buildHarperChatTurnRequest({
+  const harperTurn = harperMode ? { workspaceProfile: { setting: talentSetting, gmailConnected: Boolean(activeGmailIntegration) },
+    ...await buildHarperChatTurnRequest({
     admin, userId, conversationId, requestChannel,
     adapter: args.adapter && !args.workId ? { channel: "email", emailMode: args.harper?.emailMode ?? "reply" } : null,
     backgroundInvocation: args.backgroundInvocation,
@@ -1084,7 +1096,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     reengagementOpportunities,
     scheduledOpportunities,
     pendingOpportunityFeedbackContext: fetchedPendingOpportunityFeedbackContext,
-    entry: { intentSummary: entrySource.intentSummary, opportunityContext: entrySource.opportunityContext, fromMail: entrySource.fromMail },
+    entry: { intentSummary: entrySource?.intentSummary, opportunityContext: entrySource?.opportunityContext, fromMail: entrySource?.fromMail },
     signupFinished: capabilityPromptArgs.signupFinished ?? true,
     onboardingActive: isOnboardingActiveForTurn,
     userChatTurnCount: capabilityPromptArgs.userChatTurnCount ?? 0,
@@ -1092,7 +1104,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     careerCoachingActivity,
     opportunityStatus,
     companyTalentRequestText: companyContactContext,
-    conversationReferences: formatTalentConversationReferencesForLlm(sourceWindow, { preferredLocale: responseLocale, timeZone: args.timeZone }),
+    conversationReferences,
     locale: responseLocale,
     timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
     requestTime: capabilityPromptArgs.requestTime ?? new Date(),
@@ -1104,7 +1116,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     extraFacts: coachingCardFacts,
     workId: args.workId,
     assistantMessagePayload: args.assistantMessagePayload,
-  }) : undefined;
+  }) } : undefined;
   // The transport needs the conversation to end on a user turn. A turn woken by an event rather
   // than the person's message gets one line saying so; the event block that follows it holds what woke it.
   if (harperTurn && llmMessages.at(-1)?.role !== "user") {
@@ -1194,7 +1206,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   const initialCapabilityStep = toolRuntime?.resolveStep(false);
   if (initialCapabilityStep) toolDefinitions = initialCapabilityStep.tools;
   else if (standaloneHarper) toolDefinitions = standaloneHarper.tools;
-  const defaultSystemBlocks = initialCapabilityStep?.systemBlocks ?? standaloneHarper?.blocks ?? promptBlocks;
+  const defaultSystemBlocks = initialCapabilityStep?.systemBlocks ?? standaloneHarper?.blocks ?? legacyPrompt?.promptBlocks ?? [];
   const systemBlocks = initialCapabilityStep ? defaultSystemBlocks
     : args.adapter?.adaptPromptBlocks(defaultSystemBlocks) ?? defaultSystemBlocks;
 
@@ -1387,6 +1399,8 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     admin, userId, conversationId, isMobile, onLiveMessage: args.onLiveMessage,
     replyId: capabilityTurn?.replyId ?? args.agentReplyId ?? `message:${insertedUserMessage?.id ?? requestStartedAt}`,
     startedAt: new Date(requestStartedAt).toISOString(),
+    commitFinal: capabilityTurn?.commitFinal,
+    restoreActivity: !(args.claimedInbox && !args.hasCheckpoint && args.onLiveMessage),
     toolOfLog: showToolCalls ? index => thinkingLogTools.get(index) : undefined,
     check: async () => {
       await (capabilityTurn?.runtime.options.checkCancellation ?? standaloneCancellation?.check)?.();
@@ -1481,11 +1495,13 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
             if (row) onArtifactMessage(toTalentMessageResponse(row));
           });
         }
+        // The checklist is shown on its own, so its updates are not work-log steps.
+        const logged = name !== UPSERT_PLAN_TOOL_NAME;
         if (showToolCalls) {
           if (loop === undefined || loop !== lastToolLoop) toolCallResponse += 1;
           lastToolLoop = loop;
-          recordThinkingLog(shown || name, { name, call: toolCallResponse });
-        } else if (shown) {
+          if (logged) recordThinkingLog(shown || name, { name, call: toolCallResponse });
+        } else if (logged && shown) {
           recordThinkingLog(shown);
         }
 
@@ -1634,7 +1650,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   // yet be delivered. Persistence rechecks ownership after finalization.
   await args.adapter?.beforeAssistantFinalization?.();
   // A reply that woke this conversation leaves its thread wait ready; it waits again before this turn lets go (mailWait.ts).
-  if (harperMode) {
+  if (harperMode && (!args.inboxId || capabilityTurn?.hasMailToRearm())) {
     const { rearmMailWaits } = await import("./harper/mailWait");
     await rearmMailWaits({ admin, userId, conversationId, execute: (name, input) => executeDefaultTalentTool({ name, input }) })
       .catch(error => console.warn("[career-mail] Thread waits not re-armed", String(error)));
@@ -1807,7 +1823,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           ...(args.assistantMessagePayload as Record<string, unknown> ?? {}),
           ...(sourceModel ? { careerTextChatModel: sourceModel.model } : {}),
           ...(capabilityTurn ? { agentTurn: capabilityTurn.getCompletionPayload() } : {}),
-        }, delegatedEvents), error: null }
+        }, delegatedEvents, !completion.completed && pendingProcessClosureNotices.size === 0), error: null }
     : await admin
     .from("talent_messages")
     .insert(

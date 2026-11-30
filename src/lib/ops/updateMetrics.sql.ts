@@ -46,7 +46,6 @@ test_only_roles as materialized (
  * 자료: a resume file or a LinkedIn URL on the profile now. 좋아요/싫어요: feedback given in the first 3 days
  * on a recommendation made in the first 3 days. An exclusion because the person already applied counts as 좋아요:
  * it is a good opportunity they had already applied to, and until 2026-11-21 it was stored as a like.
- * 비용·시간 come from UPDATE_METRICS_LLM_USAGE_SQL.
  */
 export const UPDATE_METRICS_SIGNUPS_SQL = String.raw`
 with ${BASE_CTES},
@@ -144,35 +143,6 @@ left join recommendations on recommendations.talent_id = signups.user_id
 left join gmail_proposals on gmail_proposals.user_id = signups.user_id
 left join first_chats on first_chats.user_id = signups.user_id
 order by signups.created_at
-`;
-
-/**
- * 비용·시간 of the talents who signed up in [$1, $2): llm_logs for that talent in the first 3 days, without the
- * per-tool attribution rows (they repeat the parent call's cost). Talents with no calls have no row.
- * llm_logs rows are wide, so the heap pages read decide the time: each signup reads only its own first 3 days
- * through llm_logs_user_key_created_idx, not every call it made in the window.
- */
-export const UPDATE_METRICS_LLM_USAGE_SQL = String.raw`
-with ${BASE_CTES},
-signups as materialized (
-  select users.user_id, users.created_at
-  from included_users users
-  where users.created_at >= $1::timestamptz
-    and users.created_at < $2::timestamptz
-)
-select
-  signups.user_id::text as "userId",
-  coalesce(sum(log.estimated_cost_usd), 0)::float8 as "costUsd3d",
-  coalesce(sum(
-    case when (log.meta ->> 'elapsedMs') ~ '^[0-9]+(\.[0-9]+)?$' then (log.meta ->> 'elapsedMs')::numeric end
-  ), 0)::float8 as "llmMs3d"
-from signups
-join public.llm_logs log
-  on coalesce(log.user_id::text, log.meta ->> 'userId') = signups.user_id::text
-  and log.created_at >= signups.created_at
-  and log.created_at < signups.created_at + interval '3 days'
-where coalesce(log.meta ->> 'costKind', '') <> 'attribution'
-group by signups.user_id
 `;
 
 /**
@@ -601,39 +571,6 @@ select
 from applications application
 where application.confirmed_at >= $1::timestamptz
   and application.confirmed_at < $2::timestamptz
-group by 1
-order by 1
-`;
-
-/**
- * The Career chat model's replies per KST day ($1, $2; $3 excluded emails). One reply is one requestId of the chat
- * model's own call rows (career/chat:assistant); the per-tool attribution rows repeat the same responses and are left
- * out. Background runs log under another label, so these are replies to a person's message.
- */
-export const UPDATE_METRICS_CHAT_REPLIES_SQL = String.raw`
-with ${BASE_CTES},
-calls as (
-  select
-    log.created_at,
-    log.meta ->> 'requestId' as request_id,
-    coalesce(log.estimated_cost_usd, 0) as cost_usd,
-    case when (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd') ~ '^[0-9.eE+-]+$'
-      then (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd')::numeric else 0 end as cache_write_usd
-  from public.llm_logs log
-  join included_users users on users.user_id::text = coalesce(log.user_id::text, log.meta ->> 'userId')
-  where log.created_at >= $1::timestamptz
-    and log.created_at < $2::timestamptz
-    and log.source = 'career/chat'
-    and log.meta ->> 'label' = 'career/chat:assistant'
-    and coalesce(log.meta ->> 'costKind', '') <> 'attribution'
-)
-select
-  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
-  count(distinct request_id)::int as "replies",
-  count(*)::int as "calls",
-  sum(cost_usd)::float8 as "costUsd",
-  sum(cache_write_usd)::float8 as "cacheWriteUsd"
-from calls
 group by 1
 order by 1
 `;

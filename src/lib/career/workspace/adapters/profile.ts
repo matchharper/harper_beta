@@ -48,11 +48,16 @@ async function readProfileRows(scope: WorkspaceScope, filter?: { isDefault?: boo
 const profileHeader = (row: ProfileRow) => [`profile ${row.id}`, row.title ?? "", row.current_revision != null ? `revision ${row.current_revision}` : "",
   row.is_default ? "default" : "", row.is_archived ? "archived" : ""].filter(Boolean).join(" · ") + (row.purpose ? ` — ${row.purpose}` : "");
 
-export async function readProfileFile(scope: WorkspaceScope): Promise<WorkspaceFile> {
+export type WorkspaceProfileInputs = {
+  setting: Awaited<ReturnType<typeof fetchTalentSetting>>;
+  gmailConnected: boolean;
+};
+
+export async function readProfileFile(scope: WorkspaceScope, inputs?: WorkspaceProfileInputs): Promise<WorkspaceFile> {
   const [profile, setting, gmail, versions] = await Promise.all([
     fetchTalentUserProfile({ admin: scope.admin, userId: scope.userId }),
-    fetchTalentSetting({ admin: scope.admin, userId: scope.userId }).catch(() => null),
-    fetchActiveTalentGmailIntegration({ admin: scope.admin, talentId: scope.userId }).then(Boolean).catch(() => null),
+    inputs ? inputs.setting : fetchTalentSetting({ admin: scope.admin, userId: scope.userId }).catch(() => null),
+    inputs ? inputs.gmailConnected : fetchActiveTalentGmailIntegration({ admin: scope.admin, talentId: scope.userId }).then(Boolean).catch(() => null),
     // Profiles saved before versions existed have no row; the profile itself still reads.
     readProfileRows(scope, { isDefault: true }).catch(() => [] as ProfileRow[]),
   ]);

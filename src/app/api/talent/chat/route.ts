@@ -1,3 +1,5 @@
+import { callCareerChatRpc } from "@/lib/career/chatPersistence.server";
+import type { ExternalOperation } from "@/lib/career/externalOperations/store";
 import { careerDocumentImages } from "@/lib/talentOnboarding/documentImages.server";
 import { saveOversizedChatInputAsDocument } from "@/lib/career/pastedInputDocument.server";
 import { formatTalentMessageContentForModel } from "@/lib/career/messageForModel";
@@ -842,7 +844,7 @@ export async function POST(req: NextRequest) {
     // Forms and ordinary inputs share the durable inbox. HTTP and queued
     // executors acquire the same claim; only one can run the conversation.
     if (trackCapabilities) {
-      const { data, error } = savedFormResponse || savedInternalCallAnswers ? { data: savedFormResponse ?? savedInternalCallAnswers!.message, error: null } : await (admin.rpc as any)("admit_career_request", {
+      const input = {
         p_user_id: user.id, p_conversation_id: conversationId, p_content: normalizedContent,
         p_message_type: userMessageType, p_is_mobile: isMobile,
         p_payload: { ...initialCareerCapabilityPayload(capabilityMode), careerTextChatModel: textChatModel.model,
@@ -855,13 +857,21 @@ export async function POST(req: NextRequest) {
           ...(selectedMatchingId ? { selectedMatchingId } : {}),
           ...(viewedOpportunity ? { viewedOpportunity: { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } } : {}),
         },
-      });
+      };
+      const existing = savedFormResponse ?? savedInternalCallAnswers?.message;
+      const admitted = existing ? undefined : await callCareerChatRpc<{
+        source: TalentMessageRow;
+        invocation: ExternalOperation | null;
+      }>(admin, "admit_career_chat_input", input);
+      const { data, error } = existing || admitted ? { data: existing ?? admitted!.source, error: null }
+        : await (admin.rpc as any)("admit_career_request", input);
       if (error) throw error;
-      console.info("[career-latency]", { phase: "admitted", sourceMessageId: data.id,
-        elapsedMs: Date.now() - Date.parse(requestStartedAt) });
+      console.info("[career-latency]", JSON.stringify({ phase: "admitted", sourceMessageId: data.id,
+        elapsedMs: Date.now() - Date.parse(requestStartedAt), requestStartedAt }));
       const { streamCareerReply, startCareerReply } = await import("@/lib/career/directReply.server");
       const scope = { admin, userId: user.id, conversationId };
-      const prepared = { initialSetting: talentSetting, initialConversation: conversation as TalentConversationRow, deadlineAt };
+      const prepared = { initialSetting: talentSetting, initialConversation: conversation as TalentConversationRow, deadlineAt,
+        initialInvocation: admitted?.invocation };
       if (selectedActionItem) {
         after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: data.id, userId: user.id }));
       }

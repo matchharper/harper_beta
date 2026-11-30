@@ -4,6 +4,7 @@ import {
   buildCareerApplicationProgress,
   careerApplicationRoleIds,
   careerApplicationStopRefs,
+  type ApplicationDropRow,
   type ApplicationMessageRow,
   type ApplicationOpenForm,
   type ApplicationOperationRow,
@@ -65,10 +66,10 @@ const run = (mode: "prepare" | "execute", status: string, created: number, updat
 
 function build(messages: ApplicationMessageRow[], operations: ApplicationOperationRow[], openForms: ApplicationOpenForm[] = [],
   extra: { roles?: ApplicationRoleRow[]; now?: Date; turnStartedAt?: string; waitingForReply?: boolean; closingBrowserSessionIds?: string[];
-    requests?: ApplicationRequestRow[] } = {}) {
+    requests?: ApplicationRequestRow[]; drops?: ApplicationDropRow[] } = {}) {
   return buildCareerApplicationProgress({ now: extra.now ?? NOW, messages, operations, openForms, roles: extra.roles ?? roles,
     turnStartedAt: extra.turnStartedAt, waitingForReply: extra.waitingForReply, closingBrowserSessionIds: extra.closingBrowserSessionIds,
-    requests: extra.requests });
+    requests: extra.requests, drops: extra.drops });
 }
 const only = (list: CareerApplicationProgress[]) => {
   assert.equal(list.length, 1);
@@ -277,6 +278,28 @@ test("a current step is timed from the work now under way, not from its first tr
     [], { now: new Date(at(32)) }));
   assert.equal(refilling.steps[1].state, "current");
   assert.equal(refilling.steps[1].at, at(30));
+});
+
+test("an application the person dropped from the panel is left out until something follows for it", () => {
+  const messages = [form(1, 0), answer(1, 5, { submitScope: "review" })];
+  const operations = [session(SESSION, "idle"), run("prepare", "completed", 6, 10)];
+  const drops = [{ applicationId: ROLE_A, createdAt: at(20) }];
+  assert.equal(build(messages, operations, [], { now: new Date(at(30)), drops }).length, 0);
+  // Another application's drop leaves this one as it was.
+  assert.equal(only(build(messages, operations, [], { now: new Date(at(30)), drops: [{ applicationId: ROLE_B, createdAt: at(20) }] })).status, "needs_you");
+  // Harper takes it up again (a new run after the drop): it shows again.
+  const resumed = only(build(messages, [...operations, run("prepare", "running", 40, 40)], [], { now: new Date(at(41)), drops }));
+  assert.equal(resumed.status, "running");
+  // A request about it that a Harper turn holds brings it back too.
+  const asked = build(messages, operations, [], { now: new Date(at(41)), turnStartedAt: at(40), drops,
+    requests: [{ createdAt: at(40), roleIds: [ROLE_A] }] });
+  assert.equal(asked.length, 1);
+  // A row waiting on an open form drops too; only a new form, revision or answer after the drop brings it back.
+  const waiting = [form(2, 0)];
+  const startForm = [openForm(2, START_ITEMS)];
+  assert.equal(only(build(waiting, [], startForm, { now: new Date(at(30)) })).status, "needs_you");
+  assert.equal(build(waiting, [], startForm, { now: new Date(at(30)), drops }).length, 0);
+  assert.equal(build([...waiting, answer(2, 25)], [], [], { now: new Date(at(30)), drops }).length, 1);
 });
 
 test("nothing moving an application any more is a pause the person can continue", () => {

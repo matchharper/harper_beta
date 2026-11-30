@@ -329,3 +329,23 @@ test("local tool labels keep their tool and model-response number, continuing af
   const events = toTalentMessageResponse(rows[0]).workEvents ?? [];
   assert.deepEqual(events.map(event => event.tool), [...calls, { name: "web_search", call: 3 }]);
 });
+
+test("a fresh streaming inbox commits the final row through its transaction without separate reads", async () => {
+  const writer = await createCareerAssistantMessageWriter({
+    admin: { from() { throw new Error("The writer should use the transaction"); } } as unknown as TalentAdminClient,
+    userId: "user", conversationId: "conversation", replyId: "invocation:example",
+    startedAt: new Date().toISOString(),
+    restoreActivity: false,
+    onLiveMessage: () => {},
+    check: async () => { throw new Error("Stop is checked by the transaction"); },
+    async commitFinal(message) {
+      return { ...message, id: 1, user_id: "user", conversation_id: "conversation", role: "assistant",
+        message_type: "chat", created_at: new Date().toISOString() };
+    },
+  });
+  await writer.start();
+  await writer.delta("Hello", []);
+  const result = await writer.finish("Hello", [], undefined, [], true);
+  assert.equal(result?.content, "Hello");
+  assert.equal(toTalentMessageResponse(result!).workFinalEvent?.chunks?.[0].text, "Hello");
+});

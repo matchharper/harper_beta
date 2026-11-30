@@ -18,7 +18,6 @@ export type DebugTabId =
   | "companyAnswerRetrieval"
   | "companySearch"
   | "companyFit"
-  | "cost"
   | "emails"
   | "emailTest"
   | "careerGmail"
@@ -38,7 +37,6 @@ export function debugTabTitle(tab: DebugTabId) {
   if (tab === "companyAnswerRetrieval") return "Company Answer Retrieval";
   if (tab === "companySearch") return "회사 검색";
   if (tab === "companyFit") return "회사 평가";
-  if (tab === "cost") return "비용";
   if (tab === "matching") return "매칭 품질";
   if (tab === "orgAgentTools") return "Company-side LLM Tool";
   return "Opportunity Runs";
@@ -57,9 +55,6 @@ export function debugTabDescription(tab: DebugTabId) {
   if (tab === "companyAnswerRetrieval") return "";
   if (tab === "companySearch") return "";
   if (tab === "companyFit") return "";
-  if (tab === "cost") {
-    return "Claude, OpenAI, OpenRouter, Exa, EC2 비용과 현재 credit을 확인합니다.";
-  }
   if (tab === "matching") {
     return "internal 추천 코호트의 후보자 반응과 회사 프로세스 전환이 개선되고 있는지 확인합니다.";
   }

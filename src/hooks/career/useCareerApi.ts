@@ -7,8 +7,6 @@ import { CAREER_TEXT_CHAT_MODEL_HEADER } from "@/lib/career/textChatModelConfig"
 import { CAREER_BROWSER_SERVICE_TIER_HEADER } from "@/lib/career/browserServiceTier";
 import { useCareerBrowserServiceTierStore } from "@/store/useCareerBrowserServiceTierStore";
 
-if (typeof window !== "undefined") console.warn("[career-fetch-implementation]", fetch.toString());
-
 export type FetchWithAuth = (
   url: string,
   init?: RequestInit
@@ -54,13 +52,6 @@ export const useCareerApi = () => {
       return fetch(url, {
         ...init,
         headers,
-      }).catch((error: unknown) => {
-        if (init?.signal?.aborted) {
-          console.warn("[career-abort-trace]", url);
-          console.warn("[career-fetch-implementation]", fetch.toString());
-          throw new Error(`Cancelled career request: ${url}`, { cause: error });
-        }
-        throw error;
       });
     },
     [getAccessToken, tCareer]

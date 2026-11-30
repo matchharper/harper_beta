@@ -473,8 +473,8 @@ async function goalsWithSearches(scope: WorkspaceScope, goals: NoteRecord[], mat
   return readNoteRecords(scope, "think");
 }
 
-export async function readActiveGoal(scope: WorkspaceScope, activeGoal?: string) {
-  const [think, matchings] = await Promise.all([readNoteRecords(scope, "think"), readMatchingRecords(scope)]);
+export async function readActiveGoal(scope: WorkspaceScope, activeGoal?: string, matchingRead?: Promise<MatchingRecord[]>) {
+  const [think, matchings] = await Promise.all([readNoteRecords(scope, "think"), matchingRead ?? readMatchingRecords(scope)]);
   const goals = await goalsWithSearches(scope, think, matchings);
   if (!goals.length) return null;
   let goal: NoteRecord | undefined;

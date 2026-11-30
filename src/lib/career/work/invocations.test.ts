@@ -7,7 +7,7 @@ import { isAshleyInboxMail, mailStartedHarperToolNames, mailStartedToolNames } f
 
 /** Exercise the actual orchestration with isolated DB/provider boundaries.
  * SQL locking and idempotency are exercised separately in database.test.ts. */
-function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean; harper?: boolean; feedbackTurn?: Record<string, unknown> } = {}) {
+function fixture(options: { busy?: boolean; fail?: boolean | "first"; successor?: boolean; failure?: any; waitUntil?: string; ashleyMail?: boolean; harper?: boolean; feedbackTurn?: Record<string, unknown> } = {}) {
   const calls: Array<{ name: string; args: any }> = [];
   const reads: string[] = [];
   const turns: any[] = [];
@@ -39,6 +39,7 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
   const dependencies: Record<string, unknown> = {
     ownsCareerExecution: () => true,
     readCareerInbox: async () => ({ messages: [], deliveredIds: [], completed: false }),
+    claimCareerChatInputs: async () => undefined,
     readCareerInboxContext: async (_scope: unknown, id: string) => ({
       inbox: { messages: [], deliveredIds: [], completed: false },
       context: { setting: { is_onboarding_done: true, invocationId: id }, conversation: { id: "conversation" }, gmail: null, summary: null, messages: [] },
@@ -59,7 +60,12 @@ function fixture(options: { busy?: boolean; fail?: boolean; successor?: boolean;
     },
     recordCareerTurnFailure: async (_scope: unknown, failure: unknown) => { failureNotices.push(failure); },
     runCareerChatTurn: async () => { throw new Error("Durable invocation must not build an unused HTTP response"); },
-    executeCareerChatTurn: async (args: any) => { turns.push(args); if (options.fail) throw new Error("Preparation unavailable"); await args.onAgentTurnStarted(args.claimedInbox.claimId); args.onInvocationCompleted(options.successor && args.inboxId === "first" ? "second" : null); },
+    executeCareerChatTurn: async (args: any) => {
+      turns.push(args);
+      if (options.fail === true || options.fail === args.inboxId) throw new Error("Preparation unavailable");
+      await args.onAgentTurnStarted(args.claimedInbox.claimId);
+      args.onInvocationCompleted(options.successor && args.inboxId === "first" ? "second" : null);
+    },
   };
   const compiledModule = { exports: {} as typeof import("./invocations") };
   vm.runInNewContext(ts.transpileModule(readFileSync("src/lib/career/work/invocations.ts", "utf8"), {
@@ -117,8 +123,23 @@ test("a failed attempt is counted on the invocation and retried after its wait",
   assert.equal(error.retryAfterSeconds, 60);
   assert.match(error.message, /Preparation unavailable/);
   const record = f.calls.find(call => call.name === "record_career_invocation_failure")!;
-  assert.deepEqual(JSON.parse(JSON.stringify(record.args)), { p_user_id: "owner", p_conversation_id: "conversation", p_invocation_id: "first", p_error: "Preparation unavailable" });
+  const { p_attempt_started_at, ...identity } = record.args;
+  assert.ok(Number.isFinite(Date.parse(p_attempt_started_at)));
+  assert.deepEqual(JSON.parse(JSON.stringify(identity)), { p_user_id: "owner", p_conversation_id: "conversation", p_invocation_id: "first", p_error: "Preparation unavailable" });
   assert.equal(f.failureNotices.length, 0);
+});
+
+test("a duplicate failure defers delivery and a saved reply continues the next inbox", async () => {
+  const deferred = fixture({ fail: true, failure: { state: "deferred", retryAfterSeconds: 7 } });
+  const error: any = await deferred.processCareerInvocation(deferred.scope, "first", deferred.delivery).catch(caught => caught);
+  assert.ok(error instanceof deferred.retryLater);
+  assert.equal(error.retryAfterSeconds, 7);
+  assert.equal(deferred.failureNotices.length, 0);
+
+  const recovered = fixture({ fail: "first", failure: { state: "recovered", nextInvocationId: "second" } });
+  await recovered.processCareerInvocation(recovered.scope, "first", recovered.delivery);
+  assert.deepEqual(recovered.turns.map(turn => turn.inboxId), ["first", "second"]);
+  assert.equal(recovered.failureNotices.length, 0);
 });
 
 test("the last allowed failure ends the invocation without another retry and tells the team", async () => {

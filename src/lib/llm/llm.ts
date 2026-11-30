@@ -1,5 +1,6 @@
 import { OpenAI } from "openai";
 import { tracedLlmFetch } from "./providerTrace";
+import { getLlmUsageContext } from "./usageContext";
 import { addLlmCallToRunUsage } from "./runUsage";
 import { logger } from "@/utils/logger";
 import {
@@ -211,11 +212,14 @@ async function createOpenAIResponsesCompletionStream(args: {
   requestBody: Record<string, unknown>;
   signal?: AbortSignal;
 }) {
+  const request = { ...buildOpenAIResponsesRequest(args), stream: true } as Parameters<OpenAI["responses"]["create"]>[0] & { stream: true };
+  const usageContext = getLlmUsageContext();
+  const sourceMessageId = usageContext?.sourceMessageId;
+  if (usageContext?.careerChannel === "chat" && sourceMessageId) {
+    console.info("[career-model-request]", JSON.stringify({ sourceMessageId, model: args.model, startedAt: new Date().toISOString() }));
+  }
   const stream = await args.llmClient.responses.create(
-    {
-      ...buildOpenAIResponsesRequest(args),
-      stream: true,
-    } as any,
+    request,
     { signal: args.signal }
   );
   let finalResponse: any = null;

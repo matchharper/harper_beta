@@ -91,7 +91,8 @@ test("the checkpoint carries the read ledger and offloaded results", async () =>
   await runtime.beforeCompletion(step, { transport: "anthropic", messages: [{ role: "user", content: "hi" }] });
   assert.equal(saved?.harper?.contract, "harper_v1");
   assert.deepEqual(saved?.harper?.readLedger, { "USER.md": "r3" });
-  assert.equal(saved?.harper?.workspace, blocks.find(block => block.key === "workspace")?.text);
+  assert.equal(saved?.systemBlocks.find(block => block.key === "workspace")?.text, blocks.find(block => block.key === "workspace")?.text);
+  assert.equal(saved?.harper?.workspace, undefined);
   assert.equal(saved?.harper?.offloads[0]?.path, "tool-results/call_1.txt");
   assert.deepEqual(saved?.capabilityIds, []);
 });
@@ -141,4 +142,30 @@ test("a channel allow list admits a Harper tool by its own name or when every na
   assert.deepEqual(filterHarperTools(tools, { allowedToolNames: ["send_as_user"] }).map(t => t.function.name), ["send_as_user"]);
   assert.deepEqual(filterHarperTools(tools, { allowedToolNames: [] }), []);
   assert.deepEqual(filterHarperTools(tools, { excludeToolNames: ["browser"] }).map(t => t.function.name), ["read", "message", "send_as_user", "contact_company"]);
+});
+
+test("the first model can stream while the compact checkpoint is saved, but its result waits for the receipt", async () => {
+  let finishSave!: () => void;
+  let providerStarted!: () => void;
+  const saveGate = new Promise<void>(resolve => { finishSave = resolve; });
+  const provider = new Promise<void>(resolve => { providerStarted = resolve; });
+  let checkpoint: CareerReplyCheckpoint | undefined;
+  const runtime = make({ inputInbox: {
+    append: async () => false,
+    messageIds: () => [1],
+    save: async value => { checkpoint = value; await saveGate; },
+  } });
+  const messages = [{ role: "system", content: "Full input" }, { role: "user", content: "hi" }];
+  let returned = false;
+  const result = runtime.runCompletion(runtime.resolveStep(false), { transport: "chat", messages }, async () => {
+    providerStarted();
+    return "hello";
+  }).then(value => { returned = true; return value; });
+  await provider;
+  assert.equal(returned, false);
+  assert.equal(messages[0].content, "Full input");
+  assert.deepEqual(checkpoint?.messages[0], { role: "system", content: "" });
+  assert.ok(checkpoint?.systemBlocks.some(block => block.key === "workspace"));
+  finishSave();
+  assert.equal(await result, "hello");
 });

@@ -120,7 +120,7 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
           )}
         </div>
         <h1>
-          {t("career.sky.followups", "지금 팔로업")}
+          {t("career.sky.followups", "Harper의 제안")}
           {!actions.isPending && !actions.isError && (
             <> {actions.data?.length ?? 0}</>
           )}

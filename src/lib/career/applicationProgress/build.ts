@@ -116,7 +116,19 @@ export type CareerApplicationProgressInput = {
    * the model.)
    */
   requests?: readonly ApplicationRequestRow[];
+  /**
+   * The person dropped these applications from the panel ("그만두기", a career_application_drop message). A dropped one
+   * is left out until something follows for it (a new run or send, a form, an answer, or a request about it a Harper
+   * turn holds), so Harper taking it up again shows it again.
+   */
+  drops?: readonly ApplicationDropRow[];
 };
+
+/** The hidden talent_messages row the panel's "그만두기" writes (payload.applicationId). */
+export const CAREER_APPLICATION_DROP_MESSAGE_TYPE = "career_application_drop";
+
+/** One "그만두기": the application (role or opportunity id) and when the person dropped it. */
+export type ApplicationDropRow = { applicationId: string; createdAt: string };
 
 export const CAREER_APPLICATION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const FINISHED_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -483,7 +495,7 @@ function verificationSubStep(key: "verification_code" | "email_link", last: RunV
   return { sub: subStep(key, "current", last.updatedAt, last.site, closesAt(last)), waits: last, inChat: !handed };
 }
 
-type BuildContext = Pick<CareerApplicationProgressInput, "now" | "turnStartedAt" | "waitingForReply" | "requests">;
+type BuildContext = Pick<CareerApplicationProgressInput, "now" | "turnStartedAt" | "waitingForReply" | "requests" | "drops">;
 /** stoppedSince: when the person stopped it, while that holds. */
 type Built = { progress: CareerApplicationProgress; stoppedSince?: string };
 
@@ -501,6 +513,14 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
   const movedSince = (at: string) => works.some((work) => !work.stoppedAt && time(work.createdAt) > time(at))
     || app.forms.some((form) => form.open || (form.answer && time(form.answer.at) > time(at)))
     || Boolean(context.requests?.some((request) => request.roleIds.includes(app.id) && time(request.createdAt) > time(at)));
+  // Dropped by the person from the panel, and nothing new has come for it since: a run or send, a form or a new revision
+  // of one, an answer, or a request about it a Harper turn holds. A form already open when it was dropped does not bring
+  // it back (unlike after a Stop): the person dropped the application with that form in view.
+  const droppedAt = latestTime((context.drops ?? []).filter((drop) => drop.applicationId === app.id).map((drop) => drop.createdAt));
+  if (droppedAt && !works.some((work) => time(work.createdAt) > time(droppedAt))
+    && !app.forms.some((form) => time(form.createdAt) > time(droppedAt) || (form.answer && time(form.answer.at) > time(droppedAt)))
+    && !context.requests?.some((request) => request.roleIds.includes(app.id) && time(request.createdAt) > time(droppedAt)))
+    return undefined;
   // Work a Stop cut off failed by the person's choice: once something follows, Harper carries on with that step.
   const resumedAfterStop = (work: { stoppedAt?: string }) => Boolean(work.stoppedAt && movedSince(work.stoppedAt));
   const prep = app.runs.filter((run) => run.mode === "prepare");
