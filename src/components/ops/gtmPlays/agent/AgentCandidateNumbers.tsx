@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { cx, opsTheme } from "@/components/ops/theme";
 import { CHANNEL_LABELS, isFillChannel, type AgentCandidateChannel, type ChannelSettings } from "@/lib/gtmPlays/agent/channels";
+import { customerRolesOn, type CustomerRoleSettings } from "@/lib/gtmPlays/agent/customerRoles";
 import { shortConfigId } from "@/lib/gtmPlays/agent/config";
 import {
   ashleyCostUsd, averageScore, cappedCostBy, cappedCostPerContact, cappedCostUsd, gradedCount, searchCostPerContactable,
@@ -441,6 +442,17 @@ function QueryLabel({ row }: { row: NumbersRow }) {
   );
 }
 
+const TODAY_MAILS_HINT = "오늘(한국 시간) 보낸 후보 메일이에요. 하루 메일 수는 첫 메일과 후속 메일을 합쳐 세고, Ashley 답장은 세지 않아요.";
+
+/** 오늘 보낸 메일's split: 고객사 공고 (while it is on, or once it sent today) · 일반 첫 메일 · 후속. */
+function todayMailsNote(mails: NonNullable<AgentChannelsToday["mails"]>, customer: CustomerRoleSettings | null): string {
+  const parts = [`일반 ${mails.generalFirst}`, `후속 ${mails.followup}`];
+  if ((customer && customerRolesOn(customer)) || mails.customerFirst > 0) {
+    parts.unshift(customer ? `고객사 공고 ${mails.customerFirst}/${customer.dailyMax}` : `고객사 공고 ${mails.customerFirst}`);
+  }
+  return parts.join(" · ");
+}
+
 export type AgentCandidateNumbersProps = {
   /** This panel's own period (agent/PeriodPicker.tsx). */
   period: AgentPeriodInput; refreshKey: number;
@@ -453,6 +465,8 @@ export type AgentCandidateNumbersProps = {
   /** Each channel's on/off and daily max (설정), and today's mails per channel with the brake's reasons: 채널 rows' "오늘 3/20". */
   channels: ChannelSettings | null;
   channelsToday: AgentChannelsToday | null;
+  /** 고객사 공고 아웃리치's settings (설정), for 오늘 보낸 메일's 고객사 공고 part; null until the overview is read. */
+  customerRoles: CustomerRoleSettings | null;
   rows: NumbersRows;
   /** The row control is in the panel header (NumbersRowsControl, Shaun 11/22 15:42); AgentTab gives both the same state. */
   onRows: (rows: NumbersRows) => void;
@@ -469,7 +483,8 @@ export type AgentCandidateNumbersProps = {
 };
 
 export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps) {
-  const { period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, rows: kind, onPick, onSearches, onGivers, onIds } = props;
+  const { period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, customerRoles, rows: kind, onPick, onSearches, onGivers, onIds } = props;
+  const mailsToday = channelsToday?.mails ?? null;
   const list = useGtmAction<AgentNumbers>();
   const { run } = list;
   const configs = useAgentConfigs();
@@ -612,6 +627,14 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
             note={`한도 ${usd(funnel.today.costCapUsd)}`}
             alert={funnel.today.costUsd >= funnel.today.costCapUsd}
           />
+          {mailsToday ? (
+            <CostStat
+              label="오늘 보낸 메일"
+              hint={TODAY_MAILS_HINT}
+              value={`${mailsToday.total}/${funnel.today.mailCap}`}
+              note={todayMailsNote(mailsToday, customerRoles)}
+            />
+          ) : null}
         </div>
       ) : null}
       <ErrorNotice message={list.error} />

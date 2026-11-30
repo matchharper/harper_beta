@@ -19,9 +19,11 @@ import {
 } from "./emailLookup";
 import { cancelEmailLookup, checkEmailLookup, startEmailLookup } from "./emailLookup.server";
 import {
-  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, channelOf, channelRoomLeft, offerOf, searchedIntents, storedOffer, type AgentChannelKey,
-  type AgentOffer,
+  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, storedOffer,
+  type AgentChannelKey, type AgentOffer, type AgentQueueKey,
 } from "./channels";
+import { customerRoleRoom, customerRolesOn, isCustomerRolePerson } from "./customerRoles";
+import { pullCustomerRolePeople } from "./customerRoles.server";
 import { agentCodeVersion } from "./config";
 import { ensureAgentConfig } from "./config.server";
 import { exclusionFacts } from "./exclusion.server";
@@ -70,7 +72,7 @@ import {
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
-  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday,
+  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday, laneSql,
   closedOf, closedRoleIds, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
   leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, readAgentPerson, readAgentSenderUser, readAgentSettings,
   readSearchOutcomes, readSignalLogs, readSignalMemory, releaseAgentRun, releaseAgentSendLease, resumeAgentRuns,
@@ -357,7 +359,8 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
   if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) return { outcome: "cost_cap" };
   // The offer the intent picks (agent/channels.ts offerOf, Shaun 11/23): career help without postings; postings; or
   // postings and events together (the purchased DB, event-seeking posts), where either alone is enough.
-  const offer = offerOf(person);
+  // The customer Roles' people get the posting mail (their Roles), never the DB's general one (agent/customerRoles.ts).
+  const offer = isCustomerRolePerson(person) ? "posting" : offerOf(person);
   const picked = offer === "coaching"
     ? { postings: [] as AgentPosting[], language: person.language ?? detectLanguage([person.signalText, person.profileText, person.headline]), costUsd: 0 }
     : await pickPostings(person, tick, offer);
@@ -413,7 +416,11 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
   const general = offer === "general";
   // Never their current company, nor the company whose own applicant list they came from (applicantList.ts).
   const excludeCompanyNames = [person.currentCompany, applicantListCompany(person.source)].filter((name): name is string => Boolean(name));
-  const match = await matchAgentPostings(person, { excludeCompanyNames });
+  // 고객사 공고 아웃리치: only the picked customer Roles, by their company's real name (agent/customerRoles.ts).
+  const customer = isCustomerRolePerson(person);
+  const match = await matchAgentPostings(person, {
+    excludeCompanyNames, ...(customer ? { onlyRoleIds: tick.settings.signals.customerRoles.roleIds } : {}),
+  });
   await recordAgentSpend({ step: "match", usd: match.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest });
   // When the first posting search was weak and the plan was revised once, the log says why.
   const revised = match.plans.find((plan) => plan.revised);
@@ -579,15 +586,57 @@ async function writeMail(person: AgentPerson, postings: AgentPosting[], language
  * written mails waiting and its people whose paid lookup is running; 0 for a channel that is off. A channel without a
  * daily max is left out (no limit).
  */
-async function handlingRoom(tick: Tick): Promise<Partial<Record<AgentChannelKey, number>>> {
+async function handlingRoom(tick: Tick): Promise<Partial<Record<AgentQueueKey, number>>> {
   const use = await channelUseToday(tick.now);
-  const room: Partial<Record<AgentChannelKey, number>> = {};
+  const room: Partial<Record<AgentQueueKey, number>> = {};
   for (const channel of CANDIDATE_CHANNELS) {
     const used = (use.sent.get(channel) ?? 0) + (use.waiting.get(channel) ?? 0) + (use.lookingUp.get(channel) ?? 0);
     const left = channelRoomLeft(tick.settings.channels[channel], used);
     if (Number.isFinite(left)) room[channel] = left;
   }
+  // The customer Roles' people (agent/customerRoles.ts): QUEUE_DAYS of their daily max, none while it or the DB channel
+  // they are found in is off.
+  const customerUsed = (use.sent.get(CUSTOMER_LANE) ?? 0) + (use.waiting.get(CUSTOMER_LANE) ?? 0) + (use.lookingUp.get(CUSTOMER_LANE) ?? 0);
+  room[CUSTOMER_LANE] = tick.settings.channels.db.enabled ? customerRoleRoom(tick.settings.signals.customerRoles, customerUsed, QUEUE_DAYS) : 0;
   return room;
+}
+
+/** Pulls (tries) a day at most, and after the day's first, only in an hour's first minutes (one try an hour). */
+const CUSTOMER_PULLS_PER_DAY = 12;
+const CUSTOMER_PULL_MINUTES = 10;
+
+/**
+ * 고객사 공고 아웃리치's people for the picked customer Roles (agent/customerRoles.server.ts), on today's run while it
+ * and the DB channel are on: as many as its room (QUEUE_DAYS of its daily max less today's first mails and its people
+ * waiting or in work), only once the last pull's people were all worked on. Each try reads the whole DB pool and asks
+ * the model once, so a pull that finds nobody or fails is tried again an hour later at most, CUSTOMER_PULLS_PER_DAY
+ * tries a day, within the day's money. Never stops the tick.
+ */
+async function pullCustomerRoles(tick: Tick): Promise<void> {
+  const { settings, run, now } = tick;
+  if (!customerRolesOn(settings.signals.customerRoles) || !settings.channels.db.enabled) return;
+  const clock = kstClock(now);
+  if (run.kind !== "daily" || run.runDate !== clock.day) return;
+  const tries = Number(run.counts.customer_role_pull ?? 0) + Number(tick.counts.customer_role_pull ?? 0);
+  if (tries >= CUSTOMER_PULLS_PER_DAY) return;
+  // The hour's minutes are the same in Korea time (UTC+9).
+  if (tries > 0 && now.getUTCMinutes() >= CUSTOMER_PULL_MINUTES) return;
+  try {
+    const use = await channelUseToday(now);
+    const used = (use.sent.get(CUSTOMER_LANE) ?? 0) + (use.waiting.get(CUSTOMER_LANE) ?? 0) + (use.inWork.get(CUSTOMER_LANE) ?? 0);
+    const room = customerRoleRoom(settings.signals.customerRoles, used, QUEUE_DAYS);
+    // A new pull only once the last one's people were all worked on: one read of the DB pool at a time.
+    if (room <= 0 || (use.inWork.get(CUSTOMER_LANE) ?? 0) > 0) return;
+    if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) { tick.bump("stopped_cost_cap"); return; }
+    tick.bump("customer_role_pull");
+    const added = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
+    if (added) tick.bump("customer_role_found", added);
+  } catch (error) {
+    console.error("[gtm-agent] customer role people", error);
+    const line = `고객사 공고에 맞는 사람을 꺼내지 못했어요 · ${errorText(error).slice(0, 160)}`;
+    tick.problems.push(line);
+    await agentAlert("tick_error", line);
+  }
 }
 
 /**
@@ -654,14 +703,17 @@ async function handleJobPageRequests(tick: Tick): Promise<void> {
 /**
  * The run's people a tick moves on (found, and matched ones still without a mail), a few within the tick's time slice
  * and today's money. A step that fails for a passing reason (a model error) is tried again after a wait, and the
- * person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to handle now.
+ * person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to handle now other than the customer Roles'
+ * people (agent/customerRoles.ts): those are written days ahead and never hold the day's people search back.
  */
-async function handlePeople(tick: Tick, options: { undatedPaused: boolean }): Promise<boolean> {
+async function handlePeople(tick: Tick, options: { undatedPaused: boolean; customerOnly?: boolean }): Promise<boolean> {
   // Who may be worked on now, in the queue's order (agent/channels.ts): a channel that is off waits; a new channel
   // works only its room today (handlingRoom); without a date, only while the written mails leave room (tickRules.ts
-  // workPaused). The rest stay as they are for a later tick.
+  // workPaused). The customer Roles' people have their own room (it is not the other first mails' queue cap).
+  // `customerOnly`: only them (the other first mails' queue is full). The rest stay as they are for a later tick.
   const listed = await listAgentPeopleToHandle(tick.run.id, SCAN, await handlingRoom(tick));
-  const people = options.undatedPaused ? listed.filter((person) => person.signalAt) : listed;
+  const people = listed.filter((person) => isCustomerRolePerson(person)
+    || (!options.customerOnly && (!options.undatedPaused || person.signalAt)));
   if (!people.length) return false;
   let lookupsStarted = 0;
   let handled = 0;
@@ -720,7 +772,7 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean }): Pr
       tick.bump("drafted");
     }
   }
-  return true;
+  return people.some((person) => !isCustomerRolePerson(person));
 }
 
 
@@ -916,7 +968,7 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
     if (result.status === "sent") {
       sent += 1;
       spendTickMail(budget);
-      room.spend(channelOf(person));
+      room.spend(laneOf(person));
       await updateAgentPerson(person.id, {
         status: "sent", mailId: result.mailId, sentAt: result.sentAt,
         followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(),
@@ -1049,9 +1101,14 @@ async function followUps(
   // A channel that is off or at its daily max is left out here, so its follow-ups never hold the batch from the others.
   const startRoom = await channelRoomToday(settings, now);
   const full = AGENT_CHANNELS.filter((channel) => startRoom.left(channel) <= 0);
+  // The customer Roles' follow-ups count in the day's cap only (not in a channel's daily max), and wait while the DB
+  // channel they were found in is off (as that channel's follow-ups wait); switching 고객사 공고 아웃리치 off stops new
+  // first mails, not the follow-ups of the people it already mailed.
+  const customerOn = settings.channels.db.enabled;
   const due = await gtmRead((sql) => sql<Array<{ id: string }>>`
     select p.id from public.gtm_agent_people p where p.status = 'sent' and p.followup_due_at <= now()
-      and ${channelSql(sql, "p")} <> all(${full}::text[])
+      and (case when ${laneSql(sql, "p")} = ${CUSTOMER_LANE} then ${customerOn}::boolean
+        else ${channelSql(sql, "p")} <> all(${full}::text[]) end)
     order by (p.events @> '[{"kind":"followup_sent"}]'::jsonb) desc, p.signal_at desc nulls last, p.followup_due_at
     limit ${limit}::int
   `);
@@ -1081,10 +1138,12 @@ async function followUps(
       if (!maySendNow(tick.startedAt, Date.now())) { tick.bump("stopped_send_time"); break; }
       const budget = await tickMailBudget(settings, now);
       if (budget.left <= 0 || budget.quota <= 0) continue;
-      // A channel that is off or at its daily max (its follow-ups count in it) waits; the follow-up stays due.
+      // A channel that is off or at its daily max (its follow-ups count in it) waits; the follow-up stays due. A customer
+      // Role person's follow-up is in the day's cap only (checked above), while that work is on.
       const room = await channelRoomToday(settings, now);
       const channel = channelOf(person);
-      if (room.left(channel) <= 0) continue;
+      const customer = isCustomerRolePerson(person);
+      if (customer ? !customerOn : room.left(channel) <= 0) continue;
       // A thread a human answered from Ashley's Gmail gets no automatic mail (Slack notes only).
       let humanOwned: boolean;
       try {
@@ -1126,7 +1185,11 @@ async function followUps(
         // A coaching mail's follow-up offers the same help again: nothing to search (D).
         found = offer === "coaching"
           ? { postings: [], costUsd: 0, failed: null, note: "" }
-          : await searchFollowupPostings(person, { runId: tick.run.id, configId: tick.configId });
+          : await searchFollowupPostings(person, {
+            runId: tick.run.id, configId: tick.configId,
+            // A customer Role person's new postings: the other picked customer Roles only (agent/customerRoles.ts).
+            ...(customer ? { customerRoleIds: settings.signals.customerRoles.roleIds } : {}),
+          });
         failure = found.failed ?? "";
         if (offer === "general" && !failure) {
           const events = await searchFollowupEvents(person, { runId: tick.run.id, configId: tick.configId, now });
@@ -1193,7 +1256,7 @@ async function followUps(
       }
       if (result.status === "sent") {
         spendTickMail(budget);
-        room.spend(channel);
+        if (!customer) room.spend(channel);
         await updateAgentPerson(id, {
           followupMailId: result.mailId, followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(), addCostUsd: costUsd,
           attempts: 0,
@@ -1546,12 +1609,19 @@ export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}
     if (restDay) tick.bump("rest_day");
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
-    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), settings.dailyMailCap);
+    // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
+    const otherFirstMails = settings.dailyMailCap - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
+    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
     const queueFull = !restDay && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");
+    // 고객사 공고 아웃리치 has its own room (agent/customerRoles.ts): not held by the other first mails' queue cap.
+    if (!restDay) await pullCustomerRoles(tick);
     if (!restDay && !paused.undated && run.kind === "daily") await pullDb(tick);
     if (!restDay && !paused.dated && run.kind === "daily") await pullGithub(tick);
-    const busy = restDay || queueFull || await handlePeople(tick, { undatedPaused: paused.undated });
+    // A full queue still lets the customer Roles' people be worked on (and nothing new is searched, as before).
+    const busy = restDay || (queueFull
+      ? (await handlePeople(tick, { undatedPaused: true, customerOnly: true }), true)
+      : await handlePeople(tick, { undatedPaused: paused.undated }));
     if (!busy) {
       const deadline = searchDeadline(startedAt, Date.now());
       if (deadline) await findSignalPeople(tick, deadline);
