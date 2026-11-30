@@ -42,14 +42,14 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 const iso = (value: string | Date) => (value instanceof Date ? value.toISOString() : value);
 
 /**
- * The /ops card of the job page's one-screen A/B on one company's LinkedIn postings. Every browser counts once, from
+ * The /ops card of the job page's one-screen A/B on the listed companies' postings. Every browser counts once, from
  * its first view of those postings in the selected period, and every step counts what happened from then until now
  * ("지금까지", like the Gmail card test): both arms are split at random over the same days, so newer visitors having
  * had less time weighs on both alike. Each step is a share of the browsers that saw a posting (100%).
  */
 export function buildJobsOneScreenExperiment({
   rows,
-  companyName,
+  companyNames,
   excludeEmail,
   pendingAccounts,
   now = Date.now(),
@@ -57,12 +57,16 @@ export function buildJobsOneScreenExperiment({
   rows: JobsOneScreenBrowserRow[];
   /** By user id; missing when auth.users could not be read, and then those few sign-ups are not counted. */
   pendingAccounts?: ReadonlyMap<string, JobsOneScreenPendingAccount>;
-  /** The company's name, read from the database (the public code never names a customer). */
-  companyName: string | null;
+  /** One name per company in the A/B, read from the database (the public code never names a customer). */
+  companyNames: readonly string[];
   excludeEmail: (email: string) => boolean;
   now?: number;
 }): OpsAbTestSummary {
-  const company = companyName?.trim() || "회사";
+  const names = companyNames.map((name) => name.trim()).filter(Boolean);
+  // The postings a browser starts from, and where its introduction counts: with several companies, the company of a
+  // posting it opened (the query's step 5).
+  const postings = names.length ? `${names.join("·")} 공고` : "A/B 공고";
+  const company = names.length === 1 ? names[0] : "본 공고의 회사";
   const browsers: Browser[] = rows.flatMap((row) => {
     const at = Date.parse(iso(row.first_at));
     if ((row.arm !== "A" && row.arm !== "B") || !Number.isFinite(at)) return [];
@@ -96,7 +100,7 @@ export function buildJobsOneScreenExperiment({
     return [`${arm} 평균 ${days.toFixed(1)}일`];
   });
   const shared = [
-    `시작: 그 브라우저가 ${company} 공고 상세를 처음 연 순간. 그때부터 지금까지 일어난 일을 셈`,
+    `시작: 그 브라우저가 ${postings} 상세를 처음 연 순간. 그때부터 지금까지 일어난 일을 셈`,
     "대상: 선택한 기간에 공고를 처음 연 브라우저. 한 브라우저는 한 번만 셈",
     "뺀 것: 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저",
     "합친 것: LinkedIn 앱에서 Safari로 넘어간 브라우저는 처음 브라우저와 같은 하나로 셈",
@@ -217,6 +221,7 @@ export function buildJobsOneScreenExperiment({
         description: explain(
           kept(4),
           `남음: ${company} 자리로 소개가 실제로 나간 브라우저 (채팅 소개와 같은 기록. 실패·취소는 뺌)`,
+          ...(names.length === 1 ? [] : ["본 공고의 회사: 그 브라우저가 연 A/B 공고의 회사. 여러 회사 공고를 열었으면 그중 어디든"]),
           "빠짐: 자료를 냈지만 아직 소개가 안 나간 브라우저",
           similarLeft,
           late("소개가 나가서")
@@ -272,7 +277,7 @@ export function buildJobsOneScreenExperiment({
   const dates = browsers.map((browser) => browser.at).sort((a, b) => a - b);
   return {
     id: OFFICIAL_JOBS_ONESCREEN_EXPERIMENT,
-    title: companyName?.trim() ? `${companyName.trim()} 링크드인 공고화면` : "링크드인 공고화면 A/B",
+    title: names.length ? `${names.join("·")} 공고화면 A/B` : "링크드인 공고화면 A/B",
     allocation: "브라우저별 고정 50:50",
     unitLabel: "브라우저",
     primaryMetricLabel: "가입률 (1번 중 3번까지 온 비율)",
@@ -284,7 +289,7 @@ export function buildJobsOneScreenExperiment({
         : "observing",
     firstObservedAt: dates.length ? new Date(dates[0]).toISOString() : null,
     lastObservedAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : null,
-    caveat: `${company} 공고를 처음 본 때부터 지금까지 일어난 일을 세요. 선택한 기간에 처음 본 브라우저만 셉니다. 각 단계의 %는 앞 단계까지 온 브라우저 중 남은 비율이고, 빠짐과 더하면 100%예요. 가입(3단계)은 A와 B 모두 공고를 본 그 자리에서 일어나서 바로 비교할 수 있어요. 4·5단계는 B는 카드에서 한 번에 끝나고 A는 가입 뒤 폼과 채팅에서 나중에 일어나서, 최근에 온 사람이 많을수록 A의 빠짐이 크게 보여요. 그래서 4·5단계는 실험을 2주 넘게 돌린 뒤에 비교하세요. 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저는 빼고, 이미 회원은 따로 셉니다.`,
+    caveat: `${postings}를 처음 본 때부터 지금까지 일어난 일을 세요. 선택한 기간에 처음 본 브라우저만 셉니다. 각 단계의 %는 앞 단계까지 온 브라우저 중 남은 비율이고, 빠짐과 더하면 100%예요. 가입(3단계)은 A와 B 모두 공고를 본 그 자리에서 일어나서 바로 비교할 수 있어요. 4·5단계는 B는 카드에서 한 번에 끝나고 A는 가입 뒤 폼과 채팅에서 나중에 일어나서, 최근에 온 사람이 많을수록 A의 빠짐이 크게 보여요. 그래서 4·5단계는 실험을 2주 넘게 돌린 뒤에 비교하세요. 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저는 빼고, 이미 회원은 따로 셉니다.`,
     variants,
     conclusion: compareOpsAbTestRates({
       first: variants[0].primary,

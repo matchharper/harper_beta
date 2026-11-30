@@ -48,13 +48,13 @@ export async function fetchJobsOneScreenExperiment(args: {
   excludeEmail: (email: string) => boolean;
 }) {
   const workspaceIds = OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.join(",");
-  const [rows, company] = await Promise.all([
+  const [rows, companies] = await Promise.all([
     readOnly<JobsOneScreenBrowserRow>(JOBS_ONESCREEN_AB_SQL, [workspaceIds, args.startIso]),
     readOnly<{ company_name: string | null }>(JOBS_ONESCREEN_COMPANY_SQL, [workspaceIds]),
   ]);
   return buildJobsOneScreenExperiment({
     rows,
-    companyName: company[0]?.company_name ?? null,
+    companyNames: companies.flatMap((company) => (company.company_name ? [company.company_name] : [])),
     excludeEmail: args.excludeEmail,
     pendingAccounts: await readPendingAccounts(rows),
   });

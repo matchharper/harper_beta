@@ -35,7 +35,7 @@ const cell = (summary: ReturnType<typeof buildJobsOneScreenExperiment>, arm: 0 |
 
 test("each step shows who stayed and who left out of the step before, for both arms", () => {
   const summary = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [
       row({ anonymous_id: "a1", talk_click: true, signed_up: true, submitted: true, intro_new: true, intro_any: true }),
@@ -46,7 +46,7 @@ test("each step shows who stayed and who left out of the step before, for both a
       row({ anonymous_id: "b2", arm: "B", similar_requested: true, similar_open: true }),
     ],
   });
-  assert.equal(summary.title, "Acme 링크드인 공고화면");
+  assert.equal(summary.title, "Acme 공고화면 A/B");
   // The member (a4) is not part of the sign-up funnel: a row of its own.
   assert.equal(summary.variants[0].sampleCount, 3);
   assert.equal(summary.variants[1].sampleCount, 2);
@@ -70,8 +70,36 @@ test("each step shows who stayed and who left out of the step before, for both a
   assert.equal(summary.status, "running");
 });
 
+test("with several companies the card names them all and counts an introduction to the company of an opened posting", () => {
+  const summary = buildJobsOneScreenExperiment({
+    companyNames: ["Acme", " Beta ", ""],
+    excludeEmail: () => false,
+    rows: [row({ anonymous_id: "a1", talk_click: true, signed_up: true, submitted: true, intro_new: true, intro_any: true })],
+  });
+  assert.equal(summary.title, "Acme·Beta 공고화면 A/B");
+  assert.equal(metric(summary, 0, "5.")?.label, "5. 본 공고의 회사에 소개가 나감");
+  assert.match(String(metric(summary, 0, "5.")?.description), /본 공고의 회사: 그 브라우저가 연 A\/B 공고의 회사/);
+  assert.match(String(metric(summary, 0, "1.")?.description), /Acme·Beta 공고 상세를 처음 연 순간/);
+  assert.match(summary.caveat, /^Acme·Beta 공고를 처음 본 때부터/);
+  // One company reads as before, without the extra line.
+  const one = buildJobsOneScreenExperiment({ companyNames: ["Acme"], excludeEmail: () => false, rows: [row({})] });
+  assert.doesNotMatch(String(metric(one, 0, "5.")?.description), /본 공고의 회사/);
+});
+
+test("an introduction counts only for a company whose A/B posting the browser opened", () => {
+  assert.doesNotMatch(JOBS_ONESCREEN_AB_SQL, /\bab_roles\b/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /viewed as materialized \(\s*select distinct m\.anonymous_id, v\.company_workspace_id/);
+  assert.match(
+    JOBS_ONESCREEN_AB_SQL,
+    /join viewed w on w\.anonymous_id = a\.anonymous_id and w\.company_workspace_id = c\.company_workspace_id/
+  );
+  // The card's names: one per company, in the rollout's order.
+  assert.match(JOBS_ONESCREEN_COMPANY_SQL, /distinct on \(r\.company_workspace_id\)/);
+  assert.match(JOBS_ONESCREEN_COMPANY_SQL, /order by array_position\(string_to_array\(\$1::text, ','\)::uuid\[\], x\.company_workspace_id\)/);
+});
+
 test("steps arm A does not have show 없음, never 0", () => {
-  const summary = buildJobsOneScreenExperiment({ companyName: "Acme", excludeEmail: () => false, rows: [row({})] });
+  const summary = buildJobsOneScreenExperiment({ companyNames: ["Acme"], excludeEmail: () => false, rows: [row({})] });
   const similar = metric(summary, 0, "따로: 비슷한");
   assert.equal(similar?.value, null);
   assert.equal(similar?.displayValue, "없음");
@@ -83,7 +111,7 @@ test("steps arm A does not have show 없음, never 0", () => {
 
 test("excluded addresses and unknown arms are left out", () => {
   const summary = buildJobsOneScreenExperiment({
-    companyName: null,
+    companyNames: [],
     excludeEmail: (email) => email.endsWith("@staff.test"),
     rows: [
       row({ anonymous_id: "x1", emails: ["someone@staff.test"], signed_up: true }),
@@ -110,7 +138,7 @@ test("the queries take the workspaces as a parameter and name no company", () =>
 test("a one-screen account that never submitted still counts as a sign-up, timed by auth.users", () => {
   const first = "2026-11-26T01:00:00.000Z";
   const summary = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: (email) => email.endsWith("@staff.test"),
     pendingAccounts: new Map([
       ["u-new", { createdAt: "2026-11-26T01:05:00.000Z", email: "new@example.com" }],
@@ -131,7 +159,7 @@ test("a one-screen account that never submitted still counts as a sign-up, timed
   assert.equal(metric(summary, 1, "따로: 이미 회원")?.detail, "그중 소개 0");
   // Without auth.users the same rows are viewers only.
   const without = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [row({ anonymous_id: "b1", arm: "B", pending_user_ids: ["u-new"] })],
   });
@@ -140,7 +168,7 @@ test("a one-screen account that never submitted still counts as a sign-up, timed
 
 test("a later step reached without the earlier one recorded counts for both, so 남음 + 빠짐 is the step before", () => {
   const summary = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [
       row({ anonymous_id: "a1", talk_click: true, signed_up: true }),
@@ -152,7 +180,7 @@ test("a later step reached without the earlier one recorded counts for both, so 
   assert.equal(cell(summary, 0, "3."), "2 남음 (66.7%) | 1 빠짐 (33.3%)");
   // An intro with no form recorded still sits inside 4 (and 3, 2).
   const intro = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [row({ anonymous_id: "a1", intro_new: true }), row({ anonymous_id: "a2" })],
   });
@@ -167,7 +195,7 @@ test("a later step reached without the earlier one recorded counts for both, so 
 
 test("in B, someone who stopped at a step but asked for similar postings is 추천받기, not 빠짐", () => {
   const summary = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [
       row({ anonymous_id: "b1", arm: "B", similar_requested: true }),
@@ -191,7 +219,7 @@ test("in B, someone who stopped at a step but asked for similar postings is 추�
 
 test("each summary row has one description for both arms, since the table shows the first arm's", () => {
   const summary = buildJobsOneScreenExperiment({
-    companyName: "Acme",
+    companyNames: ["Acme"],
     excludeEmail: () => false,
     rows: [row({ anonymous_id: "a1" }), row({ anonymous_id: "b1", arm: "B" })],
   });
