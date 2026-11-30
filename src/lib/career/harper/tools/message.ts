@@ -2,7 +2,7 @@ import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@
 import type { HarperChannel } from "@/lib/career/harper/types";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
-  ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, readRows,
+  ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, printedRef, readRows,
   record, resolveDocument, str, strings, table, text, type Row,
 } from "./shared";
 
@@ -11,8 +11,9 @@ const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox"
 const EMAIL_ON_ITS_WAY = new Set(["sent", "queued", "sending", "retry"]);
 
 /** A related reference's kind, found from the ID: role, opportunity, document, browser session, work, or a URL. */
-export async function relatedRef(context: HarperToolContext, value: string) {
-  if (isUrl(value)) return { type: "url", id: value };
+export async function relatedRef(context: HarperToolContext, written: string) {
+  if (isUrl(written)) return { type: "url", id: written };
+  const value = printedRef(written)?.id ?? written;
   const { userId } = owner(context);
   if (!UUID.test(value)) return { type: "document", id: (await resolveDocument(context, value)).documentId };
   const found = async (name: string, column: string, ownerColumn?: string) =>

@@ -3,7 +3,7 @@ import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, integerRevision, legacy, list, objectItems, oneOf, owner, params,
-  readRows, record, resolveGoalMatching, splitRevision, str, strings, table, text, withoutUndefined, type Row,
+  printedRef, readRows, record, resolveGoalMatching, splitRevision, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 import { parseRecordName, uuidPrefixRange } from "@/lib/career/workspace/paths";
 
@@ -11,11 +11,30 @@ async function owned(context: HarperToolContext, name: string, id: string) {
   return (await readRows(table(context, name).select("id").eq("talent_id", owner(context).userId).eq("id", id).limit(1))).length > 0;
 }
 
+/** The person's most recent search that holds this role or company (a recommendation stands for its role). */
+async function searchHolding(context: HarperToolContext, ref: { kind: string; id: string }) {
+  const userId = owner(context).userId;
+  let roleId = ref.kind === "role" ? ref.id : undefined;
+  if (ref.kind === "recommendation" || ref.kind === "opportunity") {
+    const [rec] = await readRows(table(context, "talent_opportunity_recommendation").select("role_id")
+      .eq("talent_id", userId).eq("id", ref.id).limit(1));
+    roleId = rec?.role_id ? String(rec.role_id) : undefined;
+  }
+  const column = roleId ? "role_id" : ref.kind === "company" || ref.kind === "company_workspace" ? "company_workspace_id" : undefined;
+  if (!column) return undefined;
+  const [row] = await readRows(table(context, "talent_matching_candidates").select("matching_id")
+    .eq("talent_id", userId).eq(column, roleId ?? ref.id).order("updated_at", { ascending: false }).limit(1));
+  return row?.matching_id ? String(row.matching_id) : undefined;
+}
+
 /** Schedule targets: goals or searches continue a matching; appointments and company follow-ups are reloaded at run time. */
 export async function scheduleTargets(context: HarperToolContext, values: string[]) {
   if (!values.length) return undefined;
   const refs: { matchingId?: string; meetingScheduleIds?: string[]; companyFollowupIds?: string[] } = {};
-  for (const value of values) {
+  for (const written of values) {
+    const printed = printedRef(written);
+    // A role or company printed in search candidates or stalled steps continues the search that holds it.
+    const value = printed ? await searchHolding(context, printed) ?? written : written;
     if (UUID.test(value) && await owned(context, "meeting_schedules", value)) {
       refs.meetingScheduleIds = [...(refs.meetingScheduleIds ?? []), value];
       continue;
@@ -28,7 +47,9 @@ export async function scheduleTargets(context: HarperToolContext, values: string
       if (!(error instanceof HarperToolInputError)) throw error;
       return undefined;
     });
-    if (!matchingId) throw new HarperToolInputError(`targets: "${value}" is not a goal with a search, an appointment or a company follow-up of theirs. A run at a set time needs only when and instruction.`);
+    if (!matchingId) throw new HarperToolInputError(printed
+      ? `targets: ${printed.kind} ${printed.id} is in none of their searches. Name it in instruction; a run at a set time needs only when and instruction.`
+      : `targets: "${value}" is not a goal with a search, an appointment or a company follow-up of theirs. A run at a set time needs only when and instruction.`);
     refs.matchingId = matchingId;
   }
   return refs;
