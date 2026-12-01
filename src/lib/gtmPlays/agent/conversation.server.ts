@@ -345,9 +345,26 @@ export async function interestSignals(opts: { postingUrl?: string; since?: strin
   return flattenSignals(rows.map((row) => ({ id: row.id, occurredAt: iso(row.occurred_at), signals: row.signals })), opts);
 }
 
+/** ConversationStore.unansweredHandoffs: no outbound row to the address after the hand-off (Ashley's or a team mail). */
+export async function unansweredHandoffs(
+  window: { from: Date; to: Date }, limit: number,
+): Promise<Array<ConversationMessage & { decidedAt: string }>> {
+  const rows = await gtmRead((sql) => sql<Array<MessageRow & { decided_at: Date | string }>>`
+    select m.* from public.gtm_agent_messages m
+    where m.direction = 'inbound' and m.author = 'counterpart' and m.counterpart_kind = 'candidate'
+      and m.decision = 'hand_to_human' and m.decided_at >= ${window.from} and m.decided_at < ${window.to}
+      and not exists (
+        select 1 from public.gtm_agent_messages o
+        where o.direction = 'outbound' and lower(o.counterpart_email) = lower(m.counterpart_email) and o.occurred_at > m.decided_at
+      )
+    order by m.decided_at limit ${Math.max(1, Math.floor(limit))}::int
+  `);
+  return rows.map((row) => ({ ...mapMessage(row), decidedAt: new Date(row.decided_at).toISOString() }));
+}
+
 export const conversationStore: ConversationStore = {
   saveInbound, listUndecidedInbound, recordDecision, holdSignals, queueReply, markSent, markFailed, recordSent, ashleyMailedToday, history,
-  personAnswered, interestSignals,
+  personAnswered, interestSignals, unansweredHandoffs,
 };
 
 /**

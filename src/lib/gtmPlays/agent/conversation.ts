@@ -140,4 +140,9 @@ export type ConversationStore = {
   personAnswered(rootMailId: string, since?: string): Promise<boolean>;
   /** Interest signals for a posting (or all), newest first; the company-mail worker reads these. */
   interestSignals(opts?: { postingUrl?: string; since?: string }): Promise<InterestSignal[]>;
+  /**
+   * A candidate's mails Ashley handed to a person (decision hand_to_human) between `from` and `to` (when decided),
+   * oldest first, with no mail of ours to that address since (no Ashley or team mail): the hand-offs still unanswered.
+   */
+  unansweredHandoffs?(window: { from: Date; to: Date }, limit: number): Promise<Array<ConversationMessage & { decidedAt: string }>>;
 };

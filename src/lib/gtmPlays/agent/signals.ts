@@ -93,6 +93,11 @@ export type SignalSourceInfo = {
   /** Only post pages are judged (a goal that is about posts, not profiles). */
   postsOnly?: boolean;
   /**
+   * In the job-seeker search (stage signal) and the open-web search, only this source's post pages are kept: a
+   * profile page is not a target there. The layoff search (stage layoff_people) still finds people by profile.
+   */
+  seekerPostsOnly?: boolean;
+  /**
    * What runs its searches: Exa's web search (missing), or treg's LinkedIn post search (Shaun 11/27, "새 출처로
    * 붙이기"): LinkedIn's own keyword search, newest posts first, which reaches posts of the last day or two that the web
    * index does not have yet (signals.server.ts).
@@ -102,10 +107,16 @@ export type SignalSourceInfo = {
 
 const ROLES = "software, data/ML, product or design";
 
+/**
+ * LinkedIn: the job-seeker search keeps posts only (12/1, Shaun: 구직 프로필 끄기, seekerPostsOnly). From 11/18 to
+ * 12/1 the people found by an open-to-work profile cost $24 for 83 mails and no sign-up, also the 26 whose address
+ * was on the profile itself; by 12/1 they were 40% of a day's mails. People found by a post: 51 mails, 4 sign-ups.
+ * The layoff search still finds people by profile (34 mails, 2 sign-ups).
+ */
 export const AGENT_SIGNAL_SOURCES: readonly SignalSourceInfo[] = [
   {
-    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true,
-    goal: `LinkedIn profiles and posts of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a profile headline or about with 'Open to work', 'Job seeking', '구직 중', '이직 준비 중', or a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다). Profiles first (they carry the signal in the headline), then posts.`,
+    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true, seekerPostsOnly: true,
+    goal: `LinkedIn pages of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다, 이직 준비 중), or a profile headline or about saying it ('Open to work', 'Job seeking', '구직 중').`,
   },
   {
     id: "x", label: "X", group: "sns", domains: ["x.com", "twitter.com"], textChars: 1_000,
@@ -584,6 +595,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   if (isBlockedUrl(url, blockedDomains)) return false;
   if (stage === "explore") {
     const page = readPage(url);
+    if (page.kind === "profile" && SOURCE_BY_ID.get(page.source)?.seekerPostsOnly) return false;
     return page.source !== "other" && page.kind !== "other" && !NEWS_DOMAINS.includes(page.source);
   }
   if (stage === "layoff_news") {
@@ -592,6 +604,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   }
   const page = readPage(url);
   if (GOAL_BY_ID.get(source)?.postsOnly && page.kind !== "post") return false;
+  if (stage === "signal" && SOURCE_BY_ID.get(source)?.seekerPostsOnly && page.kind !== "post") return false;
   return page.source === placeOf(source) && page.kind !== "other";
 }
 
@@ -835,6 +848,14 @@ export function queryFamily(item: Pick<SignalYield, "family" | "query" | "group"
 }
 
 /**
+ * How a seeker words it, not a hiring post (12/1, 14 days of LinkedIn searches: "actively looking product manager"
+ * found 24 people, 23 of them hiring or helping, none mailed; "Product Manager open to work" found 19, none of them,
+ * 8 mailed; "looking for backend engineer role" 13 of 17 hiring or helping).
+ */
+export const SEEKER_WORDING =
+  "Word the job-seeking part as the seeker writes it about themselves ('open to work', 'my next role', 'I was laid off', '이직 준비 중', '새로운 기회를 찾고 있습니다'), never a bare 'looking for <role>' or 'actively looking <role>': that is how recruiters and founders write when they hire, and those searches return mostly people who hire or help.";
+
+/**
  * The planner's targeting lines: with the demand, what Harper can propose, how this round's queries split over the
  * families (by companies hiring, none for a family with too few), and that each query pairs a job-seeking phrase
  * with a career the postings want. Without it (the read failed), a spread over every family, as before.
@@ -858,7 +879,7 @@ function targetingLines(demand: DemandSummary | null | undefined, stage: SignalS
   }
   lines.push(
     `Split the queries by how many companies hire for each family: of a round of ${MAX_QUERIES_PER_ROUND} queries, about ${split.map((item) => `${item.family} ${item.queries}`).join(", ")}${later.length ? ` (${later.join(", ")}: in a later round)` : ""}.${thin.length ? ` No queries for ${thin.join(", ")} (fewer than ${MIN_DEMAND_COMPANIES} companies hiring).` : ""}`,
-    "Each query pairs a job-seeking phrase with a career these postings want, in the words people write on this site: the role as people title themselves, with at most one qualifier (a level, a main skill or an industry from the examples), e.g. '결제 백엔드 개발자 이직 준비 중', 'open to work ML engineer recommendation systems'. More career detail than that finds people who are employed, not looking: the job-seeking words carry the query. Set each query's family to the role family it aims at (mixed only when it spans several).",
+    `Each query pairs a job-seeking phrase with a career these postings want, in the words people write on this site: the role as people title themselves, with at most one qualifier (a level, a main skill or an industry from the examples), e.g. '결제 백엔드 개발자 이직 준비 중', 'open to work ML engineer recommendation systems'. More career detail than that finds people who are employed, not looking: the job-seeking words carry the query. Set each query's family to the role family it aims at (mixed only when it spans several). ${SEEKER_WORDING}`,
     "Any country (Shaun 11/18: Harper's users and postings are global, so no country comes first): search where the postings are, in the languages people there write in.",
   );
   if (revision) lines.push("On a revision, keep the split close to the demand: move queries away from families whose seekers were judged outside the postings (low match) or that kept nobody, toward the families that kept people.");
@@ -947,6 +968,7 @@ function stageGoal(source: SignalSource, stage: SignalStage, layoffs: readonly L
       `What a target page looks like here: ${info.goal}`,
     ].join("\n");
   }
+  if (stage === "signal" && info.seekerPostsOnly) return `${info.goal} In this search only their own posts count: profile pages are not targets.`;
   return info.goal;
 }
 
@@ -1240,6 +1262,7 @@ export function planPrompt(args: {
     stage === "layoff_news" || aim === "hiring" ? "" : opsGuidanceBlock("look_for", args.tuning?.lookFor),
     treg
       ? "Write short keyword phrases (2 to 6 words) that the post itself would contain, as a job seeker writes them ('looking for my next role backend', 'open to work data engineer', '구직 중 프론트엔드'), in Korean or English: LinkedIn matches the words, so no site:, quotes or descriptions of the page. Each query has a group label (its query family) and a role family (family)."
+        + (aim === "job" ? ` ${SEEKER_WORDING}` : "")
       : "Write short natural-language queries that read like the page you want to find (a profile headline, a post's first line, a news headline), in Korean or English. Each query has a group label (its query family) and a role family (family).",
     stage === "layoff_news" ? "" : `Fresher is better: people act within days of posting, so someone who posted in the last few days is worth more than someone who posted two weeks ago. ${recency} Write queries that read like something written now ${PLAN_AIMS[aim].now}, not like a look back.`,
     stage === "layoff_news" ? "" : "Prefer families whose pages carry a public contact: an email the person wrote, or a link to their own site, GitHub or portfolio (Harper can reach people by email only). The yields show how many kept people had one.",
