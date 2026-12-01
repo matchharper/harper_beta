@@ -140,7 +140,8 @@ test("one request decides many candidates, each with its own result", async () =
   );
   assert.deepEqual(json.results[3].error, { status: 409, message: "Candidate is no longer awaiting a connection decision" });
   assert.equal(json.results[2].effects.introEmail, true);
-  assert.equal(json.results[4].effects.candidateNotice, false);
+  // A company's closure is always told to the candidate (2026-12-01); an old client's false is not kept.
+  assert.equal(json.results[4].effects.candidateNotice, true);
   assert.ok(json.results.every((r: any) => !("outcome" in r)), "internal results stay on the server");
 
   // Every write is a web decision; Pass carries its tags.

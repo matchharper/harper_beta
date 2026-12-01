@@ -279,6 +279,14 @@ export default function TalentRoleActivityTimeline({
                 const isStageChange =
                   entry.activity.kind === "saved_stage_changed";
                 const isMemo = entry.activity.kind === "memo";
+                // The company opening the profile after the introduction (Shaun 12/01): shown in their language.
+                const activityContent =
+                  entry.activity.kind === "company_profile_viewed"
+                    ? t(
+                        "career.history.talent_role_activity_timeline.company_profile_viewed",
+                        "회사가 프로필을 열어봤어요"
+                      )
+                    : entry.activity.content;
                 const previousStage = entry.activity.previousStage
                   ? getSavedOpportunityStatusLabel(
                       entry.activity.previousStage,
@@ -338,9 +346,9 @@ export default function TalentRoleActivityTimeline({
                             ) : null}
                             <span className="truncate">{savedStage}</span>
                           </span>
-                        ) : !isMemo && entry.activity.content ? (
+                        ) : !isMemo && activityContent ? (
                           <span className="min-w-0 truncate text-[13px] leading-5 text-neutral-muted">
-                            {entry.activity.content}
+                            {activityContent}
                           </span>
                         ) : null}
                         {activityTime ? (

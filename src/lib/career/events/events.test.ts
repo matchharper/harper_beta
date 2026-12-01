@@ -21,7 +21,7 @@ import {
   renderEvent,
 } from "@/lib/career/events";
 import type { HarperEvent } from "@/lib/career/harper/types";
-import type { CareerBackgroundRun } from "@/lib/career/background/types";
+import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "@/lib/career/background/types";
 import type { ExternalOperation } from "@/lib/career/externalOperations/store";
 import type { TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
 import type { CareerFormResponse } from "@/lib/career/forms/schema";
@@ -116,6 +116,7 @@ function sampleEvents(): HarperEvent[] {
     buildBackgroundRunEvent(run("career_reply_unseen", { unseenReply: { messageId: 55, sourceMessageId: 54, completedAt: "2026-11-24T10:30:00Z" } })),
     buildBackgroundRunEvent(run("gmail_connected", { gmailConnectionGeneration: "g-1" })),
     buildBackgroundRunEvent(run("conversation_completed", {}), { neverWrote: true }),
+    buildBackgroundRunEvent(run(CAREER_FIRST_RECOMMENDATIONS_TRIGGER, { firstMessageRunId: "run-0" }), { neverWrote: true }),
     buildDelegatedTaskEvent({ work: work({ instruction: "Cedar 팀 구성 조사", source_refs: [5] }), sourceMessages: [{ id: 5, text: "Cedar 팀이 어떤지 알아봐 줘" }] }),
     buildDelegatedResultEvent({ work: work({ instruction: "Cedar 팀 구성 조사" }, { note: "done" }), output: "엔지니어 12명, CTO는 전 Toss 리드" }),
     buildDelegatedResultEvent({ dependency: { kind: "browser_run", id: "b-1" }, outcomeFacts: ["The application page is waiting for a login."] }),
@@ -365,10 +366,43 @@ test("daily sources are facts: closures without a reason to relay, appointments 
   assert.doesNotMatch(renderEvent(closure, NOW, "Asia/Seoul"), /No reply is required/);
 });
 
+test("an introduction waiting on the company is a dated fact, and brings its own skills in a mixed batch", async () => {
+  const { dailySourceScenarios } = await import("@/lib/career/events/builders");
+  const waiting = { sourceKind: "introduction_waiting", sourceId: "rec-9", dailySourceId: "d-9", roleIds: ["role-9"],
+    recommendationId: "rec-9", sentAt: "2026-11-21T01:00:00Z", waitingDays: 3, occurredAt: "2026-11-24T01:00:00Z" };
+  const event = buildBackgroundRunEvent(run("career_daily_due", { sourceEvents: [waiting] }), { timeZone: "Asia/Seoul" });
+  assert.equal(event.scenario, "introduction_waiting");
+  assert.match(event.facts.join("\n"), /Their introduction for role role-9 reached the company on 2026-11-21 10:00, and as of the 3rd day after it \(Korean calendar days\) the company has made no decision on it\./);
+  // Nothing about who looked or how often comes from the source itself.
+  assert.doesNotMatch(event.facts.join("\n"), /viewed|opened|times/);
+  // A catch-up (the first day after the migration, a missed day) says the days actually waited.
+  const late = buildBackgroundRunEvent(run("career_daily_due", { sourceEvents: [{ ...waiting, waitingDays: 5 }] }), { timeZone: "Asia/Seoul" });
+  assert.match(late.facts.join("\n"), /as of the 5th day after it \(Korean calendar days\)/);
+  const mixed = run("career_daily_due", { sourceEvents: [{ sourceKind: "schedule", sourceId: "s-1", scheduleKey: "career_check_in" }, waiting] });
+  assert.ok(dailySourceScenarios(mixed).includes("introduction_waiting"));
+});
+
 test("a /jobs signup whose Harper role has closed says so instead of nothing", () => {
   const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, hasWrittenBefore: false,
     entry: { opportunity: { roleTitle: "Backend Engineer", companyName: "Cedar", hasLinkedRole: true, verifiedActiveRoleId: null } as never } });
   assert.match(event.facts.join("\n"), /signed up from the Harper \/jobs posting Backend Engineer at Cedar\. The Harper role behind this posting is no longer open\./);
+});
+
+test("the message with the first search's results follows the first message in chat, with how they came", () => {
+  const event = buildBackgroundRunEvent(run(CAREER_FIRST_RECOMMENDATIONS_TRIGGER, { firstMessageRunId: "run-0" }), {
+    timeZone: "Asia/Seoul",
+    firstContact: { entry: { opportunity: { roleTitle: "Backend Engineer", companyName: "Cedar", hasLinkedRole: true, verifiedActiveRoleId: "role-7" } as never } },
+  });
+  assert.equal(event.kind, "first_contact");
+  assert.equal(event.scenario, "first_recommendations");
+  assert.equal(event.channel, "web_chat");
+  assert.equal(event.replyExpected, true);
+  const text = renderEvent(event, NOW, "Asia/Seoul");
+  assert.match(text, /would send what it found in a separate message\. This is that message\./);
+  assert.match(text, /with the replies Harper already gave/);
+  assert.match(text, /signed up from the Harper \/jobs posting Backend Engineer at Cedar\. It is a Harper-connected role \(role role-7\)\./);
+  assert.doesNotMatch(text, /No reply is required/);
+  assert.deepEqual(event.targets ?? [], [], "the posting is the first message's subject, not this one's");
 });
 
 test("unanswered forms wake Harper with the forms themselves, not as a default run", () => {

@@ -1869,6 +1869,7 @@ export const ko = {
     "career.history.search.title": "내 기회 검색",
     "career.history.talent_role_activity_timeline.activity": "활동",
     "career.history.talent_role_activity_timeline.add_memo_aria": "메모 추가",
+    "career.history.talent_role_activity_timeline.company_profile_viewed": "회사가 프로필을 열어봤어요",
     "career.history.talent_role_activity_timeline.empty": "아직 기록된 활동이 없습니다.",
     "career.history.talent_role_activity_timeline.loading": "활동을 불러오는 중입니다.",
     "career.history.talent_role_activity_timeline.memo": "메모",

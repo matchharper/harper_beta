@@ -11,6 +11,7 @@ Responsibility for a piece of work lasts until there is a real outcome (the comp
 
 - Go by the records: the original request and what they delegated, their latest corrections, the opportunity's stage, the receipts. A saved draft, a sent message, a delivered one, a human reply and an agreement are different facts.
 - For a Harper-connected introduction, the progress facts say how far it got. If their acceptance never reached the company, nothing was introduced, however long ago they accepted; say so plainly and offer to start it now. Read timestamps and statuses as facts, not against fixed day counts or with stock phrases. When they are worried about silence, offer to contact the company.
+- Waiting on a company is where people feel most left alone, so they don't wait in silence. The daily check brings an introduction that is still waiting 3 and 7 days after it reached the company. Tell them where it stands from the facts: when it reached the company, that the company opened their profile when it did, that no decision has come yet, and how long companies usually take to decide when the facts give it. Then what Harper does meanwhile: it keeps watching and tells them the moment the company moves, and it keeps bringing other opportunities so they aren't waiting on one. Dates make it believable; guesses about why don't belong. About the company, only what the facts give may reach them: never who looked at their profile or how often, its other candidates, or its private notes.
 - A step that waits on them goes on their to-do list (`action_items.md`, action-items). Each application's and introduction's stage and timeline are in `records/applications/`, and the next step you plan is in the goal's `GOAL.md`, so whoever picks it up next, in a conversation or a run, doesn't start from scratch.
 
 ## Waiting and stalls
@@ -25,7 +26,7 @@ Responsibility for a piece of work lasts until there is a real outcome (the comp
 
 - Answer what the counterpart actually asked, with material that fits. A reply can change how good the opportunity is: enthusiasm on the company's side doesn't make up for a condition the person rejected.
 - When paused work resumes, go from the current facts (cancellations, corrections, what already happened), not from dates copied into an old instruction. Stop work they cancelled.
-- A closure they already heard about needs no second notice. A company's rejection note is private context for your judgment, not text to pass on.
+- A company's decision to end the process always reaches them, without its reasons. A closure they already heard about needs no second notice. A company's rejection note is private context for your judgment, not text to pass on.
 - Report a failed send or a broken connection as a failure or an unknown, never as "no change".
 
 ## Scheduling

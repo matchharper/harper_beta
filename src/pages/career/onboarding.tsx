@@ -353,6 +353,12 @@ const careerOnboardingSessionKey = (
   ] as const;
 
 type OnboardingSessionPayload = {
+  /** Where they stopped and what they chose, saved as they moved on (Shaun 12/01). */
+  onboardingProgress?: {
+    step?: string | null;
+    engagementTypes?: string[];
+    profileVisibility?: string | null;
+  } | null;
   conversation?: {
     id?: string | number | null;
     resumeLinks?: string[];
@@ -1219,6 +1225,9 @@ const CareerNetworkOnboardingContent = () => {
     "form"
   );
   const [guideVisible, setGuideVisible] = useState(false);
+  const [savedProgress, setSavedProgress] =
+    useState<OnboardingSessionPayload["onboardingProgress"]>(null);
+  const progressAppliedRef = useRef(false);
   const submissionInFlightRef = useRef(false);
   const defaultDoneUserMessage = useMemo(
     () => getDefaultDoneUserMessage(t),
@@ -1568,6 +1577,7 @@ const CareerNetworkOnboardingContent = () => {
         }
 
         setSubmitState(isTalentOnboardingSubmissionCommitted(payload) ? "done" : "form");
+        if (payload?.onboardingProgress) setSavedProgress(payload.onboardingProgress);
       } catch (error) {
         if (cancelled) return;
         showToast({
@@ -1664,6 +1674,22 @@ const CareerNetworkOnboardingContent = () => {
       }
     },
     [saveBasicInfo, t]
+  );
+
+  // The form opens where they stopped, and Harper's mail says where that was (Shaun 12/01). The form's whole state goes
+  // into the progress record; their settings still change only at submit. Saving never holds the person back.
+  const saveOnboardingProgress = useCallback(
+    (step: string) => {
+      void fetchWithAuth("/api/talent/onboarding/progress", {
+        method: "POST",
+        body: JSON.stringify({
+          step,
+          engagementTypes: selectedEngagements,
+          profileVisibility,
+        }),
+      }).catch(() => undefined);
+    },
+    [fetchWithAuth, profileVisibility, selectedEngagements]
   );
 
   const handleProfileInputToggle = useCallback(
@@ -2086,6 +2112,9 @@ const CareerNetworkOnboardingContent = () => {
   const { step, handleNext, handlePrev, setStep } = useOnboarding({
     save: async (currentStep) => {
       await saveCurrentStep(currentStep);
+      const leaving = stepOrder[currentStep];
+      const next = stepOrder[currentStep + 1];
+      if (leaving !== "profile" && next && next !== "guide") saveOnboardingProgress(next);
       if (stepOrder[currentStep] !== "profile") return;
       if (!conversationId) {
         // Preserve the submission error and stay on the profile form.
@@ -2115,6 +2144,7 @@ const CareerNetworkOnboardingContent = () => {
         !resumeFile
       ) {
         logCareerEvent("view_onboarding_manual_profile");
+        saveOnboardingProgress("profile_manual");
         setResumeRecovery("empty");
         return false;
       }
@@ -2150,6 +2180,26 @@ const CareerNetworkOnboardingContent = () => {
     },
     [resumeRecovery, setStep, stepOrder, submitBehindGuide, submitOnboarding]
   );
+  // Back from Harper's mail (or any later visit): open where they stopped, with what they chose (Shaun 12/01).
+  useEffect(() => {
+    if (!savedProgress || progressAppliedRef.current || submitState !== "form") return;
+    progressAppliedRef.current = true;
+    const engagements = (savedProgress.engagementTypes ?? []).filter(
+      (id: string): id is TalentNetworkEngagementOptionId =>
+        TALENT_NETWORK_ENGAGEMENT_OPTIONS.some((option) => option.id === id)
+    );
+    if (engagements.length) setSelectedEngagements(engagements);
+    if (
+      savedProgress.profileVisibility === "open_to_matches" ||
+      savedProgress.profileVisibility === "exceptional_only"
+    ) {
+      setProfileVisibility(savedProgress.profileVisibility);
+    }
+    const saved = savedProgress.step === "profile_manual" ? "profile" : savedProgress.step;
+    const index = saved ? stepOrder.indexOf(saved as CareerOnboardingStepKind) : -1;
+    if (index > 0) setStep(index);
+    if (savedProgress.step === "profile_manual" && index >= 0) setResumeRecovery("empty");
+  }, [savedProgress, setStep, stepOrder, submitState]);
   const currentStepKind = stepOrder[step] ?? "basic";
 
   const handleLoggedNext = useCallback(() => {

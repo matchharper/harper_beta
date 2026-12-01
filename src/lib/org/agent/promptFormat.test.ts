@@ -2111,17 +2111,18 @@ test("current talent reader carries acceptance origin into the company prompt", 
 });
 
 
-test("closure notice opt-out survives preparation and decision result projection", () => {
+test("a company's closure always reports the candidate notice through preparation and decision", () => {
+  // Since 2026-12-01 a company cannot end a connection without Harper telling the candidate (without its reasons).
   for (const name of ["prepare_candidate_connection", "decide_candidate_connection"] as const) {
     const prepared = serializeOrgAgentToolResult(name, {
       status: name === "prepare_candidate_connection" ? "decision_context_ready" : "confirmation_required",
-      decision: "decline", notifyCandidateOnClosure: false,
+      decision: "decline", notifyCandidateOnClosure: true,
     });
-    assert.match(prepared, /closure_notice_enabled=false/);
+    assert.match(prepared, /closure_notice_enabled=true/);
   }
   const completed = serializeOrgAgentToolResult("decide_candidate_connection", {
-    status: "updated", decision: "decline", notifyCandidateOnClosure: false,
+    status: "updated", decision: "decline", notifyCandidateOnClosure: true,
   });
   assert.match(completed, /candidate_process_closed=true/);
-  assert.match(completed, /closure_notice_flow_started=false/);
+  assert.match(completed, /closure_notice_flow_started=true/);
 });

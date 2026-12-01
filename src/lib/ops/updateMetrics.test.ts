@@ -370,31 +370,59 @@ test("posting entrants count as applied for a 맡김 or their own 직접 지원,
   assert.deepEqual(result.metrics.jobsUnfinishedConnected7d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
 });
 
-test("the Harper redesign rows: per-reply averages, contacts acted on, and a baseline before any deploy", () => {
+test("24-hour recommendations sit on the signup day and count anyone recommended in their first day", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
-    backgroundRuns: [{ day: "2026-11-22", memoryReviews: 3, periodicActed: 1, periodicContacts: 4, periodicRuns: 10 }],
-    chatReplies: [
-      { cacheWriteUsd: 8, calls: 50, costUsd: 10, day: "2026-11-22", replies: 10 },
-      { cacheWriteUsd: 1, calls: 20, costUsd: 2, day: "2026-11-23", replies: 10 },
-    ],
-    delegatedWorks: [{ day: "2026-11-23", finished: 2, finishedMinutes: 7, works: 3 }],
     from: "2026-11-20",
-    nowMs: kstMidnightMs("2026-11-24") + 12 * 60 * 60 * 1000,
-    to: "2026-11-24",
+    nowMs,
+    signups: [
+      // Recommended 2 hours after signing up, without ever chatting.
+      signup("a", 0.1, { firstRecommendedAt: at(0.18), recommendations3d: 3 }),
+      // First recommendation on day 2: inside 3 days, outside 24 hours.
+      signup("b", 0.2, { firstRecommendedAt: at(1.5), recommendations3d: 1 }),
+      signup("c", 0.3),
+      // Signed up 2 hours ago on the running day: recommended so far.
+      signup("d", 3.4, { firstRecommendedAt: at(3.45), recommendations3d: 1 }),
+    ],
+    to: "2026-11-23",
   });
-  const at = (key: Parameters<typeof updateMetricBetween>[1], day: string) =>
-    updateMetricPeriodValue(updateMetricBetween(result, key, day, day));
-  assert.equal(at("chatCostPerReply", "2026-11-22"), 1);
-  assert.equal(at("chatCallsPerReply", "2026-11-22"), 5);
-  assert.equal(at("chatCacheWriteShare", "2026-11-22"), 0.8);
-  assert.equal(at("periodicContactActionRate", "2026-11-22"), 0.25);
-  assert.equal(at("memoryReviews", "2026-11-22"), 3);
-  assert.equal(at("delegatedWorkMinutes", "2026-11-23"), 3.5);
-  // Pooled over both days: $12 over 20 replies, not the average of the two daily averages.
-  assert.equal(updateMetricPeriodValue(updateMetricBetween(result, "chatCostPerReply", "2026-11-20", "2026-11-24")), 0.6);
-  // Not deployed: no after, and the last 28 days read are the before.
-  const comparison = trackedChangeComparison(result, { deployedOn: null, primary: "chatCostPerReply" });
-  assert.equal(comparison.after, null);
-  assert.equal(updateMetricPeriodValue(comparison.before), 0.6);
+  assert.deepEqual(result.metrics.recommendedRate24h?.[0], { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.recommendedRate24h?.[3], { denominator: 1, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.recommendationRecipients?.[0], { days: 1, kind: "count", value: 2 });
+});
+
+test("reply signups, introduction-waiting updates and profile views become counts and a rate per day", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    events: [
+      { day: "2026-11-21", profileViews: 2, replySignups: 1, waitingActed: 1, waitingUpdates: 4 },
+      { day: "2026-11-22", profileViews: 0, replySignups: 3, waitingActed: 0, waitingUpdates: 0 },
+    ],
+    from: "2026-11-20",
+    nowMs,
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.replySignups?.[2], { days: 1, kind: "count", value: 3 });
+  assert.deepEqual(result.metrics.waitingUpdates?.[1], { days: 1, kind: "count", value: 4 });
+  assert.equal(updateMetricChartValue(result.metrics.waitingUpdateActionRate?.[1]), 0.25);
+  // No update that day: no rate, not 0%.
+  assert.equal(updateMetricChartValue(result.metrics.waitingUpdateActionRate?.[2]), null);
+  assert.equal(updateMetricChartValue(result.metrics.companyProfileViews?.[1]), 2);
+  // Pooled over the days: 1 acted of 4 updates.
+  assert.equal(
+    updateMetricPeriodValue(updateMetricBetween(result, "waitingUpdateActionRate", "2026-11-20", "2026-11-23")),
+    0.25
+  );
+});
+
+test("the Harper redesign rows put up by mistake are gone (2026-12-01)", () => {
+  assert.equal(OPS_TRACKED_CHANGES.some((change) => change.title.startsWith("Harper 재설계")), false);
+  assert.equal(OPS_TRACKED_CHANGES.some((change) => change.key.startsWith("harper-redesign-")), false);
+});
+
+test("this deploy is read on the rows that were already there, with one new row for introductions waiting", () => {
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  assert.deepEqual(byKey.get("2026-11-24-first-greeting")?.lines, ["chatRate24h", "recommendedRate24h"]);
+  assert.deepEqual(byKey.get("2026-11-27-jobs-unfinished-mail")?.bars, ["jobsUnfinishedSignups", "replySignups"]);
+  assert.equal(byKey.get("2026-12-01-introduction-waiting")?.primary, "waitingUpdateActionRate");
 });

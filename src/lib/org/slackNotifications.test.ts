@@ -172,13 +172,15 @@ test("English workspace notifications use clear connection terms", () => {
 });
 
 
-test("candidate closure notice opt-out is reflected in company Slack", () => {
+// The old opt-out is no longer offered (Shaun 12/01): a stored false still reads as Harper telling the candidate.
+test("company Slack says Harper tells the candidate the process ended", () => {
   for (const locale of ["ko", "en"] as const) {
     const result = buildOrgCandidateRejectedSlackMessage({
       actor, candidate: { name: "Test Candidate", talentId: "talent-1" },
       roleId: "role-1", roleName: "Engineer", workspace, locale,
       notifyCandidateOnClosure: false,
     });
-    assert.match(result, locale === "ko" ? /별도 종료 안내는 보내지 않아요/ : /will not send a separate closure notice/);
+    assert.match(result, locale === "ko" ? /Harper가 후보자에게 종료 안내를 진행해요/ : /Harper will notify them/);
+    assert.doesNotMatch(result, locale === "ko" ? /별도 종료 안내는 보내지 않아요/ : /will not send a separate closure notice/);
   }
 });

@@ -50,6 +50,7 @@ import {
   processEmailFirstOnboarding,
   processSignupFollowup,
   signupFollowupContext,
+  startCareerFromEmailReply,
 } from "./onboarding";
 import {
   emailAuditId,
@@ -260,8 +261,19 @@ export async function processEmailReply(
     const continuingCareer = setting?.is_onboarding_done !== true && !identity.lead && await hasDeliveredCareerContact({
       admin, userId: ctx.talentId, replyAlias,
     });
+    // Harper runtime: a reply from someone with an unfinished signup reads a LinkedIn profile or resume in it, and once
+    // it was read, finishes their signup and brings recommendations (Shaun 12/01). Older accounts that are not marked
+    // done but submitted a profile long ago are not unfinished signups. A retry of the reply that finished it answers
+    // as that reply.
+    const signupStart = isHarperRuntime() && !opsTest && !identity.lead && !identity.companyRequestId &&
+      !references.internalConnectionReply &&
+      (asObject(asObject(current?.metadata).signupCompletion).facts ||
+        (setting?.is_onboarding_done !== true &&
+          await (await import("@/lib/talentOnboarding/signupProgress")).isSignupUnfinished(admin as never, ctx.talentId)))
+      ? await startCareerFromEmailReply(ctx)
+      : null;
     const signupBody =
-      opsTest || identity.lead || references.internalConnectionReply || continuingCareer
+      opsTest || identity.lead || references.internalConnectionReply || continuingCareer || signupStart
         ? null
         : await processSignupFollowup(ctx);
     const intake = identity.lead
@@ -290,7 +302,7 @@ export async function processEmailReply(
         content: intake.body,
       });
     else {
-      const onboarding = setting?.is_onboarding_done !== true && !continuingCareer;
+      const onboarding = setting?.is_onboarding_done !== true && !continuingCareer && !signupStart?.completed;
       const coverage = onboarding
         ? await getCareerOnboardingChecklistCoverage({
             admin,
@@ -331,7 +343,9 @@ export async function processEmailReply(
         .join("\n\n");
       // Harper runtime: the email is an event of facts; the email channel rules come with the
       // Harper input, so the legacy email blocks are not added on top.
-      const signupFacts = isHarperRuntime() && !opsTest && !continuingCareer ? await signupFollowupContext(ctx) : "";
+      const signupFacts = signupStart
+        ? signupStart.facts.join("\n")
+        : isHarperRuntime() && !opsTest && !continuingCareer ? await signupFollowupContext(ctx) : "";
       const harperEvent = isHarperRuntime() ? buildEmailReplyEvent({
         subject: subject ?? "",
         attachments: ctx.attachments.map(file => ({ filename: file.filename, contentType: file.contentType, size: file.size ?? null })),
@@ -368,7 +382,12 @@ export async function processEmailReply(
         skipConversationWrites: true,
         assistantMessageType: "mail",
         usageLabel: "email-reply:career",
-        ...(harperEvent ? { harper: { event: harperEvent, emailMode: "reply" as const } } : {}),
+        ...(harperEvent ? { harper: {
+          event: harperEvent,
+          emailMode: "reply" as const,
+          // Their first search, when this reply finished their signup: the reply brings recommendations first.
+          ...(signupStart?.workBundle.length ? { workBundle: signupStart.workBundle, skillExtras: ["search_internal", "email_profile"] } : {}),
+        } } : {}),
         assistantModel: model.primaryModel,
         assistantAnthropicEffort: model.anthropicEffort,
         assistantChatCompletionReasoningEffort:
