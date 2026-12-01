@@ -21,7 +21,7 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { companyAsk, companyMailedToday, companyMailsStopped } from "./companyMail.server";
+import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk } from "./companyMail.server";
 import { measured } from "./compose.server";
 import type { ConversationStore } from "./conversation";
 import { conversationStore, undecidedInboundForTick } from "./conversation.server";
@@ -619,6 +619,8 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     unsubscribeUrl: (mailId) => gtmUnsubscribeUrl(mailId, gtmMailLinkOrigin()),
     relays,
     companyAsk: deps.companyAsk ?? ((input) => companyAsk(input, { store })),
+    // A test's companyAsk stands for both (nothing looked up); in production the hiring-address lookup moves on here.
+    prepareCompanyAsk: deps.companyAsk ?? ((input) => readyCompanyAsk(input, { store, settings, now: new Date() })),
     latestInbound,
     queuedReplies: (limit) => queuedReplies(limit).catch((error) => {
       if (missingSchema(error)) return [];

@@ -2696,6 +2696,8 @@ export const ko = {
     "career.resume_recovery.placeholder": "경력·프로젝트·해온 일에 대한 내용",
     "career.resume_recovery.submit": "이 내용으로 계속하기",
     "career.resume_recovery.title": "경력 내용을 직접 알려주세요",
+    "career.settings.career_email.save_failed": "설정을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    "career.settings.career_email.title": "Harper가 먼저 보내는 메일 받기",
     "career.settings.career_resume_links_settings_section.114mcb5": "링크 삭제",
     "career.settings.career_settings_modal.0858bd9": "탈퇴하면 계정과 커리어 프로필, 이력서, 대화/추천 데이터가 삭제됩니다. 다시 되돌릴 수 없습니다.",
     "career.settings.career_settings_modal.0j4pj4h": "회원 탈퇴를 진행할까요?",

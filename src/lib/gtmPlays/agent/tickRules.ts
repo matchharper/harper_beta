@@ -282,11 +282,12 @@ export function sendErrorAfterTick(problems: readonly string[]): string | null {
  *                 one: excluded with why, no pick paid for
  *   pick          pick postings (found)
  *   write         matched, with an address the agent may mail: write the mail
- *   lookup        matched (2+ fits), no address yet, a page to start from: start the paid lookup (the person stays
- *                 matched while it runs: 처리 중 · "맞는 공고가 있어 이메일을 찾는 중")
+ *   lookup        matched (2+ fits), no address yet, a page to start from: since 12/1 one treg call first
+ *                 (run.server.ts tryVendorLookup), then, without an address from it, the paid Exa lookup (the person
+ *                 stays matched while it runs: 처리 중 · "맞는 공고가 있어 이메일을 찾는 중")
  *   wait          a lookup is running (looked at on later ticks)
- *   lookup_ended  matched, the lookup ended (or never started) without an address: one treg call when it ended
- *                 (run.server.ts tryVendorLookup), then excluded with why when that gives none either
+ *   lookup_ended  matched, the lookup ended (or never started) without an address: one treg call when none was made
+ *                 yet (a lookup begun before 12/1), then excluded with why when that gives none either
  */
 export type PersonStep = "profile" | "no_address" | "pick" | "write" | "lookup" | "wait" | "lookup_ended";
 

@@ -2678,6 +2678,8 @@ export const en = {
     "career.resume_recovery.placeholder": "Your experience, projects, and work",
     "career.resume_recovery.submit": "Continue with this text",
     "career.resume_recovery.title": "Tell us about your experience",
+    "career.settings.career_email.save_failed": "Couldn't save this setting. Please try again in a moment.",
+    "career.settings.career_email.title": "Emails Harper sends you",
     "career.settings.career_resume_links_settings_section.114mcb5": "Delete link",
     "career.settings.career_settings_modal.0858bd9": "If you leave, your account, career profile, resume, and chat/recommendation data will be deleted. This can't be undone.",
     "career.settings.career_settings_modal.0j4pj4h": "Do you want to delete your account?",

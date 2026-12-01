@@ -118,7 +118,8 @@ export function needsEmailLookup(
   /** 회사 주소 쓰기 (settings.signals.workAddresses): an address on their current company's domain needs no lookup. */
   workAddresses = false,
 ): boolean {
-  if (person.emailLookup) return false;
+  // treg asked first and nothing usable (vendorFirst): the Exa run may still look.
+  if (person.emailLookup && !person.emailLookup.vendorFirst) return false;
   if (applicantListCompany(person.source)) return false;
   if (!person.profileUrl?.trim() && !person.contactUrl?.trim()) return false;
   return !personMailable(person, workAddresses);

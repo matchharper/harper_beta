@@ -91,7 +91,12 @@ test("the walk takes up to the room, skips known people, repeats and dead domain
   const all = pickDbCandidates(candidates, { room: 10, known, mx });
   assert.deepEqual(all.picked.map((item) => item.row.id), ["1", "5"]);
   assert.equal(all.stopped, true);
-  assert.deepEqual(all.skipped, { known: 1, duplicate: 1, noMx: 1 });
+  assert.deepEqual(all.skipped, { known: 1, duplicate: 1, noMx: 1, unknownMx: 0 });
+  // A pick with no walk (고객사 공고 아웃리치) passes over an address it could not check and goes on.
+  const skipping = pickDbCandidates(candidates, { room: 10, known, mx, skipUnknown: true });
+  assert.deepEqual(skipping.picked.map((item) => item.row.id), ["1", "5", "7"]);
+  assert.equal(skipping.stopped, false);
+  assert.deepEqual(skipping.skipped, { known: 1, duplicate: 1, noMx: 1, unknownMx: 1 });
   const one = pickDbCandidates(candidates, { room: 1, known, mx });
   assert.deepEqual(one.picked.map((item) => item.row.id), ["1"]);
   assert.equal(one.stopped, false);

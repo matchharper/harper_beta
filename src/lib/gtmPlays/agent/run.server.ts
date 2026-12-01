@@ -223,6 +223,9 @@ async function settleLookups(tick: Tick): Promise<void> {
   }
 }
 
+/** treg's record, carried into the Exa lookup that follows it (treg is asked once a person: vendorSkip "asked"). */
+const vendorOf = (person: AgentPerson) => (person.emailLookup?.vendor ? { vendor: person.emailLookup.vendor } : {});
+
 /**
  * Starts a lookup (the person stays found until it ends; the spend log gets its estimate now). When Exa does not
  * start it: tried again after a wait (retryDelayMs), and after STEP_MAX_ATTEMPTS recorded as nothing found.
@@ -245,7 +248,7 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
       }, expect);
       return "retry";
     }
-    const settled = settleEmailLookup({ runId: null, startedAt, state: "running" }, emptyLookup("start_failed", 0), now);
+    const settled = settleEmailLookup({ runId: null, startedAt, state: "running", ...vendorOf(person) }, emptyLookup("start_failed", 0), now);
     await updateAgentPerson(person.id, { emailLookup: settled.emailLookup, attempts: attempt, retryAt: null },
       { kind: "email_lookup", by: AGENT, note: settled.note }, expect);
     return "failed";
@@ -253,7 +256,7 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
   // Exa runs it now (and charges for it): logged at its estimate first; the rest when it ends.
   await recordAgentSpend({ step: "lookup", usd: EMAIL_LOOKUP_ESTIMATE_USD, runId: person.runId, personId: person.id, configId, isTest: person.isTest });
   await updateAgentPerson(person.id, {
-    emailLookup: { runId, startedAt, state: "running", reservedUsd: EMAIL_LOOKUP_ESTIMATE_USD }, attempts: 0, retryAt: null,
+    emailLookup: { runId, startedAt, state: "running", reservedUsd: EMAIL_LOOKUP_ESTIMATE_USD, ...vendorOf(person) }, attempts: 0, retryAt: null,
   }, { kind: "email_lookup", by: AGENT, note: person.status === "matched" ? "맞는 공고가 있어 이메일을 찾는 중" : "이메일 찾기 시작" }, expect);
   return "started";
 }
@@ -477,10 +480,12 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
 
 /**
  * A matched person (a 잘 맞음 posting after the grader): the mail when there is an address the agent may mail;
- * otherwise the paid email lookup now (Shaun 11/18: only for people with fitting postings), the person staying matched
- * while it runs; when it ended without an address, one treg call (tryVendorLookup), then excluded with why when that
- * gives none either (or never started). An address from the lookup or treg goes through the exclusion rules again
- * before the mail.
+ * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): treg first (tryVendorLookup,
+ * one call), then, when it gave no address the agent may mail or could not be asked (no LinkedIn profile, the
+ * applicant file …), the Exa run, the person staying matched while it runs; excluded with why when neither gives one
+ * (or none started). An address from treg or the lookup goes through the exclusion rules again before the mail.
+ * treg first since 12/1 (Shaun): over 14 days treg found an address for 80 of the 100 people it was asked about (74
+ * mailed, none bounced, about $0.15 an address mailed); Exa found one for 82 of 545 (15%, about $0.7).
  */
 async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLookup: () => Promise<boolean> }): Promise<FoundStep> {
   const step = stepFor(person, tick.settings.signals.workAddresses);
@@ -505,9 +510,21 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       }, ["matched"]);
       return { outcome: "excluded_lookup_skipped" };
     }
+    let target = person;
+    if (!person.emailLookup?.vendor) {
+      const vendor = await tryVendorLookup(person, tick, { first: true });
+      // Today's money: the person waits (matched) for a later tick, as a lookup that cannot start does.
+      if (vendor.kind === "wait") return { outcome: vendor.outcome === "cost_cap" ? "lookup_deferred" : vendor.outcome };
+      if (vendor.kind === "asked") {
+        if (!vendor.person) return { outcome: "moved" };
+        // treg's address: the mail is written on the next tick, after the exclusion rules look at it (the write step).
+        if (vendor.used) return { outcome: "vendor_found" };
+        target = vendor.person;
+      }
+    }
     // Over this tick's starts or today's money: the person waits (matched) for a later tick.
     if (!(await ctx.mayStartLookup())) return { outcome: "lookup_deferred" };
-    const begun = await beginLookup(person, tick.now, tick.configId);
+    const begun = await beginLookup(target, tick.now, tick.configId);
     if (begun !== "failed") return { outcome: begun === "started" ? "lookup_started" : "lookup_retry" };
     lookup = { runId: null, reason: "start_failed" };
   }
@@ -537,18 +554,19 @@ type VendorStep =
   | { kind: "asked"; person: AgentPerson | null; used: boolean };
 
 /**
- * 수정 4 (11/26): one treg call (agent/vendorEmail.ts) for a matched person whose paid lookup ended without an address
- * the agent may mail, right before they would be excluded for it. Not for: treg 쓰기 off, no key, the applicant file /
+ * One treg call (agent/vendorEmail.ts) for a matched person without an address the agent may mail: since 12/1 first
+ * (`first`, before any Exa run: handleMatched), and for a person whose Exa run began before that, after it ended
+ * without one (수정 4, 11/26), right before they would be excluded for it. Not for: treg 쓰기 off, no key, the applicant file /
  * purchased DB / job-page requests, someone asked already, no LinkedIn profile. No daily max (Shaun 11/26): the day's
  * cost cap bounds it (mayAgentSpend below). An ask without an answer yet is tried again later (handlePeople) with the
  * same Idempotency-Key: treg hands back what it answered at no cost, with the first charge. So the person is written
  * first and the cost logged after (step lookup, source treg): a failed write logs nothing, and the next try logs it
  * once. On the person's last try a missing answer counts as treg failing, and they are excluded as before.
  */
-async function tryVendorLookup(person: AgentPerson, tick: Tick): Promise<VendorStep> {
+async function tryVendorLookup(person: AgentPerson, tick: Tick, opts: { first?: boolean } = {}): Promise<VendorStep> {
   const { signals } = tick.settings;
   const token = vendorToken();
-  if (!person.emailLookup || vendorSkip(person, signals.vendorLookup) || !token) return { kind: "skip" };
+  if ((!opts.first && !person.emailLookup) || vendorSkip(person, signals.vendorLookup) || !token) return { kind: "skip" };
   const planned = vendorAsks(person, signals.workAddresses);
   const ceiling = planned.reduce((sum, ask) => sum + VENDOR_MAX_USD[ask], 0);
   if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), ceiling))) return { kind: "wait", outcome: "cost_cap" };
@@ -562,8 +580,12 @@ async function tryVendorLookup(person: AgentPerson, tick: Tick): Promise<VendorS
   }
   const email = asked.kind === "asked" ? asked.email : null;
   const { record, note } = settleVendorLookup(tick.now, asks);
+  // Asked first: a record of treg alone (vendorFirst), which the Exa run that may follow takes over (beginLookup).
+  const emailLookup: AgentEmailLookup = opts.first || !person.emailLookup
+    ? { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, vendor: record }
+    : { ...person.emailLookup, vendor: record };
   const updated = await updateAgentPerson(person.id, {
-    emailLookup: { ...person.emailLookup, vendor: record }, addCostUsd: record.costUsd, attempts: 0, retryAt: null,
+    emailLookup, addCostUsd: record.costUsd, attempts: 0, retryAt: null,
     ...(email ? { email, emailSource: "vendor" as const } : {}),
   }, { kind: "email_lookup", by: AGENT, note }, ["matched"]);
   await recordAgentSpend({
@@ -611,10 +633,10 @@ const CUSTOMER_PULL_MINUTES = 10;
 
 /**
  * 고객사 공고 아웃리치's people for the picked customer Roles (agent/customerRoles.server.ts), on today's run while it
- * and the DB channel are on: as many as its room (QUEUE_DAYS of its daily max less today's first mails and its people
- * waiting or in work), only once the last pull's people were all worked on. Each try reads the whole DB pool and asks
- * the model once, so a pull that finds nobody or fails is tried again an hour later at most, CUSTOMER_PULLS_PER_DAY
- * tries a day, within the day's money. Never stops the tick.
+ * and the DB channel are on: its room (QUEUE_DAYS of its daily max less today's first mails and its people waiting or
+ * in work) divided by the recent pass rate, screened first, only once the last pull's people were all worked on. Each
+ * try reads the whole DB pool and asks the model, so a pull that finds nobody or fails is tried again an hour later at
+ * most, CUSTOMER_PULLS_PER_DAY tries a day, within the day's money. Never stops the tick.
  */
 async function pullCustomerRoles(tick: Tick): Promise<void> {
   const { settings, run, now } = tick;
@@ -633,8 +655,10 @@ async function pullCustomerRoles(tick: Tick): Promise<void> {
     if (room <= 0 || (use.inWork.get(CUSTOMER_LANE) ?? 0) > 0) return;
     if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) { tick.bump("stopped_cost_cap"); return; }
     tick.bump("customer_role_pull");
-    const added = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
-    if (added) tick.bump("customer_role_found", added);
+    const pull = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
+    if (pull.added) tick.bump("customer_role_found", pull.added);
+    // Why a pull put in fewer than it wanted, on the run (the DB pool, known people, addresses, the screen's grades).
+    for (const [key, value] of Object.entries(pull)) if (key !== "added" && value) tick.bump(`customer_role_${key}`, value);
   } catch (error) {
     console.error("[gtm-agent] customer role people", error);
     const line = `고객사 공고에 맞는 사람을 꺼내지 못했어요 · ${errorText(error).slice(0, 160)}`;
@@ -987,8 +1011,11 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
   return { sent, paused: null };
 }
 
+/** How long after their reply a replier's sign-up is still looked for (noticeReactions). */
+const REPLIED_SIGNUP_WINDOW_DAYS = 30;
+
 type ReactionRow = {
-  id: string; events: Array<{ kind: string }> | null; first_opened_at: string | Date | null; claimed_at: string | Date | null;
+  id: string; status: string; events: Array<{ kind: string }> | null; first_opened_at: string | Date | null; claimed_at: string | Date | null;
   unsubscribed_at: string | Date | null; delivery_status: string | null; followup_mail_id: string | null;
   method: string; request: AgentPerson["request"];
 };
@@ -996,36 +1023,52 @@ type ReactionRow = {
 /**
  * Clicks, sign-ups, opt-outs and bounces on sent mails become timeline lines; sign-ups, opt-outs and bounces stop the
  * follow-up, a click before it keeps it due as B or C only (followup.ts). Only rows with a reaction not recorded yet
- * are read, so however many people reacted before, new reactions are always seen.
+ * are read, so however many people reacted before, new reactions are always seen. A sign-up is also noted for someone
+ * who replied first (status 'replied'): /ops counted them (views.server.ts agentFunnelRows) but their timeline had no
+ * 가입 line (12/1: 11 of the 42 who replied before joining).
  */
 async function noticeReactions(limit: number) {
   // 가입 is the account made from the mail's link (signups.server.ts), or the mail's claim for an existing account.
-  // Only sign-ups since the earliest mail of the people still in 'sent' whose sign-up is not noted yet (the only rows a
-  // sign-up changes: the same result, a small part of the log).
-  const rows = await gtmRead((sql) => sql<ReactionRow[]>`
+  // Only sign-ups since the earliest mail of the people still in 'sent', or who replied within
+  // REPLIED_SIGNUP_WINDOW_DAYS and did not opt out, whose sign-up is not noted yet (the only rows a sign-up changes: the
+  // same result, a small part of the log; a replier who never joins drops out of the bound after the window).
+  const rows = await gtmRead((sql) => {
+    const replied = sql`p.status = 'replied' and p.replied_at >= now() - make_interval(days => ${REPLIED_SIGNUP_WINDOW_DAYS}::int)
+      and not p.events @> '[{"kind": "unsubscribed"}]'::jsonb and not p.events @> '[{"kind": "bounced"}]'::jsonb`;
+    return sql<ReactionRow[]>`
     with gtm_signups as materialized ${gtmSignupsCte(sql, sql`(
-      select min(sm.created_at) from public.gtm_agent_people sp
-      join public.gtm_mails sm on sm.id in (sp.mail_id, sp.followup_mail_id)
-      where sp.status = 'sent' and not sp.events @> '[{"kind": "signed_up"}]'::jsonb
+      select min(sm.created_at) from public.gtm_agent_people p
+      join public.gtm_mails sm on sm.id in (p.mail_id, p.followup_mail_id)
+      where (p.status = 'sent' or (${replied})) and not p.events @> '[{"kind": "signed_up"}]'::jsonb
     )` as unknown as ReturnType<typeof sql>)}
-    select p.id, p.events, m.first_opened_at, m.unsubscribed_at, m.delivery_status, p.followup_mail_id::text as followup_mail_id,
+    select p.id, p.status, p.events, m.first_opened_at, m.unsubscribed_at, m.delivery_status, p.followup_mail_id::text as followup_mail_id,
       coalesce(m.claimed_at, s.at) as claimed_at, p.method, to_jsonb(p) -> 'request' as request
     from public.gtm_agent_people p
     join public.gtm_mails m on m.id in (p.mail_id, p.followup_mail_id)
     left join gtm_signups s on s.mail_id = m.id::text
-    where p.status = 'sent' and (
+    where (p.status = 'sent' and (
       (m.unsubscribed_at is not null and not p.events @> '[{"kind": "unsubscribed"}]'::jsonb)
       or (m.delivery_status is not null and not p.events @> '[{"kind": "bounced"}]'::jsonb)
       or ((m.claimed_at is not null or s.at is not null) and not p.events @> '[{"kind": "signed_up"}]'::jsonb)
-      or (m.first_opened_at is not null and not p.events @> '[{"kind": "clicked"}]'::jsonb))
+      or (m.first_opened_at is not null and not p.events @> '[{"kind": "clicked"}]'::jsonb)))
+      or ((${replied}) and (m.claimed_at is not null or s.at is not null) and not p.events @> '[{"kind": "signed_up"}]'::jsonb)
     order by p.updated_at limit ${limit}::int
-  `);
+  `;
+  });
   // A person's first mail and follow-up are two rows: what one recorded counts for the other.
   const seenBy = new Map<string, Set<string>>();
   for (const row of rows) {
     const seen = seenBy.get(row.id) ?? new Set((row.events ?? []).map((event) => event.kind));
     seenBy.set(row.id, seen);
     if (seen.has("unsubscribed") || seen.has("bounced")) continue;
+    // Someone who replied first: only the sign-up is new to note (their follow-up already stopped with the reply).
+    if (row.status === "replied") {
+      if (row.claimed_at && !seen.has("signed_up")) {
+        seen.add("signed_up");
+        await updateAgentPerson(row.id, {}, { kind: "signed_up", by: AGENT, note: "답장한 뒤 가입했어요" }, ["replied"]);
+      }
+      continue;
+    }
     // A job-page request's CV or profile text is cleared on an opt-out or a bounce (the form's promise: agent/request.ts).
     const cleared = row.method === "request" ? requestContentCleared(row.request, new Date()) : {};
     if (row.unsubscribed_at) {
