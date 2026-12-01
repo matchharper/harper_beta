@@ -118,6 +118,12 @@ export type CandidRow = {
 /** A row with an address the agent may mail, and every key the person may be known by. */
 export type DbCandidate = { row: CandidRow; email: string; profileUrl: string | null; contactUrl: string | null; personKey: string; keys: string[] };
 
+/**
+ * A row with no address the agent may mail, known by its LinkedIn profile (고객사 공고 아웃리치's LinkedIn profile path,
+ * agent/customerRoles.ts): the address is looked up after the posting pick, as for anyone found.
+ */
+export type DbProfileCandidate = Omit<DbCandidate, "email"> & { email: null };
+
 /** A link of theirs on a known platform (their GitHub, a blog) as the page that stands for them; LinkedIn is the profile. */
 export function candidContactUrl(links: readonly string[] | null | undefined): string | null {
   for (const link of links ?? []) {
@@ -147,18 +153,32 @@ export function dbCandidates(rows: readonly CandidRow[]): DbCandidate[] {
   });
 }
 
-export type DbPickSkips = { known: number; duplicate: number; noMx: number };
+/** The rows with a public LinkedIn profile, as the profile path's people (no address; dbProfileCandidate). */
+export function dbProfileCandidates(rows: readonly CandidRow[]): DbProfileCandidate[] {
+  return rows.flatMap((row) => {
+    const profileUrl = publicLinkedInProfile(row.linkedinUrl);
+    if (!profileUrl) return [];
+    const contactUrl = candidContactUrl(row.links);
+    const key = personKey({ profileUrl });
+    if (!key) return [];
+    return [{ row, email: null, profileUrl, contactUrl, personKey: key, keys: personMemoryKeys({ personKey: key, profileUrl, contactUrl }) }];
+  });
+}
+
+export type DbPickSkips = { known: number; duplicate: number; noMx: number; unknownMx: number };
 
 /**
  * The people to put in, in the walk's order, at most `room`: never someone the agent already has (`known`: any of
  * their keys), nor the same address twice, nor an address whose domain takes no mail. It stops at the first address
  * whose domain could not be checked (`stopped`), so the next walk, starting after the last row taken, reads it again.
+ * `skipUnknown`: pass over such an address instead (counted in `unknownMx`), for a pick with no walk to keep its place
+ * in (고객사 공고 아웃리치 reads its pool again each time, so one slow lookup must not leave a pull empty).
  */
 export function pickDbCandidates(candidates: readonly DbCandidate[], args: {
-  room: number; known: ReadonlySet<string>; mx: ReadonlyMap<string, MxVerdict>;
+  room: number; known: ReadonlySet<string>; mx: ReadonlyMap<string, MxVerdict>; skipUnknown?: boolean;
 }): { picked: DbCandidate[]; stopped: boolean; skipped: DbPickSkips } {
   const picked: DbCandidate[] = [];
-  const skipped: DbPickSkips = { known: 0, duplicate: 0, noMx: 0 };
+  const skipped: DbPickSkips = { known: 0, duplicate: 0, noMx: 0, unknownMx: 0 };
   const emails = new Set<string>();
   const room = Math.max(0, Math.floor(args.room));
   for (const candidate of candidates) {
@@ -166,6 +186,7 @@ export function pickDbCandidates(candidates: readonly DbCandidate[], args: {
     if (candidate.keys.some((key) => args.known.has(key))) { skipped.known += 1; continue; }
     if (emails.has(candidate.email)) { skipped.duplicate += 1; continue; }
     const verdict = args.mx.get(mailDomain(candidate.email)) ?? "unknown";
+    if (verdict === "unknown" && args.skipUnknown) { skipped.unknownMx += 1; continue; }
     if (verdict === "unknown") return { picked, stopped: true, skipped };
     if (verdict === "none") { skipped.noMx += 1; continue; }
     emails.add(candidate.email);

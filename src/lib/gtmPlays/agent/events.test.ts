@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EVENT_MAX_DAYS, EVENT_PAGES_MAX, EVENT_QUERIES_MAX, EVENT_SCHEMA, checkedEvents, eventDay, eventInWindow, eventPageUrl, eventPages,
-  eventPrompt, eventQueries, eventSearchFacts, eventTime, eventWindowLabel, eventsNote, storedEvents, titleOnPage, upcomingEvents,
-  type EventPage, type EventPick,
+  eventPoolKey, eventPrompt, eventQueries, eventSearchFacts, eventTime, eventWindowLabel, eventsNote, poolPages, storedEvents,
+  titleOnPage, upcomingEvents, type EventPage, type EventPick,
 } from "./events";
+import type { AgentOfferEvent } from "./types";
 
 const NOW = new Date("2026-11-23T03:00:00.000Z");
 
@@ -200,4 +201,30 @@ test("day label: the date part as written, like the mail", () => {
   assert.equal(eventDay("2026-12-03T19:00:00+09:00", "ko"), "12월 3일(목)");
   assert.equal(eventDay("2026-12-03", "en"), "Thu, Dec 3");
   assert.equal(eventDay(null, "en"), "");
+});
+
+test("12/1: events found for others lately, as pages: upcoming, once each, online or in their city, never one already sent", () => {
+  const event = (patch: Partial<AgentOfferEvent> = {}): AgentOfferEvent => ({
+    title: "Data Engineering Meetup #12", url: "https://events.example.com/data-meetup-12", startsAt: "2026-12-03T19:00:00+09:00",
+    endsAt: null, place: "Example Hall, Seoul", online: false, organizer: "Example Data Club", why: "Fits.", ...patch,
+  });
+  const pool = [
+    event(),
+    event({ why: "Picked for someone else." }),
+    event({ title: "Past Meetup", url: "https://events.example.com/past", startsAt: "2026-11-20T19:00:00+09:00" }),
+    event({ title: "Busan Meetup", url: "https://events.example.com/busan", place: "Busan Hall, Busan" }),
+    event({ title: "Streaming Webinar", url: "https://events.example.com/webinar", startsAt: "2026-12-01T10:00:00Z", place: null, online: true }),
+    event({ title: "Far Conference", url: "https://events.example.com/far", startsAt: "2027-03-01T10:00:00Z", online: true }),
+  ];
+  const pages = poolPages(pool, { now: NOW, city: "Seoul" });
+  assert.deepEqual(pages.map((item) => item.title), ["Streaming Webinar", "Data Engineering Meetup #12"]);
+  assert.deepEqual(pages.map((item) => item.id), ["e0", "e1"]);
+  assert.match(pages[1].text, /^2026-12-03T19:00:00\+09:00\nExample Hall, Seoul\nOrganizer: Example Data Club$/);
+  // The model's pick from a pool page passes the same checks as a searched page's.
+  const { events } = checkedEvents([pick({ page: "e1", startsAt: "2026-12-03T19:00:00+09:00", place: "Example Hall, Seoul" })], pages, { now: NOW, max: 2 });
+  assert.equal(events.length, 1);
+  // City unknown: online only. Already sent: left out.
+  assert.deepEqual(poolPages(pool, { now: NOW, city: null }).map((item) => item.title), ["Streaming Webinar"]);
+  const sent = new Set([eventPoolKey("https://events.example.com/webinar")]);
+  assert.deepEqual(poolPages(pool, { now: NOW, city: "Seoul", exclude: sent }).map((item) => item.title), ["Data Engineering Meetup #12"]);
 });

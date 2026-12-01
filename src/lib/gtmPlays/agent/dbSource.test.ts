@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CANDID_ADDRESS_PATTERN, DB_PROFILE_LABEL, candidAddresses, candidContactUrl, candidSourceRef, dbCandidates, dbCurrentCompany,
+  CANDID_ADDRESS_PATTERN, DB_PROFILE_LABEL, candidAddresses, candidContactUrl, candidSourceRef, dbCandidates, dbCurrentCompany, dbProfileCandidates,
   dbMailAddress, dbProfileText, isPlaceholderAddress, isRoleAddress, mxVerdictOf, pickDbCandidates, settleMxVerdicts,
   type CandidExperience, type CandidRow, type MxVerdict,
 } from "./dbSource";
@@ -75,6 +75,16 @@ test("a row's keys are its address, its LinkedIn profile and its own page; its c
   assert.equal(candidSourceRef("abc"), "candid:abc");
 });
 
+test("the profile path's rows: no address, known by their LinkedIn profile; none without a public profile", () => {
+  const [candidate] = dbProfileCandidates([row({ email: "jane@company.co.kr", linkedinUrl: "https://kr.linkedin.com/in/jane-doe-1a2b/" })]);
+  assert.equal(candidate.email, null);
+  assert.equal(candidate.profileUrl, "https://www.linkedin.com/in/jane-doe-1a2b");
+  assert.equal(candidate.personKey, "url:linkedin.com/in/jane-doe-1a2b");
+  assert.ok(candidate.keys.includes("url:linkedin.com/in/jane-doe-1a2b"));
+  assert.deepEqual(dbProfileCandidates([row({ linkedinUrl: null })]), []);
+  assert.deepEqual(dbProfileCandidates([row({ linkedinUrl: "https://www.linkedin.com/company/acme" })]), []);
+});
+
 test("the walk takes up to the room, skips known people, repeats and dead domains, and stops at an unchecked domain", () => {
   const rows = [
     row({ id: "1", email: "a.one@gmail.com" }),
@@ -91,7 +101,12 @@ test("the walk takes up to the room, skips known people, repeats and dead domain
   const all = pickDbCandidates(candidates, { room: 10, known, mx });
   assert.deepEqual(all.picked.map((item) => item.row.id), ["1", "5"]);
   assert.equal(all.stopped, true);
-  assert.deepEqual(all.skipped, { known: 1, duplicate: 1, noMx: 1 });
+  assert.deepEqual(all.skipped, { known: 1, duplicate: 1, noMx: 1, unknownMx: 0 });
+  // A pick with no walk (고객사 공고 아웃리치) passes over an address it could not check and goes on.
+  const skipping = pickDbCandidates(candidates, { room: 10, known, mx, skipUnknown: true });
+  assert.deepEqual(skipping.picked.map((item) => item.row.id), ["1", "5", "7"]);
+  assert.equal(skipping.stopped, false);
+  assert.deepEqual(skipping.skipped, { known: 1, duplicate: 1, noMx: 1, unknownMx: 1 });
   const one = pickDbCandidates(candidates, { room: 1, known, mx });
   assert.deepEqual(one.picked.map((item) => item.row.id), ["1"]);
   assert.equal(one.stopped, false);

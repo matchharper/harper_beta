@@ -336,6 +336,60 @@ export function eventsNote(args: {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Events found lately, for others
+
+/**
+ * 12/1 (Shaun: 비용 최적화): before searching the web for a person (three searches, about $0.02), the model first
+ * looks at the events found for others lately: on 12/1 there were 105 upcoming ones for Korean mails (52 online, 37 in
+ * Seoul) from 270 picks. When it picks enough of them for this person, no search runs. Those events passed the checks
+ * when they were found; their date is checked again here.
+ */
+export const EVENT_POOL_DAYS = 14;
+/** Pages the pool must offer for a try (fewer: straight to the search). */
+export const EVENT_POOL_MIN_PAGES = 4;
+
+/**
+ * The pool as pages the model reads: upcoming within the window, each event once (by page and name), none the person
+ * was already sent (`exclude`: page keys), online ones and ones in their city (when known), soonest first, at most
+ * EVENT_PAGES_MAX. A page's text is the event's date, place and organizer as stored.
+ */
+export function poolPages(
+  events: readonly AgentOfferEvent[],
+  args: { now: Date; city: string | null; exclude?: ReadonlySet<string>; maxDays?: number },
+): EventPage[] {
+  const city = (args.city ?? "").trim().toLowerCase();
+  const seen = new Set<string>();
+  const kept: AgentOfferEvent[] = [];
+  for (const event of [...events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))) {
+    const url = eventPageUrl(event.url);
+    if (!url || !event.title?.trim() || !eventInWindow(event.startsAt, args.now, args.maxDays)) continue;
+    const key = pageKey(url);
+    const name = event.title.trim().toLowerCase();
+    if (seen.has(key) || seen.has(name) || args.exclude?.has(key)) continue;
+    const near = event.online || (city !== "" && String(event.place ?? "").toLowerCase().includes(city));
+    if (!near) continue;
+    seen.add(key);
+    seen.add(name);
+    kept.push(event);
+    if (kept.length >= EVENT_PAGES_MAX) break;
+  }
+  return kept.map((event, index) => ({
+    id: `e${index}`, url: eventPageUrl(event.url) as string, title: event.title.trim(), publishedDate: null,
+    text: [
+      event.endsAt ? `${event.startsAt} – ${event.endsAt}` : event.startsAt,
+      event.online ? (event.place ? `Online and ${event.place}` : "Online") : event.place,
+      event.organizer ? `Organizer: ${event.organizer}` : "",
+    ].filter(Boolean).join("\n"),
+  }));
+}
+
+/** The page key for an event's link (the follow-up's events already sent are left out by it). */
+export const eventPoolKey = (url: string | null | undefined): string => {
+  const page = eventPageUrl(url);
+  return page ? pageKey(page) : "";
+};
+
+// ---------------------------------------------------------------------------------------------------------------
 // Stored events
 
 /** gtm_mails.events or gtm_agent_people.offer_events as stored (jsonb), read safely: well-formed events only. */

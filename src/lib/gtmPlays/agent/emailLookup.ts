@@ -1,7 +1,7 @@
 /**
- * #5 email lookup: a person the agent may not mail yet (an applicant from the LinkedIn export, whose email column is
- * always empty, or a person found by a post without an address) gets one paid Exa Agent run that asks for an address
- * a source ties to this same person. The agent then reads the source page itself and uses the address only when it
+ * #5 email lookup: a person the agent may not mail yet (a person found by a post without an address; since 12/1 never
+ * an applicant: see needsEmailLookup) gets one paid Exa Agent run that asks for an address a source ties to this same
+ * person. The agent then reads the source page itself and uses the address only when it
  * is on that page near the person's name or handle, the page shows the person's name with an employer or school (or
  * is the person's own page), the page lists no other person's address (unless it is the person's own page), and it
  * is an address the agent may mail (mailRules.ts). GitHub addresses are never used. The rules and the prompt are the
@@ -12,6 +12,7 @@ import {
   onlyPersonalMailbox, ownDomainAddress, pageForm, personMailable, profileHandles, siteNameIsHandle, type WorkAddressRule,
 } from "./mailRules";
 import { applicantListCompany } from "./applicantList";
+import { isCustomerProfilePerson } from "./customerRoles";
 import { cleanEmail } from "./people";
 import { nameHandle, realName } from "./profile";
 import { readPage } from "./signals";
@@ -19,13 +20,32 @@ import type {
   AgentEmailLookup, AgentEmailLookupCheck, AgentEmailLookupReason, AgentExcludeReason, AgentPerson, AgentSettings,
 } from "./types";
 
+/** The company contact lookup's effort (agent/companyMail.ts); a person's is emailLookupEffort. */
 export const EMAIL_LOOKUP_EFFORT = "medium" as const;
 /** Exa pricing (2026-10-30): a medium run, plus each email it returns; a source page read. */
 export const EMAIL_LOOKUP_RUN_USD = 0.1;
 export const EMAIL_LOOKUP_EMAIL_USD = 0.02;
 export const EMAIL_LOOKUP_PAGE_USD = 0.001;
-/** What one lookup is expected to cost: kept aside from today's cap while it runs. */
+/** What one lookup is expected to cost at most (a medium run): kept aside from today's cap while it runs. */
 export const EMAIL_LOOKUP_ESTIMATE_USD = EMAIL_LOOKUP_RUN_USD + EMAIL_LOOKUP_EMAIL_USD;
+
+/**
+ * A person's Exa run effort (12/1, Shaun: 비용 최적화 "모두 진행"). Exa's price list has low at $0.025 a run against
+ * medium's $0.10, and Exa's guide suggests low when cost matters more than completeness. Until the two are compared on
+ * what they find, half the people get low (by the last digit of their id); the lookup keeps its effort
+ * (AgentEmailLookup.effort), so the hit rates can be read per effort (AGENTS.md 12/1).
+ */
+export type EmailLookupEffort = "low" | "medium";
+export const EMAIL_LOOKUP_RUN_USD_BY_EFFORT: Readonly<Record<EmailLookupEffort, number>> = { low: 0.025, medium: EMAIL_LOOKUP_RUN_USD };
+
+export function emailLookupEffort(personId: string): EmailLookupEffort {
+  const digit = parseInt(String(personId).replace(/[^0-9a-f]/gi, "").slice(-1) || "0", 16);
+  return digit % 2 === 1 ? "low" : "medium";
+}
+
+/** What one lookup at this effort is expected to cost: its run, and an email it may return. */
+export const emailLookupEstimateUsd = (effort: EmailLookupEffort = "medium") =>
+  EMAIL_LOOKUP_RUN_USD_BY_EFFORT[effort] + EMAIL_LOOKUP_EMAIL_USD;
 /** A lookup still running after this is given up (it ends as nothing found: the person is excluded lookup_not_found). */
 export const EMAIL_LOOKUP_TIMEOUT_MS = 15 * 60_000;
 /** How much of the source page is read for the checks. */
@@ -118,8 +138,15 @@ export function needsEmailLookup(
   /** 회사 주소 쓰기 (settings.signals.workAddresses): an address on their current company's domain needs no lookup. */
   workAddresses = false,
 ): boolean {
-  if (person.emailLookup) return false;
+  // One lookup a person. Only treg's profile read so far (vendorFirst, no email find yet): the paid lookups may still
+  // look. Once treg's email find gave nothing usable, no Exa run follows (12/1, Shaun: 비용 더 줄이기): an address Exa
+  // found on top of treg's cost about $0.47 each. Exa runs only for a person treg cannot be asked about.
+  const lookup = person.emailLookup;
+  if (lookup && !(lookup.vendorFirst && !lookup.vendor)) return false;
   if (applicantListCompany(person.source)) return false;
+  // An applicant comes with the address they gave or none (12/1, Shaun): the LinkedIn export's 1,011 applicants (11/23)
+  // got 135 Exa runs ($14) for 8 addresses and no sign-up.
+  if (person.method === "applicant") return false;
   if (!person.profileUrl?.trim() && !person.contactUrl?.trim()) return false;
   return !personMailable(person, workAddresses);
 }
@@ -137,8 +164,10 @@ export function parseLookupOutput(structured: unknown): EmailLookupFound {
   };
 }
 
-/** A run's cost: what Exa reports, else the price list ($0.10 a run, plus $0.02 when it returns an email). */
-export function lookupRunCostUsd(run: { costDollars?: unknown; output?: { structured?: unknown } | null }): number {
+/** A run's cost: what Exa reports, else the price list (the effort's run, plus $0.02 when it returns an email). */
+export function lookupRunCostUsd(
+  run: { costDollars?: unknown; output?: { structured?: unknown } | null }, effort: EmailLookupEffort = "medium",
+): number {
   const cost = run.costDollars;
   if (typeof cost === "number" && Number.isFinite(cost)) return cost;
   if (cost && typeof cost === "object") {
@@ -147,7 +176,7 @@ export function lookupRunCostUsd(run: { costDollars?: unknown; output?: { struct
       if (typeof value === "number" && Number.isFinite(value)) return value;
     }
   }
-  return EMAIL_LOOKUP_RUN_USD + (parseLookupOutput(run.output?.structured).email ? EMAIL_LOOKUP_EMAIL_USD : 0);
+  return EMAIL_LOOKUP_RUN_USD_BY_EFFORT[effort] + (parseLookupOutput(run.output?.structured).email ? EMAIL_LOOKUP_EMAIL_USD : 0);
 }
 
 /** Lower-cased host without "www." ("" when the URL has none). */
@@ -393,9 +422,11 @@ export function settleEmailLookup(
  */
 export function noEmailReason(
   person: Pick<AgentPerson, "method" | "profileUrl" | "contactUrl">,
-  lookup: Pick<AgentEmailLookup, "runId" | "reason"> | null | undefined,
+  lookup: (Pick<AgentEmailLookup, "runId" | "reason"> & Partial<Pick<AgentEmailLookup, "vendor">>) | null | undefined,
 ): AgentExcludeReason {
   if (lookup) {
+    // treg's email find looked (12/1: no Exa run after it) and found nothing usable.
+    if (!lookup.runId && lookup.vendor) return "lookup_not_found";
     if (!lookup.runId || lookup.reason === "start_failed") return "no_email";
     return lookup.reason === "other_person" ? "lookup_other_person" : "lookup_not_found";
   }
@@ -412,7 +443,12 @@ export function noEmailReason(
  */
 export const LOOKUP_MIN_SIGNAL_SCORE = 70;
 
-export function lookupAllowance(person: Pick<AgentPerson, "method" | "signalScore">): "go" | "skip" {
+export function lookupAllowance(
+  person: Pick<AgentPerson, "method" | "signalScore"> & Partial<Pick<AgentPerson, "source" | "searchGroup">>,
+): "go" | "skip" {
   if (person.method === "applicant") return "go";
+  // The customer Roles' LinkedIn profile path (Shaun 12/1): the fit to a named customer Role is why they are written to,
+  // not a job-seeking signal (they have none); its intake a day bounds it (agent/customerRoles.ts).
+  if (isCustomerProfilePerson(person)) return "go";
   return (person.signalScore ?? 0) < LOOKUP_MIN_SIGNAL_SCORE ? "skip" : "go";
 }

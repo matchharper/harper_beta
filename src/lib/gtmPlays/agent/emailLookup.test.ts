@@ -34,6 +34,16 @@ test("who gets a lookup: none yet, a page to start from, no address the agent ma
   const base = { ...person, emailLookup: null, email: null, emailSource: null, signalUrl: null, source: "linkedin" } as const;
   assert.equal(needsEmailLookup(base), true);
   assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: "r", startedAt: "2026-11-17T00:00:00Z", state: "done" } }), false);
+  // 12/1: only treg's profile read so far: the paid lookups may still look. Once treg's email find was asked and gave
+  // nothing usable, no Exa run follows; nor after an Exa run.
+  const vendor = { at: "2026-12-01T00:00:00Z", asks: [], costUsd: 0.1, reason: "not_found" } as never;
+  const profile = { at: "2026-12-01T00:00:00Z", costUsd: 0.001, found: false };
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: null, startedAt: "2026-12-01T00:00:00Z", state: "done", vendorFirst: true, profile } }), true);
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: null, startedAt: "2026-12-01T00:00:00Z", state: "done", vendorFirst: true, profile, vendor } }), false);
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: null, startedAt: "2026-12-01T00:00:00Z", state: "done", vendorFirst: true, vendor } }), false);
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: "r", startedAt: "2026-12-01T00:00:00Z", state: "done", vendor } }), false);
+  // 12/1: an applicant comes with the address they gave or none.
+  assert.equal(needsEmailLookup({ ...base, method: "applicant" }), false);
   assert.equal(needsEmailLookup({ ...base, profileUrl: null, contactUrl: null }), false);
   assert.equal(needsEmailLookup({ ...base, profileUrl: null, contactUrl: "https://janedoe.dev" }), true);
   // A personal mailbox is enough; a work address from the application is not.
@@ -252,6 +262,8 @@ test("why a person without an address is excluded: nothing to look up from, noth
   }
   // The lookup's address is on a page not shown to be the person's: 다른 사람 메일.
   assert.equal(noEmailReason(searched, ended("other_person")), "lookup_other_person");
+  // treg's email find looked first and gave nothing usable (12/1: no Exa run after it): 찾아도 없음.
+  assert.equal(noEmailReason(searched, { runId: null, reason: undefined, vendor: { at: "2026-12-01T00:00:00Z", asks: [], costUsd: 0, reason: "not_found" } as never }), "lookup_not_found");
   // A lookup that never started is no paid lookup: plain no_email.
   assert.equal(noEmailReason(searched, { runId: null, reason: "start_failed" }), "no_email");
   assert.equal(noEmailReason(searched, { runId: "run_1", reason: "start_failed" }), "no_email");
@@ -263,6 +275,9 @@ test("who a paid lookup is spent on: applicants always; searched people with a c
   assert.equal(lookupAllowance({ method: "signal_post", signalScore: LOOKUP_MIN_SIGNAL_SCORE - 1 }), "skip");
   assert.equal(lookupAllowance({ method: "open_to_work_profile", signalScore: null }), "skip");
   assert.equal(lookupAllowance({ method: "open_to_work_profile", signalScore: 85 }), "go");
+  // The customer Roles' LinkedIn profile path (12/1): no signal, the fit to a named Role is the reason.
+  assert.equal(lookupAllowance({ method: "db", signalScore: null, source: "db_profile", searchGroup: "customer_role" }), "go");
+  assert.equal(lookupAllowance({ method: "db", signalScore: null, source: "db", searchGroup: "customer_role" }), "skip");
 });
 
 test("11/18 evaluation: correct addresses the checks used to drop", () => {

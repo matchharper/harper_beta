@@ -30,6 +30,11 @@ test("who treg is asked about: the switch on, not people who came with their add
   for (const method of ["applicant", "db", "request"] as const) assert.equal(vendorSkip({ ...person, method }, true), "own_addresses_only", method);
   // A company's own applicant list (applicantList.ts) is the applicant file too.
   assert.equal(vendorSkip({ ...person, source: "applicants-acme-labs" }, true), "own_addresses_only");
+  // The customer Roles' LinkedIn profile path: the DB's people with no address on file are asked as anyone found (12/1);
+  // the same source outside a customer Role's search is not.
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db_profile", searchGroup: "customer_role" }, true), null);
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db_profile", searchGroup: null }, true), "own_addresses_only");
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db", searchGroup: "customer_role" }, true), "own_addresses_only");
   const asked = { runId: "r", startedAt: "2026-11-26T00:00:00.000Z", state: "done" as const, vendor: settleVendorLookup(new Date(), []).record };
   assert.equal(vendorSkip({ ...person, emailLookup: asked }, true), "asked");
   assert.equal(vendorSkip({ ...person, profileUrl: "https://janedoe.dev" }, true), "no_profile");
