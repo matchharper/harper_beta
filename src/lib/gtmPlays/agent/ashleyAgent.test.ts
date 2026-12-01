@@ -2032,7 +2032,7 @@ test("12/1: Ashley may say where Harper found someone only when they and their a
   // A looked-up address, the applicant list and the database are a person's to explain.
   assert.equal(publicFinding({ source: "hn", method: "signal_post", emailSource: "lookup" }), null);
   assert.equal(publicFinding({ source: "linkedin", method: "signal_post", emailSource: "vendor" }), null);
-  assert.equal(publicFinding({ source: "applicants-wonderful", method: "applicant", emailSource: "import" }), null);
+  assert.equal(publicFinding({ source: "applicants-acme", method: "applicant", emailSource: "import" }), null);
   assert.equal(publicFinding({ source: "db", method: "db", emailSource: "import" }), null);
 });
 
