@@ -106,6 +106,11 @@ test("each source searches only its own domains; blocked domains never; the open
   assert.equal(resultFitsStage("https://www.linkedin.com/in/jane", "x", "signal"), false);
   assert.equal(resultFitsStage("https://x.com/jane/status/1", "x", "signal", ["x.com"]), false);
   assert.equal(resultFitsStage("https://github.com/jane/repo", "github", "signal"), false);
+  // 12/1: LinkedIn's job-seeker search keeps posts only; the layoff search still finds people by profile.
+  assert.equal(resultFitsStage("https://www.linkedin.com/in/jane", "linkedin", "signal"), false);
+  assert.equal(resultFitsStage("https://www.linkedin.com/posts/jane_open-to-work-activity-1", "linkedin", "signal"), true);
+  assert.equal(resultFitsStage("https://www.linkedin.com/in/jane", "linkedin", "layoff_people"), true);
+  assert.equal(resultFitsStage("https://www.linkedin.com/in/jane", EXPLORE_SOURCE, "explore"), false);
   assert.equal(resultFitsStage("https://www.zdnet.co.kr/view/?no=1", "linkedin", "layoff_news"), true);
   assert.equal(resultFitsStage("https://www.someone.dev/resume", EXPLORE_SOURCE, "explore"), true);
   assert.equal(resultFitsStage("https://www.someone.dev/resume", EXPLORE_SOURCE, "explore", ["someone.dev"]), false);
