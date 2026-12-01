@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CUSTOMER_LANE, byQueueOrder, laneOf, queueRank } from "./channels";
 import {
-  CUSTOMER_PASS_RATE_MIN, CUSTOMER_PASS_RATE_PRIOR, CUSTOMER_PULL_MAX, CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, assignPoolToRoles,
-  cleanPhrases, customerPassRate, customerPullSize, customerRoleQuery, customerRoleRoom, customerRoleSendRoom, customerRolesOn,
-  customerScreenSystem, customerScreenUser, isCustomerRolePerson, mayWorkInKorea, normalizeCustomerRoleSettings, orderByScreen,
-  phraseScore, readScreenGrades,
+  CUSTOMER_PASS_RATE_MIN, CUSTOMER_PASS_RATE_PRIOR, CUSTOMER_PULL_MAX, CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, KOREA_OR_OPEN_PATTERN,
+  assignPoolToRoles, cleanPhrases, customerPassRate, customerPullSize, customerRoleQuery, customerRoleRoom, customerRoleSendRoom,
+  customerRolesOn, customerScreenSystem, customerScreenUser, isCustomerRolePerson, mayWorkInKorea, normalizeCustomerRoleSettings,
+  phraseScore, readScreenGrades, takeScreened,
 } from "./customerRoles";
 
 const A = "11111111-2222-4333-8444-555555555555";
@@ -84,13 +84,19 @@ test("who goes in for which Role: best first, in turns across the Roles, each pe
   assert.deepEqual(assignPoolToRoles(rows, roles, 0), []);
 });
 
-test("the pull leaves out only people whose location is clearly outside Korea", () => {
-  for (const place of ["Seoul, South Korea", "Republic of Korea.", "Gyeonggi, South Korea", "Seongnam, Gyeonggi", "서울특별시", "판교", "", null, "  "]) {
+test("the pull keeps people who may work in Korea: in Korea, KR, no country, or not said", () => {
+  for (const place of [
+    "Seoul, South Korea", "Republic of Korea.", "Gyeonggi, South Korea", "Seongnam, Gyeonggi", "서울특별시", "판교", "", null, "  ",
+    "Kyonggi-do", "Pusan", "경상남도 창원시", "충청남도 천안시", "전라북도 전주시", "제주특별자치도", "강원도 춘천시", "KR", "Seoul, KR",
+    "Remote", "Asia", "APAC", "Worldwide",
+  ]) {
     assert.equal(mayWorkInKorea(place), true, String(place));
   }
-  for (const place of ["San Francisco Bay Area", "Commerce, Texas, United States", "Singapore", "Nuremberg, Bavaria, Germany"]) {
+  for (const place of ["San Francisco Bay Area", "Commerce, Texas, United States", "Singapore", "Nuremberg, Bavaria, Germany", "Krakow, Poland"]) {
     assert.equal(mayWorkInKorea(place), false, place);
   }
+  // The same pattern goes to Postgres (~*): words and groups only.
+  assert.ok(!KOREA_OR_OPEN_PATTERN.includes("\\b"));
 });
 
 test("the pass rate starts at the prior, follows the outcomes and never drops below the floor", () => {
@@ -101,30 +107,43 @@ test("the pass rate starts at the prior, follows the outcomes and never drops be
   assert.equal(customerPassRate({ fits: 50, decided: 50 }), 1 - (1 - CUSTOMER_PASS_RATE_PRIOR) * 2 / 52);
 });
 
-test("a pull puts in the room divided by the pass rate, at most the cap", () => {
+test("a pull puts in the room divided by the pass rate, at most the larger of the room and the cap", () => {
   assert.equal(customerPullSize(0, 0.4), 0);
   assert.equal(customerPullSize(10, 1), 10);
   assert.equal(customerPullSize(10, 0.4), 25);
   assert.equal(customerPullSize(10, 0.1), 40); // the floor (0.25): at most 4x the room
   assert.equal(customerPullSize(40, 0.25), CUSTOMER_PULL_MAX);
   assert.equal(customerPullSize(10, Number.NaN), 20); // no rate: the prior
+  // A large daily max: the room itself always fits.
+  assert.equal(customerPullSize(200, 1), 200);
+  assert.equal(customerPullSize(200, 0.25), 200);
 });
 
-test("the screen reads the grader's points, grades by short ids, and orders good before unsure, never poor", () => {
+test("the screen reads the grader's points and grades by short ids; a missing grade is none", () => {
   const system = customerScreenSystem(["1. Role family: x", "2. Level: y"]);
   assert.ok(system.includes("1. Role family: x") && system.includes("2. Level: y"));
   const people = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
   const grades = readScreenGrades(people, { people: [
     { id: "p1", grade: "unsure" }, { id: "P2", grade: "good" }, { id: "p3", grade: "poor" }, { id: "p9", grade: "good" }, { id: "p2", grade: "poor" },
   ] });
-  // d was not returned: unsure. p9 is no one. The first answer for p2 counts.
-  assert.deepEqual([...grades], [["a", "unsure"], ["b", "good"], ["c", "poor"], ["d", "unsure"]]);
-  assert.deepEqual(orderByScreen(["a", "b", "c", "d"], grades), ["b", "a", "d"]);
-  // No grades (the screen failed): the words' order.
-  assert.deepEqual(orderByScreen(["a", "b", "c"], null), ["a", "b", "c"]);
-  const user = customerScreenUser({ title: "FDE", companyName: "고객사 A", location: "Seoul", description: "Builds agents." }, [
-    { id: "x", headline: "ML Engineer", location: null, years: null, current: null, summary: "builds things" },
+  // d was not returned; p9 is no one; the first answer for p2 counts.
+  assert.deepEqual([...grades], [["a", "unsure"], ["b", "good"], ["c", "poor"]]);
+  const user = customerScreenUser({ title: "FDE", companyName: "고객사 A", location: "Seoul", text: "Seniority: Mid-Senior\nBuilds agents." }, [
+    { id: "x", headline: "ML Engineer", location: null, summary: "builds things", jobs: ["ML Engineer @ 회사 (2022-01 – now)"] },
+    { id: "y", headline: null, location: "Seoul", summary: null, jobs: [] },
   ]);
-  assert.ok(user.includes("id: p1") && user.includes("location: not given") && user.includes("FDE · 고객사 A (Seoul)"));
-  assert.ok(!user.includes("id: x"));
+  assert.ok(user.includes("id: p1") && user.includes("id: p2") && user.includes("location: not given") && user.includes("FDE · 고객사 A (Seoul)"));
+  assert.ok(user.includes("latest jobs: ML Engineer @ 회사 (2022-01 – now)") && user.includes("latest jobs: not given"));
+  assert.ok(user.includes("Seniority: Mid-Senior") && !user.includes("id: x"));
+});
+
+test("after the screen: every Role's good first in turns, then unsure (ungraded too), the poor apart", () => {
+  const a = { ids: ["a1", "a2", "a3", "a4"], grades: new Map([["a1", "unsure"], ["a2", "good"], ["a3", "poor"]] as const) };
+  const b = { ids: ["b1", "b2", "b3"], grades: new Map([["b1", "good"], ["b2", "good"], ["b3", "unsure"]] as const) };
+  // a4 has no grade (its batch failed): unsure.
+  assert.deepEqual(takeScreened([a, b], 10), { keep: ["a2", "b1", "b2", "a1", "b3", "a4"], poor: ["a3"] });
+  assert.deepEqual(takeScreened([a, b], 2).keep, ["a2", "b1"]);
+  assert.deepEqual(takeScreened([a, b], 4).keep, ["a2", "b1", "b2", "a1"]);
+  assert.deepEqual(takeScreened([a, b], 0), { keep: [], poor: ["a3"] });
+  assert.deepEqual(takeScreened([], 5), { keep: [], poor: [] });
 });

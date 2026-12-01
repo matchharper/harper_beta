@@ -635,7 +635,7 @@ async function pullCustomerRoles(tick: Tick): Promise<void> {
     tick.bump("customer_role_pull");
     const pull = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
     if (pull.added) tick.bump("customer_role_found", pull.added);
-    // Why a pull put in fewer than it wanted, on the run (DB pool, abroad, known, the screen's grades).
+    // Why a pull put in fewer than it wanted, on the run (the DB pool, known people, addresses, the screen's grades).
     for (const [key, value] of Object.entries(pull)) if (key !== "added" && value) tick.bump(`customer_role_${key}`, value);
   } catch (error) {
     console.error("[gtm-agent] customer role people", error);

@@ -5,13 +5,14 @@ import { gtmStructuredCall } from "../llm.server";
 import { mailDomain } from "../personalMail";
 import { measured } from "./compose.server";
 import {
-  CUSTOMER_ROLE_GROUP, CUSTOMER_SCREEN_BATCH, CUSTOMER_SCREEN_PER_SLOT, CUSTOMER_SCREEN_SCHEMA, assignPoolToRoles, cleanPhrases,
-  customerPassRate, customerPullSize, customerRoleQuery, customerScreenSystem, customerScreenUser, mayWorkInKorea, orderByScreen,
-  phrasePattern, readScreenGrades, type PoolRow, type ScreenGrade, type ScreenPerson,
+  CUSTOMER_ROLE_GROUP, CUSTOMER_SCREEN_BATCH, CUSTOMER_SCREEN_BY, CUSTOMER_SCREEN_MAX_TOKENS, CUSTOMER_SCREEN_PER_SLOT,
+  CUSTOMER_SCREEN_SCHEMA, CUSTOMER_SCREEN_TIMEOUT_MS, KOREA_OR_OPEN_PATTERN, assignPoolToRoles, cleanPhrases, customerPassRate,
+  customerPullSize, customerRoleQuery, customerScreenSystem, customerScreenUser, phrasePattern, readScreenGrades, takeScreened,
+  type PoolRow, type ScreenGrade, type ScreenPerson,
 } from "./customerRoles";
-import { CANDID_ADDRESS_PATTERN, dbCandidates, pickDbCandidates, type CandidRow, type DbCandidate } from "./dbSource";
+import { CANDID_ADDRESS_PATTERN, dbCandidates, experienceOrder, pickDbCandidates, type CandidExperience, type CandidRow, type DbCandidate } from "./dbSource";
 import { careers, dbNewPeople, knownKeys, mxChecker } from "./dbSource.server";
-import { REVIEW_POINTS } from "./review";
+import { REVIEW_POINTS, reviewPostingText } from "./review";
 import { internalRoles } from "./match.server";
 import type { InternalCandidate } from "./match";
 import { recordAgentSpend } from "./spend.server";
@@ -22,13 +23,14 @@ import type { AgentSettings } from "./types";
  * 고객사 공고 아웃리치's finder (agent/customerRoles.ts): people in the purchased DB whose career fits the picked
  * customer Roles. One pass over the DB's Korean people with a personal address the agent may mail, not taken before:
  *   1. the words of each Role's work (one model call for all the Roles: titles, the work, in English and Korean);
- *   2. the people whose headline or summary has them, best first, taken in turns across the Roles (assignPoolToRoles),
- *      leaving out who lives clearly outside Korea (mayWorkInKorea);
+ *   2. the people whose headline or summary has them and who may work in Korea (KOREA_OR_OPEN_PATTERN), best first,
+ *      taken in turns across the Roles (assignPoolToRoles);
  *   3. as the DB channel's walk: not someone the agent already has, the address's domain takes mail (an address not
  *      checked in time is passed over, not a stop);
  *   4. the screen (Shaun 12/1): twice as many as it puts in, graded on the grader's own points (one cheap call a batch
- *      of a Role's people), good before unsure, poor left out; it puts in the room divided by the recent pass rate
- *      (customerPullSize), put in as found with the Role that found them (search_query), Korean mail for them.
+ *      of a Role's people), good before unsure across the Roles (takeScreened); it puts in the room divided by the
+ *      recent pass rate (customerPullSize) as found with the Role that found them (search_query), Korean mail for
+ *      them, and the poor as no_fit at once (by CUSTOMER_SCREEN_BY), so no later read screens them again.
  * Nobody who works at a Harper customer now (Shaun 11/30 15:11: "일단 제외하자"): their current job's company is a
  * customer's (company_workspace.is_internal), matched by the company's id. The exclusion rules (members, opt-outs, recent
  * contact …), the pick on the Roles themselves, the grader and the mail run on them as on anyone found.
@@ -148,6 +150,7 @@ async function readPool(patterns: readonly string[]): Promise<Array<CandidRow & 
         from public.candid c
         where coalesce(c.is_korean, false) and c.is_duplicated_old is not true
           and c.email ~* ${CANDID_ADDRESS_PATTERN}
+          and (nullif(btrim(c.location), '') is null or c.location ~* ${KOREA_OR_OPEN_PATTERN})
       )
       select m.id::text as id, m.name, m.headline, m.location, m.linkedin_url, m.email, m.links, m.summary, m.bio,
         m.last_updated_at as updated_at, m.total_exp_months
@@ -178,55 +181,71 @@ const PASS_RATE_DAYS = 14;
  * excluded), how many got a fitting posting (anything but no_fit).
  */
 async function recentPassRate(): Promise<number> {
+  // Not counted: still in work (found), left out by a rule (excluded), a step that kept failing (failed), and the ones
+  // the screen put in as no_fit (they never reached the posting pick).
   const [row] = await gtmRead((sql) => sql<Array<{ fits: number; decided: number }>>`
     select count(*) filter (where p.status <> 'no_fit')::int as fits, count(*)::int as decided
     from public.gtm_agent_people p
-    where p.search_group = ${CUSTOMER_ROLE_GROUP} and not p.is_test and p.status not in ('found', 'excluded')
+    where p.search_group = ${CUSTOMER_ROLE_GROUP} and not p.is_test and p.status not in ('found', 'excluded', 'failed')
+      and not p.events @> ${sql.json([{ kind: "no_fit", by: CUSTOMER_SCREEN_BY }])}::jsonb
       and p.created_at >= now() - make_interval(days => ${PASS_RATE_DAYS}::int)
   `);
   return customerPassRate({ fits: Number(row?.fits ?? 0), decided: Number(row?.decided ?? 0) });
 }
 
 /**
- * The screen's grades for one Role's people, CUSTOMER_SCREEN_BATCH a call, the calls together. A failed call leaves its
- * people ungraded (null: they keep the words' order); all failing returns null.
+ * The screen's grades for one Role's people, CUSTOMER_SCREEN_BATCH a call, the calls together. A failed batch leaves
+ * its people without a grade (takeScreened counts them as unsure) and is counted in `failed`.
  */
-async function screenRole(role: InternalCandidate, people: readonly ScreenPerson[]): Promise<{ grades: Map<string, ScreenGrade> | null; costUsd: number }> {
+async function screenRole(role: InternalCandidate, people: readonly ScreenPerson[]): Promise<{ grades: Map<string, ScreenGrade>; failed: number; costUsd: number }> {
   const batches = Array.from({ length: Math.ceil(people.length / CUSTOMER_SCREEN_BATCH) },
     (_, index) => people.slice(index * CUSTOMER_SCREEN_BATCH, (index + 1) * CUSTOMER_SCREEN_BATCH));
   const system = customerScreenSystem(REVIEW_POINTS);
-  const roleText = { title: role.title, companyName: role.meta.companyName, location: role.meta.location ?? null, description: role.row.description ?? null };
+  const roleText = { title: role.title, companyName: role.meta.companyName, location: role.meta.location ?? null, text: reviewPostingText(role.row) };
   const results = await Promise.allSettled(batches.map((batch) => measured("customer_role_screen", () => gtmStructuredCall<{ people?: Array<{ id?: unknown; grade?: unknown }> }>({
     label: "gtm-agent:customer_role_screen",
     schemaName: "gtm_agent_customer_role_screen",
     schema: CUSTOMER_SCREEN_SCHEMA as unknown as Record<string, unknown>,
     system,
     user: customerScreenUser(roleText, batch),
-    maxTokens: 3_000,
+    maxTokens: CUSTOMER_SCREEN_MAX_TOKENS,
+    signal: AbortSignal.timeout(CUSTOMER_SCREEN_TIMEOUT_MS),
   })).then(({ value, costUsd }) => ({ grades: readScreenGrades(batch, value), costUsd }))));
   let costUsd = 0;
-  let any = false;
+  let failed = 0;
   const grades = new Map<string, ScreenGrade>();
-  for (const result of results) {
+  results.forEach((result, index) => {
     if (result.status === "rejected") {
+      failed += batches[index].length;
       console.warn("[gtm-agent] customer role screen", result.reason instanceof Error ? result.reason.message : String(result.reason));
-      continue;
+      return;
     }
-    any = true;
     costUsd += result.value.costUsd;
     for (const [id, grade] of result.value.grades) grades.set(id, grade);
-  }
-  return { grades: any ? grades : null, costUsd };
+  });
+  return { grades, failed, costUsd };
 }
+
+/** "Role @ Company (2021-03 – now)": a job as the screen reads it. */
+function jobLine(job: CandidExperience): string | null {
+  const what = [job.role, job.company].map((part) => String(part ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" @ ");
+  if (!what) return null;
+  const from = /^\d{4}-\d{2}/.test(String(job.startDate ?? "")) ? String(job.startDate).slice(0, 7) : null;
+  const to = job.endDate ? (/^\d{4}-\d{2}/.test(job.endDate) ? job.endDate.slice(0, 7) : "?") : "now";
+  return from ? `${what} (${from} – ${to})` : what;
+}
+
+/** Jobs the screen reads per person (their latest, newest first). */
+const SCREEN_JOBS = 3;
 
 /** What a pull did, for the run's numbers (run.server.ts pullCustomerRoles adds them as customer_role_* counts). */
 export type CustomerPull = {
-  added: number; want: number; pool: number; abroad: number; known: number; noMx: number; unknownMx: number;
-  screened: number; good: number; unsure: number; poor: number; screenFailed: number;
+  added: number; wanted: number; pool: number; known: number; no_mx: number; unknown_mx: number;
+  screened: number; good: number; unsure: number; poor: number; screen_failed: number;
 };
 
 const EMPTY_PULL: CustomerPull = {
-  added: 0, want: 0, pool: 0, abroad: 0, known: 0, noMx: 0, unknownMx: 0, screened: 0, good: 0, unsure: 0, poor: 0, screenFailed: 0,
+  added: 0, wanted: 0, pool: 0, known: 0, no_mx: 0, unknown_mx: 0, screened: 0, good: 0, unsure: 0, poor: 0, screen_failed: 0,
 };
 
 /**
@@ -240,7 +259,7 @@ export async function pullCustomerRolePeople(args: { runId: string; settings: Ag
   const roles = await internalRoles({ roleIds: args.settings.signals.customerRoles.roleIds, realNames: true });
   if (!roles.length) return EMPTY_PULL;
   const want = customerPullSize(room, await recentPassRate());
-  const out: CustomerPull = { ...EMPTY_PULL, want };
+  const out: CustomerPull = { ...EMPTY_PULL, wanted: want };
   const { phrases, costUsd: wordsUsd } = await rolePhrases(roles);
   let costUsd = wordsUsd;
   // The DB is where these people are (their source): the words' and the screen's cost go with its numbers.
@@ -253,10 +272,8 @@ export async function pullCustomerRolePeople(args: { runId: string; settings: Ag
     const pool = await readPool([...new Set(withWords.flatMap((item) => item.phrases.map(phrasePattern)))]);
     out.pool = pool.length;
     if (!pool.length) return out;
-    const inKorea = pool.filter((row) => mayWorkInKorea(row.location));
-    out.abroad = pool.length - inKorea.length;
-    const byId = new Map(inKorea.map((row) => [row.id, row]));
-    const poolRows: PoolRow[] = inKorea.map((row) => ({ id: row.id, headline: row.headline, summary: row.summary, updatedAt: row.updatedAt }));
+    const byId = new Map(pool.map((row) => [row.id, row]));
+    const poolRows: PoolRow[] = pool.map((row) => ({ id: row.id, headline: row.headline, summary: row.summary, updatedAt: row.updatedAt }));
     // The whole ranked pool: pickDbCandidates takes the first ones the agent does not know whose domain takes mail, so
     // rows passed over once (known under another key, an address the rules refuse) never fill a later pull's top.
     const assigned = assignPoolToRoles(poolRows, withWords, poolRows.length);
@@ -267,59 +284,52 @@ export async function pullCustomerRolePeople(args: { runId: string; settings: Ag
     const mx = await mxChecker()(candidates.map((candidate) => mailDomain(candidate.email)));
     const step = pickDbCandidates(candidates, { room: want * CUSTOMER_SCREEN_PER_SLOT, known, mx, skipUnknown: true });
     out.known = step.skipped.known;
-    out.noMx = step.skipped.noMx;
-    out.unknownMx = step.skipped.unknownMx;
+    out.no_mx = step.skipped.noMx;
+    out.unknown_mx = step.skipped.unknownMx;
     if (!step.picked.length) return out;
 
-    // The screen, one Role's people at a time (their current job from their career, as the grader reads it).
+    // The screen, one Role's people at a time (their latest jobs from their career, as the grader reads them).
     const { experience } = await careers(step.picked.map((person) => person.row.id));
     const roleById = new Map(withWords.map((item) => [item.roleId, item.role]));
-    const order: string[][] = [];
-    await Promise.all(withWords.map(async (item, index) => {
-      const people: ScreenPerson[] = step.picked.filter((person) => roleOf.get(person.row.id) === item.roleId).map((person) => {
-        const now = (experience.get(person.row.id) ?? []).find((job) => !job.endDate);
-        const row = byId.get(person.row.id);
-        return {
-          id: person.row.id, headline: person.row.headline, location: person.row.location, summary: person.row.summary,
-          years: typeof row?.expMonths === "number" ? Math.round(row.expMonths / 12) : null,
-          current: now ? [now.role, now.company].filter(Boolean).join(" @ ") : null,
-        };
-      });
-      if (!people.length) { order[index] = []; return; }
-      const screened = await screenRole(item.role, people);
-      costUsd += screened.costUsd;
+    const screened = await Promise.all(withWords.map(async (item) => {
+      const people: ScreenPerson[] = step.picked.filter((person) => roleOf.get(person.row.id) === item.roleId).map((person) => ({
+        id: person.row.id, headline: person.row.headline, location: person.row.location, summary: person.row.summary,
+        jobs: experienceOrder(experience.get(person.row.id) ?? []).slice(0, SCREEN_JOBS).flatMap((job) => jobLine(job) ?? []),
+      }));
+      if (!people.length) return { ids: [] as string[], grades: new Map<string, ScreenGrade>() };
+      const result = await screenRole(item.role, people);
+      costUsd += result.costUsd;
       out.screened += people.length;
-      if (!screened.grades) out.screenFailed += people.length;
-      for (const grade of screened.grades?.values() ?? []) out[grade] += 1;
-      order[index] = orderByScreen(people.map((person) => person.id), screened.grades);
+      out.screen_failed += result.failed;
+      for (const grade of result.grades.values()) out[grade] += 1;
+      return { ids: people.map((person) => person.id), grades: result.grades };
     }));
-    // Taken in turns across the Roles again, the screened order within each, up to `want`.
-    const keep: string[] = [];
-    const next = order.map(() => 0);
-    while (keep.length < want && order.some((list, index) => next[index] < (list?.length ?? 0))) {
-      for (let index = 0; index < order.length && keep.length < want; index += 1) {
-        const list = order[index] ?? [];
-        if (next[index] < list.length) keep.push(list[next[index]++]);
-      }
-    }
-    if (!keep.length) return out;
+    const { keep, poor } = takeScreened(screened, want);
+    if (!keep.length && !poor.length) return out;
     const pickedById = new Map(step.picked.map((person) => [person.row.id, person]));
-    const summaries = await fullSummaries(keep);
-    const picked: Array<DbCandidate & { korean: boolean }> = keep.flatMap((id) => {
+    const summaries = await fullSummaries([...keep, ...poor]);
+    const pickedOf = (ids: readonly string[]): Array<DbCandidate & { korean: boolean }> => ids.flatMap((id) => {
       const person = pickedById.get(id);
       return person ? [{
         ...person, korean: true, row: { ...person.row, summary: summaries.has(id) ? summaries.get(id) ?? null : person.row.summary },
       }] : [];
     });
-    const people = await dbNewPeople(picked, args, (row) => {
+    const found = (row: CandidRow) => {
       const role = roleById.get(roleOf.get(row.id) ?? "");
       if (!role) return null;
       const query = customerRoleQuery({ companyName: role.meta.companyName, title: role.title });
       return { searchGroup: CUSTOMER_ROLE_GROUP, searchQuery: query, foundNote: `고객사 공고 · ${query} (구매 DB)` };
-    });
+    };
     // Only the ones whose Role is known (a row whose Role went missing is not put in: it would read as the DB channel's).
-    const inserted = await insertAgentPeople(people.filter((person) => person.searchGroup === CUSTOMER_ROLE_GROUP), AGENT);
+    const ofCustomer = <T extends { searchGroup?: string | null }>(people: T[]) => people.filter((person) => person.searchGroup === CUSTOMER_ROLE_GROUP);
+    const inserted = await insertAgentPeople(ofCustomer(await dbNewPeople(pickedOf(keep), args, found)), AGENT);
     out.added = inserted.length;
+    // The poor, as no_fit at once: never mailed, and the next read leaves them out (source_ref).
+    if (poor.length) {
+      const screenedOut = ofCustomer(await dbNewPeople(pickedOf(poor), args, found))
+        .map((person) => ({ ...person, screenedOut: "검사 전에 이 공고와 안 맞는다고 봤어요 (고객사 공고 먼저 거르기)" }));
+      await insertAgentPeople(screenedOut, AGENT);
+    }
     return out;
   } finally {
     await spend().catch((error) => console.error("[gtm-agent] customer role spend", error));

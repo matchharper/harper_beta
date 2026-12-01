@@ -26,7 +26,7 @@ export const POSTING_TEXT_MAX = 12_000;
 
 /**
  * The grader's five points (role family, level, must-haves, location, domain). 고객사 공고 아웃리치's first cut
- * (customerRoles.ts CUSTOMER_SCREEN_SYSTEM) screens people on the same points, so who it keeps is who the grader passes.
+ * (customerRoles.ts customerScreenSystem) screens people on the same points, so who it keeps is who the grader passes.
  */
 export const REVIEW_POINTS = [
   "1. Role family: the role's job family (for example backend engineering, data science, product management, design, sales) is the person's own, or one their own words say they want to move to. A neighbouring family they have neither done nor asked for is a mismatch.",
