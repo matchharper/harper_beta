@@ -66,8 +66,10 @@ async function backgroundRun(ctx: StepContext, row: Row) {
   const run = {
     talent_id: ctx.userId, conversation_id: ctx.conversationId, status: "handed_off", run_mode: "refresh", dedupe_key: `eval:${runId}`,
     created_at: at, updated_at: at, ...row, id: runId,
+    // A run queued by the app itself (the first search's results) keeps the invocation it was queued with.
     trigger_payload: { runContract: "career_agent_v1", ...row.trigger_payload,
-      agentInvocation: { replyId: `background:${runId}`, sourceMessageCursor: lastMessageId(ctx.admin), acceptedAt: at } },
+      agentInvocation: row.trigger_payload?.agentInvocation
+        ?? { replyId: `background:${runId}`, sourceMessageCursor: lastMessageId(ctx.admin), acceptedAt: at } },
   };
   const existing = (ctx.admin.tables.opportunity_discovery_run ??= []).find((item: Row) => item.id === runId);
   if (existing) Object.assign(existing, run); else ctx.admin.tables.opportunity_discovery_run.push(run);
@@ -79,6 +81,13 @@ async function backgroundRun(ctx: StepContext, row: Row) {
     const result = await processCareerBackgroundRun({ admin: ctx.admin, userId: ctx.userId, conversationId: ctx.conversationId, runId } as any);
     if (ended() || attempt >= CONTINUATIONS) return result;
   }
+}
+
+/** The message with the first search's results, queued once the first message went out (background/runStart.ts). */
+async function firstRecommendations(ctx: StepContext) {
+  const queued = (ctx.admin.tables.opportunity_discovery_run ?? []).find((row: Row) =>
+    row.trigger === "career_first_recommendations" && row.status === "handed_off");
+  return queued ? backgroundRun(ctx, queued) : undefined;
 }
 
 function roleOf(ctx: StepContext, roleId: string) {
@@ -241,9 +250,14 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       Object.assign(ctx.admin.tables.talent_conversations[0], { stage: "completed", updated_at: nowIso() });
       if (!(ctx.admin.tables.talent_agent_schedules ?? []).some((row: Row) => row.schedule_key === "career_check_in"))
         (ctx.admin.tables.talent_agent_schedules ??= []).push(ctx.checkIn());
-      return backgroundRun(ctx, { trigger: "conversation_completed", run_mode: "initial", dedupe_key: `career-onboarding:${ctx.userId}`,
+      const first = await backgroundRun(ctx, { trigger: "conversation_completed", run_mode: "initial", dedupe_key: `career-onboarding:${ctx.userId}`,
         trigger_payload: { source: "career_entry", instruction: "Onboarding is complete. Continue the candidate's current Career purpose in this conversation." } });
+      // The reply queue runs the results message next; `results: "later"` leaves it for a first_recommendations step.
+      if (step.results !== "later") await firstRecommendations(ctx);
+      return first;
     }
+    case "first_recommendations":
+      return firstRecommendations(ctx);
     case "periodic": {
       const schedule = (ctx.admin.tables.talent_agent_schedules ?? []).find((row: Row) => row.schedule_key === "career_check_in");
       if (!schedule) throw new Error("A periodic step needs the default reservation");
