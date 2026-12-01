@@ -254,8 +254,16 @@ export type AgentEmailLookup = {
   failedCheck?: AgentEmailLookupCheck | null;
   /** What the spend log got when the lookup started (its estimate); the rest is logged when it ends (agent/spend.ts). */
   reservedUsd?: number;
-  /** The one treg call after this lookup gave no address the agent may mail (agent/vendorEmail.ts); none: not asked. */
+  /**
+   * The one treg call (agent/vendorEmail.ts): since 12/1 asked before the Exa run (vendorFirst), before that after
+   * an Exa run gave no address the agent may mail; none: not asked.
+   */
   vendor?: AgentVendorLookup;
+  /**
+   * treg was asked first and no Exa run happened yet (12/1, run.server.ts handleMatched): the record holds only
+   * `vendor`, and the Exa lookup may still run (emailLookup.ts needsEmailLookup).
+   */
+  vendorFirst?: boolean;
 };
 
 /** Why treg's answer was not used (agent/vendorEmail.ts VENDOR_REASON_LABEL). */
