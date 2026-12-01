@@ -27,7 +27,8 @@ function describeStep(step: Row) {
     case "join_company": return `회사 카드 버튼 "합류 방법 찾기" (company ${step.company})`;
     case "request_intro": return `Harper 연결 카드 버튼 "소개 요청" (role ${step.role})`;
     case "form": return `폼 응답: ${step.action === "decline" ? "거절 버튼" : "승인 버튼"}${step.values ? ` · 입력 ${JSON.stringify(step.values)}` : ""}`;
-    case "first_contact": return "가입 양식 제출 직후 (첫 연락)";
+    case "first_contact": return step.results === "later" ? "가입 양식 제출 직후 (첫 연락; 첫 검색 결과 메시지는 다음 단계 뒤)" : "가입 양식 제출 직후 (첫 연락과, 이어서 첫 검색 결과 메시지)";
+    case "first_recommendations": return "첫 검색 결과 메시지 (첫 메시지 뒤 큐에 들어간 실행)";
     case "periodic": return "기본 정기 실행 시각이 됨 (사용자 입력 없음)";
     case "daily": return `오늘의 사건 배치: ${(step.sources ?? []).map((source: Row) => source.kind === "process_closure" ? `회사가 진행 종료(role ${source.role}${source.note ? `, 회사 내부 메모 "${source.note}"` : ""})`
       : source.kind === "talent_selection" ? `Harper 연결 Role 새 선정(role ${source.role})` : `오늘 일정 "${source.title}"`).join(", ")}`;

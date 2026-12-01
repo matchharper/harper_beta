@@ -1,3 +1,6 @@
+/** The message with someone's first recommendations, following Harper's first message after signup in chat (runStart.ts). */
+export const CAREER_FIRST_RECOMMENDATIONS_TRIGGER = "career_first_recommendations";
+
 export type CareerBackgroundInvocation = {
   runId: string;
   trigger?: string;

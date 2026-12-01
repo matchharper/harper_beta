@@ -68,6 +68,7 @@ recommendations as materialized (
   select
     recommendation.talent_id,
     count(*) as received,
+    min(recommendation.recommended_at) as first_recommended_at,
     count(*) filter (
       where feedback.value = 'like'
         and recommendation.feedback_at < signups.created_at + interval '3 days'
@@ -137,6 +138,7 @@ select
     where log.type = 'career_click_apply_with_harper' and log.user_id = signups.user_id
   ) as "applyWithHarperAt",
   coalesce(recommendations.received, 0)::int as "recommendations3d",
+  recommendations.first_recommended_at as "firstRecommendedAt",
   coalesce(recommendations.liked, 0)::int as "liked3d",
   coalesce(recommendations.disliked, 0)::int as "disliked3d"
 from signups
@@ -606,109 +608,82 @@ order by 1
 `;
 
 /**
- * The Career chat model's replies per KST day ($1, $2; $3 excluded emails). One reply is one requestId of the chat
- * model's own call rows (career/chat:assistant); the per-tool attribution rows repeat the same responses and are left
- * out. Background runs log under another label, so these are replies to a person's message.
+ * Per KST day ($1, $2; $3 excluded emails):
+ * - replySignups: signups finished by an email or chat reply instead of the form. Only that path
+ *   (signupCompletion.server.ts) writes career_onboarding_submitted with completedBy; the form and the email onboarding
+ *   seed write none.
+ * - waitingUpdates: runs that took an introduction_waiting daily source (an introduction that reached the company and is
+ *   still waiting on its decision, on the 3rd and 7th Korean day) and reached the person: the first visible chat message
+ *   or sent mail that carries the run id, the rule /ops has used for background runs. Counted on that message's day;
+ *   waitingActed: those the person acted on within 72 hours. Runs a local development environment put into this
+ *   database are left out.
+ * - profileViews: "회사가 프로필을 열어봤어요" rows (company_profile_viewed) on the candidate's activity.
+ * Each part reads its own index or a small table: logs by type, talent_progress by kind, the daily sources (a few
+ * hundred rows), and the run's conversation for its message.
  */
-export const UPDATE_METRICS_CHAT_REPLIES_SQL = String.raw`
+export const UPDATE_METRICS_EVENTS_SQL = String.raw`
 with ${BASE_CTES},
-calls as (
-  select
-    log.created_at,
-    log.meta ->> 'requestId' as request_id,
-    coalesce(log.estimated_cost_usd, 0) as cost_usd,
-    case when (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd') ~ '^[0-9.eE+-]+$'
-      then (log.meta -> 'costBreakdown' ->> 'cacheWriteCostUsd')::numeric else 0 end as cache_write_usd
-  from public.llm_logs log
-  join included_users users on users.user_id::text = coalesce(log.user_id::text, log.meta ->> 'userId')
-  where log.created_at >= $1::timestamptz
+reply_signups as (
+  select log.created_at as happened_at
+  from public.logs log
+  join included_users users on users.user_id = log.user_id
+  where log.type = 'career_onboarding_submitted'
+    and log.meta_data ? 'completedBy'
+    and log.created_at >= $1::timestamptz
     and log.created_at < $2::timestamptz
-    and log.source = 'career/chat'
-    and log.meta ->> 'label' = 'career/chat:assistant'
-    and coalesce(log.meta ->> 'costKind', '') <> 'attribution'
-)
-select
-  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
-  count(distinct request_id)::int as "replies",
-  count(*)::int as "calls",
-  sum(cost_usd)::float8 as "costUsd",
-  sum(cache_write_usd)::float8 as "cacheWriteUsd"
-from calls
-group by 1
-order by 1
-`;
-
-/**
- * Background runs that ended per KST day. 3-day runs (career_schedule_due) and whether one reached the person: a
- * visible chat message or a sent email that carries the run id (backgroundRunId in the Harper runtime, discoveryRunId
- * in the previous one), then whether they acted within 72 hours of the first one. Nightly memory reviews too.
- * Runs a local development environment put into this database carry its marker and are left out.
- */
-export const UPDATE_METRICS_BACKGROUND_RUNS_SQL = String.raw`
-with ${BASE_CTES},
-runs as materialized (
-  select run.id, run.talent_id, run.trigger, run.completed_at
-  from public.opportunity_discovery_run run
-  join included_users users on users.user_id = run.talent_id
-  where run.trigger in ('career_schedule_due', 'career_memory_review')
-    and run.status = 'completed'
-    and run.completed_at >= $1::timestamptz
-    and run.completed_at < $2::timestamptz
+),
+waiting_runs as materialized (
+  select distinct run.id, run.talent_id, run.conversation_id, run.created_at
+  from public.career_daily_sources source
+  join included_users users on users.user_id = source.talent_id
+  join public.opportunity_discovery_run run on run.id = source.run_id
+  where source.source_kind = 'introduction_waiting'
+    and source.available_at >= $1::timestamptz - interval '1 day'
+    and source.available_at < $2::timestamptz
     and coalesce(run.trigger_payload -> 'agentInvocation' ->> 'executionEnvironment', 'production') not like 'development%'
 ),
--- Read the messages that carry a run id first (a day around the window covers a run saving its message before it
--- ends), then match them to runs by id: going from each run to the person's messages took most of the time.
-run_messages as (
-  select
-    coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') as run_id,
-    min(message.created_at) as contacted_at
-  from public.talent_messages message
-  where message.role = 'assistant'
-    and message.created_at >= $1::timestamptz - interval '1 day'
-    and message.created_at < $2::timestamptz + interval '1 day'
-    and coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') is not null
-    and coalesce(message.payload ->> 'hidden', 'false') <> 'true'
-    and (message.message_type is distinct from 'mail' or message.payload ? 'sentAt')
-  group by 1
+waiting_updates as materialized (
+  select waiting_runs.talent_id, contact.happened_at
+  from waiting_runs
+  cross join lateral (
+    select min(message.created_at) as happened_at
+    from public.talent_messages message
+    where message.conversation_id = waiting_runs.conversation_id
+      and message.role = 'assistant'
+      and message.created_at >= waiting_runs.created_at
+      and coalesce(message.payload ->> 'backgroundRunId', message.payload ->> 'discoveryRunId') = waiting_runs.id::text
+      and coalesce(message.payload ->> 'hidden', 'false') <> 'true'
+      and (message.message_type is distinct from 'mail' or message.payload ? 'sentAt')
+  ) contact
+  where contact.happened_at >= $1::timestamptz
+    and contact.happened_at < $2::timestamptz
 ),
-contacts as (
-  select runs.id, runs.talent_id, run_messages.contacted_at
-  from runs
-  join run_messages on run_messages.run_id = runs.id::text
-  where runs.trigger = 'career_schedule_due'
+profile_views as (
+  select progress.created_at as happened_at
+  from public.talent_progress progress
+  join included_users users on users.user_id = progress.talent_id
+  where progress.kind = 'company_profile_viewed'
+    and progress.created_at >= $1::timestamptz
+    and progress.created_at < $2::timestamptz
+),
+events as (
+  select 'reply_signup' as kind, happened_at, false as acted from reply_signups
+  union all
+  select
+    'waiting_update',
+    waiting_updates.happened_at,
+    ${ACTED_AFTER("waiting_updates.talent_id", "waiting_updates.happened_at")}
+  from waiting_updates
+  union all
+  select 'profile_view', happened_at, false from profile_views
 )
 select
-  to_char(runs.completed_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
-  count(*) filter (where runs.trigger = 'career_schedule_due')::int as "periodicRuns",
-  count(contacts.id)::int as "periodicContacts",
-  count(contacts.id) filter (
-    where ${ACTED_AFTER("contacts.talent_id", "contacts.contacted_at")}
-  )::int as "periodicActed",
-  count(*) filter (where runs.trigger = 'career_memory_review')::int as "memoryReviews"
-from runs
-left join contacts on contacts.id = runs.id
-group by 1
-order by 1
-`;
-
-/** Work Harper delegated per KST day, and the minutes the finished ones took (local development work left out). */
-export const UPDATE_METRICS_DELEGATED_WORK_SQL = String.raw`
-with ${BASE_CTES},
-works as (
-  select work.created_at, work.status, work.updated_at
-  from public.talent_external_operations work
-  join included_users users on users.user_id = work.user_id
-  where work.kind = 'delegated_work'
-    and work.created_at >= $1::timestamptz
-    and work.created_at < $2::timestamptz
-    and coalesce(work.request ->> 'execution_environment', 'production') not like 'development%'
-)
-select
-  to_char(created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
-  count(*)::int as "works",
-  count(*) filter (where status = 'completed')::int as "finished",
-  coalesce(sum(extract(epoch from updated_at - created_at) / 60) filter (where status = 'completed'), 0)::float8 as "finishedMinutes"
-from works
+  to_char(happened_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*) filter (where kind = 'reply_signup')::int as "replySignups",
+  count(*) filter (where kind = 'waiting_update')::int as "waitingUpdates",
+  count(*) filter (where kind = 'waiting_update' and acted)::int as "waitingActed",
+  count(*) filter (where kind = 'profile_view')::int as "profileViews"
+from events
 group by 1
 order by 1
 `;

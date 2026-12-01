@@ -1239,10 +1239,6 @@ A closed candidate whose last stage is accepted, archived, process_stopped, or a
       parameters: {
         additionalProperties: false,
         properties: {
-          notifyCandidateOnClosure: {
-            type: "boolean",
-            description: "For a process closure, whether Harper should send the separate candidate closure notice. Defaults to true. Set false when the company asks to end without notifying. The candidate-visible closed status is unchanged.",
-          },
           expectedCurrentStageId: {
             description:
               "Exact current stage ID from a fresh read_role pipeline result.",
@@ -1571,10 +1567,6 @@ Call this once per exact candidate Role change and review the result before anot
       parameters: {
         additionalProperties: false,
         properties: {
-          notifyCandidateOnClosure: {
-            type: "boolean",
-            description: "For a process closure, whether Harper should send the separate candidate closure notice. Defaults to true. Set false when the company asks to end without notifying. The candidate-visible closed status is unchanged.",
-          },
           connectionMethod: {
             description:
               "For accept only. Omit or use intro_email for the default CC introduction. Use direct_contact only when the company explicitly asked to contact the candidate itself. Meeting coordination uses manage_meeting.",
@@ -1632,10 +1624,6 @@ Call this once per exact candidate Role change and review the result before anot
       parameters: {
         additionalProperties: false,
         properties: {
-          notifyCandidateOnClosure: {
-            type: "boolean",
-            description: "For a process closure, whether Harper should send the separate candidate closure notice. Defaults to true. Set false when the company asks to end without notifying. The candidate-visible closed status is unchanged.",
-          },
           connectionMethod: {
             description:
               "For accept, omit or use intro_email for the default warm introduction. Use direct_contact only after an explicit company request. Meeting coordination uses manage_meeting.",
