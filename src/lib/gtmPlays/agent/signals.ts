@@ -102,10 +102,15 @@ export type SignalSourceInfo = {
 
 const ROLES = "software, data/ML, product or design";
 
+/**
+ * LinkedIn: posts first, profiles only with a public contact (12/1, Shaun: 구직 프로필 줄이기). Over the 14 days to
+ * 12/1 the people found by an open-to-work profile cost $25 for 82 mails and no sign-up (most needed a paid address
+ * lookup), against 166 mails and 20 sign-ups for the ones found by a post.
+ */
 export const AGENT_SIGNAL_SOURCES: readonly SignalSourceInfo[] = [
   {
     id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true,
-    goal: `LinkedIn profiles and posts of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a profile headline or about with 'Open to work', 'Job seeking', '구직 중', '이직 준비 중', or a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다). Profiles first (they carry the signal in the headline), then posts.`,
+    goal: `LinkedIn profiles and posts of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a profile headline or about with 'Open to work', 'Job seeking', '구직 중', '이직 준비 중', or a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다). Posts first; a profile only when its headline or about says so itself and lists a public contact (an email, or their own site or portfolio).`,
   },
   {
     id: "x", label: "X", group: "sns", domains: ["x.com", "twitter.com"], textChars: 1_000,
