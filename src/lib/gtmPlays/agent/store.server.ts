@@ -13,6 +13,7 @@ import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
+import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import type { BudgetPlan } from "./budget";
@@ -449,6 +450,11 @@ export type NewAgentPerson = AgentPersonInput & {
   sourceRef?: string | null;
   /** A giver (agent/types.ts AgentGiverKind): added already excluded ("giver"), never mailed (Shaun 11/23). */
   giverKind?: AgentGiverKind | null;
+  /**
+   * 고객사 공고 아웃리치's screen found the Role a clear mismatch (customerRoles.ts takeScreened): added as no_fit at once,
+   * with this note (by CUSTOMER_SCREEN_BY), never mailed.
+   */
+  screenedOut?: string | null;
   /** The first timeline line's note (what found them). */
   foundNote?: string | null;
 };
@@ -468,11 +474,12 @@ export async function insertAgentPeople(people: readonly NewAgentPerson[], by: s
     signal_text: person.signalText, signal_at: person.signalAt, email: person.email, email_source: person.emailSource,
     is_test: person.isTest, intent: person.intent ?? null, found_as: person.foundAs ?? null, source_ref: person.sourceRef ?? null,
     giver_kind: person.giverKind ?? null, language: person.language ?? null,
-    // Every row has the same columns (one insert): a giver is added already excluded.
-    status: person.giverKind ? "excluded" : "found", exclude_reason: person.giverKind ? "giver" : null,
+    // Every row has the same columns (one insert): a giver is added already excluded, a screened-out one as no_fit.
+    status: person.giverKind ? "excluded" : person.screenedOut ? "no_fit" : "found", exclude_reason: person.giverKind ? "giver" : null,
     events: [
       { at: now, kind: "found", by, ...(person.foundNote ? { note: person.foundNote } : {}) },
       ...(person.giverKind ? [{ at: now, kind: "excluded", by, note: "giver" }] : []),
+      ...(!person.giverKind && person.screenedOut ? [{ at: now, kind: "no_fit", by: CUSTOMER_SCREEN_BY, note: person.screenedOut }] : []),
     ],
   }));
   const inserted = await gtmWrite((sql) => sql<PersonRow[]>`

@@ -1,6 +1,7 @@
 import { applicantListCompany } from "@/lib/gtmPlays/agent/applicantList";
 import { AGENT_CHANNELS, CHANNEL_LABELS, type AgentChannelKey, type ChannelSettings } from "@/lib/gtmPlays/agent/channels";
 import { REQUEST_SOURCE } from "@/lib/gtmPlays/agent/request";
+import { CUSTOMER_SCREEN_BY } from "@/lib/gtmPlays/agent/customerRoles";
 import { EXPLORE_SOURCE, signalSourceInfo } from "@/lib/gtmPlays/agent/signals";
 import { excludeBucket, type AgentExcludeBucket, type FunnelColumn } from "@/lib/gtmPlays/agent/funnel";
 import {
@@ -242,7 +243,10 @@ export function weekdaysLabel(days: readonly number[]): string {
   return WEEKDAYS.filter((item) => set.has(item.day)).map((item) => item.label).join("·") || "요일 없음";
 }
 
-/** "에이전트" for the agent, "운영팀" for a person (the timeline keeps the user id). */
-export const byLabel = (by: string) => (by === "agent" ? "에이전트" : "운영팀");
+/**
+ * "에이전트" for the agent (and its steps that sign their own lines, e.g. 고객사 공고's screen: customerRoles.ts
+ * CUSTOMER_SCREEN_BY), "운영팀" for a person (the timeline keeps the user id).
+ */
+export const byLabel = (by: string) => (by === "agent" || by === CUSTOMER_SCREEN_BY ? "에이전트" : "운영팀");
 
 export const usd = (value: number) => `$${(Math.round(value * 100) / 100).toFixed(2)}`;
