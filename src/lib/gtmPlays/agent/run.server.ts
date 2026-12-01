@@ -13,7 +13,8 @@ import {
 } from "./followup";
 import { followupThreadHumanOwned, searchFollowupEvents, searchFollowupPostings } from "./followup.server";
 import {
-  EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD, LOOKUP_MIN_SIGNAL_SCORE, emptyLookup, lookupAllowance, lookupTimedOut,
+  EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD_BY_EFFORT, LOOKUP_MIN_SIGNAL_SCORE, emailLookupEffort, emailLookupEstimateUsd,
+  emptyLookup, lookupAllowance, lookupTimedOut,
   needsEmailLookup, noEmailReason,
   settleEmailLookup, type EmailLookupCheck, type EmailLookupDone,
 } from "./emailLookup";
@@ -60,8 +61,10 @@ import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
 import { agentAlert } from "./alerts.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
-import { VENDOR_MAX_USD, settleVendorLookup, vendorAsks, vendorSkip } from "./vendorEmail";
-import { askVendor, vendorToken } from "./vendorEmail.server";
+import { VENDOR_MAX_USD, settleVendorLookup, vendorAsks, vendorProfileUrl, vendorSkip } from "./vendorEmail";
+import { TREG_END_MARGIN_MS, askVendor, vendorToken } from "./vendorEmail.server";
+import { LINKEDIN_PROFILE_ESTIMATE_USD, linkedinProfileAddress, linkedinProfileNote } from "./linkedinProfile";
+import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
   BRAKE_DAYS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
@@ -161,7 +164,7 @@ async function pollLookups(people: readonly AgentPerson[]): Promise<Map<string, 
     while (next < running.length) {
       const person = running[next++];
       try {
-        polls.set(person.id, await checkEmailLookup(person.emailLookup?.runId as string, person));
+        polls.set(person.id, await checkEmailLookup(person.emailLookup?.runId as string, person, person.emailLookup?.effort ?? "medium"));
       } catch (error) {
         polls.set(person.id, { state: "error", error });
       }
@@ -189,10 +192,10 @@ async function settleLookup(
   else if (poll.state === "error") {
     console.error("[gtm-agent] email lookup unreachable", person.id, poll.error);
     // Exa may still charge for the run: count the price list's run.
-    done = emptyLookup("failed", EMAIL_LOOKUP_RUN_USD);
+    done = emptyLookup("failed", EMAIL_LOOKUP_RUN_USD_BY_EFFORT[lookup.effort ?? "medium"]);
   } else {
     await cancelEmailLookup(lookup.runId);
-    done = emptyLookup("timeout", EMAIL_LOOKUP_RUN_USD);
+    done = emptyLookup("timeout", EMAIL_LOOKUP_RUN_USD_BY_EFFORT[lookup.effort ?? "medium"]);
   }
   const settled = settleEmailLookup(lookup, done, now, profileHandles([person.profileUrl, person.contactUrl]), workAddressRule(person, workAddresses));
   const updated = await updateAgentPerson(person.id, {
@@ -223,8 +226,14 @@ async function settleLookups(tick: Tick): Promise<void> {
   }
 }
 
-/** treg's record, carried into the Exa lookup that follows it (treg is asked once a person: vendorSkip "asked"). */
-const vendorOf = (person: AgentPerson) => (person.emailLookup?.vendor ? { vendor: person.emailLookup.vendor } : {});
+/**
+ * What treg gave before the Exa run (its email find, its profile read), carried into the run's record: each is asked
+ * once a person (vendorSkip "asked", the profile record).
+ */
+const carriedOf = (person: AgentPerson) => ({
+  ...(person.emailLookup?.vendor ? { vendor: person.emailLookup.vendor } : {}),
+  ...(person.emailLookup?.profile ? { profile: person.emailLookup.profile } : {}),
+});
 
 /**
  * Starts a lookup (the person stays found until it ends; the spend log gets its estimate now). When Exa does not
@@ -234,9 +243,12 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
   const startedAt = now.toISOString();
   // A matched person (a fitting posting) keeps its status while the lookup runs; an older found one too.
   const expect: AgentPerson["status"][] = person.status === "matched" ? ["matched"] : ["found"];
+  // Half the people at low, half at medium until the two are compared (emailLookup.ts emailLookupEffort).
+  const effort = emailLookupEffort(person.id);
+  const estimate = emailLookupEstimateUsd(effort);
   let runId: string;
   try {
-    ({ runId } = await startEmailLookup(person));
+    ({ runId } = await startEmailLookup(person, effort));
   } catch (error) {
     console.error("[gtm-agent] email lookup did not start", person.id, error);
     const attempt = (person.attempts ?? 0) + 1;
@@ -248,15 +260,15 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
       }, expect);
       return "retry";
     }
-    const settled = settleEmailLookup({ runId: null, startedAt, state: "running", ...vendorOf(person) }, emptyLookup("start_failed", 0), now);
+    const settled = settleEmailLookup({ runId: null, startedAt, state: "running", effort, ...carriedOf(person) }, emptyLookup("start_failed", 0), now);
     await updateAgentPerson(person.id, { emailLookup: settled.emailLookup, attempts: attempt, retryAt: null },
       { kind: "email_lookup", by: AGENT, note: settled.note }, expect);
     return "failed";
   }
   // Exa runs it now (and charges for it): logged at its estimate first; the rest when it ends.
-  await recordAgentSpend({ step: "lookup", usd: EMAIL_LOOKUP_ESTIMATE_USD, runId: person.runId, personId: person.id, configId, isTest: person.isTest });
+  await recordAgentSpend({ step: "lookup", usd: estimate, runId: person.runId, personId: person.id, configId, isTest: person.isTest });
   await updateAgentPerson(person.id, {
-    emailLookup: { runId, startedAt, state: "running", reservedUsd: EMAIL_LOOKUP_ESTIMATE_USD, ...vendorOf(person) }, attempts: 0, retryAt: null,
+    emailLookup: { runId, startedAt, state: "running", reservedUsd: estimate, effort, ...carriedOf(person) }, attempts: 0, retryAt: null,
   }, { kind: "email_lookup", by: AGENT, note: person.status === "matched" ? "맞는 공고가 있어 이메일을 찾는 중" : "이메일 찾기 시작" }, expect);
   return "started";
 }
@@ -480,17 +492,19 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
 
 /**
  * A matched person (a 잘 맞음 posting after the grader): the mail when there is an address the agent may mail;
- * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): treg first (tryVendorLookup,
- * one call), then, when it gave no address the agent may mail or could not be asked (no LinkedIn profile, the
- * applicant file …), the Exa run, the person staying matched while it runs; excluded with why when neither gives one
- * (or none started). An address from treg or the lookup goes through the exclusion rules again before the mail.
- * treg first since 12/1 (Shaun): over 14 days treg found an address for 80 of the 100 people it was asked about (74
+ * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): their LinkedIn profile read
+ * through treg (tryProfileRead, about $0.001), then treg's email find (tryVendorLookup, one call); the Exa run only for
+ * a person treg cannot be asked about (no LinkedIn profile …), the person staying matched while it runs; excluded with
+ * why when none gives one (or none started). An address from any of them goes through the exclusion rules again
+ * before the mail. Since 12/1 (Shaun: 비용 더 줄이기) no Exa run follows treg's email find: an address Exa found on top
+ * of treg's cost about $0.47 each. treg first since 12/1 (Shaun): over 14 days treg found an address for 80 of the 100 people it was asked about (74
  * mailed, none bounced, about $0.15 an address mailed); Exa found one for 82 of 545 (15%, about $0.7).
  */
 async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLookup: () => Promise<boolean> }): Promise<FoundStep> {
   const step = stepFor(person, tick.settings.signals.workAddresses);
   if (step === "write") {
-    if (person.emailSource === "lookup" || person.emailSource === "vendor") {
+    // An address found after the exclusion rules first looked (a lookup, treg, their LinkedIn profile): they look again.
+    if (person.emailSource === "lookup" || person.emailSource === "vendor" || person.emailLookup?.profile?.found) {
       const excluded = await exclusionNow(person, tick.settings);
       if (excluded) {
         await updateAgentPerson(person.id, { status: "excluded", excludeReason: excluded }, { kind: "excluded", by: AGENT, note: excluded }, ["matched"]);
@@ -502,7 +516,7 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
   if (step === "wait") return { outcome: "lookup_waiting" };
   let lookup: Pick<AgentEmailLookup, "runId" | "reason"> | null = person.emailLookup ?? null;
   if (step === "lookup") {
-    // Who gets a paid lookup (emailLookup.ts lookupAllowance): applicants always; searched people with a clear signal.
+    // Who gets a paid lookup (emailLookup.ts lookupAllowance): searched people with a clear signal (never applicants).
     // A weak signal is not worth $0.10: excluded with why. The daily cost cap bounds the rest (mayStartLookup).
     if (lookupAllowance(person) === "skip") {
       await updateAgentPerson(person.id, { status: "excluded", excludeReason: "lookup_skipped" }, {
@@ -511,15 +525,26 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       return { outcome: "excluded_lookup_skipped" };
     }
     let target = person;
-    if (!person.emailLookup?.vendor) {
-      const vendor = await tryVendorLookup(person, tick, { first: true });
+    if (!person.emailLookup?.profile && !person.emailLookup?.vendor) {
+      const read = await tryProfileRead(person, tick);
+      if (read.kind === "wait") return { outcome: "lookup_deferred" };
+      if (read.kind === "read") {
+        if (!read.person) return { outcome: "moved" };
+        // An address on their own profile: the mail is written on the next tick, after the exclusion rules (write step).
+        if (read.found) return { outcome: "profile_email_found" };
+        target = read.person;
+      }
+    }
+    if (!target.emailLookup?.vendor) {
+      const vendor = await tryVendorLookup(target, tick, { first: true });
       // Today's money: the person waits (matched) for a later tick, as a lookup that cannot start does.
       if (vendor.kind === "wait") return { outcome: vendor.outcome === "cost_cap" ? "lookup_deferred" : vendor.outcome };
       if (vendor.kind === "asked") {
         if (!vendor.person) return { outcome: "moved" };
         // treg's address: the mail is written on the next tick, after the exclusion rules look at it (the write step).
         if (vendor.used) return { outcome: "vendor_found" };
-        target = vendor.person;
+        // Nothing usable: no Exa run after treg (emailLookup.ts needsEmailLookup, 12/1); excluded with why.
+        return excludeNoAddress(vendor.person, vendor.person.emailLookup ?? null);
       }
     }
     // Over this tick's starts or today's money: the person waits (matched) for a later tick.
@@ -539,10 +564,57 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       current = vendor.person;
     }
   }
-  const reason = noEmailReason(current, lookup);
-  const note = noEmailNote(current, reason, lookup);
-  await updateAgentPerson(current.id, { status: "excluded", excludeReason: reason }, { kind: "excluded", by: AGENT, note }, ["matched"]);
+  return excludeNoAddress(current, lookup);
+}
+
+/** A matched person left without an address the agent may mail: excluded, with why (noEmailReason). */
+async function excludeNoAddress(
+  person: AgentPerson, lookup: (Pick<AgentEmailLookup, "runId" | "reason"> & Partial<Pick<AgentEmailLookup, "vendor">>) | null,
+): Promise<FoundStep> {
+  const reason = noEmailReason(person, lookup);
+  const note = noEmailNote(person, reason, lookup);
+  await updateAgentPerson(person.id, { status: "excluded", excludeReason: reason }, { kind: "excluded", by: AGENT, note }, ["matched"]);
   return { outcome: `excluded_${reason}` };
+}
+
+type ProfileReadStep =
+  /** Not read: treg is never asked about them (vendorSkip), or no key. */
+  | { kind: "skip" }
+  /** The person waits, matched: today's money is used up, or the tick has no time left for a read. */
+  | { kind: "wait" }
+  /** Read: the person as it is now (null: the row moved on), and whether an address of theirs was on the profile. */
+  | { kind: "read"; person: AgentPerson | null; found: boolean };
+
+/**
+ * 프로필 읽기 before the paid lookups (agent/linkedinProfile.ts): their LinkedIn profile through treg, once, about $0.001.
+ * An address of theirs on it goes on the person (emailSource "post": their own page); the record keeps the read, so
+ * the treg email find and the Exa run that may follow carry it (carriedOf).
+ */
+async function tryProfileRead(person: AgentPerson, tick: Tick): Promise<ProfileReadStep> {
+  const token = vendorToken();
+  const profileUrl = vendorProfileUrl(person);
+  if (!token || !profileUrl || vendorSkip(person, tick.settings.signals.vendorLookup)) return { kind: "skip" };
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), LINKEDIN_PROFILE_ESTIMATE_USD))) return { kind: "wait" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < LINKEDIN_PROFILE_TIMEOUT_MS + TREG_END_MARGIN_MS) return { kind: "wait" };
+  const read = await readLinkedinProfile(profileUrl, token, person.id);
+  const email = read.text ? linkedinProfileAddress(person, profileUrl, read.text) : null;
+  const profile = {
+    at: tick.now.toISOString(), costUsd: Math.round(read.costUsd * 1_000_000) / 1_000_000, found: Boolean(email),
+    ...(read.httpStatus ? { httpStatus: read.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = person.emailLookup
+    ? { ...person.emailLookup, profile }
+    : { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, profile };
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: read.costUsd,
+    ...(email ? { email, emailSource: "post" as const } : {}),
+  }, { kind: "email_lookup", by: AGENT, note: linkedinProfileNote({ email, costUsd: read.costUsd, httpStatus: read.httpStatus }) }, ["matched"]);
+  if (read.costUsd > 0) {
+    await recordAgentSpend({
+      step: "lookup", source: "treg_profile", usd: read.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  return { kind: "read", person: updated, found: Boolean(email) };
 }
 
 type VendorStep =
@@ -582,7 +654,7 @@ async function tryVendorLookup(person: AgentPerson, tick: Tick, opts: { first?: 
   const { record, note } = settleVendorLookup(tick.now, asks);
   // Asked first: a record of treg alone (vendorFirst), which the Exa run that may follow takes over (beginLookup).
   const emailLookup: AgentEmailLookup = opts.first || !person.emailLookup
-    ? { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, vendor: record }
+    ? { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, ...carriedOf(person), vendor: record }
     : { ...person.emailLookup, vendor: record };
   const updated = await updateAgentPerson(person.id, {
     emailLookup, addCostUsd: record.costUsd, attempts: 0, retryAt: null,

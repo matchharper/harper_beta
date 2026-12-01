@@ -264,6 +264,13 @@ export type AgentEmailLookup = {
    * `vendor`, and the Exa lookup may still run (emailLookup.ts needsEmailLookup).
    */
   vendorFirst?: boolean;
+  /** The Exa run's effort (emailLookup.ts emailLookupEffort, 12/1); none: medium (before 12/1). */
+  effort?: "low" | "medium";
+  /**
+   * treg's read of their LinkedIn profile before the paid lookups (linkedinProfile.ts, 12/1): when, what it cost,
+   * whether an address of theirs was on it, and treg's status when it gave no profile.
+   */
+  profile?: { at: string; costUsd: number; found: boolean; httpStatus?: number };
 };
 
 /** Why treg's answer was not used (agent/vendorEmail.ts VENDOR_REASON_LABEL). */
