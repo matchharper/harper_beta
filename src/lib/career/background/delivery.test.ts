@@ -348,6 +348,21 @@ test('recipient deletion or changes stop delivery while stopped external scope d
   assert.equal(sent.mock.callCount(), 1);
 });
 
+test("one-click unsubscribe stops what Harper sends on its own but not work the person asked for", async (t) => {
+  const sent = provider(t, async () => new Response('{"id":"requested-receipt"}', { status: 200 }));
+  const setting = { career_email_unsubscribed_at: '2026-12-01T00:00:00Z' };
+  for (const option of [
+    { setting },
+    { contactScope: 'career_periodic', periodic: true, setting },
+    { contactScope: 'external_recommendations', setting },
+    { contactScope: 'career_check_in', setting },
+    { contactScope: 'matching', setting },
+  ]) assert.equal((await deliverCareerEmailReceipt(fixture(option).admin, 'delivery')).status, 'cancelled', JSON.stringify(option));
+  assert.equal(sent.mock.callCount(), 0);
+  assert.equal((await deliverCareerEmailReceipt(fixture({ contactScope: 'delegated_work', setting }).admin, 'delivery')).status, 'sent');
+  assert.equal(sent.mock.callCount(), 1);
+});
+
 test("Harper's periodic run stops only for stopped contact, under the old and the new scope", async (t) => {
   const sent = provider(t, async () => new Response('{"id":"periodic-receipt"}', { status: 200 }));
   const settingsOff = { get_external_recommendation: false, get_internal_recommendation: false, profile_visibility: 'dont_share' };

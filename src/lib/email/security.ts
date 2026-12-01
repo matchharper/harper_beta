@@ -52,6 +52,23 @@ export function verifyCrmBroadcastUnsubscribe(talentId: string, signature: strin
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/**
+ * The unsubscribe link in an email the career agent sends on its own (scheduled and background updates) names its
+ * recipient; this signature proves the link came from Harper. Its own prefix, so a CRM link cannot stop these.
+ */
+export function signCareerEmailUnsubscribe(talentId: string) {
+  return createHmac("sha256", readTokenSecret())
+    .update(`career-email-unsubscribe\n${String(talentId ?? "").trim()}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function verifyCareerEmailUnsubscribe(talentId: string, signature: string) {
+  const expected = Buffer.from(signCareerEmailUnsubscribe(talentId));
+  const given = Buffer.from(String(signature ?? "").trim().toLowerCase());
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
 export function verifyEmailChoiceDraft(talentId: string, text: string, signature: string) {
   const expected = Buffer.from(signEmailChoiceDraft(talentId, text));
   const given = Buffer.from(String(signature ?? ""));
