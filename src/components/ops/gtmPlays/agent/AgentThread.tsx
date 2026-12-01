@@ -111,6 +111,15 @@ function OfferContent({ person, stages, onPerson, postings = null }: {
 /** The email lookup, when there was one: still running, or how it ended, what it cost and the page the address was on. */
 function LookupLine({ lookup }: { lookup: AgentEmailLookup | null }) {
   if (!lookup) return null;
+  // treg asked first, no Exa run (yet): the record is treg's alone (run.server.ts tryVendorLookup).
+  if (lookup.vendorFirst) {
+    const vendor = lookup.vendor;
+    return (
+      <p className="text-[12px] text-neutral-muted">
+        이메일 찾기: treg 먼저 · {vendor?.used ? "찾음" : "못 찾음 (Exa로 이어서 찾아요)"}{vendor?.costUsd ? ` · ${usd(vendor.costUsd)}` : ""}
+      </p>
+    );
+  }
   const text = lookup.state === "running" ? `찾는 중 · ${formatKst(lookup.startedAt)}에 시작`
     : lookup.used ? "찾음" : `못 찾음 · ${LOOKUP_REASON_LABEL[lookup.reason ?? "not_found"] ?? lookup.reason}${
       lookup.failedCheck && LOOKUP_CHECK_LABEL[lookup.failedCheck] ? ` · ${LOOKUP_CHECK_LABEL[lookup.failedCheck]}` : ""}`;

@@ -34,6 +34,10 @@ test("who gets a lookup: none yet, a page to start from, no address the agent ma
   const base = { ...person, emailLookup: null, email: null, emailSource: null, signalUrl: null, source: "linkedin" } as const;
   assert.equal(needsEmailLookup(base), true);
   assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: "r", startedAt: "2026-11-17T00:00:00Z", state: "done" } }), false);
+  // 12/1: treg asked first and nothing usable: the Exa run may still look; once it ran (vendor carried), never again.
+  const vendor = { at: "2026-12-01T00:00:00Z", asks: [], costUsd: 0.1, reason: "not_found" } as never;
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: null, startedAt: "2026-12-01T00:00:00Z", state: "done", vendorFirst: true, vendor } }), true);
+  assert.equal(needsEmailLookup({ ...base, emailLookup: { runId: "r", startedAt: "2026-12-01T00:00:00Z", state: "done", vendor } }), false);
   assert.equal(needsEmailLookup({ ...base, profileUrl: null, contactUrl: null }), false);
   assert.equal(needsEmailLookup({ ...base, profileUrl: null, contactUrl: "https://janedoe.dev" }), true);
   // A personal mailbox is enough; a work address from the application is not.

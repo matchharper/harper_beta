@@ -1,7 +1,9 @@
 /**
  * 수정 4 (Shaun 11/26: "스위치 두 개를 처음부터 다 켜면 돼요"): treg (treg.to), one key in front of many people-data
- * vendors, for a person whose paid lookup (emailLookup.ts) gave no address the agent may mail: one call, right before
- * they would be excluded for it (run.server.ts handleMatched). Nothing changes for anyone else.
+ * vendors, for a matched person without an address the agent may mail: one call. Since 12/1 (Shaun: "treg 를
+ * 우선사용하자") it comes first, before the Exa lookup (emailLookup.ts), which runs only when treg gave none or could
+ * not be asked; a person whose Exa run began before that still gets it after the run, right before they would be
+ * excluded (run.server.ts handleMatched).
  *
  * - Asked by their LinkedIn profile address only: their personal mailbox first (treg.people.email.find.personal: treg
  *   asks its vendors cheapest first and moves on after a miss; a miss can be billed too, so X-Treg-Route-Max-Cost bounds
