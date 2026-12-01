@@ -102,6 +102,27 @@ export function parseOfficialJobSignupLandingSlug(landingPath: unknown) {
   }
 }
 
+/** The /jobs posting the account was made from, read from the sign-up log's landing path; null for any other page. */
+export async function readSignupLandingJobSlug(admin: TalentAdminClient, userId: string) {
+  const { data: signup, error } = await admin
+    .from("logs")
+    .select("created_at, meta_data")
+    .eq("user_id", userId)
+    .eq("type", CAREER_SIGNUP_LOG_TYPE)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.warn("[PostOnboardingContext] Failed to load the sign-up landing page", {
+      error: error.message,
+      userId,
+    });
+    return null;
+  }
+  const slug = parseOfficialJobSignupLandingSlug(getRecordString(signup?.meta_data, "landingPath"));
+  return slug && signup?.created_at ? { slug, signedUpAt: signup.created_at as string } : null;
+}
+
 /**
  * The entry record is written when the signup form is finished (finalize_career_entry). Until then the posting the
  * account was made from is only in the sign-up log's landing path, so Harper's contact with someone who left the form
@@ -124,24 +145,9 @@ async function fetchUnfinishedSignupEntry(args: CareerEntrySourceArgs): Promise<
   ]);
   if (submittedError || settingError || (submitted?.length ?? 0) > 0 || setting?.is_onboarding_done) return null;
 
-  const { data: signup, error } = await args.admin
-    .from("logs")
-    .select("created_at, meta_data")
-    .eq("user_id", args.userId)
-    .eq("type", CAREER_SIGNUP_LOG_TYPE)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.warn("[PostOnboardingContext] Failed to load the sign-up landing page", {
-      error: error.message,
-      userId: args.userId,
-    });
-    return null;
-  }
-  const slug = parseOfficialJobSignupLandingSlug(getRecordString(signup?.meta_data, "landingPath"));
-  return slug && signup?.created_at
-    ? { created_at: signup.created_at, source: `${OFFICIAL_JOBS_ONBOARDING_SOURCE_PREFIX}${slug}` }
+  const landing = await readSignupLandingJobSlug(args.admin, args.userId);
+  return landing
+    ? { created_at: landing.signedUpAt, source: `${OFFICIAL_JOBS_ONBOARDING_SOURCE_PREFIX}${landing.slug}` }
     : null;
 }
 

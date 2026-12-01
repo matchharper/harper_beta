@@ -5,6 +5,7 @@ import { formatTalentMessageContentForModel } from "./messageForModel";
 import { fitCareerHistoryToModel } from "./modelInputFit";
 import { selectCareerPreloads, type CareerPreviousTurn } from "./capabilities/decisions";
 import { careerBackgroundPreload } from "./background/scheduledModel";
+import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER } from "./background/types";
 import { withLlmUsageContext } from "@/lib/llm/usageContext";
 import { readCareerPromptExperiment } from "./prompts/promptExperiment";
 import { withCareerPromptReadCache, readCareerPromptValue, invalidateCareerPromptReadCache } from "./promptReadCache.server";
@@ -735,7 +736,9 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     profile,
     structuredProfile,
     setting: talentSetting,
-    includeResumeText: args.backgroundInvocation?.trigger === "conversation_completed",
+    // The first messages after signup show that Harper read them, and say why each first recommendation fits.
+    includeResumeText: args.backgroundInvocation?.trigger === "conversation_completed" ||
+      args.backgroundInvocation?.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER,
     maxResumeChars: 3000,
   });
   const recentRecommendedOpportunitiesText =
@@ -1061,6 +1064,30 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     scheduleAfter,
     onArtifactMessage: message => args.onArtifactMessage?.(message),
   }) : [];
+  // Someone who left the signup form: where they stopped, what they chose, and what gets them recommendations (Shaun 12/01).
+  const unfinishedSignupFacts = harperMode && !preview && capabilityPromptArgs.signupFinished === false
+    ? await (async () => {
+      const [{ readUnfinishedSignupFacts }, { getConfiguredPublicSiteUrl }] = await Promise.all([
+        import("@/lib/talentOnboarding/signupProgress"),
+        import("@/lib/siteUrl"),
+      ]);
+      return readUnfinishedSignupFacts({
+        admin, userId, formUrl: new URL("/career/onboarding", getConfiguredPublicSiteUrl()).href,
+      });
+    })().catch((error) => {
+      console.warn("[career] unfinished signup facts unavailable", { userId, error: String(error) });
+      return [] as string[];
+    })
+    : [];
+  // While the message with their first search's results is still to come (Shaun 12/01; background/runStart.ts).
+  const firstRecommendationsFacts = harperMode && !preview && !args.backgroundInvocation && !args.workId && capabilityPromptArgs.signupFinished !== false
+    ? await import("./background/runStart")
+      .then(({ readFirstRecommendationsPending }) => readFirstRecommendationsPending(admin, userId))
+      .catch((error) => {
+        console.warn("[career] first recommendations state unavailable", { userId, error: String(error) });
+        return [] as string[];
+      })
+    : [];
   const harperTurn = harperMode ? await buildHarperChatTurnRequest({
     admin, userId, conversationId, requestChannel,
     adapter: args.adapter && !args.workId ? { channel: "email", emailMode: args.harper?.emailMode ?? "reply" } : null,
@@ -1101,7 +1128,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     allowedToolNames: args.allowedToolNames,
     // The reply checklist is drawn only on a visible chat reply (as for the previous runtime above).
     excludeToolNames: mergeAssistantText ? [] : [UPSERT_PLAN_TOOL_NAME],
-    extraFacts: coachingCardFacts,
+    extraFacts: [...coachingCardFacts, ...unfinishedSignupFacts, ...firstRecommendationsFacts],
     workId: args.workId,
     assistantMessagePayload: args.assistantMessagePayload,
   }) : undefined;

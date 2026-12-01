@@ -1851,6 +1851,7 @@ export const en = {
     "career.history.search.title": "Search my opportunities",
     "career.history.talent_role_activity_timeline.activity": "Activity",
     "career.history.talent_role_activity_timeline.add_memo_aria": "Add note",
+    "career.history.talent_role_activity_timeline.company_profile_viewed": "The company opened your profile",
     "career.history.talent_role_activity_timeline.empty": "No activity yet.",
     "career.history.talent_role_activity_timeline.loading": "Loading activity.",
     "career.history.talent_role_activity_timeline.memo": "Note",

@@ -477,7 +477,8 @@ test("effects: intro email, candidate notice and credit as each path reports the
   const passed = await decide({ target: { introCandidateId: "card-2" }, to: "passed", idempotencyKey: "p" });
   assert.deepEqual(passed.effects, { introEmail: false, candidateNotice: false, creditUsed: false });
 
-  for (const [notify, expected] of [[undefined, true], [true, true], [false, false]] as const) {
+  // Ending is always told to the candidate (Shaun 12/01): an old caller's false no longer withholds it.
+  for (const [notify, expected] of [[undefined, true], [true, true], [false, true]] as const) {
     const stopped = await decide({ target: rec("talent-5"), to: "process_stopped", notifyCandidateOnClosure: notify, idempotencyKey: `s${notify}` });
     assert.equal(stopped.effects.candidateNotice, expected);
     assert.equal(stopped.effects.introEmail, false);

@@ -5691,7 +5691,9 @@ export async function setOrgCandidateStage(args: {
       skipAutomaticContact,
       sourceMessageId,
       stage,
-      notifyCandidateOnClosure: stage === "process_stopped" ? args.notifyCandidateOnClosure !== false : null,
+      // A company's closure is always told to the candidate, without the company's reasons (Shaun 12/01).
+      // The old "don't notify" choice is no longer offered; a caller's false is not kept.
+      notifyCandidateOnClosure: stage === "process_stopped" ? true : null,
       stopNote: stage === "process_stopped" ? stopNote : null,
       stopReason: null,
       tag: nextTag,
@@ -5765,7 +5767,7 @@ export async function setOrgCandidateStage(args: {
           actorName: getUserName(args.user),
           acceptReason: stage !== "process_stopped" ? acceptReason || null : null,
           stopNote: stage === "process_stopped" ? stopNote : null,
-          notifyCandidateOnClosure: stage === "process_stopped" ? args.notifyCandidateOnClosure !== false : null,
+          notifyCandidateOnClosure: stage === "process_stopped" ? true : null,
           contactDirectly, introEmailDelivered: Boolean(introDelivery),
           introEmailHasBookingLink: Boolean(introDelivery && args.introBookingLink),
         },

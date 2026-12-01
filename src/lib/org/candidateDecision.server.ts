@@ -495,7 +495,7 @@ async function describeDecision(
       outcome.status === "candidate_reengagement_requested" ||
       (outcome.status === "applied" &&
         (outcome.path === "intro_request" ||
-          (outcome.path === "stop" && item.notifyCandidateOnClosure !== false))),
+          outcome.path === "stop")),
     creditUsed: false,
   };
   let decisionId: number | null = null;

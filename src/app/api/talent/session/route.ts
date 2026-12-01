@@ -36,6 +36,7 @@ import {
   normalizeTalentRecommendationBatchSize,
 } from "@/lib/talentOnboarding/recommendationSettings";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
+import { readOnboardingProgress } from "@/lib/talentOnboarding/signupProgress";
 import { autoStartClaimedTalentConversation } from "@/lib/talentOnboarding/kickoff";
 import { TALENT_MESSAGE_TYPE_SESSION_REENGAGEMENT_SKIP } from "@/lib/talentOnboarding/onboarding";
 import {
@@ -399,11 +400,16 @@ export async function GET(req: NextRequest) {
       const needsOnboarding =
         isProfileIngestionIncomplete ||
         (conversation.stage === "profile" && !isOnboardingDone);
+      // The signup form opens where they stopped, with what they chose (Shaun 12/01).
+      const onboardingProgress = needsOnboarding
+        ? await readOnboardingProgress(admin, user.id).catch(() => null)
+        : null;
 
       return NextResponse.json({
         ok: true,
         hasFirstSubmission,
         needsOnboarding,
+        onboardingProgress,
         conversation: {
           id: conversation.id,
           stage: conversation.stage,

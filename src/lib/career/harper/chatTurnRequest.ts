@@ -7,7 +7,7 @@
  * build it with the event builders and pass it; ordinary chat input is read from the message rows.
  */
 import type { TalentAdminClient, TalentMessageRow } from "@/lib/talentOnboarding/server";
-import type { CareerBackgroundInvocation, CareerBackgroundRun } from "@/lib/career/background/types";
+import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundInvocation, type CareerBackgroundRun } from "@/lib/career/background/types";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
 import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
@@ -204,7 +204,8 @@ function eventForTurn(facts: HarperChatTurnFacts, channel: HarperChannel): Harpe
       timeZone: zone,
       neverWrote: facts.userChatTurnCount === 0,
       signupFinished: facts.signupFinished,
-      firstContact: facts.backgroundRun.trigger === "conversation_completed" ? {
+      // The first message after signup, and the message with its search's results (background/runStart.ts).
+      firstContact: facts.backgroundRun.trigger === "conversation_completed" || facts.backgroundRun.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER ? {
         hasWrittenBefore: facts.userChatTurnCount > 0,
         entry: {
           opportunity: facts.entry.opportunityContext?.entryOpportunity,
