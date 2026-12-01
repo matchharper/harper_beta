@@ -466,6 +466,7 @@ export type OpsTrackedChange = UpdateMetricChart & {
   title: string;
 };
 
+const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
 const PR_474 = { label: "PR #474", url: "https://github.com/matchharper/harper_beta/pull/474" };
 const PR_436 = { label: "PR #436", url: "https://github.com/matchharper/harper_beta/pull/436" };
@@ -537,11 +538,11 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     // recommendations on '가입 직후 첫 인사', signups finished by a reply on '양식 미완료 메일', the day-after email on
     // the headline's 3일 안 채팅 and on '메일 선택지 버튼'.
     bars: ["waitingUpdates", "companyProfileViews"],
-    deployedOn: null,
+    deployedOn: "2026-12-01",
     detail:
       "연결 요청이 회사에 닿은 뒤 회사가 결정하지 않으면 한국 날짜로 3일째와 7일째에 Harper가 후보에게 진행 상황을 알립니다. 후보에게 전하는 회사 활동은 '회사가 프로필을 열어봤다'는 사실뿐이고, 기다리는 동안 회사가 프로필을 열면 후보의 '내 활동'에도 보입니다. 회사가 거절하거나 진행을 끝내면 사유 없이 늘 알립니다.",
     key: "2026-12-01-introduction-waiting",
-    links: [],
+    links: [PR_516],
     lines: ["waitingUpdateActionRate"],
     primary: "waitingUpdateActionRate",
     talentCharts: [],
@@ -574,7 +575,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     detail:
       "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다. 2026-12-01부터 메일이 멈춘 단계에 맞춰 가고, 양식 대신 메일 답장으로 이력서·LinkedIn·하는 일 몇 줄을 보내도 가입이 끝납니다('답장으로 가입 완료' 막대).",
     key: "2026-11-27-jobs-unfinished-mail",
-    links: [PR_474],
+    links: [PR_474, PR_516],
     lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
     primary: "jobsUnfinishedApplied7d",
     talentCharts: ["connections", "applyDelegation"],
@@ -586,7 +587,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     detail:
       "가입하면 Harper가 바로 추천하지 않고 먼저 인사합니다. 낸 자료에서 이해한 점과 해 줄 수 있는 일을 말하고, 왜 왔는지와 지금 상황을 선택지 버튼으로 묻습니다. 2026-12-01부터는 첫 메시지가 검색을 기다리지 않고 바로 가고, 첫 검색 결과(추천)는 따로 한 통으로 가서 말을 걸지 않은 사람도 첫날 추천을 받습니다('24시간 안 추천' 선).",
     key: "2026-11-24-first-greeting",
-    links: [PR_436],
+    links: [PR_436, PR_516],
     lines: ["chatRate24h", "recommendedRate24h"],
     primary: "chatRate24h",
     talentCharts: ["messages", "activeTalents", "dau"],
