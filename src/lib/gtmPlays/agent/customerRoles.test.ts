@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CUSTOMER_LANE, byQueueOrder, laneOf, queueRank } from "./channels";
 import {
-  CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, assignPoolToRoles, cleanPhrases, customerRoleQuery, customerRoleRoom, customerRoleSendRoom,
-  customerRolesOn, isCustomerRolePerson, normalizeCustomerRoleSettings, phraseScore,
+  CUSTOMER_PASS_RATE_MIN, CUSTOMER_PASS_RATE_PRIOR, CUSTOMER_PULL_MAX, CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, assignPoolToRoles,
+  cleanPhrases, customerPassRate, customerPullSize, customerRoleQuery, customerRoleRoom, customerRoleSendRoom, customerRolesOn,
+  customerScreenSystem, customerScreenUser, isCustomerRolePerson, mayWorkInKorea, normalizeCustomerRoleSettings, orderByScreen,
+  phraseScore, readScreenGrades,
 } from "./customerRoles";
 
 const A = "11111111-2222-4333-8444-555555555555";
@@ -80,4 +82,49 @@ test("who goes in for which Role: best first, in turns across the Roles, each pe
   const both = [{ id: "9", headline: "Solutions Engineer / Account Executive", summary: null, updatedAt: null }];
   assert.deepEqual(assignPoolToRoles(both, roles, 5), [{ rowId: "9", roleId: "se" }]);
   assert.deepEqual(assignPoolToRoles(rows, roles, 0), []);
+});
+
+test("the pull leaves out only people whose location is clearly outside Korea", () => {
+  for (const place of ["Seoul, South Korea", "Republic of Korea.", "Gyeonggi, South Korea", "Seongnam, Gyeonggi", "서울특별시", "판교", "", null, "  "]) {
+    assert.equal(mayWorkInKorea(place), true, String(place));
+  }
+  for (const place of ["San Francisco Bay Area", "Commerce, Texas, United States", "Singapore", "Nuremberg, Bavaria, Germany"]) {
+    assert.equal(mayWorkInKorea(place), false, place);
+  }
+});
+
+test("the pass rate starts at the prior, follows the outcomes and never drops below the floor", () => {
+  assert.equal(customerPassRate({ fits: 0, decided: 0 }), CUSTOMER_PASS_RATE_PRIOR);
+  // 11/30~12/1: 24 fits of 63 decided.
+  assert.ok(Math.abs(customerPassRate({ fits: 24, decided: 63 }) - 25 / 65) < 1e-9);
+  assert.equal(customerPassRate({ fits: 0, decided: 100 }), CUSTOMER_PASS_RATE_MIN);
+  assert.equal(customerPassRate({ fits: 50, decided: 50 }), 1 - (1 - CUSTOMER_PASS_RATE_PRIOR) * 2 / 52);
+});
+
+test("a pull puts in the room divided by the pass rate, at most the cap", () => {
+  assert.equal(customerPullSize(0, 0.4), 0);
+  assert.equal(customerPullSize(10, 1), 10);
+  assert.equal(customerPullSize(10, 0.4), 25);
+  assert.equal(customerPullSize(10, 0.1), 40); // the floor (0.25): at most 4x the room
+  assert.equal(customerPullSize(40, 0.25), CUSTOMER_PULL_MAX);
+  assert.equal(customerPullSize(10, Number.NaN), 20); // no rate: the prior
+});
+
+test("the screen reads the grader's points, grades by short ids, and orders good before unsure, never poor", () => {
+  const system = customerScreenSystem(["1. Role family: x", "2. Level: y"]);
+  assert.ok(system.includes("1. Role family: x") && system.includes("2. Level: y"));
+  const people = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+  const grades = readScreenGrades(people, { people: [
+    { id: "p1", grade: "unsure" }, { id: "P2", grade: "good" }, { id: "p3", grade: "poor" }, { id: "p9", grade: "good" }, { id: "p2", grade: "poor" },
+  ] });
+  // d was not returned: unsure. p9 is no one. The first answer for p2 counts.
+  assert.deepEqual([...grades], [["a", "unsure"], ["b", "good"], ["c", "poor"], ["d", "unsure"]]);
+  assert.deepEqual(orderByScreen(["a", "b", "c", "d"], grades), ["b", "a", "d"]);
+  // No grades (the screen failed): the words' order.
+  assert.deepEqual(orderByScreen(["a", "b", "c"], null), ["a", "b", "c"]);
+  const user = customerScreenUser({ title: "FDE", companyName: "고객사 A", location: "Seoul", description: "Builds agents." }, [
+    { id: "x", headline: "ML Engineer", location: null, years: null, current: null, summary: "builds things" },
+  ]);
+  assert.ok(user.includes("id: p1") && user.includes("location: not given") && user.includes("FDE · 고객사 A (Seoul)"));
+  assert.ok(!user.includes("id: x"));
 });

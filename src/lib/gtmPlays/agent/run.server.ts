@@ -611,10 +611,10 @@ const CUSTOMER_PULL_MINUTES = 10;
 
 /**
  * 고객사 공고 아웃리치's people for the picked customer Roles (agent/customerRoles.server.ts), on today's run while it
- * and the DB channel are on: as many as its room (QUEUE_DAYS of its daily max less today's first mails and its people
- * waiting or in work), only once the last pull's people were all worked on. Each try reads the whole DB pool and asks
- * the model once, so a pull that finds nobody or fails is tried again an hour later at most, CUSTOMER_PULLS_PER_DAY
- * tries a day, within the day's money. Never stops the tick.
+ * and the DB channel are on: its room (QUEUE_DAYS of its daily max less today's first mails and its people waiting or
+ * in work) divided by the recent pass rate, screened first, only once the last pull's people were all worked on. Each
+ * try reads the whole DB pool and asks the model, so a pull that finds nobody or fails is tried again an hour later at
+ * most, CUSTOMER_PULLS_PER_DAY tries a day, within the day's money. Never stops the tick.
  */
 async function pullCustomerRoles(tick: Tick): Promise<void> {
   const { settings, run, now } = tick;
@@ -633,8 +633,10 @@ async function pullCustomerRoles(tick: Tick): Promise<void> {
     if (room <= 0 || (use.inWork.get(CUSTOMER_LANE) ?? 0) > 0) return;
     if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) { tick.bump("stopped_cost_cap"); return; }
     tick.bump("customer_role_pull");
-    const added = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
-    if (added) tick.bump("customer_role_found", added);
+    const pull = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
+    if (pull.added) tick.bump("customer_role_found", pull.added);
+    // Why a pull put in fewer than it wanted, on the run (DB pool, abroad, known, the screen's grades).
+    for (const [key, value] of Object.entries(pull)) if (key !== "added" && value) tick.bump(`customer_role_${key}`, value);
   } catch (error) {
     console.error("[gtm-agent] customer role people", error);
     const line = `고객사 공고에 맞는 사람을 꺼내지 못했어요 · ${errorText(error).slice(0, 160)}`;
