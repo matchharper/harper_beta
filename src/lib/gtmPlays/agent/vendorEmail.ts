@@ -14,11 +14,13 @@
  *   (mailRules.ts addressHoldsNamePiece: a vendor's address has no page to check it on) and the address rule allows it
  *   (mailRules.ts agentMailableAddress, source 'vendor': a work address only on their current company's domain, never a
  *   team's address).
- * - Never for the applicant file, the purchased DB or a job-page request (only the addresses they came with). No daily
+ * - Never for the applicant file, the purchased DB's people with an address on file or a job-page request (only the
+ *   addresses they came with; the customer Roles' LinkedIn profile path is asked as anyone found). No daily
  *   max (Shaun 11/26, after the past-data test found 9 of 9 at $0.08 each): the day's cost cap bounds it.
  * Pure, so the run and the tests agree; the call itself is vendorEmail.server.ts.
  */
 import { applicantListCompany } from "./applicantList";
+import { isCustomerProfilePerson } from "./customerRoles";
 import { personNames } from "./emailLookup";
 import { addressHoldsNamePiece, agentMailableAddress, profileHandles, workAddressRule } from "./mailRules";
 import { cleanEmail } from "./people";
@@ -30,10 +32,12 @@ export type VendorAsk = keyof typeof VENDOR_TOOLS;
 
 /**
  * The most one ask may cost (X-Treg-Route-Max-Cost: treg leaves out a vendor whose price would pass it; the mailbox
- * check counts too). Personal (treg catalog 11/26): Fiber $0.04, Aviato $0.08, LimaData $0.10, ContactOut $0.25, not
- * Sixtyfour ($0.60 and about a minute a call). Work: the vendors that take a LinkedIn profile ask $0.001-$0.02.
+ * check counts too). Personal (treg catalog 11/26): Fiber $0.04, Aviato $0.08, LimaData $0.10, not ContactOut ($0.25)
+ * or Sixtyfour ($0.60 and about a minute a call). ContactOut left since 12/1 (Shaun: 비용 최적화): from 11/26 to 12/1
+ * it was 52% of treg's cost ($5.58 of $10.76) for 18 of the 78 addresses mailed, none of whom signed up. A miss is not
+ * billed. Work: the vendors that take a LinkedIn profile ask $0.001-$0.02.
  */
-export const VENDOR_MAX_USD: Record<VendorAsk, number> = { personal: 0.3, work: 0.05 };
+export const VENDOR_MAX_USD: Record<VendorAsk, number> = { personal: 0.12, work: 0.05 };
 
 /** treg's mailbox check words for "this mailbox takes mail"; anything else (invalid, accept_all, unknown …) is not used. */
 const TAKES_MAIL = new Set(["valid", "deliverable", "ok"]);
@@ -56,13 +60,15 @@ export function vendorProfileUrl(person: Pick<AgentPerson, "profileUrl" | "conta
  * LinkedIn profile to ask by.
  */
 export function vendorSkip(
-  person: Pick<AgentPerson, "method" | "source" | "profileUrl" | "contactUrl" | "emailLookup">,
+  person: Pick<AgentPerson, "method" | "source" | "profileUrl" | "contactUrl" | "emailLookup"> & Partial<Pick<AgentPerson, "searchGroup">>,
   vendorLookup: boolean,
 ): "off" | "own_addresses_only" | "asked" | "no_profile" | null {
   if (!vendorLookup) return "off";
-  if (person.method === "applicant" || person.method === "db" || person.method === "request" || applicantListCompany(person.source)) {
-    return "own_addresses_only";
-  }
+  // The purchased DB's people with an address on file keep it; the customer Roles' LinkedIn profile path has none and is
+  // looked up as anyone found (agent/customerRoles.ts, Shaun 12/1).
+  const ownAddresses = person.method === "applicant" || (person.method === "db" && !isCustomerProfilePerson(person))
+    || person.method === "request" || applicantListCompany(person.source);
+  if (ownAddresses) return "own_addresses_only";
   if (person.emailLookup?.vendor) return "asked";
   return vendorProfileUrl(person) ? null : "no_profile";
 }

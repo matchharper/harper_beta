@@ -10,6 +10,7 @@ import { reviewAgentPostings } from "./review.server";
 import { recordAgentSpend } from "./spend.server";
 import { storedOffer } from "./channels";
 import { EVENTS_PER_MAIL, findAgentEvents } from "./events.server";
+import { eventPoolKey } from "./events";
 import type { AgentOfferEvent, AgentPerson } from "./types";
 
 /**
@@ -71,8 +72,12 @@ export async function searchFollowupPostings(person: AgentPerson, ctx: {
 export async function searchFollowupEvents(person: AgentPerson, ctx: { runId: string; configId: string | null; now: Date }): Promise<{
   events: AgentOfferEvent[]; costUsd: number;
 }> {
-  const sent = new Set((await sentEventsTo(person)).map((event) => eventKey(event.url)).filter(Boolean));
-  const found = await findAgentEvents(person, { language: person.language ?? "ko", max: EVENTS_PER_MAIL + sent.size, now: ctx.now });
+  const sentEvents = await sentEventsTo(person);
+  const sent = new Set(sentEvents.map((event) => eventKey(event.url)).filter(Boolean));
+  const found = await findAgentEvents(person, {
+    language: person.language ?? "ko", max: EVENTS_PER_MAIL + sent.size, now: ctx.now,
+    exclude: new Set(sentEvents.map((event) => eventPoolKey(event.url)).filter(Boolean)),
+  });
   await recordAgentSpend({ step: "events", usd: found.costUsd, runId: ctx.runId, personId: person.id, configId: ctx.configId, isTest: person.isTest });
   return { events: found.events.filter((event) => !sent.has(eventKey(event.url))).slice(0, EVENTS_PER_MAIL), costUsd: found.costUsd };
 }

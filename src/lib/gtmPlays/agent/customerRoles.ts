@@ -16,6 +16,11 @@
  *   - The pick scores only the picked Roles, with the company's real name (not the published one), and may carry two
  *     Roles of one company (Shaun 11/30 14:57: "두개 이상 충족한다면 두개 모두 보내도 좋아").
  *   - The mail, the follow-up, Ashley's replies, sign-up and the Harper chat are the same as for everyone.
+ *   - The LinkedIn profile path (Shaun 12/1, (나): a test of about 5 a day for 2 weeks): the DB's people with no address
+ *     on file, found by their LinkedIn profile, their address looked up as for anyone (treg: personal first, the work
+ *     address with 회사 주소 쓰기 on). Only for what the DB's people with an address cannot fill, at most
+ *     `profileDailyMax` first mails a day (its intake: CUSTOMER_PROFILE_INTAKE_PER_MAIL people a mail). Turned off if
+ *     nobody of about 70 signs up: the job-seeker profile path got 0 of 89 (11/18~12/1).
  */
 
 /** gtm_agent_people.search_group of a person found for a customer Role. */
@@ -28,30 +33,44 @@ export type CustomerRoleSettings = {
   dailyMax: number;
   /** The customer Roles (company_roles.role_id) to find people for. A Role that closed is skipped, not removed. */
   roleIds: string[];
+  /** The LinkedIn profile path's first mails a day at most (see the top); 0: off. Inside `dailyMax`. */
+  profileDailyMax: number;
 };
 
 export const CUSTOMER_ROLE_DAILY_MAX_DEFAULT = 20;
 export const CUSTOMER_ROLE_DAILY_MAX_LIMITS = { min: 0, max: 100 } as const;
 /** Roles one setting may name at most. */
 export const CUSTOMER_ROLE_IDS_MAX = 60;
+export const CUSTOMER_PROFILE_DAILY_MAX_DEFAULT = 5;
+export const CUSTOMER_PROFILE_DAILY_MAX_LIMITS = { min: 0, max: 50 } as const;
 
-export const DEFAULT_CUSTOMER_ROLES: CustomerRoleSettings = { enabled: false, dailyMax: CUSTOMER_ROLE_DAILY_MAX_DEFAULT, roleIds: [] };
+export const DEFAULT_CUSTOMER_ROLES: CustomerRoleSettings = {
+  enabled: false, dailyMax: CUSTOMER_ROLE_DAILY_MAX_DEFAULT, roleIds: [], profileDailyMax: CUSTOMER_PROFILE_DAILY_MAX_DEFAULT,
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const asRecord = (input: unknown): Record<string, unknown> =>
   input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
 
-/** What is saved (signals.customerRoles), cleaned: a switch, a daily max within its limits, Role ids (unique). */
+/** A count from a saved value, within its limits; the default when it is not a number. */
+function countWithin(value: unknown, limits: { min: number; max: number }, fallback: number): number {
+  const raw = typeof value === "number" ? value : Number(String(value ?? "").trim() || Number.NaN);
+  return Number.isFinite(raw) ? Math.min(limits.max, Math.max(limits.min, Math.round(raw))) : fallback;
+}
+
+/**
+ * What is saved (signals.customerRoles), cleaned: a switch, the daily maxes within their limits, Role ids (unique). A
+ * save from before the profile path has none: its default (on with the rest, Shaun 12/1).
+ */
 export function normalizeCustomerRoleSettings(input: unknown): CustomerRoleSettings {
   const record = asRecord(input);
-  const raw = typeof record.dailyMax === "number" ? record.dailyMax : Number(String(record.dailyMax ?? "").trim() || Number.NaN);
-  const { min, max } = CUSTOMER_ROLE_DAILY_MAX_LIMITS;
-  const dailyMax = Number.isFinite(raw) ? Math.min(max, Math.max(min, Math.round(raw))) : CUSTOMER_ROLE_DAILY_MAX_DEFAULT;
+  const dailyMax = countWithin(record.dailyMax, CUSTOMER_ROLE_DAILY_MAX_LIMITS, CUSTOMER_ROLE_DAILY_MAX_DEFAULT);
+  const profileDailyMax = countWithin(record.profileDailyMax, CUSTOMER_PROFILE_DAILY_MAX_LIMITS, CUSTOMER_PROFILE_DAILY_MAX_DEFAULT);
   const ids = Array.isArray(record.roleIds) ? record.roleIds : [];
   const roleIds = [...new Set(ids.flatMap((id) => (typeof id === "string" && UUID.test(id.trim()) ? [id.trim().toLowerCase()] : [])))]
     .slice(0, CUSTOMER_ROLE_IDS_MAX);
-  return { enabled: record.enabled === true, dailyMax, roleIds };
+  return { enabled: record.enabled === true, dailyMax, roleIds, profileDailyMax };
 }
 
 /** Whether Ashley works on customer Roles now: on, a daily max above 0 and at least one Role picked. */
@@ -62,6 +81,31 @@ export function customerRolesOn(settings: CustomerRoleSettings): boolean {
 /** Whether the person was found for a customer Role. */
 export function isCustomerRolePerson(person: { searchGroup?: string | null }): boolean {
   return person.searchGroup === CUSTOMER_ROLE_GROUP;
+}
+
+/**
+ * gtm_agent_people.source of a person the LinkedIn profile path put in. Their method stays 'db' (the DB channel's
+ * on/off and brake: agent/channels.ts channelOf), so this is what tells them from the DB's people with an address on
+ * file, whom no paid lookup is spent on (vendorEmail.ts vendorSkip).
+ */
+export const CUSTOMER_PROFILE_SOURCE = "db_profile";
+
+/** Whether the person came by the LinkedIn profile path (see the top). */
+export function isCustomerProfilePerson(person: { source?: string | null; searchGroup?: string | null }): boolean {
+  return person.source === CUSTOMER_PROFILE_SOURCE && isCustomerRolePerson(person);
+}
+
+/**
+ * People the profile path puts in for each first mail it may send: about two in five reach a mail (the posting pick
+ * keeps about half of the screened, treg finds about four addresses in five). So `profileDailyMax` mails a day stays
+ * near its number, give or take, without a send-side count of its own.
+ */
+export const CUSTOMER_PROFILE_INTAKE_PER_MAIL = 2.5;
+
+/** How many more people the profile path may put in today. 0 while it or the customer Roles are off. */
+export function customerProfileIntakeLeft(settings: CustomerRoleSettings, putInToday: number): number {
+  if (!customerRolesOn(settings) || settings.profileDailyMax <= 0) return 0;
+  return Math.max(0, Math.ceil(settings.profileDailyMax * CUSTOMER_PROFILE_INTAKE_PER_MAIL) - Math.max(0, putInToday));
 }
 
 /** The Role as the person's search query reads on /ops ("Customer A · Forward Deployed Engineer"). */
