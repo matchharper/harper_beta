@@ -93,6 +93,11 @@ export type SignalSourceInfo = {
   /** Only post pages are judged (a goal that is about posts, not profiles). */
   postsOnly?: boolean;
   /**
+   * In the job-seeker search (stage signal) and the open-web search, only this source's post pages are kept: a
+   * profile page is not a target there. The layoff search (stage layoff_people) still finds people by profile.
+   */
+  seekerPostsOnly?: boolean;
+  /**
    * What runs its searches: Exa's web search (missing), or treg's LinkedIn post search (Shaun 11/27, "새 출처로
    * 붙이기"): LinkedIn's own keyword search, newest posts first, which reaches posts of the last day or two that the web
    * index does not have yet (signals.server.ts).
@@ -103,14 +108,15 @@ export type SignalSourceInfo = {
 const ROLES = "software, data/ML, product or design";
 
 /**
- * LinkedIn: posts first, profiles only with a public contact (12/1, Shaun: 구직 프로필 줄이기). Over the 14 days to
- * 12/1 the people found by an open-to-work profile cost $25 for 82 mails and no sign-up (most needed a paid address
- * lookup), against 166 mails and 20 sign-ups for the ones found by a post.
+ * LinkedIn: the job-seeker search keeps posts only (12/1, Shaun: 구직 프로필 끄기, seekerPostsOnly). From 11/18 to
+ * 12/1 the people found by an open-to-work profile cost $24 for 83 mails and no sign-up, also the 26 whose address
+ * was on the profile itself; by 12/1 they were 40% of a day's mails. People found by a post: 51 mails, 4 sign-ups.
+ * The layoff search still finds people by profile (34 mails, 2 sign-ups).
  */
 export const AGENT_SIGNAL_SOURCES: readonly SignalSourceInfo[] = [
   {
-    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true,
-    goal: `LinkedIn profiles and posts of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a profile headline or about with 'Open to work', 'Job seeking', '구직 중', '이직 준비 중', or a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다). Posts first; a profile only when its headline or about says so itself and lists a public contact (an email, or their own site or portfolio).`,
+    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true, seekerPostsOnly: true,
+    goal: `LinkedIn pages of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다, 이직 준비 중), or a profile headline or about saying it ('Open to work', 'Job seeking', '구직 중').`,
   },
   {
     id: "x", label: "X", group: "sns", domains: ["x.com", "twitter.com"], textChars: 1_000,
@@ -589,6 +595,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   if (isBlockedUrl(url, blockedDomains)) return false;
   if (stage === "explore") {
     const page = readPage(url);
+    if (page.kind === "profile" && SOURCE_BY_ID.get(page.source)?.seekerPostsOnly) return false;
     return page.source !== "other" && page.kind !== "other" && !NEWS_DOMAINS.includes(page.source);
   }
   if (stage === "layoff_news") {
@@ -597,6 +604,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   }
   const page = readPage(url);
   if (GOAL_BY_ID.get(source)?.postsOnly && page.kind !== "post") return false;
+  if (stage === "signal" && SOURCE_BY_ID.get(source)?.seekerPostsOnly && page.kind !== "post") return false;
   return page.source === placeOf(source) && page.kind !== "other";
 }
 
@@ -960,6 +968,7 @@ function stageGoal(source: SignalSource, stage: SignalStage, layoffs: readonly L
       `What a target page looks like here: ${info.goal}`,
     ].join("\n");
   }
+  if (stage === "signal" && info.seekerPostsOnly) return `${info.goal} In this search only their own posts count: profile pages are not targets.`;
   return info.goal;
 }
 
