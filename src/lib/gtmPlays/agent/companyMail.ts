@@ -386,13 +386,19 @@ export function companyMailStep(args: {
 }
 
 /**
+ * Where asking a posting's company stands for one candidate: a mail carried them (when), one can go (the hiring
+ * address is known), one could go once the address lookup finds it (checking: never offered as it is; since = when
+ * that posting's lookup began, null while none runs), or none can.
+ */
+export type CompanyAsk =
+  | { state: "asked"; at: string } | { state: "can" } | { state: "checking"; since: string | null } | { state: "no" };
+
+/**
  * Whether Ashley may offer a candidate "I can ask the company" (agent/companyMail.server.ts companyAsk): a mail for
  * that posting could actually go: an outside posting of a non-customer, open, company mails not stopped, an address
  * known or a lookup still possible, not an address that opted out, not a thread a human took over, and not a test
  * candidate whose mail would go to a real company.
  */
-/** Where asking a posting's company stands for one candidate: a mail carried them (when), one can go, or none can. */
-export type CompanyAsk = { state: "asked"; at: string } | { state: "can" } | { state: "no" };
 
 export function canAskCompanyFrom(facts: {
   posting: { open: boolean; outside: boolean; customer: boolean } | null;
