@@ -30,10 +30,12 @@ export type VendorAsk = keyof typeof VENDOR_TOOLS;
 
 /**
  * The most one ask may cost (X-Treg-Route-Max-Cost: treg leaves out a vendor whose price would pass it; the mailbox
- * check counts too). Personal (treg catalog 11/26): Fiber $0.04, Aviato $0.08, LimaData $0.10, ContactOut $0.25, not
- * Sixtyfour ($0.60 and about a minute a call). Work: the vendors that take a LinkedIn profile ask $0.001-$0.02.
+ * check counts too). Personal (treg catalog 11/26): Fiber $0.04, Aviato $0.08, LimaData $0.10, not ContactOut ($0.25)
+ * or Sixtyfour ($0.60 and about a minute a call). ContactOut left since 12/1 (Shaun: 비용 최적화): from 11/26 to 12/1
+ * it was 52% of treg's cost ($5.58 of $10.76) for 18 of the 78 addresses mailed, none of whom signed up. A miss is not
+ * billed. Work: the vendors that take a LinkedIn profile ask $0.001-$0.02.
  */
-export const VENDOR_MAX_USD: Record<VendorAsk, number> = { personal: 0.3, work: 0.05 };
+export const VENDOR_MAX_USD: Record<VendorAsk, number> = { personal: 0.12, work: 0.05 };
 
 /** treg's mailbox check words for "this mailbox takes mail"; anything else (invalid, accept_all, unknown …) is not used. */
 const TAKES_MAIL = new Set(["valid", "deliverable", "ok"]);
