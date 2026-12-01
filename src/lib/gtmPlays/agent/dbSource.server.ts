@@ -5,9 +5,10 @@ import { gtmRead } from "../db.server";
 import { mailDomain } from "../personalMail";
 import {
   CANDID_ADDRESS_PATTERN, candidSourceRef, dbCandidates, dbCurrentCompany, dbProfileText, pickDbCandidates, settleMxVerdicts,
-  mxVerdictOf, type CandidEducation, type CandidExperience, type CandidRow, type DbCandidate, type MxVerdict,
+  mxVerdictOf, type CandidEducation, type CandidExperience, type CandidRow, type DbCandidate, type DbProfileCandidate, type MxVerdict,
 } from "./dbSource";
 import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
+import { linkedinHandles } from "./exclusion.server";
 import { cleanEmail } from "./people";
 import { personMemoryKeys } from "./signals";
 import { insertAgentPeople, type NewAgentPerson } from "./store.server";
@@ -76,14 +77,19 @@ async function readBatch(korean: boolean, after: string, limit: number): Promise
   return rows.map(toRow);
 }
 
-/** Every key of these people the agent already has (any real row: by its key, or by an address it found later). */
-export async function knownKeys(candidates: readonly DbCandidate[]): Promise<Set<string>> {
+/**
+ * Every key of these people the agent already has (any real row: by its key, or by an address it found later). A
+ * person known by their profile only is matched on the profile too (a row whose key is an address it has since found).
+ */
+export async function knownKeys(candidates: ReadonlyArray<Pick<DbCandidate, "keys" | "profileUrl"> & { email: string | null }>): Promise<Set<string>> {
   const keys = [...new Set(candidates.flatMap((candidate) => candidate.keys))];
-  const emails = [...new Set(candidates.map((candidate) => candidate.email))];
+  const emails = [...new Set(candidates.flatMap((candidate) => (candidate.email ? [candidate.email] : [])))];
+  const handles = linkedinHandles(candidates.flatMap((candidate) => (candidate.email ? [] : [candidate.profileUrl])));
   if (!keys.length) return new Set();
   const rows = await gtmRead((sql) => sql<Array<{ person_key: string; email: string | null; profile_url: string | null; contact_url: string | null }>>`
     select person_key, email, profile_url, contact_url from public.gtm_agent_people
-    where not is_test and (person_key = any(${keys}::text[]) or lower(email) = any(${emails}::text[]))
+    where not is_test and (person_key = any(${keys}::text[]) or lower(email) = any(${emails}::text[])
+      or substring(lower(profile_url) from 'linkedin\\.com/in/([^/?#[:space:]]+)') = any(${handles}::text[]))
   `);
   const known = new Set<string>();
   for (const row of rows) {
@@ -161,17 +167,20 @@ export async function careers(ids: readonly string[]): Promise<{ experience: Map
  * timeline's first line); none for the DB channel's own walk.
  */
 export async function dbNewPeople(
-  picked: ReadonlyArray<DbCandidate & { korean: boolean }>,
+  picked: ReadonlyArray<(DbCandidate | DbProfileCandidate) & { korean: boolean }>,
   args: { runId: string; settings: AgentSettings; configId: string | null },
   extra: (row: CandidRow) => { searchGroup: string; searchQuery: string; foundNote: string } | null = () => null,
+  /** source: another source than "db" (the customer Roles' LinkedIn profile path, agent/customerRoles.ts). */
+  options: { source?: string } = {},
 ): Promise<NewAgentPerson[]> {
   const { experience, education } = await careers(picked.map((person) => person.row.id));
   return picked.map(({ row, email, profileUrl, contactUrl, personKey, korean }) => {
     const jobs = experience.get(row.id) ?? [];
     const found = extra(row);
     return {
-      runId: args.runId, source: "db", method: "db", settingsVersion: args.settings.version, configId: args.configId,
-      personKey, sourceRef: candidSourceRef(row.id), email, emailSource: "import", isTest: false,
+      runId: args.runId, source: options.source ?? "db", method: "db", settingsVersion: args.settings.version, configId: args.configId,
+      // Someone without an address on file gets one looked up after the posting pick (run.server.ts handleMatched).
+      personKey, sourceRef: candidSourceRef(row.id), email, emailSource: email ? "import" : null, isTest: false,
       name: row.name?.replace(/\s+/g, " ").trim().slice(0, 120) || null,
       headline: row.headline?.replace(/\s+/g, " ").trim().slice(0, 300) || null,
       location: row.location?.trim().slice(0, 200) || null,

@@ -23,8 +23,8 @@ import {
   AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, storedOffer,
   type AgentChannelKey, type AgentOffer, type AgentQueueKey,
 } from "./channels";
-import { customerRoleRoom, customerRolesOn, isCustomerRolePerson } from "./customerRoles";
-import { pullCustomerRolePeople } from "./customerRoles.server";
+import { customerProfileIntakeLeft, customerRoleRoom, customerRolesOn, isCustomerRolePerson } from "./customerRoles";
+import { customerProfilesPutInToday, pullCustomerRolePeople, pullCustomerRoleProfiles } from "./customerRoles.server";
 import { agentCodeVersion } from "./config";
 import { ensureAgentConfig } from "./config.server";
 import { exclusionFacts } from "./exclusion.server";
@@ -708,7 +708,8 @@ const CUSTOMER_PULL_MINUTES = 10;
  * and the DB channel are on: its room (QUEUE_DAYS of its daily max less today's first mails and its people waiting or
  * in work) divided by the recent pass rate, screened first, only once the last pull's people were all worked on. Each
  * try reads the whole DB pool and asks the model, so a pull that finds nobody or fails is tried again an hour later at
- * most, CUSTOMER_PULLS_PER_DAY tries a day, within the day's money. Never stops the tick.
+ * most, CUSTOMER_PULLS_PER_DAY tries a day, within the day's money. What the DB's people with an address could not fill
+ * goes to the LinkedIn profile path (Shaun 12/1, (나)), within its intake a day. Never stops the tick.
  */
 async function pullCustomerRoles(tick: Tick): Promise<void> {
   const { settings, run, now } = tick;
@@ -731,6 +732,15 @@ async function pullCustomerRoles(tick: Tick): Promise<void> {
     if (pull.added) tick.bump("customer_role_found", pull.added);
     // Why a pull put in fewer than it wanted, on the run (the DB pool, known people, addresses, the screen's grades).
     for (const [key, value] of Object.entries(pull)) if (key !== "added" && value) tick.bump(`customer_role_${key}`, value);
+    // The LinkedIn profile path (Shaun 12/1, (나)): only what the DB's people with an address could not fill, within its
+    // intake a day (agent/customerRoles.ts).
+    const short = Math.max(0, pull.wanted - pull.added);
+    const intake = short ? customerProfileIntakeLeft(settings.signals.customerRoles, await customerProfilesPutInToday(now)) : 0;
+    if (Math.min(short, intake) > 0) {
+      const profiles = await pullCustomerRoleProfiles({ runId: run.id, settings, configId: tick.configId, want: Math.min(short, intake) });
+      if (profiles.added) tick.bump("customer_profile_found", profiles.added);
+      for (const [key, value] of Object.entries(profiles)) if (key !== "added" && value) tick.bump(`customer_profile_${key}`, value);
+    }
   } catch (error) {
     console.error("[gtm-agent] customer role people", error);
     const line = `고객사 공고에 맞는 사람을 꺼내지 못했어요 · ${errorText(error).slice(0, 160)}`;

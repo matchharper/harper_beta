@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CANDID_ADDRESS_PATTERN, DB_PROFILE_LABEL, candidAddresses, candidContactUrl, candidSourceRef, dbCandidates, dbCurrentCompany,
+  CANDID_ADDRESS_PATTERN, DB_PROFILE_LABEL, candidAddresses, candidContactUrl, candidSourceRef, dbCandidates, dbCurrentCompany, dbProfileCandidates,
   dbMailAddress, dbProfileText, isPlaceholderAddress, isRoleAddress, mxVerdictOf, pickDbCandidates, settleMxVerdicts,
   type CandidExperience, type CandidRow, type MxVerdict,
 } from "./dbSource";
@@ -73,6 +73,16 @@ test("a row's keys are its address, its LinkedIn profile and its own page; its c
   assert.equal(candidContactUrl(["https://www.linkedin.com/in/jane", "https://example.dev/about"]), null);
   assert.deepEqual(dbCandidates([row({ email: "jane@company.co.kr" })]), []);
   assert.equal(candidSourceRef("abc"), "candid:abc");
+});
+
+test("the profile path's rows: no address, known by their LinkedIn profile; none without a public profile", () => {
+  const [candidate] = dbProfileCandidates([row({ email: "jane@company.co.kr", linkedinUrl: "https://kr.linkedin.com/in/jane-doe-1a2b/" })]);
+  assert.equal(candidate.email, null);
+  assert.equal(candidate.profileUrl, "https://www.linkedin.com/in/jane-doe-1a2b");
+  assert.equal(candidate.personKey, "url:linkedin.com/in/jane-doe-1a2b");
+  assert.ok(candidate.keys.includes("url:linkedin.com/in/jane-doe-1a2b"));
+  assert.deepEqual(dbProfileCandidates([row({ linkedinUrl: null })]), []);
+  assert.deepEqual(dbProfileCandidates([row({ linkedinUrl: "https://www.linkedin.com/company/acme" })]), []);
 });
 
 test("the walk takes up to the room, skips known people, repeats and dead domains, and stops at an unchecked domain", () => {

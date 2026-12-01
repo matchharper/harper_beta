@@ -12,6 +12,7 @@ import {
   onlyPersonalMailbox, ownDomainAddress, pageForm, personMailable, profileHandles, siteNameIsHandle, type WorkAddressRule,
 } from "./mailRules";
 import { applicantListCompany } from "./applicantList";
+import { isCustomerProfilePerson } from "./customerRoles";
 import { cleanEmail } from "./people";
 import { nameHandle, realName } from "./profile";
 import { readPage } from "./signals";
@@ -442,7 +443,12 @@ export function noEmailReason(
  */
 export const LOOKUP_MIN_SIGNAL_SCORE = 70;
 
-export function lookupAllowance(person: Pick<AgentPerson, "method" | "signalScore">): "go" | "skip" {
+export function lookupAllowance(
+  person: Pick<AgentPerson, "method" | "signalScore"> & Partial<Pick<AgentPerson, "source" | "searchGroup">>,
+): "go" | "skip" {
   if (person.method === "applicant") return "go";
+  // The customer Roles' LinkedIn profile path (Shaun 12/1): the fit to a named customer Role is why they are written to,
+  // not a job-seeking signal (they have none); its intake a day bounds it (agent/customerRoles.ts).
+  if (isCustomerProfilePerson(person)) return "go";
   return (person.signalScore ?? 0) < LOOKUP_MIN_SIGNAL_SCORE ? "skip" : "go";
 }
