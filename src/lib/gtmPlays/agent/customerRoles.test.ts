@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CUSTOMER_LANE, byQueueOrder, laneOf, queueRank } from "./channels";
 import {
-  CUSTOMER_PASS_RATE_MIN, CUSTOMER_PASS_RATE_PRIOR, CUSTOMER_PULL_MAX, CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES, KOREA_OR_OPEN_PATTERN,
+  CUSTOMER_PASS_RATE_MIN, CUSTOMER_PASS_RATE_PRIOR, CUSTOMER_PROFILE_SOURCE, CUSTOMER_PULL_MAX, CUSTOMER_ROLE_GROUP, DEFAULT_CUSTOMER_ROLES,
+  KOREA_OR_OPEN_PATTERN, customerProfileIntakeLeft, isCustomerProfilePerson,
   assignPoolToRoles, cleanPhrases, customerPassRate, customerPullSize, customerRoleQuery, customerRoleRoom, customerRoleSendRoom,
   customerRolesOn, customerScreenSystem, customerScreenUser, isCustomerRolePerson, mayWorkInKorea, normalizeCustomerRoleSettings,
   phraseScore, readScreenGrades, takeScreened,
@@ -14,7 +15,11 @@ const B = "66666666-7777-4888-9999-aaaaaaaaaaaa";
 test("customer Roles' settings: off with 20 a day by default, cleaned when saved", () => {
   assert.deepEqual(normalizeCustomerRoleSettings(undefined), DEFAULT_CUSTOMER_ROLES);
   assert.deepEqual(normalizeCustomerRoleSettings({ enabled: true, dailyMax: "25", roleIds: [A.toUpperCase(), A, "not-a-uuid", 3, B] }),
-    { enabled: true, dailyMax: 25, roleIds: [A, B] });
+    { enabled: true, dailyMax: 25, roleIds: [A, B], profileDailyMax: 5 });
+  // The LinkedIn profile path: 5 a day when a save has none (12/1), within 0-50.
+  assert.equal(normalizeCustomerRoleSettings({ profileDailyMax: 0 }).profileDailyMax, 0);
+  assert.equal(normalizeCustomerRoleSettings({ profileDailyMax: "7" }).profileDailyMax, 7);
+  assert.equal(normalizeCustomerRoleSettings({ profileDailyMax: 99 }).profileDailyMax, 50);
   assert.equal(normalizeCustomerRoleSettings({ dailyMax: 500 }).dailyMax, 100);
   assert.equal(normalizeCustomerRoleSettings({ dailyMax: -3 }).dailyMax, 0);
   assert.equal(normalizeCustomerRoleSettings({ dailyMax: "x" }).dailyMax, 20);
@@ -23,7 +28,7 @@ test("customer Roles' settings: off with 20 a day by default, cleaned when saved
 });
 
 test("customer Roles' rooms: QUEUE_DAYS of the daily max to work on, the daily max to send; none while off", () => {
-  const on = { enabled: true, dailyMax: 20, roleIds: [A] };
+  const on = { enabled: true, dailyMax: 20, roleIds: [A], profileDailyMax: 5 };
   assert.equal(customerRolesOn(on), true);
   assert.equal(customerRoleRoom(on, 12, 2), 28);
   assert.equal(customerRoleRoom(on, 50, 2), 0);
@@ -146,4 +151,17 @@ test("after the screen: every Role's good first in turns, then unsure (ungraded 
   assert.deepEqual(takeScreened([a, b], 4).keep, ["a2", "b1", "b2", "a1"]);
   assert.deepEqual(takeScreened([a, b], 0), { keep: [], poor: ["a3"] });
   assert.deepEqual(takeScreened([], 5), { keep: [], poor: [] });
+});
+
+test("the LinkedIn profile path: its people, and its intake a day (2.5 people a mail), none while off", () => {
+  assert.equal(isCustomerProfilePerson({ source: CUSTOMER_PROFILE_SOURCE, searchGroup: CUSTOMER_ROLE_GROUP }), true);
+  assert.equal(isCustomerProfilePerson({ source: CUSTOMER_PROFILE_SOURCE, searchGroup: null }), false);
+  assert.equal(isCustomerProfilePerson({ source: "db", searchGroup: CUSTOMER_ROLE_GROUP }), false);
+  const on = { enabled: true, dailyMax: 20, roleIds: [A], profileDailyMax: 5 };
+  assert.equal(customerProfileIntakeLeft(on, 0), 13);
+  assert.equal(customerProfileIntakeLeft(on, 10), 3);
+  assert.equal(customerProfileIntakeLeft(on, 20), 0);
+  assert.equal(customerProfileIntakeLeft({ ...on, profileDailyMax: 0 }, 0), 0);
+  assert.equal(customerProfileIntakeLeft({ ...on, enabled: false }, 0), 0);
+  assert.equal(customerProfileIntakeLeft({ ...on, roleIds: [] }, 0), 0);
 });

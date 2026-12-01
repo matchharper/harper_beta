@@ -275,6 +275,9 @@ test("who a paid lookup is spent on: applicants always; searched people with a c
   assert.equal(lookupAllowance({ method: "signal_post", signalScore: LOOKUP_MIN_SIGNAL_SCORE - 1 }), "skip");
   assert.equal(lookupAllowance({ method: "open_to_work_profile", signalScore: null }), "skip");
   assert.equal(lookupAllowance({ method: "open_to_work_profile", signalScore: 85 }), "go");
+  // The customer Roles' LinkedIn profile path (12/1): no signal, the fit to a named Role is the reason.
+  assert.equal(lookupAllowance({ method: "db", signalScore: null, source: "db_profile", searchGroup: "customer_role" }), "go");
+  assert.equal(lookupAllowance({ method: "db", signalScore: null, source: "db", searchGroup: "customer_role" }), "skip");
 });
 
 test("11/18 evaluation: correct addresses the checks used to drop", () => {

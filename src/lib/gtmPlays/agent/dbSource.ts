@@ -118,6 +118,12 @@ export type CandidRow = {
 /** A row with an address the agent may mail, and every key the person may be known by. */
 export type DbCandidate = { row: CandidRow; email: string; profileUrl: string | null; contactUrl: string | null; personKey: string; keys: string[] };
 
+/**
+ * A row with no address the agent may mail, known by its LinkedIn profile (고객사 공고 아웃리치's LinkedIn profile path,
+ * agent/customerRoles.ts): the address is looked up after the posting pick, as for anyone found.
+ */
+export type DbProfileCandidate = Omit<DbCandidate, "email"> & { email: null };
+
 /** A link of theirs on a known platform (their GitHub, a blog) as the page that stands for them; LinkedIn is the profile. */
 export function candidContactUrl(links: readonly string[] | null | undefined): string | null {
   for (const link of links ?? []) {
@@ -144,6 +150,18 @@ export function dbCandidates(rows: readonly CandidRow[]): DbCandidate[] {
     const key = personKey({ email, profileUrl });
     if (!key) return [];
     return [{ row, email, profileUrl, contactUrl, personKey: key, keys: personMemoryKeys({ personKey: key, email, profileUrl, contactUrl }) }];
+  });
+}
+
+/** The rows with a public LinkedIn profile, as the profile path's people (no address; dbProfileCandidate). */
+export function dbProfileCandidates(rows: readonly CandidRow[]): DbProfileCandidate[] {
+  return rows.flatMap((row) => {
+    const profileUrl = publicLinkedInProfile(row.linkedinUrl);
+    if (!profileUrl) return [];
+    const contactUrl = candidContactUrl(row.links);
+    const key = personKey({ profileUrl });
+    if (!key) return [];
+    return [{ row, email: null, profileUrl, contactUrl, personKey: key, keys: personMemoryKeys({ personKey: key, profileUrl, contactUrl }) }];
   });
 }
 
