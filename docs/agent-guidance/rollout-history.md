@@ -2,6 +2,25 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-02 첫 대화 Gmail 제안·첫 메시지 약속 고정·가입 공고 유실 (#523 → #525) — 웹
+
+사용자 요청("배포까지 진행해")으로 [#523](https://github.com/matchharper/harper_beta/pull/523)을 `dev`에 머지하고(머지 커밋 `b435f079`) `dev → main` [#525](https://github.com/matchharper/harper_beta/pull/525)(머지 커밋 `8801b47a`, 13:24 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #524뿐이다. 운영 DB 변경과 Worker 변경은 없다. 모델 평가는 이 작업 환경에 앱 의존성·모델 키가 없어 돌리지 못했고, 사용자가 평가 없이 배포하고 운영에서 확인하기로 했다.
+
+- **바뀐 동작**
+  - 이른 웹 채팅 답장(사용자 턴 6번 이하, 가입 완료, Gmail 미연결)에 사실 한 줄이 들어간다(`gmailOffer.ts`): 가입 이메일이 Google 메일인지(`isGoogleMailAddress`), 이 대화에서 Gmail 카드를 이미 보여 줬는지. 첫 메시지·결과 메시지·연결 뒤 받은편지함 읽기처럼 실행이 보내는 메시지에는 들어가지 않는다.
+  - first-conversation skill의 Gmail 문단: 사실을 보고, 그 사람 말에 답하는 메시지 중 공고 목록이 없는 첫 답장에서 한 번, 이유와 함께 묻는다. 한 번 본 뒤에는 그 사람이 물어볼 때나 메일이 필요한 일이 있을 때만 다시 꺼낸다. 옛 런타임(`conversationPlan.ts`)은 그대로다.
+  - 채팅의 Gmail 카드는 상태를 읽은 뒤 Google 메일이 아니면 보이지 않는다(`gmailCardUnavailable`).
+  - 첫 메시지 plan(`coverage.firstMessage.plan`)이 기록돼 있으면 이어 쓰기·다시 시도가 그 plan을 그대로 쓴다(`runStart.ts`). 전에는 첫 메시지를 쓰는 중 Harper가 직접 검색해 저장하면 plan이 `options`로 바뀌어 결과 메시지가 빠졌다.
+  - 가입 양식 제출에 `officialJobSlug`가 없으면 가입 기록(`logs.career_signup_completed`)의 첫 페이지에서 공고를 읽는다. `/jobs/<slug>` 첫 페이지도 공고로 본다(`parseOfficialJobSignupLandingSlug`).
+  - /ops/update-metrics 'Gmail 연결' 줄에 '말 건 사람 중 제안'과 '카드 본 뒤 24시간 안 연결'을 더했다(새 줄 대신 합침).
+- **배포 전 기준**(12/1 22:47 배포 뒤 가입 21명, 12:36 KST): 6시간 안에 말을 건 사람 14명, 카드를 본 사람 1명(공고가 든 메시지 안), 연결 1명(카드 없이). 11/17~12/1 첫 카드 기준 24시간 안 연결은 '처음 답한 뒤 공고 없는 메시지' 149명 중 16%, '공고 있는 메시지' 92명 중 6.5%였다.
+- **확인**
+  - 단위 테스트: `runStart`(13), `postOnboardingContext`(17), `gmailOffer`(3), first-conversation skill(3), `updateMetrics`(19) 통과. 타입 검사는 Vercel 빌드로 확인했다.
+  - 배포 뒤 GTM run이 `code_version = 8801b47a2d0b`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다.
+- **확인할 것**: 배포 뒤 가입자의 첫 대화에서 카드가 어느 메시지에 몇 번 나오는지, 그 답장이 사용자 말에 먼저 답하는지, Google 메일이 아닌 사람·연결한 사람에게 카드가 없는지, 결과 메시지가 빠진 첫 메시지가 없는지, 공고로 가입한 사람의 첫 메시지. 12/3 10:30 KST 점검에 넣는다.
+- **되돌리기**: #523을 되돌린다(`dev`의 머지 커밋 `b435f079`를 `-m 1`로 revert). DB는 되돌릴 것이 없다.
+- Notion「Career Harper — 현재 가능한 기능과 한계」를 고쳤다.
+
 ## 2026-12-02 GTM #5 Hacker News 90일 읽기 (#521 → #522), 주소 못 찾은 78명 treg로 다시 찾기 — 웹·운영 DB
 
 사용자 요청("그냥 모두 진행해", "1과 2는 배포까지 진행하고")으로 [#521](https://github.com/matchharper/harper_beta/pull/521)을 `dev`에 머지했다(머지 커밋 `2d64556a`). 이어서 `dev → main` [#522](https://github.com/matchharper/harper_beta/pull/522)(머지 커밋 `143e7fbc`, 13:00 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #519·#520뿐이다.
