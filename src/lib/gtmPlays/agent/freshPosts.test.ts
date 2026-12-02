@@ -131,7 +131,7 @@ test("the day's split: a seeker counts for 링크드인 최신 글 only when the
 
 test("a search reads the whole page of 50 posts, not the 검색당 결과 수 setting (Shaun 12/2)", () => {
   assert.equal(FRESH_POST_PAGE, 50);
-  const posts = Array.from({ length: 60 }, (_, index) => post({ id: String(7399000000000000000n + BigInt(index)), linkedinUrl: null }));
+  const posts = Array.from({ length: 60 }, (_, index) => post({ id: `7399${String(index).padStart(15, "0")}`, linkedinUrl: null }));
   assert.equal(readFreshPosts({ elements: posts }, FRESH_POST_PAGE).length, 50);
 });
 
