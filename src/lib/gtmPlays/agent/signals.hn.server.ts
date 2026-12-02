@@ -1,17 +1,17 @@
 import "server-only";
 
 import {
-  HN_GROUP, HN_JUDGE_BATCH, HN_THREADS_URL, hnItemApiUrl, hnJudgeInput, hnKoreaComments, hnThreads, type HnThread,
+  HN_GROUP, HN_JUDGE_BATCH, HN_THREADS_URL, hnItemApiUrl, hnJudgeInput, hnKoreaComments, hnMaxAgeDays, hnThreads, type HnThread,
 } from "./signals.hn";
 import type { SignalYield } from "./signals";
 import { SearchCutOff, runSignalSearch, type SignalSearchArgs, type SignalSearchFrame, type SignalSearchResult } from "./signals.server";
 
 /**
  * #5 사람 찾기 on Hacker News (source "hn") through the free HN API instead of the web search (signals.hn.ts): the
- * "Who wants to be hired?" threads of this month and last, their top-level comments (any country) that were
- * written within maxAgeDays, each comment judged as its own page in batches (a few at once), comments judged by an
- * earlier run skipped. Only the judging costs money. Same frame, result and log as the other sources
- * (signals.server.ts runSignalSearch).
+ * "Who wants to be hired?" threads of this month and the three before, their top-level comments (any country) that
+ * were written within HN's own window (hnMaxAgeDays, 90 days since 12/2), each comment judged as its own page in
+ * batches (a few at once), comments judged by an earlier run skipped. Only the judging costs money. Same frame, result
+ * and log as the other sources (signals.server.ts runSignalSearch).
  */
 
 const FETCH_TIMEOUT_MS = 20_000;
@@ -32,18 +32,19 @@ export async function searchHnPeople(args: SignalSearchArgs): Promise<SignalSear
 
 async function hnSearch(frame: SignalSearchFrame): Promise<void> {
   const { tuning, now } = frame;
-  const window = `0-${tuning.maxAgeDays}d`;
+  const maxAgeDays = hnMaxAgeDays(tuning.maxAgeDays);
+  const window = `0-${maxAgeDays}d`;
   const row = (query: string): SignalYield => ({
     stage: "signal", window, round: 1, group: HN_GROUP, query, results: 0, kept: 0, withContact: 0, raw: 0,
   });
   const notes: string[] = [];
   const plan = () => frame.plans.push({
-    plan: `Hacker News API: "Who wants to be hired?" threads, top-level comments from any country, written in the last ${tuning.maxAgeDays} days, each judged once. ${notes.join(" · ")}`.trim(),
+    plan: `Hacker News API: "Who wants to be hired?" threads, top-level comments from any country, written in the last ${maxAgeDays} days, each judged once. ${notes.join(" · ")}`.trim(),
     reason: null, queries: [], stage: "signal",
   });
   let threads: HnThread[];
   try {
-    threads = hnThreads(await frame.step(() => getJson(HN_THREADS_URL), 0), now, tuning.maxAgeDays);
+    threads = hnThreads(await frame.step(() => getJson(HN_THREADS_URL), 0), now, maxAgeDays);
   } catch (error) {
     if (error instanceof SearchCutOff) throw error;
     const failed = row("whoishiring threads");
@@ -68,10 +69,10 @@ async function hnSearch(frame: SignalSearchFrame): Promise<void> {
         notes.push(`${thread.title}: could not be read`);
         continue;
       }
-      const comments = hnKoreaComments(item, now, tuning.maxAgeDays);
+      const comments = hnKoreaComments(item, now, maxAgeDays);
       yielded.raw = comments.topLevel;
       const fresh = frame.freshItems(comments.fresh.map((comment) => hnJudgeInput(thread, comment)), yielded);
-      notes.push(`${thread.title}: ${comments.topLevel} comments, ${comments.korea} mention Korea, ${comments.fresh.length} within ${tuning.maxAgeDays} days, ${fresh.length} not judged before`);
+      notes.push(`${thread.title}: ${comments.topLevel} comments, ${comments.korea} mention Korea, ${comments.fresh.length} within ${maxAgeDays} days, ${fresh.length} not judged before`);
       // Comments left unjudged (budget, full) are not remembered as judged: a later run takes them.
       for (let start = 0; start < fresh.length; start += HN_JUDGE_BATCH) {
         if (frame.full() || !frame.room(frame.budget)) break;

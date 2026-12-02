@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { identifyPerson, judgeBatch, judgePrompt, readPage, signalSourceInfo } from "./signals";
-import { HN_MAX_THREADS, hnCommentText, hnJudgeInput, hnKoreaComments, hnPageUrl, hnThreads, mentionsKorea } from "./signals.hn";
+import { exclusionReason } from "./people";
+import {
+  HN_MAX_AGE_DAYS, HN_MAX_THREADS, hnCommentText, hnJudgeInput, hnKoreaComments, hnMaxAgeDays, hnPageUrl, hnThreads, mentionsKorea,
+  signalMaxAgeDaysFor,
+} from "./signals.hn";
 import { defaultSignalSourceSetting } from "./tuning";
 
 const NOW = new Date("2026-11-17T03:00:00Z");
 
-test("the threads: 'Who wants to be hired?' only, at most this month's and last month's, newest first", () => {
+test("the threads: 'Who wants to be hired?' only, this month's and the three before at most, newest first", () => {
   const response = {
     hits: [
       { objectID: "300", title: "Ask HN: Who is hiring? (November 2026)", created_at: "2026-11-02T16:00:00Z" },
@@ -20,7 +24,9 @@ test("the threads: 'Who wants to be hired?' only, at most this month's and last 
   // On 11/17 last month's thread is older than 14 + 31 days; a week earlier it is still read (late comments).
   assert.deepEqual(hnThreads(response, NOW, 14).map((thread) => thread.id), ["301"]);
   assert.deepEqual(hnThreads(response, new Date("2026-11-10T00:00:00Z"), 14).map((thread) => thread.id), ["301", "201"]);
-  assert.equal(HN_MAX_THREADS, 2);
+  // HN's own window (90 days, 12/2): the September and October threads too.
+  assert.deepEqual(hnThreads(response, NOW).map((thread) => thread.id), ["301", "201", "101"]);
+  assert.equal(HN_MAX_THREADS, 4);
   assert.deepEqual(hnThreads(null, NOW), []);
   assert.deepEqual(hnThreads({ hits: "nope" }, NOW), []);
 });
@@ -75,4 +81,31 @@ test("each comment is its own page; who it is comes from what they wrote", () =>
   assert.equal(identifyPerson({ url: page.url, text: page.text, email: "", contactUrl: "" }).key, null);
   // On by default: it costs only the judging of a few comments.
   assert.equal(defaultSignalSourceSetting("hn").enabled, true);
+});
+
+test("HN keeps its own 90-day window; every other source keeps the tuning's", () => {
+  assert.equal(HN_MAX_AGE_DAYS, 90);
+  assert.equal(hnMaxAgeDays(30), 90);
+  assert.equal(hnMaxAgeDays(120), 120);
+  assert.equal(hnMaxAgeDays(null), 90);
+  assert.equal(signalMaxAgeDaysFor("hn", 30), 90);
+  assert.equal(signalMaxAgeDaysFor("linkedin", 30), 30);
+  assert.equal(signalMaxAgeDaysFor(null, 14), 14);
+  // A 60-day-old comment in an October thread is still within HN's window; a 60-day-old LinkedIn post is stale.
+  const base = {
+    method: "signal_post" as const, email: "jdoe@example.com", signalAt: "2026-09-18T00:00:00Z", isMember: false, isSuppressed: false,
+    isInternal: false, lastMailedAt: null, lastEndedAt: null, seenInRun: false,
+  };
+  assert.equal(exclusionReason({ ...base, maxAgeDays: signalMaxAgeDaysFor("hn", 30) }, NOW, 90), null);
+  assert.equal(exclusionReason({ ...base, maxAgeDays: signalMaxAgeDaysFor("linkedin", 30) }, NOW, 90), "stale_signal");
+  // Older than 90 days: stale for HN too.
+  assert.equal(exclusionReason({ ...base, signalAt: "2026-08-01T00:00:00Z", maxAgeDays: signalMaxAgeDaysFor("hn", 30) }, NOW, 90), "stale_signal");
+});
+
+test("the judge keeps an older thread's comment, scored lower than a fresh one", () => {
+  const thread = { id: "201", title: "Ask HN: Who wants to be hired? (October 2026)", createdAt: "2026-10-01T15:00:00Z" };
+  const [page] = judgeBatch([hnJudgeInput(thread, { id: "7", createdAt: "2026-10-02T00:00:00Z", text: "Email: a@example.com" })], signalSourceInfo("hn").textChars);
+  const prompt = judgePrompt([page], { source: "hn", now: NOW });
+  assert.match(prompt.system, /85 or more when the comment is from the last 30 days/);
+  assert.match(prompt.system, /older thread \(up to 90 days\) is still kept, scored 70-84/);
 });
