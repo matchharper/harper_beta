@@ -193,6 +193,20 @@ test("날짜 rows: every day, newest first, the run's day for searches, a new �
   ]);
 });
 
+test("검색어 rows: 고객사 공고 아웃리치's rows (one per customer Role) come first, marked, the rest as before", () => {
+  const customer = (role: string) => person("2026-11-18", { source: "db", method: "db", searchGroup: "customer_role", searchQuery: role });
+  const { rows } = agentNumbersRows({
+    kind: "query", from: FROM, to: TO, runs, searchPeople, spend,
+    people: [...people, customer("고객사 B · Engineer"), customer("고객사 A · FDE"), customer("고객사 A · FDE")],
+  });
+  assert.deepEqual(rows.slice(0, 3).map((row) => [row.key, Boolean(row.customerRole)]), [
+    ["고객사 A · FDE", true], ["고객사 B · Engineer", true], ["open to work backend", false],
+  ]);
+  assert.equal(rows.filter((row) => row.customerRole).length, 2);
+  // Only the 검색어 rows are marked.
+  assert.ok(agentNumbersRows({ kind: "source", from: FROM, to: TO, runs, spend, people: [customer("고객사 A · FDE")] }).rows.every((row) => !row.customerRole));
+});
+
 test("검색어 rows: the runs' queries and the people they found, most people first, the file people one row", () => {
   const { total, rows } = rowsOf("query");
   assert.deepEqual(rows.map((row) => row.key), [

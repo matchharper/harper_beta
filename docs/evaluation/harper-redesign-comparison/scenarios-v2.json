@@ -2087,6 +2087,26 @@
    ]
   },
   {
+   "id": "S06w",
+   "canonical": "-",
+   "title": "검색 결과 메시지 전에 첫 질문에 답한 사람",
+   "theme": "answers the first message's question before the first search's results arrive (2026-12-01)",
+   "persona": "dohyun",
+   "steps": [
+    {
+     "type": "first_contact",
+     "results": "later"
+    },
+    {
+     "type": "chat",
+     "message": "좋은 곳이 있으면 옮길 생각이 있어요"
+    },
+    {
+     "type": "first_recommendations"
+    }
+   ]
+  },
+  {
    "id": "S06b",
    "canonical": "-",
    "title": "첫 대화에서 연봉까지 답한 뒤",

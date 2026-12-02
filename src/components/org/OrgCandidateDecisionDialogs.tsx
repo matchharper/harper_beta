@@ -74,8 +74,6 @@ export function StopCandidateDialog({
   const [rowCustom, setRowCustom] = useState<boolean[]>(() =>
     Array.from({ length: count }, () => false)
   );
-  const [notifyCandidateOnClosure, setNotifyCandidateOnClosure] =
-    useState(true);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const savedReasons = useOrgStopReasonStore((state) => state.savedReasons);
@@ -147,7 +145,6 @@ export function StopCandidateDialog({
       Array.from({ length: count }, (_, index) => defaultNoteAt(index))
     );
     setRowCustom(Array.from({ length: count }, () => false));
-    setNotifyCandidateOnClosure(true);
     setPreviewOpen(false);
     setConfirmed(false);
   };
@@ -166,7 +163,8 @@ export function StopCandidateDialog({
       await onSubmit({
         note: count > 1 ? null : notes[0] || null,
         notes,
-        notifyCandidateOnClosure: !pass && notifyCandidateOnClosure,
+        // Ending a process is always told to the candidate, without the reason (Shaun 12/01).
+        notifyCandidateOnClosure: !pass,
       });
       rememberReasons(customReasons);
       reset();
@@ -420,17 +418,12 @@ export function StopCandidateDialog({
         {pass ? null : (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox
-                checked={notifyCandidateOnClosure}
-                disabled={pending}
-                label={c(
-                  "Harper가 종료 안내 보내기",
-                  "Have Harper send a closing note"
+              <span className="text-[12px] leading-5 text-neutral-700">
+                {c(
+                  "Harper가 후보자에게 종료를 안내해요",
+                  "Harper lets the candidate know it has ended"
                 )}
-                onChange={(event) =>
-                  setNotifyCandidateOnClosure(event.target.checked)
-                }
-              />
+              </span>
               <MuteButton
                 aria-controls={previewId}
                 aria-expanded={previewOpen}
@@ -446,15 +439,10 @@ export function StopCandidateDialog({
                 className="rounded-md border border-neutral-1000-a05 bg-bg-weak px-3 py-2.5 text-[12px] leading-5 text-neutral-700"
                 id={previewId}
               >
-                {notifyCandidateOnClosure
-                  ? c(
-                      "후보자 화면에 회사가 더 진행하지 않기로 했다고 표시되고, Harper가 후보자에게 종료를 안내해요. 남긴 사유는 전하지 않아요.",
-                      "The candidate sees that your team isn't moving forward, and Harper lets them know the process has ended. Your reason isn't shared."
-                    )
-                  : c(
-                      "후보자 화면에 종료 상태만 표시되고, Harper가 따로 안내하지는 않아요.",
-                      "The candidate only sees the closed status. Harper won't send a separate note."
-                    )}
+                {c(
+                  "후보자 화면에 회사가 더 진행하지 않기로 했다고 표시되고, Harper가 후보자에게 종료를 안내해요. 남긴 사유는 전하지 않아요.",
+                  "The candidate sees that your team isn't moving forward, and Harper lets them know the process has ended. Your reason isn't shared."
+                )}
                 {connectionStarted
                   ? ` ${c(
                       "이미 보낸 소개 메일이나 직접 연락은 회수되지 않아요.",

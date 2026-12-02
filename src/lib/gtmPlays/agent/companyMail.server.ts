@@ -581,7 +581,7 @@ async function writeCompanyLines(request: LineRequest, ctx: TickContext): Promis
   return parseCompanyLines(value);
 }
 
-/** A timeline line on the interested candidate, once per text (a waiting posting is looked at every tick). */
+/** A timeline line on the interested candidate, once per text (a waiting posting is looked at again and again). */
 async function noteOnce(personId: string, text: string): Promise<void> {
   if (!UUID.test(personId)) return;
   const person = await readAgentPerson(personId);
@@ -944,10 +944,15 @@ export type RunCompanyMailsInput = {
   configId?: string | null;
   /** Ashley's writer for a thread the company answered; without one such a thread goes to a human. */
   writeWithHistory?: CompanyHistoryWriter;
+  /**
+   * false: this tick skips the interest mails (no agreement read; run.server.ts interestMailsThisTick), the stop,
+   * mails stuck mid-send and company sourcing still run.
+   */
+  interest?: boolean;
 };
 
 /**
- * One dispatcher tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
+ * One send tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
  * a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the stop's red
  * line), a provider pause, and why postings wait.
  */
@@ -982,7 +987,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     timeLeft: () => maySendNow(input.startedAt, Date.now()),
     quotaLeft: async () => quota,
     stopped: async () => false,
-    signals: (since) => input.store.interestSignals({ since }),
+    signals: (since) => input.interest === false ? Promise.resolve([]) : input.store.interestSignals({ since }),
     posting: readCompanyPosting,
     previousMails: readPreviousMails,
     mailedToday: () => readMailedToday(now),
@@ -1043,11 +1048,12 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
 
 /**
  * Where asking this posting's company stands for one candidate (agent/companyMail.ts CompanyAsk): "asked" once a
- * company mail of the posting carried them (their agreement, line and question; when it went), else "can" when a
- * company mail could go at all (agent/companyMail.ts canAskCompanyFrom: an open outside posting of a non-customer,
- * company mails not stopped, an address known or a lookup still possible and not opted out, not a thread a human took
- * over, not a test candidate), else "no". Read only. `asIfWritesOn`: the replay asks what production would answer (it
- * never writes).
+ * company mail of the posting carried them (their agreement, line and question; when it went), else, when a company
+ * mail could go at all (agent/companyMail.ts canAskCompanyFrom: an open outside posting of a non-customer, company
+ * mails not stopped, not opted out, not a thread a human took over, not a test candidate), "can" with the hiring
+ * address known and "checking" while it is not (no lookup yet, or one running), else "no". Ashley offers to ask only
+ * on "can" (readyCompanyAsk). Read only. `asIfWritesOn`: the replay asks what production would answer (it never
+ * writes).
  */
 export async function companyAsk(
   input: { postingUrl: string; personId: string },
@@ -1077,5 +1083,38 @@ export async function companyAsk(
     humanOwned,
     testToRealCompany: person.isTest,
   });
-  return possible ? { state: "can" } : { state: "no" };
+  if (!possible) return { state: "no" };
+  if (address === "known") return { state: "can" };
+  return { state: "checking", since: row?.contact_lookup?.state === "running" ? row.contact_lookup.startedAt : null };
+}
+
+/**
+ * companyAsk, and for a posting whose hiring address is not known yet ("checking") its one paid lookup moved on:
+ * settled when it ran, started when none did (within the day's money: postingAddress; when none can start, "no").
+ * Ashley calls it for a candidate's question or interest about such a posting, and her reply waits (ashleyAgent.ts
+ * CONTACT_CHECK_WAIT_MS from that lookup's start) until it says "can" or "no": she offers to ask a company only when a
+ * mail to it can go. Before 12/1 the offer came on a lookup still to run, which found no address for about half the
+ * postings, and 4 candidates who had agreed and written their summary were then told it could not be done
+ * (harper_incidents#152).
+ */
+export async function readyCompanyAsk(
+  input: { postingUrl: string; personId: string },
+  deps: { store?: Pick<ConversationStore, "personAnswered">; settings: AgentSettings; now?: Date },
+): Promise<CompanyAsk> {
+  const ask = await companyAsk(input, deps);
+  if (ask.state !== "checking") return ask;
+  const signal: InterestSignal = {
+    personId: input.personId, postingUrl: input.postingUrl.trim(), companyName: "", postingTitle: "", question: null,
+    summaryConsent: false, at: new Date().toISOString(), messageId: "",
+  };
+  const posting = await readCompanyPosting([signal]);
+  if (!posting) return { state: "no" };
+  const ctx: TickContext = {
+    now: deps.now ?? new Date(), startedAt: Date.now(), settings: deps.settings, runId: null, configId: null,
+    lookupsStarted: 0, memberSearches: 0,
+  };
+  await postingAddress(posting, ctx, input.personId);
+  const after = await companyAsk(input, deps);
+  // No lookup runs (today's money is spent): nothing to wait for, and nothing to offer.
+  return after.state === "checking" && !after.since ? { state: "no" } : after;
 }

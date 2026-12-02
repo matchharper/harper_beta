@@ -23,7 +23,7 @@ import { runTalentAssistantCompletion } from "@/lib/talentOnboarding/llm";
 import { HARPER_WORKSPACE_ID } from "../constants";
 import { gtmRead } from "../db.server";
 import {
-  GRADE_CANDIDATES, MIN_FITS, PUBLIC_READ_MAX, publicBatchWorthReading, byRankScore, detectLanguage, fitClears, outreachPlanPrompts,
+  GRADE_CANDIDATES, MIN_FITS, PUBLIC_READ_MAX, publicBatchWorthReading, byRankScore, companyKey, detectLanguage, fitClears, outreachPlanPrompts,
   fittingCompanyCount, internalCandidate, isExcludedCompany, outreachContext, outreachPlanFields, postingExcluded,
   personFacts, postingsFromSelection, reviseEvidence, withFitScores, withOutreachRecency, type AgentPlanStep,
   type InternalCandidate, type InternalRoleSource, type PostingMeta, type ScoredPosting,
@@ -81,12 +81,19 @@ async function searchPublicPostings(
  * Open Roles a mail can propose besides public postings, with their full text: customers' own Roles (as #4 ③, the
  * customer's name). A Role's text is its description only: a customer's brief (company_internal_roles.request) is
  * private, so a Role without a description is left out (internalCandidate).
+ *   roleIds: only these Roles (고객사 공고 아웃리치, agent/customerRoles.ts), still open as any other.
+ *   realNames: the company's own name instead of the published one (Shaun 11/30: the customer Roles' mails name the
+ *   company; Harper's pages and 내 기회 show it too).
  */
-export async function internalRoles(): Promise<InternalCandidate[]> {
+export async function internalRoles(args: { roleIds?: readonly string[]; realNames?: boolean } = {}): Promise<InternalCandidate[]> {
+  const only = args.roleIds ? [...new Set(args.roleIds.map((id) => id.trim().toLowerCase()).filter(Boolean))] : null;
+  if (only && !only.length) return [];
+  const realNames = Boolean(args.realNames);
   const rows = await gtmRead((sql) => sql<InternalRoleSource[]>`
     select r.role_id::text as role_id,
       r.name, r.company_workspace_id::text as company_workspace_id,
-      coalesce(nullif(btrim(w.published_name), ''), w.company_name) as company_name,
+      (case when ${realNames}::boolean then w.company_name
+        else coalesce(nullif(btrim(w.published_name), ''), w.company_name) end) as company_name,
       w.company_name as workspace_name,
       nullif(btrim(r.description), '') as description,
       r.location_text, r.work_mode, r.type, r.posted_at::text as posted_at, r.seniority_level, r.summary,
@@ -102,6 +109,7 @@ export async function internalRoles(): Promise<InternalCandidate[]> {
       and public.role_matching_slot_type_v1(r.role_id, now()) in ('free', 'paid')
       and w.is_internal is true and w.company_workspace_id <> ${HARPER_WORKSPACE_ID}::uuid
       and coalesce(lower(btrim(r.information->>'testOnly')), '') not in ('true', '1', 'yes', 'on')
+      ${only ? sql`and r.role_id = any(${only}::uuid[])` : sql``}
     order by r.updated_at desc nulls last
     limit 400
   `);
@@ -111,7 +119,7 @@ export async function internalRoles(): Promise<InternalCandidate[]> {
 /** Where candidates come from and what the pick may write (tests and measurements swap them). */
 export type PickSources = {
   searchPublic: typeof searchPublicPostings;
-  internalRoles: () => Promise<InternalCandidate[]>;
+  internalRoles: (args?: { roleIds?: readonly string[]; realNames?: boolean }) => Promise<InternalCandidate[]>;
   /** Company funding and leadership on public cards (as Career reads them). */
   companyContext: (cards: RoleCard[]) => Promise<RoleCard[]>;
   /** true: role summaries stay in memory (nothing is written). Otherwise public postings' summaries go to the shared cache. */
@@ -175,6 +183,14 @@ export type PickOptions = {
    */
   excludeRoleIds?: string[];
   excludePostings?: ReadonlyArray<{ companyName: string; title: string }>;
+  /**
+   * 고객사 공고 아웃리치 (agent/customerRoles.ts): score only these customer Roles, named by the company's real name,
+   * with no search plan (so no "not looking" gate: these people never said they were) and no public search; a mail may
+   * carry two Roles of one company. An empty list: no posting.
+   */
+  onlyRoleIds?: readonly string[];
+  /** The customer Roles' company names as they are (not the published ones), on a full pick (a customer person's reply). */
+  realNames?: boolean;
 };
 
 /** A title as one key (lower case, letters and digits only), for leaving out a posting known by company and title. */
@@ -202,7 +218,7 @@ export async function pickAgentPostings(person: AgentPersonInput, opts: PickOpti
   };
   const result = await withLlmUsageContext(
     { requestId: randomUUID(), careerOrigin: "server", careerCapability: { name: "gtm_agent", step: "match" }, companyRunUsage: totals },
-    () => pick(person, excluded, sources, addUsd, opts.workLocationRule !== false, skip),
+    () => pick(person, excluded, sources, addUsd, opts.workLocationRule !== false, skip, { onlyRoleIds: opts.onlyRoleIds, realNames: opts.realNames }),
   );
   return { ...result, costUsd: Number((totals.costUsd + directUsd).toFixed(6)) };
 }
@@ -210,27 +226,38 @@ export async function pickAgentPostings(person: AgentPersonInput, opts: PickOpti
 async function pick(
   person: AgentPersonInput, excluded: string[], sources: PickSources, addUsd: (usd: number) => void, workLocationRule: boolean,
   skip: { roleIds: ReadonlySet<string>; postings: ReadonlyArray<{ companyName: string; title: string }> },
+  customer: { onlyRoleIds?: readonly string[]; realNames?: boolean } = {},
 ): Promise<Omit<AgentMatch, "costUsd">> {
   const context = outreachContext(person, excluded, { workLocationRule });
   // A job-page request (method 'request'): they asked, so the planner plans from the posting they asked from and their
   // own facts, and its "not looking" never stops them (match.ts REQUEST_PLAN).
   const request = person.method === "request";
+  // 고객사 공고 아웃리치: only the picked customer Roles, no plan and no public search (PickOptions onlyRoleIds).
+  const only = customer.onlyRoleIds;
   const prompts = outreachPlanPrompts(workLocationRule, request);
   const planInput = (extra: Record<string, unknown>) => evidenceText({ user_context: context, salary_fx: salaryFx, ...extra });
-  const internalLoad = sources.internalRoles().catch((error) => {
-    console.warn("[gtm-agent:match] internal roles", error instanceof Error ? error.message : String(error));
-    return [] as InternalCandidate[];
-  });
+  const internalLoad = sources.internalRoles(only ? { roleIds: only, realNames: true } : customer.realNames ? { realNames: true } : undefined)
+    .catch((error) => {
+      console.warn("[gtm-agent:match] internal roles", error instanceof Error ? error.message : String(error));
+      return [] as InternalCandidate[];
+    });
 
-  const firstRaw = await pickJsonCall(prompts.plan, planInput({}), "plan");
-  const first = outreachPlanFields(firstRaw);
   const hasText = Boolean(person.signalText || person.profileText || person.headline);
-  // A language the source knew (the DB's Korean people) first; else what they wrote.
-  const language = person.language ?? (hasText ? detectLanguage([person.signalText, person.profileText, person.headline], "ko") : first.language ?? "ko");
-  if (!first.jobSeeking && !request) {
-    return { postings: [], language, notJobSeeking: true, reason: first.jobSeekingReason, plans: [], postingTexts: [], frame: noFrames };
+  const textLanguage = () => detectLanguage([person.signalText, person.profileText, person.headline], "ko");
+  let language: "ko" | "en";
+  let firstPlan: ReturnType<typeof planFrom> | null = null;
+  if (only) {
+    language = person.language ?? (hasText ? textLanguage() : "ko");
+  } else {
+    const firstRaw = await pickJsonCall(prompts.plan, planInput({}), "plan");
+    const first = outreachPlanFields(firstRaw);
+    // A language the source knew (the DB's Korean people) first; else what they wrote.
+    language = person.language ?? (hasText ? textLanguage() : first.language ?? "ko");
+    if (!first.jobSeeking && !request) {
+      return { postings: [], language, notJobSeeking: true, reason: first.jobSeekingReason, plans: [], postingTexts: [], frame: noFrames };
+    }
+    firstPlan = planFrom(firstRaw);
   }
-  const firstPlan = planFrom(firstRaw);
   const internal = await internalLoad;
 
   // Every candidate seen, its card and how it becomes a posting; every fit scored.
@@ -246,8 +273,9 @@ async function pick(
   });
 
   let read = 0;
-  const searchAndScore = async (plan: V2SearchPlan, targetSalaryKrw: number | null, reason: string, revised: boolean) => {
-    const rows = await sources.searchPublic(plan, { targetSalaryKrw, excluded, seenRoleIds: [...skip.roleIds, ...cards.keys()] }, addUsd).catch((error) => {
+  // plan null (the customer Roles only): no public search, the customer Roles alone are scored and no plan is kept.
+  const searchAndScore = async (plan: V2SearchPlan | null, targetSalaryKrw: number | null, reason: string, revised: boolean) => {
+    const rows = !plan ? [] as RawRoleRow[] : await sources.searchPublic(plan, { targetSalaryKrw, excluded, seenRoleIds: [...skip.roleIds, ...cards.keys()] }, addUsd).catch((error) => {
       console.warn("[gtm-agent:match] public search", error instanceof Error ? error.message : String(error));
       return [] as RawRoleRow[];
     });
@@ -281,13 +309,14 @@ async function pick(
     // Customer Roles always; public postings while they are still worth reading.
     const scoredNow = await scoreCards(fresh, context, language, fits, addUsd, (batch) => !batch.every(isPublic) || publicBatchWorthReading(now()));
     read += scoredNow;
-    plans.push({
+    if (plan) plans.push({
       plan, reason, revised, found: rows.length, scored: scoredNow, fittingCompanies: fittingCompanyCount(scored(), excluded),
     });
   };
 
-  await searchAndScore(firstPlan.plan, firstPlan.targetSalaryKrw, firstPlan.plan.searchIntentSummary, false);
-  if (plans[0].fittingCompanies < MIN_FITS) {
+  if (!firstPlan) await searchAndScore(null, null, "", false);
+  else await searchAndScore(firstPlan.plan, firstPlan.targetSalaryKrw, firstPlan.plan.searchIntentSummary, false);
+  if (firstPlan && plans[0].fittingCompanies < MIN_FITS) {
     // One revise round: the planner sees what was searched and why the scored postings fell short.
     try {
       const revisedRaw = await pickJsonCall(prompts.revise, planInput({ previous_searches: reviseEvidence(plans, scored()) }), "plan_revise");
@@ -329,9 +358,26 @@ async function pick(
     ...chunk(missing.filter(isPublic), SUMMARY_CALL_SIZE).map((cardsInCall) => writeSummaries(cardsInCall, sources.dryRun)),
     ...chunk(missing.filter((card) => !isPublic(card)), SUMMARY_CALL_SIZE).map((cardsInCall) => writeSummaries(cardsInCall, true)),
   ]);
-  const selected = await rerankCandidates(engine(true), { ...context, current_search_scope: plans.at(-1)!.plan }, ranked, pickJsonCall);
+  const scope = plans.at(-1)?.plan;
+  const selectorContext = scope ? { ...context, current_search_scope: scope } : context;
+  const selected = await rerankCandidates(engine(true), selectorContext, ranked, pickJsonCall);
+  // The customer Roles' mail may carry two Roles of one company (Shaun 11/30), but Career's selector takes one per
+  // company: once more over the other fitting Roles of the companies it took, so a second one gets its own note.
+  if (only && selected.length) {
+    const took = new Set(selected.map((item) => item.card.roleId));
+    const companies = new Set(selected.map((item) => companyKey(metaByRoleId.get(item.card.roleId)?.companyName ?? "")));
+    const more = ranked.filter((item) => !took.has(item.card.roleId) && companies.has(companyKey(metaByRoleId.get(item.card.roleId)?.companyName ?? "")));
+    // A second call that fails keeps the first one's picks.
+    if (more.length) {
+      selected.push(...await rerankCandidates(engine(true), selectorContext, more, pickJsonCall).catch((error) => {
+        console.warn("[gtm-agent:match] second pick", error instanceof Error ? error.message : String(error));
+        return [] as typeof selected;
+      }));
+    }
+  }
   // The why keeps only the fit (Shaun 11/17: the picker's "다만 …" caveats are not needed for GTM, on the mail or the log).
-  const picked = postingsFromSelection(selected.map((item) => ({ roleId: item.card.roleId, note: mailWhy(item.recommendationNote ?? "") })), metaByRoleId, excluded);
+  const picked = postingsFromSelection(selected.map((item) => ({ roleId: item.card.roleId, note: mailWhy(item.recommendationNote ?? "") })), metaByRoleId, excluded,
+    { perCompany: !only });
   // The posting text the frame writer and the grader both read: the whole posting as plain text (review.ts
   // reviewPostingText; 11/18: the first 3,000 raw characters were mostly page markup and left out where and at what
   // level the role is worked).

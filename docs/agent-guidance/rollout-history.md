@@ -2,6 +2,213 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-02 Career 번역: 이름 없던 넘기기 이유·바뀐 원문·빠진 키, 번역 DB 맞추기 (#533 → #535) — 웹·번역 DB
+
+사용자가 `pnpm translation:sync`를 맡겼고("너가 알아서 진행할래?"), 이어서 "배포해"로 [#533](https://github.com/matchharper/harper_beta/pull/533)을 `dev`에 머지했다(머지 커밋 `713f857c`). 그다음 `dev → main` [#535](https://github.com/matchharper/harper_beta/pull/535)(머지 커밋 `52964923`, 15:46 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #531·#532뿐이다. Worker 변경은 없다.
+
+- **바뀐 동작(영어 화면)**
+  - 기회를 넘길 때 고르는 이유 두 개("회사 수준이 기대에 못 미쳐요", "연봉·처우가 기대보다 낮아 보여요")가 `t("new")`라 영어 화면에도 한국어로 보였다. 키 이름(`career.common.opportunity_type_meta.reason_company_level`·`reason_pay_below_expectations`)과 영어를 붙였다.
+  - 코드 원문만 바뀌고 사전은 옛 문구였던 7개 키의 한국어를 고치고 영어를 새로 썼다. 회사 카드 라벨 "Company pick" → "Company", 주 버튼 "Reach out" → "Find a way to join", 회사 설명, 버튼이 보내는 메시지가 해당한다.
+  - 사전에 없던 '비슷한 기회' 제목(`career.history.similar.title`)을 더했다.
+  - 한국어 화면은 전에도 코드 원문을 보여 주어 바뀐 것이 없다.
+- **번역 DB**(`translation_entries`, 사용자가 맡김, 15:0x KST): 위 10개 키의 ko(reviewed)·en(draft)을 upsert했다. 기존 값은 모두 `translation:sync:codex-direct`가 쓴 것이었다. 11/28 이후 배포에서 사전에만 넣고 DB 단계를 건너뛴 19개 키는 로컬 값으로 넣기만 했다(`on conflict do nothing`). `updated_by = translation:sync:claude-direct`, 58행이다. `translation:sync`는 코드에서 새로 생기거나 바뀐 키만 DB에 쓰므로 이 19개는 따로 넣어야 했다.
+- **확인**
+  - `translation:check-career`가 `t("new")` 두 개의 원문 충돌로 멈춰 있었는데 이제 끝까지 돈다.
+  - 남은 실패 211개는 손대지 않았다: 개발용 미리보기 데이터 198개, 개발 환경 전용 화면 6개, 코드 안에서 한국어·영어를 이미 나눠 쓰는 GTM 초대 화면 7개.
+  - 15:51 KST GTM run이 `code_version = 529649231b01`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다.
+- **되돌리기**: #533을 되돌린다(`dev`의 머지 커밋 `713f857c`를 `-m 1`로 revert). 번역 DB는 되돌리지 않아도 된다(운영 화면은 코드 사전을 읽는다).
+- Notion: 바뀐 동작이 영어 문구뿐이라 고친 페이지가 없다.
+
+## 2026-12-02 /ops/update-metrics 합친 배포도 그날 점선과 그 배포 설명으로 (#528 → #530) — 웹
+
+사용자 요청("배포해")으로 [#528](https://github.com/matchharper/harper_beta/pull/528)을 `dev`에 머지하고(머지 커밋 `8846ed17`) `dev → main` [#530](https://github.com/matchharper/harper_beta/pull/530)(머지 커밋 `9edc73c4`, 14:48 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 변경은 없다(#527은 먼저 운영에 나가 있었다). 운영 DB·Worker 변경은 없다.
+
+- **계기**: 12/2(#523) Gmail 배포를 'Gmail 연결' 줄에 합쳤더니 12.2 점선이 없고, 11.20 점선 설명에 12/2 문장이 섞였으며, 접힌 줄의 전후 비교도 11.20 기준이었다(사용자: "오늘 날짜 기준으로 점선이 생겨야 하는 거 아님?"). 원인은 원칙 8(12/1)의 "합친 줄의 detail에 덧붙인다"와 줄 하나에 배포일 하나뿐인 구조였다.
+- **바뀐 동작**
+  - 합친 배포는 줄의 `later`(날짜·설명·PR, 필요하면 비교 지표·Talent 그래프)에 둔다. 그래프(그 줄, 대표 지표, `/ops/metrics` Talent 그래프)는 배포마다 점선을 긋고 그 배포의 설명만 보인다.
+  - 접힌 줄은 배포일을 모두 보이고(예: 'Gmail 연결 11.20 · 12.2'), 배포 전후는 가장 최근 배포 기준, 줄 순서도 최근 배포 순이다.
+  - 같은 문제였던 12/1 합친 줄 셋('가입 직후 첫 인사'는 비교 지표가 '24시간 안 추천'으로, '양식 미완료 메일', '메일 선택지 버튼')에도 12/1 점선과 설명이 생겼다.
+  - 선이 4개인 줄의 4번째 선이 1번째와 같은 색이던 것을 고쳤다(선 색 5개).
+  - `release.md`의 없는 이름(`OPS_UPDATE_RELEASES`)을 `OPS_TRACKED_CHANGES`·`later`로 고쳤다.
+- **확인**: `updateMetrics.test.ts` 21개 통과, 미리보기·운영 빌드 성공. 14:55 KST GTM run이 `code_version = 9edc73c4fe02`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다. 지표 값과 집계는 바뀌지 않아 `ops_metric_snapshots`는 지우지 않았다.
+- **되돌리기**: #528을 되돌린다(`dev`의 머지 커밋 `8846ed17`를 `-m 1`로 revert).
+- Notion: 이 화면은 Documents의 관리 페이지에 없어 고칠 페이지가 없다.
+
+## 2026-12-02 첫 대화 Gmail 제안·첫 메시지 약속 고정·가입 공고 유실 (#523 → #525) — 웹
+
+사용자 요청("배포까지 진행해")으로 [#523](https://github.com/matchharper/harper_beta/pull/523)을 `dev`에 머지하고(머지 커밋 `b435f079`) `dev → main` [#525](https://github.com/matchharper/harper_beta/pull/525)(머지 커밋 `8801b47a`, 13:24 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #524뿐이다. 운영 DB 변경과 Worker 변경은 없다. 모델 평가는 이 작업 환경에 앱 의존성·모델 키가 없어 돌리지 못했고, 사용자가 평가 없이 배포하고 운영에서 확인하기로 했다.
+
+- **바뀐 동작**
+  - 이른 웹 채팅 답장(사용자 턴 6번 이하, 가입 완료, Gmail 미연결)에 사실 한 줄이 들어간다(`gmailOffer.ts`): 가입 이메일이 Google 메일인지(`isGoogleMailAddress`), 이 대화에서 Gmail 카드를 이미 보여 줬는지. 첫 메시지·결과 메시지·연결 뒤 받은편지함 읽기처럼 실행이 보내는 메시지에는 들어가지 않는다.
+  - first-conversation skill의 Gmail 문단: 사실을 보고, 그 사람 말에 답하는 메시지 중 공고 목록이 없는 첫 답장에서 한 번, 이유와 함께 묻는다. 한 번 본 뒤에는 그 사람이 물어볼 때나 메일이 필요한 일이 있을 때만 다시 꺼낸다. 옛 런타임(`conversationPlan.ts`)은 그대로다.
+  - 채팅의 Gmail 카드는 상태를 읽은 뒤 Google 메일이 아니면 보이지 않는다(`gmailCardUnavailable`).
+  - 첫 메시지 plan(`coverage.firstMessage.plan`)이 기록돼 있으면 이어 쓰기·다시 시도가 그 plan을 그대로 쓴다(`runStart.ts`). 전에는 첫 메시지를 쓰는 중 Harper가 직접 검색해 저장하면 plan이 `options`로 바뀌어 결과 메시지가 빠졌다.
+  - 가입 양식 제출에 `officialJobSlug`가 없으면 가입 기록(`logs.career_signup_completed`)의 첫 페이지에서 공고를 읽는다. `/jobs/<slug>` 첫 페이지도 공고로 본다(`parseOfficialJobSignupLandingSlug`).
+  - /ops/update-metrics 'Gmail 연결' 줄에 '말 건 사람 중 제안'과 '카드 본 뒤 24시간 안 연결'을 더했다(새 줄 대신 합침).
+- **배포 전 기준**(12/1 22:47 배포 뒤 가입 21명, 12:36 KST): 6시간 안에 말을 건 사람 14명, 카드를 본 사람 1명(공고가 든 메시지 안), 연결 1명(카드 없이). 11/17~12/1 첫 카드 기준 24시간 안 연결은 '처음 답한 뒤 공고 없는 메시지' 149명 중 16%, '공고 있는 메시지' 92명 중 6.5%였다.
+- **확인**
+  - 단위 테스트: `runStart`(13), `postOnboardingContext`(17), `gmailOffer`(3), first-conversation skill(3), `updateMetrics`(19) 통과. 타입 검사는 Vercel 빌드로 확인했다.
+  - 배포 뒤 GTM run이 `code_version = 8801b47a2d0b`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다.
+- **확인할 것**: 배포 뒤 가입자의 첫 대화에서 카드가 어느 메시지에 몇 번 나오는지, 그 답장이 사용자 말에 먼저 답하는지, Google 메일이 아닌 사람·연결한 사람에게 카드가 없는지, 결과 메시지가 빠진 첫 메시지가 없는지, 공고로 가입한 사람의 첫 메시지. 12/3 10:30 KST 점검에 넣는다.
+- **되돌리기**: #523을 되돌린다(`dev`의 머지 커밋 `b435f079`를 `-m 1`로 revert). DB는 되돌릴 것이 없다.
+- Notion「Career Harper — 현재 가능한 기능과 한계」를 고쳤다.
+
+## 2026-12-02 GTM #5 주소 없는 지원자 treg 찾기·지원자 파일 주소 확인 (#527 → #529), 보류·맞는 공고 없음 2,167명 다시 처리 — 웹·운영 DB
+
+사용자 요청("다시 해볼 만한 것 << 이것도 모두 진행해", "맞는 공고가 없던 일반 사람 852명 … 이것도 진행하자", DB 작업 "진행해")으로 [#527](https://github.com/matchharper/harper_beta/pull/527)을 `dev`에 머지했다(머지 커밋 `83e486f2`). 이어서 `dev → main` [#529](https://github.com/matchharper/harper_beta/pull/529)(머지 커밋 `da6102ce`, 14:23 KST Ready)로 운영에 배포했다. 같이 나간 것은 다른 세션의 문서 PR #526뿐이다.
+
+- **바뀐 동작**
+  - 보낼 주소가 없는 지원자(11/23 LinkedIn 내보내기, 회사 지원자 명단)도 맞는 공고가 있으면 treg 이메일 찾기를 한 번 한다(`vendorEmail.ts` `applicantVendorLookup`). 개인 메일만 찾고, 그 뒤 Exa는 돌리지 않는다. 회사 지원자 명단에 그 회사 공고를 내지 않는 규칙은 그대로다.
+  - 지원자 파일이 준 주소(`email_source = import`)는 메일을 쓰기 전에 treg 메일함 확인(`treg.people.email.verify`, 1건 최대 $0.02)을 한 번 한다. 없는 메일함이면 `no_email`로 빼고, 확실하지 않거나 답이 없으면 전처럼 보낸다. 결과는 `email_lookup.check`에, 비용은 `gtm_agent_spend` source `treg_verify`에 남는다.
+  - treg 안내 페이지에 이 도구의 요청 형식이 없어 `{ email }`로 보내고 `output.valid`·`status`를 읽는다. 형식이 다르면 타임라인에 '확인하지 못해 그대로 보내요 (상태코드)'가 남는다.
+- **운영 DB**(사용자 승인, 14:45 KST 무렵): 2,167명을 `found`로 돌렸다. 이들이 속한 run 34개는 `queued`로 돌렸다. 사람마다 이벤트 "다시 처리 (12/2 Shaun 승인): …"를 남겼다.
+
+  | 묶음 | 사람 | 이전 상태 | 함께 지운 것 |
+  |---|---|---|---|
+  | 11/23 LinkedIn 내보내기 보류분 (승현님 11/27 보류) | 614 | `skipped` | `skip_reason` |
+  | 같은 파일, Exa로 못 찾음 | 124 | `excluded` (lookup_not_found 101, lookup_other_person 23) | `email_lookup` |
+  | Wonderful 지원자 명단, 주소 없음 | 34 | `excluded` (no_email 32, lookup_not_found 2) | `email_lookup` |
+  | Wonderful 공고만 맞던 사람 (11/19) | 23 | `skipped` | `skip_reason` |
+  | 맞는 공고가 없던 지원자 | 520 | `no_fit` | — |
+  | 맞는 공고가 없던 일반 사람 | 852 | `no_fit` | — |
+
+  일반 사람 852명의 내역: 구매 DB 359, LinkedIn 구직 글 296, 구직 표시 프로필 135, 정리해고 62.
+
+  보낼 차례였던 Wonderful 명단 15명(`approved`, 파일 주소)은 보내기 중에 상태를 바꾸면 같은 메일이 두 번 나갈 수 있어 이번에 바꾸지 않았다.
+- **확인**
+  - 14:27 KST에 운영 실행이 `code_version = da6102cedfcd`로 돌았다.
+  - GTM 테스트 739개가 통과했다. 새로 넣은 것: 지원자 treg 대상·개인 메일만, 파일 주소 확인 대상·판정·비용·문구.
+- **비용 추정**: 약 $50~60이다. 공고 다시 고르기 $0.005 × 2,167명, 구매 DB 행사 찾기 $0.022 × 359명, treg 찾기 $0.075 × 약 540명, 주소 확인 상한 $0.02 × 약 200명을 더했다. 하루 비용 한도 $100 안에서 며칠에 나뉜다.
+- **처리 속도**
+  - 써 둔 메일이 이틀치를 넘으면 새 사람 처리와 검색이 멈춘다(`QUEUE_DAYS`). 그래서 다 도는 데 며칠 걸리고, 그동안 하루 150통이 찰 수 있다.
+  - LinkedIn 구직 글·정리해고 사람은 기다리는 사이 글이 30일을 넘으면 빠진다.
+- **확인할 것**
+  - 첫 지원자 treg 찾기 결과(찾은 비율, 1명 비용).
+  - 첫 주소 확인 기록의 형식(`email_lookup.check.status`, `httpStatus`).
+  - 다시 고른 사람 중 맞는 공고가 나온 비율과 발송·가입.
+- **되돌리기**: 코드는 #527을 되돌린다(`dev`의 머지 커밋 `83e486f2`를 `-m 1`로 revert). 사람은 이벤트 "다시 처리 (12/2 Shaun 승인)"로 찾을 수 있지만, 이미 처리된 사람을 이전 상태로 되돌리지는 않는다.
+- Notion「GTM 플레이 — Ops 화면 사용법과 기준」을 고쳤다.
+
+## 2026-12-02 GTM #5 Hacker News 90일 읽기 (#521 → #522), 주소 못 찾은 78명 treg로 다시 찾기 — 웹·운영 DB
+
+사용자 요청("그냥 모두 진행해", "1과 2는 배포까지 진행하고")으로 [#521](https://github.com/matchharper/harper_beta/pull/521)을 `dev`에 머지했다(머지 커밋 `2d64556a`). 이어서 `dev → main` [#522](https://github.com/matchharper/harper_beta/pull/522)(머지 커밋 `143e7fbc`, 13:00 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #519·#520뿐이다.
+
+- **바뀐 동작**
+  - HN 'Who wants to be hired?' 검색은 '최근 며칠 글'(30일) 대신 HN만의 90일 창으로 읽는다(`signals.hn.ts` `HN_MAX_AGE_DAYS`). 스레드는 최대 4개(12·11·10·9월)다. 설정의 '최근 며칠 글'이 90일보다 길면 설정을 따른다.
+  - 오래된 글 제외 규칙(`stale_signal`)도 HN 사람만 90일이다(`signalMaxAgeDaysFor`). 다른 출처는 그대로다.
+  - HN 검색은 기억(`readSignalMemory`)도 90일을 읽는다. 그래서 한 번 판단한 댓글은 다시 판단하지 않고, 9·10월 스레드는 배포 뒤 한 번만 판단한다(약 100~150통, 추정).
+  - 판단 문구: 30일 안 댓글은 85점 이상, 더 오래된 스레드 댓글은 70~84점이다.
+- **운영 DB**(사용자 승인 "아래를 진행하자", 12:18 KST): 12/1 treg 도입 전에 Exa로만 찾다 주소를 못 찾은 사람 78명을 다시 주소 찾기에 넣었다.
+  - 대상: LinkedIn 구직 글·정리해고 회사·HN. 신호가 아직 30일 안이고 LinkedIn 프로필이 있는 사람이다.
+  - 처리: `gtm_agent_people.status` `excluded` → `matched`, `exclude_reason`·`email_lookup`을 비우고 이벤트 "treg로 이메일 다시 찾기 (12/2 Shaun 승인)"를 남겼다. 이들이 속한 run 8개는 `queued`로 돌렸다.
+  - 지원자 파일·구매 DB·구직 표시 프로필(12/1에 끔)과 신호가 30일 넘은 사람은 넣지 않았다.
+- **확인**
+  - 13:02 KST에 `work` cron이 run을 `code_version = 143e7fbce9c9`로 lease했다.
+  - GTM 테스트 737개가 통과했다. 새로 넣은 것: HN 90일 창, 60일 된 HN 댓글은 남고 같은 날짜 LinkedIn 글은 `stale_signal`, 판단 문구.
+  - 오늘(12/2) run의 HN 검색은 배포 전 00:30 KST에 이미 30일 창으로 돌았다. 그때 11월 스레드 645개 댓글은 모두 판단한 것이었고, 12월 스레드는 아직 없었다. 그래서 90일 읽기는 다음 run(12/3 0시 KST)에서 처음 돈다.
+  - 78명은 13시 기준 6명이 처리됐다(treg로 찾음 5, 못 찾음 1). 나머지는 오래된 run부터 차례로 처리된다.
+- **확인할 것**
+  - 12/3 run의 HN 계획 기록에 12·11·10·9월 스레드와 'not judged before' 수가 나오는지, 그 판단 비용, 남은 사람과 첫 메일.
+  - 78명의 결과(주소 찾음 → 발송, 또는 제외). 12/2 21:40 KST 보고에 넣는다.
+- **되돌리기**: 코드는 #521을 되돌린다(`dev`의 머지 커밋 `2d64556a`를 `-m 1`로 revert). 78명은 되돌릴 것이 없다(찾지 못하면 다시 제외된다).
+- Notion「GTM 플레이 — Ops 화면 사용법과 기준」을 고쳤다.
+
+## 2026-12-01 가입 첫 메시지·첫 추천 분리·다음 날 메일·양식 밖 가입 완료·연결 대기 소식·종료 늘 알림 (#516 → #518) — 웹·운영 DB
+
+사용자 요청("배포 진행하자")으로 [#516](https://github.com/matchharper/harper_beta/pull/516)을 `dev`에 머지하고(머지 커밋 `b4066239`) `dev → main` [#518](https://github.com/matchharper/harper_beta/pull/518)(머지 커밋 `f093ada2`, 22:27 KST 머지, 22:42 KST Ready)로 Vercel 운영에 배포했다. 바로 앞의 #517(22:26 KST Ready, 아래 항목)이 그전 `dev` 커밋을 모두 내보냈으므로 #518에 새로 담긴 변경은 #516뿐이다. Worker는 바꾸지 않았다. 관련 사건 matchharper/harper_incidents#105.
+
+- **바뀐 동작**
+  - 가입을 마치면 첫 메시지가 검색을 기다리지 않고 바로 간다(소개, 낸 자료에서 읽은 것, 지금 찾는 중이며 따로 보낸다는 안내, 질문 하나). 첫 검색은 그 뒤 돌고, 결과는 `career_first_recommendations` 실행이 따로 한 통으로 보낸다(한 사람에 한 번). 공고 없이 온 사람도 말을 걸지 않아도 첫날 추천을 받는다. Harper 연결 공고(1:1)로 가입한 사람은 첫 메시지가 그 공고를 다루고, 다른 한두 곳은 결과 메시지에 붙는다(사용자 결정 ①).
+  - 기본 정기 실행의 첫 회가 가입 3일 뒤에서 하루 뒤로 당겨졌다. 그사이 메시지·메일·통화·기회 반응·양식 답으로 답한 사람은 건너뛰고(`runStart.ts`), 이후 회차는 기존 간격이다.
+  - 가입 양식을 끝내지 않은 사람에게 가는 메일이 멈춘 단계(`talent_setting.onboarding_progress`)에 맞춰 간다. 메일·채팅 답장으로 이력서·LinkedIn·하는 일 몇 줄 중 하나를 보내면 양식과 같은 처리로 가입이 끝나고(`logs.career_onboarding_submitted`의 `meta_data.completedBy`), 그 답장에 추천부터 보낸다.
+  - 후보가 수락한 연결 요청이 회사에 닿은 뒤 회사 결정이 없으면 한국 날짜 3일째·7일째에 일일 처리(`career_daily_sources.source_kind = 'introduction_waiting'`)로 Harper가 진행 소식을 전한다. 기다리는 동안 회사가 프로필을 열면 후보의 '내 활동'에 "회사가 프로필을 열어봤어요"가 뜬다(`talent_progress.kind = 'company_profile_viewed'`, 역할마다 한 번).
+  - 회사 쪽 '후보에게 알리지 않음' 선택을 없앴다. 거절·종료는 사유 없이 늘 후보에게 알린다. 그전에 알리지 않음으로 끝난 59건은 그대로 둔다(사용자 결정 ②). 가입 완료 표시만 꺼진 옛 계정 1,643개도 그대로 두었다(사용자 결정 ③).
+  - /ops/update-metrics: 11/30에 실수로 올라간 'Harper 재설계' 여섯 줄과 그 줄만 쓰던 지표 10개·쿼리 3개를 지웠다(사용자 요청). 이번 배포는 기존 줄에 합쳐서 본다: '가입 직후 첫 인사'에 '24시간 안 추천', '양식 미완료 메일'에 '답장으로 가입 완료'. 새 줄은 '연결 대기 소식'(소식 수·회사가 프로필 열어봄·소식 뒤 행동) 하나다.
+- **운영 DB**(사용자가 적용을 맡김): migration `20261201130000_career_first_recs_and_intro_waiting`을 웹 배포 뒤 22:50 KST에 적용했다(기록 버전 `20261201135025`). 새 코드는 적용 전에도 동작하고 옛 코드는 `introduction_waiting`을 모르므로 웹을 먼저 냈다.
+  - 적용 전(21:50 KST): 바꾸는 운영 함수 4개(`ensure_career_check_in`, `set_talent_progress_audiences_v1`, `collect_career_daily_sources`, `career_daily_source_current`)의 운영 본문과 이 파일을 줄 단위로 비교해, 달라진 줄이 의도한 줄뿐인 것을 확인했다.
+  - 적용 뒤: 함수 5개(위 4개와 새 `career_introduction_waiting_v1`)의 운영 본문 md5가 파일과 같고, `talent_setting.onboarding_progress` 칼럼이 있고, 새 함수는 `service_role`만 실행할 수 있다.
+- **확인**: 22:47 KST에 운영 실행이 `gtm_agent_runs.code_version = f093ada2aa15`로 돌았다. 바뀐 경로 테스트(runStart, events, recovery, first-conversation, preload, introductionWaiting, updateMetrics)는 통과했고, 새 지표 쿼리는 PostgreSQL 16 DB 테스트와 운영(약 2초)에서 확인했다. 실제 모델 평가는 하지 않았다(사용자 결정: 평가 없이 배포하고 실제 첫 가입자의 첫 메시지·결과 메시지를 운영에서 본다). `delivery.test.ts`는 작업 환경에 패키지가 없어 돌리지 못했다(이 변경은 `delivery.ts`를 바꾸지 않음).
+  - 첫 실제 가입자 4명(23:20~23:37 KST, 12/2 00:15 KST 확인): 첫 메시지는 21~53초 안에, 결과 메시지는 그 뒤 3.5~5.7분 안에 갔고 실행 실패는 없었다. 결과 메시지는 자기소개·질문을 되풀이하지 않고 추천 2~4곳(회사 추천 포함)을 담았다. Harper 연결 공고로 온 1명은 첫 메시지가 그 공고를 다루고 결과 메시지에 다른 두 곳이 붙었다. 첫 메시지에 바로 답하며 대화를 이어 간 1명(팀원 계정)은 첫 메시지에 '찾는 대로 따로 보낸다'는 말이 없었고, 결과 실행은 첫 메시지 5분 뒤에 생겨(다른 사람은 4~5초 뒤) 그사이 대화에서 이미 보여 준 것을 빼고 두 곳을 더했다.
+- **연결 대기 첫 묶음은 적용 직후 밤에 나갔다**(사용자 결정 ④: 이미 기다리던 연결에도 첫날 보냄). 적용과 함께 기다리던 소개 120건의 소식이 지난 날짜로 열려, 22:50~23:50 KST에 일일 처리가 80건을 처리했고 66명에게 메일이 갔다. 그날 이미 다른 연락을 받은 사람에게는 '그날 첫 실행이 함께 가져가 한 번의 연락으로 묶인다'가 맞지 않았다: 66명 중 33명은 같은 날(12/1 KST) 다른 Harper 연락을 이미 받았다. 남은 것을 12/2 0시(KST)로 미루는 운영 DB 쓰기는 권한에서 막혀 사용자에게 넘겼는데, 날짜가 바뀌며 남은 것은 다음 날 09:00 KST 뒤 일일 처리로 넘어가 미룰 필요가 없어졌다. 12/2 0시에는 수집이 그날 소식 30건을 새로 열고, 15일째가 된 것(5건)과 7일째로 넘어간 3일째 것(9건)을 설계대로 닫았다. 처음 보낸 메일 26통은 날짜와 지난 일수가 맞고, 열람 횟수·회사 메모가 없었다. 다만 여러 통이 두 Harper 사이 대화에서 회사 쪽이 한 말(받았다는 회신, 앞서 보낸 질문)을 옮겼다. 이 소식을 위해 코드가 읽어 주는 회사 활동은 '프로필을 열어봤다'뿐이지만, 후보 쪽 Harper는 원래 그 대화를 읽을 수 있다.
+- **확인할 것**: 첫 실제 가입자의 첫 메시지·결과 메시지(12/2 00:15 KST 예약 확인). 12/2 10:30 KST 예약 확인: 남은 연결 대기 소식과 그날의 3·7일째 소식, '회사가 프로필을 열어봤어요' 기록, 다음 날 정기 실행이 답한 사람을 건너뛰는지, 답장으로 가입 완료. /ops/update-metrics의 '연결 대기 소식'·'가입 직후 첫 인사'·'양식 미완료 메일' 줄.
+- **되돌리기**: 코드는 #516을 되돌린다(`dev`의 머지 커밋 `b4066239`를 `-m 1`로 revert한 뒤 배포). DB는 `ensure_career_check_in`을 `20261125100000_harper_periodic_run.sql`의, `collect_career_daily_sources`·`career_daily_source_current`를 `20261125130000_career_appointment_day_before.sql`의 정의로 다시 만든다(12/01에 이 세 정의와 이번 migration의 차이가 의도한 줄뿐인 것을 확인했다). 옛 `career_daily_source_current`는 모르는 종류에 false를 돌려주므로 남은 `introduction_waiting`은 쓰이지 않는다. `set_talent_progress_audiences_v1`의 새 갈래, `career_introduction_waiting_v1`, `onboarding_progress` 칼럼은 옛 코드가 쓰지 않으니 남겨도 된다.
+- Notion「Career Harper — 현재 가능한 기능과 한계」,「후보자 수락부터 회사 미팅까지」,「회사 Workspace — 언어와 후보자 공개 범위」,「회사 제품 — 동작·판단 기준·요금 및 운영 정책」,「추천 방식 — 외부 공고와 내부 연결」,「역할·후속 연락·인재 상태가 바뀌는 기준」을 고쳤다.
+
+## 2026-12-01 GTM #5 비용 줄이기·Ashley 답장·고객사 공고 시험, 제품 메일 원클릭 수신거부 (#505~#515) — 웹·운영 설정
+
+사용자 요청("배포까지 진행하고")으로 `dev → main` [#517](https://github.com/matchharper/harper_beta/pull/517)(머지 커밋 `ff670c63`, 22:26 KST Ready)을 Vercel 운영에 배포했다. 담긴 변경은 #505~#514이고, #511·#513·#514는 [#515](https://github.com/matchharper/harper_beta/pull/515)로 함께 `dev`에 머지했다. Worker는 바꾸지 않았다.
+
+- **먼저 적용한 DB 변경**: migration `20261201120000_career_email_unsubscribe`(`talent_setting.career_email_unsubscribed_at`). 배포 전에 운영 DB에 칼럼이 있는 것을 읽기 전용으로 확인했다.
+- **바뀐 동작**
+  - #507 Career agent가 먼저 보내는 메일에 원클릭 수신거부(`List-Unsubscribe`·`List-Unsubscribe-Post` 헤더, 하단 링크 → 확인 화면, 설정 > 계정 토글). 사람이 부탁한 일의 결과·답장·채팅·단체 메일은 그대로다.
+  - #506 고객사 공고 찾기: 검사 통과율만큼 더 넣고, 검사 기준으로 먼저 거른다.
+  - #508 Ashley는 회사에 메일이 갈 수 있을 때만 '회사에 물어볼게요'를 제안한다(공고별 주소 찾기를 최대 25분 기다림). 통화 요청에는 프로필 올리기를 안내하고, 공개 글에 주소를 적은 사람에게만 찾은 곳을 답하고, 하루 넘게 답이 없는 넘김은 Slack에 다시 알린다(관련 사건 matchharper/harper_incidents#152).
+  - #509·#512 주소 찾기: 맞는 공고가 있는 사람만 LinkedIn 프로필 읽기(treg, 약 $0.001) → treg 이메일 찾기(1건 한도 $0.12) 순서로 찾는다. treg 뒤에는 Exa를 돌리지 않고, Exa는 treg에 물을 수 없는 사람(LinkedIn 프로필 없음)에게만 low/medium 반씩 쓴다. 지원자는 유료 찾기를 하지 않는다. 답장한 뒤 가입한 사람도 타임라인에 '가입'으로 남긴다.
+  - #510 LinkedIn 구직 검색은 글만 남긴다(정리해고 검색은 프로필 그대로). 검색어는 구직자가 쓰는 말로 만든다.
+  - #511 일반 메일의 행사는 최근 14일 동안 고른 행사에서 먼저 고른다.
+  - #513 고객사 공고에 주소 없는 구매 DB 사람을 LinkedIn 프로필로 찾아 하루 5통 시험한다(`signals.customerRoles.profileDailyMax`, 저장값이 없으면 5).
+  - #514 Ashley가 연봉·원격·근무지 질문을 가입할 이유로 건넨다.
+- **운영 설정**(사용자 승인, 22:29 KST, `gtm_agent_settings` v21 → v22): `daily_mail_cap` 100 → 150(회사 메일 한도도 같은 값), `signals.tuning.minMatchScore` 50 → 60. `updated_by`는 그대로 두었다. 22:30 KST 보내기 tick이 새 설정 묶음(`gtm_agent_configs` `750f0fe3213e`: 150통, 60점, 프로필 시험 5통)으로 돌았다.
+- **확인**: #515 미리보기 빌드 성공(`dev` 머지 커밋 `a4b98284`와 같은 트리). 운영 빌드 `ff670c63` Ready 뒤 22:27 KST에 `work` cron이 오늘 run을 `code_version = ff670c63d905`로 lease했다. 같은 22:27 KST에 #518(#516)이 `main`에 머지돼 운영은 이어서 `f093ada2`로 다시 배포됐다. 이 커밋은 이번 변경을 포함한다.
+- **확인할 것**: 12/2 평일에 150통까지 나가는지와 1통 비용(예상 $0.05~0.06), 프로필 읽기·treg가 주소를 찾는 비율, Exa low/medium 비교. treg로 찾은 주소와 다른 주소의 클릭·가입률은 1~2주 비교한다(12/2·12/8·12/15 KST 예약 보고). 고객사 프로필 시험은 2주(약 70통) 동안 가입 0명이면 끈다.
+- **되돌리기**: 설정은 /ops에서 하루 메일 수 100, 최소 점수 50, '그중 주소 찾기' 0. 코드는 해당 PR의 커밋을 되돌린다.
+- Notion「GTM 플레이 — Ops 화면 사용법과 기준」과「Career Harper — 현재 가능한 기능과 한계」를 고쳤다.
+
+## 2026-11-30 GTM #5 고객사 공고 아웃리치·보내기/일하기 나누기·안내문 (#496, #498, #500) — 웹만
+
+사용자 요청으로 세 번 운영에 배포했다. 운영 DB·Worker는 바꾸지 않았다.
+
+- **#496 → #497**(머지 커밋 `99acb28e`, 16:14 KST Ready): 고객사 공고 아웃리치. 기본 꺼짐으로 나갔고, 사용자가 /ops 설정에서 켰다. 설정 v21은 고객사 두 곳의 한국 근무 공고 2개, 하루 최대 20통이다.
+- **#498 → #499**(머지 커밋 `fbbe8fc9`, 18:53 KST Ready): 5분 실행을 보내기(`/api/internal/gtm-agent/dispatch`)와 일하기(`/api/internal/gtm-agent/work`, 새 cron 2·7·12…분)로 나눴다.
+  - 계기: 11/30 고객사 공고 첫날 0통. 평일 보내는 시간에는 보내기가 사람 다루기 마감(170초)을 다 써 `stopped_time`이 하루 67번 났고, 공고 고르기가 0이었다.
+  - 함께 바뀐 것: 반응 확인의 가입 기록 읽기를 좁힘, 회사 메일의 관심 동의 훑기는 30분마다 또는 새 동의 때만, 끊긴 보내기 실행을 보내기 lease로 알아채기.
+- **#500 → #501**(머지 커밋 `a5334ae7`, 19:14 KST Ready): /ops GTM Agent 안내문의 연락 주소 설명을 실제 동작(개인 메일 먼저, '지금 회사 메일 주소로도 보내기'가 켜져 있으면 지금 회사 주소도)에 맞췄다. 글만 바뀌었다.
+- **확인**(운영 DB 읽기 전용, 11/30 19시대 KST):
+  - 18:57 KST에 `work` cron이 새 코드(`gtm_agent_runs.code_version = fbbe8fc9eb2c`)로 run을 lease했고, 이후 5분마다 돌았다.
+  - 보내기 쪽은 오늘 run에 숫자를 더하며 계속 보냈다(`sent` 53 → 54, 건너뛴 회사 메일 훑기는 `company_mail_rest`로 셈).
+  - 공고 고르기(`gtm_agent_spend` step `match`)는 17시대 0건 → 18시대 2건 → 19시대 5건이다.
+  - 고객사 공고 사람 19명은 날짜 있는 공고 사람 다음 차례라 배포 직후에는 아직 '찾음'이었다.
+- **확인할 것**: 다음 날 평일 낮 시간대에 `stopped_time`이 다시 쌓이지 않는지, 고객사 공고 첫 메일이 하루 최대까지 나가는지, `killed_send_ticks`가 생기지 않는지.
+- **되돌리기**: #498의 두 커밋을 되돌리면 dispatch 하나가 다시 모든 일을 한다(`vercel.json`의 `work` cron도 함께 빠진다).
+- Notion「GTM 플레이 — Ops 화면 사용법과 기준」을 고쳤다: 고객사 공고 아웃리치, 5분마다 두 번, 연락 주소, 운영 한도, 변경 이력.
+- **#503 → #504**(머지 커밋 `36227457`, 21:15 KST Ready): /ops GTM Agent 화면만 바꿨다.
+  - 검색어별 보기에서 고객사 공고 줄(공고마다 한 줄)을 합계 바로 아래에 두고 파란 글씨로 보여 준다.
+  - 메일 보기에서 "자세히 보기 (https://…)"가 "(링크"로 보이고 링크 끝에 ')'가 붙던 것을 고쳤다. 받는 사람의 HTML 메일은 원래 정상이었다.
+  - '지원자 파일 (검색어 없음)' 줄에 구매 DB 사람도 들어 있어, 이름을 '검색어 없음 (지원자 파일 · 구매 DB)'로 바꿨다.
+
+## 2026-11-30 Harper 도구가 role:<id> 참조를 받기 (#495) — 웹만
+
+사용자 요청("배포해")으로 [#495](https://github.com/matchharper/harper_beta/pull/495)를 `main`에 머지했다(머지 커밋 `27e833ab`, 운영 배포 `dpl_95hfXgmcW7Aq1QmD9jWcs6WHhaD1`, 14:58 KST Ready). 운영 DB 변경은 없다.
+
+- **바뀐 동작.** Harper `message`의 `related`와 `schedule`의 `targets`가 검색 후보·정기 실행의 멈춘 일에 찍힌 `role:<id>`·`recommendation:<id>` 형식을 받는다. `message`는 접두어를 떼고 기존 ID 판별로, `schedule`은 그 role·회사·추천을 담은 그 사람의 가장 최근 검색으로 잇는다. 11/30 #485 배포 뒤 운영에서 이 형식이 거절되는 도구 입력 오류가 났다.
+- 함께 나간 것: 운영 적용 기록 문서 #493, #494.
+- **확인.** 운영 도메인이 `27e833ab`을 서비스하고, Ready 뒤 런타임 오류는 없었다. 팀이 보는 동작은 바뀌지 않아 Notion은 고치지 않았다.
+
+## 2026-11-30 회사 화면에서 Role 공유 자료 이력서 열기 수정 (웹만, #488)
+
+사용자 승인("최종 배포까지 바로 다 적용해")으로 `dev → main` [#492](https://github.com/matchharper/harper_beta/pull/492)(머지 커밋 `b82108bc`)를 Vercel 운영에 배포했다. 담긴 변경은 #488과 문서 PR #491이다. 운영 DB·Worker는 바꾸지 않았다.
+
+- 바뀐 것: `/org`의 Resume 버튼이 Role 공유 자료 문서를 새 탭에서 `/api/org/material-document`로 열었다. 이 요청에는 로그인 토큰이 붙지 않아 11/02(`463d83cb`)부터 늘 "Document unavailable"이 났다. 이제 공유 자료 파일을 한 번 저장한 뒤 10분짜리 서명 주소로 연다. 쓸 수 없던 라우트는 지웠다. 이력서를 열 때 `fetchOrgTalentDetail`을 다시 부르지 않고, 나머지 확인은 병렬로 돌린다(로컬에서 6~10초 → 약 2초). 파일 형식이 없는 공유 업로드는 원본 저장소 객체의 형식으로 복사한다.
+- 확인: preview·운영 빌드 성공. 운영에서 지운 라우트가 404를 돌려주는 것으로 새 코드가 운영에 올라간 것을 확인했다. 실제 로그인으로 Resume을 연 확인은 로컬에서만 했다(최근 추천 60쌍 중 버튼이 보이는데 열리지 않는 경우 0건).
+- 되돌리기: #488의 두 커밋을 되돌린다.
+
+## 2026-11-30 Ashley 답장이 최종 답만 보내게 함 (웹만, #487)
+
+사용자 승인("문제가 없다고 판단이 되면 배포까지 진행해")으로 12:49 KST에 `dev → main` #490(머지 커밋 `5b86f7ef`)을 Vercel 운영에 배포했다. 담긴 변경은 #487 하나다. 운영 DB·Worker는 바꾸지 않았다. 12:56 KST에 호진님이 머지한 #492(`b82108bc`)도 이 커밋을 포함한다.
+
+- 바뀐 것: Ashley 호출(`ashleyLlm`)만 `finalAnswerOnly`를 켜서, OpenAI Responses 응답 중 `phase: "commentary"` 메시지를 빼고 최종 답만 메일 본문으로 쓴다. 최종 답 없이 메모만 오면 빈 글이 되어 기존 규칙대로 사람에게 넘긴다. 다른 호출자(Career 채팅, 회사 쪽 LLM 등)는 옵션을 켜지 않아 동작이 같다.
+- 계기: 11/30 09:26 KST Ashley 답장 1통이 "I'll check … before drafting the reply." 메모로 시작해 나갔다(`gtm_agent_messages`, `llm_logs` 1348221: 도구를 다 쓴 뒤 도구 없이 부른 마지막 호출). 운영 `gpt-6.1-terra`가 진행 메모에 `phase: "commentary"`를 붙이는 것은 `talent_agent_runtime.state`에 저장된 응답으로 확인했다.
+- 확인: PR 미리보기 빌드와 운영 빌드(`5b86f7ef`, 13:03 KST Ready) 성공. 변환 테스트 10개 통과. 13:05·13:10 KST GTM 실행이 `gtm_agent_runs.code_version = 5b86f7ef5154`로 돌았고, 13:10 KST 후보 메일이 정상 발송됐다. Ashley 답장 작성 전체 흐름은 다음 답장이 생겨야 확인된다(`gtm_agent_messages`의 outbound `ashley` 본문이 진행 메모로 시작하지 않는지).
+- 되돌리기: `src/lib/gtmPlays/agent/ashleyReply.server.ts`에서 `finalAnswerOnly: true` 한 줄을 지운다.
+
+## 2026-11-30 공고 한 화면 A/B를 실명 회사 공고로 넓힘 (웹만, #486)
+
+사용자 승인으로 12:48 KST에 `dev → main` #489(머지 커밋 `74a853b0`)를 Vercel 운영에 배포했다. 담긴 변경은 #486과 문서 커밋 `00c3f5fb`다. 운영 DB·Worker는 바꾸지 않았다.
+
+- 바뀐 것: `official_jobs_onescreen_v1` A/B 대상 워크스페이스를 Blockit에서 Blockit·NARWHAL PROJECT·vooy로 넓혔다. 공고에 실제 회사명이 보이는 회사만 넣었고, 익명 공고·Role 없는 공고·Harper 자체 공고는 넣지 않았다(이유는 AGENTS.md 11/30 항목). /ops A/B 카드는 회사 이름을 모두 제목에 적고, 5단계는 그 브라우저가 연 A/B 공고의 회사로 간 소개만 센다.
+- 확인: Vercel 운영 빌드 성공. Blockit만 넣고 새 집계 SQL과 이전 SQL을 운영 DB에서 비교해 A/B 브라우저·가입·제출·소개 수가 같았다. 배포 직후에는 새로 든 두 회사 공고의 조회가 아직 없어 실제 배정 기록은 확인하지 못했다.
+- 되돌리기: `src/lib/officialJobs/oneScreen.ts`의 `abWorkspaceIds`를 Blockit 하나로 되돌린다. 이미 쿠키를 받은 브라우저는 두 회사 공고에서 다시 기본 화면을 본다.
+
 ## 2026-12-01 LinkedIn만 낸 가입자의 경력 회사 연결·로고 채우기 (운영 DB만, 웹 미배포)
 
 사용자 요청("채워줘")으로 20:53~20:55 KST에 운영 `talent_experiences`를 고쳤다. 9/23 커밋 `c55ebf03d` 뒤로 LinkedIn만 내고 가입하면 회사 매칭을 건너뛰어 `company_id`와 `company_logo`가 비었다. 가입 경로 수정은 로컬에만 있다(`profileIngestionCompanyResolution.ts`).

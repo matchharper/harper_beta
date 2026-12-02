@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildOpenAIResponsesRequest,
+  finalAnswerTextOf,
   toChatCompletionFromOpenAIResponse,
   toOpenAIResponsesInput,
 } from "./responsesChatAdapter";
@@ -201,4 +202,49 @@ test("maps Chat Completions image parts to Responses image inputs", () => {
       role: "user",
     },
   ]);
+});
+
+// Ashley's reply sent 2026-11-30 09:26 KST opened with the model's progress note glued to the answer
+// ("…before drafting the reply.Hi Alex,"): two message items, joined with nothing between them.
+const commentaryThenAnswer = [
+  { encrypted_content: "opaque", type: "reasoning" },
+  {
+    content: [{ text: "I'll check what's available for the two roles before drafting the reply.", type: "output_text" }],
+    phase: "commentary",
+    role: "assistant",
+    type: "message",
+  },
+  {
+    content: [{ text: "Hi Alex,\n\nSorry for the slow reply.", type: "output_text" }],
+    phase: "final_answer",
+    role: "assistant",
+    type: "message",
+  },
+];
+
+test("the final answer leaves out a message the model labels as commentary", () => {
+  const message = toChatCompletionFromOpenAIResponse({ output: commentaryThenAnswer, status: "completed" })
+    .choices[0].message;
+
+  assert.equal(finalAnswerTextOf(message), "Hi Alex,\n\nSorry for the slow reply.");
+  // Other callers read content, which stays as it was.
+  assert.equal(
+    message.content,
+    "I'll check what's available for the two roles before drafting the reply.Hi Alex,\n\nSorry for the slow reply."
+  );
+});
+
+test("the final answer keeps unlabelled messages and is empty when there is only commentary", () => {
+  const unlabelled = toChatCompletionFromOpenAIResponse({
+    output: [{ content: [{ text: "Hi.", type: "output_text" }], role: "assistant", type: "message" }],
+  }).choices[0].message;
+  assert.equal(finalAnswerTextOf(unlabelled), "Hi.");
+
+  const onlyCommentary = toChatCompletionFromOpenAIResponse({ output: commentaryThenAnswer.slice(0, 2) })
+    .choices[0].message;
+  assert.equal(finalAnswerTextOf(onlyCommentary), "");
+});
+
+test("the final answer is null for a message that did not come from the Responses API", () => {
+  assert.equal(finalAnswerTextOf({ content: "Hi.", role: "assistant" }), null);
 });

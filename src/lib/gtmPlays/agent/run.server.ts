@@ -13,15 +13,19 @@ import {
 } from "./followup";
 import { followupThreadHumanOwned, searchFollowupEvents, searchFollowupPostings } from "./followup.server";
 import {
-  EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD, LOOKUP_MIN_SIGNAL_SCORE, emptyLookup, lookupAllowance, lookupTimedOut,
+  EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD_BY_EFFORT, LOOKUP_MIN_SIGNAL_SCORE, emailLookupEffort, emailLookupEstimateUsd,
+  emptyLookup, lookupAllowance, lookupTimedOut,
   needsEmailLookup, noEmailReason,
   settleEmailLookup, type EmailLookupCheck, type EmailLookupDone,
 } from "./emailLookup";
 import { cancelEmailLookup, checkEmailLookup, startEmailLookup } from "./emailLookup.server";
 import {
-  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, channelOf, channelRoomLeft, offerOf, searchedIntents, storedOffer, type AgentChannelKey,
-  type AgentOffer,
+  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, searchedPerson,
+  storedOffer,
+  type AgentChannelKey, type AgentOffer, type AgentQueueKey,
 } from "./channels";
+import { customerProfileIntakeLeft, customerRoleRoom, customerRolesOn, isCustomerRolePerson } from "./customerRoles";
+import { customerProfilesPutInToday, pullCustomerRolePeople, pullCustomerRoleProfiles } from "./customerRoles.server";
 import { agentCodeVersion } from "./config";
 import { ensureAgentConfig } from "./config.server";
 import { exclusionFacts } from "./exclusion.server";
@@ -38,60 +42,76 @@ import { readPersonProfile } from "./profileRead.server";
 import { agentPostingList, renderAgentMail } from "./render";
 import { followUpsOnHold, readReplyReadingTroubles } from "./replies.server";
 import { withReviews } from "./review";
-import { postingsToMail } from "./review";
+import { MAIL_FACTS_UNSURE_NOTE, postingsToMail } from "./review";
 import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import { channelRoomToday, mailsToSendNow, sendWindowNow, sendWindowOf, sentTimingNote, spendTickMail, tickMailBudget } from "./sendPace.server";
-import { sendDay } from "./sendTiming";
+import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
 import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchBudgetNow } from "./budget";
 import { dayBudgetPlan } from "./budget.server";
 import { runDemand } from "./demand.server";
 import {
-  EXPLORE_SOURCE, RECENT_MEMORY_DAYS, YIELD_OUTCOMES, goalSearchesOn, historyOutcomes, readSignalLogEntry, type SignalHistoryRun,
-  type SignalYield,
+  EXPLORE_SOURCE, RECENT_MEMORY_DAYS, YIELD_OUTCOMES, goalSearchesOn, historyOutcomes, isStreamSearch, mergeSignalLogEntries,
+  readSignalLogEntry, type SignalHistoryRun, type SignalYield,
 } from "./signals";
+import { HN_MAX_AGE_DAYS, signalMaxAgeDaysFor } from "./signals.hn";
 import { searchHnPeople } from "./signals.hn.server";
 import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
 import { agentAlert } from "./alerts.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
-import { VENDOR_MAX_USD, settleVendorLookup, vendorAsks, vendorSkip } from "./vendorEmail";
-import { askVendor, vendorToken } from "./vendorEmail.server";
+import {
+  VENDOR_MAX_USD, VERIFY_MAX_USD, addressCheckNote, applicantAddressCheck, applicantVendorLookup, settleVendorLookup, vendorAsks,
+  vendorProfileUrl, vendorSkip,
+} from "./vendorEmail";
+import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAddress } from "./vendorEmail.server";
+import {
+  LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, linkedinProfileNote, readsProfileBeforePick,
+  withLinkedinProfileText,
+} from "./linkedinProfile";
+import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
   BRAKE_DAYS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
-  SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, TICK_LIMIT_MS,
-  bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
-  redoExpiredDraft, runErrorAfterTick, searchDeadline, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
-  stillOpenPostings, waitLabel, workPaused,
+  KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, STREAM_PASS_MAX_USD,
+  TICK_LIMIT_MS, bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
+  redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
+  stillOpenPostings, streamPassDue, waitLabel, workPaused, workSideBySide, type SideBySideStep,
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
-  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday,
+  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday, laneSql,
   closedOf, closedRoleIds, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
-  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, readAgentPerson, readAgentSenderUser, readAgentSettings,
-  readSearchOutcomes, readSignalLogs, readSignalMemory, releaseAgentRun, releaseAgentSendLease, resumeAgentRuns,
-  requeueAgentRun, setAgentRunConfig, takeAgentSendLease, updateAgentPerson, writeSignalLog, type AgentRun,
+  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, markSearchPassStart, noteAgentRunSendError, readAgentPerson,
+  readAgentSenderUser, readAgentSettings, readDailyAgentRun, readRunSignalLog, readSearchOutcomes, readSearchPassStarts, readSignalLogs,
+  readSignalMemory, releaseAgentRun, releaseAgentSendLease,
+  interestMailsDue, resumeAgentRuns, requeueAgentRun, setAgentRunConfig, takeAgentSendLease, updateAgentPerson, writeSignalLog, type AgentRun,
 } from "./store.server";
 import { pullDbPeople } from "./dbSource.server";
 import { EVENTS_PER_MAIL, findAgentEvents } from "./events.server";
 import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
 
 /**
- * #5 dispatcher tick (a web cron every few minutes, /api/internal/gtm-agent/dispatch). One tick leases one run
- * (turns: the run taken longest ago) and, in this order (agent/tickRules.ts has the time slices):
+ * #5 ticks: two web crons, each every 5 minutes (vercel.json), so sending and the paid work never share one 300 s
+ * call (Shaun 11/30: in send hours the sending used up the old single tick and no new person was handled).
+ * - Send tick (/api/internal/gtm-agent/dispatch, after the reply read and Ashley's replies; runAgentSendTick), on
+ *   today's daily run without taking the run lease:
  *   1. notices clicks / sign-ups / opt-outs / bounces and expires mails written too long ago;
- *   2. sends: mails stuck mid-send first, then what is approved (re-checked right before), then follow-ups, while
- *      the hours, the caps and the tick's time allow; a provider or settings error stops sending for the tick and
- *      keeps everyone approved;
- *   3. looks at email lookups started earlier (any run);
- *   4. moves on a few of the run's new people (an applicant's profile → postings → a paid lookup only with a fit →
- *      mail: tickRules.ts personStep), unless the written mails already cover days of sending;
- *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search.
- * Sending comes before every paid step, so a slow search never holds back mails, follow-ups or reactions. A stop in
+ *   2. sends: mails stuck mid-send first, then what is approved (re-checked right before), then follow-ups, then
+ *      the interest-signal company mails, while the hours, the caps and the tick's time allow; a provider or
+ *      settings error stops sending for the tick and keeps everyone approved.
+ * - Work tick (/api/internal/gtm-agent/work, two minutes later; runAgentWorkTick) leases one run (turns: the run
+ *   taken longest ago) and:
+ *   3. looks at email lookups started earlier (any run) and the job-page requests;
+ *   4. moves on the run's new people, several side by side (an applicant's profile → postings → a paid lookup only
+ *      with a fit → mail: tickRules.ts personStep), unless the written mails already cover days of sending, and not on
+ *      a rest day;
+ *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search;
+ *      링크드인 최신 글's hourly pass instead runs beside step 4 whenever it is due, rest days included (Shaun 12/2).
+ * A slow search never holds back mails, follow-ups or reactions, and sending never holds back new people. A stop in
  * the middle loses nothing: every step is a status on the person row, every cost is in the spend log the moment it
  * is spent (agent/spend.ts), and the next tick notes a tick that never ended on the run.
  * A matched person (a fitting posting) without an address the agent may mail gets a paid email lookup
@@ -104,8 +124,12 @@ import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson
 const LEASE_MS = 330_000;
 /** Mails one tick sends at most by the pace (the 24-hour rule may add some), and follow-ups. */
 const BATCH = 6;
-/** New people one tick handles: picking postings reads full JDs (about 30-50 s a person). */
-const PEOPLE_PER_TICK = 3;
+/**
+ * New people one tick handles, PEOPLE_AT_ONCE side by side: picking postings reads full JDs (about 30-90 s a person,
+ * mostly waiting on the model). Three a tick one after another until 12/2.
+ */
+const PEOPLE_PER_TICK = 12;
+const PEOPLE_AT_ONCE = 6;
 /** The run's people a tick looks at (people waiting on a lookup or a retry are not in it). */
 const SCAN = BATCH * 10;
 /** Email lookups a tick starts (one POST each; each runs on Exa for minutes). */
@@ -136,7 +160,7 @@ type Tick = {
    */
   configId: string | null;
   now: Date;
-  /** When the dispatch request started (ms): the tick's time slices count from it. */
+  /** When the route's request started (ms; dispatch for the send tick, work for the work tick): the time slices count from it. */
   startedAt: number;
   counts: Record<string, number>;
   /** Shown on the run (its error) until a tick without problems. */
@@ -155,7 +179,7 @@ async function pollLookups(people: readonly AgentPerson[]): Promise<Map<string, 
     while (next < running.length) {
       const person = running[next++];
       try {
-        polls.set(person.id, await checkEmailLookup(person.emailLookup?.runId as string, person));
+        polls.set(person.id, await checkEmailLookup(person.emailLookup?.runId as string, person, person.emailLookup?.effort ?? "medium"));
       } catch (error) {
         polls.set(person.id, { state: "error", error });
       }
@@ -183,10 +207,10 @@ async function settleLookup(
   else if (poll.state === "error") {
     console.error("[gtm-agent] email lookup unreachable", person.id, poll.error);
     // Exa may still charge for the run: count the price list's run.
-    done = emptyLookup("failed", EMAIL_LOOKUP_RUN_USD);
+    done = emptyLookup("failed", EMAIL_LOOKUP_RUN_USD_BY_EFFORT[lookup.effort ?? "medium"]);
   } else {
     await cancelEmailLookup(lookup.runId);
-    done = emptyLookup("timeout", EMAIL_LOOKUP_RUN_USD);
+    done = emptyLookup("timeout", EMAIL_LOOKUP_RUN_USD_BY_EFFORT[lookup.effort ?? "medium"]);
   }
   const settled = settleEmailLookup(lookup, done, now, profileHandles([person.profileUrl, person.contactUrl]), workAddressRule(person, workAddresses));
   const updated = await updateAgentPerson(person.id, {
@@ -218,6 +242,15 @@ async function settleLookups(tick: Tick): Promise<void> {
 }
 
 /**
+ * What treg gave before the Exa run (its email find, its profile read), carried into the run's record: each is asked
+ * once a person (vendorSkip "asked", the profile record).
+ */
+const carriedOf = (person: AgentPerson) => ({
+  ...(person.emailLookup?.vendor ? { vendor: person.emailLookup.vendor } : {}),
+  ...(person.emailLookup?.profile ? { profile: person.emailLookup.profile } : {}),
+});
+
+/**
  * Starts a lookup (the person stays found until it ends; the spend log gets its estimate now). When Exa does not
  * start it: tried again after a wait (retryDelayMs), and after STEP_MAX_ATTEMPTS recorded as nothing found.
  */
@@ -225,9 +258,12 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
   const startedAt = now.toISOString();
   // A matched person (a fitting posting) keeps its status while the lookup runs; an older found one too.
   const expect: AgentPerson["status"][] = person.status === "matched" ? ["matched"] : ["found"];
+  // Half the people at low, half at medium until the two are compared (emailLookup.ts emailLookupEffort).
+  const effort = emailLookupEffort(person.id);
+  const estimate = emailLookupEstimateUsd(effort);
   let runId: string;
   try {
-    ({ runId } = await startEmailLookup(person));
+    ({ runId } = await startEmailLookup(person, effort));
   } catch (error) {
     console.error("[gtm-agent] email lookup did not start", person.id, error);
     const attempt = (person.attempts ?? 0) + 1;
@@ -239,15 +275,15 @@ async function beginLookup(person: AgentPerson, now: Date, configId: string | nu
       }, expect);
       return "retry";
     }
-    const settled = settleEmailLookup({ runId: null, startedAt, state: "running" }, emptyLookup("start_failed", 0), now);
+    const settled = settleEmailLookup({ runId: null, startedAt, state: "running", effort, ...carriedOf(person) }, emptyLookup("start_failed", 0), now);
     await updateAgentPerson(person.id, { emailLookup: settled.emailLookup, attempts: attempt, retryAt: null },
       { kind: "email_lookup", by: AGENT, note: settled.note }, expect);
     return "failed";
   }
   // Exa runs it now (and charges for it): logged at its estimate first; the rest when it ends.
-  await recordAgentSpend({ step: "lookup", usd: EMAIL_LOOKUP_ESTIMATE_USD, runId: person.runId, personId: person.id, configId, isTest: person.isTest });
+  await recordAgentSpend({ step: "lookup", usd: estimate, runId: person.runId, personId: person.id, configId, isTest: person.isTest });
   await updateAgentPerson(person.id, {
-    emailLookup: { runId, startedAt, state: "running", reservedUsd: EMAIL_LOOKUP_ESTIMATE_USD }, attempts: 0, retryAt: null,
+    emailLookup: { runId, startedAt, state: "running", reservedUsd: estimate, effort, ...carriedOf(person) }, attempts: 0, retryAt: null,
   }, { kind: "email_lookup", by: AGENT, note: person.status === "matched" ? "맞는 공고가 있어 이메일을 찾는 중" : "이메일 찾기 시작" }, expect);
   return "started";
 }
@@ -261,7 +297,8 @@ async function exclusionNow(person: AgentPerson, settings: AgentSettings, atSend
   const isInternal = !person.isTest && Boolean(person.email?.toLowerCase().endsWith("@matchharper.com"));
   return exclusionReason({
     method: person.method, email: person.email, signalAt: person.signalAt, isMember: facts.member,
-    maxAgeDays: settings.signals.tuning.maxAgeDays,
+    // Hacker News keeps its own, longer window (signals.hn.ts HN_MAX_AGE_DAYS); every other source the tuning's.
+    maxAgeDays: signalMaxAgeDaysFor(person.source, settings.signals.tuning.maxAgeDays),
     isSuppressed: facts.suppressed || facts.opted_out, isInternal, isBlockedCompany: facts.blocked_company, lastMailedAt: facts.last_mailed ? new Date(facts.last_mailed).toISOString() : null,
     lastEndedAt: facts.last_ended ? new Date(facts.last_ended).toISOString() : null, seenInRun: !atSend && facts.active_elsewhere,
   }, new Date(), settings.quietDaysAfterEnd);
@@ -288,13 +325,15 @@ function noEmailNote(person: AgentPerson, reason: AgentExcludeReason, lookup: Pi
 
 /**
  * Where the person stands now (tickRules.ts personStep): the order of one person's steps. `workAddresses`: 회사 주소
- * 쓰기 (settings.signals.workAddresses).
+ * 쓰기 (settings.signals.workAddresses); `vendorLookup`: treg 쓰기. An applicant without an address the agent may mail
+ * can still get one from treg alone (12/2, vendorEmail.ts applicantVendorLookup).
  */
-function stepFor(person: AgentPerson, workAddresses: boolean): ReturnType<typeof personStep> {
-  const mailable = personMailable(person, workAddresses);
+function stepFor(person: AgentPerson, signals: { workAddresses: boolean; vendorLookup: boolean }): ReturnType<typeof personStep> {
+  const mailable = personMailable(person, signals.workAddresses);
   return personStep({
     status: person.status === "matched" ? "matched" : "found", mailable,
-    lookupState: person.emailLookup?.state ?? null, lookupPossible: needsEmailLookup(person, workAddresses),
+    lookupState: person.emailLookup?.state ?? null,
+    lookupPossible: needsEmailLookup(person, signals.workAddresses) || (!mailable && applicantVendorLookup(person, signals.vendorLookup)),
     profileNeeded: person.status === "found" && needsProfileRead(person, mailable),
   });
 }
@@ -321,7 +360,7 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
   // 프로필 읽기 (agent/profileRead.ts), once, before the pick: an applicant's public LinkedIn profile (a searched
   // person's own pages only with READ_SEARCHED_PAGES). What it reads goes into the profile text the pick and the lookup
   // read; an address they published on their own page saves the paid lookup. A read that fails holds nobody up.
-  if (stepFor(person, settings.signals.workAddresses) === "profile") {
+  if (stepFor(person, settings.signals) === "profile") {
     if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd), PROFILE_READ_ESTIMATE_USD))) return { outcome: "cost_cap" };
     const mailable = personMailable(person, settings.signals.workAddresses);
     const read = await readPersonProfile(person);
@@ -345,7 +384,7 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
   // Email only: without an address the agent may mail and nothing to look one up from (or an earlier lookup that found
   // none), the pick is not worth paying for. A post-sourced address on a non-personal domain counts only on the page's
   // own domain (the page where the person was found).
-  const step = stepFor(person, settings.signals.workAddresses);
+  const step = stepFor(person, settings.signals);
   if (step === "wait") return { outcome: "lookup_waiting" };
   if (step === "no_address") {
     const lookup = person.emailLookup ?? null;
@@ -354,10 +393,19 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
     return { outcome: `excluded_${reason}` };
   }
 
+  // LinkedIn 프로필 먼저 읽기 (12/2, linkedinProfile.ts readsProfileBeforePick): a searched person's profile, once,
+  // before the pick, so the pick and the grader know where they live and what they did; not read again for the address.
+  if (readsProfileBeforePick(person, vendorSkip(person, settings.signals.vendorLookup))) {
+    const read = await readProfileBeforePick(person, tick);
+    if (!("person" in read)) return read;
+    person = read.person;
+  }
+
   if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) return { outcome: "cost_cap" };
   // The offer the intent picks (agent/channels.ts offerOf, Shaun 11/23): career help without postings; postings; or
   // postings and events together (the purchased DB, event-seeking posts), where either alone is enough.
-  const offer = offerOf(person);
+  // The customer Roles' people get the posting mail (their Roles), never the DB's general one (agent/customerRoles.ts).
+  const offer = isCustomerRolePerson(person) ? "posting" : offerOf(person);
   const picked = offer === "coaching"
     ? { postings: [] as AgentPosting[], language: person.language ?? detectLanguage([person.signalText, person.profileText, person.headline]), costUsd: 0 }
     : await pickPostings(person, tick, offer);
@@ -413,7 +461,11 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
   const general = offer === "general";
   // Never their current company, nor the company whose own applicant list they came from (applicantList.ts).
   const excludeCompanyNames = [person.currentCompany, applicantListCompany(person.source)].filter((name): name is string => Boolean(name));
-  const match = await matchAgentPostings(person, { excludeCompanyNames });
+  // 고객사 공고 아웃리치: only the picked customer Roles, by their company's real name (agent/customerRoles.ts).
+  const customer = isCustomerRolePerson(person);
+  const match = await matchAgentPostings(person, {
+    excludeCompanyNames, ...(customer ? { onlyRoleIds: tick.settings.signals.customerRoles.roleIds } : {}),
+  });
   await recordAgentSpend({ step: "match", usd: match.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest });
   // When the first posting search was weak and the plan was revised once, the log says why.
   const revised = match.plans.find((plan) => plan.revised);
@@ -442,7 +494,10 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
     throw new Error(`따로 채점을 하지 못했어요 · ${review.failed}`);
   }
   const graded = withReviews(match.postings, review.reviews);
-  const { kept, dropped } = postingsToMail(graded, general ? GENERAL_MAX_FITS : MAX_FITS);
+  // A searched person's posting mail may carry the 애매 resting on what their facts do not say when no posting is
+  // 잘 맞음 (설정 mailFactsUnsure, 12/2); the customer Roles, applicants and the DB's general mail stay 잘 맞음 only.
+  const factsUnsure = tick.settings.signals.mailFactsUnsure && !general && !customer && searchedPerson(person);
+  const { kept, dropped, unsureOnly } = postingsToMail(graded, general ? GENERAL_MAX_FITS : MAX_FITS, { factsUnsure });
   const droppedNames = dropped.map((posting) => `${posting.companyName} ${posting.review ? `· ${posting.review.grade === "unsure" ? "애매" : "안 맞음"}` : "· 채점 없음"}`).join(", ");
   if (kept.length < MIN_FITS) {
     if (general) {
@@ -453,7 +508,11 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
       { kind: "no_fit", by: AGENT, note: `따로 채점에서 '잘 맞음'인 공고가 없어요 (${droppedNames})`.slice(0, 300) }, ["found"]);
     return { outcome: "no_fit" };
   }
-  if (dropped.length) {
+  if (unsureOnly) {
+    await updateAgentPerson(person.id, {}, {
+      kind: "note", by: AGENT, note: `${MAIL_FACTS_UNSURE_NOTE} · ${kept.map((posting) => `${posting.companyName} · ${posting.review?.reason ?? ""}`).join(" / ")}`.slice(0, 300),
+    }, ["found"]);
+  } else if (dropped.length) {
     await updateAgentPerson(person.id, {}, {
       kind: "note", by: AGENT, note: `따로 채점에서 '잘 맞음'이 아닌 공고는 메일에서 뺐어요 · ${dropped.map((posting) => `${posting.companyName} · ${posting.title}`).join(" / ")}`.slice(0, 300),
     }, ["found"]);
@@ -466,27 +525,39 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
 
 /**
  * A matched person (a 잘 맞음 posting after the grader): the mail when there is an address the agent may mail;
- * otherwise the paid email lookup now (Shaun 11/18: only for people with fitting postings), the person staying matched
- * while it runs; when it ended without an address, one treg call (tryVendorLookup), then excluded with why when that
- * gives none either (or never started). An address from the lookup or treg goes through the exclusion rules again
- * before the mail.
+ * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): their LinkedIn profile read
+ * through treg (tryProfileRead, about $0.001), then treg's email find (tryVendorLookup, one call); the Exa run only for
+ * a person treg cannot be asked about (no LinkedIn profile …), the person staying matched while it runs; excluded with
+ * why when none gives one (or none started). An address from any of them goes through the exclusion rules again
+ * before the mail. Since 12/1 (Shaun: 비용 더 줄이기) no Exa run follows treg's email find: an address Exa found on top
+ * of treg's cost about $0.47 each. treg first since 12/1 (Shaun): over 14 days treg found an address for 80 of the 100 people it was asked about (74
+ * mailed, none bounced, about $0.15 an address mailed); Exa found one for 82 of 545 (15%, about $0.7).
  */
 async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLookup: () => Promise<boolean> }): Promise<FoundStep> {
-  const step = stepFor(person, tick.settings.signals.workAddresses);
+  const step = stepFor(person, tick.settings.signals);
   if (step === "write") {
-    if (person.emailSource === "lookup" || person.emailSource === "vendor") {
+    // An address found after the exclusion rules first looked (a lookup, treg, their LinkedIn profile): they look again.
+    if (person.emailSource === "lookup" || person.emailSource === "vendor" || person.emailLookup?.profile?.found) {
       const excluded = await exclusionNow(person, tick.settings);
       if (excluded) {
         await updateAgentPerson(person.id, { status: "excluded", excludeReason: excluded }, { kind: "excluded", by: AGENT, note: excluded }, ["matched"]);
         return { outcome: `excluded_${excluded}` };
       }
     }
+    // The address an applicant file gave: treg's mailbox check once before the mail is written (12/2).
+    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup)) {
+      const checked = await checkApplicantAddress(person, tick);
+      if (checked.kind === "wait") return { outcome: checked.outcome };
+      if (!checked.person) return { outcome: "moved" };
+      if (checked.dead) return { outcome: "excluded_no_email" };
+      return writeMail(checked.person, checked.person.postings, checked.person.language ?? "ko", tick);
+    }
     return writeMail(person, person.postings, person.language ?? "ko", tick);
   }
   if (step === "wait") return { outcome: "lookup_waiting" };
   let lookup: Pick<AgentEmailLookup, "runId" | "reason"> | null = person.emailLookup ?? null;
   if (step === "lookup") {
-    // Who gets a paid lookup (emailLookup.ts lookupAllowance): applicants always; searched people with a clear signal.
+    // Who gets a paid lookup (emailLookup.ts lookupAllowance): searched people with a clear signal (never applicants).
     // A weak signal is not worth $0.10: excluded with why. The daily cost cap bounds the rest (mayStartLookup).
     if (lookupAllowance(person) === "skip") {
       await updateAgentPerson(person.id, { status: "excluded", excludeReason: "lookup_skipped" }, {
@@ -494,9 +565,34 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       }, ["matched"]);
       return { outcome: "excluded_lookup_skipped" };
     }
+    let target = person;
+    if (!person.emailLookup?.profile && !person.emailLookup?.vendor) {
+      const read = await tryProfileRead(person, tick);
+      if (read.kind === "wait") return { outcome: "lookup_deferred" };
+      if (read.kind === "read") {
+        if (!read.person) return { outcome: "moved" };
+        // An address on their own profile: the mail is written on the next tick, after the exclusion rules (write step).
+        if (read.found) return { outcome: "profile_email_found" };
+        target = read.person;
+      }
+    }
+    if (!target.emailLookup?.vendor) {
+      const vendor = await tryVendorLookup(target, tick, { first: true });
+      // Today's money: the person waits (matched) for a later tick, as a lookup that cannot start does.
+      if (vendor.kind === "wait") return { outcome: vendor.outcome === "cost_cap" ? "lookup_deferred" : vendor.outcome };
+      if (vendor.kind === "asked") {
+        if (!vendor.person) return { outcome: "moved" };
+        // treg's address: the mail is written on the next tick, after the exclusion rules look at it (the write step).
+        if (vendor.used) return { outcome: "vendor_found" };
+        // Nothing usable: no Exa run after treg (emailLookup.ts needsEmailLookup, 12/1); excluded with why.
+        return excludeNoAddress(vendor.person, vendor.person.emailLookup ?? null);
+      }
+    }
+    // An applicant gets treg alone (12/2): never the Exa run.
+    if (target.method === "applicant") return excludeNoAddress(target, target.emailLookup ?? null);
     // Over this tick's starts or today's money: the person waits (matched) for a later tick.
     if (!(await ctx.mayStartLookup())) return { outcome: "lookup_deferred" };
-    const begun = await beginLookup(person, tick.now, tick.configId);
+    const begun = await beginLookup(target, tick.now, tick.configId);
     if (begun !== "failed") return { outcome: begun === "started" ? "lookup_started" : "lookup_retry" };
     lookup = { runId: null, reason: "start_failed" };
   }
@@ -511,10 +607,146 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       current = vendor.person;
     }
   }
-  const reason = noEmailReason(current, lookup);
-  const note = noEmailNote(current, reason, lookup);
-  await updateAgentPerson(current.id, { status: "excluded", excludeReason: reason }, { kind: "excluded", by: AGENT, note }, ["matched"]);
+  return excludeNoAddress(current, lookup);
+}
+
+type AddressCheckStep =
+  /** The person waits, matched: today's money is used up, or the tick has no time left for a check. */
+  | { kind: "wait"; outcome: "cost_cap" | "lookup_deferred" }
+  /** Checked: the person as it is now (null: the row moved on), and whether treg called the mailbox dead (excluded). */
+  | { kind: "checked"; person: AgentPerson | null; dead: boolean };
+
+/**
+ * treg's mailbox check of the address an applicant file gave (vendorEmail.ts applicantAddressCheck, 12/2: the 11/19
+ * file's first 194 mails had 9 bounces). Dead: excluded (no_email, with treg's word on the timeline). Anything else,
+ * no key or no answer: the check is kept and the mail is written as before. Its cost goes to the spend log (step
+ * lookup, source treg_verify).
+ */
+async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<AddressCheckStep> {
+  const token = vendorToken();
+  const at = tick.now.toISOString();
+  if (!token || !person.email) {
+    const emailLookup: AgentEmailLookup = { ...(person.emailLookup ?? { runId: null, startedAt: at, state: "done" as const }), check: { at, verdict: null, status: null, costUsd: 0 } };
+    return { kind: "checked", person: await updateAgentPerson(person.id, { emailLookup }, null, ["matched"]), dead: false };
+  }
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), VERIFY_MAX_USD))) return { kind: "wait", outcome: "cost_cap" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < VERIFY_TIMEOUT_MS + TREG_END_MARGIN_MS) return { kind: "wait", outcome: "lookup_deferred" };
+  const answer = await verifyAddress(person.email, token, person.id);
+  const check = {
+    at, verdict: answer.verdict, status: answer.status, costUsd: Math.round(answer.costUsd * 1_000_000) / 1_000_000,
+    ...(answer.httpStatus ? { httpStatus: answer.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = { ...(person.emailLookup ?? { runId: null, startedAt: at, state: "done" as const }), check };
+  const dead = answer.verdict === "dead";
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: check.costUsd, ...(dead ? { status: "excluded" as const, excludeReason: "no_email" as const } : {}),
+  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check) }, ["matched"]);
+  if (check.costUsd > 0) {
+    await recordAgentSpend({
+      step: "lookup", source: "treg_verify", usd: check.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  return { kind: "checked", person: updated, dead };
+}
+
+/** A matched person left without an address the agent may mail: excluded, with why (noEmailReason). */
+async function excludeNoAddress(
+  person: AgentPerson, lookup: (Pick<AgentEmailLookup, "runId" | "reason"> & Partial<Pick<AgentEmailLookup, "vendor">>) | null,
+): Promise<FoundStep> {
+  const reason = noEmailReason(person, lookup);
+  const note = noEmailNote(person, reason, lookup);
+  await updateAgentPerson(person.id, { status: "excluded", excludeReason: reason }, { kind: "excluded", by: AGENT, note }, ["matched"]);
   return { outcome: `excluded_${reason}` };
+}
+
+type ProfileReadStep =
+  /** Not read: treg is never asked about them (vendorSkip), or no key. */
+  | { kind: "skip" }
+  /** The person waits, matched: today's money is used up, or the tick has no time left for a read. */
+  | { kind: "wait" }
+  /** Read: the person as it is now (null: the row moved on), and whether an address of theirs was on the profile. */
+  | { kind: "read"; person: AgentPerson | null; found: boolean };
+
+/**
+ * 프로필 읽기 before the paid lookups (agent/linkedinProfile.ts): their LinkedIn profile through treg, once, about $0.001.
+ * An address of theirs on it goes on the person (emailSource "post": their own page); the record keeps the read, so
+ * the treg email find and the Exa run that may follow carry it (carriedOf).
+ */
+async function tryProfileRead(person: AgentPerson, tick: Tick): Promise<ProfileReadStep> {
+  const token = vendorToken();
+  const profileUrl = vendorProfileUrl(person);
+  if (!token || !profileUrl || vendorSkip(person, tick.settings.signals.vendorLookup)) return { kind: "skip" };
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), LINKEDIN_PROFILE_ESTIMATE_USD))) return { kind: "wait" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < LINKEDIN_PROFILE_TIMEOUT_MS + TREG_END_MARGIN_MS) return { kind: "wait" };
+  const read = await readLinkedinProfile(profileUrl, token, person.id);
+  const email = read.text ? linkedinProfileAddress(person, profileUrl, read.text) : null;
+  const profile = {
+    at: tick.now.toISOString(), costUsd: Math.round(read.costUsd * 1_000_000) / 1_000_000, found: Boolean(email),
+    ...(read.httpStatus ? { httpStatus: read.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = person.emailLookup
+    ? { ...person.emailLookup, profile }
+    : { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, profile };
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: read.costUsd,
+    ...(email ? { email, emailSource: "post" as const } : {}),
+  }, { kind: "email_lookup", by: AGENT, note: linkedinProfileNote({ email, costUsd: read.costUsd, httpStatus: read.httpStatus }) }, ["matched"]);
+  if (read.costUsd > 0) {
+    await recordAgentSpend({
+      step: "lookup", source: "treg_profile", usd: read.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  return { kind: "read", person: updated, found: Boolean(email) };
+}
+
+/**
+ * LinkedIn 프로필 먼저 읽기 (12/2, Shaun: "위치를 알 수 있는 정보를 사 오고도 판단에 안 쓰는 문제, 고치자"): a searched
+ * person's LinkedIn profile through treg, once, before the pick (linkedinProfile.ts). Where it says they live becomes
+ * their location (an empty one, or the search judge's guess); its text joins their profile text; an address of theirs
+ * on it is used under the own-page rule, and the exclusion rules look at it. The record keeps the read
+ * (emailLookup.profile, vendorFirst as tryProfileRead leaves it), so the read for the address after the pick is not
+ * done again. A read that fails holds nobody up (the pick goes on with what there was). Waits (the person stays found)
+ * when today's money is used up or the tick has no time left for a read.
+ */
+async function readProfileBeforePick(person: AgentPerson, tick: Tick): Promise<{ person: AgentPerson } | FoundStep> {
+  const token = vendorToken();
+  const profileUrl = vendorProfileUrl(person);
+  if (!token || !profileUrl) return { person };
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), LINKEDIN_PROFILE_ESTIMATE_USD))) return { outcome: "cost_cap" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < LINKEDIN_PROFILE_TIMEOUT_MS + TREG_END_MARGIN_MS) return { outcome: "profile_deferred" };
+  const read = await readLinkedinProfile(profileUrl, token, person.id);
+  const mailable = personMailable(person, tick.settings.signals.workAddresses);
+  const email = !mailable && read.text ? linkedinProfileAddress(person, profileUrl, read.text) : null;
+  const location = read.location && (!person.location?.trim() || isInferredLocation(person.location)) ? read.location : null;
+  const profile = {
+    at: tick.now.toISOString(), costUsd: Math.round(read.costUsd * 1_000_000) / 1_000_000, found: Boolean(email),
+    ...(read.httpStatus ? { httpStatus: read.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = person.emailLookup
+    ? { ...person.emailLookup, profile }
+    : { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, profile };
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: read.costUsd,
+    ...(read.text ? { profileText: withLinkedinProfileText(person.profileText, read.text) } : {}),
+    ...(location ? { location } : {}),
+    ...(email ? { email, emailSource: "post" as const } : {}),
+  }, {
+    kind: "profile", by: AGENT,
+    note: linkedinPickNote({ email, location: read.location, text: Boolean(read.text), costUsd: read.costUsd, httpStatus: read.httpStatus }),
+  }, ["found"]);
+  if (read.costUsd > 0) {
+    await recordAgentSpend({
+      step: "profile", source: "treg_profile", usd: read.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  if (!updated) return { outcome: "moved" };
+  // An address from their own profile: the rules that need one (member, opt-out, recent contact, staff) apply to it too.
+  const excluded = email ? await exclusionNow(updated, tick.settings) : null;
+  if (excluded) {
+    await updateAgentPerson(updated.id, { status: "excluded", excludeReason: excluded }, { kind: "excluded", by: AGENT, note: excluded }, ["found"]);
+    return { outcome: `excluded_${excluded}` };
+  }
+  return { person: updated };
 }
 
 type VendorStep =
@@ -526,18 +758,20 @@ type VendorStep =
   | { kind: "asked"; person: AgentPerson | null; used: boolean };
 
 /**
- * 수정 4 (11/26): one treg call (agent/vendorEmail.ts) for a matched person whose paid lookup ended without an address
- * the agent may mail, right before they would be excluded for it. Not for: treg 쓰기 off, no key, the applicant file /
- * purchased DB / job-page requests, someone asked already, no LinkedIn profile. No daily max (Shaun 11/26): the day's
+ * One treg call (agent/vendorEmail.ts) for a matched person without an address the agent may mail: since 12/1 first
+ * (`first`, before any Exa run: handleMatched), and for a person whose Exa run began before that, after it ended
+ * without one (수정 4, 11/26), right before they would be excluded for it. Not for: treg 쓰기 off, no key, the purchased
+ * DB / job-page requests, someone asked already, no LinkedIn profile (an applicant without an address is asked since
+ * 12/2, and never gets the Exa run after it). No daily max (Shaun 11/26): the day's
  * cost cap bounds it (mayAgentSpend below). An ask without an answer yet is tried again later (handlePeople) with the
  * same Idempotency-Key: treg hands back what it answered at no cost, with the first charge. So the person is written
  * first and the cost logged after (step lookup, source treg): a failed write logs nothing, and the next try logs it
  * once. On the person's last try a missing answer counts as treg failing, and they are excluded as before.
  */
-async function tryVendorLookup(person: AgentPerson, tick: Tick): Promise<VendorStep> {
+async function tryVendorLookup(person: AgentPerson, tick: Tick, opts: { first?: boolean } = {}): Promise<VendorStep> {
   const { signals } = tick.settings;
   const token = vendorToken();
-  if (!person.emailLookup || vendorSkip(person, signals.vendorLookup) || !token) return { kind: "skip" };
+  if ((!opts.first && !person.emailLookup) || vendorSkip(person, signals.vendorLookup) || !token) return { kind: "skip" };
   const planned = vendorAsks(person, signals.workAddresses);
   const ceiling = planned.reduce((sum, ask) => sum + VENDOR_MAX_USD[ask], 0);
   if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), ceiling))) return { kind: "wait", outcome: "cost_cap" };
@@ -551,8 +785,12 @@ async function tryVendorLookup(person: AgentPerson, tick: Tick): Promise<VendorS
   }
   const email = asked.kind === "asked" ? asked.email : null;
   const { record, note } = settleVendorLookup(tick.now, asks);
+  // Asked first: a record of treg alone (vendorFirst), which the Exa run that may follow takes over (beginLookup).
+  const emailLookup: AgentEmailLookup = opts.first || !person.emailLookup
+    ? { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, ...carriedOf(person), vendor: record }
+    : { ...person.emailLookup, vendor: record };
   const updated = await updateAgentPerson(person.id, {
-    emailLookup: { ...person.emailLookup, vendor: record }, addCostUsd: record.costUsd, attempts: 0, retryAt: null,
+    emailLookup, addCostUsd: record.costUsd, attempts: 0, retryAt: null,
     ...(email ? { email, emailSource: "vendor" as const } : {}),
   }, { kind: "email_lookup", by: AGENT, note }, ["matched"]);
   await recordAgentSpend({
@@ -579,15 +817,69 @@ async function writeMail(person: AgentPerson, postings: AgentPosting[], language
  * written mails waiting and its people whose paid lookup is running; 0 for a channel that is off. A channel without a
  * daily max is left out (no limit).
  */
-async function handlingRoom(tick: Tick): Promise<Partial<Record<AgentChannelKey, number>>> {
+async function handlingRoom(tick: Tick): Promise<Partial<Record<AgentQueueKey, number>>> {
   const use = await channelUseToday(tick.now);
-  const room: Partial<Record<AgentChannelKey, number>> = {};
+  const room: Partial<Record<AgentQueueKey, number>> = {};
   for (const channel of CANDIDATE_CHANNELS) {
     const used = (use.sent.get(channel) ?? 0) + (use.waiting.get(channel) ?? 0) + (use.lookingUp.get(channel) ?? 0);
     const left = channelRoomLeft(tick.settings.channels[channel], used);
     if (Number.isFinite(left)) room[channel] = left;
   }
+  // The customer Roles' people (agent/customerRoles.ts): QUEUE_DAYS of their daily max, none while it or the DB channel
+  // they are found in is off.
+  const customerUsed = (use.sent.get(CUSTOMER_LANE) ?? 0) + (use.waiting.get(CUSTOMER_LANE) ?? 0) + (use.lookingUp.get(CUSTOMER_LANE) ?? 0);
+  room[CUSTOMER_LANE] = tick.settings.channels.db.enabled ? customerRoleRoom(tick.settings.signals.customerRoles, customerUsed, QUEUE_DAYS) : 0;
   return room;
+}
+
+/** Pulls (tries) a day at most, and after the day's first, only in an hour's first minutes (one try an hour). */
+const CUSTOMER_PULLS_PER_DAY = 12;
+const CUSTOMER_PULL_MINUTES = 10;
+
+/**
+ * 고객사 공고 아웃리치's people for the picked customer Roles (agent/customerRoles.server.ts), on today's run while it
+ * and the DB channel are on: its room (QUEUE_DAYS of its daily max less today's first mails and its people waiting or
+ * in work) divided by the recent pass rate, screened first, only once the last pull's people were all worked on. Each
+ * try reads the whole DB pool and asks the model, so a pull that finds nobody or fails is tried again an hour later at
+ * most, CUSTOMER_PULLS_PER_DAY tries a day, within the day's money. What the DB's people with an address could not fill
+ * goes to the LinkedIn profile path (Shaun 12/1, (나)), within its intake a day. Never stops the tick.
+ */
+async function pullCustomerRoles(tick: Tick): Promise<void> {
+  const { settings, run, now } = tick;
+  if (!customerRolesOn(settings.signals.customerRoles) || !settings.channels.db.enabled) return;
+  const clock = kstClock(now);
+  if (run.kind !== "daily" || run.runDate !== clock.day) return;
+  const tries = Number(run.counts.customer_role_pull ?? 0) + Number(tick.counts.customer_role_pull ?? 0);
+  if (tries >= CUSTOMER_PULLS_PER_DAY) return;
+  // The hour's minutes are the same in Korea time (UTC+9).
+  if (tries > 0 && now.getUTCMinutes() >= CUSTOMER_PULL_MINUTES) return;
+  try {
+    const use = await channelUseToday(now);
+    const used = (use.sent.get(CUSTOMER_LANE) ?? 0) + (use.waiting.get(CUSTOMER_LANE) ?? 0) + (use.inWork.get(CUSTOMER_LANE) ?? 0);
+    const room = customerRoleRoom(settings.signals.customerRoles, used, QUEUE_DAYS);
+    // A new pull only once the last one's people were all worked on: one read of the DB pool at a time.
+    if (room <= 0 || (use.inWork.get(CUSTOMER_LANE) ?? 0) > 0) return;
+    if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) { tick.bump("stopped_cost_cap"); return; }
+    tick.bump("customer_role_pull");
+    const pull = await pullCustomerRolePeople({ runId: run.id, settings, configId: tick.configId, room });
+    if (pull.added) tick.bump("customer_role_found", pull.added);
+    // Why a pull put in fewer than it wanted, on the run (the DB pool, known people, addresses, the screen's grades).
+    for (const [key, value] of Object.entries(pull)) if (key !== "added" && value) tick.bump(`customer_role_${key}`, value);
+    // The LinkedIn profile path (Shaun 12/1, (나)): only what the DB's people with an address could not fill, within its
+    // intake a day (agent/customerRoles.ts).
+    const short = Math.max(0, pull.wanted - pull.added);
+    const intake = short ? customerProfileIntakeLeft(settings.signals.customerRoles, await customerProfilesPutInToday(now)) : 0;
+    if (Math.min(short, intake) > 0) {
+      const profiles = await pullCustomerRoleProfiles({ runId: run.id, settings, configId: tick.configId, want: Math.min(short, intake) });
+      if (profiles.added) tick.bump("customer_profile_found", profiles.added);
+      for (const [key, value] of Object.entries(profiles)) if (key !== "added" && value) tick.bump(`customer_profile_${key}`, value);
+    }
+  } catch (error) {
+    console.error("[gtm-agent] customer role people", error);
+    const line = `고객사 공고에 맞는 사람을 꺼내지 못했어요 · ${errorText(error).slice(0, 160)}`;
+    tick.problems.push(line);
+    await agentAlert("tick_error", line);
+  }
 }
 
 /**
@@ -652,25 +944,36 @@ async function handleJobPageRequests(tick: Tick): Promise<void> {
 }
 
 /**
- * The run's people a tick moves on (found, and matched ones still without a mail), a few within the tick's time slice
- * and today's money. A step that fails for a passing reason (a model error) is tried again after a wait, and the
- * person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to handle now.
+ * The run's people a tick moves on (found, and matched ones still without a mail), PEOPLE_AT_ONCE side by side (Shaun
+ * 12/2: one after another, three a tick, the LinkedIn post people waited behind the queue while their posts aged), at
+ * most PEOPLE_PER_TICK within the tick's time slice and today's money. Two people with the same key or address are
+ * never worked on at once (the second waits for a later tick). A step that fails for a passing reason (a model error)
+ * is tried again after a wait, and the person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to
+ * handle now other than the customer Roles' people (agent/customerRoles.ts): those are written days ahead and never
+ * hold the day's people search back.
  */
-async function handlePeople(tick: Tick, options: { undatedPaused: boolean }): Promise<boolean> {
+async function handlePeople(tick: Tick, options: { undatedPaused: boolean; customerOnly?: boolean }): Promise<boolean> {
   // Who may be worked on now, in the queue's order (agent/channels.ts): a channel that is off waits; a new channel
   // works only its room today (handlingRoom); without a date, only while the written mails leave room (tickRules.ts
-  // workPaused). The rest stay as they are for a later tick.
+  // workPaused). The customer Roles' people have their own room (it is not the other first mails' queue cap).
+  // `customerOnly`: only them (the other first mails' queue is full). The rest stay as they are for a later tick.
   const listed = await listAgentPeopleToHandle(tick.run.id, SCAN, await handlingRoom(tick));
-  const people = options.undatedPaused ? listed.filter((person) => person.signalAt) : listed;
+  const people = listed.filter((person) => isCustomerRolePerson(person)
+    || (!options.customerOnly && (!options.undatedPaused || person.signalAt)));
   if (!people.length) return false;
   let lookupsStarted = 0;
-  let handled = 0;
-  const mayStartLookup = async () => lookupsStarted < LOOKUP_STARTS && mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), EMAIL_LOOKUP_ESTIMATE_USD);
-  for (const person of people) {
-    if (handled >= PEOPLE_PER_TICK) break;
-    if (!mayStartPerson(tick.startedAt, Date.now())) { tick.bump("stopped_time"); break; }
-    // Turned off since the tick started: no new paid step.
-    if (!(await readAgentSettings()).enabled) break;
+  // A lookup's slot is taken before the spend check (people run side by side), and given back when it may not start.
+  const mayStartLookup = async () => {
+    if (lookupsStarted >= LOOKUP_STARTS) return false;
+    lookupsStarted += 1;
+    const ok = await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), EMAIL_LOOKUP_ESTIMATE_USD);
+    if (!ok) lookupsStarted -= 1;
+    return ok;
+  };
+  let costCap = false;
+
+  /** One person's step and what it adds to the tick's counts (tickRules.ts workSideBySide). */
+  async function handleOne(person: AgentPerson): Promise<SideBySideStep> {
     let step: FoundStep;
     try {
       step = await handleFound(person, tick, { mayStartLookup });
@@ -690,22 +993,25 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean }): Pr
           { kind: "failed", by: AGENT, note: message.slice(0, 160) }, ["found", "matched"]);
         tick.bump("failed");
       }
-      handled += 1;
-      continue;
+      return "counted";
     }
-    if (step.outcome === "cost_cap") { tick.bump("stopped_cost_cap"); break; }
+    const stopForMoney = (): SideBySideStep => {
+      if (!costCap) tick.bump("stopped_cost_cap");
+      costCap = true;
+      return "stop";
+    };
+    if (step.outcome === "cost_cap") return stopForMoney();
     // The paid lookup starts only for a matched person (a fitting posting): now, or on an earlier tick.
     const lookupStep = step.outcome.replace(/^matched_/, "");
-    if (lookupStep === "lookup_started") { lookupsStarted += 1; tick.bump("lookup_started"); }
+    if (lookupStep === "lookup_started") tick.bump("lookup_started");
     else if (lookupStep === "lookup_retry") tick.bump("lookup_retry");
     // A matched person whose lookup started, waits or is put off is looked at again on a later tick.
-    if (/^lookup_(started|retry|deferred|waiting)$/.test(step.outcome)) continue;
-    handled += 1;
+    if (/^lookup_(started|retry|deferred|waiting)$/.test(step.outcome)) return "not_counted";
     // A person matched on an earlier tick was counted as found and matched then.
     if (person.status === "matched") {
       if (step.outcome === "written") tick.bump("drafted");
       else if (step.outcome.startsWith("excluded")) tick.bump("excluded");
-      continue;
+      return "counted";
     }
     tick.bump("found");
     if (step.outcome.startsWith("excluded")) tick.bump("excluded");
@@ -713,14 +1019,32 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean }): Pr
     else if (step.outcome === "matched" || step.outcome.startsWith("matched_lookup")) tick.bump("matched");
     else if (step.outcome === "matched_cost_cap") {
       tick.bump("matched");
-      tick.bump("stopped_cost_cap");
-      break;
+      stopForMoney();
+      // Counted (it was handled), and nobody else starts.
+      return "stop";
     } else if (step.outcome !== "moved") {
       tick.bump("matched");
       tick.bump("drafted");
     }
+    return "counted";
   }
-  return true;
+
+  let outOfTime = false;
+  await workSideBySide(people, {
+    atOnce: PEOPLE_AT_ONCE, max: PEOPLE_PER_TICK,
+    // The same person twice (another row with the same key or address) waits for a later tick.
+    keysOf: (person) => [person.personKey, person.email?.trim().toLowerCase()].filter((key): key is string => Boolean(key)),
+    canStart: () => {
+      if (mayStartPerson(tick.startedAt, Date.now())) return true;
+      if (!outOfTime) tick.bump("stopped_time");
+      outOfTime = true;
+      return false;
+    },
+    // Turned off since the tick started: no new paid step.
+    ready: async () => (await readAgentSettings()).enabled,
+    work: handleOne,
+  });
+  return people.some((person) => !isCustomerRolePerson(person));
 }
 
 
@@ -916,7 +1240,7 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
     if (result.status === "sent") {
       sent += 1;
       spendTickMail(budget);
-      room.spend(channelOf(person));
+      room.spend(laneOf(person));
       await updateAgentPerson(person.id, {
         status: "sent", mailId: result.mailId, sentAt: result.sentAt,
         followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(),
@@ -931,8 +1255,11 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
   return { sent, paused: null };
 }
 
+/** How long after their reply a replier's sign-up is still looked for (noticeReactions). */
+const REPLIED_SIGNUP_WINDOW_DAYS = 30;
+
 type ReactionRow = {
-  id: string; events: Array<{ kind: string }> | null; first_opened_at: string | Date | null; claimed_at: string | Date | null;
+  id: string; status: string; events: Array<{ kind: string }> | null; first_opened_at: string | Date | null; claimed_at: string | Date | null;
   unsubscribed_at: string | Date | null; delivery_status: string | null; followup_mail_id: string | null;
   method: string; request: AgentPerson["request"];
 };
@@ -940,30 +1267,52 @@ type ReactionRow = {
 /**
  * Clicks, sign-ups, opt-outs and bounces on sent mails become timeline lines; sign-ups, opt-outs and bounces stop the
  * follow-up, a click before it keeps it due as B or C only (followup.ts). Only rows with a reaction not recorded yet
- * are read, so however many people reacted before, new reactions are always seen.
+ * are read, so however many people reacted before, new reactions are always seen. A sign-up is also noted for someone
+ * who replied first (status 'replied'): /ops counted them (views.server.ts agentFunnelRows) but their timeline had no
+ * 가입 line (12/1: 11 of the 42 who replied before joining).
  */
 async function noticeReactions(limit: number) {
   // 가입 is the account made from the mail's link (signups.server.ts), or the mail's claim for an existing account.
-  const rows = await gtmRead((sql) => sql<ReactionRow[]>`
-    with gtm_signups as materialized ${gtmSignupsCte(sql)}
-    select p.id, p.events, m.first_opened_at, m.unsubscribed_at, m.delivery_status, p.followup_mail_id::text as followup_mail_id,
+  // Only sign-ups since the earliest mail of the people still in 'sent', or who replied within
+  // REPLIED_SIGNUP_WINDOW_DAYS and did not opt out, whose sign-up is not noted yet (the only rows a sign-up changes: the
+  // same result, a small part of the log; a replier who never joins drops out of the bound after the window).
+  const rows = await gtmRead((sql) => {
+    const replied = sql`p.status = 'replied' and p.replied_at >= now() - make_interval(days => ${REPLIED_SIGNUP_WINDOW_DAYS}::int)
+      and not p.events @> '[{"kind": "unsubscribed"}]'::jsonb and not p.events @> '[{"kind": "bounced"}]'::jsonb`;
+    return sql<ReactionRow[]>`
+    with gtm_signups as materialized ${gtmSignupsCte(sql, sql`(
+      select min(sm.created_at) from public.gtm_agent_people p
+      join public.gtm_mails sm on sm.id in (p.mail_id, p.followup_mail_id)
+      where (p.status = 'sent' or (${replied})) and not p.events @> '[{"kind": "signed_up"}]'::jsonb
+    )` as unknown as ReturnType<typeof sql>)}
+    select p.id, p.status, p.events, m.first_opened_at, m.unsubscribed_at, m.delivery_status, p.followup_mail_id::text as followup_mail_id,
       coalesce(m.claimed_at, s.at) as claimed_at, p.method, to_jsonb(p) -> 'request' as request
     from public.gtm_agent_people p
     join public.gtm_mails m on m.id in (p.mail_id, p.followup_mail_id)
     left join gtm_signups s on s.mail_id = m.id::text
-    where p.status = 'sent' and (
+    where (p.status = 'sent' and (
       (m.unsubscribed_at is not null and not p.events @> '[{"kind": "unsubscribed"}]'::jsonb)
       or (m.delivery_status is not null and not p.events @> '[{"kind": "bounced"}]'::jsonb)
       or ((m.claimed_at is not null or s.at is not null) and not p.events @> '[{"kind": "signed_up"}]'::jsonb)
-      or (m.first_opened_at is not null and not p.events @> '[{"kind": "clicked"}]'::jsonb))
+      or (m.first_opened_at is not null and not p.events @> '[{"kind": "clicked"}]'::jsonb)))
+      or ((${replied}) and (m.claimed_at is not null or s.at is not null) and not p.events @> '[{"kind": "signed_up"}]'::jsonb)
     order by p.updated_at limit ${limit}::int
-  `);
+  `;
+  });
   // A person's first mail and follow-up are two rows: what one recorded counts for the other.
   const seenBy = new Map<string, Set<string>>();
   for (const row of rows) {
     const seen = seenBy.get(row.id) ?? new Set((row.events ?? []).map((event) => event.kind));
     seenBy.set(row.id, seen);
     if (seen.has("unsubscribed") || seen.has("bounced")) continue;
+    // Someone who replied first: only the sign-up is new to note (their follow-up already stopped with the reply).
+    if (row.status === "replied") {
+      if (row.claimed_at && !seen.has("signed_up")) {
+        seen.add("signed_up");
+        await updateAgentPerson(row.id, {}, { kind: "signed_up", by: AGENT, note: "답장한 뒤 가입했어요" }, ["replied"]);
+      }
+      continue;
+    }
     // A job-page request's CV or profile text is cleared on an opt-out or a bounce (the form's promise: agent/request.ts).
     const cleared = row.method === "request" ? requestContentCleared(row.request, new Date()) : {};
     if (row.unsubscribed_at) {
@@ -1049,9 +1398,14 @@ async function followUps(
   // A channel that is off or at its daily max is left out here, so its follow-ups never hold the batch from the others.
   const startRoom = await channelRoomToday(settings, now);
   const full = AGENT_CHANNELS.filter((channel) => startRoom.left(channel) <= 0);
+  // The customer Roles' follow-ups count in the day's cap only (not in a channel's daily max), and wait while the DB
+  // channel they were found in is off (as that channel's follow-ups wait); switching 고객사 공고 아웃리치 off stops new
+  // first mails, not the follow-ups of the people it already mailed.
+  const customerOn = settings.channels.db.enabled;
   const due = await gtmRead((sql) => sql<Array<{ id: string }>>`
     select p.id from public.gtm_agent_people p where p.status = 'sent' and p.followup_due_at <= now()
-      and ${channelSql(sql, "p")} <> all(${full}::text[])
+      and (case when ${laneSql(sql, "p")} = ${CUSTOMER_LANE} then ${customerOn}::boolean
+        else ${channelSql(sql, "p")} <> all(${full}::text[]) end)
     order by (p.events @> '[{"kind":"followup_sent"}]'::jsonb) desc, p.signal_at desc nulls last, p.followup_due_at
     limit ${limit}::int
   `);
@@ -1081,10 +1435,12 @@ async function followUps(
       if (!maySendNow(tick.startedAt, Date.now())) { tick.bump("stopped_send_time"); break; }
       const budget = await tickMailBudget(settings, now);
       if (budget.left <= 0 || budget.quota <= 0) continue;
-      // A channel that is off or at its daily max (its follow-ups count in it) waits; the follow-up stays due.
+      // A channel that is off or at its daily max (its follow-ups count in it) waits; the follow-up stays due. A customer
+      // Role person's follow-up is in the day's cap only (checked above), while that work is on.
       const room = await channelRoomToday(settings, now);
       const channel = channelOf(person);
-      if (room.left(channel) <= 0) continue;
+      const customer = isCustomerRolePerson(person);
+      if (customer ? !customerOn : room.left(channel) <= 0) continue;
       // A thread a human answered from Ashley's Gmail gets no automatic mail (Slack notes only).
       let humanOwned: boolean;
       try {
@@ -1126,7 +1482,11 @@ async function followUps(
         // A coaching mail's follow-up offers the same help again: nothing to search (D).
         found = offer === "coaching"
           ? { postings: [], costUsd: 0, failed: null, note: "" }
-          : await searchFollowupPostings(person, { runId: tick.run.id, configId: tick.configId });
+          : await searchFollowupPostings(person, {
+            runId: tick.run.id, configId: tick.configId,
+            // A customer Role person's new postings: the other picked customer Roles only (agent/customerRoles.ts).
+            ...(customer ? { customerRoleIds: settings.signals.customerRoles.roleIds } : {}),
+          });
         failure = found.failed ?? "";
         if (offer === "general" && !failure) {
           const events = await searchFollowupEvents(person, { runId: tick.run.id, configId: tick.configId, now });
@@ -1193,7 +1553,7 @@ async function followUps(
       }
       if (result.status === "sent") {
         spendTickMail(budget);
-        room.spend(channel);
+        if (!customer) room.spend(channel);
         await updateAgentPerson(id, {
           followupMailId: result.mailId, followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(), addCostUsd: costUsd,
           attempts: 0,
@@ -1209,16 +1569,28 @@ async function followUps(
   return { sent: 0, paused: null };
 }
 
+/** A candidate's agreement decided this long ago still has the interest mails looked at on the next send ticks. */
+const COMPANY_MAIL_FRESH_MINUTES = 15;
+
 /**
- * The sending part of a tick: stuck mails, first mails, follow-ups. A provider or settings error stops it and is
- * shown on the run (kept until a tick without problems).
+ * Whether this send tick goes through the interest mails (the company step's agreements of the last 30 days and their
+ * postings, ~80 reads that each tick did for nothing most of the time, Shaun 11/30): each half hour (a tick starting in
+ * the first five minutes), or sooner when something new is there (store.server.ts interestMailsDue). The rest of the
+ * company step (its stop, mails stuck mid-send, company sourcing) runs every tick.
  */
+async function interestMailsThisTick(tick: Tick): Promise<boolean> {
+  if (new Date(tick.startedAt).getUTCMinutes() % 30 < SEND_TICK_MINUTES) return true;
+  return interestMailsDue(COMPANY_MAIL_FRESH_MINUTES);
+}
+
 /** The non-customer company mails of the tick (companyMail.server.ts); a failure there never stops the candidate mails. */
 async function companyMails(tick: Tick, sentBy: string): Promise<string | null> {
   try {
+    const interest = await interestMailsThisTick(tick);
+    if (!interest) tick.bump("company_mail_rest");
     const company = await runCompanyMails({
       store: conversationStore, now: tick.now, settings: tick.settings, sentBy, startedAt: tick.startedAt,
-      runId: tick.run.id, configId: tick.configId,
+      runId: tick.run.id, configId: tick.configId, interest,
     });
     tick.problems.push(...company.problems);
     if (company.sent) tick.bump("company_mail_sent", company.sent);
@@ -1230,6 +1602,10 @@ async function companyMails(tick: Tick, sentBy: string): Promise<string | null> 
   }
 }
 
+/**
+ * The sending part of a send tick: stuck mails, follow-ups, first mails, company mails. A provider or settings error
+ * stops it and is shown on the run (kept until a send tick without problems).
+ */
 async function sendMails(tick: Tick, sentBy: string): Promise<void> {
   const stuck = await settlePendingMails(tick);
   let sent = stuck.sent;
@@ -1290,17 +1666,28 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
 }
 
 /**
- * Sending under the one send lease (agent/tickRules.ts SEND_LEASE_MS): two ticks on different runs read the same
- * queue, so only one sends at a time; the other skips sending this tick.
+ * Sending under the one send lease (agent/tickRules.ts SEND_LEASE_MS): Ashley's replies and overlapping dispatch calls
+ * read the same queue, so only one sends at a time; the other skips sending this tick.
  */
 async function sendMailsAlone(tick: Tick, sentBy: string): Promise<void> {
   const lease = await takeAgentSendLease(SEND_LEASE_MS);
   if (!lease) { tick.bump("send_lease_busy"); return; }
+  if (lease.killed) await noteKilledSend(tick);
   try {
     await sendMails(tick, sentBy);
   } finally {
-    await releaseAgentSendLease(lease).catch((error) => console.error("[gtm-agent] send lease not released", error));
+    await releaseAgentSendLease(lease.token).catch((error) => console.error("[gtm-agent] send lease not released", error));
   }
+}
+
+/**
+ * The last sending call never gave the send lease back (killed at the route's limit): on the run and in Slack, as a
+ * work tick's expired run lease is (the send tick takes no run lease, so this is how a killed one shows).
+ */
+async function noteKilledSend(tick: Tick): Promise<void> {
+  tick.problems.push(KILLED_SEND_NOTE);
+  tick.bump("killed_send_ticks");
+  await agentAlert("tick_killed", KILLED_SEND_NOTE);
 }
 
 /** Earlier runs of a source whose search logs its first plans read. */
@@ -1308,12 +1695,13 @@ const SIGNAL_HISTORY_RUNS = 5;
 
 /**
  * What earlier runs of a source learned (newest first, marked when the tuning was the same), with what became of the
- * people each run's queries found (a fitting posting, none, mailed); none when it cannot be read.
+ * people each run's queries found (a fitting posting, none, mailed); none when it cannot be read. `withThisRun`: a
+ * repeating search's earlier passes today are in its own run, so its run is read too.
  */
-async function signalHistory(source: string, runId: string, tuning: SignalTuning): Promise<SignalHistoryRun[]> {
+async function signalHistory(source: string, runId: string, tuning: SignalTuning, withThisRun = false): Promise<SignalHistoryRun[]> {
   try {
     const version = signalTuningVersion(source, tuning);
-    const logs = await readSignalLogs(source, runId, SIGNAL_HISTORY_RUNS);
+    const logs = await readSignalLogs(source, withThisRun ? null : runId, SIGNAL_HISTORY_RUNS);
     const outcomes = await readSearchOutcomes(logs.map((log) => log.runId)).catch((error) => {
       // Without them the history still has the yields (kept people), as before.
       console.warn("[gtm-agent] signal outcomes", source, errorText(error));
@@ -1380,55 +1768,85 @@ function searchOptionsOf(settings: AgentSettings) {
  * the settings and tuning versions; new domains with kept people are kept on the run's counts (new_domain:<domain>)
  * for "기본 목록에 넣기".
  *
+ * Except 링크드인 최신 글 in a day's run (Shaun 12/2: signals.ts isStreamSearch): it searches in passes, a new one
+ * STREAM_PASS_GAP_MS after the last one started (tickRules.ts streamPassDue), each at most STREAM_PASS_MAX_USD and one
+ * tick's search time, never retried or given up; it never counts as finished for the split (finished searches' unused
+ * money comes to it); its first plans read its earlier passes today too, and its passes' logs are kept together.
+ *
  * Only new people (11/17 search review): the people found and the pages judged in the last RECENT_MEMORY_DAYS go into
  * the search, which skips those pages before the judge and those people before keeping them (anyone known from before
  * that is still left out here). The search aims at the demand (demand.ts: what Harper can propose today, read once
  * per run and kept on it): the plans split their queries over its role families and the judge scores each seeker's
  * matchability against it.
  */
-async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
+async function findSignalPeople(
+  tick: Tick, deadlineAt: number,
+  only: {
+    /** Only the repeating search's pass (run beside the people: runAgentWorkTick). */
+    streams?: boolean;
+    /** A day mails do not go out: only the repeating search, and the day's split is its own. */
+    restDay?: boolean;
+  } = {},
+): Promise<string | null> {
   const { run, settings } = tick;
   // Uploads bring their own people.
-  if (run.kind === "import") return;
-  if (run.kind === "daily" && run.runDate !== kstClock(tick.now).day) return;
+  if (run.kind === "import") return null;
+  if (run.kind === "daily" && run.runDate !== kstClock(tick.now).day) return null;
   const { sources, tuning, blockedDomains } = settings.signals;
+  // 링크드인 최신 글 runs in passes through a day's run (signals.ts isStreamSearch, Shaun 12/2): done for this tick
+  // until its next pass is due (tickRules.ts streamPassDue), never retried or given up; every other search once a run.
+  // A rest day runs it alone (its posts are gone from the newest in hours; the people wait for the next sending day).
+  const options = searchOptionsOf(settings).filter((option) => !only.restDay || isStreamSearch(option.search));
+  const searches = budgetSearches(options);
+  const streams = run.kind === "daily" ? searches.filter(isStreamSearch) : [];
+  const candidates = only.streams || only.restDay ? streams : searches;
+  if (!candidates.length) return null;
+  const passStarts = await readSearchPassStarts(run.id, streams);
+  const stepOf = (search: string) => (streams.includes(search)
+    ? (streamPassDue(passStarts[search], Date.now()) ? "try" : "done")
+    : searchStep(run.counts, search));
+  if (candidates.every((search) => stepOf(search) === "done")) return null;
   const spent = await agentSpentToday();
   // Searches stop below the cap too: what is kept is for follow-ups (spend.ts FOLLOWUP_RESERVE_USD).
   const cap = newWorkCapUsd(settings.dailyCostUsd);
-  if (spent >= cap) { tick.bump("stopped_cost_cap"); return; }
+  if (spent >= cap) { tick.bump("stopped_cost_cap"); return null; }
   const left = Math.max(0, cap - spent);
-  const options = searchOptionsOf(settings);
-  const searches = budgetSearches(options);
-  if (searches.every((search) => searchStep(run.counts, search) === "done")) return;
   const plan = await dayBudgetPlan({ run, options, leftUsd: left, day: kstClock(tick.now).day, configId: tick.configId, deadlineAt, now: tick.now });
-  const id = orderedSearches(searches, plan).find((search) => searchStep(run.counts, search) !== "done");
-  if (!id) return;
-  if (searchStep(run.counts, id) === "give_up") {
+  const id = orderedSearches(searches, plan).find((search) => candidates.includes(search) && stepOf(search) !== "done");
+  if (!id) return null;
+  const stream = streams.includes(id);
+  if (stepOf(id) === "give_up") {
     // Tried SEARCH_MAX_ATTEMPTS times without finishing (killed at the time limit, or failed): the run goes on.
     tick.bump(`searched_${id}`);
     tick.bump(`search_gave_up_${id}`);
     tick.problems.push(`사람 찾기(${id})를 ${SEARCH_MAX_ATTEMPTS}번 끝내지 못해 이번 실행에선 건너뛰어요`);
     await agentAlert("search_gave_up", `${id} · ${SEARCH_MAX_ATTEMPTS}번 시도`);
-    return;
+    return null;
   }
   const share = searchBudgetNow({
     plan, options, search: id,
     spent: Object.fromEntries(searches.map((search) => [search, Number(run.counts[`signal_cost_${search}`] ?? 0)])),
-    done: new Set(searches.filter((search) => searchStep(run.counts, search) === "done")),
+    // A repeating search never finishes in a day's run: finished searches' unused money keeps coming to it.
+    done: new Set(searches.filter((search) => !streams.includes(search) && searchStep(run.counts, search) === "done")),
   });
-  // Never more than SIGNAL_BUDGET_SHARE of what is left today (the money may have gone to people since the split).
-  const budget = Math.min(share.usd, Math.floor(left * SIGNAL_BUDGET_SHARE * 100) / 100);
+  // Never more than SIGNAL_BUDGET_SHARE of what is left today (the money may have gone to people since the split), and
+  // a pass of a repeating search never more than STREAM_PASS_MAX_USD (the day's money lasts through the day).
+  const budget = Math.min(share.usd, Math.floor(left * SIGNAL_BUDGET_SHARE * 100) / 100, stream ? STREAM_PASS_MAX_USD : Infinity);
   const layoffBudget = share.usd > 0 ? Math.floor(share.layoffUsd * (budget / share.usd) * 100) / 100 : 0;
   if (budget < MIN_SEARCH_USD) {
     tick.bump(`searched_${id}`);
     tick.bump(`skipped_budget_${id}`);
-    return;
+    // A repeating search looks again after the gap: a search finishing later may leave it money.
+    if (stream) await markSearchPassStart(run.id, id, new Date());
+    return null;
   }
   // Marked tried before it starts (written now, not when the tick ends): a search killed with the tick counts.
   await addAgentRunCounts(run.id, { [`search_attempts_${id}`]: 1 });
+  if (stream) await markSearchPassStart(run.id, id, new Date());
   const spend = (usd: number) => recordAgentSpend({ step: "search", usd, runId: run.id, source: id, configId: tick.configId, isTest: run.isTest });
-  // What earlier runs found and judged (a search without it still runs: it may only judge and find people again).
-  const memory = await readSignalMemory(RECENT_MEMORY_DAYS).catch((error) => {
+  // What earlier runs found and judged (a search without it still runs: it may only judge and find people again). Hacker
+  // News reads comments as old as its own window, so it remembers as long: no comment is judged twice.
+  const memory = await readSignalMemory(id === "hn" ? Math.max(RECENT_MEMORY_DAYS, HN_MAX_AGE_DAYS) : RECENT_MEMORY_DAYS).catch((error) => {
     console.warn("[gtm-agent] signal memory", id, errorText(error));
     return { keys: new Set<string>(), urls: new Set<string>() };
   });
@@ -1438,14 +1856,16 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   const result = await search({
     source: id, budgetUsd: budget, layoffBudgetUsd: layoffBudget, maxPeople: SIGNAL_MAX_PEOPLE, known: memory.keys, knownUrls: memory.urls,
     blockedDomains, tuning,
-    history: await signalHistory(id, run.id, tuning), demand, deadlineAt, onSpend: spend,
+    history: await signalHistory(id, run.id, tuning, stream), demand, deadlineAt, onSpend: spend,
     // Career-help and event posts are kept while their channel is on, commenters while 댓글 is (agent/channels.ts).
     intents: searchedIntents(settings.channels), commenters: settings.channels.comment.enabled,
   });
   // What the search did not log as it went (a step cut off at the deadline, at its estimate).
   await spend(result.costUsd - result.recordedUsd);
-  // What this search learned, for the next runs' first plans (a lost log never stops the run).
-  await writeSignalLog(run.id, id, result.log, tick.configId).catch((error) => {
+  // What this search learned, for the next runs' first plans (a lost log never stops the run). A repeating search's
+  // passes are kept together in its run (signals.ts mergeSignalLogEntries).
+  const previousLog = stream ? readSignalLogEntry(await readRunSignalLog(run.id, id).catch(() => null)) : null;
+  await writeSignalLog(run.id, id, stream ? mergeSignalLogEntries(previousLog, result.log) : result.log, tick.configId).catch((error) => {
     console.warn("[gtm-agent] signal log", id, error instanceof Error ? error.message : String(error));
   });
   const keys = result.people.map((person) => person.personKey);
@@ -1475,12 +1895,15 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     stopped: result.stopped, plans: result.plans.map((plan) => plan.reason ?? plan.plan.slice(0, 120)), yields: result.yields,
   }));
   if (result.stopped === "error") {
-    // Tried again on a later tick (the attempt is counted); what it kept is in already.
+    // Tried again on a later tick (the attempt is counted); what it kept is in already. A repeating search's pass is
+    // over (its next pass comes after the gap).
     tick.problems.push(`사람 찾기(${id})가 중간에 실패했어요 · ${result.error ?? ""}`);
+    if (stream) tick.bump(`searched_${id}`);
   } else if (result.stopped === "deadline") {
     // Cut off at the time limit: not done (a later tick tries again, skipping the pages judged now, until
-    // SEARCH_MAX_ATTEMPTS); what it kept is in already.
+    // SEARCH_MAX_ATTEMPTS); what it kept is in already. A repeating search's pass is time-bound: it is over.
     tick.bump(`search_cut_off_${id}`);
+    if (stream) tick.bump(`searched_${id}`);
   } else {
     tick.bump(`searched_${id}`);
   }
@@ -1498,13 +1921,70 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     ...Object.fromEntries(result.newDomains.map((item) => [`new_domain:${item.domain}`, item.kept])),
   };
   for (const [key, value] of Object.entries(added)) tick.bump(key, value);
+  return id;
+}
+
+/** One tick's shared facts, its counts starting empty. */
+function newTick(run: AgentRun, settings: AgentSettings, now: Date, startedAt: number, problems: string[]): Tick {
+  const counts: Record<string, number> = {};
+  return {
+    run, settings, configId: null, now, startedAt, counts, problems,
+    bump: (key, by = 1) => { counts[key] = Math.round(((counts[key] ?? 0) + by) * 1_000_000) / 1_000_000; },
+  };
 }
 
 /**
- * One dispatcher tick. `startedAt`: when the dispatch request started (the reply read runs before), so the tick's
- * time slices end before the route's limit.
+ * `startedAt`: when the route's request started (the dispatch route reads the mailboxes and runs Ashley first), so the
+ * tick's time slices (agent/tickRules.ts) end before the route's limit.
+ *
+ * The agent's five minutes come as two calls of their own (Shaun 11/30: in the send hours the sending part used the
+ * whole time and no new person was worked on), each with the route's full limit:
+ *   - sending (dispatch route, after the team mailboxes are read and Ashley answers): reactions, the automatic brake,
+ *     expired drafts, then mails, follow-ups and company mails under the one send lease. It takes no run's lease:
+ *     today's run carries its counts, spend and problems;
+ *   - working (work route): email lookups that ended, job-page requests, new people from the DB and customer Roles,
+ *     the run's people (postings, lookups, mails written), then a search; one run's lease, as before.
+ * They touch different people (sending: approved and sent; working: found and matched) and the steps they share check
+ * the person's status as they write.
  */
-export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}): Promise<TickResult> {
+export async function runAgentSendTick(
+  args: { now?: Date; startedAt?: number; /** Ashley took a send lease the last sending call never gave back. */ sendLeaseKilled?: boolean } = {},
+): Promise<TickResult> {
+  const now = args.now ?? new Date();
+  const startedAt = args.startedAt ?? now.getTime();
+  const settings = await readAgentSettings();
+  if (!settings.enabled) return { ran: false, reason: "off" };
+  const today = kstClock(now).day;
+  await ensureDailyAgentRun(today);
+  const run = await readDailyAgentRun(today);
+  if (!run) return { ran: false, reason: "nothing_to_do" };
+  const tick = newTick(run, settings, now, startedAt, []);
+  try {
+    if (args.sendLeaseKilled) await noteKilledSend(tick);
+    // What this tick runs with, once (settings saved during the tick count from the next one).
+    tick.configId = (await ensureAgentConfig(settings)).id;
+    await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
+    const sentBy = await readAgentSenderUser();
+    await noticeReactions(REACTIONS);
+    // Too many bounces or spam complaints lately: the agent turns itself off (the working half sees it off).
+    if (!(await brakeIfNeeded(tick))) {
+      await expireDrafts(tick);
+      if (sentBy) await sendMailsAlone(tick, sentBy);
+    }
+  } catch (error) {
+    console.error("[gtm-agent] send tick failed", run.id, error);
+    tick.problems.push(errorText(error));
+    tick.bump("errors");
+    await agentAlert("tick_error", errorText(error));
+  }
+  await addAgentRunCounts(run.id, tick.counts).catch((error) => console.error("[gtm-agent] send tick counts", errorText(error)));
+  // Its own line on the run (tickRules.ts SEND_ERROR_PREFIX), until its next tick without problems.
+  await noteAgentRunSendError(run.id, sendErrorAfterTick(tick.problems))
+    .catch((caught) => console.error("[gtm-agent] send tick error line", errorText(caught)));
+  return { ran: true, runId: run.id, counts: tick.counts };
+}
+
+export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } = {}): Promise<TickResult> {
   const now = args.now ?? new Date();
   const startedAt = args.startedAt ?? now.getTime();
   const settings = await readAgentSettings();
@@ -1516,43 +1996,56 @@ export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}
   const leased = await leaseAgentRun(LEASE_MS, KILLED_TICK_NOTE);
   if (!leased) return { ran: false, reason: "nothing_to_do" };
   const { run, leaseToken, expiredLease } = leased;
-  const counts: Record<string, number> = {};
-  const tick: Tick = {
-    run, settings, configId: null, now, startedAt, counts,
-    // The last tick on this run never ended: the note stays on the run until a later tick without problems.
-    problems: expiredLease ? [KILLED_TICK_NOTE] : [],
-    bump: (key, by = 1) => { counts[key] = Math.round(((counts[key] ?? 0) + by) * 1_000_000) / 1_000_000; },
-  };
+  // The last tick on this run never ended: the note stays on the run until a later tick without problems.
+  const tick = newTick(run, settings, now, startedAt, expiredLease ? [KILLED_TICK_NOTE] : []);
+  const { counts } = tick;
   try {
     // What this tick runs with, once (settings saved during the tick count from the next one).
     tick.configId = (await ensureAgentConfig(settings)).id;
     await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
-    const sentBy = await readAgentSenderUser();
-    await noticeReactions(REACTIONS);
-    // Too many bounces or spam complaints lately: the agent turns itself off, and this tick does nothing more.
-    if (await brakeIfNeeded(tick)) {
-      const { error } = runErrorAfterTick(tick.problems);
-      await releaseAgentRun({ id: run.id, leaseToken, status: "queued", addCounts: counts, error, clearError: false });
-      return { ran: true, runId: run.id, counts };
-    }
-    await expireDrafts(tick);
-    if (sentBy) await sendMailsAlone(tick, sentBy);
     await settleLookups(tick);
     await handleJobPageRequests(tick);
+    // The send tick's brake may have turned the agent off since this tick began: no new paid work then.
+    const off = await turnedOffMeanwhile(tick);
     // New people cost money (lookup, postings, writing): not while the written mails already cover days of sending,
     // and not on a day mails do not go out (Shaun 11/21: signals stay up to 30 days, so the next sending day finds the
-    // same people, and no mail is written days before it can go). A manual run ("지금 실행") still runs.
+    // same people, and no mail is written days before it can go). A manual run ("지금 실행") still runs. Only
+    // 링크드인 최신 글 searches on a rest day (below).
     const restDay = run.kind === "daily" && !sendDay(now, sendWindowOf(settings));
     if (restDay) tick.bump("rest_day");
+    const idle = restDay || off;
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
-    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), settings.dailyMailCap);
-    const queueFull = !restDay && (run.kind === "daily" ? paused.dated : paused.undated);
+    // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
+    const otherFirstMails = settings.dailyMailCap - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
+    const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
+    const queueFull = !idle && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");
-    if (!restDay && !paused.undated && run.kind === "daily") await pullDb(tick);
-    if (!restDay && !paused.dated && run.kind === "daily") await pullGithub(tick);
-    const busy = restDay || queueFull || await handlePeople(tick, { undatedPaused: paused.undated });
-    if (!busy) {
+    // 링크드인 최신 글's pass, when due, runs beside the people (Shaun 12/2: it waited until nobody was left to handle,
+    // and a wording's newest posts reach back only hours), every day of the week (on a rest day the people it finds
+    // wait for the next sending day), while the written dated mails leave room (its people are dated). Its error is
+    // the tick's, after the people.
+    const streamDeadline = !off && run.kind === "daily" && !paused.dated ? searchDeadline(startedAt, Date.now()) : null;
+    const streamPass = streamDeadline
+      ? findSignalPeople(tick, streamDeadline, { streams: true, restDay }).then((id) => ({ id, error: null as unknown }), (error: unknown) => ({ id: null, error }))
+      : null;
+    let busy = true;
+    let streamed: { id: string | null; error: unknown } | null = null;
+    try {
+      // 고객사 공고 아웃리치 has its own room (agent/customerRoles.ts): not held by the other first mails' queue cap.
+      if (!idle) await pullCustomerRoles(tick);
+      if (!idle && !paused.undated && run.kind === "daily") await pullDb(tick);
+      if (!idle && !paused.dated && run.kind === "daily") await pullGithub(tick);
+      // A full queue still lets the customer Roles' people be worked on (and nothing new is searched, as before).
+      busy = idle || (queueFull
+        ? (await handlePeople(tick, { undatedPaused: true, customerOnly: true }), true)
+        : await handlePeople(tick, { undatedPaused: paused.undated }));
+    } finally {
+      // The pass ends before the tick goes on, whatever happened to the people.
+      streamed = streamPass ? await streamPass : null;
+    }
+    if (streamed?.error) throw streamed.error;
+    if (!busy && !(await turnedOffMeanwhile(tick))) {
       const deadline = searchDeadline(startedAt, Date.now());
       if (deadline) await findSignalPeople(tick, deadline);
     }
@@ -1568,6 +2061,23 @@ export async function runAgentTick(args: { now?: Date; startedAt?: number } = {}
     await agentAlert("tick_error", errorText(error));
     return { ran: true, runId: run.id, counts };
   }
+}
+
+/**
+ * Whether the agent was turned off (the send tick's brake, or Ops) since this work tick read its settings; a channel the
+ * brake turned off meanwhile is off on the tick's settings from here (the pulls and the search read them).
+ */
+async function turnedOffMeanwhile(tick: Tick): Promise<boolean> {
+  const latest = await readAgentSettings().catch(() => null);
+  if (!latest) return false;
+  for (const key of Object.keys(latest.channels) as AgentChannelKey[]) {
+    if (latest.channels[key]?.enabled === false && tick.settings.channels[key]?.enabled) {
+      tick.settings.channels[key] = { ...tick.settings.channels[key], enabled: false };
+    }
+  }
+  if (latest.enabled) return false;
+  tick.bump("turned_off_meanwhile");
+  return true;
 }
 
 /**
@@ -1606,9 +2116,9 @@ async function nextStatus(tick: Tick, today: string): Promise<"queued" | "done">
   return "done";
 }
 
-/** Exposed for tests and scripts: one tick right away (same rules as the cron). */
+/** Exposed for tests and scripts: a send tick then a work tick right away (same rules as the crons; up to ~10 minutes). */
 export async function runAgentOnce() {
-  return runAgentTick();
+  return { send: await runAgentSendTick(), work: await runAgentWorkTick() };
 }
 
 /** Used by the cron route: gtm_mails exists (the #5 migration needs it). */

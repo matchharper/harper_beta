@@ -5,10 +5,16 @@ import type {
   AgentChannel, AgentEmailLookup, AgentEmailSource, AgentEvent, AgentEventKind, AgentExcludeReason, AgentGiverKind, AgentJobPageRequest,
   AgentMethod, AgentOfferEvent, AgentPerson, AgentPersonInput, AgentPosting, AgentSettings, AgentSource, AgentStatus,
 } from "./types";
-import { AGENT_CHANNELS, FILL_CHANNELS, normalizeChannelSettings, type AgentChannelKey, type AgentFoundAs, type AgentIntent } from "./channels";
+import {
+  AGENT_CHANNELS, CUSTOMER_LANE, FILL_CHANNELS, normalizeChannelSettings, type AgentChannelKey, type AgentFoundAs, type AgentIntent,
+  type AgentQueueKey,
+} from "./channels";
+import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
+import { CUSTOMER_SCREEN_BY } from "./customerRoles";
+import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
@@ -226,6 +232,14 @@ export function channelSql(sql: GtmReadSql | GtmWriteSql, p: string) {
 }
 
 /**
+ * A person's queue key in SQL (agent/channels.ts laneOf): the customer Roles' lane for someone found for one
+ * (agent/customerRoles.ts), their channel otherwise. Keep in step with laneOf.
+ */
+export function laneSql(sql: GtmReadSql | GtmWriteSql, p: string) {
+  return sql`(case when ${sql.unsafe(`${p}.search_group`)} = ${CUSTOMER_ROLE_GROUP} then ${CUSTOMER_LANE} else ${channelSql(sql, p)} end)`;
+}
+
+/**
  * Each channel's mails of the last `days` days (as agentDeliveryStats, from when the agent was last turned on and
  * from when Ops turned the channel on again): sent, hard bounces, spam complaints.
  */
@@ -255,25 +269,33 @@ export async function agentDeliveryStatsByChannel(days: number): Promise<Partial
 
 /**
  * Today's candidate mails (Korea-time day, first mails and follow-ups, as countAgentMailsToday) per channel, and each
- * channel's written mails still waiting: what a channel's daily max is checked against.
+ * channel's written mails still waiting: what a channel's daily max is checked against. The customer Roles' people
+ * (agent/customerRoles.ts) are counted apart, under their lane: their first mails only (their follow-ups count in the
+ * day's cap alone), never in their channel's daily max.
  */
 export async function channelUseToday(now = new Date()): Promise<{
-  sent: Map<AgentChannelKey, number>; waiting: Map<AgentChannelKey, number>; inWork: Map<AgentChannelKey, number>;
+  sent: Map<AgentQueueKey, number>; waiting: Map<AgentQueueKey, number>; inWork: Map<AgentQueueKey, number>;
   /** People in work whose paid email lookup is running (out of the handling list until it ends). */
-  lookingUp: Map<AgentChannelKey, number>;
+  lookingUp: Map<AgentQueueKey, number>;
 }> {
   const day = kstDayWindow(now);
   const [mails, people] = await Promise.all([
-    gtmRead((sql) => sql<Array<{ channel: AgentChannelKey; n: number }>>`
-      select ${channelSql(sql, "p")} as channel, count(*)::int as n
-      from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
-      where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
-        and m.created_at >= ${day.start}::timestamptz and m.created_at < ${day.end}::timestamptz
-        and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+    gtmRead((sql) => sql<Array<{ channel: AgentQueueKey; n: number }>>`
+      select k.channel, count(*)::int as n from (
+        select case when p.search_group = ${CUSTOMER_ROLE_GROUP}
+            -- The first mail (its id is on the person once it went; before that, the mail being sent is the first).
+            then (case when p.mail_id is null or m.id = p.mail_id then ${CUSTOMER_LANE} end)
+            else ${channelSql(sql, "p")} end as channel
+        from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
+        where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
+          and m.created_at >= ${day.start}::timestamptz and m.created_at < ${day.end}::timestamptz
+          and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+      ) k
+      where k.channel is not null
       group by 1
     `),
-    gtmRead((sql) => sql<Array<{ channel: AgentChannelKey; status: string; looking_up: boolean; n: number }>>`
-      select ${channelSql(sql, "p")} as channel, p.status, (coalesce(p.email_lookup->>'state', '') = 'running') as looking_up,
+    gtmRead((sql) => sql<Array<{ channel: AgentQueueKey; status: string; looking_up: boolean; n: number }>>`
+      select ${laneSql(sql, "p")} as channel, p.status, (coalesce(p.email_lookup->>'state', '') = 'running') as looking_up,
         count(*)::int as n
       from public.gtm_agent_people p
       where p.status in ('found', 'matched', 'approved') and not p.is_test
@@ -281,10 +303,10 @@ export async function channelUseToday(now = new Date()): Promise<{
     `),
   ]);
   const sent = new Map(mails.map((row) => [row.channel, Number(row.n)] as const));
-  const waiting = new Map<AgentChannelKey, number>();
-  const inWork = new Map<AgentChannelKey, number>();
-  const lookingUp = new Map<AgentChannelKey, number>();
-  const add = (target: Map<AgentChannelKey, number>, channel: AgentChannelKey, n: number) => target.set(channel, (target.get(channel) ?? 0) + n);
+  const waiting = new Map<AgentQueueKey, number>();
+  const inWork = new Map<AgentQueueKey, number>();
+  const lookingUp = new Map<AgentQueueKey, number>();
+  const add = (target: Map<AgentQueueKey, number>, channel: AgentQueueKey, n: number) => target.set(channel, (target.get(channel) ?? 0) + n);
   for (const row of people) {
     add(row.status === "approved" ? waiting : inWork, row.channel, Number(row.n));
     if (row.looking_up) add(lookingUp, row.channel, Number(row.n));
@@ -294,16 +316,19 @@ export async function channelUseToday(now = new Date()): Promise<{
 
 /**
  * One sender at a time (agent/tickRules.ts SEND_LEASE_MS): the lease's token, or null while another tick holds it.
- * A tick that never released it (killed) frees it when it runs out.
+ * A tick that never released it (killed) frees it when it runs out; `killed`: the lease taken was such a one (its
+ * token was still there), so the caller can say the last sending call never ended.
  */
-export async function takeAgentSendLease(ms: number): Promise<string | null> {
-  const [row] = await gtmWrite((sql) => sql<Array<{ token: string }>>`
-    update public.gtm_agent_settings set send_lease_token = gen_random_uuid(),
+export async function takeAgentSendLease(ms: number): Promise<{ token: string; killed: boolean } | null> {
+  const [row] = await gtmWrite((sql) => sql<Array<{ token: string; killed: boolean }>>`
+    with before as (select send_lease_token as token from public.gtm_agent_settings where id)
+    update public.gtm_agent_settings s set send_lease_token = gen_random_uuid(),
       send_lease_until = now() + make_interval(secs => ${Math.round(ms / 1000)}::int)
-    where id and (send_lease_until is null or send_lease_until < now())
-    returning send_lease_token::text as token
+    from before
+    where s.id and (s.send_lease_until is null or s.send_lease_until < now())
+    returning s.send_lease_token::text as token, (before.token is not null) as killed
   `);
-  return row?.token ?? null;
+  return row ? { token: row.token, killed: Boolean(row.killed) } : null;
 }
 
 export async function releaseAgentSendLease(token: string): Promise<void> {
@@ -425,6 +450,11 @@ export type NewAgentPerson = AgentPersonInput & {
   sourceRef?: string | null;
   /** A giver (agent/types.ts AgentGiverKind): added already excluded ("giver"), never mailed (Shaun 11/23). */
   giverKind?: AgentGiverKind | null;
+  /**
+   * 고객사 공고 아웃리치's screen found the Role a clear mismatch (customerRoles.ts takeScreened): added as no_fit at once,
+   * with this note (by CUSTOMER_SCREEN_BY), never mailed.
+   */
+  screenedOut?: string | null;
   /** The first timeline line's note (what found them). */
   foundNote?: string | null;
 };
@@ -444,11 +474,12 @@ export async function insertAgentPeople(people: readonly NewAgentPerson[], by: s
     signal_text: person.signalText, signal_at: person.signalAt, email: person.email, email_source: person.emailSource,
     is_test: person.isTest, intent: person.intent ?? null, found_as: person.foundAs ?? null, source_ref: person.sourceRef ?? null,
     giver_kind: person.giverKind ?? null, language: person.language ?? null,
-    // Every row has the same columns (one insert): a giver is added already excluded.
-    status: person.giverKind ? "excluded" : "found", exclude_reason: person.giverKind ? "giver" : null,
+    // Every row has the same columns (one insert): a giver is added already excluded, a screened-out one as no_fit.
+    status: person.giverKind ? "excluded" : person.screenedOut ? "no_fit" : "found", exclude_reason: person.giverKind ? "giver" : null,
     events: [
       { at: now, kind: "found", by, ...(person.foundNote ? { note: person.foundNote } : {}) },
       ...(person.giverKind ? [{ at: now, kind: "excluded", by, note: "giver" }] : []),
+      ...(!person.giverKind && person.screenedOut ? [{ at: now, kind: "no_fit", by: CUSTOMER_SCREEN_BY, note: person.screenedOut }] : []),
     ],
   }));
   const inserted = await gtmWrite((sql) => sql<PersonRow[]>`
@@ -557,12 +588,13 @@ export async function listAgentPeopleByStatus(status: AgentStatus, limit: number
  * The approved people waiting to go out, newest signal first (no signal last), then the one waiting longest: only
  * what deciding this tick's mails needs (agent/sendTiming.ts planSends); the chosen ones are read in full.
  */
-export async function listAgentSendQueue(limit: number): Promise<Array<{ id: string; channel: AgentChannelKey; signalAt: string | null; updatedAt: string }>> {
-  const rows = await gtmRead((sql) => sql<Array<{ id: string; channel: AgentChannelKey; signal_at: string | Date | null; updated_at: string | Date }>>`
-    select p.id, ${channelSql(sql, "p")} as channel, p.signal_at, p.updated_at from public.gtm_agent_people p
+export async function listAgentSendQueue(limit: number): Promise<Array<{ id: string; channel: AgentQueueKey; signalAt: string | null; updatedAt: string }>> {
+  const rows = await gtmRead((sql) => sql<Array<{ id: string; channel: AgentQueueKey; signal_at: string | Date | null; updated_at: string | Date }>>`
+    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at from public.gtm_agent_people p
     -- A job-page request's mail goes right away (agent/request.server.ts), never through the paced queue.
     where p.status = 'approved' and p.method <> 'request'
-    order by p.signal_at desc nulls last, p.updated_at limit ${limit}::int
+    -- The customer Roles' people go first (agent/channels.ts queueRank): they are never past the lookahead.
+    order by (p.search_group = ${CUSTOMER_ROLE_GROUP}) is true desc, p.signal_at desc nulls last, p.updated_at limit ${limit}::int
   `);
   return rows.map((row) => ({ id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "" }));
 }
@@ -586,11 +618,11 @@ export async function listRunningEmailLookups(limit: number): Promise<AgentPerso
  * (`room`: people left today per channel, a channel not named has no limit, 0 for one that is off), so one busy channel
  * never fills the list; in the queue's order (agent/channels.ts queueRank), then the newest signal.
  */
-export async function listAgentPeopleToHandle(runId: string, limit: number, room: Partial<Record<AgentChannelKey, number>> = {}): Promise<AgentPerson[]> {
+export async function listAgentPeopleToHandle(runId: string, limit: number, room: Partial<Record<AgentQueueKey, number>> = {}): Promise<AgentPerson[]> {
   const rows = await gtmRead((sql) => sql<PersonRow[]>`
     select * from (
-      select p.*, row_number() over (partition by ${channelSql(sql, "p")} order by p.signal_at desc nulls last, p.created_at) as channel_n,
-        ${channelSql(sql, "p")} as queue_channel
+      select p.*, row_number() over (partition by ${laneSql(sql, "p")} order by p.signal_at desc nulls last, p.created_at) as channel_n,
+        ${laneSql(sql, "p")} as queue_channel
       from public.gtm_agent_people p
       where p.run_id = ${runId}::uuid and p.status in ('found', 'matched')
         -- Job-page requests have their own step (agent/request.server.ts), with their own rules.
@@ -599,11 +631,30 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
         and coalesce(p.email_lookup->>'state', '') <> 'running'
     ) p
     where p.channel_n <= coalesce((${sql.json(room as never)}::jsonb ->> p.queue_channel)::int, 2147483647)
-    order by (case when p.signal_at is null then 2 else 0 end) + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) then 1 else 0 end),
+    -- The queue's order (agent/channels.ts queueRank), but the customer Roles' people after the dated ones (1.5): their
+    -- mails go first, yet they are written days ahead, while a dated person's 24 hours run.
+    order by (case when p.queue_channel = ${CUSTOMER_LANE} then 1.5
+        else (case when p.signal_at is null then 2 else 0 end) + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) then 1 else 0 end) end),
       p.signal_at desc nulls last, p.created_at
     limit ${limit}::int
   `);
   return rows.map(mapAgentPerson);
+}
+
+/**
+ * Whether the interest mails have something new this tick (run.server.ts interestMailsThisTick; the rest of the time
+ * they are looked at each half hour): a candidate's agreement Ashley decided in the last `freshMinutes`, or one whose
+ * reply is waiting for its company mail (signals held on a mail not decided yet).
+ */
+export async function interestMailsDue(freshMinutes: number): Promise<boolean> {
+  const [row] = await gtmRead((sql) => sql<Array<{ due: boolean }>>`
+    select exists (
+      select 1 from public.gtm_agent_messages c
+      where c.direction = 'inbound' and jsonb_array_length(c.signals) > 0
+        and (c.decided_at is null or c.decided_at >= now() - make_interval(mins => ${freshMinutes}::int))
+    ) as due
+  `);
+  return Boolean(row?.due);
 }
 
 /** Written mails waiting to go out (test people left out: their mails do not count on the cap). */
@@ -612,8 +663,9 @@ export async function countAgentSendQueue(days: number): Promise<{ all: number; 
     select count(*)::int as all, count(*) filter (where signal_at is not null or status = 'sent')::int as dated
     from public.gtm_agent_people
     where not is_test and (
-      -- A job-page request's first mail never waits in the queue (agent/request.server.ts).
-      (status = 'approved' and method <> 'request')
+      -- A job-page request's first mail never waits in the queue (agent/request.server.ts); the customer Roles' first
+      -- mails have their own (agent/customerRoles.ts customerRoleRoom).
+      (status = 'approved' and method <> 'request' and search_group is distinct from ${CUSTOMER_ROLE_GROUP})
       -- The follow-ups due within the same days take the same cap (Shaun 11/23: written mails must still fit).
       or (status = 'sent' and followup_mail_id is null and followup_due_at <= now() + make_interval(days => ${days}::int)))
   `);
@@ -715,6 +767,27 @@ export async function ensureDailyAgentRun(day: string): Promise<void> {
 }
 
 /**
+ * Today's run (ensureDailyAgentRun first), as it is now, without taking its lease: the sending half of the agent's five
+ * minutes (run.server.ts runAgentSendTick) writes its counts and spend on it while the working half may hold it.
+ */
+export async function readDailyAgentRun(day: string): Promise<AgentRun | null> {
+  const [row] = await gtmRead((sql) => sql<RunRow[]>`
+    select * from public.gtm_agent_runs where run_date = ${day}::date and kind = 'daily' and not is_test limit 1
+  `);
+  return row ? mapRun(row) : null;
+}
+
+/**
+ * The send tick's error line on today's run, without its lease (tickRules.ts sendErrorAfterTick): set when the tick had
+ * problems, cleared when it had none (only its own line: the work tick's stays).
+ */
+export async function noteAgentRunSendError(runId: string, error: string | null): Promise<void> {
+  await gtmWrite((sql) => error
+    ? sql`update public.gtm_agent_runs set error = ${error} where id = ${runId}::uuid`
+    : sql`update public.gtm_agent_runs set error = null where id = ${runId}::uuid and starts_with(error, ${SEND_ERROR_PREFIX}::text)`);
+}
+
+/**
  * Runs stopped by the old 긴급 중지 (off used to stop every run; now it only turns the agent off) go back to the queue,
  * so their people are handled and today's run carries on (a past day's run only finishes its people). Called when the
  * agent is turned on and by every tick. Returns how many came back.
@@ -793,32 +866,42 @@ function addedCounts(sql: GtmWriteSql, added: Record<string, number>) {
 
 /**
  * Ends the lease: done / failed / stopped, or back to queued when more work is left for the next tick. `addCounts`
- * add to the run's counts. The run's error stays until a tick clears it (`clearError`: a tick without problems);
- * `error` replaces it.
+ * add to the run's counts. The run's error stays until a tick clears it (`clearError`: a tick without problems; the
+ * send tick's line, tickRules.ts SEND_ERROR_PREFIX, is cleared only by the send tick); `error` replaces it.
  */
 export async function releaseAgentRun(args: {
   id: string; leaseToken: string; status: "queued" | "done" | "failed" | "stopped"; addCounts?: Record<string, number>;
   addCostUsd?: number; error?: string | null; clearError?: boolean;
 }): Promise<void> {
+  // "done" is checked again here: the send tick may have sent one of the run's people back to the start (an expired
+  // mail written again) after the work tick counted what was left, and requeueAgentRun skips a run still leased.
   await gtmWrite((sql) => sql`
-    update public.gtm_agent_runs set status = ${args.status}, lease_token = null, lease_expires_at = null,
-      counts = counts || ${addedCounts(sql, args.addCounts ?? {})}, cost_usd = cost_usd + ${args.addCostUsd ?? 0},
-      error = case when ${args.clearError ?? false}::boolean then null else coalesce(${args.error ?? null}::text, error) end,
-      finished_at = case when ${args.status} in ('done', 'failed', 'stopped') then now() else finished_at end
-    where id = ${args.id}::uuid and lease_token = ${args.leaseToken}::uuid
+    update public.gtm_agent_runs r set status = n.status, lease_token = null, lease_expires_at = null,
+      counts = r.counts || ${addedCounts(sql, args.addCounts ?? {})}, cost_usd = r.cost_usd + ${args.addCostUsd ?? 0},
+      error = case when ${args.clearError ?? false}::boolean and not coalesce(starts_with(r.error, ${SEND_ERROR_PREFIX}::text), false) then null
+        else coalesce(${args.error ?? null}::text, r.error) end,
+      finished_at = case when n.status in ('done', 'failed', 'stopped') then now() else r.finished_at end
+    from (
+      select case when ${args.status}::text = 'done' and exists (
+        select 1 from public.gtm_agent_people p where p.run_id = ${args.id}::uuid and p.status in ('found', 'matched')
+      ) then 'queued' else ${args.status}::text end as status
+    ) n
+    where r.id = ${args.id}::uuid and r.lease_token = ${args.leaseToken}::uuid
   `);
 }
 
 /**
  * One source's entries in earlier runs' signal logs (gtm_agent_runs.signal_log[source]), newest search first, the
- * given run left out, with their run and every source the run searched. Raw jsonb: signals.ts readSignalLogEntry checks each one.
+ * given run left out (null: none left out, for a repeating search whose earlier passes today are in its own run), with
+ * their run and every source the run searched. Raw jsonb without the judged fingerprints (not read here, and thousands
+ * in a repeating search's run): signals.ts readSignalLogEntry checks each one.
  */
-export async function readSignalLogs(source: string, exceptRunId: string, limit: number): Promise<Array<{ runId: string; entry: unknown; sources: string[] }>> {
+export async function readSignalLogs(source: string, exceptRunId: string | null, limit: number): Promise<Array<{ runId: string; entry: unknown; sources: string[] }>> {
   const rows = await gtmRead((sql) => sql<Array<{ run_id: string; entry: unknown; sources: string[] | null }>>`
-    select id::text as run_id, signal_log -> ${source}::text as entry,
+    select id::text as run_id, (signal_log -> ${source}::text) - 'judged' as entry,
       (select array_agg(key) from jsonb_object_keys(signal_log) key) as sources
     from public.gtm_agent_runs
-    where signal_log -> ${source}::text is not null and id <> ${exceptRunId}::uuid
+    where signal_log -> ${source}::text is not null and (${exceptRunId}::uuid is null or id <> ${exceptRunId}::uuid)
     order by signal_log -> ${source}::text ->> 'at' desc nulls last, created_at desc
     limit ${limit}::int
   `);
@@ -892,13 +975,15 @@ export async function writeRunUpload(runId: string, upload: AgentUploadSummary):
 
 /**
  * Keeps one source's search log on the run (signal_log[source] = entry, with the 설정 묶음 the search ran with as
- * configId). A second search of the source in the same run (a retry after the time limit) replaces it, but the pages
- * judged by both stay listed (`judged`), so later runs skip them all.
+ * configId). A second search of the source in the same run (a retry after the time limit) replaces its fields, but
+ * the pages judged by both stay listed (`judged`), so later runs skip them all; a repeating search passes its passes
+ * merged (signals.ts mergeSignalLogEntries). Fields the entry does not have stay (startedAt: markSearchPassStart).
  */
 export async function writeSignalLog(runId: string, source: string, entry: SignalLogEntry, configId: string | null): Promise<void> {
   await gtmWrite((sql) => sql`
     update public.gtm_agent_runs set signal_log = signal_log || jsonb_build_object(${source}::text,
-      ${sql.json(entry as never)}::jsonb || jsonb_build_object('configId', ${configId}::text) || jsonb_build_object('judged', (
+      coalesce(case when jsonb_typeof(signal_log -> ${source}::text) = 'object' then signal_log -> ${source}::text end, '{}'::jsonb)
+      || ${sql.json(entry as never)}::jsonb || jsonb_build_object('configId', ${configId}::text) || jsonb_build_object('judged', (
         select coalesce(jsonb_agg(distinct print), '[]'::jsonb) from (
           select jsonb_array_elements_text(case when jsonb_typeof(signal_log -> ${source}::text -> 'judged') = 'array'
             then signal_log -> ${source}::text -> 'judged' else '[]'::jsonb end) as print
@@ -908,6 +993,38 @@ export async function writeSignalLog(runId: string, source: string, entry: Signa
       )))
     where id = ${runId}::uuid
   `);
+}
+
+/**
+ * When a pass of a repeating search starts (signals.ts isStreamSearch): signal_log[source].startedAt, written before
+ * the pass runs, so a pass the route kills still counts for the gap (tickRules.ts streamPassDue).
+ */
+export async function markSearchPassStart(runId: string, source: string, at: Date): Promise<void> {
+  await gtmWrite((sql) => sql`
+    update public.gtm_agent_runs set signal_log = coalesce(signal_log, '{}'::jsonb) || jsonb_build_object(${source}::text,
+      coalesce(case when jsonb_typeof(signal_log -> ${source}::text) = 'object' then signal_log -> ${source}::text end, '{}'::jsonb)
+      || jsonb_build_object('startedAt', ${at.toISOString()}::text))
+    where id = ${runId}::uuid
+  `);
+}
+
+/** When the last pass of each of these searches started in the run (markSearchPassStart), or null (none yet). */
+export async function readSearchPassStarts(runId: string, sources: readonly string[]): Promise<Record<string, string | null>> {
+  if (!sources.length) return {};
+  const rows = await gtmRead((sql) => sql<Array<{ source: string; started_at: string | null }>>`
+    select s.source, r.signal_log -> s.source ->> 'startedAt' as started_at
+    from public.gtm_agent_runs r cross join unnest(${[...sources]}::text[]) as s(source)
+    where r.id = ${runId}::uuid
+  `);
+  return Object.fromEntries(sources.map((source) => [source, rows.find((row) => row.source === source)?.started_at ?? null]));
+}
+
+/** One source's log in one run, without its judged fingerprints (raw: signals.ts readSignalLogEntry checks it), or null. */
+export async function readRunSignalLog(runId: string, source: string): Promise<unknown> {
+  const [row] = await gtmRead((sql) => sql<Array<{ entry: unknown }>>`
+    select (signal_log -> ${source}::text) - 'judged' as entry from public.gtm_agent_runs where id = ${runId}::uuid
+  `);
+  return row?.entry ?? null;
 }
 
 /**

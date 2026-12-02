@@ -31,7 +31,10 @@ import {
   contactOutcome, logFiltersMatch, type AgentReached, type AgentStage, type ContactOutcome, type LogAfterFilter,
   type LogFindFilter,
 } from "./stage";
+import { HARPER_WORKSPACE_ID } from "../constants";
+import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN } from "../shared";
+import { CUSTOMER_ROLE_GROUP } from "./customerRoles";
 import {
   agentCostToday, AgentSettingsStaleError, channelSql, createAgentRun, mapAgentPerson, mapRun, readAgentPerson, readAgentSettings,
   readChannelBrakes, resumeAgentRuns, saveAgentSettings, setAgentEnabled, updateAgentPerson, type AgentRun, type ChannelBrake,
@@ -60,7 +63,7 @@ type FunnelSqlRow = {
   found_day: string; lookup_tried: boolean | null; lookup_found: boolean | null; sent_at: string | Date | null; signal_at: string | Date | null; replied_at: string | Date | null; cost_usd: string | number;
   clicked_at: string | Date | null; signed_up_at: string | Date | null; interested: boolean; connected: boolean;
   delivery_status: string | null; unsubscribed: boolean | null;
-  method: string | null; has_fit: boolean | null; search_query: string | null; has_email: boolean | null;
+  method: string | null; has_fit: boolean | null; search_query: string | null; search_group?: string | null; has_email: boolean | null;
   intent: AgentIntent | null; found_as: AgentFoundAs | null; giver_kind: string | null;
 };
 
@@ -110,6 +113,8 @@ export type AgentFunnelFact = AgentFunnelRow & {
   method: string | null; hasFit: boolean;
   /** The search query that found them (수치 · 후보's 검색어 row); null for the uploaded-file people. */
   searchQuery: string | null;
+  /** That search's group: CUSTOMER_ROLE_GROUP marks 고객사 공고 아웃리치's people (their 검색어 rows go first, in blue). */
+  searchGroup: string | null;
   /** They have an address the agent may write to (수치 · 후보's 연락 가능). */
   hasEmail: boolean;
   /** What their channel reads with source and method (agent/channels.ts channelOf; numbers.ts channelOfPerson). */
@@ -122,7 +127,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
     select p.id::text as person_id, p.run_id::text as run_id, p.updated_at,
       to_char((p.created_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as found_day,
       (p.email_lookup is not null) as lookup_tried, (p.email_source in ('lookup', 'vendor')) as lookup_found,
-      p.method, p.search_query, (p.email is not null) as has_email, p.intent, p.found_as, p.giver_kind, (jsonb_typeof(p.postings) = 'array' and jsonb_array_length(p.postings) >= 1 and p.status <> 'no_fit') as has_fit,
+      p.method, p.search_query, p.search_group, (p.email is not null) as has_email, p.intent, p.found_as, p.giver_kind, (jsonb_typeof(p.postings) = 'array' and jsonb_array_length(p.postings) >= 1 and p.status <> 'no_fit') as has_fit,
       (select coalesce(array_agg(distinct r.value->>'kind'), '{}') from jsonb_array_elements(
         case when jsonb_typeof(p.events) = 'array' then p.events else '[]'::jsonb end) r(value)) as event_kinds, p.source, p.status, p.exclude_reason, p.channel, p.sent_at, p.signal_at, p.replied_at,
       -- What this person cost (email lookup, posting pick, writing, follow-up) from the spend log, the one ledger the
@@ -165,6 +170,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
     repliedAt: iso(row.replied_at), interested: Boolean(row.interested), connected: Boolean(row.connected),
     deliveryStatus: row.delivery_status ?? null, unsubscribed: Boolean(row.unsubscribed),
     costUsd: Number(row.cost_usd), method: row.method ?? null, hasFit: Boolean(row.has_fit), searchQuery: row.search_query ?? null,
+    searchGroup: row.search_group ?? null,
     hasEmail: Boolean(row.has_email), intent: row.intent ?? null, foundAs: row.found_as ?? null, giverKind: row.giver_kind ?? null,
   })));
 }
@@ -412,37 +418,144 @@ export async function agentDaily(args: AgentPeriodInput & { includeTest: boolean
 /**
  * Today's use of each channel (수치 · 후보's 채널 rows: "오늘 3/20" by the new channels) and why the brake turned a
  * channel off. Mails as a channel's daily max counts them (store.server.ts channelUseToday: candidate mails, first and
- * follow-up, sending or sent today in Korea time, not to the team's own domain), test people's left out as on every
- * number; with the people they went to, which the count opens in the log.
+ * follow-up, sending or sent today in Korea time, not to the team's own domain; the customer Roles' people apart, as
+ * they never count in their channel's daily max), test people's left out as on every number; with the people they
+ * went to, which the count opens in the log.
  */
 export type AgentChannelsToday = {
   day: string;
   sent: Partial<Record<AgentChannelKey, { mails: number; personIds: string[] }>>;
   /** store.server.ts readChannelBrakes: the reason is Korean, ready to show. */
   brakes: Partial<Record<AgentChannelKey, ChannelBrake>>;
+  /**
+   * Today's candidate mails as the day's cap counts them (send.server.ts countAgentMailsToday: every agent candidate
+   * mail sending or sent today in Korea time, not to the team's own domain; test people and mails without a person
+   * too): the customer Roles' first mails (agent/customerRoles.ts), the other first mails, and the follow-ups.
+   */
+  mails: AgentMailsToday;
 };
 
+export type AgentMailsToday = { total: number; customerFirst: number; generalFirst: number; followup: number };
+
+const NO_MAILS: AgentMailsToday = { total: 0, customerFirst: 0, generalFirst: 0, followup: 0 };
+
 export async function agentChannelsToday(): Promise<AgentChannelsToday> {
-  const day = kstClock(new Date()).day;
+  const now = new Date();
+  const day = kstClock(now).day;
+  const window = kstDayWindow(now);
   const brakes = await readChannelBrakes();
   try {
-    const rows = await gtmRead((sql) => sql<Array<{ channel: AgentChannelKey; person_id: string; mails: number }>>`
-      select ${channelSql(sql, "p")} as channel, p.id::text as person_id, count(*)::int as mails
-      from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
-      where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
-        and (m.created_at at time zone 'Asia/Seoul')::date = ${day}::date
-        and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`} and not p.is_test
-      group by 1, 2
-    `);
+    const [rows, counts] = await gtmRead(async (sql) => [
+      await sql<Array<{ channel: AgentChannelKey; person_id: string; mails: number }>>`
+        select ${channelSql(sql, "p")} as channel, p.id::text as person_id, count(*)::int as mails
+        from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
+        where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
+          and (m.created_at at time zone 'Asia/Seoul')::date = ${day}::date
+          and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`} and not p.is_test
+          and p.search_group is distinct from ${CUSTOMER_ROLE_GROUP}
+        group by 1, 2
+      `,
+      await sql<Array<{ total: number; customer_first: number; followup: number }>>`
+        select count(*)::int as total,
+          -- A first mail: its id is on the person once it went; before that, the mail being sent is the first.
+          count(*) filter (where p.search_group = ${CUSTOMER_ROLE_GROUP} and (p.mail_id is null or m.id = p.mail_id))::int as customer_first,
+          count(*) filter (where p.mail_id is not null and m.id is distinct from p.mail_id)::int as followup
+        from public.gtm_mails m left join public.gtm_agent_people p on p.id = m.agent_person_id
+        where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent')
+          and m.created_at >= ${window.start}::timestamptz and m.created_at < ${window.end}::timestamptz
+          and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+      `,
+    ] as const);
     const sent: AgentChannelsToday["sent"] = {};
     for (const row of rows) {
       const entry = sent[row.channel] ?? (sent[row.channel] = { mails: 0, personIds: [] });
       entry.mails += Number(row.mails);
       entry.personIds.push(row.person_id);
     }
-    return { day, sent, brakes };
+    const total = Number(counts[0]?.total ?? 0);
+    const customerFirst = Number(counts[0]?.customer_first ?? 0);
+    const followup = Number(counts[0]?.followup ?? 0);
+    return { day, sent, brakes, mails: { total, customerFirst, followup, generalFirst: Math.max(0, total - customerFirst - followup) } };
   } catch (error) {
-    if (isMissing(error)) return { day, sent: {}, brakes };
+    if (isMissing(error)) return { day, sent: {}, brakes, mails: NO_MAILS };
+    throw error;
+  }
+}
+
+/** One customer Role /ops #5 설정 can pick for 고객사 공고 아웃리치 (agent/customerRoles.ts). */
+export type CustomerRoleOption = {
+  roleId: string;
+  title: string;
+  location: string | null;
+  /**
+   * The posting pick can propose it (match.server.ts internalRoles: active, a matching slot, a description). A closed
+   * one is listed only while it is picked, so Ops can take it out.
+   */
+  open: boolean;
+  /** First mails of the customer Roles' people that carried this Role: all, and today (Korea time). */
+  sentTotal: number;
+  sentToday: number;
+};
+export type CustomerRoleCompany = { workspaceId: string; companyName: string; roles: CustomerRoleOption[] };
+export type CustomerRoleOptions = { companies: CustomerRoleCompany[] };
+
+/**
+ * The customer Roles 고객사 공고 아웃리치 can work on (/ops #5 설정): every Harper customer's (company_workspace
+ * is_internal, not Harper's own) open internal Roles, plus picked ones that closed since, with the company's real name
+ * (the mail names it, agent/customerRoles.ts) and how many first mails carried each. Companies by name, a company's
+ * open Roles first, then by title.
+ */
+export async function listCustomerRoleOptions(): Promise<CustomerRoleOptions> {
+  const picked = (await readAgentSettings()).signals.customerRoles.roleIds;
+  const day = kstClock(new Date()).day;
+  try {
+    const [roles, sent] = await gtmRead(async (sql) => [
+      await sql<Array<{ workspace_id: string; company_name: string | null; role_id: string; title: string | null; location: string | null; open: boolean }>>`
+        select * from (
+          select w.company_workspace_id::text as workspace_id, w.company_name, r.role_id::text as role_id, r.name as title,
+            r.location_text as location,
+            (r.status in ('active', 'top_priority') and nullif(btrim(r.description), '') is not null
+              and public.role_matching_slot_type_v1(r.role_id, now()) in ('free', 'paid')) as open
+          from public.company_roles r
+          join public.company_workspace w on w.company_workspace_id = r.company_workspace_id
+          where r.source_type = 'internal' and w.is_internal is true and w.company_workspace_id <> ${HARPER_WORKSPACE_ID}::uuid
+            and coalesce(lower(btrim(r.information->>'testOnly')), '') not in ('true', '1', 'yes', 'on')
+            and (r.status in ('active', 'top_priority') or r.role_id = any(${picked}::uuid[]))
+        ) x
+        where x.open or x.role_id = any(${picked}::text[])
+      `,
+      await sql<Array<{ role_id: string; total: number; today: number }>>`
+        select x.role_id, count(*)::int as total,
+          count(*) filter (where (m.created_at at time zone 'Asia/Seoul')::date = ${day}::date)::int as today
+        from public.gtm_agent_people p
+        join public.gtm_mails m on m.id = p.mail_id and m.status in ('sending', 'sent')
+        cross join lateral (
+          select distinct lower(e->>'roleId') as role_id
+          from jsonb_array_elements(case when jsonb_typeof(m.postings) = 'array' then m.postings else '[]'::jsonb end) e
+        ) x
+        where p.search_group = ${CUSTOMER_ROLE_GROUP} and not p.is_test and x.role_id is not null
+        group by 1
+      `,
+    ] as const);
+    const counts = new Map(sent.map((row) => [row.role_id, row] as const));
+    const companies = new Map<string, CustomerRoleCompany>();
+    for (const row of roles) {
+      const company = companies.get(row.workspace_id)
+        ?? companies.set(row.workspace_id, { workspaceId: row.workspace_id, companyName: row.company_name?.trim() || "—", roles: [] }).get(row.workspace_id)!;
+      const count = counts.get(row.role_id.toLowerCase());
+      company.roles.push({
+        roleId: row.role_id.toLowerCase(), title: row.title?.trim() || "—", location: row.location?.trim() || null, open: Boolean(row.open),
+        sentTotal: Number(count?.total ?? 0), sentToday: Number(count?.today ?? 0),
+      });
+    }
+    const byTitle = (a: CustomerRoleOption, b: CustomerRoleOption) => Number(b.open) - Number(a.open) || a.title.localeCompare(b.title);
+    return {
+      companies: [...companies.values()]
+        .map((company) => ({ ...company, roles: company.roles.sort(byTitle) }))
+        .sort((a, b) => a.companyName.localeCompare(b.companyName)),
+    };
+  } catch (error) {
+    if (isMissing(error)) return { companies: [] };
     throw error;
   }
 }

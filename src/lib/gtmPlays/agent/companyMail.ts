@@ -5,8 +5,9 @@
  * candidate, their question and at most 2 strong Harper members, all nameless (agent/companyMailCopy.ts has the words).
  * Ashley's reply to that candidate waits for this mail (ashleyAgent.ts), so "I asked them" is true when she says it.
  *
- * When a posting's mail goes (runCompanyMailsWith, every dispatcher tick inside the send window, after the candidate
- * first mails and follow-ups, under their own daily cap of the same number, Shaun 11/22):
+ * When a posting's mail goes (runCompanyMailsWith, in the send window on the send tick, after the candidate first mails
+ * and follow-ups, under their own daily cap of the same number, Shaun 11/22; the agreements are looked at each half hour
+ * or sooner when one is new: run.server.ts interestMailsThisTick):
  *   - an outside posting (not a Harper customer's), still open, company mails not stopped (a spam
  *     complaint on any company mail stops them all: agent/companyMail.server.ts companyMailsStopped);
  *   - at least 1 candidate who agreed and whom no earlier mail of the posting carried, and an address (the posting's
@@ -385,13 +386,19 @@ export function companyMailStep(args: {
 }
 
 /**
+ * Where asking a posting's company stands for one candidate: a mail carried them (when), one can go (the hiring
+ * address is known), one could go once the address lookup finds it (checking: never offered as it is; since = when
+ * that posting's lookup began, null while none runs), or none can.
+ */
+export type CompanyAsk =
+  | { state: "asked"; at: string } | { state: "can" } | { state: "checking"; since: string | null } | { state: "no" };
+
+/**
  * Whether Ashley may offer a candidate "I can ask the company" (agent/companyMail.server.ts companyAsk): a mail for
  * that posting could actually go: an outside posting of a non-customer, open, company mails not stopped, an address
  * known or a lookup still possible, not an address that opted out, not a thread a human took over, and not a test
  * candidate whose mail would go to a real company.
  */
-/** Where asking a posting's company stands for one candidate: a mail carried them (when), one can go, or none can. */
-export type CompanyAsk = { state: "asked"; at: string } | { state: "can" } | { state: "no" };
 
 export function canAskCompanyFrom(facts: {
   posting: { open: boolean; outside: boolean; customer: boolean } | null;

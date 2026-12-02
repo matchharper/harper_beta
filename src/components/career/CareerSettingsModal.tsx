@@ -36,6 +36,7 @@ import {
 import CareerOpportunitySettingsSection from "./settings/CareerOpportunitySettingsSection";
 import CareerLanguageSetting from "./settings/CareerLanguageSetting";
 import CareerCrmBroadcastSetting from "./settings/CareerCrmBroadcastSetting";
+import CareerEmailSetting from "./settings/CareerEmailSetting";
 import { CareerSettingRow as SettingRow } from "./settings/CareerSettingRow";
 import { GroupedList, GroupedListRow } from "@/components/ui/grouped-list";
 import { BareButton, MuteButton } from "@/components/ui/button";
@@ -705,6 +706,7 @@ const AccountSectionContent = ({
                 </button>
               </GroupedListRow>
               <CareerLanguageSetting grouped />
+              <CareerEmailSetting grouped />
               <CareerCrmBroadcastSetting grouped />
             </GroupedList>
             {saveFeedback}
@@ -754,6 +756,8 @@ const AccountSectionContent = ({
 
             {saveFeedback}
             <CareerLanguageSetting />
+
+            <CareerEmailSetting />
 
             <CareerCrmBroadcastSetting />
 

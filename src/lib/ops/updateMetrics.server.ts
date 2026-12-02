@@ -16,9 +16,8 @@ import {
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
   type UpdateMetricsApplyRequestRow,
-  type UpdateMetricsBackgroundRunRow,
-  type UpdateMetricsDelegatedWorkRow,
   type UpdateMetricsEmailRow,
+  type UpdateMetricsEventRow,
   type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
@@ -30,10 +29,9 @@ import {
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
   UPDATE_METRICS_APPLY_REQUESTS_SQL,
-  UPDATE_METRICS_BACKGROUND_RUNS_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
-  UPDATE_METRICS_DELEGATED_WORK_SQL,
   UPDATE_METRICS_EMAILS_SQL,
+  UPDATE_METRICS_EVENTS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
@@ -113,6 +111,7 @@ export async function fetchOpsUpdateMetrics(args: {
     surfaces,
     applications,
     connections,
+    events,
   ] = await Promise.all([
     signupsWithJobs,
     readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
@@ -131,12 +130,10 @@ export async function fetchOpsUpdateMetrics(args: {
       SUBMITTED_SENTENCE,
       NOT_SUBMITTED_SENTENCE,
     ]),
+    readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
-  // The Harper redesign's rows (OPS_TRACKED_CHANGES "harper-redesign-*") and the 추천·지원 소요시간 rows run after the
-  // rest, so the two batches do not load the database at once.
-  const [backgroundRuns, delegatedWorks, recommendationTurns, applyRequests] = await Promise.all([
-    readOnly<UpdateMetricsBackgroundRunRow>(UPDATE_METRICS_BACKGROUND_RUNS_SQL, withPeople),
-    readOnly<UpdateMetricsDelegatedWorkRow>(UPDATE_METRICS_DELEGATED_WORK_SQL, withPeople),
+  // The 추천·지원 소요시간 rows run after the rest, so the two batches do not load the database at once.
+  const [recommendationTurns, applyRequests] = await Promise.all([
     readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
     readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
       ...withPeople,
@@ -149,9 +146,8 @@ export async function fetchOpsUpdateMetrics(args: {
   return buildOpsUpdateMetrics({
     applications,
     applyRequests,
-    backgroundRuns,
-    delegatedWorks,
     emails,
+    events,
     from: range.from,
     jobsUserIds,
     jobsWithoutRoleUserIds,

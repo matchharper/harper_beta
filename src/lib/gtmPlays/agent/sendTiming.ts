@@ -10,7 +10,7 @@
  */
 import { withinSendHours } from "./people";
 
-/** The dispatcher cron runs every 5 minutes (vercel.json /api/internal/gtm-agent/dispatch). */
+/** The send tick's cron runs every 5 minutes (vercel.json /api/internal/gtm-agent/dispatch). */
 export const SEND_TICK_MINUTES = 5;
 /** A mail within this many hours of the signal counts as "신호 뒤 24시간 안에 보냄". */
 export const SIGNAL_FRESH_HOURS = 24;

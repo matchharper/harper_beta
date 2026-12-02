@@ -54,10 +54,15 @@ test("first-conversation comes with the first contact, the early conversation an
     skillsForEvent({ kind: "periodic_run", scenario: "checkin" }, { ...none, firstContact: true }),
     ["first-conversation", "opportunity-search", "recommendation-writing", "proactive-contact"],
   );
-  assert.deepEqual(
-    skillsForEvent({ kind: "first_contact", scenario: "kickoff" }, { firstContact: true, earlyConversation: true, extras: ["onboarding_card"] }),
-    ["first-conversation"],
-  );
+  // The message with their first search's results brings recommendations, and so does the first message after signup
+  // when a saved search already holds options (Shaun 12/01): how to write them comes with both.
+  for (const scenario of ["kickoff", "first_recommendations"] as const)
+    assert.deepEqual(
+      skillsForEvent({ kind: "first_contact", scenario }, { firstContact: true, earlyConversation: true, extras: ["onboarding_card"] }),
+      ["first-conversation", "recommendation-writing"],
+    );
+  // A waiting introduction (daily check, 3 and 7 days) brings how to keep work moving through waits.
+  assert.deepEqual(skillsForEvent({ kind: "daily_review", scenario: "introduction_waiting" }, none), ["follow-through"]);
 });
 
 test("a periodic run shown a stalled step brings that work's skills (redesign README 6.10)", () => {

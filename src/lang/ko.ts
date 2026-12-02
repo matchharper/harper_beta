@@ -1686,12 +1686,9 @@ export const ko = {
     "career.common.opportunity_type_meta.0aqqdks":
       "회사가 프로필을 보고 먼저 관심을 보낸 기회예요. 만나기로 하면 회사 담당자와 연결해드려요.",
     "career.common.opportunity_type_meta.0fr7lmx": "이번 기회는 넘길까요?",
-    "career.common.opportunity_type_meta.0hc5boq":
-      "이 메모는 Harper가 연결 수락 후 다음 단계를 준비할 때 참고합니다. 바로 제출하셔도 됩니다.",
-    "career.common.opportunity_type_meta.0j09awb":
-      "열린 공고가 없어도 지금 경력으로 다가가 볼 만한 회사예요. 회사 사이트를 살펴보거나 다음 단계를 Harper에게 맡길 수 있어요.",
-    "career.common.opportunity_type_meta.0ms0wrm":
-      "어떤 점이 괜찮게 느껴졌는지, Harper가 다음 단계에서 참고할 포인트를 적어주세요.",
+    "career.common.opportunity_type_meta.0hc5boq": "이 메모는 Harper가 연결 수락 후 다음 단계를 준비할 때 참고합니다. 바로 제출하셔도 됩니다.",
+    "career.common.opportunity_type_meta.0j09awb": "맞는 공고가 있든 없든 지금 경력으로 가 볼 만한 회사예요. 합류할 방법은 Harper가 찾아 드려요.",
+    "career.common.opportunity_type_meta.0ms0wrm": "어떤 점이 괜찮게 느껴졌는지, Harper가 다음 단계에서 참고할 포인트를 적어주세요.",
     "career.common.opportunity_type_meta.0ume46n": "지원함",
     "career.common.opportunity_type_meta.0w9kcow":
       "다음에는 더 좋은 기회를 제공해드리겠습니다.",
@@ -1701,23 +1698,16 @@ export const ko = {
     "career.common.opportunity_type_meta.12xbtqt": "이번엔 넘길게요",
     "career.common.opportunity_type_meta.16ujfch": "직접 지원",
     "career.common.opportunity_type_meta.190l71o": "이미 연락해 본 회사예요",
-    "career.common.opportunity_type_meta.19l43m1":
-      "공개 채용 페이지에서 찾은 기회예요. 채용 페이지에서 직접 지원하거나 Harper에게 지원 준비와 제출을 요청할 수 있어요.",
-    "career.common.opportunity_type_meta.1b7fcpk":
-      "거절하거나 보류하고 싶은 이유가 있다면 간단히 적어주세요.",
-    "career.common.opportunity_type_meta.1be34hr":
-      "부담스럽거나 지금 방향과 맞지 않는 이유를 간단히 적어주세요.",
-    "career.common.opportunity_type_meta.1c01yxx":
-      "다음에는 더 좋은 기회를 찾아오겠습니다.",
-    "career.common.opportunity_type_meta.1cjndbe":
-      "이 회사가 맞지 않는 이유를 간단히 적어주세요.",
-    "career.common.opportunity_type_meta.1d0ajqw":
-      "연결을 수락하는 이유나 먼저 확인하고 싶은 조건이 있다면 간단히 남겨주세요. 바로 제출하셔도 됩니다.",
-    "career.common.opportunity_type_meta.1ebvtk6":
-      "저장하기 전에 한 줄만 남겨주세요",
-    "career.common.opportunity_type_meta.1fnb2v7": "회사 제안",
-    "career.common.opportunity_type_meta.1fnb2v7_2": "회사 제안",
-    "career.common.opportunity_type_meta.1fnb2v7_3": "회사 제안",
+    "career.common.opportunity_type_meta.19l43m1": "공개 채용 페이지에서 찾은 기회예요. 채용 페이지에서 직접 지원하거나 Harper에게 지원 준비와 제출을 요청할 수 있어요.",
+    "career.common.opportunity_type_meta.1b7fcpk": "거절하거나 보류하고 싶은 이유가 있다면 간단히 적어주세요.",
+    "career.common.opportunity_type_meta.1be34hr": "부담스럽거나 지금 방향과 맞지 않는 이유를 간단히 적어주세요.",
+    "career.common.opportunity_type_meta.1c01yxx": "다음에는 더 좋은 기회를 찾아오겠습니다.",
+    "career.common.opportunity_type_meta.1cjndbe": "이 회사가 맞지 않는 이유를 간단히 적어주세요.",
+    "career.common.opportunity_type_meta.1d0ajqw": "연결을 수락하는 이유나 먼저 확인하고 싶은 조건이 있다면 간단히 남겨주세요. 바로 제출하셔도 됩니다.",
+    "career.common.opportunity_type_meta.1ebvtk6": "저장하기 전에 한 줄만 남겨주세요",
+    "career.common.opportunity_type_meta.1fnb2v7": "회사",
+    "career.common.opportunity_type_meta.1fnb2v7_2": "회사",
+    "career.common.opportunity_type_meta.1fnb2v7_3": "회사",
     "career.common.opportunity_type_meta.1gbs2on": "Harper 연결",
     "career.common.opportunity_type_meta.1ggf9hs":
       "아직 회사를 직접 만나고 싶은 생각은 없어요.",
@@ -1749,26 +1739,18 @@ export const ko = {
     "career.common.opportunity_type_meta.1yy34n1":
       "(Optional) 어떤 점이 괜찮게 느껴졌는지, Harper가 다음 단계에서 참고할 포인트를 적어주세요.",
     "career.common.opportunity_type_meta.connected_stage_label": "연결됨",
-    "career.common.opportunity_type_meta.external_already_applied":
-      "이미 지원했던 회사/역할입니다.",
-    "career.common.opportunity_type_meta.external_expired_posting":
-      "만료된 포지션이에요.",
-    "career.common.opportunity_type_meta.external_negative_action":
-      "이번엔 넘길게요",
-    "career.common.opportunity_type_meta.external_positive_action":
-      "관심 있어요",
-    "career.common.opportunity_type_meta.internal_negative_action":
-      "이번엔 넘길게요",
-    "career.common.recommendation_search.blocking_completed_title":
-      "먼저 진행 중이던 검색 완료",
-    "career.common.recommendation_search.blocking_failed_title":
-      "먼저 진행 중이던 검색을 완료하지 못함",
-    "career.common.recommendation_search.blocking_partial_title":
-      "먼저 진행 중이던 검색 완료 · 일부 전달 문제",
-    "career.common.recommendation_search.blocking_queued_title":
-      "먼저 진행 중인 검색 대기 중",
-    "career.common.recommendation_search.blocking_running_title":
-      "먼저 진행 중인 포지션 검색",
+    "career.common.opportunity_type_meta.external_already_applied": "이미 지원했던 회사/역할입니다.",
+    "career.common.opportunity_type_meta.external_expired_posting": "만료된 포지션이에요.",
+    "career.common.opportunity_type_meta.reason_company_level": "회사 수준이 기대에 못 미쳐요",
+    "career.common.opportunity_type_meta.reason_pay_below_expectations": "연봉·처우가 기대보다 낮아 보여요",
+    "career.common.opportunity_type_meta.external_negative_action": "이번엔 넘길게요",
+    "career.common.opportunity_type_meta.external_positive_action": "관심 있어요",
+    "career.common.opportunity_type_meta.internal_negative_action": "이번엔 넘길게요",
+    "career.common.recommendation_search.blocking_completed_title": "먼저 진행 중이던 검색 완료",
+    "career.common.recommendation_search.blocking_failed_title": "먼저 진행 중이던 검색을 완료하지 못함",
+    "career.common.recommendation_search.blocking_partial_title": "먼저 진행 중이던 검색 완료 · 일부 전달 문제",
+    "career.common.recommendation_search.blocking_queued_title": "먼저 진행 중인 검색 대기 중",
+    "career.common.recommendation_search.blocking_running_title": "먼저 진행 중인 포지션 검색",
     "career.common.recommendation_search.completed_title": "요청하신 검색 완료",
     "career.common.recommendation_search.failed_detail":
       "이번 검색을 완료하지 못했어요. 잠시 뒤 다시 요청해 주세요.",
@@ -2162,12 +2144,9 @@ export const ko = {
     "career.history.external_application.direct": "채용 페이지에서 지원",
     "career.history.external_application.open": "채용 페이지 열기",
     "career.history.external_application.with_harper": "Harper와 지원하기",
-    "career.history.external_opportunity_apply_modal.05q2dvh":
-      "{opportunity}에 다가가 보고 싶어. 연락할 사람과 경로를 찾고 보낼 메시지를 같이 준비해줘.",
-    "career.history.external_opportunity_apply_modal.1b3k5bo":
-      "공고 하나가 아니라 회사 자체를 추천드려요. 회사를 살펴보고 맞는 공고로 지원하거나 직접 연락할 수 있고, 연락할 사람과 방법은 Harper에게 맡길 수 있어요.",
-    "career.history.external_opportunity_apply_modal.1d047t7":
-      "회사 사이트 열기",
+    "career.history.external_opportunity_apply_modal.05q2dvh": "{opportunity}에 합류하기 위해 지금 할 수 있는 가장 좋은 방법을 찾아서 준비해줘.",
+    "career.history.external_opportunity_apply_modal.1b3k5bo": "공고 하나가 아니라 회사 자체를 추천드려요. 회사를 살펴보고 맞는 공고로 지원하거나 직접 연락할 수 있고, 연락할 사람과 방법은 Harper에게 맡길 수 있어요.",
+    "career.history.external_opportunity_apply_modal.1d047t7": "회사 사이트 열기",
     "career.history.external_ranking_score": "정렬 점수 {score}",
     "career.history.feedback_actions.hide": "숨기기",
     "career.history.feedback_actions.hide_tooltip": "목록에서 숨기기",
@@ -2179,8 +2158,8 @@ export const ko = {
       "해당 포지션을 다시 볼 때 참고할 내용을 적어둘 수 있습니다.",
     "career.history.feedback_modal.1xp6hfy": "저장",
     "career.history.harper_memo": "Harper 메모",
-    "career.history.hiring_post.0q0a4bv": "다가가 볼래요",
-    "career.history.hiring_post.1fnb2v7": "회사 제안",
+    "career.history.hiring_post.0q0a4bv": "합류 방법 찾기",
+    "career.history.hiring_post.1fnb2v7": "회사",
     "career.history.hiring_post.contact_apply_link": "글에 지원 링크가 있어요.",
     "career.history.hiring_post.contact_comment":
       "글에 댓글로 관심을 남겨 달라고 했어요.",
@@ -2466,12 +2445,12 @@ export const ko = {
     "career.history.search.results": "검색 결과 {count}개",
     "career.history.search.retry": "다시 시도",
     "career.history.search.title": "내 기회 검색",
+    "career.history.similar.title": "비슷한 기회",
     "career.history.talent_role_activity_timeline.activity": "활동",
     "career.history.talent_role_activity_timeline.add_memo_aria": "메모 추가",
-    "career.history.talent_role_activity_timeline.empty":
-      "아직 기록된 활동이 없습니다.",
-    "career.history.talent_role_activity_timeline.loading":
-      "활동을 불러오는 중입니다.",
+    "career.history.talent_role_activity_timeline.company_profile_viewed": "회사가 프로필을 열어봤어요",
+    "career.history.talent_role_activity_timeline.empty": "아직 기록된 활동이 없습니다.",
+    "career.history.talent_role_activity_timeline.loading": "활동을 불러오는 중입니다.",
     "career.history.talent_role_activity_timeline.memo": "메모",
     "career.history.talent_role_activity_timeline.past_meeting": "지난 미팅",
     "career.history.talent_role_activity_timeline.stage_changed": "단계 변경",
@@ -3627,6 +3606,8 @@ export const ko = {
     "career.resume_recovery.placeholder": "경력·프로젝트·해온 일에 대한 내용",
     "career.resume_recovery.submit": "이 내용으로 계속하기",
     "career.resume_recovery.title": "경력 내용을 직접 알려주세요",
+    "career.settings.career_email.save_failed": "설정을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    "career.settings.career_email.title": "Harper가 먼저 보내는 메일 받기",
     "career.settings.career_resume_links_settings_section.114mcb5": "링크 삭제",
     "career.settings.career_settings_modal.0858bd9":
       "탈퇴하면 계정과 커리어 프로필, 이력서, 대화/추천 데이터가 삭제됩니다. 다시 되돌릴 수 없습니다.",

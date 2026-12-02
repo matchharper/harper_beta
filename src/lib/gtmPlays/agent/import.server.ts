@@ -22,7 +22,7 @@ export type ApplicantImport = {
 /**
  * #5 pilot 1: LinkedIn Recruiter applicants (pasted, or read from an uploaded export) become an import run of the
  * people #5 has not found before. The Apply starters export is the whole list every time, so people already known by
- * email or profile URL are left out here; duplicates within the list too. The run (dispatcher) then excludes, matches,
+ * email or profile URL are left out here; duplicates within the list too. The run (work tick) then excludes, matches,
  * writes and sends as for any source, checking everything else (members, recent mails, opt-outs, quiet period).
  * An applicant's signal is when they applied (the export's "Date Applied"), so the run handles the newest first.
  */

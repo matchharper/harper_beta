@@ -21,6 +21,7 @@ import { useOpsTrackedChanges, useOpsUpdateMetrics } from "@/hooks/ops/useOpsUpd
 import { isInternalEmail } from "@/lib/internalAccess";
 import { OPS_TALENT_METRICS_QUICK_RANGE_DAYS } from "@/lib/ops/talentMetrics";
 import {
+  latestTrackedDeploy,
   OPS_HEADLINE_CHART,
   OPS_JOBS_WITH_ROLE_CHART,
   OPS_RECOMMENDATION_CHARTS,
@@ -28,6 +29,7 @@ import {
   OPS_SURFACE_ROW,
   OPS_TRACKED_CHANGES,
   trackedChangeComparison,
+  trackedChangeDeploys,
   UPDATE_METRICS,
   updateMetricPer,
   UPDATE_METRICS_BEFORE_DAYS,
@@ -146,6 +148,9 @@ function ChangeRow({
   points: UpdateMetricPoint[];
   saving: boolean;
 }) {
+  // A row later deploys were merged into shows each deploy's day and words, and compares around the latest (principle 8).
+  const deploys = trackedChangeDeploys(change);
+  const links = [...new Map(deploys.flatMap((deploy) => deploy.links).map((link) => [link.url, link])).values()];
   return (
     <section className="scroll-mt-20 border-b border-neutral-1000-a05" id={`change-${change.key}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
@@ -160,10 +165,17 @@ function ChangeRow({
             className={cx("h-4 w-4 shrink-0 text-neutral-soft transition-transform", open && "rotate-90")}
           />
           <span className="truncate text-sm font-medium text-neutral-primary">{change.title}</span>
-          <span className="shrink-0 text-[12px] tabular-nums text-neutral-soft">{shortDay(change.deployedOn)}</span>
+          <span className="shrink-0 text-[12px] tabular-nums text-neutral-soft">
+            {deploys.map((deploy) => shortDay(deploy.deployedOn)).join(" · ")}
+          </span>
         </button>
-        <InfoHint label={change.title} text={change.detail} />
-        {change.links.map((link) => (
+        <InfoHint
+          label={change.title}
+          text={deploys.length > 1
+            ? deploys.map((deploy) => `${shortDay(deploy.deployedOn)} ${deploy.detail}`).join("\n\n")
+            : change.detail}
+        />
+        {links.map((link) => (
           <a
             className="text-[12px] text-neutral-muted underline-offset-2 hover:text-neutral-primary hover:underline"
             href={link.url}
@@ -176,7 +188,7 @@ function ChangeRow({
         ))}
         {data ? (
           <span className="text-[13px]">
-            <Comparison change={change} data={data} />
+            <Comparison change={latestTrackedDeploy(change)} data={data} />
           </span>
         ) : null}
         <MuteButton disabled={saving} onClick={onToggleTracking} size="sm" variant="transparent">
@@ -384,7 +396,7 @@ export default function OpsUpdateMetricsWorkspace() {
     tracking.mutation.mutate({ ended: !tracking.ended.has(change.key), key: change.key });
 
   return (
-    <OpsChangeMarksProvider changes={active} interval={interval}>
+    <OpsChangeMarksProvider changes={active.flatMap(trackedChangeDeploys)} interval={interval}>
       <header className="border-b border-neutral-1000-a05 pb-5 pt-2">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <h1 className="mt-1 font-hedvig text-[2rem] leading-none tracking-[-0.06em] text-neutral-primary">

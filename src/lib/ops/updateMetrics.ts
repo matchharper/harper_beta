@@ -20,12 +20,16 @@
 //     넣지 않는다. 표시는 OPS_TRACKED_CHANGES 중 추적 중인 것이고, 어느 그래프에 영향을 주는지는 talentCharts에 적는다.
 //     마우스를 올리면 날짜 아래에 무엇을 바꿨는지 쉬운 말(detail)로 보이고, 표시를 누르면 이 화면의 그 변화 줄이 열린다.
 //     그 줄에서 PR(links)로 갈 수 있다. (OpsChartTooltip, OpsChangeMarks)
+//  8. 새 배포를 추적할 때 이미 있는 줄에 지표를 더해서 볼 수 있으면 새 줄을 만들지 않고 그 줄에 합친다(2026-12-01). 새 줄은
+//     맞는 줄이 없을 때만 만든다. 합친 배포는 그 줄의 later에 날짜·설명·PR을 따로 더한다(2026-12-02). 그래프는 배포마다
+//     그날 점선을 긋고 그 배포의 설명만 보여 준다. 첫 배포의 detail에 다음 배포 설명을 덧붙이지 않는다. 접힌 줄은 배포일을
+//     모두 보이고, 배포 전후는 가장 최근 배포를 기준으로 비교하며, 줄 순서도 가장 최근 배포 순이다.
 //
-// 새 변화를 추적하려면 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게 무엇이 바뀌었는지 한두 문장으로 쓰고,
-// talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가 없으면 UPDATE_METRICS에 정의를 더하고
-// buildOpsUpdateMetrics에서 날마다 값을 만든다.
+// 새 변화를 추적하려면 먼저 합칠 줄이 있는지 보고(원칙 8), 없을 때만 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게
+// 무엇이 바뀌었는지 한두 문장으로 쓰고, talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가
+// 없으면 UPDATE_METRICS에 정의를 더하고 buildOpsUpdateMetrics에서 날마다 값을 만든다.
 // 아직 배포하지 않은 변화는 deployedOn을 null로 둔다. 접힌 줄에 "배포 전"과 최근 28일 기준값만 보이고, 배포한 날을 넣으면
-// 그날부터 전후를 비교한다(Harper 재설계: HARPER_REDESIGN_DEPLOYED_ON).
+// 그날부터 전후를 비교한다.
 //
 // 값은 KST 날짜마다 만든다. 가입 코호트 지표는 그날 가입한 사람, 그 밖의 지표는 그날 일어난 일로 센다. 화면이 날을 주로
 // 묶는다. 사람 수 지표(kind "people")는 주로 묶을 때도 같은 사람을 한 번만 센다. 가입 N일 안 지표는 가입한 지 N일이 안 된 사람도 지금까지 한 것으로 센다(2026-11-21·11-23 기준). 그래서 최근
@@ -112,6 +116,12 @@ export const UPDATE_METRICS = {
     label: "3일 안 채팅",
     unit: "percent",
   },
+  recommendedRate24h: {
+    better: "up",
+    detail: `그 기간 가입자 중 가입 후 24시간 안에 추천을 하나 이상 받은 비율입니다. 채팅에서 말을 걸지 않은 사람도 들어갑니다. 테스트 Role 추천은 세지 않습니다. ${SINCE_SO_FAR}`,
+    label: "24시간 안 추천",
+    unit: "percent",
+  },
   startedWithoutMaterials: {
     better: null,
     detail:
@@ -166,6 +176,18 @@ export const UPDATE_METRICS = {
     better: null,
     detail: `그 기간 가입자 중 3일 안에 Harper가 채팅에서 Gmail 연결 카드를 보여 준 비율입니다. ${SINCE_SO_FAR}`,
     label: "Gmail 연결 제안",
+    unit: "percent",
+  },
+  gmailProposedChatterRate: {
+    better: null,
+    detail: `그 기간 가입자 중 3일 안에 Harper에게 말을 건 사람 가운데 3일 안에 채팅에서 Gmail 연결 카드를 본 비율입니다. 12/2부터 Harper는 말을 건 사람에게, 공고가 없는 답장에서 한 번 묻습니다. ${SINCE_SO_FAR}`,
+    label: "Gmail 제안 (말 건 사람)",
+    unit: "percent",
+  },
+  gmailCardConnectRate: {
+    better: "up",
+    detail: `그 기간 가입자 중 3일 안에 Gmail 연결 카드를 본 사람 가운데, 처음 본 뒤 24시간 안에 Gmail을 연결한 비율입니다. ${SINCE_SO_FAR}`,
+    label: "카드 본 뒤 24시간 안 연결",
     unit: "percent",
   },
   gmailRate: {
@@ -249,6 +271,13 @@ export const UPDATE_METRICS = {
     detail: `${CONNECTED_7D} 계산: 연결된 사람 ÷ 양식 미완료 공고 가입자. ${SINCE_SO_FAR}`,
     label: "양식 미완료 7일 안 연결",
     unit: "percent",
+  },
+  replySignups: {
+    better: "up",
+    detail:
+      "가입 양식을 끝내지 않은 사람이 양식 대신 메일 답장이나 채팅으로 이력서·LinkedIn·하는 일 몇 줄을 보내 가입을 마친 수입니다(2026-12-01부터). /jobs 공고로 왔는지와 상관없이 모두 셉니다. 가입을 마친 날로 셉니다.",
+    label: "답장으로 가입 완료",
+    unit: "count",
   },
   choiceEmails: {
     better: null,
@@ -391,47 +420,26 @@ export const UPDATE_METRICS = {
     label: "대신지원 성공률",
     unit: "percent",
   },
-  periodicRuns: {
-    better: null,
-    detail: "끝난 3일 정기 실행(career_schedule_due) 수입니다. 끝난 날로 셉니다.",
-    label: "정기 실행",
-    unit: "count",
-  },
-  periodicContacts: {
+  waitingUpdates: {
     better: null,
     detail:
-      "정기 실행 중 그 사람에게 채팅 메시지나 메일이 실제로 간 실행 수입니다. 메일은 발송된 것만, 채팅은 숨기지 않은 메시지만 셉니다. 할 말이 없어 연락하지 않은 실행은 들어가지 않습니다.",
-    label: "연락한 실행",
+      "회사의 결정을 기다리는 연결에 대해 Harper가 후보에게 진행 상황을 알린 수입니다. 연결이 회사에 닿은 날로부터 한국 날짜 3일째·7일째에 회사 결정이 없으면 그날의 실행이 알립니다. 채팅 메시지나 메일이 실제로 간 것만 세고(메일은 발송된 것, 채팅은 숨기지 않은 것), 간 날로 셉니다. 로컬 개발 환경의 실행은 뺍니다.",
+    label: "연결 대기 소식",
     unit: "count",
   },
-  periodicContactActionRate: {
+  waitingUpdateActionRate: {
     better: "up",
     detail:
-      "정기 실행이 보낸 연락 중 받은 사람이 72시간 안에 행동한 비율입니다. 행동은 답장 메일, 채팅, 기회 반응(좋아요·싫어요, 저장 단계 변경)입니다. 72시간이 안 된 연락은 지금까지 한 것으로 셉니다.",
-    label: "연락 뒤 행동",
+      "연결 대기 소식을 받은 사람 중 72시간 안에 행동한 비율입니다. 행동은 답장 메일, 채팅, 기회 반응(좋아요·싫어요, 저장 단계 변경)입니다. 72시간이 안 된 소식은 지금까지 한 것으로 셉니다.",
+    label: "소식 뒤 행동",
     unit: "percent",
   },
-  memoryReviews: {
+  companyProfileViews: {
     better: null,
     detail:
-      "끝난 밤 돌아보기(career_memory_review) 수입니다. 로컬 개발 환경이 운영 DB에 넣은 실행은 표시가 있는 것만 뺍니다. 표시가 생기기 전(2026-11-27 전)의 로컬 시험은 섞여 있을 수 있습니다.",
-    label: "밤 돌아보기",
+      "회사의 결정을 기다리는 동안 회사가 후보의 프로필을 열어, 후보의 '내 활동'에 \"회사가 프로필을 열어봤어요\"가 생긴 수입니다(역할마다 한 번). 생긴 날로 셉니다.",
+    label: "회사가 프로필 열어봄",
     unit: "count",
-  },
-  delegatedWorks: {
-    better: null,
-    detail:
-      "Harper가 다른 실행에 맡긴 일(talent_external_operations의 delegated_work) 수입니다. 맡긴 날로 셉니다. 로컬 개발 환경의 일은 뺍니다.",
-    label: "맡긴 일",
-    unit: "count",
-  },
-  delegatedWorkMinutes: {
-    better: "down",
-    detail:
-      "그날 맡긴 일 중 끝난 일이 맡긴 뒤 끝나기까지 걸린 시간 평균입니다. 이전 구조의 맡긴 일은 메일 답장을 기다리는 일도 있어 길게 나옵니다.",
-    label: "맡긴 일 끝나기까지",
-    per: "건",
-    unit: "minutes",
   },
   recommendationTurns: {
     better: null,
@@ -519,14 +527,32 @@ export type OpsTalentChartKey =
   | "signups"
   | "wau";
 
+/**
+ * A later deploy read on a row that was already there (principle 8): its own date, words and PR, so the charts mark that
+ * day and say what changed then.
+ */
+export type OpsTrackedRelease = {
+  /** KST date (YYYY-MM-DD) it reached production. */
+  deployedOn: string;
+  /** What this deploy changed for users. */
+  detail: string;
+  links: Array<{ label: string; url: string }>;
+  /** The metric whose before and after the folded row shows from this deploy on; the row's when omitted. */
+  primary?: UpdateMetricKey;
+  /** Talent 지표 charts this deploy moves; the row's when omitted. */
+  talentCharts?: OpsTalentChartKey[];
+};
+
 export type OpsTrackedChange = UpdateMetricChart & {
   /**
-   * KST date (YYYY-MM-DD) the change reached production. The charts draw a line there. null: not deployed yet; the
-   * folded row shows the last 28 days as the baseline the change will be compared against.
+   * KST date (YYYY-MM-DD) the row's first deploy reached production. The charts draw a line there. null: not deployed
+   * yet; the folded row shows the last 28 days as the baseline the change will be compared against.
    */
   deployedOn: string | null;
-  /** What changed for users, in a sentence or two. Shown under the date when hovering a marked chart. */
+  /** What the first deploy changed for users, in a sentence or two. Shown under the date when hovering a marked chart. */
   detail: string;
+  /** Later deploys read on this row, oldest first. */
+  later?: OpsTrackedRelease[];
   key: string;
   /** Where to read the change itself (the PR that shipped it). */
   links: Array<{ label: string; url: string }>;
@@ -537,6 +563,8 @@ export type OpsTrackedChange = UpdateMetricChart & {
   title: string;
 };
 
+const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
+const PR_523 = { label: "PR #523", url: "https://github.com/matchharper/harper_beta/pull/523" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
 const PR_474 = { label: "PR #474", url: "https://github.com/matchharper/harper_beta/pull/474" };
 const PR_436 = { label: "PR #436", url: "https://github.com/matchharper/harper_beta/pull/436" };
@@ -616,16 +644,6 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
 } satisfies UpdateMetricChart & { key: string; title: string };
 
 /**
- * The Harper redesign (one Harper for every channel, workspace files, the nightly review, delegate). Set this to the
- * KST date it reaches production; until then its rows show the baseline only. What each row checks:
- * docs/career-agent-harness-ko.md 3.5, and the team write-up '변경 결과' in Notion.
- */
-const HARPER_REDESIGN_DEPLOYED_ON: string | null = null;
-const HARPER_REDESIGN_LINKS = [
-  { label: "변경 결과", url: "https://app.notion.com/p/4247277d26df80be87f5cb5037eac4ea" },
-];
-
-/**
  * 추천 소요시간 줄이기 (local, 2026-11-30~12-01): a recommendation request ends in two or three steps
  * (docs/career-recommendation-fast-flow-ko.md, docs/career-recommendation-speed-design-ko.md). Set this to the KST
  * date it reaches production.
@@ -643,8 +661,8 @@ const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
 /**
- * Changes followed on /ops/update-metrics, newest deploy first (not yet deployed at the top). A team member ends or
- * resumes one on the screen (ops_tracked_changes); the definition stays here.
+ * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
+ * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   {
@@ -692,39 +710,100 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "지원 소요시간 줄이기 · 제출",
   },
   {
-    bars: ["periodicRuns", "periodicContacts"],
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
-    detail:
-      "3일 정기 실행이 외부 탐색 대신 그 사람에게 지금 가장 도움이 될 일을 합니다. 때가 된 '다음에 꺼낼 것'과 멈춘 일을 연락 한 번에 모으고, 할 말이 없으면 연락하지 않습니다. 마지막 글은 채팅으로 갑니다.",
-    key: "harper-redesign-periodic",
-    links: HARPER_REDESIGN_LINKS,
-    lines: ["periodicContactActionRate"],
-    primary: "periodicContactActionRate",
-    talentCharts: ["messages", "activeTalents"],
-    title: "Harper 재설계 · 정기 연락 뒤 행동",
+    deployedOn: "2026-11-20",
+    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
+    key: "2026-11-20-gmail",
+    later: [
+      {
+        deployedOn: "2026-12-02",
+        detail:
+          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
+        links: [PR_523],
+      },
+    ],
+    links: [PR_400],
+    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
+    primary: "gmailRate",
+    talentCharts: ["gmail"],
+    title: "Gmail 연결",
   },
   {
-    bars: ["memoryReviews"],
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first
+    // message and its recommendations on '가입 직후 첫 인사', signups finished by a reply on '양식 미완료 메일', the
+    // day-after email on '메일 선택지 버튼' (and the headline's 3일 안 채팅).
+    bars: ["waitingUpdates", "companyProfileViews"],
+    deployedOn: "2026-12-01",
     detail:
-      "활동이 있던 날 밤 한 번, Harper가 그날 원문을 다시 읽고 기억 파일과 일지를 고칩니다. 지켜보는 것 없는 약속을 찾으면 한 번짜리 실행을 예약합니다.",
-    key: "harper-redesign-review",
-    links: HARPER_REDESIGN_LINKS,
-    primary: "memoryReviews",
+      "연결 요청이 회사에 닿은 뒤 회사가 결정하지 않으면 한국 날짜로 3일째와 7일째에 Harper가 후보에게 진행 상황을 알립니다. 후보에게 전하는 회사 활동은 '회사가 프로필을 열어봤다'는 사실뿐이고, 기다리는 동안 회사가 프로필을 열면 후보의 '내 활동'에도 보입니다. 회사가 거절하거나 진행을 끝내면 사유 없이 늘 알립니다.",
+    key: "2026-12-01-introduction-waiting",
+    links: [PR_516],
+    lines: ["waitingUpdateActionRate"],
+    primary: "waitingUpdateActionRate",
     talentCharts: [],
-    title: "Harper 재설계 · 밤 돌아보기",
+    title: "연결 대기 소식",
   },
   {
-    bars: ["delegatedWorks"],
-    deployedOn: HARPER_REDESIGN_DEPLOYED_ON,
+    bars: ["signups"],
+    deployedOn: "2026-11-24",
     detail:
-      "길고 떼어 낼 수 있는 일(여러 회사 깊은 조사 등)을 다른 Harper 실행에 맡기고, 결과는 같은 요청의 보고끼리 함께 원래 대화로 돌아옵니다. 찾아서 보고만 하면 되는 일은 quick으로 맡겨 Haiku가 읽기만 합니다.",
-    key: "harper-redesign-delegate",
-    links: HARPER_REDESIGN_LINKS,
-    lines: ["delegatedWorkMinutes"],
-    primary: "delegatedWorkMinutes",
-    talentCharts: [],
-    title: "Harper 재설계 · 다른 실행에 맡기기",
+      "가입하면 Harper가 바로 추천하지 않고 먼저 인사합니다. 낸 자료에서 이해한 점과 해 줄 수 있는 일을 말하고, 왜 왔는지와 지금 상황을 선택지 버튼으로 묻습니다.",
+    key: "2026-11-24-first-greeting",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "첫 메시지가 검색을 기다리지 않고 바로 가고, 첫 검색 결과(추천)는 따로 한 통으로 갑니다. 말을 걸지 않은 사람도 첫날 추천을 받습니다('24시간 안 추천' 선).",
+        links: [PR_516],
+        primary: "recommendedRate24h",
+        talentCharts: ["messages", "activeTalents", "dau", "recommendationFeedback"],
+      },
+    ],
+    links: [PR_436],
+    lines: ["chatRate24h", "recommendedRate24h"],
+    primary: "chatRate24h",
+    talentCharts: ["messages", "activeTalents", "dau"],
+    title: "가입 직후 첫 인사",
+  },
+  {
+    bars: ["jobsUnfinishedSignups", "replySignups"],
+    deployedOn: "2026-11-27",
+    detail:
+      "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다.",
+    key: "2026-11-27-jobs-unfinished-mail",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "가입 양식을 끝내지 않은 사람에게 가는 메일이 멈춘 단계에 맞춰 가고, 양식 대신 메일 답장으로 이력서·LinkedIn·하는 일 몇 줄을 보내도 가입이 끝납니다('답장으로 가입 완료' 막대).",
+        links: [PR_516],
+      },
+    ],
+    links: [PR_474],
+    lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
+    primary: "jobsUnfinishedApplied7d",
+    talentCharts: ["connections", "applyDelegation"],
+    title: "양식 미완료 메일",
+  },
+  {
+    bars: ["choiceEmails", "plainEmails"],
+    deployedOn: "2026-11-24",
+    detail:
+      "Harper 메일에도 선택지 버튼이 들어갑니다. Gmail·Outlook·iCloud에서는 답장 창이 열리고, 다른 메일함에서는 채팅 입력창에 답이 채워집니다.",
+    key: "2026-11-24-email-choice-buttons",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "가입 다음 날, 첫 메시지에 답하지 않은 사람에게 추천을 담은 메일이 한 번 갑니다. 답한 사람에게는 가지 않습니다.",
+        links: [PR_516],
+      },
+    ],
+    links: [PR_436],
+    lines: ["choiceEmailActionRate", "plainEmailActionRate", "choiceEmailReplyRate", "plainEmailReplyRate"],
+    primary: "emailActionRate",
+    stackBars: true,
+    talentCharts: ["messages", "activeTalents", "dau"],
+    title: "메일 선택지 버튼",
   },
   {
     ...applySuccessChart(),
@@ -748,30 +827,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "미연결 공고 첫 제안",
   },
   {
-    bars: ["jobsUnfinishedSignups"],
-    deployedOn: "2026-11-27",
-    detail:
-      "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다.",
-    key: "2026-11-27-jobs-unfinished-mail",
-    links: [PR_474],
-    lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
-    primary: "jobsUnfinishedApplied7d",
-    talentCharts: ["connections", "applyDelegation"],
-    title: "양식 미완료 메일",
-  },
-  {
-    bars: ["signups"],
-    deployedOn: "2026-11-24",
-    detail:
-      "가입하면 Harper가 바로 추천하지 않고 먼저 인사합니다. 낸 자료에서 이해한 점과 해 줄 수 있는 일을 말하고, 왜 왔는지와 지금 상황을 선택지 버튼으로 묻습니다.",
-    key: "2026-11-24-first-greeting",
-    links: [PR_436],
-    lines: ["chatRate24h"],
-    primary: "chatRate24h",
-    talentCharts: ["messages", "activeTalents", "dau"],
-    title: "가입 직후 첫 인사",
-  },
-  {
     bars: ["unseenReviewed", "unseenEmailed"],
     deployedOn: "2026-11-24",
     detail:
@@ -782,19 +837,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "unseenEmailActionRate",
     talentCharts: ["activeTalents", "dau", "wau"],
     title: "보지 못한 답장은 메일로",
-  },
-  {
-    bars: ["choiceEmails", "plainEmails"],
-    deployedOn: "2026-11-24",
-    detail:
-      "Harper 메일에도 선택지 버튼이 들어갑니다. Gmail·Outlook·iCloud에서는 답장 창이 열리고, 다른 메일함에서는 채팅 입력창에 답이 채워집니다.",
-    key: "2026-11-24-email-choice-buttons",
-    links: [PR_436],
-    lines: ["choiceEmailActionRate", "plainEmailActionRate", "choiceEmailReplyRate", "plainEmailReplyRate"],
-    primary: "emailActionRate",
-    stackBars: true,
-    talentCharts: ["messages", "activeTalents", "dau"],
-    title: "메일 선택지 버튼",
   },
   {
     ...applySuccessChart(),
@@ -840,16 +882,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "자료 없이 시작",
   },
   {
-    deployedOn: "2026-11-20",
-    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
-    key: "2026-11-20-gmail",
-    links: [PR_400],
-    lines: ["gmailProposedRate", "gmailRate"],
-    primary: "gmailRate",
-    talentCharts: ["gmail"],
-    title: "Gmail 연결",
-  },
-  {
     bars: ["jobsWithoutRoleSignups"],
     deployedOn: "2026-11-20",
     detail: "내부 Role이 없는 /jobs 공고로 들어온 사람에게도 다른 기회를 추천합니다.",
@@ -873,6 +905,31 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
 ];
 
 export const OPS_TRACKED_CHANGE_KEYS = new Set(OPS_TRACKED_CHANGES.map((change) => change.key));
+
+/**
+ * One mark per deploy of a row: the first, then each later one with its own date, words, PR and charts. Marks open the
+ * row they belong to (same key).
+ */
+export function trackedChangeDeploys(change: OpsTrackedChange): OpsTrackedChange[] {
+  const { later = [], ...first } = change;
+  return [
+    first,
+    ...later.map((release) => ({
+      ...first,
+      deployedOn: release.deployedOn,
+      detail: release.detail,
+      links: release.links,
+      primary: release.primary ?? first.primary,
+      talentCharts: release.talentCharts ?? first.talentCharts,
+    })),
+  ];
+}
+
+/** The row's most recent deploy: its folded row compares around it, and rows sort by it. */
+export function latestTrackedDeploy(change: OpsTrackedChange): Pick<OpsTrackedChange, "deployedOn" | "primary"> {
+  const last = change.later?.at(-1);
+  return last ? { deployedOn: last.deployedOn, primary: last.primary ?? change.primary } : change;
+}
 
 /**
  * Which chart a mark belongs to: a Talent 지표 chart, this screen's headline (every tracked change), or one tracked
@@ -903,6 +960,8 @@ export type UpdateMetricsSignupRow = {
   gmailProposedAt: Date | string | null;
   hasMaterials: boolean;
   liked3d: number;
+  /** First recommendation made in their first 3 days (test-only Roles left out). */
+  firstRecommendedAt?: Date | string | null;
   onboardingSubmittedAt: Date | string | null;
   /** First connection (a submitted 대신 지원 or a delivered introduction), at any time. */
   connectedAt?: Date | string | null;
@@ -969,21 +1028,16 @@ export type UpdateMetricsApplicationRow = {
   submitted: number;
 };
 
-/** Background runs that ended on a KST day: 3-day runs, those that reached the person and were acted on, reviews. */
-export type UpdateMetricsBackgroundRunRow = {
+/**
+ * On a KST day: signups finished by a reply instead of the form, updates on an introduction waiting for the company
+ * (and how many were acted on within 72 hours), and company profile views shown to the candidate.
+ */
+export type UpdateMetricsEventRow = {
   day: string;
-  memoryReviews: number;
-  periodicActed: number;
-  periodicContacts: number;
-  periodicRuns: number;
-};
-
-/** Work Harper delegated on a KST day, and the minutes those that finished took. */
-export type UpdateMetricsDelegatedWorkRow = {
-  day: string;
-  finished: number;
-  finishedMinutes: number;
-  works: number;
+  profileViews: number;
+  replySignups: number;
+  waitingActed: number;
+  waitingUpdates: number;
 };
 
 /** One chat reply that carried recommendations, on the KST day of the person's message. */
@@ -1179,9 +1233,8 @@ export function trackedChangeComparison(
 export function buildOpsUpdateMetrics(args: {
   applications: UpdateMetricsApplicationRow[];
   applyRequests?: UpdateMetricsApplyRequestRow[];
-  backgroundRuns?: UpdateMetricsBackgroundRunRow[];
-  delegatedWorks?: UpdateMetricsDelegatedWorkRow[];
   emails: UpdateMetricsEmailRow[];
+  events?: UpdateMetricsEventRow[];
   /** KST dates [from, to] the rows were read for. */
   from: string;
   /** Signups attributed to a /jobs posting with no internal Role behind it. */
@@ -1316,8 +1369,6 @@ export function buildOpsUpdateMetrics(args: {
     byDay(rows ?? [], (row) => row.day).map((items) =>
       Object.fromEntries(keys.map((key) => [key, items.reduce((sum, row) => sum + Number(row[key] ?? 0), 0)])) as Record<K, number>
     );
-  const background = daily(args.backgroundRuns, ["memoryReviews", "periodicActed", "periodicContacts", "periodicRuns"]);
-  const delegated = daily(args.delegatedWorks, ["finished", "finishedMinutes", "works"]);
   const recommendations = daily(args.recommendations, [
     "companies",
     "companiesClicked",
@@ -1326,14 +1377,9 @@ export function buildOpsUpdateMetrics(args: {
     "postingsClicked",
     "postingsLiked",
   ]);
+  const events = daily(args.events, ["profileViews", "replySignups", "waitingActed", "waitingUpdates"]);
 
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
-    periodicRuns: count(background.map((item) => item.periodicRuns)),
-    periodicContacts: count(background.map((item) => item.periodicContacts)),
-    periodicContactActionRate: background.map((item) => rate(item.periodicActed, item.periodicContacts)),
-    memoryReviews: count(background.map((item) => item.memoryReviews)),
-    delegatedWorks: count(delegated.map((item) => item.works)),
-    delegatedWorkMinutes: delegated.map((item) => average(item.finishedMinutes, item.finished)),
     recommendationTurns: count(recommendationTurns.map((rows) => rows.length)),
     recommendationTurnMinutes: recommendationTurns.map((rows) => average(sum(rows, (row) => row.minutes), rows.length)),
     recommendationLikeRate: recommendationTurns.map((rows) =>
@@ -1355,6 +1401,10 @@ export function buildOpsUpdateMetrics(args: {
       return rate(shown.filter((row) => row.submitted).length, shown.length);
     }),
     applyRepeatRate: applyRequests.map(repeatRate),
+    replySignups: count(events.map((item) => item.replySignups)),
+    waitingUpdates: count(events.map((item) => item.waitingUpdates)),
+    waitingUpdateActionRate: events.map((item) => rate(item.waitingActed, item.waitingUpdates)),
+    companyProfileViews: count(events.map((item) => item.profileViews)),
     actionItemClickers: people("actionItemClickers"),
     actionItemSenders: people("actionItemSenders"),
     similarClickers: people("similarClickers"),
@@ -1367,6 +1417,9 @@ export function buildOpsUpdateMetrics(args: {
     signups: count(signups.map((rows) => rows.length)),
     chatRate24h: signups.map((rows) => share(rows, (row) => chattedWithin(row, 1))),
     chatRate3d: signups.map((rows) => share(rows, (row) => chattedWithin(row, COHORT_DAYS))),
+    recommendedRate24h: signups.map((rows) =>
+      share(rows, (row) => within(row.firstRecommendedAt ?? null, signedUpMs(row), 1))
+    ),
     startedWithoutMaterials: signups.map((rows) => share(rows, (row) => started(row) && !row.hasMaterials)),
     companyLikeRate: recommendations.map((item) => rate(item.companiesLiked, item.companies)),
     postingLikeRate: recommendations.map((item) => rate(item.postingsLiked, item.postings)),
@@ -1380,6 +1433,14 @@ export function buildOpsUpdateMetrics(args: {
     gmailProposedRate: signups.map((rows) =>
       share(rows, (row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS))
     ),
+    gmailProposedChatterRate: signups.map((rows) => share(
+      rows.filter((row) => chattedWithin(row, COHORT_DAYS)),
+      (row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS),
+    )),
+    gmailCardConnectRate: signups.map((rows) => share(
+      rows.filter((row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS)),
+      (row) => within(row.gmailAt, toMs(row.gmailProposedAt) ?? 0, 1),
+    )),
     gmailRate: signups.map((rows) => share(rows, (row) => within(row.gmailAt, signedUpMs(row), COHORT_DAYS))),
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),

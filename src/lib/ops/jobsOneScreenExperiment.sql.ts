@@ -8,6 +8,10 @@ import { BOT_USER_AGENT_PATTERN } from "./officialJobsConversion";
  * $1: comma-separated company workspace ids whose role postings run the A/B (OFFICIAL_JOBS_ONESCREEN_ROLLOUT).
  * $2: period start: a browser counts only when its first view of those postings is at or after it.
  *
+ * - Step 5 (an introduction) counts only an introduction to a company whose A/B posting this browser (or a browser it
+ *   hopped to) opened: with several companies in the A/B, a sign-up from one company's posting that Harper later
+ *   introduces elsewhere is not that screen's introduction. With one company it is the same as before (any of its Roles).
+ *
  * - A browser's arm is the oneScreenArm the events API stamped from its cookie on that first view. A browser seen in
  *   both arms (cookie cleared, local id kept) is left out.
  * - One person, one row: a browser the one screen opened from another (the Safari hop out of an in-app browser, or a
@@ -27,18 +31,14 @@ import { BOT_USER_AGENT_PATTERN } from "./officialJobsConversion";
  * - Every per-browser fact is a grouped CTE joined once, so the cost grows with the rows, not with browsers squared.
  */
 export const JOBS_ONESCREEN_AB_SQL = `
-with ab_roles as (
-  select r.role_id, r.company_workspace_id
-  from public.company_roles r
+with ab_jobs as (
+  select j.slug, r.company_workspace_id
+  from public.official_jobs j
+  join public.company_roles r on r.role_id = j.role_id
   where r.company_workspace_id = any(string_to_array($1::text, ',')::uuid[])
 ),
-ab_jobs as (
-  select j.slug
-  from public.official_jobs j
-  join ab_roles r on r.role_id = j.role_id
-),
 views as (
-  select e.anonymous_id, e.created_at, e.metadata->>'oneScreenArm' as arm
+  select e.anonymous_id, e.created_at, e.metadata->>'oneScreenArm' as arm, j.company_workspace_id
   from public.official_job_events e
   join ab_jobs j on j.slug = e.job_slug
   where e.event_type = 'job_detail_view'
@@ -68,6 +68,11 @@ members as (
   select h.origin, h.alias
   from hops h
   join browsers b on b.anonymous_id = h.origin
+),
+viewed as materialized (
+  select distinct m.anonymous_id, v.company_workspace_id
+  from members m
+  join views v on v.anonymous_id = m.member
 ),
 own as (
   select m.anonymous_id, e.event_type, e.user_id, lower(btrim(e.user_email)) as user_email,
@@ -136,7 +141,7 @@ intros as (
   select a.anonymous_id, bool_or(a.is_new) as intro_new
   from accounts a
   join public.agent_contact_messages c on c.talent_id = a.user_id
-  join ab_roles r on r.role_id = c.role_id and r.company_workspace_id = c.company_workspace_id
+  join viewed w on w.anonymous_id = a.anonymous_id and w.company_workspace_id = c.company_workspace_id
   where c.direction = 'to_company' and c.id = c.root_id and c.cancelled_at is null and c.created_at >= a.first_at
   group by a.anonymous_id
 ),
@@ -222,17 +227,20 @@ where u.id = any($1::uuid[])
 `;
 
 /**
- * $1: the same workspace ids. The company name the card's title shows, read here so the public code never names a
- * customer: the published, LinkedIn-listed posting's name (the most common one if several).
+ * $1: the same workspace ids. The company names the card shows, read here so the public code never names a customer:
+ * one per workspace, its published postings' name (LinkedIn-listed first, then the most common), in the order of $1.
  */
 export const JOBS_ONESCREEN_COMPANY_SQL = `
-select j.company_name
-from public.official_jobs j
-join public.company_roles r on r.role_id = j.role_id
-where r.company_workspace_id = any(string_to_array($1::text, ',')::uuid[])
-  and j.is_published is true
-  and coalesce(btrim(j.company_name), '') <> ''
-group by j.company_name
-order by bool_or(coalesce(j.is_on_linkedin, false)) desc, count(*) desc, j.company_name
-limit 1
+select x.company_name
+from (
+  select distinct on (r.company_workspace_id) r.company_workspace_id, j.company_name
+  from public.official_jobs j
+  join public.company_roles r on r.role_id = j.role_id
+  where r.company_workspace_id = any(string_to_array($1::text, ',')::uuid[])
+    and j.is_published is true
+    and coalesce(btrim(j.company_name), '') <> ''
+  group by r.company_workspace_id, j.company_name
+  order by r.company_workspace_id, bool_or(coalesce(j.is_on_linkedin, false)) desc, count(*) desc, j.company_name
+) x
+order by array_position(string_to_array($1::text, ',')::uuid[], x.company_workspace_id)
 `;

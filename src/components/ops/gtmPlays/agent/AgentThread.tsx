@@ -111,12 +111,26 @@ function OfferContent({ person, stages, onPerson, postings = null }: {
 /** The email lookup, when there was one: still running, or how it ended, what it cost and the page the address was on. */
 function LookupLine({ lookup }: { lookup: AgentEmailLookup | null }) {
   if (!lookup) return null;
+  // treg before any Exa run (run.server.ts tryProfileRead, tryVendorLookup): its profile read and its email find.
+  if (lookup.vendorFirst) {
+    const { profile, vendor } = lookup;
+    const parts = [
+      profile ? `LinkedIn 프로필 ${profile.found ? "주소 찾음" : profile.httpStatus ? `못 읽음 (${profile.httpStatus})` : "주소 없음"}` : null,
+      vendor ? `treg ${vendor.used ? "찾음" : "못 찾음"}` : null,
+    ].filter(Boolean);
+    const costUsd = (profile?.costUsd ?? 0) + (vendor?.costUsd ?? 0);
+    return (
+      <p className="text-[12px] text-neutral-muted">
+        이메일 찾기: {parts.join(" · ") || "treg 먼저"}{costUsd ? ` · ${usd(costUsd)}` : ""}
+      </p>
+    );
+  }
   const text = lookup.state === "running" ? `찾는 중 · ${formatKst(lookup.startedAt)}에 시작`
     : lookup.used ? "찾음" : `못 찾음 · ${LOOKUP_REASON_LABEL[lookup.reason ?? "not_found"] ?? lookup.reason}${
       lookup.failedCheck && LOOKUP_CHECK_LABEL[lookup.failedCheck] ? ` · ${LOOKUP_CHECK_LABEL[lookup.failedCheck]}` : ""}`;
   return (
     <p className="text-[12px] text-neutral-muted">
-      이메일 찾기: {text}{lookup.costUsd ? ` · ${usd(lookup.costUsd)}` : ""}
+      이메일 찾기: {text}{lookup.effort === "low" ? " · Exa low" : ""}{lookup.costUsd ? ` · ${usd(lookup.costUsd)}` : ""}
       {lookup.sourceUrl ? (
         <a href={lookup.sourceUrl} target="_blank" rel="noreferrer" className={cx(opsTheme.link, "ml-1")}>주소가 나온 페이지</a>
       ) : null}

@@ -1,4 +1,5 @@
 import { HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
+import { formatToolResultText } from "@/lib/llm/promptText";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   ALL_CHANNELS, HarperToolInputError, bool, combine, harperToolDeps, legacy, list, objectItems, oneOf, owner,
@@ -35,6 +36,39 @@ export async function profileInput(input: Record<string, unknown>, context: Harp
     talentUser: Object.keys(basics).length || links ? { ...basics, ...(links ? { resume_links: links } : {}) } : undefined,
     rows: rows.length ? rows : undefined,
   });
+}
+
+/**
+ * When Harper saves what someone with an unfinished signup told it about their work (their introduction or experience)
+ * and their profile now holds what Harper recommends from, their signup is finished there, as the form would, and their
+ * first search runs, so the same reply can bring recommendations (Shaun 12/01). Only in a reply to them (email or
+ * chat): a background run never finishes a signup. A link saved here doesn't count until its profile is read in. For
+ * anyone else this is a few reads and nothing more (signupCompletion.server.ts).
+ */
+export async function finishSignupAfterProfileSave(result: Row, context: HarperToolContext): Promise<Row> {
+  if (result.ok === false || context.delegated || context.preview) return result;
+  if (context.harperChannel !== "email" && context.harperChannel !== "web_chat") return result;
+  const { admin, userId } = owner(context);
+  const { completeSignupFromMaterial, signupCompletedFacts } = await import("@/lib/talentOnboarding/signupCompletion.server");
+  const completion = await completeSignupFromMaterial({
+    admin, userId,
+    channel: context.harperChannel === "email" ? "email" : "chat",
+    conversationId: context.conversationId,
+  }).catch((error) => {
+    console.error("[harper:update_profile] signup not finished after saving material", { userId, error: String(error) });
+    return null;
+  });
+  if (completion?.status !== "completed") return result;
+  const { firstRecommendationsInput } = await import("@/lib/career/background/firstSearch");
+  const { getConfiguredPublicSiteUrl } = await import("@/lib/siteUrl");
+  return {
+    ...result,
+    modelOutput: [
+      typeof result.modelOutput === "string" ? result.modelOutput : formatToolResultText(result),
+      ...signupCompletedFacts(completion, new URL("/career", getConfiguredPublicSiteUrl()).href),
+      ...(await firstRecommendationsInput({ admin, userId })),
+    ].filter(Boolean).join("\n\n"),
+  };
 }
 
 // --- upsert_document -----------------------------------------------------------------
@@ -147,7 +181,8 @@ export const PROFILE_TOOLS: HarperToolDefinition[] = [
     }),
     channels: ALL_CHANNELS,
     legacy: ["update_talent_profile"],
-    execute: async (input, context) => legacy("update_talent_profile", await profileInput(input, context), context),
+    execute: async (input, context) =>
+      finishSignupAfterProfileSave(await legacy("update_talent_profile", await profileInput(input, context), context), context),
   },
   {
     name: "upsert_document",

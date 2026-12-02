@@ -6,7 +6,7 @@
  */
 import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import type { HarperChannel, HarperEvent, HarperEventKind, HarperWorkTarget } from "@/lib/career/harper/types";
-import type { CareerBackgroundRun } from "@/lib/career/background/types";
+import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "@/lib/career/background/types";
 import type { CompanyIntroContext } from "@/lib/career/background/companyIntro";
 import { CAREER_REPLY_UNSEEN_TRIGGER, readUnseenReply } from "@/lib/career/background/unseenReply";
 import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms } from "@/lib/career/background/unansweredForm";
@@ -42,6 +42,7 @@ export const HARPER_EVENT_SCENARIOS = [
   "voice_end", "voice_end_internal", "voice_end_onboard",
   "email_reply", "email_onboarding", "gmail", "delivery_retry",
   "company_contact", "company_reply", "company_intro", "talent_selection", "daily", "closures", "appointment",
+  "introduction_waiting", "first_recommendations",
   "prepared_follow", "checkin", "search_engine", "schedule_once", "schedule_repeat",
   "delegate", "resume_work", "memory_review", "application_draft",
 ] as const;
@@ -854,7 +855,7 @@ export type BackgroundRunEventExtra = TimeOption & {
   schedules?: Record<string, { originalText?: string | null; sourceMessageId?: number | string | null; changedBy?: string | null }> | null;
   /** Company introduction request facts (readCompanyIntroFacts). */
   companyIntro?: CompanyIntroContext | null;
-  /** First contact after signup (trigger conversation_completed). */
+  /** First contact after signup (trigger conversation_completed), and the message with its search's results. */
   firstContact?: Omit<FirstContactEventInput, "channel" | "signupFinished" | "timeZone"> | null;
 };
 
@@ -870,6 +871,7 @@ const DAILY_KIND_SCENARIOS: Record<string, HarperEventScenario> = {
   appointment: "appointment",
   company_intro: "company_intro",
   company_followup: "company_contact",
+  introduction_waiting: "introduction_waiting",
 };
 
 /** The scenario of each source a run carries, so a mixed batch still brings each kind's skills
@@ -921,6 +923,12 @@ function sourceFacts(source: SourceEvent, zone?: string | null, extra?: Backgrou
       return [`The company ended the process for ${roleIds.length ? `role ${roleIds.join(", ")}` : "this role"}${observed ? ` (${observed})` : ""} after the person had accepted the introduction. It gave no reason addressed to them; the company's notes on its decision are its own.`];
     case "role_closure":
       return [`Role ${clean(source.sourceId) || roleIds.join(", ")} closed${observed ? ` (${observed})` : ""} while the person's accepted introduction to it was in progress.`];
+    // Code decides when (3 and 7 days after the introduction reached the company, Shaun 12/01); what to say is Harper's.
+    case "introduction_waiting": {
+      const sent = formatEventTime(source.sentAt, zone);
+      const days = Number(source.waitingDays);
+      return [`Their introduction for ${roleIds.length ? `role ${roleIds.join(", ")}` : "a Harper-connected role"} reached the company${sent ? ` on ${sent}` : ""}, and ${Number.isFinite(days) && days > 0 ? `as of the ${days === 3 ? "3rd" : days === 7 ? "7th" : `${days}th`} day after it (Korean calendar days)` : "since then"} the company has made no decision on it. The daily check brings an introduction still waiting on the 3rd and the 7th day, so they hear where it stands.`];
+    }
     case "appointment": {
       const starts = formatEventTime(source.startsAt, zone);
       return [
@@ -1029,6 +1037,26 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
       signupFinished: true,
       hasWrittenBefore: extra.firstContact?.hasWrittenBefore ?? (extra.neverWrote === false),
       timeZone: zone,
+    });
+  }
+
+  // Harper's first message after signup said it was looking and would send what it found; this is that message
+  // (Shaun 12/01; background/runStart.ts). The search's outcome and options come in the work bundle.
+  // How they came is told, but the posting is not its subject: the first message has dealt with it.
+  if (run.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER) {
+    return makeEvent({
+      kind: "first_contact",
+      scenario: "first_recommendations",
+      channel: "web_chat",
+      summary: "Their first search after signup has run; its results go to them in a message of their own.",
+      facts: [
+        "Harper's first message after signup, above in the conversation, told them it was looking for opportunities for them and would send what it found in a separate message. This is that message.",
+        "Anything they wrote since that message is in the conversation, with the replies Harper already gave.",
+        ...entryFacts(extra.firstContact?.entry),
+      ],
+      refs: [`background run ${run.id}`],
+      observedAt: run.created_at,
+      replyExpected: true,
     });
   }
 

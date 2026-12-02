@@ -90,16 +90,46 @@ type CareerEntryEvent = Pick<TalentActivityEventRow, "created_at" | "source">;
 
 const CAREER_SIGNUP_LOG_TYPE = "career_signup_completed";
 
-/** The /jobs posting in a sign-up's landing path (/career?source=official_jobs&job_slug=…); null for any other page. */
+/**
+ * The /jobs posting in a sign-up's landing path: the posting page itself (/jobs/<slug>, where its sign-up box starts)
+ * or the sign-up it leads to (/career?source=official_jobs&job_slug=…); null for any other page.
+ */
 export function parseOfficialJobSignupLandingSlug(landingPath: unknown) {
   if (typeof landingPath !== "string" || !landingPath.trim()) return null;
   try {
-    const params = new URL(landingPath, "https://matchharper.com").searchParams;
+    const url = new URL(landingPath, "https://matchharper.com");
+    const postingPage = url.pathname.match(/^\/jobs\/([^/]+)\/?$/);
+    if (postingPage) {
+      const slug = decodeURIComponent(postingPage[1]).trim();
+      return slug && slug !== "invite" ? slug.slice(0, 240) : null;
+    }
+    const params = url.searchParams;
     if (params.get("source") !== OFFICIAL_JOBS_LANDING_SOURCE) return null;
     return params.get(OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM)?.trim().slice(0, 240) || null;
   } catch {
     return null;
   }
+}
+
+/** The /jobs posting the account was made from, read from the sign-up log's landing path; null for any other page. */
+export async function readSignupLandingJobSlug(admin: TalentAdminClient, userId: string) {
+  const { data: signup, error } = await admin
+    .from("logs")
+    .select("created_at, meta_data")
+    .eq("user_id", userId)
+    .eq("type", CAREER_SIGNUP_LOG_TYPE)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.warn("[PostOnboardingContext] Failed to load the sign-up landing page", {
+      error: error.message,
+      userId,
+    });
+    return null;
+  }
+  const slug = parseOfficialJobSignupLandingSlug(getRecordString(signup?.meta_data, "landingPath"));
+  return slug && signup?.created_at ? { slug, signedUpAt: signup.created_at as string } : null;
 }
 
 /**
@@ -124,24 +154,9 @@ async function fetchUnfinishedSignupEntry(args: CareerEntrySourceArgs): Promise<
   ]);
   if (submittedError || settingError || (submitted?.length ?? 0) > 0 || setting?.is_onboarding_done) return null;
 
-  const { data: signup, error } = await args.admin
-    .from("logs")
-    .select("created_at, meta_data")
-    .eq("user_id", args.userId)
-    .eq("type", CAREER_SIGNUP_LOG_TYPE)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.warn("[PostOnboardingContext] Failed to load the sign-up landing page", {
-      error: error.message,
-      userId: args.userId,
-    });
-    return null;
-  }
-  const slug = parseOfficialJobSignupLandingSlug(getRecordString(signup?.meta_data, "landingPath"));
-  return slug && signup?.created_at
-    ? { created_at: signup.created_at, source: `${OFFICIAL_JOBS_ONBOARDING_SOURCE_PREFIX}${slug}` }
+  const landing = await readSignupLandingJobSlug(args.admin, args.userId);
+  return landing
+    ? { created_at: landing.signedUpAt, source: `${OFFICIAL_JOBS_ONBOARDING_SOURCE_PREFIX}${landing.slug}` }
     : null;
 }
 

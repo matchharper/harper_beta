@@ -172,7 +172,17 @@ export type AgentPostingScoreParts = { mutualFit: number; candidateInterest: num
 /** good = 잘 맞음, unsure = 애매, poor = 안 맞음. */
 export type AgentPostingGrade = "good" | "unsure" | "poor";
 
-export type AgentPostingReview = { grade: AgentPostingGrade; /** One short Korean sentence. */ reason: string; at: string };
+/**
+ * What a 애매 rests on (12/2, Shaun "기준을 lenient하게"): facts = only something the person's facts do not say (where
+ * they live or may work, their years, a skill); fit = what the facts do say fits only partly. None for 잘 맞음 and
+ * 안 맞음, and on grades from before 12/2.
+ */
+export type AgentPostingDoubt = "facts" | "fit";
+
+export type AgentPostingReview = {
+  grade: AgentPostingGrade; /** One short Korean sentence. */ reason: string; at: string;
+  doubt?: AgentPostingDoubt;
+};
 
 /** right = 맞음, wrong = 안 맞음; by = the Ops user id. */
 export type AgentPostingVerdict = { value: "right" | "wrong"; by: string; at: string };
@@ -254,8 +264,28 @@ export type AgentEmailLookup = {
   failedCheck?: AgentEmailLookupCheck | null;
   /** What the spend log got when the lookup started (its estimate); the rest is logged when it ends (agent/spend.ts). */
   reservedUsd?: number;
-  /** The one treg call after this lookup gave no address the agent may mail (agent/vendorEmail.ts); none: not asked. */
+  /**
+   * The one treg call (agent/vendorEmail.ts): since 12/1 asked before the Exa run (vendorFirst), before that after
+   * an Exa run gave no address the agent may mail; none: not asked.
+   */
   vendor?: AgentVendorLookup;
+  /**
+   * treg was asked first and no Exa run happened yet (12/1, run.server.ts handleMatched): the record holds only
+   * `vendor`, and the Exa lookup may still run (emailLookup.ts needsEmailLookup).
+   */
+  vendorFirst?: boolean;
+  /** The Exa run's effort (emailLookup.ts emailLookupEffort, 12/1); none: medium (before 12/1). */
+  effort?: "low" | "medium";
+  /**
+   * treg's read of their LinkedIn profile before the paid lookups (linkedinProfile.ts, 12/1): when, what it cost,
+   * whether an address of theirs was on it, and treg's status when it gave no profile.
+   */
+  profile?: { at: string; costUsd: number; found: boolean; httpStatus?: number };
+  /**
+   * treg's mailbox check of an address an applicant file gave, before the mail (vendorEmail.ts applicantAddressCheck,
+   * 12/2): when, what it said (null: no answer, the mail goes as before), treg's own word, its cost and status.
+   */
+  check?: { at: string; verdict: "dead" | "ok" | "unclear" | null; status: string | null; costUsd: number; httpStatus?: number };
 };
 
 /** Why treg's answer was not used (agent/vendorEmail.ts VENDOR_REASON_LABEL). */

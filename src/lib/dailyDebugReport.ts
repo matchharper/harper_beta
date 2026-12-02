@@ -244,6 +244,7 @@ const triggerLabels: Record<string, string> = {
   career_schedule_due: "정기 커리어 실행",
   career_daily_due: "회사 소식·면접 일정 등 일일 안내 (career_daily_due)",
   conversation_completed: "온보딩 후 실행",
+  career_first_recommendations: "가입 후 첫 검색 결과 메시지",
   immediate_opportunity_requested: "즉시 추천 요청",
   agent_contact_received: "회사 연락",
   career_source_reconciled: "변경 사항 재처리",

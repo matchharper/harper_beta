@@ -1,6 +1,7 @@
 import { applicantListCompany } from "@/lib/gtmPlays/agent/applicantList";
 import { AGENT_CHANNELS, CHANNEL_LABELS, type AgentChannelKey, type ChannelSettings } from "@/lib/gtmPlays/agent/channels";
 import { REQUEST_SOURCE } from "@/lib/gtmPlays/agent/request";
+import { CUSTOMER_SCREEN_BY } from "@/lib/gtmPlays/agent/customerRoles";
 import { EXPLORE_SOURCE, signalSourceInfo } from "@/lib/gtmPlays/agent/signals";
 import { excludeBucket, type AgentExcludeBucket, type FunnelColumn } from "@/lib/gtmPlays/agent/funnel";
 import {
@@ -13,6 +14,8 @@ import type {
   AgentEventKind, AgentExcludeReason, AgentGiverKind, AgentMethod, AgentPerson, AgentPostingKind, AgentStatus,
 } from "@/lib/gtmPlays/agent/types";
 
+import { CUSTOMER_PROFILE_SOURCE } from "@/lib/gtmPlays/agent/customerRoles";
+
 /** Words on the agent screen (plain Korean, no code terms). */
 
 /** Where the person was found: the source's own name (링크드인, OKKY, 네이버 블로그 …), else its domain. */
@@ -21,8 +24,10 @@ export function sourceLabel(source: string): string {
   // Rows from before the per-domain sources (local tests): a Harper member, or a page on no known platform.
   if (source === "harper") return "하퍼 회원";
   if (source === "other") return "기타";
-  // People from a bought list (dbSource.server.ts).
+  // People from a bought list (dbSource.server.ts), and its people with no address on file whom the customer Roles'
+  // LinkedIn profile path looks up (agent/customerRoles.ts).
   if (source === "db") return "구매 DB";
+  if (source === CUSTOMER_PROFILE_SOURCE) return "구매 DB · 주소 찾기";
   // People who asked on Harper's job page for similar postings (agent/request.ts REQUEST_SOURCE).
   if (source === REQUEST_SOURCE) return "공고 페이지";
   const list = applicantListCompany(source);
@@ -242,7 +247,10 @@ export function weekdaysLabel(days: readonly number[]): string {
   return WEEKDAYS.filter((item) => set.has(item.day)).map((item) => item.label).join("·") || "요일 없음";
 }
 
-/** "에이전트" for the agent, "운영팀" for a person (the timeline keeps the user id). */
-export const byLabel = (by: string) => (by === "agent" ? "에이전트" : "운영팀");
+/**
+ * "에이전트" for the agent (and its steps that sign their own lines, e.g. 고객사 공고's screen: customerRoles.ts
+ * CUSTOMER_SCREEN_BY), "운영팀" for a person (the timeline keeps the user id).
+ */
+export const byLabel = (by: string) => (by === "agent" || by === CUSTOMER_SCREEN_BY ? "에이전트" : "운영팀");
 
 export const usd = (value: number) => `$${(Math.round(value * 100) / 100).toFixed(2)}`;

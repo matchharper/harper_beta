@@ -340,7 +340,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * Reads the person's own pages once. Never throws: a step that fails is noted and the
- * read goes on with what it has. Writes nothing (the dispatcher keeps the result).
+ * read goes on with what it has. Writes nothing (the work tick keeps the result).
  */
 export async function readProfileWith(person: ProfileReadPerson, deps: ProfileReadDeps): Promise<ProfileRead> {
   const started = Date.now();

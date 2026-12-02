@@ -1,12 +1,14 @@
 /**
- * #5 dispatcher tick rules (agent/run.server.ts): the tick's time slices, the send-queue throttle, when a written
- * mail expires, the last check before sending, retries of a step that failed for a passing reason, and the run's
- * error line. Pure, so the run and the tests agree.
+ * #5 tick rules (agent/run.server.ts, the send and work ticks): the ticks' time slices, the send-queue throttle, when a
+ * written mail expires, the last check before sending, retries of a step that failed for a passing reason, and the
+ * run's error line. Pure, so the run and the tests agree.
  *
- * A tick does, in order: reactions → mails stuck mid-send → expired drafts → sending (first mails, follow-ups) →
- * email lookups started earlier → the run's new people → a search. Sending comes before any paid step, so a slow or
- * failing search or posting pick never holds back mails, follow-ups or reactions; a search runs only when the run has
- * no new people left to handle and the tick still has time for it.
+ * Two ticks every 5 minutes (agent/run.server.ts). The send tick (dispatch route): reactions → expired drafts →
+ * mails stuck mid-send → sending (first mails, follow-ups, company mails). The work tick (work route, two minutes
+ * later): email lookups started earlier → job-page requests → the run's new people → a search. A slow or failing
+ * search or posting pick never holds back mails, follow-ups or reactions, and sending never holds back new people; a
+ * search runs only when the run has no new people left to handle and the tick still has time for it, except
+ * 링크드인 최신 글's pass, which runs beside the people whenever it is due (STREAM_PASS_GAP_MS), rest days included.
  */
 import type { AgentEvent, AgentPosting } from "./types";
 
@@ -14,9 +16,10 @@ const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Time slices (from the dispatch request's start; the route's limit is 300 s, the reply read takes up to ~30 s first)
+// Time slices (from the request's start; both routes' limit is 300 s; in the send tick the reply read and Ashley's
+// replies take up to ~90 s first, the work tick starts at once)
 
-/** The dispatch route's limit (route.ts maxDuration). */
+/** The dispatch and work routes' limit (route.ts maxDuration). */
 export const TICK_LIMIT_MS = 300_000;
 /** No new mail after this (one provider call takes seconds; what it sent must still be recorded). */
 export const SEND_UNTIL_MS = 240_000;
@@ -39,6 +42,57 @@ export function maySendNow(startedAt: number, now: number): boolean {
 /** Whether a new person may still be started. */
 export function mayStartPerson(startedAt: number, now: number): boolean {
   return now - startedAt < PEOPLE_UNTIL_MS;
+}
+
+/**
+ * What one item's work came to in workSideBySide: counted toward `max`; not counted (a person who only waits on a
+ * lookup: looked at again later); or stop (nobody else starts: today's money ran out).
+ */
+export type SideBySideStep = "counted" | "not_counted" | "stop";
+
+/**
+ * Works on `items` in their order, `atOnce` at a time (the work tick's people, Shaun 12/2), until `max` of them are
+ * counted (those in flight held against it), the list ends, `canStart` says no (the tick's time; checked before each
+ * start), `ready` says no (checked once the item is taken: the agent turned off) or a work says stop. Two items sharing
+ * a key (`keysOf`: the person's key, their address) are never worked on at once: the later one is passed over this
+ * time. Every work ends before it returns; the first error is thrown then.
+ */
+export async function workSideBySide<T>(items: readonly T[], args: {
+  atOnce: number; max: number; keysOf: (item: T) => readonly string[];
+  canStart: () => boolean; ready: () => Promise<boolean>; work: (item: T) => Promise<SideBySideStep>;
+}): Promise<void> {
+  let counted = 0;
+  let inFlight = 0;
+  let next = 0;
+  let stopped = false;
+  const working = new Set<string>();
+  async function worker(): Promise<void> {
+    while (!stopped) {
+      if (counted + inFlight >= args.max || next >= items.length) return;
+      if (!args.canStart()) { stopped = true; return; }
+      let item: T | undefined;
+      while (next < items.length && item === undefined) {
+        const candidate = items[next++];
+        if (!args.keysOf(candidate).some((key) => working.has(key))) item = candidate;
+      }
+      if (item === undefined) return;
+      const keys = args.keysOf(item);
+      keys.forEach((key) => working.add(key));
+      inFlight += 1;
+      try {
+        if (!(await args.ready())) { stopped = true; return; }
+        const step = await args.work(item);
+        if (step === "counted") counted += 1;
+        if (step === "stop") { stopped = true; return; }
+      } finally {
+        inFlight -= 1;
+        keys.forEach((key) => working.delete(key));
+      }
+    }
+  }
+  const ended = await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(args.atOnce, items.length)) }, () => worker()));
+  const failed = ended.find((item): item is PromiseRejectedResult => item.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** When a search started now must stop, or null when the tick has no time left for one. */
@@ -137,11 +191,35 @@ export const SEARCH_MAX_ATTEMPTS = 2;
 
 /**
  * A day's search budget (all its searches, split by the agent: budget.ts): at most this share of what is left of
- * today's money, and never more than SIGNAL_BUDGET_MAX ($2.4: what the fixed shares added up to before the split,
- * LinkedIn $1.2 + open web $0.8 + Hacker News $0.4).
+ * today's money, and never more than SIGNAL_BUDGET_MAX. $2.4 until 12/2 (what the fixed shares added up to before the
+ * split, LinkedIn $1.2 + open web $0.8 + Hacker News $0.4); $6 since (Shaun 12/2: 링크드인 최신 글 searches again every
+ * STREAM_PASS_GAP_MS, about $0.1-0.2 a pass; the day's cost cap is the real limit). A finished search's unused money
+ * goes to the searches still waiting, and the repeating search is always waiting.
  */
 export const SIGNAL_BUDGET_SHARE = 0.5;
-export const SIGNAL_BUDGET_MAX = 2.4;
+export const SIGNAL_BUDGET_MAX = 6;
+
+/**
+ * 링크드인 최신 글 (treg, newest posts first: signals.ts isStreamSearch) is not a once-a-day search (Shaun 12/2): a day's
+ * run starts a new pass of it this long after its last pass started, through the day and on rest days too (beside the
+ * people, not after them: run.server.ts runAgentWorkTick), while its money lasts (budget.ts STREAM_DAY_MIN_SHARE). Each pass
+ * is one search like the others (one tick's SEARCH_MAX_MS, partial results kept), never retried or given up. Why: a
+ * wording's newest posts reach back only hours (the people kept 11/30-12/2 had posted 0.2-5 hours before they were
+ * found), so one pass a day saw the last few hours of each wording and missed the rest of the day; and the second try
+ * of a cut-off pass ran the same wordings minutes later and met the posts just judged.
+ */
+export const STREAM_PASS_GAP_MS = 60 * MINUTE_MS;
+/** What one pass of a repeating search may spend at most, so the day's money lasts through the day. */
+export const STREAM_PASS_MAX_USD = 0.3;
+
+/**
+ * Whether a repeating search may start a pass now: none started yet in the run, or the last one started at least
+ * STREAM_PASS_GAP_MS ago (`lastStartedAt`: when it started, stored before it runs, so a pass the route killed counts).
+ */
+export function streamPassDue(lastStartedAt: string | null | undefined, now: number): boolean {
+  const at = Date.parse(String(lastStartedAt ?? ""));
+  return !Number.isFinite(at) || now - at >= STREAM_PASS_GAP_MS;
+}
 /** What one search may keep at most; the budget and the tuning bound it long before (no per-source headcount). */
 export const SIGNAL_MAX_PEOPLE = 50;
 /**
@@ -230,8 +308,9 @@ export function brakeReason(stats: { sent: number; bounced: number; complained: 
 // One sender at a time
 
 /**
- * Sending is leased for this long (two ticks on different runs must never send from the one queue at once: both
- * would read the same approved people and mail them twice). Under the route's limit, so a killed tick frees it.
+ * Sending is leased for this long (Ashley's replies and the send tick, and two overlapping dispatch calls, must never
+ * send from the one queue at once: both would read the same approved people and mail them twice). Under the route's
+ * limit, so a killed call frees it; the next taker notices it was never given back (KILLED_SEND_NOTE).
  */
 export const SEND_LEASE_MS = 290_000;
 
@@ -241,6 +320,9 @@ export const SEND_LEASE_MS = 290_000;
 /** Set by the next tick when the last one on the run never ended (killed at the time limit or crashed). */
 export const KILLED_TICK_NOTE = "지난 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
 
+/** Set by the next send tick when the last one never gave the send lease back (killed at the time limit). */
+export const KILLED_SEND_NOTE = "지난 보내기 실행이 끝까지 가지 못하고 멈췄어요 (시간 초과 등)";
+
 /**
  * The run's error after a tick: the tick's problems joined (kept until a tick without any), or null with clear when
  * the tick went through without one. A tick that started after a killed one never clears (Ops sees it first).
@@ -249,6 +331,18 @@ export function runErrorAfterTick(problems: readonly string[]): { error: string 
   const lines = [...new Set(problems.map((line) => line.trim()).filter(Boolean))];
   if (!lines.length) return { error: null, clear: true };
   return { error: lines.join(" · ").slice(0, 1_000), clear: false };
+}
+
+/**
+ * The send tick's line on today's run starts with this (agent/run.server.ts runAgentSendTick): the work tick's clean
+ * tick leaves it, and only the send tick's own clean tick clears it.
+ */
+export const SEND_ERROR_PREFIX = "보내기 · ";
+
+/** The send tick's error line after it: its problems under SEND_ERROR_PREFIX, or null (clear it) when it had none. */
+export function sendErrorAfterTick(problems: readonly string[]): string | null {
+  const { error } = runErrorAfterTick(problems);
+  return error ? `${SEND_ERROR_PREFIX}${error}`.slice(0, 1_000) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -264,11 +358,13 @@ export function runErrorAfterTick(problems: readonly string[]): { error: string 
  *                 one: excluded with why, no pick paid for
  *   pick          pick postings (found)
  *   write         matched, with an address the agent may mail: write the mail
- *   lookup        matched (2+ fits), no address yet, a page to start from: start the paid lookup (the person stays
- *                 matched while it runs: 처리 중 · "맞는 공고가 있어 이메일을 찾는 중")
+ *   lookup        matched (2+ fits), no address yet, a page to start from: since 12/1 their LinkedIn profile read
+ *                 through treg, then treg's email find (run.server.ts tryProfileRead, tryVendorLookup); the paid Exa
+ *                 lookup only for a person treg cannot be asked about (the person stays matched while it runs:
+ *                 처리 중 · "맞는 공고가 있어 이메일을 찾는 중")
  *   wait          a lookup is running (looked at on later ticks)
- *   lookup_ended  matched, the lookup ended (or never started) without an address: one treg call when it ended
- *                 (run.server.ts tryVendorLookup), then excluded with why when that gives none either
+ *   lookup_ended  matched, the lookup ended (or never started) without an address: one treg call when none was made
+ *                 yet (a lookup begun before 12/1), then excluded with why when that gives none either
  */
 export type PersonStep = "profile" | "no_address" | "pick" | "write" | "lookup" | "wait" | "lookup_ended";
 

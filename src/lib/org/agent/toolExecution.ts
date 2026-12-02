@@ -2888,9 +2888,7 @@ function candidateDecisionConfirmationText(args: {
   roleName: string;
 }) {
   if (args.decision === "decline") {
-    if (args.notifyCandidateOnClosure === false) {
-      return `${args.candidateName}님과 ${args.roleName} 역할의 연결을 종료하고 Harper의 별도 종료 안내는 보내지 않을게요. 종료 상태는 후보자 화면에도 표시돼요. 이대로 종료할까요?`;
-    }
+    // Ending is always told to the candidate (Shaun 12/01); there is no longer a choice to end without it.
     if (args.previousStage !== "pending_connection") {
       return `${args.candidateName}님과 진행 중인 ${args.roleName} 역할의 연결을 종료하려고 해요.\n\n종료하면 Harper가 후보자에게 회사가 더 진행하지 않기로 했다고 안내하고, 이 후보자는 해당 역할의 연결 과정에서 더 이상 진행되지 않아요. 이미 보낸 소개 이메일이나 회사의 직접 연락, 후보자에게 보이거나 전달된 종료 안내는 회수할 수 없어요.\n\n남겨주신 이유는 후보자에게 그대로 전하지 않고 다음 추천 기준에 참고할게요. 연결 종료를 진행할까요?`;
     }
@@ -6171,9 +6169,8 @@ async function executeCandidateConnectionDecision(args: {
         },
       },
     })).payload;
-    const changeSummary = confirmed.notifyCandidateOnClosure === false
-      ? `${candidateName}님과의 연결을 종료했어요. 종료 상태는 후보자에게 표시되며 Harper의 별도 종료 안내는 보내지 않아요.`
-      : position.stage === "pending_connection"
+    // Ending is always told to the candidate, without the company's reasons (Shaun 12/01).
+    const changeSummary = position.stage === "pending_connection"
         ? `${candidateName}님과의 연결을 거절했어요. 회사가 더 진행하지 않기로 했다는 종료 결정이 후보자에게 표시되고 Harper가 이를 안내해요.`
         : `${candidateName}님과 진행 중이던 연결을 종료했어요. 이전에 보낸 소개 이메일이나 회사의 직접 연락은 회수되지 않으며, Harper가 후보자에게 종료를 안내해요.`;
     args.state.updateSummaries.push(changeSummary);
@@ -6187,10 +6184,8 @@ async function executeCandidateConnectionDecision(args: {
       candidateName,
       changeSummary,
       decision,
-      notifyCandidateOnClosure: confirmed.notifyCandidateOnClosure,
-      nextProcess: confirmed.notifyCandidateOnClosure === false
-        ? "종료 상태는 후보자에게 표시되며 Harper의 별도 종료 안내는 보내지 않아요."
-        : "Harper가 후보자에게 회사가 이번 연결을 더 진행하지 않기로 했다고 안내하고, 이 후보자는 해당 역할의 연결 과정에서 더 이상 진행되지 않아요.",
+      notifyCandidateOnClosure: true,
+      nextProcess: "Harper가 후보자에게 회사가 이번 연결을 더 진행하지 않기로 했다고 안내하고, 이 후보자는 해당 역할의 연결 과정에서 더 이상 진행되지 않아요.",
       previousStage: position.stage,
       responseGuidance:
         "결정이 후보자에게 어떻게 안내되고 이후 매칭에 어떻게 반영되는지 다정하고 분명하게 설명하세요.",

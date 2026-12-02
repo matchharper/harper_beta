@@ -204,6 +204,8 @@ export function renderReplyEmail(
     audience?: "talent" | "company";
     /** Where each of Harper's answer options leads; without it they are left out. */
     choiceHref?: EmailChoiceHref;
+    /** The recipient's one-click unsubscribe link, offered in the footer (career agent emails). */
+    unsubscribeUrl?: string;
   } = {}
 ) {
   // Each block's buttons go where Harper wrote it; blocks without usable choices leave nothing behind.
@@ -260,10 +262,13 @@ export function renderReplyEmail(
   textBody = textBody.replace(/\n{3,}/g, "\n\n").trim();
   return {
     text: options.footer
-      ? `${textBody}\n\n${harperEmailFooterText(options.footer)}`
+      ? `${textBody}\n\n${harperEmailFooterText(options.footer, { unsubscribeUrl: options.unsubscribeUrl })}`
       : textBody,
     html: wrapEmailHtml(
-      htmlBody + (options.footer ? buildHarperEmailFooterHtml(options.footer) : "")
+      htmlBody +
+        (options.footer
+          ? buildHarperEmailFooterHtml(options.footer, { unsubscribeUrl: options.unsubscribeUrl })
+          : "")
     ),
   };
 }

@@ -55,6 +55,13 @@ export type AgentConfigRules = {
    * Snapshots before 11/26 do not have it.
    */
   vendorDailyMax?: number | null;
+  /** How old a Hacker News comment may be (signals.hn.ts HN_MAX_AGE_DAYS): 90 since 12/2. Snapshots before do not have it. */
+  hnMaxAgeDays?: number;
+  /**
+   * 링크드인 최신 글 searches again this many minutes after its last pass started (tickRules.ts STREAM_PASS_GAP_MS,
+   * Shaun 12/2); before, once a day. Snapshots before 12/2 do not have it.
+   */
+  freshPostPassGapMinutes?: number;
 };
 
 /** The instruction texts whose hash a 설정 묶음 keeps (config.server.ts agentPromptVersions). */
@@ -87,6 +94,13 @@ export type AgentConfigSettings = {
   workAddresses?: boolean;
   /** 링크드인 최신 글 (treg) (tuning.ts SignalSettings, 11/27); a 설정 묶음 from before has none. */
   freshPosts?: boolean;
+  /** 정보 부족 '애매'도 보내기 (tuning.ts SignalSettings, 12/2); a 설정 묶음 from before has none. */
+  mailFactsUnsure?: boolean;
+  /**
+   * 고객사 공고 아웃리치 (agent/customerRoles.ts, 11/30): its on/off, daily max and Roles; a 설정 묶음 from before has none.
+   * profileDailyMax: its LinkedIn profile path's daily max (12/1); none in one from before.
+   */
+  customerRoles?: { enabled: boolean; dailyMax: number; roleIds: string[]; profileDailyMax?: number };
 };
 
 export type AgentConfigSnapshot = {
@@ -134,6 +148,12 @@ export function buildAgentConfigSnapshot(args: {
       vendorLookup: Boolean(signals.vendorLookup),
       workAddresses: Boolean(signals.workAddresses),
       freshPosts: Boolean(signals.freshPosts),
+      mailFactsUnsure: Boolean(signals.mailFactsUnsure),
+      customerRoles: {
+        enabled: Boolean(signals.customerRoles?.enabled), dailyMax: Number(signals.customerRoles?.dailyMax ?? 0),
+        roleIds: [...new Set(signals.customerRoles?.roleIds ?? [])].sort(),
+        profileDailyMax: Number(signals.customerRoles?.profileDailyMax ?? 0),
+      },
     },
     search: Object.fromEntries(SIGNAL_TUNING_FIELDS.map((field) => [field, signals.tuning[field]])) as SignalTuning,
     rules: { ...args.rules },
@@ -263,6 +283,8 @@ const RULE_LABEL: Record<keyof AgentConfigRules, string> = {
   brakeBounceRate: "반송이 이 비율을 넘으면 자동으로 끄기",
   brakeComplaints: "스팸 신고가 이만큼이면 자동으로 끄기",
   vendorDailyMax: "treg로 찾은 주소를 쓰는 사람(하루 최대)",
+  hnMaxAgeDays: "Hacker News 글을 읽는 기간(다른 곳은 '최근 며칠 글')",
+  freshPostPassGapMinutes: "링크드인 최신 글 검색을 다시 도는 간격",
 };
 
 const onOff = (value: unknown) => (value ? "켜짐" : "꺼짐");
@@ -277,7 +299,8 @@ const RULE_FORMAT: Record<keyof AgentConfigRules, (value: unknown) => string> = 
   searchSplitByAgent: onOff, searchBudgetShare: percent, searchBudgetMaxUsd: money, searchMaxPeople: unit("명"),
   readSearchedPages: onOff, recentMemoryDays: unit("일"), recentContactDays: unit("일"), draftMaxAgeDays: unit("일"),
   queueDays: unit("일치"), followupReserveUsd: money, followupMaxLateDays: unit("일"), brakeBounceRate: percent,
-  brakeComplaints: unit("건"), vendorDailyMax: (value) => (value === null ? "제한 없음" : `${value}명`),
+  brakeComplaints: unit("건"), vendorDailyMax: (value) => (value === null ? "제한 없음" : `${value}명`), hnMaxAgeDays: unit("일"),
+  freshPostPassGapMinutes: unit("분마다"),
 };
 
 const SEARCH_FORMAT: Record<keyof SignalTuning, (value: unknown) => string> = {
@@ -334,6 +357,12 @@ export function agentConfigEntries(snapshot: AgentConfigSnapshot, words: ConfigW
   add("sending", "settings.quietDaysAfterEnd", "끝난 뒤 쉬는 기간", settings.quietDaysAfterEnd, unit("일"));
   add("sending", "settings.vendorLookup", "treg로 이메일 찾기 (유료 찾기로 못 찾은 사람)", settings.vendorLookup, onOff);
   add("sending", "settings.workAddresses", "지금 회사 메일 주소로도 보내기", settings.workAddresses, onOff);
+  add("sending", "settings.mailFactsUnsure", "검색으로 찾은 사람: '잘 맞음'이 없으면 정보 부족 '애매' 공고로 보내기", settings.mailFactsUnsure, onOff);
+  add("sending", "settings.customerRoles", "고객사 공고 아웃리치", settings.customerRoles, (value) => {
+    const item = value as { enabled: boolean; dailyMax: number; roleIds: string[]; profileDailyMax?: number };
+    const profile = typeof item.profileDailyMax === "number" ? ` (그중 주소 찾기 ${item.profileDailyMax}통)` : "";
+    return item.enabled ? `켜짐 · 하루 최대 ${item.dailyMax}통${profile} · 공고 ${item.roleIds.length}개` : `꺼짐 · 공고 ${item.roleIds.length}개`;
+  });
   const rules = (snapshot.rules ?? {}) as Partial<AgentConfigRules>;
   for (const field of Object.keys(RULE_LABEL) as Array<keyof AgentConfigRules>) {
     add("rules", `rules.${field}`, RULE_LABEL[field], rules[field], RULE_FORMAT[field]);

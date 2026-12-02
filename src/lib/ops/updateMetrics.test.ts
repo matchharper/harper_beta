@@ -4,12 +4,15 @@ import {
   buildOpsUpdateMetrics,
   changeMovesChart,
   kstMidnightMs,
+  latestTrackedDeploy,
   OPS_HEADLINE_CHART,
   OPS_RECOMMENDATION_CHARTS,
+  OPS_JOBS_WITH_ROLE_CHART,
   OPS_SURFACE_CHARTS,
   OPS_TRACKED_CHANGES,
   sumValues,
   trackedChangeComparison,
+  trackedChangeDeploys,
   UPDATE_METRICS,
   updateMetricBetween,
   updateMetricChartValue,
@@ -17,7 +20,7 @@ import {
   updateMetricsWindow,
   type UpdateMetricsSignupRow,
 } from "@/lib/ops/updateMetrics";
-import { updateMetricPoints } from "@/components/ops/metrics/updateMetricPoints";
+import { updateMetricPoints, updateMetricSeriesColors } from "@/components/ops/metrics/updateMetricPoints";
 import { confirmedApplicationCtes, OVERVIEW_APPLICATIONS_SQL } from "@/lib/ops/talentMetricsOverview.sql";
 import { UPDATE_METRICS_APPLICATIONS_SQL } from "@/lib/ops/updateMetrics.sql";
 
@@ -347,8 +350,8 @@ test("대신 지원 changes mark only the 대신지원 성공률 chart and read 
     assert.equal(changeMovesChart(change, "applySuccess"), true, change.key);
     assert.equal(changeMovesChart(change, "applyDelegation"), false, change.key);
   }
-  // Newest deploy first.
-  const deployed = OPS_TRACKED_CHANGES.map((change) => change.deployedOn);
+  // Newest deploy first, a row that later deploys were merged into by its latest.
+  const deployed = OPS_TRACKED_CHANGES.map((change) => latestTrackedDeploy(change).deployedOn);
   assert.deepEqual(deployed, [...deployed].sort().reverse());
 });
 
@@ -436,27 +439,90 @@ test("추천·지원 소요시간 rows: pooled minutes and rates, likers once a 
   assert.equal(updateMetricPeriodValue(comparison.before), 0.5);
 });
 
-test("the Harper redesign rows: contacts acted on, pooled averages, and a baseline before any deploy", () => {
+test("24-hour recommendations sit on the signup day and count anyone recommended in their first day", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
-    backgroundRuns: [{ day: "2026-11-22", memoryReviews: 3, periodicActed: 1, periodicContacts: 4, periodicRuns: 10 }],
-    delegatedWorks: [
-      { day: "2026-11-22", finished: 2, finishedMinutes: 2, works: 2 },
-      { day: "2026-11-23", finished: 2, finishedMinutes: 7, works: 3 },
+    from: "2026-11-20",
+    nowMs,
+    signups: [
+      // Recommended 2 hours after signing up, without ever chatting.
+      signup("a", 0.1, { firstRecommendedAt: at(0.18), recommendations3d: 3 }),
+      // First recommendation on day 2: inside 3 days, outside 24 hours.
+      signup("b", 0.2, { firstRecommendedAt: at(1.5), recommendations3d: 1 }),
+      signup("c", 0.3),
+      // Signed up 2 hours ago on the running day: recommended so far.
+      signup("d", 3.4, { firstRecommendedAt: at(3.45), recommendations3d: 1 }),
+    ],
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.recommendedRate24h?.[0], { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.recommendedRate24h?.[3], { denominator: 1, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.recommendationRecipients?.[0], { days: 1, kind: "count", value: 2 });
+});
+
+test("reply signups, introduction-waiting updates and profile views become counts and a rate per day", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    events: [
+      { day: "2026-11-21", profileViews: 2, replySignups: 1, waitingActed: 1, waitingUpdates: 4 },
+      { day: "2026-11-22", profileViews: 0, replySignups: 3, waitingActed: 0, waitingUpdates: 0 },
     ],
     from: "2026-11-20",
-    nowMs: kstMidnightMs("2026-11-24") + 12 * 60 * 60 * 1000,
-    to: "2026-11-24",
+    nowMs,
+    to: "2026-11-23",
   });
-  const at = (key: Parameters<typeof updateMetricBetween>[1], day: string) =>
-    updateMetricPeriodValue(updateMetricBetween(result, key, day, day));
-  assert.equal(at("periodicContactActionRate", "2026-11-22"), 0.25);
-  assert.equal(at("memoryReviews", "2026-11-22"), 3);
-  assert.equal(at("delegatedWorkMinutes", "2026-11-23"), 3.5);
-  // Pooled over both days: 9 minutes over 4 finished works, not the average of the two daily averages.
-  assert.equal(updateMetricPeriodValue(updateMetricBetween(result, "delegatedWorkMinutes", "2026-11-20", "2026-11-24")), 2.25);
-  // Not deployed: no after, and the last 28 days read are the before.
-  const comparison = trackedChangeComparison(result, { deployedOn: null, primary: "delegatedWorkMinutes" });
-  assert.equal(comparison.after, null);
-  assert.equal(updateMetricPeriodValue(comparison.before), 2.25);
+  assert.deepEqual(result.metrics.replySignups?.[2], { days: 1, kind: "count", value: 3 });
+  assert.deepEqual(result.metrics.waitingUpdates?.[1], { days: 1, kind: "count", value: 4 });
+  assert.equal(updateMetricChartValue(result.metrics.waitingUpdateActionRate?.[1]), 0.25);
+  // No update that day: no rate, not 0%.
+  assert.equal(updateMetricChartValue(result.metrics.waitingUpdateActionRate?.[2]), null);
+  assert.equal(updateMetricChartValue(result.metrics.companyProfileViews?.[1]), 2);
+  // Pooled over the days: 1 acted of 4 updates.
+  assert.equal(
+    updateMetricPeriodValue(updateMetricBetween(result, "waitingUpdateActionRate", "2026-11-20", "2026-11-23")),
+    0.25
+  );
+});
+
+test("the Harper redesign rows put up by mistake are gone (2026-12-01)", () => {
+  assert.equal(OPS_TRACKED_CHANGES.some((change) => change.title.startsWith("Harper 재설계")), false);
+  assert.equal(OPS_TRACKED_CHANGES.some((change) => change.key.startsWith("harper-redesign-")), false);
+});
+
+test("this deploy is read on the rows that were already there, with one new row for introductions waiting", () => {
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  assert.deepEqual(byKey.get("2026-11-24-first-greeting")?.lines, ["chatRate24h", "recommendedRate24h"]);
+  assert.deepEqual(byKey.get("2026-11-27-jobs-unfinished-mail")?.bars, ["jobsUnfinishedSignups", "replySignups"]);
+  assert.equal(byKey.get("2026-12-01-introduction-waiting")?.primary, "waitingUpdateActionRate");
+});
+
+test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02)", () => {
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  const gmail = byKey.get("2026-11-20-gmail")!;
+  const deploys = trackedChangeDeploys(gmail);
+  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02"]);
+  assert.ok(deploys.every((deploy) => deploy.key === gmail.key && deploy.later === undefined), "each mark opens the row");
+  assert.doesNotMatch(deploys[0].detail, /12\/2|12-02|2026-12/, "the first deploy's words don't carry the later one");
+  assert.deepEqual(deploys[1].links.map((link) => link.label), ["PR #523"]);
+  assert.deepEqual(deploys[1].talentCharts, ["gmail"], "a later deploy marks the row's charts unless it says otherwise");
+  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-02", primary: "gmailRate" });
+  const greeting = byKey.get("2026-11-24-first-greeting")!;
+  assert.deepEqual(latestTrackedDeploy(greeting), { deployedOn: "2026-12-01", primary: "recommendedRate24h" });
+  for (const change of OPS_TRACKED_CHANGES) {
+    const later = change.later ?? [];
+    assert.ok(later.every((release, index) => release.deployedOn > (index ? later[index - 1].deployedOn : change.deployedOn ?? "")), change.key);
+    // A merged deploy's words live in its own entry, not appended to the first deploy's.
+    for (const release of later) assert.ok(!change.detail.includes(release.deployedOn) && !change.detail.includes(`${Number(release.deployedOn.slice(5, 7))}/${Number(release.deployedOn.slice(8, 10))}`), change.key);
+  }
+  for (const key of ["2026-11-24-first-greeting", "2026-11-27-jobs-unfinished-mail", "2026-11-24-email-choice-buttons"]) {
+    assert.deepEqual(byKey.get(key)?.later?.map((release) => release.deployedOn), ["2026-12-01"], key);
+  }
+});
+
+test("every series in a chart has its own color", () => {
+  for (const chart of [OPS_HEADLINE_CHART, OPS_JOBS_WITH_ROLE_CHART, ...OPS_SURFACE_CHARTS, ...OPS_RECOMMENDATION_CHARTS, ...OPS_TRACKED_CHANGES]) {
+    const colors = updateMetricSeriesColors(chart);
+    const series = [...(chart.bars ?? []), ...(chart.lines ?? [])];
+    assert.equal(new Set(series.map((key) => colors.get(key))).size, series.length, series.join(","));
+  }
 });

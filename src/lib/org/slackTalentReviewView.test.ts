@@ -524,7 +524,8 @@ test("reject submission combines selected and written reasons", () => {
   });
 });
 
-test("reject submission keeps the closing-note choice", () => {
+// Ending is always told to the candidate (Shaun 12/01): a modal opened before still carries the old checkbox, which no longer decides.
+test("reject submission always has Harper tell the candidate", () => {
   const submit = (selected: Array<{ value: string }>) =>
     parseSlackTalentReviewDecisionSubmission({
       callbackId: HARPER_TALENT_REVIEW_REJECT_CALLBACK_ID,
@@ -540,7 +541,7 @@ test("reject submission keeps the closing-note choice", () => {
   assert.deepEqual(submit([]), {
     submission: {
       decision: "reject",
-      notifyCandidateOnClosure: false,
+      notifyCandidateOnClosure: true,
       stopNote: null,
     },
   });

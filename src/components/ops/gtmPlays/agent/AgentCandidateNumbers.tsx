@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { cx, opsTheme } from "@/components/ops/theme";
 import { CHANNEL_LABELS, isFillChannel, type AgentCandidateChannel, type ChannelSettings } from "@/lib/gtmPlays/agent/channels";
+import { customerRolesOn, type CustomerRoleSettings } from "@/lib/gtmPlays/agent/customerRoles";
 import { shortConfigId } from "@/lib/gtmPlays/agent/config";
 import {
   ashleyCostUsd, averageScore, cappedCostBy, cappedCostPerContact, cappedCostUsd, gradedCount, searchCostPerContactable,
@@ -72,7 +73,7 @@ const ROWS: ReadonlyArray<{ id: NumbersRows; label: string }> = [
 const ROW_HINTS: Record<NumbersRows, string> = {
   source: FUNNEL_HINTS.source,
   day: DAY_HINTS.day,
-  query: `사람을 찾은 검색어예요(찾은 사람이 많은 순). 검색 비용은 검색어별로 나눌 수 없어서 이 보기에는 비용 칸이 없어요.`,
+  query: `사람을 찾은 검색어예요(찾은 사람이 많은 순). 파란 줄은 고객사 공고 아웃리치로 찾은 사람이에요: 공고마다 한 줄로 맨 위에 두고, 이름은 실제 검색어가 아니라 사람을 찾은 고객사 공고예요. 검색 비용은 검색어별로 나눌 수 없어서 이 보기에는 비용 칸이 없어요.`,
   channel: "사람을 찾은 곳과 글을 쓴 이유로 나눈 채널이에요. 검색 한 번이 여러 채널 사람을 찾아서 검색 칸이 없고, 비용에 검색 비용이 빠져요. 보충 채널 옆 '오늘 3/20'은 오늘 보낸 메일 수 / 하루 최대예요.",
 };
 
@@ -435,10 +436,23 @@ function QueryLabel({ row }: { row: NumbersRow }) {
   const places = row.sources.slice(0, 3).map(sourceLabel).join(" · ") + (row.sources.length > 3 ? ` 외 ${row.sources.length - 3}곳` : "");
   return (
     <span className="flex max-w-[420px] items-baseline gap-1.5">
-      <span className="truncate" title={query || undefined}>{query === NO_QUERY ? "지원자 파일 (검색어 없음)" : query}</span>
+      <span className={row.customerRole ? "truncate text-action" : "truncate"} title={row.customerRole ? `고객사 공고 아웃리치 · ${query}` : query || undefined}>
+        {query === NO_QUERY ? "검색어 없음 (지원자 파일 · 구매 DB)" : query}
+      </span>
       {places ? <span className="shrink-0 text-[11px] text-neutral-muted">{places}</span> : null}
     </span>
   );
+}
+
+const TODAY_MAILS_HINT = "오늘(한국 시간) 보낸 후보 메일이에요. 하루 메일 수는 첫 메일과 후속 메일을 합쳐 세고, Ashley 답장은 세지 않아요.";
+
+/** 오늘 보낸 메일's split: 고객사 공고 (while it is on, or once it sent today) · 일반 첫 메일 · 후속. */
+function todayMailsNote(mails: NonNullable<AgentChannelsToday["mails"]>, customer: CustomerRoleSettings | null): string {
+  const parts = [`일반 ${mails.generalFirst}`, `후속 ${mails.followup}`];
+  if ((customer && customerRolesOn(customer)) || mails.customerFirst > 0) {
+    parts.unshift(customer ? `고객사 공고 ${mails.customerFirst}/${customer.dailyMax}` : `고객사 공고 ${mails.customerFirst}`);
+  }
+  return parts.join(" · ");
 }
 
 export type AgentCandidateNumbersProps = {
@@ -453,6 +467,8 @@ export type AgentCandidateNumbersProps = {
   /** Each channel's on/off and daily max (설정), and today's mails per channel with the brake's reasons: 채널 rows' "오늘 3/20". */
   channels: ChannelSettings | null;
   channelsToday: AgentChannelsToday | null;
+  /** 고객사 공고 아웃리치's settings (설정), for 오늘 보낸 메일's 고객사 공고 part; null until the overview is read. */
+  customerRoles: CustomerRoleSettings | null;
   rows: NumbersRows;
   /** The row control is in the panel header (NumbersRowsControl, Shaun 11/22 15:42); AgentTab gives both the same state. */
   onRows: (rows: NumbersRows) => void;
@@ -469,7 +485,8 @@ export type AgentCandidateNumbersProps = {
 };
 
 export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps) {
-  const { period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, rows: kind, onPick, onSearches, onGivers, onIds } = props;
+  const { period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, customerRoles, rows: kind, onPick, onSearches, onGivers, onIds } = props;
+  const mailsToday = channelsToday?.mails ?? null;
   const list = useGtmAction<AgentNumbers>();
   const { run } = list;
   const configs = useAgentConfigs();
@@ -612,6 +629,14 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
             note={`한도 ${usd(funnel.today.costCapUsd)}`}
             alert={funnel.today.costUsd >= funnel.today.costCapUsd}
           />
+          {mailsToday ? (
+            <CostStat
+              label="오늘 보낸 메일"
+              hint={TODAY_MAILS_HINT}
+              value={`${mailsToday.total}/${funnel.today.mailCap}`}
+              note={todayMailsNote(mailsToday, customerRoles)}
+            />
+          ) : null}
         </div>
       ) : null}
       <ErrorNotice message={list.error} />

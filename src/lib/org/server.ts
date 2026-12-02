@@ -1,5 +1,6 @@
 import { resolveRoleSharedMaterials } from "@/lib/career/roleMaterials/store";
 import { readCompanyResumeFiles } from "@/lib/career/roleMaterials/company";
+import { ensureRoleMaterialFile } from "@/lib/career/roleMaterials/export";
 import { canCacheOrgPermissions, memoOrgRequest, memoOrgRead } from "./requestScope.server";
 import { invalidateOrgPermissions } from "./permissionCache.server";
 import { traceStageStep } from "@/lib/org/stageTiming.server";
@@ -5700,7 +5701,9 @@ export async function setOrgCandidateStage(args: {
       skipAutomaticContact,
       sourceMessageId,
       stage,
-      notifyCandidateOnClosure: stage === "process_stopped" ? args.notifyCandidateOnClosure !== false : null,
+      // A company's closure is always told to the candidate, without the company's reasons (Shaun 12/01).
+      // The old "don't notify" choice is no longer offered; a caller's false is not kept.
+      notifyCandidateOnClosure: stage === "process_stopped" ? true : null,
       stopNote: stage === "process_stopped" ? stopNote : null,
       stopReason: null,
       tag: nextTag,
@@ -5774,7 +5777,7 @@ export async function setOrgCandidateStage(args: {
           actorName: getUserName(args.user),
           acceptReason: stage !== "process_stopped" ? acceptReason || null : null,
           stopNote: stage === "process_stopped" ? stopNote : null,
-          notifyCandidateOnClosure: stage === "process_stopped" ? args.notifyCandidateOnClosure !== false : null,
+          notifyCandidateOnClosure: stage === "process_stopped" ? true : null,
           contactDirectly, introEmailDelivered: Boolean(introDelivery),
           introEmailHasBookingLink: Boolean(introDelivery && args.introBookingLink),
         },
@@ -7419,20 +7422,22 @@ async function readOrgResumeFiles(args: {
   const workspaceId = normalizeText(args.workspaceId);
   const talentId = normalizeText(args.talentId);
   if (!workspaceId || !talentId) throw new OrgHttpError(400, "Missing required fields");
-  await assertOrgWorkspacePermission({ admin, permission: "view", user: args.user, workspaceId });
-  await assertOrgTalentVisibleInWorkspace({ admin, talentId, user: args.user, workspaceId });
-  await assertNoPendingCompanyIntroCompanyAction({ admin, talentId, workspaceId });
-  let material = null;
-  if (args.roleId) {
-    await fetchOrgTalentDetail({ admin, user: args.user, workspaceId, talentId, roleId: args.roleId });
-    material = await resolveRoleSharedMaterials({ admin, userId: talentId, workspaceId, roleId: args.roleId });
-  } else {
+  const readMaterial = async () => {
+    if (args.roleId)
+      return resolveRoleSharedMaterials({ admin, userId: talentId, workspaceId, roleId: args.roleId });
     const { data: pins, error } = await admin.from("talent_opportunity_recommendation")
       .select("id,company_roles!inner(company_workspace_id)").eq("talent_id", talentId)
       .eq("company_roles.company_workspace_id", workspaceId).not("shared_material_id", "is", null).limit(1);
     if (error) throw error;
     if (pins?.length) throw new OrgHttpError(400, "Choose the Role for its shared materials");
-  }
+    return null;
+  };
+  const [material] = await Promise.all([
+    readMaterial(),
+    assertOrgWorkspacePermission({ admin, permission: "view", user: args.user, workspaceId }),
+    assertOrgTalentVisibleInWorkspace({ admin, talentId, user: args.user, workspaceId }),
+    assertNoPendingCompanyIntroCompanyAction({ admin, talentId, workspaceId }),
+  ]);
   return { admin, material, files: await readCompanyResumeFiles({ admin, userId: talentId, material }) };
 }
 
@@ -7473,8 +7478,12 @@ export async function openOrgResume(args: {
   } else {
     if (args.documentId && !document) throw new OrgHttpError(404, "Document not found");
     if (kind === "document" && !args.documentId) throw new OrgHttpError(400, "documentId is required");
-    if (document && files.materialId && files.materialDocumentIds.includes(document.id) && roleId) {
-      url = `/api/org/material-document?${new URLSearchParams({ workspaceId, talentId, roleId, materialId: files.materialId, documentId: document.id })}`;
+    if (document && material && files.materialDocumentIds.includes(document.id)) {
+      // A browser tab cannot send the bearer token, so open the stored file through a signed URL.
+      const stored = await ensureRoleMaterialFile({ admin, material, documentId: document.id });
+      const { data: signed, error } = await admin.storage.from(TALENT_RESUME_BUCKET).createSignedUrl(stored.storagePath, 10 * 60);
+      if (error) throw error;
+      url = signed?.signedUrl ?? "";
     } else if (document?.origin_type === "harper_generated_resume") {
       url = `/org/resume?${new URLSearchParams({ workspaceId, talentId, documentId: document.id, ...(roleId ? { roleId } : {}) })}`;
     } else {

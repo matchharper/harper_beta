@@ -4,13 +4,15 @@ import {
   CHANNEL_DAILY_MAX_LIMITS, CHANNEL_LABELS, COMPANY_CHANNELS, FILL_CHANNELS, MAIN_CHANNELS, REQUEST_CHANNELS, hasDailyMax, type AgentChannelKey,
   type ChannelSetting,
 } from "@/lib/gtmPlays/agent/channels";
+import { CUSTOMER_PROFILE_DAILY_MAX_LIMITS, CUSTOMER_ROLE_DAILY_MAX_LIMITS, DEFAULT_CUSTOMER_ROLES, type CustomerRoleSettings } from "@/lib/gtmPlays/agent/customerRoles";
 import { clampSendHours, SEND_HOURS_LIMIT } from "@/lib/gtmPlays/agent/people";
 import { normalizeDomain, signalSourceInfo, type SignalSourceGroup } from "@/lib/gtmPlays/agent/signals";
 import { defaultSignalSourceSetting, type SignalSourceSetting } from "@/lib/gtmPlays/agent/tuning";
 import type { AgentSettings } from "@/lib/gtmPlays/agent/types";
 import type { ChannelBrake } from "@/lib/gtmPlays/agent/store.server";
+import type { CustomerRoleCompany } from "@/lib/gtmPlays/agent/views.server";
 import { formatKst, useGtmAction } from "../api";
-import { Button, ErrorNotice, Hint, TextInput } from "../ui";
+import { Button, ErrorNotice, Hint, Select, TextInput } from "../ui";
 import { WEEKDAYS, sourceLabel } from "./labels";
 
 const GROUP_LABEL: Record<SignalSourceGroup, string> = { sns: "SNS", community: "개발자 커뮤니티", blog: "블로그", web: "직접 추가한 곳" };
@@ -49,6 +51,10 @@ const HINTS = {
   fillChannels: "채널마다 하루 최대만큼만 보내요(후속 메일 포함, 0~100통).",
   requestChannels: "공고 페이지에서 '비슷한 공고 추천받기'를 누른 분에게 바로 보내는 메일이에요. 하루 최대만큼만 받고 보내요(후속 메일 포함, 0~100통). 끄면 공고 페이지에서 버튼이 사라져요.",
   companyChannels: "채용 글을 올린 회사의 대표·리더에게 보내는 회사 메일이에요. 하루 최대만큼만 보내요(후속 메일 포함, 0~100통).",
+  customerRoles: "체크한 Harper 고객사 공고에 경력이 맞는 사람을 구매 DB에서 찾아 실명 공고로 메일을 보내요. 첫 메일은 하루 최대만큼만, 후속 메일 다음·일반 첫 메일보다 먼저 보내요. 모두 하루 메일 수 안이에요. 지금 다른 고객사에 다니는 사람, 회원, 수신거부, 30일 안에 연락한 사람은 빼요. 구매 DB 채널을 끄면 이것도 멈춰요.",
+  customerRolesDailyMax: "고객사 공고로 보내는 첫 메일의 하루 최대예요(0~100통). 후속 메일은 세지 않아요.",
+  customerProfileDailyMax: "주소가 없는 구매 DB 사람을 LinkedIn 프로필로 고르고 treg로 주소를 찾아 보내는 첫 메일의 하루 최대예요(0~50통, 0이면 꺼짐). 위 하루 최대 안에서, 주소가 있는 사람으로 다 채우지 못한 만큼만 써요. 하루 5통으로 2주 시험하고, 가입이 없으면 꺼요(12/1 결정).",
+  mailFactsUnsure: "따로 채점이 '잘 맞음'을 하나도 주지 않았을 때, 그 사람 정보에 없는 것(사는 곳, 경력 연수 등)만 걸려서 '애매'인 공고로 메일을 써요. 맞는지 자체가 의심되는 '애매'와 '안 맞음'은 넣지 않아요. 링크드인 글·프로필처럼 검색으로 찾은 사람만이고, 지원자·구매 DB·고객사 공고는 '잘 맞음'만 보내요. 끄면 12/2 전처럼 '잘 맞음'만 보내요.",
   addresses: "treg로 이메일 찾기: 유료 찾기로 쓸 주소를 못 찾은 사람에게 treg에 한 번 더 물어요. 한 사람에 최대 $0.35예요. 지금 회사 메일 주소로도 보내기: LinkedIn에 적힌 지금 회사의 도메인 주소에도 보내요. 구조조정 검색으로 찾은 사람과 info@, jobs@ 같은 공용 주소에는 보내지 않아요. 둘 다 끄면 개인 메일과 본인 도메인 주소에만 보내요.",
 } as const;
 
@@ -62,6 +68,14 @@ const CHANNEL_GROUPS: ReadonlyArray<{ label: string; hint: string; keys: readonl
 
 const clampDailyMax = (value: number) =>
   Math.min(CHANNEL_DAILY_MAX_LIMITS.max, Math.max(CHANNEL_DAILY_MAX_LIMITS.min, Math.round(Number.isFinite(value) ? value : 0)));
+
+/** Why 고객사 공고 아웃리치 is switched on and still sends nothing (agent/customerRoles.ts customerRolesOn), or "" when it works. */
+function customerIdle(customer: CustomerRoleSettings, dbChannelOn: boolean): string {
+  if (!customer.roleIds.length) return "고른 공고가 없어요";
+  if (customer.dailyMax <= 0) return "하루 최대가 0통이에요";
+  if (!dbChannelOn) return "구매 DB 채널이 꺼져 있어요";
+  return "";
+}
 
 /** What the form edits: everything but the on/off (only the switch changes it) and the version (sent apart). */
 type Draft = Omit<AgentSettings, "updatedAt" | "version" | "enabled">;
@@ -93,12 +107,16 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * the code defaults apply. A save carries the version the form was loaded from; the server turns away a save from an
  * older screen, and never changes the on/off from here.
  */
-export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {} }: {
+export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null }: {
   settings: AgentSettings; writes: boolean; onSaved: (settings: AgentSettings) => void;
   /** Domains the open-web search kept people on in recent runs (most first). */
   newDomains?: Array<{ domain: string; kept: number }>;
   /** Why and when the brake turned each channel off (agent.channels): shown on the channel's row while it is off. */
   brakes?: Partial<Record<AgentChannelKey, ChannelBrake>>;
+  /** The customer Roles 고객사 공고 아웃리치 can pick, by company (agent.customerRoles); null while loading. */
+  customerRoles?: CustomerRoleCompany[] | null;
+  /** Why agent.customerRoles could not be read (the list then never comes). */
+  customerRolesError?: string | null;
 }) {
   // The parent remounts this form (key) when saved settings change, so the draft starts from them. Hours saved
   // before the 8–21 limit start inside it.
@@ -108,6 +126,9 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   });
   const [newSource, setNewSource] = useState("");
   const [newBlocked, setNewBlocked] = useState("");
+  // Companies shown in 고객사 공고 아웃리치 besides the ones with a picked Role: the ones added in this form.
+  const [addedCompanies, setAddedCompanies] = useState<string[]>([]);
+  const [newCompany, setNewCompany] = useState("");
   const save = useGtmAction<{ settings: AgentSettings }>();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const signals = draft.signals;
@@ -141,6 +162,25 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
     if (!domain) return;
     setSignals({ blockedDomains: [...new Set([...signals.blockedDomains, domain])] });
     setNewBlocked("");
+  };
+  // Settings read before the field existed (a server still on the earlier build) start from the default: off.
+  const customer = signals.customerRoles ?? DEFAULT_CUSTOMER_ROLES;
+  const setCustomer = (patch: Partial<CustomerRoleSettings>) => setSignals({ customerRoles: { ...customer, ...patch } });
+  const pickedRoles = new Set(customer.roleIds);
+  const toggleRole = (roleId: string, on: boolean) => setCustomer({
+    roleIds: on ? [...new Set([...customer.roleIds, roleId])] : customer.roleIds.filter((id) => id !== roleId),
+  });
+  const companies = customerRoles ?? [];
+  const shownCompanies = companies.filter((company) =>
+    addedCompanies.includes(company.workspaceId) || company.roles.some((role) => pickedRoles.has(role.roleId)));
+  const otherCompanies = companies.filter((company) => !shownCompanies.includes(company));
+  // Picked Roles the list does not have (a Role gone from company_roles): counted so the save says what it keeps.
+  const listedRoleIds = new Set(companies.flatMap((company) => company.roles.map((role) => role.roleId)));
+  const unlistedPicked = customerRoles ? customer.roleIds.filter((id) => !listedRoleIds.has(id)) : [];
+  const addCompany = (workspaceId: string) => {
+    if (!workspaceId) return;
+    setAddedCompanies((current) => [...new Set([...current, workspaceId])]);
+    setNewCompany("");
   };
   // The hours as they will be saved (inside 8–21), and whether that moves what was typed.
   const hours = clampSendHours(draft.sendStartHour, draft.sendEndHour);
@@ -251,6 +291,86 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
         ))}
       </div>
 
+      <div className="space-y-2 border-t border-neutral-1000-a05 pt-4 text-sm">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">고객사 공고 아웃리치<Hint label="고객사 공고 아웃리치" text={HINTS.customerRoles} /></span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={customer.enabled} onChange={(event) => setCustomer({ enabled: event.target.checked })} />
+            켜기
+          </label>
+          <span className="flex items-center gap-1 whitespace-nowrap text-[12px]">
+            하루 최대
+            <Hint label="하루 최대" text={HINTS.customerRolesDailyMax} />
+            <span className="w-20 shrink-0">
+              <NumberInput
+                value={customer.dailyMax} min={CUSTOMER_ROLE_DAILY_MAX_LIMITS.min} max={CUSTOMER_ROLE_DAILY_MAX_LIMITS.max}
+                onChange={(value) => setCustomer({
+                  dailyMax: Math.min(CUSTOMER_ROLE_DAILY_MAX_LIMITS.max, Math.max(CUSTOMER_ROLE_DAILY_MAX_LIMITS.min, Math.round(Number.isFinite(value) ? value : 0))),
+                })}
+                className="w-20"
+              />
+            </span>
+            통
+          </span>
+          <span className="flex items-center gap-1 whitespace-nowrap text-[12px]">
+            그중 주소 찾기
+            <Hint label="그중 주소 찾기" text={HINTS.customerProfileDailyMax} />
+            <span className="w-20 shrink-0">
+              <NumberInput
+                value={customer.profileDailyMax} min={CUSTOMER_PROFILE_DAILY_MAX_LIMITS.min} max={CUSTOMER_PROFILE_DAILY_MAX_LIMITS.max}
+                onChange={(value) => setCustomer({
+                  profileDailyMax: Math.min(CUSTOMER_PROFILE_DAILY_MAX_LIMITS.max, Math.max(CUSTOMER_PROFILE_DAILY_MAX_LIMITS.min, Math.round(Number.isFinite(value) ? value : 0))),
+                })}
+                className="w-20"
+              />
+            </span>
+            통
+          </span>
+        </div>
+        {customer.enabled && customerIdle(customer, draft.channels.db.enabled) ? (
+          <p className="text-[12px] text-critical">켜져 있지만 지금은 쉬어요 · {customerIdle(customer, draft.channels.db.enabled)}</p>
+        ) : null}
+        {customerRolesError ? <p className="text-[12px] text-critical">공고 목록을 불러오지 못했어요 · {customerRolesError}</p>
+          : customerRoles === null ? <p className="text-[12px] text-neutral-muted">공고를 불러오는 중…</p>
+            : !companies.length ? <p className="text-[12px]">고를 수 있는 고객사 공고가 없어요</p> : null}
+        {shownCompanies.map((company) => (
+          <div key={company.workspaceId} className="flex items-start gap-x-4">
+            <span className="w-28 shrink-0 pt-0.5 text-[12px] text-neutral-muted">{company.companyName}</span>
+            <div className="min-w-0 flex-1 space-y-1">
+              {company.roles.length ? company.roles.map((role) => (
+                <div key={role.roleId} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <label className="flex min-w-0 items-center gap-1.5">
+                    <input type="checkbox" checked={pickedRoles.has(role.roleId)} onChange={(event) => toggleRole(role.roleId, event.target.checked)} />
+                    <span className={cx(!role.open && "line-through")}>{role.title}</span>
+                    {role.location ? <span className="text-[12px] text-neutral-soft">· {role.location}</span> : null}
+                  </label>
+                  {!role.open ? <span className="text-[12px] text-critical">마감</span> : null}
+                  {role.sentTotal || role.sentToday ? (
+                    <span className="whitespace-nowrap text-[12px] tabular-nums">오늘 {role.sentToday} · 누적 {role.sentTotal}통</span>
+                  ) : null}
+                </div>
+              )) : <span className="text-[12px]">열린 공고가 없어요</span>}
+            </div>
+          </div>
+        ))}
+        {unlistedPicked.length ? (
+          <p className="text-[12px] text-critical">목록에 없는 공고 {unlistedPicked.length}개가 골라져 있어요. 저장해도 그대로 남고, 메일은 가지 않아요.</p>
+        ) : null}
+        {otherCompanies.length ? (
+          <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); addCompany(newCompany); }}>
+            <span className="w-72 shrink-0">
+              <Select aria-label="회사 고르기" value={newCompany} onChange={(event) => setNewCompany(event.target.value)} className="w-72">
+                <option value="">회사 고르기</option>
+                {otherCompanies.map((company) => (
+                  <option key={company.workspaceId} value={company.workspaceId}>{company.companyName} · 공고 {company.roles.filter((role) => role.open).length}개</option>
+                ))}
+              </Select>
+            </span>
+            <Button type="submit" className="whitespace-nowrap" disabled={!newCompany}>추가</Button>
+          </form>
+        ) : null}
+      </div>
+
       <div className="space-y-1.5 border-t border-neutral-1000-a05 pt-4 text-sm">
         <span className="flex items-center gap-1 text-[14px] font-semibold">이메일 주소<Hint label="이메일 주소" text={HINTS.addresses} /></span>
         <label className="flex items-center gap-1.5">
@@ -260,6 +380,14 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={signals.workAddresses} onChange={(event) => setSignals({ workAddresses: event.target.checked })} />
           지금 회사 메일 주소로도 보내기
+        </label>
+      </div>
+
+      <div className="space-y-1.5 border-t border-neutral-1000-a05 pt-4 text-sm">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">메일에 넣는 공고<Hint label="메일에 넣는 공고" text={HINTS.mailFactsUnsure} /></span>
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={signals.mailFactsUnsure} onChange={(event) => setSignals({ mailFactsUnsure: event.target.checked })} />
+          검색으로 찾은 사람: &apos;잘 맞음&apos;이 없으면 정보가 부족해 &apos;애매&apos;인 공고로 보내기
         </label>
       </div>
 

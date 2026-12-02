@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  VENDOR_MAX_USD, readVendorAnswer, settleVendorLookup, vendorAddressProblem, vendorAsks, vendorProfileUrl, vendorSkip,
-  type VendorAskResult,
+  VENDOR_MAX_USD, addressCheckNote, applicantAddressCheck, applicantVendorLookup, readVendorAnswer, readVerifyAnswer,
+  settleVendorLookup, vendorAddressProblem, vendorAsks, vendorProfileUrl, vendorSkip, type VendorAskResult,
 } from "./vendorEmail";
 import type { AgentPerson } from "./types";
 
@@ -27,9 +27,15 @@ test("treg is asked by the LinkedIn profile only, in one form", () => {
 test("who treg is asked about: the switch on, not people who came with their addresses, once, with a profile", () => {
   assert.equal(vendorSkip(person, true), null);
   assert.equal(vendorSkip(person, false), "off");
-  for (const method of ["applicant", "db", "request"] as const) assert.equal(vendorSkip({ ...person, method }, true), "own_addresses_only", method);
-  // A company's own applicant list (applicantList.ts) is the applicant file too.
-  assert.equal(vendorSkip({ ...person, source: "applicants-acme-labs" }, true), "own_addresses_only");
+  for (const method of ["db", "request"] as const) assert.equal(vendorSkip({ ...person, method }, true), "own_addresses_only", method);
+  // An applicant (the LinkedIn export, a company's applicant list) without an address is asked since 12/2.
+  assert.equal(vendorSkip({ ...person, method: "applicant" }, true), null);
+  assert.equal(vendorSkip({ ...person, method: "applicant", source: "applicants-acme-labs" }, true), null);
+  // The customer Roles' LinkedIn profile path: the DB's people with no address on file are asked as anyone found (12/1);
+  // the same source outside a customer Role's search is not.
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db_profile", searchGroup: "customer_role" }, true), null);
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db_profile", searchGroup: null }, true), "own_addresses_only");
+  assert.equal(vendorSkip({ ...person, method: "db", source: "db", searchGroup: "customer_role" }, true), "own_addresses_only");
   const asked = { runId: "r", startedAt: "2026-11-26T00:00:00.000Z", state: "done" as const, vendor: settleVendorLookup(new Date(), []).record };
   assert.equal(vendorSkip({ ...person, emailLookup: asked }, true), "asked");
   assert.equal(vendorSkip({ ...person, profileUrl: "https://janedoe.dev" }, true), "no_profile");
@@ -112,4 +118,47 @@ test("the person's treg record and timeline line", () => {
   const refused = settleVendorLookup(at, [ask({ reason: "failed", verdict: null, servedBy: null, costUsd: 0, httpStatus: 402 })]);
   assert.equal(refused.note, "treg가 답하지 않았어요 (402)");
   assert.equal(settleVendorLookup(at, [ask({ reason: "not_found", verdict: null, costUsd: 0 })]).note, "treg도 주소를 못 찾았어요");
+});
+
+test("an applicant without an address: treg alone, personal only (12/2)", () => {
+  const applicant = { ...person, method: "applicant" as const };
+  assert.equal(applicantVendorLookup(applicant, true), true);
+  assert.equal(applicantVendorLookup({ ...applicant, source: "applicants-acme-labs" }, true), true);
+  assert.equal(applicantVendorLookup(applicant, false), false);
+  assert.equal(applicantVendorLookup({ ...applicant, profileUrl: "https://janedoe.dev" }, true), false);
+  const asked = { runId: null, startedAt: "2026-12-02T00:00:00.000Z", state: "done" as const, vendor: settleVendorLookup(new Date(), []).record };
+  assert.equal(applicantVendorLookup({ ...applicant, emailLookup: asked }, true), false);
+  // Not for someone found by a search (they have the Exa path and treg already) or the purchased DB.
+  assert.equal(applicantVendorLookup(person, true), false);
+  assert.equal(applicantVendorLookup({ ...person, method: "db" }, true), false);
+  // Personal mailbox only, whatever 회사 주소 쓰기 says.
+  assert.deepEqual(vendorAsks(applicant, true), ["personal"]);
+  assert.equal(vendorAddressProblem({ email: "jane.doe@acmelabs.com", verdict: "valid" }, { ...applicant, currentCompany: "Acme Labs" }, true), "not_mailable");
+  assert.equal(vendorAddressProblem({ email: "jane.doe@gmail.com", verdict: "valid" }, applicant, true), null);
+});
+
+test("an applicant file's address is checked once before the mail; only a plainly dead mailbox is dropped", () => {
+  const filed = { method: "applicant" as const, email: "jane.doe@gmail.com", emailSource: "import" as const, emailLookup: null as AgentPerson["emailLookup"] };
+  assert.equal(applicantAddressCheck(filed, true), true);
+  assert.equal(applicantAddressCheck(filed, false), false);
+  assert.equal(applicantAddressCheck({ ...filed, emailSource: "vendor" }, true), false);
+  assert.equal(applicantAddressCheck({ ...filed, method: "db" }, true), false);
+  assert.equal(applicantAddressCheck({ ...filed, email: null }, true), false);
+  const checked = { runId: null, startedAt: "x", state: "done" as const, check: { at: "x", verdict: null, status: null, costUsd: 0 } };
+  assert.equal(applicantAddressCheck({ ...filed, emailLookup: checked }, true), false);
+
+  assert.equal(readVerifyAnswer(200, { output: { valid: false, status: "invalid" } }).verdict, "dead");
+  assert.equal(readVerifyAnswer(200, { output: { status: "undeliverable" } }).verdict, "dead");
+  assert.equal(readVerifyAnswer(200, { output: { valid: true, status: "valid", score: 98 } }).verdict, "ok");
+  assert.equal(readVerifyAnswer(200, { output: { status: "deliverable" } }).verdict, "ok");
+  // Risky or unknown: mailed as before.
+  assert.equal(readVerifyAnswer(200, { output: { status: "accept_all" } }).verdict, "unclear");
+  assert.equal(readVerifyAnswer(200, { output: {} }).verdict, "unclear");
+  // No answer: nothing decided.
+  assert.equal(readVerifyAnswer(402, { error: "route_max_cost" }).verdict, null);
+  assert.equal(readVerifyAnswer(200, { output: { valid: true } }, { costMicro: "3000" }).costUsd, 0.003);
+  assert.equal(readVerifyAnswer(200, { output: { valid: true }, _treg: { charged_micro: 2000 } }).costUsd, 0.002);
+
+  assert.match(addressCheckNote({ verdict: "dead", status: "invalid", costUsd: 0.003 }), /없는 메일함이라 보내지 않아요 \(invalid\) · \$0\.003/);
+  assert.match(addressCheckNote({ verdict: null, status: null, httpStatus: 400, costUsd: 0 }), /확인하지 못해 그대로 보내요 \(400\)/);
 });

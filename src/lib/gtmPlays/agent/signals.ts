@@ -36,12 +36,13 @@ import { addressIsPersons, mailPersonName, onlyPersonalMailbox, ownDomainAddress
 import { SIGNAL_MAX_AGE_DAYS, cleanEmail, cleanProfileUrl, kstClock, personKey, personKeys, type ProfileUrlOptions } from "./people";
 import type { SignalTuning } from "./tuning";
 import type { AgentGiverKind } from "./types";
+import { STREAM_PASS_GAP_MS } from "./tickRules";
 
 /**
  * Bump when the prompts or the source rules change in a way that changes who is found: it is part of the tuning
  * version (tuning.ts), so people found before and after the change are not compared as one.
  */
-export const SIGNAL_PROMPT_REVISION = 5;
+export const SIGNAL_PROMPT_REVISION = 7;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sources
@@ -93,6 +94,11 @@ export type SignalSourceInfo = {
   /** Only post pages are judged (a goal that is about posts, not profiles). */
   postsOnly?: boolean;
   /**
+   * In the job-seeker search (stage signal) and the open-web search, only this source's post pages are kept: a
+   * profile page is not a target there. The layoff search (stage layoff_people) still finds people by profile.
+   */
+  seekerPostsOnly?: boolean;
+  /**
    * What runs its searches: Exa's web search (missing), or treg's LinkedIn post search (Shaun 11/27, "새 출처로
    * 붙이기"): LinkedIn's own keyword search, newest posts first, which reaches posts of the last day or two that the web
    * index does not have yet (signals.server.ts).
@@ -102,10 +108,16 @@ export type SignalSourceInfo = {
 
 const ROLES = "software, data/ML, product or design";
 
+/**
+ * LinkedIn: the job-seeker search keeps posts only (12/1, Shaun: 구직 프로필 끄기, seekerPostsOnly). From 11/18 to
+ * 12/1 the people found by an open-to-work profile cost $24 for 83 mails and no sign-up, also the 26 whose address
+ * was on the profile itself; by 12/1 they were 40% of a day's mails. People found by a post: 51 mails, 4 sign-ups.
+ * The layoff search still finds people by profile (34 mails, 2 sign-ups).
+ */
 export const AGENT_SIGNAL_SOURCES: readonly SignalSourceInfo[] = [
   {
-    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true,
-    goal: `LinkedIn profiles and posts of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a profile headline or about with 'Open to work', 'Job seeking', '구직 중', '이직 준비 중', or a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다). Profiles first (they carry the signal in the headline), then posts.`,
+    id: "linkedin", label: "링크드인", group: "sns", domains: ["linkedin.com"], textChars: 1_500, comments: true, seekerPostsOnly: true,
+    goal: `LinkedIn pages of people in ${ROLES} (in any country: on-site, remote or relocating) who say they are looking for a job: a post announcing it (#OpenToWork, 새로운 기회를 찾고 있습니다, 이직 준비 중), or a profile headline or about saying it ('Open to work', 'Job seeking', '구직 중').`,
   },
   {
     id: "x", label: "X", group: "sns", domains: ["x.com", "twitter.com"], textChars: 1_000,
@@ -217,7 +229,7 @@ export const GOAL_SEARCHES: readonly GoalSearch[] = [
     ...LINKEDIN, id: "linkedin_fresh", place: "linkedin", aim: "job", channel: "job", engine: "treg", label: "링크드인 최신 글 (treg)",
     comments: false, postsOnly: true,
     goal: `LinkedIn posts from the last few days in which a person in ${ROLES} (in any country: on-site, remote or relocating) says they are looking for a job now: 'looking for my next role', 'open to work', 'actively looking for opportunities', 'I was laid off', '구직 중', '이직 준비 중', '새로운 기회를 찾고 있습니다'. Recruiters, coaches, job boards and companies posting openings are not targets. Posts, not profiles.`,
-    about: "LinkedIn posts by job seekers through LinkedIn's own post search (treg), newest first: posts of the last days that the web search on linkedin.com does not have yet. About $0.002 a search plus the judging.",
+    about: "LinkedIn posts by job seekers through LinkedIn's own post search (treg), newest first: posts of the last days that the web search on linkedin.com does not have yet. It runs again about every hour through the day, weekends included (a pass spends at most $0.3, usually $0.1-0.2: $0.002 a page of 50 posts plus the judging, up to 4 pages a wording while the posts are new); it keeps at least half of the day's total, and a finished search's unused money comes to it.",
   },
 ];
 /** treg's LinkedIn post search (GOAL_SEARCHES): on while its switch (settings.signals.freshPosts) and the 구직 글 channel are. */
@@ -584,6 +596,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   if (isBlockedUrl(url, blockedDomains)) return false;
   if (stage === "explore") {
     const page = readPage(url);
+    if (page.kind === "profile" && SOURCE_BY_ID.get(page.source)?.seekerPostsOnly) return false;
     return page.source !== "other" && page.kind !== "other" && !NEWS_DOMAINS.includes(page.source);
   }
   if (stage === "layoff_news") {
@@ -592,6 +605,7 @@ export function resultFitsStage(url: string, source: SignalSource, stage: Signal
   }
   const page = readPage(url);
   if (GOAL_BY_ID.get(source)?.postsOnly && page.kind !== "post") return false;
+  if (stage === "signal" && SOURCE_BY_ID.get(source)?.seekerPostsOnly && page.kind !== "post") return false;
   return page.source === placeOf(source) && page.kind !== "other";
 }
 
@@ -665,6 +679,8 @@ export type SignalYield = {
   raw?: number;
   /** Pages an earlier run judged already (skipped: no judge spend). */
   knownUrls?: number;
+  /** treg's pages of 50 read for the query, when more than one (freshPosts.ts freshPostsGoOn). */
+  pages?: number;
   /** The judge's outcomes besides kept: not a target (or not keep); a target under minScore; no key; known or a repeat. */
   rejected?: number;
   belowScore?: number;
@@ -681,6 +697,11 @@ export type SignalYield = {
   givers?: number;
   /** The search call itself failed (no results because of an error, not because there were none). */
   error?: boolean;
+  /**
+   * When the search that ran it started (ISO; logs from 12/2): a wording run again on newest-first posts brings only
+   * what was posted since, so the next plans read when each wording last ran.
+   */
+  at?: string;
 };
 
 /** Every judge outcome count a yield can carry (added up per run on the run's counts). */
@@ -806,20 +827,48 @@ export function layoffCompanies(
 // ---------------------------------------------------------------------------------------------------------------
 // Prompts
 
-/** What one judge call costs, roughly (a batch of up to 25 pages). */
+/** What one judge call costs, roughly (a batch of up to JUDGE_BATCH_MAX pages). */
 export const JUDGE_ESTIMATE_USD = 0.003;
+/**
+ * Pages one judge call reads at most: a search's results are judged in batches of this many (Shaun 12/2: treg's post
+ * search now keeps all 50 posts of its page; one call for 50 pages would be 2.5 times the prompt and slower than three
+ * calls side by side). 20 is what one call read before (the Exa searches' 20 results).
+ */
+export const JUDGE_BATCH_MAX = 20;
 
 /** What a search with its judging costs, roughly (for the planner's budget line). */
 export function searchCostHint(resultsPerSearch: number): number {
-  return exaSearchCost(null, resultsPerSearch) + JUDGE_ESTIMATE_USD;
+  return exaSearchCost(null, resultsPerSearch) + JUDGE_ESTIMATE_USD * Math.ceil(Math.max(1, resultsPerSearch) / JUDGE_BATCH_MAX);
 }
 
 /** One treg LinkedIn post search as planned (its catalog price; 11/27 it came to $0.002). */
 export const TREG_POST_SEARCH_USD = 0.004;
+/**
+ * Posts in one page of LinkedIn's post search (treg): the same price for the page whatever part of it is read, so all of
+ * it is read (Shaun 12/2; before, the 검색당 결과 수 setting cut it to 20). The setting stays for the Exa searches, where
+ * the price grows with the results.
+ */
+export const TREG_POST_PAGE = 50;
+/**
+ * Pages one query of it reads at most (Shaun 12/2, "읽는 양 자체를 늘려야"): the next page only while the page just read
+ * was all new (freshPosts.ts freshPostsGoOn), so a wording run an hour ago stops at its first page and one with many new
+ * posts reads on. A page is TREG_POST_SEARCH_USD and its judging.
+ */
+export const TREG_POST_MAX_PAGES = 4;
 
-/** One search with its judging as a source plans it: treg's post search, or Exa's (searchCostHint). */
+/** One search with its judging as a source plans it: treg's post search (a whole page), or Exa's (searchCostHint). */
 export function sourceSearchCost(source: SignalSource, resultsPerSearch: number): number {
-  return signalSourceInfo(source).engine === "treg" ? TREG_POST_SEARCH_USD + JUDGE_ESTIMATE_USD : searchCostHint(resultsPerSearch);
+  return signalSourceInfo(source).engine === "treg"
+    ? TREG_POST_SEARCH_USD + JUDGE_ESTIMATE_USD * Math.ceil(TREG_POST_PAGE / JUDGE_BATCH_MAX)
+    : searchCostHint(resultsPerSearch);
+}
+
+/**
+ * A search that runs in passes through the day (tickRules.ts STREAM_PASS_GAP_MS) instead of once a day: treg's LinkedIn
+ * post search, which reads the newest posts first (Shaun 12/2).
+ */
+export function isStreamSearch(source: string): boolean {
+  return (SOURCE_BY_ID.get(source) ?? GOAL_BY_ID.get(source))?.engine === "treg";
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -835,11 +884,34 @@ export function queryFamily(item: Pick<SignalYield, "family" | "query" | "group"
 }
 
 /**
+ * How a seeker words it, not a hiring post (12/1, 14 days of LinkedIn searches: "actively looking product manager"
+ * found 24 people, 23 of them hiring or helping, none mailed; "Product Manager open to work" found 19, none of them,
+ * 8 mailed; "looking for backend engineer role" 13 of 17 hiring or helping).
+ */
+export const SEEKER_WORDING =
+  "Word the job-seeking part as the seeker writes it about themselves ('open to work', 'my next role', 'I was laid off', '이직 준비 중', '새로운 기회를 찾고 있습니다'), never a bare 'looking for <role>' or 'actively looking <role>': that is how recruiters and founders write when they hire, and those searches return mostly people who hire or help.";
+
+/**
+ * What a planner of a repeating search (isStreamSearch) needs to know to spread its wordings (Shaun 12/2, "N일 기록을
+ * 참고하는데 왜 같은 검색어를 또 쓰지?"): facts and the purpose, no rule. Before, each day's first plan reused the
+ * wordings that had worked, which is right for a newest-first search only some hours later: run again minutes later
+ * (the second try of a cut-off search), the same wordings met the posts just judged (12/1: 12-20 of 20 already seen).
+ */
+export const STREAM_SEARCH_FACTS = [
+  `LinkedIn gives the newest posts first, ${TREG_POST_PAGE} a page, and this search runs again about every ${Math.round(STREAM_PASS_GAP_MS / 60_000)} minutes through the day, weekends included.`,
+  `A wording reads its next page while every post on the page is new, up to ${TREG_POST_MAX_PAGES} pages (${TREG_POST_PAGE * TREG_POST_MAX_PAGES} posts); it stops at the first page with a post seen before.`,
+  "A wording run again brings only the posts written since it last ran (the rest are already seen: skipped, no judging), so one that ran in the last hours brings few, and one that kept people brings new ones again once some hours have passed.",
+  "The earlier runs say when each wording last ran and how many of its results were already seen.",
+  "LinkedIn matches the words, and the judge reads every post and keeps only seekers whose career fits the open postings: a broad wording (a job-seeking phrase alone or with a broad field: 'open to work', 'open to work engineer', '구직 중 개발자', 'laid off designer') reaches every seeker who writes it, at the cost of judging their posts; a title, a stack or a seniority narrows it to fewer people.",
+  "The aim is to reach as many different seekers through the day as the open postings can serve: spend the round's other queries on wordings not run in the last hours (a broader or narrower wording, another title within the family, a stack or tool, another way seekers say it, Korean).",
+].join(" ");
+
+/**
  * The planner's targeting lines: with the demand, what Harper can propose, how this round's queries split over the
  * families (by companies hiring, none for a family with too few), and that each query pairs a job-seeking phrase
  * with a career the postings want. Without it (the read failed), a spread over every family, as before.
  */
-function targetingLines(demand: DemandSummary | null | undefined, stage: SignalStage, revision: boolean): string[] {
+function targetingLines(demand: DemandSummary | null | undefined, stage: SignalStage, revision: boolean, treg = false): string[] {
   if (stage === "layoff_news") return [];
   if (!demand?.postings) {
     return stage === "layoff_people" ? [] : [`Spread the queries across role families (${ROLE_FAMILIES.join(", ")}), then narrow toward what yields kept people.`];
@@ -857,8 +929,12 @@ function targetingLines(demand: DemandSummary | null | undefined, stage: SignalS
     return lines;
   }
   lines.push(
-    `Split the queries by how many companies hire for each family: of a round of ${MAX_QUERIES_PER_ROUND} queries, about ${split.map((item) => `${item.family} ${item.queries}`).join(", ")}${later.length ? ` (${later.join(", ")}: in a later round)` : ""}.${thin.length ? ` No queries for ${thin.join(", ")} (fewer than ${MIN_DEMAND_COMPANIES} companies hiring).` : ""}`,
-    "Each query pairs a job-seeking phrase with a career these postings want, in the words people write on this site: the role as people title themselves, with at most one qualifier (a level, a main skill or an industry from the examples), e.g. '결제 백엔드 개발자 이직 준비 중', 'open to work ML engineer recommendation systems'. More career detail than that finds people who are employed, not looking: the job-seeking words carry the query. Set each query's family to the role family it aims at (mixed only when it spans several).",
+    `Split the ${treg ? "role-aimed " : ""}queries by how many companies hire for each family: of a round of ${MAX_QUERIES_PER_ROUND} queries, about ${split.map((item) => `${item.family} ${item.queries}`).join(", ")}${later.length ? ` (${later.join(", ")}: in a later round)` : ""}.${thin.length ? ` No queries for ${thin.join(", ")} (fewer than ${MIN_DEMAND_COMPANIES} companies hiring).` : ""}`,
+    treg
+      // LinkedIn's keyword search (Shaun 12/2, "검색어 넓히기"): the judge filters by the postings, so a broad wording costs
+      // only its judging and reaches seekers a title would miss.
+      ? `Each query is a job-seeking phrase as seekers write it, alone or with a field or a role these postings want ('open to work', 'open to work backend', '이직 준비 중 개발자', 'open to work ML engineer'). Set each query's family to the role family it aims at (mixed for a phrase alone or one across families). ${SEEKER_WORDING}`
+      : `Each query pairs a job-seeking phrase with a career these postings want, in the words people write on this site: the role as people title themselves, with at most one qualifier (a level, a main skill or an industry from the examples), e.g. '결제 백엔드 개발자 이직 준비 중', 'open to work ML engineer recommendation systems'. More career detail than that finds people who are employed, not looking: the job-seeking words carry the query. Set each query's family to the role family it aims at (mixed only when it spans several). ${SEEKER_WORDING}`,
     "Any country (Shaun 11/18: Harper's users and postings are global, so no country comes first): search where the postings are, in the languages people there write in.",
   );
   if (revision) lines.push("On a revision, keep the split close to the demand: move queries away from families whose seekers were judged outside the postings (low match) or that kept nobody, toward the families that kept people.");
@@ -947,6 +1023,7 @@ function stageGoal(source: SignalSource, stage: SignalStage, layoffs: readonly L
       `What a target page looks like here: ${info.goal}`,
     ].join("\n");
   }
+  if (stage === "signal" && info.seekerPostsOnly) return `${info.goal} In this search only their own posts count: profile pages are not targets.`;
   return info.goal;
 }
 
@@ -972,7 +1049,33 @@ export type SignalLogEntry = {
 
 /** How long a search remembers the people found and the pages judged (they are not judged or kept again). */
 export const RECENT_MEMORY_DAYS = 30;
-export const SIGNAL_LOG_MAX_JUDGED = 600;
+/**
+ * Fingerprints one search keeps at most (12/2: 600 → 1,000, as one pass of treg's post search may judge 3 rounds × 6
+ * queries × 50 posts; a fingerprint left out is judged again later).
+ */
+export const SIGNAL_LOG_MAX_JUDGED = 1_000;
+/**
+ * A repeating search's log in its run (isStreamSearch): its passes' plans and yields together, the newest last, at most
+ * this many, so the next passes and the next days read the whole day, not only the last pass (before 12/2 each write
+ * replaced the run's entry, so a cut-off first try's wordings were gone from the history).
+ */
+export const STREAM_LOG_MAX_YIELDS = 400;
+export const STREAM_LOG_MAX_PLANS = 80;
+
+/**
+ * One run's log of a repeating search after one more pass: the earlier passes' plans and yields, then this pass's
+ * (the newest kept when over the limits), the newest kept examples first, this pass's time and tuning. `judged` is
+ * this pass's only: the store adds it to what the run kept (store.server.ts writeSignalLog).
+ */
+export function mergeSignalLogEntries(previous: SignalLogEntry | null, next: SignalLogEntry): SignalLogEntry {
+  if (!previous) return next;
+  return {
+    ...next,
+    plans: [...previous.plans, ...next.plans].slice(-STREAM_LOG_MAX_PLANS),
+    yields: [...previous.yields, ...next.yields].slice(-STREAM_LOG_MAX_YIELDS),
+    keptSamples: [...new Set([...next.keptSamples, ...previous.keptSamples])].slice(0, SIGNAL_LOG_MAX_SAMPLES),
+  };
+}
 /**
  * What became of the people one wording of an earlier run kept (gtm_agent_people by run and search_query): how many,
  * how many then had a fitting posting (matched, written or mailed), how many had fewer (no_fit), and how
@@ -1035,9 +1138,10 @@ export function readSignalLogEntry(value: unknown): SignalLogEntry | null {
         ...(PLAN_FAMILIES.includes(item.family as PlanFamily) ? { family: item.family as PlanFamily } : {}),
         stage: asStage(item.stage) ?? "signal", window: asText(item.window, 20) || undefined, group: asText(item.group, 60) || "other",
         query: asText(item.query, 200), results: asCount(item.results), kept: asCount(item.kept), withContact: asCount(item.withContact),
-        ...optional("round"), ...optional("raw"), ...optional("knownUrls"), ...optional("givers"),
+        ...optional("round"), ...optional("raw"), ...optional("knownUrls"), ...optional("pages"), ...optional("givers"),
         ...Object.assign({}, ...YIELD_OUTCOMES.map((field) => optional(field))),
         ...(item.error === true ? { error: true } : {}),
+        ...(asText(item.at, 40) && !Number.isNaN(Date.parse(asText(item.at, 40))) ? { at: asText(item.at, 40) } : {}),
       };
     }),
     keptSamples: (Array.isArray(record.keptSamples) ? record.keptSamples : []).filter((item): item is string => typeof item === "string")
@@ -1077,6 +1181,8 @@ export function historyOutcomes(
 
 /** Text from the log as one prompt line: it came from earlier plans and web pages, so it cannot open or end a block. */
 const historyText = (value: string, max: number) => cleanOpsText(value, max).replace(/\s+/g, " ");
+/** A time as Korea's month-day hour:minute ("12-02 05:23"). */
+const kstStamp = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(5, 16).replace("T", " ");
 
 type Tally = { results: number; kept: number; withContact: number };
 /** What became of the kept people (SignalOutcome without the wording). */
@@ -1086,6 +1192,9 @@ type HistoryFamily = Tally & {
   /** Runs in which the wording had DRY_RESULTS or more results and kept nobody. */
   dryRuns: number;
   fate: Fate;
+  /** Results an earlier search had judged (skipped), and when the wording last ran (its newest yield's `at`). */
+  seen: number;
+  lastAt: number | null;
 };
 
 const emptyTally = (): Tally => ({ results: 0, kept: 0, withContact: 0 });
@@ -1132,11 +1241,14 @@ export function signalHistorySection(history: readonly SignalHistoryRun[] | null
       const key = wordingKey(item.query);
       const family = families.get(key) ?? {
         ...emptyTally(), group: item.group, query: item.query, family: queryFamily(item), runs: new Set<number>(), sameTuning: false,
-        windows: new Map(), dryRuns: 0, fate: emptyFate(),
+        windows: new Map(), dryRuns: 0, fate: emptyFate(), seen: 0, lastAt: null,
       };
       families.set(key, family);
       family.runs.add(index);
       family.sameTuning ||= run.sameTuning;
+      family.seen += item.knownUrls ?? 0;
+      const ranAt = Date.parse(item.at ?? "");
+      if (Number.isFinite(ranAt)) family.lastAt = Math.max(family.lastAt ?? ranAt, ranAt);
       [total, tallyIn(windows, window), family, tallyIn(family.windows, window), tallyIn(inRun, key)].forEach((into) => addYield(into, item));
       const role = byRoleFamily.get(family.family) ?? { ...emptyTally(), ...emptyFate() };
       byRoleFamily.set(family.family, role);
@@ -1167,7 +1279,9 @@ export function signalHistorySection(history: readonly SignalHistoryRun[] | null
     const tried = `${family.runs.size} run${family.runs.size === 1 ? "" : "s"}${family.sameTuning ? "" : ", other settings only"}`;
     const verdict = family.kept > 0 ? "" : family.dryRuns >= DRY_ROUNDS_TO_DROP ? "; drop" : "; may retry";
     const fate = showFate(family.fate);
-    return `- [${historyText(family.group, 40)}] ${historyText(family.query, 140)}: ${showWindows(family.windows)} (${tried}${verdict}${fate ? `; ${fate}` : ""})`;
+    const seen = family.seen ? `; ${family.seen} already seen` : "";
+    const last = family.lastAt === null ? "" : `; last ran ${kstStamp(family.lastAt)} KST`;
+    return `- [${historyText(family.group, 40)}] ${historyText(family.query, 140)}: ${showWindows(family.windows)} (${tried}${verdict}${seen}${last}${fate ? `; ${fate}` : ""})`;
   };
   const all = [...families.values()];
   const missed = (item: HistoryFamily) => item.fate.noFit > 0 && item.fate.fits === 0;
@@ -1240,11 +1354,13 @@ export function planPrompt(args: {
     stage === "layoff_news" || aim === "hiring" ? "" : opsGuidanceBlock("look_for", args.tuning?.lookFor),
     treg
       ? "Write short keyword phrases (2 to 6 words) that the post itself would contain, as a job seeker writes them ('looking for my next role backend', 'open to work data engineer', '구직 중 프론트엔드'), in Korean or English: LinkedIn matches the words, so no site:, quotes or descriptions of the page. Each query has a group label (its query family) and a role family (family)."
+        + (aim === "job" ? ` ${SEEKER_WORDING}` : "")
       : "Write short natural-language queries that read like the page you want to find (a profile headline, a post's first line, a news headline), in Korean or English. Each query has a group label (its query family) and a role family (family).",
+    treg ? STREAM_SEARCH_FACTS : "",
     stage === "layoff_news" ? "" : `Fresher is better: people act within days of posting, so someone who posted in the last few days is worth more than someone who posted two weeks ago. ${recency} Write queries that read like something written now ${PLAN_AIMS[aim].now}, not like a look back.`,
     stage === "layoff_news" ? "" : "Prefer families whose pages carry a public contact: an email the person wrote, or a link to their own site, GitHub or portfolio (Harper can reach people by email only). The yields show how many kept people had one.",
     // The open postings are what job seekers are mailed; the other families' offers do not depend on them.
-    ...targetingLines(aim === "job" ? args.demand : null, stage, Boolean(args.previous)),
+    ...targetingLines(aim === "job" ? args.demand : null, stage, Boolean(args.previous), treg),
     history ? `First plan: the user message has what earlier runs of this source learned. Start from the wordings whose people then had a fitting posting (then those with a public contact; under the same settings counts most), try close variations of them, and reword toward the open postings a wording whose kept people had no fitting posting. Do not repeat wordings marked "drop" (${DRY_ROUNDS_TO_DROP} or more runs with ${DRY_RESULTS}+ results and nobody kept); a wording marked "may retry" kept nobody once and may be tried again or reworded.` : "",
     `On a revision: drop only the families listed as "to drop" (${DRY_ROUNDS_TO_DROP} rounds with ${DRY_RESULTS}+ results and nobody kept); a family that kept nobody in one round gets another round, as is or reworded. Add families like the kept ones, and say why in reason. If every family is to drop, return no queries.`,
     `Return at most ${MAX_QUERIES_PER_ROUND} queries per round.`,
@@ -1256,8 +1372,8 @@ export function planPrompt(args: {
   const user = args.previous
     ? [
       `Previous plan: ${args.previous.plan}`,
-      `What each query yielded, by publication window (results / kept / kept with a public contact${args.demand?.postings && aim === "job" ? "; \"outside the postings\": job seekers the judge found unlikely to fit 2 of Harper's postings, not kept" : ""}${givers ? "; \"helping or hiring\": people who help or hire, noted apart and not targets" : ""}):`,
-      ...args.yields.map((item) => `- [${item.group}]${item.family ? ` ${item.family}` : ""}${item.round ? ` round ${item.round}` : ""}${item.window ? ` (${item.window})` : ""} ${item.query}: ${item.results} / ${item.kept} / ${item.withContact ?? 0}${item.lowMatch ? ` / ${item.lowMatch} outside the postings` : ""}${item.givers ? ` / ${item.givers} helping or hiring` : ""}${item.error ? " (the search failed)" : ""}`),
+      `What each query yielded, by publication window (results / kept / kept with a public contact${args.demand?.postings && aim === "job" ? "; \"outside the postings\": job seekers the judge found unlikely to fit 2 of Harper's postings, not kept" : ""}${givers ? "; \"helping or hiring\": people who help or hire, noted apart and not targets" : ""}${args.yields.some((item) => item.knownUrls) ? "; \"already seen\": results an earlier search had judged, skipped and not counted in results" : ""}):`,
+      ...args.yields.map((item) => `- [${item.group}]${item.family ? ` ${item.family}` : ""}${item.round ? ` round ${item.round}` : ""}${item.window ? ` (${item.window})` : ""} ${item.query}: ${item.results} / ${item.kept} / ${item.withContact ?? 0}${item.lowMatch ? ` / ${item.lowMatch} outside the postings` : ""}${item.givers ? ` / ${item.givers} helping or hiring` : ""}${item.knownUrls ? ` / ${item.knownUrls} already seen` : ""}${item.pages ? ` (${item.pages} pages read)` : ""}${item.error ? " (the search failed)" : ""}`),
       families.drop.length ? `Families to drop (${DRY_ROUNDS_TO_DROP} rounds with ${DRY_RESULTS}+ results and nobody kept): ${families.drop.map((group) => `[${group}]`).join(", ")}` : "",
       families.retry.length ? `Families that kept nobody but are not to drop yet (one more round, as is or reworded): ${families.retry.map((group) => `[${group}]`).join(", ")}` : "",
       args.keptSamples.length ? `Kept examples:\n${args.keptSamples.join("\n")}` : "Kept examples: none",
@@ -1456,7 +1572,7 @@ export function judgePrompt(
       ? `intent: for seeking_individual, the main thing they ask for now: ${intents.join(", ")} (job when they also clearly say they are looking for a job); none for every other kind.`
       : "intent: job for seeking_individual; none for every other kind.",
     comments ? "foundAs: author for the post's (or profile's) own writer, commenter for someone in its comments." : "foundAs: author.",
-    "name, headline, location, currentCompany: as written on the page (empty when not there). email: only an address written on the page by the person, else empty. contactUrl: a link the person wrote on the page to their own site, GitHub, portfolio, résumé or profile elsewhere, exactly as written, else empty.",
+    "name, headline, currentCompany: as written on the page (empty when not there). location: where the person lives or works from as written on the page; when the page does not write it but shows it plainly (a city or country they name, the office they work from, a phone number's country code, a local school), that place followed by ' (inferred: <the clue in a few words>)', e.g. 'Bengaluru, India (inferred: works at Infosys Bengaluru)'; an employer with offices in many countries is no clue by itself; empty when nothing shows it. email: only an address written on the page by the person, else empty. contactUrl: a link the person wrote on the page to their own site, GitHub, portfolio, résumé or profile elsewhere, exactly as written, else empty.",
     `signal: a short quote or paraphrase of the sentence that shows ${asks ? "what they ask for" : "they are looking"} (in the page's language)${comments ? "; for a commenter, a quote of their own comment and a few words on what the post offered or was about" : ""}.`,
     "opening: for hiring_leader, the role title(s) of the opening as the post writes them (comma-separated); else empty.",
     "nameIsHandle: true when name is only a nickname or user handle (e.g. 'devkim', 'coding_bear', '코딩하는곰'), not a personal name. background (only when keep is true, else empty): 2-5 short plain sentences of facts about this person taken only from the page, in the page's language: roles and employers with years, what they built or owned and its scale, their domain, main skills, education, location, and the next role they say they want; no opinions, no contact details or links; empty when the page says nothing about their work. language: the language of the person's own page, which is the language to write to them in: ko when it is mostly Korean, en when mostly English, other when mostly another language (then keep is false).",
@@ -1480,7 +1596,7 @@ export function judgePrompt(
     // 11/18 evaluation: 10 of 12 HN comments the judge called not seeking or unclear were real seekers in the thread's
     // format (location, remote, technologies, résumé, email) with no "I am looking" sentence.
     context.source === "hn"
-      ? "Each result here is one top-level comment in a monthly 'Ask HN: Who wants to be hired?' thread (its title is shown). Writing one there is itself the person saying they are looking now: an explicit signal (score 85 or more: the thread is at most a month old), even when the comment only lists location, remote, willing to relocate, technologies, résumé and email in the thread's format. Do not keep it only when the comment says it is hiring, an agency, a company, a bot, or someone else's post."
+      ? "Each result here is one top-level comment in a monthly 'Ask HN: Who wants to be hired?' thread (its title is shown). Writing one there is itself the person saying they were looking when they wrote it: an explicit signal, even when the comment only lists location, remote, willing to relocate, technologies, résumé and email in the thread's format. Score it 85 or more when the comment is from the last 30 days; a comment from an older thread (up to 90 days) is still kept, scored 70-84 by how old it is (they may have found work since). Do not keep it only when the comment says it is hiring, an agency, a company, a bot, or someone else's post."
       : "",
     info?.sharedPages
       ? "One page may hold several people's own posts (e.g. a comment thread): return one entry per person who meets the rules, all with the result's bracketed id (e.g. r3), each with that person's own email or contactUrl."

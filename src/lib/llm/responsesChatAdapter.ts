@@ -248,6 +248,35 @@ export function buildOpenAIResponsesRequest(args: {
   };
 }
 
+/** The output_text of a Responses output's message items, joined as the API returned them. */
+function outputMessageText(output: any[], keep: (item: any) => boolean = () => true) {
+  return output
+    .flatMap((item: any) =>
+      item?.type === "message" && Array.isArray(item.content) && keep(item)
+        ? item.content
+        : []
+    )
+    .flatMap((part: any) =>
+      part?.type === "output_text" && typeof part.text === "string"
+        ? [part.text]
+        : []
+    )
+    .join("");
+}
+
+/**
+ * A Responses completion's final answer only. The API labels a message item `phase: "commentary"` when it is
+ * intermediate commentary (a progress note such as "I'll check the roles first") and `final_answer` when it is the
+ * answer; the completion's `content` joins both with nothing between them. Callers that send the text on as written
+ * (Ashley's mails) read this instead. Items without a phase are kept, so a model that does not label them reads as
+ * before. Null when the message did not come from the Responses API.
+ */
+export function finalAnswerTextOf(message: unknown): string | null {
+  const output = (message as ChatMessageWithResponsesOutput | null | undefined)?._responses_output;
+  if (!Array.isArray(output)) return null;
+  return outputMessageText(output, (item) => item.phase !== "commentary");
+}
+
 export function toChatCompletionFromOpenAIResponse(response: any) {
   const output = Array.isArray(response?.output) ? response.output : [];
   const toolCalls = output.flatMap((item: any) =>
@@ -264,18 +293,7 @@ export function toChatCompletionFromOpenAIResponse(response: any) {
         ]
       : []
   );
-  const text = output
-    .flatMap((item: any) =>
-      item?.type === "message" && Array.isArray(item.content)
-        ? item.content
-        : []
-    )
-    .flatMap((part: any) =>
-      part?.type === "output_text" && typeof part.text === "string"
-        ? [part.text]
-        : []
-    )
-    .join("");
+  const text = outputMessageText(output);
   const usage = response?.usage ?? {};
 
   return {

@@ -10,6 +10,7 @@ import { reviewAgentPostings } from "./review.server";
 import { recordAgentSpend } from "./spend.server";
 import { storedOffer } from "./channels";
 import { EVENTS_PER_MAIL, findAgentEvents } from "./events.server";
+import { eventPoolKey } from "./events";
 import type { AgentOfferEvent, AgentPerson } from "./types";
 
 /**
@@ -40,7 +41,11 @@ async function sentPostingsTo(person: Pick<AgentPerson, "id" | "email" | "postin
 }
 
 /** New postings for the person's follow-up (followup.ts findFollowupPostings) with the live matcher and grader. */
-export async function searchFollowupPostings(person: AgentPerson, ctx: { runId: string; configId: string | null }): Promise<FollowupFound> {
+export async function searchFollowupPostings(person: AgentPerson, ctx: {
+  runId: string; configId: string | null;
+  /** 고객사 공고 아웃리치 (agent/customerRoles.ts): new postings only from these customer Roles, by their real names. */
+  customerRoleIds?: readonly string[];
+}): Promise<FollowupFound> {
   const spend = (usd: number) => recordAgentSpend({
     step: "followup", usd, runId: ctx.runId, personId: person.id, configId: ctx.configId, isTest: person.isTest,
   });
@@ -52,7 +57,12 @@ export async function searchFollowupPostings(person: AgentPerson, ctx: { runId: 
     // As the first mail: never their current company, nor the company whose own applicant list they came from.
     excludeCompanyNames: [person.currentCompany, applicantListCompany(person.source)],
     anyIntent: storedOffer(person.messageKind) === "general" || person.method === "request",
-  }, { match: matchAgentPostings, review: reviewAgentPostings, spend });
+  }, {
+    match: ctx.customerRoleIds
+      ? (input, options) => matchAgentPostings(input, { ...options, onlyRoleIds: ctx.customerRoleIds })
+      : matchAgentPostings,
+    review: reviewAgentPostings, spend,
+  });
 }
 
 /**
@@ -62,8 +72,12 @@ export async function searchFollowupPostings(person: AgentPerson, ctx: { runId: 
 export async function searchFollowupEvents(person: AgentPerson, ctx: { runId: string; configId: string | null; now: Date }): Promise<{
   events: AgentOfferEvent[]; costUsd: number;
 }> {
-  const sent = new Set((await sentEventsTo(person)).map((event) => eventKey(event.url)).filter(Boolean));
-  const found = await findAgentEvents(person, { language: person.language ?? "ko", max: EVENTS_PER_MAIL + sent.size, now: ctx.now });
+  const sentEvents = await sentEventsTo(person);
+  const sent = new Set(sentEvents.map((event) => eventKey(event.url)).filter(Boolean));
+  const found = await findAgentEvents(person, {
+    language: person.language ?? "ko", max: EVENTS_PER_MAIL + sent.size, now: ctx.now,
+    exclude: new Set(sentEvents.map((event) => eventPoolKey(event.url)).filter(Boolean)),
+  });
   await recordAgentSpend({ step: "events", usd: found.costUsd, runId: ctx.runId, personId: person.id, configId: ctx.configId, isTest: person.isTest });
   return { events: found.events.filter((event) => !sent.has(eventKey(event.url))).slice(0, EVENTS_PER_MAIL), costUsd: found.costUsd };
 }

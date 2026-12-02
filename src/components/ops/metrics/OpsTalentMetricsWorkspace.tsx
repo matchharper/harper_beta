@@ -10,7 +10,7 @@ import { OpsChangeMarksProvider } from "@/components/ops/metrics/OpsChartTooltip
 import OpsMetricSnapshotStamp from "@/components/ops/metrics/OpsMetricSnapshotStamp";
 import OpsTalentMetricsOverviewDetails from "@/components/ops/metrics/OpsTalentMetricsOverviewDetails";
 import { useOpsTrackedChanges } from "@/hooks/ops/useOpsUpdateMetrics";
-import { OPS_TRACKED_CHANGES } from "@/lib/ops/updateMetrics";
+import { OPS_TRACKED_CHANGES, trackedChangeDeploys } from "@/lib/ops/updateMetrics";
 import {
   useOpsTalentMetrics,
   useOpsTalentMetricsOverview,
@@ -264,7 +264,7 @@ export default function OpsTalentMetricsWorkspaceWithChanges() {
   const tracking = useOpsTrackedChanges(!authLoading && isInternalEmail(userEmail));
   return (
     <OpsChangeMarksProvider
-      changes={OPS_TRACKED_CHANGES.filter((change) => !tracking.ended.has(change.key))}
+      changes={OPS_TRACKED_CHANGES.filter((change) => !tracking.ended.has(change.key)).flatMap(trackedChangeDeploys)}
       interval={interval}
     >
       <OpsTalentMetricsWorkspace />

@@ -4,7 +4,7 @@ import { getExaClient } from "@/lib/tools/exaClient";
 import {
   EMAIL_LOOKUP_EFFORT, EMAIL_LOOKUP_PAGE_CHARS, EMAIL_LOOKUP_PAGE_USD, EMAIL_LOOKUP_SCHEMA, EMAIL_LOOKUP_SYSTEM_PROMPT,
   emailLookupQuery, emptyLookup, lookupRunCostUsd, lookupSourceProblem, parseLookupOutput, verifyLookup,
-  type EmailLookupCheck, type EmailLookupPerson,
+  type EmailLookupCheck, type EmailLookupEffort, type EmailLookupPerson,
 } from "./emailLookup";
 import {
   COMPANY_CONTACT_SCHEMA, COMPANY_CONTACT_SYSTEM_PROMPT, companyContactProblem, companyContactQuery,
@@ -12,17 +12,17 @@ import {
 } from "./companyMail";
 
 /**
- * #5 email lookup against Exa (agent/emailLookup.ts has the rules). A run takes minutes and a dispatcher tick has a
+ * #5 email lookup against Exa (agent/emailLookup.ts has the rules). A run takes minutes and a work tick has a
  * time limit, so it is started on one tick (startEmailLookup: one POST, no waiting) and looked at once on each later
  * tick (checkEmailLookup: one GET; when it has ended, its source page is read and the address checked).
  */
 
-/** Starts one Exa Agent run for the person. Throws when Exa refuses it. */
-export async function startEmailLookup(person: EmailLookupPerson): Promise<{ runId: string }> {
+/** Starts one Exa Agent run for the person at `effort` (emailLookupEffort). Throws when Exa refuses it. */
+export async function startEmailLookup(person: EmailLookupPerson, effort: EmailLookupEffort): Promise<{ runId: string }> {
   const run = await getExaClient().agent.runs.create({
     query: emailLookupQuery(person),
     systemPrompt: EMAIL_LOOKUP_SYSTEM_PROMPT,
-    effort: EMAIL_LOOKUP_EFFORT,
+    effort,
     outputSchema: EMAIL_LOOKUP_SCHEMA as unknown as Record<string, unknown>,
   });
   if (!run?.id) throw new Error("Exa Agent run has no id");
@@ -46,10 +46,10 @@ async function readSourcePage(url: string): Promise<{ text: string | null; costU
  * One look at a run: still running, or done with the address (or none), whether it passed the checks, why not, and
  * what it cost (the run and the page read). Throws when Exa cannot be reached (the caller tries again next tick).
  */
-export async function checkEmailLookup(runId: string, person: EmailLookupPerson): Promise<EmailLookupCheck> {
+export async function checkEmailLookup(runId: string, person: EmailLookupPerson, effort: EmailLookupEffort = "medium"): Promise<EmailLookupCheck> {
   const run = await getExaClient().agent.runs.get(runId);
   if (run.status === "queued" || run.status === "running") return { state: "running" };
-  const runUsd = lookupRunCostUsd(run);
+  const runUsd = lookupRunCostUsd(run, effort);
   if (run.status !== "completed") return emptyLookup("failed", runUsd);
   const found = parseLookupOutput(run.output?.structured);
   const base = { state: "done" as const, email: found.email, emailKind: found.emailKind, sourceUrl: found.sourceUrl };

@@ -21,7 +21,7 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { companyAsk, companyMailedToday, companyMailsStopped } from "./companyMail.server";
+import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk } from "./companyMail.server";
 import { measured } from "./compose.server";
 import type { ConversationStore } from "./conversation";
 import { conversationStore, undecidedInboundForTick } from "./conversation.server";
@@ -34,6 +34,7 @@ import { requestContentCleared } from "./request";
 import { sendWindowOf } from "./sendPace.server";
 import { sendWindowOpen } from "./sendTiming";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
+import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
 import { readAgentPerson, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
 import { SEND_LEASE_MS } from "./tickRules";
@@ -515,6 +516,9 @@ async function stopContact(args: { personId: string | null; mailId: string | nul
 export const ashleyLlm: AshleyIO["llm"] = async (call) => {
   const { value, costUsd } = await measured("reply", () => runCareerChatAssistant({
     ...ashleyAssistantModel(),
+    // What comes back is mailed as written: a progress note the model labels as commentary ("I'll check … before
+    // drafting the reply.") would open the mail (sent 2026-11-30 09:26 KST).
+    finalAnswerOnly: true,
     systemBlocks: call.system.map((block) => ({ key: block.key, text: block.text })),
     messages: [{ role: "user", content: call.message }],
     tools: call.tools,
@@ -594,6 +598,9 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
         excludeCompanyNames: [...new Set(sent.map((posting) => posting.companyName))],
         // A job-page request: never the posting they asked from (agent/request.ts).
         ...(full.request?.roleId ? { excludeRoleIds: [full.request.roleId] } : {}),
+        // Someone mailed for a customer Role got its company's real name: customer Roles keep it in her reply too
+        // (agent/customerRoles.ts).
+        ...(isCustomerRolePerson(full) ? { realNames: true } : {}),
       });
       // Logged as Ashley's (step reply): her replies have no cost cap (Shaun 11/22).
       await recordAgentSpend({ step: "reply", usd: match.costUsd, personId: full.id, isTest: full.isTest });
@@ -612,6 +619,8 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     unsubscribeUrl: (mailId) => gtmUnsubscribeUrl(mailId, gtmMailLinkOrigin()),
     relays,
     companyAsk: deps.companyAsk ?? ((input) => companyAsk(input, { store })),
+    // A test's companyAsk stands for both (nothing looked up); in production the hiring-address lookup moves on here.
+    prepareCompanyAsk: deps.companyAsk ?? ((input) => readyCompanyAsk(input, { store, settings, now: new Date() })),
     latestInbound,
     queuedReplies: (limit) => queuedReplies(limit).catch((error) => {
       if (missingSchema(error)) return [];
@@ -640,21 +649,27 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
  */
 export async function runAshleyReplies(args: AshleyDeps = {}): Promise<AshleyTick> {
   const now = args.now ?? new Date();
+  let killed = false;
   try {
     if (!gtmWritesEnabled()) return { ran: false, reason: "writes_off", outcomes: {}, errors: [] };
     // The one send lease (agent/tickRules.ts SEND_LEASE_MS): Ashley sends mail too, and two overlapping dispatches
     // must never decide (and hand off) the same mail twice. Busy: this tick skips, the next one answers.
     const lease = await takeAgentSendLease(SEND_LEASE_MS);
     if (!lease) return { ran: false, reason: "send_lease_busy", outcomes: {}, errors: [] };
+    killed = lease.killed;
     try {
       const io = await ashleyServerIO(args);
-      return await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline: Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS) });
+      const tick = await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline: Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS) });
+      return killed ? { ...tick, sendLeaseKilled: true } : tick;
     } finally {
-      await releaseAgentSendLease(lease).catch((error) => console.error("[gtm-agent] send lease not released after Ashley", error));
+      await releaseAgentSendLease(lease.token).catch((error) => console.error("[gtm-agent] send lease not released after Ashley", error));
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[gtm-agent] Ashley replies failed", message);
-    return { ran: false, reason: missingSchema(error) ? "not_migrated" : "error", outcomes: {}, errors: [message.slice(0, 300)] };
+    return {
+      ran: false, reason: missingSchema(error) ? "not_migrated" : "error", outcomes: {}, errors: [message.slice(0, 300)],
+      ...(killed ? { sendLeaseKilled: true } : {}),
+    };
   }
 }

@@ -5,11 +5,13 @@
  * signals.hn.server.ts fetches and judges.
  *
  * Who a commenter is comes from what they wrote (an email or their own site: identifyPerson, HN is a shared-pages
- * source). A comment is judged once: the pages a search judged are remembered (RECENT_MEMORY_DAYS), so a thread is
- * not judged again each day, while comments added to it later are.
+ * source). A comment is judged once: the pages a search judged are remembered (HN_MAX_AGE_DAYS for this source), so a
+ * thread is not judged again each day, while comments added to it later are.
+ *
+ * HN reads further back than the other sources (Shaun 12/2): comments written in the last HN_MAX_AGE_DAYS (90), so
+ * the September and October threads, never read under the 30-day rule, are read once. Every comment was already
+ * judged once when its thread was new, so after that it reads only what is new, at the same cost.
  */
-import { SIGNAL_MAX_AGE_DAYS } from "./people";
-
 export const HN_API = "https://hn.algolia.com/api/v1";
 /** The whoishiring account's newest stories (three a month: who is hiring, who wants to be hired, freelancers). */
 export const HN_THREADS_URL = `${HN_API}/search_by_date?tags=story,author_whoishiring&hitsPerPage=20`;
@@ -19,8 +21,25 @@ export const hnPageUrl = (id: string) => `https://news.ycombinator.com/item?id=$
 export const HN_GROUP = "who wants to be hired";
 /** Comments one judge call reads. */
 export const HN_JUDGE_BATCH = 8;
-/** Threads read at most (this month's and last month's: late comments in last month's can still be fresh). */
-export const HN_MAX_THREADS = 2;
+/** Threads read at most: this month's and the three before (HN_MAX_AGE_DAYS + 31 days reaches back that far). */
+export const HN_MAX_THREADS = 4;
+/**
+ * How old a comment may be (Shaun 12/2: Hacker News only, the other sources keep their tuning's window, at most 30
+ * days): a commenter says they are looking when they write, and in the monthly thread people rarely edit or delete
+ * it. The pages judged are remembered as long (run.server.ts findSignalPeople), so nothing is judged twice.
+ */
+export const HN_MAX_AGE_DAYS = 90;
+
+/** The window for HN comments: HN_MAX_AGE_DAYS, or the tuning's when that is longer. */
+export function hnMaxAgeDays(tuningMaxAgeDays: number | null | undefined): number {
+  const tuning = Number(tuningMaxAgeDays);
+  return Math.max(HN_MAX_AGE_DAYS, Number.isFinite(tuning) ? Math.round(tuning) : 0);
+}
+
+/** How old a person's signal may be for their source: Hacker News its own window, every other source the tuning's. */
+export function signalMaxAgeDaysFor(source: string | null | undefined, tuningMaxAgeDays: number): number {
+  return source === "hn" ? hnMaxAgeDays(tuningMaxAgeDays) : tuningMaxAgeDays;
+}
 
 const DAY_MS = 86_400_000;
 const THREAD_TITLE = /who wants to be hired/i;
@@ -44,7 +63,7 @@ const idOf = (value: unknown) => (typeof value === "number" || (typeof value ===
  * The "Who wants to be hired?" threads whose comments may still be within `maxAgeDays` (created at most
  * maxAgeDays + 31 days ago), newest first, at most HN_MAX_THREADS.
  */
-export function hnThreads(response: unknown, now: Date, maxAgeDays = SIGNAL_MAX_AGE_DAYS): HnThread[] {
+export function hnThreads(response: unknown, now: Date, maxAgeDays = HN_MAX_AGE_DAYS): HnThread[] {
   const hits = Array.isArray(record(response).hits) ? record(response).hits as unknown[] : [];
   const oldest = now.getTime() - (maxAgeDays + 31) * DAY_MS;
   return hits.map(record)
@@ -83,7 +102,7 @@ export function mentionsKorea(value: string): boolean {
  * small budget reaches the Korea ones. Deleted or dead comments (no text) are left out.
  */
 export function hnKoreaComments(
-  item: unknown, now: Date, maxAgeDays = SIGNAL_MAX_AGE_DAYS, koreaOnly = HN_KOREA_ONLY,
+  item: unknown, now: Date, maxAgeDays = HN_MAX_AGE_DAYS, koreaOnly = HN_KOREA_ONLY,
 ): { topLevel: number; korea: number; fresh: HnComment[] } {
   const children = Array.isArray(record(item).children) ? record(item).children as unknown[] : [];
   const comments = children.map(record)

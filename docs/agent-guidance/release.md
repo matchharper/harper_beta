@@ -44,7 +44,7 @@
 
 - Notion 문서는 아래 절에 따라 확인한다.
 - 이번 배포의 revision과 먼저 적용한 DB 변경, Worker 서버 기록 위치를 [운영 적용 기록](rollout-history.md) 맨 위에 남긴다.
-- 이번 배포가 `src/lib/ops/updateMetrics.ts`의 `OPS_UPDATE_RELEASES`에 있는 업데이트를 처음 운영에 내보냈다면 `deployedOn`을 배포일(KST)로 채운다. 이 변경은 다음 배포에 함께 나간다.
+- 이번 배포를 `/ops/update-metrics`에서 추적하면 `src/lib/ops/updateMetrics.ts`의 `OPS_TRACKED_CHANGES`에 배포일(KST)을 적는다. 아직 배포 전으로 둔 줄(`deployedOn: null`)이면 그 날짜를 채우고, 이미 있는 줄에 합친 배포면 그 줄의 `later`에 날짜·설명·PR을 더한다(첫 배포의 `detail`에 덧붙이지 않는다. 그래야 그래프가 그날 점선을 긋고 그 배포의 설명만 보여 준다). 배포와 같은 PR에 넣었으면 날짜만 확인하고, 아니면 다음 배포에 함께 나간다.
 
 ## Deployment execution scope
 

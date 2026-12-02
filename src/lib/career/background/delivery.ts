@@ -19,6 +19,12 @@ import { send } from "@vercel/queue";
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
 import { unlinkUnavailableCareerRoles } from "./emailRoleLinks";
 import { isCareerPeriodicRun } from "./scheduledModel";
+import {
+  careerEmailUnsubscribeHeaders,
+  careerEmailUnsubscribeUrl,
+  fetchCareerEmailSubscribed,
+  unsubscribeStops,
+} from "../careerEmailSubscription.server";
 
 export const CAREER_DELIVERY_SOURCE_IDS = {
   type: "array", items: { type: "string" },
@@ -211,7 +217,7 @@ export async function deliverCareerEmailReceipt(
         .single(),
       admin
         .from("talent_setting")
-        .select("profile_visibility,get_external_recommendation,get_internal_recommendation,status")
+        .select("profile_visibility,get_external_recommendation,get_internal_recommendation,status,career_email_unsubscribed_at")
         .eq("user_id", receipt.talent_id)
         .maybeSingle(),
     ]);
@@ -227,6 +233,8 @@ export async function deliverCareerEmailReceipt(
     const internalAllowed = setting?.get_internal_recommendation !== false && setting?.profile_visibility !== "dont_share";
     const externalAllowed = setting?.get_external_recommendation !== false && setting?.status !== "stopped";
     if (
+      // One-click unsubscribe stops what Harper sends on its own, not work the person asked for.
+      (setting?.career_email_unsubscribed_at && unsubscribeStops(scope)) ||
       (periodic && setting?.status === "stopped") ||
       (checkIn && !internalAllowed && !externalAllowed) ||
       !talent ||
@@ -534,6 +542,16 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
             modelOutput:
               "No email prepared: this candidate has no available recipient address.",
           };
+        if (
+          unsubscribeStops(sourceRun.data.trigger_payload?.contactScope) &&
+          !(await fetchCareerEmailSubscribed({ admin, userId: context.userId }))
+        )
+          return {
+            status: "unavailable",
+            modelOutput:
+              "No email prepared: this candidate unsubscribed from the emails Harper sends on its own. They can turn them back on in Settings > Account.",
+          };
+        const unsubscribeUrl = careerEmailUnsubscribeUrl(context.userId);
         const replyTo = await ensureReplyAlias(
           admin,
           context.userId,
@@ -549,11 +567,13 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
           subject: input.subject,
           ...renderReplyEmail(bodyMarkdown, {
             footer: emailLocale(setting.data),
+            unsubscribeUrl,
             choiceHref: careerEmailChoiceHref({
               talentId: context.userId, recipient: to, replyTo, subject: input.subject,
               opensCompose: await opensReplyComposeFor(to),
             }),
           }),
+          headers: careerEmailUnsubscribeHeaders(unsubscribeUrl),
           idempotencyKey: `career-agent/${invocation.runId}`,
         };
         receipt = await rpc(admin, "reserve_career_agent_email", {

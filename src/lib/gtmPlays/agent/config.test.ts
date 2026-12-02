@@ -105,6 +105,8 @@ test("what it contained, in words and in the screen's order", () => {
   // The two address switches (11/26): on by default; a 설정 묶음 from before has neither ("—").
   assert.equal(value("settings.vendorLookup"), "켜짐");
   assert.equal(value("settings.workAddresses"), "켜짐");
+  // 정보 부족 '애매'도 보내기 (12/2): a switch now, on by default.
+  assert.equal(value("settings.mailFactsUnsure"), "켜짐");
   const before = snapshotOf(settingsWith());
   const { vendorLookup: _vendor, workAddresses: _work, ...olderSettings } = before.settings;
   assert.equal(agentConfigEntries({ ...before, settings: olderSettings }).find((entry) => entry.key === "settings.vendorLookup")?.value, "—");

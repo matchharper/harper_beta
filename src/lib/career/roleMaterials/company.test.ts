@@ -112,7 +112,8 @@ function access(f: ReturnType<typeof fixture>, shared: RoleMaterial | null) {
     getSupabaseAdmin: () => f.admin, normalizeText: (value: unknown) => String(value ?? "").trim(),
     assertOrgWorkspacePermission: async () => {}, assertOrgTalentVisibleInWorkspace: async () => {},
     assertNoPendingCompanyIntroCompanyAction: async () => {}, fetchOrgTalentDetail: async () => {},
-    resolveRoleSharedMaterials: async () => shared, readCompanyResumeFiles, OrgHttpError: HttpError, TALENT_RESUME_BUCKET: "resumes",
+    resolveRoleSharedMaterials: async () => shared, readCompanyResumeFiles, OrgHttpError: HttpError,
+    ensureRoleMaterialFile: async ({ documentId }: { documentId: string }) => ({ storagePath: `material/${documentId}` }), TALENT_RESUME_BUCKET: "resumes",
   });
   return (documentId?: string) => compiled.exports.openOrgResume({ user: { id: "viewer" }, workspaceId: "workspace", talentId: "owner", roleId: "role", kind: "storage", documentId });
 }
@@ -127,50 +128,7 @@ test("resume access rejects old automatic snapshot IDs and opens only the curren
 test("explicit material access keeps role and document IDs and excludes other resumes", async () => {
   const open = access(fixture([document("current", { is_primary: true }), document("selected")]), material([document("selected")]));
   await assert.rejects(open("current"), { status: 404 });
-  const url = new URL((await open("selected")).url, "https://app.test");
-  assert.equal(url.pathname, "/api/org/material-document");
-  assert.equal(url.searchParams.get("materialId"), "accepted");
-  assert.equal(url.searchParams.get("documentId"), "selected");
-  assert.equal(url.searchParams.get("roleId"), "role");
-});
-
-function downloadRoute(f: ReturnType<typeof fixture>, shared: RoleMaterial | null, revokeDuringExport = false) {
-  let current = shared;
-  let exports = 0;
-  class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
-  const dependencies: Record<string, unknown> = {
-    "@/lib/server/candidateAccess": { requireAuthenticatedUser: async () => ({ id: "viewer" }), getSupabaseAdmin: () => f.admin },
-    "@/lib/org/server": { fetchOrgTalentDetail: async () => {}, OrgHttpError: HttpError },
-    "@/lib/career/roleMaterials/store": { resolveRoleSharedMaterials: async () => current },
-    "@/lib/career/roleMaterials/company": { readCompanyResumeFiles },
-    "@/lib/career/roleMaterials/export": { exportRoleMaterialDocument: async () => {
-      exports++;
-      if (revokeDuringExport) current = null;
-      return { bytes: new Uint8Array([1, 2, 3]), fileName: "resume.pdf", contentType: "application/pdf" };
-    } },
-  };
-  const compiled = { exports: {} as { GET: (request: unknown) => Promise<Response> } };
-  vm.runInNewContext(ts.transpileModule(readFileSync("src/app/api/org/material-document/route.ts", "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { module: compiled, exports: compiled.exports, Response, Uint8Array, encodeURIComponent,
-    require(name: string) { assert.ok(name in dependencies, name); return dependencies[name]; } });
-  return { get: (documentId: string) => compiled.exports.GET({ nextUrl: new URL(`https://app.test/api/org/material-document?workspaceId=workspace&talentId=owner&roleId=role&materialId=accepted&documentId=${documentId}`) }), exports: () => exports };
-}
-
-test("direct material download rejects old automatic snapshots before exporting bytes", async () => {
-  const route = downloadRoute(fixture([document("current", { is_primary: true })], ["current", "old"]), material([document("old")], { defaultAcceptance: true }));
-  assert.equal((await route.get("old")).status, 404);
-  assert.equal(route.exports(), 0);
-});
-
-test("direct material download rechecks the accepted material before sending bytes", async () => {
-  const f = fixture([document("selected")]);
-  const shared = material([document("selected")]);
-  const available = downloadRoute(f, shared);
-  assert.equal((await available.get("selected")).status, 200);
-  const revoked = downloadRoute(f, shared, true);
-  assert.equal((await revoked.get("selected")).status, 404);
-  assert.equal(revoked.exports(), 1);
+  assert.equal((await open("selected")).url, "https://files.test/material/selected");
 });
 
 test("only explicitly selected supporting documents accompany a role resume", async () => {
@@ -188,7 +146,6 @@ test("a role with only a supporting attachment still falls back to the current p
   assert.equal(files.primaryResume?.id, "current");
   assert.deepEqual(files.materialDocumentIds, ["portfolio"]);
   assert.equal((await access(f, shared)("current")).url, "https://files.test/current");
-  assert.equal((await downloadRoute(f, shared).get("current")).status, 404);
 });
 
 test("a generated primary resume remains available without an uploaded PDF and retains role scope", async () => {

@@ -11,7 +11,8 @@ import { CareerAgentReplyUnavailable } from "../agentTurnRuntime.server";
 import { CareerReplyContinuation } from "../capabilities/runtime";
 import { assertCareerSourceEventsCurrent, finishCareerSourceEvents, CareerSourceChangedError, readCareerScheduleOrigins } from "../schedules/server";
 import { GMAIL_CONNECTED_APPLICATION_EVENT, renderCareerBackgroundInvocation } from "./prompt";
-import type { CareerBackgroundRun } from "./types";
+import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "./types";
+import * as runStartModule from "./runStart";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { runToolCall, unwrapToolCall } from "@/lib/llm/toolExecution";
 import { prepareFollowedCompanies, readPreparedFollowContext, shouldPrepareFollowedCompanies } from "../companies/preparation";
@@ -70,15 +71,35 @@ export async function acceptCareerBackgroundRun(args: { admin: TalentAdminClient
   return { accepted: true, status: accepted.status, discoveryRunId: run.id };
 }
 
+/**
+ * A run whose reply has completed: what follows it, then its sources are finished. Until they are, the recovery scan
+ * keeps coming back to it, so a step lost here is taken again. The first message after signup is followed by the
+ * message with its search's results (runStart.ts).
+ */
+async function finishCompletedCareerRun(admin: TalentAdminClient, run: CareerBackgroundRun) {
+  if (run.trigger === "conversation_completed" && isHarperRuntime())
+    await runStartModule.queueFirstRecommendations(admin, run);
+  await finishCareerSourceEvents({ admin, run });
+}
+
 export async function processCareerBackgroundRun(args: { admin: TalentAdminClient; userId: string; conversationId: string; runId: string }) {
   let deadlineAt = Date.now() + 1_150_000;
   let run = await readCareerBackgroundRun(args.admin, args.runId);
   if (run.talent_id !== args.userId || run.conversation_id !== args.conversationId) throw new Error("Background invocation owner mismatch");
   if (run.status === "completed") {
-    await finishCareerSourceEvents({ admin: args.admin, run });
+    await finishCompletedCareerRun(args.admin, run);
     return;
   }
   if (run.status !== "handed_off") return;
+  // The message with the first search's results stands on Harper's runtime (runStart.ts); after a switch back to the
+  // legacy runtime there is no search or event for it.
+  if (run.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER && !isHarperRuntime()) {
+    const result = await (args.admin.rpc as any)("cancel_career_background_run", {
+      p_run_id: run.id, p_reason: "first_recommendations_needs_harper_runtime",
+    });
+    if (result.error) throw result.error;
+    return;
+  }
   try { await assertCareerSourceEventsCurrent({ admin: args.admin, run }); }
   catch (error) {
     if (error instanceof CareerSourceChangedError) {
@@ -88,7 +109,23 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     }
     throw error;
   }
-  const continuesChat = run.trigger === "conversation_completed" || run.trigger === "gmail_connected";
+  // The first default run after signup is the follow-up to Harper's first messages, a day later; someone who answered
+  // doesn't need it, and the cadence goes on (Shaun 12/01; runStart.ts).
+  const firstDayFollowup = isHarperRuntime()
+    ? await runStartModule.readFirstDayFollowup(args.admin, run).catch((error) => {
+      console.warn("[career] first-day follow-up not read", { runId: run.id, error: String(error) });
+      return { firstDay: false as const };
+    })
+    : { firstDay: false as const };
+  if (firstDayFollowup.firstDay && firstDayFollowup.answered && (run.trigger_payload.sourceEvents ?? []).length === 1) {
+    const result = await (args.admin.rpc as any)("cancel_career_background_run", {
+      p_run_id: run.id, p_reason: "first_day_followup_not_needed: they are already talking with Harper",
+    });
+    if (result.error) throw result.error;
+    return;
+  }
+  const continuesChat = run.trigger === "conversation_completed" || run.trigger === "gmail_connected" ||
+    run.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER;
   const emailNotice = isCareerEmailNoticeRun(run);
   // Pending discovery events belong to their own runs, not to a notice.
   if (!continuesChat && !emailNotice) {
@@ -137,6 +174,13 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
   // A role the company side selected for them, or whose process ended, comes with its facts, the employer's card
   // and where it stands for them (redesign.json: talent_selection and closures bundles).
   const sourceRoleContext = isHarperRuntime() ? await readSourceRoleContext(args.admin, args.userId, run) : "";
+  // An introduction still waiting on the company (3 and 7 days): what may be told about it (Shaun 12/01).
+  const introductionWaiting = isHarperRuntime()
+    ? await (await import("./introductionWaiting")).readIntroductionWaitingFacts(args.admin, run).catch((error) => {
+      console.warn("[career-background] waiting introduction facts unavailable", { runId: run.id, error: String(error) });
+      return "";
+    })
+    : "";
   const {reserveAgentExecution,settleAgentExecution,AgentContactBudgetExhaustedError}=await import('@/lib/agentContacts/executionBudget');
   const budgetAnchor=String(run.trigger_payload.agentContactBudgetAnchor ?? '');
   const budgetKey=`career:${run.id}:${crypto.randomUUID()}`;
@@ -172,11 +216,21 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       ].filter(Boolean).join("\n\n")
       : "";
     // Someone Harper has never searched for gets their first saved search before the default run, so the run
-    // starts from candidates like every other (firstSearch.ts).
-    const firstSearch = isHarperRuntime() && periodicSourceOf(run)
+    // starts from candidates like every other (firstSearch.ts). Not for someone who left the signup form with
+    // nothing on their profile: there is nothing to search from.
+    const runStart = isHarperRuntime() ? runStartModule : null;
+    const firstSearch = runStart && periodicSourceOf(run) && await runStart.canSearchFor(args.admin, args.userId)
       ? await (await import("./firstSearch")).prepareFirstSearch({ admin: args.admin, userId: args.userId })
         .catch(error => { console.warn("[career] first search not prepared", { runId: run.id, error: String(error) }); return ""; })
       : "";
+    // The first message after signup goes out right away, and their first search's results follow in a message of
+    // their own (Shaun 12/01; runStart.ts).
+    const firstMessage = runStart
+      ? await runStart.signupMessageInput(args.admin, run).catch(error => {
+        console.warn("[career] signup message input unavailable", { runId: run.id, error: String(error) });
+        return [] as string[];
+      })
+      : [];
     // The saved search's candidates (chatTurn) and the previous conclusion (above) already reach this runtime.
     const periodic = await readCareerPeriodicFacts(args.admin, run);
     const periodicInput = periodic ? await import("./periodicInput") : null;
@@ -204,9 +258,12 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       candidatesIncluded: Boolean(periodic),
       ...(memoryReview && reviewDayStart ? { historyBefore: reviewDayStart } : {}),
       workBundle: [
+        ...firstMessage,
+        firstDayFollowup.firstDay && !firstDayFollowup.answered && runStart
+          ? await runStart.firstDayFollowupFact(args.admin, run, firstDayFollowup) : "",
         firstSearch, reviewReactions,
         ...(periodic && periodicInput ? periodicInput.periodicWorkBundle(periodic) : [previousConclusions]),
-        sourceRoleContext, ...correspondence, followedContext, inboxContext.text,
+        sourceRoleContext, introductionWaiting, ...correspondence, followedContext, inboxContext.text,
         history?.length ? `Sent email history (${listCoverage(Math.min(history.length, 5), history.length > 5)}):\n${historyText}` : "",
       ].filter((section): section is string => Boolean(section && section.trim())),
     } : undefined;
@@ -242,11 +299,11 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     if(budgetAnchor) await settleAgentExecution(budgetAnchor,budgetKey);
   }
   run = await readCareerBackgroundRun(args.admin, args.runId);
-  if (run.status === "completed") await finishCareerSourceEvents({ admin: args.admin, run });
+  if (run.status === "completed") await finishCompletedCareerRun(args.admin, run);
 }
 
 export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
-  const { data, error } = await (admin.from as any)("opportunity_discovery_run").select("id,talent_id,conversation_id,status,trigger_payload")
+  const { data, error } = await (admin.from as any)("opportunity_discovery_run").select("id,talent_id,conversation_id,status,trigger,trigger_payload,coverage,completed_at")
     .eq("trigger_payload->>runContract", "career_agent_v1").in("status", ["handed_off", "completed"])
     .is("coverage->>sourceEventsFinishedAt", null).order("updated_at").limit(20);
   if (error) throw error;
@@ -260,7 +317,7 @@ export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
     // A run started from a developer's machine on the shared database is that machine's to finish; production
     // took such runs and answered them with its own code (2026-11-27). Runs without the mark are production's.
     if (!ownsCareerExecution(run.trigger_payload?.agentInvocation?.executionEnvironment)) return;
-    if (run.status === "completed") { await finishCareerSourceEvents({ admin, run }); return; }
+    if (run.status === "completed") { await finishCompletedCareerRun(admin, run); return; }
     const replyId = run.trigger_payload.agentInvocation?.replyId;
     if (!replyId || !run.conversation_id) return;
     const state = await (admin.from as any)("talent_agent_runtime").select("state").eq("user_id", run.talent_id).eq("conversation_id", run.conversation_id).maybeSingle();
@@ -281,7 +338,7 @@ export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
  * overviews and cards are read: a run is not held up researching while it reads (redesign README 6.2). */
 async function readSourceRoleContext(admin: TalentAdminClient, userId: string, run: CareerBackgroundRun) {
   const roleIds = [...new Set((run.trigger_payload.sourceEvents ?? []).flatMap((event: Record<string, any>) =>
-    ["talent_selection", "process_closure"].includes(event.sourceKind) ? (Array.isArray(event.roleIds) ? event.roleIds : [])
+    ["talent_selection", "process_closure", "introduction_waiting"].includes(event.sourceKind) ? (Array.isArray(event.roleIds) ? event.roleIds : [])
       : event.sourceKind === "role_closure" && event.sourceId ? [event.sourceId] : []).map(String))] as string[];
   if (!roleIds.length) return "";
   try {
