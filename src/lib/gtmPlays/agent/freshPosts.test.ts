@@ -147,12 +147,15 @@ test("a later page: the page number with the token the page before gave; the fir
   assert.equal(freshPostElements({ status: "error" }), 0);
 });
 
-test("a query reads on only while the whole page is new, full, and more pages exist, up to the page limit (Shaun 12/2)", () => {
+test("a query reads on while most of the page is new, full, and more pages exist, up to the page limit (Shaun 12/2)", () => {
   const paging = { token: "next", totalPages: 10 };
-  const full = { page: 1, elements: FRESH_POST_PAGE, seenOnPage: 0, paging };
+  const full = { page: 1, elements: FRESH_POST_PAGE, posts: 44, judgedOnPage: 0, paging };
   assert.equal(freshPostsGoOn(full), true);
-  // A post judged before: the rest of the newest-first list is older, judged too.
-  assert.equal(freshPostsGoOn({ ...full, seenOnPage: 1 }), false);
+  // A few posts judged before are other wordings' (12/2: the first pass read no second page because of them).
+  assert.equal(freshPostsGoOn({ ...full, judgedOnPage: 6 }), true);
+  // Half or more judged before: this wording's last run reached here.
+  assert.equal(freshPostsGoOn({ ...full, judgedOnPage: 22 }), false);
+  assert.equal(freshPostsGoOn({ ...full, posts: 0 }), false);
   // The last page: not full, no token, or the last of totalPages.
   assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1 }), false);
   assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), false);

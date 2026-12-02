@@ -32,7 +32,7 @@ export function freshPostSearchUrl(base: string, query: string, oldestDays: numb
   return `${base}${FRESH_POST_TOOL}?${params.toString()}`;
 }
 
-/** Pages one query reads at most (signals.ts TREG_POST_MAX_PAGES): on while each page is all new (freshPostsGoOn). */
+/** Pages one query reads at most (signals.ts TREG_POST_MAX_PAGES): on while most of each page is new (freshPostsGoOn). */
 export const FRESH_POST_MAX_PAGES = TREG_POST_MAX_PAGES;
 
 /** What treg's answer says about the next page: the token to ask for it with, and how many pages there are (null: not said). */
@@ -45,17 +45,22 @@ export function readFreshPostPaging(body: unknown): { token: string | null; tota
 
 /**
  * Whether one query reads the page after `page`: there is one (a token, and `page` below totalPages when treg says it),
- * the page was full (`elements`: its posts before any were left out), none of its posts was seen before (`seenOnPage`:
- * judged by an earlier search or earlier in this one; newest first, so a seen post means the rest is older and seen
- * too), and `page` is below FRESH_POST_MAX_PAGES. The search's money and time are checked by the caller.
+ * the page was full (`elements`: its posts before any were left out), fewer than half of its people's posts (`posts`)
+ * were judged by an earlier search (`judgedOnPage`), and `page` is below FRESH_POST_MAX_PAGES. The search's money and
+ * time are checked by the caller.
+ *
+ * Why half (12/2, the first pass after the deploy read no second page): newest first, a page that is mostly judged
+ * before is where this wording's last run reached. A few judged posts are other wordings' (the same post matches several
+ * wordings), and posts met earlier in the same pass are those too: neither says the older ones were read.
  */
 export function freshPostsGoOn(args: {
-  page: number; elements: number; seenOnPage: number; paging: { token: string | null; totalPages: number | null }; maxPages?: number;
+  page: number; elements: number; posts: number; judgedOnPage: number; paging: { token: string | null; totalPages: number | null };
+  maxPages?: number;
 }): boolean {
   const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
   if (args.page >= max || !args.paging.token) return false;
   if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return false;
-  return args.elements >= FRESH_POST_PAGE && args.seenOnPage === 0;
+  return args.elements >= FRESH_POST_PAGE && args.posts > 0 && args.judgedOnPage * 2 < args.posts;
 }
 
 /** How many posts treg's answer holds before any is left out (a company page's, one without text), or 0. */
