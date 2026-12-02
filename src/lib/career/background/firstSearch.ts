@@ -29,13 +29,14 @@ export async function hasSavedSearch(admin: TalentAdminClient, userId: string) {
 }
 
 /** A search of theirs still queued or running from the last day (a retried run, two replies at once), to join. */
-async function runningSearch(admin: TalentAdminClient, userId: string) {
+export async function runningSearch(admin: TalentAdminClient, userId: string) {
+  // The raw-SQL function adds LIMIT/OFFSET itself; a LIMIT in the query would be a syntax error there (#83).
   const [row] = await executeSql<{ operation_id: string; matching_id: string }>(admin, `SELECT r.operation_id, r.matching_id
     FROM public.external_recommendation_runs r
     JOIN public.talent_matchings m ON m.id=r.matching_id AND m.archived_at IS NULL
     WHERE r.talent_id=${sqlLiteral(userId)}::uuid AND r.status IN ('queued','running')
       AND r.created_at > now() - interval '1 day' AND r.operation_id IS NOT NULL
-    ORDER BY r.created_at LIMIT 1`, 1);
+    ORDER BY r.created_at`, 1);
   return row ?? null;
 }
 
