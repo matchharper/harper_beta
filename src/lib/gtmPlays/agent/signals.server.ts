@@ -637,7 +637,9 @@ class PaidSearchError extends Error {
  * One treg LinkedIn post search (freshPosts.ts): the query's newest posts inside the window, whole pages (Shaun 12/2:
  * a page costs the same however much of it is read; the 검색당 결과 수 setting is for the Exa searches), each post with
  * its author's profile. Reads the next page while less than half of the page just read was judged before
- * (`judgedBefore`; freshPostsGoOn) and `readMore` (money and time left), up to FRESH_POST_MAX_PAGES. A failed first page throws (the search goes on with
+ * (`judgedBefore`; freshPostsGoOn) and `readMore` (money and time left), up to FRESH_POST_MAX_PAGES. The next page is asked
+ * for by its number (treg gives no token: 12/2); a post an earlier page of the query already gave is not counted twice,
+ * and a page that mostly repeats them stops the query. A failed first page throws (the search goes on with
  * the next query: searchFailed); a failed later page ends the query with the pages read so far (and what it cost).
  */
 async function runFreshPostSearch(
@@ -650,6 +652,7 @@ async function runFreshPostSearch(
   let page = 1;
   let pageToken: string | null = null;
   let stop = "";
+  const readUrls = new Set<string>();
   for (;;) {
     let read: { posts: ExaResult[]; costUsd: number; elements: number; paging: ReturnType<typeof readFreshPostPaging>; shape: string };
     try {
@@ -664,9 +667,12 @@ async function runFreshPostSearch(
     }
     costUsd += read.costUsd;
     const judgedOnPage = read.posts.filter((post) => more.judgedBefore(post.url)).length;
-    results.push(...read.posts);
+    const repeatedOnPage = read.posts.filter((post) => readUrls.has(urlFingerprint(post.url))).length;
+    const newPosts = read.posts.filter((post) => !readUrls.has(urlFingerprint(post.url)));
+    newPosts.forEach((post) => readUrls.add(urlFingerprint(post.url)));
+    results.push(...newPosts);
     // Why it stops, with the answer's paging as treg gave it (the log: freshPagingShape).
-    const why = freshPagingStop({ page, elements: read.elements, posts: read.posts.length, judgedOnPage, paging: read.paging })
+    const why = freshPagingStop({ page, elements: read.elements, posts: read.posts.length, judgedOnPage, repeatedOnPage, paging: read.paging })
       ?? (more.readMore() ? null : "money_or_time");
     if (why) {
       stop = `${why} · p${page} · ${read.shape}`;

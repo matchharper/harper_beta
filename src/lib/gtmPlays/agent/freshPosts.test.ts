@@ -158,7 +158,14 @@ test("a query reads on while most of the page is new, full, and more pages exist
   assert.equal(freshPostsGoOn({ ...full, posts: 0 }), false);
   // The last page: not full, no token, or the last of totalPages.
   assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1 }), false);
-  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), false);
+  // treg gives no token (12/2): the page number asks for the next page while totalPages says there is one.
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), true);
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 1 } }), false);
+  // Neither a token nor totalPages: no sign of a next page.
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: null } }), false);
+  // treg gave the same page again: half or more already read on an earlier page of the query.
+  assert.equal(freshPostsGoOn({ ...full, page: 2, repeatedOnPage: 22 }), false);
+  assert.equal(freshPostsGoOn({ ...full, page: 2, repeatedOnPage: 5 }), true);
   assert.equal(freshPostsGoOn({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), false);
   // totalPages unknown: the token decides.
   assert.equal(freshPostsGoOn({ ...full, paging: { token: "next", totalPages: null } }), true);
@@ -171,6 +178,9 @@ test("why a query read no further page, in the order the rule checks; null while
   assert.equal(freshPagingStop(full), null);
   assert.equal(freshPagingStop({ ...full, page: FRESH_POST_MAX_PAGES }), "page_limit");
   assert.equal(freshPagingStop({ ...full, paging: { token: null, totalPages: null } }), "no_token");
+  // 12/2's answers: totalPages, no token: reads on.
+  assert.equal(freshPagingStop({ ...full, paging: { token: null, totalPages: 5 } }), null);
+  assert.equal(freshPagingStop({ ...full, page: 2, repeatedOnPage: 44 }), "repeat(44/44)");
   assert.equal(freshPagingStop({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), "last_page(3)");
   assert.equal(freshPagingStop({ ...full, elements: 37 }), "not_full(37)");
   assert.equal(freshPagingStop({ ...full, posts: 0 }), "no_posts");
