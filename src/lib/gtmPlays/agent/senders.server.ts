@@ -145,7 +145,11 @@ export async function agentDeliveryStatsBySender(
 ): Promise<Map<string, { sent: number; bounced: number; complained: number }>> {
   const emails = [...new Set(senders.map(cleanSenderEmail).filter(Boolean))];
   if (!emails.length) return new Map();
-  const sinces = emails.map((email) => brakes[email]?.since ?? "-infinity");
+  // As text (a timestamptz parameter is serialized as a JS Date: "-infinity" would throw); "" is no restart.
+  const sinces = emails.map((email) => {
+    const since = brakes[email]?.since ?? "";
+    return Number.isFinite(Date.parse(since)) ? new Date(since).toISOString() : "";
+  });
   const rows = await gtmRead((sql) => sql<Array<{ email: string; sent: number; bounced: number; complained: number }>>`
     with since as (
       select greatest(now() - make_interval(days => ${days}::int), coalesce(brake_since, '-infinity'::timestamptz)) as at
@@ -155,9 +159,9 @@ export async function agentDeliveryStatsBySender(
       count(m.id) filter (where m.status in ('sending', 'sent'))::int as sent,
       count(m.id) filter (where m.delivery_status = 'bounced')::int as bounced,
       count(m.id) filter (where m.delivery_status = 'complained')::int as complained
-    from unnest(${emails}::text[], ${sinces}::timestamptz[]) as s(email, since)
+    from unnest(${emails}::text[], ${sinces}::text[]) as s(email, since)
     join public.gtm_mails m on lower(btrim(m.from_email)) = s.email and m.campaign = 'agent'
-      and m.created_at >= greatest(s.since, (select at from since))
+      and m.created_at >= greatest(coalesce(nullif(s.since, '')::timestamptz, '-infinity'::timestamptz), (select at from since))
     left join public.gtm_agent_people p on p.id = m.agent_person_id
     where not coalesce(p.is_test, false) and p.method is distinct from 'request'
     group by 1

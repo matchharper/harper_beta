@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  AGENT_MAIL_HEADER, agentGmailMessageId, buildAgentGmailMime, buildAgentGmailRaw, classifyGmailSendError, encodeHeaderWords, fromHeader,
-  isGoogleAuthRefusal, keyedGmailMessageId, sentByAgent,
+  AGENT_MAIL_HEADER, agentGmailMessageId, agentMailRef, agentMailRefOf, buildAgentGmailMime, buildAgentGmailRaw, classifyGmailSendError,
+  encodeHeaderWords, fromHeader, isGoogleAuthRefusal, keyedGmailMessageId, sentByAgent,
 } from "./gmailMime";
 
 const message = {
@@ -80,9 +80,16 @@ test("Message-IDs: a mail row's from its id, an Ashley reply's from its key, alw
   assert.match(one, /^<gtm-reply-[0-9a-f]{32}@talentharper\.com>$/);
 });
 
-test("the reply reader knows the agent's own mail in SENT by its header", () => {
+test("the reply reader knows the agent's own mail in SENT by its header, and a stuck mail is found by its value", () => {
   assert.equal(sentByAgent({ "x-harper-agent-mail": "abc", Subject: "x" }), true);
   assert.equal(sentByAgent({ Subject: "x" }), false);
+  // The value the message carries is the one a lookup compares (a key's spaces and odd characters left out).
+  assert.equal(agentMailRef("gtm-agent-reply:7f1c 2b9e\r\n<x>"), "gtm-agent-reply:7f1c2b9ex");
+  const mime = buildAgentGmailMime({ ...message, ref: "gtm-agent-company-joined:root:person" });
+  const line = mime.split("\r\n").find((item) => item.startsWith(`${AGENT_MAIL_HEADER}:`)) ?? "";
+  const headers = { [AGENT_MAIL_HEADER]: line.slice(AGENT_MAIL_HEADER.length + 1).trim(), Subject: "x" };
+  assert.equal(agentMailRefOf(headers), agentMailRef("gtm-agent-company-joined:root:person"));
+  assert.equal(agentMailRefOf({ Subject: "x" }), null);
 });
 
 test("a failed Gmail send: only the address is the person's; the mailbox's problems wait, no answer may have gone", () => {

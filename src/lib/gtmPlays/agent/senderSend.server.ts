@@ -1,10 +1,10 @@
 import "server-only";
 
 import {
-  GMAIL_READONLY_SCOPE, findGmailMessageByRfcId, getGmailHeaders, getGmailMessage, gmailServiceAccountConfigured,
-  listInboxMessageIds, sendGmailRawMessage, workspaceUserAuthorization, type GmailAccess,
+  GMAIL_READONLY_SCOPE, getGmailHeaders, getGmailMessage, gmailServiceAccountConfigured, listInboxMessageIds,
+  sendGmailRawMessage, workspaceUserAuthorization, type GmailAccess,
 } from "@/lib/contentsEngine/gmail";
-import { buildAgentGmailRaw, classifyGmailSendError, isGoogleAuthRefusal } from "./gmailMime";
+import { agentMailRef, agentMailRefOf, buildAgentGmailRaw, classifyGmailSendError, isGoogleAuthRefusal } from "./gmailMime";
 import { normalizeMessageId } from "./replies";
 import { senderDomain } from "./senders";
 import { AgentSendError } from "./sendErrors";
@@ -12,9 +12,12 @@ import { AgentSendError } from "./sendErrors";
 /**
  * #5: one agent mail through the Gmail API as the mailbox it goes from (agent/senders.ts: a mailbox on a Gmail sending
  * domain; every other one goes through Resend, as before). Gmail has no idempotency key, so:
- * - a mail whose earlier call never came back (`lookFirst`) is looked up in the mailbox first, by its Message-ID and
- *   then by a sent mail to the same address since it was logged; found, it is recorded as sent and not sent again;
+ * - a mail whose earlier call never came back (`lookFirst`) is looked up in the mailbox first: a sent mail to the same
+ *   address since it was logged (`since`; the last LOOKUP_DAYS days without one) that carries the agent header with
+ *   this mail's own value (its row id, or an Ashley reply's key); found, it is recorded as sent and not sent again;
  * - the token is taken before the send, apart: a refusal or a hang there is a mail that never went out (refused).
+ * Gmail writes its own Message-ID on send (seen 12/2), so the one a reply names is read back from the sent message;
+ * when that read fails none is returned (the reply reader fills it later, replies.server.ts).
  * The message carries the agent's header (gmailMime.ts AGENT_MAIL_HEADER), so the reply reader never takes it for a
  * teammate's answer in the mailbox's SENT. Returns Gmail's message id and the Message-ID it kept.
  */
@@ -22,6 +25,10 @@ import { AgentSendError } from "./sendErrors";
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 const AUTH_TIMEOUT_MS = 8_000;
 const READ_TIMEOUT_MS = 6_000;
+/** How far back a mail without its own log time (an Ashley reply) is looked for. */
+const LOOKUP_DAYS = 3;
+/** Sent mails to the same address read at most when looking for one. */
+const LOOKUP_MAX = 10;
 
 export type GmailOutgoing = {
   /** The gtm_mails row (null: an Ashley reply, which has none). */
@@ -49,29 +56,32 @@ const readAccess = (mailbox: string, deadline: number): GmailAccess => ({
   mailbox, scopes: [GMAIL_READONLY_SCOPE], signal: AbortSignal.timeout(Math.max(1_000, Math.min(READ_TIMEOUT_MS, deadline - Date.now()))),
 });
 
+const messageIdOf = (headers: Readonly<Record<string, string>>) =>
+  normalizeMessageId(Object.entries(headers).find(([name]) => name.toLowerCase() === "message-id")?.[1]);
+
 /** The Message-ID a sent message carries in the mailbox (normalized), or null. */
 async function keptMessageId(gmailId: string, mailbox: string, deadline: number): Promise<string | null> {
-  const message = await getGmailMessage(gmailId, readAccess(mailbox, deadline), "metadata");
-  const headers = getGmailHeaders(message);
-  const value = Object.entries(headers).find(([name]) => name.toLowerCase() === "message-id")?.[1];
-  return normalizeMessageId(value);
+  return messageIdOf(getGmailHeaders(await getGmailMessage(gmailId, readAccess(mailbox, deadline), "metadata")));
 }
 
 /**
- * The mail already in the mailbox: by its Message-ID, else (Gmail may write its own) a mail sent to the same address
- * since `since` (a minute's slack). Null when neither. Throws when the mailbox cannot be read (then nothing is known).
+ * The mail already in the mailbox: a sent mail to the same address since `since` (a minute's slack; the last
+ * LOOKUP_DAYS days without one) whose agent header is this mail's own. Null when none. Throws when the mailbox cannot
+ * be read (then nothing is known).
  */
 async function findSent(mail: GmailOutgoing, since: string | null, deadline: number): Promise<GmailSent | null> {
   const mailbox = mail.fromEmail.trim().toLowerCase();
-  const byId = await findGmailMessageByRfcId(mail.messageId, readAccess(mailbox, deadline));
-  if (byId?.id) return { providerId: byId.id, rfcMessageId: normalizeMessageId(mail.messageId) };
-  const at = since ? Date.parse(since) : Number.NaN;
-  if (!Number.isFinite(at)) return null;
   const to = mail.to.trim().toLowerCase().replace(/[^a-z0-9@._+-]/g, "");
   if (!to) return null;
-  const [id] = await listInboxMessageIds(`to:${to} after:${Math.floor(at / 1000) - 60}`, readAccess(mailbox, deadline), 1, "SENT");
-  if (!id) return null;
-  return { providerId: id, rfcMessageId: await keptMessageId(id, mailbox, deadline).catch(() => null) };
+  const at = since ? Date.parse(since) : Number.NaN;
+  const after = Number.isFinite(at) ? at - 60_000 : Date.now() - LOOKUP_DAYS * 86_400_000;
+  const ids = await listInboxMessageIds(`to:${to} after:${Math.floor(after / 1000)}`, readAccess(mailbox, deadline), LOOKUP_MAX, "SENT");
+  const ref = agentMailRef(mail.ref);
+  for (const id of ids) {
+    const headers = getGmailHeaders(await getGmailMessage(id, readAccess(mailbox, deadline), "metadata"));
+    if (agentMailRefOf(headers) === ref) return { providerId: id, rfcMessageId: messageIdOf(headers) };
+  }
+  return null;
 }
 
 /**
@@ -114,7 +124,7 @@ export async function sendThroughGmail(
   } catch (error) {
     throw new AgentSendError(classifyGmailSendError(error), mail.mailId, mailbox);
   }
-  // The Message-ID a reply will name (Gmail keeps a well-formed one; read back in case it wrote its own).
+  // The Message-ID a reply will name: Gmail's own (it replaces ours), read back; none when that read fails.
   const kept = await keptMessageId(sent.id, mailbox, deadline + READ_TIMEOUT_MS).catch(() => null);
-  return { providerId: sent.id, rfcMessageId: kept ?? normalizeMessageId(mail.messageId) };
+  return { providerId: sent.id, rfcMessageId: kept };
 }
