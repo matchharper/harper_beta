@@ -21,6 +21,42 @@
 - **되돌리기**: #523을 되돌린다(`dev`의 머지 커밋 `b435f079`를 `-m 1`로 revert). DB는 되돌릴 것이 없다.
 - Notion「Career Harper — 현재 가능한 기능과 한계」를 고쳤다.
 
+## 2026-12-02 GTM #5 주소 없는 지원자 treg 찾기·지원자 파일 주소 확인 (#527 → #529), 보류·맞는 공고 없음 2,167명 다시 처리 — 웹·운영 DB
+
+사용자 요청("다시 해볼 만한 것 << 이것도 모두 진행해", "맞는 공고가 없던 일반 사람 852명 … 이것도 진행하자", DB 작업 "진행해")으로 [#527](https://github.com/matchharper/harper_beta/pull/527)을 `dev`에 머지했다(머지 커밋 `83e486f2`). 이어서 `dev → main` [#529](https://github.com/matchharper/harper_beta/pull/529)(머지 커밋 `da6102ce`, 14:23 KST Ready)로 운영에 배포했다. 같이 나간 것은 다른 세션의 문서 PR #526뿐이다.
+
+- **바뀐 동작**
+  - 보낼 주소가 없는 지원자(11/23 LinkedIn 내보내기, 회사 지원자 명단)도 맞는 공고가 있으면 treg 이메일 찾기를 한 번 한다(`vendorEmail.ts` `applicantVendorLookup`). 개인 메일만 찾고, 그 뒤 Exa는 돌리지 않는다. 회사 지원자 명단에 그 회사 공고를 내지 않는 규칙은 그대로다.
+  - 지원자 파일이 준 주소(`email_source = import`)는 메일을 쓰기 전에 treg 메일함 확인(`treg.people.email.verify`, 1건 최대 $0.02)을 한 번 한다. 없는 메일함이면 `no_email`로 빼고, 확실하지 않거나 답이 없으면 전처럼 보낸다. 결과는 `email_lookup.check`에, 비용은 `gtm_agent_spend` source `treg_verify`에 남는다.
+  - treg 안내 페이지에 이 도구의 요청 형식이 없어 `{ email }`로 보내고 `output.valid`·`status`를 읽는다. 형식이 다르면 타임라인에 '확인하지 못해 그대로 보내요 (상태코드)'가 남는다.
+- **운영 DB**(사용자 승인, 14:45 KST 무렵): 2,167명을 `found`로 돌렸다. 이들이 속한 run 34개는 `queued`로 돌렸다. 사람마다 이벤트 "다시 처리 (12/2 Shaun 승인): …"를 남겼다.
+
+  | 묶음 | 사람 | 이전 상태 | 함께 지운 것 |
+  |---|---|---|---|
+  | 11/23 LinkedIn 내보내기 보류분 (승현님 11/27 보류) | 614 | `skipped` | `skip_reason` |
+  | 같은 파일, Exa로 못 찾음 | 124 | `excluded` (lookup_not_found 101, lookup_other_person 23) | `email_lookup` |
+  | Wonderful 지원자 명단, 주소 없음 | 34 | `excluded` (no_email 32, lookup_not_found 2) | `email_lookup` |
+  | Wonderful 공고만 맞던 사람 (11/19) | 23 | `skipped` | `skip_reason` |
+  | 맞는 공고가 없던 지원자 | 520 | `no_fit` | — |
+  | 맞는 공고가 없던 일반 사람 | 852 | `no_fit` | — |
+
+  일반 사람 852명의 내역: 구매 DB 359, LinkedIn 구직 글 296, 구직 표시 프로필 135, 정리해고 62.
+
+  보낼 차례였던 Wonderful 명단 15명(`approved`, 파일 주소)은 보내기 중에 상태를 바꾸면 같은 메일이 두 번 나갈 수 있어 이번에 바꾸지 않았다.
+- **확인**
+  - 14:27 KST에 운영 실행이 `code_version = da6102cedfcd`로 돌았다.
+  - GTM 테스트 739개가 통과했다. 새로 넣은 것: 지원자 treg 대상·개인 메일만, 파일 주소 확인 대상·판정·비용·문구.
+- **비용 추정**: 약 $50~60이다. 공고 다시 고르기 $0.005 × 2,167명, 구매 DB 행사 찾기 $0.022 × 359명, treg 찾기 $0.075 × 약 540명, 주소 확인 상한 $0.02 × 약 200명을 더했다. 하루 비용 한도 $100 안에서 며칠에 나뉜다.
+- **처리 속도**
+  - 써 둔 메일이 이틀치를 넘으면 새 사람 처리와 검색이 멈춘다(`QUEUE_DAYS`). 그래서 다 도는 데 며칠 걸리고, 그동안 하루 150통이 찰 수 있다.
+  - LinkedIn 구직 글·정리해고 사람은 기다리는 사이 글이 30일을 넘으면 빠진다.
+- **확인할 것**
+  - 첫 지원자 treg 찾기 결과(찾은 비율, 1명 비용).
+  - 첫 주소 확인 기록의 형식(`email_lookup.check.status`, `httpStatus`).
+  - 다시 고른 사람 중 맞는 공고가 나온 비율과 발송·가입.
+- **되돌리기**: 코드는 #527을 되돌린다(`dev`의 머지 커밋 `83e486f2`를 `-m 1`로 revert). 사람은 이벤트 "다시 처리 (12/2 Shaun 승인)"로 찾을 수 있지만, 이미 처리된 사람을 이전 상태로 되돌리지는 않는다.
+- Notion「GTM 플레이 — Ops 화면 사용법과 기준」을 고쳤다.
+
 ## 2026-12-02 GTM #5 Hacker News 90일 읽기 (#521 → #522), 주소 못 찾은 78명 treg로 다시 찾기 — 웹·운영 DB
 
 사용자 요청("그냥 모두 진행해", "1과 2는 배포까지 진행하고")으로 [#521](https://github.com/matchharper/harper_beta/pull/521)을 `dev`에 머지했다(머지 커밋 `2d64556a`). 이어서 `dev → main` [#522](https://github.com/matchharper/harper_beta/pull/522)(머지 커밋 `143e7fbc`, 13:00 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #519·#520뿐이다.
