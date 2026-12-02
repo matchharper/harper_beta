@@ -13,7 +13,10 @@ import {
 // /ops/update-metrics의 그 변화 줄이 열린다(거기서 지표와 PR로 간다). Provider가 없으면 숫자만 보인다.
 
 type ChangeContextValue = {
-  /** Tracked changes still being followed. */
+  /**
+   * Deploys of the tracked changes still being followed: one entry per deploy (trackedChangeDeploys), so a row that
+   * later deploys were merged into marks each of their days with its own words.
+   */
   changes: OpsTrackedChange[];
   /** The interval of points that carry only `bucketStart`. */
   interval: "day" | "month" | "week";
@@ -93,7 +96,7 @@ function ChangeList({ chart, point }: { chart?: OpsChangeChart; point: PointDate
   return (
     <ul className="mb-2 max-w-[340px] space-y-1.5 border-b border-popover-border pb-2">
       {changes.map((change) => (
-        <li className="flex gap-1.5 leading-snug" key={change.key}>
+        <li className="flex gap-1.5 leading-snug" key={`${change.key}:${change.deployedOn}`}>
           <span aria-hidden className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
           <span className="min-w-0">
             <span className="font-medium">
@@ -216,7 +219,7 @@ export function useOpenChanges() {
   const router = useRouter();
   return (changes: OpsTrackedChange[]) =>
     void router.push(
-      { pathname: "/ops/update-metrics", query: { change: changes.map((change) => change.key).join(",") } },
+      { pathname: "/ops/update-metrics", query: { change: [...new Set(changes.map((change) => change.key))].join(",") } },
       undefined,
       { scroll: false, shallow: router.pathname === "/ops/update-metrics" }
     );
@@ -234,9 +237,10 @@ function MarkLabel({
   onOpen: (changes: OpsTrackedChange[]) => void;
   viewBox?: { x?: number; y?: number };
 }) {
-  const first = changes[0]?.title ?? "";
+  const titles = [...new Set(changes.map((change) => change.title))];
+  const first = titles[0] ?? "";
   const name = first.length > LABEL_MAX_CHARS ? `${first.slice(0, LABEL_MAX_CHARS)}…` : first;
-  const text = changes.length > 1 ? `${name} 외 ${changes.length - 1}` : name;
+  const text = titles.length > 1 ? `${name} 외 ${titles.length - 1}` : name;
   return (
     <g
       className="cursor-pointer"
@@ -244,7 +248,7 @@ function MarkLabel({
       role="link"
       style={{ pointerEvents: "all" }}
     >
-      <title>{changes.map((change) => change.title).join(", ")}</title>
+      <title>{[...new Set(changes.map((change) => change.title))].join(", ")}</title>
       <text
         fill="var(--color-neutral-muted)"
         fontSize={10}
