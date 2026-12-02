@@ -1503,7 +1503,7 @@ export function judgePrompt(
     // 11/18 evaluation: 10 of 12 HN comments the judge called not seeking or unclear were real seekers in the thread's
     // format (location, remote, technologies, résumé, email) with no "I am looking" sentence.
     context.source === "hn"
-      ? "Each result here is one top-level comment in a monthly 'Ask HN: Who wants to be hired?' thread (its title is shown). Writing one there is itself the person saying they are looking now: an explicit signal (score 85 or more: the thread is at most a month old), even when the comment only lists location, remote, willing to relocate, technologies, résumé and email in the thread's format. Do not keep it only when the comment says it is hiring, an agency, a company, a bot, or someone else's post."
+      ? "Each result here is one top-level comment in a monthly 'Ask HN: Who wants to be hired?' thread (its title is shown). Writing one there is itself the person saying they were looking when they wrote it: an explicit signal, even when the comment only lists location, remote, willing to relocate, technologies, résumé and email in the thread's format. Score it 85 or more when the comment is from the last 30 days; a comment from an older thread (up to 90 days) is still kept, scored 70-84 by how old it is (they may have found work since). Do not keep it only when the comment says it is hiring, an agency, a company, a bot, or someone else's post."
       : "",
     info?.sharedPages
       ? "One page may hold several people's own posts (e.g. a comment thread): return one entry per person who meets the rules, all with the result's bracketed id (e.g. r3), each with that person's own email or contactUrl."

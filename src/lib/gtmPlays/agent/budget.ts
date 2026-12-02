@@ -73,7 +73,7 @@ export type BudgetPlan = {
 const ABOUT: Record<string, string> = {
   linkedin: "LinkedIn posts and profiles where people say they are looking for a job (web search on linkedin.com).",
   [`linkedin${LAYOFF_OPTION_SUFFIX}`]: "Recent layoff news first, then people from those companies on LinkedIn who say they are looking (one news step, then up to two rounds).",
-  hn: "Hacker News 'Who wants to be hired' threads through their free API: the money only pays the judge for comments not judged before, so it seldom needs much.",
+  hn: "Hacker News 'Who wants to be hired' threads through their free API (comments of the last 90 days): the money only pays the judge for comments not judged before, so it seldom needs much.",
   [EXPLORE_SOURCE]: "The open web outside the turned-on places (personal sites, blogs, forums); new places show up here.",
 };
 

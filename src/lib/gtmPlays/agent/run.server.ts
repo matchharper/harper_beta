@@ -56,6 +56,7 @@ import {
   EXPLORE_SOURCE, RECENT_MEMORY_DAYS, YIELD_OUTCOMES, goalSearchesOn, historyOutcomes, readSignalLogEntry, type SignalHistoryRun,
   type SignalYield,
 } from "./signals";
+import { HN_MAX_AGE_DAYS, signalMaxAgeDaysFor } from "./signals.hn";
 import { searchHnPeople } from "./signals.hn.server";
 import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
@@ -282,7 +283,8 @@ async function exclusionNow(person: AgentPerson, settings: AgentSettings, atSend
   const isInternal = !person.isTest && Boolean(person.email?.toLowerCase().endsWith("@matchharper.com"));
   return exclusionReason({
     method: person.method, email: person.email, signalAt: person.signalAt, isMember: facts.member,
-    maxAgeDays: settings.signals.tuning.maxAgeDays,
+    // Hacker News keeps its own, longer window (signals.hn.ts HN_MAX_AGE_DAYS); every other source the tuning's.
+    maxAgeDays: signalMaxAgeDaysFor(person.source, settings.signals.tuning.maxAgeDays),
     isSuppressed: facts.suppressed || facts.opted_out, isInternal, isBlockedCompany: facts.blocked_company, lastMailedAt: facts.last_mailed ? new Date(facts.last_mailed).toISOString() : null,
     lastEndedAt: facts.last_ended ? new Date(facts.last_ended).toISOString() : null, seenInRun: !atSend && facts.active_elsewhere,
   }, new Date(), settings.quietDaysAfterEnd);
@@ -1652,8 +1654,9 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   // Marked tried before it starts (written now, not when the tick ends): a search killed with the tick counts.
   await addAgentRunCounts(run.id, { [`search_attempts_${id}`]: 1 });
   const spend = (usd: number) => recordAgentSpend({ step: "search", usd, runId: run.id, source: id, configId: tick.configId, isTest: run.isTest });
-  // What earlier runs found and judged (a search without it still runs: it may only judge and find people again).
-  const memory = await readSignalMemory(RECENT_MEMORY_DAYS).catch((error) => {
+  // What earlier runs found and judged (a search without it still runs: it may only judge and find people again). Hacker
+  // News reads comments as old as its own window, so it remembers as long: no comment is judged twice.
+  const memory = await readSignalMemory(id === "hn" ? Math.max(RECENT_MEMORY_DAYS, HN_MAX_AGE_DAYS) : RECENT_MEMORY_DAYS).catch((error) => {
     console.warn("[gtm-agent] signal memory", id, errorText(error));
     return { keys: new Set<string>(), urls: new Set<string>() };
   });
