@@ -66,13 +66,15 @@ export function freshPagingShape(body: unknown): string {
  * paginationToken, so no query read a second page): the page number asks for the next page, as
  * scripts/linkedinHiringPosts does. A token is sent when one comes; without one, totalPages has to say more pages exist.
  * A later page that mostly repeats this query's earlier pages (`repeatedOnPage`: treg gave the same page again) stops it.
+ * A page short of 50 says it is the last only when treg gives no totalPages (12/2 19:57: pages of 45~49 with totalPages
+ * 2~5 came back; LinkedIn leaves some posts out of a page).
  */
 export function freshPagingStop(args: Parameters<typeof freshPostsGoOn>[0]): string | null {
   const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
   if (args.page >= max) return "page_limit";
   if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return `last_page(${args.paging.totalPages})`;
   if (!args.paging.token && args.paging.totalPages === null) return "no_token";
-  if (args.elements < FRESH_POST_PAGE) return `not_full(${args.elements})`;
+  if (args.paging.totalPages === null && args.elements < FRESH_POST_PAGE) return `not_full(${args.elements})`;
   if (!(args.posts > 0)) return "no_posts";
   if ((args.repeatedOnPage ?? 0) * 2 >= args.posts) return `repeat(${args.repeatedOnPage}/${args.posts})`;
   if (args.judgedOnPage * 2 >= args.posts) return `judged(${args.judgedOnPage}/${args.posts})`;
@@ -80,8 +82,8 @@ export function freshPagingStop(args: Parameters<typeof freshPostsGoOn>[0]): str
 }
 
 /**
- * Whether one query reads the page after `page`: there is one (`page` below totalPages, or a token when treg gives no
- * totalPages), the page was full (`elements`: its posts before any were left out), fewer than half of its people's posts (`posts`)
+ * Whether one query reads the page after `page`: there is one (`page` below totalPages; when treg gives no totalPages, a
+ * token and a full page: `elements`, its posts before any were left out), fewer than half of its people's posts (`posts`)
  * were judged by an earlier search (`judgedOnPage`), and `page` is below FRESH_POST_MAX_PAGES. The search's money and
  * time are checked by the caller.
  *

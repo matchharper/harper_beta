@@ -73,6 +73,25 @@ test("anything that changes what the agent does gives a new id: a setting, the �
   assert.equal(new Set([base, ...ids]).size, ids.length + 1);
 });
 
+test("the mailbox list is in the 설정 묶음 only once Ops saved one, in its order, as one line on the screen", () => {
+  const before = agentConfigId(snapshotOf(settingsWith()));
+  // No list (the one older sender): the same id as before the list existed.
+  assert.equal(snapshotOf(settingsWith()).settings.senders, undefined);
+  assert.equal(agentConfigId(snapshotOf(settingsWith({ senders: [] }))), before);
+  const a = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
+  const b = { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10 };
+  const listed = snapshotOf(settingsWith({ senders: [a, b] }));
+  assert.deepEqual(listed.settings.senders, [a, b]);
+  assert.notEqual(agentConfigId(listed), before);
+  assert.notEqual(agentConfigId(snapshotOf(settingsWith({ senders: [b, a] }))), agentConfigId(listed), "the order decides the first mailbox");
+  assert.notEqual(agentConfigId(snapshotOf(settingsWith({ senders: [a, { ...b, dailyCap: 20 }] }))), agentConfigId(listed));
+  const entry = agentConfigEntries(listed).find((item) => item.key === "settings.senders");
+  assert.equal(entry?.value, "ashley@matchharper.com · ashley@talentharper.com (하루 10통)");
+  const change = agentConfigChanges(listed, snapshotOf(settingsWith({ senders: [a, { ...b, dailyCap: 20 }] })))
+    .find((item) => item.key === "settings.senders");
+  assert.equal(change?.text, "보내는 메일함: ashley@matchharper.com · ashley@talentharper.com (하루 10통) → ashley@matchharper.com · ashley@talentharper.com (하루 20통)");
+});
+
 test("treg's daily max reads 제한 없음 when there is none (11/26), a number of people when there is one", () => {
   const withMax = (vendorDailyMax: number | null | undefined) => snapshotOf(settingsWith(), { rules: { ...RULES, vendorDailyMax } });
   const value = (vendorDailyMax: number | null | undefined) =>

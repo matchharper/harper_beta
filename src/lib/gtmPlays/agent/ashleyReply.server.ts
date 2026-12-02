@@ -2,6 +2,7 @@ import "server-only";
 
 import { runCareerChatAssistant } from "@/lib/career/llm";
 import { ashleyAssistantModel } from "@/lib/email/runtime/model";
+import { gmailSenderDomains } from "@/lib/contentsEngine/gmail";
 import { getResendEmail, sendResendEmail } from "@/lib/email/send";
 import type { OrgAgentAdminClient } from "@/lib/org/agent/data";
 import { externalEmailHash, notifyAshleyIntroUnreachable, returnClosedConnectionHolds } from "@/lib/org/agent/externalInvite.server";
@@ -23,6 +24,7 @@ import {
 } from "./ashleyMember.server";
 import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk } from "./companyMail.server";
 import { measured } from "./compose.server";
+import { keyedGmailMessageId } from "./gmailMime";
 import type { ConversationStore } from "./conversation";
 import { conversationStore, undecidedInboundForTick } from "./conversation.server";
 import { internalRoles, matchAgentPostings } from "./match.server";
@@ -31,6 +33,8 @@ import { optOutAgentAddress } from "./replies.server";
 import { replyMailboxes } from "./replies";
 import { reviewPostingText } from "./review";
 import { requestContentCleared } from "./request";
+import { senderProvider } from "./senders";
+import { sendThroughGmail } from "./senderSend.server";
 import { sendWindowOf } from "./sendPace.server";
 import { sendWindowOpen } from "./sendTiming";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
@@ -482,6 +486,16 @@ async function giveUpUnreachableNotice(id: string, reason: string): Promise<void
 
 async function send(mail: OutgoingMail): Promise<{ providerMessageId: string | null; rfcMessageId: string | null }> {
   if (!gtmWritesEnabled()) throw new GtmWritesOffError();
+  // From the thread's own mailbox (ashleyAgent.ts outgoing): a Gmail one's through the Gmail API (agent/senders.ts),
+  // with a Message-ID from the key, looked up first, so the retry with the same key never sends it twice.
+  if (senderProvider(mail.fromEmail, gmailSenderDomains()) === "gmail") {
+    const sent = await sendThroughGmail({
+      mailId: null, ref: mail.idempotencyKey, messageId: keyedGmailMessageId(mail.idempotencyKey, mail.fromEmail),
+      to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
+      headers: mail.headers,
+    }, { timeoutMs: SEND_TIMEOUT_MS, lookFirst: true });
+    return { providerMessageId: sent.providerId, rfcMessageId: sent.rfcMessageId };
+  }
   const sent = await sendResendEmail({
     from: gtmFromHeader({ fromName: mail.fromName, fromEmail: mail.fromEmail }), to: mail.to, subject: mail.subject,
     html: mail.html, text: mail.text, replyTo: mail.fromEmail, headers: mail.headers, idempotencyKey: mail.idempotencyKey,

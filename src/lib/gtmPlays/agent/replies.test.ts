@@ -25,6 +25,11 @@ test("mailboxes: the configured list plus the sender, lower-cased, valid and onc
   );
   assert.deepEqual(replyMailboxes(undefined, "Sender@Example.com"), ["sender@example.com"]);
   assert.deepEqual(replyMailboxes("", null), []);
+  // Every sending mailbox (12/2): each one is read, once.
+  assert.deepEqual(
+    replyMailboxes("team@example.com", ["Ashley@MatchHarper.com", "ashley@talentharper.com", "team@example.com", "bad"]),
+    ["team@example.com", "ashley@matchharper.com", "ashley@talentharper.com"],
+  );
 });
 
 test("Message-IDs are compared without brackets and case", () => {
