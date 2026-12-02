@@ -14,12 +14,16 @@
  *   (mailRules.ts addressHoldsNamePiece: a vendor's address has no page to check it on) and the address rule allows it
  *   (mailRules.ts agentMailableAddress, source 'vendor': a work address only on their current company's domain, never a
  *   team's address).
- * - Never for the applicant file, the purchased DB's people with an address on file or a job-page request (only the
- *   addresses they came with; the customer Roles' LinkedIn profile path is asked as anyone found). No daily
- *   max (Shaun 11/26, after the past-data test found 9 of 9 at $0.08 each): the day's cost cap bounds it.
+ * - Never for the purchased DB's people with an address on file or a job-page request (only the addresses they came
+ *   with; the customer Roles' LinkedIn profile path is asked as anyone found). An applicant (the LinkedIn export, a
+ *   company's applicant list) who came without an address the agent may mail is asked since 12/2 (Shaun: "다시 해볼
+ *   만한 것 모두 진행해"; the 11/23 export's 1,011 rows have no email column): treg only, never the Exa run after it
+ *   (emailLookup.ts needsEmailLookup). No daily max (Shaun 11/26, after the past-data test found 9 of 9 at $0.08
+ *   each): the day's cost cap bounds it.
+ * - An address an applicant file gave is checked once with treg's mailbox check before the mail is written (12/2, the
+ *   11/19 file's 9 bounces of its first 194 mails): a mailbox treg calls dead is not mailed (applicantAddressCheck).
  * Pure, so the run and the tests agree; the call itself is vendorEmail.server.ts.
  */
-import { applicantListCompany } from "./applicantList";
 import { isCustomerProfilePerson } from "./customerRoles";
 import { personNames } from "./emailLookup";
 import { addressHoldsNamePiece, agentMailableAddress, profileHandles, workAddressRule } from "./mailRules";
@@ -56,8 +60,8 @@ export function vendorProfileUrl(person: Pick<AgentPerson, "profileUrl" | "conta
 
 /**
  * Why treg is not asked about this person (null: ask): treg 쓰기 is off; they came with the addresses to use (the
- * applicant file, a company's applicant list, the purchased DB, a job-page request); treg was asked already; no
- * LinkedIn profile to ask by.
+ * purchased DB, a job-page request); treg was asked already; no LinkedIn profile to ask by. An applicant is asked
+ * (12/2): only one without an address the agent may mail ever reaches the ask (run.server.ts handleMatched).
  */
 export function vendorSkip(
   person: Pick<AgentPerson, "method" | "source" | "profileUrl" | "contactUrl" | "emailLookup"> & Partial<Pick<AgentPerson, "searchGroup">>,
@@ -66,11 +70,22 @@ export function vendorSkip(
   if (!vendorLookup) return "off";
   // The purchased DB's people with an address on file keep it; the customer Roles' LinkedIn profile path has none and is
   // looked up as anyone found (agent/customerRoles.ts, Shaun 12/1).
-  const ownAddresses = person.method === "applicant" || (person.method === "db" && !isCustomerProfilePerson(person))
-    || person.method === "request" || applicantListCompany(person.source);
+  const ownAddresses = (person.method === "db" && !isCustomerProfilePerson(person)) || person.method === "request";
   if (ownAddresses) return "own_addresses_only";
   if (person.emailLookup?.vendor) return "asked";
   return vendorProfileUrl(person) ? null : "no_profile";
+}
+
+/**
+ * An applicant (the LinkedIn export, a company's applicant list) whose address the run may look for with treg alone
+ * (12/2): one without an address the agent may mail (the caller knows), with a LinkedIn profile, not asked yet. Never
+ * the Exa run (emailLookup.ts needsEmailLookup).
+ */
+export function applicantVendorLookup(
+  person: Parameters<typeof vendorSkip>[0],
+  vendorLookup: boolean,
+): boolean {
+  return person.method === "applicant" && vendorSkip(person, vendorLookup) === null;
 }
 
 /**
@@ -79,7 +94,9 @@ export function vendorSkip(
  * address would be paid for and thrown away: not asked.
  */
 export function vendorAsks(person: Pick<AgentPerson, "method" | "currentCompany">, workAddresses: boolean): VendorAsk[] {
-  const work = workAddresses && person.method !== "layoff_company" && /[a-z0-9]/i.test(person.currentCompany ?? "");
+  // An applicant stays personal-only (11/26: the applicant file and the purchased DB use personal mailboxes only).
+  const work = workAddresses && person.method !== "layoff_company" && person.method !== "applicant"
+    && /[a-z0-9]/i.test(person.currentCompany ?? "");
   return work ? ["personal", "work"] : ["personal"];
 }
 
@@ -136,7 +153,9 @@ export function vendorAddressProblem(
   if (!answer.verdict || !TAKES_MAIL.has(answer.verdict)) return "not_verified";
   if (!addressHoldsNamePiece(answer.email, personNames(person))) return "no_name";
   const handles = profileHandles([person.profileUrl, person.contactUrl]);
-  return agentMailableAddress(answer.email, "vendor", [], handles, workAddressRule(person, workAddresses)) ? null : "not_mailable";
+  // An applicant's address is personal-only (11/26), whatever 회사 주소 쓰기 says.
+  const work = workAddressRule(person, workAddresses && person.method !== "applicant");
+  return agentMailableAddress(answer.email, "vendor", [], handles, work) ? null : "not_mailable";
 }
 
 /** Plain Korean for the timeline and /ops #5. */
@@ -169,4 +188,64 @@ export function settleVendorLookup(at: Date, asks: readonly VendorAskResult[]): 
   };
   const lines = asks.length > 1 ? asks.map((ask) => `${ASK_LABEL[ask.ask]}: ${why(ask)}`) : asks.map(why);
   return { record, note: `${lines.join(" / ") || VENDOR_REASON_LABEL.not_found}${cost}` };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// An applicant file's address, checked before the mail (12/2)
+
+/** treg's routed mailbox check (its guide: it defines only valid, status and score). */
+export const VERIFY_TOOL = "treg.people.email.verify";
+/** The most one check may cost (X-Treg-Route-Max-Cost); a check that would cost more is not made and the mail goes as before. */
+export const VERIFY_MAX_USD = 0.02;
+
+/** Mailbox words for "it does not exist" (treg's guide: invalid is dead, accept_all is risky). */
+const DEAD = new Set(["invalid", "undeliverable", "dead", "bounce", "bounced", "does_not_exist", "not_exists", "rejected", "disabled"]);
+
+/**
+ * Whether the address the applicant file gave still needs treg's check: an applicant mailed at the file's address
+ * (emailSource import), not checked yet. Without treg 쓰기 nothing is checked (the mail goes as before).
+ */
+export function applicantAddressCheck(
+  person: Pick<AgentPerson, "method" | "email" | "emailSource" | "emailLookup">,
+  vendorLookup: boolean,
+): boolean {
+  return vendorLookup && person.method === "applicant" && person.emailSource === "import" && Boolean(person.email)
+    && !person.emailLookup?.check;
+}
+
+/** What treg's mailbox check said: dead (not mailed), ok, or unclear (risky or unknown: mailed as before). */
+export type AddressVerdict = "dead" | "ok" | "unclear";
+
+/**
+ * treg's check ({ output: { valid, status, score }, _treg }, status 200) as the run reads it: dead only when it says so
+ * plainly (valid false, or a status word for a missing mailbox); ok when valid or a status word for a working mailbox;
+ * anything else unclear. No answer (another status): null, the mail goes as before.
+ */
+export function readVerifyAnswer(
+  status: number,
+  body: unknown,
+  headers: { costMicro?: string | null; originalCostMicro?: string | null; replayed?: boolean; servedBy?: string | null } = {},
+): { verdict: AddressVerdict | null; status: string | null; servedBy: string | null; costUsd: number } {
+  const record = asRecord(body);
+  const meta = asRecord(record._treg);
+  const output = asRecord(record.output);
+  const word = typeof output.status === "string" ? output.status.trim().toLowerCase() || null : null;
+  const valid = typeof output.valid === "boolean" ? output.valid : null;
+  const verdict: AddressVerdict | null = status !== 200 ? null
+    : valid === false || (word !== null && DEAD.has(word)) ? "dead"
+      : valid === true || (word !== null && TAKES_MAIL.has(word)) ? "ok" : "unclear";
+  const header = micro(headers.replayed ? headers.originalCostMicro : headers.costMicro);
+  const charged = Number.isFinite(header) ? header : Number(meta.charged_micro ?? 0) || 0;
+  const servedBy = headers.servedBy?.trim() || (typeof meta.served_by === "string" ? meta.served_by.trim() : "") || null;
+  return { verdict, status: word ?? (valid === null ? null : String(valid)), servedBy, costUsd: Math.max(0, charged) / 1_000_000 };
+}
+
+/** The timeline line of a check. */
+export function addressCheckNote(check: { verdict: AddressVerdict | null; status: string | null; httpStatus?: number | null; costUsd: number }): string {
+  const cost = check.costUsd > 0 ? ` · $${check.costUsd.toFixed(3)}` : "";
+  const word = check.status ? ` (${check.status})` : "";
+  if (check.verdict === "dead") return `지원자 파일 주소를 treg로 확인했는데 없는 메일함이라 보내지 않아요${word}${cost}`;
+  if (check.verdict === "ok") return `지원자 파일 주소를 treg로 확인했어요 · 받을 수 있는 메일함${word}${cost}`;
+  if (check.verdict === "unclear") return `지원자 파일 주소를 treg로 확인했어요 · 확실하지 않아 그대로 보내요${word}${cost}`;
+  return `지원자 파일 주소를 treg로 확인하지 못해 그대로 보내요${check.httpStatus ? ` (${check.httpStatus})` : ""}${cost}`;
 }

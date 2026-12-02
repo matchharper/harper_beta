@@ -271,6 +271,11 @@ export type AgentEmailLookup = {
    * whether an address of theirs was on it, and treg's status when it gave no profile.
    */
   profile?: { at: string; costUsd: number; found: boolean; httpStatus?: number };
+  /**
+   * treg's mailbox check of an address an applicant file gave, before the mail (vendorEmail.ts applicantAddressCheck,
+   * 12/2): when, what it said (null: no answer, the mail goes as before), treg's own word, its cost and status.
+   */
+  check?: { at: string; verdict: "dead" | "ok" | "unclear" | null; status: string | null; costUsd: number; httpStatus?: number };
 };
 
 /** Why treg's answer was not used (agent/vendorEmail.ts VENDOR_REASON_LABEL). */
