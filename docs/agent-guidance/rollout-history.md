@@ -2,6 +2,15 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-02 GTM #5 최신 글 다음 페이지 멈춤 조건 (#539 → #540) — 웹
+
+사용자 요청("진행해")으로 [#539](https://github.com/matchharper/harper_beta/pull/539)를 `dev`에 머지하고(머지 커밋 `359958a1`) `dev → main` [#540](https://github.com/matchharper/harper_beta/pull/540)(머지 커밋 `45ee3d73`, 17:27 KST Ready)로 운영에 배포했다. 같이 나간 것은 문서 PR #538뿐이다. 운영 DB·Worker 변경은 없다.
+
+- **바뀐 동작**: 링크드인 최신 글 검색어가 다음 페이지를 읽는 조건이 "첫 페이지에 전에 본 글이 하나도 없을 때"에서 "전에 판단한 글(지난 회차·지난 날)이 그 페이지의 절반 미만일 때"로 바뀌었다(`freshPostsGoOn`). 같은 회차 안의 중복은 세지 않는다. 계기는 #537 배포 뒤 첫 회차(16:37)에서 검색어 12개 모두 첫 페이지에서 멈춘 것이다(예: 'my next role AI engineer' 50개 중 6개가 같은 회차의 다른 검색어와 겹침).
+- **확인**: 미리보기·운영 빌드 성공. 17:27 KST부터 run이 `code_version = 45ee3d73a864`로 돌았다. 그런데 17:47 회차(검색어 10개)에서도 다음 페이지를 읽은 검색어가 없었다. 전에 판단한 글이 절반 미만인 검색어(예: 'my next role product designer' 49개 중 2개, 'open to work product manager' 42개 중 0개)도 멈췄으므로, 멈춤 조건이 아니라 다음 페이지 정보(treg 답의 `pagination.paginationToken`)가 오지 않거나 페이지가 꽉 차지 않은 것으로 보인다. treg 답의 모양을 이 작업 환경에서 볼 수 없어 확인하지 못했다. 다음 작업에서 멈춘 이유를 검색 기록에 남겨 확인한다.
+- **함께 정리한 것**: '맞는 공고 없음' LinkedIn 사람 다시 넣기 SQL(`scripts/gtm-agent/requeue-no-fit-linkedin-2026-12-02.sql`)은 적용하지 않았다. 대상은 17:4x KST 기준 24명뿐이었고(그중 18명은 14:45에 옛 규칙으로 다시 처리돼 다시 '맞는 공고 없음'), 14:45에 다시 넣은 LinkedIn 사람 270명 중 239명은 아직 처리 전이라 새 규칙으로 처리된다. 운영 DB 일괄 수정이 작업 도구에서 막혀 사용자에게 넘겼다. `no-fit-replay.ts`·`fresh-post-volume.ts`는 treg 키가 사용자 맥의 `.env.local`에도 없고 작업 환경의 네트워크가 npm·treg·OpenAI를 막아 돌리지 못했다. 대신 운영의 1시간 회차 기록으로 잰다.
+- **되돌리기**: #539를 되돌린다(`dev`의 머지 커밋 `359958a1`을 `-m 1`로 revert).
+
 ## 2026-12-02 GTM #5 LinkedIn 구직 글 메일 늘리기 (#534 → #537) — 웹·운영 설정
 
 사용자 요청("제안대로 진행하자 일단. 배포까지 알아서 해")으로 [#534](https://github.com/matchharper/harper_beta/pull/534)를 `dev`에 머지하고(머지 커밋 `d8245f5d`) `dev → main` [#537](https://github.com/matchharper/harper_beta/pull/537)(머지 커밋 `2c6a6896`, 16:31 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #536뿐이다. 운영 DB 스키마 변경과 Worker 변경은 없다.

@@ -3,7 +3,7 @@ import test from "node:test";
 import { budgetOptionOf, budgetOptions } from "./budget";
 import {
   FRESH_POST_COST_USD, FRESH_POST_MAX_PAGES, FRESH_POST_PAGE, FreshPostSearchError, freshPostAuthor, freshPostCost, freshPostElements,
-  freshPostSearchUrl, freshPostsGoOn, postedLimit, readFreshPostPaging, readFreshPosts,
+  freshPagingShape, freshPagingStop, freshPostSearchUrl, freshPostsGoOn, postedLimit, readFreshPostPaging, readFreshPosts,
 } from "./freshPosts";
 import { personKey } from "./people";
 import {
@@ -166,6 +166,27 @@ test("a query reads on while most of the page is new, full, and more pages exist
   assert.equal(freshPostsGoOn({ ...full, page: FRESH_POST_MAX_PAGES }), false);
 });
 
+test("why a query read no further page, in the order the rule checks; null while it reads on (12/2 진단)", () => {
+  const full = { page: 1, elements: FRESH_POST_PAGE, posts: 44, judgedOnPage: 0, paging: { token: "next", totalPages: 10 } };
+  assert.equal(freshPagingStop(full), null);
+  assert.equal(freshPagingStop({ ...full, page: FRESH_POST_MAX_PAGES }), "page_limit");
+  assert.equal(freshPagingStop({ ...full, paging: { token: null, totalPages: null } }), "no_token");
+  assert.equal(freshPagingStop({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), "last_page(3)");
+  assert.equal(freshPagingStop({ ...full, elements: 37 }), "not_full(37)");
+  assert.equal(freshPagingStop({ ...full, posts: 0 }), "no_posts");
+  assert.equal(freshPagingStop({ ...full, judgedOnPage: 22 }), "judged(22/44)");
+});
+
+test("the paging shape for the log: the answer's keys besides the posts, the paging values short, a token as its length", () => {
+  assert.equal(
+    freshPagingShape({ elements: [{}], status: "ok", pagination: { paginationToken: "abcdef", totalPages: 7, hasMore: true, pageNumber: 1 } }),
+    "keys:status,pagination pagination:{paginationToken=str6,totalPages=7,hasMore=true,pageNumber=1}",
+  );
+  assert.equal(freshPagingShape({ elements: [] }), "keys:-");
+  assert.equal(freshPagingShape({ elements: [], pagination: null }), "keys:pagination pagination:{}");
+  assert.equal(freshPagingShape(null), "keys:-");
+});
+
 test("the plan knows about pages and broad wordings; the web search's plan does not (Shaun 12/2, 검색어 넓히기)", () => {
   const args = { previous: null, yields: [], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 0.5 };
   const fresh = planPrompt({ ...args, source: LINKEDIN_FRESH_SEARCH }).system;
@@ -186,6 +207,14 @@ test("the revision sees how many pages a query read; the log keeps it", () => {
   assert.match(revision, /open to work: 140 \/ 9 \/ 2 \(3 pages read\)/);
   const entry = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [row], samples: [], stopped: "done" });
   assert.equal(entry?.yields[0].pages, 3);
+  // Why it stopped paging: kept in the log, not shown to the planner.
+  const stopped = { ...row, pageStop: "no_token · p1 · keys:pagination pagination:{totalPages=1}" };
+  const kept = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [stopped], samples: [], stopped: "done" });
+  assert.equal(kept?.yields[0].pageStop, stopped.pageStop);
+  const seen = planPrompt({
+    source: LINKEDIN_FRESH_SEARCH, previous: { plan: "p", reason: null, queries: [], stage: "signal" }, yields: [stopped], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 0.3,
+  }).user;
+  assert.doesNotMatch(seen, /no_token/);
 });
 
 test("정보 부족 '애매'도 보내기: an /ops switch, on unless saved off (Shaun 12/2)", () => {
