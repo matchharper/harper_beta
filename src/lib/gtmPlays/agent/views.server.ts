@@ -780,11 +780,19 @@ export async function saveAgentSettingsFromForm(args: {
 }): Promise<AgentSettings> {
   const current = await readAgentSettings();
   if (args.loadedVersion === null || args.loadedVersion !== current.version) throw new AgentActionError(SETTINGS_STALE_MESSAGE);
-  if (current.enabled && agentSenderProblem(args.settings)) {
-    throw new AgentActionError("켜져 있는 동안에는 보내는 사람 이름과 메일 주소를 비울 수 없어요. 먼저 끄고 저장해 주세요.");
+  // No list sent (a screen from before the list, or every row taken out): the saved list stays as it is, so the agent
+  // never falls back to the older single sender unseen.
+  const settings = args.settings.senders.length ? args.settings : { ...args.settings, senders: current.senders };
+  // Every mailbox that is on signs its mails with its name (agent/senders.ts).
+  const unnamed = settings.senders.find((sender) => sender.enabled && !sender.name.trim());
+  if (unnamed) throw new AgentActionError(`켜진 메일함에는 보내는 사람 이름이 있어야 해요 (${unnamed.email}).`);
+  if (current.enabled && agentSenderProblem(settings)) {
+    throw new AgentActionError(settings.senders.length
+      ? "켜져 있는 동안에는 켜진 보내는 메일함이 하나는 있어야 해요. 먼저 끄고 저장해 주세요."
+      : "켜져 있는 동안에는 보내는 사람 이름과 메일 주소를 비울 수 없어요. 먼저 끄고 저장해 주세요.");
   }
   try {
-    return await saveAgentSettings(args.settings, args.userId, { expectedVersion: current.version });
+    return await saveAgentSettings(settings, args.userId, { expectedVersion: current.version });
   } catch (error) {
     if (error instanceof AgentSettingsStaleError) throw new AgentActionError(SETTINGS_STALE_MESSAGE);
     throw error;
@@ -795,7 +803,7 @@ export async function saveAgentSettingsFromForm(args: {
 export async function enableAgent(args: { userId: string }): Promise<AgentSettings> {
   const current = await readAgentSettings();
   const problem = agentSenderProblem(current);
-  if (problem) throw new AgentActionError(`켜려면 보내는 사람 이름과 메일 주소가 필요해요(${problem}).`);
+  if (problem) throw new AgentActionError(`켜려면 보내는 메일함이 필요해요(${problem}).`);
   // Runs stopped by older code (or by hand) pick up where they left off.
   await resumeAgentRuns();
   return current.enabled ? current : setAgentEnabled(true, args.userId);

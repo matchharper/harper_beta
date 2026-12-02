@@ -13,6 +13,7 @@
 export type AgentSource = string;
 
 import { defaultChannelSettings, type AgentFoundAs, type AgentIntent, type AgentOffer, type ChannelSettings } from "./channels";
+import type { AgentSender } from "./senders";
 import { DEFAULT_SEND_WEEKDAYS } from "./sendTiming";
 import { DEFAULT_REPLY_AGENT_ENABLED } from "./settingsFields";
 import type { SignalMethod } from "./signals";
@@ -341,6 +342,11 @@ export type AgentSettings = {
   handoffSlackUserId: string | null;
   /** The new channels' on/off and daily max (agent/channels.ts, 11/23). */
   channels: ChannelSettings;
+  /**
+   * The mailboxes the agent sends from (agent/senders.ts, 12/2); empty: the one sender above (senderEmail/senderName,
+   * which are saved from the list's first mailbox that is on once there is a list).
+   */
+  senders: AgentSender[];
   /** Goes up by one on every save; each person is tagged with the version that found them (compare by version). */
   version: number;
   updatedAt: string | null;
@@ -361,6 +367,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   replyAgentEnabled: DEFAULT_REPLY_AGENT_ENABLED,
   handoffSlackUserId: null,
   channels: defaultChannelSettings(),
+  senders: [],
   version: 1,
   updatedAt: null,
 };

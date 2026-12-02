@@ -13,6 +13,7 @@
  * days with nothing changed share one id, and runs, searches, people and spend rows carry the id they ran with.
  * Pure: the run, the API, the screen and the tests share it.
  */
+import { sendersLine } from "./senders";
 import { SIGNAL_TUNING_FIELDS, SIGNAL_TUNING_LABELS, fnv1a32, type SignalTuning } from "./tuning";
 import type { AgentSettings } from "./types";
 
@@ -101,6 +102,11 @@ export type AgentConfigSettings = {
    * profileDailyMax: its LinkedIn profile path's daily max (12/1); none in one from before.
    */
   customerRoles?: { enabled: boolean; dailyMax: number; roleIds: string[]; profileDailyMax?: number };
+  /**
+   * The mailboxes the agent sends from, in the list's order (agent/senders.ts, 12/2): only once Ops saved a list, so a
+   * 설정 묶음 of the one older sender keeps its id.
+   */
+  senders?: Array<{ email: string; name: string; enabled: boolean; dailyCap: number | null }>;
 };
 
 export type AgentConfigSnapshot = {
@@ -154,6 +160,12 @@ export function buildAgentConfigSnapshot(args: {
         roleIds: [...new Set(signals.customerRoles?.roleIds ?? [])].sort(),
         profileDailyMax: Number(signals.customerRoles?.profileDailyMax ?? 0),
       },
+      ...(settings.senders?.length ? {
+        senders: settings.senders.map((sender) => ({
+          email: sender.email.trim().toLowerCase(), name: sender.name.trim(), enabled: Boolean(sender.enabled),
+          dailyCap: sender.dailyCap === null ? null : Number(sender.dailyCap),
+        })),
+      } : {}),
     },
     search: Object.fromEntries(SIGNAL_TUNING_FIELDS.map((field) => [field, signals.tuning[field]])) as SignalTuning,
     rules: { ...args.rules },
@@ -347,6 +359,8 @@ export function agentConfigEntries(snapshot: AgentConfigSnapshot, words: ConfigW
   }
   add("sending", "settings.senderName", "보내는 사람 이름", settings.senderName, text);
   add("sending", "settings.senderEmail", "보내는 메일 주소", settings.senderEmail, text);
+  // As one line (a list here would be compared item by item, and its items are objects).
+  if (settings.senders !== undefined) add("sending", "settings.senders", "보내는 메일함", sendersLine(settings.senders), text);
   add("sending", "settings.dailyMailCap", "하루 메일 수", settings.dailyMailCap, unit("통"));
   add("sending", "settings.dailyCostUsd", "하루 비용 상한", settings.dailyCostUsd, money);
   const hours = settings.sendWeekdays === undefined ? undefined

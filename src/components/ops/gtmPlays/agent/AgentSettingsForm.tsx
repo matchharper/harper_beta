@@ -11,8 +11,11 @@ import { defaultSignalSourceSetting, type SignalSourceSetting } from "@/lib/gtmP
 import type { AgentSettings } from "@/lib/gtmPlays/agent/types";
 import type { ChannelBrake } from "@/lib/gtmPlays/agent/store.server";
 import type { CustomerRoleCompany } from "@/lib/gtmPlays/agent/views.server";
+import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
+import { primarySender } from "@/lib/gtmPlays/agent/senders";
 import { formatKst, useGtmAction } from "../api";
 import { Button, ErrorNotice, Hint, Select, TextInput } from "../ui";
+import AgentSendersField, { initialSenders, sendersWarning } from "./AgentSendersField";
 import { WEEKDAYS, sourceLabel } from "./labels";
 
 const GROUP_LABEL: Record<SignalSourceGroup, string> = { sns: "SNS", community: "개발자 커뮤니티", blog: "블로그", web: "직접 추가한 곳" };
@@ -36,8 +39,7 @@ export function agentSenderWarning(name: string | null | undefined, email: strin
 }
 
 const HINTS = {
-  sender: "에이전트 메일의 보내는 사람이에요. 답장도 이 주소로 와요.",
-  dailyMailCap: "하루에 보낼 메일 수예요. 후보 메일(첫 메일 + 후속 메일)과 회사 메일을 각각 이만큼 보내고, Ashley 답장은 세지 않아요.",
+  dailyMailCap: "하루에 보낼 메일 수예요(모든 메일함 합계). 후보 메일(첫 메일 + 후속 메일)과 회사 메일을 각각 이만큼 보내고, Ashley 답장은 세지 않아요. 메일함마다 하루 최대가 있으면 그것도 넘지 않아요.",
   dailyCostUsd: "하루 비용 상한이에요(Ashley 답장 비용은 빼요). 닿으면 그날은 찾기·보내기를 멈춰요.",
   hours: "고른 요일·시간(한국 시간)에만 메일을 보내요. 새 사람 찾기와 메일 쓰기도 고른 요일에만 해요. 시간은 8시~21시 안에서만 골라요.",
   followupDays: "메일을 보낸 뒤 반응이 없으면 이만큼 지나서 후속 메일을 한 번 보내요. 그래도 없으면 끝내요.",
@@ -107,8 +109,10 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * the code defaults apply. A save carries the version the form was loaded from; the server turns away a save from an
  * older screen, and never changes the on/off from here.
  */
-export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null }: {
+export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null, senderFacts = null }: {
   settings: AgentSettings; writes: boolean; onSaved: (settings: AgentSettings) => void;
+  /** 보내는 메일함's facts beside the list (agent.senders); null while loading. */
+  senderFacts?: AgentSendersView | null;
   /** Domains the open-web search kept people on in recent runs (most first). */
   newDomains?: Array<{ domain: string; kept: number }>;
   /** Why and when the brake turned each channel off (agent.channels): shown on the channel's row while it is off. */
@@ -122,7 +126,8 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   // before the 8–21 limit start inside it.
   const [draft, setDraft] = useState<Draft>(() => {
     const { updatedAt: _updatedAt, version: _version, enabled: _enabled, ...rest } = settings;
-    return { ...rest, ...clampSendHours(rest.sendStartHour, rest.sendEndHour) };
+    // Settings saved before the mailbox list start from the one sender they had.
+    return { ...rest, ...clampSendHours(rest.sendStartHour, rest.sendEndHour), senders: initialSenders(settings) };
   });
   const [newSource, setNewSource] = useState("");
   const [newBlocked, setNewBlocked] = useState("");
@@ -143,7 +148,7 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
     ...current, channels: { ...current.channels, [key]: { ...current.channels[key], ...patch } },
   }));
   const setSignals = (patch: Partial<Draft["signals"]>) => setDraft((current) => ({ ...current, signals: { ...current.signals, ...patch } }));
-  const warning = agentSenderWarning(draft.senderName, draft.senderEmail);
+  const warning = sendersWarning(draft.senders);
   const listed = new Set(Object.keys(signals.sources));
   const offered = newDomains.filter((item) => !listed.has(item.domain) && !signals.blockedDomains.includes(item.domain));
   const addSource = (value: string) => {
@@ -186,21 +191,21 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   const hours = clampSendHours(draft.sendStartHour, draft.sendEndHour);
   const hoursMoved = hours.startHour !== draft.sendStartHour || hours.endHour !== draft.sendEndHour;
   const submit = async () => {
-    const result = await save.run("agent.settings.save", { ...draft, ...hours, version: settings.version } as unknown as Record<string, unknown>);
+    // The older sender fields follow the list's first mailbox that is on (the server saves them so too).
+    const primary = primarySender(draft.senders);
+    const result = await save.run("agent.settings.save", {
+      ...draft, ...hours, senderName: primary?.name || draft.senderName, senderEmail: primary?.email ?? draft.senderEmail, version: settings.version,
+    } as unknown as Record<string, unknown>);
     if (result) onSaved(result.settings);
   };
   const { start: earliest, end: latest } = SEND_HOURS_LIMIT;
   return (
     <div className="space-y-5">
       {warning ? <p className={opsTheme.errorNotice}>{warning}</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="보내는 사람 이름" hint={HINTS.sender}>
-          <TextInput value={draft.senderName ?? ""} onChange={(event) => set("senderName", event.target.value || null)} />
-        </Field>
-        <Field label="보내는 메일 주소" hint={HINTS.sender}>
-          <TextInput value={draft.senderEmail ?? ""} onChange={(event) => set("senderEmail", event.target.value || null)} />
-        </Field>
-      </div>
+      <AgentSendersField
+        senders={draft.senders} saved={settings.senders} facts={senderFacts} dailyMailCap={draft.dailyMailCap}
+        onChange={(senders) => set("senders", senders)}
+      />
       <div className="flex flex-wrap gap-4">
         <Field label="하루 메일 수 (후보·회사 각각)" hint={HINTS.dailyMailCap}>
           <NumberInput value={draft.dailyMailCap} min={0} max={500} onChange={(value) => set("dailyMailCap", value)} />

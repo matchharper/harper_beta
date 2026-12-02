@@ -70,17 +70,22 @@ export function classifySendError(error: unknown): SendErrorClass {
   return { kind: "refused", status, reason: `메일 서비스가 받지 않았어요 (${status} · ${what})` };
 }
 
-/** Thrown by the agent's send (send.server.ts) after a provider call failed, with what it means. */
+/**
+ * Thrown by the agent's send (send.server.ts) after a provider call failed, with what it means and the mailbox it went
+ * from (agent/senders.ts: a refusal or no answer holds that mailbox for the tick, the others go on).
+ */
 export class AgentSendError extends Error {
   readonly kind: SendErrorKind;
   readonly status: number | null;
   readonly mailId: string | null;
-  constructor(info: SendErrorClass, mailId: string | null) {
+  readonly fromEmail: string | null;
+  constructor(info: SendErrorClass, mailId: string | null, fromEmail: string | null = null) {
     super(info.reason);
     this.name = "AgentSendError";
     this.kind = info.kind;
     this.status = info.status;
     this.mailId = mailId;
+    this.fromEmail = fromEmail?.trim().toLowerCase() || null;
   }
 }
 

@@ -1,0 +1,180 @@
+import "server-only";
+
+import { gmailSenderDomains, gmailServiceAccountConfigured } from "@/lib/contentsEngine/gmail";
+import { gtmRead } from "../db.server";
+import { kstDayWindow } from "../sendLimit";
+import { GTM_SENDER_DOMAIN } from "../shared";
+import {
+  cleanSenderEmail, effectiveSenders, pickSender, primarySender, senderBraked, senderDomain, senderProvider, senderRoomTotal,
+  threadSender, type AgentSender, type SenderBrake, type SenderPickState, type ThreadSender,
+} from "./senders";
+import { readSenderBrakes } from "./store.server";
+import type { AgentSettings } from "./types";
+
+/**
+ * #5 sending mailboxes on the server (rules in agent/senders.ts): which mailbox a mail goes from this tick, each
+ * mailbox's mails today, its brake, whether this server can send as it, and the numbers its brake and /ops read.
+ */
+
+/** A mailbox on a Gmail sending domain whose Workspace's service account this server does not have. */
+export function senderSetupProblem(email: string): string | null {
+  if (senderProvider(email, gmailSenderDomains()) !== "gmail") return null;
+  return gmailServiceAccountConfigured(email) ? null : `이 서버에 ${senderDomain(email)} Google 서비스 계정 키가 없어요`;
+}
+
+/** Each address's agent mails of now's Korea-time day (sending or sent, candidates and companies; tests aside). */
+export async function senderUseToday(now = new Date()): Promise<Map<string, number>> {
+  const day = kstDayWindow(now);
+  const rows = await gtmRead((sql) => sql<Array<{ email: string; n: number }>>`
+    select lower(btrim(from_email)) as email, count(*)::int as n from public.gtm_mails
+    where campaign = 'agent' and status in ('sending', 'sent') and from_email is not null
+      and created_at >= ${day.start}::timestamptz and created_at < ${day.end}::timestamptz
+      and to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+    group by 1
+  `);
+  return new Map(rows.map((row) => [row.email, Number(row.n)] as const));
+}
+
+/**
+ * Which mailbox a mail goes from in one tick (or one job-page request): built once with the mailboxes' numbers and
+ * kept up as mails go. A mailbox whose provider refused or did not answer is held for the rest of the tick (the others
+ * go on); `held` keeps why, for the run's problems and the alert.
+ */
+export type SenderPlan = {
+  senders: AgentSender[];
+  brakes: Record<string, SenderBrake>;
+  used: Map<string, number>;
+  /** Cannot send now, with why: braked, not set up on this server, held this tick. */
+  unavailable: Map<string, string>;
+  held: Map<string, string>;
+  /** A candidate's first mail (`overCap`: a job-page request, which may go over a mailbox's daily max). */
+  first: (options?: { overCap?: boolean }) => AgentSender | null;
+  /** A company thread's first mail: the first mailbox that is on. */
+  company: () => ThreadSender;
+  /** A thread's next mail: the mailbox its first mail went from. */
+  thread: (firstFrom: string | null | undefined) => ThreadSender;
+  /** What the mailboxes that can send now may still send today, together (Infinity: one has no max of its own). */
+  roomTotal: () => number;
+  spend: (email: string) => void;
+  /** Holds a mailbox for the rest of the tick; whether another one can still send. */
+  hold: (email: string | null | undefined, why: string) => boolean;
+};
+
+export async function buildSenderPlan(settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName">, now = new Date()): Promise<SenderPlan> {
+  const senders = effectiveSenders(settings);
+  // Without a saved list the one older sender sends everything, as before (no brake of its own, no thread rule).
+  const listed = Boolean(settings.senders?.length);
+  const [used, brakes] = await Promise.all([senderUseToday(now), listed ? readSenderBrakes() : Promise.resolve<Record<string, SenderBrake>>({})]);
+  const unavailable = new Map<string, string>();
+  for (const sender of senders) {
+    const brake = brakes[sender.email];
+    const why = senderBraked(brake) ? brake?.reason || "자동 정지 중이에요" : senderSetupProblem(sender.email);
+    if (why) unavailable.set(sender.email, why);
+  }
+  const held = new Map<string, string>();
+  const state: SenderPickState = { senders, used, unavailable };
+  const only = senders[0]?.email;
+  return {
+    senders, brakes, used, unavailable, held,
+    first: (options) => pickSender(state, options),
+    company: () => threadSender(state, listed ? primarySender(senders.filter((sender) => sender.enabled))?.email ?? only : only),
+    thread: (firstFrom) => threadSender(state, listed ? firstFrom : only),
+    roomTotal: () => senderRoomTotal(state),
+    spend: (email) => {
+      const address = cleanSenderEmail(email);
+      used.set(address, (used.get(address) ?? 0) + 1);
+    },
+    hold: (email, why) => {
+      const address = cleanSenderEmail(email);
+      if (address) {
+        held.set(address, why);
+        unavailable.set(address, `이번 실행에서는 보내지 않아요 · ${why}`);
+      }
+      return senderRoomTotal(state) > 0;
+    },
+  };
+}
+
+// One plan per send tick: first mails, follow-ups and company mails get the same `now` from runAgentSendTick.
+const plans = new WeakMap<Date, Promise<SenderPlan>>();
+
+/** The tick's plan (`now`: the tick's own Date, as sendPace.server.ts keys its budget). */
+export function tickSenderPlan(settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName">, now: Date): Promise<SenderPlan> {
+  let plan = plans.get(now);
+  if (!plan) {
+    plan = buildSenderPlan(settings, now);
+    plans.set(now, plan);
+    // A failed read is not kept: the next caller reads again.
+    plan.catch(() => { if (plans.get(now) === plan) plans.delete(now); });
+  }
+  return plan;
+}
+
+/** The first mail of each of these people: its id, the mailbox it went from and its Message-ID (when known). */
+export async function firstMailSenders(personIds: readonly string[]): Promise<Map<string, {
+  mailId: string; fromEmail: string; fromName: string; rfcMessageId: string | null;
+}>> {
+  const ids = [...new Set(personIds)].filter(Boolean);
+  if (!ids.length) return new Map();
+  const rows = await gtmRead((sql) => sql<Array<{ person_id: string; mail_id: string; from_email: string | null; from_name: string | null; rfc_message_id: string | null }>>`
+    select p.id::text as person_id, f.id::text as mail_id, lower(btrim(f.from_email)) as from_email, f.from_name, f.rfc_message_id
+    from public.gtm_agent_people p join public.gtm_mails f on f.id = p.mail_id
+    where p.id = any(${ids}::uuid[])
+  `);
+  return new Map(rows.map((row) => [row.person_id, {
+    mailId: row.mail_id, fromEmail: row.from_email ?? "", fromName: row.from_name ?? "", rfcMessageId: row.rfc_message_id || null,
+  }] as const));
+}
+
+/** The mailbox a company thread's first mail went from (its next mails go from it too), when known. */
+export async function companyThreadSender(rootMailId: string | null | undefined): Promise<string | null> {
+  if (!rootMailId) return null;
+  const [row] = await gtmRead((sql) => sql<Array<{ from_email: string | null }>>`
+    select lower(btrim(from_email)) as from_email from public.gtm_mails where id = ${rootMailId}::uuid
+  `);
+  return row?.from_email || null;
+}
+
+/**
+ * Each mailbox's mails of the last `days` days (as agentDeliveryStats: from when the agent was last turned on, and
+ * from when Ops turned that mailbox on again after its brake): sent, hard bounces, spam complaints. Tests and job-page
+ * requests aside, as there.
+ */
+export async function agentDeliveryStatsBySender(
+  days: number, senders: readonly string[], brakes: Readonly<Record<string, SenderBrake>> = {},
+): Promise<Map<string, { sent: number; bounced: number; complained: number }>> {
+  const emails = [...new Set(senders.map(cleanSenderEmail).filter(Boolean))];
+  if (!emails.length) return new Map();
+  const sinces = emails.map((email) => brakes[email]?.since ?? "-infinity");
+  const rows = await gtmRead((sql) => sql<Array<{ email: string; sent: number; bounced: number; complained: number }>>`
+    with since as (
+      select greatest(now() - make_interval(days => ${days}::int), coalesce(brake_since, '-infinity'::timestamptz)) as at
+      from public.gtm_agent_settings where id
+    )
+    select s.email,
+      count(m.id) filter (where m.status in ('sending', 'sent'))::int as sent,
+      count(m.id) filter (where m.delivery_status = 'bounced')::int as bounced,
+      count(m.id) filter (where m.delivery_status = 'complained')::int as complained
+    from unnest(${emails}::text[], ${sinces}::timestamptz[]) as s(email, since)
+    join public.gtm_mails m on lower(btrim(m.from_email)) = s.email and m.campaign = 'agent'
+      and m.created_at >= greatest(s.since, (select at from since))
+    left join public.gtm_agent_people p on p.id = m.agent_person_id
+    where not coalesce(p.is_test, false) and p.method is distinct from 'request'
+    group by 1
+  `);
+  return new Map(rows.map((row) => [row.email, { sent: Number(row.sent), bounced: Number(row.bounced), complained: Number(row.complained) }] as const));
+}
+
+/**
+ * The addresses agent mail went from within `days` (the reply window): their mailboxes are read for replies even when
+ * Ops took them off the list (their threads can still be answered).
+ */
+export async function recentSenderAddresses(days: number): Promise<string[]> {
+  const rows = await gtmRead((sql) => sql<Array<{ email: string }>>`
+    select distinct lower(btrim(from_email)) as email from public.gtm_mails
+    where campaign = 'agent' and from_email is not null
+      and (status = 'sent' or (status = 'sending' and provider_message_id is not null))
+      and created_at > now() - make_interval(days => ${days}::int)
+  `);
+  return rows.map((row) => row.email).filter(Boolean);
+}

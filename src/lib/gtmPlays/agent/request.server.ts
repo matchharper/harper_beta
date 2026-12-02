@@ -28,6 +28,7 @@ import { acceptRequestQuery, claimDueRequestQuery, type AcceptedRequest } from "
 import { requestPostingsToMail, withReviews } from "./review";
 import { reviewAgentPostings } from "./review.server";
 import { deliverAgentMail } from "./send.server";
+import { buildSenderPlan } from "./senders.server";
 import { AgentSendError } from "./sendErrors";
 import { mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
@@ -349,6 +350,9 @@ async function stepApproved(person: AgentPerson, ctx: Ctx): Promise<Step> {
   const { settings } = ctx;
   const sentBy = await readAgentSenderUser();
   if (!sentBy || agentSenderProblem(settings)) return { outcome: await hold(person, REQUEST_HOLD_MS, "held_sender") };
+  // A mailbox that can send now (agent/senders.ts; a request may go over a mailbox's daily max); none: held.
+  const senders = await buildSenderPlan(settings);
+  if (!senders.first({ overCap: true })) return { outcome: await hold(person, REQUEST_HOLD_MS, "held_sender") };
   const sendAt = requestSendAt(new Date());
   if (sendAt.getTime() > Date.now()) return { outcome: await hold(person, 0, "held_hours", undefined, sendAt) };
   // A mail for this row already logged (a run stopped after the provider call): never a second one.
@@ -391,10 +395,10 @@ async function stepApproved(person: AgentPerson, ctx: Ctx): Promise<Step> {
   let result: Awaited<ReturnType<typeof deliverAgentMail>>;
   try {
     result = await deliverAgentMail({
-      person, postings, settings, sentBy, followup: false, requested: true,
-      render: (_mailId, links) => renderAgentMail({
-        language, subject, body, name: person.name, harperUrl: links.harperUrl, postings, senderName: settings.senderName ?? "",
-        senderEmail: settings.senderEmail ?? "", unsubscribeUrl: links.unsubscribeUrl, offer: "posting", request: mailFacts,
+      person, postings, settings, sentBy, followup: false, requested: true, senders,
+      render: (_mailId, links, sender) => renderAgentMail({
+        language, subject, body, name: person.name, harperUrl: links.harperUrl, postings, senderName: sender.name,
+        senderEmail: sender.email, unsubscribeUrl: links.unsubscribeUrl, offer: "posting", request: mailFacts,
       }),
     });
   } catch (error) {

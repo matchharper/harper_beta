@@ -143,6 +143,9 @@ test("the brake: 2 spam complaints, or 3% hard bounces of 50+ mails, turn the ag
   assert.equal(brakeReason({ sent: 49, bounced: 5, complained: 0 }), null);
   assert.equal(brakeReason({ sent: 100, bounced: 2, complained: 0 }), null);
   assert.match(brakeReason({ sent: 100, bounced: 3, complained: 0 }) ?? "", /반송이 3\/100통\(3%\)/);
+  // A sending mailbox's own mails (12/2): only that mailbox turns off.
+  assert.match(brakeReason({ sent: 60, bounced: 2, complained: 0 }, "메일함 a@talentharper.com", "sender") ?? "",
+    /^메일함 a@talentharper\.com: 최근 7일 반송이 2\/60통\(3\.3%\)이라 이 메일함을 껐어요/);
 });
 
 test("the send lease ends before the route's limit, so a killed tick frees it", () => {

@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  GMAIL_READONLY_SCOPE, getGmailHeaders, getGmailHistoryId, getGmailMessage, gmailServiceAccountConfigured,
+  GMAIL_READONLY_SCOPE, getGmailHeaders, getGmailHistoryId, getGmailMessage, gmailSenderDomains, gmailServiceAccountConfigured,
   isGmailNotFoundError, listGmailHistory, listInboxMessageIds, parseGmailMessage, type GmailAccess,
   type ParsedGmailMessage,
 } from "@/lib/contentsEngine/gmail";
@@ -20,9 +20,12 @@ import {
   type AgentSentMail, type InboundMatch, type ReplyReadingTrouble,
 } from "./replies";
 import { rememberReplyAlertThread } from "./ashleyHandoff.server";
+import { sentByAgent } from "./gmailMime";
+import { effectiveSenders } from "./senders";
+import { recentSenderAddresses } from "./senders.server";
 import { latestDailyReportTs, postToGtmTalent } from "./slack.server";
 import { readAgentPerson, readAgentSettings, updateAgentPerson } from "./store.server";
-import type { AgentPerson } from "./types";
+import type { AgentPerson, AgentSettings } from "./types";
 
 /**
  * #5 replies, read from the team's Google Workspace mailboxes (agent/replies.ts has the rules). Agent mails go out
@@ -43,9 +46,11 @@ import type { AgentPerson } from "./types";
  *   recipient's address with its own in from_email: Ashley judges whether it is the same person.
  * - the reply that made the person replied is posted to Slack #gtm-talent right away (alertReply); a Slack failure is logged and reading goes on. What a reply means (stop, not
  *   interested) is Ashley's decide, not a word list.
- * - a mail sent from the mailbox (SENT) in one of our threads: a person on the team answered (Ashley's replies go out
- *   through Resend, never through Gmail). Stored with author human; the thread is human-owned from then on, and
- *   the inbound mails it answers get no Ashley decision (settleAnsweredByHuman).
+ * - a mail sent from the mailbox (SENT) in one of our threads: a person on the team answered. Stored with author human;
+ *   the thread is human-owned from then on, and the inbound mails it answers get no Ashley decision
+ *   (settleAnsweredByHuman). The agent's own mails from a Gmail mailbox (12/2: first mails, follow-ups and Ashley's
+ *   replies sent through the Gmail API, agent/senders.ts) are in SENT too: they carry the agent's header
+ *   (gmailMime.ts AGENT_MAIL_HEADER) and are never read as a person's answer.
  * - a mail titled "unsubscribe" (the mailto in every agent mail's List-Unsubscribe header) from an address an agent
  *   mail went to: the address on the opt-out list and the person ended, as the mail's opt-out link does.
  * - a permanent delivery failure report about an agent mail: the mail bounced (as Resend's bounce event), the
@@ -126,9 +131,12 @@ async function recentAgentMail(): Promise<boolean> {
  * sync. A mail Resend has none for after an hour is marked '' and matched by its address only.
  */
 async function fillMessageIds(deadline: number) {
+  // A Gmail mailbox's mail has its Message-ID from the send (senderSend.server.ts), and Resend never had it.
+  const gmailDomains = gmailSenderDomains();
   const rows = await gtmRead((sql) => sql<Array<{ id: string; provider_message_id: string; created_at: string | Date }>>`
     select id::text as id, provider_message_id, created_at from public.gtm_mails
     where campaign = 'agent' and (status = 'sent' or (status = 'sending' and provider_message_id is not null)) and provider_message_id is not null and rfc_message_id is null
+      and split_part(lower(coalesce(from_email, '')), '@', 2) <> all(${gmailDomains}::text[])
       and created_at > now() - make_interval(days => ${REPLY_WINDOW_DAYS}::int)
     order by created_at desc limit ${MESSAGE_ID_FILLS}::int
   `);
@@ -324,9 +332,10 @@ async function syncMailbox(mailbox: string, deadline: number, team: ReadonlySet<
     for (const message of heads) {
       if (!message || message.labelIds?.some((label) => SKIP_LABELS.has(label))) continue;
       const parsed = parseGmailMessage(message);
-      // Sent from this mailbox: a person's answer when it is in one of our threads (matched below), else ignored.
+      // Sent from this mailbox: a person's answer when it is in one of our threads (matched below), else ignored. The
+      // agent's own mail sent through Gmail is neither (its header says so).
       if (message.labelIds?.includes("SENT")) {
-        inbound.push({ id: message.id, parsed, kind: "sent" });
+        if (!sentByAgent(getGmailHeaders(message))) inbound.push({ id: message.id, parsed, kind: "sent" });
         continue;
       }
       if (!parsed.fromEmail || parsed.fromEmail === mailbox || team.has(parsed.fromEmail.toLowerCase())) continue;
@@ -567,14 +576,15 @@ async function recordBounce(mail: AgentSentMail, parsed: ParsedGmailMessage, mai
 export async function readReplyReadingTroubles(now = new Date()): Promise<ReplyReadingTrouble[]> {
   if (!(await recentAgentMail())) return [];
   const settings = await readAgentSettings();
-  const mailboxes = replyMailboxes(process.env.GTM_AGENT_REPLY_MAILBOXES, settings.senderEmail);
+  const mailboxes = (await agentReplyMailboxes(settings)).all;
   const rows = mailboxes.length ? await gtmRead((sql) => sql<Array<{
     email: string; last_synced_at: string | Date | null; last_error: string | null;
   }>>`
     select email, last_synced_at, last_error from public.gtm_agent_mailboxes where email = any(${mailboxes}::text[])
   `) : [];
+  // A mailbox this server cannot read (no key for its Workspace) shows as its own failed read.
   return replyReadingTroubles({
-    recentMail: true, configured: gmailServiceAccountConfigured(), mailboxes, now,
+    recentMail: true, configured: mailboxes.some((mailbox) => gmailServiceAccountConfigured(mailbox)), mailboxes, now,
     states: rows.map((row) => ({
       email: row.email, lastError: row.last_error, lastSyncedAt: row.last_synced_at ? new Date(row.last_synced_at).toISOString() : null,
     })),
@@ -587,20 +597,52 @@ export async function readReplyReadingTroubles(now = new Date()): Promise<ReplyR
  * again by themselves once every mailbox reads. When this check itself fails, they wait too.
  */
 export async function followUpsOnHold(): Promise<boolean> {
+  const holds = await followUpHolds();
+  return holds.all || holds.mailboxes.size > 0;
+}
+
+/**
+ * Which follow-ups wait while replies are not being read (12/2, several sending mailboxes): the threads of a sending
+ * mailbox that is not read (its replies land there only: Reply-To is the mailbox the thread went from); all of them
+ * when a team mailbox (GTM_AGENT_REPLY_MAILBOXES) or the whole check is in trouble, as before.
+ */
+export async function followUpHolds(): Promise<{ all: boolean; mailboxes: Set<string> }> {
   try {
-    return (await readReplyReadingTroubles()).length > 0;
+    const troubles = await readReplyReadingTroubles();
+    if (!troubles.length) return { all: false, mailboxes: new Set() };
+    const senders = new Set((await agentReplyMailboxes(await readAgentSettings())).senders);
+    const mailboxes = new Set<string>();
+    for (const trouble of troubles) {
+      if (!trouble.mailbox || !senders.has(trouble.mailbox)) return { all: true, mailboxes: new Set() };
+      mailboxes.add(trouble.mailbox);
+    }
+    return { all: false, mailboxes };
   } catch (error) {
     console.warn("[gtm-agent] reply reading check failed; follow-ups wait", errorText(error).slice(0, 300));
-    return true;
+    return { all: true, mailboxes: new Set() };
   }
 }
 
+/**
+ * The mailboxes read for replies: the team's (GTM_AGENT_REPLY_MAILBOXES) and the sending ones, which every agent mail
+ * names as Reply-To: each mailbox the agent sends from (agent/senders.ts), and any other address an agent mail went
+ * from within the reply window (a mailbox Ops took off the list still gets its threads' replies). `senders`: the
+ * sending ones alone.
+ */
+export async function agentReplyMailboxes(settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName">): Promise<{ all: string[]; senders: string[] }> {
+  const listed = effectiveSenders(settings).map((sender) => sender.email);
+  const recent = await recentSenderAddresses(REPLY_WINDOW_DAYS + BACKFILL_DAYS);
+  const senders = replyMailboxes(null, [...listed, ...recent]);
+  return { all: replyMailboxes(process.env.GTM_AGENT_REPLY_MAILBOXES, senders), senders };
+}
+
 async function syncAll(deadline: number): Promise<ReplySync> {
-  if (!gmailServiceAccountConfigured()) return { ran: false, reason: "not_configured" };
   if (!(await recentAgentMail())) return { ran: false, reason: "no_recent_mail" };
   const settings = await readAgentSettings();
-  const mailboxes = replyMailboxes(process.env.GTM_AGENT_REPLY_MAILBOXES, settings.senderEmail);
+  const mailboxes = (await agentReplyMailboxes(settings)).all;
   if (!mailboxes.length) return { ran: false, reason: "no_mailbox" };
+  // Each mailbox is read with its Workspace's service account; one this server has no key for fails on its own row.
+  if (!mailboxes.some((mailbox) => gmailServiceAccountConfigured(mailbox))) return { ran: false, reason: "not_configured" };
   // Best effort: without the Message-ID a reply is still matched by its sender.
   await fillMessageIds(deadline).catch((error) => console.warn("[gtm-agent] reply message ids", errorText(error).slice(0, 300)));
   const team = new Set(mailboxes);
@@ -614,7 +656,7 @@ async function syncAll(deadline: number): Promise<ReplySync> {
 export async function syncAgentReplies(budgetMs?: number): Promise<ReplySync> {
   if (budgetMs === undefined) {
     const mailboxes = await readAgentSettings()
-      .then((settings) => replyMailboxes(process.env.GTM_AGENT_REPLY_MAILBOXES, settings.senderEmail))
+      .then(async (settings) => (await agentReplyMailboxes(settings)).all)
       .catch(() => [] as string[]);
     budgetMs = await backfillPending(mailboxes).catch(() => false) ? BACKFILL_SYNC_BUDGET_MS : SYNC_BUDGET_MS;
   }

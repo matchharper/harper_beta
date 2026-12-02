@@ -69,24 +69,52 @@ export class GmailPubSubAuthenticationError extends Error {
   }
 }
 
-/** The service account whose domain-wide delegation reads and sends as Workspace mailboxes. */
-export function getGmailServiceAccount() {
+/** The cold-mail Workspace's domains when GTM_GMAIL_SENDER_DOMAINS is not set. */
+export const DEFAULT_GMAIL_SENDER_DOMAINS: readonly string[] = ["talentharper.com"];
+
+/**
+ * Mailbox domains on the cold-mail Google Workspace (Shaun 12/2: ashley@talentharper.com; another domain added to that
+ * Workspace later goes in GTM_GMAIL_SENDER_DOMAINS, separated by commas or spaces). The #5 agent sends from these
+ * mailboxes through the Gmail API (gtmPlays/agent/senders.ts). That Workspace is separate from matchharper.com's, so
+ * its domain-wide delegation names a service account of its own (GTM_TALENT_GMAIL_*); every other mailbox uses the
+ * matchharper.com service account (GTM_OUTREACH_GMAIL_*).
+ */
+export function gmailSenderDomains(env: Record<string, string | undefined> = process.env): string[] {
+  const listed = String(env.GTM_GMAIL_SENDER_DOMAINS ?? "")
+    .split(/[\s,;]+/)
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(value));
+  return listed.length ? [...new Set(listed)] : [...DEFAULT_GMAIL_SENDER_DOMAINS];
+}
+
+/** The env names of the service account whose domain-wide delegation covers this mailbox. */
+export function gmailServiceAccountEnvNames(mailbox?: string | null) {
+  const domain = String(mailbox ?? "").trim().toLowerCase().split("@")[1] ?? "";
+  return gmailSenderDomains().includes(domain)
+    ? { email: "GTM_TALENT_GMAIL_SERVICE_ACCOUNT_EMAIL", privateKey: "GTM_TALENT_GMAIL_PRIVATE_KEY" }
+    : { email: "GTM_OUTREACH_GMAIL_SERVICE_ACCOUNT_EMAIL", privateKey: "GTM_OUTREACH_GMAIL_PRIVATE_KEY" };
+}
+
+/**
+ * The service account whose domain-wide delegation reads and sends as Workspace mailboxes; with a mailbox, the one
+ * for that mailbox's Workspace (above).
+ */
+export function getGmailServiceAccount(mailbox?: string | null) {
+  const names = gmailServiceAccountEnvNames(mailbox);
   return {
-    privateKey: requiredEnv("GTM_OUTREACH_GMAIL_PRIVATE_KEY").replace(
-      /\\n/g,
-      "\n"
-    ),
-    serviceAccountEmail: requiredEnv(
-      "GTM_OUTREACH_GMAIL_SERVICE_ACCOUNT_EMAIL"
-    ),
+    privateKey: requiredEnv(names.privateKey).replace(/\\n/g, "\n"),
+    serviceAccountEmail: requiredEnv(names.email),
   };
 }
 
-/** Whether the service account is configured (a server without it skips Gmail work). */
-export function gmailServiceAccountConfigured() {
+/**
+ * Whether the service account is configured (a server without it skips Gmail work); with a mailbox, the one for that
+ * mailbox's Workspace.
+ */
+export function gmailServiceAccountConfigured(mailbox?: string | null) {
+  const names = gmailServiceAccountEnvNames(mailbox);
   return Boolean(
-    process.env.GTM_OUTREACH_GMAIL_SERVICE_ACCOUNT_EMAIL?.trim() &&
-      process.env.GTM_OUTREACH_GMAIL_PRIVATE_KEY?.trim()
+    process.env[names.email]?.trim() && process.env[names.privateKey]?.trim()
   );
 }
 
@@ -100,7 +128,7 @@ export function getGtmOutreachGmailConfig() {
     fromEmail:
       process.env.GTM_OUTREACH_GMAIL_FROM_EMAIL?.trim().toLowerCase() ||
       mailbox,
-    ...getGmailServiceAccount(),
+    ...getGmailServiceAccount(mailbox),
   };
 }
 
@@ -109,10 +137,10 @@ export function getGtmOutreachGmailConfig() {
 const gmailAuthClients = new Map<string, JWT>();
 
 function createGmailAuth(access?: GmailAccess) {
-  const account = getGmailServiceAccount();
   const subject = (
     access?.mailbox ?? getGtmOutreachGmailConfig().mailbox
   ).toLowerCase();
+  const account = getGmailServiceAccount(subject);
   const scopes = [...(access?.scopes ?? GMAIL_SCOPES)];
   const key = [account.serviceAccountEmail, subject, ...scopes].join("|");
   let auth = gmailAuthClients.get(key);
@@ -247,13 +275,23 @@ export async function sendGtmOutreachEmail(args: {
   );
 }
 
-export async function findGmailMessageByRfcId(rfcMessageId: string) {
+/** The message with this RFC Message-ID in a mailbox (the outreach mailbox when `access` names none), or null. */
+export async function findGmailMessageByRfcId(rfcMessageId: string, access?: GmailAccess) {
   const searchableId = rfcMessageId.trim().replace(/^<|>$/g, "");
   const query = encodeURIComponent(`rfc822msgid:${searchableId}`);
   const result = await gmailRequest<{
     messages?: Array<{ id: string; threadId: string }>;
-  }>(`/messages?q=${query}&maxResults=1`);
+  }>(`/messages?q=${query}&maxResults=1&includeSpamTrash=true`, {}, access);
   return result.messages?.[0] ?? null;
+}
+
+/** Sends a ready MIME message (base64url `raw`) as `access.mailbox` (domain-wide delegation). */
+export async function sendGmailRawMessage(raw: string, access: GmailAccess) {
+  return gmailRequest<{ id: string; labelIds?: string[]; threadId: string }>(
+    "/messages/send",
+    { method: "POST", body: JSON.stringify({ raw }) },
+    access
+  );
 }
 
 /** format "metadata": the headers and labels only (no body). */
