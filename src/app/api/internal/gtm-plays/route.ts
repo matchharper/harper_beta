@@ -143,6 +143,8 @@ const handlers: Record<string, Handler> = {
     find: z.enum(LOG_FIND_FILTERS).nullish(),
     // A 채널 row's people (agent/channels.ts), and the 돕는 쪽 line's people (the givers, left out otherwise).
     channel: z.enum(CANDIDATE_CHANNELS as [AgentCandidateChannel, ...AgentCandidateChannel[]]).nullish(), givers: z.boolean().default(false),
+    // A 계정 row's people: the mailbox their first mail went from, or "none" (numbers.ts NO_SENDER: no mail yet).
+    sender: z.string().trim().toLowerCase().min(1).max(320).nullish(),
     reason: z.enum(AGENT_EXCLUDE_BUCKETS as [AgentExcludeBucket, ...AgentExcludeBucket[]]).nullish(),
     runId: uuid.nullish(), tuningVersion: z.string().max(40).nullish(), configId: agentConfigId.nullish(), q: z.string().max(200).nullish(),
     // The people found by this search query ("" = the uploaded-file people, who have none), an explicit set (수치 · 회사:

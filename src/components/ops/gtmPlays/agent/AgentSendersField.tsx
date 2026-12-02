@@ -9,7 +9,9 @@ import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import { formatKst } from "../api";
 import { Button, Hint, TextInput } from "../ui";
 
-const HINT = "에이전트 메일을 보내는 메일함이에요. 새 첫 메일은 켜진 메일함 중 오늘 가장 적게 보낸 곳에서 나가요(하루 최대까지, 후보·회사 메일 합계). "
+const HINT = "에이전트 메일을 보내는 메일함이에요. 한도는 메일함마다의 하루 최대뿐이에요(그 메일함의 후보·회사 메일 합계, Ashley 답장은 빼요). "
+  + "하루 전체는 켜진 메일함 하루 최대의 합이고, 한 메일함이 꺼지면 그 메일함 몫만 빠져요. "
+  + "새 첫 메일은 켜진 메일함 중 오늘 가장 적게 보낸 곳에서 나가요. "
   + "후속 메일과 Ashley 답장은 첫 메일을 보낸 메일함에서 나가고, 회사 메일은 켜진 첫 메일함에서 나가요. 답장은 그 메일함으로 와요. "
   + "끄면 그 메일함에서는 새 메일(첫 메일·후속 메일)을 보내지 않고, 답장은 계속 읽고 Ashley가 답해요. "
   + "talentharper.com 주소는 Gmail로, 다른 주소는 Resend로 보내요.";
@@ -25,20 +27,22 @@ export function sendersWarning(senders: readonly AgentSender[]): string | null {
   if (twice) return `같은 메일함이 두 번 있어요: ${twice}`;
   const unnamed = senders.find((sender) => sender.enabled && !sender.name.trim());
   if (unnamed) return `켜진 메일함에 보내는 사람 이름이 없어요: ${unnamed.email}`;
+  const uncapped = senders.find((sender) => sender.dailyCap === null);
+  if (uncapped) return `메일함마다 하루 최대를 넣어 주세요: ${uncapped.email}`;
   if (!senders.some((sender) => sender.enabled)) return "발송 꺼짐: 켜진 보내는 메일함이 없어요";
   return null;
 }
 
 /**
- * The list the form starts from: the saved one, or the older settings' one sender as its only row, with the day's cap
- * as its own daily max (12/1: matchharper.com stays at 150 a day; raising the day's cap must not raise it).
+ * The list the form starts from: the saved one, or the older settings' one sender as its only row, with the older day's
+ * cap as its own daily max (12/1: matchharper.com stays at 150 a day). Every row has a daily max: it is the only limit.
  */
 export function initialSenders(settings: {
   senders: AgentSender[]; senderEmail: string | null; senderName: string | null; dailyMailCap: number;
 }): AgentSender[] {
-  if (settings.senders.length) return settings.senders.map((sender) => ({ ...sender }));
-  const email = cleanSenderEmail(settings.senderEmail);
   const cap = Math.min(SENDER_DAILY_CAP_MAX, Math.max(0, Math.round(settings.dailyMailCap)));
+  if (settings.senders.length) return settings.senders.map((sender) => ({ ...sender, dailyCap: sender.dailyCap ?? cap }));
+  const email = cleanSenderEmail(settings.senderEmail);
   return email ? [{ email, name: settings.senderName?.trim() ?? "", enabled: true, dailyCap: cap }] : [];
 }
 
@@ -47,12 +51,11 @@ export function initialSenders(settings: {
  * how it sends, today's mails, its last days as its brake counts them and why it cannot send now. A mailbox added here
  * comes in off, with a daily max of 10, so nothing goes from it before Ops turns it on and saves.
  */
-export default function AgentSendersField({ senders, saved, facts, dailyMailCap, onChange }: {
+export default function AgentSendersField({ senders, saved, facts, onChange }: {
   senders: AgentSender[];
   /** The saved list (a brake's reason shows while the saved row is off). */
   saved: readonly AgentSender[];
   facts: AgentSendersView | null;
-  dailyMailCap: number;
   onChange: (senders: AgentSender[]) => void;
 }) {
   const [newEmail, setNewEmail] = useState("");
@@ -71,9 +74,9 @@ export default function AgentSendersField({ senders, saved, facts, dailyMailCap,
   };
   const factOf = (email: string) => facts?.senders.find((item) => item.email === cleanSenderEmail(email)) ?? null;
   const gmailDomains = facts?.gmailDomains ?? [];
-  // What the mailboxes that are on may send in a day together, against the day's cap.
+  // What the mailboxes that are on may send in a day together: the day's whole (agent/senders.ts agentDayCap).
   const on = senders.filter((sender) => sender.enabled);
-  const capTotal = on.some((sender) => sender.dailyCap === null) ? null : on.reduce((total, sender) => total + (sender.dailyCap ?? 0), 0);
+  const capTotal = on.reduce((total, sender) => total + (sender.dailyCap ?? 0), 0);
   const unlisted = (facts?.senders ?? []).filter((item) => !senders.some((sender) => sender.email === item.email));
   const domains = [...new Set(senders.map((sender) => senderDomain(sender.email)).filter(Boolean))];
   return (
@@ -123,7 +126,7 @@ export default function AgentSendersField({ senders, saved, facts, dailyMailCap,
                   <td className="py-1.5 pr-2">
                     <span className="flex items-center gap-1 whitespace-nowrap text-[12px]">
                       <TextInput
-                        type="number" min={0} max={SENDER_DAILY_CAP_MAX} placeholder="없음" aria-label={`${sender.email} 하루 최대`}
+                        type="number" min={0} max={SENDER_DAILY_CAP_MAX} required aria-label={`${sender.email} 하루 최대`}
                         value={sender.dailyCap ?? ""} className="w-20"
                         onChange={(event) => {
                           const raw = event.target.value;
@@ -166,8 +169,7 @@ export default function AgentSendersField({ senders, saved, facts, dailyMailCap,
         <span className="text-[12px] text-neutral-muted">새 메일함은 꺼진 채 하루 최대 10통으로 들어가요. 켜고 저장해야 보내요.</span>
       </form>
       <p className="text-[12px] text-neutral-muted">
-        켜진 메일함 하루 최대 합계 {capTotal === null ? "제한 없음" : `${capTotal}통`} · 하루 메일 수 {dailyMailCap}통
-        {capTotal !== null && capTotal < dailyMailCap ? ` → 하루 ${capTotal}통까지만 보내요` : ""}
+        하루에 보낼 수 있는 메일 {capTotal}통 (켜진 메일함 하루 최대의 합, 후보·회사 메일 모두)
       </p>
       {domains.map((domain) => {
         const line = gmailSpamLine(facts?.spam[domain] ?? null);

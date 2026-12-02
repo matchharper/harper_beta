@@ -35,6 +35,20 @@ export async function senderUseToday(now = new Date()): Promise<Map<string, numb
   return new Map(rows.map((row) => [row.email, Number(row.n)] as const));
 }
 
+/** The candidates each address's agent mails of now's Korea-time day went to (the mails senderUseToday counts). */
+export async function senderPeopleToday(now = new Date()): Promise<Map<string, string[]>> {
+  const day = kstDayWindow(now);
+  const rows = await gtmRead((sql) => sql<Array<{ email: string; ids: string[] | null }>>`
+    select lower(btrim(from_email)) as email, array_agg(distinct agent_person_id::text) as ids from public.gtm_mails
+    where campaign = 'agent' and audience = 'candidate' and status in ('sending', 'sent') and from_email is not null
+      and agent_person_id is not null
+      and created_at >= ${day.start}::timestamptz and created_at < ${day.end}::timestamptz
+      and to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+    group by 1
+  `);
+  return new Map(rows.map((row) => [row.email, row.ids ?? []] as const));
+}
+
 /**
  * Which mailbox a mail goes from in one tick (or one job-page request): built once with the mailboxes' numbers and
  * kept up as mails go. A mailbox whose provider refused or did not answer is held for the rest of the tick (the others

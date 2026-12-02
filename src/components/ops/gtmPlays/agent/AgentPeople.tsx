@@ -4,6 +4,7 @@ import { AGENT_EXCLUDE_BUCKETS, isGiver, type AgentExcludeBucket, type FunnelCol
 import { filtersForColumn, type AgentStage, type LogAfterFilter, type LogFindFilter } from "@/lib/gtmPlays/agent/stage";
 import { shortConfigId } from "@/lib/gtmPlays/agent/config";
 import { CHANNEL_LABELS, type AgentCandidateChannel } from "@/lib/gtmPlays/agent/channels";
+import { NO_SENDER } from "@/lib/gtmPlays/agent/numbers";
 import type { AgentPeriodInput } from "@/lib/gtmPlays/agent/period";
 import { kstMonthDay, type ThreadColumn, type ThreadSummary } from "@/lib/gtmPlays/agent/thread";
 import type { AgentPeopleLogLine } from "@/lib/gtmPlays/agent/views.server";
@@ -43,13 +44,15 @@ export type PeopleFilter = {
   awaitingHuman: boolean;
   /** The people of one channel (a 채널별 row of 수치 · 후보, numbers.ts channelOfPerson). */
   channel: AgentCandidateChannel | null;
+  /** The people whose first mail went from one mailbox, or NO_SENDER: no mail yet (a 계정별 row, numbers.ts senderKeyOf). */
+  sender: string | null;
   /** Only the givers (수치 · 후보's 돕는 쪽 line); otherwise they are left out, as every candidate number leaves them out. */
   givers: boolean;
 };
 
 export const NO_PEOPLE_FILTER: PeopleFilter = {
   source: null, stage: null, after: null, find: null, reason: null, run: null, day: null, config: null, q: "", query: null, ids: null,
-  awaitingHuman: false, channel: null, givers: false,
+  awaitingHuman: false, channel: null, sender: null, givers: false,
 };
 
 /** A line of agent.people, with its 지금 · 마지막 (null: no mail or message yet). */
@@ -134,7 +137,7 @@ export default function AgentPeople({ period, includeTest, refreshKey, sources, 
       ...(filter.day ? { from: filter.day, to: filter.day } : period), includeTest, source: filter.run ? (filter.run.tuningVersion ? null : filter.run.source) : filter.source,
       stage: filter.stage, after: filter.after, find: filter.find, reason: filter.reason, runId: filter.run?.id ?? null, tuningVersion: filter.run?.tuningVersion ?? null,
       configId: filter.config, q: filter.q || null, searchQuery: filter.query, ids: filter.ids?.ids ?? null, awaitingHuman: filter.awaitingHuman,
-      channel: filter.channel, givers: filter.givers, limit: PAGE, offset,
+      channel: filter.channel, sender: filter.sender, givers: filter.givers, limit: PAGE, offset,
     });
   }, [run, period, includeTest, filter, offset]);
   useEffect(() => { load(); }, [load, refreshKey]);
@@ -153,6 +156,7 @@ export default function AgentPeople({ period, includeTest, refreshKey, sources, 
     filter.config ? { label: `설정 묶음 ${shortConfigId(filter.config)}`, clear: () => set({ config: null }) } : null,
     filter.ids ? { label: filter.ids.label, clear: () => set({ ids: null }) } : null,
     filter.channel ? { label: CHANNEL_LABELS[filter.channel], clear: () => set({ channel: null }) } : null,
+    filter.sender ? { label: filter.sender === NO_SENDER ? "메일 안 보낸 사람" : `메일함: ${filter.sender}`, clear: () => set({ sender: null }) } : null,
     filter.givers ? { label: "돕는 쪽", clear: () => set({ givers: false }) } : null,
     !status && (filter.stage || filter.after || filter.find || filter.awaitingHuman) ? {
       label: [

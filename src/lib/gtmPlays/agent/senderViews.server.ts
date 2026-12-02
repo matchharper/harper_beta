@@ -5,7 +5,7 @@ import type { GmailSpam } from "./postmaster";
 import { readGmailSpam } from "./postmaster.server";
 import { REPLY_WINDOW_DAYS } from "./replies";
 import { effectiveSenders, senderBraked, senderDomain, senderProvider, type SenderBrake, type SenderProvider } from "./senders";
-import { agentDeliveryStatsBySender, recentSenderAddresses, senderSetupProblem, senderUseToday } from "./senders.server";
+import { agentDeliveryStatsBySender, recentSenderAddresses, senderPeopleToday, senderSetupProblem, senderUseToday } from "./senders.server";
 import { readAgentSettings, readSenderBrakes } from "./store.server";
 import { BRAKE_DAYS } from "./tickRules";
 
@@ -24,7 +24,10 @@ export type AgentSenderFacts = {
   problem: string | null;
   /** The brake's reason and time while it holds the mailbox off. */
   brake: SenderBrake | null;
+  /** Its agent mails today (Korea time; candidates and companies, tests to matchharper.com aside), as its daily max counts. */
   sentToday: number;
+  /** The candidates those mails went to (수치 · 후보 opens them). */
+  todayPeople: string[];
   /** The last BRAKE_DAYS days (from when it was turned on again), as its brake counts them. */
   recent: { sent: number; bounced: number; complained: number };
 };
@@ -49,7 +52,9 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
   const recentAddresses = await recentSenderAddresses(REPLY_WINDOW_DAYS);
   const emails = [...new Set([...listed.map((sender) => sender.email), ...recentAddresses])];
   const brakes = settings.senders.length ? await readSenderBrakes() : {};
-  const [used, recent] = await Promise.all([senderUseToday(now), agentDeliveryStatsBySender(BRAKE_DAYS, emails, brakes)]);
+  const [used, people, recent] = await Promise.all([
+    senderUseToday(now), senderPeopleToday(now), agentDeliveryStatsBySender(BRAKE_DAYS, emails, brakes),
+  ]);
   const senders: AgentSenderFacts[] = emails.map((email) => {
     const brake = brakes[email];
     const braked = senderBraked(brake);
@@ -60,6 +65,7 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
       problem: braked ? brake?.reason || "자동 정지 중이에요" : senderSetupProblem(email),
       brake: braked ? brake ?? null : null,
       sentToday: used.get(email) ?? 0,
+      todayPeople: people.get(email) ?? [],
       recent: recent.get(email) ?? { sent: 0, bounced: 0, complained: 0 },
     };
   });

@@ -37,7 +37,7 @@ import { agentGmailMessageId } from "./gmailMime";
 import { agentSenderProblem } from "./mailRules";
 import { detectLanguage } from "./match";
 import { closePendingAgentMail, countAgentMailsToday } from "./send.server";
-import { senderProvider } from "./senders";
+import { capsPerMailbox, senderProvider } from "./senders";
 import { companyThreadSender, tickSenderPlan, type SenderPlan } from "./senders.server";
 import { sendThroughGmail } from "./senderSend.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS, classifySendError } from "./sendErrors";
@@ -713,7 +713,10 @@ async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sent
   // Turned off since the tick started, or the cap filled up meanwhile: nothing more goes out this tick.
   const current = await readAgentSettings();
   if (!current.enabled) return { status: "later", reason: "agent_off" };
-  if (await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) return { status: "later", reason: "daily_cap" };
+  // Without a list of mailboxes, the older 하루 메일 수 for company mails; with one, each mailbox's own max (the pick below).
+  if (!capsPerMailbox(ctx.settings) && await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) {
+    return { status: "later", reason: "daily_cap" };
+  }
   // A sourced thread's mail: the company_post channel turned off (the brake, Ops) or filled up meanwhile.
   if (mail.facts.channel === "company_post" && channelRoomLeft(current.channels?.company_post, await countSourcedMailsToday(ctx.now)) <= 0) {
     return { status: "later", reason: "channel_full" };
@@ -990,9 +993,10 @@ export type RunCompanyMailsInput = {
 };
 
 /**
- * One send tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
- * a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the stop's red
- * line), a provider pause, and why postings wait.
+ * One send tick's company mails (run inside sendMails): with a list of mailboxes, within each one's own daily max
+ * (they count with the candidate mails from it, Shaun 12/2); without one, under their own daily cap (`dailyMailCap`
+ * company mails a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the
+ * stop's red line), a provider pause, and why postings wait.
  */
 export async function runCompanyMails(input: RunCompanyMailsInput): Promise<CompanyMailTickResult> {
   const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {} };
@@ -1012,8 +1016,12 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     const paused = await settleStuckMails(ctx);
     if (paused) return { ...empty, paused };
   }
-  // Company mails have their own day cap, the same number as the candidate mails' (Shaun 11/22).
-  let quota = Math.max(0, settings.dailyMailCap - await countAgentMailsToday(now, "company"));
+  // With a list of mailboxes, what they may still send today (each mail then waits for its own mailbox's room, Shaun 12/2
+  // "한도는 계정별로"); without one, company mails have their own day cap, the older 하루 메일 수 (Shaun 11/22).
+  const room = ctx.senders?.roomTotal() ?? Number.POSITIVE_INFINITY;
+  let quota = capsPerMailbox(settings) && Number.isFinite(room)
+    ? Math.max(0, room)
+    : Math.max(0, settings.dailyMailCap - await countAgentMailsToday(now, "company"));
   // The sourced ones (and their threads' S3s) also within the company_post channel's daily max (Shaun 11/23).
   const sourcedToday = { n: await countSourcedMailsToday(now) };
   const origin = gtmMailLinkOrigin();
