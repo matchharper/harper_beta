@@ -5,7 +5,7 @@
  *              person ↔ posting pair with its own, stricter rubric (role family and level, must-haves the person clearly
  *              lacks, location and remote, domain) and never sees the matcher's note or score. Only postings it calls
  *              잘 맞음 go in the mail (postingsToMail; since 12/2 a searched person with none gets the 애매 resting on
- *              unknown facts, MAIL_FACTS_UNSURE); a failed call is tried again later (review.server.ts).
+ *              unknown facts while the 설정 switch mailFactsUnsure is on); a failed call is tried again later (review.server.ts).
  *   사람 판단   Ops's 맞음 / 안 맞음 on /ops, per posting
  * Pure: the prompt, reading the grader's answer and Ops's verdict on a posting.
  */
@@ -209,7 +209,7 @@ export function verdictAgrees(posting: Pick<AgentPosting, "review" | "verdict">)
  * the first `max` in the pick's order (the pick hands over more than a mail carries, match.ts GRADE_CANDIDATES).
  * 애매, 안 맞음 and ungraded postings are `dropped` (11/18 evaluation: every mail whose postings were all 애매 read as a
  * poor fit, 2 of 5; mails with 2+ 잘 맞음 read 3.2); 잘 맞음 past `max` are `spare`. `factsUnsure` (12/2): with no
- * 잘 맞음, the 애매 resting on unknown facts instead (MAIL_FACTS_UNSURE); `unsureOnly` says the mail carries those.
+ * 잘 맞음, the 애매 resting on unknown facts instead (tuning.ts mailFactsUnsure); `unsureOnly` says the mail carries those.
  */
 export function postingsToMail(
   postings: readonly AgentPosting[], max: number, opts: { factsUnsure?: boolean } = {},
@@ -222,7 +222,7 @@ export function postingsToMail(
     else (kept.length < max ? kept : spare).push(posting);
   }
   // 12/2 (Shaun: "threshold 자체를 lenient하게"): with no 잘 맞음, a searched person's mail may carry the 애매 whose only
-  // doubt is what their facts do not say (MAIL_FACTS_UNSURE). Mails with a 잘 맞음 stay as they were.
+  // doubt is what their facts do not say (tuning.ts mailFactsUnsure). Mails with a 잘 맞음 stay as they were.
   if (opts.factsUnsure && !kept.length) {
     const unsure = postings.filter((posting) => posting.review?.grade === "unsure" && posting.review.doubt === "facts");
     const taken = unsure.slice(0, Math.max(0, max));
@@ -232,14 +232,13 @@ export function postingsToMail(
 }
 
 /**
- * Whether a first mail to a searched person may carry 애매 postings when none is 잘 맞음 (postingsToMail factsUnsure):
- * only the 애매 that rest on what the person's facts do not say (doubt facts), never 안 맞음 nor a 애매 of a partial
- * fit. Decided 12/2 (Shaun): of the LinkedIn post people the grader left with no 잘 맞음 (11/30-12/2), 77 of 89 had a
- * 애매 and 88% of those rested on unknown facts, mostly where they live (75 of 97 had none). The 11/18 evaluation that
- * set the 잘 맞음-only gate read all-애매 mails as poor fits (2 of 5): those mails are marked (the mail's postings all
- * 애매, the timeline line MAIL_FACTS_UNSURE_NOTE) so their clicks and sign-ups are compared with the others.
+ * The timeline line of a first mail whose postings are all 애매 resting on unknown facts (postingsToMail factsUnsure,
+ * on while the 설정 switch tuning.ts mailFactsUnsure is: only the 애매 that rest on what the person's facts do not say,
+ * never 안 맞음 nor a 애매 of a partial fit). Decided 12/2 (Shaun): of the LinkedIn post people the grader left with no
+ * 잘 맞음 (11/30-12/2), 77 of 89 had a 애매, most of them about facts the person had not written, mostly where they live
+ * (75 of 97 had none). The 11/18 evaluation that set the 잘 맞음-only gate read all-애매 mails as poor fits (2 of 5):
+ * those mails are marked with this line so their clicks and sign-ups are compared with the others.
  */
-export const MAIL_FACTS_UNSURE = true;
 export const MAIL_FACTS_UNSURE_NOTE = "'잘 맞음'이 없어 정보가 부족해 '애매'인 공고로 써요";
 
 /**

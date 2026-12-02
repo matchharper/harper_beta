@@ -42,7 +42,7 @@ import { readPersonProfile } from "./profileRead.server";
 import { agentPostingList, renderAgentMail } from "./render";
 import { followUpsOnHold, readReplyReadingTroubles } from "./replies.server";
 import { withReviews } from "./review";
-import { MAIL_FACTS_UNSURE, MAIL_FACTS_UNSURE_NOTE, postingsToMail } from "./review";
+import { MAIL_FACTS_UNSURE_NOTE, postingsToMail } from "./review";
 import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
@@ -495,8 +495,8 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
   }
   const graded = withReviews(match.postings, review.reviews);
   // A searched person's posting mail may carry the 애매 resting on what their facts do not say when no posting is
-  // 잘 맞음 (review.ts MAIL_FACTS_UNSURE, 12/2); the customer Roles, applicants and the DB's general mail stay 잘 맞음 only.
-  const factsUnsure = MAIL_FACTS_UNSURE && !general && !customer && searchedPerson(person);
+  // 잘 맞음 (설정 mailFactsUnsure, 12/2); the customer Roles, applicants and the DB's general mail stay 잘 맞음 only.
+  const factsUnsure = tick.settings.signals.mailFactsUnsure && !general && !customer && searchedPerson(person);
   const { kept, dropped, unsureOnly } = postingsToMail(graded, general ? GENERAL_MAX_FITS : MAX_FITS, { factsUnsure });
   const droppedNames = dropped.map((posting) => `${posting.companyName} ${posting.review ? `· ${posting.review.grade === "unsure" ? "애매" : "안 맞음"}` : "· 채점 없음"}`).join(", ");
   if (kept.length < MIN_FITS) {

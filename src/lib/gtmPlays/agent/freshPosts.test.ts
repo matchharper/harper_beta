@@ -184,3 +184,10 @@ test("the revision sees how many pages a query read; the log keeps it", () => {
   const entry = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [row], samples: [], stopped: "done" });
   assert.equal(entry?.yields[0].pages, 3);
 });
+
+test("정보 부족 '애매'도 보내기: an /ops switch, on unless saved off (Shaun 12/2)", () => {
+  assert.equal(normalizeSignalSettings({}).settings.mailFactsUnsure, true);
+  assert.equal(normalizeSignalSettings({ mailFactsUnsure: false }).settings.mailFactsUnsure, false);
+  assert.equal(normalizeSignalSettings({ mailFactsUnsure: "off" }).settings.mailFactsUnsure, false);
+  assert.equal(normalizeSignalSettings({ mailFactsUnsure: "maybe" }).settings.mailFactsUnsure, true);
+});

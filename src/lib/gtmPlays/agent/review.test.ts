@@ -146,8 +146,7 @@ test("the mail carries only postings the grader calls 잘 맞음; 애매, 안 �
 });
 
 test("12/2: with no 잘 맞음, a searched person's mail carries the 애매 resting on unknown facts, never a partial fit or 안 맞음", async () => {
-  const { MAIL_FACTS_UNSURE, parseDoubt, postingsToMail } = await import("./review");
-  assert.equal(MAIL_FACTS_UNSURE, true);
+  const { parseDoubt, postingsToMail } = await import("./review");
   const base = { kind: "external" as const, roleId: null, url: null, location: null, why: "맞아요." };
   const at = "2026-12-02T00:00:00Z";
   const unsure = (name: string, doubt?: "facts" | "fit") => ({ ...base, companyName: name, title: "데이터 엔지니어", review: { grade: "unsure" as const, reason: "근무지가 맞는지 몰라요", at, ...(doubt ? { doubt } : {}) } });
