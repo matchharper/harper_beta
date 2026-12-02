@@ -3,7 +3,10 @@ import { parseCareerFormResponses } from "./forms/schema";
 import { CAREER_TURN_FAILED_FACT, CAREER_TURN_STOP_FACT, formatCareerUnfinishedWork, isCareerTurnFailed, isCareerTurnStopped } from "./turnCancellation";
 import { careerT } from "@/lib/career/translatedCareerMessage";
 import { stripOpportunityRunMarkers } from "@/lib/opportunityDiscovery/messageMarker";
-import { formatCareerOpportunityMentionsForLlm } from "@/lib/career/opportunityMentionText";
+import {
+  appendCareerOpportunityMentionMetadata,
+  formatCareerOpportunityMentionsForLlm,
+} from "@/lib/career/opportunityMentionText";
 import { formatCareerMessageAttachmentsForLlm } from "@/lib/career/messageAttachments";
 import {
   formatCareerPromptMessageTimeLabel,
@@ -36,17 +39,23 @@ const RESUME_UPLOAD_SYSTEM_ACTION_LOG_PREFIX = [
   "The candidate completed a request-linked resume upload. This is a verified document action, not a user-authored chat message and not permission to infer any other preference.",
 ].join(" ");
 
+/**
+ * The chat line for a save/decline button. The opportunity's name links to its
+ * detail page in the chat, and its ID reaches the model as a mention reference.
+ */
 export function buildOpportunityFeedbackNoteContent(args: {
   action: "positive" | "negative";
   companyName: string;
   locale?: string | null;
+  /** The opportunity target ID (Role, or company workspace when targetKind is company). */
+  roleId?: string | null;
   sourceType: "external" | "internal" | string | null | undefined;
+  targetKind?: "role" | "company" | null;
   title: string;
 }) {
   const title = args.title.replace(/\s+/g, " ").trim() || "Unknown role";
   const companyName =
     args.companyName.replace(/\s+/g, " ").trim() || "Unknown company";
-  const sourceLabel = args.sourceType === "internal" ? "Internal" : "External";
   const actionLabel =
     args.action === "positive"
       ? args.sourceType === "internal"
@@ -65,8 +74,22 @@ export function buildOpportunityFeedbackNoteContent(args: {
           "career.common.career_history_panel.0paqqgp",
           "제외됨"
         );
-
-  return `(${sourceLabel}) ${title} at ${companyName} ${actionLabel}`;
+  const label = title === companyName ? companyName : `${title} at ${companyName}`;
+  const roleId = args.roleId?.trim();
+  return appendCareerOpportunityMentionMetadata(
+    `${label} ${actionLabel}`,
+    roleId
+      ? [
+          {
+            label,
+            roleId,
+            ...(args.targetKind === "company"
+              ? { targetKind: "company" as const }
+              : {}),
+          },
+        ]
+      : []
+  );
 }
 
 /**
@@ -236,6 +259,12 @@ export function formatTalentMessageContentForLlmPrompt(
       "roleId" in viewed && typeof viewed.roleId === "string" &&
       "label" in viewed && typeof viewed.label === "string") {
     formattedContent += `\n\n[Opportunity open on screen when this message was sent; viewing is not acceptance or sharing consent]\n${viewed.label} (roleId: ${viewed.roleId})`;
+  }
+  const viewedForm = payload?.viewedForm;
+  if (message.role === "user" && viewedForm && typeof viewedForm === "object" &&
+      Number.isSafeInteger((viewedForm as { formId?: unknown }).formId)) {
+    const form = viewedForm as { formId: number; revision?: number; title?: unknown };
+    formattedContent += `\n\n[Form open beside the chat when this message was sent; viewing is not an answer or approval]\nForm ${form.formId}${form.revision ? `, revision ${form.revision}` : ""}${typeof form.title === "string" && form.title ? `: ${form.title}` : ""}`;
   }
 
   if (isCareerTurnStopped(payload))

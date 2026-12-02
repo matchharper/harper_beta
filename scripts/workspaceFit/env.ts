@@ -24,7 +24,8 @@ export type Config = {
   recommendationMessageId: number;
   cutoff: string;
   recommendationBaseline: Record<string, string | null>;
-  sourceMessage: { id: number; created_at: string; content: string; payload: Record<string, unknown> };
+  /** message_type defaults to "chat"; a button sends its own type (e.g. open_position_recommendation_request). */
+  sourceMessage: { id: number; created_at: string; content: string; payload: Record<string, unknown>; message_type?: string };
   previousTurnRecord: Record<string, unknown> | null;
   questionTurnReplyIds: string[];
 };
@@ -106,8 +107,17 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
       const body = method === "POST" ? await request.clone().text() : "";
       const rawSql = name === "set_timeout_and_execute_raw_sql" ? String(JSON.parse(body || "{}").sql_query ?? "") : "";
       const writes = /\b(insert\s+into|update\s+\S+\s+set|delete\s+from|truncate|alter\s+table|drop\s+table)\b/i.test(rawSql);
+      // Open forms are read as they stand now: a form made after the cutoff (a later turn's review) is left out.
+      if (name === "read_open_career_forms") {
+        const response = await realFetch(request);
+        if (!response.ok) return response;
+        const rows = await response.json();
+        return json(Array.isArray(rows) ? rows.filter(row => !row?.created_at || Date.parse(row.created_at) < Date.parse(cutoff)) : rows);
+      }
       if (method === "GET" || method === "HEAD" || (READ_RPCS.has(name) && !writes)) return realFetch(request);
       record?.heldWrites.push({ method, path, body: body.slice(0, 2000) });
+      // Nobody else is fetching here, so a refresh of a saved page proceeds as it would in production.
+      if (name === "career_claim_public_fetch_v1") return json(true);
       // Saving a fetched public page: answer with the page already saved for that address, if any.
       if (name === "career_capture_public_source_v1") {
         const key = String(JSON.parse(body || "{}").p_resource_key ?? "");
@@ -127,7 +137,7 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
       if (method === "GET" || method === "HEAD") {
         // The question itself is not saved, so a read of that one message answers with it (the turn's stop check).
         if (table === "talent_messages" && url.searchParams.get("id") === `eq.${config.sourceMessage.id}`) {
-          const row = { ...config.sourceMessage, user_id: config.userId, conversation_id: config.conversationId, role: "user", message_type: "chat" };
+          const row = { ...config.sourceMessage, user_id: config.userId, conversation_id: config.conversationId, role: "user", message_type: config.sourceMessage.message_type ?? "chat" };
           return json((request.headers.get("accept") ?? "").includes("vnd.pgrst.object") ? row : [row]);
         }
         if (DATED.has(table)) url.searchParams.append("created_at", `lt.${cutoff}`);
@@ -158,7 +168,8 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
   async function web(url: URL, request: Request): Promise<Response> {
     const record = runScope.getStore();
     const method = request.method.toUpperCase();
-    const search = url.hostname === "api.exa.ai";
+    // Ashby's public job board reads a posting and its application form with a GraphQL POST that changes nothing.
+    const search = url.hostname === "api.exa.ai" || (url.hostname === "jobs.ashbyhq.com" && url.pathname === "/api/non-user-graphql");
     if (method !== "GET" && method !== "HEAD" && !search) {
       record?.refused.push(`${method} ${url.host}${url.pathname}`);
       return json({ error: "refused in the frozen experiment environment" }, 403);

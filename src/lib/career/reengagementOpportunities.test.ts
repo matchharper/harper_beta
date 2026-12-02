@@ -130,7 +130,6 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
 
 test("each candidate's employer card sits under its first candidate, with one hiring word for the list", async () => {
   const { formatCareerReengagementOpportunities } = await import("./reengagementOpportunities");
-  const { COMPANY_CARD_NOTE } = await import("./companies/card");
   const evaluation = (n: number, extra: Record<string, unknown>) => ({ id: id(900 + n), is_recommended: false, evaluated_at: "2026-11-20T01:00:00Z",
     input_fingerprint: String(n), assessment: { fit: { mutualFit: 80 - n, candidateInterest: 70, companyInterest: 60 } }, ...extra });
   const text = formatCareerReengagementOpportunities({
@@ -158,7 +157,6 @@ test("each candidate's employer card sits under its first candidate, with one hi
   assert.match(text, /\n  Warehouse robotics startup/);
   assert.doesNotMatch(text, /Description the evaluation saw/);
   assert.equal(text.match(/roles are hiring/g)?.length, 1);
-  assert.equal(text.split(COMPANY_CARD_NOTE).length - 1, 1);
   assert.doesNotMatch(text, /read_recommended_opportunities|read_matching|read_companies/);
 });
 
@@ -242,7 +240,7 @@ test("the return and periodic-run reader attaches each employer's card from save
       heading: "## Saved search for this run" });
     assert.match(text, /Acme \/ Backend Engineer/);
     assert.equal(text.split("Acme builds payment APIs").length - 1, 1);
-    assert.match(text, /National Pension \(Korea\): 132 enrolled employees/);
+    assert.match(text, /headcount 132 as of 2026-10/);
     assert.match(text, /This person and the company: Memory \[4\]/);
     assert.doesNotMatch(text, /USD 4M/);
     assert.equal(text.match(/roles are hiring/g)?.length, 1);

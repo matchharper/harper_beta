@@ -50,6 +50,8 @@ export async function createCareerAssistantMessageWriter(args: {
   let segmentChunks: Array<{ text: string; createdAt: string }> = [];
   let logs: string[] = Array.isArray(row?.thinking_logs) ? row.thinking_logs.filter((log): log is string => typeof log === "string") : [];
   let seenLogs: string[] = [];
+  // Local development: the event each tool log became, so its end can be noted.
+  const toolEvents = new Map<number, CareerTurnEvent>();
   let lastWriteAt = 0;
   let finished = false;
   let prefaced = false;
@@ -57,8 +59,12 @@ export async function createCareerAssistantMessageWriter(args: {
   const appendLogs = (next: string[]) => {
     for (let i = seenLogs.length; i < next.length; i++) {
       const tool = args.toolOfLog?.(i);
-      if (!parseRecommendJobPostingStatusLog(next[i])) events.push({ id: `tool:${events.length}`, kind: "tool", text: next[i], createdAt: new Date().toISOString(),
-        ...(tool ? { tool: { name: tool.name, call: tool.call + toolCallOffset } } : {}) });
+      if (!parseRecommendJobPostingStatusLog(next[i])) {
+        const event: CareerTurnEvent = { id: `tool:${events.length}`, kind: "tool", text: next[i], createdAt: new Date().toISOString(),
+          ...(tool ? { tool: { name: tool.name, call: tool.call + toolCallOffset } } : {}) };
+        events.push(event);
+        if (tool) toolEvents.set(i, event);
+      }
       logs.push(next[i]);
     }
     seenLogs = [...next];
@@ -236,6 +242,11 @@ export async function createCareerAssistantMessageWriter(args: {
       if (!row && !segment && !events.length && !logs.length) return null;
       finished = true;
       return save(true, false);
+    },
+    /** Local development: the tool behind the log at this index returned. The next save carries it. */
+    toolEnded(logIndex: number) {
+      const event = toolEvents.get(logIndex);
+      if (event && !event.endedAt) event.endedAt = new Date().toISOString();
     },
     readPlan: () => plan,
     async plan(next: CareerTurnPlanItem[]) {

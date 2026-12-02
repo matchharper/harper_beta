@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
 import { MessagesProvider } from "@/i18n/useMessage";
+import { appendCareerOpportunityMentionMetadata } from "@/lib/career/opportunityMentionText";
 import { OpportunityType } from "@/lib/opportunityType";
 import type { FetchWithAuth } from "./useCareerApi";
 import { useCareerHistoryState } from "./useCareerHistoryState";
@@ -117,6 +118,15 @@ for (const scenario of [
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    // The chat note shows on the click and the saved one takes its place.
+    const notes: string[] = [];
+    const savedNote = {
+      id: 77,
+      role: "user",
+      content: "Product Engineer at Example 저장함",
+      messageType: "opportunity_feedback_note",
+      createdAt: "2026-09-17T00:00:01.000Z",
+    };
     const hookRef: {
       current: ReturnType<typeof useCareerHistoryState> | null;
     } = { current: null };
@@ -126,6 +136,11 @@ for (const scenario of [
         conversationId: "conversation-1",
         enabled: false,
         fetchWithAuth,
+        onHistoryActionPendingUserMessage: (pending) => {
+          notes.push(`pending:${pending.messageType}:${pending.content}`);
+          return (message) => notes.push(`saved:${message?.id ?? "none"}`);
+        },
+        onHistoryActionUserMessage: (message) => notes.push(`appended:${message.id}`),
         initialSessionPage: {
           counts: null,
           items: [opportunity],
@@ -182,6 +197,7 @@ for (const scenario of [
           assert.deepEqual(hookRef.current?.historyUpdatingOpportunityIds, []);
           assert.equal(feedbackPatchCount, 0);
           assert.equal(otherRequestCount, 0);
+          assert.deepEqual(notes, []);
           return;
         }
         await act(async () => {
@@ -189,6 +205,13 @@ for (const scenario of [
           await patchRequested;
         });
         assert.equal(feedbackPatchCount, 1);
+        // No source prefix; the opportunity name links to its detail page.
+        assert.deepEqual(notes, [
+          `pending:opportunity_feedback_note:${appendCareerOpportunityMentionMetadata(
+            "Product Engineer at Example 저장함",
+            [{ label: "Product Engineer at Example", roleId: "role-1" }]
+          )}`,
+        ]);
       }
 
       await act(async () => {
@@ -203,10 +226,12 @@ for (const scenario of [
               savedStage: "saved",
             },
             opportunityDiscoveryQueued: false,
+            userMessage: savedNote,
           })
         );
         await updatePromise;
       });
+      assert.deepEqual(notes.slice(1), ["saved:77"]);
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });

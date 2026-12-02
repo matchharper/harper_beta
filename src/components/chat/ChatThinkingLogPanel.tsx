@@ -21,6 +21,8 @@ export type ChatThinkingLogEntry = {
   label: string;
   /** Shown before the label, e.g. the tool name in local development. */
   badge?: ReactNode;
+  /** Shown after the label, e.g. how long the line took in local development. */
+  suffix?: ReactNode;
   content?: ReactNode;
   status?: "done" | "error" | "running";
 };
@@ -241,6 +243,7 @@ export const ChatThinkingLogPanel = memo(function ChatThinkingLogPanel({
                     <span>
                       {entry.badge}
                       {entry.label}
+                      {entry.suffix}
                     </span>
                   )}
                 </li>

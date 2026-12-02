@@ -5,14 +5,19 @@
  *   (internal-opportunities.md, shared with the onboarding and voice prompts), `{output_language}`,
  *   `{positions_tab_label}`.
  * The dev conversation version "friendly" swaps one voice paragraph from experiments/.
+ * The dev recommendation paces "balanced" and "thorough" put back the text of the sections on recommending as it
+ * stood on 2026-12-01 and 2026-11-30 (snapshots/<date>/harper.md); the rest of harper.md stays current.
  * Folder layout and the other inputs: README.md.
  */
 import "@/lib/llm/registerMarkdownText";
 import HARPER_MARKDOWN from "./harper.md";
 import CAREER_MAIN_MARKDOWN from "./main.md";
 import FRIENDLY_VOICE_MARKDOWN from "./experiments/friendly-voice.md";
+import THOROUGH_HARPER_MARKDOWN from "./snapshots/2026-11-30/harper.md";
+import BALANCED_HARPER_MARKDOWN from "./snapshots/2026-12-01/harper.md";
 import LEGACY_FRIENDLY_VOICE_MARKDOWN from "./experiments/friendly-voice-legacy.md";
 import type { CareerConversationVersion } from "../conversationVersion";
+import { DEFAULT_CAREER_RECOMMENDATION_PACE, type CareerRecommendationPace, type CareerRecommendationSnapshotPace } from "../recommendationPace";
 import { CAREER_INTERNAL_OPPORTUNITIES } from "./internalOpportunities";
 import {
   careerPromptText,
@@ -41,9 +46,36 @@ function withLegacyFriendlyVoice(main: string) {
   return paragraphs.join("\n\n");
 }
 
-/** harper.md for a conversation version, before `{output_language}` is filled in. */
-export function harperPromptForVersion(version: CareerConversationVersion = "professional") {
-  return version === "friendly" ? withFriendlyVoice(HARPER_MARKDOWN) : HARPER_MARKDOWN;
+/** The `##` sections of harper.md that say how to recommend; the balanced and thorough paces take them from their snapshot. */
+export const RECOMMENDATION_SECTIONS = ["## Good opportunities", "## Whether an opportunity is worth moving to"] as const;
+
+/** A `## ` section: its heading line to the next `## ` heading (its `###` subsections included). */
+function sectionSpan(markdown: string, heading: string) {
+  const start = markdown.indexOf(`\n${heading}\n`);
+  if (start < 0) throw new Error(`harper.md에 \`${heading}\` 절이 없습니다.`);
+  const next = markdown.indexOf("\n## ", start + heading.length + 1);
+  return { start: start + 1, end: next < 0 ? markdown.length : next + 1 };
+}
+
+const SNAPSHOT_HARPER_MARKDOWN: Record<CareerRecommendationSnapshotPace, string> = {
+  balanced: BALANCED_HARPER_MARKDOWN,
+  thorough: THOROUGH_HARPER_MARKDOWN,
+};
+
+function withSnapshotRecommendation(prompt: string, snapshot: string) {
+  return RECOMMENDATION_SECTIONS.reduce((text, heading) => {
+    const current = sectionSpan(text, heading), old = sectionSpan(snapshot, heading);
+    return text.slice(0, current.start) + snapshot.slice(old.start, old.end) + text.slice(current.end);
+  }, prompt);
+}
+
+/** harper.md for a conversation version and recommendation pace, before `{output_language}` is filled in. */
+export function harperPromptForVersion(
+  version: CareerConversationVersion = "professional",
+  pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE,
+) {
+  const prompt = pace === "fast" ? HARPER_MARKDOWN : withSnapshotRecommendation(HARPER_MARKDOWN, SNAPSHOT_HARPER_MARKDOWN[pace]);
+  return version === "friendly" ? withFriendlyVoice(prompt) : prompt;
 }
 
 /** The `harper` block: the same text for every channel and run, so it stays in the cache prefix. */
@@ -51,9 +83,10 @@ export function buildHarperPrompt(args: {
   outputLanguage: string;
   promptExperiment?: CareerPromptExperiment;
   conversationVersion?: CareerConversationVersion;
+  recommendationPace?: CareerRecommendationPace;
 }) {
   return interpolateCareerPromptText(
-    careerPromptText(args.promptExperiment, "harper", harperPromptForVersion(args.conversationVersion)),
+    careerPromptText(args.promptExperiment, "harper", harperPromptForVersion(args.conversationVersion, args.recommendationPace)),
     { output_language: args.outputLanguage },
   ).trim();
 }

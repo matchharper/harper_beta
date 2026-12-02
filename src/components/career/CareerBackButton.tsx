@@ -29,3 +29,20 @@ export function CareerBackButton({
     </MuteButton>
   );
 }
+
+export function CareerMobileBackButton({
+  className,
+  iconClassName,
+  ...props
+}: CareerBackButtonProps) {
+  return (
+    <CareerBackButton
+      {...props}
+      className={cn(
+        "fixed top-[max(0.5rem,env(safe-area-inset-top))] left-2 z-40 size-10",
+        className
+      )}
+      iconClassName={cn("size-5", iconClassName)}
+    />
+  );
+}

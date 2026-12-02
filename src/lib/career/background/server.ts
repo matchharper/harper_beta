@@ -9,7 +9,7 @@ import { ownsCareerExecution } from "../executionEnvironment";
 import { dispatchCareerCheckpoint, resumeCareerAgentAfterWork } from "../agentContinuation";
 import { CareerAgentReplyUnavailable } from "../agentTurnRuntime.server";
 import { CareerReplyContinuation } from "../capabilities/runtime";
-import { assertCareerSourceEventsCurrent, finishCareerSourceEvents, CareerSourceChangedError } from "../schedules/server";
+import { assertCareerSourceEventsCurrent, finishCareerSourceEvents, CareerSourceChangedError, readCareerScheduleOrigins } from "../schedules/server";
 import { GMAIL_CONNECTED_APPLICATION_EVENT, renderCareerBackgroundInvocation } from "./prompt";
 import type { CareerBackgroundRun } from "./types";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
@@ -199,6 +199,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       backgroundExtra: {
         ...(periodic?.everyDays ? { everyDays: periodic.everyDays } : {}),
         companyIntro: await readCompanyIntroFacts(args.admin, run).catch(() => null),
+        schedules: await readRunScheduleOrigins(args.admin, args.userId, sourceEvents),
       },
       candidatesIncluded: Boolean(periodic),
       ...(memoryReview && reviewDayStart ? { historyBefore: reviewDayStart } : {}),
@@ -291,4 +292,18 @@ async function readSourceRoleContext(admin: TalentAdminClient, userId: string, r
     console.warn("[career-background] source role context unavailable", { runId: run.id, error: error instanceof Error ? error.message : String(error) });
     return "";
   }
+}
+
+/** The person's message behind each schedule this run continues (Harper's default run has none to show). */
+async function readRunScheduleOrigins(admin: TalentAdminClient, userId: string, sourceEvents: unknown) {
+  const events = Array.isArray(sourceEvents) ? sourceEvents as Array<{ sourceKind?: unknown; scheduleKey?: unknown; sourceId?: unknown }> : [];
+  const scheduleIds = [...new Set(events
+    .filter(event => event?.sourceKind === "schedule" && event.scheduleKey !== "career_check_in" && event.sourceId)
+    .map(event => String(event.sourceId)))];
+  if (!scheduleIds.length) return null;
+  // The instruction still comes with the event; this only adds the person's own words beside it.
+  return readCareerScheduleOrigins({ admin, userId, scheduleIds }).catch(error => {
+    console.warn("[career] schedule origins not read", { userId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  });
 }

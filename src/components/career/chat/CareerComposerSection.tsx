@@ -1,5 +1,6 @@
 import { useShallow } from "zustand/react/shallow";
 import { InternalCallAnswersSlot } from "./InternalCallAnswers";
+import { useCareerFormPanel } from "./CareerFormPanel";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import { CareerDailyExternalStatus } from "../CareerDailyExternalRecommendations";
 import React, {
@@ -29,7 +30,10 @@ import {
   useCareerChatPanelContext,
   type CareerChatPanelCoreContextValue,
 } from "@/components/career/CareerChatPanelContext";
-import { useCareerProfileContext } from "@/components/career/CareerSidebarContext";
+import {
+  useCareerProfileContext,
+  useCareerSidebarContext,
+} from "@/components/career/CareerSidebarContext";
 import { isOnboardingPaused } from "@/hooks/career/careerHelpers";
 import { cn } from "@/lib/utils";
 import { ActionButton, BareButton, MuteButton } from "@/components/ui/button";
@@ -83,9 +87,7 @@ import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/docu
 import CareerInitialOpportunitySearchStatus, {
   useInitialOpportunitySearchStatus,
 } from "@/components/career/CareerInitialOpportunitySearchStatus";
-import HistoryOpportunityRoleActions, {
-  COMPANY_DETAIL_ROLE_ACTIONS,
-} from "@/components/career/history/HistoryOpportunityRoleActions";
+import { OpportunityLearnMoreButton } from "@/components/career/history/OpportunityAskActions";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { shouldShowCareerComposerRoleActions } from "@/lib/career/composerRoleActions";
 import { useMessages } from "@/i18n/useMessage";
@@ -119,6 +121,8 @@ type CareerComposerSubmission = {
     | import("@/lib/career/actionItems").CareerHighlightedAction
     | null;
   viewedRoleId?: string;
+  /** The form open beside the chat (CareerFormPanel) when it was written. */
+  viewedFormId?: number;
 };
 
 export type CareerComposerPendingActionHandler = (
@@ -178,6 +182,10 @@ type CareerComposerContentProps = CareerComposerSectionProps & {
   onboardingPaused: boolean;
   hasRecentChatHistory: boolean;
 } & Pick<
+    ReturnType<typeof useCareerSidebarContext>,
+    "onRequestMoreOpenPositions"
+  > &
+  Pick<
     ReturnType<typeof useCareerProfileContext>,
     "onSaveTalentProfile" | "profileSavePending"
   >;
@@ -188,6 +196,7 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
   const [recentChatCutoffMs] = useState(
     () => Date.now() - RECENT_CHAT_HISTORY_WINDOW_MS
   );
+  const { onRequestMoreOpenPositions } = useCareerSidebarContext();
   const { onSaveTalentProfile, profileSavePending } = useCareerProfileContext();
   const hasRecentChatHistory = panel.messages.some((message) => {
     if ((message.messageType ?? "chat") !== "chat") return false;
@@ -198,6 +207,7 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
     <CareerComposerContent
       {...props}
       chat={chat}
+      onRequestMoreOpenPositions={onRequestMoreOpenPositions}
       onSaveTalentProfile={onSaveTalentProfile}
       profileSavePending={profileSavePending}
       onboardingPaused={isOnboardingPaused(panel.messages)}
@@ -211,6 +221,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   onMessageSubmit,
   onPendingActionHandlerChange,
   chat,
+  onRequestMoreOpenPositions,
   onSaveTalentProfile,
   profileSavePending,
   onboardingPaused,
@@ -252,6 +263,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   } = chat;
   const t = useCareerT();
   const router = useRouter();
+  const formPanel = useCareerFormPanel();
   const opportunityMentionListId = useId();
   const companyJobsOpportunity = useCareerWorkspaceUiStore(
     (state) => state.companyJobsOpportunity
@@ -265,9 +277,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
 
   const desktopRoleActionOpportunity =
     companyJobsOpportunity ?? currentRoleActionOpportunity;
-  const desktopRoleActionScope = companyJobsOpportunity
-    ? "company"
-    : currentRoleActionScope;
+  // On a company's page the button asks about the company.
+  const roleActionAboutCompany =
+    Boolean(companyJobsOpportunity) || currentRoleActionScope === "company";
 
   const logCareerEvent = useCareerLogEvent();
 
@@ -280,6 +292,8 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const [chatLinkDraft, setChatLinkDraft] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [fileUploadPending, setFileUploadPending] = useState(false);
+  const [recommendationRequestPending, setRecommendationRequestPending] =
+    useState(false);
   const [pendingFiles, setPendingFiles] = useState<DraftChatAttachment[]>([]);
   const [queuedSubmissions, setQueuedSubmissions] = useState<
     CareerComposerSubmission[]
@@ -947,6 +961,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         typeof router.query.id === "string"
           ? router.query.id
           : undefined,
+      viewedFormId: formPanel?.opened?.formIds.length === 1 ? formPanel.opened.formIds[0] : undefined,
     };
     resetDraftField();
     setChatLinkDraft("");
@@ -966,6 +981,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       tokens: submittedTokens,
       pendingAction: submittedPendingAction,
       viewedRoleId,
+      viewedFormId,
     } = submission;
     const submittedMentions = submittedTokens.map((token) => token.data);
 
@@ -979,6 +995,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       link,
       opportunityMentions: submittedMentions,
       viewedRoleId,
+      viewedFormId,
       actionItem:
         submittedPendingAction?.kind === "action_item"
           ? {
@@ -1186,6 +1203,27 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     dictation.start(textareaRef.current?.value ?? draft);
   };
 
+  // Sent with its own message type, which Harper reads as the "more opportunities" button.
+  const handleRequestMoreOpenPositions = async () => {
+    if (
+      recommendationRequestPending ||
+      isComposerActionLocked ||
+      !isOnboardingDone ||
+      !onRequestMoreOpenPositions
+    ) {
+      return;
+    }
+
+    logCareerEvent("click_chat_composer_request_more_open_positions");
+    onMessageSubmit?.();
+    setRecommendationRequestPending(true);
+    try {
+      await onRequestMoreOpenPositions();
+    } finally {
+      setRecommendationRequestPending(false);
+    }
+  };
+
   // Ready-made requests sent as the user's own message.
   const handleSendQuickPrompt = (id: string, text: string) => {
     if (isComposerActionLocked) return;
@@ -1214,13 +1252,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       // trailingText: "PDF, DOCX, TXT",
     },
     ...[
-      {
-        id: "more-opportunities",
-        label: t(
-          "career.chat.career_composer_section.quick_prompt_more_opportunities",
-          "기회 더 찾아줘"
-        ),
-      },
       {
         id: "career-coaching",
         label: t(
@@ -1252,22 +1283,35 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   ];
 
   const composerActionsHidden = !shouldShowCareerComposerRoleActions(draft);
-  const composerActions =
-    showConversationActions ? (
-      desktopRoleActionOpportunity ? (
-        <div key={desktopRoleActionOpportunity.id} className="hidden md:block">
-          <HistoryOpportunityRoleActions
-            item={desktopRoleActionOpportunity}
-            variant="tags"
-            visibleActions={
-              desktopRoleActionScope === "company"
-                ? COMPANY_DETAIL_ROLE_ACTIONS
-                : undefined
-            }
-          />
-        </div>
-      ) : null
-    ) : null;
+  // An opportunity open on desktop: asking about it is the button above the composer.
+  const roleActionOpportunity = showConversationActions
+    ? desktopRoleActionOpportunity
+    : null;
+  const composerButton = !showConversationActions ? null : roleActionOpportunity ? (
+    <OpportunityLearnMoreButton
+      key={roleActionOpportunity.id}
+      aboutCompany={roleActionAboutCompany}
+      item={roleActionOpportunity}
+      onSent={onMessageSubmit}
+    />
+  ) : isOnboardingDone && onRequestMoreOpenPositions ? (
+    <MuteButton
+      size="sm"
+      disabled={recommendationRequestPending || isComposerActionLocked}
+      aria-busy={recommendationRequestPending || undefined}
+      onClick={() => void handleRequestMoreOpenPositions()}
+    >
+      {recommendationRequestPending
+        ? t(
+            "career.common.conversation_starters.requesting_more_open_positions",
+            "요청 중..."
+          )
+        : t(
+            "career.common.conversation_starters.more_open_positions",
+            "기회 더 찾아줘"
+          )}
+    </MuteButton>
+  ) : null;
 
   return (
     <div
@@ -1277,7 +1321,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       <div className="career-composer-width relative mx-auto w-full">
         <CareerApplicationBrowserDock conversationId={conversationId} />
         <CareerDailyExternalStatus />
-        <CareerApplicationProgressPanel conversationId={conversationId} />
         <InternalCallAnswersSlot>
           {initialOpportunitySearchStatus ? (
             <CareerInitialOpportunitySearchStatus
@@ -1286,15 +1329,28 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
             />
           ) : null}
           <React.Fragment>
-            {composerActions ? (
-              <div
-                className={cn("mb-2 flex items-center gap-2 overflow-x-auto", composerActionsHidden && "invisible")}
-                aria-hidden={composerActionsHidden}
-                inert={composerActionsHidden}
-              >
-                {composerActions}
+            {/* A button and the application progress share one row; the progress keeps small at its right end. */}
+            <div data-career-composer-actions="" className="relative flex flex-wrap items-center gap-x-2">
+              {composerButton ? (
+                // Hidden, not only invisible, while the person types: an empty row would leave a gap above the input.
+                <div
+                  className={cn(
+                    "mb-2 shrink-0",
+                    roleActionOpportunity && "hidden md:block",
+                    composerActionsHidden && "!hidden"
+                  )}
+                >
+                  {composerButton}
+                </div>
+              ) : null}
+              {/* Opened, the progress lifts out of the row; the row keeps its closed height so nothing below moves. */}
+              <div className="@container mb-2 min-w-0 flex-1 empty:hidden has-[[data-progress-expanded]]:min-h-7 md:has-[[data-progress-expanded]]:min-h-9">
+                <CareerApplicationProgressPanel
+                  compact={Boolean(composerButton)}
+                  conversationId={conversationId}
+                />
               </div>
-            ) : null}
+            </div>
             <CareerAnimatedRegion open={Boolean(selectedPendingAction)}>
               {selectedPendingAction ? (
                 <div className="career-reply-slot">

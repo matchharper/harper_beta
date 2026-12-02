@@ -8,6 +8,38 @@ import type { CareerHistoryOpportunity } from "../types";
 
 type CompanySummary = { markdown: string; checkedAt: string | null };
 
+/** The opportunity's own company: its Role, or the company workspace of a company opportunity. */
+export function getOpportunityCompanyTarget(item: CareerHistoryOpportunity) {
+  return {
+    kind: item.targetKind === "company" ? "company_workspace" : "role",
+    id: item.roleId,
+  } as const;
+}
+
+/** The company's shared research overview in the reader's language. */
+export function useOpportunityCompanySummary(
+  item: CareerHistoryOpportunity,
+  enabled = true
+) {
+  const { locale } = useMessages();
+  const { fetchWithAuth } = useCareerApi();
+  const { kind } = getOpportunityCompanyTarget(item);
+  return useQuery({
+    queryKey: ["career-company-summary", kind, item.roleId, locale],
+    enabled: enabled && Boolean(item.roleId),
+    staleTime: 10 * 60 * 1000,
+    queryFn: async () => {
+      const params = new URLSearchParams({ kind, id: item.roleId, locale });
+      const response = await fetchWithAuth(
+        `/api/talent/company-summary?${params.toString()}`
+      );
+      if (!response.ok) return null;
+      const payload = (await response.json()) as { summary?: CompanySummary | null };
+      return payload.summary ?? null;
+    },
+  });
+}
+
 /**
  * The company's shared research overview in the reader's language, read without
  * the sources beside its sentences. The company description stays as the
@@ -21,23 +53,7 @@ const OpportunityCompanySummary = ({
   fallbackClassName?: string;
 }) => {
   const t = useCareerT();
-  const { locale } = useMessages();
-  const { fetchWithAuth } = useCareerApi();
-  const kind = item.targetKind === "company" ? "company_workspace" : "role";
-  const summaryQuery = useQuery({
-    queryKey: ["career-company-summary", kind, item.roleId, locale],
-    enabled: Boolean(item.roleId),
-    staleTime: 10 * 60 * 1000,
-    queryFn: async () => {
-      const params = new URLSearchParams({ kind, id: item.roleId, locale });
-      const response = await fetchWithAuth(
-        `/api/talent/company-summary?${params.toString()}`
-      );
-      if (!response.ok) return null;
-      const payload = (await response.json()) as { summary?: CompanySummary | null };
-      return payload.summary ?? null;
-    },
-  });
+  const summaryQuery = useOpportunityCompanySummary(item);
   const summary = summaryQuery.data;
 
   if (summary?.markdown.trim()) {

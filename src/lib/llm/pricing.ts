@@ -129,6 +129,13 @@ const STATIC_MODEL_PRICING_USD_PER_MTOK: Record<string, LlmModelPricing> = {
     longContextOutputUsdPerMtok: 15,
     pricingSource: "openai_gpt_6_1_sol_pricing_2026_10_09",
   },
+  // OpenRouter model list, 2026-12-02. Ultrafast and long-context rates not yet confirmed.
+  "gpt-6.2-sol": {
+    cacheReadUsdPerMtok: 0.1,
+    inputUsdPerMtok: 2,
+    outputUsdPerMtok: 10,
+    pricingSource: "openrouter_pricing_2026_12_02",
+  },
   // https://developers.openai.com/api/docs/pricing?latest-pricing=ultrafast
   "gpt-6.1-sol-ultrafast": {
     effectiveModel: "gpt-6.1-sol",
@@ -212,6 +219,18 @@ const STATIC_MODEL_PRICING_USD_PER_MTOK: Record<string, LlmModelPricing> = {
     outputUsdPerMtok: 0.5,
     pricingSource: "openrouter_zai_pricing_2026_10_02",
   },
+  "google/gemini-4-hydrogen": {
+    cacheReadUsdPerMtok: 0.075,
+    inputUsdPerMtok: 1.5,
+    outputUsdPerMtok: 7.5,
+    pricingSource: "openrouter_pricing_2026_12_02",
+  },
+  "meta/muse-wonder": {
+    cacheReadUsdPerMtok: 0.2,
+    inputUsdPerMtok: 4,
+    outputUsdPerMtok: 20,
+    pricingSource: "openrouter_pricing_2026_12_02",
+  },
   "meta/muse-spark-1.3": {
     cacheReadUsdPerMtok: 0.15,
     inputUsdPerMtok: 1.25,
@@ -282,6 +301,8 @@ export function getLlmModelPricing(
   const matchedKey = Object.keys(STATIC_MODEL_PRICING_USD_PER_MTOK)
     .sort((a, b) => b.length - a.length)
     .find((key) => normalized.startsWith(key));
+  // Ultrafast is billed at its own rate; without an entry for it the standard rate would understate the cost.
+  if (matchedKey && normalized.includes("-ultrafast") && !matchedKey.includes("-ultrafast")) return null;
   return matchedKey ? STATIC_MODEL_PRICING_USD_PER_MTOK[matchedKey] : null;
 }
 

@@ -1,11 +1,11 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { assessmentRank } from "@/lib/externalRecommendationsV2/contract";
-import { directionHint } from "../companies/discovery";
-import { COMPANY_CARD_NOTE, readCompanyCards, type CompanyCard } from "../companies/card";
+import { readCompanyCards, type CompanyCard } from "../companies/card";
 import { readExternalEvaluationResults } from "./externalEvaluationResults";
 import { evaluationEmployerId } from "./formatters";
 import {
-  formatLedger, formatPoolOptions, formatRouteHistory, readRouteHistory, recordSearchInPool, type Ledger,
+  formatLedger, formatPoolOptionLines, formatRouteHistory, MATCHING_CANDIDATE_COLUMNS, readPoolOptionFacts, readRouteHistory,
+  recordSearchInPool, type Ledger,
 } from "./candidatePool";
 
 type Row = Record<string, any>;
@@ -15,12 +15,16 @@ const db = (admin: TalentAdminClient, table: string) => admin.from(table as neve
  * down (2026-11-26, 11 recommendation replies); the rest of the list stays in the search's candidates.md.
  */
 const SEARCH_PAGE_OPTIONS = 20;
+/** What a result reads of its search run. */
+const RUN_COLUMNS = "id,status,error,metrics,matching_id,request,created_at";
 const scoreOf = (assessment: Row | null | undefined) => { try { const s = assessmentRank(assessment); return Number.isFinite(s) ? s : null; } catch { return null; } };
 
 /** Which companies near the top had their public information brought up to date before ranking, and
  * which were still being gathered, by option number when the matching has one. */
 export function formatCompanyFill(fill: Row | undefined, numberOf: (companyWorkspaceId: string) => number | undefined) {
-  if (!fill) return "";
+  // Since 2026-11-30 companies are prepared after a search and never change its ranking: a later read of the
+  // run has nothing to report about this search's judgments.
+  if (!fill || fill.afterSearch) return "";
   const list = (ids: unknown) => {
     const all = Array.isArray(ids) ? ids.map(String) : [];
     const numbers = all.map(numberOf).filter((n): n is number => typeof n === "number");
@@ -61,8 +65,16 @@ export function withEmployerCards(lines: readonly string[], employers: readonly 
  */
 export async function renderSearch(admin: TalentAdminClient, args: {
   userId: string; runId: string; poolMatchingId?: string; cursor?: string; limit?: number; notes?: string[]; fallback?: unknown;
+  locale?: string | null;
 }) {
-  const { data: run, error } = await db(admin, "external_recommendation_runs").select("*")
+  // The page, its counts and cursor come from the stored evaluation reader; this adds option numbers, the
+  // ledger and decision facts. The reader needs only the run's ID, so it starts with the run's read; it is
+  // used once the run is known to have finished.
+  const reading = readExternalEvaluationResults({ admin, userId: args.userId, runId: args.runId, cursor: args.cursor,
+    limit: args.limit ?? SEARCH_PAGE_OPTIONS, excludePreviouslyRecommended: true, includeCompanyResearch: false })
+    .then(value => ({ value: value as Row, failure: undefined }), (failure: unknown) => ({ value: undefined, failure }));
+  // The run's ID lists are read inside the database where they are used, so they are not part of this read.
+  const { data: run, error } = await db(admin, "external_recommendation_runs").select(RUN_COLUMNS)
     .eq("id", args.runId).eq("talent_id", args.userId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!run) return { runId: args.runId, status: "not_found", modelOutput: `No search ${args.runId} is available to this user.` };
@@ -79,24 +91,32 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   }
   const matchingId: string | undefined = run.matching_id ?? args.poolMatchingId;
   let ledger: Ledger | undefined = run.metrics?.ledger;
-  // The matching's numbering and the result page don't depend on each other, so they are done together.
+  // The matching's numbering, the result page and what the option lines show don't depend on each other,
+  // so they are done together.
+  let ledgerSaved: Promise<unknown> | undefined;
   const numbering = (async () => {
     if (!matchingId) return [] as Row[];
     if (!ledger) {
-      try { ledger = (await recordSearchInPool(admin, { userId: args.userId, matchingId, run })).ledger; }
-      catch (poolError) { notes.push(`Options could not be numbered in the matching: ${String(poolError)}`); }
+      try {
+        const recorded = await recordSearchInPool(admin, { userId: args.userId, matchingId, run });
+        ledger = recorded.ledger;
+        ledgerSaved = recorded.ledgerSaved;
+        return recorded.candidates;
+      } catch (poolError) { notes.push(`Options could not be numbered in the matching: ${String(poolError)}`); }
     }
-    const { data } = await db(admin, "talent_matching_candidates")
-      .select("number,role_id,company_workspace_id,first_run_id,angles").eq("matching_id", matchingId);
+    const { data } = await db(admin, "talent_matching_candidates").select(MATCHING_CANDIDATE_COLUMNS).eq("matching_id", matchingId);
     return (data ?? []) as Row[];
   })();
-  // The page, its counts and cursor come from the stored evaluation reader;
-  // this adds option numbers, the ledger and decision facts.
-  const reading = readExternalEvaluationResults({ admin, userId: args.userId, runId: run.id, cursor: args.cursor,
-    limit: args.limit ?? SEARCH_PAGE_OPTIONS, excludePreviouslyRecommended: true, includeCompanyResearch: false })
-    .then(value => ({ value: value as Row, failure: undefined }), (failure: unknown) => ({ value: undefined, failure }));
-  const [pool, read] = await Promise.all([numbering, reading]);
+  // This search is among the routes with the ledger made for it above.
+  const routeHistory = matchingId
+    ? readRouteHistory(admin, matchingId, args.userId, { runId: run.id, ledger: numbering.then(() => ledger) })
+    : Promise.resolve(undefined);
+  // A result that cannot be read returns without the routes.
+  routeHistory.catch(() => undefined);
+  const read = await reading;
   if (!read.value) {
+    await numbering;
+    await ledgerSaved;
     const message = read.failure instanceof Error ? read.failure.message : String(read.failure);
     return { runId: run.id, matchingId, status: run.status, evaluationReadError: message,
       modelOutput: [ledger ? formatLedger(ledger) : "", ...notes,
@@ -105,27 +125,26 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   }
   const structured = read.value;
   const key = (r: Row) => r.role_id ? `role:${r.role_id}` : `company:${r.company_workspace_id}`;
-  const poolOf = new Map(pool.map((r: Row) => [key(r), r]));
   const page: Row[] = structured.evaluations ?? [];
-  // The same open roles the evaluator saw: closest to the searched titles, else to what this person wants.
-  const titleHint = [run.request?.plan?.roleTitles].flat().filter(Boolean).join("; ")
-    || directionHint(run.input_snapshot) || run.request?.titleHint || undefined;
   const employers = page.map(evaluationEmployerId);
-  const [options, cards, routeHistory] = await Promise.all([
-    formatPoolOptions(admin, {
-      userId: args.userId,
-      titleHint,
-      options: page.map(e => {
-        const p = poolOf.get(key(e)) as Row | undefined;
-        return { key: { roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id },
-          number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles };
-      }),
+  const [pool, optionFacts, cards, routeHistoryValue] = await Promise.all([
+    numbering,
+    readPoolOptionFacts(admin, {
+      userId: args.userId, employers,
+      keys: page.map(e => ({ roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id })),
     }),
     // The option lines carry the facts on record and this person's history; the cards add the rest.
     readCompanyCards(admin, employers.filter((id): id is string => Boolean(id)), { userId: args.userId, facts: false, personal: false }),
-    // Read after the numbering above saved this search's ledger, so this search is among the routes.
-    matchingId ? readRouteHistory(admin, matchingId, args.userId) : Promise.resolve(undefined),
+    routeHistory,
   ]);
+  await ledgerSaved;
+  const poolOf = new Map(pool.map((r: Row) => [key(r), r]));
+  // A company's facts and its history with the person come once, at its first option.
+  const options = formatPoolOptionLines(optionFacts, page.map(e => {
+    const p = poolOf.get(key(e)) as Row | undefined;
+    return { key: { roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id },
+      number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles };
+  }), { locale: args.locale, companyOnce: true });
   const lines = withEmployerCards(options, employers, cards);
   // Employers whose overview this result showed; publishing them later in the request doesn't show the card again.
   const companiesShown = [...new Set(employers.filter((id): id is string => Boolean(id && (cards.get(id)?.overview || cards.get(id)?.standing))))];
@@ -133,7 +152,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   // Options already recommended are left out of the list; the count says they were found, not missing.
   const hidden = structured.previouslyRecommendedCount !== undefined ? Number(structured.previouslyRecommendedCount)
     : ledger ? ledger.evaluated - listed - Number(structured.expiredRoleCount ?? 0) : 0;
-  const routes = routeHistory ? formatRouteHistory(routeHistory) : "";
+  const routes = routeHistoryValue ? formatRouteHistory(routeHistoryValue) : "";
   const modelOutput = [
     ledger ? formatLedger(ledger) : `${listed} evaluated.`,
     routes,
@@ -152,7 +171,6 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     "",
     page.length ? `Showing ${page.length} of ${listed}, highest score first.${structured.evaluationCursor ? ` Next: cursor ${structured.evaluationCursor}.` : ""}` : "No options to list.",
     `Search run ${run.id}.`,
-    COMPANY_CARD_NOTE,
   ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
   return { ...structured, runId: run.id, matchingId, status: run.status, failures: run.metrics?.errors ?? [], companiesShown, ...(ledger ? { ledger } : {}),
     ...(run.error ? { error: run.error } : {}), modelOutput };

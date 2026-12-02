@@ -30,8 +30,8 @@ test("get_role_context gives each employer its card once and says hiring once fo
   assert.doesNotMatch(several, /Status:/);
   // Two roles, one employer: the card once, with the facts the overview's first paragraph alone lacked.
   assert.equal(several.split("Acme builds payment APIs").length - 1, 1);
-  for (const fact of ["team 120", "leaders: CEO", "hiring signals as of 2026-11-10", "National Pension (Korea): 132",
-    "This person and the company: Memory [4]", "Team numbers come from Harper's career records"])
+  for (const fact of ["recent joiners on record came from Toss 3", "founders, CEO or CTO on record: CEO", "hiring signals as of 2026-11-10",
+    "headcount 132 as of 2026-10", "This person and the company: Memory [4]"])
     assert.ok(several.includes(fact), fact);
   assert.doesNotMatch(several, /Founders and products in detail|Read saved label bodies|read_companies|cache window|USD 4M/);
 
@@ -41,7 +41,7 @@ test("get_role_context gives each employer its card once and says hiring once fo
   assert.match(one, /Founders and products in detail/);
   assert.match(one, /Evidence: observation:summary-acme-source/);
   assert.match(one, /Saved company labels: summary \(1 entry/);
-  assert.match(one, /team 120/);
+  assert.match(one, /headcount 132 as of 2026-10/);
   // The overview is current, so nothing was researched.
   assert.ok(!calls.some(call => /claim_company_summary|company_data$/.test(call.name)), JSON.stringify(calls.map(call => call.name)));
 });

@@ -69,7 +69,8 @@ export type CompanyProfileLinkedIn = {
 };
 
 export type CompanyProfile = {
-  companyDbId: number;
+  /** Null when the company's workspace is not matched to its directory entry. */
+  companyDbId: number | null;
   funding: CompanyProfileFunding | null;
   headcount: CompanyProfileHeadcountMonth[];
   hiring: { active: number; recent: number };
@@ -114,4 +115,35 @@ export function smoothHeadcountMonths(
       (month.members > neighbour * 1.5 || month.members < neighbour * 0.5);
     return !(spike(prev.members) && spike(next.members));
   });
+}
+
+/**
+ * Korean records cover only a company's Korean entity. Below this share of its LinkedIn headcount they describe
+ * a Korean office, not the company.
+ */
+export const MIN_KOREA_SHARE = 0.05;
+
+export type CompanyHeadcount =
+  | { kind: "count"; count: number; change: ReturnType<typeof getReliableHeadcount> }
+  | { kind: "range"; range: { start?: number; end?: number } };
+
+/**
+ * One headcount for a company, the one the company page shows: the monthly Korean records (with their change)
+ * when they cover the company, else the count on its LinkedIn page, else that page's size range.
+ */
+export function chooseCompanyHeadcount(args: {
+  months: readonly CompanyProfileHeadcountMonth[];
+  linkedin?: number | null;
+  range?: unknown;
+}): CompanyHeadcount | null {
+  const linkedin = Number(args.linkedin) > 0 ? Number(args.linkedin) : 0;
+  const recorded = getReliableHeadcount(smoothHeadcountMonths(args.months));
+  if (recorded && (!linkedin || recorded.current / linkedin >= MIN_KOREA_SHARE))
+    return { kind: "count", count: recorded.current, change: recorded };
+  if (linkedin) return { kind: "count", count: linkedin, change: null };
+  const range = args.range as { start?: unknown; end?: unknown } | null | undefined;
+  const start = Number(range?.start), end = Number(range?.end);
+  return Number.isFinite(start) && range?.start != null
+    ? { kind: "range", range: { start, ...(Number.isFinite(end) && range?.end != null ? { end } : {}) } }
+    : null;
 }

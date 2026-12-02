@@ -172,7 +172,9 @@ async function insertOpportunityFeedbackNoteMessage(args: {
             action: args.action,
             companyName: args.opportunity.companyName,
             locale: args.locale,
+            roleId: args.opportunity.roleId,
             sourceType: args.opportunity.sourceType,
+            targetKind: args.opportunity.targetKind,
             title: args.opportunity.title,
           }),
           message_type: TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE,
@@ -214,7 +216,9 @@ async function admitOpportunityFeedbackNote(args: {
       action: args.action,
       companyName: opportunity.companyName,
       locale: args.locale,
+      roleId: opportunity.roleId,
       sourceType: opportunity.sourceType,
+      targetKind: opportunity.targetKind,
       title: opportunity.title,
     }),
     p_message_type: TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE,
@@ -266,7 +270,9 @@ async function admitInternalDeclineNote(args: {
       action: "negative",
       companyName: args.opportunity.companyName,
       locale: args.locale,
+      roleId: args.opportunity.roleId,
       sourceType: args.opportunity.sourceType,
+      targetKind: args.opportunity.targetKind,
       title: args.opportunity.title,
     }),
     note,
@@ -645,44 +651,46 @@ export async function PATCH(req: NextRequest) {
     }
 
     const admin = getTalentSupabaseAdmin();
-    const talentSetting =
+    // These reads do not depend on each other; each is a round trip to the database region.
+    const [talentSetting, previousLookup] = await Promise.all([
       (action === "feedback" && body.conversationId) || action === "internal_decision_change"
-        ? await fetchTalentSetting({
+        ? fetchTalentSetting({
             admin,
             userId: user.id,
           })
-        : null;
-    responseLocale =
-      talentSetting?.preferred_locale ?? body.locale ?? responseLocale ?? null;
-    if (action === "internal_decision_change") {
-      await assertCurrentTalentRecommendation({ admin, userId: user.id, recommendationId: opportunityId });
-    }
-    let previousOpportunity: TalentOpportunityHistoryItem | null = null;
-    if (
+        : null,
       action === "feedback" ||
       action === "saved_stage" ||
       action === "internal_decision_change"
-    ) {
-      try {
-        const previousOpportunities = await fetchTalentOpportunityHistoryByIds({
-          admin,
-          ids: [opportunityId],
-          userId: user.id,
-        });
-        previousOpportunity = previousOpportunities[0] ?? null;
-      } catch (lookupError) {
-        if (action === "saved_stage" || action === "internal_decision_change") {
-          throw lookupError;
-        }
-        console.warn("[career-history:previous-opportunity]", {
-          error:
-            lookupError instanceof Error
-              ? lookupError.message
-              : String(lookupError),
-          opportunityId,
-          userId: user.id,
-        });
+        ? fetchTalentOpportunityHistoryByIds({
+            admin,
+            ids: [opportunityId],
+            userId: user.id,
+          }).then(
+            (items) => ({ item: items[0] ?? null, error: null }),
+            (error: unknown) => ({ item: null, error })
+          )
+        : null,
+      action === "internal_decision_change"
+        ? assertCurrentTalentRecommendation({ admin, userId: user.id, recommendationId: opportunityId })
+        : null,
+    ]);
+    responseLocale =
+      talentSetting?.preferred_locale ?? body.locale ?? responseLocale ?? null;
+    const previousOpportunity: TalentOpportunityHistoryItem | null =
+      previousLookup?.item ?? null;
+    if (previousLookup?.error) {
+      if (action === "saved_stage" || action === "internal_decision_change") {
+        throw previousLookup.error;
       }
+      console.warn("[career-history:previous-opportunity]", {
+        error:
+          previousLookup.error instanceof Error
+            ? previousLookup.error.message
+            : String(previousLookup.error),
+        opportunityId,
+        userId: user.id,
+      });
     }
 
     // An acceptance needs the current opportunity: an internal one goes to the
@@ -958,74 +966,75 @@ export async function PATCH(req: NextRequest) {
       talentMemo: body.talentMemo,
       userId: user.id,
     });
-    const [updatedOpportunity] = await fetchTalentOpportunityHistoryByIds({
-      admin,
-      ids: [result.opportunityId ?? opportunityId],
-      includeActivityTimeline:
-        action === "memo" || action === "saved_stage" ||
-        (action === "feedback" && Boolean(body.conversationId)),
-      locale: responseLocale,
-      userId: user.id,
-    });
-    let historyCounts: Awaited<
-      ReturnType<typeof fetchTalentOpportunityHistoryCounts>
-    > | null = null;
-    if (action === "feedback" && body.feedback && body.interactionSource === POSITION_TAB_INTERACTION_SOURCE) {
-      try {
-        historyCounts = await fetchTalentOpportunityHistoryCounts({
-          admin,
-          userId: user.id,
-        });
-      } catch (countError) {
-        console.warn("[career-history:feedback-counts]", {
-          error:
-            countError instanceof Error
-              ? countError.message
-              : String(countError),
-          opportunityId,
-          userId: user.id,
-        });
-      }
-    }
-    const shouldPromptAfterClearedPositionTab =
+    const updatedOpportunityId = result.opportunityId ?? opportunityId;
+    const historyCountsRead =
+      action === "feedback" && body.feedback && body.interactionSource === POSITION_TAB_INTERACTION_SOURCE
+        ? fetchTalentOpportunityHistoryCounts({
+            admin,
+            userId: user.id,
+          }).catch((countError) => {
+            console.warn("[career-history:feedback-counts]", {
+              error:
+                countError instanceof Error
+                  ? countError.message
+                  : String(countError),
+              opportunityId,
+              userId: user.id,
+            });
+            return null;
+          })
+        : Promise.resolve(null);
+    const promptsAfterClearedPositionTab = async () =>
       action === "feedback" &&
       (body.feedback === "positive" || body.feedback === "negative") &&
       body.interactionSource === POSITION_TAB_INTERACTION_SOURCE &&
       (previousOpportunity?.feedback === null ||
         body.promptImmediately === true) &&
-      historyCounts?.new === 0;
+      (await historyCountsRead)?.new === 0;
 
-    let userMessage: ReturnType<typeof toTalentMessageResponse> | null = null;
     const conversationId = String(body.conversationId ?? "").trim() || null;
-    if (
+    const noteFeedback =
       action === "feedback" &&
       (body.feedback === "positive" || body.feedback === "negative") &&
       conversationId
-    ) {
+        ? body.feedback
+        : null;
+    // The note goes to the chat as soon as it is written, so it does not wait for the
+    // response's opportunity read. It uses the role's own facts, which the update does
+    // not change; the feedback fields are this request's.
+    const writeFeedbackNote = async () => {
+      if (!noteFeedback || !conversationId) return null;
       try {
-        const [opportunity] = await fetchTalentOpportunityHistoryByIds({
-          admin,
-          ids: [result.opportunityId ?? opportunityId],
-          locale: responseLocale,
-          userId: user.id,
-        });
+        const opportunity =
+          previousOpportunity && previousOpportunity.id === updatedOpportunityId
+            ? {
+                ...previousOpportunity,
+                feedback: noteFeedback,
+                feedbackAt: result.updatedAt,
+                feedbackReason: body.feedbackReason ?? null,
+              }
+            : (
+                await fetchTalentOpportunityHistoryByIds({
+                  admin,
+                  ids: [updatedOpportunityId],
+                  locale: responseLocale,
+                  userId: user.id,
+                })
+              )[0];
 
-        let activityInserted = false;
-        if (opportunity) {
-          activityInserted = await insertTalentOpportunityFeedbackActivityEvent(
-            {
-              action: body.feedback,
-              admin,
-              conversationId,
-              feedbackReason: body.feedbackReason ?? null,
-              opportunity,
-              userId: user.id,
-            }
-          );
-        }
-        const declineMessage =
-          body.feedback === "negative"
-            ? await admitInternalDeclineNote({
+        const [activityInserted, declineMessage] = await Promise.all([
+          opportunity
+            ? insertTalentOpportunityFeedbackActivityEvent({
+                action: noteFeedback,
+                admin,
+                conversationId,
+                feedbackReason: body.feedbackReason ?? null,
+                opportunity,
+                userId: user.id,
+              })
+            : false,
+          noteFeedback === "negative"
+            ? admitInternalDeclineNote({
                 admin,
                 conversationId,
                 feedbackReason: body.feedbackReason ?? null,
@@ -1044,23 +1053,24 @@ export async function PATCH(req: NextRequest) {
                 });
                 return null;
               })
-            : null;
+            : null,
+        ]);
         // An admitted decline note has its own durable Career turn.
         const followUpTrigger: CareerOpportunityFeedbackFollowUpTrigger | null =
           declineMessage || !opportunity
             ? null
             : opportunity.sourceType === "internal"
               ? FEEDBACK_FOLLOW_UP_TRIGGER.ImmediateInternalFeedback
-              : shouldPromptAfterClearedPositionTab
+              : (await promptsAfterClearedPositionTab())
                 ? FEEDBACK_FOLLOW_UP_TRIGGER.AllRecommendedOpportunitiesCleared
                 : activityInserted && opportunity.sourceType === "external"
                   ? FEEDBACK_FOLLOW_UP_TRIGGER.DelayedExternalFeedback
                   : null;
-        userMessage =
+        const message =
           declineMessage ??
           (followUpTrigger
             ? await admitOpportunityFeedbackNote({
-                action: body.feedback,
+                action: noteFeedback,
                 admin,
                 conversationId,
                 isMobile,
@@ -1071,7 +1081,7 @@ export async function PATCH(req: NextRequest) {
                 userId: user.id,
               })
             : await insertOpportunityFeedbackNoteMessage({
-                action: body.feedback,
+                action: noteFeedback,
                 admin,
                 conversationId,
                 isMobile,
@@ -1101,6 +1111,7 @@ export async function PATCH(req: NextRequest) {
             );
           });
         }
+        return message;
       } catch (noteError) {
         console.error("[career-history:feedback-note]", {
           error:
@@ -1108,24 +1119,46 @@ export async function PATCH(req: NextRequest) {
           opportunityId,
           userId: user.id,
         });
+        return null;
       }
-    }
+    };
+
+    const [[updatedOpportunity], historyCounts, shouldPromptAfterClearedPositionTab, userMessage] =
+      await Promise.all([
+        fetchTalentOpportunityHistoryByIds({
+          admin,
+          ids: [updatedOpportunityId],
+          includeActivityTimeline:
+            action === "memo" || action === "saved_stage" ||
+            (action === "feedback" && Boolean(body.conversationId)),
+          locale: responseLocale,
+          userId: user.id,
+        }),
+        historyCountsRead,
+        promptsAfterClearedPositionTab(),
+        writeFeedbackNote(),
+      ]);
 
     if (
       action === "feedback" &&
       (body.feedback === "positive" || body.feedback === "negative") &&
       body.interactionSource === POSITION_TAB_INTERACTION_SOURCE
     ) {
-      await notifyInternalOpportunityDecisionSlack({
-        admin,
-        decision: body.feedback,
-        deviceLabel: getSlackActivityDeviceLabel(req),
-        feedbackReason: body.feedbackReason ?? null,
-        opportunity: updatedOpportunity ?? null,
-        sourceLabel: "/career 포지션 탭",
-        user,
-        userId: user.id,
-      });
+      // Only an internal opportunity notifies the team, and the response does not use it.
+      const decision = body.feedback;
+      const deviceLabel = getSlackActivityDeviceLabel(req);
+      after(() =>
+        notifyInternalOpportunityDecisionSlack({
+          admin,
+          decision,
+          deviceLabel,
+          feedbackReason: body.feedbackReason ?? null,
+          opportunity: updatedOpportunity ?? null,
+          sourceLabel: "/career 포지션 탭",
+          user,
+          userId: user.id,
+        })
+      );
     }
 
     return NextResponse.json({

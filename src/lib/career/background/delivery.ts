@@ -3,7 +3,7 @@ import { changedTalentSchedules } from "../meetings/server";
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { TalentToolDefinition } from "@/lib/talentOnboarding/tools";
-import { ensureReplyAlias } from "@/lib/email/runtime/store";
+import { emailLocale, ensureReplyAlias } from "@/lib/email/runtime/store";
 import { renderReplyEmail } from "@/lib/email/runtime/format";
 import { careerEmailChoiceHref } from "@/lib/email/choiceLinks";
 import { opensReplyComposeFor } from "@/lib/email/replyComposeMx";
@@ -521,12 +521,12 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
           .eq("id", invocation.runId).eq("talent_id", context.userId).single();
         if (sourceRun.error) throw sourceRun.error;
         const sourceIds = careerContactSourceIds(sourceRun.data, input.sourceIds);
-        const { data: talent, error } = await admin
-          .from("talent_users")
-          .select("email,deleted_at")
-          .eq("user_id", context.userId)
-          .single();
+        const [{ data: talent, error }, setting] = await Promise.all([
+          admin.from("talent_users").select("email,deleted_at").eq("user_id", context.userId).single(),
+          (admin.from as any)("talent_setting").select("setting_locale,preferred_locale").eq("user_id", context.userId).maybeSingle(),
+        ]);
         if (error) throw error;
+        if (setting.error) throw setting.error;
         const to = normalizeEmailAddress(talent.email);
         if (!to || talent.deleted_at)
           return {
@@ -548,7 +548,7 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
           replyTo,
           subject: input.subject,
           ...renderReplyEmail(bodyMarkdown, {
-            footer: true,
+            footer: emailLocale(setting.data),
             choiceHref: careerEmailChoiceHref({
               talentId: context.userId, recipient: to, replyTo, subject: input.subject,
               opensCompose: await opensReplyComposeFor(to),

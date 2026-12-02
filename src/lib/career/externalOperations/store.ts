@@ -29,6 +29,8 @@ export type ExternalToolContext = {
   userMessageId?: number;
   workId?: string;
   workRevision?: number;
+  /** The run reads changes to its work at its next step; external effects still check the revision they act on. */
+  absorbsWorkChanges?: boolean;
   responsibilityId?: string;
   responsibilityRevision?: number;
   opportunityId?: string;

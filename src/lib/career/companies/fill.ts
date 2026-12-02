@@ -1,22 +1,17 @@
 import { runDetached } from "@/lib/server/runDetached";
 import type { ResourceContext } from "../resources/types";
-import { checkCompanySignals, signalsDue, type CompanySignals } from "./signals";
+import { checkCompanySignals } from "./signals";
 
 /**
- * Preparing companies' shared public information (overview and hiring signals)
- * before they are judged. Named companies are prepared before a search
- * evaluates; after it, companies that could reach the top while their
- * information is missing or stale are prepared and judged again. A search waits
- * only for its budget; what is not ready by then is judged with what exists and
- * finishes in the background for the next search. The per-company provider
- * lease keeps two requests from preparing one company at once.
+ * Preparing companies' shared public information (overview and hiring signals).
+ * A search judges with what Harper already has and never waits for this: named
+ * companies and companies near the top whose overview is missing or stale get it
+ * after the search, and the next search uses it (2026-11-30). A search reads no
+ * hiring signals, so it does not check them (2026-12-02).
+ * The per-company provider lease keeps two requests from preparing one company at once.
  * (docs/career-good-opportunity-recommendation-ko.md 2.7)
  */
 
-/** How long a search waits for the companies it names before judging them. */
-export const NAMED_COMPANY_PREPARATION_BUDGET_MS = 40_000;
-/** How long a search waits, after judging, for companies near the top whose information was missing or stale. */
-export const TOP_COMPANY_FILL_BUDGET_MS = 30_000;
 /** One company's preparation, including what continues after a search stops waiting. Shorter than the
  * three-minute provider lease, so a stuck provider call cannot hold a company's lease past it. */
 export const COMPANY_PREPARATION_TIMEOUT_MS = 120_000;
@@ -26,12 +21,14 @@ export const COMPANY_PREPARATION_CONCURRENCY = 6;
 
 export type CompanyPreparation = (context: ResourceContext, workspaceId: string, signal: AbortSignal) => Promise<unknown>;
 
-/** Overview when missing or past its cache window, and hiring signals when their last check is old; in parallel. */
-export async function prepareCompany(context: ResourceContext, workspaceId: string, signal: AbortSignal) {
+/** Overview when missing or past its cache window, and hiring signals when their last check is old; in parallel.
+ * signals=false prepares the overview only. */
+export async function prepareCompany(context: ResourceContext, workspaceId: string, signal: AbortSignal,
+  options: { signals?: boolean } = {}) {
   const { refreshCompanySummaryIfDue } = await import("../resources/companyData");
   const [summary, signals] = await Promise.allSettled([
     refreshCompanySummaryIfDue(context, workspaceId, { signal }),
-    checkCompanySignals(context, workspaceId, { signal }),
+    options.signals === false ? undefined : checkCompanySignals(context, workspaceId, { signal }),
   ]);
   // Company search reads the overview; a new one enters the index for the next search,
   // which nothing here waits for.
@@ -42,7 +39,7 @@ export async function prepareCompany(context: ResourceContext, workspaceId: stri
     });
   }
   // One part failing still leaves the other's information for the company.
-  if (summary.status === "rejected" && signals.status === "rejected") throw summary.reason;
+  if (summary.status === "rejected" && (options.signals === false || signals.status === "rejected")) throw summary.reason;
   return { summary: summary.status === "fulfilled" ? summary.value : undefined,
     signals: signals.status === "fulfilled" ? signals.value : undefined };
 }
@@ -76,11 +73,14 @@ export async function prepareCompanies(context: ResourceContext, workspaceIds: r
   /** The budget also bounds how many companies are started, and so the provider cost of one search. */
   startWithinBudget?: boolean;
   signal?: AbortSignal;
+  /** false: overview only, for a search, which reads no hiring signals. */
+  signals?: boolean;
   prepare?: CompanyPreparation;
   keepAlive?: (work: Promise<unknown>) => void;
 }) {
   const ids = [...new Set(workspaceIds.filter(Boolean))];
-  const prepare = options.prepare ?? prepareCompany;
+  const prepare = options.prepare
+    ?? ((context: ResourceContext, id: string, signal: AbortSignal) => prepareCompany(context, id, signal, { signals: options.signals }));
   const started = new Set<string>(), ready = new Set<string>(), failed = new Set<string>();
   let next = 0, waiting = true;
   const worker = async () => {
@@ -116,10 +116,6 @@ export async function prepareCompanies(context: ResourceContext, workspaceIds: r
 // ── Choosing companies near the top ──────────────────────────────────────────
 
 export type SummaryState = "current" | "missing" | "stale";
-/** The overview is missing or past its cache window, or the hiring signals are due a check. */
-export function needsInformation(summary: SummaryState | undefined, signals: Pick<CompanySignals, "checkedAt"> | undefined, now = Date.now()) {
-  return summary !== "current" || signalsDue(signals, now);
-}
 
 /** 1-based rank of each option by score, highest first; unscored options have none. */
 export function scoreRanks(options: { key: string; score: number | null | undefined }[]) {

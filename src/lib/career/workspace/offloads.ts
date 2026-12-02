@@ -9,8 +9,10 @@ export const OFFLOAD_PREVIEW_CHARS = 2_000;
  * the rest in the search's candidates.md) is what the choice is made from: offloaded, it showed two options and
  * the rest took a step of reading each time (three steps in one recommendation reply, 2026-11-25). Role reads
  * are asked for in full: offloaded, the preview was read back whole in 7 of 11 recommendation replies (2026-11-26).
+ * Company reads too (10 companies at most): five names read with their summaries came to 33,893 characters, the
+ * preview showed one company, and the reply took another step to read one again and search the web (2026-12-02).
  */
-const NEVER_OFFLOADED = new Set(["read", "search_opportunities", "get_role_context"]);
+const NEVER_OFFLOADED = new Set(["read", "search_opportunities", "get_role_context", "read_companies"]);
 
 /**
  * Large tool results of one run. They stay readable with `read` at

@@ -26,12 +26,11 @@ test("company facts fit on one line and leave out what is not on record", () => 
     team: { asOf: "2026-04-08", staff: 14, joined12m: 12, left12m: 7, cameFrom: [{ company: "HAECHI LABS", n: 2 }] },
     leaders: [{ title: "Co-Founder and CEO", school: "Stanford University" }],
     hiring: { openRoles: 3, relatedTitles: ["Backend Engineer, Applied Agents (Seoul)"] },
-    reach: { sameSchool: 0, sameCompany: 2 },
     profile: { size: { start: 11, end: 50 }, founded: 2025 },
   });
-  assert.equal(line, "team in Harper's partial LinkedIn records as of 2026-04-08: 14 current, 12 joined and 7 left in the 12 months before; recent joiners came from HAECHI LABS 2 · "
+  assert.equal(line, "recent joiners on record came from HAECHI LABS 2 · "
     + "founders, CEO or CTO on record: Co-Founder and CEO (Stanford University) · "
-    + "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · people on record there from the candidate's schools: 0, from their past companies: 2 · 11–50 employees, founded 2025");
+    + "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · founded 2025");
   assert.equal(formatCompanyFacts({ hiring: { openRoles: 0, careersUrl: "https://jobs.ashbyhq.com/x" } }),
     "no open role indexed; careers page https://jobs.ashbyhq.com/x");
   assert.equal(formatCompanyFacts(undefined), "");
@@ -41,4 +40,21 @@ test("an option number with a matching ID that is not a UUID says the matching i
   const { resolvePoolNumbers } = await import("./candidatePool");
   const admin = { from: () => { throw new Error("no read expected"); } } as never;
   await assert.rejects(resolvePoolNumbers(admin, "7bbbb", [1070]), /^Error: Matching 7bbbb is unavailable\.$/);
+});
+
+test("a posting's line carries its stored summary in the conversation's language, or the other one", async () => {
+  const { formatPoolOptionLines } = await import("./candidatePool");
+  const role = (summary: unknown) => ({ role_id: "r1", name: "Backend Engineer", company_workspace_id: "c1", summary });
+  const facts = (summary: unknown) => ({
+    roleOf: new Map([["r1", role(summary)]]), companyOf: new Map([["c1", { company_name: "Acme" }]]),
+    facts: new Map(), personal: new Map(),
+  }) as never;
+  const option = [{ key: { roleId: "r1" }, number: 3, score: null }];
+  const both = { ko: { content: "Acme는 결제 API를 만듭니다.\n백엔드를 맡습니다." }, en: { content: "Acme builds payment APIs." } };
+  assert.match(formatPoolOptionLines(facts(both), option, { locale: "ko" })[0], /\n  Posting: Acme는 결제 API를 만듭니다\. 백엔드를 맡습니다\./);
+  assert.match(formatPoolOptionLines(facts(both), option, { locale: "en" })[0], /\n  Posting: Acme builds payment APIs\./);
+  assert.match(formatPoolOptionLines(facts({ en: { content: "Acme builds payment APIs." } }), option, { locale: "ko" })[0], /Posting: Acme builds/);
+  assert.doesNotMatch(formatPoolOptionLines(facts(null), option, { locale: "ko" })[0], /Posting:/);
+  // The head carries the role ID a posting card needs.
+  assert.match(formatPoolOptionLines(facts(null), option)[0], /^\[3\] Acme · Backend Engineer \(role:r1\) · not scored/);
 });

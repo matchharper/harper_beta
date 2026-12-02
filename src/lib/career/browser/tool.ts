@@ -36,6 +36,7 @@ import { BROWSER_PROFILE_LINK_PARAMETER, browserProfileLinkSchema } from "@/lib/
 import { enableSavedLogin, forgetSavedLogin, readSavedLogin, savedLoginProfileId } from "./savedLogin";
 import { closedPostingBeforePreparation } from "./postingCheck";
 import { CAREER_BROWSER_KEEP_ALIVE_SECONDS } from "./lifetime";
+import { withBrowserMode } from "./submitFlag";
 import { rolesNotChosen } from "./approvedRoles";
 
 
@@ -69,19 +70,19 @@ export const USE_BROWSER_TOOL = {
         description:
           "Existing execution_id returned by use_browser. Use with action=read to inspect that run.",
       },
-      mode: { type: "string", enum: ["prepare", "execute"], description: "For an application, prepare fills the form with the facts given in the task through to its last page, without attaching files, checking consents, requesting verification or submitting. Execute carries out the approved action using the reviewed answers and attachments." },
+      submit: { type: "boolean", description: "true submits or sends what the user approved. Omitted, the run submits nothing." },
       ...effectReferenceProperties,
-      effect_key: { type: "string", description: "Stable purpose + target effect identity in this conversation or delegated work, required for execute. Reuse across source messages, revisions and web/email route changes." },
+      effect_key: { type: "string", description: "Stable purpose + target identity, required with submit. Reuse it across revisions and web/email route changes." },
       url: { type: "string" },
       task: { type: "string" },
       role_refs: { type: "array", items: { type: "string" }, description: "Known role IDs for this application. For run, links the browser to its opportunity. For list, filters sessions created with all these role IDs." },
       profile_link: BROWSER_PROFILE_LINK_PARAMETER,
       save_login: { type: "boolean", description: "For run without session_id: true turns on the user's saved login (requires the user's agreement message; a form answer counts only when it checks a consent item with id save_login) so this and later new browsers keep the sites the user signs into. Omit once it is on." },
-      ignore_closed: { type: "boolean", description: "For a new prepare run: true starts the browser even though the posting check found the posting closed. Only when the user asks to try anyway." },
+      ignore_closed: { type: "boolean", description: "true starts a new run even though the posting was found closed." },
       runs: {
         type: "array",
         maxItems: 10,
-        description: "For action=run in prepare mode: one preparation per application, each in its own new browser, all started together (at most 5 at once; the rest start as those finish). Each item has its own task, url, role_refs and ignore_closed. Use it to prepare several applications in one call, and then omit the top-level task, url and role_refs. Not with session_id, documents, save_login or execute.",
+        description: "For action=run: one item per application, each in its own new browser, started together; then omit the top-level task, url and role_refs. Not with session_id, documents, save_login or submit.",
         items: {
           type: "object",
           properties: {
@@ -97,7 +98,7 @@ export const USE_BROWSER_TOOL = {
       documents: {
         type: "array",
         description:
-          "Replace the session's transferred attachments with this selection. Omit to keep existing attachments when continuing a session; an empty list removes them. Only execute mode transfers files; prepare mode accepts no documents.",
+          "With submit: the files to attach, replacing the session's earlier selection (omit to keep it, empty to remove).",
         items: {
           type: "object",
           properties: {
@@ -115,14 +116,14 @@ export const USE_BROWSER_TOOL = {
       },
       resubmit_confirmed_by: {
         type: "integer",
-        description: "Execute only, after an earlier attempt at this application ended with an unknown outcome (a submit, or a preparation whose receipt is unclear): the ID of the user's message in this conversation, written after you told them it may have gone in, that asks to submit again. Never set it on your own judgment.",
+        description: "With submit, after an earlier attempt ended with an unknown outcome: the ID of the user's message, written after you told them it may have gone in, that asks to submit again.",
       },
     },
     required: ["action"],
     additionalProperties: false,
   },
 };
-export const browserInputSchema = z.object({
+export const browserInputSchema = z.preprocess(withBrowserMode, z.object({
   action: z.enum(["run", "read", "list", "handoff", "release", "close", "forget_login"]),
   work_id: z.string().uuid().optional(),
   offset: z.number().int().nonnegative().safe().optional(),
@@ -149,7 +150,7 @@ export const browserInputSchema = z.object({
   documents: z.array(attachmentRefSchema).optional(),
   authorization_refs: z.array(z.number().int().positive()).optional(),
   resubmit_confirmed_by: z.number().int().positive().optional(),
-});
+}));
 const runOutputSchema = {
   type: "object",
   properties: {
@@ -1089,7 +1090,7 @@ export async function executeUseBrowser(
   );
   const notChosen = input.mode === "execute" ? rolesNotChosen(input.role_refs ?? [], authorization) : [];
   if (notChosen.length)
-    return { ok: false, status: "posting_not_chosen", modelOutput: `Not started, nothing was submitted: role ${notChosen.join(", ")} is not among the postings the person left selected in the start form this submission cites. Another posting, including one at the same company, needs the person's own choice first: suggest it, and submit it only after they pick it.` };
+    return { ok: false, status: "posting_not_chosen", modelOutput: `Not started, nothing was submitted: role ${notChosen.join(", ")} is not among the postings the person left selected in the application form this submission cites. Another posting, including one at the same company, needs the person's own choice first: suggest it, and submit it only after they pick it.` };
   const preparedSubmission = input.mode === "execute"
     ? await preparationSubmissionRefusal(context, input.role_refs ?? [], input.resubmit_confirmed_by) : null;
   if (preparedSubmission) return { ok: false, ...preparedSubmission };

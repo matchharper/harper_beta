@@ -106,6 +106,7 @@ export function ChatAssistantContent({
   variant,
   additionalRemarkPlugins,
   renderLink,
+  urlTransform,
 }: {
   className?: string;
   content: string;
@@ -116,12 +117,14 @@ export function ChatAssistantContent({
     typeof RichText
   >["additionalRemarkPlugins"];
   renderLink?: React.ComponentProps<typeof RichText>["renderLink"];
+  urlTransform?: React.ComponentProps<typeof RichText>["urlTransform"];
 }) {
   return (
     <RichText
       variant={variant}
       additionalRemarkPlugins={additionalRemarkPlugins}
       renderLink={renderLink}
+      urlTransform={urlTransform}
       className={className}
       content={content}
       onHarperLinkClick={onHarperLinkClick}

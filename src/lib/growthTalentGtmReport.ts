@@ -1202,119 +1202,124 @@ async function loadAttributionRows(args: {
       .map((value) => String(value ?? "").trim())
       .filter(Boolean)
   );
-  const talentUsers = await fetchRowsForValues<TalentUserRow>(
-    eventUserIds,
-    (ids, from, to) =>
-      supabaseServer
-        .from("talent_users")
-        .select("created_at,email,user_id")
-        .in("user_id", ids)
-        .range(from, to)
-  );
-
-  let identityLogs: LandingLogRow[];
-  let jobEventLogs: LandingLogRow[];
-  if (args.readAccountSignIns) {
-    const emails = Array.from(
-      new Set(
-        talentUsers
-          .map((user) => normalizeEmail(user.email))
-          .filter((email): email is string => Boolean(email))
-      )
+  // The account chain (account -> sign-in browsers -> their touches) and the /jobs signup intents, which need only
+  // the account ids, read side by side; so do the reads that each need only the sign-in browsers.
+  const readAccountRows = async () => {
+    const talentUsers = await fetchRowsForValues<TalentUserRow>(
+      eventUserIds,
+      (ids, from, to) =>
+        supabaseServer
+          .from("talent_users")
+          .select("created_at,email,user_id")
+          .in("user_id", ids)
+          .range(from, to)
     );
-    identityLogs = (
-      await args.readAccountSignIns({
-        emails,
-        endIso: args.endIso,
-        startIso: args.startIso,
-      })
-    ).sort((a, b) => a.created_at.localeCompare(b.created_at));
-    const accountLocalIds = new Set(
-      identityLogs
+
+    let identityLogs: LandingLogRow[];
+    let readJobEventLogs: () => Promise<LandingLogRow[]>;
+    if (args.readAccountSignIns) {
+      const emails = Array.from(
+        new Set(
+          talentUsers
+            .map((user) => normalizeEmail(user.email))
+            .filter((email): email is string => Boolean(email))
+        )
+      );
+      identityLogs = (
+        await args.readAccountSignIns({
+          emails,
+          endIso: args.endIso,
+          startIso: args.startIso,
+        })
+      ).sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const accountLocalIds = new Set(
+        identityLogs
+          .map((row) => String(row.local_id ?? "").trim())
+          .filter(Boolean)
+      );
+      readJobEventLogs = () =>
+        fetchRowsForValues<LandingLogRow>(accountLocalIds, (ids, from, to) =>
+          supabaseServer
+            .from("landing_logs")
+            .select("created_at,local_id,type")
+            .in("local_id", ids)
+            .like("type", "official_jobs:%")
+            .gte("created_at", args.startIso)
+            .lt("created_at", args.endIso)
+            .order("id", { ascending: true })
+            .range(from, to)
+        );
+    } else {
+      const [signIns, jobEvents] = await Promise.all([
+        fetchAllRows<LandingLogRow>((from, to) =>
+          supabaseServer
+            .from("landing_logs")
+            .select("created_at,local_id,type")
+            .like("type", "login_email:%")
+            .gte("created_at", args.startIso)
+            .lt("created_at", args.endIso)
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<LandingLogRow>((from, to) =>
+          supabaseServer
+            .from("landing_logs")
+            .select("created_at,local_id,type")
+            .like("type", "official_jobs:%")
+            .gte("created_at", args.startIso)
+            .lt("created_at", args.endIso)
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
+      ]);
+      identityLogs = signIns;
+      readJobEventLogs = async () => jobEvents;
+    }
+    const relevantLocalIds = new Set(
+      [...args.entryLogs, ...identityLogs]
         .map((row) => String(row.local_id ?? "").trim())
         .filter(Boolean)
     );
-    jobEventLogs = await fetchRowsForValues<LandingLogRow>(
-      accountLocalIds,
-      (ids, from, to) =>
+    const jobLocalIds = new Set(
+      [...args.entryLogs, ...identityLogs]
+        .filter(
+          (row) => getLandingLogSource(row.type) === OFFICIAL_JOBS_LANDING_SOURCE
+        )
+        .map((row) => String(row.local_id ?? "").trim())
+        .filter(Boolean)
+    );
+    const [jobEventLogs, utmLogs, officialJobEvents] = await Promise.all([
+      readJobEventLogs(),
+      fetchRowsForValues<LandingLogRow>(relevantLocalIds, (ids, from, to) =>
         supabaseServer
           .from("landing_logs")
           .select("created_at,local_id,type")
           .in("local_id", ids)
-          .like("type", "official_jobs:%")
-          .gte("created_at", args.startIso)
-          .lt("created_at", args.endIso)
-          .order("id", { ascending: true })
-          .range(from, to)
-    );
-  } else {
-    [identityLogs, jobEventLogs] = await Promise.all([
-      fetchAllRows<LandingLogRow>((from, to) =>
-        supabaseServer
-          .from("landing_logs")
-          .select("created_at,local_id,type")
-          .like("type", "login_email:%")
+          .like("type", "utm:%")
           .gte("created_at", args.startIso)
           .lt("created_at", args.endIso)
           .order("id", { ascending: true })
           .range(from, to)
       ),
-      fetchAllRows<LandingLogRow>((from, to) =>
+      fetchRowsForValues<OfficialJobEventRow>(jobLocalIds, (ids, from, to) =>
         supabaseServer
-          .from("landing_logs")
-          .select("created_at,local_id,type")
-          .like("type", "official_jobs:%")
+          .from("official_job_events")
+          .select("anonymous_id,created_at,path,referrer")
+          .in("anonymous_id", ids)
+          // Login-page steps are not /jobs visits and carry no acquisition source.
+          .neq("event_type", "jobs_login_step")
           .gte("created_at", args.startIso)
           .lt("created_at", args.endIso)
+          .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to)
       ),
     ]);
-  }
-  const relevantLocalIds = new Set(
-    [...args.entryLogs, ...identityLogs]
-      .map((row) => String(row.local_id ?? "").trim())
-      .filter(Boolean)
-  );
-  const utmLogs = await fetchRowsForValues<LandingLogRow>(
-    relevantLocalIds,
-    (ids, from, to) =>
-      supabaseServer
-        .from("landing_logs")
-        .select("created_at,local_id,type")
-        .in("local_id", ids)
-        .like("type", "utm:%")
-        .gte("created_at", args.startIso)
-        .lt("created_at", args.endIso)
-        .order("id", { ascending: true })
-        .range(from, to)
-  );
-  const jobLocalIds = new Set(
-    [...args.entryLogs, ...identityLogs]
-      .filter(
-        (row) => getLandingLogSource(row.type) === OFFICIAL_JOBS_LANDING_SOURCE
-      )
-      .map((row) => String(row.local_id ?? "").trim())
-      .filter(Boolean)
-  );
-  const officialJobEvents = await fetchRowsForValues<OfficialJobEventRow>(
-    jobLocalIds,
-    (ids, from, to) =>
-      supabaseServer
-        .from("official_job_events")
-        .select("anonymous_id,created_at,path,referrer")
-        .in("anonymous_id", ids)
-        // Login-page steps are not /jobs visits and carry no acquisition source.
-        .neq("event_type", "jobs_login_step")
-        .gte("created_at", args.startIso)
-        .lt("created_at", args.endIso)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to)
-  );
-  const officialJobIntentEvents = await fetchRowsForValues<TalentActivityRow>(
-    eventUserIds,
-    (ids, from, to) =>
+    return { identityLogs, jobEventLogs, officialJobEvents, talentUsers, utmLogs };
+  };
+  const [accountRows, officialJobIntentEvents] = await Promise.all([
+    readAccountRows(),
+    fetchRowsForValues<TalentActivityRow>(eventUserIds, (ids, from, to) =>
       supabaseServer
         .from("talent_activity_events")
         .select("created_at,event_type,source,talent_id")
@@ -1324,18 +1329,10 @@ async function loadAttributionRows(args: {
         .lt("created_at", args.endIso)
         .order("created_at", { ascending: true })
         .range(from, to)
-  );
+    ),
+  ]);
 
-  return {
-    excludedUserIds,
-    identityLogs,
-    jobEventLogs,
-    jobs,
-    officialJobEvents,
-    officialJobIntentEvents,
-    talentUsers,
-    utmLogs,
-  };
+  return { ...accountRows, excludedUserIds, jobs, officialJobIntentEvents };
 }
 
 /**

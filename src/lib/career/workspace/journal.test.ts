@@ -113,7 +113,7 @@ test("the review run starts from the day as the records hold it, and its earlier
   const text = await reviewDayRecord(admin.asClient(), USER, "2026-11-24");
   assert.match(text, /## The conversation on 2026-11-24 \(Asia\/Seoul\), 3 messages in original words/);
   assert.match(text, /\[message:2 · 10:00\] Person: 연봉 협상할 때/);
-  assert.match(text, /### 09:05 · career_daily_due\nIts final text, kept private \(it did not reach them\):\n새 공고가 없어 연락하지 않았다\./);
+  assert.match(text, /### 09:05 · career_daily_due\nNothing from it reached them\. Its final text, kept private:\n새 공고가 없어 연락하지 않았다\./);
   assert.match(text, /- 11:00 · gmail · completed · returned 2 · 면접 일정 메일 찾기/);
   assert.match(text, /## Your journal of the latest earlier day, 2026-11-22, in full\n### journal\/2026-11-22-첫-탐색-방향-정리--11111111\.md \(revision 1\)\n# 첫 탐색 방향 정리\n\nB2C 앱부터 보기로 했다\./);
   assert.doesNotMatch(text, /어제 얘기|숨긴 메시지/);

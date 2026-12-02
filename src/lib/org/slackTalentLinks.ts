@@ -66,7 +66,23 @@ function escapeSlackLinkLabel(value: unknown) {
   return escapeSlackText(value).replace(/\|/g, "&#124;");
 }
 
-export function extractSlackTalentMarkerIds(message: string) {
+const SLACK_STYLE_PRIVATE_MARKER_PATTERN =
+  /<(role|talent):([^|<>\s]+)\|([^<>\r\n]+)>/gi;
+
+/**
+ * A private Harper link written in Slack's `<target|label>` form names the same
+ * Role or person as `[label](role:…)` / `[label](talent:…)`; read it as that marker.
+ */
+export function normalizeSlackStylePrivateMarkers(message: string) {
+  return String(message ?? "").replace(
+    SLACK_STYLE_PRIVATE_MARKER_PATTERN,
+    (_match, kind: string, id: string, label: string) =>
+      `[${label.replace(/[[\]]/g, "")}](${kind.toLowerCase()}:${id})`
+  );
+}
+
+export function extractSlackTalentMarkerIds(rawMessage: string) {
+  const message = normalizeSlackStylePrivateMarkers(rawMessage);
   const talentIds = new Set<string>();
   for (const match of message.matchAll(TALENT_MARKER_PATTERN)) {
     const talentId = normalizedTalentId(match[2]);
@@ -75,7 +91,8 @@ export function extractSlackTalentMarkerIds(message: string) {
   return [...talentIds];
 }
 
-export function extractSlackRoleMarkerIds(message: string) {
+export function extractSlackRoleMarkerIds(rawMessage: string) {
+  const message = normalizeSlackStylePrivateMarkers(rawMessage);
   const roleIds = new Set<string>();
   for (const match of message.matchAll(ROLE_MARKER_PATTERN)) {
     const roleId = normalizedTalentId(match[2]);
@@ -218,7 +235,7 @@ export function renderSlackOrgLinks(args: {
     ])
   );
   const withTalentLinks = renderSlackTalentLinks({
-    message: args.message,
+    message: normalizeSlackStylePrivateMarkers(args.message),
     publicSiteUrl: args.publicSiteUrl,
     targets: args.talentTargets,
     workspaceId: args.workspaceId,

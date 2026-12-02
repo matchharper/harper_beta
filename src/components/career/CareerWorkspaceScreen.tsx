@@ -4,11 +4,25 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import { useRouter } from "next/router";
+import { motion, type MotionStyle } from "motion/react";
 import { FaceLoading } from "@/components/ui/face-loading";
-import { CareerBackButton } from "./CareerBackButton";
+import { CareerBackButton, CareerMobileBackButton } from "./CareerBackButton";
 import CareerChatPanel from "./CareerChatPanel";
+import {
+  CareerFormPanelProvider,
+  CareerFormPanelView,
+  type CareerOpenedForm,
+  CareerFormSheet,
+  useCareerFormPanel,
+} from "./chat/CareerFormPanel";
+import {
+  CareerBackgroundWorkPage,
+  useCareerBackgroundWorks,
+} from "./backgroundWork/CareerBackgroundWork";
+import CareerMobileReplyNotice from "./mobile/CareerMobileReplyNotice";
 import { useCareerChatActivityContext } from "./CareerChatPanelContext";
 import CareerResourcePanel from "./resources/CareerResourcePanel";
 import CareerHistoryPanel from "./CareerHistoryPanel";
@@ -19,7 +33,7 @@ import { CareerWorkSection } from "./CareerWorkSection";
 import CareerWorkspaceNav, {
   type CareerWorkspaceTab,
 } from "./CareerWorkspaceNav";
-import { useCareerHistoryContext } from "./CareerSidebarContext";
+import { useCareerHistoryContext, useCareerSidebarContext } from "./CareerSidebarContext";
 import { useCareerContentSuggestions } from "@/hooks/career/useCareerContentSuggestions";
 import {
   CareerWorkspaceNavigationContext,
@@ -29,6 +43,10 @@ import { DocumentEditorPanelProvider } from "@/components/ui/document-editor";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useIsMobile } from "@/hooks/useMediaQuery";
 import { CareerMePanel } from "./CareerSettingsModal";
+import {
+  useCareerMobilePager,
+  type CareerMobilePage,
+} from "./mobile/useCareerMobilePager";
 import { cn } from "@/lib/utils";
 import type { CareerComposerPendingAction } from "@/lib/career/pendingActions";
 type ScreenProps = {
@@ -41,7 +59,7 @@ type ScreenProps = {
   onChangeTab?: (
     tab: CareerWorkspaceTab,
     options?: CareerWorkspaceNavigationOptions
-  ) => void;
+  ) => void | Promise<boolean>;
 };
 
 export const CareerLoadingState = () => {
@@ -62,20 +80,40 @@ export const CareerLoadingState = () => {
 };
 export const CareerWorkspace = () => <CareerWorkspaceRoot />;
 
-function CareerWorkspaceRoot({
+/** The background tab's page: the day's work, running, finished or stopped, newest first. */
+function CareerBackgroundWorkScreen() {
+  const { works, conversationId } = useCareerBackgroundWorks();
+  return <CareerBackgroundWorkPage works={works} conversationId={conversationId} />;
+}
+
+type FormOpenHandler = RefObject<((form: CareerOpenedForm) => void) | null>;
+
+function CareerWorkspaceRoot(props: ScreenProps) {
+  const formOpenRef: FormOpenHandler = useRef(null);
+  return (
+    <CareerFormPanelProvider onOpen={formOpenRef}>
+      <CareerWorkspaceLayout {...props} formOpenRef={formOpenRef} />
+    </CareerFormPanelProvider>
+  );
+}
+
+function CareerWorkspaceLayout({
   activeTab: controlledTab,
   historyContent,
   fillParent,
   forcedViewport,
   initialMobileChatOpen = false,
   onChangeTab,
-}: ScreenProps) {
+  formOpenRef,
+}: ScreenProps & { formOpenRef: FormOpenHandler }) {
   const t = useCareerT();
   const router = useRouter();
   const detectedMobile = useIsMobile();
   const mobile = forcedViewport ? forcedViewport === "mobile" : detectedMobile;
   const { inputMode } = useCareerChatActivityContext();
+  const { isOnboardingDone } = useCareerSidebarContext();
   const { historyOpportunityCounts } = useCareerHistoryContext();
+  const formPanel = useCareerFormPanel();
   const contentSuggestions = useCareerContentSuggestions();
   const [localTab, setLocalTab] = useState<CareerWorkspaceTab>(
     initialMobileChatOpen ? "chat" : "home"
@@ -101,10 +139,12 @@ function CareerWorkspaceRoot({
   const isConversation = isHome || activeTab === "chat";
   const isDetail = !isConversation && activeTab !== "history";
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [mobileHistoryBackTarget, setMobileHistoryBackTarget] =
+    useState<HTMLDivElement | null>(null);
   const navigate = useCallback(
     (tab: CareerWorkspaceTab, options?: CareerWorkspaceNavigationOptions) => {
-      if (onChangeTab) onChangeTab(tab, options);
-      else setLocalTab(tab);
+      if (onChangeTab) return onChangeTab(tab, options);
+      setLocalTab(tab);
     },
     [onChangeTab]
   );
@@ -129,10 +169,27 @@ function CareerWorkspaceRoot({
     () => ({ openChat, openChatAction, navigate }),
     [openChat, openChatAction, navigate]
   );
+  // A form opened beside the chat (desktop): the right column shows it in place of Harper's suggestions. Leaving the
+  // conversation closes it, so a message written later never claims a form that is no longer in view.
+  const formOpenBeside = !mobile && Boolean(formPanel?.opened) && (isHome || activeTab === "chat");
+  const closeFormPanel = formPanel?.close;
+  useEffect(() => {
+    if (!isConversation) closeFormPanel?.();
+  }, [isConversation, closeFormPanel]);
   const scrollToTop = useCallback(
     () => scrollRef.current?.scrollTo({ top: 0 }),
     []
   );
+  // A form opened from the chat beside another page (the background tab, the profile) brings the conversation
+  // forward, where the form opens beside the chat; on mobile it opens in a sheet over any page. Beside the chat it
+  // starts at its top, not where the suggestions it replaces were scrolled to (they share the right column's scroll).
+  useEffect(() => {
+    formOpenRef.current = () => {
+      if (mobile) return;
+      if (!isConversation) navigate("chat");
+      scrollToTop();
+    };
+  }, [formOpenRef, mobile, isConversation, navigate, scrollToTop]);
   useEffect(() => {
     scrollToTop();
   }, [activeTab, scrollToTop]);
@@ -165,6 +222,26 @@ function CareerWorkspaceRoot({
       ? router.query.section
       : null;
   const isResourceRoute = /^\/career\/(opportunities|views|resources)(?:\/|$)/.test(router.asPath);
+  const isHistoryPage = activeTab === "history";
+  const historyDetail = isHistoryPage && Boolean(
+    historyContent || isResourceRoute || router.query.id || router.query.company ||
+      router.query.posting || router.query.reviewed
+  );
+  const mainPage = isHome ? "home" : activeTab === "chat" || isHistoryPage ? activeTab : null;
+  const mobilePage =
+    mobile && router.isReady && isOnboardingDone && inputMode !== "call" && !historyDetail
+      ? mainPage
+      : null;
+  const { viewportRef, position, transition } = useCareerMobilePager(
+    mobilePage,
+    navigate
+  );
+  const pageVisible = (page: CareerMobilePage) =>
+    mobilePage !== null &&
+    (mobilePage === page || transition?.from === page || transition?.to === page);
+  const showMobileChat = pageVisible("chat");
+  const showMobileHome = pageVisible("home");
+  const showMobileHistory = pageVisible("history");
   const showPanelBack = isDetail && activeTab !== "me";
   const showWorkspaceHeading =
     showPanelBack ||
@@ -183,18 +260,15 @@ function CareerWorkspaceRoot({
           ? t("career.sky.companies", "관심 회사")
           : activeTab === "work"
             ? t("career.work.title", "작업")
-            : t("career.workspace.my_information", "내 정보");
+            : activeTab === "background"
+              ? t("career.background.title", "백그라운드 작업")
+              : t("career.workspace.my_information", "내 정보");
   // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
   const meSheet = mobile && activeTab === "me";
+  const BackButton = mobile ? CareerMobileBackButton : CareerBackButton;
   const panelBackButton = showPanelBack ? (
-    <CareerBackButton
+    <BackButton
       aria-label={t("career.sky.back_to_chat", "채팅으로 돌아가기")}
-      className={
-        mobile
-          ? "fixed top-[max(0.5rem,env(safe-area-inset-top))] left-2 z-40 size-10"
-          : undefined
-      }
-      iconClassName={mobile ? "size-5" : undefined}
       onClick={() => navigate("chat")}
     />
   ) : null;
@@ -210,6 +284,18 @@ function CareerWorkspaceRoot({
         data-career-sheet={meSheet || undefined}
       >
         {mobile && panelBackButton}
+        {mobile && activeTab === "history" && (
+          // History's fixed back button sits outside the animated scroll content.
+          <div ref={setMobileHistoryBackTarget} />
+        )}
+        {mobile && <CareerFormSheet />}
+        {mobile && (
+          <CareerMobileReplyNotice
+            chatOpen={activeTab === "chat"}
+            aboveComposer={mobilePage === "home"}
+            onOpenChat={() => navigate("chat")}
+          />
+        )}
         {!meSheet && (
           <CareerWorkspaceNav
             activeTab={activeTab}
@@ -219,12 +305,15 @@ function CareerWorkspaceRoot({
             onChangeTab={(tab) => navigate(tab)}
           />
         )}
-        <div
+        <motion.div
+          ref={viewportRef}
           className="career-workspace-body"
+          data-career-mobile-pager={mobilePage === null ? undefined : mobilePage}
+          style={{ "--career-mobile-page-position": position } as MotionStyle}
           data-panel={
             activeTab === "history"
               ? "history"
-              : isDetail
+              : isDetail || formOpenBeside
                 ? "detail"
                 : "followups"
           }
@@ -233,23 +322,30 @@ function CareerWorkspaceRoot({
           <section
             id="career-chat-panel"
             className="career-chat-column"
-            hidden={mobile && !isConversation}
+            hidden={mobile && !isConversation && !showMobileHome && !showMobileChat}
+            inert={mobilePage === "history"}
             aria-label={t("career.sky.chat", "채팅")}
           >
             <CareerChatPanel
               pendingAction={pendingAction}
               onPendingActionHandled={clearPendingAction}
-              homeContent={mobile && isHome ? followups : undefined}
+              homeContent={mobile && (isHome || showMobileHome) ? followups : undefined}
+              mobilePage={mobilePage}
+              showMobileChat={showMobileChat}
               onMessageSubmit={openChat}
             />
           </section>
           <section
             id="career-right-panel"
             className="career-right-column"
-            hidden={mobile && isConversation}
+            data-career-mobile-page-surface="history"
+            hidden={mobile && isConversation && !showMobileHistory}
+            inert={mobile && isConversation}
             aria-label={
-              isConversation
-                ? t("career.sky.followups", "Harper의 제안")
+              formOpenBeside
+                ? t("career.forms.panel.label", "열어 둔 질문")
+                : isConversation
+                ? t("career.sky.followups", "지금 팔로업")
                 : activeTab === "history"
                   ? t("career.workspace.opportunities", "기회")
                   : detailTitle
@@ -268,10 +364,21 @@ function CareerWorkspaceRoot({
                   </header>
                 )}
 
-                {isConversation ? (
-                  !mobile && followups
-                ) : activeTab === "history" ? (
-                  (historyContent ?? (isResourceRoute ? <CareerResourcePanel/> : <CareerHistoryPanel />))
+                {isHistoryPage || showMobileHistory ? (
+                  historyContent ?? (isResourceRoute ? (
+                    <CareerResourcePanel />
+                  ) : (
+                    <CareerHistoryPanel
+                      isActive={isHistoryPage}
+                      mobileBackTarget={
+                        mobile && isHistoryPage ? mobileHistoryBackTarget : null
+                      }
+                    />
+                  ))
+                ) : isConversation ? (
+                  !mobile && (formOpenBeside ? <CareerFormPanelView /> : followups)
+                ) : activeTab === "background" ? (
+                  <CareerBackgroundWorkScreen />
                 ) : activeTab === "watchlist" ? (
                   <CareerCompanyWatchlistPanel />
                 ) : activeTab === "work" ? (
@@ -314,7 +421,7 @@ function CareerWorkspaceRoot({
               </div>
             </DocumentEditorPanelProvider>
           </section>
-        </div>
+        </motion.div>
       </div>
     </CareerWorkspaceNavigationContext.Provider>
   );

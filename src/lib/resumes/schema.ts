@@ -1,7 +1,7 @@
 import { RESUME_RENDER_VERSION } from "./template";
 import Ajv from "ajv";
 import { randomUUID } from "node:crypto";
-import { applyResumeChanges, type ResumeChange } from "./changes";
+import { applyResumeChangesWithRecords, type ResumeChange, type ResumeChangeRecord } from "./changes";
 
 export const GENERATED_RESUME_ORIGIN = "harper_generated_resume";
 export const RESUME_SCHEMA_VERSION = 1;
@@ -64,6 +64,11 @@ export type StructuredResume = {
   target_role?: GenerateResumeInput["target_role"];
   source_document_ids: string[];
   source_refs: SourceReference[];
+  /**
+   * The changes made to this resume since it was copied or written, in order, each as applied with the reason given
+   * for it. A copy starts with the changes made in copying it from source_document_ids[0].
+   */
+  change_log?: ResumeChangeRecord[];
 };
 
 const str = () => ({
@@ -124,7 +129,7 @@ export const GENERATE_RESUME_PARAMETERS = obj(
       ...arr(
         obj(
           {
-            op: { type: "string", enum: ["set", "add", "remove"] },
+            op: { type: "string", enum: ["set", "add", "remove", "move"] },
             path: {
               ...str(),
               description:
@@ -132,7 +137,17 @@ export const GENERATE_RESUME_PARAMETERS = obj(
             },
             value: {
               description:
-                "New JSON value for set/add; omit for remove. New entries must omit id.",
+                "New JSON value for set/add; omit for remove and move. New entries must omit id.",
+            },
+            to: {
+              ...str(),
+              description:
+                "move only: the item of the same list it goes just before (/experience/<entry-id>, /experience/<entry-id>/bullets/0), or that list's - for the end (/experience/-). Positions are as before the move.",
+            },
+            why: {
+              ...str(),
+              description:
+                "What this change does for the resume's reader, in the person's language. It is kept with the change, and the person sees it beside the change.",
             },
           },
           ["op", "path"]
@@ -327,13 +342,16 @@ export function structureResume(
 ): StructuredResume {
   if (input.action !== "create" && !previous)
     throw new Error("Resume edits and copies require the current saved JSON.");
+  const applied = input.action === "create" ? null : applyResumeChangesWithRecords(previous!.content, input.changes ?? []);
   const content =
     input.action === "create"
       ? structuredClone(input.content)
       : readResumeContent({
           schema_version: RESUME_SCHEMA_VERSION,
-          content: applyResumeChanges(previous!.content, input.changes ?? []),
+          content: applied!.result,
         });
+  // A copy starts its own log; an edit adds to the one it has.
+  const changeLog = [...(input.action === "update" ? previous?.change_log ?? [] : []), ...(applied?.records ?? [])];
   const previousIds = new Set(
     previous ? resumeEntries(previous.content).map((x) => x.id) : []
   );
@@ -358,6 +376,7 @@ export function structureResume(
       input.action === "copy"
         ? []
         : input.source_refs ?? previous?.source_refs ?? [],
+    ...(changeLog.length ? { change_log: changeLog } : {}),
   };
 }
 

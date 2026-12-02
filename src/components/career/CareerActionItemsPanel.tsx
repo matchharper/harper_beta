@@ -13,6 +13,8 @@ import { useCareerActionItems } from "@/hooks/career/useCareerActionItems";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { cn } from "@/lib/utils";
 import { CareerSwipeRow } from "./CareerSwipeRow";
+import { useCareerWorkspaceNavigation } from "./CareerWorkspaceNavigationContext";
+import { useCareerFormPanel } from "./chat/CareerFormPanel";
 import {
   useCareerChatActivityContext,
   useCareerChatPanelContext,
@@ -59,9 +61,9 @@ const sendAction = (item: CareerActionItem): CareerHighlightedAction => ({
   kind: "action_item",
   action: { type: "send_message", text: item.action.text },
 });
-/** The card's button: its saved step at once, or a reply when the card has no button label. */
+/** The card's button: its saved step at once (or what it opens), or a reply when the card has neither a label nor a target. */
 const mainAction = (item: CareerActionItem): CareerHighlightedAction =>
-  item.buttonText.trim() ? { ...item, kind: "action_item" } : replyAction(item);
+  item.buttonText.trim() || item.action.open ? { ...item, kind: "action_item" } : replyAction(item);
 /** Reply always attaches the card above the composer; nothing is sent until they write. */
 const replyAction = (item: CareerActionItem): CareerHighlightedAction => ({
   ...item,
@@ -77,8 +79,8 @@ const MENU_ITEM_CLASS_NAME =
 const VIEWPORT_MARGIN = 16;
 
 /**
- * Tapping a card lifts it above a blurred home and opens its choices below: send the card's message,
- * reply in their own words, or close it. Nothing is sent by the tap itself.
+ * Tapping a card lifts it above a blurred home and opens its choices below: the card's own button first,
+ * then whichever of send and reply it isn't, then close. Nothing is sent by the tap itself.
  */
 function CareerActionItemMenu({
   open,
@@ -120,7 +122,10 @@ function CareerActionItemMenu({
     return () => window.removeEventListener("resize", onClose);
   }, [item, onClose]);
 
-  const sendText = item?.action.type === "send_message" ? item.action.text.trim() : "";
+  const buttonText = item?.buttonText.trim() || (item?.action.open ? t("career.followup.open", "열기") : "");
+  // The card's button already sends when it has a label, and is itself the reply when it has none.
+  const sendText =
+    !buttonText && item?.action.type === "send_message" ? item.action.text.trim() : "";
 
   return (
     <TalentCareerModal
@@ -146,10 +151,25 @@ function CareerActionItemMenu({
             <CareerActionItemBody item={item} />
           </div>
           <ChatComposerSurface className="chat-message-focus-menu pointer-events-auto w-60 max-w-full select-none rounded-2xl">
+            <button
+              type="button"
+              className={MENU_ITEM_CLASS_NAME}
+              disabled={disabled}
+              onClick={() => choose(() => onSelect(mainAction(item)))}
+            >
+              {buttonText ? (
+                <ArrowRight aria-hidden="true" className="size-5 shrink-0" />
+              ) : (
+                <Reply aria-hidden="true" className="size-5 shrink-0" />
+              )}
+              <span className="line-clamp-2 break-words">
+                {buttonText || t("career.followup.reply", "답장")}
+              </span>
+            </button>
             {sendText && (
               <button
                 type="button"
-                className={MENU_ITEM_CLASS_NAME}
+                className={cn(MENU_ITEM_CLASS_NAME, "border-t border-neutral-1000-a05")}
                 disabled={disabled}
                 onClick={() => choose(() => onSelect(sendAction(item)))}
               >
@@ -161,15 +181,17 @@ function CareerActionItemMenu({
                 </span>
               </button>
             )}
-            <button
-              type="button"
-              className={cn(MENU_ITEM_CLASS_NAME, sendText && "border-t border-neutral-1000-a05")}
-              disabled={disabled}
-              onClick={() => choose(() => onSelect(replyAction(item)))}
-            >
-              <Reply aria-hidden="true" className="size-5 shrink-0" />
-              {t("career.followup.reply", "답장")}
-            </button>
+            {buttonText && (
+              <button
+                type="button"
+                className={cn(MENU_ITEM_CLASS_NAME, "border-t border-neutral-1000-a05")}
+                disabled={disabled}
+                onClick={() => choose(() => onSelect(replyAction(item)))}
+              >
+                <Reply aria-hidden="true" className="size-5 shrink-0" />
+                {t("career.followup.reply", "답장")}
+              </button>
+            )}
             {onDismiss && (
               <button
                 type="button"
@@ -213,7 +235,8 @@ export function CareerActionItemList({
           className="my-0 rounded-card py-0"
           disabled={disabled || !onClose}
           positive={{
-            label: item.buttonText.trim() || t("career.followup.reply", "답장"),
+            label: item.buttonText.trim()
+              || (item.action.open ? t("career.followup.open", "열기") : t("career.followup.reply", "답장")),
             icon: <ArrowRight aria-hidden />,
             onSelect: () => {
               logClick(item);
@@ -285,6 +308,22 @@ export function CareerActionItemsPanel({
 }) {
   const t = useCareerT();
   const items = useCareerActionItems();
+  const navigation = useCareerWorkspaceNavigation();
+  const formPanel = useCareerFormPanel();
+  // A card whose button opens something (a form, an opportunity) goes there; the reply and send choices still write.
+  const select = (item: CareerHighlightedAction) => {
+    const target = item.action.open;
+    const formId = target?.kind === "form" ? Number(target.id) : NaN;
+    if (formPanel && Number.isSafeInteger(formId) && formId > 0) {
+      formPanel.open({ formIds: [formId], grouped: false, openedFor: [] });
+      return;
+    }
+    if (target?.kind === "role" && navigation) {
+      navigation.navigate("history", { historyTarget: { historyTab: "saved", roleId: target.id } });
+      return;
+    }
+    onOpenChatAction(item);
+  };
   const { sessionPending, chatAdmissionPending, inputMode } =
     useCareerChatActivityContext();
   const { conversationId } = useCareerChatPanelContext();
@@ -312,7 +351,7 @@ export function CareerActionItemsPanel({
       ) : items.data?.length ? (
         <CareerActionItemList
           items={items.data}
-          onSelect={onOpenChatAction}
+          onSelect={select}
           onClose={
             conversationId
               ? (item) => items.close(item, conversationId)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useIsMobile } from "@/hooks/useMediaQuery";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import { CareerFormReferenceProvider, useCareerFormRevealer } from "./CareerFormReferenceProvider";
 import { CareerInlineForms } from "./CareerInlineForms";
+import { careerFormSeenKey, useCareerFormPanel } from "./CareerFormPanel";
 import { BrowserSessionDock, useBrowserSessionOpener, type BrowserSessionReopen } from "../BrowserSessionDock";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 
@@ -39,7 +41,7 @@ const currentSub = (step: CareerApplicationStep | undefined) => step?.subSteps?.
 const subStepsOf = (app: CareerApplicationProgress) => app.steps.flatMap(step => step.subSteps ?? []);
 const finishedSteps = (app: CareerApplicationProgress) =>
   app.steps.filter(step => step.state === "done" || step.state === "skipped").length;
-/** The step the application is on (the first one not finished), 1 to 4. */
+/** The step the application is on (the first one not finished), counted from 1. */
 function stepNumber(app: CareerApplicationProgress) {
   const index = app.steps.findIndex(step => step.state !== "done" && step.state !== "skipped");
   return index < 0 ? app.steps.length : index + 1;
@@ -129,11 +131,10 @@ const siteName = (sub: CareerApplicationSubStep | undefined, t: T) =>
 
 function stepLabel(step: CareerApplicationStep, working: boolean, t: T) {
   switch (step.key) {
-    case "confirm": return t("career.applicationProgress.step.confirm", "지원 확인");
     case "fill": return working
-      ? t("career.applicationProgress.step.fill_working", "회사 양식 채우는 중")
-      : t("career.applicationProgress.step.fill", "회사 양식 채우기");
-    case "review": return t("career.applicationProgress.step.review", "내 답 확인");
+      ? t("career.applicationProgress.step.fill_working", "지원서 준비하는 중")
+      : t("career.applicationProgress.step.fill", "지원서 준비");
+    case "confirm": return t("career.applicationProgress.step.confirm", "내 확인");
     case "submit": return working
       ? t("career.applicationProgress.step.submit_working", "제출 중")
       : t("career.applicationProgress.step.submit", "제출");
@@ -156,8 +157,7 @@ function askLine(step: CareerApplicationStep | undefined, sub: CareerApplication
   if (sub?.key === "verification_code") return t("career.applicationProgress.ask.code", "메일 인증 코드가 필요해요");
   if (sub?.key === "email_link") return t("career.applicationProgress.ask.email_link", "메일 인증 링크를 열어 주세요");
   if (sub?.key === "new_question") return t("career.applicationProgress.ask.new_question", "새 질문에 답해 주세요");
-  if (step?.key === "confirm") return t("career.applicationProgress.ask.confirm", "지원 확인 폼에 답해 주세요");
-  if (step?.key === "review") return t("career.applicationProgress.ask.review", "내 답을 확인해 주세요");
+  if (step?.key === "confirm") return t("career.applicationProgress.ask.confirm", "준비 완료, 제출할 내용을 확인하고 승인해 주세요");
   return t("career.applicationProgress.ask.default", "확인이 필요해요");
 }
 
@@ -184,8 +184,7 @@ function workingLine(step: CareerApplicationStep | undefined, sub: CareerApplica
     case "retry": return t("career.applicationProgress.working.retry", "다시 시도하는 중");
   }
   switch (step?.key) {
-    case "confirm": return t("career.applicationProgress.working.confirm", "지원 확인하는 중");
-    case "review": return t("career.applicationProgress.working.review", "내 답 확인하는 중");
+    case "confirm": return t("career.applicationProgress.working.confirm", "확인한 내용 반영하는 중");
     case "fill":
     case "submit": return stepLabel(step, true, t);
     default: return t("career.applicationProgress.working.default", "진행 중");
@@ -242,7 +241,7 @@ function StepDot({ tone, small = false }: { tone: Tone; small?: boolean }) {
         small ? "mt-0.5 size-4" : "size-5",
         tone === "done" && "border-neutral-primary bg-neutral-primary text-neutral-00",
         tone === "failed" && "border-critical bg-critical text-neutral-00",
-        tone === "you" && "border-action bg-action",
+        tone === "you" && "border-info bg-info",
         tone === "working" && "border-2 border-action",
         tone === "skipped" && "border-dashed border-neutral-primary/30",
         tone === "todo" && "border-neutral-primary/15",
@@ -280,7 +279,7 @@ function StepLine({ tone, label, detail, small, t }: {
 function mainDetail(step: CareerApplicationStep, app: CareerApplicationProgress, now: number, t: T, locale: Locale) {
   if (step.state === "skipped") return t("career.applicationProgress.step.skipped", "건너뜀 · 물을 게 없었어요");
   // Only an answer the person gave reads "답함": a form closed without one (a Stop, an answer in chat) does not.
-  if (step.state === "done" && step.answeredAt && (step.key === "confirm" || step.key === "review")) {
+  if (step.state === "done" && step.answeredAt && step.key === "confirm") {
     const time = formatChatDateDividerLabel(step.answeredAt, locale);
     return time ? t("career.applicationProgress.step.answered", "{time} 답함", { values: { time } }) : null;
   }
@@ -320,7 +319,7 @@ function subDetail(sub: CareerApplicationSubStep, step: CareerApplicationStep, a
   return hint && left ? `${hint} · ${left.text}` : hint;
 }
 
-/** One application's four steps, in the job page progress box's language (OneScreenProgressBox). */
+/** One application's three steps, in the job page progress box's language (OneScreenProgressBox). */
 function ApplicationSteps({ app, reopenOffered, now, t, locale }: {
   app: CareerApplicationProgress; reopenOffered: boolean; now: number; t: T; locale: Locale;
 }) {
@@ -335,7 +334,7 @@ function ApplicationSteps({ app, reopenOffered, now, t, locale }: {
         <p id={titleId} className="text-[13px] font-medium leading-5 text-neutral-primary">
           {app.status === "submitted"
             ? submittedLine(app, t, locale)
-            : t("career.applicationProgress.box.title", "제출까지 4단계 중 {count}단계", { values: { count: stepNumber(app) } })}
+            : t("career.applicationProgress.box.title", "제출까지 {total}단계 중 {count}단계", { values: { count: stepNumber(app), total: app.steps.length } })}
         </p>
         <span className="text-[13px] tabular-nums text-neutral-primary/50" aria-hidden="true">{percent}%</span>
       </div>
@@ -388,15 +387,19 @@ function ApplicationSteps({ app, reopenOffered, now, t, locale }: {
 
 function Segments({ app }: { app: CareerApplicationProgress }) {
   const paused = stoppedByPerson(app);
+  // Stopped until the person acts (an approval, a login, a reply): the step it is on is orange, not the blue of work
+  // under way.
+  const waitingAt = app.status === "needs_you" ? stepNumber(app) - 1 : -1;
   return (
     <span aria-hidden="true" className="grid shrink-0 grid-cols-[repeat(4,14px)] gap-[3px]">
-      {app.steps.map(step => (
+      {app.steps.map((step, index) => (
         <span
           key={step.key}
           className={cn(
             "h-1 rounded-full",
             step.state === "done" || step.state === "skipped" ? "bg-neutral-primary"
               : paused && (step.state === "current" || step.state === "failed") ? "bg-neutral-primary/30"
+              : index === waitingAt ? "bg-info"
               : step.state === "current" ? "bg-action"
               : step.state === "failed" ? "bg-critical"
               : "bg-neutral-1000-a10"
@@ -633,11 +636,12 @@ function ApplicationRow({ app, open, onToggle, onAnswer, onAnswered, request, dr
   );
 }
 
-function Count({ children, emphasis = false }: { children: ReactNode; emphasis?: boolean }) {
+function Count({ children, className, emphasis = false }: { children: ReactNode; className?: string; emphasis?: boolean }) {
   return (
     <span className={cn(
       "whitespace-nowrap rounded-full px-2 text-[12px] leading-5",
-      emphasis ? "bg-action-faded font-medium text-action" : "bg-bg-weak text-neutral-muted"
+      emphasis ? "bg-info-faded font-medium text-info-strong" : "bg-bg-weak text-neutral-muted",
+      className
     )}>
       {children}
     </span>
@@ -685,8 +689,19 @@ function ApplicationFormSheet({ form, onClose, t }: { form: { formId: number; na
 /**
  * Where each delegated application stands, above the composer. Collapsed to one line by default; shown while a
  * reply streams too, because it reports recorded progress rather than asking anything.
+ *
+ * Collapsed, it keeps to the right end of its row at its content's width when it shares the row with a button
+ * (`compact`), dropping what does not fit in its `@container` (first "펼치기", then "답 필요") instead of wrapping; on
+ * mobile always, as only the count and the chevron. Expanded, it opens upward from where it is, over the whole row
+ * (its parent row is the positioned box).
  */
-export function CareerApplicationProgressPanel({ conversationId }: { conversationId?: string | null }) {
+export function CareerApplicationProgressPanel({
+  compact = false,
+  conversationId,
+}: {
+  compact?: boolean;
+  conversationId?: string | null;
+}) {
   const t = useCareerT();
   const { locale } = useMessages();
   const forms = useCareerOpenForms(conversationId);
@@ -713,8 +728,13 @@ export function CareerApplicationProgressPanel({ conversationId }: { conversatio
   // In view, the card is right there and the chat brings it up. Anywhere else (further up the chat, before the loaded
   // history, or in no reply at all) it is answered in the sheet, and the chat stays where the person left it. 11/27: a
   // new revision of a card the chat showed 40 minutes up was scrolled to instead, and the chat stopped at the start card.
+  const formPanel = useCareerFormPanel();
+  const userId = useOptionalCareerChatPanelContext()?.user?.id;
   const answer = (formId: number, name: string) => {
     setExpanded(false);
+    // The workspace opens forms in one place (beside the chat on desktop, a sheet on mobile); the chat shows a button.
+    const open = openForms.find(item => item.formId === formId);
+    if (formPanel && open) return formPanel.open({ formIds: [formId], grouped: false, openedFor: [careerFormSeenKey(userId, open)] });
     if (inView(formId)) return reveal(formId);
     const target = sheetFor({ formId, name });
     if (target) return setSheet(target);
@@ -722,38 +742,53 @@ export function CareerApplicationProgressPanel({ conversationId }: { conversatio
     if (canReveal(formId)) reveal(formId);
   };
   const counts = careerApplicationCounts(applications);
+  const isMobile = useIsMobile();
+  const small = !expanded && (compact || isMobile);
+  // Phones show only the count and the chevron.
+  const minimal = !expanded && isMobile;
+  // Only the count that asks something of the person stays in the small summary.
+  const smallHidden = small ? "hidden" : undefined;
   return (
     <>
       {applications.length ? (
         <section
           aria-label={t("career.applicationProgress.label", "지원 진행")}
-          className="career-glass career-work-surface mb-2 overflow-hidden"
+          className={cn(
+            "career-glass career-work-surface overflow-hidden",
+            small && "ml-auto w-fit max-w-full",
+            // Opened, it stays where its summary is and grows upward over its row (and the button beside it), with
+            // the list above the summary, so the summary does not move.
+            expanded && "absolute inset-x-0 bottom-2 z-10 flex flex-col-reverse"
+          )}
           data-career-application-progress=""
+          data-progress-expanded={expanded || undefined}
         >
           <button
             type="button"
             aria-expanded={expanded}
             aria-controls={expanded ? listId : undefined}
             onClick={() => setExpanded(value => !value)}
-            className="flex min-h-9 w-full items-center gap-2 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+            className="flex min-h-7 w-full shrink-0 items-center gap-2 px-3 py-1 text-left outline-none md:min-h-9 md:py-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
           >
-            <span aria-live="polite" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <span aria-live="polite" className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-1.5", small && "flex-nowrap")}>
               <span className="whitespace-nowrap text-[13px] font-medium leading-5 text-neutral-primary">
                 {t("career.applicationProgress.summary.total", "지원 {count}건", { values: { count: counts.total } })}
               </span>
-              {counts.submitted ? <Count>{t("career.applicationProgress.summary.submitted", "제출 {count}", { values: { count: counts.submitted } })}</Count> : null}
-              {counts.needsYou ? <Count emphasis>{t("career.applicationProgress.summary.needs_you", "답 필요 {count}", { values: { count: counts.needsYou } })}</Count> : null}
-              {counts.inProgress ? <Count>{t("career.applicationProgress.summary.in_progress", "진행 중 {count}", { values: { count: counts.inProgress } })}</Count> : null}
-              {counts.stopped ? <Count>{t("career.applicationProgress.summary.stopped", "멈춤 {count}", { values: { count: counts.stopped } })}</Count> : null}
+              {counts.submitted ? <Count className={smallHidden}>{t("career.applicationProgress.summary.submitted", "제출 {count}", { values: { count: counts.submitted } })}</Count> : null}
+              {counts.needsYou ? <Count emphasis className={minimal ? "hidden" : small ? "@max-[10.5rem]:hidden" : undefined}>{t("career.applicationProgress.summary.needs_you", "답 필요 {count}", { values: { count: counts.needsYou } })}</Count> : null}
+              {counts.inProgress ? <Count className={smallHidden}>{t("career.applicationProgress.summary.in_progress", "진행 중 {count}", { values: { count: counts.inProgress } })}</Count> : null}
+              {counts.stopped ? <Count className={smallHidden}>{t("career.applicationProgress.summary.stopped", "멈춤 {count}", { values: { count: counts.stopped } })}</Count> : null}
             </span>
             <span className="flex shrink-0 items-center gap-0.5 text-[12px] leading-5 text-neutral-muted">
-              {expanded ? t("career.applicationProgress.collapse", "접기") : t("career.applicationProgress.expand", "펼치기")}
+              <span className={minimal ? "hidden" : small ? "@max-[13rem]:hidden" : undefined}>
+                {expanded ? t("career.applicationProgress.collapse", "접기") : t("career.applicationProgress.expand", "펼치기")}
+              </span>
               {expanded ? <ChevronDown aria-hidden="true" className="size-3.5" /> : <ChevronUp aria-hidden="true" className="size-3.5" />}
             </span>
           </button>
           <CareerAnimatedRegion open={expanded}>
             {/* Its own scroll keeps the composer and the chat usable on short phone screens. */}
-            <div id={listId} className="max-h-[min(340px,40dvh)] overflow-y-auto overscroll-contain md:max-h-[min(440px,50dvh)] border-t border-stroke-subtle px-3">
+            <div id={listId} className="max-h-[min(340px,40dvh)] overflow-y-auto overscroll-contain md:max-h-[min(440px,50dvh)] border-b border-stroke-subtle px-3">
               <ul aria-label={t("career.applicationProgress.list", "지원 목록")}>
                 {applications.map(app => (
                   <ApplicationRow

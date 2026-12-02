@@ -76,3 +76,14 @@ test("the start form of delegated applications gets the box: a review may never 
     content: { options: [{ id: "r1", label: "A사" }, { id: "r2", label: "B사" }], value: ["r1", "r2"] } }] };
   assert.equal(withProfileLinkBox(postingsOnly).added, true);
 });
+
+test("approving the application form submits; the earlier start form could ask to look again first", async () => {
+  const { approvalSubmitsApplication } = await import("./formGuard");
+  const role = [{ type: "role" as const, id: "00000000-0000-4000-8000-0000000000a1" }];
+  const postings = { id: "apply_postings", label: "지원할 공고", type: "multiselect", content: {} } as any;
+  const scope = { id: "submit_scope", label: "제출 방식", type: "select", content: {} } as any;
+  assert.equal(approvalSubmitsApplication({ relatedRefs: role, items: [postings] }), true);
+  assert.equal(approvalSubmitsApplication({ relatedRefs: role, items: [postings, scope] }), false);
+  assert.equal(approvalSubmitsApplication({ relatedRefs: [], items: [postings] }), false);
+  assert.equal(approvalSubmitsApplication({ relatedRefs: role, items: [] }), false);
+});

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { ClickablePanel } from "@/components/ui/clickable-panel";
 import RichText from "@/components/ui/rich-text";
+import RoleSummaryBody from "./RoleSummaryBody";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatEstimatedAnnualSalary } from "@/lib/career/estimatedSalary";
@@ -222,11 +223,9 @@ export function OpportunityRoleInformation({
                 {t("career.profile.documents.call_note_key_points", "요약")}
               </h4>
               <div className="min-w-0">
-                <RichText
-                  className="break-keep"
-                  variant="career"
-                  typography="body"
-                  content={item.roleSummary}
+                <RoleSummaryBody
+                  sections={item.roleSummarySections}
+                  text={item.roleSummary}
                 />
               </div>
             </section>

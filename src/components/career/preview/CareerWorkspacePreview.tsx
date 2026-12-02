@@ -78,9 +78,8 @@ const PREVIEW_APPLICATIONS: CareerApplicationProgress[] = [
     title: "백엔드 엔지니어",
     status: "submitted",
     steps: [
-      { key: "confirm", state: "done", at: previewMinutesAgo(32) },
       { key: "fill", state: "done", at: previewMinutesAgo(25) },
-      { key: "review", state: "skipped", at: previewMinutesAgo(25) },
+      { key: "confirm", state: "skipped", at: previewMinutesAgo(25) },
       { key: "submit", state: "done", at: previewMinutesAgo(12) },
     ],
     updatedAt: previewMinutesAgo(12),
@@ -93,14 +92,13 @@ const PREVIEW_APPLICATIONS: CareerApplicationProgress[] = [
     status: "needs_you",
     action: { kind: "answer_form", formId: 900002 },
     steps: [
-      { key: "confirm", state: "done", at: previewMinutesAgo(32) },
       {
         key: "fill",
         state: "done",
         at: previewMinutesAgo(6),
         subSteps: [{ key: "login", state: "done", site: "원티드", at: previewMinutesAgo(18) }],
       },
-      { key: "review", state: "current", at: previewMinutesAgo(6), questions: 2 },
+      { key: "confirm", state: "current", at: previewMinutesAgo(6), questions: 2 },
       { key: "submit", state: "todo" },
     ],
     updatedAt: previewMinutesAgo(6),
@@ -111,9 +109,8 @@ const PREVIEW_APPLICATIONS: CareerApplicationProgress[] = [
     title: "ML 엔지니어",
     status: "running",
     steps: [
-      { key: "confirm", state: "done", at: previewMinutesAgo(32) },
       { key: "fill", state: "current", at: previewMinutesAgo(1) },
-      { key: "review", state: "todo" },
+      { key: "confirm", state: "todo" },
       { key: "submit", state: "todo" },
     ],
     updatedAt: previewMinutesAgo(1),
@@ -1195,6 +1192,20 @@ const CareerWorkspacePreview = ({
                 text: "Cedar 과제 제출에 사용할 파일. 첨부 내용을 확인하고 기존 제출 권한에 따라 다음 단계를 진행한다.",
               },
             },
+            {
+              id: "00000000-0000-4000-8000-000000000104",
+              revision: 1,
+              title: "당근·토스 새 공고를 매일 확인해 드릴까요?",
+              description:
+                "지난주 관심 표시한 두 회사예요. 새 공고가 올라오면 맞는지 보고 바로 알려 드릴게요.",
+              buttonText: "매일 확인 맡기기",
+              priority: 0,
+              urgency: "normal",
+              action: {
+                type: "send_message",
+                text: "당근, 토스에서 새로 올라오는 공고를 매일 확인하고 맞는 게 있으면 알려줘.",
+              },
+            },
           ],
       contentSuggestions: hideTaskDecisions
         ? []
@@ -1403,7 +1414,7 @@ const CareerWorkspacePreview = ({
         historyTarget?: CareerWorkspaceHistoryTarget;
       }
     ) => {
-      if (disableInteractions) return;
+      if (disableInteractions) return Promise.resolve(false);
       setActiveTab(nextTab);
 
       if (!router.isReady) return;
@@ -1437,7 +1448,7 @@ const CareerWorkspacePreview = ({
         delete query.id;
       }
 
-      void router.push(
+      return router.push(
         {
           pathname: "/career/preview",
           query,

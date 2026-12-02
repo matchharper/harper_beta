@@ -132,7 +132,10 @@ async function hasActiveCandidateWorkflowInSlackThread(args: {
   const metadataRows = (messages ?? []).map((message: any) =>
     object(message.metadata)
   );
-  const latestConfirmations = metadataRows[0]?.candidateConnectionConfirmations;
+  // Slack-only bot posts mirrored by thread sync (e.g. the progress stream) are not Harper's answer.
+  const latestConfirmations = metadataRows.find(
+    (metadata: Record<string, any>) => metadata.source !== "slack_thread_sync"
+  )?.candidateConnectionConfirmations;
   if (Array.isArray(latestConfirmations) && latestConfirmations.length > 0) {
     return true;
   }
@@ -669,6 +672,13 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
     usage.workspaceId = channel.company_workspace_id;
     usage.roleId = clean(thread.role_id) || null;
 
+    // Both read from the channel's workspace and thread, not from each other.
+    const draftRoleCreationPromise = resolveDraftRoleCreationForSlackThread({
+      admin,
+      slackThreadId: thread.id,
+      workspaceId: channel.company_workspace_id,
+    });
+    draftRoleCreationPromise.catch(() => undefined);
     const { data: integration, error: integrationError } = await (
       admin.from("company_slack_integrations" as any) as any
     )
@@ -701,11 +711,7 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
       !threadTs
     )
       throw new Error("Slack reply job payload is invalid");
-    const draftRoleCreation = await resolveDraftRoleCreationForSlackThread({
-      admin,
-      slackThreadId: thread.id,
-      workspaceId: channel.company_workspace_id,
-    });
+    const draftRoleCreation = await draftRoleCreationPromise;
 
     if (draftRoleCreation) {
       let bootstrapMessageQuery = (admin.from("company_messages" as any) as any)
@@ -762,26 +768,30 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
       !Number(job.response_message_id || 0) &&
       !clean(job.response_proposal_id) &&
       !clean(job.slack_response_ts);
-    if (shouldPrimeSlackStatus) {
-      try {
-        await setHarperSlackThreadStatus({
-          channelId,
-          status: isRoutingThreadReply ? "메시지 확인 중" : responseStatus,
-          threadTs,
-          token,
-        });
-        pendingSlackStatus = { channelId, threadTs, token };
-      } catch (error) {
-        // A loading-state failure must not block the company-side LLM reply.
-        console.warn("[org-agent/slack-turn:set-initial-status]", error);
-      }
-    }
-
-    const slackAccess = await resolveHarperSlackWorkspaceAccess({
-      slackUserId,
-      token,
-      workspaceId: channel.company_workspace_id,
-    });
+    // The loading status and the caller's access are independent Slack/DB reads.
+    const [slackAccess, initialStatusShown] = await Promise.all([
+      resolveHarperSlackWorkspaceAccess({
+        slackUserId,
+        token,
+        workspaceId: channel.company_workspace_id,
+      }),
+      shouldPrimeSlackStatus
+        ? setHarperSlackThreadStatus({
+            channelId,
+            status: isRoutingThreadReply ? "메시지 확인 중" : responseStatus,
+            threadTs,
+            token,
+          }).then(
+            () => true,
+            (error) => {
+              // A loading-state failure must not block the company-side LLM reply.
+              console.warn("[org-agent/slack-turn:set-initial-status]", error);
+              return false;
+            }
+          )
+        : Promise.resolve(false),
+    ]);
+    if (initialStatusShown) pendingSlackStatus = { channelId, threadTs, token };
     if (!slackAccess.allowed || !slackAccess.member.canManageCandidates) {
       if (pendingSlackStatus) {
         await setHarperSlackThreadStatus({
@@ -840,13 +850,15 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
 
     const actorAccount = await admin.auth.admin.getUserById(slackAccess.member.companyUserId!);
     if (actorAccount.error || !actorAccount.data.user) throw actorAccount.error || new Error("Slack caller account not found");
-    const access = await readOrgRoleAccess({ admin, user: actorAccount.data.user, workspaceId: channel.company_workspace_id });
     const scopedRoleId = clean(thread.role_id) || clean(draftRoleCreation?.roleId) || null;
     let roleAllowed = true;
-    if (scopedRoleId) {
-      try { await assertOrgTeamRoleAccess({ admin, user: actorAccount.data.user, workspaceId: channel.company_workspace_id, roleId: scopedRoleId }); }
-      catch (error) { if ((error as { status?: number }).status === 404) roleAllowed = false; else throw error; }
-    }
+    const [access] = await Promise.all([
+      readOrgRoleAccess({ admin, user: actorAccount.data.user, workspaceId: channel.company_workspace_id }),
+      scopedRoleId
+        ? assertOrgTeamRoleAccess({ admin, user: actorAccount.data.user, workspaceId: channel.company_workspace_id, roleId: scopedRoleId })
+            .catch((error) => { if ((error as { status?: number }).status === 404) roleAllowed = false; else throw error; })
+        : Promise.resolve(),
+    ]);
     const audienceAllowed = access.scope !== "team" || Boolean(access.teamId);
     if (!roleAllowed || !audienceAllowed || !await isHarperSlackAudienceAllowed({ workspaceId: channel.company_workspace_id, channelId, roleId: scopedRoleId, accessTeamId: access.scope === "team" ? access.teamId : null })) {
       if (pendingSlackStatus) {
@@ -989,29 +1001,27 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
         responseProposalId = recovered.responseProposalId;
         userMessageId = recovered.userMessageId;
       } else {
-        if (!pendingSlackStatus) {
-          try {
-            await setHarperSlackThreadStatus({
+        // The loading status is shown while the thread syncs; it never blocks the reply.
+        const loadingStatus = pendingSlackStatus
+          ? Promise.resolve(false)
+          : setHarperSlackThreadStatus({
               channelId,
               status: responseStatus,
               threadTs,
               token,
-            });
-            pendingSlackStatus = { channelId, threadTs, token };
-          } catch (error) {
-            // A loading-state failure must not block the company-side LLM reply.
-            console.warn("[org-agent/slack-turn:set-status]", error);
-          }
-        }
+            }).then(
+              () => true,
+              (error) => {
+                // A loading-state failure must not block the company-side LLM reply.
+                console.warn("[org-agent/slack-turn:set-status]", error);
+                return false;
+              }
+            );
 
-        const actorUserId = slackAccess.member.companyUserId;
-        if (!actorUserId)
-          throw new Error("Slack caller has no Harper member account");
-        const { data: authData, error: authError } =
-          await admin.auth.admin.getUserById(actorUserId);
+        // The caller's account was read above for the access checks.
+        const actorUserId = slackAccess.member.companyUserId!;
+        const authData = actorAccount.data;
         roleLinkUser = authData.user;
-        if (authError || !authData.user)
-          throw authError || new Error("Slack caller account not found");
 
         let slackUserName: string | null = null;
         let historyTruncated = false;
@@ -1089,6 +1099,7 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
           // unusable. Stored Events API messages remain available as context.
           console.warn("[org-agent/slack-turn:thread-sync]", error);
         }
+        if (await loadingStatus) pendingSlackStatus = { channelId, threadTs, token };
 
         const slackFileErrors: string[] = [];
         let slackFileAttachments: Awaited<
@@ -1315,6 +1326,12 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
             });
           }
         };
+        // Request start to the agent run: job, access and Slack thread reads.
+        console.info("[org-agent/slack-turn:timing]", {
+          jobId: job.id,
+          phase,
+          agentStartMs: Math.round(performance.now() - requestStartedAt),
+        });
         const result =
           roleConfirmationResult ??
           (draftRoleCreation

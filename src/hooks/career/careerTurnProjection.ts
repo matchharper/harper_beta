@@ -4,6 +4,8 @@ import { CAREER_TURN_ACTIVITY, type CareerTurnEvent } from "@/lib/career/turnDis
 
 export type CareerTurnSnapshot = {
   activities?: CareerWorkActivity[];
+  /** Background work and the browsers it opened (backgroundWork/server.ts). */
+  background?: Array<{ browserSessionIds?: string[] }>;
   turns?: CareerMessage[];
   activeInvocationIds?: string[];
   latestMessageId: number | null;
@@ -156,7 +158,11 @@ export function createCareerTurnProjection() {
       }
     }
     const artifactsByReply = new Map<string, CareerMessage[]>();
+    // A browser opened by background work belongs to that work: it opens from the work's card and tab (and floats when
+    // it waits for the person), not as a row of its own between replies.
+    const backgroundBrowsers = new Set((snapshot?.background ?? []).flatMap(work => work.browserSessionIds ?? []));
     const rows = result.filter(message => {
+      if (message.browserSession && !message.content.trim() && backgroundBrowsers.has(message.browserSession.sessionId)) return false;
       if (!message.browserSession && !message.careerForm) return true;
       const replyId = message.artifactReplyId ?? (message.browserSession ? browserOwners.get(message.browserSession.sessionId) : undefined);
       if (!replyId || !owners.has(replyId)) return true;

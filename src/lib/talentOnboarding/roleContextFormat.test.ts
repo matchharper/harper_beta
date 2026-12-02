@@ -66,3 +66,10 @@ test("hiring is said once for the list and an ended posting keeps its status", (
   assert.match(mixed, /hiring unless a Status is shown/);
   assert.equal(mixed.match(/Status: ended/g)?.length, 1);
 });
+
+test("a full read of a public posting shows its application form after the posting text", () => {
+  const output = formatRoleContextForModel([{ found: true, roleId: "r1", role: { name: "Engineer", sourceType: "external",
+    description: "Build things.", applicationForm: "## Application form\nRead from Ashby's public application data for this posting, without a browser.\n\n- Resume (required; file)" },
+  companyDb: { name: "Acme" } }]);
+  assert.match(output, /Job description: Build things\.\n## Application form\n.*\n\n- Resume \(required; file\)/);
+});

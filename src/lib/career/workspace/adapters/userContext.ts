@@ -78,10 +78,23 @@ export function unconfirmedSource(row: Pick<ContextRow, "sourceRefs">) {
 
 const SOURCE_TEXT: Record<string, string> = { gmail: "from mail, unconfirmed", web: "from a web page, unconfirmed", company: "from a company's message, unconfirmed" };
 
+/** The source a run without the person (background: the nightly review, the periodic run) adds to the rows it writes. */
+const UNATTENDED_SOURCE = "unattended";
+
+/**
+ * Written by Harper while the person was away, and not said again since in conversation. It stays in
+ * the input like any row, but it is Harper's record rather than their word, so a later run may correct it
+ * (docs/career-agent-harness-ko.md 4.6).
+ */
+export function writtenWithoutThem(row: Pick<ContextRow, "sourceRefs">) {
+  return row.sourceRefs.at(-1)?.type === UNATTENDED_SOURCE;
+}
+
 function rowMeta(row: ContextRow, timeZone: string) {
   const external = unconfirmedSource(row);
   const fromMail = !external && row.sourceRefs.some(ref => ref.type === "gmail_message");
-  return [formatDay(row.updatedAt, timeZone), external ? SOURCE_TEXT[external] : fromMail ? "from mail" : ""].filter(Boolean).join(" · ");
+  const source = external ? SOURCE_TEXT[external] : writtenWithoutThem(row) ? "written by Harper without them" : fromMail ? "from mail" : "";
+  return [formatDay(row.updatedAt, timeZone), source].filter(Boolean).join(" · ");
 }
 
 export const BRIEF_SECTION: RowSection = { key: "brief", heading: "## Brief" };
@@ -164,9 +177,10 @@ function contextChanges(args: {
   if (parsed.problems.length) throw new WorkspaceError(`Nothing was saved: in ${args.path}, ${parsed.problems.join("; ")}.`);
   const diff = diffRows(args.items, parsed.rows, args.path);
   if (args.unattended) {
-    // What came from mail or the web and is still unconfirmed is Harper's to correct; what they stated waits for them.
+    // What came from mail or the web and is still unconfirmed, and what Harper wrote without them, is Harper's
+    // to correct; what they stated waits for them.
     const theirs = [...diff.deleted, ...diff.updated.filter(({ old, text }) => text !== old.row.content).map(({ old }) => old)]
-      .filter(old => !unconfirmedSource(old.row) && !args.own?.includes(old.row.ref));
+      .filter(old => !unconfirmedSource(old.row) && !writtenWithoutThem(old.row) && !args.own?.includes(old.row.ref));
     if (theirs.length)
       throw new WorkspaceError(`Nothing was saved: ${theirs.map(old => old.id).join(", ")} ${theirs.length > 1 ? "are" : "is"} what they told Harper, and this run has no one to confirm a change with. New rows can be added now; write in TO_BRING_UP.md what to confirm or change with them next time.`);
   }
@@ -222,10 +236,16 @@ function contextChanges(args: {
   return { changes, labels };
 }
 
-/** Rows written from outside text (mail, a web page, a company's message) carry that source until saved again in conversation. */
-async function markExternalRows(scope: WorkspaceScope, refs: number[]) {
-  if (!scope.provenance.externalRead || !refs.length) return;
-  const sources = scope.provenance.sourceRefs.length ? scope.provenance.sourceRefs : [{ type: "web" }];
+/**
+ * Rows written from outside text (mail, a web page, a company's message) carry that source, and rows a run
+ * without the person wrote carry `unattended`, until saved again in conversation. The executor records the
+ * conversation for every write, which alone would make Harper's own writing read as their word.
+ */
+async function markRowSources(scope: WorkspaceScope, refs: number[]) {
+  const sources: TalentContextSourceRef[] = scope.provenance.externalRead
+    ? (scope.provenance.sourceRefs.length ? scope.provenance.sourceRefs : [{ type: "web" }])
+    : scope.runKind === "background" ? [{ type: UNATTENDED_SOURCE }] : [];
+  if (!sources.length || !refs.length) return;
   const { data, error } = await db(scope.admin, "talent_contexts").select("id,ref,revision,source_refs")
     .eq("talent_id", scope.userId).in("ref", refs).is("deleted_at", null);
   if (error) throw new Error(error.message);
@@ -251,7 +271,7 @@ async function applyContextChanges(scope: WorkspaceScope, args: {
   const applied: Array<{ ref?: number }> = Array.isArray(result?.applied) ? result!.applied : [];
   const written = args.changes.flatMap((change, index) => change.op === "delete" ? [] : [Number(applied[index]?.ref)])
     .filter(ref => Number.isSafeInteger(ref));
-  await markExternalRows(scope, written);
+  await markRowSources(scope, written);
   scope.provenance.writtenRefs = [...(scope.provenance.writtenRefs ?? []), ...written];
   const labels = args.labels.map((label, index) => {
     const change = args.changes[index];

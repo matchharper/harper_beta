@@ -165,7 +165,7 @@ export function emailToolSelection(
             "Save, revise, read, list or present the same Career review forms and questions. The returned contents are available to you, but email has no interactive cards or buttons. Include the relevant review or questions in your final email body; the candidate replies with answers, corrections or confirmation. Interpret their words in the conversation rather than requiring button actions. Saving a form does not deliver an email or authorize its proposed action. Revisions are immutable; update requires expectedRevision; read includes recorded web responses." } }
           : tool.function.name === TALENT_TOOL_NAMES.USE_BROWSER
             ? { ...tool, function: { ...tool.function, description: tool.function.description.replace(
-                "Active sessions appear as stacked previews above the chat composer. Include [[browser:SESSION_ID]] in your message to expand a specific session for the user; this only changes its presentation, not control or authorization. Viewer credentials are delivered only to the user interface.",
+                "[[browser:SESSION_ID]] in your message shows that session.",
                 "The result includes an authenticated browser link for human-only actions. Email does not display live previews; the candidate can open that link, complete the required action, and reply to continue the same session. Viewer credentials stay in the authenticated interface."), } }
           : tool.function.name === TALENT_TOOL_NAMES.WRITE_EMAIL
             ? { ...tool, function: { ...tool.function, description: tool.function.description.replace(

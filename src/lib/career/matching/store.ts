@@ -5,8 +5,9 @@ import { readExternalEvaluationResults } from "./externalEvaluationResults";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
-import { COMPANY_CARD_NOTE, renderCompanyCards } from "../companies/card";
+import { renderCompanyCards } from "../companies/card";
 import { evaluationEmployerId } from "./formatters";
+import { runDetached } from "@/lib/server/runDetached";
 
 type Owner = { admin: TalentAdminClient; userId: string };
 export const matchingTable = (admin: TalentAdminClient, name: string) =>
@@ -278,12 +279,15 @@ export async function upsertOpportunities(
     if (!ids.length) return { ...receipt, roleIds: [], companyWorkspaceIds: [] };
     // Resolve the actual written records, not the requested IDs. Raw recommendation
     // IDs remain in the executor receipt; the model projection uses target IDs.
-    const roles = await matchingTable(admin, "talent_opportunity_recommendation")
-      .select("role_id,company_workspace_id").eq("talent_id", userId).in("id", ids);
     const {legacyOpportunityReferences}=await import("../opportunities/store");
-    const opportunityReferences=await legacyOpportunityReferences({admin,userId},ids);
-    const targets = (roles.data ?? []) as { role_id: string | null; company_workspace_id: string | null }[];
+    const [roles, opportunityReferences] = await Promise.all([
+      matchingTable(admin, "talent_opportunity_recommendation").select("id,role_id,company_workspace_id").eq("talent_id", userId).in("id", ids),
+      legacyOpportunityReferences({admin,userId},ids),
+    ]);
+    const targets = (roles.data ?? []) as { id: string; role_id: string | null; company_workspace_id: string | null }[];
     return { ...receipt, opportunityReferences,
+      // Each recommendation's target, so a receipt for several items can name each item's own role or company.
+      recommendationTargets: targets.map(row => ({ recommendationId: row.id, roleId: row.role_id, companyWorkspaceId: row.company_workspace_id })),
       roleIds: [...new Set(targets.flatMap(row => row.role_id ? [row.role_id] : []))],
       companyWorkspaceIds: [...new Set(targets.flatMap(row => row.company_workspace_id ? [row.company_workspace_id] : []))],
       ...(roles.error ? { roleReadError: "The write completed, but its role IDs could not be read. Read the saved opportunities for their role IDs." } : {}) };
@@ -291,29 +295,36 @@ export async function upsertOpportunities(
   return data;
 }
 
-/** A recommendation is published when Harper commits to it. Each employer's card goes with it, so
- * the explanation can rest on what makes the company worth moving for. An employer with no shared
- * overview at all is researched now; a stale overview answers now and is refreshed after the response. */
-export async function readPublishedCompanyOverviews(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>) {
+/** A recommendation is published when Harper commits to it. Each employer's card goes with it as it is on
+ * record, so the reply can rest on what makes the company worth moving for. Publishing never waits on research:
+ * a missing or stale overview and old hiring signals are prepared after the response and reach the person's card
+ * and the next read (docs/career-recommendation-speed-design-ko.md 3.3). */
+export async function readPublishedCompanyOverviews(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>,
+  /** The caller's read of these recommendations' role_id and company_workspace_id, when it has one. */
+  recommendations?: PromiseLike<{ data: unknown; error: unknown }>) {
   const ids = Array.isArray(recommendationIds) ? recommendationIds.filter((id): id is string => typeof id === "string") : [];
   if (!ids.length) return undefined;
-  const rows = await matchingTable(owner.admin, "talent_opportunity_recommendation")
-    .select("role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids);
+  const rows = await (recommendations ?? matchingTable(owner.admin, "talent_opportunity_recommendation")
+    .select("role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids));
   if (rows.error) return "Employer cards could not be read for this write.";
   const targets = ((rows.data ?? []) as { role_id: string | null; company_workspace_id: string | null }[])
     .map(row => row.role_id ? { kind: "role", id: row.role_id } : { kind: "company_workspace", id: row.company_workspace_id! });
   const { readCompanyProjections } = await import("../resources/companyData");
   const overviews = await Promise.all(targets.map(async target => {
     try {
-      const projections = await readCompanyProjections(owner, [target as any], { mode: "detail", refresh: true, signal });
+      const projections = await readCompanyProjections(owner, [target as any], { mode: "detail", signal });
       return [...projections.values()];
     } catch (error) {
       signal?.throwIfAborted();
       return [];
     }
   }));
-  // Overviews are still completed for every employer; only the cards this request already showed are left out.
   const employers = new Map(overviews.flat().map(company => [company.companyRef.id, company.name] as const));
+  // Every employer is still brought up to date, after the response; only the cards this request already showed are left out.
+  if (employers.size) runDetached("published employers", async () => {
+    const { prepareCompanies, COMPANY_PREPARATION_TIMEOUT_MS } = await import("../companies/fill");
+    await prepareCompanies(owner, [...employers.keys()], { budgetMs: COMPANY_PREPARATION_TIMEOUT_MS });
+  });
   const unseen = [...employers.keys()].filter(id => !alreadyRead?.has(id));
   const cards = unseen.length ? await renderCompanyCards(owner.admin, unseen, { userId: owner.userId, signal }) : new Map<string, string>();
   const text = unseen.flatMap(id => {
@@ -322,7 +333,7 @@ export async function readPublishedCompanyOverviews(owner: Owner, recommendation
     alreadyRead?.add(id);
     return [`${employers.get(id) || "Employer"} — company_workspace:${id}\n${card}`];
   }).join("\n\n");
-  return text ? `${text}\n\n${COMPANY_CARD_NOTE}` : undefined;
+  return text || undefined;
 }
 
 export async function readCareerMatchingIndexSnapshot(args: Owner) {

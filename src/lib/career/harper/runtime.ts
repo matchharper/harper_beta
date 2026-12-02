@@ -33,6 +33,19 @@ export function renderResumedWork(
   ].join("\n");
 }
 
+/**
+ * Calls that record what a reply says rather than find something for it: publishing, files, the shared company
+ * material its facts came from, and the reply's checklist, which only changes the display (2026-12-02: a reply with
+ * upsert_company or upsert_plan beside its publish took one more model step to say the same thing).
+ */
+const RECORDING_TOOLS = new Set(["upsert_opportunities", "write", "edit", "upsert_company", "upsert_plan"]);
+/** Records the reply's words don't claim to the person: their failure leaves the text true. */
+const FILE_TOOLS = new Set(["write", "edit", "upsert_company"]);
+/** An upsert_opportunities item publishes when it carries an explanation, a rank or visible true (tools/opportunities.ts). */
+const publishesSomething = (input: Record<string, unknown>) => Array.isArray(input.items) && input.items.some(item =>
+  Boolean(item) && typeof item === "object" && (typeof (item as Record<string, unknown>).explanation === "string"
+    || typeof (item as Record<string, unknown>).rank === "number" || (item as Record<string, unknown>).visible === true));
+
 const SENT_TO_USER_BY_EMAIL = (name: string, input: Record<string, unknown>) =>
   // A run without the person present reaches them only by email (tools/message.ts).
   (name === "message" && (input.to ?? "user") === "user" && typeof input.body === "string" && input.body.trim() !== "") ||
@@ -84,6 +97,39 @@ export class HarperRuntime extends CareerCapabilityRuntime {
         offloads: this.harper.offloads.snapshot(),
       },
     };
+  }
+
+  /**
+   * Text written with calls that only record it, publishing what it recommends and editing files, is the reply once
+   * every call succeeds (2026-11-30): the receipts hold nothing the text still needs, and reading them took another
+   * model step of 15-20 seconds before the same reply. Only while the person waits for this reply; a run without them
+   * goes on to reach them by email after publishing.
+   */
+  override closesReply(calls: readonly { name: string; input: Record<string, unknown> }[]) {
+    const run = this.options.promptArgs();
+    if (run.backgroundInvocation || run.scheduledWork) return false;
+    return calls.length > 0 && calls.every(call => RECORDING_TOOLS.has(call.name))
+      && calls.some(call => call.name === "upsert_opportunities" && publishesSomething(call.input));
+  }
+
+  /**
+   * After a reply call was shown, a response that only records what it says ends the turn once its calls all succeed:
+   * the next step would only write text no one sees (2026-12-02, 9 seconds after a publish and three records).
+   */
+  override recordsOnly(calls: readonly { name: string; input: Record<string, unknown> }[]) {
+    return calls.length > 0 && calls.every(call => RECORDING_TOOLS.has(call.name));
+  }
+
+  /**
+   * Only saving files failed, or only some of the publish's items: the text was already shown and what it says about
+   * the published options is true, so it stays the reply and the rest of the reply only repairs what failed. Read
+   * with its receipts, the text was written again as a second reply (2026-12-01, a GOAL.md write refused for want of
+   * its revision; 2026-12-02, one company of five whose name matched several).
+   */
+  override keepsReply(callIds: readonly string[]) {
+    const results = callIds.map(id => this.toolResults.find(result => result.callId === id));
+    return results.every(result => result && (result.successful || FILE_TOOLS.has(result.name)
+      || (result.name === "upsert_opportunities" && result.status === "partial")));
   }
 
   /** A scheduled run ends once its email to the person was sent (no second send). */

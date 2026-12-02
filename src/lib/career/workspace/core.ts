@@ -10,6 +10,8 @@ import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines
 import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource, userModel, type ContextItem } from "./adapters/userContext";
 import { readSelfFile } from "./adapters/selfFiles";
 import { goalIndexLine, notePath, readActiveGoal, readMatchingRecords, readNoteRecords, searchFolder } from "./adapters/notes";
+import { workspaceDeps } from "./deps";
+import { briefDifference } from "./candidates";
 import { journalIndexLine, readJournalEntries } from "./adapters/journal";
 import { documentIndexLine, readDocumentRows, readProfileFile, type WorkspaceProfileInputs } from "./adapters/profile";
 import { recordIndexLines } from "./adapters/records";
@@ -97,7 +99,14 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
     settle(() => readSelfFile(scope, "PREFERENCES.md")),
     settle(() => readSelfFile(scope, "TO_BRING_UP.md")),
     // Reading the goal can create a missing note for an old search. Wait for focus before that path.
-    settle(async () => readActiveGoal(scope, await options.activeGoal, matchingRead)),
+    settle(async () => {
+      const active = await readActiveGoal(scope, await options.activeGoal, matchingRead);
+      // The goal's search history is read when Harper chooses to; the input says only that it is there and how large.
+      const matchingId = active?.goal.matchingId;
+      const search = matchingId ? await workspaceDeps(scope).poolCounts(scope.admin, { userId: scope.userId, matchingId, timeZone: scope.timeZone })
+        .catch(() => null) : null;
+      return active ? { ...active, search } : active;
+    }),
     settle(() => readActionItemsFile(scope)),
     settle(() => readProfileFile(scope, options.profile)),
     settle(() => readNoteRecords(scope, "work")),
@@ -142,6 +151,20 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
   const indexes: string[] = [];
   const unavailable = (folder: string) => indexes.push(`${folder} could not be read for this input.`);
   if (goal.ok && !goal.value) indexes.push("goals/ · no goal yet");
+  if (goal.ok && goal.value?.goal.matchingId) {
+    const folder = goal.value.path.replace(/GOAL\.md$/, "");
+    const counts = goal.value.search;
+    // Each search scores against the brief as it stands then; a brief changed after the latest search means the options so far were judged by an earlier one.
+    const difference = counts?.lastBrief != null && rows.ok ? briefDifference(counts.lastBrief, rows.value.filter(row => row.collection === "brief")) : null;
+    const moved = difference?.changes.length
+      ? `; their search brief has changed since that search (${plural(difference.changes.length, "change")}), so these were scored against an earlier one`
+      : "";
+    indexes.push(counts
+      ? counts.evaluated
+        ? `${folder} · its search: ${formatCount(counts.evaluated)} options evaluated, ${formatCount(counts.recommended)} recommended to them, ${formatCount(counts.notYet)} not yet${counts.lastSearch ? `; last searched ${counts.lastSearch}` : ""}${moved} (search.md, candidates.md)`
+        : `${folder} · its search has evaluated nothing yet${moved}`
+      : `${folder} · its search's counts could not be read for this input${moved} (search.md, candidates.md)`);
+  }
   if (goal.ok && goal.value?.others.length) {
     const others = goal.value.others;
     indexes.push([`goals/ · ${plural(others.length + 1, "goal")}; the others, most recently edited first:`,

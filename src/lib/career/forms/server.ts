@@ -411,7 +411,10 @@ export async function executeSuggestForm(
     };
   }
   if (!input.form) throw new Error("form is required");
-  if (args.workId) input.form.relatedRefs = [...(input.form.relatedRefs ?? []).filter(ref => ref.type !== "work" || ref.id !== args.workId), { type: "work", id: args.workId }];
+  // The previous runtime's delegated work waits for its form's answer, so the form belongs to the work and closes with
+  // it (career_form_revision_state). A Harper delegated run reports and ends; its form is answered in the conversation
+  // that handed the work over, so it is not tied to the work, or it would close the moment the run finished.
+  if (args.workId && !isHarperRuntime()) input.form.relatedRefs = [...(input.form.relatedRefs ?? []).filter(ref => ref.type !== "work" || ref.id !== args.workId), { type: "work", id: args.workId }];
   await assertConversation(args);
   const documents = await assertDocumentOwnership(
     args,
@@ -478,7 +481,7 @@ export async function executeSuggestForm(
           : "Saved; not displayed.",
       guarded.added ? (isHarperRuntime()
         ? "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). A web submission follows this box when the browser run carries the role (relate the form to it); for an email, while the person keeps it checked, send_as_user summary_link names the role, on every retried send too."
-        : "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). For a web application code follows this box at use_browser(mode=execute) (link it to the role with relatedRefs); for a mail, if the user keeps it checked, pass profile_link (company name and posting title) to write_email, and again on every retried send.") : "",
+        : "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). For a web application code follows this box at use_browser(submit) (link it to the role with relatedRefs); for a mail, if the user keeps it checked, pass profile_link (company name and posting title) to write_email, and again on every retried send.") : "",
       prefill.note,
       formatCareerFormForModel(form),
     ].filter(Boolean).join("\n"),

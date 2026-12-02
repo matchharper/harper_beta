@@ -67,6 +67,8 @@ type CompanyJobIndexRow = {
 export async function fetchCompanyJobIndex(
   args: {
     companyDbId?: number | null;
+    /** A company recommended as itself has a workspace, not always a company_db row. */
+    companyWorkspaceId?: string | null;
     roleId?: string | null;
     offset: number;
     titleQuery?: string | null;
@@ -81,6 +83,11 @@ export async function fetchCompanyJobIndex(
       with target as (
         select ${args.companyDbId ?? null}::integer as company_db_id, null::uuid as workspace_id
         where ${args.companyDbId ?? null}::integer is not null
+        union all
+        select cw.company_db_id, cw.company_workspace_id
+        from public.company_workspace cw
+        where cw.company_workspace_id = ${args.companyWorkspaceId ?? null}::uuid
+          and ${args.companyDbId ?? null}::integer is null
         union all
         select cw.company_db_id, cw.company_workspace_id
         from public.company_roles r
@@ -161,6 +168,7 @@ export async function fetchCompanyJobIndex(
 export async function fetchCompanyJobsPage(args: {
   admin: TalentAdminClient;
   companyDbId?: number | null;
+  companyWorkspaceId?: string | null;
   roleId?: string | null;
   locale?: string | null;
   offset: number;

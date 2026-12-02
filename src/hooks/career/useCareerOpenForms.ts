@@ -6,6 +6,7 @@ import { CAREER_JOURNAL_KEY, CAREER_SCHEDULES_KEY } from "./careerWorkKeys";
 import type { CareerForm } from "@/lib/career/forms/schema";
 import type { CareerWorkActivity } from "@/lib/career/work/activity";
 import type { CareerApplicationProgress } from "@/lib/career/applicationProgress/types";
+import type { CareerBackgroundWork } from "@/lib/career/backgroundWork/types";
 
 export type CareerOpenFormsSnapshot = {
   completionCursor: string | null;
@@ -21,6 +22,8 @@ export type CareerOpenFormsSnapshot = {
   turns?: CareerMessage[];
   /** Delegated applications of this conversation and the step each is at (applicationProgress/build.ts). */
   applications?: CareerApplicationProgress[];
+  /** Work Harper runs in the background for this conversation (backgroundWork/server.ts). */
+  background?: CareerBackgroundWork[];
 };
 
 /** Read-only snapshots for isolated local component previews. */
@@ -51,7 +54,9 @@ export function useCareerOpenForms(conversationId?: string | null) {
       return (await response.json()) as CareerOpenFormsSnapshot;
     },
     refetchInterval: (query) =>
-      query.state.data?.activities?.length || query.state.data?.pendingInputMessageIds?.length ? 1000 : 5000,
+      query.state.data?.activities?.length || query.state.data?.pendingInputMessageIds?.length ? 1000
+        // Background work moves step by step for minutes; every two seconds keeps its window lively without a reply's pace.
+        : query.state.data?.background?.some(work => work.status === "running" || work.status === "waiting") ? 2000 : 5000,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

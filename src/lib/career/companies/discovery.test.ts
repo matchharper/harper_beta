@@ -3,19 +3,12 @@ import test from "node:test";
 import { directionHint, formatCompanyFacts, isCompanyLeaderTitle } from "./discovery";
 import { formatSchoolMix, schoolMixOf } from "./standing";
 
-const signals = {
-  companyId: "w1", name: "Orbit", website: null, linkedinUrl: null, checkedAt: "2026-11-19T00:00:00Z", total: 1,
-  items: [{ date: "2026-11-03", content: "Building an applied AI team in Seoul.", url: "https://www.linkedin.com/posts/orbit-1" }],
-};
-
-test("a company's facts carry its hiring signals with their dates next to its open roles", () => {
+test("a company's facts are where joiners came from, leaders, open roles and its founding; no hiring signals", () => {
   assert.equal(formatCompanyFacts({
-    hiring: { openRoles: 0 }, signals,
+    hiring: { openRoles: 0 },
     profile: { size: { start: 11, end: 50 }, founded: 2021, location: "Seoul" },
-  }), "no open role indexed · hiring signals as of 2026-11-19: 2026-11-03 Building an applied AI team in Seoul. (linkedin.com)" +
-    " · 11–50 employees, founded 2021, Seoul");
-  assert.equal(formatCompanyFacts({ signals: { ...signals, total: 0, items: [] } }), "no public hiring signal found as of 2026-11-19");
-  // A company never checked shows no signal line at all.
+  // The size range is the standing line's headcount, not a second one here.
+  }), "no open role indexed · founded 2021, Seoul");
   assert.equal(formatCompanyFacts({ hiring: { openRoles: 2, relatedTitles: ["Backend Engineer"] } }), "open roles 2 (closest: Backend Engineer)");
 });
 
@@ -38,16 +31,15 @@ test("gaps, self-employment, unnamed startups and training programs are not show
     ] },
     leaders: [{ title: "CEO", before: "Self-employed" }, { title: "CEO Staff", before: "Toss" }, { title: "CTO", before: "KAIST" }],
   });
-  assert.equal(line, "team in Harper's partial LinkedIn records as of 2026-04-08: 30 current, 9 joined and 2 left in the 12 months before · "
-    + "founders, CEO or CTO on record: CEO; CTO (previously KAIST)");
-  // With a National Pension record and no employer worth naming, the profile copy adds no team line.
-  assert.equal(formatCompanyFacts({ team: { staff: 30, cameFrom: [{ company: "Freelance", n: 2 }] } }, { pensionOnRecord: true }), "");
+  // The partial profile copy's staff and join counts are not a headcount; with no employer worth naming it adds nothing.
+  assert.equal(line, "founders, CEO or CTO on record: CEO; CTO (previously KAIST)");
+  assert.equal(formatCompanyFacts({ team: { staff: 30, cameFrom: [{ company: "Freelance", n: 2 }] } }), "");
 });
 
 test("a company's school mix is shown as shares, only when enough members make them mean something", () => {
   const stats = [{ statTitle: "School", values: [{ title: "KAIST", count: 13 }, { title: "Yonsei University", count: 26 }] }];
   assert.equal(formatSchoolMix(schoolMixOf(stats, 260, "2026-10-02T00:00:00Z")),
-    "Most common schools of its LinkedIn members (share of all 260, self-reported, as of 2026-10-02; background only, not a measure of the team): Yonsei University 10%, KAIST 5%");
+    "Most common schools of its people (self-reported, as of 2026-10-02; background only, not a measure of the team): Yonsei University 10%, KAIST 5%");
   assert.equal(schoolMixOf(stats, 29), undefined);
   assert.equal(formatSchoolMix(schoolMixOf([], 260)), "");
 });

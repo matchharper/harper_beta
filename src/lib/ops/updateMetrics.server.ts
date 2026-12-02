@@ -15,18 +15,21 @@ import {
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
+  type UpdateMetricsApplyRequestRow,
   type UpdateMetricsBackgroundRunRow,
   type UpdateMetricsDelegatedWorkRow,
   type UpdateMetricsEmailRow,
   type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
+  type UpdateMetricsRecommendationTurnRow,
   type UpdateMetricsSignupRow,
   type UpdateMetricsSurfaceRow,
   type UpdateMetricsUnseenReplyRow,
 } from "@/lib/ops/updateMetrics";
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
+  UPDATE_METRICS_APPLY_REQUESTS_SQL,
   UPDATE_METRICS_BACKGROUND_RUNS_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
   UPDATE_METRICS_DELEGATED_WORK_SQL,
@@ -34,6 +37,7 @@ import {
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
+  UPDATE_METRICS_RECOMMENDATION_TURNS_SQL,
   UPDATE_METRICS_RECOMMENDATIONS_SQL,
   UPDATE_METRICS_SIGNUPS_SQL,
   UPDATE_METRICS_SURFACES_SQL,
@@ -128,16 +132,23 @@ export async function fetchOpsUpdateMetrics(args: {
       NOT_SUBMITTED_SENTENCE,
     ]),
   ]);
-  // The Harper redesign's rows (OPS_TRACKED_CHANGES "harper-redesign-*") run after the rest, so the two batches do not
-  // load the database at once.
-  const [backgroundRuns, delegatedWorks] = await Promise.all([
+  // The Harper redesign's rows (OPS_TRACKED_CHANGES "harper-redesign-*") and the 추천·지원 소요시간 rows run after the
+  // rest, so the two batches do not load the database at once.
+  const [backgroundRuns, delegatedWorks, recommendationTurns, applyRequests] = await Promise.all([
     readOnly<UpdateMetricsBackgroundRunRow>(UPDATE_METRICS_BACKGROUND_RUNS_SQL, withPeople),
     readOnly<UpdateMetricsDelegatedWorkRow>(UPDATE_METRICS_DELEGATED_WORK_SQL, withPeople),
+    readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
+    readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
+      ...withPeople,
+      SUBMITTED_SENTENCE,
+      NOT_SUBMITTED_SENTENCE,
+    ]),
   ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   return buildOpsUpdateMetrics({
     applications,
+    applyRequests,
     backgroundRuns,
     delegatedWorks,
     emails,
@@ -148,6 +159,7 @@ export async function fetchOpsUpdateMetrics(args: {
     landing,
     nowMs,
     recommendations,
+    recommendationTurns,
     signups: signups.map((row) => ({
       ...row,
       appliedAt: stepsByUser.get(row.userId)?.appliedAt ?? null,

@@ -7,7 +7,8 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 
 type ApplyWithHarperOptions = {
   onOpenChat?: () => void;
-  onBeforeStart?: () => boolean | void | Promise<boolean | void>;
+  /** Keeps the opportunity in 저장함. Runs alongside the request, which does not read it. */
+  save?: () => unknown;
   /** The chat message to send; {opportunity} is replaced with the role label. */
   requestText?: (opportunity: string) => string;
   source: "application_modal" | "role_detail" | "opportunity_card";
@@ -43,7 +44,7 @@ export function useApplyWithHarper() {
   const start = useCallback(
     async (
       item: CareerHistoryOpportunity,
-      { onBeforeStart, onOpenChat, requestText, source }: ApplyWithHarperOptions
+      { save, onOpenChat, requestText, source }: ApplyWithHarperOptions
     ) => {
       if (!chat || unavailable || sendingRef.current || !canApplyWithHarper(item)) return;
       logCareerEvent("click_apply_with_harper", {
@@ -53,8 +54,11 @@ export function useApplyWithHarper() {
       });
       sendingRef.current = true;
       setSending(true);
+      // A failed save shows its own error; the request to Harper stands either way.
+      const saved = Promise.resolve()
+        .then(save)
+        .catch(() => undefined);
       try {
-        if (onBeforeStart && (await onBeforeStart()) !== true) return;
         const opportunity = {
           label: item.title === item.companyName ? item.companyName : `${item.companyName} · ${item.title}`,
           roleId: item.roleId,
@@ -69,10 +73,11 @@ export function useApplyWithHarper() {
                 { values: { opportunity: opportunity.label } }
               ),
           opportunityMentions: [opportunity],
+          applyRequest: true,
         });
         // Show the chat as soon as the request starts, while the reply streams.
         onOpenChat?.();
-        await sent;
+        await Promise.all([sent, saved]);
       } catch {
         // The shared chat handler displays the request error and allows a retry.
       } finally {
@@ -93,7 +98,7 @@ export default function ApplyWithHarperButton({
   className = "mt-8",
   size,
   children = "Apply with Harper",
-  onBeforeStart,
+  save,
   requestText,
 }: {
   item: CareerHistoryOpportunity;
@@ -102,7 +107,7 @@ export default function ApplyWithHarperButton({
   className?: string;
   size?: MuteButtonProps["size"];
   children?: React.ReactNode;
-  onBeforeStart?: () => boolean | void | Promise<boolean | void>;
+  save?: () => unknown;
   /** The chat message to send; {opportunity} is replaced with the role label. */
   requestText?: (opportunity: string) => string;
 }) {
@@ -118,10 +123,10 @@ export default function ApplyWithHarperButton({
       aria-busy={sending}
       onClick={() =>
         void start(item, {
-          onBeforeStart,
+          save,
           onOpenChat,
           requestText,
-          source: onBeforeStart ? "application_modal" : "role_detail",
+          source: save ? "application_modal" : "role_detail",
         })
       }
     >

@@ -16,6 +16,7 @@ import {
 } from "@/lib/llm/toolError";
 import { formatCareerToolFailure } from "./toolFailure";
 import type { CareerCapabilityRuntime } from "@/lib/career/capabilities/runtime";
+import { CareerKeptReplyEnd } from "@/lib/career/keptReply";
 import { CAREER_CAPABILITY_LOADER } from "@/lib/career/capabilities/registry";
 import {
   createChatCompletionWithFallback,
@@ -35,8 +36,10 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_SOL_MODEL,
   GPT_61_TERRA_MODEL,
+  chatApiModel,
 } from "@/lib/llm/modelConfig";
 import {
+  KEPT_REPLY_FACT,
   runTalentAssistantCompletion,
   runTalentAssistantToolLoop,
   type TalentChatMessage,
@@ -383,6 +386,8 @@ function flattenCareerSystemBlocks(blocks: CareerChatSystemBlock[]) {
  * system prompt before them stays cached. What woke the turn and what it starts from
  * (CAREER_TURN_START) join the message that began the turn; the rest (CAREER_AFTER_CONVERSATION)
  * join the final user turn, after its tool results, as the last thing read before the reply.
+ * A cache breakpoint ends the conversation before that final text: the turn's next completion
+ * resends everything up to it unchanged, so it reads it from the cache.
  */
 export function withConversationBlocks<T extends { role: string; content: unknown }>(
   messages: T[],
@@ -393,7 +398,26 @@ export function withConversationBlocks<T extends { role: string; content: unknow
   const isToolResults = (message: T) => Array.isArray(message.content)
     && message.content.some((part: any) => part?.type === "tool_result");
   const start = messages.findLastIndex((message) => message.role === "user" && !isToolResults(message));
-  return appendUserText(appendUserText(messages, start, textOf(CAREER_TURN_START)), -1, textOf(CAREER_AFTER_CONVERSATION));
+  // One shape for every completion, so marking or extending a message later does not change its bytes.
+  const blocksOnly = messages.map((message) => typeof message.content === "string" && message.content.trim()
+    ? { ...message, content: [{ type: "text", text: message.content }] } : message);
+  const conversation = withCacheBreakpointAtEnd(appendUserText(blocksOnly, start, textOf(CAREER_TURN_START)));
+  return appendUserText(conversation, -1, textOf(CAREER_AFTER_CONVERSATION));
+}
+
+/** Marks the last block of the last message, unless it is a thinking block, which cannot carry one. */
+function withCacheBreakpointAtEnd<T extends { role: string; content: unknown }>(messages: T[]): T[] {
+  const last = messages.at(-1);
+  if (!last) return messages;
+  const content: any[] = typeof last.content === "string"
+    ? (last.content.trim() ? [{ type: "text", text: last.content }] : [])
+    : Array.isArray(last.content) ? last.content : [];
+  const index = content.length - 1;
+  if (index < 0 || ["thinking", "redacted_thinking"].includes(content[index]?.type)) return messages;
+  return [
+    ...messages.slice(0, -1),
+    { ...last, content: content.map((part, i) => i === index ? { ...part, cache_control: { type: "ephemeral" as const } } : part) },
+  ];
 }
 
 /** Adds a text part to the user message at `index` (-1: the last one), or a new user turn when there is none. */
@@ -431,14 +455,17 @@ export function buildAnthropicTools(tools: TalentChatTool[]) {
     description: tool.function.description,
     input_schema: tool.function.parameters,
   }));
-  const lastIndex = normalizedTools.length - 1;
+  // One breakpoint: at the capability loader, where the always-offered tools end, or else at the
+  // last tool. The system prompt's breakpoints already cover the whole list, and with at most two
+  // of those and one at the end of the conversation this keeps within Anthropic's four.
   const coreBoundary = normalizedTools.findIndex(
     (tool) => tool.name === CAREER_CAPABILITY_LOADER
   );
+  const cacheIndex = coreBoundary >= 0 ? coreBoundary : normalizedTools.length - 1;
 
   return normalizedTools.map((tool, index) => ({
     ...tool,
-    ...(index === lastIndex || index === coreBoundary
+    ...(index === cacheIndex
       ? { cache_control: { type: "ephemeral" as const } }
       : {}),
   })) as AnthropicTool[];
@@ -515,9 +542,10 @@ function withScopedContinuationToolPolicy(args: {
   responseLocale?: string | null;
   systemBlocks: CareerChatSystemBlock[];
 }) {
-  // Normal Career keeps its shared contract unchanged throughout the tool loop.
-  // Callable schemas and tool results already describe this step's execution facts.
-  if (args.systemBlocks.some((block) => block.key === "career_main")) {
+  // Normal Career and Harper keep their shared contract unchanged throughout the tool loop, as on
+  // the Responses transport. Callable schemas and tool results already describe this step's
+  // execution facts, and a policy that grows with each executed tool ends the cached prefix there.
+  if (args.systemBlocks.some((block) => block.key === "career_main" || block.key === "harper")) {
     return args.systemBlocks;
   }
   const toolPolicy = buildScopedContinuationToolPolicy({
@@ -703,9 +731,12 @@ function withToolResultFollowupInstruction(
     responseContract?: string;
     callableToolNames?: readonly string[];
     forceFinalAnswer?: boolean;
+    /** The step's text stays the reply although a call failed (onKeptReply). */
+    keptReply?: boolean;
   }
 ): AnthropicUserContentBlock[] {
   if (blocks.length === 0) return blocks;
+  const facts: AnthropicUserContentBlock[] = options?.keptReply ? [{ type: "text", text: KEPT_REPLY_FACT }] : [];
   const assistantInstructions = buildAssistantInstructionsFromToolResults(
     options?.toolResults ?? []
   );
@@ -725,8 +756,8 @@ function withToolResultFollowupInstruction(
     .filter((text) => text.trim().length > 0)
     .join("\n\n");
   return instruction
-    ? [...blocks, { type: "text", text: instruction }]
-    : blocks;
+    ? [...blocks, ...facts, { type: "text", text: instruction }]
+    : [...blocks, ...facts];
 }
 
 function appendTextToUserContent(
@@ -930,8 +961,9 @@ async function createAnthropicMessage(args: {
   }
 
   const tools = args.tools ?? [];
+  const model = chatApiModel(args.model);
   const requestBody = {
-    model: args.model,
+    model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
     system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
     messages: withConversationBlocks(
@@ -940,10 +972,10 @@ async function createAnthropicMessage(args: {
     ),
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
-      model: args.model,
+      model,
       usageLabel: args.usageLabel,
     }),
-    ...(supportsSamplingParametersForModel(args.model)
+    ...(supportsSamplingParametersForModel(model)
       ? { temperature: args.temperature }
       : {}),
     ...(tools.length > 0
@@ -967,7 +999,7 @@ async function createAnthropicMessage(args: {
     // The existing agent runtime owns retries and durable continuation.
     maxRetries: 0,
   });
-  const contextManagement = harperContextManagement(args.model);
+  const contextManagement = harperContextManagement(model);
   const json = (contextManagement
     ? await client.beta.messages.create(
         {
@@ -1062,9 +1094,10 @@ async function createAnthropicMessageStreamResponse(args: {
     throw new Error("ANTHROPIC_API_KEY is required for Anthropic Messages API");
   }
   const tools = args.tools?.length ? buildAnthropicTools(args.tools) : [];
-  const contextManagement = harperContextManagement(args.model);
+  const model = chatApiModel(args.model);
+  const contextManagement = harperContextManagement(model);
   const requestBody = {
-    model: args.model,
+    model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
     system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
     messages: withConversationBlocks(
@@ -1074,10 +1107,10 @@ async function createAnthropicMessageStreamResponse(args: {
     stream: true,
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
-      model: args.model,
+      model,
       usageLabel: args.usageLabel,
     }),
-    ...(supportsSamplingParametersForModel(args.model)
+    ...(supportsSamplingParametersForModel(model)
       ? { temperature: args.temperature }
       : {}),
     ...(tools.length > 0
@@ -1594,20 +1627,78 @@ function resolveNativeAnthropicFallbackModelConfig(
   };
 }
 
-export function runCareerChatAssistant(
+/** Every call of a step ran and none failed: no thrown error, no ok:false result, none skipped or waiting. */
+function everyCallRecorded(calls: number, blocks: readonly AnthropicToolResultBlock[], results: readonly unknown[]) {
+  return blocks.length === calls && results.length === calls && !blocks.some((block) => block.is_error)
+    && results.every((result) => !(result !== null && typeof result === "object" && (result as { ok?: unknown }).ok === false));
+}
+
+/**
+ * A closing step whose failed calls leave its text true keeps that text as the reply (CareerCapabilityRuntime.keepsReply).
+ * The rest of the reply only repairs: its words are not shown, and the kept text is the final message.
+ */
+function withKeptReply<T extends {
+  onAssistantMessage?: (text: string) => void | Promise<void>;
+  onTextDelta?: (delta: string) => void | Promise<void>;
+  toolRuntime?: CareerCapabilityRuntime;
+}>(args: T) {
+  let kept: string | undefined;
+  const shown = (deliver?: (text: string) => void | Promise<void>) =>
+    deliver && (async (text: string) => { if (kept === undefined) await deliver(text); });
+  return {
+    args: {
+      ...args,
+      onAssistantMessage: shown(args.onAssistantMessage),
+      ...(args.onTextDelta ? { onTextDelta: shown(args.onTextDelta) } : {}),
+      onKeptReply: (text: string) => { kept = text; args.toolRuntime?.markReplyKept(); },
+      // A reply call's text was shown when it ran; the turn goes on for the work it says is being done.
+      onReplyDelivered: (text: string) => { kept = text; args.toolRuntime?.markReplyKept({ recording: true }); },
+    } as T & { onKeptReply: (text: string) => void; onReplyDelivered: (text: string) => void },
+    /** New input, a deadline or pending work ends the repair; the kept words are the reply. */
+    run: async (work: () => Promise<string>) => {
+      try {
+        const text = await work();
+        return kept ?? text;
+      } catch (error) {
+        if (kept !== undefined && error instanceof CareerKeptReplyEnd) return kept;
+        throw error;
+      }
+    },
+  };
+}
+
+export async function runCareerChatAssistant(
   args: Parameters<typeof runCareerChatAssistantImpl>[0]
 ) {
-  args = { ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal };
-  return args.toolRuntime
-    ? args.toolRuntime.runWithUsageContext(() =>
-        runCareerChatAssistantImpl(args)
+  const closed = withKeptReply({ ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal });
+  return closed.run(() => closed.args.toolRuntime
+    ? closed.args.toolRuntime.runWithUsageContext(() =>
+        runCareerChatAssistantImpl(closed.args)
       )
-    : runCareerChatAssistantImpl(args);
+    : runCareerChatAssistantImpl(closed.args));
 }
 
 async function runCareerChatAssistantImpl(args: {
   anthropicEffort?: AnthropicEffort | null;
   toolRuntime?: CareerCapabilityRuntime;
+  /**
+   * Whether a step's text is the reply once these calls all succeed, ending the reply there. Defaults to the
+   * runtime's answer (CareerCapabilityRuntime.closesReply).
+   */
+  closesReply?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /**
+   * Whether a closing step's text stays the reply although some of its calls failed. Defaults to the runtime's answer
+   * (CareerCapabilityRuntime.keepsReply).
+   */
+  keepsReply?: (callIds: readonly string[]) => boolean;
+  /** Whether calls only record what a shown reply says. Defaults to the runtime's answer (CareerCapabilityRuntime.recordsOnly). */
+  recordsOnly?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /** Set by withKeptReply: receives the text that stays the reply. */
+  onKeptReply?: (text: string) => void;
+  /** Set by withKeptReply: receives a reply call's text once it was shown (harper/tools/reply.ts). */
+  onReplyDelivered?: (text: string) => void;
+  /** A reply call was shown, by the model response at this index (the work log's line for it). */
+  onReplyShown?: (loop: number) => void;
   abortSignal?: AbortSignal;
   chatCompletionReasoningEffort?: ChatCompletionReasoningEffort;
   executeTool: (args: {
@@ -1680,6 +1771,12 @@ async function runCareerChatAssistantImpl(args: {
         formatToolFailure: formatCareerToolFailure,
         getSystemPrompt: () => flattenCareerSystemBlocks(args.systemBlocks),
         toolRuntime: args.toolRuntime,
+        closesReply: args.closesReply,
+        keepsReply: args.keepsReply,
+        recordsOnly: args.recordsOnly,
+        onKeptReply: args.onKeptReply,
+        onReplyDelivered: args.onReplyDelivered,
+        onReplyShown: args.onReplyShown,
         abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal,
         ...(args.tools.some((tool) =>
           ["upsert_document", "ready_for_role"].includes(
@@ -1838,7 +1935,10 @@ async function runCareerChatAssistantImpl(args: {
       }
 
       const stepText = cleanModelText(extractAnthropicText(assistantBlocks));
-      if (stepText) await args.onAssistantMessage?.(stepText);
+      // Text that comes with calls which only record it (publishing, file edits) is the reply once they all succeed.
+      const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
+        name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
+      if (stepText && !closing) await args.onAssistantMessage?.(stepText);
 
       workingMessages.push({
         role: "assistant",
@@ -1867,29 +1967,33 @@ async function runCareerChatAssistantImpl(args: {
         });
       }
 
-      // Preparation runs of use_browser for different applications in one reply run at the same time
-      // (careerToolCallGroups). Every other call runs alone and in order, as before.
+      // A response's calls run at the same time; only calls that touch the same thing wait for each other
+      // (careerToolCallGroups). Results return in call order; a call after a terminal one is left unrun.
       const runToolCallGroups = async () => {
         let stopTurn = false;
+        const outcomes: Array<{ block: AnthropicToolResultBlock; raw?: { value: unknown } } | undefined> = [];
         for (const group of careerToolCallGroups(executableToolCalls)) {
+          if (stopTurn) break;
           const calls = group.map((index) => executableToolCalls[index]);
           if (await args.toolRuntime?.shouldDeferToolCall()) {
-            for (const toolCall of calls)
-              toolResultBlocks.push({ type: "tool_result", tool_use_id: toolCall.id,
-                content: args.toolRuntime!.deferredToolMessage() });
+            group.forEach((index, at) => { outcomes[index] = { block: { type: "tool_result", tool_use_id: calls[at].id,
+              content: args.toolRuntime!.deferredToolMessage() } }; });
             continue;
           }
           // allSettled: a started browser run is never left unread because another call in its group threw.
           const settled = await Promise.allSettled(calls.map((toolCall) => runToolUse(toolCall)));
           const thrown = settled.find((outcome) => outcome.status === "rejected");
           if (thrown) throw (thrown as PromiseRejectedResult).reason;
-          for (const outcome of settled) {
+          settled.forEach((outcome, at) => {
             const { block, raw, stop } = (outcome as PromiseFulfilledResult<CareerToolCallOutcome>).value;
-            toolResultBlocks.push(block);
-            if (raw) rawToolResults.push(raw.value);
+            outcomes[group[at]] = { block, raw };
             if (stop) stopTurn = true;
-          }
-          if (stopTurn) break;
+          });
+        }
+        for (const outcome of outcomes) {
+          if (!outcome) continue;
+          toolResultBlocks.push(outcome.block);
+          if (outcome.raw) rawToolResults.push(outcome.raw.value);
         }
         return stopTurn;
       };
@@ -2033,6 +2137,14 @@ async function runCareerChatAssistantImpl(args: {
         }
       };
       if (await runToolCallGroups()) shouldStopAfterTool = true;
+      let keptReply = false;
+      if (closing) {
+        if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
+        keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
+        if (keptReply) args.onKeptReply!(stepText);
+        // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
+        else await args.onAssistantMessage?.(stepText);
+      }
 
       if (shouldStopAfterTool) {
         const answered = new Set(
@@ -2066,6 +2178,7 @@ async function runCareerChatAssistantImpl(args: {
                 args.systemBlocks
               ).find((block) => block.key === "application_handoff_contract")
                 ?.text,
+              keptReply,
             }
           ),
         });
@@ -2157,20 +2270,38 @@ async function runCareerChatAssistantImpl(args: {
   }
 }
 
-export function runCareerChatAssistantStream(
+export async function runCareerChatAssistantStream(
   args: Parameters<typeof runCareerChatAssistantStreamImpl>[0]
 ) {
-  args = { ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal };
-  return args.toolRuntime
-    ? args.toolRuntime.runWithUsageContext(() =>
-        runCareerChatAssistantStreamImpl(args)
+  const closed = withKeptReply({ ...args, abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal });
+  return closed.run(() => closed.args.toolRuntime
+    ? closed.args.toolRuntime.runWithUsageContext(() =>
+        runCareerChatAssistantStreamImpl(closed.args)
       )
-    : runCareerChatAssistantStreamImpl(args);
+    : runCareerChatAssistantStreamImpl(closed.args));
 }
 
 async function runCareerChatAssistantStreamImpl(args: {
   anthropicEffort?: AnthropicEffort | null;
   toolRuntime?: CareerCapabilityRuntime;
+  /**
+   * Whether a step's text is the reply once these calls all succeed, ending the reply there. Defaults to the
+   * runtime's answer (CareerCapabilityRuntime.closesReply).
+   */
+  closesReply?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /**
+   * Whether a closing step's text stays the reply although some of its calls failed. Defaults to the runtime's answer
+   * (CareerCapabilityRuntime.keepsReply).
+   */
+  keepsReply?: (callIds: readonly string[]) => boolean;
+  /** Whether calls only record what a shown reply says. Defaults to the runtime's answer (CareerCapabilityRuntime.recordsOnly). */
+  recordsOnly?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /** Set by withKeptReply: receives the text that stays the reply. */
+  onKeptReply?: (text: string) => void;
+  /** Set by withKeptReply: receives a reply call's text once it was shown (harper/tools/reply.ts). */
+  onReplyDelivered?: (text: string) => void;
+  /** A reply call was shown, by the model response at this index (the work log's line for it). */
+  onReplyShown?: (loop: number) => void;
   abortSignal?: AbortSignal;
   chatCompletionReasoningEffort?: ChatCompletionReasoningEffort;
   executeTool: (args: {
@@ -2229,6 +2360,12 @@ async function runCareerChatAssistantStreamImpl(args: {
       formatToolFailure: formatCareerToolFailure,
       getSystemPrompt: () => flattenCareerSystemBlocks(args.systemBlocks),
       toolRuntime: args.toolRuntime,
+      closesReply: args.closesReply,
+        keepsReply: args.keepsReply,
+        recordsOnly: args.recordsOnly,
+        onKeptReply: args.onKeptReply,
+        onReplyDelivered: args.onReplyDelivered,
+        onReplyShown: args.onReplyShown,
       abortSignal: args.abortSignal ?? args.toolRuntime?.abortSignal,
       ...(args.tools.some((tool) =>
         ["upsert_document", "ready_for_role"].includes(
@@ -2407,7 +2544,10 @@ async function runCareerChatAssistantStreamImpl(args: {
       }
 
       const stepText = cleanModelText(extractAnthropicText(assistantBlocks));
-      if (stepText) await args.onAssistantMessage?.(stepText);
+      // Text that comes with calls which only record it (publishing, file edits) is the reply once they all succeed.
+      const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
+        name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
+      if (stepText && !closing) await args.onAssistantMessage?.(stepText);
       forwardedVisibleText = "";
 
       workingMessages.push({
@@ -2438,29 +2578,33 @@ async function runCareerChatAssistantStreamImpl(args: {
         });
       }
 
-      // Preparation runs of use_browser for different applications in one reply run at the same time
-      // (careerToolCallGroups). Every other call runs alone and in order, as before.
+      // A response's calls run at the same time; only calls that touch the same thing wait for each other
+      // (careerToolCallGroups). Results return in call order; a call after a terminal one is left unrun.
       const runToolCallGroups = async () => {
         let stopTurn = false;
+        const outcomes: Array<{ block: AnthropicToolResultBlock; raw?: { value: unknown } } | undefined> = [];
         for (const group of careerToolCallGroups(executableToolCalls)) {
+          if (stopTurn) break;
           const calls = group.map((index) => executableToolCalls[index]);
           if (await args.toolRuntime?.shouldDeferToolCall()) {
-            for (const toolCall of calls)
-              toolResultBlocks.push({ type: "tool_result", tool_use_id: toolCall.id,
-                content: args.toolRuntime!.deferredToolMessage() });
+            group.forEach((index, at) => { outcomes[index] = { block: { type: "tool_result", tool_use_id: calls[at].id,
+              content: args.toolRuntime!.deferredToolMessage() } }; });
             continue;
           }
           // allSettled: a started browser run is never left unread because another call in its group threw.
           const settled = await Promise.allSettled(calls.map((toolCall) => runToolUse(toolCall)));
           const thrown = settled.find((outcome) => outcome.status === "rejected");
           if (thrown) throw (thrown as PromiseRejectedResult).reason;
-          for (const outcome of settled) {
+          settled.forEach((outcome, at) => {
             const { block, raw, stop } = (outcome as PromiseFulfilledResult<CareerToolCallOutcome>).value;
-            toolResultBlocks.push(block);
-            if (raw) rawToolResults.push(raw.value);
+            outcomes[group[at]] = { block, raw };
             if (stop) stopTurn = true;
-          }
-          if (stopTurn) break;
+          });
+        }
+        for (const outcome of outcomes) {
+          if (!outcome) continue;
+          toolResultBlocks.push(outcome.block);
+          if (outcome.raw) rawToolResults.push(outcome.raw.value);
         }
         return stopTurn;
       };
@@ -2619,6 +2763,14 @@ async function runCareerChatAssistantStreamImpl(args: {
         }
       };
       if (await runToolCallGroups()) shouldStopAfterTool = true;
+      let keptReply = false;
+      if (closing) {
+        if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
+        keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
+        if (keptReply) args.onKeptReply!(stepText);
+        // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
+        else await args.onAssistantMessage?.(stepText);
+      }
 
       const continuationTools =
         !shouldStopAfterTool && totalToolCalls < maxToolCalls
@@ -2666,6 +2818,7 @@ async function runCareerChatAssistantStreamImpl(args: {
                 ?.text,
               callableToolNames: continuationToolNames,
               forceFinalAnswer: continuationToolNames.length === 0,
+              keptReply,
             }
           ),
         });

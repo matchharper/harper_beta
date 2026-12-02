@@ -26,6 +26,8 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     readCareerPromptValue: (_user: string, _key: string, load: () => unknown) => load(),
     stripPostgresUnsafeChars: identity, sanitizeSingleLineDbText: identity,
     readCareerSourceTextChatModel: () => undefined, resolveCareerTextChatModel: () => ({ model: "fixture" }),
+    // The source records no request choices, so the turn reads the conversation's last ones (none here).
+    readCareerConversationChoicePayload: async () => undefined,
     fetchActiveTalentGmailIntegration: empty, fetchRecentMessagesWithSummary: async () => [source],
     getActiveOpportunityRun: empty, fetchTalentCompanyContactContext: empty, readCareerCapabilityCoaching: empty,
     isCareerCapabilityTurn: () => true,
@@ -76,6 +78,8 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     // Harper runtime boundaries (harper/*): these tests cover the previous runtime unless they ask for Harper.
     isHarperRuntime: () => options.harper === true,
     readCareerConversationVersion: () => "professional",
+    readCareerRecommendationPace: () => "fast",
+    readCareerDecisionsModel: () => undefined,
     readCareerPromptExperiment: () => undefined,
     harperChannelForTurn: () => "web_chat",
     HARPER_NO_REPLY_MARKER: "[[NO_REPLY]]",

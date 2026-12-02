@@ -6,7 +6,7 @@ import { normalizeOpenUrl } from "@/lib/tools/documentCache";
 import { officialCompanySchema } from "../companies/publicTarget";
 import { HIRING_SIGNAL_LABEL } from "../companies/signals";
 import { SUMMARY_FUNDING_INSTRUCTION, saveSummaryFunding, splitSummaryFunding } from "../companies/summaryFunding";
-import { COMPANY_CARD_NOTE, formatCompanyCard, type CompanyCard } from "../companies/card";
+import { formatCompanyCard, type CompanyCard } from "../companies/card";
 import { resourceDb, databaseError, fingerprint, resourceRefSchema, type ResourceContext, type ResourceRef } from "./types";
 
 export type OfficialCompany = z.infer<typeof officialCompanySchema>;
@@ -70,15 +70,33 @@ export function companyRpcMissing(error: { code?: string; message: string } | nu
   return Boolean(error && ["PGRST202", "42883"].includes(error.code ?? "") && error.message.includes(name));
 }
 
+/**
+ * These readers answer each company or reference on its own, in the order given. Read as one request, the
+ * database works through hundreds of them one after another; read as parts at the same time, they take a
+ * fraction of that (2026-11-30: 640 companies' research with the enrollment table 1.7 s as one read, 0.75 s in
+ * parts of 50 and about 0.1 s less in parts of 25 while a search read all its material; 600 Role employers
+ * 1.2 s, 0.45 s in parts of 100).
+ */
+const COMPANY_PART = 25;
+const TARGET_PART = 100;
+function inParts<T>(items: readonly T[], size: number) {
+  const parts: T[][] = [];
+  for (let i = 0; i < items.length; i += size) parts.push(items.slice(i, i + size));
+  return parts;
+}
+
 /** Each id is the company workspace that holds the company's shared research. */
 export async function readCompanyBundles(admin: ResourceContext["admin"], workspaceIds: string[], labels: string[] | null, offset = 0) {
   if (!workspaceIds.length) return [];
-  const response = await resourceDb(admin).rpc("career_read_company_datas_v2", {
-    p_workspaces: [...new Set(workspaceIds)], p_labels: labels, p_offset: offset, p_limit: PAGE_SIZE,
-  });
-  if (companyRpcMissing(response.error, "career_read_company_datas_v2")) return [];
-  databaseError(response.error);
-  return z.array(bundleSchema).parse(response.data);
+  const parts = await Promise.all(inParts([...new Set(workspaceIds)], COMPANY_PART).map(async part => {
+    const response = await resourceDb(admin).rpc("career_read_company_datas_v2", {
+      p_workspaces: part, p_labels: labels, p_offset: offset, p_limit: PAGE_SIZE,
+    });
+    if (companyRpcMissing(response.error, "career_read_company_datas_v2")) return null;
+    databaseError(response.error);
+    return z.array(bundleSchema).parse(response.data);
+  }));
+  return parts.some(part => part === null) ? [] : parts.flatMap(part => part ?? []);
 }
 
 const topicPage = z.object({
@@ -130,12 +148,16 @@ export async function companyWorkspaceRefs(admin: ResourceContext["admin"], refs
 }
 
 async function resolveTargets(context: ResourceContext, targets: CompanyTarget[]) {
-  const response = await resourceDb(context.admin).rpc("career_read_public_company_targets_v1", {
-    p_user: context.userId, p_refs: targets,
-  });
-  if (companyRpcMissing(response.error, "career_read_public_company_targets_v1")) return null;
-  databaseError(response.error);
-  const resolutions = z.array(resolutionSchema).parse(response.data);
+  const parts = await Promise.all(inParts(targets, TARGET_PART).map(async part => {
+    const response = await resourceDb(context.admin).rpc("career_read_public_company_targets_v1", {
+      p_user: context.userId, p_refs: part,
+    });
+    if (companyRpcMissing(response.error, "career_read_public_company_targets_v1")) return null;
+    databaseError(response.error);
+    return z.array(resolutionSchema).parse(response.data);
+  }));
+  if (parts.some(part => part === null)) return null;
+  const resolutions = parts.flatMap(part => part ?? []);
   const workspaces = await companyWorkspaceRefs(context.admin, resolutions.flatMap(entry =>
     [entry.companyRef, ...(entry.candidates ?? []).map(candidate => candidate.companyRef)].filter((ref): ref is ResourceRef => Boolean(ref))));
   if (!workspaces.size) return resolutions;
@@ -145,6 +167,13 @@ async function resolveTargets(context: ResourceContext, targets: CompanyTarget[]
     ...(entry.companyRef ? { companyRef: workspaceRef(entry.companyRef) } : {}),
     ...(entry.candidates ? { candidates: entry.candidates.map(candidate => ({ ...candidate, companyRef: workspaceRef(candidate.companyRef) })) } : {}),
   }));
+}
+
+/** The workspace holding the public employer of a Role or company opportunity, under the viewer's access;
+ * an anonymous Role resolves to none. */
+export async function resolveCompanyWorkspaceId(context: ResourceContext, target: ResourceRef) {
+  const [entry] = await resolveTargets(context, [target]) ?? [];
+  return entry?.status === "found" && entry.companyRef?.kind === "company_workspace" ? entry.companyRef.id : null;
 }
 
 const summaryInstruction = "Write a reusable Markdown briefing on this specific company, beginning with a standalone overview paragraph. Cover its products, founders and publicly reported financing where the sources establish them. Attribute dated facts to their original sources with Markdown links. Distinguish published facts from unknowns. Do not include any candidate, individual fit or hiring speculation.";
@@ -330,10 +359,12 @@ export async function readCompanyProjections(context: ResourceContext, targets: 
 }
 
 /** Legacy recommendations and scoring still have usable role data if optional
- * company enrichment is unavailable. Never infer an employer after a failed lookup. */
-export async function readRoleCompanyList(context: ResourceContext, roleIds: string[]) {
+ * company enrichment is unavailable. Never infer an employer after a failed lookup.
+ * `saved` is the caller's read of the employers' saved research, as in CompanyReadOptions. */
+export async function readRoleCompanyList(context: ResourceContext, roleIds: string[],
+  options: Pick<CompanyReadOptions, "saved"> = {}) {
   try {
-    const projections = await readCompanyProjections(context, roleIds.map(id => ({ kind: "role", id })), { mode: "list" });
+    const projections = await readCompanyProjections(context, roleIds.map(id => ({ kind: "role", id })), { mode: "list", saved: options.saved });
     return { projections, unavailable: false };
   } catch (error) {
     throwIfToolControlError(error);
@@ -383,13 +414,10 @@ export function formatCompanyProjection(company: CompanyProjection, includeBody 
  * card when one is given (keyed by the employer's workspace). */
 export function formatCompanyTargets(projections: ReadonlyMap<string, CompanyProjection>, cards?: ReadonlyMap<string, CompanyCard>) {
   const seen = new Set<string>();
-  let carded = false;
-  const text = [...projections].map(([key, company]) => {
+  return [...projections].map(([key, company]) => {
     const include = !seen.has(company.companyRef.id);
     seen.add(company.companyRef.id);
     const card = include ? cards?.get(company.companyRef.id) : undefined;
-    carded ||= Boolean(card?.facts);
     return key + "\n" + formatCompanyProjection(company, include, card);
   }).join("\n\n");
-  return carded ? text + "\n\n" + COMPANY_CARD_NOTE : text;
 }

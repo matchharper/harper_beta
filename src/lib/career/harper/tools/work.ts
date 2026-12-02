@@ -138,6 +138,21 @@ export async function delegateInput(input: Record<string, unknown>, context: Har
   return { action: "start", mode: "independent", identity, instruction, ...(input.quick === true ? { pace: "quick" } : {}) };
 }
 
+/**
+ * The work's name as the person sees it beside the chat (its tab and progress card). The database function keeps a
+ * fixed set of request keys, so the name is added right after the work is started or changed, only over the revision
+ * just written: a later change by its run is never overwritten. A name that could not be saved leaves the work as it is.
+ */
+async function nameWork(context: HarperToolContext, result: Row, title: string | undefined) {
+  const work = record(result.work);
+  if (!title || typeof work.id !== "string" || typeof work.revision !== "number") return;
+  const request = record(work.request);
+  if (request.title === title) return;
+  const { error } = await table(context, "talent_external_operations").update({ request: { ...request, title } })
+    .eq("user_id", owner(context).userId).eq("kind", "delegated_work").eq("id", work.id).eq("revision", work.revision);
+  if (error) console.warn("[career-work] Work name not saved", { workId: work.id, error: error.message });
+}
+
 export const WORK_TOOLS: HarperToolDefinition[] = [
   {
     name: "schedule",
@@ -157,10 +172,14 @@ export const WORK_TOOLS: HarperToolDefinition[] = [
   {
     name: "delegate",
     description: D.delegate,
-    parameters: params({ task: str(), expected_result: str(), constraints: str(), quick: bool(), replaces: str() }, ["task"]),
+    parameters: params({ task: str(), title: str(), expected_result: str(), constraints: str(), quick: bool(), replaces: str() }, ["task"]),
     channels: ALL_CHANNELS,
     legacy: ["manage_work"],
-    execute: async (input, context) => legacy("manage_work", await delegateInput(input, context), context),
+    execute: async (input, context) => {
+      const result = await legacy("manage_work", await delegateInput(input, context), context);
+      await nameWork(context, result, text(input.title)).catch(error => console.warn("[career-work] Work name not saved", String(error)));
+      return result;
+    },
   },
   {
     name: "upsert_plan",

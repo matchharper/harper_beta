@@ -68,9 +68,8 @@ export function buildScoringSections(context: unknown, candidates: FullJdPromptC
     const roleSections = roles.map(c => {
       if (c.opportunityKind === "company")
         return `### role_id: ${roleRefs.get(c.roleId)}\n${renderEvidence(projectLlmDateTimes({
-          opportunity: "Move to this company itself; its open roles, if any, are listed",
+          opportunity: "Move to this company itself",
           openRoleCount: c.openRoles?.total ?? 0,
-          openRoleTitles: c.openRoles?.titles ?? [],
         }))}`;
       const facts = {
         title: c.roleName, employment: c.employmentType,

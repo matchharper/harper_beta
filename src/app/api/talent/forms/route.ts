@@ -13,6 +13,7 @@ import {
 import { classifyFormResponseError, failedPdfExport } from "@/lib/career/forms/responseError";
 import { recordPdfExport } from "@/lib/documents/pdfDiagnostics";
 import { formatToolError } from "@/lib/llm/toolError";
+import { currentDraft, deleteCareerFormDrafts, readCareerFormDrafts } from "@/lib/career/forms/drafts";
 
 const readInput = z.object({
   conversationId: z.string().uuid(),
@@ -48,11 +49,13 @@ export async function GET(req: NextRequest) {
       formId: parsed.data.formId,
       revision: parsed.data.revision,
     });
-    const responses = await readCareerFormResponses({
-      ...scope,
-      formId: form.formId,
-    });
-    return NextResponse.json({ form, responses });
+    const [responses, drafts] = await Promise.all([
+      readCareerFormResponses({ ...scope, formId: form.formId }),
+      // What they typed and haven't sent, on any device (forms/drafts.ts).
+      form.state === "open" ? readCareerFormDrafts(scope, [form.formId]) : Promise.resolve(new Map()),
+    ]);
+    const draft = currentDraft(form, drafts.get(form.formId));
+    return NextResponse.json({ form, responses, ...(draft ? { draft: { revision: draft.revision, values: draft.values } } : {}) });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to read form" },
@@ -87,6 +90,11 @@ export async function POST(req: NextRequest) {
       input: parsed.data,
     });
     after(async () => {
+      // Sent, so what they had typed is the answer now.
+      const formIds = batch ? (parsed.data as { responses: Array<{ formId: number }> }).responses.map(response => response.formId)
+        : [(parsed.data as { formId: number }).formId];
+      await deleteCareerFormDrafts({ admin: getTalentSupabaseAdmin(), userId: user.id, conversationId: parsed.data.conversationId }, formIds)
+        .catch(error => console.warn("[CareerForms] draft not cleared", error));
       const { publishCareerInvocations } = await import("@/lib/career/work/invocations");
       await publishCareerInvocations({ admin: getTalentSupabaseAdmin(), userId: user.id, conversationId: parsed.data.conversationId });
     });

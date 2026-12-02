@@ -18,7 +18,9 @@ import { randomUUID } from "crypto";
 import {
   appendHarperEmailFooterText,
   renderEmailBodyHtmlWithHarperFooter,
+  type HarperEmailLocale,
 } from "@/lib/email/harperFooter";
+import { emailLocale } from "@/lib/email/runtime/store";
 import { createOpportunityDiscoveryRun } from "@/lib/opportunityDiscovery/store";
 import { insertTalentActivityEvent } from "@/lib/talentOnboarding/activityEvents";
 import { createEmailReplyAlias } from "@/lib/email/inbound";
@@ -130,6 +132,8 @@ export type CareerTalentDetailResponse = {
   createdAt: string | null;
   getExternalRecommendation: boolean | null;
   status: string | null;
+  /** The language of Harper's own email copy (footer link) for this person. */
+  emailLocale: HarperEmailLocale;
   preferences: CareerTalentPreferenceSummary | null;
   opsProfileMemo: CareerTalentOpsProfileMemo | null;
   opsProfileMemos: CareerTalentOpsProfileMemo[];
@@ -224,6 +228,7 @@ export type CareerTalentProfileIngestResponse = {
 
 export type CareerTalentMailRecipient = {
   email: string;
+  locale: HarperEmailLocale;
   name: string | null;
   userId: string;
 };
@@ -1879,7 +1884,7 @@ export async function fetchCareerTalentDetail(
   const { data: setting } = await admin
     .from("talent_setting")
     .select(
-      "engagement_types, profile_visibility, is_onboarding_done, get_external_recommendation, status"
+      "engagement_types, profile_visibility, is_onboarding_done, get_external_recommendation, status, setting_locale, preferred_locale"
     )
     .eq("user_id", userId)
     .maybeSingle();
@@ -1896,6 +1901,7 @@ export async function fetchCareerTalentDetail(
     createdAt: profile?.created_at ?? null,
     getExternalRecommendation: setting?.get_external_recommendation ?? null,
     status: setting?.status ?? null,
+    emailLocale: emailLocale(setting),
     preferences: setting
       ? {
           engagementTypes: (setting.engagement_types as string[]) ?? [],
@@ -2873,14 +2879,16 @@ export async function fetchCareerTalentMailRecipient(
   userId: string
 ): Promise<CareerTalentMailRecipient> {
   const admin = getTalentSupabaseAdmin();
-  const { data, error } = await admin
-    .from("talent_users")
-    .select("user_id, name, email")
-    .eq("user_id", userId)
-    .maybeSingle();
+  const [{ data, error }, setting] = await Promise.all([
+    admin.from("talent_users").select("user_id, name, email").eq("user_id", userId).maybeSingle(),
+    admin.from("talent_setting").select("setting_locale, preferred_locale").eq("user_id", userId).maybeSingle(),
+  ]);
 
   if (error) {
     throw new Error(error.message ?? "Failed to load talent recipient");
+  }
+  if (setting.error) {
+    throw new Error(setting.error.message ?? "Failed to load talent email language");
   }
   if (!data) {
     throw new Error("Talent user was not found");
@@ -2893,6 +2901,7 @@ export async function fetchCareerTalentMailRecipient(
 
   return {
     email,
+    locale: emailLocale(setting.data),
     name: data.name ?? null,
     userId: data.user_id,
   };
@@ -3421,8 +3430,8 @@ export async function sendCareerTalentMailAndRecord(args: {
   const replyTo = replyAlias?.address ?? senderAddress ?? null;
   const historyId = randomUUID();
   const now = new Date().toISOString();
-  const bodyText = appendHarperEmailFooterText(args.content);
-  const bodyHtml = renderEmailBodyHtmlWithHarperFooter(args.content);
+  const bodyText = appendHarperEmailFooterText(args.content, recipient.locale);
+  const bodyHtml = renderEmailBodyHtmlWithHarperFooter(args.content, recipient.locale);
   const baseMetadata = {
     replyRouting: useAiReplyAlias ? "ai_alias" : "sender",
     replyTo,

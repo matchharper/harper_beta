@@ -56,6 +56,16 @@ export function looksLikeApplicationStart(form: Pick<CareerFormDraft, "items" | 
     && form.items.some((item) => APPLICATION_START_ITEM_IDS.includes(item.id));
 }
 
+/**
+ * Whether approving this form submits the applications it lists: the application form asked once everything is ready
+ * (application skill, 2026-12-01) carries its postings (apply_postings). The earlier flow's start form, which also asked
+ * how far it was handed over (submit_scope), could ask to look again first.
+ */
+export function approvalSubmitsApplication(form: Pick<CareerFormDraft, "items" | "relatedRefs">): boolean {
+  return (form.relatedRefs ?? []).some((ref) => ref.type === "role")
+    && form.items.some((item) => item.id === "apply_postings") && !form.items.some((item) => item.id === "submit_scope");
+}
+
 function hasCompanyAddress(form: Pick<CareerFormDraft, "title" | "items">): boolean {
   for (const text of formTexts(form)) {
     for (const match of text.matchAll(EMAIL)) {

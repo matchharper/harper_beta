@@ -22,6 +22,7 @@ import type { CareerHistoryOpportunity } from "../types";
 export default function CompanyJobsList({
   bare = false,
   companyDbId,
+  companyWorkspaceId,
   excludeRoleId,
   previewLimit,
   roleId,
@@ -29,6 +30,7 @@ export default function CompanyJobsList({
   /** Without the section's own divider and heading, inside a page that titles it. */
   bare?: boolean;
   companyDbId?: number | null;
+  companyWorkspaceId?: string | null;
   excludeRoleId?: string | null;
   /** Shows only the jobs closest to this person first; the rest open with 전체 보기. */
   previewLimit?: number;
@@ -60,16 +62,19 @@ export default function CompanyJobsList({
       "career-company-jobs",
       user?.id,
       companyDbId,
+      companyWorkspaceId,
       roleId,
       locale,
       titleQuery,
     ],
-    enabled: Boolean(user && (companyDbId || roleId)),
+    enabled: Boolean(user && (companyDbId || companyWorkspaceId || roleId)),
     placeholderData: keepPreviousData,
     initialPageParam: 0,
     queryFn: async ({ pageParam, signal }): Promise<CareerCompanyJobsPage> => {
       const params = new URLSearchParams({ offset: String(pageParam), locale });
       if (companyDbId) params.set("companyDbId", String(companyDbId));
+      else if (companyWorkspaceId)
+        params.set("companyWorkspaceId", companyWorkspaceId);
       else if (roleId) params.set("roleId", roleId);
       if (titleQuery) params.set("q", titleQuery);
       const response = await fetchWithAuth(
@@ -171,7 +176,8 @@ export default function CompanyJobsList({
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
                 <tr className="text-left text-[12px] text-neutral-soft">
-                  <th className="py-2 pr-3 font-normal">
+                  {/* The title takes every width the other columns leave. */}
+                  <th className="w-full py-2 pr-3 font-normal">
                     {t("career.company.jobs.column_role", "직무")}
                   </th>
                   <th className="hidden py-2 pr-3 font-normal sm:table-cell">
@@ -197,6 +203,10 @@ export default function CompanyJobsList({
                   const fit =
                     item.fitScore !== null &&
                     item.fitScore >= EXTERNAL_JOB_FIT_SCORE;
+                  const location = formatCareerLocation(
+                    opportunity.location,
+                    locale
+                  );
                   return (
                     <tr
                       key={opportunity.roleId}
@@ -222,8 +232,14 @@ export default function CompanyJobsList({
                           </span>
                         ) : null}
                       </td>
-                      <td className="hidden whitespace-nowrap py-2.5 pr-3 text-neutral-muted sm:table-cell">
-                        {formatCareerLocation(opportunity.location, locale)}
+                      <td className="hidden py-2.5 pr-3 text-neutral-muted sm:table-cell">
+                        {/* A long list of places ends in an ellipsis; the job opens with all of it. */}
+                        <span
+                          className="block max-w-[10rem] truncate"
+                          title={location ?? undefined}
+                        >
+                          {location}
+                        </span>
                       </td>
                       <td className="hidden whitespace-nowrap py-2.5 pr-3 text-neutral-muted md:table-cell">
                         {getMetaItems(opportunity, t).join(" · ")}

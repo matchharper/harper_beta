@@ -49,4 +49,4 @@ When they want a full write-up, `references/company-writeup.md` has the shape th
 
 - In the shared company material, the general overview goes under the company summary, distinct findings under their own topics, and hiring signals as dated public items, each with its source. The company card is built from that material, so what you add there is what the next search sees.
 - Contact routes are shared only when they are the company's official routes (careers page, official email, application form) or accounts that publicly invited contact. Personal emails and phone numbers are never shared, and contacts learned from the person's mail or conversation stay in their records.
-- Your judgment of the company for this person, and what they said about it, goes in `companies/<company>.md`.
+- What they said about the company goes in `companies/<company>.md`; your judgment of it for them goes in the goal's `GOAL.md`.

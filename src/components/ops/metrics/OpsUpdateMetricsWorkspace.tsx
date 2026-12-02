@@ -23,7 +23,9 @@ import { OPS_TALENT_METRICS_QUICK_RANGE_DAYS } from "@/lib/ops/talentMetrics";
 import {
   OPS_HEADLINE_CHART,
   OPS_JOBS_WITH_ROLE_CHART,
+  OPS_RECOMMENDATION_CHARTS,
   OPS_SURFACE_CHARTS,
+  OPS_SURFACE_ROW,
   OPS_TRACKED_CHANGES,
   trackedChangeComparison,
   UPDATE_METRICS,
@@ -42,7 +44,7 @@ import {
   type OpsUpdateMetricsInterval,
 } from "@/store/useOpsUpdateMetricsFilterStore";
 
-// 배포 후 실험중인 지표. 화면 원칙(맨 위 화면별 반응 그래프 4개, 대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
+// 배포 후 실험중인 지표. 화면 원칙(맨 위 화면별 반응 접히는 줄과 회사·공고 추천 그래프, 대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
 // 그래프에는 영향을 주는 중요한 변화만 표시)은 src/lib/ops/updateMetrics.ts 맨 위 주석에 있다. 이 화면을 고치기 전에 그
 // 주석을 먼저 읽는다. /ops 그래프의 변화 표시를 누르면 ?change=<key,...>로 이 화면에 와서 그 줄이 열린다.
 
@@ -197,6 +199,70 @@ function ChangeRow({
           </div>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+/** Charts two to a row, each with its title, ⓘ and legend. */
+function ChartGrid({
+  charts,
+  points,
+}: {
+  charts: Array<UpdateMetricChart & { key: string; title: string }>;
+  points: UpdateMetricPoint[];
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-x-10 gap-y-6 xl:grid-cols-2">
+      {charts.map((chart) => (
+        <div className="min-w-0" key={chart.key}>
+          <div className="flex min-h-8 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-center gap-1">
+              <h2 className="text-sm font-semibold text-neutral-primary">{chart.title}</h2>
+              <InfoHint label={chart.title} text={chartDetail(chart)} />
+            </div>
+            <Legend chart={chart} />
+          </div>
+          <div className="mt-3">
+            <OpsUpdateMetricChart chart={chart} height={200} points={points} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 화면별 반응: its four charts behind one folded row. */
+function SurfacesRow({
+  onToggleOpen,
+  open,
+  points,
+}: {
+  onToggleOpen: () => void;
+  open: boolean;
+  points: UpdateMetricPoint[];
+}) {
+  return (
+    <section className="scroll-mt-20 border-b border-neutral-1000-a05" id={`change-${OPS_SURFACE_ROW.key}`}>
+      <button
+        aria-controls="surface-charts"
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 py-3 text-left"
+        onClick={onToggleOpen}
+        type="button"
+      >
+        <ChevronRight
+          aria-hidden
+          className={cx("h-4 w-4 shrink-0 text-neutral-soft transition-transform", open && "rotate-90")}
+        />
+        <span className="text-sm font-medium text-neutral-primary">{OPS_SURFACE_ROW.title}</span>
+      </button>
+      <div hidden={!open} id="surface-charts">
+        {open ? (
+          <div className="pb-5 pl-6">
+            <ChartGrid charts={OPS_SURFACE_CHARTS} points={points} />
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -367,21 +433,14 @@ export default function OpsUpdateMetricsWorkspace() {
 
       {data?.days ? (
         <>
-          <section className="grid grid-cols-1 gap-x-10 gap-y-6 border-b border-neutral-1000-a05 py-5 xl:grid-cols-2">
-            {OPS_SURFACE_CHARTS.map((chart) => (
-              <div className="min-w-0" key={chart.key}>
-                <div className="flex min-h-8 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex items-center gap-1">
-                    <h2 className="text-sm font-semibold text-neutral-primary">{chart.title}</h2>
-                    <InfoHint label={chart.title} text={chartDetail(chart)} />
-                  </div>
-                  <Legend chart={chart} />
-                </div>
-                <div className="mt-3">
-                  <OpsUpdateMetricChart chart={chart} height={200} points={points} />
-                </div>
-              </div>
-            ))}
+          <SurfacesRow
+            onToggleOpen={() => toggleOpen(OPS_SURFACE_ROW.key)}
+            open={isOpen(OPS_SURFACE_ROW.key)}
+            points={points}
+          />
+
+          <section className="border-b border-neutral-1000-a05 py-5">
+            <ChartGrid charts={OPS_RECOMMENDATION_CHARTS} points={points} />
           </section>
 
           <section className="border-b border-neutral-1000-a05 py-5">

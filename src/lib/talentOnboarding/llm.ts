@@ -4,6 +4,8 @@ import { throwIfToolControlError } from "@/lib/llm/toolError";
 import { runToolCall, unwrapToolCall, prepareToolDelivery, observeToolCall } from "@/lib/llm/toolExecution";
 import { toolErrorResult, serializeToolResultForModel } from "@/lib/llm/toolError";
 import type { CareerCapabilityRuntime } from "@/lib/career/capabilities/runtime";
+import { careerToolCallGroups } from "@/lib/career/browser/concurrentPreparation";
+import { REPLY_ALREADY_SHOWN, REPLY_EMPTY, REPLY_SHOWN, REPLY_TOOL_NAME } from "@/lib/career/harper/tools/reply";
 import type { OffloadStore } from "@/lib/career/workspace/offloads";
 import {
   createChatCompletionStreamWithFallback,
@@ -348,6 +350,8 @@ async function createTalentChatCompletion(args: {
     ? await createChatCompletionStreamWithFallback({
         ...completionArgs,
         onTextDelta,
+        // A reply call's text reaches the person as it is written (harper/tools/reply.ts).
+        ...(tools?.some(tool => tool.function.name === REPLY_TOOL_NAME) ? { streamedCall: { name: REPLY_TOOL_NAME, field: "text" } } : {}),
       })
     : await createChatCompletionWithFallback(completionArgs);
   logLlmTokenUsage({
@@ -493,10 +497,31 @@ export async function runTalentAssistantCompletion(args: {
   return cleanModelText(getMessageContent(response.choices[0]?.message));
 }
 
+/** Told with the results of a closing step whose text stays the reply although a call failed (onKeptReply). */
+export const KEPT_REPLY_FACT = "Your text above was shown to the person as this reply's message. Nothing you write from here is shown to them.";
+
 export async function runTalentAssistantToolLoop(args: {
   abortSignal?: AbortSignal;
   getSystemPrompt?: () => string;
   toolRuntime?: CareerCapabilityRuntime;
+  /**
+   * Whether a step's text is the reply once these calls all succeed, ending the reply there. Defaults to the
+   * runtime's answer (CareerCapabilityRuntime.closesReply).
+   */
+  closesReply?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /**
+   * Whether a closing step's text stays the reply although some of its calls failed. Defaults to the runtime's answer
+   * (CareerCapabilityRuntime.keepsReply).
+   */
+  keepsReply?: (callIds: readonly string[]) => boolean;
+  /** Whether calls only record what a shown reply says (CareerCapabilityRuntime.recordsOnly). */
+  recordsOnly?: (calls: readonly { name: string; input: Record<string, unknown> }[]) => boolean;
+  /** Receives the text that stays the reply (career/llm.ts withKeptReply). */
+  onKeptReply?: (text: string) => void;
+  /** Receives a reply call's text once it was shown (career/llm.ts withKeptReply, harper/tools/reply.ts). */
+  onReplyDelivered?: (text: string) => void;
+  /** A reply call was shown, by the model response at this index (the work log's line for it). */
+  onReplyShown?: (loop: number) => void;
   formatToolFailure?: (args: {
     name: string;
     callId: string;
@@ -591,6 +616,8 @@ export async function runTalentAssistantToolLoop(args: {
   let pendingToolResultAttribution: string[] = [];
   // Last message of the previous completion; its cache entry ends there.
   let previousRequestEnd: number | undefined;
+  // A reply call's text was shown; nothing written after it is (harper/tools/reply.ts).
+  let replyShown = false;
 
   const refreshSystem = () => {
     if (!args.getSystemPrompt) return;
@@ -658,7 +685,16 @@ export async function runTalentAssistantToolLoop(args: {
       return assistantContent;
     }
 
-    if (assistantContent) await args.onAssistantMessage?.(assistantContent);
+    // Text that comes with calls which only record it (publishing, file edits) is the reply once they all succeed.
+    const closing = Boolean(assistantContent) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolCalls.map((toolCall: any) => {
+      let input: unknown = {};
+      try { input = JSON.parse(String(toolCall.function?.arguments ?? "{}")); } catch { input = {}; }
+      return { name: String(toolCall.function?.name ?? "").trim(), input: input && typeof input === "object" ? input as Record<string, unknown> : {} };
+    })));
+    if (assistantContent && !closing) await args.onAssistantMessage?.(assistantContent);
+    // Reply calls whose text already reached the person as it streamed. Words committed above as progress took the
+    // streamed text with them, so the call shows it again.
+    const streamedReplies = new Set<string>(assistantContent && !closing ? [] : (message?._streamed_call_ids ?? []));
 
     workingMessages.push({
       ...(Array.isArray(message?._responses_output)
@@ -702,13 +738,10 @@ export async function runTalentAssistantToolLoop(args: {
       });
     }
 
-    for (const toolCall of executableToolCalls) {
-      if (await args.toolRuntime?.shouldDeferToolCall()) {
-        workingMessages.push({ role: "tool", tool_call_id: String(toolCall.id),
-          name: String(toolCall.function?.name ?? "unknown_tool"),
-          content: args.toolRuntime!.deferredToolMessage() });
-        continue;
-      }
+    type ToolMessage = (typeof workingMessages)[number];
+    /** One call: its result messages, whether it ends the turn and whether it failed. Messages are added in call order after its group. */
+    const runCall = async (toolCall: any): Promise<{ messages: ToolMessage[]; stop?: boolean; failed?: boolean }> => {
+      const out: ToolMessage[] = [];
       totalToolCalls += 1;
 
       const toolName = String(toolCall.function?.name ?? "").trim();
@@ -724,13 +757,23 @@ export async function runTalentAssistantToolLoop(args: {
         parsedArguments = { _raw: rawArguments };
       }
 
+      if (toolName === REPLY_TOOL_NAME && args.onReplyDelivered && offeredNames.has(toolName)) {
+        const text = cleanModelText(typeof parsedArguments.text === "string" ? parsedArguments.text : "");
+        if (replyShown || !text) return { messages: [{ role: "tool", tool_call_id: toolCallId, name: toolName,
+          content: replyShown ? REPLY_ALREADY_SHOWN : REPLY_EMPTY }], failed: true };
+        replyShown = true;
+        if (!streamedReplies.has(toolCallId)) await onTextDelta?.(text);
+        args.onReplyDelivered(text);
+        args.onReplyShown?.(loop);
+        return { messages: [{ role: "tool", tool_call_id: toolCallId, name: toolName, content: REPLY_SHOWN }] };
+      }
       const callError = capabilityStep ? args.toolRuntime!.claimCall(toolName, capabilityStep)
         : !offeredNames.has(toolName) ? "tool_not_offered" : null;
       if (callError || args.toolRuntime?.isInternalTool(toolName)) {
         const loadCapture = await runToolCall(async () => callError ? { ok: false, error: callError } : args.toolRuntime!.load(parsedArguments, capabilityStep!, toolName), { callId: toolCallId, name: toolName, input: parsedArguments });
         if (!loadCapture.returned) throwIfToolControlError(loadCapture.error);
-        workingMessages.push({ role: "tool", tool_call_id: toolCallId, name: toolName, content: prepareToolDelivery(loadCapture, formatToolResultText) });
-        continue;
+        out.push({ role: "tool", tool_call_id: toolCallId, name: toolName, content: prepareToolDelivery(loadCapture, formatToolResultText) });
+        return { messages: out, failed: true };
       }
       attemptedToolNames.push(toolName);
       logTalentToolCall({
@@ -777,19 +820,17 @@ export async function runTalentAssistantToolLoop(args: {
           source: usageLabel ?? "talent-assistant-tool-loop",
         });
 
-        workingMessages.push({
+        out.push({
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
           content: deliver(toolName, toolCallId, prepareToolDelivery(toolCapture, formatToolResultText)),
         });
+        const failed = result !== null && typeof result === "object" && (result as { ok?: unknown }).ok === false;
         if (stopAfterToolNameSet.has(toolName) || args.toolRuntime?.shouldFinishAfterTool(toolName, parsedArguments, result) || (result !== null && typeof result === "object" && "awaitingUserInput" in result && result.awaitingUserInput === true)) {
-          for (const pending of executableToolCalls.slice(executableToolCalls.indexOf(toolCall) + 1)) {
-            workingMessages.push({ role: "tool", tool_call_id: pending.id, name: pending.function?.name,
-              content: formatToolResultText({ ok: false, error: "turn_ended_by_terminal_tool", executed: false }) });
-          }
-          return "";
+          return { messages: out, stop: true, failed };
         }
+        if (failed) return { messages: out, failed };
       } catch (error) {
         throwIfToolControlError(error);
         args.abortSignal?.throwIfAborted();
@@ -806,12 +847,79 @@ export async function runTalentAssistantToolLoop(args: {
         if (capabilityStep) await observeToolCall(() => args.toolRuntime!.recordResult(
           toolName, { ok: false, status: "failed", modelOutput: failureOutput }, capabilityStep, parsedArguments, toolCallId
         ));
-        workingMessages.push({
+        out.push({
           role: "tool",
           tool_call_id: toolCallId,
           name: toolName,
           content: deliver(toolName, toolCallId, failureOutput),
         });
+        return { messages: out, failed: true };
+      }
+      return { messages: out };
+    };
+    const parsedInput = (toolCall: any): unknown => {
+      try { return JSON.parse(String(toolCall.function?.arguments ?? "{}")); } catch { return null; }
+    };
+    // A response's calls run at the same time; only calls that touch the same thing wait for each other
+    // (careerToolCallGroups). Results return in call order.
+    const groups = careerToolCallGroups(executableToolCalls.map((toolCall: any) => ({
+      name: String(toolCall.function?.name ?? "").trim(), input: parsedInput(toolCall) })));
+    // Whether every call of a closing step ran and succeeded.
+    let recorded = closing && skippedToolCalls.length === 0;
+    const outputs: ToolMessage[][] = executableToolCalls.map(() => []);
+    const failedCall = new Set<number>();
+    let stop = false;
+    for (const group of groups) {
+      const calls = group.map((index) => executableToolCalls[index]);
+      if (stop) {
+        group.forEach((index, at) => { outputs[index] = [{ role: "tool", tool_call_id: calls[at].id, name: calls[at].function?.name,
+          content: formatToolResultText({ ok: false, error: "turn_ended_by_terminal_tool", executed: false }) }]; });
+        continue;
+      }
+      if (await args.toolRuntime?.shouldDeferToolCall()) {
+        recorded = false;
+        for (const index of group) failedCall.add(index);
+        group.forEach((index, at) => { outputs[index] = [{ role: "tool", tool_call_id: String(calls[at].id),
+          name: String(calls[at].function?.name ?? "unknown_tool"), content: args.toolRuntime!.deferredToolMessage() }]; });
+        continue;
+      }
+      // allSettled: a started call is never left unread because another call in its group threw.
+      const settled = await Promise.allSettled(calls.map((toolCall: any) => runCall(toolCall)));
+      const thrown = settled.find((outcome) => outcome.status === "rejected");
+      if (thrown) throw (thrown as PromiseRejectedResult).reason;
+      settled.forEach((outcome, at) => {
+        const { messages, stop: ends, failed } = (outcome as PromiseFulfilledResult<{ messages: ToolMessage[]; stop?: boolean; failed?: boolean }>).value;
+        outputs[group[at]] = messages;
+        if (ends) stop = true;
+        if (failed) { recorded = false; failedCall.add(group[at]); }
+      });
+    }
+    workingMessages.push(...outputs.flat());
+    // A reply call was shown (in this response or an earlier one) and this response's other calls only record what it
+    // says, all of them done: the turn ends here, as a closing step's text does (harper/tools/reply.ts).
+    const records: Array<{ index: number; call: { name: string; input: Record<string, unknown> } }> = executableToolCalls.flatMap((toolCall: any, index: number) =>
+      String(toolCall.function?.name ?? "").trim() === REPLY_TOOL_NAME ? [] : [{ index, call: {
+        name: String(toolCall.function?.name ?? "").trim(),
+        input: (parsedInput(toolCall) ?? {}) as Record<string, unknown>,
+      } }]);
+    if (!stop && replyShown && skippedToolCalls.length === 0 && records.length > 0
+      && records.every(record => !failedCall.has(record.index))
+      && (args.recordsOnly ?? args.toolRuntime?.recordsOnly.bind(args.toolRuntime))?.(records.map(record => record.call))) return "";
+    if (stop) {
+      // Words held back as a possible reply stay visible as progress, as they would have before the calls ran.
+      if (closing) await args.onAssistantMessage?.(assistantContent);
+      return "";
+    }
+    if (closing) {
+      if (recorded) return assistantContent;
+      const lastResult = workingMessages.at(-1);
+      if (args.onKeptReply && lastResult?.role === "tool"
+        && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolCalls.map((toolCall: any) => toolCall.id))) {
+        args.onKeptReply(assistantContent);
+        lastResult.content = `${lastResult.content}\n\n${KEPT_REPLY_FACT}`;
+      } else {
+        // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
+        await args.onAssistantMessage?.(assistantContent);
       }
     }
     pendingToolResultAttribution = attemptedToolNames;

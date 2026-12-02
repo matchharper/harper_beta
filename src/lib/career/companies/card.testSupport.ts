@@ -109,6 +109,9 @@ export function companyFixture(options: { summaryCheckedAt?: string; facts?: (ar
     companyRef: { kind: "company_workspace", id: ids.robo }, requestedId, name: "Robo", labels: [], summary: null, items: [], total: 0,
   } : undefined;
   const rpcs: Record<string, (args: any) => unknown> = {
+    // The standing's LinkedIn read (companies/standing.ts) is the one raw SQL read here: Acme's directory company.
+    set_timeout_and_execute_raw_sql: args => String(args.sql_query).includes(ids.acme)
+      ? [{ company_workspace_id: ids.acme, employees: 140, people: null, last_harvestapi_updated_at: "2026-11-01T00:00:00+00:00" }] : [],
     career_read_company_datas_v2: args => (args.p_workspaces as string[]).map(id => bundle(id, args.p_labels)).filter(Boolean),
     career_company_facts_v1: options.facts ?? (args => (args.p_workspaces as string[]).includes(ids.acme) ? [{
       company_workspace_id: ids.acme,

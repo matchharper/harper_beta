@@ -71,6 +71,19 @@ test("a failed pplx call is sent once to gpt-6-luna in OpenAI's shape with its o
     assert.equal(call.model, OPENAI_DECISIONS_MODEL);
   }));
 
+test("a model chosen for one call goes first, and is not sent twice when it is the fallback", () =>
+  withModels(undefined, undefined, async () => {
+    const sent: string[] = [];
+    const { response, call } = await sendDecisions(request, {
+      timeoutMs: 1_000,
+      model: OPENAI_DECISIONS_MODEL,
+      fetch: async (url) => (sent.push(String(url)), new Response("down", { status: 503 })),
+    });
+    assert.deepEqual(sent, ["https://api.openai.com/v1/decisions"]);
+    assert.equal(response.status, 503);
+    assert.equal(call.model, OPENAI_DECISIONS_MODEL);
+  }));
+
 test("a network failure falls back; an empty fallback setting returns the primary's failure", async () => {
   await withModels(undefined, undefined, async () => {
     let calls = 0;

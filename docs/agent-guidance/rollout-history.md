@@ -2,6 +2,26 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-01 LinkedIn만 낸 가입자의 경력 회사 연결·로고 채우기 (운영 DB만, 웹 미배포)
+
+사용자 요청("채워줘")으로 20:53~20:55 KST에 운영 `talent_experiences`를 고쳤다. 9/23 커밋 `c55ebf03d` 뒤로 LinkedIn만 내고 가입하면 회사 매칭을 건너뛰어 `company_id`와 `company_logo`가 비었다. 가입 경로 수정은 로컬에만 있다(`profileIngestionCompanyResolution.ts`).
+
+- 대상: 2026-09-23 이후 가입했고 이력서 본문이 없는 사용자(탈퇴 제외)의 경력 중 `company_id`가 비고 `company_link`가 있는 4,044개.
+- 매칭: 가입 경로와 같은 `resolveTalentExperienceCompanies`를 LLM 없이 돌렸다(LinkedIn 회사 URL 2,123개, 홈페이지 1개). 연결된 회사 이름이 경력 이름과 다른 171개는 번역이거나 LinkedIn 회사 페이지가 인수·개명 뒤로 넘어간 경우였다.
+- 쓰기: 594명의 경력 2,124개에 `company_id`와 `company_db.logo`(2,087개에 있음)를 넣었다. 사람마다 한 문장으로 묶어 프로필 revision이 하나씩 생겼다(`compatibility_write` 532명, 버전 프로필이 없던 62명은 `existing_profile` 첫 revision). 30분 안에 프로필이 바뀐 사람은 건너뛰도록 했고, 건너뛴 사람은 없었다.
+- 되돌리기: 해당 시각 revision의 바로 앞 revision snapshot에 원래 값(빈 값)이 있다. 이 변경으로 다시 색인된 탐색 예약은 없다.
+
+## 2026-11-30 공고 검색 테이블 `role_search` (운영 DB만, 웹 미배포)
+
+사용자 요청("검색 전용 테이블을 만들어서, 최대한 시간을 단축시켜봐", 같은 날 Supabase를 XL로 올림)으로 18:20 KST 무렵 적용했다. 웹 코드는 로컬 dev에만 있고 배포하지 않았다. 운영 웹은 아직 옛 HNSW 검색 함수를 부른다.
+
+- `role_search_table`(로컬 `20261130190000`): `pg_prewarm`·`pg_buffercache` 확장, `role_search` 테이블과 인덱스 2개, `company_roles` AFTER INSERT/UPDATE 트리거 2개(`sync_role_search`, 검색에 쓰는 값이 바뀔 때만), 채우기 함수 `role_search_fill`, 검색 함수 `career_search_role_table_v1`(service_role만), 메모리 유지 함수 `role_search_prewarm`과 1분 pg_cron 작업 `role-search-prewarm`.
+- 트리거는 적용 직후 실제 행으로 확인하고 되돌렸다(값이 같은 수정은 건너뜀, 바뀌면 반영, 마감되면 삭제).
+- 채우기: `role_search_fill`을 UUID 첫 글자 16조각으로 두 번에 나눠 돌렸다(약 10분). 133,027행, 본체 520MB, 전체 1.38GB. `ANALYZE`와 prewarm 뒤 공유 메모리 적중 100%.
+- `company_workspace_internal_index`(로컬 `20261130191000`): `company_workspace (company_workspace_id) where is_internal` 부분 인덱스.
+- 임시로 실행 계획을 보는 `tmp_explain_role_search(text)`(service_role만)를 만들었다가 같은 날 지웠다.
+- 되돌리기: 트리거 2개와 cron 작업을 지우면 원본 쓰기에 영향이 없다. 테이블·함수는 그 뒤에 지운다. 웹은 `EXTERNAL_ROLE_SEARCH=hnsw`로 옛 검색에 돌아간다.
+
 ## 2026-11-30 Harper 재설계 런타임과 로컬 dev 11/25~30 (#485, worker 2bd0931) — 웹·운영 DB·Worker
 
 사용자 요청("전부 다 main에 배포까지 해줘", 같은 날 앞서 "필요한건 운영 DB에 다 적용해")으로 harper_beta `dev` 전체와 harper_worker `main`을 내보냈다.

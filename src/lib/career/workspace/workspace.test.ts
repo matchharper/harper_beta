@@ -217,8 +217,8 @@ test("HARPER.md: create, whole writes need the revision read to the end, edits c
   assert.match(await session.read({ path: "HARPER.md" }), /HARPER\.md does not exist yet; write creates it/);
   assert.match(await session.write({ path: "HARPER.md", content: "Prefers two options at a time.\n" }), /HARPER\.md created · revision 1/);
   assert.equal(admin.tables.talent_notes[0].kind, "harper");
-  assert.match(await session.write({ path: "HARPER.md", content: "x" }), /exists at revision 1\. A whole write replaces it and needs HARPER\.md@1/);
   const fresh = await sessionFor(scopeFor(admin));
+  assert.match(await fresh.write({ path: "HARPER.md", content: "x" }), /exists at revision 1\. A whole write replaces it and needs HARPER\.md@1/);
   assert.match(await fresh.write({ path: "HARPER.md@1", content: "x" }), /this reply has not read HARPER\.md to the end/);
   await fresh.read({ path: "HARPER.md" });
   assert.equal(fresh.ledger()["HARPER.md"], "1");
@@ -265,6 +265,20 @@ test("a file every reply reads whole can't grow past its budget, and one already
     source_refs: [], created_at: "2026-11-20T00:00:00Z", updated_at: "2026-11-20T00:00:00Z" }];
   assert.match(await session.edit({ path: "HARPER.md", edits: [{ old: "- 2026-11-01: observation 0 about how they like recommendations to be framed\n", new: "" }] }), /edited · revision 2/);
   assert.match(await session.edit({ path: "HARPER.md", edits: [{ old: "", new: "- 2026-11-25: one more line" }] }), /Nothing was saved: HARPER\.md would be/);
+});
+
+test("a whole file this reply wrote is written again by its path alone, unless it changed in between", async () => {
+  const admin = new FakeAdmin(baseTables(), { write_career_note_v1: fakeWriteCareerNote });
+  const session = await sessionFor(scopeFor(admin));
+  // 2026-12-01: a goal created earlier in the reply, written again with the reply's recommendations.
+  const created = await session.write({ path: "goals/early-team/GOAL.md", content: "# 초기 팀 핵심 멤버\n\n지역은 모두 열려 있다.\n" });
+  const path = /^(goals\/\S+\/GOAL\.md) created · revision 1/.exec(created)![1];
+  assert.match(await session.write({ path, content: "# 초기 팀 핵심 멤버\n\n다섯 곳을 소개했다.\n" }), /replaced · revision 2/);
+  assert.match(await session.write({ path: "HARPER.md", content: "Prefers two options at a time.\n" }), /created · revision 1/);
+  assert.match(await session.write({ path: "HARPER.md", content: "Prefers two options at a time. Dislikes summaries.\n" }), /replaced · revision 2/);
+  // Someone else changed it after this reply wrote it: replacing it again needs reading it first.
+  admin.tables.talent_notes.find(note => note.kind === "harper")!.revision = 7;
+  assert.match(await session.write({ path: "HARPER.md", content: "y" }), /exists at revision 7\. A whole write replaces it and needs HARPER\.md@7 after reading it to the end/);
 });
 
 test("goals are think notes written through the note RPC; work notes are earlier records, read-only", async () => {
@@ -407,25 +421,65 @@ test("candidates.md attaches company cards, and says so when cards cannot be rea
   tables.talent_matchings = [{ id: matching, talent_id: USER, title: "Fintech PM", description: "", criteria: { brief: [{ ref: 1, label: "Desired role", content: "AI PM" }] }, revision: 2, archived_at: null, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-22T00:00:00Z" }];
   tables.talent_notes = [{ id: "eeeeeeee-0000-4000-a000-000000000001", talent_id: USER, kind: "think", title: "Fintech move", content: "Direction", matching_id: matching, company_workspace_id: null, revision: 1, created_at: "2026-11-10T00:00:00Z", updated_at: "2026-11-22T00:00:00Z" }];
   const admin = new FakeAdmin(tables);
-  const poolOptions = async () => ({ total: 2, options: [
-    { text: "[1] Acme · PM (role r1) · score 82\nSeoul", companyWorkspaceId: ACME, recommended: null },
-    { text: "[2] Acme · Lead PM (role r2) · score 75", companyWorkspaceId: ACME, recommended: "recommended (like)" },
+  const poolOptions = async () => ({ total: 4, options: [
+    { text: "[1] Acme · PM (role r1) · score 82\nSeoul", companyWorkspaceId: ACME, standing: "open" as const },
+    { text: "[3] Acme · Data PM (role r3) · score 70", companyWorkspaceId: ACME, standing: "open" as const },
+    { text: "[2] Acme · Lead PM (role r2) · score 75 · recommended 11-22 (like)", companyWorkspaceId: ACME, standing: "recommended" as const },
+    { text: "[4] Acme · Ops PM (role r4) · score 60", companyWorkspaceId: ACME, standing: "closed" as const },
   ] });
+  const sameBrief = [{ ref: 1, label: "Desired role", content: "AI PM" }];
+  const searchHistory = async () => ({ lines: ["- 2026-11-30 16:04 · named \"Acme\" → 1 evaluated, 1 new to this goal, 1 recommended from it"], latestBrief: sameBrief });
   const session = await sessionFor(scopeFor(admin, {
     poolOptions,
+    searchHistory,
     explorationSummary: async () => "Options evaluated for this matching: 2 (postings 2 · companies 0) · recommended 1 · reactions 1. Read them with section=pool.",
-    renderCompanyCards: async () => new Map([[ACME, "Payments software for banks\nTeam 120 (+20% in 12 months)"]]),
+    poolOptionDetails: async (_admin, args) => args.options.map(option => option.text.startsWith("[1] ")
+      ? ["Seoul · Payments software for banks · team 120 (+20% in 12 months)", "Posting: Owns the payments roadmap."] : []),
   }));
   const goal = "goals/fintech-move--eeeeeeee";
   const search = await session.read({ path: `${goal}/search.md` });
   // Read-only files that come back whole carry no line numbers.
-  assert.match(search, /## Fixed conditions\n- \[1\] Desired role: AI PM/);
+  assert.match(search, /## Conditions\nEach search scores options against their search brief in USER.md as it stands when the search runs, within this search's scope, set 2026-11-10:\n\(no scope beyond their search brief\)\n\n## Searches/);
+  assert.match(search, /## Searches, newest first\n- 2026-11-30 16:04 · named "Acme" → 1 evaluated/);
   assert.doesNotMatch(search, /section=pool/);
   const candidates = await session.read({ path: `${goal}/candidates.md` });
-  assert.match(candidates, /\[1\] Acme · PM \(role r1\) · score 82\n  Seoul\n  Payments software for banks/);
-  assert.equal(candidates.match(/Payments software for banks/g)?.length, 1, "a company's card is shown once");
-  const failing = await sessionFor(scopeFor(admin, { poolOptions, renderCompanyCards: async () => { throw new Error("not ready"); } }));
-  assert.match(await failing.read({ path: `${goal}/candidates.md` }), /Company cards are unavailable for this read\./);
+  assert.match(candidates, /4 options evaluated: 2 not yet recommended, 1 recommended to them, 1 postings closed since/);
+  // A leading option shows what a search result shows in place of its own short line; one without details keeps it.
+  assert.match(candidates, /## Not yet recommended, best first \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul · Payments software for banks · team 120 \(\+20% in 12 months\)\n  Posting: Owns the payments roadmap\.\n\[3\] Acme · Data PM/);
+  assert.match(candidates, /## Recommended to them, newest first \(1\)\n\[2\] Acme · Lead PM/);
+  assert.match(candidates, /## Postings closed since they were evaluated \(1\)\n\[4\] Acme · Ops PM/);
+  // The starting input says the goal's search is there and how large, without listing its options.
+  const { readWorkspaceCore, renderWorkspaceCore } = await workspace;
+  const core = renderWorkspaceCore(await readWorkspaceCore(scopeFor(admin, {
+    poolOptions,
+    poolCounts: async () => ({ evaluated: 1457, recommended: 31, notYet: 1426, lastSearch: "2026-11-30 16:04", lastBrief: sameBrief }),
+  })));
+  assert.match(core, /goals\/fintech-move--eeeeeeee\/ · its search: 1,457 options evaluated, 31 recommended to them, 1,426 not yet; last searched 2026-11-30 16:04 \(search\.md, candidates\.md\)/);
+  assert.doesNotMatch(core, /Acme · PM/);
+  assert.doesNotMatch(core, /has changed since/);
+
+  // A brief that moved after the latest search shows in search.md and on the goal line.
+  const earlierBrief = [{ ref: 1, label: "Desired role", content: "Product lead" }];
+  const moved = await sessionFor(scopeFor(new FakeAdmin(tables), {
+    poolOptions, explorationSummary: async () => "",
+    searchHistory: async () => ({ lines: ["- 2026-11-30 16:04 · named \"Acme\" → 1 evaluated · scored against an earlier brief"], latestBrief: earlierBrief }),
+  }));
+  assert.match(await moved.read({ path: `${goal}/search.md` }),
+    /Their search brief has changed since the latest search \(latest change [^)]+\): edited \[1\] Desired role\. The options scored so far were judged by the earlier brief; the next search scores against the current one\./);
+  const movedCore = renderWorkspaceCore(await readWorkspaceCore(scopeFor(new FakeAdmin(tables), {
+    poolCounts: async () => ({ evaluated: 1457, recommended: 31, notYet: 1426, lastSearch: "2026-11-30 16:04", lastBrief: earlierBrief }),
+  })));
+  assert.match(movedCore, /last searched 2026-11-30 16:04; their search brief has changed since that search \(1 change\), so these were scored against an earlier one \(search\.md, candidates\.md\)/);
+
+  // search finds options a search evaluated, by company or title, with where each stands.
+  const found = await (await sessionFor(scopeFor(new FakeAdmin(tables), {
+    poolSearch: async (_admin, args) => args.query.toLowerCase().includes("acme")
+      ? [{ matchingId: matching, companyWorkspaceId: ACME, text: "[3] Acme · Data PM (role r3) · score 70 · not yet recommended", date: "2026-11-30T07:00:00Z", score: 1 }]
+      : [],
+  }))).search({ query: "Acme", path: "goals/" });
+  assert.match(found, /goals\/fintech-move--eeeeeeee\/candidates\.md · 2026-11-30 · an evaluated option: \[3\] Acme · Data PM \(role r3\) · score 70 · not yet recommended/);
+  const failing = await sessionFor(scopeFor(admin, { poolOptions, poolOptionDetails: async () => { throw new Error("not ready"); } }));
+  assert.match(await failing.read({ path: `${goal}/candidates.md` }), /could not be read this time; their lines are short\.\n\n## Not yet recommended, best first \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul\n/);
 });
 
 test("folders list newest first two levels deep, and the root lists the workspace", async () => {
@@ -456,6 +510,22 @@ test("a run without the person adds to USER.md but leaves what they stated for t
   // A row this run wrote itself is still its own to correct.
   await session.edit({ path: "USER.md", edits: [{ old: "Prefers mornings for calls", new: "" }] });
   assert.deepEqual(calls[1].changes.map((change: Row) => change.op), ["delete"]);
+});
+
+test("a row a run without the person wrote stays Harper's record until they say it in conversation", async () => {
+  const admin = new FakeAdmin(baseTables());
+  const calls: Row[] = [];
+  const deps = { writeTalentContext: fakeContextExecutor(admin, calls) as WorkspaceDeps["writeTalentContext"] };
+  await (await sessionFor(scopeFor(admin, deps, "background"))).edit({ path: "USER.md", edits: [{ old: "", new: "Applied to Krafton; submission not confirmed" }] });
+  // The next night's run is another run, yet the row is still Harper's to correct; it stays in the input, marked.
+  const nextNight = await sessionFor(scopeFor(admin, deps, "background"));
+  assert.match(await nextNight.read({ path: "USER.md" }), /· written by Harper without them\] Applied to Krafton; submission not confirmed/);
+  await nextNight.edit({ path: "USER.md", edits: [{ old: "Applied to Krafton; submission not confirmed", new: "Applied to Krafton" }] });
+  assert.deepEqual(calls[1].changes.map((change: Row) => change.op), ["update"]);
+  // Said again in conversation, it is their word, and a run without them leaves it.
+  await (await sessionFor(scopeFor(admin, deps))).edit({ path: "USER.md", edits: [{ old: "Applied to Krafton", new: "Applied to Krafton on Nov 29" }] });
+  const refused = await (await sessionFor(scopeFor(admin, deps, "background"))).edit({ path: "USER.md", edits: [{ old: "Applied to Krafton on Nov 29", new: "" }] });
+  assert.match(refused, /is what they told Harper, and this run has no one to confirm a change with/);
 });
 
 test("the core's activity line leaves out Harper's own search and read receipts, so a reply's tool calls don't change it", async () => {

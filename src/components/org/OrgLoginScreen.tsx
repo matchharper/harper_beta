@@ -18,6 +18,10 @@ import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/store/useAuthStore";
 import { MuteButton } from "../ui/button";
 import { OrgEntryAppBar } from "@/components/org/OrgEntryAppBar";
+import {
+  ORG_LOGIN_BUTTON_CLASS_NAME,
+  OrgEmailCodeSignIn,
+} from "@/components/org/OrgEmailCodeSignIn";
 import { COMPANY_SELF_SERVE_SIGNUP_ENABLED } from "@/lib/org/billing/rollout";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -87,19 +91,21 @@ export function OrgLoginScreen({
     emailInputRef.current?.focus();
   }, [collectEmail]);
 
-  const handleLogin = async () => {
-    setLoginPending(true);
-    setLoginError(null);
+  const resolveNextPath = () => {
     const fallbackNext = hasInvite
       ? `/org?orgId=${encodeURIComponent(normalizedOrgId)}`
       : "/org";
     const currentPath = `${window.location.pathname}${window.location.search}`;
-    const next =
-      window.location.pathname === "/org" ||
+    return window.location.pathname === "/org" ||
       window.location.pathname.startsWith("/org/")
-        ? currentPath
-        : fallbackNext;
-    const redirectTo = `${window.location.origin}/auths/callback?next=${encodeURIComponent(next)}`;
+      ? currentPath
+      : fallbackNext;
+  };
+
+  const handleLogin = async () => {
+    setLoginPending(true);
+    setLoginError(null);
+    const redirectTo = `${window.location.origin}/auths/callback?next=${encodeURIComponent(resolveNextPath())}`;
     const { error: nextLoginError } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo },
@@ -207,26 +213,37 @@ export function OrgLoginScreen({
     setMessage(value.split("\n").slice(0, 2).join("\n"));
   };
 
-  const renderLoginButton = () => {
+  const renderLoginOptions = () => {
     return (
-      <button
-        type="button"
-        onClick={() => void handleLogin()}
-        disabled={loginPending}
-        className="inline-flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-1000-a05 bg-bg-floating px-4 py-3 text-[14px] font-medium text-neutral-700 shadow-(--shadow-sm) transition duration-200 hover:border-neutral-200 hover:shadow-none active:shadow-inner disabled:cursor-not-allowed disabled:opacity-55"
-      >
-        {loginPending ? (
-          <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Image
-            src="/images/logos/google.png"
-            alt={c("Google", "Google")}
-            width={18}
-            height={18}
-          />
-        )}
-        {c("Google로 로그인", "Sign in with Google")}
-      </button>
+      <div>
+        <button
+          type="button"
+          onClick={() => void handleLogin()}
+          disabled={loginPending}
+          className={ORG_LOGIN_BUTTON_CLASS_NAME}
+        >
+          {loginPending ? (
+            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Image
+              src="/images/logos/google.png"
+              alt={c("Google", "Google")}
+              width={18}
+              height={18}
+            />
+          )}
+          {c("Google로 로그인", "Sign in with Google")}
+        </button>
+        {loginError ? (
+          <p
+            role="alert"
+            className="mt-3 text-[12px] font-normal leading-5 text-critical"
+          >
+            {loginError}
+          </p>
+        ) : null}
+        <OrgEmailCodeSignIn resolveNextPath={resolveNextPath} />
+      </div>
     );
   };
 
@@ -287,12 +304,7 @@ export function OrgLoginScreen({
           )}
         </p>
         <br />
-        {renderLoginButton()}
-        {loginError ? (
-          <p className="mt-3 text-[12px] font-normal leading-5 text-critical">
-            {loginError}
-          </p>
-        ) : null}
+        {renderLoginOptions()}
       </div>
     );
   };
@@ -360,33 +372,7 @@ export function OrgLoginScreen({
           )}
         </p>
 
-        {!isAuthenticated && (
-          <div className="mt-6">
-            <button
-              type="button"
-              onClick={() => void handleLogin()}
-              disabled={loginPending}
-              className="inline-flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-1000-a05 bg-bg-floating px-4 py-3 text-[14px] font-medium text-neutral-700 shadow-(--shadow-sm) transition duration-200 hover:border-neutral-200 hover:shadow-none active:shadow-inner disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              {loginPending ? (
-                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Image
-                  src="/images/logos/google.png"
-                  alt={c("Google", "Google")}
-                  width={18}
-                  height={18}
-                />
-              )}
-              {c("Google로 로그인", "Sign in with Google")}
-            </button>
-            {loginError ? (
-              <p className="mt-3 text-[12px] font-normal leading-5 text-critical">
-                {loginError}
-              </p>
-            ) : null}
-          </div>
-        )}
+        {!isAuthenticated && <div className="mt-6">{renderLoginOptions()}</div>}
 
         {isAuthenticated && (
           <form className="mt-6" onSubmit={submitAccessRequest}>
@@ -505,12 +491,7 @@ export function OrgLoginScreen({
                   ) : null}
                   {c("회사 이메일로 시작하세요.", "Get started with your work email.")}
                 </p>
-                {renderLoginButton()}
-                {loginError ? (
-                  <p role="alert" className="mt-3 text-sm text-critical">
-                    {loginError}
-                  </p>
-                ) : null}
+                {renderLoginOptions()}
               </div>
             ) : (
               renderAccessRequestContent()

@@ -32,7 +32,7 @@ const sha = (file: string) => createHash("sha256").update(readFileSync(file)).di
 result.hashes = Object.fromEntries([fixturePath, ...migrations, "src/lib/email/runtime/format.ts", "scripts/replayCareerMeetingDelivery.ts"].map(file => [file, sha(file)]));
 
 async function main() {
-  const rendered = await renderReplyEmail(trace.emails[0].body, { footer: true });
+  const rendered = await renderReplyEmail(trace.emails[0].body, { footer: "ko" });
   writeFileSync(resolve(directory, "reminder-email.html"), rendered.html, { mode: 0o600 });
   writeFileSync(resolve(directory, "reminder-email.txt"), rendered.text, { mode: 0o600 });
   for (const lateChange of [false, true]) {

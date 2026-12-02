@@ -10,7 +10,7 @@ import type { CareerBackgroundRun } from "@/lib/career/background/types";
 import type { CompanyIntroContext } from "@/lib/career/background/companyIntro";
 import { CAREER_REPLY_UNSEEN_TRIGGER, readUnseenReply } from "@/lib/career/background/unseenReply";
 import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms } from "@/lib/career/background/unansweredForm";
-import { formatCareerFormForModel } from "@/lib/career/forms/format";
+import { formatCareerFormForModel, formatCareerFormValue } from "@/lib/career/forms/format";
 import type { PreparedForPosting } from "@/lib/officialJobs/preparedRoles";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 import type { CareerConversationStarterId } from "@/lib/career/prompts/conversationStarters";
@@ -43,7 +43,7 @@ export const HARPER_EVENT_SCENARIOS = [
   "email_reply", "email_onboarding", "gmail", "delivery_retry",
   "company_contact", "company_reply", "company_intro", "talent_selection", "daily", "closures", "appointment",
   "prepared_follow", "checkin", "search_engine", "schedule_once", "schedule_repeat",
-  "delegate", "resume_work", "memory_review",
+  "delegate", "resume_work", "memory_review", "application_draft",
 ] as const;
 export type HarperEventScenario = (typeof HARPER_EVENT_SCENARIOS)[number];
 
@@ -122,10 +122,14 @@ export type ChatMessageEventInput = TimeOption & {
   link?: string | null;
   /** The opportunity open on screen when they sent it. */
   viewedOpportunity?: { roleId: string; label: string } | null;
+  /** The form open beside the chat when they sent it. */
+  viewedForm?: { formId: number; revision: number; title: string; typed?: Array<{ id: string; label: string; value: unknown }> } | null;
   /** They wrote from a search results card. */
   selectedMatchingId?: string | null;
   /** Opportunities picked into the message. */
   mentionedOpportunities?: Array<{ roleId: string; label: string }>;
+  /** Sent by the Apply with Harper button of the opportunity it names: the work is an application. */
+  applyRequest?: boolean;
   actionItem?: { id: string; revision: number; title?: string | null } | null;
   companyRequest?: { id: string; companyName?: string | null; roleName?: string | null } | null;
   /** An undecided Harper-connected proposal selected before writing. */
@@ -153,7 +157,9 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
   // A message about one opportunity (a Harper-connected proposal they selected, a posting they were viewing or named)
   // is work on that opportunity: its facts and the recommendation skill come up front.
   const aboutOpportunity = Boolean(args.internalOpportunity || args.viewedOpportunity || mentions.some(mention => mention.roleId));
-  const scenario: HarperEventScenario = args.arrivedWhileWorking
+  const scenario: HarperEventScenario = args.applyRequest && mentions.length
+    ? "application_draft"
+    : args.arrivedWhileWorking
     ? "busy"
     : args.selectedMatchingId
       ? "search_external"
@@ -179,6 +185,10 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
       args.link ? `Link attached to the message: ${args.link}` : "",
       args.viewedOpportunity
         ? `Open on their screen when they sent it: ${args.viewedOpportunity.label} (role ${args.viewedOpportunity.roleId}). Viewing is not acceptance or consent to share.`
+        : "",
+      args.viewedForm
+        ? `Open beside the chat when they sent it: form ${args.viewedForm.formId}, revision ${args.viewedForm.revision}${args.viewedForm.title ? ` ("${args.viewedForm.title}")` : ""}.${args.viewedForm.typed?.length
+          ? ` They had typed into it, not sent: ${args.viewedForm.typed.map(answer => `${answer.label} [${answer.id}]: ${formatCareerFormValue(answer.value)}`).join("; ")}.` : ""} Viewing or typing into it is not an answer, an approval or consent.`
         : "",
       args.selectedMatchingId ? `They wrote from the results card of matching ${args.selectedMatchingId}.` : "",
       mentions.length
@@ -210,6 +220,7 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
     ],
     refs: [
       args.messageId != null ? `message ${args.messageId}` : "",
+      args.viewedForm ? `form ${args.viewedForm.formId}@${args.viewedForm.revision}` : "",
       ...uploads.map(upload => `document ${upload.documentId}`),
       args.pastedDocument ? `document ${args.pastedDocument.documentId}` : "",
       args.selectedMatchingId ? `matching ${args.selectedMatchingId}` : "",
@@ -839,8 +850,8 @@ export type BackgroundRunEventExtra = TimeOption & {
   signupFinished?: boolean;
   /** The periodic run's interval; the schedule source's intervalDays is used when absent. */
   everyDays?: number | null;
-  /** For a schedule the person set up: their message behind it, and who last changed it. */
-  schedule?: { originalText?: string | null; sourceMessageId?: number | string | null; changedBy?: string | null } | null;
+  /** By schedule ID, for schedules the person set up: their message behind each, and who last changed it. */
+  schedules?: Record<string, { originalText?: string | null; sourceMessageId?: number | string | null; changedBy?: string | null }> | null;
   /** Company introduction request facts (readCompanyIntroFacts). */
   companyIntro?: CompanyIntroContext | null;
   /** First contact after signup (trigger conversation_completed). */
@@ -886,10 +897,11 @@ function sourceFacts(source: SourceEvent, zone?: string | null, extra?: Backgrou
           : "",
       ];
     }
+    const origin = extra?.schedules?.[clean(source.sourceId)];
     return [
       `A schedule came due${observed ? ` at ${observed}` : ""}: "${clean(source.title) || "untitled"}" (${repeats}${clean(source.timezone) ? `, time zone ${clean(source.timezone)}` : ""}).`,
-      extra?.schedule?.originalText ? sourceText("The person's message behind it", extra.schedule.originalText) : "",
-      extra?.schedule?.changedBy ? `Last changed by: ${extra.schedule.changedBy === "user" ? "the person" : extra.schedule.changedBy === "career_agent" ? "Harper" : extra.schedule.changedBy}.` : "",
+      origin?.originalText ? sourceText("The person's message behind it", origin.originalText) : "",
+      origin?.changedBy ? `Last changed by: ${origin.changedBy === "user" ? "the person" : origin.changedBy === "career_agent" ? "Harper" : origin.changedBy}.` : "",
       clean(source.instruction) ? `Instruction saved on the schedule: ${clean(source.instruction)}` : "",
       ...formatScheduleTargets(source.targetRefs),
     ];
@@ -927,8 +939,10 @@ function sourceFacts(source: SourceEvent, zone?: string | null, extra?: Backgrou
 
 function sourceRefs(source: SourceEvent) {
   const kind = clean(source.sourceKind ?? source.kind) || "event";
+  // A schedule's revision is its directive revision; the schedule tool changes it at the row revision (scheduleRevision).
+  const revision = kind === "schedule" && source.scheduleRevision != null ? source.scheduleRevision : source.revision;
   return [
-    `${kind} ${clean(source.sourceId ?? source.id) || "unavailable"}${source.revision != null ? `@${source.revision}` : ""}`,
+    `${kind} ${clean(source.sourceId ?? source.id) || "unavailable"}${revision != null ? `@${revision}` : ""}`,
     source.dailySourceId ? `daily source ${clean(source.dailySourceId)}` : "",
     source.recommendationId ? `recommendation ${clean(source.recommendationId)}` : "",
     source.companyWorkspaceId ? `company workspace ${clean(source.companyWorkspaceId)}` : "",
@@ -1031,7 +1045,7 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
     });
   }
 
-  // The nightly review of a day with conversation, reactions or Harper's messages to them
+  // The nightly review of a day the person wrote to Harper or reacted to an opportunity
   // (redesign README 6.6, harness 4.6).
   if (run.trigger === CAREER_MEMORY_REVIEW_TRIGGER) {
     const day = clean(payload.reviewDay);

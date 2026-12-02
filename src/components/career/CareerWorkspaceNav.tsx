@@ -14,6 +14,12 @@ import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import {
+  CareerBackgroundWorkTabLabel,
+  backgroundWorkTabCount,
+  useBackgroundWorkTab,
+  useCareerBackgroundWorks,
+} from "./backgroundWork/CareerBackgroundWork";
+import {
   getAuthenticatedUserProfileImageUrl,
   getCareerMenuProfileImageUrl,
 } from "./profileAvatar";
@@ -28,6 +34,7 @@ export type CareerWorkspaceTab =
   | "history"
   | "watchlist"
   | "work"
+  | "background"
   | "me";
 
 export const isCareerWorkspaceTab = (
@@ -42,6 +49,7 @@ export const isCareerWorkspaceTab = (
   value === "history" ||
   value === "watchlist" ||
   value === "work" ||
+  value === "background" ||
   value === "me";
 
 export const getCareerWorkspaceHref = (tab: CareerWorkspaceTab) =>
@@ -114,7 +122,7 @@ export const getCareerDesktopNavLabels = (
   ),
 });
 
-type TopTab = "home" | "chat" | "history";
+type TopTab = "home" | "chat" | "history" | "background";
 
 const CareerWorkspaceNav = ({
   activeTab,
@@ -146,12 +154,18 @@ const CareerWorkspaceNav = ({
     authenticatedUserImageUrl: getAuthenticatedUserProfileImageUrl(user),
     talentProfileImageUrl: talentProfile.talentUser?.profile_picture,
   });
+  // Work Harper runs in the background joins the tabs while it runs, and stays while its page is open.
+  const background = useCareerBackgroundWorks();
+  const backgroundTab = useBackgroundWorkTab(background.works, activeTab === "background");
   const selected: TopTab =
     activeTab === "history"
       ? "history"
-      : isMobile && (activeTab === "home" || activeTab === "tasks")
-        ? "home"
-        : "chat";
+      : activeTab === "background" && backgroundTab.present
+        ? "background"
+        : isMobile && (activeTab === "home" || activeTab === "tasks")
+          ? "home"
+          : "chat";
+  const backgroundCount = backgroundWorkTabCount(backgroundTab.works);
   const items: TabBoxItem<TopTab>[] = [
     ...(isMobile
       ? [
@@ -174,6 +188,20 @@ const CareerWorkspaceNav = ({
           <span className="career-nav-count">{opportunityCount}</span>
         ) : undefined,
     },
+    ...(backgroundTab.present
+      ? [{
+          value: "background" as const,
+          label: (
+            <CareerBackgroundWorkTabLabel
+              works={backgroundTab.works}
+              variant={isMobile ? "mobile" : "desktop"}
+              selected={selected === "background"}
+              leaving={backgroundTab.leaving}
+            />
+          ),
+          countLabel: backgroundCount ? <span className="career-nav-count">{backgroundCount}</span> : undefined,
+        }]
+      : []),
   ];
   return (
     <>
@@ -195,6 +223,7 @@ const CareerWorkspaceNav = ({
           animateSelection
           aria-label="Career"
           className={cn("career-top-tabs", GLASS_CONTROL_SURFACE_CLASS_NAME)}
+          itemClassName="max-md:min-w-(--career-top-tab-height)"
           variant="neutral"
           size="lg"
           activeValue={selected}

@@ -2,7 +2,6 @@ import { formatLlmYearsAgo } from "@/lib/llm/promptDateTime";
 import { createHash } from "node:crypto";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { embedTitles, EMBEDDING_MODEL } from "@/lib/externalRecommendationsV2/retrieval";
-import { formatCompanySignals, readCompanySignals, type CompanySignals } from "./signals";
 
 /**
  * Company discovery over company_workspace, the one company hub. Harper-connected
@@ -17,9 +16,6 @@ export type CompanyFacts = {
   team?: { asOf?: string; staff?: number; joined12m?: number; left12m?: number; cameFrom?: { company: string; n: number }[] };
   leaders?: { title?: string; school?: string; before?: string }[];
   hiring?: { openRoles?: number; latestPosting?: string; relatedTitles?: string[]; careersUrl?: string };
-  reach?: { sameSchool?: number; sameCompany?: number };
-  /** Dated public hiring signals on record, and when the company was last checked for them. */
-  signals?: CompanySignals;
 };
 
 /** An embedding of what a search is after; missing when it cannot be made, so callers carry on without it. */
@@ -72,38 +68,40 @@ export async function readDirectionHint(admin: TalentAdminClient, userId: string
 const FACT_BATCH = 40;
 const FACT_TIMEOUT_MS = 15_000;
 
-/** Team, leader, hiring, access facts and hiring signals at read time. A batch that fails or runs long
- * leaves its companies without those facts rather than failing the search. Without a title vector,
- * open roles are picked by the person's direction. */
+/** Team, leader and hiring facts at read time. A batch that fails or runs long leaves its companies without
+ * those facts rather than failing the search. Without a title vector, open roles are picked by the person's
+ * direction. */
 export async function readCompanyFacts(admin: TalentAdminClient, ids: string[],
-  options: { userId?: string; titleVector?: number[]; signal?: AbortSignal } = {}) {
+  options: {
+    userId?: string; titleVector?: number[]; signal?: AbortSignal;
+    /** false: no open-role titles (and so no title embedding); the count and the rest stay. */
+    roleTitles?: boolean;
+  } = {}) {
   const facts = new Map<string, CompanyFacts>();
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return facts;
-  const titleVector = options.titleVector ?? (options.userId
+  const titles = options.roleTitles !== false;
+  const titleVector = !titles ? undefined : options.titleVector ?? (options.userId
     ? await embedHint(await readDirectionHint(admin, options.userId).catch(() => undefined), options.signal) : undefined);
   const batches: string[][] = [];
   for (let i = 0; i < unique.length; i += FACT_BATCH) batches.push(unique.slice(i, i + FACT_BATCH));
   await Promise.all(batches.map(async batch => {
     const signal = AbortSignal.any([AbortSignal.timeout(FACT_TIMEOUT_MS), ...(options.signal ? [options.signal] : [])]);
-    const [rows, signals] = await Promise.allSettled([
-      (async () => {
-        const request = rpc(admin, "career_company_facts_v1", {
-          p_workspaces: batch, p_talent: options.userId ?? null,
-          p_titles: titleVector ? JSON.stringify(titleVector) : null,
-        });
-        const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(signal) : request);
-        if (error) throw new Error(error.message);
-        return (data ?? []) as Row[];
-      })(),
-      readCompanySignals(admin, batch, undefined, signal),
-    ]);
-    if (rows.status === "fulfilled") for (const row of rows.value) facts.set(row.company_workspace_id, row.facts ?? {});
-    if (signals.status === "fulfilled")
-      for (const [id, value] of signals.value) if (value.checkedAt || value.total) facts.set(id, { ...facts.get(id), signals: value });
-    for (const result of [rows, signals]) if (result.status === "rejected") {
+    try {
+      // No talent: the function's counts of people from this person's schools and past companies are not read (2026-12-02).
+      const request = rpc(admin, "career_company_facts_v1", {
+        p_workspaces: batch, p_talent: null, p_titles: titleVector ? JSON.stringify(titleVector) : null,
+      });
+      const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(signal) : request);
+      if (error) throw new Error(error.message);
+      for (const row of (data ?? []) as Row[]) {
+        const value = (row.facts ?? {}) as CompanyFacts;
+        if (!titles && value.hiring) delete value.hiring.relatedTitles;
+        facts.set(row.company_workspace_id, value);
+      }
+    } catch (error) {
       options.signal?.throwIfAborted();
-      console.warn("[career/company-facts] batch skipped", String(result.reason));
+      console.warn("[career/company-facts] batch skipped", String(error));
     }
   }));
   return facts;
@@ -137,25 +135,18 @@ export function isCompanyLeaderTitle(title: string | undefined) {
   return !PART_OF_COMPANY.test(text) && parts.some(part => TOP_EXECUTIVE.test(part));
 }
 
-const sizeText = (size?: { start?: number; end?: number }) =>
-  size?.start != null ? (size.end ? `${size.start}–${size.end} employees` : `${size.start}+ employees`) : "";
-
 /**
- * One compact line of decision facts for a company. The agent's line passes `now`; see formatCompanySignals.
- * Team counts come from a partial copy of LinkedIn profiles that is months old, so where the company has a
- * National Pension record (monthly, every enrolled employee) its counts are left to that line.
+ * One compact line of decision facts for a company; `now` gives the founding year its age.
+ * Its headcount is the standing line's (companies/standing.ts). The career records here are a partial, months-old
+ * copy of people's profiles: their own staff and join counts would be a second, smaller headcount, so only who
+ * the company hires from and its leaders are read from them. Dated hiring signals and counts of people from the
+ * person's schools and past companies are not part of it (2026-12-02).
  */
-export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?: Date; pensionOnRecord?: boolean } = {}) {
+export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?: Date } = {}) {
   if (!f) return "";
   const parts: string[] = [];
-  const t = f.team;
-  if (t?.staff || t?.left12m) {
-    const records = `Harper's partial LinkedIn records as of ${t.asOf ?? "an unknown date"}`;
-    const came = (t.cameFrom ?? []).flatMap(c => employerName(c.company) ? [`${employerName(c.company)} ${c.n}`] : []).join(", ");
-    if (!options.pensionOnRecord)
-      parts.push(`team in ${records}: ${t.staff ?? 0} current, ${t.joined12m ?? 0} joined and ${t.left12m ?? 0} left in the 12 months before${came ? `; recent joiners came from ${came}` : ""}`);
-    else if (came) parts.push(`recent joiners came from (${records}): ${came}`);
-  }
+  const came = (f.team?.cameFrom ?? []).flatMap(c => employerName(c.company) ? [`${employerName(c.company)} ${c.n}`] : []).join(", ");
+  if (came) parts.push(`recent joiners on record came from ${came}`);
   const leaders = (f.leaders ?? []).filter(leader => isCompanyLeaderTitle(leader.title)).map(leader => {
     const before = employerName(leader.before);
     const background = [leader.school, before && `previously ${before}`].filter(Boolean).join(", ");
@@ -166,13 +157,9 @@ export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?:
   if (h) parts.push(h.openRoles
     ? `open roles ${h.openRoles}${h.relatedTitles?.length ? ` (closest: ${h.relatedTitles.join("; ")})` : ""}`
     : `no open role indexed${h.careersUrl ? `; careers page ${h.careersUrl}` : ""}`);
-  const signals = formatCompanySignals(f.signals, options);
-  if (signals) parts.push(signals);
-  if (f.reach?.sameSchool || f.reach?.sameCompany)
-    parts.push(`people on record there from the candidate's schools: ${f.reach.sameSchool ?? 0}, from their past companies: ${f.reach.sameCompany ?? 0}`);
   const p = f.profile;
   const foundedAgo = p?.founded && options.now ? formatLlmYearsAgo(p.founded, options.now) : "";
-  const profile = [sizeText(p?.size), p?.founded ? `founded ${p.founded}${foundedAgo ? ` (${foundedAgo})` : ""}` : "", p?.location ?? ""].filter(Boolean).join(", ");
+  const profile = [p?.founded ? `founded ${p.founded}${foundedAgo ? ` (${foundedAgo})` : ""}` : "", p?.location ?? ""].filter(Boolean).join(", ");
   if (profile) parts.push(profile);
   return parts.join(" · ");
 }

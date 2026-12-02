@@ -113,6 +113,29 @@ test("action_items.md adds, changes, reorders and closes cards through the to-do
   assert.equal(calls[3].changes.filter((change: Row) => change.operation === "create").length, 1);
 });
 
+test("an action item can open a form or an opportunity instead of sending, and keeps it until the row drops it", async () => {
+  const A = "aaaaaaaa-0000-4000-a000-000000000003";
+  const ROLE = "6f185aba-aa49-403b-bcdc-82b472578379";
+  const admin = new FakeAdmin({ career_action_items: [
+    actionItem(A, { title: "지원서 확인하기", action: { type: "compose_reply", text: "", open: { kind: "form", id: "542518" } }, priority: 2 }),
+  ] });
+  const calls: Row[] = [];
+  const session = await sessionFor(scopeFor(admin, {
+    manageActionItems: async input => {
+      calls.push(input);
+      return { results: (input.changes as Row[]).map(() => ({ status: "created" })) };
+    },
+  }));
+  assert.match(await session.read({ path: "action_items.md" }), /open: form 542518/);
+  await session.edit({ path: "action_items.md", edits: [{ old: "", new: `TikTok 공고 보기\n  button: 공고 열기\n  open: role ${ROLE.toUpperCase()}` }] });
+  assert.deepEqual(calls[0].changes[0].item.action, { type: "compose_reply", text: "", open: { kind: "role", id: ROLE } });
+  // A row that drops its open line sends again, or opens a reply.
+  await session.edit({ path: "action_items.md", edits: [{ old: "  open: form 542518\n", new: "  send: 지원서 보여 줘\n" }] });
+  assert.deepEqual(calls[1].changes[0].item.action, { type: "send_message", text: "지원서 보여 줘" });
+  const wrong = await session.edit({ path: "action_items.md", edits: [{ old: "", new: "Something\n  open: page 3" }] });
+  assert.match(wrong, /use form <id> or role <role id>/);
+});
+
 test("appointments.md records, updates and cancels through the appointment executor", async () => {
   const admin = new FakeAdmin({
     meeting_schedules: [{
@@ -230,7 +253,8 @@ test("the evaluation context reads USER.md, the active goal and the named compan
   const first = await renderEvaluationUserContext({ admin: admin.asClient(), userId: USER, companyWorkspaceIds: [company] });
   assert.match(first.text, /## USER\.md\n# USER\.md/);
   assert.match(first.text, /Location: Seoul/);
-  assert.match(first.text, /## goals\/fintech-move--eeeeeeee\/GOAL\.md\n# Fintech move/);
+  // Harper's goal is its working judgment, applied when it chooses; the score is by the person's own criteria.
+  assert.doesNotMatch(first.text, /GOAL\.md|Fintech move/);
   assert.match(first.text, /## This person and Acme \(3f2a9c1b-0000-4000-a000-000000000003\)\nMemory \[2\] 2026-11-03: Turned down Acme in 2024 over pay/);
   assert.doesNotMatch(first.text, /Unconfirmed mail fact/);
   assert.match(first.version, /^[0-9a-f]{16}$/);
@@ -309,4 +333,34 @@ test("the starting input reads documents while resolving the search whose goal i
   const continued = await input;
   assert.match(continued.blocks.find(block => block.key === "workspace")!.text, /goals\/llm-연구-이직--cccc0000\/GOAL\.md/);
   assert.match(continued.blocks.find(block => block.key === "work_bundle")!.text, /Matching work already done/);
+});
+
+test("a web-chat reply after signup asks before searching, as the last block, while the person has written one to four messages", async () => {
+  const [{ prepareHarperInput }, { buildChatMessageEvent }] = await Promise.all([
+    import("../harper/input"), import("../events/builders"),
+  ]);
+  const admin = new FakeAdmin({});
+  const { deps, userId, conversationId, locale, timeZone } = scopeFor(admin);
+  assert.ok(conversationId);
+  const inputFor = (overrides: { userChatTurnCount: number; channel?: "web_chat" | "email"; signupFinished?: boolean }) => prepareHarperInput({
+    admin: admin.asClient(), userId, conversationId, channel: overrides.channel ?? "web_chat", runKind: "chat", locale, timeZone,
+    event: buildChatMessageEvent({ messageId: 1, timeZone }), requestTime: NOW,
+    onboardingActive: false, userChatTurnCount: overrides.userChatTurnCount, signupFinished: overrides.signupFinished,
+    workspaceDeps: deps,
+  });
+  for (const count of [1, 2, 4]) {
+    const { blocks } = await inputFor({ userChatTurnCount: count });
+    const last = blocks.at(-1)!;
+    assert.equal(last.key, "first_questions", `count ${count}`);
+    assert.equal(last.placement, "after_conversation");
+    assert.equal(last.cacheable, false);
+    assert.match(last.text, /^## Ask before you search for them/);
+  }
+  for (const overrides of [
+    { userChatTurnCount: 0 }, { userChatTurnCount: 5 },
+    { userChatTurnCount: 2, channel: "email" as const }, { userChatTurnCount: 2, signupFinished: false },
+  ]) {
+    const { blocks } = await inputFor(overrides);
+    assert.ok(!blocks.some(block => block.key === "first_questions"), JSON.stringify(overrides));
+  }
 });

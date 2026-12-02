@@ -48,6 +48,7 @@ function fixture(options: { busy?: boolean; fail?: boolean | "first"; successor?
     isAshleyInboxMail, mailStartedToolNames, mailStartedHarperToolNames,
     opportunityFeedbackTurnOptions: async () => options.feedbackTurn ?? null,
     scheduleCareerCompletionEmail: async (_scope: unknown, id: string, trigger: string) => { completionEmails.push(`${id}:${trigger}`); },
+    inheritWorkCompletionEmail: async () => false,
     isHarperRuntime: () => options.harper === true,
     resolveHarperTools: () => ({ names: ["read", "write", "message", "contact_company", "browser", "send_as_user", "delegate", "upsert_opportunities", "schedule"] }),
     careerChatToolNames: () => ["read_profile", "suggest_form", "contact_company", "apply_to_internal_role", "use_browser", "write_email", "manage_work"],

@@ -736,11 +736,13 @@ export const TimelineMessageList = memo(function TimelineMessageList({
 });
 
 type CareerTimelineSectionProps = {
+  active?: boolean;
   onOpenPendingAction?: (ref: string) => void | Promise<void>;
   pendingActionActivationPending?: boolean;
 };
 
 const CareerTimelineSection = ({
+  active = true,
   onOpenPendingAction,
   pendingActionActivationPending = false,
 }: CareerTimelineSectionProps) => {
@@ -932,31 +934,38 @@ const CareerTimelineSection = ({
     [scrollRef]
   );
 
-  const syncScrollState = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const distanceToBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
-    setStickToBottom(distanceToBottom <= BOTTOM_THRESHOLD_PX);
-  }, [scrollRef]);
-
-  useEffect(() => {
-    syncScrollState();
-  }, [messages.length, syncScrollState]);
+  // Following the newest message is the reader's choice: scrolling up stops it at once, and coming back to the
+  // bottom resumes it. Growing content never changes it, so a streaming reply cannot pull the reader back down.
+  const followingRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const setFollowing = useCallback((following: boolean) => {
+    followingRef.current = following;
+    setStickToBottom(following);
+  }, []);
 
   const handleTimelineScroll = useCallback(() => {
     const anchor = olderPageAnchorRef.current;
     if (anchor) anchor.top = anchor.element.getBoundingClientRect().top;
-    syncScrollState();
-  }, [syncScrollState]);
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceToBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const movedUp = el.scrollTop < lastScrollTopRef.current - 1;
+    lastScrollTopRef.current = el.scrollTop;
+    // Content that shrinks clamps the position upward but leaves the reader at the bottom.
+    if (distanceToBottom <= 1) setFollowing(true);
+    else if (movedUp) setFollowing(false);
+    else if (distanceToBottom <= BOTTOM_THRESHOLD_PX) setFollowing(true);
+  }, [scrollRef, setFollowing]);
 
   const handleJumpToLatest = useCallback(() => {
+    setFollowing(true);
     scrollToBottom("auto");
-    handleTimelineScroll();
-  }, [handleTimelineScroll, scrollToBottom]);
+  }, [scrollToBottom, setFollowing]);
 
   const loadOlderAtTop = useEventCallback(async () => {
     const el = scrollRef.current;
     if (
+      !active ||
       !el?.clientHeight ||
       !hasOlderMessages ||
       sessionPending ||
@@ -994,17 +1003,17 @@ const CareerTimelineSection = ({
     ) {
       // Use the existing row so changes at the bottom do not affect the reading position.
       el.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
-      syncScrollState();
+      lastScrollTopRef.current = el.scrollTop;
       olderPageAnchorRef.current = null;
     } else if (!loadingOlderMessages) {
       olderPageAnchorRef.current = null;
     }
-  }, [loadingOlderMessages, oldestHistoryMessageId, scrollRef, syncScrollState]);
+  }, [loadingOlderMessages, oldestHistoryMessageId, scrollRef]);
 
   useEffect(() => {
     const root = scrollRef.current;
     const start = historyStartRef.current;
-    if (!root || !start || !hasOlderMessages || sessionPending) return;
+    if (!active || !root || !start || !hasOlderMessages || sessionPending) return;
     if (typeof IntersectionObserver === "undefined") return;
 
     const observer = new IntersectionObserver(
@@ -1016,6 +1025,7 @@ const CareerTimelineSection = ({
     observer.observe(start);
     return () => observer.disconnect();
   }, [
+    active,
     hasOlderMessages,
     loadOlderAtTop,
     oldestHistoryMessageId,
@@ -1100,7 +1110,8 @@ const CareerTimelineSection = ({
       if (!el.clientHeight) return false;
       initialBottomSyncDoneRef.current = true;
       scrollToBottom("auto");
-      syncScrollState();
+      lastScrollTopRef.current = el.scrollTop;
+      setFollowing(true);
       return true;
     };
     if (scrollToInitialPosition() || typeof ResizeObserver === "undefined") return;
@@ -1118,16 +1129,38 @@ const CareerTimelineSection = ({
     scrollRef,
     scrollToBottom,
     sessionPending,
-    syncScrollState,
+    setFollowing,
   ]);
 
+  // Sending a message brings the reader back to the conversation's end.
+  const latestUserMessageId = latestTimelineMessage?.role === "user" ? latestTimelineMessage.id : undefined;
+  useEffect(() => {
+    if (latestUserMessageId !== undefined) setFollowing(true);
+  }, [latestUserMessageId, setFollowing]);
+
+  // Content that grows while the reader follows (a streaming reply, Harper's steps, a card that loads) keeps them at
+  // the end. A reader who scrolled up has already stopped following, so nothing here moves them.
+  const timelineContentRef = useRef<HTMLDivElement>(null);
+  const hasUser = Boolean(user);
+  useEffect(() => {
+    const content = timelineContentRef.current;
+    if (!hasUser || !content || inputMode === "call" || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (followingRef.current) scrollToBottom("auto");
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasUser, inputMode, scrollToBottom]);
+
+  const replyStreaming = assistantTyping || Boolean(latestTimelineMessage?.typing);
   useEffect(() => {
     if (!stickToBottom || inputMode === "call") return;
     if (!hasTimelineMessages) return;
 
     const id = window.requestAnimationFrame(() => {
-      scrollToBottom("smooth");
-      syncScrollState();
+      // The ref, not the rendered state: a scroll up in this frame has already stopped following.
+      // While a reply streams, a jump rather than an animation, so nothing is left moving against the reader.
+      if (followingRef.current) scrollToBottom(replyStreaming ? "auto" : "smooth");
     });
     return () => window.cancelAnimationFrame(id);
   }, [
@@ -1137,10 +1170,10 @@ const CareerTimelineSection = ({
     hasTimelineMessages,
     inputMode,
     latestTimelineMessageKey,
+    replyStreaming,
     scrollToBottom,
     showSessionReengagementPending,
     stickToBottom,
-    syncScrollState,
   ]);
 
   const handleToggleInterestOption = useCallback(
@@ -1414,8 +1447,8 @@ const CareerTimelineSection = ({
           )}
         </div>
       )}
-      <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1")}>
-        {(sessionPending || awaitingFirstMessage) && !hasTimelineMessages && (
+      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1")}>
+        {sessionPending && !hasTimelineMessages && (
           <div className="flex min-h-[52vh] items-center justify-center">
             <FaceLoading
               label={t(
@@ -1529,7 +1562,7 @@ const CareerTimelineSection = ({
             <CareerWorkActivity
               className={timelineMessages.at(-1)?.role === "user" ? "mt-3" : undefined}
               conversationId={conversationId}
-              admitting={chatAdmissionPending && !timelineMessages.some(message => message.workPending)}
+              admitting={(chatAdmissionPending || awaitingFirstMessage) && !timelineMessages.some(message => message.workPending)}
               visibleReplyIds={timelineMessages.map(message => message.workReplyId ?? "")}
             />
           )}
@@ -1868,10 +1901,10 @@ const CareerTimelineSection = ({
             "career.chat.career_timeline_section.jump_to_latest",
             "최신 메시지로 이동"
           )}
-          className="absolute right-4 bottom-[calc(var(--career-composer-height,0px)+1.25rem)] z-10 size-10 md:right-6"
+          className="absolute right-4 bottom-[calc(var(--career-composer-height,0px)+0.75rem)] z-10 size-9 md:right-6"
           onClick={handleJumpToLatest}
         >
-          <ChevronDown aria-hidden="true" className="size-5" />
+          <ChevronDown aria-hidden="true" className="size-4.5" />
         </MuteButton>
       )}
     </>

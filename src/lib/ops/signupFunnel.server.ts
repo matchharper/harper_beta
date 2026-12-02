@@ -8,8 +8,11 @@ import {
   type SignupFunnelStepKey,
 } from "@/lib/ops/signupFunnel";
 import {
-  SIGNUP_FUNNEL_ACTIVITY_SQL,
+  SIGNUP_FUNNEL_APPLICATION_STEPS_SQL,
+  SIGNUP_FUNNEL_CHATS_SQL,
+  SIGNUP_FUNNEL_LOG_STEPS_SQL,
   SIGNUP_FUNNEL_RECOMMENDATIONS_SQL,
+  SIGNUP_FUNNEL_SIGNUPS_SQL,
 } from "@/lib/ops/signupFunnel.sql";
 import {
   NOT_SUBMITTED_SENTENCE,
@@ -24,18 +27,19 @@ const HOUR_MS = 60 * 60 * 1_000;
 
 type Timestamp = string | Date | null;
 
-type ActivityRow = {
+type SignupRow = { signedUpAt: string | Date; userId: string };
+
+type LogStepRow = {
   applyHarperAt: Timestamp;
   applyModalAt: Timestamp;
-  chat1At: Timestamp;
-  chat3At: Timestamp;
-  confirmedAt: Timestamp;
-  confirmProposedAt: Timestamp;
-  internalRequestedAt: Timestamp;
+  internalRequestClickAt: Timestamp;
   onboardedAt: Timestamp;
-  signedUpAt: string | Date;
   userId: string;
 };
+
+type ChatRow = { chat1At: Timestamp; chat3At: Timestamp; introductionActionAt: Timestamp; userId: string };
+
+type ApplicationStepRow = { confirmedAt: Timestamp; confirmProposedAt: Timestamp; userId: string };
 
 type RecommendationRow = {
   externalFeedbackAt: Timestamp;
@@ -83,47 +87,61 @@ export async function fetchSignupFunnel(args: {
   if (endMs <= startMs) return { filters, rows: [] };
   const people = [new Date(startMs).toISOString(), new Date(endMs).toISOString(), excludedEmails];
 
-  // The two reads run side by side; attribution starts once the signups are known.
-  const activityWithAttribution = readOnly<ActivityRow>(SIGNUP_FUNNEL_ACTIVITY_SQL, [
-    ...people,
-    SUBMITTED_SENTENCE,
-    NOT_SUBMITTED_SENTENCE,
-  ]).then(async (activity) => ({
-    activity,
-    attribution: await attributeTalentSignups({
-      excludedEmails,
-      readAccountSignIns: ({ emails, endIso, startIso }) =>
-        readOnly<{ created_at: string; local_id: string | null; type: string }>(OVERVIEW_ACCOUNT_SIGN_INS_SQL, [
-          emails,
-          startIso,
-          endIso,
-        ]),
-      signups: activity.map((row) => ({ at: new Date(row.signedUpAt).toISOString(), userId: row.userId })),
-    }),
-  }));
-  const [{ activity, attribution }, recommendations] = await Promise.all([
-    activityWithAttribution,
+  // Every read runs side by side; the /jobs attribution starts once the signups are known.
+  const signupsRead = readOnly<SignupRow>(SIGNUP_FUNNEL_SIGNUPS_SQL, people);
+  const [signups, attribution, logSteps, chats, applicationSteps, recommendations] = await Promise.all([
+    signupsRead,
+    signupsRead.then((list) =>
+      attributeTalentSignups({
+        excludedEmails,
+        readAccountSignIns: ({ emails, endIso, startIso }) =>
+          readOnly<{ created_at: string; local_id: string | null; type: string }>(OVERVIEW_ACCOUNT_SIGN_INS_SQL, [
+            emails,
+            startIso,
+            endIso,
+          ]),
+        signups: list.map((row) => ({ at: new Date(row.signedUpAt).toISOString(), userId: row.userId })),
+      })
+    ),
+    readOnly<LogStepRow>(SIGNUP_FUNNEL_LOG_STEPS_SQL, people),
+    readOnly<ChatRow>(SIGNUP_FUNNEL_CHATS_SQL, people),
+    readOnly<ApplicationStepRow>(SIGNUP_FUNNEL_APPLICATION_STEPS_SQL, [
+      ...people,
+      SUBMITTED_SENTENCE,
+      NOT_SUBMITTED_SENTENCE,
+    ]),
     readOnly<RecommendationRow>(SIGNUP_FUNNEL_RECOMMENDATIONS_SQL, people),
   ]);
-  const recommendationsByUser = new Map(recommendations.map((row) => [row.userId, row]));
+  const byUser = <T extends { userId: string }>(list: T[]) => new Map(list.map((row) => [row.userId, row]));
+  const logStepsByUser = byUser(logSteps);
+  const chatsByUser = byUser(chats);
+  const applicationStepsByUser = byUser(applicationSteps);
+  const recommendationsByUser = byUser(recommendations);
 
-  const rows = activity.map((row) => {
+  const rows = signups.map((row) => {
     const signedUpMs = new Date(row.signedUpAt).getTime();
+    const log = logStepsByUser.get(row.userId);
+    const chat = chatsByUser.get(row.userId);
+    const application = applicationStepsByUser.get(row.userId);
     const recommendation = recommendationsByUser.get(row.userId);
     const at: Record<SignupFunnelStepKey, number | null> = {
-      applyHarper: ms(row.applyHarperAt),
-      applyModal: ms(row.applyModalAt),
-      chat1: ms(row.chat1At),
-      chat3: ms(row.chat3At),
-      confirmProposed: ms(row.confirmProposedAt),
-      confirmed: ms(row.confirmedAt),
+      applyHarper: ms(log?.applyHarperAt ?? null),
+      applyModal: ms(log?.applyModalAt ?? null),
+      chat1: ms(chat?.chat1At ?? null),
+      chat3: ms(chat?.chat3At ?? null),
+      confirmProposed: ms(application?.confirmProposedAt ?? null),
+      confirmed: ms(application?.confirmedAt ?? null),
       externalFeedback: ms(recommendation?.externalFeedbackAt ?? null),
       externalRecommended: ms(recommendation?.externalRecommendedAt ?? null),
       externalViewed: ms(recommendation?.externalViewedAt ?? null),
       internalRecommended: ms(recommendation?.internalRecommendedAt ?? null),
-      internalRequested: earliest(row.internalRequestedAt, recommendation?.internalRequestedAt ?? null),
+      internalRequested: earliest(
+        log?.internalRequestClickAt ?? null,
+        chat?.introductionActionAt ?? null,
+        recommendation?.internalRequestedAt ?? null
+      ),
       internalViewed: ms(recommendation?.internalViewedAt ?? null),
-      onboarded: ms(row.onboardedAt),
+      onboarded: ms(log?.onboardedAt ?? null),
     };
     return {
       // Hours after signup, two decimals; an event logged a moment before the signup row counts as at signup.

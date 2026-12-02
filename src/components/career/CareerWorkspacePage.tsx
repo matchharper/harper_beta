@@ -759,7 +759,7 @@ const CareerWorkspacePage = ({
 
       const nextQuery = Object.keys(query).length > 0 ? query : undefined;
 
-      void router.push(
+      return router.push(
         {
           pathname: nextHref,
           query: nextQuery,

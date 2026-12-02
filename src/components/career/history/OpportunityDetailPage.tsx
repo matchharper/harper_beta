@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import RichText from "@/components/ui/rich-text";
 import { useCareerCompanyProfile } from "@/hooks/career/useCareerCompanyProfile";
@@ -7,14 +8,22 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
 import { OpportunityType } from "@/lib/opportunityType";
+import { CareerMobileBackButton } from "../CareerBackButton";
 import { getMetaItems } from "../CareerHistoryPanel";
 import { getCareerOpportunityTypeLabel } from "../opportunityTypeMeta";
 import type { CareerHistoryOpportunity } from "../types";
 import CompanyFactsGrid from "../company/CompanyFactsGrid";
 import {
-  CompanyHeader,
+  CompanyJobsSection,
+  ExpandableMarkdown,
   useCareerCompanyDetail,
 } from "../company/CareerCompanyPage";
+import { stripSentenceSourceLinks } from "@/lib/career/companies/sourceLinks";
+import {
+  getOpportunityCompanyTarget,
+  useOpportunityCompanySummary,
+} from "./OpportunityCompanySummary";
+import { CompanyLogo } from "../watchlist/CompanyLogo";
 import OpportunityAgentMessages from "./OpportunityAgentMessages";
 import OpportunityDevelopmentMetrics from "./OpportunityDevelopmentMetrics";
 import OpportunityPreferenceFit from "./OpportunityPreferenceFit";
@@ -22,6 +31,7 @@ import SimilarOpportunities from "./SimilarOpportunities";
 import {
   getExternalOpportunityLabel,
   isCompanyOpportunity,
+  isHiringPostOpportunity,
 } from "./hiringPost";
 import { formatOpportunityPostingDate } from "./opportunityPostingStatus";
 
@@ -36,11 +46,16 @@ function Row({ children, label }: { children: ReactNode; label: string }) {
   );
 }
 
-/** One opportunity as its own page: the company first, then why Harper picked it and the posting. */
+/**
+ * One opportunity as its own page: the role at its company, why Harper picked
+ * it, the actions, then the company at a glance and the posting. Following
+ * the company lives on the company page.
+ */
 export default function OpportunityDetailPage({
   actions,
   backLabel,
   item,
+  mobileBackTarget,
   onBack,
   onOpenCompany,
   onOpenLink,
@@ -49,6 +64,7 @@ export default function OpportunityDetailPage({
   actions?: ReactNode;
   backLabel: string;
   item: CareerHistoryOpportunity;
+  mobileBackTarget?: HTMLElement | null;
   onBack: () => void;
   onOpenCompany?: (item: CareerHistoryOpportunity) => void;
   onOpenLink: (url: string) => void;
@@ -59,8 +75,17 @@ export default function OpportunityDetailPage({
   const { locale } = useMessages();
   const pageRef = useRef<HTMLElement>(null);
   const companyDbId = item.companyDbId ?? null;
-  const profileQuery = useCareerCompanyProfile(companyDbId);
+  // A company not yet matched to its directory entry has no company page;
+  // what its workspace holds is read through this opportunity instead.
+  const profileQuery = useCareerCompanyProfile(
+    companyDbId,
+    getOpportunityCompanyTarget(item)
+  );
   const detailQuery = useCareerCompanyDetail(companyDbId);
+  const summaryQuery = useOpportunityCompanySummary(item, !companyDbId);
+  const companyOverview = companyDbId
+    ? ""
+    : stripSentenceSourceLinks(summaryQuery.data?.markdown ?? "").trim();
   const company = detailQuery.data ?? null;
   const companyOpportunity = isCompanyOpportunity(item);
   const isInternal = item.isInternal || item.sourceType === "internal";
@@ -86,13 +111,31 @@ export default function OpportunityDetailPage({
           "career.history.new_opportunity_list.internal_connection_label",
           "Harper 연결"
         );
+  const companyName = company?.name ?? item.companyName;
+  const companyDescription =
+    company?.shortDescription ??
+    (item.companyDescription && item.companyDescription.length <= 160
+      ? item.companyDescription
+      : null);
+  // A plain posting needs no label; Harper connections and hiring posts do.
+  const showConnectionLabel = isInternal || isHiringPostOpportunity(item);
   const meta = [
+    showConnectionLabel ? connectionLabel : null,
     formatCareerLocation(item.location, locale),
     ...getMetaItems(item, t),
   ].filter(Boolean);
+  // The line under the name: where and how for a role, what it does for a company.
+  const subline = companyOpportunity
+    ? companyDescription
+    : meta.length > 0
+      ? meta.join(" · ")
+      : null;
   const postedDate = formatOpportunityPostingDate(item.postedAt, locale);
   const deadlineDate = formatOpportunityPostingDate(item.expiresAt, locale);
-  const postingUrl = item.externalJdUrl ?? item.href;
+  // A recommended company has no posting; its open roles are listed below.
+  const postingUrl = companyOpportunity
+    ? null
+    : (item.externalJdUrl ?? item.href);
   const harperThought = [
     item.recommendationSummary?.trim(),
     item.recommendationNote?.trim() !== item.recommendationSummary?.trim()
@@ -107,68 +150,59 @@ export default function OpportunityDetailPage({
       tabIndex={-1}
       aria-label={item.title}
       data-career-wide-page=""
-      className="min-w-0 pb-10 text-neutral-primary outline-none"
+      className="min-w-0 pb-24 text-neutral-primary outline-none md:pb-10"
     >
-      <div className="mb-2 flex items-center">
-        <MuteButton variant="transparent" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {backLabel}
-        </MuteButton>
-      </div>
+      {mobileBackTarget ? (
+        createPortal(
+          <CareerMobileBackButton aria-label={backLabel} onClick={onBack} />,
+          mobileBackTarget
+        )
+      ) : (
+        <div className="mb-2 flex items-center">
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel}
+          </MuteButton>
+        </div>
+      )}
 
-      <CompanyHeader
-        fallback={{
-          description: item.companyDescription,
-          logoUrl: item.companyLogoUrl,
-          name: item.companyName,
-        }}
-        item={company}
-        onOpenCompany={openCompany}
-      />
-      <CompanyFactsGrid
-        className="mt-6"
-        profile={profileQuery.data}
-        basics={{
-          employeeCountRange:
-            company?.employeeCountRange ?? item.companyEmployeeCountRange,
-          foundedYear: company?.foundedYear ?? item.companyFoundedYear,
-          location: company?.location ?? item.companyHqLocation,
-        }}
-      />
-      {openCompany ? (
-        <BareButton
-          type="button"
-          onClick={openCompany}
-          className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-medium text-neutral-primary hover:underline hover:underline-offset-4"
-        >
-          {t("career.company.page.open", "회사 정보 더 보기")}
-          <ArrowRight aria-hidden className="size-4" />
-        </BareButton>
-      ) : null}
+      <header className="flex min-w-0 items-start gap-3.5">
+        <CompanyLogo
+          logoUrl={company?.logoUrl ?? item.companyLogoUrl ?? null}
+          name={companyName}
+          size="md"
+        />
+        <div className="min-w-0 flex-1">
+          <h1 className="break-keep text-[20px] font-semibold leading-7 tracking-[-0.02em]">
+            {companyOpportunity ? null : (
+              <>
+                {item.title}{" "}
+                <span className="font-normal text-neutral-muted">
+                  {t("career.history.detail.title_at_company", "at")}
+                </span>{" "}
+              </>
+            )}
+            {openCompany ? (
+              <BareButton
+                type="button"
+                onClick={openCompany}
+                className="inline text-left hover:underline hover:underline-offset-4"
+              >
+                {companyName}
+              </BareButton>
+            ) : (
+              companyName
+            )}
+          </h1>
+          {subline ? (
+            <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-[1.5] text-neutral-muted">
+              {subline}
+            </p>
+          ) : null}
+        </div>
+      </header>
 
-      <div className="mt-10">
-        {!companyOpportunity ? (
-          <>
-            <div className="text-[12.5px] text-neutral-soft">
-              {connectionLabel}
-            </div>
-            <h1 className="mt-1 text-[20px] font-semibold leading-snug tracking-[-0.02em]">
-              {item.title}
-            </h1>
-            {meta.length > 0 ? (
-              <p className="mt-1 text-[13px] text-neutral-muted">
-                {meta.join(" · ")}
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <h1 className="sr-only">{item.companyName}</h1>
-        )}
-        {/* Every detail shows its buttons in one place, right under the title. */}
-        {actions ? <div className="pt-4 empty:hidden">{actions}</div> : null}
-      </div>
-
-      <dl className="mt-8 space-y-6">
+      <dl className="mt-8 space-y-6 empty:hidden">
         {harperThought.length > 0 || item.recommendationReasons.length > 0 ? (
           <Row label={t("career.history.detail.harper_thought", "Harper 생각")}>
             <div className="space-y-2.5">
@@ -198,6 +232,57 @@ export default function OpportunityDetailPage({
             </div>
           </Row>
         ) : null}
+        {/* A summary written in labeled sections takes one row per section, beside Harper's read. */}
+        {item.roleSummarySections?.length
+          ? item.roleSummarySections.map((section, index) => (
+              <Row key={`${index}:${section.label}`} label={section.label}>
+                <p className="break-keep">{section.content}</p>
+              </Row>
+            ))
+          : item.roleSummary?.trim() ? (
+          <Row
+            label={t("career.profile.documents.call_note_key_points", "요약")}
+          >
+            <RichText
+              className="break-keep"
+              variant="career"
+              typography="body"
+              content={item.roleSummary}
+            />
+          </Row>
+        ) : null}
+      </dl>
+
+      {/* Every detail shows its buttons in one place, under Harper's read. */}
+      {actions ? <div className="mt-6 empty:hidden">{actions}</div> : null}
+
+      <CompanyFactsGrid
+        className="mt-10"
+        profile={profileQuery.data}
+        basics={{
+          employeeCountRange:
+            company?.employeeCountRange ?? item.companyEmployeeCountRange,
+          foundedYear: company?.foundedYear ?? item.companyFoundedYear,
+          location: company?.location ?? item.companyHqLocation,
+        }}
+      />
+      {companyOverview ? (
+        <div className="mt-6">
+          <ExpandableMarkdown content={companyOverview} />
+        </div>
+      ) : null}
+      {openCompany ? (
+        <BareButton
+          type="button"
+          onClick={openCompany}
+          className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-medium text-neutral-primary hover:underline hover:underline-offset-4"
+        >
+          {t("career.company.page.open", "회사 정보 더 보기")}
+          <ArrowRight aria-hidden className="size-4" />
+        </BareButton>
+      ) : null}
+
+      <dl className="mt-10 space-y-6 empty:hidden">
         {concerns.length > 0 ? (
           <Row label={t("career.common.career.0z5xpdx", "지원전 검토 사항")}>
             <ul className="list-disc space-y-1.5 pl-5 marker:text-neutral-soft">
@@ -212,18 +297,6 @@ export default function OpportunityDetailPage({
                 </li>
               ))}
             </ul>
-          </Row>
-        ) : null}
-        {item.roleSummary?.trim() ? (
-          <Row
-            label={t("career.profile.documents.call_note_key_points", "요약")}
-          >
-            <RichText
-              className="break-keep"
-              variant="career"
-              typography="body"
-              content={item.roleSummary}
-            />
           </Row>
         ) : null}
         {(item.preferenceFit?.length ?? 0) > 0 ? (
@@ -276,6 +349,14 @@ export default function OpportunityDetailPage({
           </Row>
         ) : null}
       </dl>
+
+      {companyOpportunity ? (
+        // A company opportunity carries its company_workspace id as roleId.
+        <CompanyJobsSection
+          companyDbId={companyDbId}
+          companyWorkspaceId={item.roleId}
+        />
+      ) : null}
 
       {!isInternal && onOpenSimilar ? (
         <SimilarOpportunities item={item} onOpen={onOpenSimilar} />

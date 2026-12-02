@@ -17,6 +17,7 @@ import {
   type SignupFunnelRow,
 } from "@/lib/ops/signupFunnel";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useOpsSignupFunnelFilterStore } from "@/store/useOpsSignupFunnelFilterStore";
 import { useOpsInternalDataExclusionStore } from "@/store/useOpsInternalDataExclusionStore";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -380,8 +381,6 @@ function WeeklyChart({
   );
 }
 
-type Period = { type: "preset"; weeks: number } | { from: string; to: string; type: "custom" };
-
 /**
  * /ops/metrics/funnel: of the people who signed up in the period, how many reached each step, split by entry
  * (/jobs posting or not). The top charts take the whole period; the weekly charts split it by signup week.
@@ -390,9 +389,17 @@ export default function OpsSignupFunnelWorkspace() {
   const authLoading = useAuthStore((state) => state.loading);
   const userEmail = useAuthStore((state) => state.user?.email);
   const excludedEmails = useOpsInternalDataExclusionStore((state) => state.emailExclusionTerms);
-  const canFetch = !authLoading && isInternalEmail(userEmail);
-  const [period, setPeriod] = useState<Period>({ type: "preset", weeks: SIGNUP_FUNNEL_PRESET_WEEKS[0] });
-  const [days, setDays] = useState<number | null>(7);
+  const period = useOpsSignupFunnelFilterStore((state) => state.period);
+  const days = useOpsSignupFunnelFilterStore((state) => state.days);
+  const hasHydrated = useOpsSignupFunnelFilterStore((state) => state.hasHydrated);
+  const setPeriod = useOpsSignupFunnelFilterStore((state) => state.setPeriod);
+  const setDays = useOpsSignupFunnelFilterStore((state) => state.setDays);
+  // Waits for the stored filters, so a visit never first computes the default period it is about to leave.
+  const canFetch =
+    !authLoading &&
+    hasHydrated &&
+    (period.type === "preset" || Boolean(period.from && period.to)) &&
+    isInternalEmail(userEmail);
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   const params = new URLSearchParams();
@@ -531,7 +538,7 @@ export default function OpsSignupFunnelWorkspace() {
       {rangeError ? <p className="mt-3 text-xs text-critical">{rangeError}</p> : null}
       {query.error instanceof Error ? <p className="mt-3 text-xs text-critical">{query.error.message}</p> : null}
       {!data && query.isLoading ? (
-        <p className="mt-6 text-xs text-neutral-muted">집계 중입니다. 처음 여는 기간은 1분쯤 걸립니다.</p>
+        <p className="mt-6 text-xs text-neutral-muted">집계 중입니다. 처음 여는 기간은 10~20초쯤 걸립니다.</p>
       ) : null}
 
       {data ? (

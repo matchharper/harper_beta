@@ -289,7 +289,7 @@ export async function fetchOrgAgentRoles(args: {
     work_mode: string | null;
   }>;
   const roleIds = rows.map((row) => row.role_id);
-  const [internalResult, memoryResult] = await Promise.all([
+  const [internalResult, memoryResult, sessions] = await Promise.all([
     roleIds.length > 0
       ? (args.admin.from("company_internal_roles" as any) as any)
           .select("role_id, request, criteria, is_company_first_search, is_promote, is_anonymous, promotion_demand, intro_search_date, intro_search_time")
@@ -301,6 +301,17 @@ export async function fetchOrgAgentRoles(args: {
           .eq("company_workspace_id", args.workspaceId)
           .in("role_id", roleIds)
       : Promise.resolve({ data: [], error: null }),
+    // Best effort: without it the context is simply as before.
+    roleIds.length > 0
+      ? Promise.resolve()
+          .then(() =>
+            (args.admin.from("company_role_start_sessions" as any) as any)
+              .select("role_id, phase, updated_at, refined_answers, first_candidates, pending_question")
+              .in("role_id", roleIds)
+          )
+          .then((result: { data?: unknown[] | null }) => result.data ?? [])
+          .catch(() => [])
+      : Promise.resolve([]),
   ]);
   if (internalResult.error) throw internalResult.error;
   if (memoryResult.error) throw memoryResult.error;
@@ -328,16 +339,7 @@ export async function fetchOrgAgentRoles(args: {
   // Role start only: these Roles take reference people from the web box, not the chat.
   // Absent for every other Role (its context is unchanged).
   const roleStartIds = new Set<string>();
-  if (roleIds.length > 0) {
-    // Best effort: without it the context is simply as before.
-    const sessions = await Promise.resolve()
-      .then(() =>
-        (args.admin.from("company_role_start_sessions" as any) as any)
-          .select("role_id, phase, updated_at, refined_answers, first_candidates, pending_question")
-          .in("role_id", roleIds)
-      )
-      .then((result: { data?: unknown[] | null }) => result.data ?? [])
-      .catch(() => []);
+  {
     for (const row of (sessions ?? []) as Array<{
       role_id: string;
       phase: string | null;
@@ -464,6 +466,8 @@ async function fetchVisibleOrgAgentBoard(args: {
   admin: OrgAgentAdminClient;
   audience?: OrgAgentReadAudience;
   countReviewing?: boolean;
+  /** Stage and identity only; skips fit details, meetings and closure notices. */
+  lean?: boolean;
   recommendationIds?: string[] | null;
   roleId?: string | null;
   user: User;
@@ -482,6 +486,8 @@ async function fetchVisibleOrgAgentBoard(args: {
     countReviewing: args.countReviewing,
     includeInternalStages: audience === "caller",
     includeProfileLabels: false,
+    includeTalentFirstCapacity: false,
+    lean: args.lean,
     recommendationIds: args.recommendationIds,
     roleId: args.roleId,
     user: audienceUser,
@@ -509,6 +515,11 @@ function getBoardStageLabel(
 export async function fetchOrgAgentPipelineSnapshot(args: {
   admin: OrgAgentAdminClient;
   audience?: OrgAgentReadAudience;
+  /**
+   * Counts and the recent identity/stage index only. The returned items carry
+   * no fit details, criterion grades or meetings; read_talent/read_role read those.
+   */
+  lean?: boolean;
   recentLimit?: number;
   roleId?: string | null;
   roles?: OrgAgentRole[];
@@ -551,21 +562,23 @@ export async function fetchOrgAgentPipelineSnapshot(args: {
     };
   }
 
+  // The full board and the recent-activity reads do not depend on each other.
+  const boardPromise = fetchVisibleOrgAgentBoard({
+    admin: args.admin,
+    audience: args.audience,
+    countReviewing: true,
+    lean: args.lean,
+    roleId: selectedRoleId || null,
+    user: args.user,
+    workspaceId: args.workspaceId,
+  });
+  boardPromise.catch(() => undefined);
   const [
-    board,
     countResult,
     recommendationActivityResult,
     progressResult,
     tagResult,
   ] = await Promise.all([
-    fetchVisibleOrgAgentBoard({
-      admin: args.admin,
-      audience: args.audience,
-      countReviewing: true,
-      roleId: selectedRoleId || null,
-      user: args.user,
-      workspaceId: args.workspaceId,
-    }),
     (args.admin.from("talent_effective_opportunity_recommendations_v1" as any) as any)
       .select("id", { count: "exact", head: true })
       .in("role_id", roleIds),
@@ -598,47 +611,9 @@ export async function fetchOrgAgentPipelineSnapshot(args: {
     if (result.error) throw result.error;
   }
 
-  const totalRecommendations = countResult.count ?? board.items.length;
   let auxiliaryComplete =
     (progressResult.data ?? []).length < 1_000 &&
-    (tagResult.data ?? []).length < 1_000 &&
-    board.dependencyCompleteness?.connectedProgress === true &&
-    board.dependencyCompleteness?.customStages === true &&
-    board.dependencyCompleteness?.tags === true;
-  const countsComplete = totalRecommendations <= 800 && auxiliaryComplete;
-  const countsByRoleId = new Map<string, OrgAgentPipelineRoleCounts>(
-    roleIds.map((roleId) => [
-      roleId,
-      {
-        active: 0,
-        complete: countsComplete,
-        ended: 0,
-        intro: 0,
-        requested: 0,
-        waiting: 0,
-        saved: 0,
-        reviewing: board.reviewingCountByRoleId?.[roleId] ?? 0,
-      },
-    ])
-  );
-  // Waiting and to request follow the inbox rule, the same numbers the
-  // company sees on Home, the inbox, the To-do, Slack and email.
-  const savedItems = await readOrgCandidateSaves(
-    args.admin as any,
-    args.workspaceId,
-    board.items
-  );
-  for (const item of savedItems) {
-    const counts = countsByRoleId.get(item.roleId);
-    const bucket = getOrgAgentPipelineBucket(item.stage);
-    if (!counts) continue;
-    if (item.savedAt) counts.saved += 1;
-    if (!bucket) continue;
-    if (bucket === "waiting" && !countsTowardDecision(item, "pending_connection")) continue;
-    if (bucket === "intro" && !countsTowardDecision(item, "company_intro")) continue;
-    counts[bucket] += 1;
-  }
-
+    (tagResult.data ?? []).length < 1_000;
   const activityByRecommendationId = new Map<string, string>();
   const activityByTalentRole = new Map<string, string>();
   for (const row of (progressResult.data ?? []) as Array<{
@@ -785,20 +760,99 @@ export async function fetchOrgAgentPipelineSnapshot(args: {
   let activityRecommendationIdsExhausted =
     activityRecommendationIds.length === 0;
   let activityUniqueVisibleCount = 0;
+  // The full board holds every visible recommendation when the Roles have no
+  // more than its 800-row read. A larger pipeline checks the first page of
+  // recently active IDs while the full board is still being read.
+  const boardHasEveryRecommendation =
+    countResult.count != null && countResult.count <= 800;
+  const firstActivityPagePromise =
+    !boardHasEveryRecommendation && activityRecommendationIds.length > 0
+      ? fetchVisibleOrgAgentBoard({
+          admin: args.admin,
+          audience: args.audience,
+          lean: args.lean,
+          recommendationIds: activityRecommendationIds.slice(0, 100),
+          roleId: selectedRoleId || null,
+          user: args.user,
+          workspaceId: args.workspaceId,
+        })
+      : null;
+  firstActivityPagePromise?.catch(() => undefined);
+  const board = await boardPromise;
+  const totalRecommendations = countResult.count ?? board.items.length;
+  auxiliaryComplete &&=
+    board.dependencyCompleteness?.connectedProgress === true &&
+    board.dependencyCompleteness?.customStages === true &&
+    board.dependencyCompleteness?.tags === true;
+  const countsComplete = totalRecommendations <= 800 && auxiliaryComplete;
+  const countsByRoleId = new Map<string, OrgAgentPipelineRoleCounts>(
+    roleIds.map((roleId) => [
+      roleId,
+      {
+        active: 0,
+        complete: countsComplete,
+        ended: 0,
+        intro: 0,
+        requested: 0,
+        waiting: 0,
+        saved: 0,
+        reviewing: board.reviewingCountByRoleId?.[roleId] ?? 0,
+      },
+    ])
+  );
+  // Waiting and to request follow the inbox rule, the same numbers the
+  // company sees on Home, the inbox, the To-do, Slack and email.
+  const savedItems = await readOrgCandidateSaves(
+    args.admin as any,
+    args.workspaceId,
+    board.items
+  );
+  for (const item of savedItems) {
+    const counts = countsByRoleId.get(item.roleId);
+    const bucket = getOrgAgentPipelineBucket(item.stage);
+    if (!counts) continue;
+    if (item.savedAt) counts.saved += 1;
+    if (!bucket) continue;
+    if (bucket === "waiting" && !countsTowardDecision(item, "pending_connection")) continue;
+    if (bucket === "intro" && !countsTowardDecision(item, "company_intro")) continue;
+    counts[bucket] += 1;
+  }
+
+  const boardItemByRecommendationId = new Map(
+    board.items.map((item) => [item.recommendationId, item])
+  );
   for (
     let offset = 0;
     offset < activityRecommendationIds.length;
     offset += 100
   ) {
-    const page = await fetchVisibleOrgAgentBoard({
-      admin: args.admin,
-      audience: args.audience,
-      recommendationIds: activityRecommendationIds.slice(offset, offset + 100),
-      roleId: selectedRoleId || null,
-      user: args.user,
-      workspaceId: args.workspaceId,
-    });
-    activityVisibleItems.push(...page.items);
+    const pageIds = activityRecommendationIds.slice(offset, offset + 100);
+    for (const id of pageIds) {
+      const item = boardItemByRecommendationId.get(id);
+      if (item) activityVisibleItems.push(item);
+    }
+    const missingIds = boardHasEveryRecommendation
+      ? []
+      : pageIds.filter((id) => !boardItemByRecommendationId.has(id));
+    if (offset === 0 && firstActivityPagePromise) {
+      const page = await firstActivityPagePromise;
+      activityVisibleItems.push(
+        ...page.items.filter(
+          (item) => !boardItemByRecommendationId.has(item.recommendationId)
+        )
+      );
+    } else if (missingIds.length > 0) {
+      const page = await fetchVisibleOrgAgentBoard({
+        admin: args.admin,
+        audience: args.audience,
+        lean: args.lean,
+        recommendationIds: missingIds,
+        roleId: selectedRoleId || null,
+        user: args.user,
+        workspaceId: args.workspaceId,
+      });
+      activityVisibleItems.push(...page.items);
+    }
     activityRecommendationIdsExhausted =
       offset + 100 >= activityRecommendationIds.length;
     const uniqueVisibleKeys = new Set(
@@ -1336,6 +1390,12 @@ async function readMeetingScheduleProjection(args: {
   const activeRoundIds = unique(
     schedules.map((row) => text(row.active_round_id))
   );
+  // Calendar status needs only the schedules; it reads alongside the rounds.
+  // A query builder runs only when awaited; Promise.resolve starts it now.
+  const calendarPromise: Promise<{ data: any[] | null; error: unknown }> = schedules.length
+    ? Promise.resolve((args.admin.from("meeting_schedule_calendar_events" as any) as any)
+        .select("schedule_id,status").in("schedule_id",schedules.map(s=>s.id)))
+    : Promise.resolve({data:[],error:null});
   const roundResult = activeRoundIds.length
     ? await (args.admin.from("meeting_schedule_rounds" as any) as any)
         .select(
@@ -1358,10 +1418,7 @@ async function readMeetingScheduleProjection(args: {
       (row) => [text(row.id), row]
     )
   );
-  const calendarResult = schedules.length
-    ? await (args.admin.from("meeting_schedule_calendar_events" as any) as any)
-        .select("schedule_id,status").in("schedule_id",schedules.map(s=>s.id))
-    : {data:[],error:null};
+  const calendarResult = await calendarPromise;
   if (calendarResult.error) throw calendarResult.error;
   const calendarById=new Map<string,string>((calendarResult.data??[]).map((c:any)=>[c.schedule_id,c.status]));
 
@@ -1516,6 +1573,35 @@ async function readOrgAgentTalentFromPairs(args: {
   const talentId = text(args.talentId);
   if (!talentId) throw new OrgHttpError(400, "talentId is required");
   const exactRoleId = text(args.roleId);
+  const readPairIds = (roleIds: string[]) =>
+    Promise.all([
+      (args.admin.from("talent_effective_opportunity_recommendations_v1" as any) as any)
+        .select("id")
+        .eq("talent_id", talentId)
+        .in("role_id", roleIds)
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(100),
+      (args.admin.from("talent_progress" as any) as any)
+        .select("recommendation_id")
+        .eq("talent_id", talentId)
+        .in("role_id", roleIds)
+        .eq("open_to_company", true)
+        .not("recommendation_id", "is", null)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      (args.admin.from("company_intro_candidates" as any) as any)
+        .select("id, recommendation_id, role_id, status, talent_decision_at")
+        .eq("talent_id", talentId)
+        .in("role_id", roleIds)
+        .in("status", ["ready", "awaiting_talent", "connecting", "closed", "passed"])
+        .or("close_reason.is.null,close_reason.neq.route_replaced")
+        .limit(100),
+    ]);
+  // With an exact Role the pair IDs read alongside the Role list; nothing is
+  // returned until that list confirms the Role is visible.
+  const exactPairIdsPromise = exactRoleId ? readPairIds([exactRoleId]) : null;
+  exactPairIdsPromise?.catch(() => undefined);
   const roles = await fetchOrgAgentRoles(args);
   const roleById = new Map(roles.map((role) => [role.roleId, role]));
   if (exactRoleId && !roleById.has(exactRoleId)) {
@@ -1526,30 +1612,7 @@ async function readOrgAgentTalentFromPairs(args: {
     throw new OrgHttpError(404, "Talent not found in this workspace");
   }
   const [recommendationIdResult, progressRecommendationIdResult, introResult] =
-    await Promise.all([
-      (args.admin.from("talent_effective_opportunity_recommendations_v1" as any) as any)
-        .select("id")
-        .eq("talent_id", talentId)
-        .in("role_id", relevantRoleIds)
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(100),
-      (args.admin.from("talent_progress" as any) as any)
-        .select("recommendation_id")
-        .eq("talent_id", talentId)
-        .in("role_id", relevantRoleIds)
-        .eq("open_to_company", true)
-        .not("recommendation_id", "is", null)
-        .order("created_at", { ascending: false })
-        .limit(50),
-      (args.admin.from("company_intro_candidates" as any) as any)
-        .select("id, recommendation_id, role_id, status, talent_decision_at")
-        .eq("talent_id", talentId)
-        .in("role_id", relevantRoleIds)
-        .in("status", ["ready", "awaiting_talent", "connecting", "closed", "passed"])
-        .or("close_reason.is.null,close_reason.neq.route_replaced")
-        .limit(100),
-    ]);
+    await (exactPairIdsPromise ?? readPairIds(relevantRoleIds));
   if (introResult.error) throw introResult.error;
   const introRows = (introResult.data ?? []) as Array<{ id: string; recommendation_id: string | null; role_id: string; status?: string | null; talent_decision_at?: string | null }>;
   if (recommendationIdResult.error) throw recommendationIdResult.error;
@@ -1637,15 +1700,14 @@ async function readOrgAgentTalentFromPairs(args: {
   // The company sees the candidate's introduction request and its withdrawal as
   // the agent introduction itself (read_agent_messages), not the candidate's list.
   const introductionRootIds = unique([...introductionByRecommendationId.values()]);
-  const introductionRootResult = introductionRootIds.length
-    ? await (args.admin.from("agent_contact_messages" as any) as any)
+  // Read alongside the history below; it is needed only when the positions are built.
+  // A query builder runs only when awaited; Promise.resolve starts it now.
+  const introductionRootPromise: Promise<{ data: any[] | null; error: unknown }> = introductionRootIds.length
+    ? Promise.resolve((args.admin.from("agent_contact_messages" as any) as any)
         .select("id, created_at, cancelled_at")
-        .in("id", introductionRootIds)
-    : { data: [], error: null };
-  if (introductionRootResult.error) throw introductionRootResult.error;
-  const introductionRootById = new Map<string, { created_at: string; cancelled_at: string | null }>(
-    (introductionRootResult.data ?? []).map((row: any) => [row.id, row])
-  );
+        .in("id", introductionRootIds))
+    : Promise.resolve({ data: [], error: null });
+  introductionRootPromise.catch(() => undefined);
   const recommendations = (recommendationData ?? []) as RecommendationRow[];
   const talent = talentById.get(talentId);
   if (!talent || recommendations.length === 0) {
@@ -1705,6 +1767,11 @@ async function readOrgAgentTalentFromPairs(args: {
       talentId,
     }),
   ]);
+  const introductionRootResult = await introductionRootPromise;
+  if (introductionRootResult.error) throw introductionRootResult.error;
+  const introductionRootById = new Map<string, { created_at: string; cancelled_at: string | null }>(
+    (introductionRootResult.data ?? []).map((row: any) => [row.id, row])
+  );
   const { data: progressData, error: progressError } = progressResult;
   if (progressError) throw progressError;
   const visibleProgress = ((progressData ?? []) as ProgressRow[])
@@ -1847,7 +1914,12 @@ async function readOrgAgentTalentFromPairs(args: {
   };
 }
 
-export async function readOrgAgentTalent(args: Parameters<typeof readOrgAgentTalentFromPairs>[0]) {
+// One read tool shares its permission, workspace and Role reads; the next tool checks again.
+export function readOrgAgentTalent(args: Parameters<typeof readOrgAgentTalentFromPairs>[0]) {
+  return withOrgReadScope(() => readOrgAgentTalentInScope(args));
+}
+
+async function readOrgAgentTalentInScope(args: Parameters<typeof readOrgAgentTalentFromPairs>[0]) {
   try {
     return await readOrgAgentTalentFromPairs(args);
   } catch (error) {

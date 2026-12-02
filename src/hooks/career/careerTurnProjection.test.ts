@@ -312,3 +312,12 @@ test("a reply claimed at once stays below its question when the server clock rea
   assert.deepEqual(project(projectCareerInputDelivery([question, final], done), done).map(row => row.id), [339, 340]);
   assert.deepEqual(createCareerTurnProjection()([question, final], done).map(row => row.id), [339, 340], "the same as a reload");
 });
+
+test("a browser opened by background work is not a row of its own in the chat", () => {
+  const reply: CareerMessage = { id: 2, role: "assistant", content: "뒤에서 준비할게요.", createdAt: "2026-12-02T00:00:01Z", messageType: "chat", workReplyId: "invocation:a" };
+  const browser = (id: number, sessionId: string): CareerMessage => ({ id, role: "assistant", content: "", createdAt: `2026-12-02T00:00:0${id}Z`,
+    messageType: "browser_session", browserSession: { sessionId }, artifactReplyId: "invocation:delegated" });
+  const snapshot = { latestMessageId: 4, background: [{ browserSessionIds: ["s-work"] }] };
+  const rows = createCareerTurnProjection()([source, reply, browser(3, "s-work"), browser(4, "s-chat")], snapshot);
+  assert.deepEqual(rows.map(message => message.id), [1, 2, 4]);
+});

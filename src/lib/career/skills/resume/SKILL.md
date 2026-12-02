@@ -32,10 +32,33 @@ First do everything the existing evidence allows. Then ask about the consequenti
 
 ## Deliver and save
 
-- Put proposals where they can accept or edit them, each with a reason that names the specific value for this role, not an inventory of changes or a report on sources.
+- A version for a role or an application starts as a copy of the resume that fits it best and changes it entry by entry, each change with why it helps for this role. When nothing would change how this reader sees them, that resume goes as it is. They can open each change with your reason beside it, so it goes ahead without an acceptance step; they edit or drop it if they want.
+- Proposals for a resume they keep editing themselves go where they can accept or edit them, each with the same kind of reason.
 - When they asked you to write the whole thing and the facts are there, write it; no acceptance step is needed. Open suggestions never hold up other work.
 - Save results as documents in their workspace. New documents are private. Uploaded originals stay as they are; a version tailored to a role is a separate private copy and doesn't change their default profile or what was already shared. Respect any limits they set on editing.
 - A document keeps its language unless they ask for a translation; materials for a company follow the language that company uses.
 - Facts you newly learn about their experience go to `USER.md` or their documents with the source and their actual contribution. Wording you wrote for a resume is not evidence for the next one.
 
-`references/resume-format.md` describes the structured resume format and how edits address its entries.
+## Format
+
+Harper keeps two kinds of authored documents. A resume is structured content (type resume) rendered with Harper's resume layout; any other material (a cover letter, a case study, a portfolio summary, interview notes) is a Markdown document (type markdown). Both can be downloaded as PDF. Saving a document doesn't send or submit it.
+
+Structured resume content:
+
+- `language`: `ko` or `en`.
+- `basics`: `name` (required), and when known `email`, `phone`, `location`, and `links` as label and URL pairs.
+- Entry sections: `experience`, `education`, `projects`, `extracurricular`. Each entry has a `title` (required) and, when known, `organization`, `location`, `period`, `description`, `bullets` and `url`.
+- `skills`: groups, each with a `title` and its `items`.
+- `additional_sections`: anything else (awards, publications, certifications, languages), each with a `title` and its own entries.
+- There is no summary section; the evidence below speaks for itself.
+- Optional facts that aren't known are left out rather than filled with placeholders.
+
+A resume can also record the role it targets (title and company), the documents it was built from, and source references per section or entry, pointing to a document, a profile entry, a saved fact or a chat message. Evidence from mail or the web is cited in the text itself by its subject or title, date and source.
+
+Editing:
+
+- A new resume is written in full. Later edits and copies change only what needs changing, at the paths reading the resume shows: existing entries by their entry id (the bullets of one experience entry, the items of one skill group), a new entry added without an id, and order by moving entries or bullets. Entries aren't replaced wholesale to change one field.
+- A Markdown document is edited by exact replacements of passages that occur once, or rewritten in full when that is the task.
+- An uploaded original file stays as it was. To change its content, first save its verified text as a resume as it is, built from that file, and make changes from there; that version serves later ones too.
+- Name documents so they can be found: the person's name, and the role, company or language when they matter. A short description of what the document is for helps find it later without opening it.
+- Making a document visible to companies, or making an uploaded resume their primary one, changes what companies can see and needs their say.

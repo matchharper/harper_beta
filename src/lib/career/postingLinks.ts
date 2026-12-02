@@ -22,6 +22,12 @@ export function isPostingRoleId(value: unknown) {
   return UUID_PATTERN.test(normalizePostingRoleId(value));
 }
 
+/** A link to a Role names it as tool results print it, `role:<id>`, or by its bare id. */
+export function roleIdFromLink(value: unknown) {
+  const roleId = normalizePostingRoleId(value).replace(/^role:/i, "");
+  return isPostingRoleId(roleId) ? roleId : "";
+}
+
 export function extractPostingRoleIdsFromText(content: string) {
   const roleIds: string[] = [];
   const seen = new Set<string>();
@@ -29,8 +35,8 @@ export function extractPostingRoleIdsFromText(content: string) {
 
   POSTING_LINK_PATTERN.lastIndex = 0;
   while ((match = POSTING_LINK_PATTERN.exec(content)) !== null) {
-    const roleId = normalizePostingRoleId(match[1]);
-    if (!roleId || !isPostingRoleId(roleId) || seen.has(roleId)) continue;
+    const roleId = roleIdFromLink(match[1]);
+    if (!roleId || seen.has(roleId)) continue;
     seen.add(roleId);
     roleIds.push(roleId);
   }

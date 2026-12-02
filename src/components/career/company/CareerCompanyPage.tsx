@@ -314,7 +314,7 @@ function SubTitle({
   );
 }
 
-function ExpandableMarkdown({ content }: { content: string }) {
+export function ExpandableMarkdown({ content }: { content: string }) {
   const t = useCareerT();
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -884,22 +884,42 @@ export function CompanyProfileSections({
         </Section>
       ) : null}
 
-      <Section
-        id="company-jobs"
-        title={t("career.company.page.jobs", "채용 공고")}
-        sub={t(
-          "career.company.page.jobs_fit",
-          "회원님과 맞을 만한 공고를 먼저 보여드려요."
-        )}
-      >
-        <CompanyJobsList
-          bare
-          companyDbId={companyDbId}
-          excludeRoleId={excludeRoleId}
-          previewLimit={4}
-        />
-      </Section>
+      <CompanyJobsSection
+        companyDbId={companyDbId}
+        excludeRoleId={excludeRoleId}
+      />
     </>
+  );
+}
+
+/** The company's open roles, the ones likely to fit the user first. */
+export function CompanyJobsSection({
+  companyDbId,
+  companyWorkspaceId,
+  excludeRoleId,
+}: {
+  companyDbId?: number | null;
+  companyWorkspaceId?: string | null;
+  excludeRoleId?: string | null;
+}) {
+  const t = useCareerT();
+  return (
+    <Section
+      id="company-jobs"
+      title={t("career.company.page.jobs", "채용 공고")}
+      sub={t(
+        "career.company.page.jobs_fit",
+        "회원님과 맞을 만한 공고를 먼저 보여드려요."
+      )}
+    >
+      <CompanyJobsList
+        bare
+        companyDbId={companyDbId}
+        companyWorkspaceId={companyWorkspaceId}
+        excludeRoleId={excludeRoleId}
+        previewLimit={4}
+      />
+    </Section>
   );
 }
 

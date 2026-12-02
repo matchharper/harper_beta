@@ -1,4 +1,6 @@
 import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
+import { CAREER_DELEGATED_TEXT_CHAT_MODEL, resolveCareerTextChatModel } from "../textChatModelConfig";
+import { isHarperRuntime } from "../harper/runtimeSwitch";
 import { claimCareerChatInputs, readCareerInboxContext } from "../chatInputCache.server";
 import type { RunCareerChatTurnArgs } from "../chatTurn";
 import { ownsCareerExecution } from "../executionEnvironment";
@@ -143,7 +145,10 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
   if (work && ["completed", "cancelled"].includes(work.status)) {
     const { releaseWorkBrowsers } = await import("./resources");
     await releaseWorkBrowsers(scope, work.id, work.status === "cancelled");
-    return await complete();
+    // A run left over for work that is already closed (its change reached the run that finished it) has no result of
+    // its own: completing it as cancelled queues no empty report for the conversation. A run that saved its report and
+    // closed the work before failing still delivers that report.
+    return await complete(!invocation.result?.output);
   }
   if (work && invocation.request.cleanup === true) {
     const { releaseWorkBrowsers } = await import("./resources");
@@ -185,6 +190,10 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     if (saved.error) throw saved.error;
     if (saved.data?.state?.completedReplyIds?.[replyId] !== undefined) return await complete(false, null);
     const checkpoint = (claimedInbox?.state.checkpoint ?? saved.data?.state?.checkpoints?.[replyId]) as CareerReplyCheckpoint | undefined;
+    // A change to delegated work queues a run of its own, but a run of the same work that is still going reads the change
+    // at its next step (agentTurnRuntime work inbox) and carries it on with what it has done. This one waits meanwhile
+    // and closes once that run has finished the work.
+    if (work && !checkpoint && await otherRunCarriesWork(scope, saved.data?.state, replyId)) return false;
     const resumeDependenciesPending = Boolean(checkpoint && !await careerCheckpointIsReady(scope.admin, scope.userId, checkpoint));
     if (resumeDependenciesPending) {
       if (checkpoint?.waitFor?.some(work => ["browser_run", "browser_control", "external_capacity"].includes(work.kind))) return false;
@@ -206,13 +215,19 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     const activity = createCareerInvocationActivity(scope, invocationId, browserReturns);
     let executionClaim = claimedInbox?.claimId;
     if (executionClaim) void activity.start(executionClaim);
+    // The revision this run has read. A change made while it runs reaches it at its next step and moves this forward, so
+    // its external actions and its report are checked against the work as it now reads it.
+    // The previous runtime's delegated run moves its own revision (manage_work wait), so only a Harper run reads changes.
+    const liveWork = work && isHarperRuntime() ? { id: work.id, revision: work.revision } : undefined;
     try {
       await executeCareerChatTurn({ ...scope, ...delivery, existingSourceMessage: source, userMessage: null, agentReplyId: replyId,
-        workId, workRevision: work?.revision,
-        // A run Harper marked quick (delegate quick) reads and reports on the cheaper model.
-        ...(work?.request?.pace === "quick" ? { workQuick: true, assistantModel: CLAUDE_HAIKU_MODEL, assistantAnthropicEffort: "medium" as const } : {}),
+        workId, workRevision: work?.revision, liveWork,
+        // A run Harper marked quick (delegate quick) reads and reports on the cheaper model; other delegated work runs in
+        // the background with nobody waiting on its steps.
+        ...(work?.request?.pace === "quick" ? { workQuick: true, assistantModel: CLAUDE_HAIKU_MODEL, assistantAnthropicEffort: "medium" as const }
+          : work ? delegatedModel() : {}),
         ...(workId ? { adapter: createDelegatedTurnAdapter(scope, invocationId, source, () => activity.flush(), () => executionClaim,
-          work ? { id: work.id, revision: work.revision } : undefined) } : {}),
+          liveWork ?? (work ? { id: work.id, revision: work.revision } : undefined)) } : {}),
         inboxId, claimedInbox, resumeDependenciesPending, initialInboxSnapshot: inputSnapshot, hasCheckpoint: Boolean(checkpoint),
         ...(prepared ? { initialChatInputs: prepared.context, initialSetting: prepared.context.setting,
           initialConversation: prepared.context.conversation } : {}),
@@ -238,12 +253,24 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
           return activity.start(claimId);
         },
         onThinkingLog: (_status, logs) => activity.record(logs),
+        ...(workId ? { onToolActivity: (name: string | null) => activity.tool(name) } : {}),
         onTurnPlan: items => activity.plan(items),
         onApplicationCheck: () => activity.applicationCheck(),
       });
       await activity.flush();
       const next = completionCommitted ? nextInvocationId : await complete();
-      if (needsCompletionEmail !== false) {
+      // A reply that brought the result of background work they asked to be emailed about sends that email, though
+      // nobody turned the switch on for this reply itself.
+      let inherited = false;
+      if (inboxId) {
+        try {
+          const { inheritWorkCompletionEmail } = await import("../backgroundWork/server");
+          inherited = await inheritWorkCompletionEmail(scope, invocationId);
+        } catch (error) {
+          console.warn("[career-work] Work completion email not carried", { invocationId, error: String(error) });
+        }
+      }
+      if (needsCompletionEmail !== false || inherited) {
         const scheduleEmail = async () => {
           await (await import("../background/replyCompletionEmail")).scheduleCareerCompletionEmail(scope, invocationId, "completed");
         };
@@ -278,6 +305,24 @@ async function processInvocation(scope: WorkScope, invocationId: string, deadlin
     }
   }
 
+}
+
+function delegatedModel() {
+  const { model, openAIResponsesReasoningEffort } = resolveCareerTextChatModel(CAREER_DELEGATED_TEXT_CHAT_MODEL);
+  return { assistantModel: model, assistantOpenAIResponsesReasoningEffort: openAIResponsesReasoningEffort };
+}
+
+/** Whether another, unfinished run of this delegated work holds it now or has stopped partway (its checkpoint). */
+async function otherRunCarriesWork(scope: WorkScope, state: Record<string, any> | null | undefined, replyId: string) {
+  const active = state?.activeReply && Date.parse(String(state.activeReply.expiresAt ?? "")) > Date.now() ? [String(state.activeReply.replyId ?? "")] : [];
+  const replies = [...new Set([...active, ...Object.keys(state?.checkpoints ?? {})])].filter(id => id && id !== replyId);
+  const ids = replies.flatMap(id => id.startsWith("invocation:") ? [id.slice("invocation:".length)] : []);
+  if (!ids.length) return false;
+  const { data, error } = await (scope.admin.from as any)("talent_external_operations").select("id")
+    .eq("user_id", scope.userId).eq("conversation_id", scope.conversationId).eq("kind", "career_invocation")
+    .neq("status", "completed").in("id", ids).limit(1);
+  if (error) throw error;
+  return Boolean(data?.length);
 }
 
 /** The allow list of a turn whose every input is a member's mail to Ashley (career/mailStartedTurn.ts); null otherwise. */

@@ -8,6 +8,8 @@ export const careerActionItemContentSchema = z.object({
   action: z.object({
     type: z.enum(["send_message", "compose_reply"]),
     text: z.string(),
+    /** The button opens this instead: a form (its id) or an opportunity (its role id). Nothing is sent. */
+    open: z.object({ kind: z.enum(["form", "role"]), id: z.string().min(1) }).optional(),
   }),
   priority: z.number().int(),
   urgency: z.enum(["normal", "soon", "urgent"]),
@@ -42,7 +44,7 @@ export function formatCareerActionItem(item: CareerActionItem) {
     `Title: ${item.title}`,
     `Description: ${item.description}`,
     `Button: ${item.buttonText}`,
-    `${item.action.type === "send_message" ? "Click sends" : "Reply context"}: ${item.action.text}`,
+    item.action.open ? `Button opens: ${item.action.open.kind} ${item.action.open.id}` : `${item.action.type === "send_message" ? "Click sends" : "Reply context"}: ${item.action.text}`,
   ].join("\n");
 }
 
@@ -52,7 +54,7 @@ Curate useful highlights from the available user context and current list. Reuse
 Create with title, buttonText and action. description is optional (empty by default); priority defaults to 0 and urgency to normal. These last two fields have separate meanings:
 - priority is the display position, with higher numbers above lower numbers. It is not urgency or execution priority. Follow any viewing order the user specified; otherwise select the display order yourself.
 - urgency records time sensitivity: normal (no time pressure), soon (attention needed soon), urgent (attention needed now). Urgent cards have a subtly emphasized border; no urgency text label is shown. Use normal without a timing reason. Urgency does not affect display position.
-Write user-facing fields in the user's language. The card's button shows buttonText with an arrow and runs its action in one tap; keep this caption consistent with that effect. send_message posts action.text as the user's visible chat message; write it as a natural request in their words for Harper to respond, retrieve or present the relevant content. compose_reply attaches the card's title and description above the composer so the user can answer in their own words or attach files; it sends nothing until they do, and action.text is model context for that later reply that may include exact work/form references. Tapping the rest of the card opens a menu with send (send_message only), reply and close.
+Write user-facing fields in the user's language. The card's button shows buttonText with an arrow and runs its action in one tap; keep this caption consistent with that effect. send_message posts action.text as the user's visible chat message; write it as a natural request in their words for Harper to respond, retrieve or present the relevant content. compose_reply attaches the card's title and description above the composer so the user can answer in their own words or attach files; it sends nothing until they do, and action.text is model context for that later reply that may include exact work/form references. Tapping the rest of the card opens a menu with the same button first, then reply and close.
 Publishing or selecting a highlight neither grants consent nor executes an application, email or external action. Authority comes from the user's actual message and existing execution contracts. Detailed reviews and response/revision records remain in the original forms and work tools.`;
 
 export function buildCareerActionItemsContext(

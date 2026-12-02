@@ -184,9 +184,10 @@ export const journalAdapter: WorkspaceAdapter = {
       const saved = await createEntry(scope, day, content, name);
       return { path: journalPath(saved), revision: String(saved.revision), summary: `${journalPath(saved)} created · revision ${saved.revision}.` };
     }
-    if (revision === null)
+    const expected = revision ?? (options?.heldRevision === String(entry.revision) ? options.heldRevision : null);
+    if (expected === null)
       throw new WorkspaceError(`${path} exists at revision ${entry.revision}. A whole write replaces it and needs ${path}@${entry.revision} after reading it to the end; edit changes part of it.`);
-    if (String(entry.revision) !== revision) throw new WorkspaceError(`${path} is at revision ${entry.revision}, not ${revision}; nothing was saved.`);
+    if (String(entry.revision) !== expected) throw new WorkspaceError(`${path} is at revision ${entry.revision}, not ${expected}; nothing was saved.`);
     const saved = await updateEntry(scope, day, entry, content);
     return { path: journalPath(saved), revision: String(saved.revision), summary: `${journalPath(saved)} replaced · revision ${saved.revision}.` };
   },

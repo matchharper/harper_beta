@@ -49,11 +49,13 @@ export function createCareerInvocationActivity(
   let events: CareerTurnEvent[] = [];
   let plan: CareerTurnPlanItem[] = [];
   let applicationCheck = false;
+  /** The tool the run is using now (null between tools): the background tab's face (backgroundWork/server.ts). */
+  let tool: string | null = null;
   let startedAt: string;
   let writes = Promise.resolve();
   const save = (waitingForReply: boolean) => {
     if (!attemptId) return writes;
-    const activity = { attemptId, startedAt, logs: [...logs], events: [...events], waitingForReply,
+    const activity = { attemptId, startedAt, logs: [...logs], events: [...events], waitingForReply, tool,
       ...(plan.length ? { plan: [...plan] } : {}),
       ...(applicationCheck ? { applicationCheck } : {}),
       ...(browserControlReturns.length ? { browserControlReturns } : {}) };
@@ -91,6 +93,11 @@ export function createCareerInvocationActivity(
     /** A reloaded chat reads the reply's checklist from here until its reply row exists. */
     plan(next: CareerTurnPlanItem[]) {
       plan = [...next];
+      void save(false);
+    },
+    tool(name: string | null) {
+      if (tool === name) return;
+      tool = name;
       void save(false);
     },
     applicationCheck() {

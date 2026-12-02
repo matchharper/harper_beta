@@ -3099,14 +3099,18 @@ export async function resolveOrgAgentPrivateCandidateEmails(args: {
     }
   };
   // Escaped ILIKE is exact, case-insensitive address matching (not a wildcard search).
-  const talents = (await Promise.all(args.emails.map(email => readAll(() =>
-    (args.admin.from("talent_users" as any) as any).select("user_id,email")
-      .ilike("email", email.replace(/[\\%_]/g, "\\$&")).order("user_id")
-  )))).flat();
+  // The workspace's Roles do not depend on the addresses; both read at once.
+  const [talentPages, roles] = await Promise.all([
+    Promise.all(args.emails.map(email => readAll(() =>
+      (args.admin.from("talent_users" as any) as any).select("user_id,email")
+        .ilike("email", email.replace(/[\\%_]/g, "\\$&")).order("user_id")
+    ))),
+    readAll(() => (args.admin.from("company_roles" as any) as any)
+      .select("role_id,source_type").eq("company_workspace_id", args.workspaceId).order("role_id")),
+  ]);
+  const talents = talentPages.flat();
   if (!talents.length) return [];
   const talentIds = uniqueTexts(talents.map(row => row.user_id));
-  const roles = await readAll(() => (args.admin.from("company_roles" as any) as any)
-    .select("role_id,source_type").eq("company_workspace_id", args.workspaceId).order("role_id"));
   const roleIds = roles.map(row => row.role_id);
   if (!roleIds.length) return [];
   const [recommendations, intros] = await Promise.all([
@@ -3270,6 +3274,8 @@ export async function fetchOrgBoard(args: {
   includeProfileLabels?: boolean;
   /** Count-only reads: skip fit details, meetings, closure notices and profile labels. */
   lean?: boolean;
+  /** The web board's "slots full" notice. Readers that do not show it skip the per-Role reads. */
+  includeTalentFirstCapacity?: boolean;
   query?: string | null;
   recommendedDate?: string | null;
   recommendedFromDate?: string | null;
@@ -3330,7 +3336,9 @@ export async function fetchOrgBoard(args: {
         customStages: customStages.complete,
         tags: true,
       },
-      talentFirstCapacityBlockedRoleIds: await readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
+      ...(args.includeTalentFirstCapacity === false
+        ? {}
+        : { talentFirstCapacityBlockedRoleIds: await readTalentFirstCapacityBlockedRoleIds(admin, roleIds) }),
       items: [],
       ...(args.countReviewing ? { reviewingCountByRoleId: {} } : {}),
       roleId: selectedRoleId,
@@ -3504,7 +3512,9 @@ export async function fetchOrgBoard(args: {
       recommendationIds: args.lean ? [] : recommendationRows.map((row) => row.id),
       workspaceId,
     }),
-    readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
+    args.includeTalentFirstCapacity === false
+      ? undefined
+      : readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
   ]);
   const customStageByTagKey = new Map(
     customStages.map((row) => [

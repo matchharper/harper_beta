@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ResumeChangesButton } from "../resume/ResumeChanges";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { MuteButton } from "@/components/ui/button";
@@ -276,6 +277,7 @@ export function CareerFormField({
     );
   if (item.type === "document")
     return (
+      <div className="flex flex-col gap-1.5">
       <PreparationDocumentPicker
         id={id}
         readOnly={readOnly}
@@ -294,6 +296,9 @@ export function CareerFormField({
         }
         onPick={onChange}
       />
+      {/* A resume Harper wrote for this role: what changed against the one it came from, for whoever wants to look. */}
+      <ResumeChangesButton documentId={typeof value === "string" ? value : typeof content.documentId === "string" ? content.documentId : null} />
+      </div>
     );
   return (
     <div id={id}>

@@ -64,19 +64,24 @@ function Toast({ item, onClose }: { item: ToastItem; onClose: () => void }) {
       <span className="flex-1 whitespace-pre-wrap wrap-break-word">
         {normalizeToastMessage(item.message)}
       </span>
-      {item.actions?.map((action) => (
-        <button
-          className="shrink-0 rounded-sm px-1 font-medium underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-current"
-          key={action.label}
-          onClick={() => {
-            action.onClick();
-            onClose();
-          }}
-          type="button"
-        >
-          {action.label}
-        </button>
-      ))}
+      {item.actions?.length ? (
+        // Pulled into the toast's padding so the buttons' hover fill sits evenly inside its edge.
+        <span className="-my-1 -mr-2.5 flex shrink-0 items-center">
+          {item.actions.map((action) => (
+            <button
+              className="whitespace-nowrap rounded-full px-2.5 py-1 font-medium outline-none transition-colors hover:bg-current/10 focus-visible:ring-2 focus-visible:ring-current active:bg-current/15"
+              key={action.label}
+              onClick={() => {
+                action.onClick();
+                onClose();
+              }}
+              type="button"
+            >
+              {action.label}
+            </button>
+          ))}
+        </span>
+      ) : null}
     </Animate>
   );
 }

@@ -39,6 +39,7 @@ import {
 } from "@/lib/companyTalentRequests/relayContract";
 import { z } from "zod";
 import { formatRoleContextForModel } from "./roleContextFormat";
+import { applicationFormProvider, readPublicApplicationPage } from "@/lib/career/applicationForms";
 import {
   canAnnounceInternalCompanyClosure,
   formatWithheldClosureNoticeFact,
@@ -226,6 +227,8 @@ export async function careerContactSourceFacts(
 export type TalentToolExecutionContext = {
   /** Owned matching explicitly selected for this request or its scheduled occurrence. */
   researchMatchingId?: string;
+  /** The Decisions model a search started by this request scores with, when dev controls chose one (evaluatorChoice.ts). */
+  decisionsModel?: string;
   /** Records a search step taken before this request chose a matching, once it does. */
   /** The search work done so far in this request, as facts for explaining a recommendation. */
   searchWorkSummary?: () => string | undefined;
@@ -233,6 +236,8 @@ export type TalentToolExecutionContext = {
   companiesRead?: () => Set<string>;
   workId?: string;
   workRevision?: number;
+  /** A delegated run with a work inbox: a newer revision of its work reaches it as input at its next step. */
+  absorbsWorkChanges?: boolean;
   backgroundInvocation?: import("@/lib/career/background/types").CareerBackgroundInvocation;
   agentClaimId?: string;
   internalCallRequestId?: string | null;
@@ -980,6 +985,9 @@ export async function runGetRoleContext(args: {
     }
   }
   const publicInternalRoles = new Map<string, Record<string, any>>();
+  // A full read of a public posting also carries its application form when the hiring system publishes one,
+  // so preparing an application starts from the real questions without opening a browser.
+  const applicationForms = new Map<string, string>();
   const [detailedRecommendations] = await Promise.all([
     fetchTalentOpportunityHistoryByIds({
       admin: args.admin,
@@ -989,6 +997,13 @@ export async function runGetRoleContext(args: {
       includeActivityTimeline: true,
       userId: args.userId,
     }),
+    jd === "full" ? Promise.all(args.roleIds.map(async roleId => {
+      const row = roleById.get(roleId);
+      const url = optionalToolString(row?.external_jd_url);
+      if (row?.source_type === "internal" || !url || !applicationFormProvider(url)) return;
+      const page = await readPublicApplicationPage(url).catch(() => null);
+      if (page) applicationForms.set(roleId, page.form);
+    })) : null,
     Promise.all(args.roleIds.map(async roleId => {
       if (roleById.get(roleId)?.source_type !== "internal") return;
       const { data, error } = await (args.admin.rpc as any)("read_career_internal_role_v1", {p_talent:args.userId,p_role:roleId});
@@ -1062,6 +1077,7 @@ export async function runGetRoleContext(args: {
         ...roleContextJd({ jd, summary: publicRole ? null : row.summary,
           description: publicRole ? publicRole.description : row.description, locale }),
         externalJdUrl: optionalToolString(row.external_jd_url),
+        ...(applicationForms.has(roleId) ? { applicationForm: applicationForms.get(roleId) } : {}),
         locationText: optionalToolString(row.location_text),
         workMode: optionalToolString(row.work_mode),
         type: normalizeRoleContextStringArray(row.type),

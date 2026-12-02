@@ -83,7 +83,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       }
       const { readPoolPage, readPoolSummary } = await import("./poolRead");
       if (i.section === "pool" || i.section === "evaluations")
-        return readPoolPage(owner.admin, { userId: owner.userId, matchingId: i.matchingId, cursor: i.cursor, limit: i.limit });
+        return readPoolPage(owner.admin, { userId: owner.userId, matchingId: i.matchingId, cursor: i.cursor, limit: i.limit, locale: c?.responseLocale });
       const overview = readMatching({ ...i, ...owner });
       if (i.cursor || i.evaluationCursor || i.runCursor || i.runId) return overview;
       const [result, workNote, poolSummary] = await Promise.all([
@@ -195,9 +195,9 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
           const controlled = await controlExternalMatchingSearch({
             ...args, runId: i.runId, action, signal: c?.abortSignal, deadlineAt: c?.deadlineAt,
           });
-          return action === "cancel" ? controlled : renderSearch(args.admin, { userId: args.userId, runId: i.runId, poolMatchingId: c?.researchMatchingId, cursor: i.cursor, limit: i.limit, fallback: controlled });
+          return action === "cancel" ? controlled : renderSearch(args.admin, { userId: args.userId, runId: i.runId, poolMatchingId: c?.researchMatchingId, cursor: i.cursor, limit: i.limit, fallback: controlled, locale: c?.responseLocale });
         }
-        return renderSearch(args.admin, { userId: args.userId, runId: i.runId, poolMatchingId: c?.researchMatchingId, cursor: i.cursor, limit: i.limit });
+        return renderSearch(args.admin, { userId: args.userId, runId: i.runId, poolMatchingId: c?.researchMatchingId, cursor: i.cursor, limit: i.limit, locale: c?.responseLocale });
       }
       const poolMatchingId = i.matchingId ?? c?.researchMatchingId;
       const { resolveCompanyRefs, resolveNamed } = await import("./searchRoutes");
@@ -225,15 +225,16 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         // Whether the web still turns up companies Harper does not know is the fact for deciding to keep looking there.
         if (byName.ids.length) notes.push(`Named companies: ${byName.ids.length}; already in Harper's company directory: ${byName.ids.length - byName.registered.length}; added now: ${byName.registered.length}.`);
         addCompanies(byName.ids, "named");
-        // Every named company gets its public overview and hiring signals before it is judged, in parallel.
-        // What is not ready within the budget is judged with what exists and finishes in the background;
-        // the search waits for it again after judging (externalSearch) and the next search uses it.
+        // Named companies are judged with what Harper has now. Their public overview is prepared after the
+        // search, which does not wait for it; the next search uses it (2026-11-30). A search reads no hiring signals.
         if (byName.ids.length) {
-          const { prepareCompanies, NAMED_COMPANY_PREPARATION_BUDGET_MS } = await import("../companies/fill");
-          await prepareCompanies({ admin: args.admin, userId: args.userId }, byName.ids,
-            { budgetMs: NAMED_COMPANY_PREPARATION_BUDGET_MS, signal: c?.abortSignal });
-          // A company added from the web enters company search with what was prepared for it.
-          if (byName.registered.length) runDetached("company search index", () => indexCompanies(args.admin, { ids: byName.registered }));
+          const { prepareCompanies, COMPANY_PREPARATION_TIMEOUT_MS } = await import("../companies/fill");
+          const { admin, userId } = args, ids = byName.ids, registered = byName.registered;
+          runDetached("named company information", async () => {
+            await prepareCompanies({ admin, userId }, ids, { budgetMs: COMPANY_PREPARATION_TIMEOUT_MS, signals: false });
+            // A company added from the web enters company search with what was prepared for it.
+            if (registered.length) await indexCompanies(admin, { ids: registered });
+          });
         }
       }
       const companyCandidateIds = Object.keys(angles);
@@ -248,6 +249,7 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       }
       const found = await requestExternalMatchingSearch({
         ...args,
+        ...(c?.decisionsModel ? { decisionsModel: c.decisionsModel } : {}),
         matchingId: i.matchingId,
         roleIds: i.roleIds,
         companyWorkspaceIds: atCompanies?.ids.length ? atCompanies.ids : undefined,
@@ -264,11 +266,13 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         locale: c?.responseLocale ?? undefined,
         signal: c?.abortSignal,
         deadlineAt: c?.deadlineAt,
+        // renderSearch below reads the result page; the search need not read every evaluation first.
+        receiptOnly: true,
       });
       const runId = (found as { runId?: string }).runId;
       if (!runId) return found;
       const searched = Date.now();
-      const rendered = await renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found });
+      const rendered = await renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found, locale: c?.responseLocale });
       // The run's own phases are in metrics.phaseMs; these add the tool around it (named-company
       // preparation and planning before, reading and writing the result after).
       // Not awaited: two database round trips (~0.5 s from the server's region) would otherwise delay every search.

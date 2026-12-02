@@ -1,6 +1,6 @@
 // Read-only SQL behind /ops/metrics/funnel (가입 퍼널). Step definitions are SIGNUP_FUNNEL_STEPS in signupFunnel.ts.
 // Parameters: $1 window start, $2 window end (timestamptz), $3 excluded email terms,
-// $4 / $5 SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts), activity query only.
+// $4 / $5 SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts), application steps only.
 // The people and test-only Role rules match /ops/metrics (talentMetricsOverview.sql.ts). Events are read from $1 on:
 // a signup's own steps cannot happen before it signed up.
 
@@ -15,40 +15,51 @@ const CHAT_MESSAGE_TYPES = String.raw`(
   'career_form_response'
 )`;
 
+// Only the signups in [$1, $2) are matched against the exclusion terms: matching every account made each of the
+// parallel reads spend seconds of database CPU (12/1). included_users is the name confirmedApplicationCtes joins;
+// its CTEs group by person, so limiting it to the signups leaves their rows unchanged.
 const PEOPLE_CTES = String.raw`
-included_users as materialized (
+exclusion_terms as materialized (
+  select distinct lower(btrim(term.value)) as value
+  from unnest(coalesce($3::text[], '{}'::text[])) term(value)
+  where nullif(btrim(term.value), '') is not null
+),
+signups as materialized (
   select users.user_id, users.created_at
   from public.talent_users users
+  cross join lateral (select lower(coalesce(users.email, '')) as email) normalized
   where users.deleted_at is null
-    and split_part(lower(coalesce(users.email, '')), '@', 2) <> 'matchharper.com'
-    and not exists (
-      select 1
-      from unnest(coalesce($3::text[], '{}'::text[])) term(value)
-      where nullif(btrim(term.value), '') is not null
-        and position(lower(btrim(term.value)) in lower(coalesce(users.email, ''))) > 0
-    )
+    and users.created_at >= $1::timestamptz
+    and users.created_at < $2::timestamptz
+    and split_part(normalized.email, '@', 2) <> 'matchharper.com'
+    and not exists (select 1 from exclusion_terms term where position(term.value in normalized.email) > 0)
+),
+included_users as (
+  select signups.user_id, signups.created_at
+  from signups
 ),
 test_only_roles as materialized (
   select role.role_id
   from public.company_roles role
   where lower(coalesce(role.information ->> 'testOnly', 'false')) = 'true'
-),
-signups as materialized (
-  select users.user_id, users.created_at
-  from included_users users
-  where users.created_at >= $1::timestamptz
-    and users.created_at < $2::timestamptz
 )`;
 
-/**
- * Signups in [$1, $2) with when they submitted the /career/onboarding form, chatted (1st and 3rd turn), clicked the apply buttons,
- * were shown an application confirmation form and confirmed an application. Also the internal connection request
- * signals that live in logs and chat. Recommendations are read apart (SIGNUP_FUNNEL_RECOMMENDATIONS_SQL) so the two
- * reads run side by side: each takes tens of seconds on cold pages for a quarter of signups.
+/** Signups in [$1, $2) only, so the /jobs attribution can start while the step queries run. Takes $1-$3. */
+export const SIGNUP_FUNNEL_SIGNUPS_SQL = String.raw`
+with ${PEOPLE_CTES}
+select signups.user_id::text as "userId", signups.created_at as "signedUpAt"
+from signups
+`;
+
+/*
+ * The steps each signup in [$1, $2) reached, as three reads that run side by side: one statement runs its CTEs one
+ * after another, and on cold pages each part takes seconds for a quarter of signups (12/1: 15.6s as one statement).
+ * Each returns only the signups that reached a step; the signup list itself is SIGNUP_FUNNEL_SIGNUPS_SQL.
  */
-export const SIGNUP_FUNNEL_ACTIVITY_SQL = String.raw`
+
+/** Onboarding submitted, the apply button clicks and the internal connection request click. Takes $1-$3. */
+export const SIGNUP_FUNNEL_LOG_STEPS_SQL = String.raw`
 with ${PEOPLE_CTES},
-${confirmedApplicationCtes({ submitted: "$4", notSubmitted: "$5" })},
 step_logs as materialized (
   select
     log.user_id,
@@ -74,6 +85,31 @@ step_logs as materialized (
     )
   group by log.user_id
 ),
+-- The /career/onboarding form submitted: also recorded as the person's profile_submit turn (/ops/career 상단 퍼널의 '제출 완료').
+onboarding_messages as materialized (
+  select message.user_id, min(message.created_at) as submitted_at
+  from public.talent_messages message
+  join signups on signups.user_id = message.user_id
+  where message.role = 'user'
+    and message.message_type = 'profile_submit'
+    and message.created_at >= $1::timestamptz
+  group by message.user_id
+)
+select
+  signups.user_id::text as "userId",
+  least(step_logs.onboarding_log_at, onboarding_messages.submitted_at) as "onboardedAt",
+  step_logs.internal_request_click_at as "internalRequestClickAt",
+  step_logs.apply_modal_at as "applyModalAt",
+  step_logs.apply_harper_at as "applyHarperAt"
+from signups
+left join step_logs on step_logs.user_id = signups.user_id
+left join onboarding_messages on onboarding_messages.user_id = signups.user_id
+where step_logs.user_id is not null or onboarding_messages.user_id is not null
+`;
+
+/** The 1st and 3rd chat turn and the first introduction request sent from chat. Takes $1-$3. */
+export const SIGNUP_FUNNEL_CHATS_SQL = String.raw`
+with ${PEOPLE_CTES},
 chats as materialized (
   select
     message.user_id,
@@ -86,7 +122,22 @@ chats as materialized (
     and message.created_at >= $1::timestamptz
     and coalesce(message.message_type, 'chat') in ${CHAT_MESSAGE_TYPES}
   group by message.user_id
-),
+)
+select
+  chats.user_id::text as "userId",
+  chats.first_at as "chat1At",
+  chats.third_at as "chat3At",
+  chats.introduction_action_at as "introductionActionAt"
+from chats
+`;
+
+/**
+ * Shown an application confirmation form and confirmed an application. Takes $1-$5: $4 / $5 are SUBMITTED_SENTENCE /
+ * NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts).
+ */
+export const SIGNUP_FUNNEL_APPLICATION_STEPS_SQL = String.raw`
+with ${PEOPLE_CTES},
+${confirmedApplicationCtes({ submitted: "$4", notSubmitted: "$5" })},
 -- The forms Harper shows to confirm an application (shareLinks/formGuard.ts): a web application review tied to a
 -- browser session, the start form of a delegated application, or an application mail review (the candidate summary
 -- link box goes only into those).
@@ -119,16 +170,6 @@ confirm_proposals as materialized (
     )
   group by message.user_id
 ),
--- The /career/onboarding form submitted: also recorded as the person's profile_submit turn (/ops/career 상단 퍼널의 '제출 완료').
-onboarding_messages as materialized (
-  select message.user_id, min(message.created_at) as submitted_at
-  from public.talent_messages message
-  join signups on signups.user_id = message.user_id
-  where message.role = 'user'
-    and message.message_type = 'profile_submit'
-    and message.created_at >= $1::timestamptz
-  group by message.user_id
-),
 confirmations as materialized (
   select application.user_id, min(application.confirmed_at) as confirmed_at
   from applications application
@@ -137,21 +178,12 @@ confirmations as materialized (
 )
 select
   signups.user_id::text as "userId",
-  signups.created_at as "signedUpAt",
-  least(step_logs.onboarding_log_at, onboarding_messages.submitted_at) as "onboardedAt",
-  chats.first_at as "chat1At",
-  chats.third_at as "chat3At",
-  least(step_logs.internal_request_click_at, chats.introduction_action_at) as "internalRequestedAt",
-  step_logs.apply_modal_at as "applyModalAt",
-  step_logs.apply_harper_at as "applyHarperAt",
   confirm_proposals.proposed_at as "confirmProposedAt",
   confirmations.confirmed_at as "confirmedAt"
 from signups
-left join step_logs on step_logs.user_id = signups.user_id
-left join chats on chats.user_id = signups.user_id
 left join confirm_proposals on confirm_proposals.user_id = signups.user_id
-left join onboarding_messages on onboarding_messages.user_id = signups.user_id
 left join confirmations on confirmations.user_id = signups.user_id
+where confirm_proposals.user_id is not null or confirmations.user_id is not null
 `;
 
 /**
@@ -161,6 +193,14 @@ left join confirmations on confirmations.user_id = signups.user_id
  */
 export const SIGNUP_FUNNEL_RECOMMENDATIONS_SQL = String.raw`
 with ${PEOPLE_CTES},
+-- The internal Roles, read through company_roles_internal_idx: joining every recommendation to its Role row reads a
+-- random page of a 10GB table each time (6.5s of 11s for a quarter of signups, 12/1).
+internal_roles as materialized (
+  select role.role_id
+  from public.company_roles role
+  where lower(coalesce(role.source_type, '')) = 'internal'
+    and role.source_type = 'internal'
+),
 recommendations as materialized (
   select
     recommendation.talent_id as user_id,
@@ -173,8 +213,9 @@ recommendations as materialized (
       as external_feedback_at
   from public.talent_opportunity_recommendation recommendation
   join signups on signups.user_id = recommendation.talent_id
-  left join public.company_roles role on role.role_id = recommendation.role_id
-  cross join lateral (select coalesce(role.source_type = 'internal', false) as yes) internal
+  cross join lateral (
+    select exists (select 1 from internal_roles where internal_roles.role_id = recommendation.role_id) as yes
+  ) internal
   where not exists (select 1 from test_only_roles test where test.role_id = recommendation.role_id)
   group by recommendation.talent_id
 ),

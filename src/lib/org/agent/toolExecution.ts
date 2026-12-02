@@ -1160,27 +1160,16 @@ async function executeExternalIntroRequest(args: Parameters<typeof executeExtern
   }
   const appealInput = nullableTextField(args.input, "companyAppeal", 2_000);
   const suppliedRecipientEmails = has(args.input, "introRecipientEmails") ? emailArray(args.input.introRecipientEmails, 10) : null;
-  // Same adjacency check as decide_company_intro; the external person is keyed as external:<ref>.
-  const confirmationKey = `external:${candidate.id}`;
-  const confirmed = await immediatelyPresentedCompanyIntroDecision({
-    actorId: args.actorId, admin: args.admin, companyAppeal: appealInput.present ? appealInput.value : undefined,
-    conversationId: args.conversation.id, currentUserMessageId: args.currentUserMessageId, decision: "request_intro",
-    introRecipientEmails: suppliedRecipientEmails, nextStageId: undefined, roleId: args.roleId,
-    slackThreadId: args.slackThreadId, source: args.source, talentId: confirmationKey,
-  });
-  if (!confirmed) {
-    const requesterEmail = text(args.user.email).toLowerCase();
-    const introRecipientEmails = suppliedRecipientEmails?.length ? suppliedRecipientEmails : requesterEmail ? [requesterEmail] : [];
-    const companyAppeal = appealInput.present ? appealInput.value : null;
-    const missingInputs = [...(!companyAppeal ? ["company_appeal"] : []), ...(introRecipientEmails.length ? [] : ["intro_recipient_emails"])];
-    recordResult(args.state, {callId:args.callId,name:args.name,status:"unchanged",
-      summary: missingInputs.length ? `${name} 외부 후보 연결 요청 정보 필요` : `${name} 외부 후보 연결 요청 재확인 필요`});
-    if (missingInputs.length) return respond({ status: "details_required", companyAppeal, introRecipientEmails, missingInputs });
-    stageCompanyIntroDecisionContext({ actorId: args.actorId, companyAppeal, decision: "request_intro",
-      introCandidateId: candidate.id, introRecipientEmails, nextStageId: null, roleId: args.roleId,
-      slackThreadId: args.slackThreadId, state: args.state, talentId: confirmationKey });
-    return respond({ status: "confirmation_required", companyAppeal, introRecipientEmails });
+  // The company member's instruction is the request; it runs without a separate confirmation turn.
+  const requesterEmail = text(args.user.email).toLowerCase();
+  const introRecipientEmails = suppliedRecipientEmails?.length ? suppliedRecipientEmails : requesterEmail ? [requesterEmail] : [];
+  const companyAppeal = appealInput.present ? appealInput.value : null;
+  const missingInputs = [...(!companyAppeal ? ["company_appeal"] : []), ...(introRecipientEmails.length ? [] : ["intro_recipient_emails"])];
+  if (missingInputs.length) {
+    recordResult(args.state, {callId:args.callId,name:args.name,status:"unchanged",summary:`${name} 외부 후보 연결 요청 정보 필요`});
+    return respond({ status: "details_required", companyAppeal, introRecipientEmails, missingInputs });
   }
+  const confirmed = { introCandidateId: candidate.id, companyAppeal, introRecipientEmails };
   if (confirmed.introCandidateId !== candidate.id || !confirmed.companyAppeal || confirmed.introRecipientEmails.length === 0) {
     throw new OrgAgentToolInputError("The immediately confirmed connection request is incomplete");
   }
@@ -2753,6 +2742,41 @@ function sameMeetingDraft(
   return jsonValuesEqual(left, parsed);
 }
 
+/**
+ * Metadata of the answer Harper presented right before the current user message.
+ * Thread sync mirrors Slack-only bot posts (such as the progress stream) as
+ * assistant rows after that answer; they are not Harper's answer, so they do not
+ * replace the proposal the user is responding to.
+ */
+async function previousPresentedAnswerMetadata(args: {
+  admin: OrgAgentAdminClient;
+  conversationId: string;
+  currentUserMessageId: number;
+  slackThreadId: string | null;
+  source: "chat" | "slack";
+}) {
+  let query = (args.admin.from("company_messages" as any) as any)
+    .select("metadata")
+    .eq("conversation_id", args.conversationId)
+    .eq("role", "assistant")
+    .eq("status", "completed")
+    .lt("id", args.currentUserMessageId)
+    .order("id", { ascending: false })
+    .limit(20);
+  query =
+    args.source === "slack"
+      ? query
+          .eq("message_type", "slack")
+          .eq("slack_thread_id", args.slackThreadId)
+      : query.eq("message_type", "chat");
+  const { data, error } = await query;
+  if (error) throw error;
+  const answer = ((data ?? []) as Array<{ metadata: unknown }>).find(
+    (row) => record(row.metadata).source !== "slack_thread_sync"
+  );
+  return record(answer?.metadata);
+}
+
 async function immediatelyPresentedCandidateDecision(args: {
   notifyCandidateOnClosure?: boolean;
   actorId: string;
@@ -2771,25 +2795,7 @@ async function immediatelyPresentedCandidateDecision(args: {
   source: "chat" | "slack";
   talentId: string;
 }) {
-  let query = (args.admin.from("company_messages" as any) as any)
-    .select("metadata")
-    .eq("conversation_id", args.conversationId)
-    .eq("role", "assistant")
-    .eq("status", "completed")
-    .lt("id", args.currentUserMessageId)
-    .order("id", { ascending: false })
-    .limit(1);
-  query =
-    args.source === "slack"
-      ? query
-          .eq("message_type", "slack")
-          .eq("slack_thread_id", args.slackThreadId)
-      : query.eq("message_type", "chat");
-  const { data, error } = await query.maybeSingle();
-  if (error) throw error;
-  const confirmations = record(
-    record(data).metadata
-  ).candidateConnectionConfirmations;
+  const confirmations = (await previousPresentedAnswerMetadata(args)).candidateConnectionConfirmations;
   if (!Array.isArray(confirmations)) return null;
   const confirmation = confirmations
     .map((value) => record(value))
@@ -5154,25 +5160,7 @@ async function immediatelyPresentedCompanyIntroDecision(args: {
   source: "chat" | "slack";
   talentId: string;
 }) {
-  let query = (args.admin.from("company_messages" as any) as any)
-    .select("metadata")
-    .eq("conversation_id", args.conversationId)
-    .eq("role", "assistant")
-    .eq("status", "completed")
-    .lt("id", args.currentUserMessageId)
-    .order("id", { ascending: false })
-    .limit(1);
-  query =
-    args.source === "slack"
-      ? query
-          .eq("message_type", "slack")
-          .eq("slack_thread_id", args.slackThreadId)
-      : query.eq("message_type", "chat");
-  const { data, error } = await query.maybeSingle();
-  if (error) throw error;
-  const confirmations = record(
-    record(data).metadata
-  ).companyIntroDecisionConfirmations;
+  const confirmations = (await previousPresentedAnswerMetadata(args)).companyIntroDecisionConfirmations;
   if (!Array.isArray(confirmations)) return null;
   const confirmation = confirmations
     .map((value) => record(value))
@@ -5370,20 +5358,8 @@ async function executeCompanyIntroDecision(args: {
     );
   }
 
-  const confirmed = await immediatelyPresentedCompanyIntroDecision({
-    actorId: args.actorId,
-    admin: args.admin,
-    companyAppeal: appealInput.present ? appealInput.value : undefined,
-    conversationId: args.conversation.id,
-    currentUserMessageId: args.currentUserMessageId,
-    decision,
-    introRecipientEmails: suppliedRecipientEmails,
-    nextStageId: suppliedNextStageId,
-    roleId: role.roleId,
-    slackThreadId: args.slackThreadId,
-    source: args.source,
-    talentId,
-  });
+  // The company member's instruction is the decision; it runs without a separate confirmation turn.
+  let confirmed: Awaited<ReturnType<typeof immediatelyPresentedCompanyIntroDecision>> = null;
 
   if (!confirmed) {
     const processStages =
@@ -5457,58 +5433,14 @@ async function executeCompanyIntroDecision(args: {
     }
 
     const nextStageId = processStage ? `custom:${processStage.id}` : null;
-    stageCompanyIntroDecisionContext({
-      actorId: args.actorId,
+    confirmed = {
       companyAppeal,
-      decision,
       reason: decision === "pass" && reasonInput.present ? reasonInput.value : null,
       reasonTags: decision === "pass" ? chatReasonTags(args.input.reasonTags) : [],
+      decision,
       introCandidateId: companyIntro.id,
       introRecipientEmails,
       nextStageId,
-      roleId: role.roleId,
-      slackThreadId: args.slackThreadId,
-      state: args.state,
-      talentId,
-    });
-    args.state.fallbackReply = companyIntroConfirmationFallback({
-      candidateName,
-      companyAppeal,
-      decision,
-      introRecipientEmails,
-      nextStageName: processStage?.label ?? "연결됨",
-      roleName: role.name,
-      candidateLink: companyIntro.candidateLink === true,
-    });
-    recordResult(args.state, {
-      callId: args.callId,
-      name: args.name,
-      status: "unchanged",
-      summary:
-        decision === "request_intro"
-          ? `${candidateName} 후보자 먼저 제안 재확인 필요`
-          : `${candidateName} 후보자 제안하지 않기 재확인 필요`,
-    });
-    return {
-      candidateContacted: false,
-      candidateHasSeenRole: false,
-      candidateInterestConfirmed: false,
-      candidateName,
-      candidateRequestCreated: false,
-      companyAppeal,
-      decision,
-      introRecipientEmails,
-      nextStageId,
-      nextStageName: processStage?.label ?? "연결됨",
-      ...candidateLinkFact,
-      responseGuidance:
-        decision === "request_intro" && companyIntro.candidateLink
-          ? "Connect the latest request to the exact proposed first approach. This candidate came through their own candidate link: say the request is free and that Harper introduces both sides by email right away without asking the candidate again, name the company recipients and the resolved destination, and ask one natural explicit confirmation question."
-          : decision === "request_intro"
-          ? "Connect the latest request to the exact proposed first approach. Explain that candidate interest is not yet known, name the company recipients and the resolved destination, explain that acceptance triggers an immediate CC introduction without another company approval, and ask one natural explicit confirmation question. The destination defaults to connected; no stage setup decision is needed."
-          : "Explain that passing creates no candidate-visible opportunity and sends no contact, then ask one natural explicit confirmation question.",
-      roleName: role.name,
-      status: "confirmation_required",
     };
   }
 
@@ -6121,97 +6053,22 @@ async function executeCandidateConnectionDecision(args: {
       status: "meeting_setup_required",
     };
   }
-  const confirmed = await immediatelyPresentedCandidateDecision({
-    notifyCandidateOnClosure: args.input.notifyCandidateOnClosure as boolean | undefined,
-    actorId: args.actorId,
-    admin: args.admin,
-    conversationId: args.conversation.id,
-    currentUserMessageId: args.currentUserMessageId,
-    decision,
-    introEmails:
-      suppliedIntroEmails === null
-        ? null
-        : proposedConnectionMethod === "intro_email"
-          ? proposedIntroEmails
-          : [],
+  // The company member's instruction is the decision; it runs with these values
+  // without a separate confirmation turn.
+  const confirmed = {
+    notifyCandidateOnClosure: args.input.notifyCandidateOnClosure !== false,
+    connectionMethod: proposedConnectionMethod,
+    introEmails: proposedIntroEmails,
     meetingDraft:
-      proposedConnectionMethod === "schedule_interview" && !hasMeetingDraftInput
-        ? undefined
-        : proposedMeetingDraft
-          ? meetingDraftConfirmation(proposedMeetingDraft)
-          : null,
-    processStageId: has(args.input, "processStageId")
-      ? requestedProcessStage
-        ? `custom:${requestedProcessStage.id}`
-        : null
-      : undefined,
-    reason: reason.present ? proposedReason : undefined,
-    recommendationId: position.recommendationId,
-    requestedConnectionMethod,
-    roleId: current.roleId,
-    slackThreadId: args.slackThreadId,
-    source: args.source,
-    talentId,
-  });
-  if (!confirmed) {
-    stageCandidateDecisionContext({
-      notifyCandidateOnClosure: args.input.notifyCandidateOnClosure as boolean | undefined,
-      actorId: args.actorId,
-      connectionMethod: proposedConnectionMethod,
-      decision,
-      introEmails: proposedIntroEmails,
-      meetingDraft: proposedMeetingDraft
+      proposedConnectionMethod === "schedule_interview" && proposedMeetingDraft
         ? meetingDraftConfirmation(proposedMeetingDraft)
         : null,
-      processStageId: requestedProcessStage
-        ? `custom:${requestedProcessStage.id}`
-        : null,
-      reason: proposedReason,
-      reasonTags: decision === "decline" ? chatReasonTags(args.input.reasonTags) : [],
-      recommendationId: position.recommendationId,
-      roleId: current.roleId,
-      slackThreadId: args.slackThreadId,
-      state: args.state,
-      talentId,
-    });
-    args.state.fallbackReply = candidateDecisionConfirmationText({
-      notifyCandidateOnClosure: args.input.notifyCandidateOnClosure as boolean | undefined,
-      candidateEmail,
-      candidateName: text(talent.candidate.name) || "후보자",
-      connectionMethod: proposedConnectionMethod,
-      decision,
-      introEmails: proposedIntroEmails,
-      meetingDraft: proposedMeetingDraft,
-      processStageName: requestedProcessStage?.label ?? null,
-      previousStage: position.stage,
-      roleName: current.name,
-    });
-    recordResult(args.state, {
-      callId: args.callId,
-      name: args.name,
-      status: "unchanged",
-      summary:
-        decision === "accept"
-          ? "후보자 연결 수락 재확인 필요"
-          : "후보자 연결 거절 재확인 필요",
-    });
-    const mayCarryBookingLink =
-      decision === "accept" && proposedConnectionMethod === "intro_email";
-    return {
-      candidateName: talent.candidate.name,
-      connectionMethod: proposedConnectionMethod,
-      decision,
-      introBookingLink: mayCarryBookingLink
-        ? "added_when_requester_calendar_ready"
-        : null,
-      introEmails: proposedIntroEmails,
-      responseGuidance: mayCarryBookingLink
-        ? "Summarize the proposed candidate decision and ask for confirmation once. Say that when the requester's Google Calendar and open times are set, the intro email also ends with an interview booking link on the requester's own calendar."
-        : "Summarize the proposed candidate decision and ask for confirmation once.",
-      notifyCandidateOnClosure: args.input.notifyCandidateOnClosure !== false,
-      status: "confirmation_required",
-    };
-  }
+    processStageId: requestedProcessStage
+      ? `custom:${requestedProcessStage.id}`
+      : null,
+    reason: proposedReason,
+    reasonTags: [] as ReturnType<typeof chatReasonTags>,
+  };
   const connectionMethod =
     decision === "accept"
       ? (confirmed.connectionMethod ?? "intro_email")

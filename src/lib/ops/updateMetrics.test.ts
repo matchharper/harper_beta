@@ -5,6 +5,7 @@ import {
   changeMovesChart,
   kstMidnightMs,
   OPS_HEADLINE_CHART,
+  OPS_RECOMMENDATION_CHARTS,
   OPS_SURFACE_CHARTS,
   OPS_TRACKED_CHANGES,
   sumValues,
@@ -246,9 +247,33 @@ test("people who clicked a place count once in a week, however many days they ca
   assert.equal(updateMetricChartValue(pooled), 2);
   assert.equal(updateMetricPeriodValue(pooled), 1.5);
 
-  for (const chart of OPS_SURFACE_CHARTS) {
-    for (const key of chart.bars ?? []) assert.ok(UPDATE_METRICS[key], key);
+  for (const chart of [...OPS_SURFACE_CHARTS, ...OPS_RECOMMENDATION_CHARTS]) {
+    for (const key of [...(chart.bars ?? []), ...(chart.lines ?? [])]) assert.ok(UPDATE_METRICS[key], key);
   }
+});
+
+test("company and posting recommendations become like and click rates per recommendation day", () => {
+  const row = { companies: 0, companiesClicked: 0, companiesLiked: 0, postings: 0, postingsClicked: 0, postingsLiked: 0 };
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    nowMs,
+    recommendations: [
+      { ...row, companies: 10, companiesClicked: 1, companiesLiked: 2, day: "2026-11-20", postings: 100, postingsClicked: 6, postingsLiked: 9 },
+      // Two rows of one day add up; a week pools both days.
+      { ...row, companies: 5, companiesLiked: 1, day: "2026-11-21", postings: 50, postingsClicked: 3 },
+      { ...row, companies: 5, companiesClicked: 2, day: "2026-11-21" },
+    ],
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.companyLikeRate?.[0], { denominator: 10, kind: "rate", numerator: 2 });
+  assert.deepEqual(result.metrics.companyJoinClickRate?.[1], { denominator: 10, kind: "rate", numerator: 2 });
+  assert.deepEqual(result.metrics.postingLikeRate?.[1], { denominator: 50, kind: "rate", numerator: 0 });
+  assert.deepEqual(result.metrics.postingApplyClickRate?.[0], { denominator: 100, kind: "rate", numerator: 6 });
+  // A day with no recommendation draws no rate.
+  assert.equal(updateMetricChartValue(result.metrics.companyLikeRate?.[2]), null);
+  const [week] = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-21" }, "week");
+  assert.equal(week?.postingApplyClickRate, 9 / 150);
 });
 
 test("대신 지원 rows become confirmed and submitted counts and a success rate per confirmation day", () => {
@@ -366,6 +391,49 @@ test("posting entrants count as applied for a 맡김 or their own 직접 지원,
   assert.deepEqual(result.metrics.jobsUnfinishedSignups?.[0], { days: 1, kind: "count", value: 2 });
   assert.deepEqual(result.metrics.jobsUnfinishedApplied7d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
   assert.deepEqual(result.metrics.jobsUnfinishedConnected7d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+});
+
+test("추천·지원 소요시간 rows: pooled minutes and rates, likers once a week, a second posting the same day", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    applyRequests: [
+      { day: "2026-11-21", formMinutes: 4, submitted: true, userId: "a" },
+      { day: "2026-11-21", formMinutes: null, submitted: false, userId: "a" },
+      { day: "2026-11-21", formMinutes: 8, submitted: false, userId: "b" },
+      { day: "2026-11-22", formMinutes: null, submitted: true, userId: "b" },
+    ],
+    from: "2026-11-20",
+    nowMs,
+    recommendationTurns: [
+      { day: "2026-11-21", liked: 1, minutes: 2, recommendations: 4, userId: "a" },
+      { day: "2026-11-21", liked: 0, minutes: 4, recommendations: 1, userId: "b" },
+      { day: "2026-11-22", liked: 2, minutes: 9, recommendations: 5, userId: "a" },
+    ],
+    to: "2026-11-23",
+  });
+  const on = (key: Parameters<typeof updateMetricBetween>[1], start: string, end = start) =>
+    updateMetricPeriodValue(updateMetricBetween(result, key, start, end));
+  assert.equal(on("recommendationTurnMinutes", "2026-11-21"), 3);
+  assert.equal(on("recommendationLikeRate", "2026-11-21"), 0.2);
+  // Pooled: 15 minutes over 3 replies, 3 likes over 10 recommendations.
+  assert.equal(on("recommendationTurnMinutes", "2026-11-20", "2026-11-23"), 5);
+  assert.equal(on("recommendationLikeRate", "2026-11-20", "2026-11-23"), 0.3);
+  // a liked on both days: one person in the week.
+  assert.equal(updateMetricChartValue(updateMetricBetween(result, "recommendationLikers", "2026-11-20", "2026-11-23")), 1);
+  assert.equal(updateMetricChartValue(updateMetricBetween(result, "recommendationTurns", "2026-11-21", "2026-11-21")), 2);
+
+  assert.equal(on("applyFormMinutes", "2026-11-21"), 6);
+  assert.equal(on("applyRequestSubmitRate", "2026-11-21"), 1 / 3);
+  assert.equal(on("applyFormSubmitRate", "2026-11-21"), 0.5);
+  assert.equal(on("applyRepeatRate", "2026-11-21"), 0.5);
+  // Over two days: a on 11/21 asked twice; b once on each day.
+  assert.equal(on("applyRepeatRate", "2026-11-20", "2026-11-23"), 1 / 3);
+  // No form shown on 11/22: no time to average.
+  assert.equal(on("applyFormMinutes", "2026-11-22"), null);
+  // Not deployed: the folded row shows the last 28 days read as its baseline.
+  const comparison = trackedChangeComparison(result, { deployedOn: null, primary: "applyRequestSubmitRate" });
+  assert.equal(comparison.after, null);
+  assert.equal(updateMetricPeriodValue(comparison.before), 0.5);
 });
 
 test("the Harper redesign rows: contacts acted on, pooled averages, and a baseline before any deploy", () => {

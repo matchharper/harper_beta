@@ -2,7 +2,8 @@ import {
   CAREER_BUBBLE_BREAK,
   splitCareerMessageBubbles,
 } from "@/lib/career/conversationVersion";
-import { CareerInlineForms } from "./CareerInlineForms";
+import { CareerChatForms } from "./CareerChatForms";
+import { CareerBackgroundWorkCard } from "../backgroundWork/CareerBackgroundWork";
 import { ApplicationReviewEntry } from "./ApplicationReviewPanel";
 import { CareerFormResponseHistory } from "./CareerFormResponseHistory";
 import { GmailIntegrationAction } from "./GmailIntegrationAction";
@@ -16,7 +17,7 @@ import {
 import { ApplicationSimulationCard } from "./elements/ApplicationSimulationCard";
 import CareerCallProposalCard from "./CareerCallProposalCard";
 import { DocumentPreviewCards } from "./elements/DocumentPreviewCards";
-import { extractCareerDocumentLinks } from "@/lib/career/documentLinks";
+import { documentIdFromLink, extractCareerDocumentLinks, getCareerDocumentHref } from "@/lib/career/documentLinks";
 import MockInterviewStart from "../MockInterviewStart";
 import { stripMockInterviewMarkers } from "@/lib/career/mockInterviewOffers";
 import React, { type ReactNode } from "react";
@@ -39,11 +40,11 @@ import type {
 import { TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE } from "@/lib/career/opportunityFeedbackNote";
 import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
 import {
-  isPostingRoleId,
-  normalizePostingRoleId,
   POSTING_LINK_LABEL,
+  roleIdFromLink,
   stripStandalonePostingLinksFromText,
 } from "@/lib/career/postingLinks";
+import { defaultUrlTransform } from "react-markdown";
 import { stripOpportunityRunMarkers } from "@/lib/opportunityDiscovery/messageMarker";
 import { buildChatTypewriterChunks } from "@/lib/chat/typewriter";
 import { getHarperOwnedUrlRoute } from "@/lib/urlDisplay";
@@ -235,6 +236,11 @@ function renderHighlightedContent(
     : renderUserTextWithLinks(content, "full", onHarperLinkClick);
 }
 
+/** Markdown drops links of schemes it does not know; Role (role:<id>) and document (documentId:<id>) links are rendered by renderRoleLink. */
+function keepRoleLinks(url: string) {
+  return roleIdFromLink(url) || documentIdFromLink(url) ? url : defaultUrlTransform(url);
+}
+
 function renderUserContent(
   content: string,
   mentions: CareerOpportunityMention[],
@@ -269,10 +275,23 @@ function renderUserContent(
       );
     }
     if (!selected) break;
+    const targetId = selected.roleId;
+    // A Role or company opens its detail; a public /jobs posting has no detail here.
     nodes.push(
-      <span key={`mention-${start}`} className="text-action">
-        {selected.label}
-      </span>
+      selected.targetKind !== "posting" && getHarperOwnedUrlRoute(targetId) ? (
+        <button
+          key={`mention-${start}`}
+          type="button"
+          className="cursor-pointer border-0 bg-transparent p-0 text-left font-[inherit] text-action underline-offset-2 hover:underline"
+          onClick={() => onHarperLinkClick(targetId)}
+        >
+          {selected.label}
+        </button>
+      ) : (
+        <span key={`mention-${start}`} className="text-action">
+          {selected.label}
+        </span>
+      )
     );
     cursor = start + selected.label.length;
   }
@@ -334,16 +353,27 @@ const CareerMessageBubbleContent = ({
     },
     [router]
   );
-  const renderPostingLink = React.useCallback(
-    ({ href, text }: { href: string; text: string }) => {
-      if (
-        text.trim().toLowerCase() !== POSTING_LINK_LABEL ||
-        !isPostingRoleId(href)
-      ) {
-        return undefined;
+  // A Role's name links to its page ([title](role:<id>)); [posting](<id>) names it from the opportunity.
+  const renderRoleLink = React.useCallback(
+    ({ href, children, text }: { href: string; children: ReactNode; text: string }) => {
+      const documentId = documentIdFromLink(href);
+      if (documentId) {
+        return (
+          <ReferenceLink href={getCareerDocumentHref(documentId)} onHarperLinkClick={handleHarperLinkClick}>
+            {children}
+          </ReferenceLink>
+        );
+      }
+      const roleId = roleIdFromLink(href);
+      if (!roleId) return undefined;
+      if (text.trim().toLowerCase() !== POSTING_LINK_LABEL) {
+        return (
+          <ReferenceLink href={roleId} onHarperLinkClick={handleHarperLinkClick}>
+            {children}
+          </ReferenceLink>
+        );
       }
 
-      const roleId = normalizePostingRoleId(href);
       const opportunity = message.opportunityPreview?.find(
         (item) => item.roleId === roleId
       );
@@ -493,14 +523,15 @@ const CareerMessageBubbleContent = ({
                 content={assistantContent}
                 className={careerTimelineAssistantRichTextClassName}
                 onHarperLinkClick={handleHarperLinkClick}
-                renderLink={renderPostingLink}
+                renderLink={renderRoleLink}
+                urlTransform={keepRoleLinks}
                 renderEmailLinksAsText
               />
             )}
           </>
         )}
         {!isUser && !message.typing && message.careerForm ? (
-          <CareerInlineForms formIds={[message.careerForm.formId]} />
+          <CareerChatForms formIds={[message.careerForm.formId]} />
         ) : null}
         {!isUser &&
           browserExtraction.sessionIds.map((id) => (
@@ -523,6 +554,9 @@ const CareerMessageBubbleContent = ({
         {!isUser && (
           <DocumentPreviewCards documents={documentLinks.documents} />
         )}
+        {!isUser && !message.typing && message.messageType === "chat" && message.workReplyId ? (
+          <CareerBackgroundWorkCard replyId={message.workReplyId} />
+        ) : null}
         {!isUser && !hideAssistantChoices && assistantChoices.length > 0 && (
           <ChatChoiceList
             choices={assistantChoices}
@@ -761,7 +795,7 @@ const CareerMessagePresentation = (props: Props) => {
           careerTimelineMessageTextClassName
         )}
       >
-        {<CareerInlineForms formIds={[message.careerForm.formId]} />}
+        {<CareerChatForms formIds={[message.careerForm.formId]} />}
       </div>
     ) : null;
 

@@ -64,6 +64,15 @@ const defaultDeps = {
     return executeTalentTool({ name, input, context, logging: false, persistTelemetry: !context.preview });
   }) as LegacyExecutor,
   isTestAccount: async (userId: string) => (await import("@/lib/testAccounts")).isTestTalentAccount(userId),
+  /** A test account's one allowed submission: test-only Roles that list it, on their own site (testAccounts.ts). */
+  testAccountMaySubmit: async (userId: string, input: { roleRefs?: unknown; url?: unknown }) =>
+    (await import("@/lib/testAccounts")).testAccountMaySubmitToRoles(userId, input),
+  /**
+   * Company names, official sites and LinkedIn company pages → public company workspaces, as search's named route
+   * resolves them: an unknown site or LinkedIn page is added to the directory, a name never is.
+   */
+  resolveCompanies: async (context: HarperToolContext, refs: string[]) =>
+    (await import("@/lib/career/matching/searchRoutes")).resolveNamed(owner(context).admin, refs),
   /** Whether the email being answered sits in a thread their account already wrote in (reads Gmail; authority.ts). */
   replyContinuesTheirThread: async (context: HarperToolContext, replyTo: { kind: "email_message"; id: string }) =>
     (await import("./authority")).replyContinuesTheirThread(context, replyTo),

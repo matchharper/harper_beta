@@ -34,6 +34,18 @@ const defaults: WorkspaceDeps = {
     const { renderCompanyCards } = await import("@/lib/career/companies/card");
     return renderCompanyCards(admin, ids, options);
   },
+  async poolOptionDetails(admin, args) {
+    const { formatPoolOptions } = await import("@/lib/career/matching/candidatePool");
+    const options = args.options.flatMap(option => option.ref ? [option.ref] : []);
+    // A company's facts follow its first option; its later options point back to it.
+    const lines = await formatPoolOptions(admin, {
+      userId: args.userId, locale: args.locale, companyOnce: true,
+      options: options.map(ref => ({ key: { roleId: ref.roleId, companyWorkspaceId: ref.companyWorkspaceId }, number: ref.number, score: ref.score, angles: ref.angles })),
+    });
+    // The search line's first line names the option, which the reader's own line already does.
+    const details = new Map(options.map((ref, index) => [ref, lines[index].split("\n").slice(1).map(line => line.trim()).filter(Boolean)]));
+    return args.options.map(option => option.ref ? details.get(option.ref) ?? [] : []);
+  },
   async embed(text) {
     const [{ client }, { TALENT_CONTEXT_EMBEDDING_MODEL, normalizeTalentContextEmbeddingInput }] = await Promise.all([
       import("@/lib/llm/llm"),
@@ -91,6 +103,18 @@ const defaults: WorkspaceDeps = {
   async poolOptions(admin, args) {
     const { readCandidatePool } = await import("./candidates");
     return readCandidatePool(admin, args);
+  },
+  async searchHistory(admin, args) {
+    const { readSearchHistory } = await import("./candidates");
+    return readSearchHistory(admin, args);
+  },
+  async poolSearch(admin, args) {
+    const { searchCandidatePools } = await import("./candidates");
+    return searchCandidatePools(admin, args);
+  },
+  async poolCounts(admin, args) {
+    const { readPoolCounts } = await import("./candidates");
+    return readPoolCounts(admin, args);
   },
 };
 

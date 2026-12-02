@@ -1,6 +1,6 @@
 import { enqueueCareerAgentReply, type CareerAgentReplyJob } from "@/lib/career/agentReplyQueue";
 import { ownsCareerExecution } from "@/lib/career/executionEnvironment";
-import { extractPostingRoleIdsFromText } from "@/lib/career/postingLinks";
+import { extractPostingRoleIdsFromText, roleIdFromLink } from "@/lib/career/postingLinks";
 import { isCareerTurnStopped } from "@/lib/career/turnCancellation";
 import { careerEmailChoiceHref } from "@/lib/email/choiceLinks";
 import { normalizeEmailAddress } from "@/lib/email/parse";
@@ -71,7 +71,7 @@ async function namePostingLinks(admin: TalentAdminClient, markdown: string) {
       .replace(/[[\]]/g, ""),
   ]));
   return markdown.replace(/\[posting\]\(([^)\s]+)\)/gi, (link, id: string) => {
-    const label = labels.get(id.toLowerCase());
+    const label = labels.get(roleIdFromLink(id).toLowerCase());
     return label ? `[${label}](${id})` : link;
   });
 }
@@ -106,7 +106,8 @@ export async function sendCareerCompletionEmail(
   const setting = await (admin.from as any)("talent_setting").select("setting_locale,preferred_locale")
     .eq("user_id", userId).maybeSingle();
   if (setting.error) throw setting.error;
-  const copy = COPY[emailLocale(setting.data)];
+  const locale = emailLocale(setting.data);
+  const copy = COPY[locale];
   // Saved before sending: a retry must post the same email under the same provider key.
   let replyTo = request.completionEmailReplyTo as string | undefined;
   if (!replyTo) {
@@ -124,7 +125,7 @@ export async function sendCareerCompletionEmail(
     const sent = await deps.send({
       from, to, replyTo, subject: copy.subject,
       ...renderReplyEmail(body, {
-        footer: true,
+        footer: locale,
         choiceHref: careerEmailChoiceHref({ talentId: userId, recipient: to, replyTo, subject: copy.subject }),
       }),
       idempotencyKey: `career-completion/${invocationId}`,

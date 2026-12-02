@@ -7,7 +7,7 @@ import { formatPromptText } from "@/lib/llm/promptText";
 import { publishedPayText } from "@/lib/companyRoles/publishedCompensation";
 import { readExternalEvaluationResults } from "./matching/externalEvaluationResults";
 import { evaluationEmployerId, formatCareerMatchingResult } from "./matching/formatters";
-import { COMPANY_CARD_NOTE, indentLines, renderCompanyCards } from "./companies/card";
+import { indentLines, renderCompanyCards } from "./companies/card";
 import type { CareerPreloadSelection } from "./capabilities/decisions";
 
 export const REENGAGEMENT_OPPORTUNITY_PRELOAD: CareerPreloadSelection = {
@@ -123,7 +123,6 @@ export function formatCareerReengagementOpportunities(
           : `  Private historical assessment: ${formatPromptText({ score: meta.score ?? meta.score100 ?? meta.fitScore ?? meta.fit_score, reason: meta.reason ?? meta.fitReason ?? meta.fit_reason ?? meta.fitReasons ?? meta.fit_reasons, summary: meta.fitSummary ?? meta.fit_summary, tradeoff: meta.tradeoff ?? meta.tradeoffs ?? meta.concerns })}`
       );
     }
-    if (carded.size) lines.push(COMPANY_CARD_NOTE);
   }
   // Compact items carry their role's public facts; the summary is already on the item.
   for (const role of compact && snapshot.matching ? [] : snapshot.roleFacts ?? snapshot.legacy ?? []) {

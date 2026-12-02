@@ -37,6 +37,7 @@ import { uploadTalentDocument } from "@/lib/talentOnboarding/documentUploadClien
 import { useCareerTextChatModelStore } from "@/store/useCareerTextChatModelStore";
 import { useCareerPromptVariantStore } from "@/store/useCareerPromptVariantStore";
 import { getCareerBrowserTimeZone } from "@/lib/career/requestTimeZone";
+import { flushCareerFormDraftSaves } from "@/components/career/chat/formDraftSync";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 
 type SendChatArgs = {
@@ -59,7 +60,11 @@ type SendChatArgs = {
   link?: string;
   messageType?: TalentUserChatMessageType;
   opportunityMentions?: CareerOpportunityMention[];
+  /** Sent by the Apply with Harper button of the mentioned opportunity. */
+  applyRequest?: boolean;
   viewedRoleId?: string;
+  /** The form open beside the chat when this was sent. */
+  viewedFormId?: number;
   selectedMatchingId?: string;
   pendingAction?: CareerPendingActionReference;
   actionItem?: { id: string; revision: number };
@@ -257,6 +262,8 @@ export const useCareerChat = ({
   const { locale, setLocale } = useMessages();
   const textChatModel = useCareerTextChatModelStore((state) => state.model);
   const conversationVersion = useCareerWorkspaceUiStore((state) => state.conversationVersion);
+  const recommendationPace = useCareerWorkspaceUiStore((state) => state.recommendationPace);
+  const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
   const promptVariant = useCareerPromptVariantStore((state) => state.variant);
   const [stage, setStage] = useState<CareerStage>("profile");
   const [localMessages, setLocalMessages] = useState<CareerMessage[]>([]);
@@ -276,8 +283,6 @@ export const useCareerChat = ({
   const [thinkingLogsByMessageId, setThinkingLogsByMessageId] = useState<
     Record<string, string[]>
   >({});
-  const [scrollTick, setScrollTick] = useState(0);
-  const [sentMessageTick, setSentMessageTick] = useState(0);
   const [queuedMessageConversations, setQueuedMessageConversations] = useState<Record<string, string>>({});
   const inlineSendQueue = useRef<Promise<void> | null>(null);
   const stopRequest = useRef<Promise<void> | null>(null);
@@ -331,7 +336,6 @@ export const useCareerChat = ({
 
       if (useCareerWorkspaceUiStore.getState().conversationVersion === "friendly") {
         setLocalMessages(prev => [...prev, message]);
-        setScrollTick(t => t + 1);
         return;
       }
       setAssistantTyping(true);
@@ -407,7 +411,6 @@ export const useCareerChat = ({
     activeThinkingLogsRef.current = next;
     setActiveThinkingLogs(next);
     setToolStatusMessage(normalized);
-    setScrollTick((t) => t + 1);
   }, []);
 
   const appendRecommendationStatusToActiveLogs = useCallback(
@@ -421,7 +424,6 @@ export const useCareerChat = ({
       activeThinkingLogsRef.current = next;
       setActiveThinkingLogs(next);
       setActiveRecommendationSearchStatus(status);
-      setScrollTick((t) => t + 1);
       return next;
     },
     []
@@ -486,7 +488,6 @@ export const useCareerChat = ({
       String(message.id) === optimisticId ? { ...message, turnStopped: true } : message));
     setAssistantTyping(false);
     setOnboardingWrapupPending(false);
-    setScrollTick((t) => t + 1);
     return {
       assistantMessage: stoppedAssistantMessage,
       userMessage: stoppedUserMessage,
@@ -637,7 +638,10 @@ export const useCareerChat = ({
 
   const appendMessage = useCallback((message: CareerMessage) => {
     setLocalMessages((prev) => [...prev, message]);
-    setScrollTick((t) => t + 1);
+  }, []);
+
+  const replaceMessage = useCallback((targetId: string | number, message: CareerMessage) => {
+    setLocalMessages((prev) => replaceMessageById(prev, targetId, message));
   }, []);
 
   const removeMessages = useCallback((messageIds: Array<string | number>) => {
@@ -654,7 +658,6 @@ export const useCareerChat = ({
       }
       return next;
     });
-    setScrollTick((t) => t + 1);
   }, []);
 
   const regenerateOnboardingWrapup = useCallback(async () => {
@@ -708,7 +711,6 @@ export const useCareerChat = ({
         )
       );
       await onMessagesChanged?.(nextMessagePayloads);
-      setScrollTick((t) => t + 1);
     } catch (error) {
       setChatError(
         error instanceof Error
@@ -743,7 +745,7 @@ export const useCareerChat = ({
         // Exact failed transport envelopes retain identity on an explicit retry.
         // This does not deduplicate new successful messages by their wording.
         const draftKey = JSON.stringify([user.id, conversationId, args.text, args.link, args.messageType,
-          args.opportunityMentions, args.viewedRoleId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
+          args.opportunityMentions, args.applyRequest, args.viewedRoleId, args.viewedFormId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
         const admission = failedAdmissions.current.get(draftKey) ?? { requestId: queued?.clientRequestId ?? crypto.randomUUID(), body: undefined };
         const clientRequestId = admission.requestId;
         const pendingAdmission = { conversationId, stopped: false };
@@ -753,7 +755,6 @@ export const useCareerChat = ({
         if (!queued) {
           setLocalMessages(prev => [...prev, { id: tempId, clientRequestId, role: "user", content: args.text, inputPending,
             opportunityMentions: args.opportunityMentions, messageType: args.messageType ?? "chat", createdAt: new Date().toISOString() }]);
-          setSentMessageTick(tick => tick + 1);
         }
         setChatError("");
         setAdmissions(current => ({ ...current, [conversationId]: (current[conversationId] ?? 0) + 1 }));
@@ -770,13 +771,15 @@ export const useCareerChat = ({
             uploadedDocumentIds.push(uploaded.document.id);
           }
           const body = admission.body ?? JSON.stringify({ durable: true, conversationId, clientRequestId, message: args.text,
-            link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions,
-            viewedRoleId: args.viewedRoleId, selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
+            link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions, applyRequest: args.applyRequest,
+            viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
             devSkill: args.devSkill,
             coachingActivityAction: args.coachingActivityAction, internalCallAnswerSubmission: args.internalCallAnswerSubmission, pendingAction: args.pendingAction,
-            locale, textChatModel, conversationVersion, promptVariant, timeZone: getCareerBrowserTimeZone() });
+            locale, textChatModel, conversationVersion, recommendationPace, decisionsModel, promptVariant, timeZone: getCareerBrowserTimeZone() });
           admission.body = body;
+          // Answers typed into a form are saved before the message, so Harper reads them with it.
+          await flushCareerFormDraftSaves();
           const response = await fetchWithAuth("/api/talent/chat", { method: "POST", headers: { Accept: "text/event-stream" }, body });
           if (response.headers.get("content-type")?.includes("text/event-stream")) liveReplyStreams.current.set(clientRequestId, pendingAdmission);
           const streamedMessages = new Map<CareerMessage["id"], CareerMessage>();
@@ -797,7 +800,6 @@ export const useCareerChat = ({
                 return replaceMessageById(rows, message.id, next);
               });
               if (!live) void Promise.resolve(onMessagesChanged?.([message])).catch(() => undefined);
-              setScrollTick(tick => tick + 1);
             },
             onSettled: () => {
               liveReplyStreams.current.delete(clientRequestId);
@@ -819,7 +821,6 @@ export const useCareerChat = ({
           failedAdmissions.current.delete(draftKey);
           setLocalMessages(prev => replaceMessageById(prev, tempId, { ...toUiMessage(message), inputPending }));
           await Promise.resolve(onMessagesChanged?.([message])).catch(() => undefined);
-          setScrollTick(tick => tick + 1);
           args.onSuccess?.();
           // Hand the immediate indicator to the durable projection before clearing it.
           await Promise.resolve(onRequestAdmitted?.()).catch(() => undefined);
@@ -911,7 +912,6 @@ export const useCareerChat = ({
         },
       ]);
 
-      if (!queued) setSentMessageTick(tick => tick + 1);
 
       let pendingAssistantMessageId: string | null = null;
       const abortController = new AbortController();
@@ -938,6 +938,7 @@ export const useCareerChat = ({
         }
 
         if (!isCurrentRequest()) return;
+        await flushCareerFormDraftSaves();
         const response = await fetchWithAuth("/api/talent/chat", {
           method: "POST",
           headers: {
@@ -957,12 +958,14 @@ export const useCareerChat = ({
             message: text,
             messageType,
             opportunityMentions: args.opportunityMentions,
-            viewedRoleId: args.viewedRoleId, selectedMatchingId: args.selectedMatchingId,
+            viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, selectedMatchingId: args.selectedMatchingId,
             pendingAction: args.pendingAction,
             actionItem: args.actionItem,
             textChatModel,
             promptVariant,
             conversationVersion,
+            recommendationPace,
+            decisionsModel,
             timeZone: getCareerBrowserTimeZone(),
             uploadedDocumentIds,
             link,
@@ -1033,7 +1036,6 @@ export const useCareerChat = ({
                   : item
               )
             );
-            setScrollTick((t) => t + 1);
           };
 
           const setStreamAssistantThinkingLogs = (logs: string[]) => {
@@ -1063,7 +1065,6 @@ export const useCareerChat = ({
                   : item
               )
             );
-            setScrollTick((t) => t + 1);
           };
 
           const appendRecommendationStatusLog = (
@@ -1105,7 +1106,6 @@ export const useCareerChat = ({
             activeStreamAssistantRef.current = null;
             pendingAssistantMessageId = null;
             setAssistantTyping(false);
-            setScrollTick((t) => t + 1);
           };
 
           const commitStreamMessages = (
@@ -1172,7 +1172,6 @@ export const useCareerChat = ({
               if (!payload) return;
               setLocalMessages((prev) => replaceMessageById(prev, payload.id, toUiMessage(payload)));
               await onMessagesChanged?.([payload]);
-              setScrollTick((t) => t + 1);
               return;
             }
 
@@ -1211,7 +1210,6 @@ export const useCareerChat = ({
                     : item
                 )
               );
-              setScrollTick((t) => t + 1);
               return;
             }
 
@@ -1244,7 +1242,6 @@ export const useCareerChat = ({
                 )
               );
               resetActiveThinkingLogs();
-              setScrollTick((t) => t + 1);
               return;
             }
 
@@ -1269,7 +1266,6 @@ export const useCareerChat = ({
               ) {
                 refreshOpportunityRecommendations();
               }
-              setScrollTick((t) => t + 1);
               return;
             }
 
@@ -1321,12 +1317,10 @@ export const useCareerChat = ({
               const state = isRecord(data) ? data.state : null;
               if (state === "running") {
                 setOnboardingWrapupPending(true);
-                setScrollTick((t) => t + 1);
                 return;
               }
               if (state === "completed" || state === "error") {
                 setOnboardingWrapupPending(false);
-                setScrollTick((t) => t + 1);
               }
               return;
             }
@@ -1381,7 +1375,6 @@ export const useCareerChat = ({
               commitStreamMessages(payloads);
               activeUserMessageRef.current = null;
               setChatPending(false);
-              setScrollTick((t) => t + 1);
               return;
             }
 
@@ -1612,7 +1605,6 @@ export const useCareerChat = ({
         for (const assistantPayload of assistantPayloads) {
           await enqueueAssistantTypewriter(toUiMessage(assistantPayload));
         }
-        setScrollTick((t) => t + 1);
         await onMessagesChanged?.([
           ...(userPayload ? [userPayload] : []),
           ...assistantPayloads,
@@ -1711,6 +1703,8 @@ export const useCareerChat = ({
       textChatModel,
       promptVariant,
       conversationVersion,
+      recommendationPace,
+      decisionsModel,
     ]
   );
 
@@ -1741,7 +1735,6 @@ export const useCareerChat = ({
           content: args.link?.trim() ? `${text}\n\n${tCareer(H.referenceLink, { link: args.link.trim() })}` : text,
           attachments: args.files?.map(file => ({ name: file.name, mime: file.type || undefined, size: file.size })),
           messageType: args.messageType ?? "chat", opportunityMentions: args.opportunityMentions, createdAt: queuedMessage.createdAt }]);
-        setSentMessageTick(tick => tick + 1);
       }
     }
     const run = async () => {
@@ -1802,9 +1795,8 @@ export const useCareerChat = ({
     stage,
     setStage,
     messages,
-    scrollTick,
-    sentMessageTick,
     appendMessage,
+    replaceMessage,
     removeMessages,
     chatPending,
     chatAdmissionPending: queuedMessagePending || Boolean(conversationId && admissions[conversationId]),

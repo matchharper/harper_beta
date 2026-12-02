@@ -69,7 +69,7 @@ test("web summarizes only ten missing-language roles in one call; worker covers 
       return {
         evaluations: ids.map((roleId) => ({
           roleId,
-          fitSummary: "A factual neutral summary.",
+          sections: [{ label: "Role", content: "A factual neutral summary." }],
         })),
       };
     };
@@ -106,15 +106,16 @@ test("incomplete summaries are excluded while valid summaries are saved and rera
         { roleId: input[0].roleId },
         {
           roleId: input[1].roleId,
-          fitSummary: 65,
+          sections: 65,
         },
         {
           roleId: input[2].roleId,
-          fitSummary: "",
+          // A section without its label or content is left out; none left means no summary.
+          sections: [{ label: "", content: "No label" }, { label: "Role", content: "" }],
         },
         {
           roleId: input[3].roleId,
-          fitSummary: "Valid summary",
+          sections: [{ label: "Role", content: "Valid summary" }, { content: "Unlabeled" }],
         },
         // The fifth role is omitted entirely.
       ],
@@ -125,6 +126,9 @@ test("incomplete summaries are excluded while valid summaries are saved and rera
     saved.map((row) => row.roleId),
     [input[3].roleId]
   );
+  // Labeled sections, and the same summary as text for readers that take text.
+  assert.deepEqual(saved[0].payload.sections, [{ label: "Role", content: "Valid summary" }]);
+  assert.equal(saved[0].payload.content, "Role: Valid summary");
   const selected = await rerankCandidates(
     args,
     {},
@@ -162,7 +166,7 @@ test("all missing summary texts finish with zero recommendations and no writes",
     async () => ({
       evaluations: input.map((card) => ({
         roleId: card.roleId,
-        fitSummary: "",
+        sections: [],
       })),
     })
   );
@@ -705,14 +709,14 @@ test("one failed summary batch leaves other batches available", async () => {
         throw new Error("provider unavailable");
       return {
         evaluations: [
-          { roleId: input[10].roleId, fitSummary: "Valid summary" },
+          { roleId: input[10].roleId, sections: [{ label: "Role", content: "Valid summary" }] },
         ],
       };
     }
   );
   assert.equal(result, 1);
   assert.equal(input[0].roleSummary?.en, undefined);
-  assert.equal((input[10].roleSummary?.en as any).content, "Valid summary");
+  assert.equal((input[10].roleSummary?.en as any).content, "Role: Valid summary");
 });
 
 test("summary cache timeout skips its batch; permission errors remain fatal", async () => {
@@ -725,7 +729,7 @@ test("summary cache timeout skips its batch; permission errors remain fatal", as
       { ...args, admin, dryRun: false },
       input,
       async () => ({
-        evaluations: [{ roleId: input[0].roleId, fitSummary: "Valid summary" }],
+        evaluations: [{ roleId: input[0].roleId, sections: [{ label: "Role", content: "Valid summary" }] }],
       })
     );
     if (code === "57014") assert.equal(await run, 0);

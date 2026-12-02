@@ -36,10 +36,13 @@ export type ApplicationMessageRow = {
   itemId?: string | null;
   actionId?: string | null;
   negativeActionId?: string | null;
-  /** career_form_response only: the values given for the start form's own items, absent on other forms. */
+  /**
+   * career_form_response only: the values given for the earlier flow's start form items (before 2026-12-01 Harper
+   * asked how far it was handed over and the saved login before preparing), absent on other forms.
+   */
   submitScope?: unknown;
   saveLogin?: unknown;
-  /** The role ids left selected in the start form's postings list (apply_postings). */
+  /** The role ids left selected in the application form's postings list (apply_postings). */
   postings?: unknown;
   /** career_form_resolution only: why the form was closed. */
   reason?: string | null;
@@ -144,8 +147,11 @@ const ACTIVE_RUN = new Set(["reserved", "preparing", "dispatching", "running", "
 const ACTIVE_SEND = new Set(["reserved", "preparing", "dispatching"]);
 /** The item types a person fills in (getCareerFormInitialValues); markdown and unknown types only display. */
 const INPUT_TYPES = new Set(["text", "textarea", "change", "select", "multiselect", "checkbox", "consent", "document"]);
-/** Items of the start form of delegated applications (handbooks/application.ts, shareLinks/formGuard.ts). */
-const START_ITEMS = new Set(["submit_scope", "save_login", "apply_postings"]);
+/**
+ * Items only the earlier flow's start form carried: it was answered before preparing, as a go-ahead to prepare. The
+ * application form now carries apply_postings alone and is asked once everything is ready (application skill).
+ */
+const EARLIER_START_ITEMS = new Set(["submit_scope", "save_login"]);
 /**
  * What stop_career_conversation writes on what it ends: the reason of each form it closes, and the note of each
  * delegated work it cancels. Harper's own resolve ("Handled in the conversation") and manage_work cancel (a note of its
@@ -217,7 +223,8 @@ type FormView = {
   createdAt: string;
   open: boolean;
   questions: number;
-  knownStart: boolean;
+  /** The earlier flow's start form (EARLIER_START_ITEMS, by its items or its answer). */
+  earlierStart: boolean;
   /** stoppedAt: a Stop ended the turn this answer started. */
   answer?: { at: string; negative: boolean; stoppedAt?: string };
   resolvedAt?: string;
@@ -324,14 +331,14 @@ function collect(input: Omit<CareerApplicationProgressInput, "roles">): Map<stri
       createdAt: row.createdAt,
       open: Boolean(items),
       questions: (items ?? []).filter((item) => INPUT_TYPES.has(item.type)).length,
-      knownStart: Boolean(items?.some((item) => START_ITEMS.has(item.id))
-        || (answer && (present(answer.submitScope) || present(answer.saveLogin) || present(answer.postings)))),
+      earlierStart: Boolean(items?.some((item) => EARLIER_START_ITEMS.has(item.id))
+        || (answer && (present(answer.submitScope) || present(answer.saveLogin)))),
       ...(answer ? { answer: { at: answer.createdAt, negative: Boolean(answer.actionId && answer.actionId === answer.negativeActionId),
         ...(answer.stoppedAt ? { stoppedAt: answer.stoppedAt } : {}) } } : {}),
       ...(resolution ? { resolvedAt: resolution.createdAt } : {}),
       ...(resolution && !answer && resolution.reason === CAREER_STOP_REASON ? { closedByStop: true } : {}),
     };
-    // A posting the person took out of the start form's list is not applied to: that form does not track it.
+    // A posting the person took out of the form's postings list is not applied to: that form does not track it.
     const kept = answer && !view.answer?.negative && Array.isArray(answer.postings) ? new Set(answer.postings) : undefined;
     for (const id of ids) if (!kept || kept.has(id)) app(id, kind).forms.push(view);
   }
@@ -531,40 +538,21 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
   ].sort(byCreated);
   const submitStart = attempts[0]?.createdAt;
   const newestWork = [...works].sort(byCreated).at(-1);
-  const firstWork = earliestTime(works.map((work) => work.createdAt));
-  const lastWork = latestTime(works.map((work) => work.updatedAt));
-  // A form created before any browser run or send is the start (confirm) form, otherwise a review form. Creation
-  // times never change, so a form never moves to another step between polls. Once a form is known to be the start
-  // form (its own items or answer), only such forms and those before it are: a mail's review form is written before
-  // its send exists, but after the start form. (A start form a Stop closed unanswered is no longer known by its items;
-  // the start form Harper asks again after it does not make it a review.)
-  const firstKnownStart = earliestTime(app.forms.filter((form) => form.knownStart).map((form) => form.createdAt));
-  const isStart = (form: FormView) => form.knownStart || ((!firstKnownStart || time(form.createdAt) < time(firstKnownStart))
-    && !works.some((work) => time(work.createdAt) <= time(form.createdAt)));
-  const startForms = app.forms.filter(isStart);
-  const reviewForms = app.forms.filter((form) => !isStart(form));
-  const preReview = reviewForms.filter((form) => !submitStart || time(form.createdAt) < time(submitStart));
-  const postReview = reviewForms.filter((form) => submitStart && time(form.createdAt) >= time(submitStart));
-  const openStart = startForms.filter((form) => form.open).at(-1);
-  // A start form asked again after the work stopped is the person's turn again.
-  if (openStart && (!lastWork || time(openStart.createdAt) > time(lastWork))) actions.push(answerForm(openStart));
+  // The person confirms an application once, on the form Harper asks when everything is ready (application skill). The
+  // forms before submitting are that confirmation, the newest standing for the step; a form asked while preparing went
+  // into it. An answered start form of the earlier flow was a go-ahead to prepare, not the confirmation. Forms asked
+  // once submitting started hold the submit step as new questions.
+  const preSubmit = app.forms.filter((form) => (!submitStart || time(form.createdAt) < time(submitStart))
+    && !(form.earlierStart && form.answer && !form.answer.negative));
+  const postSubmit = app.forms.filter((form) => submitStart && time(form.createdAt) >= time(submitStart));
 
-  // confirm
-  let confirm: CareerApplicationStep;
-  const startForm = startForms.at(-1);
-  if (firstWork) {
-    const answered = startForms.filter((form) => form.answer && !form.answer.negative).at(-1);
-    confirm = step("confirm", "done", { at: answered?.answer?.at ?? firstWork, answeredAt: answered?.answer?.at });
-  } else if (startForm?.open) confirm = step("confirm", "current", { at: startForm.createdAt, questions: startForm.questions });
-  // Put off ("not now"), or closed by the person's Stop before they answered: not confirmed yet.
-  else if (startForm?.answer?.negative || startForm?.closedByStop) confirm = step("confirm", "current", { at: startForm.createdAt });
-  else confirm = step("confirm", "done", { at: startForm ? formDoneAt(startForm) : app.forms[0]?.createdAt, answeredAt: startForm?.answer?.at });
-
-  // fill
+  // fill: preparing what goes out, done once the confirmation is asked (or a preparation finished, or submitting began).
+  // An earlier-flow start form still waiting was asked before preparing, so it does not finish this step.
   const firstFinishedPrep = prep.find((run) => run.status === "completed" && !run.needsUser);
-  const fillDoneAt = earliestTime([firstFinishedPrep?.updatedAt, reviewForms[0]?.createdAt, submitStart]);
+  const confirmations = preSubmit.filter((form) => !form.earlierStart);
+  const fillDoneAt = earliestTime([firstFinishedPrep?.updatedAt, confirmations[0]?.createdAt, submitStart]);
   const fillSubSteps: CareerApplicationSubStep[] = [];
-  // Only a later browser run shows the login was passed; Harper may draft the review form while the browser waits.
+  // Only a later browser run shows the login was passed; Harper may draft the form while the browser waits.
   const fillLogin = loginSubStep(prep, app.runs, actions);
   if (fillLogin) fillSubSteps.push(fillLogin.sub);
   // A preparation that failed, or whose browser closed while it waited for a login, followed by another one.
@@ -573,44 +561,43 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
   if (prepRetry) fillSubSteps.push(subStep("retry", "done", prepRetry.createdAt));
   const latestPrep = prep.at(-1);
   let fill: CareerApplicationStep;
-  // Skipped: submitting started with no preparation and no answers drafted for review.
-  if (fillDoneAt) fill = step("fill", prep.length || preReview.length ? "done" : "skipped", { at: fillDoneAt, subSteps: fillSubSteps });
+  // Skipped: submitting started with nothing prepared or confirmed here (a submission handed over in chat).
+  if (fillDoneAt) fill = step("fill", prep.length || confirmations.length ? "done" : "skipped", { at: fillDoneAt, subSteps: fillSubSteps });
   else if (!latestPrep) fill = step("fill", "todo");
   // A preparation that ended at a login is not a failure: its browser waits, or the person can have it opened again.
-  else if (followedUp(latestPrep.updatedAt) || runActive(latestPrep) || latestPrep.status === "completed" || resumedAfterStop(latestPrep)
-    || (openStart && time(openStart.createdAt) > time(latestPrep.updatedAt)))
+  else if (followedUp(latestPrep.updatedAt) || runActive(latestPrep) || latestPrep.status === "completed" || resumedAfterStop(latestPrep))
     fill = step("fill", "current", { at: latestPrep.createdAt, subSteps: fillSubSteps });
   else {
     fill = step("fill", "failed", { at: latestPrep.updatedAt, subSteps: fillSubSteps });
     failure = { reason: "error" };
   }
 
-  // review
-  let review: CareerApplicationStep;
-  const openReview = preReview.filter((form) => form.open).at(-1);
-  const approved = preReview.filter((form) => form.answer && !form.answer.negative)
+  // confirm
+  let confirm: CareerApplicationStep;
+  const openConfirm = preSubmit.filter((form) => form.open).at(-1);
+  const approved = preSubmit.filter((form) => form.answer && !form.answer.negative)
     .sort((a, b) => time(a.answer!.at) - time(b.answer!.at)).at(-1);
   if (submitStart) {
-    const answeredAt = latestTime(preReview.map((form) => form.answer?.at).filter((at) => time(at) <= time(submitStart)));
-    review = preReview.length
-      ? step("review", "done", { at: latestTime(preReview.map(formDoneAt).filter((at) => time(at) <= time(submitStart))) ?? submitStart, answeredAt })
-      : step("review", "skipped", { at: submitStart });
-  } else if (!preReview.length) review = step("review", "todo");
-  else if (openReview && approved && time(openReview.createdAt) > time(approved.answer!.at)) {
-    // Another question after the person approved: the review stays done and the question is a sub-step.
-    review = step("review", "done", { at: approved.answer!.at, answeredAt: approved.answer!.at, questions: openReview.questions,
-      subSteps: [subStep("new_question", "current", openReview.createdAt)] });
-    actions.push(answerForm(openReview));
-  } else if (openReview) {
-    review = step("review", "current", { at: openReview.createdAt, questions: openReview.questions });
-    actions.push(answerForm(openReview));
-  } else if (approved) review = step("review", "done", { at: approved.answer!.at, answeredAt: approved.answer!.at });
-  // Changes requested or put off: Harper revises the form, or waits. Closed by the person's Stop before an answer: still
-  // to review (read as done, it would go back once Harper asks again).
-  else if (preReview.some((form) => form.answer?.negative) || preReview.at(-1)!.closedByStop)
-    review = step("review", "current", { at: preReview.at(-1)!.createdAt });
+    const answeredAt = latestTime(preSubmit.map((form) => form.answer?.at).filter((at) => time(at) <= time(submitStart)));
+    confirm = preSubmit.length
+      ? step("confirm", "done", { at: latestTime(preSubmit.map(formDoneAt).filter((at) => time(at) <= time(submitStart))) ?? submitStart, answeredAt })
+      : step("confirm", "skipped", { at: submitStart });
+  } else if (!preSubmit.length) confirm = step("confirm", "todo");
+  else if (openConfirm && approved && time(openConfirm.createdAt) > time(approved.answer!.at)) {
+    // Another question after the person approved: the confirmation stays done and the question is a sub-step.
+    confirm = step("confirm", "done", { at: approved.answer!.at, answeredAt: approved.answer!.at, questions: openConfirm.questions,
+      subSteps: [subStep("new_question", "current", openConfirm.createdAt)] });
+    actions.push(answerForm(openConfirm));
+  } else if (openConfirm) {
+    confirm = step("confirm", "current", { at: openConfirm.createdAt, questions: openConfirm.questions });
+    actions.push(answerForm(openConfirm));
+  } else if (approved) confirm = step("confirm", "done", { at: approved.answer!.at, answeredAt: approved.answer!.at });
+  // Changes asked for or put off: Harper revises the form, or waits. Closed by the person's Stop before an answer: still
+  // to confirm (read as done, it would go back once Harper asks again).
+  else if (preSubmit.some((form) => form.answer?.negative) || preSubmit.at(-1)!.closedByStop)
+    confirm = step("confirm", "current", { at: preSubmit.at(-1)!.createdAt });
   // Resolved without a form answer (answered in chat): done, but not answered here.
-  else review = step("review", "done", { at: formDoneAt(preReview.at(-1)!) });
+  else confirm = step("confirm", "done", { at: formDoneAt(preSubmit.at(-1)!) });
 
   // submit
   let submit: CareerApplicationStep;
@@ -625,7 +612,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
     const pending = done ? [] : actions;
     const nextAttempt = (at: string) => attempts.find((attempt) => time(attempt.createdAt) > time(at))?.createdAt;
     // Questions that appeared once submitting started; those after the newest attempt still hold it.
-    const heldBy = postReview.filter((form) => time(form.createdAt) >= time(last.createdAt));
+    const heldBy = postSubmit.filter((form) => time(form.createdAt) >= time(last.createdAt));
     const openQuestion = done ? undefined : heldBy.filter((form) => form.open).at(-1);
     if (openQuestion) {
       subSteps.push(subStep("new_question", "current", openQuestion.createdAt));
@@ -633,7 +620,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
     } else {
       // The newest such question, once the person answered it. One closed without an answer (by their Stop, or by
       // Harper as no longer needed) was not answered here, so it adds nothing.
-      const lastQuestion = postReview.at(-1);
+      const lastQuestion = postSubmit.at(-1);
       if (lastQuestion?.answer) subSteps.push(subStep("new_question", "done", lastQuestion.answer.at));
     }
     const code = verificationSubStep("verification_code", exec.filter((run) => run.awaitsCode).at(-1), nextAttempt, done, pending);
@@ -650,7 +637,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
     const retry = attempts.filter((attempt, index) => {
       const prior = attempts[index - 1];
       if (!prior || attemptActive(prior) || isSubmitted(prior) || prior.run?.awaitsCode || prior.run?.awaitsLink || prior.run?.needsUser) return false;
-      return !postReview.some((form) => time(form.createdAt) >= time(prior.createdAt) && time(form.createdAt) < time(attempt.createdAt));
+      return !postSubmit.some((form) => time(form.createdAt) >= time(prior.createdAt) && time(form.createdAt) < time(attempt.createdAt));
     }).at(-1);
     if (retry) subSteps.push(subStep("retry", "done", retry.createdAt));
 
@@ -667,7 +654,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
     }
   }
 
-  const steps = [confirm, fill, review, submit];
+  const steps = [fill, confirm, submit];
   // The application's browser: its newest run's, while it is open.
   const newestRun = [...app.runs].reverse().find((run) => run.sessionId);
   const liveBrowser = newestRun?.session && !browserGone(newestRun.session) ? newestRun.sessionId : undefined;
@@ -680,7 +667,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
   const turnMayReopen = Boolean(turnStartedAt) && !(lost && time(turnStartedAt) < time(lost.run.session?.updatedAt));
   if (lost?.run.sessionId && browserExpired(lost.run.session) && !turnMayReopen)
     actions.push({ action: { kind: "reopen_browser", sessionId: lost.run.sessionId }, at: lost.run.updatedAt });
-  // A Stop closed its open start or review form, and that is its newest record (no work of it was under way then).
+  // A Stop closed its open form, and that is its newest record (no work of it was under way then).
   const closedForm = app.forms.filter((form) => form.closedByStop).sort((a, b) => time(a.resolvedAt) - time(b.resolvedAt)).at(-1);
   const formStop = closedForm && time(closedForm.resolvedAt) >= time(updatedAt) ? closedForm.resolvedAt : undefined;
   // A Stop ended the turn the person's newest answer started before that turn began anything for it (no run, send or
@@ -705,7 +692,7 @@ function buildOne(app: ApplicationRecords, role: ApplicationRoleRow | undefined,
   else if (role?.ended && !works.length && !app.forms.some((form) => form.open)) {
     // The posting check opens no browser for a role already ended in Harper, so the application stops here.
     status = "closed";
-    steps[1] = step("fill", "failed");
+    steps[0] = step("fill", "failed");
     failure = { reason: "closed" };
   } else if (stopped) {
     status = "failed";

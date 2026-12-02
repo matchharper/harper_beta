@@ -4,6 +4,7 @@ import { parse as parseDotenv } from "dotenv";
 import postgres from "postgres";
 import { getDisplayableProfileImageUrl } from "@/lib/imageUrl";
 import { transactionDatabaseUrl } from "@/lib/server/transactionDatabaseUrl";
+import { MIN_KOREA_SHARE } from "@/lib/career/companyProfileTypes";
 
 const DATABASE_ENV_NAMES = [
   "CAREER_COMPANY_LEADERSHIP_DATABASE_URL",
@@ -419,7 +420,7 @@ async function fetchLeadershipRows(args: {
  * Member profiles were collected from people in Korea. Below this share of a
  * company's LinkedIn headcount they describe a Korean office, not the company.
  */
-export const MIN_KOREA_SHARE = 0.05;
+export { MIN_KOREA_SHARE };
 
 /**
  * Whether the member profiles (and founders read from them) describe the company.

@@ -460,9 +460,17 @@ function buildProposalPresentation(args: {
   return `${framing}\n\n${exactBlock}`.trim();
 }
 
+export function createOrgAgentCandidateEmailPrivacy(workspaceId: string) {
+  return createCandidateEmailPrivacy(emails => resolveOrgAgentPrivateCandidateEmails({
+    admin: getSupabaseAdmin(), workspaceId, emails,
+  }));
+}
+
 export async function runOrgAgentCompletion(args: {
   /** Trusted workspace scope for the last model-input privacy boundary. */
   candidateEmailWorkspaceId?: string;
+  /** The turn's privacy filter, so addresses withheld earlier stay withheld. */
+  candidateEmailPrivacy?: ReturnType<typeof createCandidateEmailPrivacy>;
   allowTools: boolean;
   maxTokens: number;
   messages: OrgAgentLlmMessage[];
@@ -480,11 +488,11 @@ export async function runOrgAgentCompletion(args: {
     throw new Error(
       "Tool-enabled completion requires an explicit resolved tool snapshot"
     );
-  const messages = args.candidateEmailWorkspaceId
-    ? await createCandidateEmailPrivacy(emails => resolveOrgAgentPrivateCandidateEmails({
-        admin: getSupabaseAdmin(), workspaceId: args.candidateEmailWorkspaceId!, emails,
-      }))(args.messages)
-    : args.messages;
+  const privacy = args.candidateEmailPrivacy ??
+    (args.candidateEmailWorkspaceId
+      ? createOrgAgentCandidateEmailPrivacy(args.candidateEmailWorkspaceId)
+      : null);
+  const messages = privacy ? await privacy(args.messages) : args.messages;
   const maxTokens = companyCompletionTokenBudget(
     args.model,
     args.maxTokens,
@@ -687,6 +695,10 @@ export async function runOrgAgentToolLoop(
     }),
   ];
   const state = createOrgAgentToolExecutionState(args.context);
+  // One privacy filter per turn: an address withheld once stays withheld.
+  const candidateEmailPrivacy = createOrgAgentCandidateEmailPrivacy(
+    args.conversation.company_workspace_id
+  );
   let activeModel = args.model;
   let activeReasoningEffort: OrgAgentReasoningEffort =
     args.reasoningEffort ?? getOrgAgentReasoningEffort(activeModel);
@@ -729,6 +741,7 @@ export async function runOrgAgentToolLoop(
     try {
       completion = await (dependencies.complete ?? runCompletion)({
         candidateEmailWorkspaceId: args.conversation.company_workspace_id,
+        candidateEmailPrivacy,
         allowTools: true,
         maxTokens: getOrgAgentToolCompletionMaxTokens(state),
         messages: workingContext.messages,
@@ -996,6 +1009,7 @@ export async function runOrgAgentToolLoop(
         }
         const toolInput = parseToolArguments(toolCall.function.arguments);
         executorStarted = true;
+        const toolStartedAt = performance.now();
         const toolCapture = await runToolCall(() => (dependencies.executeTool ?? executeOrgAgentTool)({
           actorId: args.actorId,
           companyMessageAudience: args.companyMessageAudience,
@@ -1021,7 +1035,13 @@ export async function runOrgAgentToolLoop(
           user: args.user,
           recentConversationContext: args.context.conversationText,
           userMessage: args.userMessage,
-        }), { callId: toolCall.id, name: toolName });
+        }), { callId: toolCall.id, name: toolName }).finally(() => {
+          // Name and duration only: the turn's time between completions is in tools.
+          console.info("[org/agent:tool]", {
+            name: toolName,
+            durationMs: Math.round(performance.now() - toolStartedAt),
+          });
+        });
           capturedDiagnostics = toolCapture.diagnostics;
           const result = unwrapToolCall(toolCapture);
         if (toolName === "contact_talent") {
@@ -1705,20 +1725,19 @@ export async function runOrgAgentChat(args: {
   const roleId = conversation.role_id;
   const admin = await companyConversationReadAdmin({ admin: conversationAdmin, roleId, workspaceId: conversation.company_workspace_id });
 
-  let mentions: OrgAgentMention[] = [];
-  try {
-    mentions = await filterOrgAgentMentionsForWorkspace({
-      admin,
-      mentions: args.mentions ?? [],
-      user: args.user,
-      workspaceId: conversation.company_workspace_id,
-    });
-  } catch (error) {
+  // Mentions are needed only for a new message row; they read alongside the lookup.
+  const mentionsPromise = filterOrgAgentMentionsForWorkspace({
+    admin,
+    mentions: args.mentions ?? [],
+    user: args.user,
+    workspaceId: conversation.company_workspace_id,
+  }).catch((error): OrgAgentMention[] => {
     console.warn(
       "[org/agent:mention-filter]",
       getLlmErrorMessage(error) || error
     );
-  }
+    return [];
+  });
 
   const messageUserId =
     args.messageUserId === undefined ? args.user.id : args.messageUserId;
@@ -1749,6 +1768,7 @@ export async function runOrgAgentChat(args: {
           workspaceId: args.workspaceId,
         })
       : null);
+  const mentions = await mentionsPromise;
   if (userMessage) {
     const mergedMetadata = {
       ...userMessage.metadata,
@@ -1779,40 +1799,42 @@ export async function runOrgAgentChat(args: {
   }
   args.emit?.("user_message", userMessage);
 
-  if (args.slackExecutionContext) {
-    const { data: batchRows, error: batchError } = await (admin.from("company_messages") as any).select("*")
-      .eq("company_workspace_id", args.workspaceId).eq("role", "assistant")
-      .contains("metadata", { companyMessageBatch: { sourceMessageId: userMessage.id,
-        channelDbId: args.slackExecutionContext.channelDbId } }).order("id");
-    if (batchError) throw batchError;
-    if (batchRows?.length) {
-      const messages = (batchRows as OrgAgentMessageRow[]).map(toOrgAgentMessage);
-      return { kind: "message" as const, assistantMessage: messages[0], assistantMessages: messages,
-        conversationId: conversation.id, model: modelConfig.model, userMessage };
-    }
+  // Both reads key on the stored user message and do not depend on each other.
+  const batchRowsPromise = args.slackExecutionContext
+    ? (admin.from("company_messages") as any).select("*")
+        .eq("company_workspace_id", args.workspaceId).eq("role", "assistant")
+        .contains("metadata", { companyMessageBatch: { sourceMessageId: userMessage.id,
+          channelDbId: args.slackExecutionContext.channelDbId } }).order("id")
+    : Promise.resolve({ data: null, error: null });
+  const priorProgressPromise = args.slackThreadId && args.turnRunId
+    ? (admin.from("company_messages" as any) as any)
+        .select(
+          "id, conversation_id, company_workspace_id, role_id, company_user_id, role, content, message_type, model, status, mentions, thinking_logs, metadata, created_at"
+        )
+        .eq("conversation_id", conversation.id)
+        .eq("message_type", "slack")
+        .eq("role", "assistant")
+        .contains("metadata", {
+          agentTurn: { phase: "progress", runId: directTurnRunId },
+        })
+        .limit(1)
+        .maybeSingle()
+    : Promise.resolve({ data: null, error: null });
+  const [
+    { data: batchRows, error: batchError },
+    { data: priorProgress, error: priorProgressError },
+  ] = await Promise.all([batchRowsPromise, priorProgressPromise]);
+  if (batchError) throw batchError;
+  if (batchRows?.length) {
+    const messages = (batchRows as OrgAgentMessageRow[]).map(toOrgAgentMessage);
+    return { kind: "message" as const, assistantMessage: messages[0], assistantMessages: messages,
+      conversationId: conversation.id, model: modelConfig.model, userMessage };
   }
-
-  if (args.slackThreadId && args.turnRunId) {
-    const { data: priorProgress, error: priorProgressError } = await (
-      admin.from("company_messages" as any) as any
-    )
-      .select(
-        "id, conversation_id, company_workspace_id, role_id, company_user_id, role, content, message_type, model, status, mentions, thinking_logs, metadata, created_at"
-      )
-      .eq("conversation_id", conversation.id)
-      .eq("message_type", "slack")
-      .eq("role", "assistant")
-      .contains("metadata", {
-        agentTurn: { phase: "progress", runId: directTurnRunId },
-      })
-      .limit(1)
-      .maybeSingle();
-    if (priorProgressError) throw priorProgressError;
-    if (priorProgress) {
-      assistantMessages.push(
-        toOrgAgentMessage(priorProgress as OrgAgentMessageRow)
-      );
-    }
+  if (priorProgressError) throw priorProgressError;
+  if (priorProgress) {
+    assistantMessages.push(
+      toOrgAgentMessage(priorProgress as OrgAgentMessageRow)
+    );
   }
 
   let failureStage = "context";
@@ -1823,6 +1845,7 @@ export async function runOrgAgentChat(args: {
         id: "context",
       })
     );
+    const contextStartedAt = performance.now();
     const [context, serviceAnswerExamples] = await Promise.all([
       buildOrgAgentPromptContext({
         admin,
@@ -1843,6 +1866,10 @@ export async function runOrgAgentChat(args: {
       }),
       serviceAnswerExamplesPromise,
     ]);
+    console.info("[org/agent:context]", {
+      conversationId: conversation.id,
+      durationMs: Math.round(performance.now() - contextStartedAt),
+    });
     const serviceAnswerExamplesText = buildServiceAnswerExamplesPromptBlock({
       audience: "company",
       examples: serviceAnswerExamples.examples,

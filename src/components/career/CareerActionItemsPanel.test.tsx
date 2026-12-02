@@ -93,15 +93,23 @@ test("a to-do card's button row runs its step, Close closes it, and the rest of 
     await act(async () => doc.querySelector<HTMLButtonElement>(".career-followup-close")!.click());
     assert.deepEqual(closed, [item.id]);
 
-    // Anywhere else on the card sends nothing and opens the menu: send (with the up arrow), reply, close.
-    await act(async () => doc.querySelector<HTMLElement>(".career-followup-title")!.click());
+    // Anywhere else on the card sends nothing and opens the menu: the card's button first, then reply and close.
+    const openMenu = async () => {
+      await act(async () => doc.querySelector<HTMLElement>(".career-followup-title")!.click());
+      return [...doc.querySelector("[role=dialog]")!.querySelectorAll("button")];
+    };
+    let choices = await openMenu();
     assert.equal(selected.length, 1);
-    const dialog = doc.querySelector("[role=dialog]")!;
-    const choices = [...dialog.querySelectorAll("button")];
-    assert.deepEqual(choices.map((button) => button.textContent?.trim()), ["‘스텔라AI와 첫 통화를 잡아 주세요’ 전송", "답장", "닫기"]);
-    assert.ok(choices[0].querySelector("svg.lucide-arrow-up"));
+    assert.deepEqual(choices.map((button) => button.textContent?.trim()), ["첫 통화 잡기", "답장", "닫기"]);
+    assert.ok(choices[0].querySelector("svg.lucide-arrow-right"));
+
+    // The first choice runs the same step as the card's button.
+    await act(async () => choices[0].click());
+    assert.deepEqual(selected.at(-1)?.action, item.action);
+    assert.equal(doc.querySelector("[role=dialog]"), null);
 
     // Reply attaches the card without sending.
+    choices = await openMenu();
     await act(async () => choices[1].click());
     assert.equal(selected.at(-1)?.action.type, "compose_reply");
     assert.equal(doc.querySelector("[role=dialog]"), null);

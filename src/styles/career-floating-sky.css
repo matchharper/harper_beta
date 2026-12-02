@@ -302,6 +302,7 @@
   color: inherit;
 }
 .career-top-tabs {
+  --career-top-tab-height: 40px;
   padding: 3px;
   border-radius: var(--career-radius-pill);
   width: auto;
@@ -315,8 +316,8 @@
   gap: 2px;
 }
 .career-top-tabs [role="tab"] {
-  height: 40px;
-  min-height: 40px;
+  height: var(--career-top-tab-height);
+  min-height: var(--career-top-tab-height);
   padding: 0 12px;
   border-radius: var(--career-radius-pill);
   background: transparent;
@@ -367,6 +368,50 @@
   min-width: 0;
   min-height: 0;
   position: relative;
+}
+[data-career-mobile-pager] {
+  position: relative;
+  overflow: clip;
+}
+[data-career-mobile-pager] > :is(.career-chat-column, .career-right-column),
+[data-career-mobile-pager] :is(.career-mobile-home, .career-chat-timeline) {
+  position: absolute;
+  inset: 0;
+}
+[data-career-mobile-pager] > .career-chat-column {
+  pointer-events: none;
+}
+[data-career-mobile-pager] :is(.career-chat-surface, [data-career-chat-layout]) {
+  overflow: visible;
+}
+[data-career-mobile-pager] :is(.career-mobile-home, .career-right-scroll, [data-career-timeline]) {
+  /* A swiped card can briefly extend past its page's vertical scroller. */
+  overflow-x: hidden;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="home"] {
+  --career-mobile-page-index: 0;
+  pointer-events: auto;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="chat"] {
+  --career-mobile-page-index: 1;
+  pointer-events: auto;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="history"] {
+  --career-mobile-page-index: 2;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface] {
+  translate: calc((var(--career-mobile-page-index) - var(--career-mobile-page-position)) * 100%) 0;
+}
+[data-career-mobile-pager] [data-career-mobile-composer] {
+  /* The same input stays at the bottom of home and chat, then leaves with chat. */
+  translate: min(0px, calc((1 - var(--career-mobile-page-position)) * 100%)) 0;
+}
+/* Harper's reply notice sits above whatever is fixed at the bottom of the page. */
+[data-career-reply-notice] {
+  bottom: var(--career-reply-notice-base);
+}
+:root:has([data-career-mobile-ask-bar]) [data-career-reply-notice] {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2.5rem);
 }
 .career-right-column {
   --career-panel-shadow-gutter: 20px;
@@ -569,16 +614,17 @@
 }
 .career-chat-timeline,
 .career-mobile-home {
-  /* Let text fade before the floating composer, including an open reply card. */
+  /* Let text fade before the floating composer, including an open reply card. Over the row of buttons above the
+     input the chat still shows, fading out across the row, so the row has no background of its own. */
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + 8px)
+    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
   );
   mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + 8px)
+    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
   );
 }
 .career-chat-timeline[hidden],

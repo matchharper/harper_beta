@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_MODEL } from "../llm/decisions";
 import {
   externalVariant,
   evaluatorKey,
@@ -79,6 +80,20 @@ test("historical cohorts remain stable for A/B reports and input order cannot in
   assert.equal(externalVariant(ids[0].toUpperCase()), externalVariant(ids[0]));
   assert.equal(fingerprint({ b: 2, a: 1 }), fingerprint({ a: 1, b: 2 }));
   assert.notEqual(evaluatorKey("openai"), evaluatorKey("jev"));
+});
+test("a Decisions model chosen for one search keeps its scores under its own key", () => {
+  const saved = process.env.DECISIONS_MODEL;
+  delete process.env.DECISIONS_MODEL;
+  try {
+    const configured = evaluatorKey("openai", { level: true });
+    assert.equal(evaluatorKey("openai", { level: true, model: PPLX_DECIDER_MODEL }), configured);
+    assert.notEqual(evaluatorKey("openai", { level: true, model: OPENAI_DECISIONS_MODEL }), configured);
+    assert.match(evaluatorKey("openai", { level: true, model: OPENAI_DECISIONS_MODEL }), new RegExp(`:openai:${OPENAI_DECISIONS_MODEL}$`));
+    assert.equal(evaluatorKey("terra", { level: true, model: OPENAI_DECISIONS_MODEL }), evaluatorKey("terra", { level: true }));
+  } finally {
+    if (saved === undefined) delete process.env.DECISIONS_MODEL;
+    else process.env.DECISIONS_MODEL = saved;
+  }
 });
 test("historical six-metric results retain their weights and fields without filling removed metrics in new fits", () => {
   const legacy = { ...fit, roleFit: 80, evidence: "partial" as const };

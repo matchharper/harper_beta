@@ -7,6 +7,24 @@ import {
 } from "./responsesChatAdapter";
 import { buildLlmImageMessageContent } from "./imageInput";
 
+test("sends each Sol Ultrafast selection as its base model on the ultrafast tier", () => {
+  const cases = [
+    ["gpt-6.1-sol-ultrafast-low", "gpt-6.1-sol", "ultrafast"],
+    ["gpt-6.2-sol-ultrafast", "gpt-6.2-sol", "ultrafast"],
+    ["gpt-6.2-sol-ultrafast-medium", "gpt-6.2-sol", "ultrafast"],
+    ["gpt-6.2-sol-low", "gpt-6.2-sol", undefined],
+  ] as const;
+  for (const [selection, model, serviceTier] of cases) {
+    const request = buildOpenAIResponsesRequest({
+      model: selection,
+      reasoningEffort: "low",
+      requestBody: { messages: [{ content: "hello", role: "user" }] },
+    }) as Record<string, unknown>;
+    assert.equal(request.model, model, selection);
+    assert.equal(request.service_tier, serviceTier, selection);
+  }
+});
+
 test("does not silently cap agent reasoning and output when the caller omits a limit", () => {
   const request = buildOpenAIResponsesRequest({
     model: "gpt-6-luna",

@@ -1,4 +1,7 @@
 import { callCareerChatRpc } from "@/lib/career/chatPersistence.server";
+import { parseCareerForm } from "@/lib/career/forms/schema";
+import { careerFormTypedAnswers } from "@/lib/career/forms/format";
+import { currentDraft, readCareerFormDrafts } from "@/lib/career/forms/drafts";
 import type { ExternalOperation } from "@/lib/career/externalOperations/store";
 import { careerDocumentImages } from "@/lib/talentOnboarding/documentImages.server";
 import { saveOversizedChatInputAsDocument } from "@/lib/career/pastedInputDocument.server";
@@ -166,6 +169,8 @@ import { resolveCareerTextChatModelForRequest } from "@/lib/career/textChatModel
 import { resolveCareerRequestTextChatModel } from "@/lib/career/requestTextChatModel";
 import { resolveCareerRequestBrowserServiceTier } from "@/lib/career/browserServiceTier.server";
 import { resolveCareerConversationVersion } from "@/lib/career/conversationVersion";
+import { resolveCareerRecommendationPace } from "@/lib/career/recommendationPace";
+import { resolveCareerDecisionsModel } from "@/lib/career/evaluatorChoice";
 import { loadCareerPromptExperiment } from "@/lib/career/prompts/promptExperiment.server";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
 import {
@@ -194,13 +199,19 @@ type Body = {
   message?: string;
   messageType?: unknown;
   opportunityMentions?: unknown;
+  /** Sent by the Apply with Harper button of the mentioned opportunity. */
+  applyRequest?: unknown;
   viewedRoleId?: unknown;
+  /** The form open beside the chat (desktop panel, mobile sheet) when the message was sent. */
+  viewedFormId?: unknown;
   selectedMatchingId?: unknown;
   pendingAction?: unknown;
   actionItem?: { id?: unknown; revision?: unknown };
   textChatModel?: unknown;
   promptVariant?: unknown;
   conversationVersion?: unknown;
+  recommendationPace?: unknown;
+  decisionsModel?: unknown;
   devSkill?: unknown;
   timeZone?: string;
   uploadedDocumentIds?: unknown;
@@ -704,6 +715,10 @@ export async function POST(req: NextRequest) {
     const browserServiceTier = resolveCareerRequestBrowserServiceTier(req, user);
     const conversationVersion = resolveCareerConversationVersion(body.conversationVersion,
       requestChannel === "chat" && canUseCareerDevControls(user.email));
+    const recommendationPace = resolveCareerRecommendationPace(body.recommendationPace,
+      requestChannel === "chat" && canUseCareerDevControls(user.email));
+    const decisionsModel = resolveCareerDecisionsModel(body.decisionsModel,
+      requestChannel === "chat" && canUseCareerDevControls(user.email));
     const promptExperiment = await loadCareerPromptExperiment(conversationVersion === "professional" ? body.promptVariant : undefined,
       requestChannel === "chat" && Boolean(talentSetting?.is_onboarding_done) && canUseCareerDevControls(user.email));
     const uploadedDocuments = await fetchTalentDocumentsByIds({
@@ -809,6 +824,21 @@ export async function POST(req: NextRequest) {
           admin, userId: user.id, locale: responseLocale, roleIds: [viewedRoleId],
         })
       : [];
+    // The open form, read from this conversation's own forms. Like the opportunity above, viewing is context only.
+    const viewedFormId = typeof body.viewedFormId === "number" && Number.isSafeInteger(body.viewedFormId) && body.viewedFormId > 0
+      ? body.viewedFormId : null;
+    const viewedForm = viewedFormId ? await (async () => {
+      // A form keeps its first row's id across revisions; the newest row holds what is on screen.
+      const { data } = await admin.from("talent_messages").select("payload")
+        .eq("user_id", user.id).eq("conversation_id", conversationId).eq("message_type", "career_form")
+        .eq("payload->>formId", String(viewedFormId)).order("id", { ascending: false }).limit(1).maybeSingle();
+      const form = data ? parseCareerForm(data.payload) : undefined;
+      if (!form) return null;
+      // Answers typed into the revision on screen and not sent yet (saved as they type, forms/drafts.ts).
+      const draft = currentDraft(form, (await readCareerFormDrafts({ admin, userId: user.id, conversationId }, [form.formId])).get(form.formId));
+      const typed = careerFormTypedAnswers(form, draft?.values);
+      return { formId: form.formId, revision: form.revision, title: form.title ?? "", ...(typed.length ? { typed } : {}) };
+    })() : null;
     const effectiveOpportunityMentions = selectedInternalOpportunity
       ? normalizeCareerOpportunityMentions([
           ...opportunityMentions.filter(
@@ -849,13 +879,17 @@ export async function POST(req: NextRequest) {
         p_message_type: userMessageType, p_is_mobile: isMobile,
         p_payload: { ...initialCareerCapabilityPayload(capabilityMode), careerTextChatModel: textChatModel.model,
           careerBrowserServiceTier: browserServiceTier,
-          careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id) },
+          careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id),
+            ...(body.applyRequest === true && opportunityMentions.length ? { applyRequest: true } : {}) },
           ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
-          careerConversationVersion: conversationVersion, clientRequestId: body.clientRequestId ?? crypto.randomUUID(),
+          careerConversationVersion: conversationVersion, careerRecommendationPace: recommendationPace,
+          ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
+          clientRequestId: body.clientRequestId ?? crypto.randomUUID(),
           ...(devSkill ? { careerDevSkill: devSkill } : {}),
           ...(promptExperiment ? { careerPromptExperiment: promptExperiment } : {}),
           ...(selectedMatchingId ? { selectedMatchingId } : {}),
           ...(viewedOpportunity ? { viewedOpportunity: { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } } : {}),
+          ...(viewedForm ? { viewedForm } : {}),
         },
       };
       const existing = savedFormResponse ?? savedInternalCallAnswers?.message;
@@ -1062,12 +1096,15 @@ export async function POST(req: NextRequest) {
               careerTextChatModel: textChatModel.model,
               careerBrowserServiceTier: browserServiceTier,
               careerConversationVersion: conversationVersion,
+              careerRecommendationPace: recommendationPace,
+              ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
               ...(devSkill ? { careerDevSkill: devSkill } : {}),
               ...(selectedMatchingId ? { selectedMatchingId } : {}),
               ...(viewedOpportunity ? { viewedOpportunity: {
                 roleId: viewedOpportunity.roleId,
                 label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}`,
               } } : {}),
+              ...(viewedForm ? { viewedForm } : {}),
               ...(body.clientRequestId ? { clientRequestId: body.clientRequestId } : {}),
               ...(promptExperiment ? { careerPromptExperiment: promptExperiment } : {}),
             },
@@ -1112,6 +1149,8 @@ export async function POST(req: NextRequest) {
         careerTextChatModel: textChatModel.model,
         careerBrowserServiceTier: browserServiceTier,
         careerConversationVersion: conversationVersion,
+        careerRecommendationPace: recommendationPace,
+        ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
         ...(body.clientRequestId ? { clientRequestId: body.clientRequestId } : {}),
         careerPromptExperiment: promptExperiment ?? null,
       };
@@ -1396,6 +1435,7 @@ export async function POST(req: NextRequest) {
           pastedDocument: pastedDocument ? { documentId: pastedDocument.document.id, fileName: pastedDocument.document.file_name } : null,
           link: link || null,
           viewedOpportunity: viewedOpportunity ? { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } : null,
+          viewedForm,
           selectedMatchingId,
           mentionedOpportunities: effectiveOpportunityMentions,
           actionItem: selectedActionItem ? { id: selectedActionItem.id, revision: selectedActionItem.revision, title: selectedActionItem.title ?? null } : null,
@@ -1432,6 +1472,7 @@ export async function POST(req: NextRequest) {
         timeZone: promptTimeZone,
         requestTime: new Date(),
         version: conversationVersion,
+        recommendationPace,
         promptExperiment,
         // The reply checklist is drawn only where this route writes a visible chat reply with activity.
         excludeToolNames: !isOnboardingActive && conversationVersion === "professional" && requestChannel === "chat" ? [] : ["upsert_plan"],
@@ -1889,6 +1930,7 @@ export async function POST(req: NextRequest) {
                 toolRuntime: capabilityTurn?.runtime,
                 ...(harperInput ? { offloads: harperInput.offloads } : {}),
                 hasDeliveredArtifact: () => deliveredArtifact,
+                anthropicEffort: textChatModel.anthropicEffort,
                 chatCompletionReasoningEffort:
                   textChatModel.chatCompletionReasoningEffort,
                 messages: llmMessages,
@@ -2270,6 +2312,7 @@ export async function POST(req: NextRequest) {
         toolRuntime: capabilityTurn?.runtime,
         ...(harperInput ? { offloads: harperInput.offloads } : {}),
                 hasDeliveredArtifact: () => deliveredArtifact,
+        anthropicEffort: textChatModel.anthropicEffort,
         chatCompletionReasoningEffort:
           textChatModel.chatCompletionReasoningEffort,
         messages: llmMessages,

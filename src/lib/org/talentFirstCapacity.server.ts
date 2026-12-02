@@ -8,19 +8,24 @@ export async function readTalentFirstCapacityBlockedRoleIds(
   roleIds: string[],
   now = new Date()
 ): Promise<string[]> {
-  const blocked: string[] = [];
-  for (let offset = 0; offset < roleIds.length; offset += 80) {
-    const ids = roleIds.slice(offset, offset + 80);
-    const { data: roles, error } = await (admin.from("company_roles") as any)
-      .select(
-        "role_id, expires_at, information, company_internal_roles!inner(request, max_pending_talents)"
-      )
-      .in("role_id", ids)
-      .eq("source_type", "internal")
-      .eq("status", "active")
-      .not("is_expired", "is", true);
-    if (error) throw error;
-    for (const role of roles ?? []) {
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(roleIds.length / 80) }, async (_, page) => {
+      const ids = roleIds.slice(page * 80, page * 80 + 80);
+      const { data: roles, error } = await (admin.from("company_roles") as any)
+        .select(
+          "role_id, expires_at, information, company_internal_roles!inner(request, max_pending_talents)"
+        )
+        .in("role_id", ids)
+        .eq("source_type", "internal")
+        .eq("status", "active")
+        .not("is_expired", "is", true);
+      if (error) throw error;
+      return (roles ?? []) as any[];
+    })
+  );
+  // Each Role's count is independent, so the Roles are read at the same time.
+  const results = await Promise.all(
+    pages.flat().map(async (role): Promise<string | null> => {
       const internal = Array.isArray(role.company_internal_roles)
         ? role.company_internal_roles[0]
         : role.company_internal_roles;
@@ -34,7 +39,7 @@ export async function readTalentFirstCapacityBlockedRoleIds(
             .toLowerCase()
         )
       )
-        continue;
+        return null;
       const seen = new Set<string>();
       let pendingCount = 0;
       for (let from = 0; ; from += 1000) {
@@ -67,7 +72,7 @@ export async function readTalentFirstCapacityBlockedRoleIds(
           internal.max_pending_talents
         )
       )
-        continue;
+        return null;
       const { data: slotType, error: slotError } = await admin.rpc(
         "role_matching_slot_type_v1",
         {
@@ -76,8 +81,8 @@ export async function readTalentFirstCapacityBlockedRoleIds(
         }
       );
       if (slotError) throw slotError;
-      if (slotType === "free" || slotType === "paid") blocked.push(role.role_id);
-    }
-  }
-  return blocked;
+      return slotType === "free" || slotType === "paid" ? role.role_id : null;
+    })
+  );
+  return results.filter((roleId): roleId is string => Boolean(roleId));
 }

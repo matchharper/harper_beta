@@ -8,7 +8,7 @@ import { decisionsModel } from "@/lib/llm/decisions";
 export type Row = Record<string, any>;
 export const INPUT_CONTRACT = "worker_behavior_v1";
 /** The Worker renders the same section with the same title (opp/matching/company_requested.py). */
-export const WORKSPACE_CONTEXT_TITLE = "후보자 작업 공간 — Harper가 기록한 사실·목표·이 회사 기록 (USER.md·GOAL.md)";
+export const WORKSPACE_CONTEXT_TITLE = "후보자 작업 공간 — Harper가 기록한 사실·이 회사 기록 (USER.md)";
 class PythonFloat extends Number {}
 const object = (v: unknown): v is Row =>
   Boolean(

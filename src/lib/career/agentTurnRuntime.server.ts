@@ -26,7 +26,7 @@ import { readUpcomingTalentScheduleContext } from "./meetings/server";
 import { readCareerScheduleFollowIndex } from "./schedules/server";
 import { careerTurnIsStopped, cancelCareerTurnWork, CareerTurnCancelled, watchCareerTurnCancellation } from "./turnCancellation.server";
 import { CAREER_TURN_STOP_FACT, isCareerTurnStopped } from "./turnCancellation";
-import { createCareerInputInbox, formatCareerInboxMessages, readCareerInbox, type CareerInboxSnapshot } from "./work/inbox";
+import { createCareerInputInbox, createCareerWorkInbox, formatCareerInboxMessages, readCareerInbox, type CareerInboxSnapshot } from "./work/inbox";
 import { readTalentDocumentMetadataPage } from "@/lib/talentOnboarding/documentTool";
 import type { ExternalOperation } from "./externalOperations/store";
 import { readSelectedOpportunityContext } from "./selectedOpportunityContext.server";
@@ -54,6 +54,8 @@ export type PrepareCareerAgentTurnArgs = Omit<
   agentReplyId?: string;
   workId?: string;
   workRevision?: number;
+  /** The delegated work this run carries; its work inbox moves the revision forward when the work changes (chatTurn). */
+  liveWork?: { id: string; revision: number };
   inboxId?: string;
   onInvocationCompleted?: (nextInvocationId: string | null, completionEmail?: boolean) => void;
   invocationBrowserReturns?: unknown[];
@@ -229,8 +231,11 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
   };
   if (!claim?.accepted) throw new CareerAgentReplyUnavailable(replyId, claim?.completed === true);
 
+  // A delegated run reads changes to its work at its next step (work inbox below), so a newer revision is input for it,
+  // not a reason to end it; a cancelled work still ends it.
+  const workInboxRun = Boolean(args.workId && args.liveWork && !args.inboxId);
   const scope = { admin: args.admin, userId: args.userId, conversationId: args.conversationId,
-    sourceMessageId: args.sourceMessage?.id, replyId, workId: args.workId, workRevision: args.workRevision };
+    sourceMessageId: args.sourceMessage?.id, replyId, workId: args.workId, workRevision: workInboxRun ? undefined : args.workRevision };
   const cancellation = watchCareerTurnCancellation(scope, args.abortSignal);
   args = { ...args, abortSignal: cancellation.signal, checkCancellation: cancellation.check };
   let finished = false;
@@ -286,6 +291,9 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
       if (saved?.record.loadedHandbooks?.includes(book.id)) resumedBooks.set(book.id, book);
     }
     let resume = saved ? { ...saved, handbooks: [...resumedBooks.values()] } : undefined;
+    // A run that stopped partway resumes from the revision it had read: a change made since then is still new input.
+    if (workInboxRun && typeof saved?.workRevision === "number" && saved.workRevision < args.liveWork!.revision)
+      args.liveWork!.revision = saved.workRevision;
     // A reply resumes on the runtime that started it, so its transcript keeps the tools it called.
     const harperTurn = args.harperTurn && (!saved || saved.harper?.contract === "harper_v1") ? args.harperTurn : undefined;
     // The claimed checkpoint owns readiness. Observe its exact dependency
@@ -354,8 +362,10 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
     const saveCheckpoint = async (raw: CareerReplyCheckpoint, check = true) => {
       if (check) await cancellation.check();
       else cancellation.signal.throwIfAborted();
-      // Tool results can quote a page or file with NUL; jsonb refuses the whole checkpoint then (#95).
-      const checkpoint = stripPostgresUnsafeCharsDeep(raw);
+      // Tool results can quote a page or file with NUL; jsonb refuses the whole checkpoint then (#95). A delegated run
+      // records the revision of its work it has read on every checkpoint, also one saved to wait for a browser run: a
+      // change made while it waits is then still new input when it resumes.
+      const checkpoint = stripPostgresUnsafeCharsDeep(workInboxRun ? { ...raw, workRevision: args.liveWork!.revision } : raw);
       if (args.inboxId) {
         const { data, error } = await (args.admin.rpc as any)("checkpoint_career_inbox", {
           p_user_id: args.userId, p_conversation_id: args.conversationId,
@@ -396,6 +406,12 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
         observedMailEvent ||= events.some(event => event.request.kind === "mail_event");
         return readCareerEventContext(args, events, source => harperWorkspace?.markExternalRead(source));
       },
+      timeZone: args.promptArgs.timeZone, preferredLocale: args.promptArgs.currentPreferences?.preferredLocale,
+    }) : workInboxRun ? createCareerWorkInbox({
+      scope: args, work: args.liveWork!,
+      // A resumed run already holds the messages its transcript received.
+      sourceIds: saved?.inputMessageIds?.length ? saved.inputMessageIds : args.sourceMessage ? [args.sourceMessage.id] : [],
+      save: checkpoint => saveCheckpoint(checkpoint, false),
       timeZone: args.promptArgs.timeZone, preferredLocale: args.promptArgs.currentPreferences?.preferredLocale,
     }) : undefined;
     const resources = [delegatedContext.text, resourceIndex, laterUserMessages, selectedOpportunityContext].filter(Boolean).join("\n\n");
@@ -514,20 +530,51 @@ export async function prepareCareerAgentTurn(args: PrepareCareerAgentTurnArgs) {
   }
 }
 
-/** The candidates not yet recommended in this search (or the fact that none was run), and what was recommended
- * lately with their reactions: the material a request for more opportunities starts from (README 6.1 item 6). */
-async function readSearchCandidates(args: Pick<PrepareCareerAgentTurnArgs, "admin" | "userId">, matchingId: string | undefined) {
-  const [{ readCareerReengagementOpportunities }, { readRecentRecommendations }] = await Promise.all([
-    import("./reengagementOpportunities"), import("./background/periodicInput"),
+/**
+ * The material a request for more opportunities starts from (README 6.1 item 6): the best options this goal's search
+ * has not yet recommended, as the start of its candidates.md shows them (the posting's summary, the company's facts,
+ * what has passed between the person and the company), and what was recommended lately with their reactions.
+ * Without a goal's search, the most recently searched matching (or the fact that none was run).
+ */
+export async function readSearchCandidates(args: Pick<PrepareCareerAgentTurnArgs, "admin" | "userId" | "promptArgs">, matchingId: string | undefined) {
+  const [{ readRecentRecommendations }, { data }] = await Promise.all([
+    import("./background/periodicInput"),
+    args.admin.from("talent_setting").select("blocked_companies").eq("user_id", args.userId).maybeSingle(),
   ]);
-  const { data } = await args.admin.from("talent_setting").select("blocked_companies").eq("user_id", args.userId).maybeSingle();
-  const [candidates, recent] = await Promise.all([
-    readCareerReengagementOpportunities({
-      admin: args.admin, userId: args.userId, blockedCompanies: data?.blocked_companies ?? [], matchingId,
+  const blocked: string[] = (data?.blocked_companies ?? []).map((name: unknown) => String(name ?? "").trim().toLowerCase()).filter(Boolean);
+  const candidates = matchingId
+    ? readGoalCandidates({ admin: args.admin, userId: args.userId, matchingId, blocked,
+      timeZone: args.promptArgs.timeZone || "Asia/Seoul", locale: args.promptArgs.currentPreferences?.preferredLocale ?? null })
+    : import("./reengagementOpportunities").then(({ readCareerReengagementOpportunities }) => readCareerReengagementOpportunities({
+      admin: args.admin, userId: args.userId, blockedCompanies: data?.blocked_companies ?? [],
       heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
-    }).catch(() => "Saved search results could not be read for this request. Whether there are candidates is unknown; the opportunity tools can read current facts."),
+    }));
+  const [text, recent] = await Promise.all([
+    candidates.catch(() => "Saved search results could not be read for this request. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     readRecentRecommendations(args.admin, args.userId, new Date()),
   ]);
-  return [candidates, recent.length ? ["## Recommended to them recently (newest first)", ...recent.map(line => `- ${line}`)].join("\n") : ""]
+  return [text, recent.length ? ["## Recommended to them recently (newest first)", ...recent.map(line => `- ${line}`)].join("\n") : ""]
     .filter(Boolean).join("\n\n");
+}
+
+async function readGoalCandidates(args: { admin: PrepareCareerAgentTurnArgs["admin"]; userId: string; matchingId: string; blocked: string[]; timeZone: string; locale: string | null }) {
+  const [{ readLeadingOpenOptions, withOptionDetails }, { CANDIDATE_DETAIL_OPTIONS }, { workspaceDeps }] = await Promise.all([
+    import("./workspace/candidates"), import("./workspace/adapters/notes"), import("./workspace/deps"),
+  ]);
+  // Blocked companies are matched the way search leaves them out (a name containing what they blocked).
+  const options = (await readLeadingOpenOptions(args.admin as never, { ...args, count: CANDIDATE_DETAIL_OPTIONS }))
+    .filter(option => !args.blocked.some(name => (option.ref?.companyName ?? "").toLowerCase().includes(name)));
+  if (!options.length) return "## Options this goal's search has not yet recommended\nNone among its best options; candidates.md lists every option it evaluated.";
+  const details = await workspaceDeps({}).poolOptionDetails(args.admin as never, { userId: args.userId, options, locale: args.locale });
+  const blocks = options.map((option, index) => {
+    const lines = withOptionDetails(option, details[index] ?? []).split("\n");
+    return [lines[0], ...lines.slice(1).map(line => `  ${line}`)].join("\n");
+  });
+  // candidates.md shows these same options from its line 6 (title, counts, a blank line, a blank line, the heading).
+  const nextLine = 6 + blocks.reduce((sum, block) => sum + block.split("\n").length, 0);
+  return [
+    `## Options this goal's search has not yet recommended: the first ${options.length}, best first`,
+    `They are the start of the "not yet recommended" part of its candidates.md (its lines 6–${nextLine - 1}); reading it from offset ${nextLine} continues after them.`,
+    ...blocks,
+  ].join("\n");
 }

@@ -44,8 +44,8 @@ export const CAREER_TIMELINE_TYPOGRAPHY = {
       lineHeight: "1.5",
     },
     desktop: {
-      fontSize: "11px",
-      lineHeight: "1.7",
+      fontSize: "13px",
+      lineHeight: "1.6",
     },
   },
   code: {
