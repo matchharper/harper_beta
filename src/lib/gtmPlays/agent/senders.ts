@@ -6,7 +6,10 @@
  * Rules:
  * - A candidate's first mail (a job-page request's too) goes from a mailbox that can send now (on, not braked, set up
  *   on this server, not held this tick) with room left today: the one that sent the fewest today, then the list's
- *   order (pickSender). The day's cap over all mailboxes (settings.dailyMailCap) stays as it is.
+ *   order (pickSender).
+ * - The limit is each mailbox's own (Shaun 12/2: "한도는 계정별로", the separate 하루 메일 수 taken off /ops): with a saved
+ *   list every mailbox has its daily max and nothing else caps the day (capsPerMailbox); a mailbox turned off later in
+ *   the day takes only its own room with it. What they may send together (agentDayCap) is shown and sizes the queue.
  * - A company thread's first mail goes from the first mailbox that is on (primarySender: the name its copy signs with),
  *   while it can send and has room.
  * - A follow-up and a company thread's next mail go from the mailbox the thread started from (threadSender), only
@@ -14,12 +17,13 @@
  *   us get their answer even from a mailbox that is off).
  * - Off means nothing new goes from the mailbox (no first mails, no follow-ups); replies are still read and answered.
  * - A mailbox's daily max counts every agent mail from that address that Korea-time day (candidates and companies,
- *   first mails and follow-ups; tests to matchharper.com aside), as the day's cap does. A job-page request's mail (the
- *   person asked for it) may go over it when no mailbox has room.
+ *   first mails and follow-ups; tests to matchharper.com aside). A job-page request's mail (the person asked for it)
+ *   may go over it when no mailbox has room.
  * - How a mailbox sends is not set by Ops: an address on a Gmail sending domain (GTM_GMAIL_SENDER_DOMAINS, by default
  *   talentharper.com; contentsEngine/gmail.ts) goes through the Gmail API as that mailbox; any other through Resend.
  * - An empty list (before Ops saves one, or before the migration) is the one sender of the older settings
- *   (sender_email / sender_name) with no daily max of its own: the agent sends exactly as before.
+ *   (sender_email / sender_name) with no daily max of its own, under the older 하루 메일 수 (dailyMailCap): the agent
+ *   sends exactly as before.
  */
 
 export type AgentSender = {
@@ -28,7 +32,11 @@ export type AgentSender = {
   name: string;
   /** Off: nothing new goes from it (its replies are still read and answered). */
   enabled: boolean;
-  /** Mails a day from this mailbox at most; null: only the day's cap over all mailboxes. */
+  /**
+   * Mails a day from this mailbox at most. Every mailbox of a saved list has one (one stored without, from before that
+   * was asked, reads as the older 하루 메일 수: store.server.ts); null only for the older single sender (no list), which
+   * the older 하루 메일 수 caps.
+   */
   dailyCap: number | null;
 };
 
@@ -88,6 +96,15 @@ export function normalizeSenders(raw: unknown): { senders: AgentSender[]; droppe
     });
   }
   return { senders, dropped };
+}
+
+/**
+ * A saved list as the agent reads it (store.server.ts): a mailbox stored without a daily max (from before every one had
+ * to have it) gets the older 하루 메일 수 (`fallback`), so no mailbox of a list sends without a limit of its own.
+ */
+export function sendersWithCaps(senders: readonly AgentSender[], fallback: number): AgentSender[] {
+  const cap = cleanCap(fallback) ?? 0;
+  return senders.map((sender) => ({ ...sender, dailyCap: sender.dailyCap ?? cap }));
 }
 
 /** The mailboxes the agent sends from: the saved list, or (none saved) the older settings' one sender, on, no own max. */
@@ -155,6 +172,25 @@ export function brakesAfterSave(
     if (sender.enabled && was && !was.enabled && senderBraked(brake)) next[sender.email] = { ...brake, since: now };
   }
   return next;
+}
+
+/**
+ * Whether each mailbox's own daily max is the limit (a saved list): then nothing else caps the day, and a mail waits
+ * only when its mailbox (a first mail: every mailbox) has no room left (the send's SenderPlan). Without a list, the
+ * older 하루 메일 수 caps the day as before (candidate mails, and company mails apart, each up to it).
+ */
+export function capsPerMailbox(settings: { senders?: readonly AgentSender[] | null }): boolean {
+  return Boolean(settings.senders?.length);
+}
+
+/**
+ * What the agent may send in a day: with a saved list, the daily maxes of its mailboxes that are on, together (a braked
+ * one is off); without one, the older 하루 메일 수. What /ops shows as the day's total and what sizes the queue of
+ * written mails; with a list it caps nothing itself (capsPerMailbox).
+ */
+export function agentDayCap(settings: { senders?: readonly AgentSender[] | null; dailyMailCap: number }): number {
+  if (!capsPerMailbox(settings)) return settings.dailyMailCap;
+  return (settings.senders ?? []).reduce((total, sender) => total + (sender.enabled ? Math.max(0, sender.dailyCap ?? 0) : 0), 0);
 }
 
 /** Mails this mailbox may still send today (Infinity with no daily max of its own). */

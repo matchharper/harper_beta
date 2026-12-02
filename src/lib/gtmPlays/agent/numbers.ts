@@ -1,7 +1,8 @@
 /**
  * #5 수치 · 후보 (Shaun 11/22: one panel instead of 수치 and 하루별 성능): the period's people and searches as rows by
- * 찾은 곳 (source), 날짜 (the KST day they were found), 검색어 (the search query that found them) or 채널 (where × why
- * they wrote, agent/channels.ts channelOf; 11/23), 합계 first. Givers are no row's (funnel.ts isGiver): the 합계 only
+ * 찾은 곳 (source), 날짜 (the KST day they were found), 검색어 (the search query that found them), 채널 (where × why
+ * they wrote, agent/channels.ts channelOf; 11/23) or 계정 (the mailbox their first mail went from, agent/senders.ts;
+ * 12/2), 합계 first. Givers are no row's (funnel.ts isGiver): the 합계 only
  * counts them apart (numbers.givers), with their own spend left out of every row. Every
  * row carries what the four views read (사람 흐름, 검색 수율, 추천 품질, 답장), grouped once by daily.ts agentRowsByKey
  * with 수치's own predicates (funnel.ts), so the rows of every kind add up to the same 합계 and a number opens exactly
@@ -12,7 +13,8 @@
  * (gtm_agent_runs.signal_log.<source>.yields[]). A search's cost is the search's as a whole (its queries share the
  * plan and the judge calls), so a 검색어 row has no cost. One search finds people of several channels (a LinkedIn search
  * finds job and career-help posts alike), so a 채널 row has neither searches nor their cost, and the 채널 view's 합계
- * cost is its people's own (the other views' 합계 less the search cost; the screen's ⓘ says so). The GitHub API pull
+ * cost is its people's own (the other views' 합계 less the search cost; the screen's ⓘ says so). A 계정 row likewise
+ * (the mailbox is picked when the mail goes, long after the search). The GitHub API pull
  * (githubSource.server.ts) is GitHub's search and the LinkedIn 상담 글·이벤트 글 searches LinkedIn's; the company
  * hiring-post search is no candidate row's (its cost is 수치 · 회사's 회사 소싱, signals.ts candidateSearchPlace).
  */
@@ -29,12 +31,18 @@ import { addDays, AGENT_PERIOD_MAX_DAYS, periodDate } from "./period";
 import { DEFAULT_SEND_WEEKDAYS } from "./sendTiming";
 import type { AgentSpendStep } from "./spend";
 
-/** What a row is: where the people were found, the day they were found, the query that found them, or their channel. */
-export const NUMBERS_ROWS = ["source", "day", "query", "channel"] as const;
+/**
+ * What a row is: where the people were found, the day they were found, the query that found them, their channel, or the
+ * mailbox their first mail went from.
+ */
+export const NUMBERS_ROWS = ["source", "day", "query", "channel", "sender"] as const;
 export type NumbersRows = (typeof NUMBERS_ROWS)[number];
 
 /** The 검색어 row of the people no search found (the uploaded applicant files): the log reads "" as "no query". */
 export const NO_QUERY = "";
+
+/** The 계정 row of the people no mail went to (yet): left out, no address, waiting. The log reads it as "no mailbox". */
+export const NO_SENDER = "none";
 
 /** 검색어 rows shown before "검색어 N개 더 보기". */
 export const QUERY_ROWS_SHOWN = 30;
@@ -45,11 +53,18 @@ export type NumbersPerson = AgentDayPerson & {
   searchGroup?: string | null;
   /** What channelOf reads (with source): how they were found, why they wrote, author or commenter. */
   method?: string | null; intent?: AgentIntent | null; foundAs?: AgentFoundAs | null;
+  /** The mailbox their first mail went from (gtm_mails.from_email; their thread's mails go from it too), or null. */
+  mailFrom?: string | null;
 };
 
 /** A person's channel (agent/channels.ts channelOf): the 채널 row they are in, and the log's 채널 filter. */
 export function channelOfPerson(person: Pick<NumbersPerson, "source" | "method" | "intent" | "foundAs">): AgentCandidateChannel {
   return channelOf({ source: person.source, method: person.method ?? "", intent: person.intent ?? null, foundAs: person.foundAs ?? null });
+}
+
+/** A person's 계정 row (and the log's 메일함 filter): the mailbox their first mail went from, or NO_SENDER. */
+export function senderKeyOf(person: Pick<NumbersPerson, "mailFrom">): string {
+  return (person.mailFrom ?? "").trim().toLowerCase() || NO_SENDER;
 }
 
 /** One person's own spend on one step (not the searches, which are the runs'). */
@@ -121,17 +136,24 @@ export function numbersRunOf(run: NumbersRunRead, filter: { source: string | nul
 
 /** The row a person is in. */
 export function numbersKeyOf(
-  kind: NumbersRows, person: Pick<NumbersPerson, "source" | "foundDay" | "searchQuery" | "method" | "intent" | "foundAs">,
+  kind: NumbersRows, person: Pick<NumbersPerson, "source" | "foundDay" | "searchQuery" | "method" | "intent" | "foundAs" | "mailFrom">,
 ): string {
   if (kind === "source") return person.source;
   if (kind === "day") return person.foundDay;
   if (kind === "channel") return channelOfPerson(person);
+  if (kind === "sender") return senderKeyOf(person);
   return person.searchQuery ?? NO_QUERY;
 }
 
-/** A run's part in each row: its day; each source it searched; each query it ran; nothing of a channel's. */
+/**
+ * Whether a row kind's searches can be told apart: not a 채널 row's (one search finds people of several channels) nor a
+ * 계정 row's (the mailbox is picked when the mail goes).
+ */
+export const searchedRows = (kind: NumbersRows) => kind !== "channel" && kind !== "sender";
+
+/** A run's part in each row: its day; each source it searched; each query it ran; nothing of a channel's or a mailbox's. */
 function runParts(kind: NumbersRows, run: NumbersRun): Array<{ key: string; run: Partial<AgentDayRun>; searchCostUsd: number }> {
-  if (kind === "channel") return [];
+  if (!searchedRows(kind)) return [];
   if (kind === "day") return [{ key: run.day, run: dayRunOf(run), searchCostUsd: run.searchCostUsd }];
   if (kind === "query") {
     return (run.yields ?? []).map((item) => ({ key: item.query, run: { searches: 1, newPeople: item.kept, knownPeople: item.known }, searchCostUsd: 0 }));
@@ -150,7 +172,9 @@ function runParts(kind: NumbersRows, run: NumbersRun): Array<{ key: string; run:
  * newest first. 찾은 곳: `always` first (the sources turned on, so an empty one still shows), then the others, most
  * people first. 검색어: 고객사 공고 아웃리치's rows first (customerRole), then most people first, the uploaded-file people
  * one row (NO_QUERY). 채널: the channels anyone was
- * found in, in the queue's order (agent/channels.ts CANDIDATE_CHANNELS).
+ * found in, in the queue's order (agent/channels.ts CANDIDATE_CHANNELS). 계정: `always` first in its order (the listed
+ * mailboxes, so an empty one still shows), then other addresses mail went from (most people first), then the people no
+ * mail went to (NO_SENDER).
  */
 export function agentNumbersRows(args: {
   kind: NumbersRows; from: string; to: string;
@@ -179,12 +203,12 @@ export function agentNumbersRows(args: {
   }
   const runs = args.runs.filter((run) => inPeriod(run.day));
   const { total, rows } = agentRowsByKey({
-    keys: kind === "day" ? periodDaysNewestFirst(args.from, args.to) : kind === "source" ? args.always ?? [] : [],
+    keys: kind === "day" ? periodDaysNewestFirst(args.from, args.to) : kind === "source" || kind === "sender" ? args.always ?? [] : [],
     discover: kind !== "day",
     people: people.map((person) => ({ key: numbersKeyOf(kind, person), person })),
     spend: [...spend.values()],
     runs: runs.flatMap((run) => runParts(kind, run)),
-    searchPeople: (kind === "channel" ? [] : args.searchPeople ?? []).filter((item) => inPeriod(item.day)).map((item) => ({
+    searchPeople: (searchedRows(kind) ? args.searchPeople ?? [] : []).filter((item) => inPeriod(item.day)).map((item) => ({
       key: kind === "day" ? item.day : kind === "source" ? item.source : item.query ?? NO_QUERY,
       found: item.found, contactable: item.contactable,
     })),
@@ -227,6 +251,14 @@ export function agentNumbersRows(args: {
     const order = (key: string | null) => CANDIDATE_CHANNELS.indexOf(key as AgentCandidateChannel);
     out.sort((a, b) => order(a.key) - order(b.key));
   }
+  if (kind === "sender") {
+    const listed = args.always ?? [];
+    const rank = (row: NumbersRow) => {
+      const at = listed.indexOf(row.key as string);
+      return at >= 0 ? at : row.key === NO_SENDER ? listed.length + 1 : listed.length;
+    };
+    out.sort((a, b) => rank(a) - rank(b) || b.numbers.found - a.numbers.found || String(a.key).localeCompare(String(b.key)));
+  }
   return { total: totalRow, rows: out };
 }
 
@@ -258,13 +290,15 @@ export function noSearchRecord(
 /** What a number click takes to the log (AgentTab): the row's key in its field and the panel's filters. */
 export type NumbersPick = {
   source: string | null; day: string | null; query: string | null; config: string | null; channel: AgentCandidateChannel | null;
+  /** A 계정 row's mailbox, or NO_SENDER. */
+  sender: string | null;
 };
 
 /**
- * The people behind a number of the row `key` (null: 합계): the row's own source, day, query or channel, with the
- * panel's 찾은 곳 (not on 찾은 곳 rows, where the row is the source) and 설정 묶음. The log filters by exactly these
- * (views.server.ts listAgentPeopleLog: source, the day as the period, search_query, config_id, channelOfPerson), so
- * its people are the number's.
+ * The people behind a number of the row `key` (null: 합계): the row's own source, day, query, channel or mailbox, with
+ * the panel's 찾은 곳 (not on 찾은 곳 rows, where the row is the source) and 설정 묶음. The log filters by exactly these
+ * (views.server.ts listAgentPeopleLog: source, the day as the period, search_query, config_id, channelOfPerson,
+ * senderKeyOf), so its people are the number's.
  */
 export function numbersPick(kind: NumbersRows, key: string | null, filters: { source: string | null; config: string | null }): NumbersPick {
   return {
@@ -273,6 +307,7 @@ export function numbersPick(kind: NumbersRows, key: string | null, filters: { so
     query: kind === "query" ? key : null,
     config: filters.config,
     channel: kind === "channel" ? key as AgentCandidateChannel | null : null,
+    sender: kind === "sender" ? key : null,
   };
 }
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  brakesAfterSave, effectiveSenders, normalizeSenderBrakes, normalizeSenders, pickSender, primarySender, senderBraked, senderProvider,
-  senderRoomLeft, senderRoomTotal, sendersLine, threadSender, type AgentSender, type SenderPickState,
+  agentDayCap, brakesAfterSave, capsPerMailbox, effectiveSenders, normalizeSenderBrakes, normalizeSenders, pickSender, primarySender, senderBraked,
+  senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, threadSender, type AgentSender, type SenderPickState,
 } from "./senders";
 
 const resend: AgentSender = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
@@ -103,4 +103,21 @@ test("a braked mailbox stays braked until Ops turns it on again", () => {
 test("the list reads as one line for /ops and the 설정 묶음", () => {
   assert.equal(sendersLine([resend, gmail, { ...gmail, email: "b@talentharper.com", enabled: false, dailyCap: null }]),
     "ashley@matchharper.com · ashley@talentharper.com (하루 10통) · b@talentharper.com (꺼짐)");
+});
+
+test("with a saved list each mailbox's daily max is the only limit; the day's whole is the ones that are on, together", () => {
+  const listed = [{ ...resend, dailyCap: 150 }, gmail, { ...gmail, email: "b@talentharper.com", enabled: false, dailyCap: 40 }];
+  assert.equal(capsPerMailbox({ senders: listed }), true);
+  assert.equal(agentDayCap({ senders: listed, dailyMailCap: 600 }), 160);
+  // Turned off later in the day: only its own share goes.
+  assert.equal(agentDayCap({ senders: [{ ...resend, dailyCap: 150, enabled: false }, gmail], dailyMailCap: 160 }), 10);
+  // No list: the older single number, as before.
+  assert.equal(capsPerMailbox({ senders: [] }), false);
+  assert.equal(agentDayCap({ senders: [], dailyMailCap: 150 }), 150);
+});
+
+test("a listed mailbox stored without a daily max reads as the older day's number, never as no limit", () => {
+  assert.deepEqual(sendersWithCaps([resend, gmail], 150), [{ ...resend, dailyCap: 150 }, gmail]);
+  assert.deepEqual(sendersWithCaps([resend], 9_999), [{ ...resend, dailyCap: 2000 }]);
+  assert.ok(sendersWithCaps([resend], 150).every((sender) => Number.isFinite(senderRoomLeft(sender, 0))));
 });

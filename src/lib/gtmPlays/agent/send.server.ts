@@ -14,7 +14,7 @@ import { threadHeaders } from "./followup";
 import { agentGmailMessageId } from "./gmailMime";
 import { agentSenderProblem } from "./mailRules";
 import { RECENT_CONTACT_DAYS } from "./people";
-import { senderProvider } from "./senders";
+import { capsPerMailbox, senderProvider } from "./senders";
 import { buildSenderPlan, firstMailSenders, type SenderPlan } from "./senders.server";
 import { sendThroughGmail } from "./senderSend.server";
 import { AgentSendError, classifySendError } from "./sendErrors";
@@ -27,9 +27,10 @@ import type { AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "
  * - never to an address on Harper's shared opt-out / bounce / complaint list;
  * - never to an address any GTM candidate mail (#4 or #5) went to in the last 30 days, except this person's own
  *   follow-up;
- * - at most `dailyMailCap` candidate mails (first mails and follow-ups together) a day (Korea time; mails to
- *   matchharper.com are tests and not counted). Company mails have a cap of their own, the same number
- *   (agent/companyMail.server.ts; Shaun 11/22).
+ * - with a list of mailboxes, at most each mailbox's own daily max (agent/senders.ts: its mails of the Korea-time day,
+ *   candidates and companies; mails to matchharper.com are tests and not counted), and nothing else caps the day;
+ *   without one (the older single sender), at most `dailyMailCap` candidate mails (first mails and follow-ups
+ *   together) a day, and company mails up to the same number apart (agent/companyMail.server.ts; Shaun 11/22).
  * Whether the address may be mailed at all (personal mailbox) and the sending hours are the run's checks.
  * A job-page request's first mail (`requested`, agent/request.server.ts; decided 11/24) skips the 30-day rule and the
  * daily cap, since the person asked for it; the opt-out list still stops it, and it counts toward the day's total.
@@ -247,7 +248,10 @@ export async function deliverAgentMail(args: {
     const others = ((recent ?? []) as Array<{ created_at: string; agent_person_id: string | null }>)
       .filter((row) => !(args.followup && row.agent_person_id === args.person.id));
     if (others.length) return block("30일 안에 같은 사람에게 보낸 메일이 있어요");
-    if (await countAgentMailsToday() >= args.settings.dailyMailCap) return block("오늘 보낼 수 있는 메일을 다 썼어요");
+    // With a list each mailbox's own max is the limit, already kept by the pick above (Shaun 12/2: "한도는 계정별로").
+    if (!capsPerMailbox(args.settings) && await countAgentMailsToday() >= args.settings.dailyMailCap) {
+      return block("오늘 보낼 수 있는 메일을 다 썼어요");
+    }
   }
 
   // A follow-up answers the first mail (read before the row is logged, so a failed read sends nothing).
