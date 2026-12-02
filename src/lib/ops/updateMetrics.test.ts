@@ -4,11 +4,14 @@ import {
   buildOpsUpdateMetrics,
   changeMovesChart,
   kstMidnightMs,
+  latestTrackedDeploy,
   OPS_HEADLINE_CHART,
+  OPS_JOBS_WITH_ROLE_CHART,
   OPS_SURFACE_CHARTS,
   OPS_TRACKED_CHANGES,
   sumValues,
   trackedChangeComparison,
+  trackedChangeDeploys,
   UPDATE_METRICS,
   updateMetricBetween,
   updateMetricChartValue,
@@ -16,7 +19,7 @@ import {
   updateMetricsWindow,
   type UpdateMetricsSignupRow,
 } from "@/lib/ops/updateMetrics";
-import { updateMetricPoints } from "@/components/ops/metrics/updateMetricPoints";
+import { updateMetricPoints, updateMetricSeriesColors } from "@/components/ops/metrics/updateMetricPoints";
 import { confirmedApplicationCtes, OVERVIEW_APPLICATIONS_SQL } from "@/lib/ops/talentMetricsOverview.sql";
 import { UPDATE_METRICS_APPLICATIONS_SQL } from "@/lib/ops/updateMetrics.sql";
 
@@ -324,8 +327,8 @@ test("대신 지원 changes mark only the 대신지원 성공률 chart and read 
     assert.equal(changeMovesChart(change, "applySuccess"), true, change.key);
     assert.equal(changeMovesChart(change, "applyDelegation"), false, change.key);
   }
-  // Newest deploy first.
-  const deployed = OPS_TRACKED_CHANGES.map((change) => change.deployedOn);
+  // Newest deploy first, a row that later deploys were merged into by its latest.
+  const deployed = OPS_TRACKED_CHANGES.map((change) => latestTrackedDeploy(change).deployedOn);
   assert.deepEqual(deployed, [...deployed].sort().reverse());
 });
 
@@ -425,4 +428,35 @@ test("this deploy is read on the rows that were already there, with one new row 
   assert.deepEqual(byKey.get("2026-11-24-first-greeting")?.lines, ["chatRate24h", "recommendedRate24h"]);
   assert.deepEqual(byKey.get("2026-11-27-jobs-unfinished-mail")?.bars, ["jobsUnfinishedSignups", "replySignups"]);
   assert.equal(byKey.get("2026-12-01-introduction-waiting")?.primary, "waitingUpdateActionRate");
+});
+
+test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02)", () => {
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  const gmail = byKey.get("2026-11-20-gmail")!;
+  const deploys = trackedChangeDeploys(gmail);
+  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02"]);
+  assert.ok(deploys.every((deploy) => deploy.key === gmail.key && deploy.later === undefined), "each mark opens the row");
+  assert.doesNotMatch(deploys[0].detail, /12\/2|12-02|2026-12/, "the first deploy's words don't carry the later one");
+  assert.deepEqual(deploys[1].links.map((link) => link.label), ["PR #523"]);
+  assert.deepEqual(deploys[1].talentCharts, ["gmail"], "a later deploy marks the row's charts unless it says otherwise");
+  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-02", primary: "gmailRate" });
+  const greeting = byKey.get("2026-11-24-first-greeting")!;
+  assert.deepEqual(latestTrackedDeploy(greeting), { deployedOn: "2026-12-01", primary: "recommendedRate24h" });
+  for (const change of OPS_TRACKED_CHANGES) {
+    const later = change.later ?? [];
+    assert.ok(later.every((release, index) => release.deployedOn > (index ? later[index - 1].deployedOn : change.deployedOn ?? "")), change.key);
+    // A merged deploy's words live in its own entry, not appended to the first deploy's.
+    for (const release of later) assert.ok(!change.detail.includes(release.deployedOn) && !change.detail.includes(`${Number(release.deployedOn.slice(5, 7))}/${Number(release.deployedOn.slice(8, 10))}`), change.key);
+  }
+  for (const key of ["2026-11-24-first-greeting", "2026-11-27-jobs-unfinished-mail", "2026-11-24-email-choice-buttons"]) {
+    assert.deepEqual(byKey.get(key)?.later?.map((release) => release.deployedOn), ["2026-12-01"], key);
+  }
+});
+
+test("every series in a chart has its own color", () => {
+  for (const chart of [OPS_HEADLINE_CHART, OPS_JOBS_WITH_ROLE_CHART, ...OPS_SURFACE_CHARTS, ...OPS_TRACKED_CHANGES]) {
+    const colors = updateMetricSeriesColors(chart);
+    const series = [...(chart.bars ?? []), ...(chart.lines ?? [])];
+    assert.equal(new Set(series.map((key) => colors.get(key))).size, series.length, series.join(","));
+  }
 });
