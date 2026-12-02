@@ -44,6 +44,36 @@ export function readFreshPostPaging(body: unknown): { token: string | null; tota
 }
 
 /**
+ * The shape of an answer's paging, for the log (12/2: no query read a second page and the answer's shape was not known):
+ * the answer's own keys besides the posts, and the paging object's keys with a short value each (a token as its length
+ * only). No post content.
+ */
+export function freshPagingShape(body: unknown): string {
+  const record = asRecord(body);
+  const keys = Object.keys(record).filter((key) => key !== "elements" && key !== "element").slice(0, 12);
+  const paging = asRecord(record.pagination);
+  const show = (value: unknown) => (typeof value === "number" || typeof value === "boolean" ? String(value)
+    : typeof value === "string" ? `str${value.length}` : value === null ? "null" : Array.isArray(value) ? `list${value.length}` : typeof value);
+  const inner = Object.entries(paging).slice(0, 12).map(([key, value]) => `${key}=${show(value)}`).join(",");
+  return `keys:${keys.join(",") || "-"}${record.pagination !== undefined ? ` pagination:{${inner}}` : ""}`;
+}
+
+/**
+ * Why one query reads no further page, in the order freshPostsGoOn checks (null: it reads on). `readMore` false is the
+ * caller's (money or time).
+ */
+export function freshPagingStop(args: Parameters<typeof freshPostsGoOn>[0]): string | null {
+  const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
+  if (args.page >= max) return "page_limit";
+  if (!args.paging.token) return "no_token";
+  if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return `last_page(${args.paging.totalPages})`;
+  if (args.elements < FRESH_POST_PAGE) return `not_full(${args.elements})`;
+  if (!(args.posts > 0)) return "no_posts";
+  if (args.judgedOnPage * 2 >= args.posts) return `judged(${args.judgedOnPage}/${args.posts})`;
+  return null;
+}
+
+/**
  * Whether one query reads the page after `page`: there is one (a token, and `page` below totalPages when treg says it),
  * the page was full (`elements`: its posts before any were left out), fewer than half of its people's posts (`posts`)
  * were judged by an earlier search (`judgedOnPage`), and `page` is below FRESH_POST_MAX_PAGES. The search's money and
@@ -57,10 +87,7 @@ export function freshPostsGoOn(args: {
   page: number; elements: number; posts: number; judgedOnPage: number; paging: { token: string | null; totalPages: number | null };
   maxPages?: number;
 }): boolean {
-  const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
-  if (args.page >= max || !args.paging.token) return false;
-  if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return false;
-  return args.elements >= FRESH_POST_PAGE && args.posts > 0 && args.judgedOnPage * 2 < args.posts;
+  return freshPagingStop(args) === null;
 }
 
 /** How many posts treg's answer holds before any is left out (a company page's, one without text), or 0. */

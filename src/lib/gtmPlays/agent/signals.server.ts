@@ -19,7 +19,8 @@ import type { AgentFoundAs, AgentIntent } from "./channels";
 import type { DemandSummary } from "./demand";
 import type { AgentGiverKind } from "./types";
 import {
-  FRESH_POST_MAX_USD, FRESH_POST_PAGE, freshPostCost, freshPostElements, freshPostSearchUrl, freshPostsGoOn, readFreshPostPaging, readFreshPosts,
+  FRESH_POST_MAX_USD, FRESH_POST_PAGE, freshPagingShape, freshPagingStop, freshPostCost, freshPostElements, freshPostSearchUrl,
+  readFreshPostPaging, readFreshPosts,
 } from "./freshPosts";
 import { cleanSummary, storedPersonName } from "./profile";
 import { normalizeSignalTuning, signalTuningVersion, type SignalTuning } from "./tuning";
@@ -579,6 +580,8 @@ async function webSearch(frame: SignalSearchFrame): Promise<void> {
     row.raw = found.results.length;
     const pages = (found as { pages?: number }).pages ?? 1;
     if (pages > 1) row.pages = pages;
+    const pageStop = (found as { pageStop?: string }).pageStop;
+    if (pageStop) row.pageStop = pageStop;
     const fresh = frame.freshItems(found.results.filter((item) => item.url && resultFitsStage(item.url, source, stage, blocked)), row);
     row.results = fresh.length;
     if (stage === "layoff_news") {
@@ -639,15 +642,16 @@ class PaidSearchError extends Error {
  */
 async function runFreshPostSearch(
   query: SignalQuery, window: SignalWindow, more: { judgedBefore: (url: string) => boolean; readMore: () => boolean },
-): Promise<{ results: ExaResult[]; costUsd: number; pages: number }> {
+): Promise<{ results: ExaResult[]; costUsd: number; pages: number; pageStop: string }> {
   const token = vendorToken();
   if (!token) throw new Error("treg 키가 없어요 (Vercel TREG_API_KEY)");
   const results: ExaResult[] = [];
   let costUsd = 0;
   let page = 1;
   let pageToken: string | null = null;
+  let stop = "";
   for (;;) {
-    let read: { posts: ExaResult[]; costUsd: number; elements: number; paging: ReturnType<typeof readFreshPostPaging> };
+    let read: { posts: ExaResult[]; costUsd: number; elements: number; paging: ReturnType<typeof readFreshPostPaging>; shape: string };
     try {
       read = await readFreshPostPage(token, query.query, window, page, pageToken);
     } catch (error) {
@@ -655,16 +659,23 @@ async function runFreshPostSearch(
       // A later page that failed: the pages read so far count (what the failed one cost too).
       costUsd += error instanceof PaidSearchError ? error.costUsd : 0;
       console.warn("[gtm-agent:signals] treg page", page, error instanceof Error ? error.message : String(error));
+      stop = `page_failed(${page})`;
       break;
     }
     costUsd += read.costUsd;
     const judgedOnPage = read.posts.filter((post) => more.judgedBefore(post.url)).length;
     results.push(...read.posts);
-    if (!freshPostsGoOn({ page, elements: read.elements, posts: read.posts.length, judgedOnPage, paging: read.paging }) || !more.readMore()) break;
+    // Why it stops, with the answer's paging as treg gave it (the log: freshPagingShape).
+    const why = freshPagingStop({ page, elements: read.elements, posts: read.posts.length, judgedOnPage, paging: read.paging })
+      ?? (more.readMore() ? null : "money_or_time");
+    if (why) {
+      stop = `${why} · p${page} · ${read.shape}`;
+      break;
+    }
     pageToken = read.paging.token;
     page += 1;
   }
-  return { results, costUsd, pages: page };
+  return { results, costUsd, pages: page, pageStop: stop.slice(0, 200) };
 }
 
 /** One page of a treg LinkedIn post search; an answer without posts throws (PaidSearchError: what it cost). */
@@ -688,7 +699,7 @@ async function readFreshPostPage(token: string, query: string, window: SignalWin
   try {
     return {
       posts: readFreshPosts(body, FRESH_POST_PAGE) as ExaResult[], costUsd: freshPostCost(costMicro),
-      elements: freshPostElements(body), paging: readFreshPostPaging(body),
+      elements: freshPostElements(body), paging: readFreshPostPaging(body), shape: freshPagingShape(body),
     };
   } catch (error) {
     throw new PaidSearchError(error instanceof Error ? error.message : String(error), charged);

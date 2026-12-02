@@ -681,6 +681,11 @@ export type SignalYield = {
   knownUrls?: number;
   /** treg's pages of 50 read for the query, when more than one (freshPosts.ts freshPostsGoOn). */
   pages?: number;
+  /**
+   * Why a treg query read no further page (freshPosts.ts freshPagingStop), with what its last answer said about paging
+   * (12/2: no query read a second page after the deploy; this says why). Not shown to the planner.
+   */
+  pageStop?: string;
   /** The judge's outcomes besides kept: not a target (or not keep); a target under minScore; no key; known or a repeat. */
   rejected?: number;
   belowScore?: number;
@@ -1141,6 +1146,7 @@ export function readSignalLogEntry(value: unknown): SignalLogEntry | null {
         ...optional("round"), ...optional("raw"), ...optional("knownUrls"), ...optional("pages"), ...optional("givers"),
         ...Object.assign({}, ...YIELD_OUTCOMES.map((field) => optional(field))),
         ...(item.error === true ? { error: true } : {}),
+        ...(asText(item.pageStop, 200) ? { pageStop: asText(item.pageStop, 200) } : {}),
         ...(asText(item.at, 40) && !Number.isNaN(Date.parse(asText(item.at, 40))) ? { at: asText(item.at, 40) } : {}),
       };
     }),
