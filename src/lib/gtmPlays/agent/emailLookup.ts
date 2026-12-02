@@ -128,9 +128,9 @@ export function emailLookupQuery(person: EmailLookupPerson): string {
 /**
  * Whether the person gets a lookup (always, no setting: Shaun 11/17): none was started yet, there is a page to start
  * from (a profile or a link the person wrote) and no address the agent may mail (an address from their post counts
- * only on the domain of the page they were found on, signalUrl). Never someone from a company's own applicant list
- * (applicantList.ts, Shaun 11/19): only the address the company gave is used, so without one they are excluded before
- * the posting pick.
+ * only on the domain of the page they were found on, signalUrl). Never an applicant (a company's own applicant list,
+ * Shaun 11/19; the LinkedIn export, 12/1): this is the Exa run; an applicant without an address gets treg alone since
+ * 12/2 (vendorEmail.ts applicantVendorLookup).
  */
 export function needsEmailLookup(
   person: Pick<AgentPerson, "emailLookup" | "profileUrl" | "contactUrl" | "email" | "emailSource" | "signalUrl" | "source">
@@ -145,7 +145,8 @@ export function needsEmailLookup(
   if (lookup && !(lookup.vendorFirst && !lookup.vendor)) return false;
   if (applicantListCompany(person.source)) return false;
   // An applicant comes with the address they gave or none (12/1, Shaun): the LinkedIn export's 1,011 applicants (11/23)
-  // got 135 Exa runs ($14) for 8 addresses and no sign-up.
+  // got 135 Exa runs ($14) for 8 addresses and no sign-up. Since 12/2 treg alone may look for one (vendorEmail.ts
+  // applicantVendorLookup), never the Exa run.
   if (person.method === "applicant") return false;
   if (!person.profileUrl?.trim() && !person.contactUrl?.trim()) return false;
   return !personMailable(person, workAddresses);

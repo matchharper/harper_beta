@@ -61,7 +61,7 @@ test("who gets a lookup: none yet, a page to start from, no address the agent ma
   // 회사 주소 쓰기 on: an address on their current company's domain (Acme) needs no lookup; the file's work address still does.
   assert.equal(needsEmailLookup({ ...base, email: "jane@acme.example", emailSource: "post" }, true), false);
   assert.equal(needsEmailLookup({ ...base, email: "jane@acme.example", emailSource: "import" }, true), true);
-  // A company's own applicant list: only the address the company gave, never a paid lookup.
+  // A company's own applicant list: never the Exa run (treg alone since 12/2: vendorEmail.ts applicantVendorLookup).
   assert.equal(needsEmailLookup({ ...base, source: "applicants-acme", email: "jane@acme.example", emailSource: "import" }), false);
 });
 

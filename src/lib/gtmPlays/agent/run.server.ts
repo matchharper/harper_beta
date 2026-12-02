@@ -62,8 +62,11 @@ import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
 import { agentAlert } from "./alerts.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
-import { VENDOR_MAX_USD, settleVendorLookup, vendorAsks, vendorProfileUrl, vendorSkip } from "./vendorEmail";
-import { TREG_END_MARGIN_MS, askVendor, vendorToken } from "./vendorEmail.server";
+import {
+  VENDOR_MAX_USD, VERIFY_MAX_USD, addressCheckNote, applicantAddressCheck, applicantVendorLookup, settleVendorLookup, vendorAsks,
+  vendorProfileUrl, vendorSkip,
+} from "./vendorEmail";
+import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAddress } from "./vendorEmail.server";
 import { LINKEDIN_PROFILE_ESTIMATE_USD, linkedinProfileAddress, linkedinProfileNote } from "./linkedinProfile";
 import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
@@ -311,13 +314,15 @@ function noEmailNote(person: AgentPerson, reason: AgentExcludeReason, lookup: Pi
 
 /**
  * Where the person stands now (tickRules.ts personStep): the order of one person's steps. `workAddresses`: 회사 주소
- * 쓰기 (settings.signals.workAddresses).
+ * 쓰기 (settings.signals.workAddresses); `vendorLookup`: treg 쓰기. An applicant without an address the agent may mail
+ * can still get one from treg alone (12/2, vendorEmail.ts applicantVendorLookup).
  */
-function stepFor(person: AgentPerson, workAddresses: boolean): ReturnType<typeof personStep> {
-  const mailable = personMailable(person, workAddresses);
+function stepFor(person: AgentPerson, signals: { workAddresses: boolean; vendorLookup: boolean }): ReturnType<typeof personStep> {
+  const mailable = personMailable(person, signals.workAddresses);
   return personStep({
     status: person.status === "matched" ? "matched" : "found", mailable,
-    lookupState: person.emailLookup?.state ?? null, lookupPossible: needsEmailLookup(person, workAddresses),
+    lookupState: person.emailLookup?.state ?? null,
+    lookupPossible: needsEmailLookup(person, signals.workAddresses) || (!mailable && applicantVendorLookup(person, signals.vendorLookup)),
     profileNeeded: person.status === "found" && needsProfileRead(person, mailable),
   });
 }
@@ -344,7 +349,7 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
   // 프로필 읽기 (agent/profileRead.ts), once, before the pick: an applicant's public LinkedIn profile (a searched
   // person's own pages only with READ_SEARCHED_PAGES). What it reads goes into the profile text the pick and the lookup
   // read; an address they published on their own page saves the paid lookup. A read that fails holds nobody up.
-  if (stepFor(person, settings.signals.workAddresses) === "profile") {
+  if (stepFor(person, settings.signals) === "profile") {
     if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd), PROFILE_READ_ESTIMATE_USD))) return { outcome: "cost_cap" };
     const mailable = personMailable(person, settings.signals.workAddresses);
     const read = await readPersonProfile(person);
@@ -368,7 +373,7 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
   // Email only: without an address the agent may mail and nothing to look one up from (or an earlier lookup that found
   // none), the pick is not worth paying for. A post-sourced address on a non-personal domain counts only on the page's
   // own domain (the page where the person was found).
-  const step = stepFor(person, settings.signals.workAddresses);
+  const step = stepFor(person, settings.signals);
   if (step === "wait") return { outcome: "lookup_waiting" };
   if (step === "no_address") {
     const lookup = person.emailLookup ?? null;
@@ -503,7 +508,7 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
  * mailed, none bounced, about $0.15 an address mailed); Exa found one for 82 of 545 (15%, about $0.7).
  */
 async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLookup: () => Promise<boolean> }): Promise<FoundStep> {
-  const step = stepFor(person, tick.settings.signals.workAddresses);
+  const step = stepFor(person, tick.settings.signals);
   if (step === "write") {
     // An address found after the exclusion rules first looked (a lookup, treg, their LinkedIn profile): they look again.
     if (person.emailSource === "lookup" || person.emailSource === "vendor" || person.emailLookup?.profile?.found) {
@@ -512,6 +517,14 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
         await updateAgentPerson(person.id, { status: "excluded", excludeReason: excluded }, { kind: "excluded", by: AGENT, note: excluded }, ["matched"]);
         return { outcome: `excluded_${excluded}` };
       }
+    }
+    // The address an applicant file gave: treg's mailbox check once before the mail is written (12/2).
+    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup)) {
+      const checked = await checkApplicantAddress(person, tick);
+      if (checked.kind === "wait") return { outcome: checked.outcome };
+      if (!checked.person) return { outcome: "moved" };
+      if (checked.dead) return { outcome: "excluded_no_email" };
+      return writeMail(checked.person, checked.person.postings, checked.person.language ?? "ko", tick);
     }
     return writeMail(person, person.postings, person.language ?? "ko", tick);
   }
@@ -549,6 +562,8 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
         return excludeNoAddress(vendor.person, vendor.person.emailLookup ?? null);
       }
     }
+    // An applicant gets treg alone (12/2): never the Exa run.
+    if (target.method === "applicant") return excludeNoAddress(target, target.emailLookup ?? null);
     // Over this tick's starts or today's money: the person waits (matched) for a later tick.
     if (!(await ctx.mayStartLookup())) return { outcome: "lookup_deferred" };
     const begun = await beginLookup(target, tick.now, tick.configId);
@@ -567,6 +582,45 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
     }
   }
   return excludeNoAddress(current, lookup);
+}
+
+type AddressCheckStep =
+  /** The person waits, matched: today's money is used up, or the tick has no time left for a check. */
+  | { kind: "wait"; outcome: "cost_cap" | "lookup_deferred" }
+  /** Checked: the person as it is now (null: the row moved on), and whether treg called the mailbox dead (excluded). */
+  | { kind: "checked"; person: AgentPerson | null; dead: boolean };
+
+/**
+ * treg's mailbox check of the address an applicant file gave (vendorEmail.ts applicantAddressCheck, 12/2: the 11/19
+ * file's first 194 mails had 9 bounces). Dead: excluded (no_email, with treg's word on the timeline). Anything else,
+ * no key or no answer: the check is kept and the mail is written as before. Its cost goes to the spend log (step
+ * lookup, source treg_verify).
+ */
+async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<AddressCheckStep> {
+  const token = vendorToken();
+  const at = tick.now.toISOString();
+  if (!token || !person.email) {
+    const emailLookup: AgentEmailLookup = { ...(person.emailLookup ?? { runId: null, startedAt: at, state: "done" as const }), check: { at, verdict: null, status: null, costUsd: 0 } };
+    return { kind: "checked", person: await updateAgentPerson(person.id, { emailLookup }, null, ["matched"]), dead: false };
+  }
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), VERIFY_MAX_USD))) return { kind: "wait", outcome: "cost_cap" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < VERIFY_TIMEOUT_MS + TREG_END_MARGIN_MS) return { kind: "wait", outcome: "lookup_deferred" };
+  const answer = await verifyAddress(person.email, token, person.id);
+  const check = {
+    at, verdict: answer.verdict, status: answer.status, costUsd: Math.round(answer.costUsd * 1_000_000) / 1_000_000,
+    ...(answer.httpStatus ? { httpStatus: answer.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = { ...(person.emailLookup ?? { runId: null, startedAt: at, state: "done" as const }), check };
+  const dead = answer.verdict === "dead";
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: check.costUsd, ...(dead ? { status: "excluded" as const, excludeReason: "no_email" as const } : {}),
+  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check) }, ["matched"]);
+  if (check.costUsd > 0) {
+    await recordAgentSpend({
+      step: "lookup", source: "treg_verify", usd: check.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  return { kind: "checked", person: updated, dead };
 }
 
 /** A matched person left without an address the agent may mail: excluded, with why (noEmailReason). */
@@ -630,8 +684,9 @@ type VendorStep =
 /**
  * One treg call (agent/vendorEmail.ts) for a matched person without an address the agent may mail: since 12/1 first
  * (`first`, before any Exa run: handleMatched), and for a person whose Exa run began before that, after it ended
- * without one (수정 4, 11/26), right before they would be excluded for it. Not for: treg 쓰기 off, no key, the applicant file /
- * purchased DB / job-page requests, someone asked already, no LinkedIn profile. No daily max (Shaun 11/26): the day's
+ * without one (수정 4, 11/26), right before they would be excluded for it. Not for: treg 쓰기 off, no key, the purchased
+ * DB / job-page requests, someone asked already, no LinkedIn profile (an applicant without an address is asked since
+ * 12/2, and never gets the Exa run after it). No daily max (Shaun 11/26): the day's
  * cost cap bounds it (mayAgentSpend below). An ask without an answer yet is tried again later (handlePeople) with the
  * same Idempotency-Key: treg hands back what it answered at no cost, with the first charge. So the person is written
  * first and the cost logged after (step lookup, source treg): a failed write logs nothing, and the next try logs it

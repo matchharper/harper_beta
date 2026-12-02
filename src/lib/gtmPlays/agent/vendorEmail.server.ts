@@ -3,8 +3,8 @@ import "server-only";
 import { agentAlert } from "./alerts.server";
 import type { AgentPerson } from "./types";
 import {
-  VENDOR_MAX_USD, VENDOR_TOOLS, readVendorAnswer, vendorAddressProblem, vendorAsks, vendorProfileUrl,
-  type VendorAnswer, type VendorAsk, type VendorAskResult,
+  VENDOR_MAX_USD, VENDOR_TOOLS, VERIFY_MAX_USD, VERIFY_TOOL, readVendorAnswer, readVerifyAnswer, vendorAddressProblem, vendorAsks,
+  vendorProfileUrl, type AddressVerdict, type VendorAnswer, type VendorAsk, type VendorAskResult,
 } from "./vendorEmail";
 
 /**
@@ -140,4 +140,50 @@ export async function askVendor(
     if (!reason) return { kind: "asked", email: answer.email, asks };
   }
   return { kind: "asked", email: null, asks };
+}
+
+/** One mailbox check's wait: a check answers in seconds; a slow one is not worth holding the tick for. */
+export const VERIFY_TIMEOUT_MS = 30_000;
+
+/**
+ * treg's mailbox check of one address (agent/vendorEmail.ts applicantAddressCheck, 12/2), with the same Idempotency-Key
+ * a person, so a check asked again never pays twice. No answer (a timeout, any status but 200): verdict null and the
+ * mail goes as before; nothing is retried.
+ */
+export async function verifyAddress(
+  email: string, token: string, personId: string,
+): Promise<{ verdict: AddressVerdict | null; status: string | null; servedBy: string | null; costUsd: number; httpStatus: number | null }> {
+  let response: Response;
+  try {
+    response = await fetch(`${TREG_CALL_URL}${VERIFY_TOOL}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Treg-Token": token,
+        "X-Treg-Route-Max-Cost": String(VERIFY_MAX_USD),
+        "Idempotency-Key": `harper-gtm-agent-${personId}-verify`,
+      },
+      body: JSON.stringify({ email }),
+      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+    });
+  } catch (error) {
+    console.error("[gtm-agent] treg verify unreachable", personId, errorText(error));
+    return { verdict: null, status: null, servedBy: null, costUsd: 0, httpStatus: null };
+  }
+  const text = await response.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON: no verdict in it.
+  }
+  if (response.status !== 200) console.error("[gtm-agent] treg verify gave no answer", response.status, text.slice(0, 300));
+  const header = (name: string) => response.headers.get(name);
+  return {
+    ...readVerifyAnswer(response.status, body, {
+      costMicro: header("x-treg-cost-micro"), originalCostMicro: header("x-treg-original-cost-micro"),
+      replayed: header("x-treg-idempotent-replay")?.trim().toLowerCase() === "true", servedBy: header("x-treg-served-by"),
+    }),
+    httpStatus: response.status === 200 ? null : response.status,
+  };
 }
