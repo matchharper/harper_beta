@@ -6,6 +6,7 @@ import {
   mayStartPerson, maySendNow, retryDelayMs, runErrorAfterTick, searchDeadline, searchStep, searchesLeft, sendCallTimeoutMs,
   sendErrorAfterTick, sendQueueFull, stillOpenPostings, SEND_ERROR_PREFIX,
   personStep, BRAKE_COMPLAINTS, BRAKE_MIN_SENT, FOLLOWUP_MAX_LATE_DAYS, SEND_LEASE_MS, brakeReason, followupTooLate, waitLabel,
+  workSideBySide, type SideBySideStep,
 } from "./tickRules";
 import type { AgentPosting } from "./types";
 
@@ -207,4 +208,71 @@ test("링크드인 최신 글 passes: the first at once, the next an hour after 
   assert.equal(streamPassDue(new Date(now - 25 * 60 * S).toISOString(), now), false);
   assert.equal(streamPassDue(new Date(now - 59 * 60 * S).toISOString(), now), false);
   assert.equal(streamPassDue(new Date(now - 60 * 60 * S).toISOString(), now), true);
+});
+
+test("people side by side: at most atOnce at a time, max counted, the same key never twice at once (Shaun 12/2)", async () => {
+  const people = Array.from({ length: 20 }, (_, index) => ({ id: index, key: index === 3 ? "dup" : index === 1 ? "dup" : `k${index}` }));
+  let running = 0;
+  let most = 0;
+  const together: string[] = [];
+  const done: number[] = [];
+  const at = new Set<string>();
+  await workSideBySide(people, {
+    atOnce: 4, max: 7, keysOf: (person) => [person.key], canStart: () => true, ready: async () => true,
+    work: async (person): Promise<SideBySideStep> => {
+      if (at.has(person.key)) together.push(person.key);
+      at.add(person.key);
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5 + (person.id % 3) * 3));
+      running -= 1;
+      at.delete(person.key);
+      done.push(person.id);
+      // A person who only waits on a lookup does not count.
+      return person.id === 0 ? "not_counted" : "counted";
+    },
+  });
+  assert.equal(most, 4);
+  assert.deepEqual(together, []);
+  // 7 counted, the one not counted on top; person 3 shares person 1's key and was passed over while 1 ran.
+  assert.equal(done.filter((id) => id !== 0).length, 7);
+  assert.ok(done.includes(0));
+  assert.ok(!done.includes(3));
+});
+
+test("people side by side: a stop, the time and a turned-off agent end new starts; every work ends before an error is thrown", async () => {
+  const started: number[] = [];
+  await workSideBySide([0, 1, 2, 3, 4, 5], {
+    atOnce: 2, max: 10, keysOf: (id) => [String(id)], canStart: () => true, ready: async () => true,
+    work: async (id) => { started.push(id); await new Promise((resolve) => setTimeout(resolve, id === 1 ? 1 : 10)); return id === 1 ? "stop" : "counted"; },
+  });
+  // 0 and 1 run together; 1 stops while 0 still runs: nothing starts after it (0 ends, nothing follows).
+  assert.deepEqual(started.sort(), [0, 1]);
+
+  let clock = 0;
+  const timed: number[] = [];
+  await workSideBySide([0, 1, 2, 3], {
+    atOnce: 1, max: 10, keysOf: (id) => [String(id)], canStart: () => clock < 2, ready: async () => true,
+    work: async (id) => { timed.push(id); clock += 1; return "counted"; },
+  });
+  assert.deepEqual(timed, [0, 1]);
+
+  const off: number[] = [];
+  await workSideBySide([0, 1, 2], {
+    atOnce: 1, max: 10, keysOf: (id) => [String(id)], canStart: () => true, ready: async () => off.length < 1,
+    work: async (id) => { off.push(id); return "counted"; },
+  });
+  assert.deepEqual(off, [0]);
+
+  const finished: number[] = [];
+  await assert.rejects(workSideBySide([0, 1, 2], {
+    atOnce: 3, max: 10, keysOf: (id) => [String(id)], canStart: () => true, ready: async () => true,
+    work: async (id) => {
+      if (id === 0) throw new Error("boom");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      finished.push(id);
+      return "counted";
+    },
+  }), /boom/);
+  assert.deepEqual(finished.sort(), [1, 2]);
 });

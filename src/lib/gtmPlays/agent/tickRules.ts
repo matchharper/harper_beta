@@ -44,6 +44,57 @@ export function mayStartPerson(startedAt: number, now: number): boolean {
   return now - startedAt < PEOPLE_UNTIL_MS;
 }
 
+/**
+ * What one item's work came to in workSideBySide: counted toward `max`; not counted (a person who only waits on a
+ * lookup: looked at again later); or stop (nobody else starts: today's money ran out).
+ */
+export type SideBySideStep = "counted" | "not_counted" | "stop";
+
+/**
+ * Works on `items` in their order, `atOnce` at a time (the work tick's people, Shaun 12/2), until `max` of them are
+ * counted (those in flight held against it), the list ends, `canStart` says no (the tick's time; checked before each
+ * start), `ready` says no (checked once the item is taken: the agent turned off) or a work says stop. Two items sharing
+ * a key (`keysOf`: the person's key, their address) are never worked on at once: the later one is passed over this
+ * time. Every work ends before it returns; the first error is thrown then.
+ */
+export async function workSideBySide<T>(items: readonly T[], args: {
+  atOnce: number; max: number; keysOf: (item: T) => readonly string[];
+  canStart: () => boolean; ready: () => Promise<boolean>; work: (item: T) => Promise<SideBySideStep>;
+}): Promise<void> {
+  let counted = 0;
+  let inFlight = 0;
+  let next = 0;
+  let stopped = false;
+  const working = new Set<string>();
+  async function worker(): Promise<void> {
+    while (!stopped) {
+      if (counted + inFlight >= args.max || next >= items.length) return;
+      if (!args.canStart()) { stopped = true; return; }
+      let item: T | undefined;
+      while (next < items.length && item === undefined) {
+        const candidate = items[next++];
+        if (!args.keysOf(candidate).some((key) => working.has(key))) item = candidate;
+      }
+      if (item === undefined) return;
+      const keys = args.keysOf(item);
+      keys.forEach((key) => working.add(key));
+      inFlight += 1;
+      try {
+        if (!(await args.ready())) { stopped = true; return; }
+        const step = await args.work(item);
+        if (step === "counted") counted += 1;
+        if (step === "stop") { stopped = true; return; }
+      } finally {
+        inFlight -= 1;
+        keys.forEach((key) => working.delete(key));
+      }
+    }
+  }
+  const ended = await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(args.atOnce, items.length)) }, () => worker()));
+  const failed = ended.find((item): item is PromiseRejectedResult => item.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 /** When a search started now must stop, or null when the tick has no time left for one. */
 export function searchDeadline(startedAt: number, now: number): number | null {
   const end = Math.min(now + SEARCH_MAX_MS, startedAt + SEARCH_END_BY_MS);

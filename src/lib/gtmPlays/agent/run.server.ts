@@ -79,7 +79,7 @@ import {
   KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, STREAM_PASS_MAX_USD,
   TICK_LIMIT_MS, bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
   redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
-  stillOpenPostings, streamPassDue, waitLabel, workPaused,
+  stillOpenPostings, streamPassDue, waitLabel, workPaused, workSideBySide, type SideBySideStep,
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
@@ -106,8 +106,9 @@ import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson
  * - Work tick (/api/internal/gtm-agent/work, two minutes later; runAgentWorkTick) leases one run (turns: the run
  *   taken longest ago) and:
  *   3. looks at email lookups started earlier (any run) and the job-page requests;
- *   4. moves on a few of the run's new people (an applicant's profile → postings → a paid lookup only with a fit →
- *      mail: tickRules.ts personStep), unless the written mails already cover days of sending, and not on a rest day;
+ *   4. moves on the run's new people, several side by side (an applicant's profile → postings → a paid lookup only
+ *      with a fit → mail: tickRules.ts personStep), unless the written mails already cover days of sending, and not on
+ *      a rest day;
  *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search;
  *      링크드인 최신 글's hourly pass instead runs beside step 4 whenever it is due, rest days included (Shaun 12/2).
  * A slow search never holds back mails, follow-ups or reactions, and sending never holds back new people. A stop in
@@ -123,8 +124,12 @@ import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson
 const LEASE_MS = 330_000;
 /** Mails one tick sends at most by the pace (the 24-hour rule may add some), and follow-ups. */
 const BATCH = 6;
-/** New people one tick handles: picking postings reads full JDs (about 30-50 s a person). */
-const PEOPLE_PER_TICK = 3;
+/**
+ * New people one tick handles, PEOPLE_AT_ONCE side by side: picking postings reads full JDs (about 30-90 s a person,
+ * mostly waiting on the model). Three a tick one after another until 12/2.
+ */
+const PEOPLE_PER_TICK = 12;
+const PEOPLE_AT_ONCE = 6;
 /** The run's people a tick looks at (people waiting on a lookup or a retry are not in it). */
 const SCAN = BATCH * 10;
 /** Email lookups a tick starts (one POST each; each runs on Exa for minutes). */
@@ -939,10 +944,13 @@ async function handleJobPageRequests(tick: Tick): Promise<void> {
 }
 
 /**
- * The run's people a tick moves on (found, and matched ones still without a mail), a few within the tick's time slice
- * and today's money. A step that fails for a passing reason (a model error) is tried again after a wait, and the
- * person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to handle now other than the customer Roles'
- * people (agent/customerRoles.ts): those are written days ahead and never hold the day's people search back.
+ * The run's people a tick moves on (found, and matched ones still without a mail), PEOPLE_AT_ONCE side by side (Shaun
+ * 12/2: one after another, three a tick, the LinkedIn post people waited behind the queue while their posts aged), at
+ * most PEOPLE_PER_TICK within the tick's time slice and today's money. Two people with the same key or address are
+ * never worked on at once (the second waits for a later tick). A step that fails for a passing reason (a model error)
+ * is tried again after a wait, and the person fails after STEP_MAX_ATTEMPTS. Returns whether the run had anyone to
+ * handle now other than the customer Roles' people (agent/customerRoles.ts): those are written days ahead and never
+ * hold the day's people search back.
  */
 async function handlePeople(tick: Tick, options: { undatedPaused: boolean; customerOnly?: boolean }): Promise<boolean> {
   // Who may be worked on now, in the queue's order (agent/channels.ts): a channel that is off waits; a new channel
@@ -954,13 +962,18 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean; custo
     || (!options.customerOnly && (!options.undatedPaused || person.signalAt)));
   if (!people.length) return false;
   let lookupsStarted = 0;
-  let handled = 0;
-  const mayStartLookup = async () => lookupsStarted < LOOKUP_STARTS && mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), EMAIL_LOOKUP_ESTIMATE_USD);
-  for (const person of people) {
-    if (handled >= PEOPLE_PER_TICK) break;
-    if (!mayStartPerson(tick.startedAt, Date.now())) { tick.bump("stopped_time"); break; }
-    // Turned off since the tick started: no new paid step.
-    if (!(await readAgentSettings()).enabled) break;
+  // A lookup's slot is taken before the spend check (people run side by side), and given back when it may not start.
+  const mayStartLookup = async () => {
+    if (lookupsStarted >= LOOKUP_STARTS) return false;
+    lookupsStarted += 1;
+    const ok = await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), EMAIL_LOOKUP_ESTIMATE_USD);
+    if (!ok) lookupsStarted -= 1;
+    return ok;
+  };
+  let costCap = false;
+
+  /** One person's step and what it adds to the tick's counts (tickRules.ts workSideBySide). */
+  async function handleOne(person: AgentPerson): Promise<SideBySideStep> {
     let step: FoundStep;
     try {
       step = await handleFound(person, tick, { mayStartLookup });
@@ -980,22 +993,25 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean; custo
           { kind: "failed", by: AGENT, note: message.slice(0, 160) }, ["found", "matched"]);
         tick.bump("failed");
       }
-      handled += 1;
-      continue;
+      return "counted";
     }
-    if (step.outcome === "cost_cap") { tick.bump("stopped_cost_cap"); break; }
+    const stopForMoney = (): SideBySideStep => {
+      if (!costCap) tick.bump("stopped_cost_cap");
+      costCap = true;
+      return "stop";
+    };
+    if (step.outcome === "cost_cap") return stopForMoney();
     // The paid lookup starts only for a matched person (a fitting posting): now, or on an earlier tick.
     const lookupStep = step.outcome.replace(/^matched_/, "");
-    if (lookupStep === "lookup_started") { lookupsStarted += 1; tick.bump("lookup_started"); }
+    if (lookupStep === "lookup_started") tick.bump("lookup_started");
     else if (lookupStep === "lookup_retry") tick.bump("lookup_retry");
     // A matched person whose lookup started, waits or is put off is looked at again on a later tick.
-    if (/^lookup_(started|retry|deferred|waiting)$/.test(step.outcome)) continue;
-    handled += 1;
+    if (/^lookup_(started|retry|deferred|waiting)$/.test(step.outcome)) return "not_counted";
     // A person matched on an earlier tick was counted as found and matched then.
     if (person.status === "matched") {
       if (step.outcome === "written") tick.bump("drafted");
       else if (step.outcome.startsWith("excluded")) tick.bump("excluded");
-      continue;
+      return "counted";
     }
     tick.bump("found");
     if (step.outcome.startsWith("excluded")) tick.bump("excluded");
@@ -1003,13 +1019,31 @@ async function handlePeople(tick: Tick, options: { undatedPaused: boolean; custo
     else if (step.outcome === "matched" || step.outcome.startsWith("matched_lookup")) tick.bump("matched");
     else if (step.outcome === "matched_cost_cap") {
       tick.bump("matched");
-      tick.bump("stopped_cost_cap");
-      break;
+      stopForMoney();
+      // Counted (it was handled), and nobody else starts.
+      return "stop";
     } else if (step.outcome !== "moved") {
       tick.bump("matched");
       tick.bump("drafted");
     }
+    return "counted";
   }
+
+  let outOfTime = false;
+  await workSideBySide(people, {
+    atOnce: PEOPLE_AT_ONCE, max: PEOPLE_PER_TICK,
+    // The same person twice (another row with the same key or address) waits for a later tick.
+    keysOf: (person) => [person.personKey, person.email?.trim().toLowerCase()].filter((key): key is string => Boolean(key)),
+    canStart: () => {
+      if (mayStartPerson(tick.startedAt, Date.now())) return true;
+      if (!outOfTime) tick.bump("stopped_time");
+      outOfTime = true;
+      return false;
+    },
+    // Turned off since the tick started: no new paid step.
+    ready: async () => (await readAgentSettings()).enabled,
+    work: handleOne,
+  });
   return people.some((person) => !isCustomerRolePerson(person));
 }
 
