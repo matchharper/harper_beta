@@ -13,7 +13,7 @@
   - 같은 문제였던 12/1 합친 줄 셋('가입 직후 첫 인사'는 비교 지표가 '24시간 안 추천'으로, '양식 미완료 메일', '메일 선택지 버튼')에도 12/1 점선과 설명이 생겼다.
   - 선이 4개인 줄의 4번째 선이 1번째와 같은 색이던 것을 고쳤다(선 색 5개).
   - `release.md`의 없는 이름(`OPS_UPDATE_RELEASES`)을 `OPS_TRACKED_CHANGES`·`later`로 고쳤다.
-- **확인**: `updateMetrics.test.ts` 21개 통과, 미리보기·운영 빌드 성공. 지표 값과 집계는 바뀌지 않아 `ops_metric_snapshots`는 지우지 않았다.
+- **확인**: `updateMetrics.test.ts` 21개 통과, 미리보기·운영 빌드 성공. 14:55 KST GTM run이 `code_version = 9edc73c4fe02`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다. 지표 값과 집계는 바뀌지 않아 `ops_metric_snapshots`는 지우지 않았다.
 - **되돌리기**: #528을 되돌린다(`dev`의 머지 커밋 `8846ed17`를 `-m 1`로 revert).
 - Notion: 이 화면은 Documents의 관리 페이지에 없어 고칠 페이지가 없다.
 
