@@ -8,16 +8,20 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 export type AgentAlertKind =
-  | "brake" | "channel_brake" | "complaint" | "send_paused" | "tick_error" | "tick_killed" | "reply_reading" | "cost_cap_early"
-  | "search_gave_up" | "vendor_refused";
+  | "brake" | "channel_brake" | "sender_brake" | "complaint" | "send_paused" | "sender_paused" | "tick_error" | "tick_killed"
+  | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused";
 
 /** The same kind is sent at most once in this long (a problem that lasts is not repeated every 5-minute tick). */
 export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   brake: 6 * HOUR_MS,
   // Once per channel (the key carries it): a channel is turned off once, until Ops turns it on again.
   channel_brake: 10 * MINUTE_MS,
+  // Once per mailbox (the key carries it), as a channel's.
+  sender_brake: 10 * MINUTE_MS,
   complaint: 10 * MINUTE_MS,
   send_paused: HOUR_MS,
+  // Per mailbox: one that keeps refusing (a missing delegation scope) is said once an hour, not every tick.
+  sender_paused: HOUR_MS,
   tick_error: HOUR_MS,
   tick_killed: 3 * HOUR_MS,
   reply_reading: 6 * HOUR_MS,
@@ -30,8 +34,10 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
 const TITLES: Record<AgentAlertKind, string> = {
   brake: "에이전트가 스스로 꺼졌어요",
   channel_brake: "채널 하나를 껐어요 (나머지는 계속 보내요)",
+  sender_brake: "보내는 메일함 하나를 껐어요",
   complaint: "스팸 신고가 들어왔어요",
   send_paused: "메일 보내기가 멈췄어요",
+  sender_paused: "메일함 하나에서 보내지 못했어요 (다른 메일함으로 계속 보내요)",
   tick_error: "실행 중 오류가 났어요",
   tick_killed: "실행이 끝까지 가지 못하고 멈췄어요",
   reply_reading: "답장을 읽지 못하고 있어요 (후속 메일은 기다려요)",
@@ -44,7 +50,7 @@ const TITLES: Record<AgentAlertKind, string> = {
 export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 
 /** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
-export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake"]);
+export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake"]);
 
 export function alertText(kind: AgentAlertKind, detail: string, opsUrl: string, mentionUserId: string | null = null): string {
   const line = detail.replace(/\s+/g, " ").trim().slice(0, 400);

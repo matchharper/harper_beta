@@ -287,11 +287,14 @@ export const BRAKE_MIN_SENT = 50;
 export const BRAKE_COMPLAINTS = 2;
 
 /**
- * Why the agent turns itself off, or null. One rule (Shaun 11/23), measured on all mails (the agent turns off) and on
- * each channel's own mails (`channel`: its label; only that channel turns off, the rest goes on).
+ * Why the agent turns itself off, or null. One rule (Shaun 11/23), measured on all mails (the agent turns off), on
+ * each channel's own mails (`channel`: its label; only that channel turns off, the rest goes on) and on each sending
+ * mailbox's own mails (12/2, `what` "sender": only that mailbox turns off).
  */
-export function brakeReason(stats: { sent: number; bounced: number; complained: number }, channel: string | null = null): string | null {
-  const who = channel ? "이 채널을" : "에이전트를";
+export function brakeReason(
+  stats: { sent: number; bounced: number; complained: number }, channel: string | null = null, what: "channel" | "sender" = "channel",
+): string | null {
+  const who = channel ? (what === "sender" ? "이 메일함을" : "이 채널을") : "에이전트를";
   const where = channel ? `${channel}: ` : "";
   const again = channel ? "원인을 확인한 뒤 /ops에서 다시 켜 주세요" : "원인을 확인한 뒤 다시 켜 주세요";
   if (stats.complained >= BRAKE_COMPLAINTS) {

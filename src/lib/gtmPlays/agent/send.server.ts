@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { gmailSenderDomains } from "@/lib/contentsEngine/gmail";
 import { sendResendEmail } from "@/lib/email/send";
 import { externalEmailHash } from "@/lib/org/agent/externalInvite.server";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
@@ -10,8 +11,12 @@ import { gtmMailsTable, gtmUnsubscribeUrl, type GtmPostingSnapshot } from "../ma
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN, gtmFromHeader, gtmMailLinkOrigin } from "../shared";
 import { threadHeaders } from "./followup";
+import { agentGmailMessageId } from "./gmailMime";
 import { agentSenderProblem } from "./mailRules";
 import { RECENT_CONTACT_DAYS } from "./people";
+import { senderProvider } from "./senders";
+import { buildSenderPlan, firstMailSenders, type SenderPlan } from "./senders.server";
+import { sendThroughGmail } from "./senderSend.server";
 import { AgentSendError, classifySendError } from "./sendErrors";
 import { SEND_CALL_TIMEOUT_MS } from "./tickRules";
 import type { AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
@@ -32,6 +37,9 @@ import type { AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "
  * A provider call that fails throws AgentSendError (agent/sendErrors.ts): the row is failed when the provider
  * refused it, and stays "sending" when the outcome is unknown (a timeout, a server error), for the next tick to ask
  * again with the same idempotency key (resendAgentMail): a mail that did go out is then recorded as sent, once.
+ * The mailbox (12/2, agent/senders.ts): a first mail goes from the tick's pick, a follow-up from its first mail's
+ * mailbox; a mailbox on a Gmail sending domain sends through the Gmail API (agent/senderSend.server.ts: a stuck one is
+ * looked up in the mailbox before it is sent again), any other through Resend as before.
  */
 
 export type AgentSendResult =
@@ -106,9 +114,27 @@ async function firstMailMessageIds(personIds: readonly string[]): Promise<Map<st
   return new Map(rows.map((row) => [row.person_id, { mailId: row.mail_id, rfcMessageId: row.rfc_message_id }]));
 }
 
-/** One provider call for a logged mail, under the mail's idempotency key; the provider's id, or AgentSendError. */
-async function callProvider(mail: AgentMailPayload, timeoutMs: number): Promise<string | null> {
+/** What a provider call gave back: its id, and the Message-ID when it is known at once (a Gmail send's). */
+type ProviderSent = { providerId: string | null; rfcMessageId?: string | null };
+
+/**
+ * One provider call for a logged mail, under the mail's idempotency key; the provider's id, or AgentSendError. A
+ * Gmail mailbox's mail (agent/senders.ts) goes through the Gmail API; `retry`: its earlier call never came back, so it
+ * is looked up in the mailbox first (Resend has the idempotency key for that).
+ */
+async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: { since: string }): Promise<ProviderSent> {
   const unsubscribeUrl = gtmUnsubscribeUrl(mail.id, gtmMailLinkOrigin());
+  if (senderProvider(mail.fromEmail, gmailSenderDomains()) === "gmail") {
+    return sendThroughGmail({
+      mailId: mail.id, ref: mail.id, messageId: agentGmailMessageId(mail.id, mail.fromEmail),
+      to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
+      headers: {
+        ...mail.thread,
+        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
+  }
   try {
     const sent = await sendResendEmail({
       from: gtmFromHeader({ fromName: mail.fromName, fromEmail: mail.fromEmail }),
@@ -125,18 +151,20 @@ async function callProvider(mail: AgentMailPayload, timeoutMs: number): Promise<
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
     });
-    return sent.id ?? null;
+    return { providerId: sent.id ?? null };
   } catch (error) {
-    throw new AgentSendError(classifySendError(error), mail.id);
+    throw new AgentSendError(classifySendError(error), mail.id, mail.fromEmail);
   }
 }
 
 /** The row after a provider call: sent with its id (tried twice), or what the failure means for it. */
-async function recordProviderCall(mailId: string, outcome: { providerId: string | null } | { error: AgentSendError }) {
+async function recordProviderCall(mailId: string, outcome: ProviderSent | { error: AgentSendError }) {
   const table = gtmMailsTable(getSupabaseAdmin());
   if ("providerId" in outcome) {
+    // A Gmail send's Message-ID is known now; a Resend one is filled by the reply reader (replies.server.ts).
+    const rfc = outcome.rfcMessageId ? { rfc_message_id: outcome.rfcMessageId } : {};
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const { error } = await table.update({ status: "sent", provider_message_id: outcome.providerId, error: null }).eq("id", mailId);
+      const { error } = await table.update({ status: "sent", provider_message_id: outcome.providerId, error: null, ...rfc }).eq("id", mailId);
       if (!error) return;
       console.error("[gtm-agent] sent but the log update failed", mailId, error);
     }
@@ -158,28 +186,45 @@ export async function deliverAgentMail(args: {
   /** The Ops user the mail is logged under (gtm_mails.sent_by): who turned the agent on. */
   sentBy: string;
   followup: boolean;
-  render: (mailId: string, links: { harperUrl: string; unsubscribeUrl: string }) => { subject: string; html: string; text: string };
+  /** The mail's text, for the mailbox it goes from (its name signs the mail). */
+  render: (mailId: string, links: { harperUrl: string; unsubscribeUrl: string }, sender: { name: string; email: string }) => { subject: string; html: string; text: string };
   /** The provider call's time limit (the tick's end is near). */
   timeoutMs?: number;
   /** A mail the person asked for on Harper's job page: no 30-day rule, no daily cap (the opt-out list still applies). */
   requested?: boolean;
+  /** The tick's mailboxes (agent/senders.server.ts tickSenderPlan); none: read for this mail. */
+  senders?: SenderPlan;
 }): Promise<AgentSendResult> {
   if (!gtmWritesEnabled()) throw new GtmWritesOffError();
   const senderProblem = agentSenderProblem(args.settings);
   if (senderProblem) return { status: "blocked", mailId: null, reason: senderProblem };
   const to = String(args.person.email ?? "").trim().toLowerCase();
   if (!to) return { status: "blocked", mailId: null, reason: "메일 주소가 없어요" };
+  // The mailbox: a follow-up's is its first mail's (its thread); a first mail's is the pick (a job-page request and a
+  // test may go over a mailbox's daily max). None free: nothing is logged and the mail waits ("오늘 보낼 수 있는 …").
+  const plan = args.senders ?? await buildSenderPlan(args.settings);
+  const first = args.followup ? (await firstMailSenders([args.person.id])).get(args.person.id) : undefined;
+  let sender: { name: string; email: string } | null = null;
+  if (args.followup) {
+    const thread = plan.thread(first?.fromEmail);
+    if (!thread.sender) return { status: "blocked", mailId: null, reason: `오늘 보낼 수 있는 메일함이 없어요 · ${thread.wait}` };
+    sender = thread.sender;
+  } else {
+    sender = plan.first({ overCap: Boolean(args.requested) || isHarperAddress(to) });
+    if (!sender) return { status: "blocked", mailId: null, reason: "오늘 보낼 수 있는 메일함이 없어요" };
+  }
+  const chosen = { name: sender.name.trim(), email: sender.email.trim().toLowerCase() };
   const admin = getSupabaseAdmin();
   const origin = gtmMailLinkOrigin();
   const links = (mailId: string) => ({
     harperUrl: new URL(`/jobs/invite/${mailId}`, origin).toString(),
     unsubscribeUrl: gtmUnsubscribeUrl(mailId, origin),
   });
-  const from = { from_name: args.settings.senderName?.trim() ?? "", from_email: args.settings.senderEmail?.trim().toLowerCase() ?? "" };
+  const from = { from_name: chosen.name, from_email: chosen.email };
   const facts = mailFacts(args.person, args.postings, args.events ?? []);
   const block = async (reason: string): Promise<AgentSendResult> => {
     const mailId = randomUUID();
-    const rendered = args.render(mailId, links(mailId));
+    const rendered = args.render(mailId, links(mailId), chosen);
     const { error } = await gtmMailsTable(admin).insert({
       ...facts, ...from, id: mailId, to_email: to, subject: rendered.subject, html: rendered.html, text_body: rendered.text,
       sent_by: args.sentBy, status: "blocked", error: reason,
@@ -206,9 +251,8 @@ export async function deliverAgentMail(args: {
   }
 
   // A follow-up answers the first mail (read before the row is logged, so a failed read sends nothing).
-  const first = args.followup ? (await firstMailMessageIds([args.person.id])).get(args.person.id) : undefined;
   const mailId = randomUUID();
-  const rendered = args.render(mailId, links(mailId));
+  const rendered = args.render(mailId, links(mailId), chosen);
   // Logged as "sending" before the provider call: a tick killed during the call leaves this row for the next one.
   const { error: insertError } = await gtmMailsTable(admin).insert({
     ...facts, ...from, id: mailId, to_email: to, subject: rendered.subject, html: rendered.html, text_body: rendered.text,
@@ -220,8 +264,9 @@ export async function deliverAgentMail(args: {
     thread: threadHeaders(first?.rfcMessageId),
   };
   try {
-    const providerId = await callProvider(payload, args.timeoutMs ?? SEND_CALL_TIMEOUT_MS);
-    await recordProviderCall(mailId, { providerId });
+    const sent = await callProvider(payload, args.timeoutMs ?? SEND_CALL_TIMEOUT_MS);
+    await recordProviderCall(mailId, sent);
+    plan.spend(chosen.email);
     return { status: "sent", mailId, sentAt: new Date().toISOString() };
   } catch (error) {
     if (error instanceof AgentSendError) await recordProviderCall(mailId, { error });
@@ -266,8 +311,8 @@ export async function listPendingAgentMails(graceMs: number, limit: number): Pro
 export async function resendAgentMail(mail: AgentPendingMail, timeoutMs = SEND_CALL_TIMEOUT_MS): Promise<{ mailId: string; sentAt: string }> {
   if (!gtmWritesEnabled()) throw new GtmWritesOffError();
   try {
-    const providerId = await callProvider(mail, timeoutMs);
-    await recordProviderCall(mail.id, { providerId });
+    const sent = await callProvider(mail, timeoutMs, { since: mail.createdAt });
+    await recordProviderCall(mail.id, sent);
     return { mailId: mail.id, sentAt: new Date().toISOString() };
   } catch (error) {
     if (error instanceof AgentSendError) await recordProviderCall(mail.id, { error });

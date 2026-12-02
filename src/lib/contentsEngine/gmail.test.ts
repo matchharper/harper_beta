@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   buildInboxListParams,
   buildGmailRawMessage,
+  gmailSenderDomains,
+  gmailServiceAccountEnvNames,
   isGmailNotFoundError,
   parseGmailMessage,
 } from "@/lib/contentsEngine/gmail";
@@ -163,4 +165,22 @@ test("does not treat a successful delivery receipt as a bounce", () => {
     },
   });
   assert.equal(parsed.deliveryFailure, null);
+});
+
+test("the cold-mail domains come from GTM_GMAIL_SENDER_DOMAINS, talentharper.com by default", () => {
+  assert.deepEqual(gmailSenderDomains({}), ["talentharper.com"]);
+  assert.deepEqual(gmailSenderDomains({ GTM_GMAIL_SENDER_DOMAINS: "" }), ["talentharper.com"]);
+  assert.deepEqual(gmailSenderDomains({ GTM_GMAIL_SENDER_DOMAINS: " TalentHarper.com, harpertalent.co ; talentharper.com bad" }), [
+    "talentharper.com", "harpertalent.co",
+  ]);
+});
+
+test("talentharper.com mailboxes use their Workspace's own service account", () => {
+  const talent = { email: "GTM_TALENT_GMAIL_SERVICE_ACCOUNT_EMAIL", privateKey: "GTM_TALENT_GMAIL_PRIVATE_KEY" };
+  const outreach = { email: "GTM_OUTREACH_GMAIL_SERVICE_ACCOUNT_EMAIL", privateKey: "GTM_OUTREACH_GMAIL_PRIVATE_KEY" };
+  assert.deepEqual(gmailServiceAccountEnvNames("ashley@talentharper.com"), talent);
+  assert.deepEqual(gmailServiceAccountEnvNames(" Ashley@TalentHarper.com "), talent);
+  assert.deepEqual(gmailServiceAccountEnvNames("ashley@matchharper.com"), outreach);
+  assert.deepEqual(gmailServiceAccountEnvNames(null), outreach);
+  assert.deepEqual(gmailServiceAccountEnvNames("talentharper.com"), outreach);
 });

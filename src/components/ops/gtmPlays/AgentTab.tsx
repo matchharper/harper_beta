@@ -11,6 +11,7 @@ import type { AgentSettings } from "@/lib/gtmPlays/agent/types";
 import type { AgentConversationHealth } from "@/lib/gtmPlays/agent/conversationViews.server";
 import type { AgentChannelsToday, AgentFunnel, AgentHealth, CustomerRoleOptions } from "@/lib/gtmPlays/agent/views.server";
 import type { NumbersPick, NumbersRows } from "@/lib/gtmPlays/agent/numbers";
+import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import AgentApplicantUpload from "./agent/AgentApplicantUpload";
 import AgentCandidateNumbers, { NumbersRowsControl } from "./agent/AgentCandidateNumbers";
 import AgentCompanyNumbers from "./agent/AgentCompanyNumbers";
@@ -37,11 +38,20 @@ const kstDate = (value: string) => new Intl.DateTimeFormat("ko-KR", { timeZone: 
  * cap reached, the last run's error, a team mailbox whose replies are not being read (with the mailbox and why;
  * follow-ups wait meanwhile), no applicant file for 3+ days.
  */
-function problemsOf(data: Overview, channels: AgentChannelsToday | null, now = Date.now()): string[] {
+function problemsOf(data: Overview, channels: AgentChannelsToday | null, senders: AgentSendersView | null, now = Date.now()): string[] {
   const { settings, funnel, health } = data;
   const problems: string[] = [];
-  if (!settings.senderEmail?.trim()) problems.push("보내는 주소가 없어요");
+  if (settings.senders?.length) {
+    if (!settings.senders.some((sender) => sender.enabled)) problems.push("켜진 보내는 메일함이 없어요");
+  } else if (!settings.senderEmail?.trim()) problems.push("보내는 주소가 없어요");
   else if (!settings.senderName?.trim()) problems.push("보내는 사람 이름이 없어요");
+  // A mailbox the brake turned off, or one this server cannot send from (설정 · 보내는 메일함 shows it on its row).
+  for (const sender of senders?.senders ?? []) {
+    if (!sender.listed || !sender.problem) continue;
+    const on = settings.senders?.find((item) => item.email === sender.email)?.enabled ?? false;
+    if (sender.brake?.reason) problems.push(`${sender.brake.reason}${sender.brake.at ? ` · ${formatKst(sender.brake.at)}` : ""}`);
+    else if (on) problems.push(`${sender.email} 메일함에서 보내지 못해요 · ${sender.problem}`);
+  }
   for (const braked of channels ? brakedChannels(settings.channels, channels.brakes) : []) {
     // The reason names the channel and says to turn it on again (agent/tickRules.ts brakeReason).
     problems.push(`${braked.reason}${braked.at ? ` · ${formatKst(braked.at)}` : ""}`);
@@ -51,7 +61,7 @@ function problemsOf(data: Overview, channels: AgentChannelsToday | null, now = D
   for (const trouble of health.replyReading ?? []) {
     problems.push(`답장 확인 안 됨: ${trouble.mailbox ? `${trouble.mailbox} · ` : ""}${trouble.problem}${trouble.lastReadAt ? ` · 마지막으로 읽은 때 ${formatKst(trouble.lastReadAt)}` : ""}`);
   }
-  if (health.replyReading?.length) problems.push("답장을 다시 읽을 수 있을 때까지 후속 메일은 보내지 않고 기다려요");
+  if (health.replyReading?.length) problems.push("답장을 다시 읽을 수 있을 때까지 후속 메일은 보내지 않고 기다려요 (보내는 메일함 하나의 문제면 그 메일함에서 시작한 사람만)");
   if (!health.lastUpload) problems.push("지원자 파일을 아직 올리지 않았어요");
   else {
     const days = Math.floor((now - Date.parse(health.lastUpload.at)) / DAY_MS);
@@ -158,11 +168,16 @@ export default function AgentTab({ writes }: { writes: boolean }) {
   const loadCustomerRoles = customerRoleList.run;
   useEffect(() => { void loadCustomerRoles("agent.customerRoles"); }, [loadCustomerRoles, refreshKey]);
   const customerRoles = customerRoleList.result;
+  // 보내는 메일함's facts (설정's rows and the red lines).
+  const senderList = useGtmAction<AgentSendersView>();
+  const loadSenders = senderList.run;
+  useEffect(() => { void loadSenders("agent.senders"); }, [loadSenders, refreshKey]);
+  const senderFacts = senderList.result;
   const refresh = () => setRefreshKey((key) => key + 1);
   const data = overview.result;
   const settings = data?.settings ?? null;
   const sources = data ? Object.keys(data.funnel.bySource) : [];
-  const problems = data ? problemsOf(data, channelsToday) : [];
+  const problems = data ? problemsOf(data, channelsToday, senderFacts) : [];
   // 사람이 볼 답장: the people with a reply handed to a person that no one answered yet (a red line only then); a click
   // lists exactly them (conversationViews.server.ts counts the list's people, not their mails).
   const awaitingHuman = data?.conversation?.awaitingHuman ?? 0;
@@ -266,6 +281,7 @@ export default function AgentTab({ writes }: { writes: boolean }) {
                   brakes={channelsToday?.brakes ?? {}}
                   customerRoles={customerRoles?.companies ?? null}
                   customerRolesError={customerRoleList.error}
+                  senderFacts={senderFacts}
                   onSaved={(next) => { overview.setResult(data ? { ...data, settings: next } : data); refresh(); }}
                 />
               ) : <p className="text-[12px] text-neutral-muted">불러오는 중…</p>}
