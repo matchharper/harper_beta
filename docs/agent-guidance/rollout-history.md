@@ -2,6 +2,23 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-02 Career 번역: 이름 없던 넘기기 이유·바뀐 원문·빠진 키, 번역 DB 맞추기 (#533 → #535) — 웹·번역 DB
+
+사용자가 `pnpm translation:sync`를 맡겼고("너가 알아서 진행할래?"), 이어서 "배포해"로 [#533](https://github.com/matchharper/harper_beta/pull/533)을 `dev`에 머지했다(머지 커밋 `713f857c`). 그다음 `dev → main` [#535](https://github.com/matchharper/harper_beta/pull/535)(머지 커밋 `52964923`, 15:46 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 것은 문서 PR #531·#532뿐이다. Worker 변경은 없다.
+
+- **바뀐 동작(영어 화면)**
+  - 기회를 넘길 때 고르는 이유 두 개("회사 수준이 기대에 못 미쳐요", "연봉·처우가 기대보다 낮아 보여요")가 `t("new")`라 영어 화면에도 한국어로 보였다. 키 이름(`career.common.opportunity_type_meta.reason_company_level`·`reason_pay_below_expectations`)과 영어를 붙였다.
+  - 코드 원문만 바뀌고 사전은 옛 문구였던 7개 키의 한국어를 고치고 영어를 새로 썼다. 회사 카드 라벨 "Company pick" → "Company", 주 버튼 "Reach out" → "Find a way to join", 회사 설명, 버튼이 보내는 메시지가 해당한다.
+  - 사전에 없던 '비슷한 기회' 제목(`career.history.similar.title`)을 더했다.
+  - 한국어 화면은 전에도 코드 원문을 보여 주어 바뀐 것이 없다.
+- **번역 DB**(`translation_entries`, 사용자가 맡김, 15:0x KST): 위 10개 키의 ko(reviewed)·en(draft)을 upsert했다. 기존 값은 모두 `translation:sync:codex-direct`가 쓴 것이었다. 11/28 이후 배포에서 사전에만 넣고 DB 단계를 건너뛴 19개 키는 로컬 값으로 넣기만 했다(`on conflict do nothing`). `updated_by = translation:sync:claude-direct`, 58행이다. `translation:sync`는 코드에서 새로 생기거나 바뀐 키만 DB에 쓰므로 이 19개는 따로 넣어야 했다.
+- **확인**
+  - `translation:check-career`가 `t("new")` 두 개의 원문 충돌로 멈춰 있었는데 이제 끝까지 돈다.
+  - 남은 실패 211개는 손대지 않았다: 개발용 미리보기 데이터 198개, 개발 환경 전용 화면 6개, 코드 안에서 한국어·영어를 이미 나눠 쓰는 GTM 초대 화면 7개.
+  - 15:51 KST GTM run이 `code_version = 529649231b01`로 돌아 운영이 새 커밋을 쓰는 것을 확인했다.
+- **되돌리기**: #533을 되돌린다(`dev`의 머지 커밋 `713f857c`를 `-m 1`로 revert). 번역 DB는 되돌리지 않아도 된다(운영 화면은 코드 사전을 읽는다).
+- Notion: 바뀐 동작이 영어 문구뿐이라 고친 페이지가 없다.
+
 ## 2026-12-02 /ops/update-metrics 합친 배포도 그날 점선과 그 배포 설명으로 (#528 → #530) — 웹
 
 사용자 요청("배포해")으로 [#528](https://github.com/matchharper/harper_beta/pull/528)을 `dev`에 머지하고(머지 커밋 `8846ed17`) `dev → main` [#530](https://github.com/matchharper/harper_beta/pull/530)(머지 커밋 `9edc73c4`, 14:48 KST Ready)로 Vercel 운영에 배포했다. 같이 나간 변경은 없다(#527은 먼저 운영에 나가 있었다). 운영 DB·Worker 변경은 없다.
