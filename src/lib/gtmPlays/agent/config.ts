@@ -55,6 +55,8 @@ export type AgentConfigRules = {
    * Snapshots before 11/26 do not have it.
    */
   vendorDailyMax?: number | null;
+  /** How old a Hacker News comment may be (signals.hn.ts HN_MAX_AGE_DAYS): 90 since 12/2. Snapshots before do not have it. */
+  hnMaxAgeDays?: number;
 };
 
 /** The instruction texts whose hash a 설정 묶음 keeps (config.server.ts agentPromptVersions). */
@@ -273,6 +275,7 @@ const RULE_LABEL: Record<keyof AgentConfigRules, string> = {
   brakeBounceRate: "반송이 이 비율을 넘으면 자동으로 끄기",
   brakeComplaints: "스팸 신고가 이만큼이면 자동으로 끄기",
   vendorDailyMax: "treg로 찾은 주소를 쓰는 사람(하루 최대)",
+  hnMaxAgeDays: "Hacker News 글을 읽는 기간(다른 곳은 '최근 며칠 글')",
 };
 
 const onOff = (value: unknown) => (value ? "켜짐" : "꺼짐");
@@ -287,7 +290,7 @@ const RULE_FORMAT: Record<keyof AgentConfigRules, (value: unknown) => string> = 
   searchSplitByAgent: onOff, searchBudgetShare: percent, searchBudgetMaxUsd: money, searchMaxPeople: unit("명"),
   readSearchedPages: onOff, recentMemoryDays: unit("일"), recentContactDays: unit("일"), draftMaxAgeDays: unit("일"),
   queueDays: unit("일치"), followupReserveUsd: money, followupMaxLateDays: unit("일"), brakeBounceRate: percent,
-  brakeComplaints: unit("건"), vendorDailyMax: (value) => (value === null ? "제한 없음" : `${value}명`),
+  brakeComplaints: unit("건"), vendorDailyMax: (value) => (value === null ? "제한 없음" : `${value}명`), hnMaxAgeDays: unit("일"),
 };
 
 const SEARCH_FORMAT: Record<keyof SignalTuning, (value: unknown) => string> = {
