@@ -3,6 +3,7 @@ import "server-only";
 import { CUSTOMER_LANE, byQueueOrder, channelOf, channelRoomLeft, type AgentQueueKey } from "./channels";
 import { customerRoleSendRoom } from "./customerRoles";
 import { countAgentMailsToday } from "./send.server";
+import { capsPerMailbox } from "./senders";
 import { tickSenderPlan } from "./senders.server";
 import {
   hoursFromSignal, nextOpenTick, paceForTick, planSends, remainingOpenTicks, sendWindowOpen, signalDelayLabel,
@@ -37,9 +38,12 @@ const budgets = new WeakMap<Date, TickMailBudget>();
 export async function tickMailBudget(settings: AgentSettings, now: Date): Promise<TickMailBudget> {
   const known = budgets.get(now);
   if (known) return known;
-  // Within today's cap and what the mailboxes that can send now may still send (agent/senders.ts; no list: no limit).
+  // What the mailboxes that can send now may still send today (agent/senders.ts); without a list, also within the older
+  // 하루 메일 수 (the one sender has no max of its own).
   const senderRoom = (await tickSenderPlan(settings, now)).roomTotal();
-  const quota = Math.max(0, Math.min(settings.dailyMailCap - await countAgentMailsToday(now), senderRoom));
+  const quota = capsPerMailbox(settings) && Number.isFinite(senderRoom)
+    ? Math.max(0, senderRoom)
+    : Math.max(0, Math.min(settings.dailyMailCap - await countAgentMailsToday(now), senderRoom));
   const budget = { left: paceForTick({ quotaLeft: quota, ticksLeft: remainingOpenTicks(now, sendWindowOf(settings)) }), quota };
   budgets.set(now, budget);
   return budget;

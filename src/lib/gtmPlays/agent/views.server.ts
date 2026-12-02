@@ -8,7 +8,7 @@ import {
 } from "./funnel";
 import type { AgentDayRow } from "./daily";
 import {
-  agentNumbersRows, allTimeEarliest, allTimeFrom, channelOfPerson, NO_QUERY, numbersRunOf, type NumbersAllTime, type NumbersRow,
+  agentNumbersRows, allTimeEarliest, allTimeFrom, channelOfPerson, NO_QUERY, numbersRunOf, senderKeyOf, type NumbersAllTime, type NumbersRow,
   type NumbersRows,
 } from "./numbers";
 import type { AgentCandidateChannel, AgentChannelKey, AgentFoundAs, AgentIntent } from "./channels";
@@ -16,6 +16,7 @@ import type { ConversationMessage } from "./conversation";
 import type { AgentMailKind } from "./conversationView";
 import { awaitingHumanPersonIds, readConversationMessages, withConversationFacts } from "./conversationViews.server";
 import { agentSenderProblem } from "./mailRules";
+import { agentDayCap, effectiveSenders } from "./senders";
 import { candidateSearchPlace } from "./signals";
 import { kstClock } from "./people";
 import type { GmailSpam } from "./postmaster";
@@ -65,6 +66,8 @@ type FunnelSqlRow = {
   delivery_status: string | null; unsubscribed: boolean | null;
   method: string | null; has_fit: boolean | null; search_query: string | null; search_group?: string | null; has_email: boolean | null;
   intent: AgentIntent | null; found_as: AgentFoundAs | null; giver_kind: string | null;
+  /** The first mail's mailbox (lower case), when there is one. */
+  mail_from: string | null;
 };
 
 const iso = (value: string | Date | null | undefined) => (value ? new Date(value).toISOString() : null);
@@ -119,6 +122,8 @@ export type AgentFunnelFact = AgentFunnelRow & {
   hasEmail: boolean;
   /** What their channel reads with source and method (agent/channels.ts channelOf; numbers.ts channelOfPerson). */
   intent: AgentIntent | null; foundAs: AgentFoundAs | null;
+  /** The mailbox their first mail went from (lower case; 수치 · 후보's 계정 row, numbers.ts senderKeyOf), or null. */
+  mailFrom: string | null;
 };
 
 export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmReadSql>): Promise<AgentFunnelFact[]> {
@@ -133,7 +138,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
       -- What this person cost (email lookup, posting pick, writing, follow-up) from the spend log, the one ledger the
       -- daily cap, 수치 and 하루별 성능 all read; the searches that found them are counted per source and per day apart.
       (select coalesce(sum(s.usd), 0) from public.gtm_agent_spend s where s.person_id = p.id and s.step <> 'search') as cost_usd,
-      coalesce(m.first_opened_at, mf.first_opened_at) as clicked_at,
+      coalesce(m.first_opened_at, mf.first_opened_at) as clicked_at, lower(btrim(m.from_email)) as mail_from,
       -- 반송/스팸신고/수신거부: a permanent delivery failure of either mail, and an opt-out by link or by reply.
       coalesce(m.delivery_status, mf.delivery_status) as delivery_status,
       (m.unsubscribed_at is not null or mf.unsubscribed_at is not null
@@ -172,6 +177,7 @@ export async function agentFunnelRows(sql: GtmReadSql, where: ReturnType<GtmRead
     costUsd: Number(row.cost_usd), method: row.method ?? null, hasFit: Boolean(row.has_fit), searchQuery: row.search_query ?? null,
     searchGroup: row.search_group ?? null,
     hasEmail: Boolean(row.has_email), intent: row.intent ?? null, foundAs: row.found_as ?? null, giverKind: row.giver_kind ?? null,
+    mailFrom: row.mail_from || null,
   })));
 }
 
@@ -247,7 +253,7 @@ export async function agentFunnel(args: AgentPeriodInput & { includeTest: boolea
     return {
       total,
       bySource,
-      today: { day, costUsd: facts.costUsd, costCapUsd: settings.dailyCostUsd, mailCap: settings.dailyMailCap, mailsSent: facts.mailsSent, bySource: todayBySourceOut },
+      today: { day, costUsd: facts.costUsd, costCapUsd: settings.dailyCostUsd, mailCap: agentDayCap(settings), mailsSent: facts.mailsSent, bySource: todayBySourceOut },
       // Test runs never count on the screen (Shaun 11/17, 11/22 "테스트 비용은 트레킹 불필요"): the period's cost is the
       // non-test spend; today's (against the cap) stays all of it, as the cap counts it.
       period: {
@@ -261,7 +267,7 @@ export async function agentFunnel(args: AgentPeriodInput & { includeTest: boolea
     if (!isMissing(error)) throw error;
     return {
       total: tallyAgentPeople([]), bySource: agentFunnelBySource([], turnedOn),
-      today: { day, costUsd: 0, costCapUsd: settings.dailyCostUsd, mailCap: settings.dailyMailCap, mailsSent: 0, bySource: {} },
+      today: { day, costUsd: 0, costCapUsd: settings.dailyCostUsd, mailCap: agentDayCap(settings), mailsSent: 0, bySource: {} },
       period: { ...period, costUsd: 0, testCostUsd: 0, includesTest: args.includeTest },
       available: false,
       gmailSpam: await gmailSpam,
@@ -295,10 +301,11 @@ export async function agentNumbers(args: AgentPeriodInput & {
   const kind = args.rows;
   const source = kind === "source" ? null : args.source ?? null;
   const configId = args.configId ?? null;
-  // 찾은 곳 rows: the sources turned on first, even when empty (as 수치 lists them).
+  // 찾은 곳 rows: the sources turned on first, even when empty (as 수치 lists them); 계정 rows: the listed mailboxes, in
+  // the list's order.
   const always = kind === "source"
     ? Object.entries((await readAgentSettings()).signals.sources).filter(([, setting]) => setting.enabled).map(([id]) => id)
-    : [];
+    : kind === "sender" ? effectiveSenders(await readAgentSettings()).map((sender) => sender.email) : [];
   const empty = (available: boolean): AgentNumbers => ({
     period, kind, source, configId, available, allTime: { from: today, to: today, signedUp: 0, costUsd: 0 },
     ...agentNumbersRows({ kind, from: period.from, to: period.to, people: [], spend: [], runs: [], always }),
@@ -613,6 +620,11 @@ export async function listAgentPeopleLog(args: AgentPeriodInput & {
   /** Only the people of this channel (a 채널 row of 수치 · 후보: numbers.ts channelOfPerson, the rows' own key). */
   channel?: AgentCandidateChannel | null;
   /**
+   * Only the people whose first mail went from this mailbox, or (NO_SENDER) the ones no mail went to (a 계정 row of
+   * 수치 · 후보: numbers.ts senderKeyOf, the rows' own key).
+   */
+  sender?: string | null;
+  /**
    * Only the givers (수치 · 후보's 돕는 쪽 line, funnel.ts isGiver). Otherwise the givers are left out, as every candidate
    * number leaves them out, except from an explicit set (ids), which is the set (stage.ts LogSide).
    */
@@ -643,7 +655,8 @@ export async function listAgentPeopleLog(args: AgentPeriodInput & {
       const side = args.givers ? "givers" : args.ids ? "any" : "candidates";
       const kept = facts
         .filter((row) => logFiltersMatch({ ...args, side }, row) && (!args.reason || excludeBucket(row) === args.reason)
-          && (!args.channel || channelOfPerson(row) === args.channel))
+          && (!args.channel || channelOfPerson(row) === args.channel)
+          && (typeof args.sender !== "string" || senderKeyOf(row) === args.sender.trim().toLowerCase()))
         .sort((a, b) => shownAt(b).localeCompare(shownAt(a)));
       const page = kept.slice(offset, offset + limit);
       if (!page.length) return { lines: [], total: kept.length };
@@ -783,9 +796,11 @@ export async function saveAgentSettingsFromForm(args: {
   // No list sent (a screen from before the list, or every row taken out): the saved list stays as it is, so the agent
   // never falls back to the older single sender unseen.
   const settings = args.settings.senders.length ? args.settings : { ...args.settings, senders: current.senders };
-  // Every mailbox that is on signs its mails with its name (agent/senders.ts).
+  // Every mailbox that is on signs its mails with its name, and every one has its own daily max (agent/senders.ts).
   const unnamed = settings.senders.find((sender) => sender.enabled && !sender.name.trim());
   if (unnamed) throw new AgentActionError(`켜진 메일함에는 보내는 사람 이름이 있어야 해요 (${unnamed.email}).`);
+  const uncapped = settings.senders.find((sender) => sender.dailyCap === null);
+  if (uncapped) throw new AgentActionError(`메일함마다 하루 최대를 넣어 주세요 (${uncapped.email}).`);
   if (current.enabled && agentSenderProblem(settings)) {
     throw new AgentActionError(settings.senders.length
       ? "켜져 있는 동안에는 켜진 보내는 메일함이 하나는 있어야 해요. 먼저 끄고 저장해 주세요."

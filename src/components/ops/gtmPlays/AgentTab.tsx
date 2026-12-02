@@ -191,7 +191,8 @@ export default function AgentTab({ writes }: { writes: boolean }) {
   const pickNumber = (pick: NumbersPick, column: FunnelColumn, period?: { from: string; to: string }) => {
     setLogPeriod(period ? { choice: "custom", from: period.from, to: period.to } : numbersPeriod);
     setPeopleFilter({
-      ...NO_PEOPLE_FILTER, source: pick.source, day: pick.day, query: pick.query, config: pick.config, channel: pick.channel, ...filtersForColumn(column),
+      ...NO_PEOPLE_FILTER, source: pick.source, day: pick.day, query: pick.query, config: pick.config, channel: pick.channel, sender: pick.sender,
+      ...filtersForColumn(column),
     });
     showLog("people");
   };
@@ -309,6 +310,8 @@ export default function AgentTab({ writes }: { writes: boolean }) {
             sendWeekdays={settings?.sendWeekdays ?? null}
             channels={settings?.channels ?? null}
             channelsToday={channelsToday}
+            senders={settings?.senders ?? null}
+            senderFacts={senderFacts}
             customerRoles={settings?.signals.customerRoles ?? null}
             rows={numbersRows}
             onRows={setNumbersRows}

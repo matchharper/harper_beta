@@ -9,12 +9,14 @@ import {
 } from "@/lib/gtmPlays/agent/daily";
 import { agentRate, type FunnelColumn } from "@/lib/gtmPlays/agent/funnel";
 import {
-  costPerSignup, dayLines, NO_QUERY, noSearchRecord, numbersPick, QUERY_ROWS_SHOWN, signupsPerDay, type NoSearchRecord,
-  type NumbersAllTime, type NumbersPick, type NumbersRow, type NumbersRows,
+  costPerSignup, dayLines, NO_QUERY, NO_SENDER, noSearchRecord, numbersPick, QUERY_ROWS_SHOWN, searchedRows, signupsPerDay,
+  type NoSearchRecord, type NumbersAllTime, type NumbersPick, type NumbersRow, type NumbersRows,
 } from "@/lib/gtmPlays/agent/numbers";
 import { kstDay, type AgentPeriodInput } from "@/lib/gtmPlays/agent/period";
 import { gmailSpamDayLine, gmailSpamLine, gmailSpamQuietLine } from "@/lib/gtmPlays/agent/postmaster";
 import { DEFAULT_SEND_WEEKDAYS } from "@/lib/gtmPlays/agent/sendTiming";
+import { capsPerMailbox, type AgentSender } from "@/lib/gtmPlays/agent/senders";
+import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import { ratePercent } from "@/lib/gtmPlays/rate";
 import type { AgentChannelsToday, AgentFunnel, AgentNumbers } from "@/lib/gtmPlays/agent/views.server";
 import { formatKst, useGtmAction } from "../api";
@@ -51,6 +53,11 @@ import {
  * nothing.
  *   - 채널 rows (11/23): a new channel's "오늘 3/20" (its candidate mails today / its daily max) opens the people those
  *     mails went to (onIds), shown only while the period reaches today.
+ *   - 계정 rows (12/2: a row per mailbox, by the mailbox the first mail went from; "메일 안 보냄" the people no mail went
+ *     to): a listed mailbox's "오늘 9/10" (its mails today, candidates and companies / its daily max, the only limit
+ *     there is) opens the candidates those mails went to, shown only while the period reaches today. With a list of
+ *     mailboxes, 메일함별 오늘 beside 오늘 보낸 메일 shows each one's today against its daily max (Shaun 12/2: "옵스에서도
+ *     계정별로 한도를 나누어 표시").
  *   - Under the table, 돕는 쪽으로 기록한 사람 N명 (funnel.ts isGiver: in no number above): onGivers, exactly those people.
  *
  * Costs (Shaun 11/22 15:51: every real cost shown, split by step; the cap figure only what the cap counts): 찾기's 검색
@@ -68,6 +75,7 @@ const STEPS: ReadonlyArray<{ id: Step; label: string }> = [
 /** The row control's words (Shaun 11/22 15:42: no "줄" label; the panel header, next to the period). */
 const ROWS: ReadonlyArray<{ id: NumbersRows; label: string }> = [
   { id: "source", label: "사이트별" }, { id: "day", label: "날짜별" }, { id: "query", label: "검색어별" }, { id: "channel", label: "채널별" },
+  { id: "sender", label: "계정별" },
 ];
 
 const ROW_HINTS: Record<NumbersRows, string> = {
@@ -75,15 +83,14 @@ const ROW_HINTS: Record<NumbersRows, string> = {
   day: DAY_HINTS.day,
   query: `사람을 찾은 검색어예요(찾은 사람이 많은 순). 파란 줄은 고객사 공고 아웃리치로 찾은 사람이에요: 공고마다 한 줄로 맨 위에 두고, 이름은 실제 검색어가 아니라 사람을 찾은 고객사 공고예요. 검색 비용은 검색어별로 나눌 수 없어서 이 보기에는 비용 칸이 없어요.`,
   channel: "사람을 찾은 곳과 글을 쓴 이유로 나눈 채널이에요. 검색 한 번이 여러 채널 사람을 찾아서 검색 칸이 없고, 비용에 검색 비용이 빠져요. 보충 채널 옆 '오늘 3/20'은 오늘 보낸 메일 수 / 하루 최대예요.",
+  sender: "첫 메일을 보낸 메일함별로 나눠요(후속 메일과 Ashley 답장도 그 메일함에서 나가요). '메일 안 보냄'은 아직 메일을 받지 않은 사람이에요(제외, 주소 없음, 보낼 차례 기다림). 메일함은 메일을 보낼 때 정해서 검색 칸이 없고, 비용에 검색 비용이 빠져요. 메일함 옆 '오늘 9/10'은 오늘 그 메일함에서 보낸 메일(후보·회사) / 그 메일함 하루 최대예요.",
 };
 
-const ROW_HEADER: Record<NumbersRows, string> = { source: "찾은 곳", day: "날짜", query: "검색어", channel: "채널" };
-
-/** Rows whose searches can be told apart (a 채널 row's cannot: one search finds people of several channels). */
-const searchedRows = (kind: NumbersRows) => kind !== "channel";
+const ROW_HEADER: Record<NumbersRows, string> = { source: "찾은 곳", day: "날짜", query: "검색어", channel: "채널", sender: "메일함" };
 /**
- * Rows with a cost of their own: none on 검색어 rows (a search's cost is the whole search's). 채널 rows carry their
- * people's own costs (email lookup, posting pick, writing …) but no search's, so no 검색 비용 there (searchCostRows).
+ * Rows with a cost of their own: none on 검색어 rows (a search's cost is the whole search's). 채널 and 계정 rows carry
+ * their people's own costs (email lookup, posting pick, writing …) but no search's, so no 검색 비용 there
+ * (searchCostRows; numbers.ts searchedRows).
  */
 const costRows = (kind: NumbersRows) => kind !== "query";
 const searchCostRows = (kind: NumbersRows) => costRows(kind) && searchedRows(kind);
@@ -95,6 +102,8 @@ const COST_HINTS = {
   capped: "하루 한도에 세는 비용이에요(검색부터 메일 쓰기까지). Ashley 답장 비용은 빼고 답장 단계에 따로 보여요.",
   /** 메일's 비용 on 채널 rows: the people's own, no search's. */
   channel: "이 채널 사람에게 든 비용이에요(이메일 찾기, 공고 고르기, 메일 쓰기 등). 검색 비용은 채널로 나눌 수 없어서 빼요(사이트별에서 봐요).",
+  /** 메일's 비용 on 계정 rows: the people's own, no search's. */
+  sender: "이 줄 사람에게 든 비용이에요(이메일 찾기, 공고 고르기, 메일 쓰기 등). 검색 비용은 메일함으로 나눌 수 없어서 빼요(사이트별에서 봐요).",
   ashley: "Ashley가 답장을 판단하고 쓰는 데 쓴 비용이에요. 하루 비용 한도에는 세지 않아요.",
   period: "고른 기간에 쓴 비용 전부예요(Ashley 답장 포함, 테스트 실행은 빼요).",
   allTime: "처음부터(길어도 최근 1년) 지금까지 쓴 비용 전부 ÷ 누적 가입이에요. 테스트는 빼고, Ashley 답장 비용도 넣어요.",
@@ -139,7 +148,9 @@ function columnsOf(step: Step, kind: NumbersRows): Column[] {
     return [
       { label: L.contacted, hint: FUNNEL_HINTS.contacted }, { label: L.clicked, hint: FUNNEL_HINTS.clicked },
       { label: "반송/스팸신고/수신거부", hint: FUNNEL_HINTS.delivery },
-      ...(costs ? [{ label: "비용", hint: kind === "channel" ? COST_HINTS.channel : COST_HINTS.capped }, { label: "연락 1명당", hint: DAY_HINTS.perContact }] : []),
+      ...(costs ? [{
+        label: "비용", hint: kind === "channel" ? COST_HINTS.channel : kind === "sender" ? COST_HINTS.sender : COST_HINTS.capped,
+      }, { label: "연락 1명당", hint: DAY_HINTS.perContact }] : []),
     ];
   }
   if (step === "reply") {
@@ -271,8 +282,8 @@ function MailCells({ row, ctx, spamLine }: { row: NumbersRow; ctx: Ctx; spamLine
       </td>
       {costRows(ctx.kind) ? (
         <>
-          {/* The people's own costs only (no search found them, or a 채널 row): nothing in 검색 기록 to open. */}
-          {ctx.noSearch || ctx.kind === "channel" ? (
+          {/* The people's own costs only (no search found them, or a 채널 / 계정 row): nothing in 검색 기록 to open. */}
+          {ctx.noSearch || !searchedRows(ctx.kind) ? (
             <td className="whitespace-nowrap px-2 py-1.5 text-right align-top tabular-nums text-neutral-muted" title={costTitle(cappedCostBy(row.costBy))}>
               {usd(cappedCostUsd(row))}
             </td>
@@ -445,6 +456,76 @@ function QueryLabel({ row }: { row: NumbersRow }) {
 }
 
 const TODAY_MAILS_HINT = "오늘(한국 시간) 보낸 후보 메일이에요. 하루 메일 수는 첫 메일과 후속 메일을 합쳐 세고, Ashley 답장은 세지 않아요.";
+/** With a list of mailboxes: no day's cap of its own (each mailbox's daily max is the limit, 메일함별 오늘). */
+const TODAY_MAILS_LISTED_HINT = "오늘(한국 시간) 보낸 후보 메일이에요(첫 메일 + 후속 메일, Ashley 답장은 빼요). 한도는 메일함마다 있어서 옆 '메일함별 오늘'에서 봐요.";
+const SENDERS_TODAY_HINT = "메일함마다 오늘(한국 시간) 보낸 메일 / 하루 최대예요. 후보·회사 메일을 함께 세고, Ashley 답장과 matchharper.com으로 보낸 테스트는 빼요. 하루 최대가 메일함마다의 유일한 한도예요.";
+
+/** A mailbox's state today: off, braked (with why), or its mails today against its daily max. */
+type SenderTodayState =
+  | { kind: "unlisted" } | { kind: "off" } | { kind: "braked"; title: string }
+  | { kind: "on"; sent: number; cap: number | null; people: string[] };
+
+function senderTodayState(email: string, senders: readonly AgentSender[], facts: AgentSendersView | null): SenderTodayState {
+  const sender = senders.find((item) => item.email === email);
+  if (!sender) return { kind: "unlisted" };
+  const fact = facts?.senders.find((item) => item.email === email) ?? null;
+  if (fact?.brake) {
+    const reason = fact.brake.reason || "반송·스팸 신고가 많아서 껐어요";
+    return { kind: "braked", title: fact.brake.at ? `${reason} · ${formatKst(fact.brake.at)}` : reason };
+  }
+  if (!sender.enabled) return { kind: "off" };
+  return { kind: "on", sent: fact?.sentToday ?? 0, cap: sender.dailyCap, people: fact?.todayPeople ?? [] };
+}
+
+/**
+ * A mailbox's today: "오늘 9/10" (its mails today, candidates and companies, against its daily max; the 9 opens the
+ * candidates those mails went to), "꺼짐", in red "자동으로 꺼짐" with why when the brake turned it off, or "목록에 없음"
+ * for an address mail went from that is no longer listed. `compact`: the figure alone (메일함별 오늘's lines).
+ */
+function SenderToday({ email, senders, facts, onIds, compact }: {
+  email: string; senders: readonly AgentSender[]; facts: AgentSendersView | null;
+  onIds: (ids: string[], label: string) => void; compact?: boolean;
+}) {
+  const state = senderTodayState(email, senders, facts);
+  const place = compact ? "text-xs" : "ml-1.5 text-[11px]";
+  if (state.kind === "unlisted") return <span className={cx(place, "text-neutral-muted")}>목록에 없음</span>;
+  if (state.kind === "off") return <span className={cx(place, "text-neutral-muted")}>꺼짐</span>;
+  if (state.kind === "braked") return <span title={state.title} className={cx(place, "text-critical")}>자동으로 꺼짐</span>;
+  return (
+    <span className={cx(place, "tabular-nums", compact ? "font-semibold text-neutral-primary" : "text-neutral-muted")}>
+      {compact ? null : "오늘 "}
+      <PartButton
+        n={state.people.length}
+        title={`오늘 메일 ${state.sent}통 · 후보 ${state.people.length}명 · 눌러서 그 사람들 보기`}
+        onClick={() => onIds(state.people, `${email} · 오늘 보낸 메일`)}
+      >
+        {state.sent}
+      </PartButton>/{state.cap ?? "—"}
+    </span>
+  );
+}
+
+/** 메일함별 오늘 (with a list of mailboxes): each listed mailbox's mails today against its daily max, in the list's order. */
+function SendersTodayStat({ senders, facts, onIds }: {
+  senders: readonly AgentSender[]; facts: AgentSendersView | null; onIds: (ids: string[], label: string) => void;
+}) {
+  return (
+    <div className={cx(opsTheme.panelSoft, "px-3 py-2")}>
+      <div className="flex items-center gap-1 text-xs text-neutral-soft">
+        메일함별 오늘
+        <Hint label="메일함별 오늘" text={SENDERS_TODAY_HINT} />
+      </div>
+      <ul className="mt-1 space-y-0.5">
+        {senders.map((sender) => (
+          <li key={sender.email} className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="truncate text-neutral-muted" title={sender.email}>{sender.email}</span>
+            <SenderToday email={sender.email} senders={senders} facts={facts} onIds={onIds} compact />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** 오늘 보낸 메일's split: 고객사 공고 (while it is on, or once it sent today) · 일반 첫 메일 · 후속. */
 function todayMailsNote(mails: NonNullable<AgentChannelsToday["mails"]>, customer: CustomerRoleSettings | null): string {
@@ -467,6 +548,12 @@ export type AgentCandidateNumbersProps = {
   /** Each channel's on/off and daily max (설정), and today's mails per channel with the brake's reasons: 채널 rows' "오늘 3/20". */
   channels: ChannelSettings | null;
   channelsToday: AgentChannelsToday | null;
+  /**
+   * The saved mailboxes (설정; empty: the older single sender) and each one's facts (agent.senders): 계정 rows' "오늘 9/10"
+   * and 메일함별 오늘.
+   */
+  senders: AgentSender[] | null;
+  senderFacts: AgentSendersView | null;
   /** 고객사 공고 아웃리치's settings (설정), for 오늘 보낸 메일's 고객사 공고 part; null until the overview is read. */
   customerRoles: CustomerRoleSettings | null;
   rows: NumbersRows;
@@ -485,8 +572,13 @@ export type AgentCandidateNumbersProps = {
 };
 
 export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps) {
-  const { period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, customerRoles, rows: kind, onPick, onSearches, onGivers, onIds } = props;
+  const {
+    period, refreshKey, sources, funnel, sendWeekdays, channels, channelsToday, senders, senderFacts, customerRoles, rows: kind, onPick, onSearches,
+    onGivers, onIds,
+  } = props;
   const mailsToday = channelsToday?.mails ?? null;
+  // A saved list of mailboxes: each one's daily max is the limit (agent/senders.ts), shown per mailbox.
+  const listedSenders = senders && capsPerMailbox({ senders }) ? senders : null;
   const list = useGtmAction<AgentNumbers>();
   const { run } = list;
   const configs = useAgentConfigs();
@@ -544,6 +636,19 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
       return (
         <tr key={key}>
           <td className="whitespace-nowrap py-1.5 pr-3">{sourceLabel(key)}</td>
+          {cells(row, ctxOf(row, false))}
+        </tr>
+      );
+    }
+    if (kind === "sender") {
+      return (
+        <tr key={key}>
+          <td className="whitespace-nowrap py-1.5 pr-3">
+            {key === NO_SENDER ? <span className="text-neutral-muted">메일 안 보냄</span> : key}
+            {/* Today's figures only while the period reaches today (each panel keeps its own period), with a saved list. */}
+            {key !== NO_SENDER && listedSenders && data && data.period.to >= today
+              ? <SenderToday email={key} senders={listedSenders} facts={senderFacts} onIds={onIds} /> : null}
+          </td>
           {cells(row, ctxOf(row, false))}
         </tr>
       );
@@ -611,7 +716,7 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
           allTime={allTime}
           today={today}
           sendWeekdays={sendWeekdays ?? DEFAULT_SEND_WEEKDAYS}
-          onSignedUp={() => onPick({ source: null, day: null, query: null, config: null, channel: null }, "signedUp", { from: allTime.from, to: allTime.to })}
+          onSignedUp={() => onPick({ source: null, day: null, query: null, config: null, channel: null, sender: null }, "signedUp", { from: allTime.from, to: allTime.to })}
         />
       ) : null}
       {funnel ? (
@@ -629,14 +734,16 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
             note={`한도 ${usd(funnel.today.costCapUsd)}`}
             alert={funnel.today.costUsd >= funnel.today.costCapUsd}
           />
+          {/* With a list of mailboxes the limit is each one's (메일함별 오늘); without, the older day's cap. */}
           {mailsToday ? (
             <CostStat
               label="오늘 보낸 메일"
-              hint={TODAY_MAILS_HINT}
-              value={`${mailsToday.total}/${funnel.today.mailCap}`}
+              hint={listedSenders ? TODAY_MAILS_LISTED_HINT : TODAY_MAILS_HINT}
+              value={listedSenders ? `${mailsToday.total}통` : `${mailsToday.total}/${funnel.today.mailCap}`}
               note={todayMailsNote(mailsToday, customerRoles)}
             />
           ) : null}
+          {listedSenders ? <SendersTodayStat senders={listedSenders} facts={senderFacts} onIds={onIds} /> : null}
         </div>
       ) : null}
       <ErrorNotice message={list.error} />

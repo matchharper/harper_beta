@@ -13,7 +13,7 @@
  * days with nothing changed share one id, and runs, searches, people and spend rows carry the id they ran with.
  * Pure: the run, the API, the screen and the tests share it.
  */
-import { sendersLine } from "./senders";
+import { agentDayCap, sendersLine } from "./senders";
 import { SIGNAL_TUNING_FIELDS, SIGNAL_TUNING_LABELS, fnv1a32, type SignalTuning } from "./tuning";
 import type { AgentSettings } from "./types";
 
@@ -144,7 +144,8 @@ export function buildAgentConfigSnapshot(args: {
       blockedDomains: [...new Set(signals.blockedDomains)].sort(),
       senderName: (settings.senderName ?? "").trim(),
       senderEmail: (settings.senderEmail ?? "").trim(),
-      dailyMailCap: Number(settings.dailyMailCap),
+      // The day's cap as the agent works with it (the mailboxes' daily maxes together once there is a list).
+      dailyMailCap: Number(agentDayCap(settings)),
       dailyCostUsd: Number(settings.dailyCostUsd),
       sendStartHour: Number(settings.sendStartHour),
       sendEndHour: Number(settings.sendEndHour),
@@ -361,7 +362,8 @@ export function agentConfigEntries(snapshot: AgentConfigSnapshot, words: ConfigW
   add("sending", "settings.senderEmail", "보내는 메일 주소", settings.senderEmail, text);
   // As one line (a list here would be compared item by item, and its items are objects).
   if (settings.senders !== undefined) add("sending", "settings.senders", "보내는 메일함", sendersLine(settings.senders), text);
-  add("sending", "settings.dailyMailCap", "하루 메일 수", settings.dailyMailCap, unit("통"));
+  // With a list of mailboxes, what the ones that are on may send together (each one's daily max is the limit).
+  add("sending", "settings.dailyMailCap", settings.senders !== undefined ? "하루 메일 수 (켜진 메일함 합계)" : "하루 메일 수", settings.dailyMailCap, unit("통"));
   add("sending", "settings.dailyCostUsd", "하루 비용 상한", settings.dailyCostUsd, money);
   const hours = settings.sendWeekdays === undefined ? undefined
     : { days: settings.sendWeekdays, start: settings.sendStartHour, end: settings.sendEndHour };
