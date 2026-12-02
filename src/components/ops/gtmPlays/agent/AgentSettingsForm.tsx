@@ -54,6 +54,7 @@ const HINTS = {
   customerRoles: "체크한 Harper 고객사 공고에 경력이 맞는 사람을 구매 DB에서 찾아 실명 공고로 메일을 보내요. 첫 메일은 하루 최대만큼만, 후속 메일 다음·일반 첫 메일보다 먼저 보내요. 모두 하루 메일 수 안이에요. 지금 다른 고객사에 다니는 사람, 회원, 수신거부, 30일 안에 연락한 사람은 빼요. 구매 DB 채널을 끄면 이것도 멈춰요.",
   customerRolesDailyMax: "고객사 공고로 보내는 첫 메일의 하루 최대예요(0~100통). 후속 메일은 세지 않아요.",
   customerProfileDailyMax: "주소가 없는 구매 DB 사람을 LinkedIn 프로필로 고르고 treg로 주소를 찾아 보내는 첫 메일의 하루 최대예요(0~50통, 0이면 꺼짐). 위 하루 최대 안에서, 주소가 있는 사람으로 다 채우지 못한 만큼만 써요. 하루 5통으로 2주 시험하고, 가입이 없으면 꺼요(12/1 결정).",
+  mailFactsUnsure: "따로 채점이 '잘 맞음'을 하나도 주지 않았을 때, 그 사람 정보에 없는 것(사는 곳, 경력 연수 등)만 걸려서 '애매'인 공고로 메일을 써요. 맞는지 자체가 의심되는 '애매'와 '안 맞음'은 넣지 않아요. 링크드인 글·프로필처럼 검색으로 찾은 사람만이고, 지원자·구매 DB·고객사 공고는 '잘 맞음'만 보내요. 끄면 12/2 전처럼 '잘 맞음'만 보내요.",
   addresses: "treg로 이메일 찾기: 유료 찾기로 쓸 주소를 못 찾은 사람에게 treg에 한 번 더 물어요. 한 사람에 최대 $0.35예요. 지금 회사 메일 주소로도 보내기: LinkedIn에 적힌 지금 회사의 도메인 주소에도 보내요. 구조조정 검색으로 찾은 사람과 info@, jobs@ 같은 공용 주소에는 보내지 않아요. 둘 다 끄면 개인 메일과 본인 도메인 주소에만 보내요.",
 } as const;
 
@@ -379,6 +380,14 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={signals.workAddresses} onChange={(event) => setSignals({ workAddresses: event.target.checked })} />
           지금 회사 메일 주소로도 보내기
+        </label>
+      </div>
+
+      <div className="space-y-1.5 border-t border-neutral-1000-a05 pt-4 text-sm">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">메일에 넣는 공고<Hint label="메일에 넣는 공고" text={HINTS.mailFactsUnsure} /></span>
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={signals.mailFactsUnsure} onChange={(event) => setSignals({ mailFactsUnsure: event.target.checked })} />
+          검색으로 찾은 사람: &apos;잘 맞음&apos;이 없으면 정보가 부족해 &apos;애매&apos;인 공고로 보내기
         </label>
       </div>
 

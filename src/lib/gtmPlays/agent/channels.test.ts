@@ -78,3 +78,9 @@ test("the search looks for job seekers always, career help and events only while
   settings.coaching_post.enabled = false;
   assert.deepEqual(searchedIntents(settings), ["job", "event"]);
 });
+
+test("searched people: found by a search, not handed in by a list", async () => {
+  const { searchedPerson } = await import("./channels");
+  for (const method of ["signal_post", "open_to_work_profile", "layoff_company", "github", "hn"]) assert.equal(searchedPerson({ method }), true, method);
+  for (const method of ["applicant", "db", "request"]) assert.equal(searchedPerson({ method }), false, method);
+});

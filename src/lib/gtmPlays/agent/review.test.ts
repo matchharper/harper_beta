@@ -144,3 +144,42 @@ test("the mail carries only postings the grader calls 잘 맞음; 애매, 안 �
   assert.deepEqual(six.spare.map((posting) => posting.companyName), ["4"]);
   assert.deepEqual(six.dropped.map((posting) => posting.companyName), ["예시B", "예시C"]);
 });
+
+test("12/2: with no 잘 맞음, a searched person's mail carries the 애매 resting on unknown facts, never a partial fit or 안 맞음", async () => {
+  const { parseDoubt, postingsToMail } = await import("./review");
+  const base = { kind: "external" as const, roleId: null, url: null, location: null, why: "맞아요." };
+  const at = "2026-12-02T00:00:00Z";
+  const unsure = (name: string, doubt?: "facts" | "fit") => ({ ...base, companyName: name, title: "데이터 엔지니어", review: { grade: "unsure" as const, reason: "근무지가 맞는지 몰라요", at, ...(doubt ? { doubt } : {}) } });
+  const poor = { ...base, companyName: "P", title: "데이터 엔지니어", review: { grade: "poor" as const, reason: "레벨이 달라요", at } };
+  const good = { ...base, companyName: "G", title: "데이터 엔지니어", review: { grade: "good" as const, reason: "맞아요", at } };
+  const pool = [unsure("F1", "facts"), poor, unsure("FIT", "fit"), unsure("F2", "facts"), unsure("OLD"), unsure("F3", "facts"), unsure("F4", "facts")];
+  const lenient = postingsToMail(pool, 3, { factsUnsure: true });
+  assert.deepEqual(lenient.kept.map((posting) => posting.companyName), ["F1", "F2", "F3"]);
+  assert.equal(lenient.unsureOnly, true);
+  assert.deepEqual(lenient.spare.map((posting) => posting.companyName), ["F4"]);
+  assert.ok(!lenient.kept.some((posting) => ["P", "FIT", "OLD"].includes(posting.companyName)));
+  // Off (the default, the customer Roles, applicants, the DB, follow-ups): as before, nothing.
+  const strict = postingsToMail(pool, 3);
+  assert.deepEqual(strict.kept, []);
+  assert.equal(strict.unsureOnly, false);
+  // A mail with a 잘 맞음 stays as it was (no 애매 added).
+  const withGood = postingsToMail([unsure("F1", "facts"), good], 3, { factsUnsure: true });
+  assert.deepEqual(withGood.kept.map((posting) => posting.companyName), ["G"]);
+  assert.equal(withGood.unsureOnly, false);
+  // The grader's doubt, read from its answer: only on 애매.
+  assert.equal(parseDoubt("facts"), "facts");
+  assert.equal(parseDoubt(" FIT "), "fit");
+  assert.equal(parseDoubt("none"), null);
+  const reviews = parseReviews({ reviews: [
+    { index: 0, grade: "unsure", doubt: "facts", reason: "거주지를 몰라요" },
+    { index: 1, grade: "good", doubt: "facts", reason: "맞아요" },
+    { index: 2, grade: "unsure", doubt: "none", reason: "애매해요" },
+  ] }, 3, AT);
+  assert.equal(reviews[0]?.doubt, "facts");
+  assert.equal(reviews[1]?.doubt, undefined);
+  assert.equal(reviews[2]?.doubt, undefined);
+  // The schema asks for it, and the prompt says what each means.
+  const item = REVIEW_SCHEMA.properties.reviews.items;
+  assert.ok((item.required as readonly string[]).includes("doubt"));
+  assert.match(REVIEW_SYSTEM_PROMPT, /doubt \(what an unsure rests on\): facts when the only doubt is something the person's facts do not say/);
+});

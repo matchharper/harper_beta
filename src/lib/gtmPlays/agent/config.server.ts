@@ -28,7 +28,7 @@ import { HN_MAX_AGE_DAYS } from "./signals.hn";
 import { FOLLOWUP_RESERVE_USD } from "./spend";
 import {
   BRAKE_BOUNCE_RATE, BRAKE_COMPLAINTS, DRAFT_MAX_AGE_DAYS, FOLLOWUP_MAX_LATE_DAYS, QUEUE_DAYS, SIGNAL_BUDGET_MAX,
-  SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE,
+  SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STREAM_PASS_GAP_MS,
 } from "./tickRules";
 import type { AgentPerson, AgentPosting, AgentSettings } from "./types";
 
@@ -192,6 +192,7 @@ export function agentConfigRules(): AgentConfigRules {
     recentContactDays: RECENT_CONTACT_DAYS, draftMaxAgeDays: DRAFT_MAX_AGE_DAYS, queueDays: QUEUE_DAYS,
     followupReserveUsd: FOLLOWUP_RESERVE_USD, followupMaxLateDays: FOLLOWUP_MAX_LATE_DAYS, brakeBounceRate: BRAKE_BOUNCE_RATE,
     brakeComplaints: BRAKE_COMPLAINTS, vendorDailyMax: null, hnMaxAgeDays: HN_MAX_AGE_DAYS,
+    freshPostPassGapMinutes: Math.round(STREAM_PASS_GAP_MS / 60_000),
   };
 }
 
