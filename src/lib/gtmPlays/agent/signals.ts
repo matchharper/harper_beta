@@ -42,7 +42,7 @@ import { STREAM_PASS_GAP_MS } from "./tickRules";
  * Bump when the prompts or the source rules change in a way that changes who is found: it is part of the tuning
  * version (tuning.ts), so people found before and after the change are not compared as one.
  */
-export const SIGNAL_PROMPT_REVISION = 7;
+export const SIGNAL_PROMPT_REVISION = 8;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sources
@@ -850,9 +850,9 @@ export const TREG_POST_SEARCH_USD = 0.004;
  */
 export const TREG_POST_PAGE = 50;
 /**
- * Pages one query of it reads at most (Shaun 12/2, "읽는 양 자체를 늘려야"): the next page only while the page just read
- * was all new (freshPosts.ts freshPostsGoOn), so a wording run an hour ago stops at its first page and one with many new
- * posts reads on. A page is TREG_POST_SEARCH_USD and its judging.
+ * Pages one query of it reads at most (Shaun 12/2, "읽는 양 자체를 늘려야"): the next page only while less than half of
+ * the page just read was judged before (freshPosts.ts freshPostsGoOn), so a wording run an hour ago stops at its first
+ * page and one with many new posts reads on. A page is TREG_POST_SEARCH_USD and its judging.
  */
 export const TREG_POST_MAX_PAGES = 4;
 
@@ -899,7 +899,7 @@ export const SEEKER_WORDING =
  */
 export const STREAM_SEARCH_FACTS = [
   `LinkedIn gives the newest posts first, ${TREG_POST_PAGE} a page, and this search runs again about every ${Math.round(STREAM_PASS_GAP_MS / 60_000)} minutes through the day, weekends included.`,
-  `A wording reads its next page while every post on the page is new, up to ${TREG_POST_MAX_PAGES} pages (${TREG_POST_PAGE * TREG_POST_MAX_PAGES} posts); it stops at the first page with a post seen before.`,
+  `A wording reads its next page while most posts on the page are new, up to ${TREG_POST_MAX_PAGES} pages (${TREG_POST_PAGE * TREG_POST_MAX_PAGES} posts); it stops at the first page where half or more were judged before.`,
   "A wording run again brings only the posts written since it last ran (the rest are already seen: skipped, no judging), so one that ran in the last hours brings few, and one that kept people brings new ones again once some hours have passed.",
   "The earlier runs say when each wording last ran and how many of its results were already seen.",
   "LinkedIn matches the words, and the judge reads every post and keeps only seekers whose career fits the open postings: a broad wording (a job-seeking phrase alone or with a broad field: 'open to work', 'open to work engineer', '구직 중 개발자', 'laid off designer') reaches every seeker who writes it, at the cost of judging their posts; a title, a stack or a seniority narrows it to fewer people.",
