@@ -2,6 +2,30 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-02 GTM #5 보내는 메일함 여러 개 · talentharper.com Gmail 발송 · 한도는 메일함마다 (#547 → #548, #549 → #550, #552 → #553) — 웹·운영 DB·운영 설정
+
+사용자 요청("배포를 진행하자. 근데 오늘부터 키고 10개 부터 동작했으면 좋겟는데?", "오늘부터 10개를 보내고싶어", "한도는 계정별로 관리되었으면 좋겠는데? 옵스에서도 계정별로 한도를 나누어 표시하는게 맞는거같고", "너가 알아서 작업순서는 고민하고 진행해")으로 세 번 배포했다. Worker 변경은 없다.
+
+- **배포**
+  - [#547](https://github.com/matchharper/harper_beta/pull/547) 보내는 메일함 여러 개: `dev` 머지 커밋 `f0e8c041`, `dev → main` [#548](https://github.com/matchharper/harper_beta/pull/548)(머지 커밋 `7d8697ad`, 20:31 KST Ready). #546과 함께 나갔다.
+  - [#549](https://github.com/matchharper/harper_beta/pull/549) 배포 뒤 고친 것: `dev` 머지 커밋 `cbb2ef75`, `dev → main` [#550](https://github.com/matchharper/harper_beta/pull/550)(머지 커밋 `d30ed576`, 21:10 KST Ready).
+  - [#552](https://github.com/matchharper/harper_beta/pull/552) 한도는 메일함마다만: `dev` 머지 커밋 `0ed9038c`, 다른 스레드가 연 `dev → main` [#553](https://github.com/matchharper/harper_beta/pull/553)에 #551과 함께 넣어 머지했다(머지 커밋 `3f019835`, 21:53 KST Ready). 21:55 KST부터 run이 `code_version = 3f01983566ff`로 돌고 오류 줄은 없다.
+- **운영 DB**: #548 전에(20:10 KST 무렵) migration `20261202140000_gtm_agent_senders`(`gtm_agent_settings.senders`, `sender_brakes` 칸)를 `apply_migration`으로 적용했다.
+- **운영 설정**(사용자 승인 "오늘부터 10개"): 20:32 KST 설정 버전 25로 보내는 메일함 목록을 저장했다. ashley@matchharper.com(Resend, 하루 최대 150), ashley@talentharper.com(Gmail API, 켜짐, 하루 최대 10). `daily_mail_cap`은 160.
+- **바뀐 동작**
+  - 새 첫 메일은 켜진 메일함 중 오늘 가장 적게 보낸 곳에서 나가고, 후속 메일·회사 스레드의 다음 메일·Ashley 답장은 첫 메일을 보낸 메일함에서 나간다. talentharper.com 주소는 Gmail API(도메인 위임 서비스 계정 `GTM_TALENT_GMAIL_*`)로, 다른 주소는 Resend로 보낸다.
+  - 메일함마다 반송·스팸 신고 멈춤을 따로 건다(메일함이 둘 이상일 때). 한 메일함이 거절되면 그 실행에서는 그 메일함만 쉰다.
+  - #552부터 목록이 있으면 '하루 메일 수' 상한이 없다. 메일함마다 하루 최대(후보·회사 메일 합계)만 보고, 한 메일함이 꺼지면 그 메일함 몫만 빠진다. 설정의 '하루 메일 수' 칸을 없애고, /ops 수치 · 후보에 '메일함별 오늘'과 '계정별' 줄을 넣었다.
+- **확인**
+  - talentharper.com이 20:36~20:51 KST에 10통을 Gmail로 보냈다(목표 10통). 같은 날 matchharper.com은 150통. 21:1x KST까지 talentharper.com 반송·스팸 신고 0.
+  - Gmail은 보낸 메일의 Message-ID를 자기 것으로 바꾼다. 10통 모두 Gmail 쪽 Message-ID를 다시 읽어 저장했고, 보낸편지함 메일을 사람 답장으로 잘못 읽은 경우는 없었다. 응답이 끊긴 메일을 다시 보내기 전 찾기는 우리 Message-ID로는 안 되므로 #549에서 `X-Harper-Agent-Mail` 값으로 바꿨고, 에이전트가 기록한 Gmail id는 사람 답장으로 보지 않게 한 겹 더 막았다.
+  - #548 뒤 매 틱 run 오류 "보내기 · 메일함별 멈춤을 확인하지 못했어요 · Invalid time value"가 났다. postgres.js가 `timestamptz[]` 파라미터의 `"-infinity"`를 JS Date로 바꾸다 실패한 것이다. 그동안 메일함별 브레이크와 /ops 메일함 표('보내는 방법·오늘·최근 7일')가 돌지 않았다(발송은 정상). #549로 고쳤고, 21:15 KST부터 run이 `code_version = d30ed57658c2`로 돌며 오류 줄이 사라졌다. 같은 쿼리를 운영 DB에서 돌려 최근 7일 matchharper 497통·반송 3, talentharper 10통·0을 확인했다.
+  - harper_incidents README는 이 작업 환경에서 저장소를 붙이지 못해 읽지 못했다.
+- **되돌리기**
+  - talentharper.com만 멈추려면 /ops #5 설정 '보내는 메일함'에서 끄고 저장한다(답장은 계속 읽고 Ashley가 답한다).
+  - 코드: #552(`dev` 머지 `0ed9038c`), #549(`cbb2ef75`), #547(`f0e8c041`)을 그 순서로 `-m 1` revert. migration 칸은 남겨 둬도 목록이 비면 예전처럼 보낸다.
+- **다른 스레드에 알릴 것**: 하루 메일 수 150 → 600 계획은 이제 메일함별 하루 최대로 해야 한다(목록이 있으면 하루 메일 수는 보지 않는다). `dailyMailCap`의 zod·DB 상한은 500이다.
+
 ## 2026-12-02 GTM #5 최신 글 다음 페이지 멈춤 조건 (#539 → #540) — 웹
 
 사용자 요청("진행해")으로 [#539](https://github.com/matchharper/harper_beta/pull/539)를 `dev`에 머지하고(머지 커밋 `359958a1`) `dev → main` [#540](https://github.com/matchharper/harper_beta/pull/540)(머지 커밋 `45ee3d73`, 17:27 KST Ready)로 운영에 배포했다. 같이 나간 것은 문서 PR #538뿐이다. 운영 DB·Worker 변경은 없다.
