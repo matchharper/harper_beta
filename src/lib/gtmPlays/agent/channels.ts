@@ -93,6 +93,14 @@ export function channelOf(person: ChannelFacts): AgentCandidateChannel {
   return "job";
 }
 
+/**
+ * Whether the person was found by a search (a post, a profile, a layoff, a comment, GitHub, Hacker News …), not handed
+ * in by a list: the applicant file, the purchased DB (the customer Roles' people too) or a job-page request.
+ */
+export function searchedPerson(person: Pick<ChannelFacts, "method">): boolean {
+  return person.method !== "applicant" && person.method !== "db" && person.method !== "request";
+}
+
 export function isFillChannel(channel: AgentChannelKey): channel is AgentFillChannel {
   return (FILL_CHANNELS as readonly string[]).includes(channel);
 }

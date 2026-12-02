@@ -263,6 +263,12 @@ export type SignalSettings = {
    */
   freshPosts: boolean;
   /**
+   * 정보 부족 '애매'도 보내기 (Shaun 12/2, review.ts postingsToMail factsUnsure): a searched person whose grading gave no
+   * 잘 맞음 is mailed the 애매 resting only on what their facts do not say. Off: 잘 맞음 only, as before 12/2. A switch
+   * so Ops can turn it off without a deploy if those mails bring complaints.
+   */
+  mailFactsUnsure: boolean;
+  /**
    * 고객사 공고 아웃리치 (Shaun 11/30, agent/customerRoles.ts): the customer Roles Ashley finds people for, its on/off and
    * daily max. Kept with the 사람 찾기 settings (one saved bag, no column of its own). Off until Ops turns it on.
    */
@@ -274,6 +280,8 @@ export const DEFAULT_VENDOR_LOOKUP = true;
 export const DEFAULT_WORK_ADDRESSES = true;
 /** On from the deploy (Shaun 11/27). */
 export const DEFAULT_FRESH_POSTS = true;
+/** On from the deploy (Shaun 12/2). */
+export const DEFAULT_MAIL_FACTS_UNSURE = true;
 
 /** An on/off saved as a boolean (or a word for one); anything else is the default. */
 function readSwitch(value: unknown, fallback: boolean): boolean {
@@ -286,7 +294,7 @@ function readSwitch(value: unknown, fallback: boolean): boolean {
 
 /**
  * All signal settings from what is saved ({ sources, tuning, blockedDomains, vendorLookup, workAddresses, freshPosts,
- * customerRoles }), cleaned. Earlier saves
+ * mailFactsUnsure, customerRoles }), cleaned. Earlier saves
  * kept a tuning per source and one for the open web ("explore"): the open web's is read as the one 찾는 기준.
  */
 export function normalizeSignalSettings(input: unknown): {
@@ -307,6 +315,7 @@ export function normalizeSignalSettings(input: unknown): {
       vendorLookup: readSwitch(record.vendorLookup, DEFAULT_VENDOR_LOOKUP),
       workAddresses: readSwitch(record.workAddresses, DEFAULT_WORK_ADDRESSES),
       freshPosts: readSwitch(record.freshPosts, DEFAULT_FRESH_POSTS),
+      mailFactsUnsure: readSwitch(record.mailFactsUnsure, DEFAULT_MAIL_FACTS_UNSURE),
       customerRoles: normalizeCustomerRoleSettings(record.customerRoles),
     },
     issues,

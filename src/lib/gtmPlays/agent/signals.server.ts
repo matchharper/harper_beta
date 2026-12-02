@@ -6,7 +6,7 @@ import { withLlmUsageContext } from "@/lib/llm/usageContext";
 import { getExaClient } from "@/lib/tools/exaClient";
 import { gtmStructuredCall } from "../llm.server";
 import {
-  EXPLORE_SOURCE, JUDGE_ESTIMATE_USD, PLAN_FAMILIES, JUDGE_SCHEMA, LAYOFF_NEWS_DAYS, LAYOFF_SCHEMA, MAX_QUERIES_PER_ROUND, PLAN_SCHEMA,
+  EXPLORE_SOURCE, JUDGE_BATCH_MAX, JUDGE_ESTIMATE_USD, PLAN_FAMILIES, JUDGE_SCHEMA, LAYOFF_NEWS_DAYS, LAYOFF_SCHEMA, MAX_QUERIES_PER_ROUND, PLAN_SCHEMA,
   concurrencyLimit, exaSearchCost, exploreExcludeDomains, goalSearchOf, isRegistrySource, judgeBatch, judgePrompt, judgedIntents,
   layoffCompanies, layoffPrompt, normalizeDomainList, normalizeSignalSource, planPrompt, plainPageText, rankSignalPeople, readPage,
   resultFitsStage, searchWindows, signalFoundNote, signalLogEntry, signalLogSample, signalMethod, signalSourceInfo, signalWindows,
@@ -18,7 +18,9 @@ import {
 import type { AgentFoundAs, AgentIntent } from "./channels";
 import type { DemandSummary } from "./demand";
 import type { AgentGiverKind } from "./types";
-import { FRESH_POST_MAX_USD, FRESH_POST_PAGE, freshPostCost, freshPostSearchUrl, readFreshPosts } from "./freshPosts";
+import {
+  FRESH_POST_MAX_USD, FRESH_POST_PAGE, freshPostCost, freshPostElements, freshPostSearchUrl, freshPostsGoOn, readFreshPostPaging, readFreshPosts,
+} from "./freshPosts";
 import { cleanSummary, storedPersonName } from "./profile";
 import { normalizeSignalTuning, signalTuningVersion, type SignalTuning } from "./tuning";
 import { TREG_CALL_URL, vendorToken } from "./vendorEmail.server";
@@ -61,7 +63,9 @@ import { TREG_CALL_URL, vendorToken } from "./vendorEmail.server";
  * rejected examples.
  *
  * 링크드인 최신 글 ("linkedin_fresh", Shaun 11/27) is the same loop with treg's LinkedIn post search in place of Exa
- * (freshPosts.ts): the last FRESH_POST_DAYS, newest first, the author's profile carried with each post.
+ * (freshPosts.ts): the last FRESH_POST_DAYS, newest first, the author's profile carried with each post. Since 12/2 it reads
+ * the whole page (50 posts, judged JUDGE_BATCH_MAX at a time) and a day's run searches it in passes through the day
+ * (run.server.ts, tickRules.ts STREAM_PASS_GAP_MS).
  */
 
 /** People rounds after the news step. */
@@ -70,6 +74,11 @@ const LAYOFF_ARTICLES = 12;
 const NEWS_TEXT_CHARS = 1_200;
 /** Judge calls one search runs at once. */
 export const JUDGE_CONCURRENCY = 3;
+/**
+ * … and a treg post search (12/2): it judges up to 50 posts a search in batches of JUDGE_BATCH_MAX inside one tick's
+ * search time, so more calls go side by side.
+ */
+export const STREAM_JUDGE_CONCURRENCY = 6;
 
 export type SignalPerson = {
   personKey: string;
@@ -235,6 +244,8 @@ export type SignalSearchFrame = {
   keptCount: () => number;
   /** The items new to this search and not judged by an earlier run (now marked seen; known ones counted on the row). */
   freshItems: <T extends { url: string }>(items: readonly T[], row: SignalYield) => T[];
+  /** Whether a page was seen already (judged by an earlier run, or met earlier in this search), without marking it. */
+  seen: (url: string) => boolean;
   /** Judges one batch in the background (JUDGE_CONCURRENCY at once); its outcomes are added to `row` when it ends. */
   judge: (stage: SignalStage, found: { group: string; query: string }, items: readonly JudgeInput[], row: SignalYield) => void;
   /** Waits for every judge call started so far; throws what stopped one (the deadline or an error). */
@@ -284,7 +295,7 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
   let searchErrors = 0;
   let knownPeople = 0;
   let knownUrlCount = 0;
-  const limit = concurrencyLimit(JUDGE_CONCURRENCY);
+  const limit = concurrencyLimit(info.engine === "treg" ? STREAM_JUDGE_CONCURRENCY : JUDGE_CONCURRENCY);
   const pending = new Set<Promise<void>>();
   let broken: unknown = null;
 
@@ -341,16 +352,23 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
       knownUrlCount += 1;
       return false;
     }),
+    seen: (url) => {
+      const print = urlFingerprint(url);
+      return seenPages.has(print) || knownUrls.has(print);
+    },
     judge: (stage, found, items, row) => {
-      if (!items.length) return;
-      reservedUsd += JUDGE_ESTIMATE_USD;
-      const task: Promise<void> = limit(() => (broken ? Promise.resolve() : judgeNow(stage, found, items, row)))
-        .catch((error) => { broken ??= error; })
-        .finally(() => {
-          reservedUsd -= JUDGE_ESTIMATE_USD;
-          pending.delete(task);
-        });
-      pending.add(task);
+      // At most JUDGE_BATCH_MAX pages a call (a treg search brings 50): the batches go side by side.
+      for (let start = 0; start < items.length; start += JUDGE_BATCH_MAX) {
+        const chunk = items.slice(start, start + JUDGE_BATCH_MAX);
+        reservedUsd += JUDGE_ESTIMATE_USD;
+        const task: Promise<void> = limit(() => (broken ? Promise.resolve() : judgeNow(stage, found, chunk, row)))
+          .catch((error) => { broken ??= error; })
+          .finally(() => {
+            reservedUsd -= JUDGE_ESTIMATE_USD;
+            pending.delete(task);
+          });
+        pending.add(task);
+      }
     },
     settle: async () => {
       while (pending.size) await Promise.all([...pending]);
@@ -369,14 +387,16 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
   const demand = args.demand?.postings ? args.demand : null;
   async function judgeNow(stage: SignalStage, found: { group: string; query: string }, items: readonly JudgeInput[], row: SignalYield): Promise<void> {
     const batch = judgeBatch(items, info.textChars);
-    batch.forEach((page) => judgedPages.add(urlFingerprint(page.url)));
     const judged = await step(() => gtmStructuredCall<{ results: SignalJudgement[] }>({
       label: "gtm-agent:signals-judge", schemaName: "gtm_agent_signal_judge", schema: JUDGE_SCHEMA as unknown as Record<string, unknown>,
       // Room for the kept people's background sentences too (the rejected ones' stay empty).
       ...judgePrompt(batch, { source, stage, tuning, layoffs: frame.layoffs, now, demand, intents, comments }),
       // Several people may answer for one page (a thread, a post with its commenters).
       maxTokens: info.sharedPages || comments ? 8_000 : 6_000,
-    }), searchCost);
+    }), JUDGE_ESTIMATE_USD);
+    // Remembered as judged only once the answer is back (12/2): a call cut off at the deadline used to mark its pages
+    // judged, so no later search ever judged them and their people were lost.
+    batch.forEach((page) => judgedPages.add(urlFingerprint(page.url)));
     const sorted = sortVerdicts({
       batch, verdicts: judged.results ?? [], sharedPages: Boolean(info.sharedPages), minScore: tuning.minScore,
       minMatchScore: demand ? tuning.minMatchScore : null, known: args.known, seen: seenKeys, comments, intents, aim,
@@ -544,12 +564,15 @@ async function webSearch(frame: SignalSearchFrame): Promise<void> {
   async function searchQuery(stage: SignalStage, query: SignalQuery, window: SignalWindow, round: number, cap: number, articles: Article[]): Promise<SignalYield> {
     const row: SignalYield = {
       stage, window: window.label, round, group: query.group, query: query.query, ...(query.family ? { family: query.family } : {}),
-      results: 0, kept: 0, withContact: 0, raw: 0,
+      results: 0, kept: 0, withContact: 0, raw: 0, at: now.toISOString(),
     };
+    // treg reads on while a page is all new (freshPosts.ts freshPostsGoOn), while there is money for one more page with
+    // its judging and time left: one more page is one more step's worth.
+    const readMore = () => frame.room(cap) && (args.deadlineAt == null || args.deadlineAt - Date.now() > FRESH_POST_TIMEOUT_MS);
     const found = await frame.step(() => (exa ? runSearch(exa, query, {
       domains: stageDomains(source, stage), exclude: stage === "explore" ? exploreExcludeDomains(blocked) : [], ...windowDates(window, now),
       results: tuning.resultsPerSearch, textChars: stage === "layoff_news" ? NEWS_TEXT_CHARS : info.textChars,
-    }) : runFreshPostSearch(query, window, tuning.resultsPerSearch)), searchCost).catch((error) => {
+    }) : runFreshPostSearch(query, window, { seen: frame.seen, readMore })), searchCost).catch((error) => {
       if (error instanceof SearchCutOff) throw error;
       frame.searchFailed(row, `${stage} search`, error);
       // A treg answer that came back without posts may still have been charged.
@@ -557,6 +580,8 @@ async function webSearch(frame: SignalSearchFrame): Promise<void> {
     });
     frame.addSearchUsd(found.costUsd);
     row.raw = found.results.length;
+    const pages = (found as { pages?: number }).pages ?? 1;
+    if (pages > 1) row.pages = pages;
     const fresh = frame.freshItems(found.results.filter((item) => item.url && resultFitsStage(item.url, source, stage, blocked)), row);
     row.results = fresh.length;
     if (stage === "layoff_news") {
@@ -609,13 +634,46 @@ class PaidSearchError extends Error {
 }
 
 /**
- * One treg LinkedIn post search (freshPosts.ts): the query's newest posts inside the window, at most `results`, each
- * with its author's profile. A failed call throws (the search goes on with the next query: searchFailed).
+ * One treg LinkedIn post search (freshPosts.ts): the query's newest posts inside the window, whole pages (Shaun 12/2:
+ * a page costs the same however much of it is read; the 검색당 결과 수 setting is for the Exa searches), each post with
+ * its author's profile. Reads the next page while the page just read was all new (`seen`: judged before; freshPostsGoOn)
+ * and `readMore` (money and time left), up to FRESH_POST_MAX_PAGES. A failed first page throws (the search goes on with
+ * the next query: searchFailed); a failed later page ends the query with the pages read so far (and what it cost).
  */
-async function runFreshPostSearch(query: SignalQuery, window: SignalWindow, results: number): Promise<{ results: ExaResult[]; costUsd: number }> {
+async function runFreshPostSearch(
+  query: SignalQuery, window: SignalWindow, more: { seen: (url: string) => boolean; readMore: () => boolean },
+): Promise<{ results: ExaResult[]; costUsd: number; pages: number }> {
   const token = vendorToken();
   if (!token) throw new Error("treg 키가 없어요 (Vercel TREG_API_KEY)");
-  const response = await fetch(freshPostSearchUrl(TREG_CALL_URL, query.query, window.oldestDays), {
+  const results: ExaResult[] = [];
+  let costUsd = 0;
+  let page = 1;
+  let pageToken: string | null = null;
+  for (;;) {
+    let read: { posts: ExaResult[]; costUsd: number; elements: number; paging: ReturnType<typeof readFreshPostPaging> };
+    try {
+      read = await readFreshPostPage(token, query.query, window, page, pageToken);
+    } catch (error) {
+      if (page === 1) throw error;
+      // A later page that failed: the pages read so far count (what the failed one cost too).
+      costUsd += error instanceof PaidSearchError ? error.costUsd : 0;
+      console.warn("[gtm-agent:signals] treg page", page, error instanceof Error ? error.message : String(error));
+      break;
+    }
+    costUsd += read.costUsd;
+    // Seen is checked before these posts join the results (freshItems marks them later).
+    const seenOnPage = read.posts.filter((post) => more.seen(post.url)).length;
+    results.push(...read.posts);
+    if (!freshPostsGoOn({ page, elements: read.elements, seenOnPage, paging: read.paging }) || !more.readMore()) break;
+    pageToken = read.paging.token;
+    page += 1;
+  }
+  return { results, costUsd, pages: page };
+}
+
+/** One page of a treg LinkedIn post search; an answer without posts throws (PaidSearchError: what it cost). */
+async function readFreshPostPage(token: string, query: string, window: SignalWindow, page: number, pageToken: string | null) {
+  const response = await fetch(freshPostSearchUrl(TREG_CALL_URL, query, window.oldestDays, page, pageToken), {
     method: "GET",
     headers: { "X-Treg-Token": token, "X-Treg-Route-Max-Cost": String(FRESH_POST_MAX_USD) },
     signal: AbortSignal.timeout(FRESH_POST_TIMEOUT_MS),
@@ -632,7 +690,10 @@ async function runFreshPostSearch(query: SignalQuery, window: SignalWindow, resu
     throw new PaidSearchError(`treg 링크드인 글 검색이 JSON이 아닌 답을 줬어요 · ${text.slice(0, 120)}`, charged);
   }
   try {
-    return { results: readFreshPosts(body, Math.min(FRESH_POST_PAGE, results)), costUsd: freshPostCost(costMicro) };
+    return {
+      posts: readFreshPosts(body, FRESH_POST_PAGE) as ExaResult[], costUsd: freshPostCost(costMicro),
+      elements: freshPostElements(body), paging: readFreshPostPaging(body),
+    };
   } catch (error) {
     throw new PaidSearchError(error instanceof Error ? error.message : String(error), charged);
   }

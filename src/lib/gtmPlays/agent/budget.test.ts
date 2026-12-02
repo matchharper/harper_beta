@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EMPTY_TALLY, budgetCredit, budgetOptionOf, budgetOptions, budgetPlanPrompt, budgetQueryKey, budgetSearches, diceAllocations, gammaDraw,
-  readBudgetAnswer, readStoredBudgetPlan, orderedSearches, rollBudgetDice, searchBudgetNow, searchOrder, type BudgetPersonFacts, type BudgetPlan,
-  type BudgetTally,
+  readBudgetAnswer, readStoredBudgetPlan, orderedSearches, rollBudgetDice, searchBudgetNow, searchOrder, STREAM_DAY_MIN_SHARE, BUDGET_PLAN_SYSTEM,
+  withStreamFloor, type BudgetPersonFacts, type BudgetPlan, type BudgetTally,
 } from "./budget";
 
 /** A seeded random (mulberry32), so the dice are the same on every run of the tests. */
@@ -202,4 +202,35 @@ test("the prompt: options, what their money brought (or no data yet), the last s
   assert.match(text, /The last split \(2026-11-17, total \$2\.40\):\n- linkedin: \$1\.40/);
   assert.match(text, /Note: 링크드인 위주/);
   assert.match(text, /- explore: 25%/);
+});
+
+test("the repeating search keeps at least its share of the day; the others make room in proportion (Shaun 12/2)", () => {
+  const options = budgetOptions({ turnedOn: ["linkedin", "hn"], layoffSearch: false, goalSearches: ["linkedin_fresh"] });
+  const total = 6;
+  const split = [
+    { option: "linkedin", usd: 3, why: "잘 나와요" }, { option: "hn", usd: 1, why: "" }, { option: "explore", usd: 1, why: "" },
+    { option: "linkedin_fresh", usd: 1, why: "최신 글" },
+  ];
+  const floored = withStreamFloor(split, options, total);
+  const usd = Object.fromEntries(floored.map((item) => [item.option, item.usd]));
+  assert.equal(usd.linkedin_fresh, total * STREAM_DAY_MIN_SHARE);
+  // The 2 dollars come from the rest by their size: 5 → 3.
+  assert.equal(usd.linkedin, 1.8);
+  assert.equal(usd.hn, 0.6);
+  assert.equal(usd.explore, 0.6);
+  assert.ok(floored.reduce((sum, item) => sum + item.usd, 0) <= total + 1e-9);
+  assert.match(floored.find((item) => item.option === "linkedin")!.why, /^잘 나와요 · /);
+  // Above the floor already: as it was.
+  const generous = split.map((item) => (item.option === "linkedin_fresh" ? { ...item, usd: 4 } : { ...item, usd: 2 / 3 }));
+  assert.deepEqual(withStreamFloor(generous, options, total), generous);
+  // Without the repeating search, or with it alone (a rest day): as it was.
+  const plain = budgetOptions({ turnedOn: ["linkedin"], layoffSearch: false });
+  assert.deepEqual(withStreamFloor([{ option: "linkedin", usd: 2, why: "" }, { option: "explore", usd: 1, why: "" }], plain, 3).map((item) => item.usd), [2, 1]);
+  const alone = budgetOptions({ turnedOn: [], layoffSearch: false, goalSearches: ["linkedin_fresh"] }).filter((option) => option.id === "linkedin_fresh");
+  assert.deepEqual(withStreamFloor([{ option: "linkedin_fresh", usd: 6, why: "" }], alone, 6).map((item) => item.usd), [6]);
+  // Given nothing: it still gets the floor.
+  const none = split.map((item) => (item.option === "linkedin_fresh" ? { ...item, usd: 0 } : item));
+  assert.equal(withStreamFloor(none, options, total).find((item) => item.option === "linkedin_fresh")!.usd, 3);
+  // The agent is told.
+  assert.match(BUDGET_PLAN_SYSTEM, new RegExp(`keeps at least ${Math.round(STREAM_DAY_MIN_SHARE * 100)}% of the total`));
 });

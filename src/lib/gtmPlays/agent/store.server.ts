@@ -892,14 +892,16 @@ export async function releaseAgentRun(args: {
 
 /**
  * One source's entries in earlier runs' signal logs (gtm_agent_runs.signal_log[source]), newest search first, the
- * given run left out, with their run and every source the run searched. Raw jsonb: signals.ts readSignalLogEntry checks each one.
+ * given run left out (null: none left out, for a repeating search whose earlier passes today are in its own run), with
+ * their run and every source the run searched. Raw jsonb without the judged fingerprints (not read here, and thousands
+ * in a repeating search's run): signals.ts readSignalLogEntry checks each one.
  */
-export async function readSignalLogs(source: string, exceptRunId: string, limit: number): Promise<Array<{ runId: string; entry: unknown; sources: string[] }>> {
+export async function readSignalLogs(source: string, exceptRunId: string | null, limit: number): Promise<Array<{ runId: string; entry: unknown; sources: string[] }>> {
   const rows = await gtmRead((sql) => sql<Array<{ run_id: string; entry: unknown; sources: string[] | null }>>`
-    select id::text as run_id, signal_log -> ${source}::text as entry,
+    select id::text as run_id, (signal_log -> ${source}::text) - 'judged' as entry,
       (select array_agg(key) from jsonb_object_keys(signal_log) key) as sources
     from public.gtm_agent_runs
-    where signal_log -> ${source}::text is not null and id <> ${exceptRunId}::uuid
+    where signal_log -> ${source}::text is not null and (${exceptRunId}::uuid is null or id <> ${exceptRunId}::uuid)
     order by signal_log -> ${source}::text ->> 'at' desc nulls last, created_at desc
     limit ${limit}::int
   `);
@@ -973,13 +975,15 @@ export async function writeRunUpload(runId: string, upload: AgentUploadSummary):
 
 /**
  * Keeps one source's search log on the run (signal_log[source] = entry, with the 설정 묶음 the search ran with as
- * configId). A second search of the source in the same run (a retry after the time limit) replaces it, but the pages
- * judged by both stay listed (`judged`), so later runs skip them all.
+ * configId). A second search of the source in the same run (a retry after the time limit) replaces its fields, but
+ * the pages judged by both stay listed (`judged`), so later runs skip them all; a repeating search passes its passes
+ * merged (signals.ts mergeSignalLogEntries). Fields the entry does not have stay (startedAt: markSearchPassStart).
  */
 export async function writeSignalLog(runId: string, source: string, entry: SignalLogEntry, configId: string | null): Promise<void> {
   await gtmWrite((sql) => sql`
     update public.gtm_agent_runs set signal_log = signal_log || jsonb_build_object(${source}::text,
-      ${sql.json(entry as never)}::jsonb || jsonb_build_object('configId', ${configId}::text) || jsonb_build_object('judged', (
+      coalesce(case when jsonb_typeof(signal_log -> ${source}::text) = 'object' then signal_log -> ${source}::text end, '{}'::jsonb)
+      || ${sql.json(entry as never)}::jsonb || jsonb_build_object('configId', ${configId}::text) || jsonb_build_object('judged', (
         select coalesce(jsonb_agg(distinct print), '[]'::jsonb) from (
           select jsonb_array_elements_text(case when jsonb_typeof(signal_log -> ${source}::text -> 'judged') = 'array'
             then signal_log -> ${source}::text -> 'judged' else '[]'::jsonb end) as print
@@ -989,6 +993,38 @@ export async function writeSignalLog(runId: string, source: string, entry: Signa
       )))
     where id = ${runId}::uuid
   `);
+}
+
+/**
+ * When a pass of a repeating search starts (signals.ts isStreamSearch): signal_log[source].startedAt, written before
+ * the pass runs, so a pass the route kills still counts for the gap (tickRules.ts streamPassDue).
+ */
+export async function markSearchPassStart(runId: string, source: string, at: Date): Promise<void> {
+  await gtmWrite((sql) => sql`
+    update public.gtm_agent_runs set signal_log = coalesce(signal_log, '{}'::jsonb) || jsonb_build_object(${source}::text,
+      coalesce(case when jsonb_typeof(signal_log -> ${source}::text) = 'object' then signal_log -> ${source}::text end, '{}'::jsonb)
+      || jsonb_build_object('startedAt', ${at.toISOString()}::text))
+    where id = ${runId}::uuid
+  `);
+}
+
+/** When the last pass of each of these searches started in the run (markSearchPassStart), or null (none yet). */
+export async function readSearchPassStarts(runId: string, sources: readonly string[]): Promise<Record<string, string | null>> {
+  if (!sources.length) return {};
+  const rows = await gtmRead((sql) => sql<Array<{ source: string; started_at: string | null }>>`
+    select s.source, r.signal_log -> s.source ->> 'startedAt' as started_at
+    from public.gtm_agent_runs r cross join unnest(${[...sources]}::text[]) as s(source)
+    where r.id = ${runId}::uuid
+  `);
+  return Object.fromEntries(sources.map((source) => [source, rows.find((row) => row.source === source)?.started_at ?? null]));
+}
+
+/** One source's log in one run, without its judged fingerprints (raw: signals.ts readSignalLogEntry checks it), or null. */
+export async function readRunSignalLog(runId: string, source: string): Promise<unknown> {
+  const [row] = await gtmRead((sql) => sql<Array<{ entry: unknown }>>`
+    select (signal_log -> ${source}::text) - 'judged' as entry from public.gtm_agent_runs where id = ${runId}::uuid
+  `);
+  return row?.entry ?? null;
 }
 
 /**
