@@ -107,8 +107,9 @@ import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson
  *   taken longest ago) and:
  *   3. looks at email lookups started earlier (any run) and the job-page requests;
  *   4. moves on a few of the run's new people (an applicant's profile → postings → a paid lookup only with a fit →
- *      mail: tickRules.ts personStep), unless the written mails already cover days of sending;
- *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search.
+ *      mail: tickRules.ts personStep), unless the written mails already cover days of sending, and not on a rest day;
+ *   5. searches one source, only when the run has nobody left to handle and the tick still has time for a search;
+ *      링크드인 최신 글's hourly pass instead runs beside step 4 whenever it is due, rest days included (Shaun 12/2).
  * A slow search never holds back mails, follow-ups or reactions, and sending never holds back new people. A stop in
  * the middle loses nothing: every step is a status on the person row, every cost is in the spend log the moment it
  * is spent (agent/spend.ts), and the next tick notes a tick that never ended on the run.
@@ -1744,30 +1745,41 @@ function searchOptionsOf(settings: AgentSettings) {
  * per run and kept on it): the plans split their queries over its role families and the judge scores each seeker's
  * matchability against it.
  */
-async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
+async function findSignalPeople(
+  tick: Tick, deadlineAt: number,
+  only: {
+    /** Only the repeating search's pass (run beside the people: runAgentWorkTick). */
+    streams?: boolean;
+    /** A day mails do not go out: only the repeating search, and the day's split is its own. */
+    restDay?: boolean;
+  } = {},
+): Promise<string | null> {
   const { run, settings } = tick;
   // Uploads bring their own people.
-  if (run.kind === "import") return;
-  if (run.kind === "daily" && run.runDate !== kstClock(tick.now).day) return;
+  if (run.kind === "import") return null;
+  if (run.kind === "daily" && run.runDate !== kstClock(tick.now).day) return null;
   const { sources, tuning, blockedDomains } = settings.signals;
-  const spent = await agentSpentToday();
-  // Searches stop below the cap too: what is kept is for follow-ups (spend.ts FOLLOWUP_RESERVE_USD).
-  const cap = newWorkCapUsd(settings.dailyCostUsd);
-  if (spent >= cap) { tick.bump("stopped_cost_cap"); return; }
-  const left = Math.max(0, cap - spent);
-  const options = searchOptionsOf(settings);
-  const searches = budgetSearches(options);
   // 링크드인 최신 글 runs in passes through a day's run (signals.ts isStreamSearch, Shaun 12/2): done for this tick
   // until its next pass is due (tickRules.ts streamPassDue), never retried or given up; every other search once a run.
+  // A rest day runs it alone (its posts are gone from the newest in hours; the people wait for the next sending day).
+  const options = searchOptionsOf(settings).filter((option) => !only.restDay || isStreamSearch(option.search));
+  const searches = budgetSearches(options);
   const streams = run.kind === "daily" ? searches.filter(isStreamSearch) : [];
+  const candidates = only.streams || only.restDay ? streams : searches;
+  if (!candidates.length) return null;
   const passStarts = await readSearchPassStarts(run.id, streams);
   const stepOf = (search: string) => (streams.includes(search)
     ? (streamPassDue(passStarts[search], Date.now()) ? "try" : "done")
     : searchStep(run.counts, search));
-  if (searches.every((search) => stepOf(search) === "done")) return;
+  if (candidates.every((search) => stepOf(search) === "done")) return null;
+  const spent = await agentSpentToday();
+  // Searches stop below the cap too: what is kept is for follow-ups (spend.ts FOLLOWUP_RESERVE_USD).
+  const cap = newWorkCapUsd(settings.dailyCostUsd);
+  if (spent >= cap) { tick.bump("stopped_cost_cap"); return null; }
+  const left = Math.max(0, cap - spent);
   const plan = await dayBudgetPlan({ run, options, leftUsd: left, day: kstClock(tick.now).day, configId: tick.configId, deadlineAt, now: tick.now });
-  const id = orderedSearches(searches, plan).find((search) => stepOf(search) !== "done");
-  if (!id) return;
+  const id = orderedSearches(searches, plan).find((search) => candidates.includes(search) && stepOf(search) !== "done");
+  if (!id) return null;
   const stream = streams.includes(id);
   if (stepOf(id) === "give_up") {
     // Tried SEARCH_MAX_ATTEMPTS times without finishing (killed at the time limit, or failed): the run goes on.
@@ -1775,7 +1787,7 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     tick.bump(`search_gave_up_${id}`);
     tick.problems.push(`사람 찾기(${id})를 ${SEARCH_MAX_ATTEMPTS}번 끝내지 못해 이번 실행에선 건너뛰어요`);
     await agentAlert("search_gave_up", `${id} · ${SEARCH_MAX_ATTEMPTS}번 시도`);
-    return;
+    return null;
   }
   const share = searchBudgetNow({
     plan, options, search: id,
@@ -1792,7 +1804,7 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     tick.bump(`skipped_budget_${id}`);
     // A repeating search looks again after the gap: a search finishing later may leave it money.
     if (stream) await markSearchPassStart(run.id, id, new Date());
-    return;
+    return null;
   }
   // Marked tried before it starts (written now, not when the tick ends): a search killed with the tick counts.
   await addAgentRunCounts(run.id, { [`search_attempts_${id}`]: 1 });
@@ -1875,6 +1887,7 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     ...Object.fromEntries(result.newDomains.map((item) => [`new_domain:${item.domain}`, item.kept])),
   };
   for (const [key, value] of Object.entries(added)) tick.bump(key, value);
+  return id;
 }
 
 /** One tick's shared facts, its counts starting empty. */
@@ -1962,7 +1975,8 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     const off = await turnedOffMeanwhile(tick);
     // New people cost money (lookup, postings, writing): not while the written mails already cover days of sending,
     // and not on a day mails do not go out (Shaun 11/21: signals stay up to 30 days, so the next sending day finds the
-    // same people, and no mail is written days before it can go). A manual run ("지금 실행") still runs.
+    // same people, and no mail is written days before it can go). A manual run ("지금 실행") still runs. Only
+    // 링크드인 최신 글 searches on a rest day (below).
     const restDay = run.kind === "daily" && !sendDay(now, sendWindowOf(settings));
     if (restDay) tick.bump("rest_day");
     const idle = restDay || off;
@@ -1973,14 +1987,30 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
     const queueFull = !idle && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");
-    // 고객사 공고 아웃리치 has its own room (agent/customerRoles.ts): not held by the other first mails' queue cap.
-    if (!idle) await pullCustomerRoles(tick);
-    if (!idle && !paused.undated && run.kind === "daily") await pullDb(tick);
-    if (!idle && !paused.dated && run.kind === "daily") await pullGithub(tick);
-    // A full queue still lets the customer Roles' people be worked on (and nothing new is searched, as before).
-    const busy = idle || (queueFull
-      ? (await handlePeople(tick, { undatedPaused: true, customerOnly: true }), true)
-      : await handlePeople(tick, { undatedPaused: paused.undated }));
+    // 링크드인 최신 글's pass, when due, runs beside the people (Shaun 12/2: it waited until nobody was left to handle,
+    // and a wording's newest posts reach back only hours), every day of the week (on a rest day the people it finds
+    // wait for the next sending day), while the written dated mails leave room (its people are dated). Its error is
+    // the tick's, after the people.
+    const streamDeadline = !off && run.kind === "daily" && !paused.dated ? searchDeadline(startedAt, Date.now()) : null;
+    const streamPass = streamDeadline
+      ? findSignalPeople(tick, streamDeadline, { streams: true, restDay }).then((id) => ({ id, error: null as unknown }), (error: unknown) => ({ id: null, error }))
+      : null;
+    let busy = true;
+    let streamed: { id: string | null; error: unknown } | null = null;
+    try {
+      // 고객사 공고 아웃리치 has its own room (agent/customerRoles.ts): not held by the other first mails' queue cap.
+      if (!idle) await pullCustomerRoles(tick);
+      if (!idle && !paused.undated && run.kind === "daily") await pullDb(tick);
+      if (!idle && !paused.dated && run.kind === "daily") await pullGithub(tick);
+      // A full queue still lets the customer Roles' people be worked on (and nothing new is searched, as before).
+      busy = idle || (queueFull
+        ? (await handlePeople(tick, { undatedPaused: true, customerOnly: true }), true)
+        : await handlePeople(tick, { undatedPaused: paused.undated }));
+    } finally {
+      // The pass ends before the tick goes on, whatever happened to the people.
+      streamed = streamPass ? await streamPass : null;
+    }
+    if (streamed?.error) throw streamed.error;
     if (!busy && !(await turnedOffMeanwhile(tick))) {
       const deadline = searchDeadline(startedAt, Date.now());
       if (deadline) await findSignalPeople(tick, deadline);

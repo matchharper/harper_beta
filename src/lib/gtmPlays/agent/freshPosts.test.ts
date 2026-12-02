@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { budgetOptionOf, budgetOptions } from "./budget";
 import {
-  FRESH_POST_COST_USD, FRESH_POST_PAGE, FreshPostSearchError, freshPostAuthor, freshPostCost, freshPostSearchUrl, postedLimit,
-  readFreshPosts,
+  FRESH_POST_COST_USD, FRESH_POST_MAX_PAGES, FRESH_POST_PAGE, FreshPostSearchError, freshPostAuthor, freshPostCost, freshPostElements,
+  freshPostSearchUrl, freshPostsGoOn, postedLimit, readFreshPostPaging, readFreshPosts,
 } from "./freshPosts";
 import { personKey } from "./people";
 import {
-  GOAL_SEARCHES, LINKEDIN_FRESH_SEARCH, candidateSearchPlace, goalSearchesOn, identifyPerson, judgeBatch, planPrompt, resultFitsStage,
-  searchWindows, signalWindows,
+  GOAL_SEARCHES, LINKEDIN_FRESH_SEARCH, STREAM_SEARCH_FACTS, candidateSearchPlace, goalSearchesOn, identifyPerson, judgeBatch, planPrompt,
+  readSignalLogEntry, resultFitsStage, searchWindows, signalWindows,
 } from "./signals";
 import { DEFAULT_FRESH_POSTS, normalizeSignalSettings } from "./tuning";
 
@@ -133,4 +133,54 @@ test("a search reads the whole page of 50 posts, not the 검색당 결과 수 se
   assert.equal(FRESH_POST_PAGE, 50);
   const posts = Array.from({ length: 60 }, (_, index) => post({ id: String(7399000000000000000n + BigInt(index)), linkedinUrl: null }));
   assert.equal(readFreshPosts({ elements: posts }, FRESH_POST_PAGE).length, 50);
+});
+
+test("a later page: the page number with the token the page before gave; the first page never sends a token", () => {
+  const second = new URL(freshPostSearchUrl("https://treg.to/call/", "open to work", 7, 2, "tok-2"));
+  assert.equal(second.searchParams.get("page"), "2");
+  assert.equal(second.searchParams.get("paginationToken"), "tok-2");
+  const first = new URL(freshPostSearchUrl("https://treg.to/call/", "open to work", 7, 1, "tok-1"));
+  assert.equal(first.searchParams.get("paginationToken"), null);
+  assert.deepEqual(readFreshPostPaging({ elements: [], pagination: { paginationToken: "abc", totalPages: 7 } }), { token: "abc", totalPages: 7 });
+  assert.deepEqual(readFreshPostPaging({ elements: [] }), { token: null, totalPages: null });
+  assert.equal(freshPostElements({ elements: [post(), post({ author: { type: "company" } })] }), 2);
+  assert.equal(freshPostElements({ status: "error" }), 0);
+});
+
+test("a query reads on only while the whole page is new, full, and more pages exist, up to the page limit (Shaun 12/2)", () => {
+  const paging = { token: "next", totalPages: 10 };
+  const full = { page: 1, elements: FRESH_POST_PAGE, seenOnPage: 0, paging };
+  assert.equal(freshPostsGoOn(full), true);
+  // A post judged before: the rest of the newest-first list is older, judged too.
+  assert.equal(freshPostsGoOn({ ...full, seenOnPage: 1 }), false);
+  // The last page: not full, no token, or the last of totalPages.
+  assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1 }), false);
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), false);
+  assert.equal(freshPostsGoOn({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), false);
+  // totalPages unknown: the token decides.
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: "next", totalPages: null } }), true);
+  assert.equal(freshPostsGoOn({ ...full, page: FRESH_POST_MAX_PAGES - 1 }), true);
+  assert.equal(freshPostsGoOn({ ...full, page: FRESH_POST_MAX_PAGES }), false);
+});
+
+test("the plan knows about pages and broad wordings; the web search's plan does not (Shaun 12/2, 검색어 넓히기)", () => {
+  const args = { previous: null, yields: [], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 0.5 };
+  const fresh = planPrompt({ ...args, source: LINKEDIN_FRESH_SEARCH }).system;
+  const web = planPrompt({ ...args, source: "linkedin" }).system;
+  assert.ok(fresh.includes(STREAM_SEARCH_FACTS));
+  assert.match(STREAM_SEARCH_FACTS, /weekends included/);
+  assert.match(STREAM_SEARCH_FACTS, new RegExp(`up to ${FRESH_POST_MAX_PAGES} pages`));
+  assert.match(STREAM_SEARCH_FACTS, /broad wording/);
+  assert.doesNotMatch(web, /broad wording/);
+  assert.doesNotMatch(web, /pages \(/);
+});
+
+test("the revision sees how many pages a query read; the log keeps it", () => {
+  const row = { stage: "signal" as const, group: "broad", query: "open to work", results: 140, kept: 9, withContact: 2, raw: 150, pages: 3, at: "2026-12-02T03:00:00.000Z" };
+  const revision = planPrompt({
+    source: LINKEDIN_FRESH_SEARCH, previous: { plan: "p", reason: null, queries: [], stage: "signal" }, yields: [row], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 0.3,
+  }).user;
+  assert.match(revision, /open to work: 140 \/ 9 \/ 2 \(3 pages read\)/);
+  const entry = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [row], samples: [], stopped: "done" });
+  assert.equal(entry?.yields[0].pages, 3);
 });

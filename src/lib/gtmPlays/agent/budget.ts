@@ -12,7 +12,7 @@
  *
  * Pure: the run, the tests and the prompt-version hash share it.
  */
-import { EXPLORE_SOURCE, cleanOpsText, goalSearchOf, signalSourceInfo } from "./signals";
+import { EXPLORE_SOURCE, cleanOpsText, goalSearchOf, isStreamSearch, signalSourceInfo } from "./signals";
 
 /**
  * An option id: a search's source id ("linkedin", "hn", "explore"), "<source>:layoff" for its layoff method, or a goal
@@ -24,6 +24,14 @@ export const LAYOFF_OPTION_SUFFIX = ":layoff";
 /** How many past days the plan reads, and the smallest amount a search runs with. */
 export const BUDGET_HISTORY_DAYS = 14;
 export const MIN_SEARCH_USD = 0.05;
+
+/**
+ * The least share of a day's total the repeating search gets (링크드인 최신 글, signals.ts isStreamSearch; Shaun 12/2,
+ * "Exa 링크드인 예산을 최신 글 쪽으로"): its passes run all day (tickRules.ts STREAM_PASS_GAP_MS), so a share sized for one
+ * search a day would stop them early. 12/1: its 520 posts kept 58 people, the web search on linkedin.com's 940 results
+ * kept 54, at several times the price per result.
+ */
+export const STREAM_DAY_MIN_SHARE = 0.5;
 
 /** The dice's prior: as if each option had found this many people with a fitting posting for this many dollars. */
 export const DICE_PRIOR = { fits: 1, usd: 1 } as const;
@@ -256,6 +264,7 @@ How to split:
 - Move money away from the dice only for a reason you can see in the numbers, and say it. For example: an option spent much less than it was given before (more money would sit unused); an option keeps finding people but almost none of them get a fitting posting or can be mailed.
 - One day is a small sample. Do not drop an option to 0 because of one bad day; an option with little or no data still deserves a real test.
 - Money a finished search does not use goes to the day's later searches, so giving an option a little more than it needs wastes nothing.
+- A search that runs again through the day (its option says so) keeps at least ${Math.round(STREAM_DAY_MIN_SHARE * 100)}% of the total whatever you give it; split the rest as you see fit.
 
 Write each "why" and the "note" in Korean, one short plain sentence each, without internal ids.`;
 
@@ -351,6 +360,32 @@ export function readStoredBudgetPlan(value: unknown): BudgetPlan | null {
     error: typeof record.error === "string" ? record.error.slice(0, 300) : null,
     ...(Array.isArray(record.order) ? { order: record.order.filter((search): search is string => typeof search === "string") } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The repeating search's floor
+
+/**
+ * The split with the repeating searches' options raised to STREAM_DAY_MIN_SHARE of `totalUsd` together (their own
+ * amounts kept when above it), the rest of the options scaled down to make room (their reasons kept, with a note).
+ * Unchanged when no option is a repeating search, or when they are all repeating (a rest day: they have it all).
+ */
+export function withStreamFloor(allocations: readonly BudgetAllocation[], options: readonly BudgetOption[], totalUsd: number): BudgetAllocation[] {
+  const streamIds = new Set(options.filter((option) => isStreamSearch(option.search)).map((option) => option.id));
+  const streams = allocations.filter((item) => streamIds.has(item.option));
+  const others = allocations.filter((item) => !streamIds.has(item.option));
+  if (!streams.length || !others.length) return [...allocations];
+  const floor = cents(totalUsd * STREAM_DAY_MIN_SHARE);
+  const streamUsd = streams.reduce((sum, item) => sum + item.usd, 0);
+  const othersUsd = others.reduce((sum, item) => sum + item.usd, 0);
+  const need = Math.min(floor - streamUsd, othersUsd);
+  if (need <= 0.004) return [...allocations];
+  const factor = othersUsd > 0 ? (othersUsd - need) / othersUsd : 0;
+  const note = "하루 내내 도는 링크드인 최신 글 몫을 남기려고 줄였어요";
+  const raised = new Map(streams.map((item, index) => [item.option, cents(item.usd + (streamUsd > 0 ? need * (item.usd / streamUsd) : index === 0 ? need : 0))]));
+  return allocations.map((item) => (streamIds.has(item.option)
+    ? { ...item, usd: raised.get(item.option) ?? item.usd, why: item.why ? `${item.why} (하루 총액의 ${Math.round(STREAM_DAY_MIN_SHARE * 100)}% 이상)` : `하루 총액의 ${Math.round(STREAM_DAY_MIN_SHARE * 100)}% 이상` }
+    : { ...item, usd: cents(item.usd * factor), why: item.usd > 0 ? `${item.why ? `${item.why} · ` : ""}${note}` : item.why }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

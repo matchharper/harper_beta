@@ -7,7 +7,7 @@
  * date, inside LinkedIn's own posted-within filter. treg answers with the provider's own body: `elements` (each post's
  * linkedinUrl, content, author, postedAt), or a status/error in the body even on HTTP 200.
  */
-import { TREG_POST_PAGE, TREG_POST_SEARCH_USD, authorProfileUrl } from "./signals";
+import { TREG_POST_MAX_PAGES, TREG_POST_PAGE, TREG_POST_SEARCH_USD, authorProfileUrl } from "./signals";
 
 export const FRESH_POST_TOOL = "harvestapi.linkedin.post.search";
 /** What one call may cost at most (treg's X-Treg-Route-Max-Cost): the catalog says $0.004, it came to $0.002 on 11/27. */
@@ -22,10 +22,47 @@ export function postedLimit(oldestDays: number): "24h" | "week" | "month" {
   return oldestDays <= 1 ? "24h" : oldestDays <= 7 ? "week" : "month";
 }
 
-/** The call's URL: the tool under treg's call endpoint, with the search's parameters. */
-export function freshPostSearchUrl(base: string, query: string, oldestDays: number): string {
-  const params = new URLSearchParams({ search: query, sortBy: "date", postedLimit: postedLimit(oldestDays), page: "1" });
+/**
+ * The call's URL: the tool under treg's call endpoint, with the search's parameters; a later page (`page` 2 and on)
+ * with the token the page before it gave (readFreshPostPaging).
+ */
+export function freshPostSearchUrl(base: string, query: string, oldestDays: number, page = 1, token: string | null = null): string {
+  const params = new URLSearchParams({ search: query, sortBy: "date", postedLimit: postedLimit(oldestDays), page: String(Math.max(1, Math.floor(page))) });
+  if (page > 1 && token) params.set("paginationToken", token);
   return `${base}${FRESH_POST_TOOL}?${params.toString()}`;
+}
+
+/** Pages one query reads at most (signals.ts TREG_POST_MAX_PAGES): on while each page is all new (freshPostsGoOn). */
+export const FRESH_POST_MAX_PAGES = TREG_POST_MAX_PAGES;
+
+/** What treg's answer says about the next page: the token to ask for it with, and how many pages there are (null: not said). */
+export function readFreshPostPaging(body: unknown): { token: string | null; totalPages: number | null } {
+  const paging = asRecord(asRecord(body).pagination);
+  const token = textOf(paging.paginationToken);
+  const total = Number(paging.totalPages);
+  return { token: token || null, totalPages: Number.isFinite(total) && total > 0 ? Math.floor(total) : null };
+}
+
+/**
+ * Whether one query reads the page after `page`: there is one (a token, and `page` below totalPages when treg says it),
+ * the page was full (`elements`: its posts before any were left out), none of its posts was seen before (`seenOnPage`:
+ * judged by an earlier search or earlier in this one; newest first, so a seen post means the rest is older and seen
+ * too), and `page` is below FRESH_POST_MAX_PAGES. The search's money and time are checked by the caller.
+ */
+export function freshPostsGoOn(args: {
+  page: number; elements: number; seenOnPage: number; paging: { token: string | null; totalPages: number | null }; maxPages?: number;
+}): boolean {
+  const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
+  if (args.page >= max || !args.paging.token) return false;
+  if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return false;
+  return args.elements >= FRESH_POST_PAGE && args.seenOnPage === 0;
+}
+
+/** How many posts treg's answer holds before any is left out (a company page's, one without text), or 0. */
+export function freshPostElements(body: unknown): number {
+  const record = asRecord(body);
+  const elements = Array.isArray(record.elements) ? record.elements : Array.isArray(record.element) ? record.element : [];
+  return elements.length;
 }
 
 /** One post as the judge reads it (the web search's result shape), with whose it is. */

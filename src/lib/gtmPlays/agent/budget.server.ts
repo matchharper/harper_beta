@@ -7,9 +7,10 @@ import { gtmRead } from "../db.server";
 import { gtmStructuredCall } from "../llm.server";
 import {
   BUDGET_HISTORY_DAYS, BUDGET_PLAN_SCHEMA, BUDGET_PLAN_SYSTEM, EMPTY_TALLY, LAYOFF_OPTION_SUFFIX, budgetCredit, budgetOptionOf,
-  budgetPlanPrompt, budgetQueryKey, diceAllocations, readBudgetAnswer, readStoredBudgetPlan, rollBudgetDice, searchOrder,
+  budgetPlanPrompt, budgetQueryKey, diceAllocations, readBudgetAnswer, readStoredBudgetPlan, rollBudgetDice, searchOrder, withStreamFloor,
   type BudgetOption, type BudgetPlan, type BudgetTally,
 } from "./budget";
+import { isStreamSearch } from "./signals";
 import { recordAgentSpend } from "./spend.server";
 import { readRunBudget, writeRunBudget, type AgentRun } from "./store.server";
 import { SIGNAL_BUDGET_MAX, SIGNAL_BUDGET_SHARE } from "./tickRules";
@@ -144,6 +145,14 @@ export async function dayBudgetPlan(args: {
   const order = searchOrder(args.options, history.tallies);
   const usage = createCompanyRunUsage();
   let plan: BudgetPlan;
+  if (args.options.every((option) => isStreamSearch(option.search))) {
+    // A rest day (run.server.ts: only the repeating search runs): nothing to split, no call.
+    plan = { at, totalUsd, dice, allocations: diceAllocations(args.options, dice, totalUsd), note: "쉬는 날: 하루 내내 도는 검색만 해요", by: "dice", error: null, order };
+    await writeRunBudget(args.run.id, plan).catch((error) => {
+      console.warn("[gtm-agent] budget write", error instanceof Error ? error.message : String(error));
+    });
+    return plan;
+  }
   try {
     const raw = await withLlmUsageContext(
       { requestId: randomUUID(), careerOrigin: "server", careerCapability: { name: "gtm_agent", step: "search_budget" }, companyRunUsage: usage },
@@ -155,13 +164,14 @@ export async function dayBudgetPlan(args: {
       }),
     );
     const answer = readBudgetAnswer(raw, args.options, totalUsd);
+    // The repeating search's floor (budget.ts withStreamFloor) on whichever split is kept.
     plan = answer
-      ? { at, totalUsd, dice, allocations: answer.allocations, note: answer.note, by: "agent", error: null, order }
-      : { at, totalUsd, dice, allocations: diceAllocations(args.options, dice, totalUsd), note: "", by: "dice", error: "배분 답에 쓸 금액이 없어요", order };
+      ? { at, totalUsd, dice, allocations: withStreamFloor(answer.allocations, args.options, totalUsd), note: answer.note, by: "agent", error: null, order }
+      : { at, totalUsd, dice, allocations: withStreamFloor(diceAllocations(args.options, dice, totalUsd), args.options, totalUsd), note: "", by: "dice", error: "배분 답에 쓸 금액이 없어요", order };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
     console.warn("[gtm-agent] budget plan", message);
-    plan = { at, totalUsd, dice, allocations: diceAllocations(args.options, dice, totalUsd), note: "", by: "dice", error: message, order };
+    plan = { at, totalUsd, dice, allocations: withStreamFloor(diceAllocations(args.options, dice, totalUsd), args.options, totalUsd), note: "", by: "dice", error: message, order };
   }
   await recordAgentSpend({ step: "search", usd: usage.costUsd, runId: args.run.id, configId: args.configId, isTest: args.run.isTest });
   await writeRunBudget(args.run.id, plan).catch((error) => {

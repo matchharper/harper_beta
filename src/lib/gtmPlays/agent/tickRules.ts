@@ -7,7 +7,8 @@
  * mails stuck mid-send → sending (first mails, follow-ups, company mails). The work tick (work route, two minutes
  * later): email lookups started earlier → job-page requests → the run's new people → a search. A slow or failing
  * search or posting pick never holds back mails, follow-ups or reactions, and sending never holds back new people; a
- * search runs only when the run has no new people left to handle and the tick still has time for it.
+ * search runs only when the run has no new people left to handle and the tick still has time for it, except
+ * 링크드인 최신 글's pass, which runs beside the people whenever it is due (STREAM_PASS_GAP_MS), rest days included.
  */
 import type { AgentEvent, AgentPosting } from "./types";
 
@@ -149,7 +150,8 @@ export const SIGNAL_BUDGET_MAX = 6;
 
 /**
  * 링크드인 최신 글 (treg, newest posts first: signals.ts isStreamSearch) is not a once-a-day search (Shaun 12/2): a day's
- * run starts a new pass of it this long after its last pass started, through the day, while its money lasts. Each pass
+ * run starts a new pass of it this long after its last pass started, through the day and on rest days too (beside the
+ * people, not after them: run.server.ts runAgentWorkTick), while its money lasts (budget.ts STREAM_DAY_MIN_SHARE). Each pass
  * is one search like the others (one tick's SEARCH_MAX_MS, partial results kept), never retried or given up. Why: a
  * wording's newest posts reach back only hours (the people kept 11/30-12/2 had posted 0.2-5 hours before they were
  * found), so one pass a day saw the last few hours of each wording and missed the rest of the day; and the second try

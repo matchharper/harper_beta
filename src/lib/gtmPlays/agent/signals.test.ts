@@ -1055,7 +1055,7 @@ test("the planner of 링크드인 최신 글 sees when each wording last ran and
   // The search's own facts: newest first, passes through the day, what a rerun brings.
   const fresh = planPrompt({ source: "linkedin_fresh", previous: null, yields: [], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 1, tuning, history: [run], now: NOW });
   assert.ok(fresh.system.includes(STREAM_SEARCH_FACTS));
-  assert.match(STREAM_SEARCH_FACTS, /50 a search/);
+  assert.match(STREAM_SEARCH_FACTS, /50 a page/);
   assert.match(STREAM_SEARCH_FACTS, /about every 60 minutes/);
   assert.match(fresh.user, /16 already seen; last ran/);
   // The web search on LinkedIn does not get them.
