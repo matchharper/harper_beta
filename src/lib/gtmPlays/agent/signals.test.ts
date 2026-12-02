@@ -991,3 +991,81 @@ test("a yield's givers are kept on the log and read back", () => {
   const entry = signalLogEntry({ tuningVersion: "v", at: NOW, plans: [], yields, keptSamples: [] });
   assert.deepEqual(readSignalLogEntry(JSON.parse(JSON.stringify(entry)))?.yields, yields);
 });
+
+test("링크드인 최신 글 is the one search that runs in passes; its search reads and judges a page of 50 (Shaun 12/2)", async () => {
+  const { JUDGE_BATCH_MAX, JUDGE_ESTIMATE_USD, TREG_POST_PAGE, TREG_POST_SEARCH_USD, isStreamSearch, sourceSearchCost, searchCostHint } = await import("./signals");
+  assert.equal(isStreamSearch("linkedin_fresh"), true);
+  for (const other of ["linkedin", "hn", EXPLORE_SOURCE, "linkedin_coaching", "linkedin_hiring", "someone.dev", "nope"]) {
+    assert.equal(isStreamSearch(other), false, other);
+  }
+  assert.equal(TREG_POST_PAGE, 50);
+  // A page of 50 is judged in three calls of at most 20.
+  assert.equal(JUDGE_BATCH_MAX, 20);
+  assert.equal(sourceSearchCost("linkedin_fresh", 20), TREG_POST_SEARCH_USD + 3 * JUDGE_ESTIMATE_USD);
+  // The Exa searches as before at their 20 results (one call), one more call past 20.
+  assert.equal(searchCostHint(20), exaSearchCost(null, 20) + JUDGE_ESTIMATE_USD);
+  assert.equal(searchCostHint(25), exaSearchCost(null, 25) + 2 * JUDGE_ESTIMATE_USD);
+});
+
+test("a repeating search's passes are kept together in its run, the newest last, within limits", async () => {
+  const { STREAM_LOG_MAX_YIELDS, mergeSignalLogEntries } = await import("./signals");
+  const yieldAt = (query: string, at: string): SignalYield => ({ stage: "signal", window: "0-7d", group: "g", query, results: 5, kept: 1, withContact: 0, at });
+  const first = signalLogEntry({
+    tuningVersion: "v1", at: new Date("2026-12-02T00:10:00Z"), keptSamples: ["a", "b"],
+    plans: [{ plan: "p1", reason: null, queries: [], stage: "signal" }], yields: [yieldAt("open to work backend developer", "2026-12-02T00:10:00Z")],
+  });
+  const second = signalLogEntry({
+    tuningVersion: "v2", at: new Date("2026-12-02T01:15:00Z"), keptSamples: ["c", "a"],
+    plans: [{ plan: "p2", reason: "r", queries: [], stage: "signal" }], yields: [yieldAt("open to work iOS developer", "2026-12-02T01:15:00Z")],
+  });
+  assert.deepEqual(mergeSignalLogEntries(null, second), second);
+  const merged = mergeSignalLogEntries(readSignalLogEntry(first), second);
+  assert.deepEqual(merged.plans.map((item) => item.plan), ["p1", "p2"]);
+  assert.deepEqual(merged.yields.map((item) => item.query), ["open to work backend developer", "open to work iOS developer"]);
+  assert.deepEqual(merged.keptSamples, ["c", "a", "b"]);
+  assert.equal(merged.at, "2026-12-02T01:15:00.000Z");
+  assert.equal(merged.tuningVersion, "v2");
+  // Only this pass's judged pages go to the store (it adds them to what the run kept).
+  assert.deepEqual(merged.judged, second.judged);
+  const many = signalLogEntry({
+    tuningVersion: "v2", at: new Date("2026-12-02T02:00:00Z"), keptSamples: [], plans: [],
+    yields: Array.from({ length: STREAM_LOG_MAX_YIELDS }, (_, index) => yieldAt(`q${index}`, "2026-12-02T02:00:00Z")),
+  });
+  const capped = mergeSignalLogEntries(merged, many);
+  assert.equal(capped.yields.length, STREAM_LOG_MAX_YIELDS);
+  assert.equal(capped.yields.at(-1)?.query, `q${STREAM_LOG_MAX_YIELDS - 1}`);
+});
+
+test("the planner of 링크드인 최신 글 sees when each wording last ran and how much was already seen (Shaun 12/2)", async () => {
+  const { STREAM_SEARCH_FACTS } = await import("./signals");
+  const tuning = defaultSignalTuning("linkedin");
+  // A yield keeps when its search started, read back from the log.
+  const at = "2026-12-01T23:18:00.000Z";
+  const read = readSignalLogEntry({
+    at, tuningVersion: "v", plans: [], keptSamples: [],
+    yields: [{ stage: "signal", group: "backend", query: "open to work backend developer", results: 4, kept: 0, withContact: 0, knownUrls: 16, at }, { stage: "signal", group: "x", query: "q", results: 1, kept: 0, at: "nope" }],
+  });
+  assert.equal(read?.yields[0].at, at);
+  assert.equal(read?.yields[1].at, undefined);
+  const run: SignalHistoryRun = { ...read!, sameTuning: true };
+  const section = signalHistorySection([run], "signal");
+  assert.match(section, /open to work backend developer: any 4\/0\/0 \(1 run; may retry; 16 already seen; last ran 12-02 08:18 KST\)/);
+  // Without either fact (older logs), the line is as before.
+  assert.match(section, /\[x\] q: any 1\/0\/0 \(1 run; may retry\)\n/);
+  // The search's own facts: newest first, passes through the day, what a rerun brings.
+  const fresh = planPrompt({ source: "linkedin_fresh", previous: null, yields: [], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 1, tuning, history: [run], now: NOW });
+  assert.ok(fresh.system.includes(STREAM_SEARCH_FACTS));
+  assert.match(STREAM_SEARCH_FACTS, /50 a search/);
+  assert.match(STREAM_SEARCH_FACTS, /about every 60 minutes/);
+  assert.match(fresh.user, /16 already seen; last ran/);
+  // The web search on LinkedIn does not get them.
+  const web = planPrompt({ source: "linkedin", previous: null, yields: [], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 1, tuning, now: NOW });
+  assert.equal(web.system.includes(STREAM_SEARCH_FACTS), false);
+  // A revision shows each query's already-seen results.
+  const revise = planPrompt({
+    source: "linkedin_fresh", previous: { plan: "p", reason: null, queries: [] }, keptSamples: [], rejectedSamples: [], budgetLeftUsd: 1, tuning, now: NOW,
+    yields: [{ stage: "signal", window: "0-7d", round: 1, group: "security", query: "open to work security engineer", results: 4, kept: 0, withContact: 0, knownUrls: 16 }],
+  });
+  assert.match(revise.user, /"already seen": results an earlier search had judged/);
+  assert.match(revise.user, /open to work security engineer: 4 \/ 0 \/ 0 \/ 16 already seen/);
+});

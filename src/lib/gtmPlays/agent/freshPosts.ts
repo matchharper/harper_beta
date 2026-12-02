@@ -7,15 +7,15 @@
  * date, inside LinkedIn's own posted-within filter. treg answers with the provider's own body: `elements` (each post's
  * linkedinUrl, content, author, postedAt), or a status/error in the body even on HTTP 200.
  */
-import { TREG_POST_SEARCH_USD, authorProfileUrl } from "./signals";
+import { TREG_POST_PAGE, TREG_POST_SEARCH_USD, authorProfileUrl } from "./signals";
 
 export const FRESH_POST_TOOL = "harvestapi.linkedin.post.search";
 /** What one call may cost at most (treg's X-Treg-Route-Max-Cost): the catalog says $0.004, it came to $0.002 on 11/27. */
 export const FRESH_POST_MAX_USD = 0.01;
 /** Used when treg's answer carries no cost header (the catalog price). */
 export const FRESH_POST_COST_USD = TREG_POST_SEARCH_USD;
-/** Posts in one page of LinkedIn's search. */
-export const FRESH_POST_PAGE = 50;
+/** Posts in one page of LinkedIn's search: all of them are read (signals.ts TREG_POST_PAGE, Shaun 12/2). */
+export const FRESH_POST_PAGE = TREG_POST_PAGE;
 
 /** LinkedIn's posted-within filter for a window reaching `oldestDays` back. */
 export function postedLimit(oldestDays: number): "24h" | "week" | "month" {

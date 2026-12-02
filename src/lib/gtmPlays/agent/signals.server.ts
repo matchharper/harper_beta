@@ -6,7 +6,7 @@ import { withLlmUsageContext } from "@/lib/llm/usageContext";
 import { getExaClient } from "@/lib/tools/exaClient";
 import { gtmStructuredCall } from "../llm.server";
 import {
-  EXPLORE_SOURCE, JUDGE_ESTIMATE_USD, PLAN_FAMILIES, JUDGE_SCHEMA, LAYOFF_NEWS_DAYS, LAYOFF_SCHEMA, MAX_QUERIES_PER_ROUND, PLAN_SCHEMA,
+  EXPLORE_SOURCE, JUDGE_BATCH_MAX, JUDGE_ESTIMATE_USD, PLAN_FAMILIES, JUDGE_SCHEMA, LAYOFF_NEWS_DAYS, LAYOFF_SCHEMA, MAX_QUERIES_PER_ROUND, PLAN_SCHEMA,
   concurrencyLimit, exaSearchCost, exploreExcludeDomains, goalSearchOf, isRegistrySource, judgeBatch, judgePrompt, judgedIntents,
   layoffCompanies, layoffPrompt, normalizeDomainList, normalizeSignalSource, planPrompt, plainPageText, rankSignalPeople, readPage,
   resultFitsStage, searchWindows, signalFoundNote, signalLogEntry, signalLogSample, signalMethod, signalSourceInfo, signalWindows,
@@ -61,7 +61,9 @@ import { TREG_CALL_URL, vendorToken } from "./vendorEmail.server";
  * rejected examples.
  *
  * 링크드인 최신 글 ("linkedin_fresh", Shaun 11/27) is the same loop with treg's LinkedIn post search in place of Exa
- * (freshPosts.ts): the last FRESH_POST_DAYS, newest first, the author's profile carried with each post.
+ * (freshPosts.ts): the last FRESH_POST_DAYS, newest first, the author's profile carried with each post. Since 12/2 it reads
+ * the whole page (50 posts, judged JUDGE_BATCH_MAX at a time) and a day's run searches it in passes through the day
+ * (run.server.ts, tickRules.ts STREAM_PASS_GAP_MS).
  */
 
 /** People rounds after the news step. */
@@ -70,6 +72,11 @@ const LAYOFF_ARTICLES = 12;
 const NEWS_TEXT_CHARS = 1_200;
 /** Judge calls one search runs at once. */
 export const JUDGE_CONCURRENCY = 3;
+/**
+ * … and a treg post search (12/2): it judges up to 50 posts a search in batches of JUDGE_BATCH_MAX inside one tick's
+ * search time, so more calls go side by side.
+ */
+export const STREAM_JUDGE_CONCURRENCY = 6;
 
 export type SignalPerson = {
   personKey: string;
@@ -284,7 +291,7 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
   let searchErrors = 0;
   let knownPeople = 0;
   let knownUrlCount = 0;
-  const limit = concurrencyLimit(JUDGE_CONCURRENCY);
+  const limit = concurrencyLimit(info.engine === "treg" ? STREAM_JUDGE_CONCURRENCY : JUDGE_CONCURRENCY);
   const pending = new Set<Promise<void>>();
   let broken: unknown = null;
 
@@ -342,15 +349,18 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
       return false;
     }),
     judge: (stage, found, items, row) => {
-      if (!items.length) return;
-      reservedUsd += JUDGE_ESTIMATE_USD;
-      const task: Promise<void> = limit(() => (broken ? Promise.resolve() : judgeNow(stage, found, items, row)))
-        .catch((error) => { broken ??= error; })
-        .finally(() => {
-          reservedUsd -= JUDGE_ESTIMATE_USD;
-          pending.delete(task);
-        });
-      pending.add(task);
+      // At most JUDGE_BATCH_MAX pages a call (a treg search brings 50): the batches go side by side.
+      for (let start = 0; start < items.length; start += JUDGE_BATCH_MAX) {
+        const chunk = items.slice(start, start + JUDGE_BATCH_MAX);
+        reservedUsd += JUDGE_ESTIMATE_USD;
+        const task: Promise<void> = limit(() => (broken ? Promise.resolve() : judgeNow(stage, found, chunk, row)))
+          .catch((error) => { broken ??= error; })
+          .finally(() => {
+            reservedUsd -= JUDGE_ESTIMATE_USD;
+            pending.delete(task);
+          });
+        pending.add(task);
+      }
     },
     settle: async () => {
       while (pending.size) await Promise.all([...pending]);
@@ -369,14 +379,16 @@ export async function runSignalSearch(args: SignalSearchArgs, body: (frame: Sign
   const demand = args.demand?.postings ? args.demand : null;
   async function judgeNow(stage: SignalStage, found: { group: string; query: string }, items: readonly JudgeInput[], row: SignalYield): Promise<void> {
     const batch = judgeBatch(items, info.textChars);
-    batch.forEach((page) => judgedPages.add(urlFingerprint(page.url)));
     const judged = await step(() => gtmStructuredCall<{ results: SignalJudgement[] }>({
       label: "gtm-agent:signals-judge", schemaName: "gtm_agent_signal_judge", schema: JUDGE_SCHEMA as unknown as Record<string, unknown>,
       // Room for the kept people's background sentences too (the rejected ones' stay empty).
       ...judgePrompt(batch, { source, stage, tuning, layoffs: frame.layoffs, now, demand, intents, comments }),
       // Several people may answer for one page (a thread, a post with its commenters).
       maxTokens: info.sharedPages || comments ? 8_000 : 6_000,
-    }), searchCost);
+    }), JUDGE_ESTIMATE_USD);
+    // Remembered as judged only once the answer is back (12/2): a call cut off at the deadline used to mark its pages
+    // judged, so no later search ever judged them and their people were lost.
+    batch.forEach((page) => judgedPages.add(urlFingerprint(page.url)));
     const sorted = sortVerdicts({
       batch, verdicts: judged.results ?? [], sharedPages: Boolean(info.sharedPages), minScore: tuning.minScore,
       minMatchScore: demand ? tuning.minMatchScore : null, known: args.known, seen: seenKeys, comments, intents, aim,
@@ -544,12 +556,12 @@ async function webSearch(frame: SignalSearchFrame): Promise<void> {
   async function searchQuery(stage: SignalStage, query: SignalQuery, window: SignalWindow, round: number, cap: number, articles: Article[]): Promise<SignalYield> {
     const row: SignalYield = {
       stage, window: window.label, round, group: query.group, query: query.query, ...(query.family ? { family: query.family } : {}),
-      results: 0, kept: 0, withContact: 0, raw: 0,
+      results: 0, kept: 0, withContact: 0, raw: 0, at: now.toISOString(),
     };
     const found = await frame.step(() => (exa ? runSearch(exa, query, {
       domains: stageDomains(source, stage), exclude: stage === "explore" ? exploreExcludeDomains(blocked) : [], ...windowDates(window, now),
       results: tuning.resultsPerSearch, textChars: stage === "layoff_news" ? NEWS_TEXT_CHARS : info.textChars,
-    }) : runFreshPostSearch(query, window, tuning.resultsPerSearch)), searchCost).catch((error) => {
+    }) : runFreshPostSearch(query, window)), searchCost).catch((error) => {
       if (error instanceof SearchCutOff) throw error;
       frame.searchFailed(row, `${stage} search`, error);
       // A treg answer that came back without posts may still have been charged.
@@ -609,10 +621,11 @@ class PaidSearchError extends Error {
 }
 
 /**
- * One treg LinkedIn post search (freshPosts.ts): the query's newest posts inside the window, at most `results`, each
- * with its author's profile. A failed call throws (the search goes on with the next query: searchFailed).
+ * One treg LinkedIn post search (freshPosts.ts): the query's newest posts inside the window, the whole page (Shaun 12/2:
+ * the page costs the same however much of it is read; the 검색당 결과 수 setting is for the Exa searches), each with its
+ * author's profile. A failed call throws (the search goes on with the next query: searchFailed).
  */
-async function runFreshPostSearch(query: SignalQuery, window: SignalWindow, results: number): Promise<{ results: ExaResult[]; costUsd: number }> {
+async function runFreshPostSearch(query: SignalQuery, window: SignalWindow): Promise<{ results: ExaResult[]; costUsd: number }> {
   const token = vendorToken();
   if (!token) throw new Error("treg 키가 없어요 (Vercel TREG_API_KEY)");
   const response = await fetch(freshPostSearchUrl(TREG_CALL_URL, query.query, window.oldestDays), {
@@ -632,7 +645,7 @@ async function runFreshPostSearch(query: SignalQuery, window: SignalWindow, resu
     throw new PaidSearchError(`treg 링크드인 글 검색이 JSON이 아닌 답을 줬어요 · ${text.slice(0, 120)}`, charged);
   }
   try {
-    return { results: readFreshPosts(body, Math.min(FRESH_POST_PAGE, results)), costUsd: freshPostCost(costMicro) };
+    return { results: readFreshPosts(body, FRESH_POST_PAGE), costUsd: freshPostCost(costMicro) };
   } catch (error) {
     throw new PaidSearchError(error instanceof Error ? error.message : String(error), charged);
   }

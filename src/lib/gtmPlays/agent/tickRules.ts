@@ -139,11 +139,34 @@ export const SEARCH_MAX_ATTEMPTS = 2;
 
 /**
  * A day's search budget (all its searches, split by the agent: budget.ts): at most this share of what is left of
- * today's money, and never more than SIGNAL_BUDGET_MAX ($2.4: what the fixed shares added up to before the split,
- * LinkedIn $1.2 + open web $0.8 + Hacker News $0.4).
+ * today's money, and never more than SIGNAL_BUDGET_MAX. $2.4 until 12/2 (what the fixed shares added up to before the
+ * split, LinkedIn $1.2 + open web $0.8 + Hacker News $0.4); $6 since (Shaun 12/2: 링크드인 최신 글 searches again every
+ * STREAM_PASS_GAP_MS, about $0.1-0.2 a pass; the day's cost cap is the real limit). A finished search's unused money
+ * goes to the searches still waiting, and the repeating search is always waiting.
  */
 export const SIGNAL_BUDGET_SHARE = 0.5;
-export const SIGNAL_BUDGET_MAX = 2.4;
+export const SIGNAL_BUDGET_MAX = 6;
+
+/**
+ * 링크드인 최신 글 (treg, newest posts first: signals.ts isStreamSearch) is not a once-a-day search (Shaun 12/2): a day's
+ * run starts a new pass of it this long after its last pass started, through the day, while its money lasts. Each pass
+ * is one search like the others (one tick's SEARCH_MAX_MS, partial results kept), never retried or given up. Why: a
+ * wording's newest posts reach back only hours (the people kept 11/30-12/2 had posted 0.2-5 hours before they were
+ * found), so one pass a day saw the last few hours of each wording and missed the rest of the day; and the second try
+ * of a cut-off pass ran the same wordings minutes later and met the posts just judged.
+ */
+export const STREAM_PASS_GAP_MS = 60 * MINUTE_MS;
+/** What one pass of a repeating search may spend at most, so the day's money lasts through the day. */
+export const STREAM_PASS_MAX_USD = 0.3;
+
+/**
+ * Whether a repeating search may start a pass now: none started yet in the run, or the last one started at least
+ * STREAM_PASS_GAP_MS ago (`lastStartedAt`: when it started, stored before it runs, so a pass the route killed counts).
+ */
+export function streamPassDue(lastStartedAt: string | null | undefined, now: number): boolean {
+  const at = Date.parse(String(lastStartedAt ?? ""));
+  return !Number.isFinite(at) || now - at >= STREAM_PASS_GAP_MS;
+}
 /** What one search may keep at most; the budget and the tuning bound it long before (no per-source headcount). */
 export const SIGNAL_MAX_PEOPLE = 50;
 /**

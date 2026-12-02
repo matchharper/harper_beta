@@ -36,12 +36,13 @@ import { addressIsPersons, mailPersonName, onlyPersonalMailbox, ownDomainAddress
 import { SIGNAL_MAX_AGE_DAYS, cleanEmail, cleanProfileUrl, kstClock, personKey, personKeys, type ProfileUrlOptions } from "./people";
 import type { SignalTuning } from "./tuning";
 import type { AgentGiverKind } from "./types";
+import { STREAM_PASS_GAP_MS } from "./tickRules";
 
 /**
  * Bump when the prompts or the source rules change in a way that changes who is found: it is part of the tuning
  * version (tuning.ts), so people found before and after the change are not compared as one.
  */
-export const SIGNAL_PROMPT_REVISION = 5;
+export const SIGNAL_PROMPT_REVISION = 6;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sources
@@ -228,7 +229,7 @@ export const GOAL_SEARCHES: readonly GoalSearch[] = [
     ...LINKEDIN, id: "linkedin_fresh", place: "linkedin", aim: "job", channel: "job", engine: "treg", label: "링크드인 최신 글 (treg)",
     comments: false, postsOnly: true,
     goal: `LinkedIn posts from the last few days in which a person in ${ROLES} (in any country: on-site, remote or relocating) says they are looking for a job now: 'looking for my next role', 'open to work', 'actively looking for opportunities', 'I was laid off', '구직 중', '이직 준비 중', '새로운 기회를 찾고 있습니다'. Recruiters, coaches, job boards and companies posting openings are not targets. Posts, not profiles.`,
-    about: "LinkedIn posts by job seekers through LinkedIn's own post search (treg), newest first: posts of the last days that the web search on linkedin.com does not have yet. About $0.002 a search plus the judging.",
+    about: "LinkedIn posts by job seekers through LinkedIn's own post search (treg), newest first: posts of the last days that the web search on linkedin.com does not have yet. Since 12/2 it runs again about every hour through the day (a pass spends at most $0.3, usually $0.1-0.2: $0.002 a search of 50 posts plus the judging); a finished search's unused money comes to it.",
   },
 ];
 /** treg's LinkedIn post search (GOAL_SEARCHES): on while its switch (settings.signals.freshPosts) and the 구직 글 channel are. */
@@ -694,6 +695,11 @@ export type SignalYield = {
   givers?: number;
   /** The search call itself failed (no results because of an error, not because there were none). */
   error?: boolean;
+  /**
+   * When the search that ran it started (ISO; logs from 12/2): a wording run again on newest-first posts brings only
+   * what was posted since, so the next plans read when each wording last ran.
+   */
+  at?: string;
 };
 
 /** Every judge outcome count a yield can carry (added up per run on the run's counts). */
@@ -819,20 +825,42 @@ export function layoffCompanies(
 // ---------------------------------------------------------------------------------------------------------------
 // Prompts
 
-/** What one judge call costs, roughly (a batch of up to 25 pages). */
+/** What one judge call costs, roughly (a batch of up to JUDGE_BATCH_MAX pages). */
 export const JUDGE_ESTIMATE_USD = 0.003;
+/**
+ * Pages one judge call reads at most: a search's results are judged in batches of this many (Shaun 12/2: treg's post
+ * search now keeps all 50 posts of its page; one call for 50 pages would be 2.5 times the prompt and slower than three
+ * calls side by side). 20 is what one call read before (the Exa searches' 20 results).
+ */
+export const JUDGE_BATCH_MAX = 20;
 
 /** What a search with its judging costs, roughly (for the planner's budget line). */
 export function searchCostHint(resultsPerSearch: number): number {
-  return exaSearchCost(null, resultsPerSearch) + JUDGE_ESTIMATE_USD;
+  return exaSearchCost(null, resultsPerSearch) + JUDGE_ESTIMATE_USD * Math.ceil(Math.max(1, resultsPerSearch) / JUDGE_BATCH_MAX);
 }
 
 /** One treg LinkedIn post search as planned (its catalog price; 11/27 it came to $0.002). */
 export const TREG_POST_SEARCH_USD = 0.004;
+/**
+ * Posts in one page of LinkedIn's post search (treg): the same price for the page whatever part of it is read, so all of
+ * it is read (Shaun 12/2; before, the 검색당 결과 수 setting cut it to 20). The setting stays for the Exa searches, where
+ * the price grows with the results.
+ */
+export const TREG_POST_PAGE = 50;
 
-/** One search with its judging as a source plans it: treg's post search, or Exa's (searchCostHint). */
+/** One search with its judging as a source plans it: treg's post search (a whole page), or Exa's (searchCostHint). */
 export function sourceSearchCost(source: SignalSource, resultsPerSearch: number): number {
-  return signalSourceInfo(source).engine === "treg" ? TREG_POST_SEARCH_USD + JUDGE_ESTIMATE_USD : searchCostHint(resultsPerSearch);
+  return signalSourceInfo(source).engine === "treg"
+    ? TREG_POST_SEARCH_USD + JUDGE_ESTIMATE_USD * Math.ceil(TREG_POST_PAGE / JUDGE_BATCH_MAX)
+    : searchCostHint(resultsPerSearch);
+}
+
+/**
+ * A search that runs in passes through the day (tickRules.ts STREAM_PASS_GAP_MS) instead of once a day: treg's LinkedIn
+ * post search, which reads the newest posts first (Shaun 12/2).
+ */
+export function isStreamSearch(source: string): boolean {
+  return (SOURCE_BY_ID.get(source) ?? GOAL_BY_ID.get(source))?.engine === "treg";
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -854,6 +882,19 @@ export function queryFamily(item: Pick<SignalYield, "family" | "query" | "group"
  */
 export const SEEKER_WORDING =
   "Word the job-seeking part as the seeker writes it about themselves ('open to work', 'my next role', 'I was laid off', '이직 준비 중', '새로운 기회를 찾고 있습니다'), never a bare 'looking for <role>' or 'actively looking <role>': that is how recruiters and founders write when they hire, and those searches return mostly people who hire or help.";
+
+/**
+ * What a planner of a repeating search (isStreamSearch) needs to know to spread its wordings (Shaun 12/2, "N일 기록을
+ * 참고하는데 왜 같은 검색어를 또 쓰지?"): facts and the purpose, no rule. Before, each day's first plan reused the
+ * wordings that had worked, which is right for a newest-first search only some hours later: run again minutes later
+ * (the second try of a cut-off search), the same wordings met the posts just judged (12/1: 12-20 of 20 already seen).
+ */
+export const STREAM_SEARCH_FACTS = [
+  `LinkedIn gives the newest posts first, ${TREG_POST_PAGE} a search, and this search runs again about every ${Math.round(STREAM_PASS_GAP_MS / 60_000)} minutes through the day.`,
+  "A wording run again brings only the posts written since it last ran (the rest are already seen: skipped, no judging), so one that ran in the last hours brings few, and one that kept people brings new ones again once some hours have passed.",
+  "The earlier runs say when each wording last ran and how many of its results were already seen.",
+  "The aim is to reach as many different seekers through the day as the open postings can serve: spend the round's other queries on wordings not run in the last hours (another title within the family, a seniority, a stack or tool, another way seekers say it, Korean).",
+].join(" ");
 
 /**
  * The planner's targeting lines: with the demand, what Harper can propose, how this round's queries split over the
@@ -994,7 +1035,33 @@ export type SignalLogEntry = {
 
 /** How long a search remembers the people found and the pages judged (they are not judged or kept again). */
 export const RECENT_MEMORY_DAYS = 30;
-export const SIGNAL_LOG_MAX_JUDGED = 600;
+/**
+ * Fingerprints one search keeps at most (12/2: 600 → 1,000, as one pass of treg's post search may judge 3 rounds × 6
+ * queries × 50 posts; a fingerprint left out is judged again later).
+ */
+export const SIGNAL_LOG_MAX_JUDGED = 1_000;
+/**
+ * A repeating search's log in its run (isStreamSearch): its passes' plans and yields together, the newest last, at most
+ * this many, so the next passes and the next days read the whole day, not only the last pass (before 12/2 each write
+ * replaced the run's entry, so a cut-off first try's wordings were gone from the history).
+ */
+export const STREAM_LOG_MAX_YIELDS = 400;
+export const STREAM_LOG_MAX_PLANS = 80;
+
+/**
+ * One run's log of a repeating search after one more pass: the earlier passes' plans and yields, then this pass's
+ * (the newest kept when over the limits), the newest kept examples first, this pass's time and tuning. `judged` is
+ * this pass's only: the store adds it to what the run kept (store.server.ts writeSignalLog).
+ */
+export function mergeSignalLogEntries(previous: SignalLogEntry | null, next: SignalLogEntry): SignalLogEntry {
+  if (!previous) return next;
+  return {
+    ...next,
+    plans: [...previous.plans, ...next.plans].slice(-STREAM_LOG_MAX_PLANS),
+    yields: [...previous.yields, ...next.yields].slice(-STREAM_LOG_MAX_YIELDS),
+    keptSamples: [...new Set([...next.keptSamples, ...previous.keptSamples])].slice(0, SIGNAL_LOG_MAX_SAMPLES),
+  };
+}
 /**
  * What became of the people one wording of an earlier run kept (gtm_agent_people by run and search_query): how many,
  * how many then had a fitting posting (matched, written or mailed), how many had fewer (no_fit), and how
@@ -1060,6 +1127,7 @@ export function readSignalLogEntry(value: unknown): SignalLogEntry | null {
         ...optional("round"), ...optional("raw"), ...optional("knownUrls"), ...optional("givers"),
         ...Object.assign({}, ...YIELD_OUTCOMES.map((field) => optional(field))),
         ...(item.error === true ? { error: true } : {}),
+        ...(asText(item.at, 40) && !Number.isNaN(Date.parse(asText(item.at, 40))) ? { at: asText(item.at, 40) } : {}),
       };
     }),
     keptSamples: (Array.isArray(record.keptSamples) ? record.keptSamples : []).filter((item): item is string => typeof item === "string")
@@ -1099,6 +1167,8 @@ export function historyOutcomes(
 
 /** Text from the log as one prompt line: it came from earlier plans and web pages, so it cannot open or end a block. */
 const historyText = (value: string, max: number) => cleanOpsText(value, max).replace(/\s+/g, " ");
+/** A time as Korea's month-day hour:minute ("12-02 05:23"). */
+const kstStamp = (ms: number) => new Date(ms + 9 * 3_600_000).toISOString().slice(5, 16).replace("T", " ");
 
 type Tally = { results: number; kept: number; withContact: number };
 /** What became of the kept people (SignalOutcome without the wording). */
@@ -1108,6 +1178,9 @@ type HistoryFamily = Tally & {
   /** Runs in which the wording had DRY_RESULTS or more results and kept nobody. */
   dryRuns: number;
   fate: Fate;
+  /** Results an earlier search had judged (skipped), and when the wording last ran (its newest yield's `at`). */
+  seen: number;
+  lastAt: number | null;
 };
 
 const emptyTally = (): Tally => ({ results: 0, kept: 0, withContact: 0 });
@@ -1154,11 +1227,14 @@ export function signalHistorySection(history: readonly SignalHistoryRun[] | null
       const key = wordingKey(item.query);
       const family = families.get(key) ?? {
         ...emptyTally(), group: item.group, query: item.query, family: queryFamily(item), runs: new Set<number>(), sameTuning: false,
-        windows: new Map(), dryRuns: 0, fate: emptyFate(),
+        windows: new Map(), dryRuns: 0, fate: emptyFate(), seen: 0, lastAt: null,
       };
       families.set(key, family);
       family.runs.add(index);
       family.sameTuning ||= run.sameTuning;
+      family.seen += item.knownUrls ?? 0;
+      const ranAt = Date.parse(item.at ?? "");
+      if (Number.isFinite(ranAt)) family.lastAt = Math.max(family.lastAt ?? ranAt, ranAt);
       [total, tallyIn(windows, window), family, tallyIn(family.windows, window), tallyIn(inRun, key)].forEach((into) => addYield(into, item));
       const role = byRoleFamily.get(family.family) ?? { ...emptyTally(), ...emptyFate() };
       byRoleFamily.set(family.family, role);
@@ -1189,7 +1265,9 @@ export function signalHistorySection(history: readonly SignalHistoryRun[] | null
     const tried = `${family.runs.size} run${family.runs.size === 1 ? "" : "s"}${family.sameTuning ? "" : ", other settings only"}`;
     const verdict = family.kept > 0 ? "" : family.dryRuns >= DRY_ROUNDS_TO_DROP ? "; drop" : "; may retry";
     const fate = showFate(family.fate);
-    return `- [${historyText(family.group, 40)}] ${historyText(family.query, 140)}: ${showWindows(family.windows)} (${tried}${verdict}${fate ? `; ${fate}` : ""})`;
+    const seen = family.seen ? `; ${family.seen} already seen` : "";
+    const last = family.lastAt === null ? "" : `; last ran ${kstStamp(family.lastAt)} KST`;
+    return `- [${historyText(family.group, 40)}] ${historyText(family.query, 140)}: ${showWindows(family.windows)} (${tried}${verdict}${seen}${last}${fate ? `; ${fate}` : ""})`;
   };
   const all = [...families.values()];
   const missed = (item: HistoryFamily) => item.fate.noFit > 0 && item.fate.fits === 0;
@@ -1264,6 +1342,7 @@ export function planPrompt(args: {
       ? "Write short keyword phrases (2 to 6 words) that the post itself would contain, as a job seeker writes them ('looking for my next role backend', 'open to work data engineer', '구직 중 프론트엔드'), in Korean or English: LinkedIn matches the words, so no site:, quotes or descriptions of the page. Each query has a group label (its query family) and a role family (family)."
         + (aim === "job" ? ` ${SEEKER_WORDING}` : "")
       : "Write short natural-language queries that read like the page you want to find (a profile headline, a post's first line, a news headline), in Korean or English. Each query has a group label (its query family) and a role family (family).",
+    treg ? STREAM_SEARCH_FACTS : "",
     stage === "layoff_news" ? "" : `Fresher is better: people act within days of posting, so someone who posted in the last few days is worth more than someone who posted two weeks ago. ${recency} Write queries that read like something written now ${PLAN_AIMS[aim].now}, not like a look back.`,
     stage === "layoff_news" ? "" : "Prefer families whose pages carry a public contact: an email the person wrote, or a link to their own site, GitHub or portfolio (Harper can reach people by email only). The yields show how many kept people had one.",
     // The open postings are what job seekers are mailed; the other families' offers do not depend on them.
@@ -1279,8 +1358,8 @@ export function planPrompt(args: {
   const user = args.previous
     ? [
       `Previous plan: ${args.previous.plan}`,
-      `What each query yielded, by publication window (results / kept / kept with a public contact${args.demand?.postings && aim === "job" ? "; \"outside the postings\": job seekers the judge found unlikely to fit 2 of Harper's postings, not kept" : ""}${givers ? "; \"helping or hiring\": people who help or hire, noted apart and not targets" : ""}):`,
-      ...args.yields.map((item) => `- [${item.group}]${item.family ? ` ${item.family}` : ""}${item.round ? ` round ${item.round}` : ""}${item.window ? ` (${item.window})` : ""} ${item.query}: ${item.results} / ${item.kept} / ${item.withContact ?? 0}${item.lowMatch ? ` / ${item.lowMatch} outside the postings` : ""}${item.givers ? ` / ${item.givers} helping or hiring` : ""}${item.error ? " (the search failed)" : ""}`),
+      `What each query yielded, by publication window (results / kept / kept with a public contact${args.demand?.postings && aim === "job" ? "; \"outside the postings\": job seekers the judge found unlikely to fit 2 of Harper's postings, not kept" : ""}${givers ? "; \"helping or hiring\": people who help or hire, noted apart and not targets" : ""}${args.yields.some((item) => item.knownUrls) ? "; \"already seen\": results an earlier search had judged, skipped and not counted in results" : ""}):`,
+      ...args.yields.map((item) => `- [${item.group}]${item.family ? ` ${item.family}` : ""}${item.round ? ` round ${item.round}` : ""}${item.window ? ` (${item.window})` : ""} ${item.query}: ${item.results} / ${item.kept} / ${item.withContact ?? 0}${item.lowMatch ? ` / ${item.lowMatch} outside the postings` : ""}${item.givers ? ` / ${item.givers} helping or hiring` : ""}${item.knownUrls ? ` / ${item.knownUrls} already seen` : ""}${item.error ? " (the search failed)" : ""}`),
       families.drop.length ? `Families to drop (${DRY_ROUNDS_TO_DROP} rounds with ${DRY_RESULTS}+ results and nobody kept): ${families.drop.map((group) => `[${group}]`).join(", ")}` : "",
       families.retry.length ? `Families that kept nobody but are not to drop yet (one more round, as is or reworded): ${families.retry.map((group) => `[${group}]`).join(", ")}` : "",
       args.keptSamples.length ? `Kept examples:\n${args.keptSamples.join("\n")}` : "Kept examples: none",

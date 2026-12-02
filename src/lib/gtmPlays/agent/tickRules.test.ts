@@ -193,3 +193,18 @@ test("one person's order: exclusions, free contact paths, the pick, then a paid 
     assert.notEqual(step({ mailable, lookupPossible, profileNeeded }), "lookup");
   }
 });
+
+test("링크드인 최신 글 passes: the first at once, the next an hour after the last one started (Shaun 12/2)", async () => {
+  const { STREAM_PASS_GAP_MS, STREAM_PASS_MAX_USD, streamPassDue } = await import("./tickRules");
+  const now = Date.parse("2026-12-02T03:00:00Z");
+  assert.equal(STREAM_PASS_GAP_MS, 60 * 60 * S);
+  assert.ok(STREAM_PASS_MAX_USD > 0 && STREAM_PASS_MAX_USD < 1);
+  // No pass yet today (or nothing readable): due.
+  assert.equal(streamPassDue(null, now), true);
+  assert.equal(streamPassDue(undefined, now), true);
+  assert.equal(streamPassDue("not a time", now), true);
+  // Minutes after a pass started (a cut-off one too): not yet; an hour after: due.
+  assert.equal(streamPassDue(new Date(now - 25 * 60 * S).toISOString(), now), false);
+  assert.equal(streamPassDue(new Date(now - 59 * 60 * S).toISOString(), now), false);
+  assert.equal(streamPassDue(new Date(now - 60 * 60 * S).toISOString(), now), true);
+});

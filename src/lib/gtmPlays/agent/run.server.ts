@@ -53,8 +53,8 @@ import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchB
 import { dayBudgetPlan } from "./budget.server";
 import { runDemand } from "./demand.server";
 import {
-  EXPLORE_SOURCE, RECENT_MEMORY_DAYS, YIELD_OUTCOMES, goalSearchesOn, historyOutcomes, readSignalLogEntry, type SignalHistoryRun,
-  type SignalYield,
+  EXPLORE_SOURCE, RECENT_MEMORY_DAYS, YIELD_OUTCOMES, goalSearchesOn, historyOutcomes, isStreamSearch, mergeSignalLogEntries,
+  readSignalLogEntry, type SignalHistoryRun, type SignalYield,
 } from "./signals";
 import { HN_MAX_AGE_DAYS, signalMaxAgeDaysFor } from "./signals.hn";
 import { searchHnPeople } from "./signals.hn.server";
@@ -72,17 +72,18 @@ import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProf
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
   BRAKE_DAYS, DRAFT_EXPIRED_REASON, DRAFT_MAX_AGE_DAYS, DRAFT_REDO_NOTE, FOLLOWUP_LATE_NOTE, KILLED_TICK_NOTE, QUEUE_DAYS,
-  KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, TICK_LIMIT_MS,
-  bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
+  KILLED_SEND_NOTE, SEARCH_MAX_ATTEMPTS, SEND_LEASE_MS, SIGNAL_BUDGET_SHARE, SIGNAL_MAX_PEOPLE, STEP_MAX_ATTEMPTS, STREAM_PASS_MAX_USD,
+  TICK_LIMIT_MS, bodyWithPostings, brakeReason, draftExpired, draftedAt, followupTooLate, mayStartPerson, maySendNow, retryDelayMs,
   redoExpiredDraft, runErrorAfterTick, searchDeadline, sendErrorAfterTick, searchStep, personStep, searchesLeft, sendCallTimeoutMs,
-  stillOpenPostings, waitLabel, workPaused,
+  stillOpenPostings, streamPassDue, waitLabel, workPaused,
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
   addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday, laneSql,
   closedOf, closedRoleIds, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
-  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, noteAgentRunSendError, readAgentPerson, readAgentSenderUser,
-  readAgentSettings, readDailyAgentRun, readSearchOutcomes, readSignalLogs, readSignalMemory, releaseAgentRun, releaseAgentSendLease,
+  leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, markSearchPassStart, noteAgentRunSendError, readAgentPerson,
+  readAgentSenderUser, readAgentSettings, readDailyAgentRun, readRunSignalLog, readSearchOutcomes, readSearchPassStarts, readSignalLogs,
+  readSignalMemory, releaseAgentRun, releaseAgentSendLease,
   interestMailsDue, resumeAgentRuns, requeueAgentRun, setAgentRunConfig, takeAgentSendLease, updateAgentPerson, writeSignalLog, type AgentRun,
 } from "./store.server";
 import { pullDbPeople } from "./dbSource.server";
@@ -1590,12 +1591,13 @@ const SIGNAL_HISTORY_RUNS = 5;
 
 /**
  * What earlier runs of a source learned (newest first, marked when the tuning was the same), with what became of the
- * people each run's queries found (a fitting posting, none, mailed); none when it cannot be read.
+ * people each run's queries found (a fitting posting, none, mailed); none when it cannot be read. `withThisRun`: a
+ * repeating search's earlier passes today are in its own run, so its run is read too.
  */
-async function signalHistory(source: string, runId: string, tuning: SignalTuning): Promise<SignalHistoryRun[]> {
+async function signalHistory(source: string, runId: string, tuning: SignalTuning, withThisRun = false): Promise<SignalHistoryRun[]> {
   try {
     const version = signalTuningVersion(source, tuning);
-    const logs = await readSignalLogs(source, runId, SIGNAL_HISTORY_RUNS);
+    const logs = await readSignalLogs(source, withThisRun ? null : runId, SIGNAL_HISTORY_RUNS);
     const outcomes = await readSearchOutcomes(logs.map((log) => log.runId)).catch((error) => {
       // Without them the history still has the yields (kept people), as before.
       console.warn("[gtm-agent] signal outcomes", source, errorText(error));
@@ -1662,6 +1664,11 @@ function searchOptionsOf(settings: AgentSettings) {
  * the settings and tuning versions; new domains with kept people are kept on the run's counts (new_domain:<domain>)
  * for "기본 목록에 넣기".
  *
+ * Except 링크드인 최신 글 in a day's run (Shaun 12/2: signals.ts isStreamSearch): it searches in passes, a new one
+ * STREAM_PASS_GAP_MS after the last one started (tickRules.ts streamPassDue), each at most STREAM_PASS_MAX_USD and one
+ * tick's search time, never retried or given up; it never counts as finished for the split (finished searches' unused
+ * money comes to it); its first plans read its earlier passes today too, and its passes' logs are kept together.
+ *
  * Only new people (11/17 search review): the people found and the pages judged in the last RECENT_MEMORY_DAYS go into
  * the search, which skips those pages before the judge and those people before keeping them (anyone known from before
  * that is still left out here). The search aims at the demand (demand.ts: what Harper can propose today, read once
@@ -1681,11 +1688,19 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   const left = Math.max(0, cap - spent);
   const options = searchOptionsOf(settings);
   const searches = budgetSearches(options);
-  if (searches.every((search) => searchStep(run.counts, search) === "done")) return;
+  // 링크드인 최신 글 runs in passes through a day's run (signals.ts isStreamSearch, Shaun 12/2): done for this tick
+  // until its next pass is due (tickRules.ts streamPassDue), never retried or given up; every other search once a run.
+  const streams = run.kind === "daily" ? searches.filter(isStreamSearch) : [];
+  const passStarts = await readSearchPassStarts(run.id, streams);
+  const stepOf = (search: string) => (streams.includes(search)
+    ? (streamPassDue(passStarts[search], Date.now()) ? "try" : "done")
+    : searchStep(run.counts, search));
+  if (searches.every((search) => stepOf(search) === "done")) return;
   const plan = await dayBudgetPlan({ run, options, leftUsd: left, day: kstClock(tick.now).day, configId: tick.configId, deadlineAt, now: tick.now });
-  const id = orderedSearches(searches, plan).find((search) => searchStep(run.counts, search) !== "done");
+  const id = orderedSearches(searches, plan).find((search) => stepOf(search) !== "done");
   if (!id) return;
-  if (searchStep(run.counts, id) === "give_up") {
+  const stream = streams.includes(id);
+  if (stepOf(id) === "give_up") {
     // Tried SEARCH_MAX_ATTEMPTS times without finishing (killed at the time limit, or failed): the run goes on.
     tick.bump(`searched_${id}`);
     tick.bump(`search_gave_up_${id}`);
@@ -1696,18 +1711,23 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   const share = searchBudgetNow({
     plan, options, search: id,
     spent: Object.fromEntries(searches.map((search) => [search, Number(run.counts[`signal_cost_${search}`] ?? 0)])),
-    done: new Set(searches.filter((search) => searchStep(run.counts, search) === "done")),
+    // A repeating search never finishes in a day's run: finished searches' unused money keeps coming to it.
+    done: new Set(searches.filter((search) => !streams.includes(search) && searchStep(run.counts, search) === "done")),
   });
-  // Never more than SIGNAL_BUDGET_SHARE of what is left today (the money may have gone to people since the split).
-  const budget = Math.min(share.usd, Math.floor(left * SIGNAL_BUDGET_SHARE * 100) / 100);
+  // Never more than SIGNAL_BUDGET_SHARE of what is left today (the money may have gone to people since the split), and
+  // a pass of a repeating search never more than STREAM_PASS_MAX_USD (the day's money lasts through the day).
+  const budget = Math.min(share.usd, Math.floor(left * SIGNAL_BUDGET_SHARE * 100) / 100, stream ? STREAM_PASS_MAX_USD : Infinity);
   const layoffBudget = share.usd > 0 ? Math.floor(share.layoffUsd * (budget / share.usd) * 100) / 100 : 0;
   if (budget < MIN_SEARCH_USD) {
     tick.bump(`searched_${id}`);
     tick.bump(`skipped_budget_${id}`);
+    // A repeating search looks again after the gap: a search finishing later may leave it money.
+    if (stream) await markSearchPassStart(run.id, id, new Date());
     return;
   }
   // Marked tried before it starts (written now, not when the tick ends): a search killed with the tick counts.
   await addAgentRunCounts(run.id, { [`search_attempts_${id}`]: 1 });
+  if (stream) await markSearchPassStart(run.id, id, new Date());
   const spend = (usd: number) => recordAgentSpend({ step: "search", usd, runId: run.id, source: id, configId: tick.configId, isTest: run.isTest });
   // What earlier runs found and judged (a search without it still runs: it may only judge and find people again). Hacker
   // News reads comments as old as its own window, so it remembers as long: no comment is judged twice.
@@ -1721,14 +1741,16 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
   const result = await search({
     source: id, budgetUsd: budget, layoffBudgetUsd: layoffBudget, maxPeople: SIGNAL_MAX_PEOPLE, known: memory.keys, knownUrls: memory.urls,
     blockedDomains, tuning,
-    history: await signalHistory(id, run.id, tuning), demand, deadlineAt, onSpend: spend,
+    history: await signalHistory(id, run.id, tuning, stream), demand, deadlineAt, onSpend: spend,
     // Career-help and event posts are kept while their channel is on, commenters while 댓글 is (agent/channels.ts).
     intents: searchedIntents(settings.channels), commenters: settings.channels.comment.enabled,
   });
   // What the search did not log as it went (a step cut off at the deadline, at its estimate).
   await spend(result.costUsd - result.recordedUsd);
-  // What this search learned, for the next runs' first plans (a lost log never stops the run).
-  await writeSignalLog(run.id, id, result.log, tick.configId).catch((error) => {
+  // What this search learned, for the next runs' first plans (a lost log never stops the run). A repeating search's
+  // passes are kept together in its run (signals.ts mergeSignalLogEntries).
+  const previousLog = stream ? readSignalLogEntry(await readRunSignalLog(run.id, id).catch(() => null)) : null;
+  await writeSignalLog(run.id, id, stream ? mergeSignalLogEntries(previousLog, result.log) : result.log, tick.configId).catch((error) => {
     console.warn("[gtm-agent] signal log", id, error instanceof Error ? error.message : String(error));
   });
   const keys = result.people.map((person) => person.personKey);
@@ -1758,12 +1780,15 @@ async function findSignalPeople(tick: Tick, deadlineAt: number): Promise<void> {
     stopped: result.stopped, plans: result.plans.map((plan) => plan.reason ?? plan.plan.slice(0, 120)), yields: result.yields,
   }));
   if (result.stopped === "error") {
-    // Tried again on a later tick (the attempt is counted); what it kept is in already.
+    // Tried again on a later tick (the attempt is counted); what it kept is in already. A repeating search's pass is
+    // over (its next pass comes after the gap).
     tick.problems.push(`사람 찾기(${id})가 중간에 실패했어요 · ${result.error ?? ""}`);
+    if (stream) tick.bump(`searched_${id}`);
   } else if (result.stopped === "deadline") {
     // Cut off at the time limit: not done (a later tick tries again, skipping the pages judged now, until
-    // SEARCH_MAX_ATTEMPTS); what it kept is in already.
+    // SEARCH_MAX_ATTEMPTS); what it kept is in already. A repeating search's pass is time-bound: it is over.
     tick.bump(`search_cut_off_${id}`);
+    if (stream) tick.bump(`searched_${id}`);
   } else {
     tick.bump(`searched_${id}`);
   }

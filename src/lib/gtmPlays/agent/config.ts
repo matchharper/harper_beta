@@ -57,6 +57,11 @@ export type AgentConfigRules = {
   vendorDailyMax?: number | null;
   /** How old a Hacker News comment may be (signals.hn.ts HN_MAX_AGE_DAYS): 90 since 12/2. Snapshots before do not have it. */
   hnMaxAgeDays?: number;
+  /**
+   * 링크드인 최신 글 searches again this many minutes after its last pass started (tickRules.ts STREAM_PASS_GAP_MS,
+   * Shaun 12/2); before, once a day. Snapshots before 12/2 do not have it.
+   */
+  freshPostPassGapMinutes?: number;
 };
 
 /** The instruction texts whose hash a 설정 묶음 keeps (config.server.ts agentPromptVersions). */
@@ -276,6 +281,7 @@ const RULE_LABEL: Record<keyof AgentConfigRules, string> = {
   brakeComplaints: "스팸 신고가 이만큼이면 자동으로 끄기",
   vendorDailyMax: "treg로 찾은 주소를 쓰는 사람(하루 최대)",
   hnMaxAgeDays: "Hacker News 글을 읽는 기간(다른 곳은 '최근 며칠 글')",
+  freshPostPassGapMinutes: "링크드인 최신 글 검색을 다시 도는 간격",
 };
 
 const onOff = (value: unknown) => (value ? "켜짐" : "꺼짐");
@@ -291,6 +297,7 @@ const RULE_FORMAT: Record<keyof AgentConfigRules, (value: unknown) => string> = 
   readSearchedPages: onOff, recentMemoryDays: unit("일"), recentContactDays: unit("일"), draftMaxAgeDays: unit("일"),
   queueDays: unit("일치"), followupReserveUsd: money, followupMaxLateDays: unit("일"), brakeBounceRate: percent,
   brakeComplaints: unit("건"), vendorDailyMax: (value) => (value === null ? "제한 없음" : `${value}명`), hnMaxAgeDays: unit("일"),
+  freshPostPassGapMinutes: unit("분마다"),
 };
 
 const SEARCH_FORMAT: Record<keyof SignalTuning, (value: unknown) => string> = {
