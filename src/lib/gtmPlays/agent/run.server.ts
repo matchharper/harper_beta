@@ -20,7 +20,8 @@ import {
 } from "./emailLookup";
 import { cancelEmailLookup, checkEmailLookup, startEmailLookup } from "./emailLookup.server";
 import {
-  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, storedOffer,
+  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, searchedPerson,
+  storedOffer,
   type AgentChannelKey, type AgentOffer, type AgentQueueKey,
 } from "./channels";
 import { customerProfileIntakeLeft, customerRoleRoom, customerRolesOn, isCustomerRolePerson } from "./customerRoles";
@@ -41,7 +42,7 @@ import { readPersonProfile } from "./profileRead.server";
 import { agentPostingList, renderAgentMail } from "./render";
 import { followUpsOnHold, readReplyReadingTroubles } from "./replies.server";
 import { withReviews } from "./review";
-import { postingsToMail } from "./review";
+import { MAIL_FACTS_UNSURE, MAIL_FACTS_UNSURE_NOTE, postingsToMail } from "./review";
 import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
@@ -67,7 +68,10 @@ import {
   vendorProfileUrl, vendorSkip,
 } from "./vendorEmail";
 import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAddress } from "./vendorEmail.server";
-import { LINKEDIN_PROFILE_ESTIMATE_USD, linkedinProfileAddress, linkedinProfileNote } from "./linkedinProfile";
+import {
+  LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, linkedinProfileNote, readsProfileBeforePick,
+  withLinkedinProfileText,
+} from "./linkedinProfile";
 import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
 import { agentSpentToday, mayAgentSpend, recordAgentSpend } from "./spend.server";
 import {
@@ -383,6 +387,14 @@ async function handleFound(found: AgentPerson, tick: Tick, ctx: { mayStartLookup
     return { outcome: `excluded_${reason}` };
   }
 
+  // LinkedIn 프로필 먼저 읽기 (12/2, linkedinProfile.ts readsProfileBeforePick): a searched person's profile, once,
+  // before the pick, so the pick and the grader know where they live and what they did; not read again for the address.
+  if (readsProfileBeforePick(person, vendorSkip(person, settings.signals.vendorLookup))) {
+    const read = await readProfileBeforePick(person, tick);
+    if (!("person" in read)) return read;
+    person = read.person;
+  }
+
   if (!(await mayAgentSpend(newWorkCapUsd(settings.dailyCostUsd)))) return { outcome: "cost_cap" };
   // The offer the intent picks (agent/channels.ts offerOf, Shaun 11/23): career help without postings; postings; or
   // postings and events together (the purchased DB, event-seeking posts), where either alone is enough.
@@ -476,7 +488,10 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
     throw new Error(`따로 채점을 하지 못했어요 · ${review.failed}`);
   }
   const graded = withReviews(match.postings, review.reviews);
-  const { kept, dropped } = postingsToMail(graded, general ? GENERAL_MAX_FITS : MAX_FITS);
+  // A searched person's posting mail may carry the 애매 resting on what their facts do not say when no posting is
+  // 잘 맞음 (review.ts MAIL_FACTS_UNSURE, 12/2); the customer Roles, applicants and the DB's general mail stay 잘 맞음 only.
+  const factsUnsure = MAIL_FACTS_UNSURE && !general && !customer && searchedPerson(person);
+  const { kept, dropped, unsureOnly } = postingsToMail(graded, general ? GENERAL_MAX_FITS : MAX_FITS, { factsUnsure });
   const droppedNames = dropped.map((posting) => `${posting.companyName} ${posting.review ? `· ${posting.review.grade === "unsure" ? "애매" : "안 맞음"}` : "· 채점 없음"}`).join(", ");
   if (kept.length < MIN_FITS) {
     if (general) {
@@ -487,7 +502,11 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
       { kind: "no_fit", by: AGENT, note: `따로 채점에서 '잘 맞음'인 공고가 없어요 (${droppedNames})`.slice(0, 300) }, ["found"]);
     return { outcome: "no_fit" };
   }
-  if (dropped.length) {
+  if (unsureOnly) {
+    await updateAgentPerson(person.id, {}, {
+      kind: "note", by: AGENT, note: `${MAIL_FACTS_UNSURE_NOTE} · ${kept.map((posting) => `${posting.companyName} · ${posting.review?.reason ?? ""}`).join(" / ")}`.slice(0, 300),
+    }, ["found"]);
+  } else if (dropped.length) {
     await updateAgentPerson(person.id, {}, {
       kind: "note", by: AGENT, note: `따로 채점에서 '잘 맞음'이 아닌 공고는 메일에서 뺐어요 · ${dropped.map((posting) => `${posting.companyName} · ${posting.title}`).join(" / ")}`.slice(0, 300),
     }, ["found"]);
@@ -672,6 +691,56 @@ async function tryProfileRead(person: AgentPerson, tick: Tick): Promise<ProfileR
     });
   }
   return { kind: "read", person: updated, found: Boolean(email) };
+}
+
+/**
+ * LinkedIn 프로필 먼저 읽기 (12/2, Shaun: "위치를 알 수 있는 정보를 사 오고도 판단에 안 쓰는 문제, 고치자"): a searched
+ * person's LinkedIn profile through treg, once, before the pick (linkedinProfile.ts). Where it says they live becomes
+ * their location (an empty one, or the search judge's guess); its text joins their profile text; an address of theirs
+ * on it is used under the own-page rule, and the exclusion rules look at it. The record keeps the read
+ * (emailLookup.profile, vendorFirst as tryProfileRead leaves it), so the read for the address after the pick is not
+ * done again. A read that fails holds nobody up (the pick goes on with what there was). Waits (the person stays found)
+ * when today's money is used up or the tick has no time left for a read.
+ */
+async function readProfileBeforePick(person: AgentPerson, tick: Tick): Promise<{ person: AgentPerson } | FoundStep> {
+  const token = vendorToken();
+  const profileUrl = vendorProfileUrl(person);
+  if (!token || !profileUrl) return { person };
+  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), LINKEDIN_PROFILE_ESTIMATE_USD))) return { outcome: "cost_cap" };
+  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < LINKEDIN_PROFILE_TIMEOUT_MS + TREG_END_MARGIN_MS) return { outcome: "profile_deferred" };
+  const read = await readLinkedinProfile(profileUrl, token, person.id);
+  const mailable = personMailable(person, tick.settings.signals.workAddresses);
+  const email = !mailable && read.text ? linkedinProfileAddress(person, profileUrl, read.text) : null;
+  const location = read.location && (!person.location?.trim() || isInferredLocation(person.location)) ? read.location : null;
+  const profile = {
+    at: tick.now.toISOString(), costUsd: Math.round(read.costUsd * 1_000_000) / 1_000_000, found: Boolean(email),
+    ...(read.httpStatus ? { httpStatus: read.httpStatus } : {}),
+  };
+  const emailLookup: AgentEmailLookup = person.emailLookup
+    ? { ...person.emailLookup, profile }
+    : { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, profile };
+  const updated = await updateAgentPerson(person.id, {
+    emailLookup, addCostUsd: read.costUsd,
+    ...(read.text ? { profileText: withLinkedinProfileText(person.profileText, read.text) } : {}),
+    ...(location ? { location } : {}),
+    ...(email ? { email, emailSource: "post" as const } : {}),
+  }, {
+    kind: "profile", by: AGENT,
+    note: linkedinPickNote({ email, location: read.location, text: Boolean(read.text), costUsd: read.costUsd, httpStatus: read.httpStatus }),
+  }, ["found"]);
+  if (read.costUsd > 0) {
+    await recordAgentSpend({
+      step: "profile", source: "treg_profile", usd: read.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
+    });
+  }
+  if (!updated) return { outcome: "moved" };
+  // An address from their own profile: the rules that need one (member, opt-out, recent contact, staff) apply to it too.
+  const excluded = email ? await exclusionNow(updated, tick.settings) : null;
+  if (excluded) {
+    await updateAgentPerson(updated.id, { status: "excluded", excludeReason: excluded }, { kind: "excluded", by: AGENT, note: excluded }, ["found"]);
+    return { outcome: `excluded_${excluded}` };
+  }
+  return { person: updated };
 }
 
 type VendorStep =

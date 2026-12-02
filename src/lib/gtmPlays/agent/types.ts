@@ -172,7 +172,17 @@ export type AgentPostingScoreParts = { mutualFit: number; candidateInterest: num
 /** good = 잘 맞음, unsure = 애매, poor = 안 맞음. */
 export type AgentPostingGrade = "good" | "unsure" | "poor";
 
-export type AgentPostingReview = { grade: AgentPostingGrade; /** One short Korean sentence. */ reason: string; at: string };
+/**
+ * What a 애매 rests on (12/2, Shaun "기준을 lenient하게"): facts = only something the person's facts do not say (where
+ * they live or may work, their years, a skill); fit = what the facts do say fits only partly. None for 잘 맞음 and
+ * 안 맞음, and on grades from before 12/2.
+ */
+export type AgentPostingDoubt = "facts" | "fit";
+
+export type AgentPostingReview = {
+  grade: AgentPostingGrade; /** One short Korean sentence. */ reason: string; at: string;
+  doubt?: AgentPostingDoubt;
+};
 
 /** right = 맞음, wrong = 안 맞음; by = the Ops user id. */
 export type AgentPostingVerdict = { value: "right" | "wrong"; by: string; at: string };

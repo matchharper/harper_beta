@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  LINKEDIN_PROFILE_MAX_USD, LINKEDIN_PROFILE_TOOL, linkedinProfileCostUsd, linkedinProfileText,
+  LINKEDIN_PROFILE_MAX_USD, LINKEDIN_PROFILE_TOOL, linkedinProfileCostUsd, linkedinProfileLocation, linkedinProfileText,
 } from "./linkedinProfile";
 import { TREG_CALL_URL } from "./vendorEmail.server";
 
@@ -14,7 +14,8 @@ import { TREG_CALL_URL } from "./vendorEmail.server";
 /** One read's wait: treg answers a profile in seconds; a slow vendor is not worth holding the tick. */
 export const LINKEDIN_PROFILE_TIMEOUT_MS = 30_000;
 
-export type LinkedinProfileRead = { text: string | null; costUsd: number; httpStatus: number | null };
+/** `location`: where the profile says they live (linkedinProfile.ts linkedinProfileLocation), null when it does not. */
+export type LinkedinProfileRead = { text: string | null; location: string | null; costUsd: number; httpStatus: number | null };
 
 export async function readLinkedinProfile(profileUrl: string, token: string, personId: string): Promise<LinkedinProfileRead> {
   let response: Response;
@@ -32,7 +33,7 @@ export async function readLinkedinProfile(profileUrl: string, token: string, per
     });
   } catch (error) {
     console.warn("[gtm-agent] linkedin profile read did not answer", personId, error instanceof Error ? error.message : String(error));
-    return { text: null, costUsd: 0, httpStatus: 0 };
+    return { text: null, location: null, costUsd: 0, httpStatus: 0 };
   }
   const raw = await response.text().catch(() => "");
   let body: unknown = null;
@@ -44,7 +45,7 @@ export async function readLinkedinProfile(profileUrl: string, token: string, per
   const costUsd = linkedinProfileCostUsd(body, response.headers.get("x-treg-cost-micro"));
   if (response.status !== 200) {
     console.warn("[gtm-agent] linkedin profile read refused", response.status, personId, raw.slice(0, 200));
-    return { text: null, costUsd, httpStatus: response.status };
+    return { text: null, location: null, costUsd, httpStatus: response.status };
   }
-  return { text: linkedinProfileText(body) || null, costUsd, httpStatus: null };
+  return { text: linkedinProfileText(body) || null, location: linkedinProfileLocation(body), costUsd, httpStatus: null };
 }

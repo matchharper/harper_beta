@@ -56,3 +56,36 @@ test("12/1: half the people get a low-effort Exa run, by their id, at its own pr
   assert.equal(lookupRunCostUsd({ costDollars: { total: 0.031 } }, "low"), 0.031);
   assert.equal(lookupRunCostUsd({ output: { structured: {} } }), 0.1);
 });
+
+test("12/2: a searched person's profile is read before the pick, once; its place becomes their location", async () => {
+  const {
+    LINKEDIN_PROFILE_HEADING, isInferredLocation, linkedinPickNote, linkedinProfileLocation, readsProfileBeforePick, withLinkedinProfileText,
+  } = await import("./linkedinProfile");
+  // Who: searched people treg may be asked about, not read yet; never the lists that bring their own facts.
+  assert.equal(readsProfileBeforePick({ method: "signal_post" }, null), true);
+  assert.equal(readsProfileBeforePick({ method: "layoff_company", emailLookup: null }, null), true);
+  assert.equal(readsProfileBeforePick({ method: "signal_post", emailLookup: { profile: { at: "x" } } }, null), false);
+  assert.equal(readsProfileBeforePick({ method: "signal_post" }, "no_profile"), false);
+  assert.equal(readsProfileBeforePick({ method: "signal_post" }, "off"), false);
+  for (const method of ["applicant", "db", "request"]) assert.equal(readsProfileBeforePick({ method }, null), false, method);
+  // Where: the profile's own place at the top (or one object under it), never an experience entry's.
+  assert.equal(linkedinProfileLocation({ output: { full_name: "A", location: "Bengaluru, Karnataka, India", experience: [{ location: "Seoul" }] } }), "Bengaluru, Karnataka, India");
+  assert.equal(linkedinProfileLocation({ output: { profile: { geoLocationName: "San Francisco Bay Area" } } }), "San Francisco Bay Area");
+  assert.equal(linkedinProfileLocation({ output: { location: { city: "Austin", country: "United States" } } }), "Austin, United States");
+  assert.equal(linkedinProfileLocation({ output: { experience: [{ location: "Seoul" }] } }), null);
+  assert.equal(linkedinProfileLocation({ output: { location: "  " } }), null);
+  assert.equal(linkedinProfileLocation(null), null);
+  // The search judge's guess is replaced by what the profile says.
+  assert.equal(isInferredLocation("Bengaluru, India (inferred: works at Infosys Bengaluru)"), true);
+  assert.equal(isInferredLocation("Bengaluru, India"), false);
+  assert.equal(isInferredLocation(null), false);
+  // The text the pick and the grader read: theirs first (cut), then the profile under its heading.
+  const merged = withLinkedinProfileText("Senior data engineer, 6 years.", "Jane Doe\nData Engineer at Honeywell\n" + "x".repeat(5_000));
+  assert.ok(merged.startsWith("Senior data engineer, 6 years.\n\n" + LINKEDIN_PROFILE_HEADING));
+  assert.ok(merged.length < 3_700);
+  assert.ok(withLinkedinProfileText(null, "Jane").startsWith(LINKEDIN_PROFILE_HEADING));
+  // The timeline line.
+  assert.match(linkedinPickNote({ email: null, location: "Austin, United States", text: true, costUsd: 0.0009, httpStatus: null }), /공고를 고르기 전에 LinkedIn 프로필을 읽었어요 · 위치 Austin, United States · \$0\.0009/);
+  assert.match(linkedinPickNote({ email: "a@gmail.com", location: null, text: true, costUsd: 0, httpStatus: null }), /위치는 안 적혀 있어요 · 본인이 적은 주소도 있어요/);
+  assert.match(linkedinPickNote({ email: null, location: null, text: false, costUsd: 0, httpStatus: 404 }), /읽지 못했어요 \(404\)/);
+});

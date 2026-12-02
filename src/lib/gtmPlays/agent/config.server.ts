@@ -20,7 +20,7 @@ import { writePostingFrames } from "./postingFrame.server";
 import { READ_SEARCHED_PAGES, profilePagesPrompt } from "./profileRead";
 import { renderAgentMail } from "./render";
 import { requestFactsPrompt } from "./request";
-import { REVIEW_SYSTEM_PROMPT, postingsToMail, reviewUserPrompt } from "./review";
+import { MAIL_FACTS_UNSURE, REVIEW_SYSTEM_PROMPT, postingsToMail, reviewUserPrompt } from "./review";
 import {
   EXPLORE_SOURCE, GOAL_SEARCHES, RECENT_MEMORY_DAYS, SIGNAL_SOURCES, judgePrompt, layoffPrompt, planPrompt, type SignalStage,
 } from "./signals";
@@ -184,6 +184,9 @@ export function agentConfigRules(): AgentConfigRules {
   // The grader's gate, read from the rule itself: does a posting graded 안 맞음 leave the mail?
   const gate = postingsToMail([{ ...SAMPLE_POSTINGS[0], review: { grade: "poor", reason: "", at: SAMPLE_NOW.toISOString() } }], MAX_FITS);
   const unsure = postingsToMail([{ ...SAMPLE_POSTINGS[0], review: { grade: "unsure", reason: "", at: SAMPLE_NOW.toISOString() } }], MAX_FITS);
+  // … and for a searched person with no 잘 맞음: does a 애매 resting on unknown facts go in (review.ts MAIL_FACTS_UNSURE)?
+  const factsUnsure = postingsToMail([{ ...SAMPLE_POSTINGS[0], review: { grade: "unsure", doubt: "facts", reason: "", at: SAMPLE_NOW.toISOString() } }],
+    MAX_FITS, { factsUnsure: MAIL_FACTS_UNSURE });
   return {
     minFits: MIN_FITS, maxFits: MAX_FITS, lookupMinSignalScore: LOOKUP_MIN_SIGNAL_SCORE, graderDropsPoor: gate.dropped.length > 0,
     graderKeepsOnlyGood: unsure.kept.length === 0,
@@ -192,7 +195,7 @@ export function agentConfigRules(): AgentConfigRules {
     recentContactDays: RECENT_CONTACT_DAYS, draftMaxAgeDays: DRAFT_MAX_AGE_DAYS, queueDays: QUEUE_DAYS,
     followupReserveUsd: FOLLOWUP_RESERVE_USD, followupMaxLateDays: FOLLOWUP_MAX_LATE_DAYS, brakeBounceRate: BRAKE_BOUNCE_RATE,
     brakeComplaints: BRAKE_COMPLAINTS, vendorDailyMax: null, hnMaxAgeDays: HN_MAX_AGE_DAYS,
-    freshPostPassGapMinutes: Math.round(STREAM_PASS_GAP_MS / 60_000),
+    freshPostPassGapMinutes: Math.round(STREAM_PASS_GAP_MS / 60_000), mailFactsUnsure: factsUnsure.kept.length > 0,
   };
 }
 
