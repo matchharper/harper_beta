@@ -57,9 +57,8 @@ async function hasMaterial(admin: TalentAdminClient, userId: string) {
 
 /**
  * Keeps what the first message is told about the search on its run, before the message is written: the results
- * message follows only a first message that said so. Each attempt writes its own plan, so a retry that tells it
- * otherwise replaces an earlier one. Compare-and-set on the whole coverage: other writers merge their own keys into
- * it (periodicInput.ts).
+ * message follows only a first message that said so. Compare-and-set on the whole coverage: other writers merge their
+ * own keys into it (periodicInput.ts).
  */
 export async function recordFirstMessagePlan(admin: TalentAdminClient, runId: string, plan: FirstMessagePlan): Promise<void> {
   const db = admin as any;
@@ -79,8 +78,22 @@ export async function recordFirstMessagePlan(admin: TalentAdminClient, runId: st
   throw new Error("First message run coverage changed concurrently");
 }
 
-/** Work bundle sections for the first message after signup (trigger conversation_completed). */
+const KEPT_PLANS: readonly FirstMessagePlan[] = ["search_follows", "options", "no_material"];
+
+/**
+ * Work bundle sections for the first message after signup (trigger conversation_completed). The plan is decided once
+ * per run: a continuation of the same message (after tool work) or a retry reads the kept plan instead of deciding
+ * again, so what the message tells them can't change while it is being written. Deciding again could find a saved
+ * search that Harper's own search made meanwhile and drop the results message the first part already promised
+ * (Shaun 12/02).
+ */
 export async function firstMessageInput(admin: TalentAdminClient, run: CareerBackgroundRun, deps: RunStartDependencies = dependencies): Promise<string[]> {
+  const kept = run.coverage?.firstMessage?.plan;
+  if (KEPT_PLANS.includes(kept)) {
+    if (kept === "no_material") return [NO_MATERIAL_FACT];
+    if (kept === "search_follows") return [SEARCH_FOLLOWS_FACT];
+    return deps.firstRecommendationsInput(admin, run.talent_id);
+  }
   const keep = (plan: FirstMessagePlan) => deps.recordPlan(admin, run.id, plan).then(() => true, (error) => {
     console.warn("[career] first message plan not kept", { runId: run.id, plan, error: String(error) });
     return false;

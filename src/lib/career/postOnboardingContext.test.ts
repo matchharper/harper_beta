@@ -393,6 +393,10 @@ test("only a /jobs landing path names an entry posting", () => {
   assert.equal(parseOfficialJobSignupLandingSlug("/career?source=official_jobs&job_slug=acme-pm"), "acme-pm");
   assert.equal(parseOfficialJobSignupLandingSlug("/career?gtm=1&job_slug=acme-pm"), null);
   assert.equal(parseOfficialJobSignupLandingSlug("/career"), null);
+  assert.equal(parseOfficialJobSignupLandingSlug("/jobs/acme-pm-seoul"), "acme-pm-seoul", "the posting page itself");
+  assert.equal(parseOfficialJobSignupLandingSlug("/jobs/acme-pm-seoul?onescreen=1&utm_source=x"), "acme-pm-seoul");
+  assert.equal(parseOfficialJobSignupLandingSlug("/jobs"), null);
+  assert.equal(parseOfficialJobSignupLandingSlug("/jobs/invite/mail-1"), null);
   assert.equal(parseOfficialJobSignupLandingSlug(null), null);
 });
 

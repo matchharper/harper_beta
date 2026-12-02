@@ -150,6 +150,8 @@ import {
 } from "@/lib/opportunityDiscovery/messageMarker";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { fetchCareerEntrySource } from "@/lib/career/postOnboardingContext";
+import { EARLY_USER_MESSAGE_COUNT } from "@/lib/career/prompts/conversationPlan";
+import { readGmailOfferFacts } from "@/lib/career/gmailOffer";
 
 type TalentMessageResponse = ReturnType<typeof toTalentMessageResponse>;
 
@@ -1055,6 +1057,20 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     isConversationContinuation,
     workId: args.workId,
   });
+  // Gmail's state for a reply in their first conversations, where the first-conversation skill says when asking them to
+  // connect it fits (Shaun 12/02; gmailOffer.ts); read alongside the facts below. A connected mailbox needs no fact: its
+  // tools are there. Replies to them only: a run's own message (the first message, the one with its results, the inbox
+  // review after a connection) has the run as its event and gets none.
+  const gmailOfferFactsRead: Promise<string[]> = harperMode && !preview && harperChannel === "web_chat" && !args.harper?.backgroundRun && !args.workId
+    && !activeGmailIntegration && capabilityPromptArgs.signupFinished !== false
+    && (capabilityPromptArgs.userChatTurnCount ?? 0) <= EARLY_USER_MESSAGE_COUNT
+    ? readGmailOfferFacts({
+      admin, userId, conversationId, email: profile?.email, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+    }).catch((error) => {
+      console.warn("[career] Gmail offer state unavailable", { userId, error: String(error) });
+      return [] as string[];
+    })
+    : Promise.resolve([]);
   // A coaching card's start or end is the person's own choice: applied here, reported to Harper as a fact.
   const coachingCardFacts = harperMode && !preview && insertedUserMessage ? await applyHarperCoachingCardAction({
     admin, userId, conversationId,
@@ -1088,6 +1104,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         return [] as string[];
       })
     : [];
+  const gmailOfferFacts = await gmailOfferFactsRead;
   const harperTurn = harperMode ? await buildHarperChatTurnRequest({
     admin, userId, conversationId, requestChannel,
     adapter: args.adapter && !args.workId ? { channel: "email", emailMode: args.harper?.emailMode ?? "reply" } : null,
@@ -1128,7 +1145,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     allowedToolNames: args.allowedToolNames,
     // The reply checklist is drawn only on a visible chat reply (as for the previous runtime above).
     excludeToolNames: mergeAssistantText ? [] : [UPSERT_PLAN_TOOL_NAME],
-    extraFacts: [...coachingCardFacts, ...unfinishedSignupFacts, ...firstRecommendationsFacts],
+    extraFacts: [...coachingCardFacts, ...unfinishedSignupFacts, ...firstRecommendationsFacts, ...gmailOfferFacts],
     workId: args.workId,
     assistantMessagePayload: args.assistantMessagePayload,
   }) : undefined;

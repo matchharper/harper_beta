@@ -7,12 +7,23 @@ import { useGmailIntegration } from "@/hooks/career/useGmailIntegration";
 import { useCareerT } from "@/i18n/useCareerT";
 import { PreviewUI } from "./elements/DocumentPreviewCards";
 
+/**
+ * A card Gmail can't connect is not shown: their status was read and their mailbox isn't on Google, so connecting would
+ * fail. Harper is told so before it writes (gmailOffer.ts); this covers a message written without it.
+ */
+export function gmailCardUnavailable(args: { connected: boolean; status: string; canConnectMailbox: boolean; signedIn: boolean }) {
+  return args.signedIn && !args.connected && args.status === "not_connected" && !args.canConnectMailbox;
+}
+
 export function GmailIntegrationAction({ capability = "write", description }: { capability?: "read" | "write"; description?: string } = {}) {
   const context = useOptionalCareerChatPanelContext();
   const gmail = useGmailIntegration(context?.user?.id ?? null);
   const t = useCareerT();
   const [error, setError] = useState("");
   const connected = capability === "write" ? gmail.writeConnected : gmail.status === "active";
+  if (gmailCardUnavailable({ connected, status: gmail.status, canConnectMailbox: gmail.canConnectMailbox, signedIn: Boolean(context?.user) })) {
+    return null;
+  }
   return (
     <GmailIntegrationActionContent
       capability={capability}
