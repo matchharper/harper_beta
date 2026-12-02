@@ -127,12 +127,12 @@ const buildCareerOpportunityTypeMeta = (
             "역할이나 직무가 맞지 않아요",
         },
         {
-          label: t("new", "회사 수준이 기대에 못 미쳐요"),
+          label: t("career.common.opportunity_type_meta.reason_company_level", "회사 수준이 기대에 못 미쳐요"),
           // career-i18n-skip-next-line stable feedback storage value
           value: "회사 수준이 기대에 못 미쳐요",
         },
         {
-          label: t("new", "연봉·처우가 기대보다 낮아 보여요"),
+          label: t("career.common.opportunity_type_meta.reason_pay_below_expectations", "연봉·처우가 기대보다 낮아 보여요"),
           // career-i18n-skip-next-line stable feedback storage value
           value: "연봉·처우가 기대보다 낮아 보여요",
         },
@@ -216,12 +216,12 @@ const buildCareerOpportunityTypeMeta = (
       },
       options: [
         {
-          label: t("new", "회사 수준이 기대에 못 미쳐요"),
+          label: t("career.common.opportunity_type_meta.reason_company_level", "회사 수준이 기대에 못 미쳐요"),
           // career-i18n-skip-next-line stable feedback storage value
           value: "회사 수준이 기대에 못 미쳐요",
         },
         {
-          label: t("new", "연봉·처우가 기대보다 낮아 보여요"),
+          label: t("career.common.opportunity_type_meta.reason_pay_below_expectations", "연봉·처우가 기대보다 낮아 보여요"),
           // career-i18n-skip-next-line stable feedback storage value
           value: "연봉·처우가 기대보다 낮아 보여요",
         },
