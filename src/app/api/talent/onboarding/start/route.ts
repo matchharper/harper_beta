@@ -20,6 +20,7 @@ import {
   type OfficialJobsOneScreenIntroduction,
 } from "@/lib/officialJobs/oneScreenEntry.server";
 import { saveOfficialJobsEntryRole } from "@/lib/officialJobs/entryRole.server";
+import { readSignupLandingJobSlug } from "@/lib/career/postOnboardingContext";
 import { isInternalDomainEmail } from "@/lib/internalAccess";
 import {
   TalentConversationRow,
@@ -643,6 +644,12 @@ export async function POST(req: NextRequest) {
           locale: body.locale === "en" ? "en" : "ko",
         })
       : materialsReceipt;
+    // The posting they signed up from, when the form comes back without it (a mail link or a later visit to
+    // /career/onboarding drops the job params): their sign-up log keeps where they landed, as a reply that finishes
+    // signup reads it (signupCompletion.server.ts; Shaun 12/02).
+    const entryJobSlug = oneScreenEntry
+      ? oneScreenEntry.slug
+      : officialJobSlug || (await readSignupLandingJobSlug(admin, user.id))?.slug || null;
     const { data: atomicData, error: atomicError } = await (
       admin as SupabaseClient
     ).rpc("finalize_career_entry", {
@@ -651,7 +658,7 @@ export async function POST(req: NextRequest) {
       p_receipt: profileSubmitContent,
       // The one screen's entry is recorded here too, in the same transaction;
       // completeOfficialJobsOneScreenEntry then adds what was agreed and sent.
-      p_official_job_slug: oneScreenEntry ? oneScreenEntry.slug : officialJobSlug || null,
+      p_official_job_slug: entryJobSlug,
       p_is_mobile: isMobile,
     });
 
