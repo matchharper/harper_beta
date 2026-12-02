@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { JSDOM } from "jsdom";
 import { MessagesProvider } from "@/i18n/useMessage";
 import { gmailIntegrationQueryKey } from "@/hooks/career/useGmailIntegration";
-import { GmailIntegrationAction } from "./GmailIntegrationAction";
+import { GmailIntegrationAction, gmailCardUnavailable } from "./GmailIntegrationAction";
 
 test("restored Gmail write access shows completion while read-only connections retain the connect action", () => {
   for (const writeConnected of [false, true]) {
@@ -37,4 +37,15 @@ test("an inbox-read offer accepts a read-only connection independently of sendin
   assert.equal(dom.window.document.querySelectorAll("button").length, 0);
   dom.window.close();
   client.clear();
+});
+
+test("a card is hidden only once their status says the mailbox can't connect", () => {
+  const card = (over: Partial<Parameters<typeof gmailCardUnavailable>[0]>) =>
+    gmailCardUnavailable({ connected: false, status: "not_connected", canConnectMailbox: false, signedIn: true, ...over });
+  assert.equal(card({}), true, "a mailbox that isn't on Google");
+  assert.equal(card({ canConnectMailbox: true }), false, "a Google mailbox");
+  assert.equal(card({ status: "loading" }), false, "not read yet");
+  assert.equal(card({ status: "error" }), false);
+  assert.equal(card({ connected: true, status: "active" }), false, "connected shows 연결됨");
+  assert.equal(card({ signedIn: false }), false);
 });

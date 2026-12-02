@@ -167,11 +167,28 @@ test("the first message says the search follows it, brings a saved search's opti
   assert.deepEqual(follows.plans, ["search_follows"]);
   const saved = stubs(false);
   assert.deepEqual(await firstMessageInput(recordingAdmin({ material: true }).admin, run, saved.deps), ["search fact", "## options"]);
-  assert.deepEqual(saved.plans, ["options"], "a retry that brings options replaces an earlier promise");
+  assert.deepEqual(saved.plans, ["options"]);
   const none = stubs(true);
   assert.deepEqual(await firstMessageInput(recordingAdmin({ material: false }).admin, run, none.deps), [NO_MATERIAL_FACT]);
   assert.deepEqual(none.searched, []);
   assert.deepEqual(none.plans, ["no_material"]);
+});
+
+test("a continuation or retry of the first message keeps the plan it was given, even once a saved search exists", async () => {
+  // Harper's own search during the first part saved one: deciding again would drop the results message already promised.
+  const follows = stubs(false);
+  const promised = firstMessageRun({ status: "handed_off", coverage: { firstMessage: { plan: "search_follows" } } });
+  assert.deepEqual(await firstMessageInput(recordingAdmin({ material: true }).admin, promised, follows.deps), [SEARCH_FOLLOWS_FACT]);
+  assert.deepEqual(follows.plans, [], "the kept plan is not written again");
+  assert.deepEqual(follows.searched, []);
+  const options = stubs(true);
+  const brought = firstMessageRun({ status: "handed_off", coverage: { firstMessage: { plan: "options" } } });
+  assert.deepEqual(await firstMessageInput(recordingAdmin({ material: true }).admin, brought, options.deps), ["search fact", "## options"]);
+  assert.deepEqual(options.plans, []);
+  const none = stubs(true);
+  const asked = firstMessageRun({ status: "handed_off", coverage: { firstMessage: { plan: "no_material" } } });
+  assert.deepEqual(await firstMessageInput(recordingAdmin({ material: true }).admin, asked, none.deps), [NO_MATERIAL_FACT]);
+  assert.deepEqual(none.plans, []);
 });
 
 test("a first message whose promise could not be kept runs the search before it instead", async () => {

@@ -168,6 +168,18 @@ export const UPDATE_METRICS = {
     label: "Gmail 연결 제안",
     unit: "percent",
   },
+  gmailProposedChatterRate: {
+    better: null,
+    detail: `그 기간 가입자 중 3일 안에 Harper에게 말을 건 사람 가운데 3일 안에 채팅에서 Gmail 연결 카드를 본 비율입니다. 12/2부터 Harper는 말을 건 사람에게, 공고가 없는 답장에서 한 번 묻습니다. ${SINCE_SO_FAR}`,
+    label: "Gmail 제안 (말 건 사람)",
+    unit: "percent",
+  },
+  gmailCardConnectRate: {
+    better: "up",
+    detail: `그 기간 가입자 중 3일 안에 Gmail 연결 카드를 본 사람 가운데, 처음 본 뒤 24시간 안에 Gmail을 연결한 비율입니다. ${SINCE_SO_FAR}`,
+    label: "카드 본 뒤 24시간 안 연결",
+    unit: "percent",
+  },
   gmailRate: {
     better: "up",
     detail: `그 기간 가입자 중 3일 안에 Gmail을 연결한 비율입니다. ${SINCE_SO_FAR}`,
@@ -675,10 +687,10 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     deployedOn: "2026-11-20",
-    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
+    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다. 12/2부터는 Gmail 상태를 알고, 말을 건 사람에게 공고가 없는 답장에서 한 번 제안합니다.",
     key: "2026-11-20-gmail",
     links: [PR_400],
-    lines: ["gmailProposedRate", "gmailRate"],
+    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
     primary: "gmailRate",
     talentCharts: ["gmail"],
     title: "Gmail 연결",
@@ -1173,6 +1185,14 @@ export function buildOpsUpdateMetrics(args: {
     gmailProposedRate: signups.map((rows) =>
       share(rows, (row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS))
     ),
+    gmailProposedChatterRate: signups.map((rows) => share(
+      rows.filter((row) => chattedWithin(row, COHORT_DAYS)),
+      (row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS),
+    )),
+    gmailCardConnectRate: signups.map((rows) => share(
+      rows.filter((row) => within(row.gmailProposedAt, signedUpMs(row), COHORT_DAYS)),
+      (row) => within(row.gmailAt, toMs(row.gmailProposedAt) ?? 0, 1),
+    )),
     gmailRate: signups.map((rows) => share(rows, (row) => within(row.gmailAt, signedUpMs(row), COHORT_DAYS))),
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),
