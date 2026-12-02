@@ -573,6 +573,8 @@ async function webSearch(frame: SignalSearchFrame): Promise<void> {
     }) : runFreshPostSearch(query, window, { judgedBefore: frame.judgedBefore, readMore })), searchCost).catch((error) => {
       if (error instanceof SearchCutOff) throw error;
       frame.searchFailed(row, `${stage} search`, error);
+      // treg's failures in the log too (12/2 20:57: 6 of 8 first pages failed; the message was only in Vercel's log).
+      if (!exa) row.pageStop = `failed · ${(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 180)}`;
       // A treg answer that came back without posts may still have been charged.
       return { results: [] as ExaResult[], costUsd: error instanceof PaidSearchError ? error.costUsd : 0 };
     });
@@ -662,7 +664,8 @@ async function runFreshPostSearch(
       // A later page that failed: the pages read so far count (what the failed one cost too).
       costUsd += error instanceof PaidSearchError ? error.costUsd : 0;
       console.warn("[gtm-agent:signals] treg page", page, error instanceof Error ? error.message : String(error));
-      stop = `page_failed(${page})`;
+      stop = `page_failed(${page}) · ${(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 140)}`;
+      page -= 1;
       break;
     }
     costUsd += read.costUsd;
