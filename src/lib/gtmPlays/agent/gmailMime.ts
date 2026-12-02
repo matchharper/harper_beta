@@ -6,8 +6,10 @@ import { classifySendError, type SendErrorClass } from "./sendErrors";
  * the Gmail API as that mailbox, not through Resend (agent/senderSend.server.ts). This builds the MIME message they
  * send and reads what a failed call means. Pure.
  *
- * - The Message-ID is set here (a mail row's from its id, an Ashley reply's from its idempotency key), so a mail whose
- *   send call never came back can be looked up in the mailbox before it is sent again (Gmail has no idempotency key).
+ * - The Message-ID is set here (a mail row's from its id, an Ashley reply's from its idempotency key). Gmail writes its
+ *   own on send (seen 12/2), so the one a reply names is read back from the sent message, and a mail whose send call
+ *   never came back is looked up in the mailbox by the agent header's value (its row id or key) before it is sent
+ *   again (Gmail has no idempotency key).
  * - Every such message carries AGENT_MAIL_HEADER: the reply reader reads the mailbox's SENT too, where a teammate's
  *   answer makes a thread human-owned (agent/replies.server.ts), and this is how it knows the agent's own mails there.
  */
@@ -15,10 +17,21 @@ import { classifySendError, type SendErrorClass } from "./sendErrors";
 /** Names the agent's own message (a mail row's id, or an Ashley reply's key hash). */
 export const AGENT_MAIL_HEADER = "X-Harper-Agent-Mail";
 
-/** Whether a message's headers (contentsEngine/gmail.ts getGmailHeaders) say the agent sent it. */
-export function sentByAgent(headers: Readonly<Record<string, string>>): boolean {
+/** AGENT_MAIL_HEADER's value for a mail row's id or an Ashley reply's key, as the message carries it. */
+export function agentMailRef(ref: string): string {
+  return ref.replace(/[\r\n]+/g, " ").trim().replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 120);
+}
+
+/** The agent header's value in a message's headers (contentsEngine/gmail.ts getGmailHeaders), or null. */
+export function agentMailRefOf(headers: Readonly<Record<string, string>>): string | null {
   const wanted = AGENT_MAIL_HEADER.toLowerCase();
-  return Object.keys(headers).some((name) => name.toLowerCase() === wanted);
+  const found = Object.entries(headers).find(([name]) => name.toLowerCase() === wanted);
+  return found ? found[1].trim() : null;
+}
+
+/** Whether a message's headers say the agent sent it. */
+export function sentByAgent(headers: Readonly<Record<string, string>>): boolean {
+  return agentMailRefOf(headers) !== null;
 }
 
 const domainOf = (fromEmail: string) => fromEmail.trim().toLowerCase().split("@")[1] || "localhost";
@@ -120,7 +133,7 @@ export function buildAgentGmailMime(message: AgentGmailMessage): string {
     `Message-ID: ${oneLine(message.messageId)}`,
     `Date: ${(message.date ?? new Date()).toUTCString()}`,
     ...extra,
-    `${AGENT_MAIL_HEADER}: ${oneLine(message.ref).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 120)}`,
+    `${AGENT_MAIL_HEADER}: ${agentMailRef(message.ref)}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",

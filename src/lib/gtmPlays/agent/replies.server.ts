@@ -115,6 +115,20 @@ class SyncTimeout extends Error {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error ?? "unknown error"));
 
+/**
+ * Which of these Gmail ids are mails the agent itself sent from a Gmail mailbox (a mail row's or an Ashley reply's
+ * provider id): never a teammate's answer, whatever their headers say.
+ */
+async function agentSentGmailIds(ids: readonly string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await gtmRead((sql) => sql<Array<{ id: string }>>`
+    select provider_message_id as id from public.gtm_mails where provider_message_id = any(${[...ids]}::text[])
+    union
+    select provider_message_id as id from public.gtm_agent_messages where provider_message_id = any(${[...ids]}::text[])
+  `);
+  return new Set(rows.map((row) => row.id));
+}
+
 /** Whether any agent mail went out within the reply window (no Gmail reads otherwise). */
 async function recentAgentMail(): Promise<boolean> {
   const [row] = await gtmRead((sql) => sql<Array<{ any: boolean }>>`
@@ -131,7 +145,7 @@ async function recentAgentMail(): Promise<boolean> {
  * sync. A mail Resend has none for after an hour is marked '' and matched by its address only.
  */
 async function fillMessageIds(deadline: number) {
-  // A Gmail mailbox's mail has its Message-ID from the send (senderSend.server.ts), and Resend never had it.
+  // Not a Gmail mailbox's mail: Resend never had it (fillGmailMessageIds reads those from their mailbox).
   const gmailDomains = gmailSenderDomains();
   const rows = await gtmRead((sql) => sql<Array<{ id: string; provider_message_id: string; created_at: string | Date }>>`
     select id::text as id, provider_message_id, created_at from public.gtm_mails
@@ -145,6 +159,33 @@ async function fillMessageIds(deadline: number) {
     if (index) await new Promise((resolve) => setTimeout(resolve, MESSAGE_ID_FILL_GAP_MS));
     const email = await getResendEmail(row.provider_message_id);
     const id = normalizeMessageId(email.message_id);
+    if (!id && Date.now() - new Date(row.created_at).getTime() < MESSAGE_ID_GIVE_UP_MS) continue;
+    await gtmWrite((sql) => sql`
+      update public.gtm_mails set rfc_message_id = ${id ?? ""} where id = ${row.id}::uuid and rfc_message_id is null
+    `);
+  }
+}
+
+/**
+ * A Gmail mailbox's mail whose Message-ID was not read back right after it went (Gmail writes its own; agent/
+ * senderSend.server.ts): read from the mailbox it went from, a few per sync.
+ */
+async function fillGmailMessageIds(deadline: number) {
+  const gmailDomains = gmailSenderDomains();
+  const gmailRows = await gtmRead((sql) => sql<Array<{ id: string; provider_message_id: string; from_email: string; created_at: string | Date }>>`
+    select id::text as id, provider_message_id, lower(btrim(from_email)) as from_email, created_at from public.gtm_mails
+    where campaign = 'agent' and (status = 'sent' or (status = 'sending' and provider_message_id is not null)) and provider_message_id is not null and rfc_message_id is null
+      and split_part(lower(coalesce(from_email, '')), '@', 2) = any(${gmailDomains}::text[])
+      and created_at > now() - make_interval(days => ${REPLY_WINDOW_DAYS}::int)
+    order by created_at desc limit ${MESSAGE_ID_FILLS}::int
+  `);
+  for (const row of gmailRows) {
+    if (Date.now() > deadline) return;
+    const access: GmailAccess = {
+      mailbox: row.from_email, scopes: [GMAIL_READONLY_SCOPE], signal: AbortSignal.timeout(Math.max(1_000, Math.min(10_000, deadline - Date.now()))),
+    };
+    const message = await readMessage(row.provider_message_id, access, "metadata");
+    const id = message ? normalizeMessageId(Object.entries(getGmailHeaders(message)).find(([name]) => name.toLowerCase() === "message-id")?.[1]) : null;
     if (!id && Date.now() - new Date(row.created_at).getTime() < MESSAGE_ID_GIVE_UP_MS) continue;
     await gtmWrite((sql) => sql`
       update public.gtm_mails set rfc_message_id = ${id ?? ""} where id = ${row.id}::uuid and rfc_message_id is null
@@ -385,8 +426,11 @@ async function syncMailbox(mailbox: string, deadline: number, team: ReadonlySet<
       if (outcome.stored) result.stored += 1;
     }
 
-    // A person's answers from the mailbox, after the replies (so a thread stored just now counts), oldest first.
-    const sent = (await matchBatch(inbound.filter((item) => item.kind === "sent"), "sent"))
+    // A person's answers from the mailbox, after the replies (so a thread stored just now counts), oldest first. The
+    // agent's own sends are left out by their header above and, should a header be lost, by their recorded ids here.
+    const sentItems = inbound.filter((item) => item.kind === "sent");
+    const agentSent = await agentSentGmailIds(sentItems.map((item) => item.id));
+    const sent = (await matchBatch(sentItems.filter((item) => !agentSent.has(item.id)), "sent"))
       .sort((a, b) => a.item.parsed.receivedAt.localeCompare(b.item.parsed.receivedAt));
     for (const { item, match } of sent) {
       if (Date.now() > deadline) throw new SyncTimeout();
@@ -645,6 +689,7 @@ async function syncAll(deadline: number): Promise<ReplySync> {
   if (!mailboxes.some((mailbox) => gmailServiceAccountConfigured(mailbox))) return { ran: false, reason: "not_configured" };
   // Best effort: without the Message-ID a reply is still matched by its sender.
   await fillMessageIds(deadline).catch((error) => console.warn("[gtm-agent] reply message ids", errorText(error).slice(0, 300)));
+  await fillGmailMessageIds(deadline).catch((error) => console.warn("[gtm-agent] reply message ids (Gmail)", errorText(error).slice(0, 300)));
   const team = new Set(mailboxes);
   return { ran: true, mailboxes: await Promise.all(mailboxes.map((mailbox) => syncMailbox(mailbox, deadline, team))) };
 }
