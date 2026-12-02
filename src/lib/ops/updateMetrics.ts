@@ -479,6 +479,7 @@ export type OpsTrackedChange = UpdateMetricChart & {
 };
 
 const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
+const PR_523 = { label: "PR #523", url: "https://github.com/matchharper/harper_beta/pull/523" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
 const PR_474 = { label: "PR #474", url: "https://github.com/matchharper/harper_beta/pull/474" };
 const PR_436 = { label: "PR #436", url: "https://github.com/matchharper/harper_beta/pull/436" };
@@ -689,7 +690,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     deployedOn: "2026-11-20",
     detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다. 12/2부터는 Gmail 상태를 알고, 말을 건 사람에게 공고가 없는 답장에서 한 번 제안합니다.",
     key: "2026-11-20-gmail",
-    links: [PR_400],
+    links: [PR_400, PR_523],
     lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
     primary: "gmailRate",
     talentCharts: ["gmail"],
