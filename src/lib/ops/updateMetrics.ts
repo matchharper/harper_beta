@@ -20,7 +20,9 @@
 //     마우스를 올리면 날짜 아래에 무엇을 바꿨는지 쉬운 말(detail)로 보이고, 표시를 누르면 이 화면의 그 변화 줄이 열린다.
 //     그 줄에서 PR(links)로 갈 수 있다. (OpsChartTooltip, OpsChangeMarks)
 //  8. 새 배포를 추적할 때 이미 있는 줄에 지표를 더해서 볼 수 있으면 새 줄을 만들지 않고 그 줄에 합친다(2026-12-01). 새 줄은
-//     맞는 줄이 없을 때만 만든다. 합친 줄의 detail에는 언제 무엇이 더 바뀌었는지 한 문장으로 덧붙인다.
+//     맞는 줄이 없을 때만 만든다. 합친 배포는 그 줄의 later에 날짜·설명·PR을 따로 더한다(2026-12-02). 그래프는 배포마다
+//     그날 점선을 긋고 그 배포의 설명만 보여 준다. 첫 배포의 detail에 다음 배포 설명을 덧붙이지 않는다. 접힌 줄은 배포일을
+//     모두 보이고, 배포 전후는 가장 최근 배포를 기준으로 비교하며, 줄 순서도 가장 최근 배포 순이다.
 //
 // 새 변화를 추적하려면 먼저 합칠 줄이 있는지 보고(원칙 8), 없을 때만 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게
 // 무엇이 바뀌었는지 한두 문장으로 쓰고, talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가
@@ -460,14 +462,32 @@ export type OpsTalentChartKey =
   | "signups"
   | "wau";
 
+/**
+ * A later deploy read on a row that was already there (principle 8): its own date, words and PR, so the charts mark that
+ * day and say what changed then.
+ */
+export type OpsTrackedRelease = {
+  /** KST date (YYYY-MM-DD) it reached production. */
+  deployedOn: string;
+  /** What this deploy changed for users. */
+  detail: string;
+  links: Array<{ label: string; url: string }>;
+  /** The metric whose before and after the folded row shows from this deploy on; the row's when omitted. */
+  primary?: UpdateMetricKey;
+  /** Talent 지표 charts this deploy moves; the row's when omitted. */
+  talentCharts?: OpsTalentChartKey[];
+};
+
 export type OpsTrackedChange = UpdateMetricChart & {
   /**
-   * KST date (YYYY-MM-DD) the change reached production. The charts draw a line there. null: not deployed yet; the
-   * folded row shows the last 28 days as the baseline the change will be compared against.
+   * KST date (YYYY-MM-DD) the row's first deploy reached production. The charts draw a line there. null: not deployed
+   * yet; the folded row shows the last 28 days as the baseline the change will be compared against.
    */
   deployedOn: string | null;
-  /** What changed for users, in a sentence or two. Shown under the date when hovering a marked chart. */
+  /** What the first deploy changed for users, in a sentence or two. Shown under the date when hovering a marked chart. */
   detail: string;
+  /** Later deploys read on this row, oldest first. */
+  later?: OpsTrackedRelease[];
   key: string;
   /** Where to read the change itself (the PR that shipped it). */
   links: Array<{ label: string; url: string }>;
@@ -542,14 +562,32 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
 } satisfies UpdateMetricChart & { key: string; title: string };
 
 /**
- * Changes followed on /ops/update-metrics, newest deploy first (not yet deployed at the top). A team member ends or
- * resumes one on the screen (ops_tracked_changes); the definition stays here.
+ * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
+ * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   {
-    // The rest of this deploy is read on rows that were already here (principle 8): the first message and its
-    // recommendations on '가입 직후 첫 인사', signups finished by a reply on '양식 미완료 메일', the day-after email on
-    // the headline's 3일 안 채팅 and on '메일 선택지 버튼'.
+    deployedOn: "2026-11-20",
+    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
+    key: "2026-11-20-gmail",
+    later: [
+      {
+        deployedOn: "2026-12-02",
+        detail:
+          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
+        links: [PR_523],
+      },
+    ],
+    links: [PR_400],
+    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
+    primary: "gmailRate",
+    talentCharts: ["gmail"],
+    title: "Gmail 연결",
+  },
+  {
+    // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first
+    // message and its recommendations on '가입 직후 첫 인사', signups finished by a reply on '양식 미완료 메일', the
+    // day-after email on '메일 선택지 버튼' (and the headline's 3일 안 채팅).
     bars: ["waitingUpdates", "companyProfileViews"],
     deployedOn: "2026-12-01",
     detail:
@@ -560,6 +598,69 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "waitingUpdateActionRate",
     talentCharts: [],
     title: "연결 대기 소식",
+  },
+  {
+    bars: ["signups"],
+    deployedOn: "2026-11-24",
+    detail:
+      "가입하면 Harper가 바로 추천하지 않고 먼저 인사합니다. 낸 자료에서 이해한 점과 해 줄 수 있는 일을 말하고, 왜 왔는지와 지금 상황을 선택지 버튼으로 묻습니다.",
+    key: "2026-11-24-first-greeting",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "첫 메시지가 검색을 기다리지 않고 바로 가고, 첫 검색 결과(추천)는 따로 한 통으로 갑니다. 말을 걸지 않은 사람도 첫날 추천을 받습니다('24시간 안 추천' 선).",
+        links: [PR_516],
+        primary: "recommendedRate24h",
+        talentCharts: ["messages", "activeTalents", "dau", "recommendationFeedback"],
+      },
+    ],
+    links: [PR_436],
+    lines: ["chatRate24h", "recommendedRate24h"],
+    primary: "chatRate24h",
+    talentCharts: ["messages", "activeTalents", "dau"],
+    title: "가입 직후 첫 인사",
+  },
+  {
+    bars: ["jobsUnfinishedSignups", "replySignups"],
+    deployedOn: "2026-11-27",
+    detail:
+      "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다.",
+    key: "2026-11-27-jobs-unfinished-mail",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "가입 양식을 끝내지 않은 사람에게 가는 메일이 멈춘 단계에 맞춰 가고, 양식 대신 메일 답장으로 이력서·LinkedIn·하는 일 몇 줄을 보내도 가입이 끝납니다('답장으로 가입 완료' 막대).",
+        links: [PR_516],
+      },
+    ],
+    links: [PR_474],
+    lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
+    primary: "jobsUnfinishedApplied7d",
+    talentCharts: ["connections", "applyDelegation"],
+    title: "양식 미완료 메일",
+  },
+  {
+    bars: ["choiceEmails", "plainEmails"],
+    deployedOn: "2026-11-24",
+    detail:
+      "Harper 메일에도 선택지 버튼이 들어갑니다. Gmail·Outlook·iCloud에서는 답장 창이 열리고, 다른 메일함에서는 채팅 입력창에 답이 채워집니다.",
+    key: "2026-11-24-email-choice-buttons",
+    later: [
+      {
+        deployedOn: "2026-12-01",
+        detail:
+          "가입 다음 날, 첫 메시지에 답하지 않은 사람에게 추천을 담은 메일이 한 번 갑니다. 답한 사람에게는 가지 않습니다.",
+        links: [PR_516],
+      },
+    ],
+    links: [PR_436],
+    lines: ["choiceEmailActionRate", "plainEmailActionRate", "choiceEmailReplyRate", "plainEmailReplyRate"],
+    primary: "emailActionRate",
+    stackBars: true,
+    talentCharts: ["messages", "activeTalents", "dau"],
+    title: "메일 선택지 버튼",
   },
   {
     ...applySuccessChart(),
@@ -583,30 +684,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "미연결 공고 첫 제안",
   },
   {
-    bars: ["jobsUnfinishedSignups", "replySignups"],
-    deployedOn: "2026-11-27",
-    detail:
-      "공고로 가입하고 가입 양식을 끝내지 않은 사람에게 가는 메일이 들어온 공고에서 시작합니다. 메일 속 공고 링크는 하퍼 화면에서 열리고, 메일 서버가 구글인 학교·회사 주소에서는 선택 버튼이 답장 창을 엽니다. 2026-12-01부터 메일이 멈춘 단계에 맞춰 가고, 양식 대신 메일 답장으로 이력서·LinkedIn·하는 일 몇 줄을 보내도 가입이 끝납니다('답장으로 가입 완료' 막대).",
-    key: "2026-11-27-jobs-unfinished-mail",
-    links: [PR_474, PR_516],
-    lines: ["jobsUnfinishedApplied7d", "jobsUnfinishedConnected7d"],
-    primary: "jobsUnfinishedApplied7d",
-    talentCharts: ["connections", "applyDelegation"],
-    title: "양식 미완료 메일",
-  },
-  {
-    bars: ["signups"],
-    deployedOn: "2026-11-24",
-    detail:
-      "가입하면 Harper가 바로 추천하지 않고 먼저 인사합니다. 낸 자료에서 이해한 점과 해 줄 수 있는 일을 말하고, 왜 왔는지와 지금 상황을 선택지 버튼으로 묻습니다. 2026-12-01부터는 첫 메시지가 검색을 기다리지 않고 바로 가고, 첫 검색 결과(추천)는 따로 한 통으로 가서 말을 걸지 않은 사람도 첫날 추천을 받습니다('24시간 안 추천' 선).",
-    key: "2026-11-24-first-greeting",
-    links: [PR_436, PR_516],
-    lines: ["chatRate24h", "recommendedRate24h"],
-    primary: "chatRate24h",
-    talentCharts: ["messages", "activeTalents", "dau"],
-    title: "가입 직후 첫 인사",
-  },
-  {
     bars: ["unseenReviewed", "unseenEmailed"],
     deployedOn: "2026-11-24",
     detail:
@@ -617,19 +694,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "unseenEmailActionRate",
     talentCharts: ["activeTalents", "dau", "wau"],
     title: "보지 못한 답장은 메일로",
-  },
-  {
-    bars: ["choiceEmails", "plainEmails"],
-    deployedOn: "2026-11-24",
-    detail:
-      "Harper 메일에도 선택지 버튼이 들어갑니다. Gmail·Outlook·iCloud에서는 답장 창이 열리고, 다른 메일함에서는 채팅 입력창에 답이 채워집니다.",
-    key: "2026-11-24-email-choice-buttons",
-    links: [PR_436],
-    lines: ["choiceEmailActionRate", "plainEmailActionRate", "choiceEmailReplyRate", "plainEmailReplyRate"],
-    primary: "emailActionRate",
-    stackBars: true,
-    talentCharts: ["messages", "activeTalents", "dau"],
-    title: "메일 선택지 버튼",
   },
   {
     ...applySuccessChart(),
@@ -687,16 +751,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "자료 없이 시작",
   },
   {
-    deployedOn: "2026-11-20",
-    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다. 12/2부터는 Gmail 상태를 알고, 말을 건 사람에게 공고가 없는 답장에서 한 번 제안합니다.",
-    key: "2026-11-20-gmail",
-    links: [PR_400, PR_523],
-    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
-    primary: "gmailRate",
-    talentCharts: ["gmail"],
-    title: "Gmail 연결",
-  },
-  {
     bars: ["jobsWithoutRoleSignups"],
     deployedOn: "2026-11-20",
     detail: "내부 Role이 없는 /jobs 공고로 들어온 사람에게도 다른 기회를 추천합니다.",
@@ -731,6 +785,31 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
 ];
 
 export const OPS_TRACKED_CHANGE_KEYS = new Set(OPS_TRACKED_CHANGES.map((change) => change.key));
+
+/**
+ * One mark per deploy of a row: the first, then each later one with its own date, words, PR and charts. Marks open the
+ * row they belong to (same key).
+ */
+export function trackedChangeDeploys(change: OpsTrackedChange): OpsTrackedChange[] {
+  const { later = [], ...first } = change;
+  return [
+    first,
+    ...later.map((release) => ({
+      ...first,
+      deployedOn: release.deployedOn,
+      detail: release.detail,
+      links: release.links,
+      primary: release.primary ?? first.primary,
+      talentCharts: release.talentCharts ?? first.talentCharts,
+    })),
+  ];
+}
+
+/** The row's most recent deploy: its folded row compares around it, and rows sort by it. */
+export function latestTrackedDeploy(change: OpsTrackedChange): Pick<OpsTrackedChange, "deployedOn" | "primary"> {
+  const last = change.later?.at(-1);
+  return last ? { deployedOn: last.deployedOn, primary: last.primary ?? change.primary } : change;
+}
 
 /**
  * Which chart a mark belongs to: a Talent 지표 chart, this screen's headline (every tracked change), or one tracked
