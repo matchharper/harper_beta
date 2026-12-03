@@ -1635,6 +1635,7 @@ export const en = {
     "career.background.stopped": "Stopped",
     "career.background.stopped_line": "Stopped · what was already done stays",
     "career.background.untitled": "Background work",
+    "career.background.finished": "Finished",
     "career.background.done_pending": "Done · sending the result to your chat",
     "career.forms.panel.close": "Close",
     "career.forms.panel.shown": "Open beside the chat",

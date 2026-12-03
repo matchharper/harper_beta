@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronRight, Monitor } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { HarperFace } from "@/components/career/face/HarperFace";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
+import { GroupedList, GroupedListText } from "@/components/ui/grouped-list";
 import { AppleSwitch } from "@/components/ui/switch";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/career/backgroundWork/types";
 import { cn } from "@/lib/utils";
 import { BrowserLiveGlance } from "../BrowserPreviewFrame";
+import { WorkBackButton } from "../CareerAutomationSettingsSection";
 import { useBrowserSessionLiveUrl, useBrowserSessionOpener } from "../BrowserSessionDock";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
@@ -377,7 +379,45 @@ function WorkThread({ work, conversationId, now }: { work: CareerBackgroundWork;
   );
 }
 
-/** What the background tab opens: each piece of work as a log, with no composer. The chat goes on beside it. */
+/** Finished and stopped work as one list of titles, like 수행한 작업들; a row opens that work's log. */
+function FinishedWorkList({ works, label, onOpen }: {
+  works: CareerBackgroundWork[];
+  label: string;
+  onOpen: (work: CareerBackgroundWork) => void;
+}) {
+  const t = useCareerT();
+  const workTitle = useWorkTitle();
+  return (
+    <section aria-label={label}>
+      <h3 className="mb-2 px-1 text-[13px] font-medium leading-5 text-neutral-600">
+        {label} <span className="tabular-nums text-neutral-muted">{works.length}</span>
+      </h3>
+      <GroupedList asChild>
+        <ol>
+          {works.map((work) => (
+            <li key={work.id}>
+              <BareButton type="button" onClick={() => onOpen(work)} className="flex min-h-[52px] w-full items-center gap-3 py-3 text-left">
+                <GroupedListText
+                  title={workTitle(work)}
+                  description={work.status === "stopped" ? t("career.background.stopped", "중단했어요") : undefined}
+                />
+                {work.finishedAt ? (
+                  <span className="shrink-0 text-[12px] leading-[18px] text-neutral-muted tabular-nums">{timeOf(work.finishedAt)}</span>
+                ) : null}
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-neutral-soft" />
+              </BareButton>
+            </li>
+          ))}
+        </ol>
+      </GroupedList>
+    </section>
+  );
+}
+
+/**
+ * What the background tab opens: running work as a live log, finished work folded into one list whose rows open their
+ * log. No composer; the chat goes on beside it.
+ */
 export function CareerBackgroundWorkPage({ works, conversationId, className }: {
   works: CareerBackgroundWork[];
   conversationId: string | null;
@@ -385,6 +425,8 @@ export function CareerBackgroundWorkPage({ works, conversationId, className }: {
 }) {
   const t = useCareerT();
   const now = useNow();
+  const [openedId, setOpenedId] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   if (!works.length) {
     return (
       <p className={cn("text-[14px] leading-[22px] text-neutral-muted", className)}>
@@ -394,11 +436,34 @@ export function CareerBackgroundWorkPage({ works, conversationId, className }: {
   }
   // The newest work first: it is the one they most likely came to see.
   const ordered = [...works].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  const running = ordered.filter(careerBackgroundWorkOpen);
+  const finished = ordered.filter((work) => !careerBackgroundWorkOpen(work));
+  const finishedLabel = t("career.background.finished", "끝난 작업");
+  const opened = openedId ? ordered.find((work) => work.id === openedId) : undefined;
+  const scrollTop = () => root.current?.closest(".career-right-scroll")?.scrollTo({ top: 0 });
+  if (opened) {
+    return (
+      <div ref={root} className={cn("flex w-full max-w-[640px] flex-col gap-5 pb-6", className)}>
+        <WorkBackButton label={finishedLabel} onClick={() => setOpenedId(null)} />
+        <WorkThread work={opened} conversationId={conversationId} now={now} />
+      </div>
+    );
+  }
   return (
-    <div className={cn("flex w-full max-w-[640px] flex-col gap-10 pb-6", className)}>
-      {ordered.map((work) => (
+    <div ref={root} className={cn("flex w-full max-w-[640px] flex-col gap-10 pb-6", className)}>
+      {running.map((work) => (
         <WorkThread key={work.id} work={work} conversationId={conversationId} now={now} />
       ))}
+      {finished.length ? (
+        <FinishedWorkList
+          works={finished}
+          label={finishedLabel}
+          onOpen={(work) => {
+            setOpenedId(work.id);
+            scrollTop();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

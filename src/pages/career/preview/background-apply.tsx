@@ -141,6 +141,23 @@ const SCENES: Scene[] = [
     works: [],
     chat: CHAT_DONE,
   },
+  {
+    key: "more",
+    label: "끝난 작업이 쌓임",
+    note: "새 작업을 맡기면 탭이 다시 생겨요. 탭을 열면 하는 중인 작업만 펼쳐 보이고, 끝나거나 중단한 작업은 '끝난 작업' 목록 하나로 접혀 있어요. 줄을 누르면 그 작업의 기록이 열려요.",
+    works: [
+      {
+        ...morrow("running", "reading", [event("e5", "클라우드핀 공고와 지원 양식을 읽는 중", 9)]),
+        id: "work-3", title: "클라우드핀 지원 준비", startedAt: at(9), messages: [],
+      },
+      morrow("done", "idle", [research, resume, filling, novaLogin], { added: true, result: { messageId: 3, seen: true } }),
+      {
+        ...morrow("stopped", "idle", [event("e6", "링크드인 메시지 초안을 쓰는 중", 6.5)]),
+        id: "work-2", title: "리크루터에게 보낼 메시지", startedAt: at(6), finishedAt: at(8), messages: [],
+      },
+    ],
+    chat: CHAT_DONE,
+  },
 ];
 
 function ChatColumn({ lines, compact }: { lines: ChatLine[]; compact?: boolean }) {
@@ -226,7 +243,7 @@ function DesktopFrame({ scene }: { scene: Scene }) {
       </header>
       {active === "work" ? (
         <div className="absolute inset-x-0 bottom-0 top-[64px] flex justify-center overflow-y-auto px-10 pb-8 pt-8">
-          <CareerBackgroundWorkPage works={tab.works} conversationId={null} />
+          <CareerBackgroundWorkPage works={scene.works} conversationId={null} />
         </div>
       ) : (
         <div className="absolute inset-x-0 bottom-0 top-[64px] flex flex-col justify-end gap-6 px-10 pb-6">
@@ -261,7 +278,7 @@ function PhoneFrame({ scene, initialTab = "history" }: { scene: Scene; initialTa
       </div>
       {active === "work" ? (
         <div className="absolute inset-x-0 bottom-0 top-[72px] overflow-y-auto px-4 pb-6 pt-2">
-          <CareerBackgroundWorkPage works={tab.works} conversationId={null} />
+          <CareerBackgroundWorkPage works={scene.works} conversationId={null} />
         </div>
       ) : (
         <div className="absolute inset-x-0 top-[72px] flex flex-col gap-3 px-4">
@@ -383,6 +400,7 @@ function BackgroundApplyPreview() {
         <div className="flex flex-wrap items-start gap-6">
           <PhoneFrame initialTab="work" scene={addScene} />
           <PhoneFrame initialTab="work" scene={SCENES[4]} />
+          <PhoneFrame initialTab="work" scene={SCENES[6]} />
         </div>
       </Section>
 
