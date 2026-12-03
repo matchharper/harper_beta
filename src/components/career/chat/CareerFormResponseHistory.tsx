@@ -36,6 +36,16 @@ export function CareerFormResponseHistory({ response }: { response: CareerFormRe
                 if (item?.type === "document") {
                   const file = response.selectedFiles?.find(file => file.itemId === id && file.documentId === value);
                   display = file?.fileName ?? (content.documentId === value && typeof content.fileName === "string" ? content.fileName : t("career.forms.response.file", "첨부 파일"));
+                } else if (item?.type === "resume") {
+                  // The resume that went out, and how many of Harper's changes they kept.
+                  const file = response.selectedFiles?.find(file => file.itemId === id);
+                  const total = Array.isArray(content.records) ? content.records.length : 0;
+                  display = [
+                    file?.fileName ?? (typeof content.fileName === "string" ? content.fileName : t("career.forms.response.file", "첨부 파일")),
+                    total ? t("career.forms.response.resume_kept", "바뀐 곳 {total}곳 중 {kept}곳 넣음", {
+                      values: { total: String(total), kept: String(Array.isArray(value) ? value.length : 0) },
+                    }) : "",
+                  ].filter(Boolean).join(" · ");
                 } else if (item?.type === "select" || item?.type === "multiselect") {
                   const options = Array.isArray(content.options) ? content.options : [];
                   display = (Array.isArray(value) ? value : [value]).map(entry => {

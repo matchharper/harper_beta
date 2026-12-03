@@ -148,7 +148,8 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
       ) : !workspaceDataLoading ? (
         <CareerHomePanel variant="onboarding" onOpenChat={onOpenChat} />
       ) : null}
-      <CareerNextStepsButton onOpenChat={onOpenChat} />
+      {/* 할 일을 알려주세요 버튼은 잠시 감춰 둔다. */}
+      {/* <CareerNextStepsButton onOpenChat={onOpenChat} /> */}
       {completed && <CareerOpportunitySummary />}
       {tasksOverride === undefined && (
         <CareerHomeDevControls onOpenChat={onOpenChat} />

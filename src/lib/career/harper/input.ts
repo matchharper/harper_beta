@@ -101,6 +101,8 @@ export type HarperInput = {
   workspace: WorkspaceSession;
   offloads: OffloadStore;
   skills: SkillName[];
+  /** The skills this work brought, without the ones every web chat input carries. */
+  workSkills?: SkillName[];
   metrics: { systemChars: number; toolChars: number; coreTokens: number };
 };
 
@@ -269,6 +271,8 @@ export async function prepareHarperInput(
     workspace,
     offloads,
     skills: [...coreSkills, ...skills],
+    /** The skills this work brought (the always-present web chat ones aside); work it hands off starts with them. */
+    workSkills: skills,
     metrics: {
       systemChars: blocks.reduce((sum, block) => sum + block.text.length, 0),
       toolChars: JSON.stringify(tools).length,
@@ -293,15 +297,35 @@ export async function buildWorkBundle(args: {
 }): Promise<string> {
   const sections = (args.sections ?? []).map(section => section.trim()).filter(Boolean);
   const skills = args.skills.length ? renderSkillBodies(args.skills, args.pace) : "";
-  const roleFacts = await targetRoleFacts(args.scope, args.targets, sections).catch(() => "");
-  return [skills, roleFacts, ...sections].filter(Boolean).join("\n\n");
+  // Application work starts from the posting's application form when its hiring system publishes one, so whether it
+  // can be prepared right here is known before the first step (design 10), and from their resume, so whether it needs
+  // reworking for this posting is too (design 10.7: the reply that didn't read it never asked).
+  const application = args.skills.includes("application");
+  const [roleFacts, resume] = await Promise.all([
+    targetRoleFacts(args.scope, args.targets, sections, { applicationForm: application }).catch(() => ""),
+    application ? primaryResumeText(args.scope, args.targets).catch(() => "") : "",
+  ]);
+  return [skills, roleFacts, resume, ...sections].filter(Boolean).join("\n\n");
 }
 
-async function targetRoleFacts(scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[]) {
+/** Their primary resume as `read` shows it, for application work on a role the turn is about. */
+async function primaryResumeText(scope: WorkspaceScope, targets: HarperWorkTarget[]) {
+  if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
+  const { documentPath, documentsAdapter, readDocumentRows } = await import("@/lib/career/workspace/adapters/profile");
+  const rows = await readDocumentRows(scope, { limit: 20 });
+  const primary = rows.find(row => row.is_primary && row.kind === "resume") ?? rows.find(row => row.kind === "resume");
+  if (!primary) return "";
+  const file = await documentsAdapter.read(scope, documentPath(primary));
+  return [`Their resume (${file.path}):`, file.header, file.text].filter(Boolean).join("\n");
+}
+
+async function targetRoleFacts(
+  scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[], options: { applicationForm?: boolean },
+) {
   if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
   const { readRoleContextBundle, targetRoleIds } = await import("./roleBundle");
   const ids = (await targetRoleIds(scope.admin, scope.userId, targets))
     // A caller that already put a role's context in (a daily run's sources) isn't repeated.
     .filter(id => !sections.some(section => section.includes(`roleId: ${id}`)));
-  return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids) : "";
+  return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids, options) : "";
 }

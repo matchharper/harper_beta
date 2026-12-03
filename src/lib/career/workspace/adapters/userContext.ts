@@ -438,7 +438,7 @@ async function resolveCompany(scope: WorkspaceScope, name: string, known: Map<st
   const byName = [...known.values()].filter(record => record.name.toLowerCase() === label.toLowerCase());
   if (byName.length === 1) return byName[0].id;
   try {
-    return (await resolveLinkedCompany(scope.admin, label, { register: false })).id;
+    return (await resolveLinkedCompany(scope.admin, label, { register: false, talentId: scope.userId })).id;
   } catch (error) {
     throw new WorkspaceError(error instanceof Error ? error.message : String(error));
   }

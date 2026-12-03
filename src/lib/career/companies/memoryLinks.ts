@@ -10,6 +10,7 @@ type MemoryCompanyLink = { index: number; companyWorkspaceId: string | null; lab
  */
 export async function prepareMemoryCompanyLinks(args: {
   admin: TalentAdminClient;
+  talentId: string;
   rawChanges: unknown[];
   changes: TalentContextAgentChange[];
   referencedRows: TalentContextRow[];
@@ -21,7 +22,7 @@ export async function prepareMemoryCompanyLinks(args: {
     const memory = change.op === "add" ? change.collection === "memory"
       : change.op === "update" && args.referencedRows.find(row => row.ref === Number(change.ref))?.collection === "memory";
     if (!memory) throw new Error("company links a Memory row to a company; Brief rows and deletions do not take it.");
-    const company = raw.company.trim() ? await resolveLinkedCompany(args.admin, raw.company) : null;
+    const company = raw.company.trim() ? await resolveLinkedCompany(args.admin, raw.company, { talentId: args.talentId }) : null;
     links.push({ index, companyWorkspaceId: company?.id ?? null, label: company ? `${company.name} (${company.id})` : null });
   }
   return links;

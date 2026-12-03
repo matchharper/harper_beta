@@ -205,7 +205,7 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         matchPrefix: "/ops/debugging/job-search-sql",
       },
       {
-        description: "사용자를 선택해 초기 공고 검색 목록 확인",
+        description: "사용자를 선택해 search_opportunities를 실행하고 평가 결과 확인",
         href: "/ops/debugging/external-search",
         label: "사용자별 공고 검색",
         matchPrefix: "/ops/debugging/external-search",

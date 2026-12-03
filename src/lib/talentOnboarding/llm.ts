@@ -499,6 +499,8 @@ export async function runTalentAssistantCompletion(args: {
 
 /** Told with the results of a closing step whose text stays the reply although a call failed (onKeptReply). */
 export const KEPT_REPLY_FACT = "Your text above was shown to the person as this reply's message. Nothing you write from here is shown to them.";
+/** Words written beside calls reach the person as they are (progress); the next step reads that, as it reads a kept reply. */
+export const SHOWN_PROGRESS_FACT = "Your text above was shown to the person as it is. What you write next is shown after it.";
 
 export async function runTalentAssistantToolLoop(args: {
   abortSignal?: AbortSignal;
@@ -701,6 +703,7 @@ export async function runTalentAssistantToolLoop(args: {
       return { name: String(toolCall.function?.name ?? "").trim(), input: input && typeof input === "object" ? input as Record<string, unknown> : {} };
     })));
     if (assistantContent && !closing) await args.onAssistantMessage?.(assistantContent);
+    let shownProgress = Boolean(assistantContent) && !closing;
     // Reply calls whose text already reached the person as it streamed. Words committed above as progress took the
     // streamed text with them, so the call shows it again.
     const streamedReplies = new Set<string>(assistantContent && !closing ? [] : (message?._streamed_call_ids ?? []));
@@ -929,8 +932,12 @@ export async function runTalentAssistantToolLoop(args: {
       } else {
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
         await args.onAssistantMessage?.(assistantContent);
+        shownProgress = true;
       }
     }
+    // Words shown as progress: the next step reads that they reached the person, so it goes on from them.
+    const lastToolResult = workingMessages.at(-1);
+    if (shownProgress && lastToolResult?.role === "tool") lastToolResult.content = `${lastToolResult.content}\n\n${SHOWN_PROGRESS_FACT}`;
     pendingToolResultAttribution = attemptedToolNames;
   }
 

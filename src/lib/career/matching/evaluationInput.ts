@@ -1,6 +1,6 @@
 /**
  * What the external evaluator reads about each option: the role or company card, the employer's saved overview,
- * a company option's facts on record (where joiners came from, leaders, open roles), its standing (headcount, average
+ * a company option's facts on record (open roles, founding), its standing (headcount, average
  * pay, funding) and this person's history with it. Dated hiring signals are not part of it (2026-12-02). The search executor and the company-scoring evaluation
  * (docs/evaluation/career-company-scoring) build the same input here, so a measured change is the change that runs.
  * Reads only; nothing is written.
@@ -12,9 +12,9 @@ import { formatCompanyStanding, readCompanyStanding, NATIONAL_PENSION_LABEL, typ
 import { roleCard, attachCompanyContextToCards, sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { companyWorkspaceIdsSchema } from "@/lib/externalRecommendationsV2/indexedTitleSearch";
-import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
 import { buildScoringInput, v2PromptCandidate } from "@/lib/externalRecommendationsV2/scoringInput";
 import { evaluatorKey, fingerprint, type FitProvider } from "@/lib/externalRecommendationsV2/contract";
+import type { KnownCompanies } from "@/lib/career/companies/card";
 import { formatCompanyOverview, readCompanyBundles, readCompanyProjections, readRoleCompanyList } from "../resources/companyData";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 
@@ -26,17 +26,16 @@ type CompanyOpportunityRow = Record<string, any> & {
   company_workspace_id: string;
   open_role_count: number;
 };
-/** Company opportunities use the same company columns as Role cards. Only public
- * external Roles describe current openings; anonymous internal Roles stay private. */
+/** Company opportunities use the same company columns as Role cards. Their open roles are counted in role_search,
+ * the search table of open public external Roles (kept by trigger, always in cache); anonymous internal Roles stay private. */
 export async function readCompanyOpportunityRows(admin: TalentAdminClient, userId: string, ids: string[]) {
   const valid = [...new Set(companyWorkspaceIdsSchema.parse(ids))];
-  const open = `r.company_workspace_id=cw.company_workspace_id AND r.source_type='external'
-    AND NOT ${expiredExternalRoleSql("r")} AND lower(coalesce(r.information->>'testOnly','false'))<>'true'`;
   return executeSql<CompanyOpportunityRow>(admin, `
     SELECT cw.company_workspace_id::text, cw.company_name, cw.company_description, cw.test_score AS company_test_score,
       cd.name AS company_db_name, cd.description AS company_db_description, cd.short_description AS company_db_short_description,
       cd.location AS company_db_location, cd.founded_year AS company_db_founded_year, cd.employee_count_range AS company_db_employee_count_range,
-      (SELECT count(*) FROM public.company_roles r WHERE ${open})::int AS open_role_count
+      (SELECT count(*) FROM public.role_search s WHERE s.company_workspace_id=cw.company_workspace_id
+        AND (s.expires_at IS NULL OR s.expires_at > now()))::int AS open_role_count
     FROM public.company_workspace cw LEFT JOIN public.company_db cd ON cd.id=cw.company_db_id
     WHERE cw.company_workspace_id = ANY(ARRAY[${valid.map(id => `${sqlLiteral(id)}::uuid`).join(",")}])
       AND NOT COALESCE(cw.is_internal, false)
@@ -76,8 +75,12 @@ export async function loadEvaluationMaterial(args: {
   admin: TalentAdminClient;
   userId: string;
   context: unknown;
-  roleRows: any[];
-  companyIds: string[];
+  /** The postings to judge; a search passes them while they are still being read. */
+  roleRows: any[] | Promise<any[]>;
+  /** The postings and their employers, known before the postings' text is read; the employers are read from then on. */
+  roleRefs?: Promise<Array<{ role_id: string; company_workspace_id: string }>>;
+  /** The companies to judge themselves; a search passes them while a company route is still finding them. */
+  companyIds: string[] | Promise<string[]>;
   signal?: AbortSignal;
 }) {
   const { admin, userId, signal } = args;
@@ -85,40 +88,84 @@ export async function loadEvaluationMaterial(args: {
   const timings: Record<string, number> = {};
   const began = Date.now();
   const timed = <T,>(label: string, work: Promise<T>) => work.finally(() => { timings[label] = Date.now() - began; });
-  // Where joiners came from, leaders and open roles are part of judging a company itself (its open-role count, not titles).
-  const companyRows = args.companyIds.length
-    ? await readCompanyOpportunityRows(admin, userId, args.companyIds) : [] as CompanyOpportunityRow[];
-  const companyIds = companyRows.map(row => row.company_workspace_id);
-  // What this person said about a company and how they reacted to it judges every option there;
-  // a change to it changes the input fingerprint, so the option is evaluated again.
-  const employerOf = new Map<string, string>(args.roleRows.flatMap((row: any) =>
+  // What was read of each company, kept for the search's result, which shows the same companies (KnownCompanies).
+  const known = {
+    bundles: new Map<string, NonNullable<Awaited<ReturnType<typeof readSavedResearch>>>[number] | undefined>(),
+    standing: new Map<string, CompanyStanding | undefined>(),
+    personal: new Map<string, CompanyPersonalContext | undefined>(),
+  };
+  const noted = <T,>(into: Map<string, T | undefined>, ids: string[], read: Promise<Map<string, T>>) =>
+    read.then(values => { for (const id of ids) into.set(id, values.get(id)); return values; }, () => new Map<string, T>());
+  const savedFor = (ids: string[]) => {
+    const saved = readSavedResearch(admin, ids);
+    void saved.then(bundles => {
+      if (!bundles) return;
+      const of = new Map(bundles.map(bundle => [bundle.requestedId ?? bundle.companyRef.id, bundle]));
+      for (const id of ids) known.bundles.set(id, of.get(id));
+    });
+    return saved;
+  };
+  const rowsReady = Promise.resolve(args.roleRows);
+  const refsReady: Promise<Array<{ role_id?: string; company_workspace_id?: string }>> = args.roleRefs ?? rowsReady;
+  // The postings' side and the companies' side don't read each other, so neither waits for the other: the
+  // employers are read once they are known, the companies once they are found.
+  const roleSide = (async () => {
+    const refs = await refsReady;
+    const employers = [...new Set(refs.flatMap(ref => ref.role_id && ref.company_workspace_id ? [String(ref.company_workspace_id)] : []))];
+    const roleIds = refs.flatMap(ref => ref.role_id ? [String(ref.role_id)] : []);
+    const saved = savedFor(employers);
+    return Promise.all([
+      timed("roleCards", rowsReady.then(rows => attachCompanyContextToCards({ admin, cards: rows.map(roleCard) }))),
+      timed("roleCompanies", readRoleCompanyList({ admin, userId }, roleIds, { saved })),
+      // Read with what was brought without a reaction: the evaluator's line leaves that out, the search's result shows it.
+      timed("personal", noted(known.personal, employers, readCompanyPersonalContext(admin, userId, employers, { recommended: true }))),
+      // What a company pays on average, how it is funded and how large it is, for postings and companies alike.
+      timed("standing", noted(known.standing, employers, readCompanyStanding(admin, employers, { signal, saved }))),
+      saved,
+    ]);
+  })();
+  const companySide = (async () => {
+    const ids = await args.companyIds;
+    // Where joiners came from, leaders and open roles are part of judging a company itself (its open-role count, not titles).
+    const companyRows = ids.length ? await readCompanyOpportunityRows(admin, userId, ids) : [] as CompanyOpportunityRow[];
+    timings.companyRows = Date.now() - began;
+    const companyIds = companyRows.map(row => row.company_workspace_id);
+    const saved = savedFor(companyIds);
+    const none = <T,>(value: T) => Promise.resolve(value);
+    return [companyRows, ...await Promise.all([
+      timed("companyFacts", companyRows.length ? readCompanyFacts(admin, companyIds, { userId, roleTitles: false, signal }) : none(new Map<string, CompanyFacts>())),
+      timed("companyCards", attachCompanyContextToCards({ admin, cards: companyRows.map(row => roleCard({ ...row, role_id: companyKey(row.company_workspace_id) })) })),
+      timed("companyOverviews", readCompanyWorkspaceList({ admin, userId }, companyIds, saved)),
+      companyIds.length ? noted(known.personal, companyIds, readCompanyPersonalContext(admin, userId, companyIds, { recommended: true })) : none(new Map<string, CompanyPersonalContext>()),
+      companyIds.length ? noted(known.standing, companyIds, readCompanyStanding(admin, companyIds, { signal, saved })) : none(new Map<string, CompanyStanding>()),
+      saved,
+    ])] as const;
+  })();
+  roleSide.catch(() => undefined);
+  companySide.catch(() => undefined);
+  const [[cards, companyResearch, rolePersonal, roleStanding], [companyRows, companyFacts, companyCards, companyOverviews, companyPersonal, companyStanding], roleRows] =
+    await Promise.all([roleSide, companySide, rowsReady]);
+  // An employer that is also judged as a company was read on both sides; the values are the same.
+  const personal = new Map([...rolePersonal, ...companyPersonal]);
+  const standing = new Map([...roleStanding, ...companyStanding]);
+  const employerOf = new Map<string, string>(roleRows.flatMap((row: any) =>
     row.role_id && row.company_workspace_id ? [[String(row.role_id), String(row.company_workspace_id)] as [string, string]] : []));
-  const employers = [...new Set(employerOf.values())];
-  const saved = readSavedResearch(admin, [...companyIds, ...employers]);
-  timings.companyRows = Date.now() - began;
-  const [companyFacts, cards, companyResearch, companyCards, companyOverviews, personal, standing] = await Promise.all([
-    timed("companyFacts", companyRows.length ? readCompanyFacts(admin, companyIds, { userId, roleTitles: false, signal }) : Promise.resolve(new Map<string, CompanyFacts>())),
-    timed("roleCards", attachCompanyContextToCards({ admin, cards: args.roleRows.map(roleCard) })),
-    timed("roleCompanies", readRoleCompanyList({ admin, userId }, args.roleRows.flatMap(row => row.role_id ? [row.role_id] : []), { saved })),
-    timed("companyCards", attachCompanyContextToCards({ admin, cards: companyRows.map(row => roleCard({ ...row, role_id: companyKey(row.company_workspace_id) })) })),
-    timed("companyOverviews", readCompanyWorkspaceList({ admin, userId }, companyIds, saved)),
-    timed("personal", readCompanyPersonalContext(admin, userId, [...companyIds, ...employers]).catch(() => new Map<string, CompanyPersonalContext>())),
-    // What a company pays on average, how it is funded and how large it is, for postings and companies alike.
-    timed("standing", readCompanyStanding(admin, [...companyIds, ...employers], { signal, saved }).catch(() => new Map<string, CompanyStanding>())),
-  ]);
   const rowOf = new Map(companyRows.map(row => [companyKey(row.company_workspace_id), row]));
   return {
     companyRows, cards, companyCards, companyResearch, companyOverviews, companyFacts, personal, standing,
     employerOf, rowOf, timings,
+    /** What was read of each company, for the search's result (renderSearch); facts are those of the companies judged themselves. */
+    known: { ...known, facts: companyFacts } satisfies KnownCompanies,
     unavailable: Boolean(companyResearch.unavailable || companyOverviews.unavailable),
     /** Re-reads overview, facts and standing of companies whose information was just prepared. */
     async refresh(ids: string[]) {
       if (!ids.length) return;
-      const prepared = readSavedResearch(admin, ids);
+      const prepared = savedFor(ids);
       const [overviews, facts, fresh] = await Promise.all([
         readCompanyWorkspaceList({ admin, userId }, ids, prepared),
         readCompanyFacts(admin, ids, { userId, roleTitles: false, signal }),
-        readCompanyStanding(admin, ids, { signal, saved: prepared }).catch(() => new Map<string, CompanyStanding>()),
+        noted(known.standing, ids, readCompanyStanding(admin, ids, { signal, saved: prepared })),
+        prepared,
       ]);
       for (const [key, value] of overviews.projections) companyOverviews.projections.set(key, value);
       for (const [key, value] of facts) companyFacts.set(key, value);

@@ -1,4 +1,5 @@
 import { companyKey, describeForEvaluation, loadEvaluationMaterial } from "./evaluationInput";
+import type { KnownCompanies } from "@/lib/career/companies/card";
 import {
   chooseCompaniesToFill,
   prepareCompanies,
@@ -117,6 +118,8 @@ async function readCachedEvaluations(
 }
 
 export const CAREER_MATCHING_TOPIC = "career-matching-search-v1";
+/** Companies a company route found, with the routes that found each. */
+export type LateCompanies = { ids: string[]; angles: Record<string, string[]> };
 export type ExternalSearchRequest = {
   admin: TalentAdminClient;
   userId: string;
@@ -147,7 +150,16 @@ export type ExternalSearchRequest = {
   deadlineAt?: number;
   /** The caller renders the run itself (search_opportunities): return its receipt, not a second read of every evaluation. */
   receiptOnly?: boolean;
+  /**
+   * Companies a company route is still finding (search_opportunities' about, like, named). The run starts with the
+   * postings and judges these with them once they are found, so retrieving postings doesn't wait for them.
+   */
+  lateCompanies?: Promise<LateCompanies>;
+  /** Filled with what this call's execution read of its companies, for a caller that shows them next (renderSearch). */
+  keep?: KeptSearchReads;
 };
+/** What a search's execution read of its companies; empty when another execution ran the search. */
+export type KeptSearchReads = { companies?: KnownCompanies };
 export async function publishCareerMatchingSearch(runId: string, kind?: "internal_evaluation") {
   const job = { runId, ...(kind ? { kind } : {}) };
   if (
@@ -203,10 +215,13 @@ export async function requestExternalMatchingSearch(
       : Promise.resolve({ data: null, error: null }),
   ]);
   contextRead.catch(() => undefined);
+  // The person's blocked companies are what the search needs first once it runs; read them meanwhile.
+  const access = loadExternalSearchAccess(args.admin, args.userId);
+  access.catch(() => undefined);
   const existing = await existingRead;
   if (existing.error) throw new Error(existing.error.message);
   if (existing.data) {
-    return executeRequestedSearch(args, existing.data);
+    return executeRequestedSearch({ ...args, access }, existing.data);
   }
   const companyCandidateIds = args.companyCandidateIds?.length
     ? [...new Set(companyWorkspaceIdsSchema.parse(args.companyCandidateIds))].slice(0, 300) : undefined;
@@ -264,13 +279,19 @@ export async function requestExternalMatchingSearch(
     targetSalaryKrw: args.targetSalaryKrw,
     ...(args.decisionsModel ? { decisionsModel: args.decisionsModel } : {}),
   };
+  // A search this call runs now is created already running under its lease, as claim_career_external_search would
+  // leave it, so it is not written twice. Follow and preparation searches are queued for the worker.
+  const runsHere = !args.sourceEvents?.length && !args.preparationRunId;
+  const token = randomUUID();
   const { data, error } = await db
     .insert({
       talent_id: args.userId,
       experiment: "career-agent-search",
       variant: "career_agent",
       surface: args.sourceEvents?.length ? "follow" : "search",
-      status: "queued",
+      ...(runsHere
+        ? { status: "running", lease_token: token, lease_expires_at: new Date(Date.now() + 15 * 60_000).toISOString(), attempts: 1 }
+        : { status: "queued" }),
       // Use the stored Behavior snapshot; a direct search never refreshes it.
       context_ready_at: new Date().toISOString(),
       matching_id: args.matchingId ?? null,
@@ -291,11 +312,11 @@ export async function requestExternalMatchingSearch(
         .eq("operation_id", args.operationId)
         .single();
       if (retry.error) throw new Error(retry.error.message);
-      return executeRequestedSearch(args, retry.data);
+      return executeRequestedSearch({ ...args, access }, retry.data);
     }
     throw new Error(error.message);
   }
-  return executeRequestedSearch(args, data);
+  return executeRequestedSearch({ ...args, access, claimed: runsHere ? { run: data, token } : undefined }, data);
 }
 
 async function executeRequestedSearch(
@@ -305,9 +326,15 @@ async function executeRequestedSearch(
     signal?: AbortSignal;
     deadlineAt?: number;
     receiptOnly?: boolean;
+    access?: ReturnType<typeof loadExternalSearchAccess>;
+    lateCompanies?: Promise<LateCompanies>;
+    /** The run was just created running under this token (requestExternalMatchingSearch). */
+    claimed?: { run: any; token: string };
+    keep?: KeptSearchReads;
   },
   run: any
 ) {
+  let claimed = args.claimed;
   // Follow discovery and imported recommendations are evaluated in the queue.
   // Direct search calls return evaluation evidence in the same tool result.
   if (run.request?.sourceEvents?.length || run.request?.preparationRunId || run.surface === "import") {
@@ -318,6 +345,7 @@ async function executeRequestedSearch(
     args.signal?.throwIfAborted();
     if (args.deadlineAt !== undefined && Date.now() >= args.deadlineAt) break;
     if (
+      claimed ||
       run.status === "queued" ||
       !run.lease_expires_at ||
       new Date(run.lease_expires_at).getTime() <= Date.now()
@@ -336,8 +364,13 @@ async function executeRequestedSearch(
           notifyCompletion: false,
           readyKnown: Boolean(run.context_ready_at),
           vectors,
+          access: args.access,
+          lateCompanies: args.lateCompanies,
+          claimed,
+          keep: args.keep,
         }
       );
+      claimed = undefined;
       // This execution's own final state needs no second read.
       if (finished) {
         run = { ...run, status: finished };
@@ -445,11 +478,19 @@ async function executeCareerMatchingSearch(
     readyKnown?: boolean;
     /** The search title vector, already being fetched by the caller. */
     vectors?: Promise<number[][]>;
+    /** The person's search access (blocked companies), already being read by the caller. */
+    access?: ReturnType<typeof loadExternalSearchAccess>;
+    /** Companies a company route is still finding; the postings are retrieved meanwhile. */
+    lateCompanies?: Promise<LateCompanies>;
+    /** The run as the caller created it, already running under this lease token: nothing is left to claim. */
+    claimed?: { run: any; token: string };
+    /** Filled with what this execution read of its companies (KeptSearchReads). */
+    keep?: KeptSearchReads;
   } = {}
 ): Promise<string | undefined> {
   const { runId } = z.object({ runId: z.string().uuid() }).parse(message);
   const admin = options.admin ?? getTalentSupabaseAdmin(),
-    token = randomUUID(),
+    token = options.claimed?.token ?? randomUUID(),
     db = matchingTable(admin, "external_recommendation_runs");
   const deadlineSignal =
     options.deadlineAt === undefined
@@ -461,7 +502,7 @@ async function executeCareerMatchingSearch(
   const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
   // Queue workers prepare import context after claiming the run. Also unblock
   // old context-preparation requests, reusing their existing snapshot.
-  if (!options.readyKnown) {
+  if (!options.readyKnown && !options.claimed) {
     const ready = await db
       .update({ context_ready_at: new Date().toISOString() })
       .eq("id", runId)
@@ -469,7 +510,7 @@ async function executeCareerMatchingSearch(
       .is("context_ready_at", null);
     if (ready.error) throw new Error(ready.error.message);
   }
-  const claimed = await admin.rpc(
+  const claimed = options.claimed ? { data: options.claimed.run, error: null } : await admin.rpc(
     "claim_career_external_search" as never,
     { p_id: runId, p_token: token } as never
   );
@@ -559,7 +600,7 @@ async function executeCareerMatchingSearch(
       await update({ input_snapshot: context, request, provider });
     }
     mark("claimed");
-    const loaded = await loadExternalSearchAccess(admin, run.talent_id);
+    const loaded = await (options.access ?? loadExternalSearchAccess(admin, run.talent_id));
     mark("access");
     let requested = run.candidate_role_ids?.length
       ? run.candidate_role_ids
@@ -608,69 +649,94 @@ async function executeCareerMatchingSearch(
       const eligible = new Set(inventory.roles.filter(role => role.source === "external" && !role.evaluation && !role.recommendationId).map(role => role.id));
       requested = (requested ?? []).filter((id: string) => eligible.has(id));
     }
-    let rows: Awaited<ReturnType<typeof retrieveRoles>>["rows"];
-    if (requested?.length || request.preparationRunId) {
-      rows = [];
-      for (const part of chunks<string>(requested ?? [], 500))
-        rows.push(
-          ...(await executeSql(
+    // The postings are retrieved, the companies a company route is still finding are awaited (lateCompanies),
+    // and the evaluation material is read as each part arrives: none of them waits for another it doesn't read.
+    let ranked: (refs: Array<{ role_id: string; company_workspace_id: string }>) => void = () => undefined;
+    const refsReady = new Promise<Array<{ role_id: string; company_workspace_id: string }>>((resolve) => { ranked = resolve; });
+    const retrieval = (async () => {
+      let rows: Awaited<ReturnType<typeof retrieveRoles>>["rows"];
+      if (requested?.length || request.preparationRunId) {
+        rows = [];
+        for (const part of chunks<string>(requested ?? [], 500))
+          rows.push(
+            ...(await executeSql(
+              admin,
+              `SELECT ${ROLE_SELECT} FROM public.company_roles cr ${ROLE_JOINS} WHERE ((${eligibilitySql({ userId: run.talent_id, blockedCompanies: loaded.blockedCompanies, includePreviouslyRecommended: true })}) OR (${ownSubmittedRoleSql({ userId: run.talent_id, blockedCompanies: loaded.blockedCompanies })})) AND (${companyWorkspaceFilterSql(request.companyWorkspaceIds)}) AND cr.role_id=ANY(ARRAY[${part.map((id) => `${sqlLiteral(z.string().uuid().parse(id))}::uuid`).join(",")}])`,
+              part.length
+            ))
+          );
+      } else if (!request.plan) rows = [];
+      else
+        rows = (
+          await retrieveRoles({
             admin,
-            `SELECT ${ROLE_SELECT} FROM public.company_roles cr ${ROLE_JOINS} WHERE ((${eligibilitySql({ userId: run.talent_id, blockedCompanies: loaded.blockedCompanies, includePreviouslyRecommended: true })}) OR (${ownSubmittedRoleSql({ userId: run.talent_id, blockedCompanies: loaded.blockedCompanies })})) AND (${companyWorkspaceFilterSql(request.companyWorkspaceIds)}) AND cr.role_id=ANY(ARRAY[${part.map((id) => `${sqlLiteral(z.string().uuid().parse(id))}::uuid`).join(",")}])`,
-            part.length
-          ))
-        );
-    } else if (!request.plan) rows = [];
-    else
-      rows = (
-        await retrieveRoles({
-          admin,
-          userId: run.talent_id,
-          plan: parseExternalSearchPlan(request.plan),
-          companyWorkspaceIds: request.companyWorkspaceIds,
-          blockedCompanies: loaded.blockedCompanies,
-          limit: request.evaluationLimit,
-          includePreviouslyRecommended: true,
-          excludeInternalCompanies: true,
-          unlimitedPerCompany: true,
-          targetSalaryKrw: request.targetSalaryKrw,
-          // Postings with a summary in the run's language are scored from it, so their text is not read.
-          summaryLanguage: run.locale === "en" ? "en" : "ko",
-          vectors: options.vectors ? await options.vectors.finally(() => mark("embedded")) : undefined,
-          signal,
-        })
-      ).rows;
-    mark("retrieved");
+            userId: run.talent_id,
+            plan: parseExternalSearchPlan(request.plan),
+            companyWorkspaceIds: request.companyWorkspaceIds,
+            blockedCompanies: loaded.blockedCompanies,
+            limit: request.evaluationLimit,
+            includePreviouslyRecommended: true,
+            excludeInternalCompanies: true,
+            unlimitedPerCompany: true,
+            targetSalaryKrw: request.targetSalaryKrw,
+            // Postings with a summary in the run's language are scored from it, so their text is not read.
+            summaryLanguage: run.locale === "en" ? "en" : "ko",
+            vectors: options.vectors ? await options.vectors.finally(() => mark("embedded")) : undefined,
+            onRanked: ranked,
+            signal,
+          })
+        ).rows;
+      mark("retrieved");
+      return rows;
+    })();
+    // A retrieval that names no employers early (exact roles, other paths) names them with its rows.
+    retrieval.then((rows) => ranked(rows.flatMap((row: any) => row.role_id && row.company_workspace_id
+      ? [{ role_id: String(row.role_id), company_workspace_id: String(row.company_workspace_id) }] : [])), () => ranked([]));
     const kinds = new Set<OpportunityKind>(request.kinds?.length ? request.kinds : DEFAULT_KINDS);
     // Exact roleIds are explicit choices; kinds select among retrieved roles.
-    const selectedRows = (requested?.length ? rows : rows.filter((row: any) =>
-      kinds.has(row.is_hiring_post ? "hiring_posts" : "postings"))).slice(0, request.evaluationLimit);
-    const companyIds: string[] = request.companyCandidateIds?.length
-      ? [...new Set<string>(request.companyCandidateIds)]
-      : kinds.has("companies")
-      ? [...new Set<string>(request.companyWorkspaceIds?.length ? request.companyWorkspaceIds
-        : rows.map((row: any) => String(row.company_workspace_id)))].slice(0, request.evaluationLimit)
-      : [];
+    const selectedReady = retrieval.then((rows) => (requested?.length ? rows : rows.filter((row: any) =>
+      kinds.has(row.is_hiring_post ? "hiring_posts" : "postings"))).slice(0, request.evaluationLimit));
+    const companiesReady = (async (): Promise<string[]> => {
+      const late = options.lateCompanies ? await options.lateCompanies : undefined;
+      if (late?.ids.length) {
+        // Kept with the run, so a resumed execution and the matching's pool see the companies this search judged.
+        request.companyCandidateIds = [...new Set(companyWorkspaceIdsSchema.parse(late.ids))].slice(0, 300);
+        request.angles = late.angles;
+        request.kinds = [...new Set<OpportunityKind>([...(request.kinds ?? DEFAULT_KINDS), "companies"])];
+      }
+      if (request.companyCandidateIds?.length) return [...new Set<string>(request.companyCandidateIds)];
+      if (!kinds.has("companies")) return [];
+      if (request.companyWorkspaceIds?.length) return [...new Set<string>(request.companyWorkspaceIds)].slice(0, request.evaluationLimit);
+      return [...new Set<string>((await retrieval).map((row: any) => String(row.company_workspace_id)))].slice(0, request.evaluationLimit);
+    })();
+    for (const pending of [retrieval, selectedReady, companiesReady, refsReady]) pending.catch(() => undefined);
     // Salary estimates are stored for later retrievals; this search never reads them
     // (fit evaluation and public cards keep published compensation), so it does not wait.
-    const unpaidRoleIds: string[] = selectedRows.filter((row) => !row.salary_is_predicted &&
-      row.salary_min == null && row.salary_max == null &&
-      !String(row.salary_range ?? "").trim()).flatMap((row) => row.role_id ? [row.role_id] : []);
-    runDetached("external salary fill", async () => {
-      const began = Date.now();
-      metrics.salaryFill = await fillExternalRoleSalaries(admin, unpaidRoleIds);
-      metrics.salaryFillMs = Date.now() - began;
-      // The search has saved its metrics by then, and its result may have added to them: add only the
-      // receipt, while this execution still owns the run (a later execution holds another token).
-      await searchEnded;
-      await mergeRunMetrics(admin, runId, { salaryFill: metrics.salaryFill, salaryFillMs: metrics.salaryFillMs }, { leaseToken: token });
-    });
-    const material = await loadEvaluationMaterial({ admin, userId: run.talent_id, context, roleRows: selectedRows, companyIds, signal });
+    selectedReady.then((selectedRows) => {
+      const unpaidRoleIds: string[] = selectedRows.filter((row) => !row.salary_is_predicted &&
+        row.salary_min == null && row.salary_max == null &&
+        !String(row.salary_range ?? "").trim()).flatMap((row) => row.role_id ? [row.role_id] : []);
+      runDetached("external salary fill", async () => {
+        const began = Date.now();
+        metrics.salaryFill = await fillExternalRoleSalaries(admin, unpaidRoleIds);
+        metrics.salaryFillMs = Date.now() - began;
+        // The search has saved its metrics by then, and its result may have added to them: add only the
+        // receipt, while this execution still owns the run (a later execution holds another token).
+        await searchEnded;
+        await mergeRunMetrics(admin, runId, { salaryFill: metrics.salaryFill, salaryFillMs: metrics.salaryFillMs }, { leaseToken: token });
+      });
+    }, () => undefined);
+    const material = await loadEvaluationMaterial({ admin, userId: run.talent_id, context, roleRows: selectedReady,
+      roleRefs: refsReady, companyIds: companiesReady, signal });
     const { companyRows, cards, companyCards, companyOverviews } = material;
+    // Its maps stay current while companies are refreshed below.
+    if (options.keep) options.keep.companies = material.known;
     signal?.throwIfAborted();
     mark("cardsReady");
     // Recorded while the options are judged; the final write waits for it.
     const candidatesSaved = update({ candidate_role_ids: cards.map((c) => c.roleId),
-      ...(companyRows.length ? { candidate_company_workspace_ids: companyRows.map(row => row.company_workspace_id) } : {}) });
+      ...(companyRows.length ? { candidate_company_workspace_ids: companyRows.map(row => row.company_workspace_id) } : {}),
+      ...(options.lateCompanies ? { request } : {}) });
     candidatesSaved.catch(() => undefined);
     if (material.unavailable) metrics.companyResearchUnavailable = true;
     metrics.materialMs = material.timings;
@@ -901,34 +967,43 @@ async function executeCareerMatchingSearch(
       });
     }
     mark("companiesFilled");
-    const stopped = !(await alive());
     const timedOut = deadlineSignal?.aborted && !options.signal?.aborted;
-    const cancelled = stopped && !timedOut;
     await candidatesSaved;
-    finalStatus = cancelled
-      ? "cancelled"
-      : timedOut || metrics.errors.length
-        ? ids.size
-          ? "partial"
-          : "failed"
-        : "completed";
-    await update({
-      evaluation_ids: [...ids],
-      // Kept on the same object so a late salary receipt does not drop it.
-      metrics: Object.assign(metrics, { elapsedMs: Date.now() - start }),
-      status: finalStatus,
-      // A caller that renders the result itself has nothing more to announce.
-      ...(options.notifyCompletion === false ? { completion_notified_at: new Date().toISOString() } : {}),
-      ...(cancelled ? { cancelled_at: new Date().toISOString() } : {}),
-      ...(timedOut
-        ? {
-            error:
-              "Request deadline reached; completed evaluations are saved. Resume this run to evaluate the remaining roles.",
-          }
-        : {}),
-      finished_at: new Date().toISOString(),
-      lease_expires_at: null,
-    });
+    const finish = (cancelled: boolean) => {
+      finalStatus = cancelled
+        ? "cancelled"
+        : timedOut || metrics.errors.length
+          ? ids.size
+            ? "partial"
+            : "failed"
+          : "completed";
+      return {
+        evaluation_ids: [...ids],
+        // Kept on the same object so a late salary receipt does not drop it.
+        metrics: Object.assign(metrics, { elapsedMs: Date.now() - start }),
+        status: finalStatus,
+        // A caller that renders the result itself has nothing more to announce.
+        ...(options.notifyCompletion === false ? { completion_notified_at: new Date().toISOString() } : {}),
+        ...(cancelled ? { cancelled_at: new Date().toISOString() } : {}),
+        ...(timedOut
+          ? {
+              error:
+                "Request deadline reached; completed evaluations are saved. Resume this run to evaluate the remaining roles.",
+            }
+          : {}),
+        finished_at: new Date().toISOString(),
+        lease_expires_at: null,
+      };
+    };
+    if (signal?.aborted && !timedOut) await update(finish(true));
+    else {
+      // Whether the run was cancelled meanwhile is part of the final write instead of a read before it:
+      // a run cancelled or taken over is not written as finished, and is then recorded as cancelled.
+      const written = await db.update(finish(false)).eq("id", runId).eq("lease_token", token).is("cancelled_at", null)
+        .select("id").maybeSingle();
+      if (written.error) throw new Error(written.error.message);
+      if (!written.data) await update(finish(true));
+    }
   } catch (error) {
     metrics.retryable = true;
     finalStatus = options.signal?.aborted

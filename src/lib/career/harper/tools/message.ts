@@ -7,14 +7,15 @@ import {
   record, resolveDocument, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 
-const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "change", "markdown", "action"] as const;
+const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "resume", "change", "markdown", "action"] as const;
 /** Email receipts that were sent or are still being sent (background/delivery.ts). */
 const EMAIL_ON_ITS_WAY = new Set(["sent", "queued", "sending", "retry"]);
 
 /** A related reference's kind, found from the ID: role, opportunity, document, browser session, work, or a URL. */
 export async function relatedRef(context: HarperToolContext, written: string) {
   if (isUrl(written)) return { type: "url", id: written };
-  const value = printedRef(written)?.id ?? written;
+  // Written the way results print references ("role:<id>", "document:<id>"), or as the ID alone.
+  const value = printedRef(written)?.id ?? written.replace(/^(?:document|browser_session|work)\s*:\s*/i, "");
   const { userId } = owner(context);
   if (!UUID.test(value)) return { type: "document", id: (await resolveDocument(context, value)).documentId };
   const found = async (name: string, column: string, ownerColumn?: string) =>
@@ -53,6 +54,7 @@ async function formItem(context: HarperToolContext, raw: unknown, index: number)
     content = { documentId, ...(revision !== undefined ? { revision } : {}) };
   }
   if (type === "action") content = {};
+  if (type === "resume") content = await resumeItemContent(context, value, item.changes);
   return {
     id: text(item.id) ?? `item_${index + 1}`,
     label,
@@ -62,6 +64,31 @@ async function formItem(context: HarperToolContext, raw: unknown, index: number)
     ...(type === "action" ? { positive: { id: "start", label: text(item.button) ?? label, message: typeof value === "string" && value.trim() ? value : label } } : {}),
     ...(item.required === true ? { required: true } : {}),
   };
+}
+
+/**
+ * A resume item: the resume it starts from (one Harper saved) and the changes for this posting, checked against it now
+ * so a wrong path comes back here rather than when the person approves (forms/resumeItem.ts).
+ */
+async function resumeItemContent(context: HarperToolContext, value: unknown, written: unknown) {
+  if (typeof value !== "string" || !value.trim())
+    throw new HarperToolInputError("A resume item's value is the resume it starts from (ID or ID@revision of a resume you saved).");
+  const { documentId, revision } = await resolveDocument(context, value);
+  const [row] = await readRows(table(context, "talent_documents").select("id,revision,file_name,origin_type,structured_content")
+    .eq("talent_id", owner(context).userId).eq("id", documentId).limit(1));
+  const { GENERATED_RESUME_ORIGIN } = await import("@/lib/resumes/schema");
+  if (!row?.structured_content || row.origin_type !== GENERATED_RESUME_ORIGIN)
+    throw new HarperToolInputError(`${text(row?.file_name) ?? documentId} is an uploaded file, not a resume you saved. Save its text as a resume as it is (upsert_document), then give the changes against that resume.`);
+  if (revision !== undefined && Number(row.revision) !== revision)
+    throw new HarperToolInputError(`${text(row.file_name)} is at revision ${row.revision}, not ${revision}; read it again.`);
+  const { prepareResumeItemChanges } = await import("@/lib/career/forms/resumeItem");
+  try {
+    const { changes, records } = prepareResumeItemChanges(
+      { documentId, revision: Number(row.revision), resume: row.structured_content as never }, Array.isArray(written) ? written : []);
+    return { documentId, revision: Number(row.revision), changes, records, value: changes.map(change => change.id) };
+  } catch (error) {
+    throw new HarperToolInputError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** form_* fields → today's suggest_form draft. Rows that are all actions are a suggestion list; anything else is a form. */
@@ -183,6 +210,7 @@ const formItemSchema = objectItems({
   value: {},
   before: str(),
   options: list(),
+  changes: list(undefined, { type: "object" }),
   required: bool(),
   button: str(),
 }, ["label", "type"]);

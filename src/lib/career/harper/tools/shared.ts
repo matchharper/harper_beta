@@ -68,11 +68,11 @@ const defaultDeps = {
   testAccountMaySubmit: async (userId: string, input: { roleRefs?: unknown; url?: unknown }) =>
     (await import("@/lib/testAccounts")).testAccountMaySubmitToRoles(userId, input),
   /**
-   * Company names, official sites and LinkedIn company pages → public company workspaces, as search's named route
-   * resolves them: an unknown site or LinkedIn page is added to the directory, a name never is.
+   * Company names, official sites and LinkedIn company pages → company workspaces, as search's named route
+   * resolves them: a site or LinkedIn page no shared company matches is added for this person only, a name never is.
    */
   resolveCompanies: async (context: HarperToolContext, refs: string[]) =>
-    (await import("@/lib/career/matching/searchRoutes")).resolveNamed(owner(context).admin, refs),
+    (await import("@/lib/career/matching/searchRoutes")).resolveNamed(owner(context).admin, refs, owner(context).userId),
   /** Whether the email being answered sits in a thread their account already wrote in (reads Gmail; authority.ts). */
   replyContinuesTheirThread: async (context: HarperToolContext, replyTo: { kind: "email_message"; id: string }) =>
     (await import("./authority")).replyContinuesTheirThread(context, replyTo),
@@ -248,9 +248,12 @@ export async function resolveGoal(context: HarperToolContext, value: string | un
     if (id) return ofGoal((await noteMatching(id))[0] ?? { id });
   }
   const title = target.replace(/^(goals|searches)\//i, "").replace(/--[\da-f]{8}$/i, "").replace(/-/g, " ").trim();
-  const [byTitle] = await rows(db(admin).from("talent_matchings").select("id").eq("talent_id", userId).ilike("title", title).limit(1));
+  // A search titled so wins over a goal titled so; both are read at once.
+  const [[byTitle], [goal]] = await Promise.all([
+    rows(db(admin).from("talent_matchings").select("id").eq("talent_id", userId).ilike("title", title).limit(1)),
+    rows(db(admin).from("talent_notes").select("id,matching_id").eq("talent_id", userId).eq("kind", "think").ilike("title", title).limit(1)),
+  ]);
   if (byTitle) return { matchingId: String(byTitle.id) };
-  const [goal] = await rows(db(admin).from("talent_notes").select("id,matching_id").eq("talent_id", userId).eq("kind", "think").ilike("title", title).limit(1));
   if (goal) return ofGoal(goal);
   throw new HarperToolInputError(`No goal or search matches "${value}". goal takes a goals/ path or ID (searches/ for a search without a goal); without it the current goal is used.`);
 }

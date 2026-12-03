@@ -1,6 +1,7 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { runDetached } from "@/lib/server/runDetached";
 import { assessmentRank } from "@/lib/externalRecommendationsV2/contract";
-import { readCompanyCards, type CompanyCard } from "../companies/card";
+import { readCompanyCards, type CompanyCard, type KnownCompanies } from "../companies/card";
 import { readExternalEvaluationResults } from "./externalEvaluationResults";
 import { evaluationEmployerId } from "./formatters";
 import {
@@ -17,6 +18,8 @@ const db = (admin: TalentAdminClient, table: string) => admin.from(table as neve
 const SEARCH_PAGE_OPTIONS = 20;
 /** What a result reads of its search run. */
 const RUN_COLUMNS = "id,status,error,metrics,matching_id,request,created_at";
+/** A save this result does not read finishes after it is returned. */
+const keepSaving = (saving: Promise<unknown> | undefined) => { if (saving) runDetached("search ledger", () => saving); };
 const scoreOf = (assessment: Row | null | undefined) => { try { const s = assessmentRank(assessment); return Number.isFinite(s) ? s : null; } catch { return null; } };
 
 /** Which companies near the top had their public information brought up to date before ranking, and
@@ -66,6 +69,8 @@ export function withEmployerCards(lines: readonly string[], employers: readonly 
 export async function renderSearch(admin: TalentAdminClient, args: {
   userId: string; runId: string; poolMatchingId?: string; cursor?: string; limit?: number; notes?: string[]; fallback?: unknown;
   locale?: string | null;
+  /** What the search read of its companies while judging them; only the rest is read here. */
+  known?: KnownCompanies;
 }) {
   // The page, its counts and cursor come from the stored evaluation reader; this adds option numbers, the
   // ledger and decision facts. The reader needs only the run's ID, so it starts with the run's read; it is
@@ -116,7 +121,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   const read = await reading;
   if (!read.value) {
     await numbering;
-    await ledgerSaved;
+    keepSaving(ledgerSaved);
     const message = read.failure instanceof Error ? read.failure.message : String(read.failure);
     return { runId: run.id, matchingId, status: run.status, evaluationReadError: message,
       modelOutput: [ledger ? formatLedger(ledger) : "", ...notes,
@@ -132,12 +137,14 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     readPoolOptionFacts(admin, {
       userId: args.userId, employers,
       keys: page.map(e => ({ roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id })),
+      known: args.known,
     }),
     // The option lines carry the facts on record and this person's history; the cards add the rest.
-    readCompanyCards(admin, employers.filter((id): id is string => Boolean(id)), { userId: args.userId, facts: false, personal: false }),
+    readCompanyCards(admin, employers.filter((id): id is string => Boolean(id)), { userId: args.userId, facts: false, personal: false, known: args.known }),
     routeHistory,
   ]);
-  await ledgerSaved;
+  // The ledger is in hand; storing it on the run is for later reads of this search, not for this text.
+  keepSaving(ledgerSaved);
   const poolOf = new Map(pool.map((r: Row) => [key(r), r]));
   // A company's facts and its history with the person come once, at its first option.
   const options = formatPoolOptionLines(optionFacts, page.map(e => {

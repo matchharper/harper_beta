@@ -1,39 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { directionHint, formatCompanyFacts, isCompanyLeaderTitle } from "./discovery";
+import { directionHint, formatCompanyFacts } from "./discovery";
 import { formatSchoolMix, schoolMixOf } from "./standing";
 
-test("a company's facts are where joiners came from, leaders, open roles and its founding; no hiring signals", () => {
+test("a company's facts are its open roles and its founding; no hiring signals", () => {
   assert.equal(formatCompanyFacts({
     hiring: { openRoles: 0 },
     profile: { size: { start: 11, end: 50 }, founded: 2021, location: "Seoul" },
   // The size range is the standing line's headcount, not a second one here.
   }), "no open role indexed · founded 2021, Seoul");
   assert.equal(formatCompanyFacts({ hiring: { openRoles: 2, relatedTitles: ["Backend Engineer"] } }), "open roles 2 (closest: Backend Engineer)");
-});
-
-test("only titles that name a founder, CEO or CTO of the company count as its leaders", () => {
-  for (const title of ["CEO", "Chief Executive Officer", "Co-Founder & Ceo(US)", "Founder and CTO @ Orbit", "대표이사", "공동대표",
-    "CEO (대표이사)", "Co-CEO", "창업자 / 대표", "CTO & VP of Engineering", "Co-founder, US", "cofounder + ceo", "Founding CEO",
-    "Joint CEO", "Co_founder, Head of APAC", "Chief Scientist and Co-founder at Orbit", "CEO / Co-Founder / Data Scientist"])
-    assert.equal(isCompanyLeaderTitle(title), true, title);
-  for (const title of ["CEO Staff", "Head of CEO's Office", "Executive Assistant to CEO", "CEO EA", "Founder's Office", "CEO Agenda",
-    "Software Engineer, CTO division", "영업대표", "부대표", "일본법인 대표", "AX CIC 대표", "CEO, North America", "CEO of NAVER France",
-    "CEO - Korea", "Game Studio CEO", "CEO and MD, SAP Korea", "AI CEO", "Founding Engineer", "Software Engineer, CTO",
-    "Head of Orbit Play (대표)", "Founder's Associate / Operations Associate", "Deputy CEO", undefined])
-    assert.equal(isCompanyLeaderTitle(title), false, String(title));
-});
-
-test("gaps, self-employment, unnamed startups and training programs are not shown as employers", () => {
-  const line = formatCompanyFacts({
-    team: { asOf: "2026-04-08", staff: 30, joined12m: 9, left12m: 2, cameFrom: [
-      { company: "Career Break", n: 4 }, { company: "Stealth Startup", n: 3 }, { company: "삼성 청년 SW 아카데미(SSAFY)", n: 3 },
-    ] },
-    leaders: [{ title: "CEO", before: "Self-employed" }, { title: "CEO Staff", before: "Toss" }, { title: "CTO", before: "KAIST" }],
-  });
-  // The partial profile copy's staff and join counts are not a headcount; with no employer worth naming it adds nothing.
-  assert.equal(line, "founders, CEO or CTO on record: CEO; CTO (previously KAIST)");
-  assert.equal(formatCompanyFacts({ team: { staff: 30, cameFrom: [{ company: "Freelance", n: 2 }] } }), "");
 });
 
 test("a company's school mix is shown as shares, only when enough members make them mean something", () => {

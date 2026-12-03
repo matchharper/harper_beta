@@ -254,12 +254,13 @@ async function fetchTalentsById(args: {
   );
 }
 
-export async function fetchOrgAgentRoles(args: {
+/** The visible internal Role rows, before their criteria, memory and start state are joined. */
+function readOrgAgentRoleRows(args: {
   admin: OrgAgentAdminClient;
   user: User;
   workspaceId: string;
 }) {
-  return memoOrgRead(args.admin, ["agent-roles", args.workspaceId, args.user.id, args.user.email], async () => {
+  return memoOrgRead(args.admin, ["agent-role-rows", args.workspaceId, args.user.id, args.user.email], async () => {
   const access = await readOrgRoleAccess(args);
   let query = (args.admin.from("company_roles" as any) as any)
     .select(
@@ -288,6 +289,26 @@ export async function fetchOrgAgentRoles(args: {
     updated_at: string;
     work_mode: string | null;
   }>;
+  return rows;
+  });
+}
+
+/** IDs of the Roles this caller can see; readers that need only these need not wait for the details. */
+export async function fetchOrgAgentRoleIds(args: {
+  admin: OrgAgentAdminClient;
+  user: User;
+  workspaceId: string;
+}) {
+  return (await readOrgAgentRoleRows(args)).map((row) => row.role_id);
+}
+
+export async function fetchOrgAgentRoles(args: {
+  admin: OrgAgentAdminClient;
+  user: User;
+  workspaceId: string;
+}) {
+  return memoOrgRead(args.admin, ["agent-roles", args.workspaceId, args.user.id, args.user.email], async () => {
+  const rows = await readOrgAgentRoleRows(args);
   const roleIds = rows.map((row) => row.role_id);
   const [internalResult, memoryResult, sessions] = await Promise.all([
     roleIds.length > 0
@@ -523,10 +544,13 @@ export async function fetchOrgAgentPipelineSnapshot(args: {
   recentLimit?: number;
   roleId?: string | null;
   roles?: OrgAgentRole[];
+  /** The visible Role IDs, when the caller has them before the Role details. */
+  roleIds?: string[];
   user: User;
   workspaceId: string;
 }) {
-  const roles = args.roles ?? (await fetchOrgAgentRoles(args));
+  const roles: Array<Pick<OrgAgentRole, "roleId">> =
+    args.roles ?? args.roleIds?.map((roleId) => ({ roleId })) ?? (await fetchOrgAgentRoles(args));
   const selectedRoleId = text(args.roleId);
   const scopedRoles = selectedRoleId
     ? roles.filter((role) => role.roleId === selectedRoleId)
@@ -1372,11 +1396,15 @@ async function readMeetingScheduleProjection(args: {
   workspaceId: string;
 }) {
   if (args.roleIds.length === 0) return [];
+  // The active round, its delivery and the Calendar status come with the schedule in one read.
   const scheduleResult = await (
     args.admin.from("meeting_schedules" as any) as any
   )
     .select(
-      "id,role_id,active_round_id,status,title,duration_minutes,confirmed_start_at,confirmed_end_at,updated_at,source_refs"
+      "id,role_id,active_round_id,status,title,duration_minutes,confirmed_start_at,confirmed_end_at,updated_at,source_refs," +
+        "active_round:meeting_schedule_rounds!meeting_schedules_active_round_id_fkey(id,status,delivery_queue_id,submitted_at,meeting_config_snapshot,updated_at," +
+        "delivery:contact_queue!meeting_schedule_rounds_delivery_queue_id_fkey(id,scheduled_at,sent_at,cancelled_at,status))," +
+        "calendar_events:meeting_schedule_calendar_events(schedule_id,status)"
     )
     .eq("company_workspace_id", args.workspaceId)
     .eq("talent_id", args.talentId)
@@ -1384,43 +1412,23 @@ async function readMeetingScheduleProjection(args: {
     .order("updated_at", { ascending: false })
     .limit(5);
   if (scheduleResult.error) throw scheduleResult.error;
+  const one = (value: unknown) =>
+    (Array.isArray(value) ? value[0] : value) as Record<string, unknown> | null | undefined;
   const schedules = (scheduleResult.data ?? []) as Array<
     Record<string, unknown>
   >;
-  const activeRoundIds = unique(
-    schedules.map((row) => text(row.active_round_id))
-  );
-  // Calendar status needs only the schedules; it reads alongside the rounds.
-  // A query builder runs only when awaited; Promise.resolve starts it now.
-  const calendarPromise: Promise<{ data: any[] | null; error: unknown }> = schedules.length
-    ? Promise.resolve((args.admin.from("meeting_schedule_calendar_events" as any) as any)
-        .select("schedule_id,status").in("schedule_id",schedules.map(s=>s.id)))
-    : Promise.resolve({data:[],error:null});
-  const roundResult = activeRoundIds.length
-    ? await (args.admin.from("meeting_schedule_rounds" as any) as any)
-        .select(
-          "id,status,delivery_queue_id,submitted_at,meeting_config_snapshot,updated_at"
-        )
-        .in("id", activeRoundIds)
-    : { data: [], error: null };
-  if (roundResult.error) throw roundResult.error;
-  const rounds = (roundResult.data ?? []) as Array<Record<string, unknown>>;
-  const roundById = new Map(rounds.map((row) => [text(row.id), row]));
-  const deliveryIds = unique(rounds.map((row) => text(row.delivery_queue_id)));
-  const deliveryResult = deliveryIds.length
-    ? await (args.admin.from("contact_queue" as any) as any)
-        .select("id,scheduled_at,sent_at,cancelled_at,status")
-        .in("id", deliveryIds)
-    : { data: [], error: null };
-  if (deliveryResult.error) throw deliveryResult.error;
-  const deliveryById = new Map(
-    ((deliveryResult.data ?? []) as Array<Record<string, unknown>>).map(
-      (row) => [text(row.id), row]
-    )
-  );
-  const calendarResult = await calendarPromise;
-  if (calendarResult.error) throw calendarResult.error;
-  const calendarById=new Map<string,string>((calendarResult.data??[]).map((c:any)=>[c.schedule_id,c.status]));
+  const roundById = new Map<string, Record<string, unknown>>();
+  const deliveryById = new Map<string, Record<string, unknown>>();
+  const calendarById = new Map<string, string>();
+  for (const schedule of schedules) {
+    const round = one(schedule.active_round);
+    if (round) roundById.set(text(round.id), round);
+    const delivery = one(round?.delivery);
+    if (delivery) deliveryById.set(text(delivery.id), delivery);
+    // One Calendar event per schedule (a one-to-one relation comes back as an object).
+    const event = one(schedule.calendar_events);
+    if (event) calendarById.set(text(event.schedule_id), event.status as string);
+  }
 
   return schedules.map((schedule) => {
     const round = roundById.get(text(schedule.active_round_id));
@@ -1598,10 +1606,63 @@ async function readOrgAgentTalentFromPairs(args: {
         .or("close_reason.is.null,close_reason.neq.route_replaced")
         .limit(100),
     ]);
-  // With an exact Role the pair IDs read alongside the Role list; nothing is
-  // returned until that list confirms the Role is visible.
-  const exactPairIdsPromise = exactRoleId ? readPairIds([exactRoleId]) : null;
-  exactPairIdsPromise?.catch(() => undefined);
+  // After the pair IDs, the visibility read and the pair details need nothing else,
+  // so with an exact Role they start before the Role list is back. The board checks
+  // access and the Role itself; nothing is returned until the Role list confirms it.
+  const startPairReads = ([recommendationIdResult, progressRecommendationIdResult, introResult]: Awaited<ReturnType<typeof readPairIds>>) => {
+    if (introResult.error) throw introResult.error;
+    const introRows = (introResult.data ?? []) as Array<{ id: string; recommendation_id: string | null; role_id: string; status?: string | null; talent_decision_at?: string | null }>;
+    if (recommendationIdResult.error) throw recommendationIdResult.error;
+    if (progressRecommendationIdResult.error) {
+      throw progressRecommendationIdResult.error;
+    }
+    const candidateRecommendationIds = unique([
+      ...(progressRecommendationIdResult.data ?? []).map(
+        (row: { recommendation_id: string | null }) => row.recommendation_id
+      ),
+      ...(recommendationIdResult.data ?? []).map((row: { id: string }) => row.id),
+    ]).slice(0, 100);
+    // These read by the candidate and the candidate's recommendation IDs, not by the
+    // board's answer, so they run while visibility is checked. Only the visible
+    // recommendations among them are used below.
+    const pairDetailsPromise = Promise.all([
+      candidateRecommendationIds.length
+        ? (args.admin.from("talent_effective_opportunity_recommendations_v1" as any) as any)
+            .select(RECOMMENDATION_FIELDS)
+            .in("id", candidateRecommendationIds)
+            .order("updated_at", { ascending: false })
+            .limit(100)
+        : Promise.resolve({ data: [], error: null }),
+      fetchTalentsById({
+        admin: args.admin,
+        includeProfile: Boolean(args.includeProfile),
+        talentIds: [talentId],
+      }),
+      candidateRecommendationIds.length
+        ? (args.admin.from("talent_opportunity_recommendation" as any) as any)
+            .select("id, agent_introduction_root_id")
+            .eq("talent_id", talentId)
+            .in("id", candidateRecommendationIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    pairDetailsPromise.catch(() => undefined);
+    // Use an ID-scoped visibility read instead of the newest-800 board page.
+    // This keeps a recommendation discoverable after a recent progress/tag
+    // event even when the recommendation itself is old.
+    const boardPromise = fetchVisibleOrgAgentBoard({
+      admin: args.admin,
+      audience: args.audience,
+      recommendationIds: [...candidateRecommendationIds, ...introRows.map((row) => `company-intro:${row.id}`)],
+      roleId: exactRoleId || null,
+      user: args.user,
+      workspaceId: args.workspaceId,
+    });
+    boardPromise.catch(() => undefined);
+    return { introRows, pairDetailsPromise, boardPromise };
+  };
+  const followupsPromise = storedFollowupsForTalent(args);
+  const exactPairReads = exactRoleId ? readPairIds([exactRoleId]).then(startPairReads) : null;
+  exactPairReads?.catch(() => undefined);
   const roles = await fetchOrgAgentRoles(args);
   const roleById = new Map(roles.map((role) => [role.roleId, role]));
   if (exactRoleId && !roleById.has(exactRoleId)) {
@@ -1611,31 +1672,9 @@ async function readOrgAgentTalentFromPairs(args: {
   if (relevantRoleIds.length === 0) {
     throw new OrgHttpError(404, "Talent not found in this workspace");
   }
-  const [recommendationIdResult, progressRecommendationIdResult, introResult] =
-    await (exactPairIdsPromise ?? readPairIds(relevantRoleIds));
-  if (introResult.error) throw introResult.error;
-  const introRows = (introResult.data ?? []) as Array<{ id: string; recommendation_id: string | null; role_id: string; status?: string | null; talent_decision_at?: string | null }>;
-  if (recommendationIdResult.error) throw recommendationIdResult.error;
-  if (progressRecommendationIdResult.error) {
-    throw progressRecommendationIdResult.error;
-  }
-  const candidateRecommendationIds = unique([
-    ...(progressRecommendationIdResult.data ?? []).map(
-      (row: { recommendation_id: string | null }) => row.recommendation_id
-    ),
-    ...(recommendationIdResult.data ?? []).map((row: { id: string }) => row.id),
-  ]).slice(0, 100);
-  // Use an ID-scoped visibility read instead of the newest-800 board page.
-  // This keeps a recommendation discoverable after a recent progress/tag
-  // event even when the recommendation itself is old.
-  const board = await fetchVisibleOrgAgentBoard({
-    admin: args.admin,
-    audience: args.audience,
-    recommendationIds: [...candidateRecommendationIds, ...introRows.map((row) => `company-intro:${row.id}`)],
-    roleId: exactRoleId || null,
-    user: args.user,
-    workspaceId: args.workspaceId,
-  });
+  const { introRows, pairDetailsPromise, boardPromise } =
+    await (exactPairReads ?? readPairIds(relevantRoleIds).then(startPairReads));
+  const board = await boardPromise;
   const visibleItems = board.items.filter((item) => item.talentId === talentId);
   if (visibleItems.length === 0) {
     throw new OrgHttpError(404, "Talent not found in this workspace");
@@ -1666,7 +1705,7 @@ async function readOrgAgentTalentFromPairs(args: {
     const detail = args.includeProfile && visibleIntroItems.length > 0
       ? await fetchOrgTalentDetail({ admin: args.admin, user: args.user, workspaceId: args.workspaceId,
           roleId: visibleIntroItems[0].roleId, talentId }) : null;
-    return { ...projection, requestHistory: contacts.requestHistory, scheduledFollowups: await storedFollowupsForTalent(args),
+    return { ...projection, requestHistory: contacts.requestHistory, scheduledFollowups: await followupsPromise,
       ...(detail ? { profileIncluded: true, profile: projectCompanyPublicProfileFromDetail(detail.profile) } : {}) };
   }
   const visibleItemByRecommendationId = new Map(
@@ -1675,25 +1714,16 @@ async function readOrgAgentTalentFromPairs(args: {
   const recommendationIds = [...visibleItemByRecommendationId.keys()];
   const visibleRoleIds = unique(visibleItems.map((item) => item.roleId));
 
-  const [{ data: recommendationData, error: recommendationError }, talentById, introductionResult] =
-    await Promise.all([
-      (args.admin.from("talent_effective_opportunity_recommendations_v1" as any) as any)
-        .select(RECOMMENDATION_FIELDS)
-        .in("id", recommendationIds)
-        .order("updated_at", { ascending: false })
-        .limit(100),
-      fetchTalentsById({
-        admin: args.admin,
-        includeProfile: Boolean(args.includeProfile),
-        talentIds: [talentId],
-      }),
-      (args.admin.from("talent_opportunity_recommendation" as any) as any)
-        .select("id, agent_introduction_root_id")
-        .eq("talent_id", talentId)
-        .in("id", recommendationIds),
-    ]);
-  if (recommendationError) throw recommendationError;
-  if (introductionResult.error) throw introductionResult.error;
+  const visibleRecommendationIds = new Set(recommendationIds);
+  const [pairRecommendations, talentById, pairIntroductions] = await pairDetailsPromise;
+  if (pairRecommendations.error) throw pairRecommendations.error;
+  if (pairIntroductions.error) throw pairIntroductions.error;
+  const recommendationData = ((pairRecommendations.data ?? []) as Array<{ id: string }>)
+    .filter((row) => visibleRecommendationIds.has(row.id));
+  const introductionResult = {
+    data: ((pairIntroductions.data ?? []) as Array<{ id: string }>)
+      .filter((row) => visibleRecommendationIds.has(row.id)),
+  };
   const introductionByRecommendationId = new Map<string, string | null>(
     (introductionResult.data ?? []).map((row: any) => [row.id, row.agent_introduction_root_id])
   );
@@ -1894,7 +1924,7 @@ async function readOrgAgentTalentFromPairs(args: {
     }),
     harperSharedInformation,
     meetingHistory,
-    scheduledFollowups: await storedFollowupsForTalent(args),
+    scheduledFollowups: await followupsPromise,
     recentProgress: visibleProgress.map((row) => ({
       at: row.created_at,
       kind: humanizeOrgProgressKind(row.kind),

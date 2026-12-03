@@ -54,6 +54,10 @@ test("Greenhouse: reads questions, demographic questions and data consent from t
         { label: "Resume/CV", required: true, fields: [{ type: "input_file" }, { type: "textarea" }] },
         { label: "Visa sponsorship?", required: true, fields: [{ type: "multi_value_single_select", values: [{ label: "Yes" }, { label: "No" }] }] },
       ],
+      location_questions: [
+        { label: "Longitude", required: true, fields: [{ name: "longitude", type: "input_hidden" }] },
+        { label: "Location", required: true, fields: [{ name: "location", type: "input_text" }] },
+      ],
       demographic_questions: { header: "Voluntary self-identification", questions: [{ label: "Gender", required: false, answer_options: [{ label: "Woman" }, { label: "Decline" }] }] },
       data_compliance: [{ type: "gdpr", requires_consent: true, requires_processing_consent: true, requires_retention_consent: false }],
     });
@@ -62,6 +66,9 @@ test("Greenhouse: reads questions, demographic questions and data consent from t
   assert.ok(page);
   assert.match(page.markdown, /- Resume\/CV \(required; file or long text\)/);
   assert.match(page.markdown, /- Visa sponsorship\? \(required; choose one; options: Yes \| No\)/);
+  // The page fills the coordinates when a location is chosen; only Location is asked.
+  assert.match(page.markdown, /- Location \(required; text\)/);
+  assert.doesNotMatch(page.markdown, /Longitude/);
   assert.match(page.markdown, /### Voluntary self-identification\n- Gender \(optional; choose one; options: Woman \| Decline\)/);
   assert.match(page.markdown, /### GDPR consent\nThe form asks for consent to process the application data\./);
   assert.match(page.markdown, /## Job description\nRun programs\./);

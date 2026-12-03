@@ -158,6 +158,8 @@ export async function retrieveRoles(args: {
   listOnly?: boolean;
   /** The evaluation's language: a posting with a summary in it is scored from the summary, so its text is not read. */
   summaryLanguage?: "ko" | "en";
+  /** Called with the selected postings and their employers once they are chosen, before their text is read. */
+  onRanked?: (refs: Array<{ role_id: string; company_workspace_id: string }>) => void;
   signal?: AbortSignal;
 }) {
   // The RPC has a 50s DB budget. Do not race it with the admin client's
@@ -225,6 +227,9 @@ async function readRoleTableSearch(args: Parameters<typeof retrieveRoles>[0], ve
     }
   };
   const ranked = await call(sql);
+  // What follows the search can start on the employers while the postings' text is read.
+  args.onRanked?.(ranked.flatMap((row: any) => row.role_id && row.company_workspace_id
+    ? [{ role_id: String(row.role_id), company_workspace_id: String(row.company_workspace_id) }] : []));
   const ids = ranked.flatMap((row) => (row.role_id ? [String(row.role_id)] : []));
   const slices: string[][] = [];
   for (let i = 0; i < ids.length; i += ROLE_TEXT_SLICE) slices.push(ids.slice(i, i + ROLE_TEXT_SLICE));

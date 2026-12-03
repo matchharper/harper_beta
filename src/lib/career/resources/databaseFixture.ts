@@ -163,6 +163,14 @@ export async function createCareerResourceFixture(beforeCompanyDatas?: (db: PGli
       await db.exec(unflagged.slice(start, unflagged.indexOf("$function$;", start) + "$function$;".length));
     }
     await db.exec(await readFile("supabase/migrations/20261130170000_career_public_source_capture_without_index.sql", "utf8"));
+    // Unmatched companies stay with the talent who added them; only the company functions, not the search tables it also changes.
+    const unmatched = await readFile("supabase/migrations/20261203030000_career_unmatched_company_private.sql", "utf8");
+    await db.exec("alter table company_workspace add column if not exists private_to_talent_id uuid;");
+    for (const name of ["career_company_domain_key_v1", "career_company_workspace_public_v1", "career_company_home_v1",
+      "career_resolve_public_company_v1", "career_private_company_v1", "career_company_for_talent_v1", "career_write_company_datum_v2"]) {
+      const start = unmatched.toLowerCase().indexOf(`create or replace function public.${name}(`);
+      await db.exec(unmatched.slice(start, unmatched.indexOf("$function$;", start) + "$function$;".length));
+    }
     return db;
   } catch (error) {
     await db.close();

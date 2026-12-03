@@ -561,7 +561,7 @@ AI 연구자 출신 창업자 프로필 하나를 새로 가입한 사용자로 
 | `external_roles_enabled` 사용 중단 | `20261118110000_career_stop_using_external_roles_enabled.sql`. 웹의 공고 검색 SQL 2곳, Worker `new_role_search.py`. 사용자 제출 공고는 제출자에게만 추천된다 |
 | 내부 회사 제외 | Career 공고 검색(`excludeInternalCompanies`), 회사 기회 평가, 회사 이름 해석(`companyNames.ts`), 회사 색인·사실·비슷한 회사 SQL |
 | company_db 이전과 연결 보완 | `20261118120000_career_company_discovery.sql` 1a·1b. LinkedIn 회사 페이지 기준이고, 같은 공개 이름이 이미 있으면 넣지 않는다 |
-| 회사 사실(요청할 때 계산) | `career_company_facts_v1`, `companies/discovery.ts`의 `readCompanyFacts`·`formatCompanyFacts`. 배치별로 15초를 넘기면 사실 없이 진행한다 |
+| 회사 사실(요청할 때 계산) | `career_company_facts_v2`(열린 역할은 `role_search`에서, 2026-12-02 로컬), `companies/discovery.ts`의 `readCompanyFacts`·`formatCompanyFacts`. 배치별로 15초를 넘기면 사실 없이 진행한다 |
 | 회사 색인과 검색 | `career_company_search` 테이블, `career_search_companies_v1`, `indexCompanies`, `scripts/career/indexCompanySearch.ts` |
 | 비슷한 회사 | 색인 임베딩 평균과 `career_company_coflow_v1`(회사 규모로 나눈 공유 인원)을 번갈아 합친다 |
 | search_opportunities 재구성 | `postings`(at 포함)·`companies`(about·like·size·places)·`named`·`roleIds`. 실행기는 `companyCandidateIds`와 `angles`를 저장한다. 회사 평가 입력에 회사 사실을 넣는다 |

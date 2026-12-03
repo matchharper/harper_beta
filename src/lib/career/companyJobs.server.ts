@@ -136,6 +136,7 @@ export async function fetchCompanyJobIndex(
           )
           and (r.expires_at is null or r.expires_at >= now())
           and (coalesce(r.source_provider, '') <> 'user_submitted' or rec.id is not null)
+          and (cw.private_to_talent_id is null or cw.private_to_talent_id = ${args.userId}::uuid or rec.id is not null)
       ), scored as (
         select *, case when trim(raw_score) ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
           then trim(raw_score)::numeric else null end as score from jobs

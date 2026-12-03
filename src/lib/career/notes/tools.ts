@@ -65,8 +65,8 @@ export const CAREER_NOTE_TOOLS: Record<string, TalentToolDefinition> = {
             .filter(Boolean).join("\n\n"),
         };
       }
-      // Reading never adds a company to the shared directory.
-      const company = text(i.company) ? await resolveLinkedCompany(owner.admin, i.company, { register: false }) : undefined;
+      // Reading never adds a company.
+      const company = text(i.company) ? await resolveLinkedCompany(owner.admin, i.company, { register: false, talentId: owner.userId }) : undefined;
       const page = await listNotes(owner.admin, {
         userId: owner.userId, matchingId: idOf(i.matchingId, "Matching"), companyWorkspaceId: company?.id,
         kind: kindOf(i.kind), query: text(i.query), cursor: text(i.cursor), limit: i.limit,
@@ -109,7 +109,7 @@ export const CAREER_NOTE_TOOLS: Record<string, TalentToolDefinition> = {
       const owner = profileToolContext(c, "upsert_note", i);
       const noteId = idOf(i.noteId, "Note");
       const matchingId = idOf(i.matchingId, "Matching");
-      const company = text(i.company) ? await resolveLinkedCompany(owner.admin, i.company) : undefined;
+      const company = text(i.company) ? await resolveLinkedCompany(owner.admin, i.company, { talentId: owner.userId }) : undefined;
       const sourceRefs = i.action === "delete" ? [] : await conversationMailSources(owner.admin, {
         userId: owner.userId, conversationId: c?.conversationId,
       });
@@ -133,7 +133,7 @@ export const CAREER_NOTE_TOOLS: Record<string, TalentToolDefinition> = {
         modelOutput: [
           `Note ${note.id} ${i.action === "create" ? "created" : "updated"} · revision ${note.revision}.`,
           formatNoteLine(note).replace(/^- /, ""),
-          company?.added ? `${company.name} was added to Harper's company directory.` : "",
+          company?.added ? `${company.name} matched no company Harper shares, so it was added for this person only.` : "",
         ].filter(Boolean).join("\n"),
       };
     }

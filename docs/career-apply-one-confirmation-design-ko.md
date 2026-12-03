@@ -2,6 +2,8 @@
 
 작성일: 2026-12-01. 상태: 로컬 구현(같은 날, 미배포). 정한 것과 구현은 9·10절에 있다.
 
+**2026-12-02 저녁에 바뀐 것.** 사용자가 흐름을 다시 정했다([뒤에서 도는 지원 설계](career-background-apply-and-resume-tailoring-design-ko.md) 10절). 이력서를 고치거나 담당자 메일을 찾는 등 길어질 일이면 Harper는 클릭 순간 이유와 함께 먼저 물을 수 있다. 그럴 일이 없으면 묻지 않고 바로 폼까지 간다. 확인 폼은 지금처럼 한 장이다. 3절의 "Harper가 모르는 사실은 빈칸"은 "기록이 가리키는 답(사는 곳, 근무 국가의 자격)은 근거와 함께 채우고, 근거가 없는 것만 비운다"로, "실제 질문을 그 순서대로"는 "보낼 답과 사람이 답할 질문만"으로 바뀐다. 필수 동의는 체크된 채로 보인다(전에는 폼 코드가 체크를 지웠다). 다듬은 이력서는 document 항목 대신 변경 목록을 담은 `resume` 항목으로 들어간다.
+
 기준은 로컬 `harper_beta` `dev`의 Harper 런타임이다(`harper.md`, skills, 고정 도구). 함께 읽을 정본은 [application skill](../src/lib/career/skills/application/SKILL.md), [지침 기록](agent-guidance/career-guidance-selection.md)의 11/26·11/27·12/1 절, [뒤에서 도는 지원 설계](career-background-apply-and-resume-tailoring-design-ko.md)다.
 
 ## 0. 요약

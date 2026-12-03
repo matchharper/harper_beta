@@ -2108,7 +2108,7 @@ export const ko = {
     "career.history.application_load_failed":
       "지원 준비 내역을 불러오지 못했어요.",
     "career.history.apply_with_harper.mention_request":
-      "{opportunity}에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘.",
+      "{opportunity}에 지원할게.",
     "career.history.back_to_list": "전체 목록",
     "career.history.career_mobile_jobs_view.0f42kd7":
       "아직 새로 추천된 포지션이 없습니다.",

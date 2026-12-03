@@ -38,10 +38,33 @@ export type RunRecord = {
   refused: string[];
   webMisses: number;
   webHits: number;
+  /** Rows a run inserted (held back): later reads of the same run see them, as they would after a real write. */
+  heldRows: Record<string, any[]>;
+  heldForms: number;
 };
 
 export const runScope = new AsyncLocalStorage<RunRecord>();
-export const newRecord = (): RunRecord => ({ modelCalls: [], heldWrites: [], refused: [], webMisses: 0, webHits: 0 });
+export const newRecord = (): RunRecord => ({ modelCalls: [], heldWrites: [], refused: [], webMisses: 0, webHits: 0, heldRows: {}, heldForms: 0 });
+
+/** Whether a held row passes a PostgREST filter list (eq, neq, in, is, gte, lte); select, order and paging aside. */
+function matchesFilters(row: any, params: URLSearchParams) {
+  for (const [column, expression] of params) {
+    if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(column)) continue;
+    const dot = expression.indexOf(".");
+    const op = expression.slice(0, dot);
+    const value = expression.slice(dot + 1);
+    // A column the insert left to its database default (is_deleted and the like) isn't known here: not a reason to drop it.
+    if (!(column in row)) continue;
+    const actual = row[column] === null ? null : String(row[column]);
+    if (op === "eq" && actual !== value) return false;
+    if (op === "neq" && actual === value) return false;
+    if (op === "is" && !(value === "null" ? actual === null : actual === value)) return false;
+    if (op === "in" && !value.replace(/^\(|\)$/g, "").split(",").map(item => item.replace(/^"|"$/g, "")).includes(actual ?? "")) return false;
+    if (op === "gte" && !(actual !== null && actual >= value)) return false;
+    if (op === "lte" && !(actual !== null && actual <= value)) return false;
+  }
+  return true;
+}
 
 /** Tables whose rows are dated by when they were made: nothing made after the cutoff is visible. */
 const DATED = new Set([
@@ -116,6 +139,15 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
       }
       if (method === "GET" || method === "HEAD" || (READ_RPCS.has(name) && !writes)) return realFetch(request);
       record?.heldWrites.push({ method, path, body: body.slice(0, 2000) });
+      // A form saved by the run: answer as the database would, with the form's message row.
+      if (name === "write_career_form") {
+        const args = JSON.parse(body || "{}");
+        const id = 900_000 + (record ? ++record.heldForms : 1);
+        const formId = Number(args.p_form_id ?? id);
+        const revision = args.p_action === "create" ? 1 : Number(args.p_expected_revision ?? 0) + 1;
+        return json({ message: { id, role: "assistant", message_type: "career_form", content: args.p_content ?? "", user_id: args.p_user_id,
+          conversation_id: args.p_conversation_id, created_at: new Date().toISOString(), payload: { ...(args.p_payload ?? {}), formId, revision, state: "open" } } });
+      }
       // Nobody else is fetching here, so a refresh of a saved page proceeds as it would in production.
       if (name === "career_claim_public_fetch_v1") return json(true);
       // Saving a fetched public page: answer with the page already saved for that address, if any.
@@ -140,20 +172,26 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
           const row = { ...config.sourceMessage, user_id: config.userId, conversation_id: config.conversationId, role: "user", message_type: config.sourceMessage.message_type ?? "chat" };
           return json((request.headers.get("accept") ?? "").includes("vnd.pgrst.object") ? row : [row]);
         }
+        // The run's own held rows are newer than the cutoff by nature; they match the read's own filters.
+        const ownFilters = new URLSearchParams(url.searchParams);
         if (DATED.has(table)) url.searchParams.append("created_at", `lt.${cutoff}`);
         const response = await realFetch(new Request(url, { method, headers: request.headers, signal: request.signal }));
         if (method === "HEAD" || !response.ok) return response;
         const text = await response.text();
-        if (!text) return new Response(text, { status: response.status, headers: response.headers });
+        const held = (record?.heldRows[table] ?? []).filter(row => matchesFilters(row, ownFilters));
+        if (!text && !held.length) return new Response(text, { status: response.status, headers: response.headers });
         const headers = new Headers(response.headers);
         headers.delete("content-length");
         headers.delete("content-encoding");
-        return new Response(JSON.stringify(asBaseline(JSON.parse(text))), { status: response.status, headers });
+        let value = text ? JSON.parse(text) : [];
+        if (held.length) value = Array.isArray(value) ? [...value, ...held] : value ?? held[0];
+        return new Response(JSON.stringify(asBaseline(value)), { status: response.status, headers });
       }
       const body = await request.clone().text();
       record?.heldWrites.push({ method, path: `${path}${url.search}`, body: body.slice(0, 2000) });
       const sent = body ? JSON.parse(body) : {};
       const rows = (Array.isArray(sent) ? sent : [sent]).map(heldRow);
+      if (record && method === "POST") (record.heldRows[table] ??= []).push(...rows);
       const wantsRows = (request.headers.get("prefer") ?? "").includes("return=representation");
       if (!wantsRows) return new Response(null, { status: method === "POST" ? 201 : 204 });
       const single = (request.headers.get("accept") ?? "").includes("vnd.pgrst.object");

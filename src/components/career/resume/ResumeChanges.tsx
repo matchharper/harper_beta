@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { GitCompareArrows } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
@@ -157,7 +157,11 @@ const FIELD_LABELS: Record<string, [string, string]> = {
   phone: ["career.resume.changes.field.phone", "전화"],
 };
 
-function ChangeRow({ change }: { change: ResumeChangeRecord }) {
+/**
+ * One change: where, the old text struck through in red and the new in green, and why. On a form, `control` is its
+ * keep-or-drop box; a dropped change is dimmed (it won't go out).
+ */
+export function ResumeChangeRow({ change, control, dropped = false }: { change: ResumeChangeRecord; control?: ReactNode; dropped?: boolean }) {
   const t = useCareerT();
   const label = (labels: Record<string, [string, string]>, key: string | undefined) => {
     const known = key ? labels[key] : undefined;
@@ -166,7 +170,9 @@ function ChangeRow({ change }: { change: ResumeChangeRecord }) {
   // An additional section is named by its own title, the first of the entries.
   const where = [label(SECTION_LABELS, change.section), ...change.entries, label(FIELD_LABELS, change.field)].filter(Boolean).join(" · ");
   return (
-    <li className="flex flex-col gap-1.5 border-b border-stroke-subtle py-3 last:border-b-0">
+    <li className="flex gap-2.5 border-b border-stroke-subtle py-3 last:border-b-0">
+      {control ? <div className="shrink-0 pt-px">{control}</div> : null}
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1.5", dropped && "opacity-45")}>
       {where ? <p className="text-[12.5px] font-medium leading-5 text-neutral-muted">{where}</p> : null}
       <div className="flex flex-col gap-1">
         {change.op === "move" ? (
@@ -187,6 +193,7 @@ function ChangeRow({ change }: { change: ResumeChangeRecord }) {
         )}
       </div>
       {change.why ? <p className="text-[13.5px] leading-[21px] text-neutral-muted">{change.why}</p> : null}
+      </div>
     </li>
   );
 }
@@ -203,7 +210,7 @@ export function ResumeChangesView({ data }: { data: ResumeChangesData }) {
         {t("career.resume.changes.summary", "바뀐 곳 {count}", { values: { count: String(data.changes.length) } })}
       </p>
       <ol className="flex flex-col">
-        {data.changes.map((change, index) => <ChangeRow key={index} change={change} />)}
+        {data.changes.map((change, index) => <ResumeChangeRow key={index} change={change} />)}
       </ol>
     </div>
   );

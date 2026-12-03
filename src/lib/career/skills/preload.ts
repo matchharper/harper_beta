@@ -108,6 +108,8 @@ export function skillsForEvent(
 ): SkillName[] {
   const wanted = new Set<SkillName>();
   for (const key of [event.scenario, ...(context.extras ?? [])]) {
+    // A skill named directly (the skills a delegated run inherits from the reply that handed it the work).
+    if ((SKILL_NAMES as readonly string[]).includes(key)) wanted.add(key as SkillName);
     for (const name of own(SCENARIO_SKILLS, key) ?? []) wanted.add(name);
     for (const name of [own(EXTRA_SKILLS, key), own(AUX_SKILLS, key)]) if (name) wanted.add(name);
   }

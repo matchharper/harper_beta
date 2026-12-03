@@ -40,6 +40,7 @@ import {
 } from "@/lib/llm/modelConfig";
 import {
   KEPT_REPLY_FACT,
+  SHOWN_PROGRESS_FACT,
   runTalentAssistantCompletion,
   runTalentAssistantToolLoop,
   type TalentChatMessage,
@@ -733,10 +734,13 @@ function withToolResultFollowupInstruction(
     forceFinalAnswer?: boolean;
     /** The step's text stays the reply although a call failed (onKeptReply). */
     keptReply?: boolean;
+    /** The step's text was shown to the person as progress. */
+    shownProgress?: boolean;
   }
 ): AnthropicUserContentBlock[] {
   if (blocks.length === 0) return blocks;
-  const facts: AnthropicUserContentBlock[] = options?.keptReply ? [{ type: "text", text: KEPT_REPLY_FACT }] : [];
+  const fact = options?.keptReply ? KEPT_REPLY_FACT : options?.shownProgress ? SHOWN_PROGRESS_FACT : "";
+  const facts: AnthropicUserContentBlock[] = fact ? [{ type: "text", text: fact }] : [];
   const assistantInstructions = buildAssistantInstructionsFromToolResults(
     options?.toolResults ?? []
   );
@@ -2144,12 +2148,18 @@ async function runCareerChatAssistantImpl(args: {
       };
       if (await runToolCallGroups()) shouldStopAfterTool = true;
       let keptReply = false;
+      // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
+      // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
+      let shownProgress = Boolean(stepText) && !closing;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else await args.onAssistantMessage?.(stepText);
+        else {
+          await args.onAssistantMessage?.(stepText);
+          shownProgress = true;
+        }
       }
 
       if (shouldStopAfterTool) {
@@ -2185,6 +2195,7 @@ async function runCareerChatAssistantImpl(args: {
               ).find((block) => block.key === "application_handoff_contract")
                 ?.text,
               keptReply,
+              shownProgress,
             }
           ),
         });
@@ -2770,12 +2781,18 @@ async function runCareerChatAssistantStreamImpl(args: {
       };
       if (await runToolCallGroups()) shouldStopAfterTool = true;
       let keptReply = false;
+      // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
+      // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
+      let shownProgress = Boolean(stepText) && !closing;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else await args.onAssistantMessage?.(stepText);
+        else {
+          await args.onAssistantMessage?.(stepText);
+          shownProgress = true;
+        }
       }
 
       const continuationTools =
@@ -2825,6 +2842,7 @@ async function runCareerChatAssistantStreamImpl(args: {
               callableToolNames: continuationToolNames,
               forceFinalAnswer: continuationToolNames.length === 0,
               keptReply,
+              shownProgress,
             }
           ),
         });

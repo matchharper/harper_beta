@@ -16,7 +16,7 @@ import type { CompanyFacts } from "./discovery";
 import type { CompanyPersonalContext } from "./personalContext";
 import type { CompanySignals } from "./signals";
 import { stripSentenceSourceLinks } from "./sourceLinks";
-import { NATIONAL_PENSION_LABEL, formatCompanyStanding, formatSchoolMix, readCompanyStanding } from "./standing";
+import { NATIONAL_PENSION_LABEL, formatCompanyStanding, formatSchoolMix, readCompanyStanding, type CompanyStanding } from "./standing";
 
 // Formatters import this module for the card's text; the readers load only when cards are read.
 type Row = Record<string, any>;
@@ -39,7 +39,36 @@ export type CompanyCardOptions = {
   personal?: boolean;
   /** Hiring signals a caller has just checked and is still saving, by requested workspace; they stand in for the saved ones. */
   signals?: ReadonlyMap<string, CompanySignals>;
+  /** What the caller already read of these companies; only the rest is read. */
+  known?: Partial<KnownCompanies>;
 };
+
+type CompanyBundle = Awaited<ReturnType<typeof import("../resources/companyData").readCompanyBundles>>[number];
+
+/**
+ * What a search read of its companies while judging them (matching/evaluationInput.ts), for the result that shows
+ * the same companies. A company is in a map once its read succeeded; its value is undefined when nothing is saved.
+ */
+export type KnownCompanies = {
+  bundles: ReadonlyMap<string, CompanyBundle | undefined>;
+  standing: ReadonlyMap<string, CompanyStanding | undefined>;
+  personal: ReadonlyMap<string, CompanyPersonalContext | undefined>;
+  facts: ReadonlyMap<string, CompanyFacts | undefined>;
+};
+
+/** The values `known` holds for these companies, with a read of the rest. */
+export async function withKnown<T>(ids: readonly string[], known: ReadonlyMap<string, T | undefined> | undefined,
+  read: (ids: string[]) => Promise<ReadonlyMap<string, T>>): Promise<Map<string, T>> {
+  const values = new Map<string, T>();
+  const rest: string[] = [];
+  for (const id of ids) {
+    if (!known?.has(id)) { rest.push(id); continue; }
+    const value = known.get(id);
+    if (value !== undefined) values.set(id, value);
+  }
+  if (rest.length) for (const [id, value] of await read(rest)) values.set(id, value);
+  return values;
+}
 
 export type CompanyCard = {
   companyWorkspaceId: string;
@@ -109,23 +138,26 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
     if (error) throw new Error(error.message);
     return (data ?? []) as Row[];
   }, [] as Row[], "workspaces");
+  const known = options.known;
   // The overview and the saved enrollment table, in one read.
-  const bundleRead = settle(() => readCompanyBundles(admin, ids, [NATIONAL_PENSION_LABEL]), [], "saved research");
+  const bundleRead = withKnown(ids, known?.bundles, rest => settle(async () =>
+    new Map((await readCompanyBundles(admin, rest, [NATIONAL_PENSION_LABEL])).map(bundle => [bundle.requestedId ?? bundle.companyRef.id, bundle])),
+  new Map<string, CompanyBundle>(), "saved research"));
   // The standing takes the enrollment table from that read; its other parts are read meanwhile.
-  const standingRead = settle(() => readCompanyStanding(admin, ids, { saved: bundleRead, signal: options.signal }), new Map(), "standing");
-  const [workspaces, bundles, facts, signalsOf, personal, standingOf] = await Promise.all([
+  const standingRead = withKnown(ids, known?.standing, rest => settle(() =>
+    readCompanyStanding(admin, rest, { saved: bundleRead.then(bundles => [...bundles.values()]), signal: options.signal }), new Map(), "standing"));
+  const [workspaces, bundleOf, facts, signalsOf, personal, standingOf] = await Promise.all([
     workspaceRead,
     bundleRead,
     options.facts === false ? new Map<string, CompanyFacts>()
-      : settle(() => readCompanyFacts(admin, ids, { userId: options.userId, signal: options.signal }), new Map<string, CompanyFacts>(), "facts"),
+      : withKnown(ids, known?.facts, rest => settle(() => readCompanyFacts(admin, rest, { userId: options.userId, signal: options.signal }), new Map<string, CompanyFacts>(), "facts")),
     options.facts === false ? new Map<string, CompanySignals>()
       : settle(() => readCompanySignals(admin, ids, undefined, options.signal), new Map<string, CompanySignals>(), "hiring signals"),
     options.personal === false ? new Map<string, CompanyPersonalContext>()
-      : settle(() => readCompanyPersonalContext(admin, options.userId, ids, { recommended: true }), new Map<string, CompanyPersonalContext>(), "personal context"),
+      : withKnown(ids, known?.personal, rest => settle(() => readCompanyPersonalContext(admin, options.userId, rest, { recommended: true }), new Map<string, CompanyPersonalContext>(), "personal context")),
     standingRead,
   ]);
   const workspaceOf = new Map(workspaces.map(row => [String(row.company_workspace_id), row]));
-  const bundleOf = new Map(bundles.map(bundle => [bundle.requestedId ?? bundle.companyRef.id, bundle]));
   const now = options.now ?? new Date();
   for (const id of ids) {
     const row = workspaceOf.get(id), bundle = bundleOf.get(id);

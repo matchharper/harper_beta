@@ -46,6 +46,8 @@ async function setup() {
   await db.exec(await readFile("supabase/migrations/20261117081425_career_checklist_item_responses.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261123100100_career_retry_unsubmitted_application.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261127090000_career_release_unknown_application_effect.sql", "utf8"));
+  // The fixture runs a file as one batch; CONCURRENTLY only applies to the live database.
+  await db.exec((await readFile("supabase/migrations/20261202130000_career_checkpoint_recovery_index.sql", "utf8")).replaceAll("CONCURRENTLY ", ""));
   return db;
 }
 const scalar = async (db: PGlite, sql: string, args: unknown[] = []) => (await db.query<{ result: any }>(`select ${sql} as result`, args)).rows[0].result;

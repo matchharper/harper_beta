@@ -227,10 +227,11 @@ test("company search batches alternate names without counting matches and preser
       return this;
     },
     or(filter: string) {
-      assert.equal(
-        filter,
-        'company_name.imatch."example",linkedin_url.imatch."example",company_name.imatch."예시",linkedin_url.imatch."예시"'
-      );
+      // The name filter, then the one that hides companies kept for another talent.
+      assert.ok([
+        'company_name.imatch."example",linkedin_url.imatch."example",company_name.imatch."예시",linkedin_url.imatch."예시"',
+        "private_to_talent_id.is.null",
+      ].includes(filter), filter);
       return this;
     },
     order() {

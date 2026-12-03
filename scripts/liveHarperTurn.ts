@@ -9,7 +9,7 @@
  *   NODE_ENV=development NODE_PATH=./node_modules/next/dist/compiled NODE_OPTIONS=--conditions=react-server \
  *     pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/liveHarperTurn.ts \
  *     --env-file ../harper_beta/.env.local --email someone@example.com --message "..." \
- *     [--type open_position_recommendation_request] [--model gpt-6.1-terra-medium]
+ *     [--type open_position_recommendation_request] [--model gpt-6.1-terra-medium] [--pace fast|balanced|thorough]
  *   --periodic instead of --message runs Harper's default periodic run now, as the scheduler hands it to the web
  *   (a career_schedule_due run for the career_check_in reservation), with the background model.
  */
@@ -85,6 +85,8 @@ async function main() {
     p_payload: {
       ...initialCareerCapabilityPayload(getCareerCapabilityMode()),
       careerTextChatModel: model, careerConversationVersion: "professional", clientRequestId: randomUUID(),
+      // --pace fast|balanced|thorough picks the recommendation guidance as dev controls do (recommendationPace.ts).
+      ...(option("--pace") ? { careerRecommendationPace: option("--pace") } : {}),
     },
   });
   if (error) throw error;

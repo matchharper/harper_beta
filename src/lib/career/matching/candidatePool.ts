@@ -2,6 +2,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatCompanyPersonalContext, readCompanyPersonalContext, type CompanyPersonalContext } from "../companies/personalContext";
 import { assessmentRank, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
 import { readCompanyFacts, formatCompanyFacts, type CompanyFacts } from "@/lib/career/companies/discovery";
+import { withKnown, type KnownCompanies } from "@/lib/career/companies/card";
 import { z } from "zod";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { mergeRunMetrics } from "./runMetrics";
@@ -39,11 +40,11 @@ function scoreOf(assessment: Row | null | undefined) {
 
 const poolEntries = (rows: unknown): PoolEntry[] => ((rows ?? []) as Row[]).map(r => ({ number: r.number, roleId: r.role_id,
   companyWorkspaceId: r.company_workspace_id, firstRunId: r.first_run_id, score: r.latest_score }));
-async function readPool(admin: TalentAdminClient, matchingId: string): Promise<PoolEntry[]> {
+async function readPool(admin: TalentAdminClient, matchingId: string): Promise<Array<PoolEntry & { angles: string[] }>> {
   const { data, error } = await db(admin, "talent_matching_candidates")
-    .select("number,role_id,company_workspace_id,first_run_id,latest_score").eq("matching_id", matchingId);
+    .select("number,role_id,company_workspace_id,first_run_id,latest_score,angles").eq("matching_id", matchingId);
   if (error) throw new Error(error.message);
-  return poolEntries(data);
+  return ((data ?? []) as Row[]).map(r => ({ ...poolEntries([r])[0], angles: Array.isArray(r.angles) ? r.angles.map(String) : [] }));
 }
 
 /** Options that cannot be the strongest any more are closed postings and ones the person declined. */
@@ -106,17 +107,27 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
   })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 
   const known = new Set(before.map(keyOf));
+  // The scores after this search are the earlier pool's with this search's on top, so which top postings have
+  // closed is checked while the search is recorded instead of after it.
+  const itemOf = new Map(items.map(i => [keyOf(i), i]));
+  const scored = [...before.map(p => ({ ...p, score: itemOf.get(keyOf(p))?.score ?? p.score })),
+    ...items.filter(i => !known.has(keyOf(i))).map(i => ({ roleId: i.roleId, companyWorkspaceId: i.companyWorkspaceId, score: i.score }))];
+  const closing = closedPostings(admin, scored as PoolEntry[]);
+  closing.catch(() => undefined);
   // The function returns the matching's options as they are after this search.
   const { data: recorded, error } = await (admin.rpc as any)("career_record_matching_candidates_v1", {
     p_matching: matchingId, p_talent: userId, p_run: run.id, p_items: items,
   });
   if (error) throw new Error(error.message);
   const after = poolEntries(recorded);
-  const [closed, candidates] = await Promise.all([
-    closedPostings(admin, after),
-    db(admin, "talent_matching_candidates").select(MATCHING_CANDIDATE_COLUMNS).eq("matching_id", matchingId)
-      .then(({ data }: { data: Row[] | null }) => data ?? []),
-  ]);
+  const closed = await closing;
+  // Each option's routes are its earlier ones and this search's, as the function stores them.
+  const anglesBefore = new Map(before.map(p => [keyOf(p), p.angles]));
+  const candidates = after.map(p => {
+    const key = keyOf(p);
+    return { number: p.number, role_id: p.roleId, company_workspace_id: p.companyWorkspaceId, first_run_id: p.firstRunId,
+      angles: [...new Set([...(anglesBefore.get(key) ?? []), ...(itemOf.get(key)?.angles ?? [])])] };
+  });
   const skip = new Set<string>([...closed, ...declined]);
   const angles = [...new Set(items.flatMap(i => i.angles))];
   const freshItems = items.filter(i => !known.has(keyOf(i)));
@@ -232,12 +243,15 @@ export type PoolOption = { key: PoolKey; number?: number; score: number | null; 
 export async function readPoolOptionFacts(admin: TalentAdminClient, args: {
   userId: string; keys: PoolKey[];
   employers?: readonly (string | null | undefined)[];
+  /** What a search read of these companies while judging them; only the rest is read. */
+  known?: Pick<KnownCompanies, "facts" | "personal">;
 }) {
   const readCompanies = (ids: string[]) => Promise.all([
     ids.length ? db(admin, "company_workspace").select("company_workspace_id,company_name,company_description").in("company_workspace_id", ids)
       .then(({ data }: { data: Row[] | null }) => data ?? []) : [] as Row[],
-    readCompanyFacts(admin, ids, { userId: args.userId, roleTitles: false }),
-    readCompanyPersonalContext(admin, args.userId, ids, { recommended: true }).catch(() => new Map<string, CompanyPersonalContext>()),
+    withKnown(ids, args.known?.facts, rest => readCompanyFacts(admin, rest, { userId: args.userId, roleTitles: false })),
+    withKnown(ids, args.known?.personal, rest =>
+      readCompanyPersonalContext(admin, args.userId, rest, { recommended: true }).catch(() => new Map<string, CompanyPersonalContext>())),
   ]);
   const roleIds = args.keys.flatMap(k => k.roleId ? [k.roleId] : []);
   const named = [...new Set([...args.keys.flatMap(k => k.companyWorkspaceId ? [k.companyWorkspaceId] : []),

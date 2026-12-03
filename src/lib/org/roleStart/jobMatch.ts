@@ -182,7 +182,7 @@ export async function computeJobScores(args: { brief: RoleStartBrief; talentIds:
     ]);
     const described = await sql<Array<{ id: string; desc_sim: number | null; has_desc: boolean }>>`
       select e.id::text as id,
-        max(1 - (c.embedding <=> ${vectorLiteral(summary.vectors[0] ?? [])}::vector))::float8 as desc_sim,
+        max(1 - (c.embedding <=> ${vectorLiteral(summary.vectors[0] ?? [])}::halfvec))::float8 as desc_sim,
         bool_or(length(c.chunk_text) - length(split_part(c.chunk_text, E'\\n', 1)) > 30) as has_desc
       from public.talent_experiences e
       join public.talent_profile_chunk_embeddings c

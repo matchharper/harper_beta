@@ -152,6 +152,24 @@ test("message: email delivery, the team, a live reply, task rows and coaching ca
   assert.deepEqual((revised.calls[1].input.form as Row).relatedRefs, [{ type: "role", id: ROLE }]);
   await assert.rejects(run("message", { form: "547291", form_items: [{ id: "phone", label: "Phone", type: "text" }] },
     { responses: { suggest_form: () => ({ form: { ...shown, state: "answered" } }) } }), /answered; show a new form/);
+  // A resume item carries the changes for the posting, checked now against the resume they start from.
+  const { parseResumeInput, structureResume } = await import("@/lib/resumes/schema");
+  const resume = structureResume(parseResumeInput({ action: "create", document_name: "Kim",
+    content: { language: "en", basics: { name: "Kim" }, experience: [{ title: "Engineer", organization: "A", bullets: ["Built models"] }] } }));
+  const entry = resume.content.experience![0].id;
+  const saved = [{ id: DOC, talent_id: USER, is_deleted: false, revision: 2, file_name: "Kim.pdf", origin_type: "harper_generated_resume", structured_content: resume }];
+  const change = { op: "set", path: `/experience/${entry}/bullets/0`, value: "Built models for three customers", why: "Customer delivery" };
+  const withResume = await run("message", { form_items: [{ id: "resume", label: "이력서", type: "resume", value: DOC, changes: [change] }],
+    related: [`document:${DOC}`] }, { tables: { talent_documents: saved }, responses: { suggest_form: () => ({ formId: 4 }) } });
+  assert.deepEqual((withResume.calls[0].input.form as Row).relatedRefs, [{ type: "document", id: DOC }], "a document is related as results print it");
+  const resumeItem = (withResume.calls[0].input.form as Row).items[0];
+  assert.deepEqual([resumeItem.content.documentId, resumeItem.content.revision, resumeItem.content.value], [DOC, 2, ["c1"]]);
+  assert.deepEqual([resumeItem.content.records[0].before, resumeItem.content.records[0].after, resumeItem.content.records[0].why],
+    ["Built models", "Built models for three customers", "Customer delivery"]);
+  await assert.rejects(run("message", { form_items: [{ label: "이력서", type: "resume", value: DOC, changes: [{ op: "set", path: "/experience/nope/title", value: "Lead" }] }] },
+    { tables: { talent_documents: saved } }), /changes/);
+  await assert.rejects(run("message", { form_items: [{ label: "이력서", type: "resume", value: DOC, changes: [change] }] },
+    { tables: { talent_documents: [{ ...saved[0], origin_type: "upload", structured_content: null }] } }), /uploaded file/);
 });
 
 test("contact_company resolves the target, sets the materials and starts the introduction", async () => {

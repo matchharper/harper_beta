@@ -1097,6 +1097,14 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       return [] as string[];
     })
     : Promise.resolve([]);
+  // An application waiting on its form is work this reply may continue (a resume to change for it, an answer, the
+  // approval), so the application skill comes up front, as it does for the button that started it (design 10).
+  const openApplicationRead: Promise<boolean> = harperMode && !args.workId
+    ? import("./forms/server").then(({ hasOpenApplicationForm }) => hasOpenApplicationForm({ admin, userId, conversationId })).catch((error) => {
+      console.warn("[career] open application forms unavailable", { userId, error: String(error) });
+      return false;
+    })
+    : Promise.resolve(false);
   // A coaching card's start or end is the person's own choice: applied here, reported to Harper as a fact.
   const coachingCardFacts = harperMode && !preview && insertedUserMessage ? await applyHarperCoachingCardAction({
     admin, userId, conversationId,
@@ -1131,6 +1139,12 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       })
     : [];
   const gmailOfferFacts = await gmailOfferFactsRead;
+  // A delegated run starts from its task: what it is, the person's messages behind it, where its report goes, and the
+  // skills the reply that handed it over had for this work.
+  const delegatedTask = harperMode && !args.harper?.event && args.workId
+    ? await readDelegatedTaskEventInput({ admin, userId, conversationId }, args.workId)
+    : null;
+  const delegatedSkills = (delegatedTask?.work.request as { skills?: unknown } | undefined)?.skills;
   const harperTurn = harperMode ? { workspaceProfile: { setting: talentSetting, gmailConnected: Boolean(activeGmailIntegration) },
     // The person reads this reply live, and an OpenAI model writes no text beside its calls (harper/tools/reply.ts).
     replyCall: mergeAssistantText && getLlmChatProviderForModel(assistantModel ?? DEFAULT_CAREER_TEXT_CHAT_MODEL) === "openai",
@@ -1140,13 +1154,16 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     backgroundInvocation: args.backgroundInvocation,
     backgroundRun: args.harper?.backgroundRun,
     backgroundExtra: args.harper?.backgroundExtra,
-    // A delegated run starts from its task: what it is, the person's messages behind it, where its report goes.
-    event: args.harper?.event ?? (args.workId ? buildDelegatedTaskEvent({
-      ...await readDelegatedTaskEventInput({ admin, userId, conversationId }, args.workId),
+    event: args.harper?.event ?? (delegatedTask ? buildDelegatedTaskEvent({
+      ...delegatedTask,
       timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
     }) : undefined),
     workBundle: args.harper?.workBundle,
-    skillExtras: args.harper?.skillExtras,
+    skillExtras: [
+      ...(args.harper?.skillExtras ?? []),
+      ...(await openApplicationRead ? ["application"] : []),
+      ...(Array.isArray(delegatedSkills) ? delegatedSkills.filter((name): name is string => typeof name === "string") : []),
+    ],
     externalSources: args.harper?.externalSources,
     isConversationContinuation,
     sourceMessage: insertedUserMessage,
@@ -1440,6 +1457,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           harperChannel,
           delegated: Boolean(args.workId),
           delegatedQuick: Boolean(args.workId && args.workQuick),
+          workSkills: harperInput.workSkills,
         })
       : await executeTalentTool({
           context,
@@ -1783,6 +1801,15 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   });
   if (recommendationReceiptRef.current) {
     assistantTextSource = recommendationReceiptRef.current.answerDraft;
+  }
+  // A reply whose words all went out as progress may end with nothing more to say. A review form saved in it still
+  // reaches the chat, as it does at the end of any reply (forms/replyFormMarkers.ts).
+  if (!assistantTextSource && !assistantMessagePrefix && !noMessageMarker && messageWriter && !args.adapter) {
+    const { readUnshownReviewFormIds, withFormMarkers } = await import("./forms/replyFormMarkers");
+    assistantTextSource = withFormMarkers("", await readUnshownReviewFormIds(admin, { userId, conversationId }).catch(error => {
+      console.warn("[career] Could not check unshown review forms", conversationId, error);
+      return [];
+    }));
   }
   if (!assistantTextSource && !assistantMessagePrefix && !noMessageMarker && (messageWriter || args.adapter)) {
     // An empty final message can follow already delivered progress, a form or

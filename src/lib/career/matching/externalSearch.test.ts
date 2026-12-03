@@ -141,7 +141,7 @@ class SearchFixture {
       insert: (patch: any) => new Query(this, table, "insert", patch),
     }),
     rpc: async (name: string, args: any) => {
-      if (name === "career_company_facts_v1")
+      if (name === "career_company_facts_v2")
         return { data: copy(this.companyFacts.filter(row => args.p_workspaces.includes(row.company_workspace_id))), error: null };
       if (name === "career_company_coflow_v1" || name === "career_search_companies_v1")
         return { data: [], error: null };

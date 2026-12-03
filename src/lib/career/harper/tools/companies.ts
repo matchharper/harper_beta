@@ -24,23 +24,20 @@ export async function companyTarget(context: HarperToolContext, written: string)
     throw new HarperToolInputError(`company "${value}" is not a company, role or opportunity Harper knows.`);
   }
   if (isUrl(value)) {
-    const { companyIdentityOf, resolveLinkedCompany } = await import("@/lib/career/companies/linked");
-    let identity: ReturnType<typeof companyIdentityOf> | undefined;
-    try { identity = companyIdentityOf(value); } catch { identity = undefined; }
-    const known = identity ? await readRows(table(context, "company_workspace").select("company_workspace_id,company_name,is_internal")
-      .ilike(identity.column, identity.match).limit(20)) : [];
-    const listed = known.find(row => row.is_internal !== true);
-    if (listed) return { kind: "company_workspace", id: String(listed.company_workspace_id) };
+    const { companyForTalent, companyIdentityOf, identityTarget } = await import("@/lib/career/companies/linked");
+    let identity: ReturnType<typeof companyIdentityOf>;
+    try { identity = companyIdentityOf(value); } catch (error) { throw new HarperToolInputError(`${value}: ${(error as Error).message}.`); }
+    // The shared company the address matches; one it matches none of is added for this person only.
+    const found = await companyForTalent(owner(context).admin, identityTarget(identity), owner(context).userId, identity.canAdd);
+    if (!found) throw new HarperToolInputError(`No company in Harper's directory has the site of ${value}, and a page address does not add one. Name the company's own site or LinkedIn company page.`);
     // Public research about a Harper-connected company lives in that company's public record, found or made by its name and site.
-    if (known.length && identity) return withoutUndefined({ name: text(known[0].company_name) ?? identity.name, officialWebsite: identity.homepageUrl, linkedinUrl: identity.linkedinUrl });
-    // An unknown site or LinkedIn page is added to the directory, as search does.
-    try { return { kind: "company_workspace", id: (await resolveLinkedCompany(owner(context).admin, value)).id }; }
-    catch (error) { throw new HarperToolInputError((error as Error).message); }
+    if (found.isInternal) return withoutUndefined({ name: found.name, officialWebsite: identity.homepageUrl, linkedinUrl: identity.linkedinUrl });
+    return { kind: "company_workspace", id: found.id };
   }
   if (isOptionNumber(value)) {
     // Option numbers are this goal's search results.
     const { resolveCompanyRefs } = await import("@/lib/career/matching/searchRoutes");
-    const { ids, notes } = await resolveCompanyRefs(owner(context).admin, context.researchMatchingId, [value]);
+    const { ids, notes } = await resolveCompanyRefs(owner(context).admin, context.researchMatchingId, [value], owner(context).userId);
     if (!ids.length) throw new HarperToolInputError(notes.join("; ") || `No company matches ${value}.`);
     return { kind: "company_workspace", id: ids[0] };
   }

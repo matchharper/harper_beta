@@ -28,6 +28,8 @@ export type HarperToolContext = TalentToolExecutionContext & {
   delegated: boolean;
   /** A quick delegated run (delegate quick): reads, and saves company research, nothing else. */
   delegatedQuick?: boolean;
+  /** The skills this reply started with for its work; a run it delegates to starts with them too. */
+  workSkills?: readonly string[];
 };
 
 export type HarperToolDefinition = {

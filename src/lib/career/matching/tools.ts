@@ -19,6 +19,7 @@ import {
 import { mergeRunMetrics } from "./runMetrics";
 import {
   requestExternalMatchingSearch,
+  type KeptSearchReads,
   controlExternalMatchingSearch,
 } from "./externalSearch";
 const str = { type: "string" },
@@ -206,54 +207,70 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       const angles: Record<string, string[]> = {};
       const addCompanies = (ids: string[], angle: string) => ids.forEach(id => { angles[id] = [...new Set([...(angles[id] ?? []), angle])]; });
       const { at, ...retrievalPlan } = (i.postings ?? {}) as Record<string, unknown>;
-      const atCompanies = at ? await resolveCompanyRefs(args.admin, poolMatchingId, at as unknown[]) : undefined;
-      if (atCompanies) notes.push(...atCompanies.notes);
+      // `at` narrows the postings, so the run needs it; it is read alongside the company route.
+      const atRead = at ? resolveCompanyRefs(args.admin, poolMatchingId, at as unknown[], args.userId) : undefined;
+      atRead?.catch(() => undefined);
       const companies = i.companies ?? {};
-      const [byText, byLike, byName] = await Promise.all([
-        companies.about ? searchCompaniesByText(args.admin, companies.about, { places: companies.places, size: companies.size,
-          limit: Math.min(i.evaluationLimit ?? 150, 1200), signal: c?.abortSignal }) : Promise.resolve([] as string[]),
-        companies.like?.length ? resolveCompanyRefs(args.admin, poolMatchingId, companies.like).then(async seeds => {
-          notes.push(...seeds.notes);
-          return seeds.ids.length ? similarCompanies(args.admin, seeds.ids, { places: companies.places, size: companies.size, limit: 60 }) : [];
-        }) : Promise.resolve([] as string[]),
-        i.named?.length ? resolveNamed(args.admin, i.named) : Promise.resolve(undefined),
-      ]);
-      addCompanies(byText, "about");
-      addCompanies(byLike, "like");
-      if (byName) {
-        notes.push(...byName.notes);
-        // Whether the web still turns up companies Harper does not know is the fact for deciding to keep looking there.
-        if (byName.ids.length) notes.push(`Named companies: ${byName.ids.length}; already in Harper's company directory: ${byName.ids.length - byName.registered.length}; added now: ${byName.registered.length}.`);
-        addCompanies(byName.ids, "named");
-        // Named companies are judged with what Harper has now. Their public overview is prepared after the
-        // search, which does not wait for it; the next search uses it (2026-11-30). A search reads no hiring signals.
-        if (byName.ids.length) {
-          const { prepareCompanies, COMPANY_PREPARATION_TIMEOUT_MS } = await import("../companies/fill");
-          const { admin, userId } = args, ids = byName.ids, registered = byName.registered;
-          runDetached("named company information", async () => {
-            await prepareCompanies({ admin, userId }, ids, { budgetMs: COMPANY_PREPARATION_TIMEOUT_MS, signals: false });
-            // A company added from the web enters company search with what was prepared for it.
-            if (registered.length) await indexCompanies(admin, { ids: registered });
-          });
+      const asked = [companies.about ? "about" : "", companies.like?.length ? "like" : "", i.named?.length ? "named" : ""].filter(Boolean);
+      // The company route: companies by description, like others and by name, judged as opportunities themselves.
+      const companiesFound = (async () => {
+        const [byText, byLike, byName] = await Promise.all([
+          companies.about ? searchCompaniesByText(args.admin, companies.about, { places: companies.places, size: companies.size,
+            limit: Math.min(i.evaluationLimit ?? 150, 1200), signal: c?.abortSignal }) : Promise.resolve([] as string[]),
+          companies.like?.length ? resolveCompanyRefs(args.admin, poolMatchingId, companies.like, args.userId).then(async seeds => {
+            notes.push(...seeds.notes);
+            return seeds.ids.length ? similarCompanies(args.admin, seeds.ids, { places: companies.places, size: companies.size, limit: 60 }) : [];
+          }) : Promise.resolve([] as string[]),
+          i.named?.length ? resolveNamed(args.admin, i.named, args.userId) : Promise.resolve(undefined),
+        ]);
+        addCompanies(byText, "about");
+        addCompanies(byLike, "like");
+        if (byName) {
+          notes.push(...byName.notes);
+          // Whether the web still turns up companies Harper does not know is the fact for deciding to keep looking there.
+          if (byName.ids.length) notes.push(`Named companies: ${byName.ids.length}; already in Harper's company directory: ${byName.ids.length - byName.registered.length}; matched none and kept for this person only: ${byName.registered.length}.`);
+          addCompanies(byName.ids, "named");
+          // Named companies are judged with what Harper has now. Their public overview is prepared after the
+          // search, which does not wait for it; the next search uses it (2026-11-30). A search reads no hiring signals.
+          if (byName.ids.length) {
+            const { prepareCompanies, COMPANY_PREPARATION_TIMEOUT_MS } = await import("../companies/fill");
+            const { admin, userId } = args, ids = byName.ids, registered = byName.registered;
+            runDetached("named company information", async () => {
+              await prepareCompanies({ admin, userId }, ids, { budgetMs: COMPANY_PREPARATION_TIMEOUT_MS, signals: false });
+            });
+          }
+        }
+        return { ids: Object.keys(angles), angles };
+      })();
+      companiesFound.catch(() => undefined);
+      const atCompanies = await atRead;
+      if (atCompanies) notes.unshift(...atCompanies.notes);
+      const hasPostings = Boolean(i.postings);
+      // A search with postings or roles starts with them and judges the companies with them once found, so
+      // retrieving postings doesn't wait for the company route. A search of companies alone has only them to wait for.
+      const companiesLater = hasPostings || Boolean(i.roleIds?.length);
+      let companyCandidateIds: string[] = [];
+      if (!companiesLater) {
+        companyCandidateIds = (await companiesFound).ids;
+        if (!companyCandidateIds.length) {
+          if (!asked.length) throw new Error(`${notes.join("; ") || "Nothing to evaluate"}. A search needs postings, companies, named companies or roleIds.`);
+          // Company criteria that no indexed company met are the search's result, not a mistake in the request.
+          const within = [...(companies.places ?? []), companies.size].filter(Boolean).join(", ");
+          return { ok: true, companies: 0, modelOutput: [...notes,
+            `No company in Harper's company index matched ${asked.join(", ")}${within ? ` within ${within}` : ""}; nothing was evaluated.`].join("\n") };
         }
       }
-      const companyCandidateIds = Object.keys(angles);
-      const hasPostings = Boolean(i.postings);
-      if (!hasPostings && !i.roleIds?.length && !companyCandidateIds.length) {
-        const asked = [companies.about ? "about" : "", companies.like?.length ? "like" : "", i.named?.length ? "named" : ""].filter(Boolean);
-        if (!asked.length) throw new Error(`${notes.join("; ") || "Nothing to evaluate"}. A search needs postings, companies, named companies or roleIds.`);
-        // Company criteria that no indexed company met are the search's result, not a mistake in the request.
-        const within = [...(companies.places ?? []), companies.size].filter(Boolean).join(", ");
-        return { ok: true, companies: 0, modelOutput: [...notes,
-          `No company in Harper's company index matched ${asked.join(", ")}${within ? ` within ${within}` : ""}; nothing was evaluated.`].join("\n") };
-      }
+      // The companies the search read while judging them; its result shows them without reading them again.
+      const keep: KeptSearchReads = {};
       const found = await requestExternalMatchingSearch({
         ...args,
+        keep,
         ...(c?.decisionsModel ? { decisionsModel: c.decisionsModel } : {}),
         matchingId: i.matchingId,
         roleIds: i.roleIds,
         companyWorkspaceIds: atCompanies?.ids.length ? atCompanies.ids : undefined,
         ...(companyCandidateIds.length ? { companyCandidateIds, angles } : {}),
+        ...(companiesLater && asked.length ? { lateCompanies: companiesFound } : {}),
         titleHint: companies.about,
         kinds: hasPostings || i.roleIds?.length ? ["postings", "hiring_posts"] : undefined,
         plan: hasPostings ? retrievalPlan as never : undefined,
@@ -269,10 +286,12 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         // renderSearch below reads the result page; the search need not read every evaluation first.
         receiptOnly: true,
       });
+      // A company route that failed fails the search, as it did when the search waited for it.
+      if (companiesLater && asked.length) await companiesFound;
       const runId = (found as { runId?: string }).runId;
       if (!runId) return found;
       const searched = Date.now();
-      const rendered = await renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found, locale: c?.responseLocale });
+      const rendered = await renderSearch(args.admin, { userId: args.userId, runId, poolMatchingId, limit: i.limit, notes, fallback: found, locale: c?.responseLocale, known: keep.companies });
       // The run's own phases are in metrics.phaseMs; these add the tool around it (named-company
       // preparation and planning before, reading and writing the result after).
       // Not awaited: two database round trips (~0.5 s from the server's region) would otherwise delay every search.

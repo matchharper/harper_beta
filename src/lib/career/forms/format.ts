@@ -46,8 +46,15 @@ export function formatCareerFormForModel(form: CareerForm): string {
     lines.push(`- ${item.id} | ${item.label} | ${item.type}${item.required ? " | required" : ""}`);
     if (item.description) lines.push(`  Description: ${item.description}`);
     const content = getCareerFormContent(item);
-    for (const [key, value] of Object.entries(content))
+    for (const [key, value] of Object.entries(content)) {
+      // A resume item's records repeat its changes, laid out for the screen.
+      if (item.type === "resume" && key === "records") continue;
+      if (item.type === "resume" && key === "changes" && Array.isArray(value)) {
+        lines.push("  changes (value lists the ones kept):", ...value.map(change => `  - ${formatCareerFormValue(change)}`));
+        continue;
+      }
       lines.push(`  ${key}: ${formatCareerFormValue(value)}`);
+    }
     for (const action of [item.positive, item.negative])
       if (action)
         lines.push(

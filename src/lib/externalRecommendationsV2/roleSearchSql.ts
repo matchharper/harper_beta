@@ -160,7 +160,7 @@ export function buildRoleTableSearchSql(args: {
  cr.salary_min,cr.salary_max,cr.salary_currency,cr.salary_period,cr.salary_range,cr.salary_is_predicted`
     : ROLE_SEARCH_SELECT;
   const selectedRows = args.idsOnly
-    ? `SELECT s.role_id::text,s.search_rank,1-s.distance AS title_similarity,s.lexical_score AS fts_score,s.salary_utility
+    ? `SELECT s.role_id::text,s.company_workspace_id::text,s.search_rank,1-s.distance AS title_similarity,s.lexical_score AS fts_score,s.salary_utility
  FROM selected s ORDER BY s.search_rank DESC,s.distance,s.posted_at DESC NULLS LAST,s.role_id LIMIT ${limit}`
     : `SELECT ${projection},s.search_rank,1-s.distance AS title_similarity,s.lexical_score AS fts_score,s.salary_utility
  FROM selected s JOIN public.company_roles cr ON cr.role_id=s.role_id

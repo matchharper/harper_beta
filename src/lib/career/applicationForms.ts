@@ -154,6 +154,10 @@ async function readAshby(url: URL, fetcher: Fetcher): Promise<PublicApplicationP
 const GREENHOUSE_KINDS: Record<string, string> = {
   input_text: "text", textarea: "long text", input_file: "file", multi_value_single_select: "choose one", multi_value_multi_select: "choose any",
 };
+/** A question whose every input is hidden is filled by the page itself (the coordinates of the chosen Location), not asked. */
+const greenhouseFields = (questions: unknown) => list(questions)
+  .filter((question: any) => { const fields = list(question?.fields); return !fields.length || fields.some(field => field?.type !== "input_hidden"); })
+  .map(greenhouseField);
 function greenhouseField(question: any): Field {
   const fields = list(question.fields).filter(field => field?.type !== "input_hidden");
   const kinds = [...new Set(fields.map(field => GREENHOUSE_KINDS[field.type] ?? String(field.type ?? "")).filter(Boolean))];
@@ -194,10 +198,10 @@ async function readGreenhouse(url: URL, fetcher: Fetcher): Promise<PublicApplica
     title: job.title, resolvedUrl: hosted ? `https://job-boards${region ? `.${region}` : ""}.greenhouse.io/${token}/jobs/${id}` : url.toString(),
     facts: [str(job.company_name) && `Company: ${job.company_name}`, str(job.location?.name) && `Location: ${job.location.name}`],
     sections: [
-      { fields: [...list(job.questions), ...list(job.location_questions)].map(greenhouseField) },
+      { fields: greenhouseFields([...list(job.questions), ...list(job.location_questions)]) },
       ...list(job.compliance).map(group => ({
         title: `Voluntary ${String(group.type ?? "compliance").toUpperCase()} questions`,
-        note: plain(decodeEntities(String(group.description ?? ""))) || undefined, fields: list(group.questions).map(greenhouseField),
+        note: plain(decodeEntities(String(group.description ?? ""))) || undefined, fields: greenhouseFields(group.questions),
       })),
       ...(demographic ? [{
         title: str(demographic.header) ?? "Demographic questions", note: plain(decodeEntities(String(demographic.description ?? ""))) || undefined,

@@ -13,6 +13,8 @@ import {
 } from "@/components/career/backgroundWork/CareerBackgroundWork";
 import { HarperFace, type HarperFaceState } from "@/components/career/face/HarperFace";
 import { ResumeChangesView } from "@/components/career/resume/ResumeChanges";
+import { CareerFormView } from "@/components/career/chat/CareerFormCard";
+import type { CareerForm } from "@/lib/career/forms/schema";
 import type { ResumeChangeRecord } from "@/lib/resumes/changes";
 import { MuteButton } from "@/components/ui/button";
 import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
@@ -47,7 +49,7 @@ const MORROW = "모로랩스";
 const NOVA = "노바헬스";
 
 const CHAT_START: ChatLine[] = [
-  { who: "user", text: "모로랩스 · Backend Engineer에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘." },
+  { who: "user", text: "모로랩스 · Backend Engineer에 지원할게." },
   { who: "harper", text: "공개 지원 양식이 있어서 바로 읽었어요. 필요한 것만 아래에 모아 뒀어요." },
   { who: "user", text: "(시작 폼 답: 이력서 김하퍼_2025.pdf, 확인 후 제출)" },
   { who: "harper", text: "지원서 준비를 시작했어요. 이력서를 이 공고에 맞게 다듬고, 양식을 채운 뒤 보여 드릴게요." },
@@ -59,7 +61,7 @@ const CHAT_TALK: ChatLine[] = [
 ];
 const CHAT_ADD: ChatLine[] = [
   ...CHAT_TALK,
-  { who: "user", text: "노바헬스 · Data Engineer에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘." },
+  { who: "user", text: "노바헬스 · Data Engineer에 지원할게." },
   { who: "harper", text: "지금 하던 지원에 더했어요. 노바헬스는 채용 사이트 로그인이 필요해서 로그인 화면을 열어 뒀어요." },
 ];
 const CHAT_DONE: ChatLine[] = [
@@ -75,8 +77,8 @@ const resume = event("e2", "이력서를 공고에 맞게 다듬는 중", 2);
 const filling = event("e3", "모로랩스 지원 양식을 채우는 중", 3);
 const novaLogin = event("e4", "노바헬스 로그인 화면을 열어 뒀어요", 5);
 
-const ASKED = { id: 1, text: `${MORROW} · Backend Engineer에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘.`, kind: "message" as const, createdAt: at(0) };
-const ADDED_NOVA = { id: 2, text: `${NOVA} · Data Engineer에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘.`, kind: "message" as const, createdAt: at(4.5) };
+const ASKED = { id: 1, text: `${MORROW} · Backend Engineer에 지원할게.`, kind: "message" as const, createdAt: at(0) };
+const ADDED_NOVA = { id: 2, text: `${NOVA} · Data Engineer에 지원할게.`, kind: "message" as const, createdAt: at(4.5) };
 
 function morrow(status: CareerBackgroundWork["status"], face: CareerBackgroundWork["face"], events: CareerTurnEvent[], options: { needsYou?: boolean; added?: boolean; result?: CareerBackgroundWork["result"] } = {}): CareerBackgroundWork {
   return {
@@ -306,6 +308,27 @@ const RESUME_CHANGES: ResumeChangeRecord[] = [
     why: "이 역할과 관계없이 자리만 차지해요." },
 ];
 
+/** The confirmation form with the resume item: Harper's changes for the posting, kept or dropped one by one (design 10.3). */
+const RESUME_ITEM_RECORDS = RESUME_CHANGES.map((record, index) => ({
+  ...record, id: `c${index + 1}`,
+  // The bullet edited after the move rests on it, so they go together.
+  ...(index === 1 ? { requires: ["c1"] } : {}),
+}));
+const RESUME_FORM: CareerForm = {
+  formId: 1, revision: 1, kind: "form", title: `${MORROW} · Backend Engineer 지원 확인`,
+  positive: { id: "approve", label: "이대로 제출", message: "이대로 제출해 주세요." },
+  items: [
+    { id: "intro", label: "아직 아무것도 제출하지 않았어요", type: "markdown", content: { value: "승인하시면 아래 내용 그대로 제출해요." } },
+    { id: "location", label: "Location", type: "text", required: true, description: "프로필의 거주지(서울) 기준이에요.", content: { value: "Seoul, South Korea" } },
+    { id: "privacy", label: "개인정보 수집 및 이용 동의 (필수)", type: "consent", required: true,
+      description: "이름·연락처·경력을 채용 심사에 쓰고 3년간 보관해요. 동의하지 않으면 제출되지 않아요.", content: { value: true } },
+    { id: "resume", label: "김하퍼_2025.pdf · 이 공고에 맞춘 변경", type: "resume",
+      description: "정산·대용량 경험을 앞세웠어요. 빼고 싶은 변경은 체크를 풀어 주세요.",
+      content: { documentId: "d1", revision: 3, fileName: "김하퍼_2025.pdf", records: RESUME_ITEM_RECORDS,
+        changes: RESUME_ITEM_RECORDS.map(({ id, op, path }) => ({ id, op, path })), value: RESUME_ITEM_RECORDS.map(record => record.id) } },
+  ],
+};
+
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="flex w-full max-w-[1480px] flex-col gap-4">
@@ -387,6 +410,10 @@ function BackgroundApplyPreview() {
             }} />
           </div>
         </div>
+      </Section>
+
+      <Section title="지원 확인 폼의 이력서 항목 (변경마다 넣기·빼기)">
+        <CareerFormView form={RESUME_FORM} onRespond={() => {}} />
       </Section>
     </div>
   );

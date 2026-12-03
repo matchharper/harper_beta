@@ -769,29 +769,32 @@ async function runSlackTurn(args: ProcessSlackTurnArgs, usage: CompanyTurnUsageT
       !clean(job.response_proposal_id) &&
       !clean(job.slack_response_ts);
     // The loading status and the caller's access are independent Slack/DB reads.
-    const [slackAccess, initialStatusShown] = await Promise.all([
-      resolveHarperSlackWorkspaceAccess({
+    // The status is recorded even when the access read fails, so the error path clears it.
+    const initialStatus = shouldPrimeSlackStatus
+      ? setHarperSlackThreadStatus({
+          channelId,
+          status: isRoutingThreadReply ? "메시지 확인 중" : responseStatus,
+          threadTs,
+          token,
+        }).then(
+          () => true,
+          (error) => {
+            // A loading-state failure must not block the company-side LLM reply.
+            console.warn("[org-agent/slack-turn:set-initial-status]", error);
+            return false;
+          }
+        )
+      : Promise.resolve(false);
+    let slackAccess: Awaited<ReturnType<typeof resolveHarperSlackWorkspaceAccess>>;
+    try {
+      slackAccess = await resolveHarperSlackWorkspaceAccess({
         slackUserId,
         token,
         workspaceId: channel.company_workspace_id,
-      }),
-      shouldPrimeSlackStatus
-        ? setHarperSlackThreadStatus({
-            channelId,
-            status: isRoutingThreadReply ? "메시지 확인 중" : responseStatus,
-            threadTs,
-            token,
-          }).then(
-            () => true,
-            (error) => {
-              // A loading-state failure must not block the company-side LLM reply.
-              console.warn("[org-agent/slack-turn:set-initial-status]", error);
-              return false;
-            }
-          )
-        : Promise.resolve(false),
-    ]);
-    if (initialStatusShown) pendingSlackStatus = { channelId, threadTs, token };
+      });
+    } finally {
+      if (await initialStatus) pendingSlackStatus = { channelId, threadTs, token };
+    }
     if (!slackAccess.allowed || !slackAccess.member.canManageCandidates) {
       if (pendingSlackStatus) {
         await setHarperSlackThreadStatus({

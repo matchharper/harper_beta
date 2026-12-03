@@ -87,6 +87,23 @@ export async function searchInput(input: Record<string, unknown>, context: Harpe
   });
 }
 
+/**
+ * The search itself and the text Harper receives, once the goal or saved search it works in is known.
+ * The ops search page runs this with no saved search, so its runs do not add searches to the person's account.
+ */
+export async function runSearch(input: Record<string, unknown>, context: HarperToolContext, goal: { matchingId?: string }) {
+  const result = await legacy("search_opportunities", await searchInput(input, context, goal), context);
+  // The shared renderer names today's paging (action=read, cursor); Harper reads a search's options from its candidates.md.
+  const output = modelText(result)
+    .replace(/ Read it again with action=read when it has finished\./g, " Its options will be in the search's candidates.md.")
+    .replace(/ Read it again with action=read; nothing is evaluated again\./g, " The search's candidates.md lists them; nothing is evaluated again.")
+    .replace(/ Next: cursor \S+?\./g, " The rest are in the search's candidates.md.");
+  const unused = strings(input.titles).length ? [] : (["keywords", "countries", "at"] as const)
+    .filter(name => strings(input[name]).length);
+  const note = unused.length ? `${unused.join(", ")} narrow posting searches (titles) and were not used here.` : "";
+  return { ...result, modelOutput: [output, note].filter(Boolean).join("\n\n") };
+}
+
 // --- upsert_opportunities ---------------------------------------------------------
 /**
  * Lines of today's list receipt that Harper has no use for: the time-zone header, and list revisions its
@@ -288,7 +305,7 @@ async function companyTarget(context: HarperToolContext, value: string): Promise
     const { companyIdentityOf } = await import("@/lib/career/companies/linked");
     const identity = companyIdentityOf(value);
     return identity.column === "homepage_url" ? readRows(table(context, "company_workspace").select("company_name")
-      .eq("is_internal", false).ilike("homepage_url", identity.match).limit(5)) : [];
+      .eq("is_internal", false).is("private_to_talent_id", null).ilike("homepage_url", identity.match).limit(5)) : [];
   };
   const [sharing, lookup] = await Promise.allSettled([sharedSite(), harperToolDeps.resolveCompanies(context, [value])]);
   if (sharing.status === "rejected") throw sharing.reason;
@@ -383,16 +400,11 @@ async function planItem(context: HarperToolContext, item: Row, resolve: (raw: un
   return plan;
 }
 
-/** Every item's plan, resolved together; a company added from the web enters company search after the response. */
+/** Every item's plan, resolved together. A company added from the web stays this person's and is not indexed for others. */
 async function planItems(context: HarperToolContext, items: Row[]) {
   const resolve = targetResolver(context), registered = new Set<string>();
   const plans = await Promise.allSettled(items.map(item => planItem(context, item, resolve, registered)));
   for (const plan of plans) if (plan.status === "rejected") stopOn(plan.reason, context);
-  // Its overview and signals are prepared when it is published.
-  if (registered.size) runDetached("company search index", async () => {
-    const { indexCompanies } = await import("@/lib/career/companies/discovery");
-    await indexCompanies(owner(context).admin, { ids: [...registered] });
-  });
   return plans;
 }
 
@@ -548,16 +560,8 @@ export const OPPORTUNITY_TOOLS: HarperToolDefinition[] = [
           started = `The search could not be saved, so its options are not numbered for later: ${(error as Error).message}`;
         }
       }
-      const result = await legacy("search_opportunities", await searchInput(input, context, goal), context);
-      // The shared renderer names today's paging (action=read, cursor); Harper reads a search's options from its candidates.md.
-      const output = modelText(result)
-        .replace(/ Read it again with action=read when it has finished\./g, " Its options will be in the search's candidates.md.")
-        .replace(/ Read it again with action=read; nothing is evaluated again\./g, " The search's candidates.md lists them; nothing is evaluated again.")
-        .replace(/ Next: cursor \S+?\./g, " The rest are in the search's candidates.md.");
-      const unused = strings(input.titles).length ? [] : (["keywords", "countries", "at"] as const)
-        .filter(name => strings(input[name]).length);
-      const note = unused.length ? `${unused.join(", ")} narrow posting searches (titles) and were not used here.` : "";
-      return { ...result, modelOutput: [output, note, started].filter(Boolean).join("\n\n") };
+      const result = await runSearch(input, context, goal);
+      return { ...result, modelOutput: [modelText(result), started].filter(Boolean).join("\n\n") };
     },
   },
   {

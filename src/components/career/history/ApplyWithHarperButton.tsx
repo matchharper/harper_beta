@@ -69,7 +69,7 @@ export function useApplyWithHarper() {
             ? requestText(opportunity.label)
             : t(
                 "career.history.apply_with_harper.mention_request",
-                "{opportunity}에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘.",
+                "{opportunity}에 지원할게.",
                 { values: { opportunity: opportunity.label } }
               ),
           opportunityMentions: [opportunity],

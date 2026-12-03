@@ -145,10 +145,15 @@ export async function delegateInput(input: Record<string, unknown>, context: Har
  */
 async function nameWork(context: HarperToolContext, result: Row, title: string | undefined) {
   const work = record(result.work);
-  if (!title || typeof work.id !== "string" || typeof work.revision !== "number") return;
+  if (typeof work.id !== "string" || typeof work.revision !== "number") return;
   const request = record(work.request);
-  if (request.title === title) return;
-  const { error } = await table(context, "talent_external_operations").update({ request: { ...request, title } })
+  // The skills this reply had for the work go with it, so the run starts from the same method (harness 3.5).
+  const skills = [...new Set([...strings(request.skills), ...(context.workSkills ?? [])])];
+  const named = title && request.title !== title;
+  if (!named && skills.length === strings(request.skills).length) return;
+  const { error } = await table(context, "talent_external_operations").update({
+    request: { ...request, ...(title ? { title } : {}), ...(skills.length ? { skills } : {}) },
+  })
     .eq("user_id", owner(context).userId).eq("kind", "delegated_work").eq("id", work.id).eq("revision", work.revision);
   if (error) console.warn("[career-work] Work name not saved", { workId: work.id, error: error.message });
 }

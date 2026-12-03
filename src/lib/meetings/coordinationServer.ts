@@ -171,14 +171,27 @@ export async function executeMeetingCoordination(args: {
     );
 
   if (action === "prepare") {
-    // Reads only; the request is saved after every one of them succeeds.
-    const permissionPromise = assertOrgWorkspacePermission({
+    // The attendee and recommendation reads run while access is checked; the
+    // access result still comes first, and the request is saved after all succeed.
+    const attendeesPromise = resolveWorkspaceAttendees({
+      admin,
+      user: args.user,
+      workspaceId: args.workspaceId,
+      actorLabel: args.actorLabel,
+      attendeeEmails: input.attendeeEmails ?? [],
+    });
+    attendeesPromise.catch(() => undefined);
+    const recommendationPromise = db.query(
+      "select * from talent_opportunity_recommendation where id=$1::uuid",
+      [position!.recommendationId]
+    );
+    recommendationPromise.catch(() => undefined);
+    await assertOrgWorkspacePermission({
       admin,
       user: args.user,
       workspaceId: args.workspaceId,
       permission: "manage_candidates",
     });
-    permissionPromise.catch(() => undefined);
     if (!active && position?.stage !== "pending_connection")
       throw new Error(
         "Use the existing Intro/connection process before preparing this meeting"
@@ -190,19 +203,9 @@ export async function executeMeetingCoordination(args: {
       throw new Error(
         "Meeting duration must be a positive whole number of minutes"
       );
-    const [, { attendees, organizer }, [rec]] = await Promise.all([
-      permissionPromise,
-      resolveWorkspaceAttendees({
-        admin,
-        user: args.user,
-        workspaceId: args.workspaceId,
-        actorLabel: args.actorLabel,
-        attendeeEmails: input.attendeeEmails ?? [],
-      }),
-      db.query(
-        "select * from talent_opportunity_recommendation where id=$1::uuid",
-        [position!.recommendationId]
-      ),
+    const [{ attendees, organizer }, [rec]] = await Promise.all([
+      attendeesPromise,
+      recommendationPromise,
     ]);
     if (attendees.some((a) => !a.email))
       throw new Error("Every company attendee needs a verified email");

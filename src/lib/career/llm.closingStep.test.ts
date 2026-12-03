@@ -156,6 +156,59 @@ for (const provider of ["anthropic", "openai"] as const) {
   });
 }
 
+for (const provider of ["anthropic", "openai"] as const) {
+  test(`${provider}: words written beside any other call are shown as progress, and the next step reads that they were shown`, async () => {
+    const originalFetch = globalThis.fetch;
+    const keys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"] as const;
+    const previousKeys = keys.map((key) => process.env[key]);
+    for (const key of keys) process.env[key] = "test-key";
+    let requests = 0;
+    let streamingNow = false;
+    const bodies: string[] = [];
+    globalThis.fetch = async (_url, init) => {
+      requests++;
+      bodies.push(String(init?.body ?? ""));
+      return provider === "anthropic" ? anthropicResponse(requests, streamingNow) : openAIResponse(requests, streamingNow);
+    };
+    try {
+      const { runCareerChatAssistant, runCareerChatAssistantStream } = await import("./llm");
+      const { KEPT_REPLY_FACT, SHOWN_PROGRESS_FACT } = await import("@/lib/talentOnboarding/llm");
+      for (const streaming of [false, true]) {
+        streamingNow = streaming;
+        requests = 0;
+        bodies.length = 0;
+        const progress: string[] = [];
+        const tool = (name: string) => ({ type: "function" as const, function: { name, description: name, parameters: { type: "object", properties: {} } } });
+        const args = {
+          primaryModel: provider === "anthropic" ? "claude-sonnet-4-6" : "gpt-6.1-sol",
+          messages: [{ role: "user" as const, content: "Recommend me something." }],
+          systemBlocks: [{ key: "tool_policy", text: "Use available tools." }],
+          tools: ["upsert_opportunities", "edit"].map(tool),
+          // Not a closing step (as a saved form or a search is not): the words are progress.
+          closesReply: () => false,
+          executeTool: async ({ name }: { name: string; input: Record<string, unknown> }) => ({ ok: true, modelOutput: `${name} done` }),
+          onAssistantMessage: (text: string) => { progress.push(text); },
+          onTextDelta: () => {},
+          usageLabel: "test:career-closing-step",
+        };
+        await (streaming ? runCareerChatAssistantStream(args) : runCareerChatAssistant(args));
+        const label = `${provider} streaming=${streaming}`;
+        assert.equal(requests, 2, label);
+        assert.deepEqual(progress, [TEXT], `${label}: the words went out as progress`);
+        assert.ok(bodies[1].includes(SHOWN_PROGRESS_FACT), `${label}: the next step reads that they were shown`);
+        assert.equal(bodies[1].includes(KEPT_REPLY_FACT), false, `${label}: they are not the whole reply`);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      keys.forEach((key, index) => {
+        const previous = previousKeys[index];
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      });
+    }
+  });
+}
+
 test("a message sent while the files are repaired ends the reply with its kept words and waits for the next reply", async () => {
   const originalFetch = globalThis.fetch;
   const previousKey = process.env.ANTHROPIC_API_KEY;

@@ -917,6 +917,8 @@ export async function runGetRoleContext(args: {
   /** Stored public job/company facts, without candidate matching or activity reads. */
   externalFactsOnly?: boolean;
   jd?: "full" | "summary" | "skip";
+  /** Also read the application form a public posting's hiring system publishes (always with jd full). */
+  applicationForm?: boolean;
   responseLocale?: string | null;
   roleIds: string[];
   userId: string;
@@ -997,7 +999,7 @@ export async function runGetRoleContext(args: {
       includeActivityTimeline: true,
       userId: args.userId,
     }),
-    jd === "full" ? Promise.all(args.roleIds.map(async roleId => {
+    jd === "full" || args.applicationForm ? Promise.all(args.roleIds.map(async roleId => {
       const row = roleById.get(roleId);
       const url = optionalToolString(row?.external_jd_url);
       if (row?.source_type === "internal" || !url || !applicationFormProvider(url)) return;
@@ -4327,7 +4329,7 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         );
       }
       const { prepareMemoryCompanyLinks, applyMemoryCompanyLinks } = await import("@/lib/career/companies/memoryLinks");
-      const companyLinks = await prepareMemoryCompanyLinks({ admin, rawChanges, changes, referencedRows })
+      const companyLinks = await prepareMemoryCompanyLinks({ admin, talentId: userId, rawChanges, changes, referencedRows })
         .catch((error: unknown) => { throw new TalentToolError(error instanceof Error ? error.message : String(error), 422); });
       const requestId = createTalentContextMutationRequestId([
         userId,
@@ -4692,7 +4694,8 @@ export async function executeTalentTool(args: {
     ? { admin: args.context.admin as import("./admin").TalentAdminClient, userId: args.context.userId,
         conversationId: args.context.conversationId, sourceMessageId: args.context.userMessageId,
         replyId: args.context.resumeRequestId } : undefined;
-  if (scope) await assertCareerTurnActive({ ...scope, signal: args.context?.abortSignal });
+  const turnActive = scope ? assertCareerTurnActive({ ...scope, signal: args.context?.abortSignal }) : undefined;
+  turnActive?.catch(() => undefined);
   const tool = TALENT_TOOL_REGISTRY[args.name];
 
   if (!tool) {
@@ -4747,24 +4750,26 @@ export async function executeTalentTool(args: {
       source: "talent-tool-registry",
     });
   }
+  // The matching a receipt joins is checked for ownership while the tool runs: the tool reads nothing of
+  // it, and its receipt and researchMatchingId wait for the check below. Stop is checked before the tool starts.
+  const matchingRead = resolveSearchReceiptMatching(tool.name, args.input, executionContext);
+  matchingRead.catch(() => undefined);
+  await turnActive;
   const startedAt = Date.now();
   try {
     let rawResult: unknown;
-    const matchingId = await resolveSearchReceiptMatching(tool.name, args.input, executionContext);
     try {
       rawResult = await tool.execute(args.input, executionContext);
     } catch (error) {
-      await recordSearchExecution(tool.name, args.input, executionContext, { error }, matchingId);
+      await recordSearchExecution(tool.name, args.input, executionContext, { error }, await matchingRead.catch(() => undefined));
       throw error;
     }
-    // A child may have been accepted while Stop was being saved. Preserve its
-    // receipt and apply the same cancellation to that newly accepted work.
-    // Saving the receipt and checking Stop don't read each other.
-    const settled = await Promise.allSettled([
-      recordSearchExecution(tool.name, args.input, executionContext, { result: rawResult }, matchingId),
-      scope ? careerTurnIsStopped(scope).then(stopped => stopped ? cancelCareerTurnWork(scope) : undefined) : undefined,
-    ]);
-    for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
+    const matchingId = await matchingRead;
+    // The receipt and the Stop check after the tool change nothing in this result, so the result does not
+    // wait for them. A child accepted while Stop was being saved still gets the same cancellation.
+    runDetached("search receipt", () => recordSearchExecution(tool.name, args.input, executionContext, { result: rawResult }, matchingId));
+    if (scope) runDetached("stop check after a tool", () =>
+      careerTurnIsStopped(scope).then(stopped => stopped ? cancelCareerTurnWork(scope) : undefined));
     const result = withCompactTalentToolModelResult(
       tool.name,
       withTalentToolAssistantInstruction(

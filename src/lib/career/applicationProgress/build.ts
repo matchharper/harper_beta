@@ -146,7 +146,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIVE_RUN = new Set(["reserved", "preparing", "dispatching", "running", "capacity_wait", "cancelling"]);
 const ACTIVE_SEND = new Set(["reserved", "preparing", "dispatching"]);
 /** The item types a person fills in (getCareerFormInitialValues); markdown and unknown types only display. */
-const INPUT_TYPES = new Set(["text", "textarea", "change", "select", "multiselect", "checkbox", "consent", "document"]);
+const INPUT_TYPES = new Set(["text", "textarea", "change", "select", "multiselect", "checkbox", "consent", "document", "resume"]);
 /**
  * Items only the earlier flow's start form carried: it was answered before preparing, as a go-ahead to prepare. The
  * application form now carries apply_postings alone and is asked once everything is ready (application skill).

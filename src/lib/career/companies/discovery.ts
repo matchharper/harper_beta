@@ -13,8 +13,6 @@ const rpc = (admin: TalentAdminClient, name: string, args: Row) => (admin.rpc as
 
 export type CompanyFacts = {
   profile?: { size?: { start?: number; end?: number }; founded?: number; location?: string };
-  team?: { asOf?: string; staff?: number; joined12m?: number; left12m?: number; cameFrom?: { company: string; n: number }[] };
-  leaders?: { title?: string; school?: string; before?: string }[];
   hiring?: { openRoles?: number; latestPosting?: string; relatedTitles?: string[]; careersUrl?: string };
 };
 
@@ -68,7 +66,7 @@ export async function readDirectionHint(admin: TalentAdminClient, userId: string
 const FACT_BATCH = 40;
 const FACT_TIMEOUT_MS = 15_000;
 
-/** Team, leader and hiring facts at read time. A batch that fails or runs long leaves its companies without
+/** Profile and open-role facts at read time (open roles from the search table, role_search). A batch that fails or runs long leaves its companies without
  * those facts rather than failing the search. Without a title vector, open roles are picked by the person's
  * direction. */
 export async function readCompanyFacts(admin: TalentAdminClient, ids: string[],
@@ -88,9 +86,8 @@ export async function readCompanyFacts(admin: TalentAdminClient, ids: string[],
   await Promise.all(batches.map(async batch => {
     const signal = AbortSignal.any([AbortSignal.timeout(FACT_TIMEOUT_MS), ...(options.signal ? [options.signal] : [])]);
     try {
-      // No talent: the function's counts of people from this person's schools and past companies are not read (2026-12-02).
-      const request = rpc(admin, "career_company_facts_v1", {
-        p_workspaces: batch, p_talent: null, p_titles: titleVector ? JSON.stringify(titleVector) : null,
+      const request = rpc(admin, "career_company_facts_v2", {
+        p_workspaces: batch, p_titles: titleVector ? JSON.stringify(titleVector) : null,
       });
       const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(signal) : request);
       if (error) throw new Error(error.message);
@@ -108,51 +105,14 @@ export async function readCompanyFacts(admin: TalentAdminClient, ids: string[],
 }
 
 /**
- * LinkedIn profiles list gaps, self-employment, unnamed startups, military service and training programs as
- * employers. None of them says where a company hires from, so they are left out of what is shown.
- */
-const NOT_AN_EMPLOYER = /^(career break|sabbatical|unemployed|stealth\b.*|confidential.*|self[- ]?employed.*|.*freelanc.*|independent( contractor| consultant)?|startup|new venture|various.*|프리랜서|개인사업.*|military service|(대한민국|republic of korea|rok) ?(육군|해군|공군|army|navy|air force).*)$|sw ?마에스트로|sw ?maestro|ssafy|삼성 ?청년 ?sw|부스트캠프|boostcamp|우아한테크코스|멋쟁이사자|코드스테이츠|code ?states/i;
-const employerName = (name: string | undefined) => name && !NOT_AN_EMPLOYER.test(name.trim()) ? name.trim() : "";
-
-/** A title's parts, such as "Co-Founder & CEO" or "CEO (대표이사)". */
-const TITLE_PARTS = /\s*(?:,|&|\+|\/|\||·|—|\(|\)|\band\b)\s*/i;
-const FOUNDER = /^((co[-_ ]?)?founder( (at|of) .+)?|founding (ceo|cto)|창업자|공동 ?창업자)$/i;
-const TOP_EXECUTIVE = /^(ceo|cto|(co|joint)[- ]?ceo|chief executive officer|co[- ]?chief executive officer|chief technology officer|대표|대표이사|공동 ?대표|각자 ?대표)$/i;
-/** A person who works for the CEO, not as one. */
-const SUPPORTS_LEADER = /staff|\boffice\b|assistan|\bEA\b|accelerator|agenda|\bintern\b|비서/i;
-/** The head of a region, unit or subsidiary, or someone inside the CTO's or CEO's organization. */
-const PART_OF_COMPANY = /\b(us|usa|north america|japan|korea|apac|asia|mea|emea|europe|vietnam|china|india|country|regional|studio|division|cic|head of|engineer|developer|researcher|designer|analyst)\b|법인|지사|엔지니어|연구원/i;
-
-/**
- * Whether a current title names a founder, CEO or CTO of the company. The records match any title containing
- * those words, which also catches CEO staff, assistants to the CEO and heads of a region or unit.
- */
-export function isCompanyLeaderTitle(title: string | undefined) {
-  const text = String(title ?? "").replace(/\s*@.*$/, "").trim();
-  if (!text || SUPPORTS_LEADER.test(text)) return false;
-  const parts = text.split(TITLE_PARTS).map(part => part.trim()).filter(Boolean);
-  if (parts.some(part => FOUNDER.test(part))) return true;
-  return !PART_OF_COMPANY.test(text) && parts.some(part => TOP_EXECUTIVE.test(part));
-}
-
-/**
  * One compact line of decision facts for a company; `now` gives the founding year its age.
- * Its headcount is the standing line's (companies/standing.ts). The career records here are a partial, months-old
- * copy of people's profiles: their own staff and join counts would be a second, smaller headcount, so only who
- * the company hires from and its leaders are read from them. Dated hiring signals and counts of people from the
- * person's schools and past companies are not part of it (2026-12-02).
+ * Its headcount and the change over the year are the standing line's (companies/standing.ts). Where recent joiners
+ * came from, leaders on record and counts of people from the person's schools and past companies are not part of
+ * it (2026-12-02): reading them cost a random read of career records per employee.
  */
 export function formatCompanyFacts(f: CompanyFacts | undefined, options: { now?: Date } = {}) {
   if (!f) return "";
   const parts: string[] = [];
-  const came = (f.team?.cameFrom ?? []).flatMap(c => employerName(c.company) ? [`${employerName(c.company)} ${c.n}`] : []).join(", ");
-  if (came) parts.push(`recent joiners on record came from ${came}`);
-  const leaders = (f.leaders ?? []).filter(leader => isCompanyLeaderTitle(leader.title)).map(leader => {
-    const before = employerName(leader.before);
-    const background = [leader.school, before && `previously ${before}`].filter(Boolean).join(", ");
-    return `${leader.title}${background ? ` (${background})` : ""}`;
-  });
-  if (leaders.length) parts.push(`founders, CEO or CTO on record: ${leaders.join("; ")}`);
   const h = f.hiring;
   if (h) parts.push(h.openRoles
     ? `open roles ${h.openRoles}${h.relatedTitles?.length ? ` (closest: ${h.relatedTitles.join("; ")})` : ""}`
@@ -173,7 +133,8 @@ const OPEN_ROLE_FILTER = (q: any) => q.eq("source_type", "external")
 /** Builds or refreshes the search rows of these companies (all public companies when ids is omitted, paged). */
 export async function indexCompanies(admin: TalentAdminClient, options: { ids?: string[]; after?: string; limit?: number; signal?: AbortSignal } = {}) {
   let query = db(admin, "company_workspace").select("company_workspace_id,company_name,company_description,company_db_id")
-    .eq("is_internal", false).order("company_workspace_id").limit(options.limit ?? 200);
+    // A company kept for one talent is not in shared company search.
+    .eq("is_internal", false).is("private_to_talent_id", null).order("company_workspace_id").limit(options.limit ?? 200);
   if (options.ids?.length) query = query.in("company_workspace_id", options.ids);
   if (options.after) query = query.gt("company_workspace_id", options.after);
   const { data: workspaces, error } = await query;

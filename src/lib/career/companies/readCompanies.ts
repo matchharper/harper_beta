@@ -28,7 +28,7 @@ const clip = (value: unknown, size: number) => {
 export async function readCompanies(admin: TalentAdminClient, args: {
   userId: string; companies: unknown[]; topics?: string[]; check?: boolean; matchingId?: string; signal?: AbortSignal;
 }) {
-  const { ids: resolved, notes } = await resolveCompanyRefs(admin, args.matchingId, args.companies);
+  const { ids: resolved, notes } = await resolveCompanyRefs(admin, args.matchingId, args.companies, args.userId);
   const ids = resolved.slice(0, MAX_COMPANIES);
   if (resolved.length > MAX_COMPANIES) notes.push(`Read the first ${MAX_COMPANIES} of ${resolved.length}; ask again for the rest.`);
   if (!ids.length) return { companies: [], modelOutput: [...notes, "No company to read."].join("\n") };

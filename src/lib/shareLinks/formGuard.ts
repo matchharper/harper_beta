@@ -34,7 +34,7 @@ function formTexts(form: Pick<CareerFormDraft, "title" | "items">): string[] {
 
 /** Whether the form sends a document to an address on a company's domain (an application mail). */
 export function looksLikeApplicationMail(form: Pick<CareerFormDraft, "title" | "items">): boolean {
-  if (!form.items.some((item) => item.type === "document")) return false;
+  if (!form.items.some((item) => item.type === "document" || item.type === "resume")) return false;
   return hasCompanyAddress(form);
 }
 

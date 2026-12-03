@@ -23,14 +23,10 @@ test("the ledger says what a search added and how high the best of it ranks, wit
 
 test("company facts fit on one line and leave out what is not on record", () => {
   const line = formatCompanyFacts({
-    team: { asOf: "2026-04-08", staff: 14, joined12m: 12, left12m: 7, cameFrom: [{ company: "HAECHI LABS", n: 2 }] },
-    leaders: [{ title: "Co-Founder and CEO", school: "Stanford University" }],
     hiring: { openRoles: 3, relatedTitles: ["Backend Engineer, Applied Agents (Seoul)"] },
     profile: { size: { start: 11, end: 50 }, founded: 2025 },
   });
-  assert.equal(line, "recent joiners on record came from HAECHI LABS 2 · "
-    + "founders, CEO or CTO on record: Co-Founder and CEO (Stanford University) · "
-    + "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · founded 2025");
+  assert.equal(line, "open roles 3 (closest: Backend Engineer, Applied Agents (Seoul)) · founded 2025");
   assert.equal(formatCompanyFacts({ hiring: { openRoles: 0, careersUrl: "https://jobs.ashbyhq.com/x" } }),
     "no open role indexed; careers page https://jobs.ashbyhq.com/x");
   assert.equal(formatCompanyFacts(undefined), "");

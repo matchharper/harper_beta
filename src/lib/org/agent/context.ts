@@ -10,6 +10,7 @@ import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { readNextScheduledSearches } from "@/lib/org/decisionCounts.server";
 import {
   fetchOrgAgentPipelineSnapshot,
+  fetchOrgAgentRoleIds,
   fetchOrgAgentRoles,
   fetchRecentOrgAgentRecommendations,
   fetchOrgAgentWorkspaceAvailability,
@@ -675,8 +676,8 @@ async function readOrgAgentPromptContext(args: {
   // The pipeline index needs only the Roles, so it reads alongside the rest.
   // The prompt shows identity, Role and stage; criterion grades and meetings are
   // read with read_talent/read_role, so the board is read lean here.
-  const pipelinePromise = rolesPromise.then(
-    (roles) =>
+  const pipelinePromise = fetchOrgAgentRoleIds({ admin: args.admin, user: args.user, workspaceId }).then(
+    (roleIds) =>
       fetchOrgAgentPipelineSnapshot({
         admin: args.admin,
         audience:
@@ -684,7 +685,7 @@ async function readOrgAgentPromptContext(args: {
           (scope.kind === "slack" ? "company_safe" : "caller"),
         lean: true,
         recentLimit: 20,
-        roles,
+        roleIds,
         user: args.user,
         workspaceId,
       }).catch((error) => {

@@ -1664,7 +1664,7 @@ export const en = {
     "career.forms.unavailable": "Questions could not be loaded.",
     "career.forms.working": "Harper is working on it",
     "career.history.application_load_failed": "Couldn’t load your application progress.",
-    "career.history.apply_with_harper.mention_request": "I’d like to apply to {opportunity}. Find out how to apply and prepare the materials for me to review.",
+    "career.history.apply_with_harper.mention_request": "I’d like to apply to {opportunity}.",
     "career.history.back_to_list": "All opportunities",
     "career.history.career_mobile_jobs_view.0f42kd7": "No new positions have been recommended yet.",
     "career.history.career_mobile_jobs_view.0llq6g8": "No archived positions yet.",

@@ -21,9 +21,6 @@ test("a card is read from saved rows: overview, facts, dated signals, standing, 
   assert.doesNotMatch(acme, /https:\/\/news\.example/);
   assert.doesNotMatch(acme, new RegExp(ACME_DETAIL));
   for (const fact of [
-    // The headcount is the standing line's; the partial profile copy only adds where people came from.
-    "recent joiners on record came from Toss 3",
-    "founders, CEO or CTO on record: CEO (KAIST, previously Toss)",
     "open roles 5 (closest: Backend Engineer)",
     "hiring signals as of 2026-11-10: 2026-11-03",
     "Building an applied AI team in Seoul. (linkedin.com)",
@@ -37,14 +34,15 @@ test("a card is read from saved rows: overview, facts, dated signals, standing, 
   // Hiring signals are a line of their own; counts of people from this person's schools and companies are not read.
   assert.match(acme, /\nhiring signals as of 2026-11-10/);
   assert.doesNotMatch(acme, /candidate's schools|past companies/);
-  assert.equal(calls.find(call => call.name === "career_company_facts_v1")?.args.p_talent, null);
+  assert.doesNotMatch(acme, /recent joiners|founders, CEO or CTO/);
+  assert.equal("p_talent" in (calls.find(call => call.name === "career_company_facts_v2")?.args ?? {}), false);
   // One headcount, named as a fact rather than by the records behind it.
   assert.doesNotMatch(acme, /National Pension|enrolled|LinkedIn lists|140|51–200|employees/);
   // A low-confidence funding row is not a fact.
   assert.doesNotMatch(cards.get(ids.robo) ?? "", /USD 4M|Seed/);
   // Nothing is researched: no summary lease, no signal check, no web search.
   assert.ok(calls.every(call => call.kind === "from"
-    || /^(career_(read_company_datas_v2|company_facts_v1|company_signals_v1)|set_timeout_and_execute_raw_sql)$/.test(call.name)),
+    || /^(career_(read_company_datas_v2|company_facts_v2|company_signals_v1)|set_timeout_and_execute_raw_sql)$/.test(call.name)),
     JSON.stringify(calls.map(call => call.name)));
   // A company with only its own description still says what it does; one with nothing saved gets no card.
   assert.equal(cards.get(ids.robo), "Warehouse robotics startup");
@@ -60,7 +58,7 @@ test("standing is read with the other parts, without waiting for the slower fact
   const { admin } = memoryAdmin(tables, rpcs);
   const rpc = (admin as any).rpc.bind(admin), from = (admin as any).from.bind(admin);
   (admin as any).rpc = (name: string, args: unknown) => {
-    if (name !== "career_company_facts_v1") return rpc(name, args);
+    if (name !== "career_company_facts_v2") return rpc(name, args);
     return new Promise(done => setTimeout(done, 40)).then(() => { log.push("facts answered"); return rpc(name, args); });
   };
   (admin as any).from = (table: string) => { log.push(`read ${table}`); return from(table); };
@@ -89,7 +87,7 @@ test("a caller that shows the whole overview leaves the card's overview line out
   const cards = await readCompanyCards(admin, [ids.acme, ids.robo], { userId: ids.user, now });
   const acme = formatCompanyCard(cards.get(ids.acme)!, { savedOverview: false });
   assert.doesNotMatch(acme, /Acme builds payment APIs/);
-  assert.match(acme, /recent joiners on record came from/);
+  assert.match(acme, /open roles 5/);
   // Without a saved overview the description is all that says what the company does, so it stays.
   assert.equal(formatCompanyCard(cards.get(ids.robo)!, { savedOverview: false }), "Warehouse robotics startup");
   assert.deepEqual(cards.get(ids.acme)!.topics, ["summary", "hiring signal", "국민연금 가입 현황"]);

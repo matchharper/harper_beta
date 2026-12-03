@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ResumeChangesButton } from "../resume/ResumeChanges";
+import { ResumeChangeRow, ResumeChangesButton } from "../resume/ResumeChanges";
+import { toggleResumeChange, type ResumeItemRecord } from "@/lib/career/forms/resumeItem";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { MuteButton } from "@/components/ui/button";
@@ -275,6 +276,42 @@ export function CareerFormField({
         ))}
       </div>
     );
+  if (item.type === "resume") {
+    // The resume that goes out: the one it starts from and Harper's changes for this posting, each kept or dropped here.
+    const records = (Array.isArray(content.records) ? content.records : []) as ResumeItemRecord[];
+    const kept = Array.isArray(value) ? value : [];
+    // A change resting on an earlier one (a bullet edited after it moved) is kept or dropped with it.
+    const toggle = (changeId: string, keep: boolean) => onChange(toggleResumeChange(records, kept, changeId, keep));
+    return (
+      <div id={id} className="flex flex-col gap-1">
+        <p className="text-[13px] leading-5 text-neutral-muted">
+          {typeof content.fileName === "string" ? `${content.fileName} · ` : ""}
+          {t("career.forms.resume.summary", "바뀐 곳 {count} · 넣을 곳 {kept}", {
+            values: { count: String(records.length), kept: String(kept.length) },
+          })}
+        </p>
+        <ol className="flex flex-col">
+          {records.map((record) => (
+            <ResumeChangeRow
+              key={record.id}
+              change={record}
+              dropped={!kept.includes(record.id)}
+              control={
+                <Checkbox
+                  size="medium"
+                  disabled={disabled || readOnly}
+                  className={cn(readOnly && "disabled:opacity-100")}
+                  checked={kept.includes(record.id)}
+                  onChange={(event) => toggle(record.id, event.target.checked)}
+                  aria-label={t("career.forms.resume.keep", "이 변경 넣기")}
+                />
+              }
+            />
+          ))}
+        </ol>
+      </div>
+    );
+  }
   if (item.type === "document")
     return (
       <div className="flex flex-col gap-1.5">

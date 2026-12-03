@@ -49,8 +49,10 @@ test("checkbox terms remain unchecked boolean values instead of being submitted 
     { id: "terms", type: "checkbox", label: "Consent", content: { value: "I agree to the terms" } },
     { id: "off", type: "checkbox", label: "Option", content: { value: false } },
     { id: "on", type: "checkbox", label: "Existing option", content: { value: true } },
+    // A consent the application can't go without is shown checked; approving the form is the agreement.
     { id: "privacy", type: "consent", label: "Share my resume", content: { value: true } },
-  ] }), { terms: false, off: false, on: true, privacy: false });
+    { id: "marketing", type: "consent", label: "Talent pool", content: {} },
+  ] }), { terms: false, off: false, on: true, privacy: true, marketing: false });
 });
 
 test("a saved consent form and its model transcript agree on who checked the box", () => {
@@ -59,16 +61,16 @@ test("a saved consent form and its model transcript agree on who checked the box
     { id: "terms", type: "consent", label: "Terms", content: "The employer may review my resume." },
   ] };
   const shown = parseCareerForm(draft)!;
-  assert.deepEqual(getCareerFormInitialValues(shown), { privacy: false, terms: false });
+  assert.deepEqual(getCareerFormInitialValues(shown), { privacy: true, terms: false });
   for (const privacy of [false, true]) {
     const response = parseCareerFormResponse({
       formId: draft.formId, revision: draft.revision, requestId: "submitted",
       formSnapshot: draft, values: { privacy, terms: false },
     })!;
     const transcript = formatCareerFormResponseForModel(response);
+    // What they sent decides, whatever the form started with.
     assert.ok(transcript.includes(`[privacy]: ${privacy}`));
     assert.ok(transcript.includes("The employer may review my resume."));
-    assert.doesNotMatch(transcript, /value: true/);
   }
 });
 

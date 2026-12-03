@@ -2150,6 +2150,9 @@ export function buildRoleSearchSql(args: {
     "cr.source_type = 'external'",
     "lower(coalesce(cr.information->>'testOnly','false')) <> 'true'",
     "COALESCE(cr.source_provider, '') <> 'user_submitted'",
+    // Postings of a company another talent added without a match are not this talent's.
+    `NOT EXISTS (SELECT 1 FROM public.company_workspace pw WHERE pw.company_workspace_id=cr.company_workspace_id
+      AND pw.private_to_talent_id IS NOT NULL AND pw.private_to_talent_id <> ${sqlLiteral(args.userId)}::uuid)`,
     previouslyRecommendedRoleExclusionSql(args.userId, args.asOf),
     ...buildBlockedCompanySql(args.blockedCompanies),
     ...buildEmploymentTypeSql(args.plan),
