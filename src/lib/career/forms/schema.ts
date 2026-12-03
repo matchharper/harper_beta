@@ -30,11 +30,6 @@ export const careerFormItemSchema = z.object({
   // The application itself requires this answer (for example the site marks it required). Shown to the user and
   // pointed out when they approve with it empty; never a reason to refuse their answer.
   required: z.boolean().optional(),
-}).transform(item => {
-  if (item.type !== "consent" || typeof item.content === "string" || typeof item.content.value !== "boolean") return item;
-  const content = { ...item.content };
-  delete content.value;
-  return { ...item, content };
 });
 export const careerFormDraftSchema = z
   .object({
@@ -214,12 +209,13 @@ export function getCareerFormInitialValues(
           "checkbox",
           "consent",
           "document",
+          "resume",
         ].includes(item.type)
       )
       .map((item) => {
         const content = getCareerFormContent(item);
-        if (item.type === "consent") return [item.id, false];
-        if (item.type === "checkbox") return [item.id, content.value === true];
+        // A consent the application can't go without starts checked; approving the form is their agreement.
+        if (item.type === "checkbox" || item.type === "consent") return [item.id, content.value === true];
         const initial =
           content.value ??
           (item.type === "change"

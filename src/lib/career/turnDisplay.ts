@@ -7,6 +7,8 @@ export type CareerTurnEvent = {
   chunks?: Array<{ text: string; createdAt: string }>;
   /** Local development only: the tool and which model response called it. */
   tool?: CareerTurnToolCall;
+  /** Local development only: when the tool's call returned, so its own time shows apart from the model's after it. */
+  endedAt?: string;
 };
 export type CareerTurnToolCall = { name: string; call: number };
 export const CAREER_TURN_ACTIVITY = "career_turn_activity";

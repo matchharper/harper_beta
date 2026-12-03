@@ -28,6 +28,8 @@ export type HarperToolContext = TalentToolExecutionContext & {
   delegated: boolean;
   /** A quick delegated run (delegate quick): reads, and saves company research, nothing else. */
   delegatedQuick?: boolean;
+  /** The skills this reply started with for its work; a run it delegates to starts with them too. */
+  workSkills?: readonly string[];
 };
 
 export type HarperToolDefinition = {
@@ -100,7 +102,7 @@ export function resolveHarperTools(args: { channel: HarperChannel; delegated: bo
 }
 
 const DELEGATED_MESSAGE =
-  "Nothing was sent: a delegated run reports to the conversation that delegated it and doesn't contact the person or Harper's team. Its final text is that report.";
+  "Nothing was sent: a delegated run reports to the conversation that delegated it and doesn't contact the person or Harper's team. Its final text is that report. A form for the person (form_items alone) can be saved here; the conversation shows it with its next reply.";
 
 /** A large result's model text is saved for this run and previewed (README "읽기와 맥락 계약" 6); the store decides which tools never are. */
 function offload(name: string, result: unknown, context: HarperToolContext) {
@@ -150,6 +152,12 @@ export async function executeHarperTool(name: string, input: Record<string, unkn
   const tool = harperToolDefinition(name);
   // Old transcripts and names outside the fixed list keep today's executor.
   if (!tool) return offload(name, await harperToolDeps.runLegacy(name, args, context), context);
-  if (context.delegated && name === "message") return { ok: false, status: "not_sent", modelOutput: DELEGATED_MESSAGE };
+  // A delegated run saves a form for the person (an application's confirmation, tied to its work); the conversation's
+  // next reply shows it. Anything that reaches someone directly stays with that conversation.
+  if (context.delegated && name === "message") {
+    const formOnly = Array.isArray(args.form_items) && args.form_items.length > 0 && !args.body && !args.coaching_topic
+      && (args.to === undefined || args.to === "user");
+    if (!formOnly) return { ok: false, status: "not_sent", modelOutput: DELEGATED_MESSAGE };
+  }
   return offload(name, await tool.execute(args, context), context);
 }

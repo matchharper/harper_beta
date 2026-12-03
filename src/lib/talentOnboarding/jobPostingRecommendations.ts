@@ -451,17 +451,26 @@ Hard Evaluation Rules:
 `;
 }
 
+/**
+ * The first maxLength UTF-16 units, without a character cut in half: a lone surrogate left by the cut makes
+ * the request body invalid JSON for the model API, which then refuses the whole batch it is in (2026-12-01).
+ */
+function sliceText(text: string, maxLength: number) {
+  const cut = text.slice(0, maxLength);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
 function cleanText(value: unknown, maxLength = 4000) {
   const text =
     typeof value === "string" || typeof value === "number"
       ? String(value).replace(/\s+/g, " ").trim()
       : "";
-  return text ? text.slice(0, maxLength) : "";
+  return text ? sliceText(text, maxLength) : "";
 }
 
 function normalizeMultiline(value: unknown, maxLength = 4000) {
   const text = typeof value === "string" ? value.replace(/\r/g, "").trim() : "";
-  return text ? text.slice(0, maxLength) : "";
+  return text ? sliceText(text, maxLength) : "";
 }
 
 function debugLog(label: string, payload: Record<string, unknown>) {
@@ -2141,6 +2150,9 @@ export function buildRoleSearchSql(args: {
     "cr.source_type = 'external'",
     "lower(coalesce(cr.information->>'testOnly','false')) <> 'true'",
     "COALESCE(cr.source_provider, '') <> 'user_submitted'",
+    // Postings of a company another talent added without a match are not this talent's.
+    `NOT EXISTS (SELECT 1 FROM public.company_workspace pw WHERE pw.company_workspace_id=cr.company_workspace_id
+      AND pw.private_to_talent_id IS NOT NULL AND pw.private_to_talent_id <> ${sqlLiteral(args.userId)}::uuid)`,
     previouslyRecommendedRoleExclusionSql(args.userId, args.asOf),
     ...buildBlockedCompanySql(args.blockedCompanies),
     ...buildEmploymentTypeSql(args.plan),

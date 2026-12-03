@@ -13,9 +13,11 @@ import { MessagesProvider } from "@/i18n/useMessage";
 import { toUiMessage } from "@/hooks/career/careerHelpers";
 import type { CareerMessage } from "@/components/career/types";
 import { appendCareerOpportunityMentionMetadata } from "@/lib/career/opportunityMentionText";
+import { buildOpportunityFeedbackNoteContent } from "@/lib/career/opportunityFeedbackNote";
 import { toTalentMessageResponse } from "@/lib/talentOnboarding/models";
 import CareerMessageBubble from "./CareerMessageBubble";
 import { choiceRepliesByMessageId } from "@/lib/career/latestChoiceMessage";
+import { extractPostingRoleIdsFromText } from "@/lib/career/postingLinks";
 import { CareerChatPanelProvider, type CareerChatPanelContextValue } from "../CareerChatPanelContext";
 
 const router: NextRouter = {
@@ -311,6 +313,57 @@ test("user opportunity mentions keep text-action in immediate and restored messa
   }
 });
 
+test("a saved-opportunity note links the opportunity name to its detail page", async () => {
+  const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/career" });
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
+    IS_REACT_ACT_ENVIRONMENT: true })) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  const roleId = "6f1c2c1e-1111-4a2b-9c3d-123456789abc";
+  const pushed: string[] = [];
+  const note = toUiMessage(toTalentMessageResponse({
+    id: 124,
+    conversation_id: "conversation",
+    user_id: "user",
+    role: "user",
+    content: buildOpportunityFeedbackNoteContent({
+      action: "positive",
+      companyName: "Supabase",
+      locale: "ko",
+      roleId,
+      sourceType: "external",
+      title: "Software Engineer - AI Tooling",
+    }),
+    message_type: "opportunity_feedback_note",
+    created_at: "2026-11-30T00:00:00.000Z",
+  }));
+  const root = createRoot(dom.window.document.getElementById("root")!);
+  try {
+    await act(async () => root.render(
+      <RouterContext.Provider value={{ ...router, push: async (url) => { pushed.push(String(url)); return true; } }}>
+        <MessagesProvider locale="ko">
+          <CareerMessageBubble isUser message={note} />
+        </MessagesProvider>
+      </RouterContext.Provider>
+    ));
+    assert.equal(dom.window.document.body.textContent, "Software Engineer - AI Tooling at Supabase 저장함");
+    const link = dom.window.document.querySelector("button.text-action");
+    assert.equal(link?.textContent, "Software Engineer - AI Tooling at Supabase");
+    await act(async () => (link as HTMLButtonElement).click());
+    assert.deepEqual(pushed, [`/career/history?historyTab=new&id=${roleId}`]);
+  } finally {
+    await act(async () => root.unmount());
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    dom.window.close();
+  }
+});
+
 test("renders completed markdown spans while an assistant message is streaming", () => {
   const html = renderToStaticMarkup(
     <RouterContext.Provider value={router}>
@@ -440,6 +493,51 @@ test("saved general opportunity and view links navigate to their own records", a
       await act(async () => button.click());
     }
     assert.deepEqual(destinations, routes);
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+test("a Role's name linked as role:<id> opens its page, and a role: posting line becomes its card", async () => {
+  const dom = new JSDOM("<div id='root'></div>", { url: "https://matchharper.com/career" });
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries({
+    window: dom.window, document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event,
+    CustomEvent: dom.window.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
+  })) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  const root = createRoot(dom.window.document.getElementById("root")!);
+  const destinations: unknown[] = [];
+  const linkRouter = { ...router, push: async (href: unknown) => { destinations.push(href); return true; } };
+  const [named, card] = ["00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"];
+  const message = toUiMessage({
+    id: 124, role: "assistant", messageType: "chat", createdAt: "2026-12-01T00:00:00Z",
+    content: `**Runway**의 [Research Engineer](role:${named})를 권해요. 카드도 함께 둘게요.\n\n[posting](role:${card})`,
+    opportunityPreview: [{ roleId: card, companyName: "RamAIn", title: "Founding AI/ML Research Engineer" }] as NonNullable<CareerMessage["opportunityPreview"]>,
+  });
+  try {
+    await act(async () => {
+      root.render(<RouterContext.Provider value={linkRouter}><MessagesProvider locale="ko">
+        <CareerMessageBubble isUser={false} message={message} />
+      </MessagesProvider></RouterContext.Provider>);
+    });
+    const buttons = [...dom.window.document.querySelectorAll("button")];
+    const name = buttons.find(button => button.textContent === "Research Engineer");
+    assert.ok(name, "the Role's name is a link");
+    assert.equal(name.nextSibling?.textContent, "를 권해요. 카드도 함께 둘게요.");
+    await act(async () => name.click());
+    assert.equal(destinations.at(-1), `/career/history?historyTab=new&id=${named}`);
+    // The standalone line leaves the text; the server reads its Role for the posting card (opportunityPreview).
+    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /posting|role:|00000000/);
+    assert.deepEqual(extractPostingRoleIdsFromText(message.content), [card]);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();

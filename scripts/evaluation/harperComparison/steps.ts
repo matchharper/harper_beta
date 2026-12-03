@@ -38,7 +38,7 @@ function addUserMessage(ctx: StepContext, content: string, extra: Row = {}) {
 /** Continuations a reply may take before the step gives up, as the reply queue would keep resuming it. */
 const CONTINUATIONS = 3;
 
-async function chatTurn(ctx: StepContext, row: Row) {
+async function chatTurn(ctx: StepContext, row: Row, extra: Row = {}) {
   const { runCareerChatTurn } = await import("@/lib/career/chatTurn");
   const { CareerReplyContinuation } = await import("@/lib/career/capabilities/runtime");
   for (let attempt = 0; ; attempt++) {
@@ -51,6 +51,7 @@ async function chatTurn(ctx: StepContext, row: Row) {
         ...(process.env.HARPER_EVAL_CHAT_MODEL ? { textChatModel: process.env.HARPER_EVAL_CHAT_MODEL } : {}),
         // Anthropic effort for that chat model (low|medium|high); unset keeps the chat path's own setting (medium).
         ...(process.env.HARPER_EVAL_CHAT_EFFORT ? { assistantAnthropicEffort: process.env.HARPER_EVAL_CHAT_EFFORT } : {}),
+        ...extra,
       } as any);
     } catch (error) {
       // A reply that reached its deadline is saved at its checkpoint; the reply queue resumes the same reply (agentReplyWorker).
@@ -212,6 +213,41 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       const [row] = newMessages(ctx.admin, before, "agent_introduction_action");
       if (!row) throw new Error("The introduction request was not admitted");
       return chatTurn(ctx, row);
+    }
+    // 관심 있어요 / 넘기기 on a recommendation card (PATCH /api/talent/opportunities, action feedback): the decision is
+    // saved, the reaction is recorded, and its note enters the conversation inbox; the reply queue runs the turn.
+    case "react": {
+      const rec = step.role ? recommendationFor(ctx, step.role)
+        : [...ctx.admin.tables.talent_opportunity_recommendation].reverse().find((row: Row) => row.talent_id === ctx.userId && !row.feedback);
+      if (!rec) throw new Error(`react needs a recommendation${step.role ? ` for ${step.role}` : " without a decision"}`);
+      const action = step.action === "negative" ? "negative" : "positive";
+      const at = nowIso();
+      Object.assign(rec, { feedback: action === "positive" ? "like" : "dislike", feedback_at: at, updated_at: at,
+        feedback_reason: step.reason ?? null, ...(action === "positive" ? { saved_stage: rec.saved_stage ?? "saved" } : {}) });
+      const { fetchTalentOpportunityHistoryByIds } = await import("@/lib/talentOpportunity");
+      const [opportunity] = await fetchTalentOpportunityHistoryByIds({ admin: ctx.admin, ids: [rec.id], locale: "ko", userId: ctx.userId } as any);
+      if (!opportunity) throw new Error(`Recommendation ${rec.id} is not readable as an opportunity`);
+      const { insertTalentOpportunityFeedbackActivityEvent } = await import("@/lib/talentOnboarding/activityEvents");
+      await insertTalentOpportunityFeedbackActivityEvent({ action, admin: ctx.admin, conversationId: ctx.conversationId,
+        feedbackReason: step.reason ?? null, opportunity, userId: ctx.userId });
+      const { buildOpportunityFeedbackNoteContent, TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE } = await import("@/lib/career/opportunityFeedbackNote");
+      const trigger = opportunity.sourceType === "internal" ? "immediate_internal_feedback" : "delayed_external_feedback";
+      const before = lastMessageId(ctx.admin);
+      const { error } = await ctx.admin.rpc("admit_career_request", {
+        p_user_id: ctx.userId, p_conversation_id: ctx.conversationId, p_message_type: TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE, p_is_mobile: false,
+        p_content: buildOpportunityFeedbackNoteContent({ action, companyName: opportunity.companyName, locale: "ko", roleId: opportunity.roleId,
+          sourceType: opportunity.sourceType, targetKind: opportunity.targetKind, title: opportunity.title }),
+        p_payload: { opportunityFeedback: { recommendationId: opportunity.id, trigger }, clientRequestId: `opportunity-feedback:${opportunity.id}:${at}` },
+      });
+      if (error) throw error;
+      const [row] = newMessages(ctx.admin, before, TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE);
+      if (!row) throw new Error("The reaction note was not admitted");
+      // The reply queue runs an input made only of reactions with these options (work/invocations.ts); the harness
+      // has no admission trigger, so the turn starts from the note directly.
+      const { opportunityFeedbackTurnOptions } = await import("@/lib/career/opportunityFeedbackTurn");
+      const options = await opportunityFeedbackTurnOptions({ admin: ctx.admin, userId: ctx.userId, conversationId: ctx.conversationId, inputs: [row] } as any);
+      if (!options) throw new Error("The note did not read as a reaction");
+      return chatTurn(ctx, row, options);
     }
     // The person answers the latest saved form (POST /api/talent/forms), then that answer is the next turn.
     case "form": {

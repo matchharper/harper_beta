@@ -74,7 +74,7 @@ function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function compileTemplateRule({
+export function compileTemplateRule({
   key,
   patternSource,
   sourceKo,
@@ -93,22 +93,30 @@ function compileTemplateRule({
   let match: RegExpExecArray | null;
 
   PLACEHOLDER_PATTERN.lastIndex = 0;
+  const literals: string[] = [];
   while ((match = PLACEHOLDER_PATTERN.exec(normalizedSource))) {
     names.push(match[1]);
-    const literal = normalizedSource.slice(lastIndex, match.index);
-    literalLength += literal.replace(/\s+/g, "").length;
-    pattern += escapeRegex(literal);
-    pattern += "(.+?)";
+    literals.push(normalizedSource.slice(lastIndex, match.index));
     lastIndex = match.index + match[0].length;
   }
 
   if (names.length === 0) return null;
 
-  const tailLiteral = normalizedSource.slice(lastIndex);
-  literalLength += tailLiteral.replace(/\s+/g, "").length;
+  literals.push(normalizedSource.slice(lastIndex));
+  for (const literal of literals) literalLength += literal.replace(/\s+/g, "").length;
   if (literalLength < 2) return null;
 
-  pattern += escapeRegex(tailLiteral);
+  // A letter written right against a value is part of it, like a unit ("{m}m {s}s"): the value must not end or start
+  // with a letter there, or the rule would cut ordinary words apart ("from 40 to 3 minutes" → "fro분 40 to 3 minute초").
+  names.forEach((_, index) => {
+    const before = literals[index];
+    const after = literals[index + 1];
+    pattern += escapeRegex(before);
+    if (/[A-Za-z]$/.test(before)) pattern += "(?![A-Za-z])";
+    pattern += "(.+?)";
+    if (/^[A-Za-z]/.test(after)) pattern += "(?<![A-Za-z])";
+  });
+  pattern += escapeRegex(literals[literals.length - 1]);
   pattern += "$";
 
   return {

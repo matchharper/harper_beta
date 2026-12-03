@@ -32,6 +32,7 @@ test("saving a known external posting reuses the history importer and returns a 
       return q;
     },
     rpc: async (name: string, input: Record<string, unknown>) => {
+      if (name === "career_company_for_talent_v1") return { data: { status: "found", companyRef: { kind: "company_workspace", id: "workspace" } }, error: null };
       assert.equal(name, "import_talent_job_link");
       calls.push(input);
       return {
@@ -166,6 +167,7 @@ test("incomplete extraction performs no write and the continued save imports tit
       return q;
     },
     rpc: async (name: string, input: Record<string, unknown>) => {
+      if (name === "career_company_for_talent_v1") return { data: { status: "found", companyRef: { kind: "company_workspace", id: "workspace" } }, error: null };
       assert.equal(name, "import_talent_job_link");
       writes.push(input);
       return { data: { role_id: "external-role", recommendation_id: "saved-recommendation", created_recommendation: true, saved_stage: "saved" }, error: null };
@@ -216,6 +218,7 @@ test("a closed posting Harper found is not saved, while the user's own save of i
       return q;
     },
     rpc: async (name: string, input: Record<string, unknown>) => {
+      if (name === "career_company_for_talent_v1") return { data: { status: "found", companyRef: { kind: "company_workspace", id: "workspace" } }, error: null };
       assert.equal(name, "import_talent_job_link");
       writes.push(input);
       return { data: { role_id: "external-role", recommendation_id: "saved-recommendation", created_recommendation: true, saved_stage: "saved" }, error: null };
@@ -262,10 +265,9 @@ test("a suggested posting returns its published card immediately and requires a 
       };
       return q;
     },
-    rpc: async () => ({
-      data: { role_id: "external-role", recommendation_id: recommendationId, created_recommendation: true, saved_stage: null },
-      error: null,
-    }),
+    rpc: async (name: string) => name === "career_company_for_talent_v1"
+      ? { data: { status: "found", companyRef: { kind: "company_workspace", id: "workspace" } }, error: null }
+      : { data: { role_id: "external-role", recommendation_id: recommendationId, created_recommendation: true, saved_stage: null }, error: null },
   } as unknown as TalentAdminClient;
   try {
     const copied = await saveJobPosting({ admin, talentId: "fixture", url: "https://jobs.example.com/platform", mode: "suggest" });

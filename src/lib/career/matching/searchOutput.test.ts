@@ -79,17 +79,23 @@ function recordingAdmin(options: { hold?: string; gate?: Promise<void> } = {}) {
     } });
     return query;
   };
-  const rpc = (name: string, args: any) => request(name, () => {
+  // Raw SQL is either the result page or the run's evaluations, read where their IDs are stored.
+  const label = (name: string, args: any) => name !== "set_timeout_and_execute_raw_sql" || String(args.sql_query).includes("evaluationCount")
+    ? name : "talent_external_evaluations";
+  const rpc = (name: string, args: any) => request(label(name, args), () => {
     if (name === "career_record_matching_candidates_v1") {
       tables.talent_matching_candidates = args.p_items.map((item: any, i: number) => ({ number: i + 1, matching_id: args.p_matching, role_id: item.roleId,
         company_workspace_id: item.companyWorkspaceId, first_run_id: args.p_run, latest_score: item.score, angles: item.angles }));
-      return { data: [], error: null };
+      // Like the database function, it answers with the matching's options after recording.
+      return { data: tables.talent_matching_candidates.map(({ number, role_id, company_workspace_id, first_run_id, latest_score }) =>
+        ({ number, role_id, company_workspace_id, first_run_id, latest_score })), error: null };
     }
+    if (label(name, args) === "talent_external_evaluations") return { error: null, data: structuredClone(evaluations) };
     if (name === "set_timeout_and_execute_raw_sql") return { error: null, data: [{ evaluations: [], evaluationCount: 0, remainingEvaluationCount: 0,
       expiredRoleCount: 0, previouslyRecommendedCount: 0, cursorValid: true }] };
     return { data: [], error: null };
   });
-  return { admin: { from, rpc } as any, log, runId, userId };
+  return { admin: { from, rpc } as any, log, runId, userId, savedLedger: () => tables.external_recommendation_runs[0].metrics?.ledger };
 }
 const until = async (condition: () => boolean) => {
   for (let i = 0; i < 200 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5));
@@ -102,10 +108,10 @@ test("numbering a search's options reads its evaluations together and does not h
   const fixture = recordingAdmin({ hold: "talent_external_evaluations", gate: new Promise<void>(resolve => { release = resolve; }) });
   const rendering = renderSearch(fixture.admin, { userId: fixture.userId, runId: fixture.runId });
   try {
-    await until(() => count(fixture.log, "start:talent_external_evaluations") === 3
+    await until(() => count(fixture.log, "start:talent_external_evaluations") === 1
       && count(fixture.log, "start:set_timeout_and_execute_raw_sql") === 1 && count(fixture.log, "end:talent_matching_candidates") === 1);
-    // All three 100-row reads, the pool before this search and the result page are under way at once.
-    assert.equal(count(fixture.log, "start:talent_external_evaluations"), 3);
+    // The run's evaluations (one read), the pool before this search and the result page are under way at once.
+    assert.equal(count(fixture.log, "start:talent_external_evaluations"), 1);
     assert.equal(count(fixture.log, "start:set_timeout_and_execute_raw_sql"), 1);
     assert.equal(count(fixture.log, "end:talent_matching_candidates"), 1);
     // Nothing is written to the matching until the evaluations are in.
@@ -116,6 +122,8 @@ test("numbering a search's options reads its evaluations together and does not h
   const result: any = await rendering;
   assert.equal(result.ledger.evaluated, 250);
   assert.equal(result.ledger.fresh, 250);
-  // The route line includes this search, so its ledger was saved before the routes were read.
+  assert.deepEqual(result.ledger.bestNew, { number: 1, rank: 1, of: 250 });
+  // The route line includes this search, and its ledger is saved before the result returns.
   assert.match(result.modelOutput, /Routes so far.*postings 1×/);
+  assert.deepEqual(fixture.savedLedger(), result.ledger);
 });

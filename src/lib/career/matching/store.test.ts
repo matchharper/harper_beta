@@ -1026,8 +1026,14 @@ test("targeted external publication needs neither a list snapshot nor an evaluat
       {roleId: id(3), explanation: "Updated reason"},
       {roleId: id(22), explanation: "New role"},
     ] });
-    assert.equal((combined as any).recommendationIds.length, 2);
-    const updated = (await db.query<any>("select r.feedback,r.saved_stage,m.explanation,r.evidence from talent_opportunity_recommendation r join talent_opportunity_memberships m on m.recommendation_id=r.id where r.role_id=$1 and m.matching_id is null", [id(3)])).rows[0];
+    // One recommendation per item, in item order: a receipt for several items names each item's own.
+    const second = (await db.query<any>("select id from talent_opportunity_recommendation where role_id=$1", [id(22)])).rows[0];
+    assert.deepEqual((combined as any).recommendationIds, [rec.id, second.id]);
+    // One unavailable item refuses the whole write, so Harper retries the items one by one.
+    const memberships = (await db.query("select * from talent_opportunity_memberships")).rows.length;
+    await assert.rejects(writeList(db, "mixed-unavailable", { action: "add", items: [{ roleId: id(22), explanation: "Again" }, { roleId: id(999) }] }), /Role is unavailable/);
+    assert.equal((await db.query("select * from talent_opportunity_memberships")).rows.length, memberships);
+    const updated =(await db.query<any>("select r.feedback,r.saved_stage,m.explanation,r.evidence from talent_opportunity_recommendation r join talent_opportunity_memberships m on m.recommendation_id=r.id where r.role_id=$1 and m.matching_id is null", [id(3)])).rows[0];
     assert.equal(updated.explanation, "Updated reason");
     assert.equal(updated.saved_stage, "applied");
     assert.equal(updated.feedback, "like");

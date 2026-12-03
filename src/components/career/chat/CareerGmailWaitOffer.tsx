@@ -11,7 +11,10 @@ import {
 import { GmailIntegrationAction } from "./GmailIntegrationAction";
 import { decideGmailWaitOffer, readGmailWaitOffer } from "./gmailWaitOfferClaim";
 
-/** Offers Gmail while Harper reads an application form, before the review arrives. */
+/**
+ * Offers Gmail while Harper's browser works on an application (reading its form or submitting it): a site's mail code
+ * then reaches Harper without asking the person again.
+ */
 export function CareerGmailWaitOffer({ replyId, active }: { replyId: string; active: boolean }) {
   const t = useCareerT();
   const user = useOptionalCareerChatPanelContext()?.user ?? null;

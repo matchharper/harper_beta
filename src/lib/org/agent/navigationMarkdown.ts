@@ -2,6 +2,7 @@ import { buildOrgHref } from "@/lib/org/routes";
 import { orgHomeRolesHref } from "@/lib/org/homeScreen";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 import { orgTalentReferenceHref } from "./talentReference";
+import { normalizeSlackStylePrivateMarkers } from "@/lib/org/slackTalentLinks";
 
 const PRIVATE_NAVIGATION_LINK_PATTERN =
   /\]\((home|roles|team|role:[^)\s]+|talent:[^)\s]+)\)/g;
@@ -11,7 +12,7 @@ const SLACK_BULLET_PATTERN = /^([ \t]*)•[ \t]+/gm;
 const SLACK_DIVIDER_PATTERN = /^-{3,}[ \t]*$/gm;
 
 export function convertSlackMrkdwnToWebMarkdown(value: string) {
-  return value
+  return normalizeSlackStylePrivateMarkers(value)
     .replace(
       SLACK_LABELED_LINK_PATTERN,
       (_match, href: string, label: string) =>

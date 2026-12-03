@@ -61,6 +61,7 @@ function executionContext(context: TalentToolExecutionContext | undefined, name:
     workId: context.workId,
     claimId: context.agentClaimId,
     workRevision: context.workRevision,
+    absorbsWorkChanges: context.absorbsWorkChanges,
     responsibilityId: references.responsibility_ref?.id,
     responsibilityRevision: references.responsibility_ref?.revision,
     opportunityId: references.opportunity_id,

@@ -1,5 +1,11 @@
 import { parseProfileSourceJson } from "./profileSourceJson";
-import { isStoredTalentProfilePhoto, resolveTalentProfilePhoto } from "./profilePhoto";
+import {
+  isHarperStorageUrl,
+  isStoredTalentProfilePhoto,
+  resolveTalentProfilePhoto,
+  storeLinkedinCompanyLogo,
+} from "./profilePhoto";
+import { runDetached } from "@/lib/server/runDetached";
 import { randomUUID } from "node:crypto";
 import { readProfileSnapshot, writeProfileSnapshot, type ProfileSnapshot } from "@/lib/career/profiles/store";
 import { logger } from "@/utils/logger";
@@ -28,7 +34,7 @@ import {
   sanitizeSingleLineDbText,
 } from "@/lib/textSanitization";
 import { notifyUnsupportedUnicodeEscapeError } from "@/lib/errorAlert";
-import { resolveResumeExperienceCompaniesSafely } from "@/lib/talentOnboarding/profileIngestionCompanyResolution";
+import { resolveExperienceCompaniesSafely } from "@/lib/talentOnboarding/profileIngestionCompanyResolution";
 
 const DEFAULT_LINKEDIN_ACTOR_ID = "LpVuK3Zozwuipa5bp";
 const NULL_CHAR_RE = /\u0000/g;
@@ -75,6 +81,8 @@ export type TalentExperienceDraft = {
   company_location: string | null;
   company_id: number | null;
   linkedin_company_id?: number | null;
+  // The logo LinkedIn showed on this experience; used during ingestion only.
+  linkedin_logo_url?: string | null;
   company_link: string | null;
   company_logo: string | null;
 };
@@ -879,6 +887,8 @@ function recoverExperienceCompanyIds(
       linkedin_company_id:
         item.linkedin_company_id ?? bestCandidate.linkedin_company_id ?? null,
       company_link: item.company_link ?? bestCandidate.company_link ?? null,
+      linkedin_logo_url:
+        item.linkedin_logo_url ?? bestCandidate.linkedin_logo_url ?? null,
       employment_type: item.employment_type ?? bestCandidate.employment_type,
       company_logo: null,
     };
@@ -933,6 +943,94 @@ function attachCompanyLogos(
         ? (companyLogoById.get(item.company_id) ?? null)
         : null,
   }));
+}
+
+// LinkedIn experience items carry `companyLogo: { url, sizes[] }`.
+function linkedinCompanyLogoUrl(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object") return null;
+  const logo = (raw as Record<string, unknown>).companyLogo;
+  if (typeof logo === "string") return cleanText(logo, 2000);
+  if (!logo || typeof logo !== "object") return null;
+  const record = logo as Record<string, unknown>;
+  const sizes = toArray<{ url?: unknown }>(record.sizes);
+  return cleanText(record.url, 2000) ?? cleanText(sizes[0]?.url, 2000);
+}
+
+async function replaceCompanyDbLogos(admin: any, logos: Map<number, string>) {
+  await Promise.all(
+    Array.from(logos, async ([companyId, logo]) => {
+      const { data, error } = await admin
+        .from("company_db")
+        .select("logo")
+        .eq("id", companyId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      const previous: string | null = data?.logo ?? null;
+      if (!data || isHarperStorageUrl(previous)) return;
+      let update = admin.from("company_db").update({ logo }).eq("id", companyId);
+      update = previous === null ? update.is("logo", null) : update.eq("logo", previous);
+      const { error: updateError } = await update;
+      if (updateError) throw new Error(updateError.message);
+    })
+  );
+}
+
+/**
+ * company_db logos outside Harper Storage can stop loading (LinkedIn CDN links
+ * expire). The user's own LinkedIn profile has a fresh logo for each company:
+ * store it, show it on the experience, and give it to company_db as well.
+ */
+async function storeLinkedinCompanyLogos(args: {
+  admin: any;
+  experiences: TalentExperienceDraft[];
+}): Promise<TalentExperienceDraft[]> {
+  const storedBySource = new Map<string, Promise<string | null>>();
+  const store = (url: string) => {
+    let stored = storedBySource.get(url);
+    if (!stored) {
+      stored = storeLinkedinCompanyLogo({ admin: args.admin, url }).catch(
+        (error) => {
+          logger.log("[TalentIngest] company logo store failed", {
+            error:
+              error instanceof Error
+                ? error.message.replace(/https?:\/\/\S+/g, "[url]")
+                : "logo_import_failed",
+          });
+          return null;
+        }
+      );
+      storedBySource.set(url, stored);
+    }
+    return stored;
+  };
+
+  const experiences = await Promise.all(
+    args.experiences.map(async (item) => {
+      if (!item.linkedin_logo_url || isHarperStorageUrl(item.company_logo)) {
+        return item;
+      }
+      const logo = await store(item.linkedin_logo_url);
+      return logo ? { ...item, company_logo: logo } : item;
+    })
+  );
+
+  const companyDbLogos = new Map<number, string>();
+  experiences.forEach((item, index) => {
+    if (
+      item.company_id &&
+      item.company_logo &&
+      item.company_logo !== args.experiences[index].company_logo
+    ) {
+      companyDbLogos.set(item.company_id, item.company_logo);
+    }
+  });
+  if (companyDbLogos.size > 0) {
+    // Other profiles read this later; this profile already has the logo.
+    runDetached("company_db logo from LinkedIn", () =>
+      replaceCompanyDbLogos(args.admin, companyDbLogos)
+    );
+  }
+  return experiences;
 }
 
 function buildLinkedinTalentExtras(
@@ -1344,7 +1442,12 @@ export async function extractTalentProfileDraftFromSources(
 
       experiencesFromLinkedin = dedupeByKey(
         rawExperiences
-          .map((item) => toTalentExperienceDraft(item))
+          .map((item): TalentExperienceDraft | null => {
+            const draft = toTalentExperienceDraft(item);
+            return draft
+              ? { ...draft, linkedin_logo_url: linkedinCompanyLogoUrl(item) }
+              : null;
+          })
           .filter((item): item is TalentExperienceDraft => item !== null),
         experienceKey
       );
@@ -1447,10 +1550,9 @@ export async function extractTalentProfileDraftFromSources(
     experiences,
     experiencesFromLinkedin
   );
-  experiences = await resolveResumeExperienceCompaniesSafely({
+  experiences = await resolveExperienceCompaniesSafely({
     admin,
     experiences,
-    hasResumeText: Boolean(resumeText),
   });
 
   const companyLogoById = await loadCompanyLogoMap({
@@ -1463,7 +1565,10 @@ export async function extractTalentProfileDraftFromSources(
     ...blockedCompaniesFromExperiences(experiences),
     ...blockedCompaniesFromLlm,
   ]);
-  talentUser.profile_picture = await resolveTalentProfilePhoto({ admin, userId, url: talentUser.profile_picture });
+  [experiences, talentUser.profile_picture] = await Promise.all([
+    storeLinkedinCompanyLogos({ admin, experiences }),
+    resolveTalentProfilePhoto({ admin, userId, url: talentUser.profile_picture }),
+  ]);
 
   return {
     linkedinUrl: registeredLinkedinUrl,
@@ -1480,7 +1585,11 @@ export async function extractTalentProfileDraftFromSources(
     },
     talentUser,
     experiences: experiences.map(
-      ({ linkedin_company_id: _linkedinCompanyId, ...experience }) => experience
+      ({
+        linkedin_company_id: _linkedinCompanyId,
+        linkedin_logo_url: _linkedinLogoUrl,
+        ...experience
+      }) => experience
     ),
     educations,
     talentExtras,

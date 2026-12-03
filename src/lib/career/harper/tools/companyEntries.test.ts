@@ -50,8 +50,11 @@ test("upsert_company resolves its entries together and each company or source on
   ] }, context);
 
   assert.deepEqual(calls[0].input.entries.map((e: any) => [e.target.id, e.label]),
-    [[id(1), "summary"], [id(1), "funding"], [id(2), "summary"]], "entry order is kept");
-  assert.match(result.modelOutput, /Entry 4 not saved: https:\/\/unread\.example\/page: no page from this URL/);
+    [[id(1), "summary"], [id(1), "funding"], [id(2), "summary"], [id(2), "team"]], "entry order is kept");
+  // A URL with no saved page is still a source: its version records the URL alone.
+  assert.deepEqual(calls[0].input.entries[3].sourceRefs,
+    [{ kind: "web_resource", id: "501", revision: "observation:https://unread.example/page" }]);
+  assert.doesNotMatch(String(result.modelOutput), /not saved/);
   assert.ok(seen.peak > 1, "independent lookups run together");
   assert.equal(seen.reads.filter((name) => name === "company_workspace").length, 2, "one lookup per company");
   assert.equal(seen.reads.filter((name) => name === "documents").length, 2, "one lookup per source");

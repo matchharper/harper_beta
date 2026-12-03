@@ -45,6 +45,10 @@ function write<T>(key: string, values: Values<T>) {
   window.dispatchEvent(new CustomEvent(changedEvent, { detail: key }));
 }
 
+/** The forms of a conversation keep one draft store (CareerInlineForms): per form, its revision and the answers. */
+export const careerFormDraftsKey = (userId: string | undefined, conversationId: string | null | undefined) =>
+  `career-inline-forms:${userId}:${conversationId}`;
+
 // Timeline and composer share one draft. Closing either surface or reloading
 // preserves it, but it never becomes an answer without explicit submission.
 export function useApplicationComposerDraft<T = string>(

@@ -1,4 +1,5 @@
 import { careerExecutionEnvironment } from "../executionEnvironment";
+import { CareerKeptReplyEnd } from "../keptReply";
 import { captureCareerExecution } from "../executionHistory";
 import { stripPostgresUnsafeCharsDeep } from "@/lib/textSanitization";
 import { observedMatchingId, searchWorkOf } from "../matching/focus";
@@ -69,6 +70,8 @@ export type CareerReplyCheckpoint = {
   /** Authenticated input rows included in this exact provider transcript. */
   inputMessageIds?: number[];
   inputEventIds?: string[];
+  /** A delegated run: the revision of its work it had read when this was saved (work inbox, work/inbox.ts). */
+  workRevision?: number;
   /** Harper runtime only: the run's read ledger and offloaded results (docs/harper-redesign B5, B8). */
   harper?: HarperCheckpointState;
   /** Delivery ownership and original context required to recover an unpublished continuation. */
@@ -231,9 +234,36 @@ export class CareerCapabilityRuntime {
     if (resume && resume.transport !== transport) throw new Error("Career continuation transport must match its saved transcript");
     return resume?.messages;
   }
+  /**
+   * Whether a step's text is the reply itself once its calls all succeed, so the turn ends with that step. The
+   * previous runtime always reads its receipts first; the Harper runtime overrides this.
+   */
+  closesReply(_calls: readonly { name: string; input: Record<string, unknown> }[]) { return false; }
+  /**
+   * Whether a closing step's text still stands as the reply when some of its calls ran and failed. The rest of the
+   * reply then shows nothing more (career/llm.ts withKeptReply).
+   */
+  keepsReply(_callIds: readonly string[]) { return false; }
+  /**
+   * Whether these calls only record what a reply already shown says, so the turn can end once they all succeed
+   * (harper/tools/reply.ts). The previous runtime never shows a reply before its calls.
+   */
+  recordsOnly(_calls: readonly { name: string; input: Record<string, unknown> }[]) { return false; }
+  private replyKept = false;
+  private recordingAfterReply = false;
+  /**
+   * The reply's words are final; later steps take no new input (CareerKeptReplyEnd). After a reply call
+   * (harper/tools/reply.ts) what follows is the work the reply says is being done, such as publishing what it brings,
+   * so new input waits for the next reply instead of ending this one before that work.
+   */
+  markReplyKept(options: { recording?: boolean } = {}) {
+    this.replyKept = true;
+    if (options.recording) this.recordingAfterReply = true;
+  }
   async shouldDeferToolCall() {
-    // Both only read, so they run together; a Stop is answered first.
-    const pending = this.deferredWork.size ? undefined : this.options.inputInbox?.hasPending?.();
+    // Both only read, so they run together; a Stop is answered first. After a reply call, new input waits for the
+    // next reply (markReplyKept), so it holds back none of the work the reply said it was doing.
+    const pending = this.deferredWork.size || this.recordingAfterReply ? undefined : this.options.inputInbox?.hasPending?.();
     pending?.catch(() => undefined);
     await this.options.checkCancellation?.();
     return this.deferredWork.size > 0 || ((await pending) ?? false);
@@ -243,17 +273,35 @@ export class CareerCapabilityRuntime {
       ? "Not executed: an earlier tool is still running. Continue choosing actions after its result arrives."
       : "Not executed: new conversation input arrived. Read that input before choosing the next action.";
   }
+  private initialCheckpointWrite?: Promise<void>;
+
+  /** A fresh model request can stream while its input receipt is being saved.
+   * Wait for it before returning any tool calls or committing a final reply. */
+  protected get canOverlapInitialCheckpoint() { return false; }
+
   async beforeCompletion(step: CareerCapabilityStep, input: { transport: CareerReplyCheckpoint["transport"]; model?: string; messages: unknown[]; systemBlocks?: CareerReplyCheckpoint["systemBlocks"] }) {
+    if (this.replyKept) {
+      await this.options.checkCancellation?.();
+      this.options.abortSignal?.throwIfAborted();
+      if (this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt)
+        || (!this.recordingAfterReply && await this.options.inputInbox?.hasPending?.())) throw new CareerKeptReplyEnd();
+    }
     // Accept new input without losing an unfinished tool's ownership or transcript. It is read while the
     // Stop check runs; a stopped reply throws before anything of it is saved.
-    const appended = this.options.inputInbox?.append(input.messages);
+    const appended = this.replyKept ? undefined : this.options.inputInbox?.append(input.messages);
     appended?.catch(() => undefined);
     await this.options.checkCancellation?.();
     this.options.abortSignal?.throwIfAborted();
     await appended;
+    await this.initialCheckpointWrite;
     const shouldYield = this.deferredWork.size > 0 || (this.options.deadlineAt !== undefined && Date.now() >= this.options.deadlineAt);
     if (shouldYield || this.options.inputInbox) {
-      const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, systemBlocks: input.systemBlocks ?? step.systemBlocks,
+      const systemBlocks = input.systemBlocks ?? step.systemBlocks;
+      const messages = this.canOverlapInitialCheckpoint && input.transport === "chat" && systemBlocks.length
+        ? input.messages.map((message, index) => index === 0 && (message as { role?: string } | null)?.role === "system"
+          ? { role: "system", content: "" } : message)
+        : input.messages;
+      const checkpoint: CareerReplyCheckpoint = { executionEnvironment: careerExecutionEnvironment(), version: 1, checkpointId: crypto.randomUUID(), replyId: this.replyId, ...input, messages, systemBlocks,
         tools: step.tools, capabilityIds: [...this.loaded], handbooks: this.handbooks.snapshot(), record: { ...this.completedRecord(), status: "in_progress" },
         continuation: this.options.continuation ?? this.options.resume?.continuation,
         ...this.checkpointExtras(),
@@ -266,7 +314,13 @@ export class CareerCapabilityRuntime {
       }
       // Persist before the provider call, including completed tool results.
       // This does not publish a continuation while the executor still owns it.
-      await this.options.inputInbox!.save(checkpoint);
+      const write = this.options.inputInbox!.save(checkpoint);
+      if (this.canOverlapInitialCheckpoint && !this.completionCount && !this.options.resume) {
+        this.initialCheckpointWrite = write;
+        void write.catch(() => undefined);
+      } else {
+        await write;
+      }
     }
     this.handbooks.markInjected(step.handbooks);
   }
@@ -302,6 +356,7 @@ export class CareerCapabilityRuntime {
     this.options.onModelTurn?.(turn, "started", input.model);
     try {
       const result = await work(signal);
+      await this.initialCheckpointWrite;
       this.options.onModelTurn?.(turn, "returned", input.model);
       return result;
     } catch (error) {

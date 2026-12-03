@@ -4,7 +4,8 @@
 // 사용자가 정한 화면 원칙(2026-11-24). 이 화면을 고칠 때 먼저 읽고 지킨다.
 //  1. 우리가 배포한 변화 중 지표로 추적해야 하는 것만 둔다. 단순 오류 수정은 넣지 않는다.
 //  2. 맨 위에는 화면별 반응(OPS_SURFACE_CHARTS: 할 일, 공고 아래 비슷한 기회, 회사의 다른 공고, 검토한 전체 기회를 누른
-//     사람과 그 뒤 반응한 사람, 2026-11-26)을 펼쳐 둔다. 그 아래에 여러 변화가 함께 반영되는 대표 지표 하나
+//     사람과 그 뒤 반응한 사람, 2026-11-26)을 접히는 줄 하나에 넣는다(2026-12-01). 그 아래에 회사·공고 추천의 좋아요·지원
+//     클릭 비율(OPS_RECOMMENDATION_CHARTS, 2026-12-01)을 펼쳐 둔다. 그 아래에 여러 변화가 함께 반영되는 대표 지표 하나
 //     (OPS_HEADLINE_CHART: 가입과 3일 안 채팅)를 두고, 추적 중인 변화의 배포일을 세로선으로 표시한다.
 //     내부 Role이 연결된 /jobs 유입의 가입·추천·연결요청(OPS_JOBS_WITH_ROLE_CHART)은 대표 지표 아래 접히는 줄에 둔다.
 //  3. 그 아래는 추적할 작업 단위(OPS_TRACKED_CHANGES)마다 접히는 줄을 둔다. 접힌 줄에는 이름, 배포일, 대표 값의 배포 전후만
@@ -44,8 +45,7 @@ const LANDING_CONVERSION_DAYS = 1;
 /** The folded row compares the days since the deploy with this many days before it. */
 export const UPDATE_METRICS_BEFORE_DAYS = 28;
 
-/** "times": a per-item average count, such as model calls per reply. */
-export type UpdateMetricUnit = "count" | "minutes" | "percent" | "times" | "usd";
+export type UpdateMetricUnit = "count" | "minutes" | "percent";
 
 export type UpdateMetricValue =
   /** A share: numerator out of denominator. */
@@ -79,6 +79,22 @@ const APPLIED_7D =
 /** What "연결" counts: the /ops/metrics rule. */
 const CONNECTED_7D =
   "가입 후 7일 안에 회사에 실제로 닿은 사람의 비율입니다. 연결은 /ops/metrics와 같이 대신 지원이 실제로 제출됨(메일 지원은 발송 성공, 사이트 지원은 실행 기록이 제출을 확인함) 또는 Harper가 회사에 소개를 보낸 것입니다. 직접 지원은 제출을 확인할 수 없어 들어가지 않습니다.";
+/** Which recommendations the company·posting reaction rates read, and when (UPDATE_METRICS_RECOMMENDATIONS_SQL). */
+const RECOMMENDATION_REACTION =
+  "추천한 날로 세고, 반응은 지금까지 한 것을 셉니다. 그래서 최근 값은 오를 수 있습니다. 사람이 열어 보지 않은 추천도 분모에 들어갑니다. Worker 정기 추천과 사용자가 직접 넣은 링크는 뺍니다.";
+const RECOMMENDED_POSTINGS = "공고는 외부 공식 공고만 셉니다. 하퍼 자리(내부 Role)와 채용 글은 뺍니다.";
+const RECOMMENDATION_LIKE =
+  "좋아요는 지금 상태로 봅니다. 지원하기·합류 방법 찾기로 저장된 것도 좋아요로 남고, ‘이미 지원했던 회사/역할’로 제외한 것도 좋아요로 셉니다.";
+/** Which replies the 추천 소요시간 rows read (UPDATE_METRICS_RECOMMENDATION_TURNS_SQL). */
+const RECOMMENDATION_TURN =
+  "추천 답은 사람이 채팅으로 보낸 메시지(직접 입력, '기회 더 찾아줘' 같은 버튼, 폼 답)에 Harper가 회사·공고를 추천하며 답한 것입니다. 정기 실행·예약처럼 사람 없이 돈 실행의 추천, Worker 추천, 사람이 직접 넣은 링크는 뺍니다. 사람이 중단한 답도 뺍니다.";
+/** Which requests the 지원 소요시간 rows read (UPDATE_METRICS_APPLY_REQUESTS_SQL). */
+const APPLY_REQUEST =
+  "요청은 공고의 'Harper와 지원하기'를 누른 것입니다. 같은 공고를 다시 눌러도 처음 누른 날에 한 번만 셉니다. 회사 카드의 '합류 방법 찾기'와 채팅으로만 한 요청은 세지 않습니다.";
+const APPLY_SUBMITTED =
+  "제출은 /ops/metrics '대신지원 성공률'과 같은 기준으로, 그 공고를 대상으로 한 회사 사이트 실행이 제출을 확인한 것입니다. 회사 메일로 낸 지원은 어느 공고인지 남지 않아 세지 않습니다. 제출은 지금까지 된 것을 세므로 최근 값은 오를 수 있습니다.";
+const RECOMMENDATION_CLICK =
+  "기회 목록·상세에서 누른 것과 채팅 카드에서 누른 것을 셉니다. 채팅 카드의 공고 '지원하기'는 누를 때 남기는 기록(career_click_chat_opportunity_apply)이 생기기 전에는 이어서 연 창에서 'Harper와 지원하기'를 고른 것만 셉니다. 2026-11-10~11-24 사이 클릭 일부는 어느 추천인지 남지 않아 빠집니다.";
 
 /** Every metric the screen can draw. Keys are stable: tracked changes and stored snapshots refer to them. */
 export const UPDATE_METRICS = {
@@ -113,36 +129,28 @@ export const UPDATE_METRICS = {
     label: "자료 없이 시작",
     unit: "percent",
   },
-  costPerChatter: {
-    better: "down",
-    detail:
-      "가입 후 3일 안에 채팅한 사람의 첫 3일 LLM 추정 비용 평균입니다(llm_logs, 도구별 배분 행 제외).",
-    label: "1인당 비용 (3일)",
-    unit: "usd",
-  },
-  llmMinutesPerChatter: {
-    better: "down",
-    detail:
-      "가입 후 3일 안에 채팅한 사람의 첫 3일 LLM 호출 시간(elapsedMs) 합계 평균입니다. 병렬 호출은 겹쳐 더해집니다.",
-    label: "1인당 LLM 시간 (3일)",
-    unit: "minutes",
-  },
-  companyRecommendations: {
+  companyLikeRate: {
     better: "up",
-    detail: "Worker 정기 추천을 뺀 추천 중 회사 자체를 추천한 건수입니다.",
-    label: "회사 추천",
-    unit: "count",
+    detail: `Harper가 회사 자체를 추천한 것 중 좋아요를 받은 비율입니다. ${RECOMMENDATION_LIKE} ${RECOMMENDATION_REACTION}`,
+    label: "회사 좋아요",
+    unit: "percent",
   },
-  hiringPostRecommendations: {
+  postingLikeRate: {
     better: "up",
-    detail: "Worker 정기 추천을 뺀 추천 중 채용 글(공식 공고가 아닌 글)을 추천한 건수입니다.",
-    label: "채용 글 추천",
-    unit: "count",
+    detail: `Harper가 공고를 추천한 것 중 좋아요를 받은 비율입니다. ${RECOMMENDED_POSTINGS} ${RECOMMENDATION_LIKE} ${RECOMMENDATION_REACTION}`,
+    label: "공고 좋아요",
+    unit: "percent",
   },
-  nonPostingShare: {
+  companyJoinClickRate: {
     better: "up",
-    detail: "Worker 정기 추천을 뺀 전체 추천 중 회사 자체·채용 글 추천의 비율입니다.",
-    label: "추천 중 공고 아닌 기회",
+    detail: `Harper가 회사 자체를 추천한 것 중 '합류 방법 찾기'를 누른 비율입니다. ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
+    label: "회사 합류 방법 찾기",
+    unit: "percent",
+  },
+  postingApplyClickRate: {
+    better: "up",
+    detail: `Harper가 공고를 추천한 것 중 '지원하기'를 누른 비율입니다. ${RECOMMENDED_POSTINGS} ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
+    label: "공고 지원하기",
     unit: "percent",
   },
   recommendationRecipients: {
@@ -387,7 +395,7 @@ export const UPDATE_METRICS = {
   },
   reviewedFeedbackers: {
     better: "up",
-    detail: `목록에서 연 공고에 '관심 있어요'나 '지원하기'를 누르거나, 목록에서 연 회사를 팔로우한 사람 수입니다. ${ONCE_PER_PERSON}`,
+    detail: `목록의 공고 행에서 '관심 있어요'를 누르거나(되돌리지 않은 것, career_click_reviewed_role_positive), 목록에서 연 공고에 '관심 있어요'나 '지원하기'를 누르거나, 목록에서 연 회사를 팔로우한 사람 수입니다. ${ONCE_PER_PERSON}`,
     label: "관심·지원·팔로우한 사람",
     unit: "count",
   },
@@ -432,6 +440,63 @@ export const UPDATE_METRICS = {
       "회사의 결정을 기다리는 동안 회사가 후보의 프로필을 열어, 후보의 '내 활동'에 \"회사가 프로필을 열어봤어요\"가 생긴 수입니다(역할마다 한 번). 생긴 날로 셉니다.",
     label: "회사가 프로필 열어봄",
     unit: "count",
+  },
+  recommendationTurns: {
+    better: null,
+    detail: `${RECOMMENDATION_TURN} 메시지를 보낸 날로 셉니다.`,
+    label: "추천 답",
+    unit: "count",
+  },
+  recommendationTurnMinutes: {
+    better: "down",
+    detail: `추천 답마다 사람이 메시지를 보낸 때부터 Harper의 답이 끝나 채팅에 보이기까지 걸린 시간의 평균입니다. 답이 도는 동안 다시 보낸 메시지가 첫 추천보다 앞서면 그 메시지부터 잽니다. ${RECOMMENDATION_TURN}`,
+    label: "추천 답까지",
+    per: "번",
+    unit: "minutes",
+  },
+  recommendationLikeRate: {
+    better: "up",
+    detail: `추천 답에 담긴 추천(회사·공고) 중 좋아요를 받은 비율입니다. ${RECOMMENDATION_LIKE} 추천 답을 받은 날로 세고 반응은 지금까지 한 것을 셉니다. 그래서 최근 값은 오를 수 있습니다.`,
+    label: "추천 좋아요",
+    unit: "percent",
+  },
+  recommendationLikers: {
+    better: "up",
+    detail: `추천 답을 받고 그 추천 중 하나라도 좋아요를 누른 사람 수입니다. 추천 답을 받은 날로 셉니다. ${ONCE_PER_PERSON}`,
+    label: "좋아요 누른 사람",
+    unit: "count",
+  },
+  applyRequests: {
+    better: "up",
+    detail: APPLY_REQUEST,
+    label: "Harper와 지원하기",
+    unit: "count",
+  },
+  applyFormMinutes: {
+    better: "down",
+    detail: `'Harper와 지원하기'를 누른 뒤 그 공고를 담은 폼(Harper가 공고를 묶어 보낸 확인·질문 폼)이 채팅에 보이기까지 걸린 시간의 평균입니다. 폼은 Harper의 답이 끝날 때 함께 보이므로 그 답이 끝난 때로 잽니다. 누른 뒤 60분 안에 폼이 보인 요청만 셉니다. ${APPLY_REQUEST}`,
+    label: "폼까지",
+    per: "건",
+    unit: "minutes",
+  },
+  applyRequestSubmitRate: {
+    better: "up",
+    detail: `'Harper와 지원하기'를 누른 공고 중 Harper가 실제로 제출한 비율입니다. ${APPLY_SUBMITTED} ${APPLY_REQUEST}`,
+    label: "요청 대비 제출",
+    unit: "percent",
+  },
+  applyFormSubmitRate: {
+    better: "up",
+    detail: `'Harper와 지원하기'를 누르고 60분 안에 그 공고의 폼을 본 요청 중 Harper가 실제로 제출한 비율입니다. ${APPLY_SUBMITTED}`,
+    label: "폼 대비 제출",
+    unit: "percent",
+  },
+  applyRepeatRate: {
+    better: "up",
+    detail:
+      "그날(KST) 'Harper와 지원하기'를 누른 사람 중 같은 날 다른 공고에도 눌러 두 개 이상 맡긴 사람의 비율입니다. 주로 묶으면 그 주의 날마다 센 사람을 더합니다.",
+    label: "같은 날 두 번째 요청",
+    unit: "percent",
   },
 } as const satisfies Record<string, UpdateMetricDefinition>;
 
@@ -517,8 +582,9 @@ const applySuccessChart = (): Pick<OpsTrackedChange, "bars" | "lines" | "primary
 });
 
 /**
- * The top of the screen (2026-11-26): how many people click each of these places and then react. Drawn open, not as
- * tracked changes, because a place keeps being worth watching whatever deploy last touched it.
+ * 화면별 반응 (2026-11-26): how many people click each of these places and then react. One folded row at the top of
+ * the screen (2026-12-01), not tracked changes, because a place keeps being worth watching whatever deploy last
+ * touched it.
  */
 export const OPS_SURFACE_CHARTS: Array<UpdateMetricChart & { key: string; title: string }> = [
   { bars: ["actionItemClickers", "actionItemSenders"], key: "action-items", title: "할 일" },
@@ -528,6 +594,22 @@ export const OPS_SURFACE_CHARTS: Array<UpdateMetricChart & { key: string; title:
     bars: ["reviewedOpeners", "reviewedClickers", "reviewedFeedbackers"],
     key: "reviewed",
     title: "검토한 전체 기회",
+  },
+];
+
+/** The folded row holding OPS_SURFACE_CHARTS; its key opens it from ?change= like any row. */
+export const OPS_SURFACE_ROW = { key: "surfaces", title: "화면별 반응" };
+
+/**
+ * How recommended companies and postings are reacted to (2026-12-01), company and posting on one axis. Drawn open under
+ * 화면별 반응, for the same reason.
+ */
+export const OPS_RECOMMENDATION_CHARTS: Array<UpdateMetricChart & { key: string; title: string }> = [
+  { key: "recommendation-likes", lines: ["companyLikeRate", "postingLikeRate"], title: "회사·공고 추천 좋아요" },
+  {
+    key: "recommendation-clicks",
+    lines: ["companyJoinClickRate", "postingApplyClickRate"],
+    title: "회사·공고 추천 지원 클릭",
   },
 ];
 
@@ -562,10 +644,71 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
 } satisfies UpdateMetricChart & { key: string; title: string };
 
 /**
+ * 추천 소요시간 줄이기 (local, 2026-11-30~12-01): a recommendation request ends in two or three steps
+ * (docs/career-recommendation-fast-flow-ko.md, docs/career-recommendation-speed-design-ko.md). Set this to the KST
+ * date it reaches production.
+ */
+const RECOMMENDATION_SPEED_DEPLOYED_ON: string | null = null;
+const RECOMMENDATION_SPEED_DETAIL =
+  "추천을 부탁하면 Harper가 남은 후보를 먼저 보고 필요할 때만 한 번 검색한 뒤, 다섯 개 안팎을 골라 한 번에 보여 주고 답을 끝냅니다. 기회 검색은 검색 전용 테이블을 쓰고, 한 답에는 회사 하나에 기회 하나만 담습니다.";
+/**
+ * 지원하기 소요시간 줄이기 (local, 2026-12-01): 'Harper와 지원하기' reads public application forms without a browser
+ * (src/lib/career/applicationForms.ts, docs/agent-guidance/career-guidance-selection.md 12/1). Set this to the KST date
+ * it reaches production.
+ */
+const APPLY_SPEED_DEPLOYED_ON: string | null = null;
+const APPLY_SPEED_DETAIL =
+  "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
+  {
+    bars: ["recommendationTurns"],
+    deployedOn: RECOMMENDATION_SPEED_DEPLOYED_ON,
+    detail: RECOMMENDATION_SPEED_DETAIL,
+    key: "recommendation-speed-time",
+    links: [],
+    lines: ["recommendationTurnMinutes"],
+    primary: "recommendationTurnMinutes",
+    talentCharts: [],
+    title: "추천 소요시간 줄이기 · 걸린 시간",
+  },
+  {
+    bars: ["recommendationLikers"],
+    deployedOn: RECOMMENDATION_SPEED_DEPLOYED_ON,
+    detail: RECOMMENDATION_SPEED_DETAIL,
+    key: "recommendation-speed-likes",
+    links: [],
+    lines: ["recommendationLikeRate"],
+    primary: "recommendationLikeRate",
+    talentCharts: ["recommendationFeedback"],
+    title: "추천 소요시간 줄이기 · 좋아요",
+  },
+  {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-form",
+    links: [],
+    lines: ["applyFormMinutes"],
+    primary: "applyFormMinutes",
+    talentCharts: [],
+    title: "지원 소요시간 줄이기 · 폼까지",
+  },
+  {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-submit",
+    links: [],
+    lines: ["applyRequestSubmitRate", "applyFormSubmitRate", "applyRepeatRate"],
+    primary: "applyRequestSubmitRate",
+    talentCharts: ["applySuccess"],
+    title: "지원 소요시간 줄이기 · 제출",
+  },
   {
     deployedOn: "2026-11-20",
     detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
@@ -717,18 +860,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "새 랜딩",
   },
   {
-    bars: ["companyRecommendations", "hiringPostRecommendations"],
-    deployedOn: "2026-11-20",
-    detail: "공식 공고 말고도 회사 자체와 채용 글(채용 신호)을 찾아 추천합니다.",
-    key: "2026-11-20-non-posting",
-    links: [PR_400],
-    lines: ["nonPostingShare"],
-    primary: "nonPostingShare",
-    stackBars: true,
-    talentCharts: ["recommendationFeedback"],
-    title: "공고가 아닌 기회 추천",
-  },
-  {
     bars: ["recommendationRecipients"],
     deployedOn: "2026-11-20",
     detail: "Career 노트와 회사 탐색으로 가입 후 첫 추천을 고릅니다.",
@@ -760,17 +891,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "jobsWithoutRoleRecommended",
     talentCharts: ["recommendationFeedback"],
     title: "/jobs 미연결 공고 유입",
-  },
-  {
-    bars: ["costPerChatter"],
-    deployedOn: "2026-11-20",
-    detail: "가입·첫 추천을 바꾼 뒤 1인당 비용과 LLM 시간이 얼마나 늘었는지 봅니다.",
-    key: "2026-11-20-cost",
-    links: [PR_400],
-    lines: ["llmMinutesPerChatter"],
-    primary: "costPerChatter",
-    talentCharts: [],
-    title: "1인당 비용·LLM 시간",
   },
   {
     ...applySuccessChart(),
@@ -833,7 +953,6 @@ export type OpsUpdateMetricsResponse = {
 
 export type UpdateMetricsSignupRow = {
   applyWithHarperAt: Date | string | null;
-  costUsd3d: number;
   disliked3d: number;
   firstChatAt: Date | string | null;
   gmailAt: Date | string | null;
@@ -841,7 +960,6 @@ export type UpdateMetricsSignupRow = {
   gmailProposedAt: Date | string | null;
   hasMaterials: boolean;
   liked3d: number;
-  llmMs3d: number;
   /** First recommendation made in their first 3 days (test-only Roles left out). */
   firstRecommendedAt?: Date | string | null;
   onboardingSubmittedAt: Date | string | null;
@@ -854,8 +972,6 @@ export type UpdateMetricsSignupRow = {
   userId: string;
 };
 
-export type UpdateMetricsUsageRow = Pick<UpdateMetricsSignupRow, "costUsd3d" | "llmMs3d" | "userId">;
-
 /** One attributed signup, with outcomes for the internal Role linked to their entry job only. */
 export type UpdateMetricsJobRoleRow = {
   connectionRequested3d: boolean;
@@ -863,11 +979,15 @@ export type UpdateMetricsJobRoleRow = {
   userId: string;
 };
 
+/** Companies and postings Harper recommended on a KST day, and how many of each were liked or clicked so far. */
 export type UpdateMetricsRecommendationRow = {
-  company: number;
+  companies: number;
+  companiesClicked: number;
+  companiesLiked: number;
   day: string;
-  hiringPost: number;
-  total: number;
+  postings: number;
+  postingsClicked: number;
+  postingsLiked: number;
 };
 
 export type UpdateMetricsLandingRow = {
@@ -918,6 +1038,26 @@ export type UpdateMetricsEventRow = {
   replySignups: number;
   waitingActed: number;
   waitingUpdates: number;
+};
+
+/** One chat reply that carried recommendations, on the KST day of the person's message. */
+export type UpdateMetricsRecommendationTurnRow = {
+  day: string;
+  /** Liked now, of `recommendations`. */
+  liked: number;
+  /** From the person's message until the reply ended. */
+  minutes: number;
+  recommendations: number;
+  userId: string;
+};
+
+/** One 'Harper와 지원하기' on a posting, on the KST day of its first click. */
+export type UpdateMetricsApplyRequestRow = {
+  day: string;
+  /** Until the posting's form showed; null when it did not show within APPLY_FORM_WINDOW_MINUTES. */
+  formMinutes: number | null;
+  submitted: boolean;
+  userId: string;
 };
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -1092,6 +1232,7 @@ export function trackedChangeComparison(
 
 export function buildOpsUpdateMetrics(args: {
   applications: UpdateMetricsApplicationRow[];
+  applyRequests?: UpdateMetricsApplyRequestRow[];
   emails: UpdateMetricsEmailRow[];
   events?: UpdateMetricsEventRow[];
   /** KST dates [from, to] the rows were read for. */
@@ -1104,6 +1245,7 @@ export function buildOpsUpdateMetrics(args: {
   landing: UpdateMetricsLandingRow[];
   nowMs: number;
   recommendations: UpdateMetricsRecommendationRow[];
+  recommendationTurns?: UpdateMetricsRecommendationTurnRow[];
   signups: UpdateMetricsSignupRow[];
   surfaces: UpdateMetricsSurfaceRow[];
   to: string;
@@ -1135,10 +1277,6 @@ export function buildOpsUpdateMetrics(args: {
     chattedWithin(row, COHORT_DAYS) || within(row.onboardingSubmittedAt, signedUpMs(row), COHORT_DAYS);
   const share = (rows: UpdateMetricsSignupRow[], test: (row: UpdateMetricsSignupRow) => boolean) =>
     rate(rows.filter(test).length, rows.length);
-  const chatterAverage = (rows: UpdateMetricsSignupRow[], amount: (row: UpdateMetricsSignupRow) => number) => {
-    const people = rows.filter((row) => chattedWithin(row, COHORT_DAYS));
-    return average(people.reduce((sum, row) => sum + amount(row), 0), people.length);
-  };
   const recipients = signups.map((rows) => rows.filter((row) => row.recommendations3d > 0));
   const jobsSignups = signups.map((rows) => rows.filter((row) => args.jobsWithoutRoleUserIds.has(row.userId)));
   const jobRoleByUser = new Map(args.jobsWithRole.map((row) => [row.userId, row]));
@@ -1149,17 +1287,6 @@ export function buildOpsUpdateMetrics(args: {
   const jobsUnfinished = signups.map((rows) =>
     rows.filter((row) =>
       args.jobsUserIds?.has(row.userId) && !within(row.onboardingSubmittedAt, signedUpMs(row), COHORT_DAYS)
-    )
-  );
-
-  const recommendations = byDay(args.recommendations, (row) => row.day).map((rows) =>
-    rows.reduce(
-      (sum, row) => ({
-        company: sum.company + row.company,
-        hiringPost: sum.hiringPost + row.hiringPost,
-        total: sum.total + row.total,
-      }),
-      { company: 0, hiringPost: 0, total: 0 }
     )
   );
 
@@ -1207,13 +1334,26 @@ export function buildOpsUpdateMetrics(args: {
     const index = indexOf.get(row.day);
     if (index !== undefined) surfacePeople.get(row.event)?.[index]?.add(personNumber(row.userId));
   }
-  const people = (key: SurfacePeopleMetric): UpdateMetricValue[] =>
-    (surfacePeople.get(key) ?? []).map((ids, index) => ({
+  const peopleByDay = (groups: Array<Set<number>>): UpdateMetricValue[] =>
+    groups.map((ids, index) => ({
       days: dayLength[index] ?? 1,
       ids: [...ids],
       kind: "people",
       personDays: ids.size,
     }));
+  const people = (key: SurfacePeopleMetric) => peopleByDay(surfacePeople.get(key) ?? []);
+
+  const recommendationTurns = byDay(args.recommendationTurns ?? [], (row) => row.day);
+  const applyRequests = byDay(args.applyRequests ?? [], (row) => row.day);
+  const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((total, row) => total + Number(value(row) ?? 0), 0);
+  const formShown = (rows: UpdateMetricsApplyRequestRow[]) =>
+    rows.filter((row) => row.formMinutes !== null && row.formMinutes !== undefined);
+  // People with a second posting the same day, out of those who asked for one.
+  const repeatRate = (rows: UpdateMetricsApplyRequestRow[]) => {
+    const perPerson = new Map<string, number>();
+    for (const row of rows) perPerson.set(row.userId, (perPerson.get(row.userId) ?? 0) + 1);
+    return rate([...perPerson.values()].filter((requests) => requests >= 2).length, perPerson.size);
+  };
   const applications = byDay(args.applications, (row) => row.day).map((rows) =>
     rows.reduce(
       (sum, row) => ({
@@ -1229,9 +1369,38 @@ export function buildOpsUpdateMetrics(args: {
     byDay(rows ?? [], (row) => row.day).map((items) =>
       Object.fromEntries(keys.map((key) => [key, items.reduce((sum, row) => sum + Number(row[key] ?? 0), 0)])) as Record<K, number>
     );
+  const recommendations = daily(args.recommendations, [
+    "companies",
+    "companiesClicked",
+    "companiesLiked",
+    "postings",
+    "postingsClicked",
+    "postingsLiked",
+  ]);
   const events = daily(args.events, ["profileViews", "replySignups", "waitingActed", "waitingUpdates"]);
 
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
+    recommendationTurns: count(recommendationTurns.map((rows) => rows.length)),
+    recommendationTurnMinutes: recommendationTurns.map((rows) => average(sum(rows, (row) => row.minutes), rows.length)),
+    recommendationLikeRate: recommendationTurns.map((rows) =>
+      rate(sum(rows, (row) => row.liked), sum(rows, (row) => row.recommendations))
+    ),
+    recommendationLikers: peopleByDay(
+      recommendationTurns.map(
+        (rows) => new Set(rows.filter((row) => Number(row.liked) > 0).map((row) => personNumber(row.userId)))
+      )
+    ),
+    applyRequests: count(applyRequests.map((rows) => rows.length)),
+    applyFormMinutes: applyRequests.map((rows) => {
+      const shown = formShown(rows);
+      return average(sum(shown, (row) => row.formMinutes ?? 0), shown.length);
+    }),
+    applyRequestSubmitRate: applyRequests.map((rows) => rate(rows.filter((row) => row.submitted).length, rows.length)),
+    applyFormSubmitRate: applyRequests.map((rows) => {
+      const shown = formShown(rows);
+      return rate(shown.filter((row) => row.submitted).length, shown.length);
+    }),
+    applyRepeatRate: applyRequests.map(repeatRate),
     replySignups: count(events.map((item) => item.replySignups)),
     waitingUpdates: count(events.map((item) => item.waitingUpdates)),
     waitingUpdateActionRate: events.map((item) => rate(item.waitingActed, item.waitingUpdates)),
@@ -1252,11 +1421,10 @@ export function buildOpsUpdateMetrics(args: {
       share(rows, (row) => within(row.firstRecommendedAt ?? null, signedUpMs(row), 1))
     ),
     startedWithoutMaterials: signups.map((rows) => share(rows, (row) => started(row) && !row.hasMaterials)),
-    costPerChatter: signups.map((rows) => chatterAverage(rows, (row) => row.costUsd3d)),
-    llmMinutesPerChatter: signups.map((rows) => chatterAverage(rows, (row) => row.llmMs3d / 60_000)),
-    companyRecommendations: count(recommendations.map((item) => item.company)),
-    hiringPostRecommendations: count(recommendations.map((item) => item.hiringPost)),
-    nonPostingShare: recommendations.map((item) => rate(item.company + item.hiringPost, item.total)),
+    companyLikeRate: recommendations.map((item) => rate(item.companiesLiked, item.companies)),
+    postingLikeRate: recommendations.map((item) => rate(item.postingsLiked, item.postings)),
+    companyJoinClickRate: recommendations.map((item) => rate(item.companiesClicked, item.companies)),
+    postingApplyClickRate: recommendations.map((item) => rate(item.postingsClicked, item.postings)),
     recommendationRecipients: count(recipients.map((rows) => rows.length)),
     recipientLikeRate: recipients.map((rows) => share(rows, (row) => row.liked3d > 0)),
     applyWithHarperRate: recipients.map((rows) =>

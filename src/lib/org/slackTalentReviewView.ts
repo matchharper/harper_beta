@@ -3,6 +3,7 @@ import { getDisplayableProfileImageUrl } from "@/lib/imageUrl";
 import { DEFAULT_ORG_STOP_REASONS } from "@/lib/org/candidateDecision";
 import { COMPANY_TERMS } from "@/lib/org/terms";
 import { splitSlackMrkdwn } from "./slackTextChunks";
+import { normalizeSlackStylePrivateMarkers } from "./slackTalentLinks";
 
 export const HARPER_TALENT_REVIEW_ACTION_PREFIX = "harper_talent_review:";
 export const HARPER_TALENT_REVIEW_OPEN_ACTION_ID = `${HARPER_TALENT_REVIEW_ACTION_PREFIX}open`;
@@ -136,7 +137,8 @@ function safeSlackLink(value: string) {
 }
 
 export function markdownToSlackMrkdwn(value: unknown) {
-  let source = clean(value).replace(/\r\n?/g, "\n");
+  // Private Role/person links stay markers for renderSlackOrgLinks, whichever form they were written in.
+  let source = normalizeSlackStylePrivateMarkers(clean(value)).replace(/\r\n?/g, "\n");
   if (!source) return "";
 
   const tokens: string[] = [];

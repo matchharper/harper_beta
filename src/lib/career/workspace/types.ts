@@ -6,6 +6,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { TalentContextSourceRef } from "@/lib/talentOnboarding/talentContexts";
 import type { TalentToolExecutionContext } from "@/lib/talentOnboarding/tools";
 import type { HarperRunKind } from "@/lib/career/harper/types";
+import type { CareerRecommendationPace } from "@/lib/career/recommendationPace";
 import type { GmailSearchResult } from "@/lib/integrations/gmail";
 import type { TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
 
@@ -18,6 +19,8 @@ export type WorkspaceScope = {
   runKind: HarperRunKind;
   /** Set once the run read web pages or mail; rows written afterwards carry that source. */
   provenance: { externalRead: boolean; sourceRefs: TalentContextSourceRef[]; /** Brief/Memory refs this run wrote itself. */ writtenRefs?: number[] };
+  /** Which text of the recommendation skills `skills/` shows (dev controls); unset is the default. */
+  recommendationPace?: CareerRecommendationPace;
   /** Replaces the readers and executors the workspace calls (tests, scripts). Production leaves it unset. */
   deps?: Partial<WorkspaceDeps>;
 };
@@ -101,6 +104,8 @@ export type WorkspaceCallOptions = {
   offloads?: import("./offloads").OffloadStore;
   /** Read windows: 1-based first line and line count, or a page range of a paged document. */
   window?: { offset?: number; limit?: number; pages?: string };
+  /** The revision of a whole-text file this reply wrote: a write by its path alone replaces that revision. */
+  heldRevision?: string;
 };
 
 export type GmailSearchArgs = {
@@ -130,6 +135,13 @@ export type AgentContactRow = {
   [key: string]: unknown;
 };
 
+/** One option of a search's pool as candidates.md shows it. */
+export type PoolOptionRow = {
+  text: string; companyWorkspaceId: string | null; standing: "open" | "recommended" | "closed";
+  /** Which option the line is: its posting or company, number, score and routes. */
+  ref?: { roleId: string | null; companyWorkspaceId: string | null; number: number; score: number | null; angles: string[]; companyName: string };
+};
+
 /** Readers and executors the workspace calls. Each default is the existing production path. */
 export type WorkspaceDeps = {
   now(): Date;
@@ -142,6 +154,11 @@ export type WorkspaceDeps = {
   /** The existing upsert_talent_schedules executor. */
   upsertTalentSchedules(input: Record<string, unknown>, context: TalentToolExecutionContext): Promise<unknown>;
   renderCompanyCards(admin: TalentAdminClient, ids: readonly string[], options: { userId: string; locale?: string | null }): Promise<Map<string, string>>;
+  /**
+   * For each option, the lines a search result shows under it (the posting's summary, the company's facts, what has
+   * passed between the person and the company), without its first line.
+   */
+  poolOptionDetails(admin: TalentAdminClient, args: { userId: string; options: readonly PoolOptionRow[]; locale?: string | null }): Promise<string[][]>;
   /** Query embedding for Memory search, or null when none can be made. */
   embed(text: string): Promise<number[] | null>;
   gmailSearch(args: GmailSearchArgs): Promise<GmailSearchResult>;
@@ -157,5 +174,20 @@ export type WorkspaceDeps = {
   opportunityHistory(admin: TalentAdminClient, args: { userId: string; locale?: string | null }): Promise<TalentOpportunityHistoryItem[]>;
   /** The same items with their activity timeline. */
   opportunityHistoryByIds(admin: TalentAdminClient, args: { userId: string; ids: string[]; locale?: string | null }): Promise<TalentOpportunityHistoryItem[]>;
-  poolOptions(admin: TalentAdminClient, args: { userId: string; matchingId: string; limit: number }): Promise<{ total: number; options: Array<{ text: string; companyWorkspaceId: string | null; recommended: string | null }> }>;
+  /** Every option a search evaluated: not yet recommended (best first), recommended (newest first), then closed postings. */
+  poolOptions(admin: TalentAdminClient, args: {
+    userId: string;
+    matchingId: string;
+    timeZone: string;
+    /** The conversation's language, for the postings' summaries. */
+    locale?: string | null;
+    /** Hears the first `count` options not yet recommended once the pool's first page settles them; may never be called. */
+    leadingOpen?: { count: number; found: (options: PoolOptionRow[]) => void };
+  }): Promise<{ total: number; options: PoolOptionRow[] }>;
+  /** One line per search of a goal, newest first: when, what it asked, what it found and what was recommended from it. */
+  searchHistory(admin: TalentAdminClient, args: { userId: string; matchingId: string; timeZone: string; currentBrief?: ReadonlyArray<{ ref?: number | null; label?: string | null; content?: string | null; updatedAt?: string | null }> | null }): Promise<{ lines: string[]; latestBrief: unknown }>;
+  /** Options of the person's searches whose company or role title holds the query's words. */
+  poolSearch(admin: TalentAdminClient, args: { userId: string; matchingIds: string[]; query: string; timeZone: string; limit?: number }): Promise<Array<{ matchingId: string; companyWorkspaceId: string | null; text: string; date: string | null; score: number }>>;
+  /** Counts for the starting input's goal line: options evaluated, recommended to the person, and the last search. */
+  poolCounts(admin: TalentAdminClient, args: { userId: string; matchingId: string; timeZone: string }): Promise<{ evaluated: number; recommended: number; notYet: number; lastSearch: string | null; lastBrief?: unknown }>;
 };

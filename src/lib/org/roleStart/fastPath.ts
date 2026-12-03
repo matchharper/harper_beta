@@ -331,7 +331,7 @@ export async function buildBroadPool(args: {
           limit ${limit}
         `,
         sql<Array<{ talent_id: string }>>`
-          select c.talent_id::text as talent_id, min(c.embedding <=> ${query}::vector) as distance
+          select c.talent_id::text as talent_id, min(c.embedding <=> ${query}::halfvec) as distance
           from public.talent_profile_chunk_embeddings c
           where c.talent_id = any(${ids}::uuid[])
           group by c.talent_id

@@ -81,6 +81,7 @@ function sampleEvents(): HarperEvent[] {
     buildChatMessageEvent({ selectedMatchingId: "matching-1" }),
     buildChatMessageEvent({ internalOpportunity: { roleId: "role-1", companyName: "Cedar", title: "Platform Engineer" } }),
     buildChatMessageEvent({ arrivedWhileWorking: true }),
+    buildChatMessageEvent({ applyRequest: true, mentionedOpportunities: [{ roleId: "role-2", label: "Cedar · Data" }] }),
     buildButtonEvent({ button: { kind: "conversation_starter", starterId: "career_coaching", mode: "chat" }, sentMessage: "커리어에 관해 이야기해보고 싶어요." }),
     buildButtonEvent({ button: { kind: "conversation_starter", starterId: "match_quality", mode: "call" } }),
     buildButtonEvent({ button: { kind: "more_opportunities" } }),
@@ -104,7 +105,7 @@ function sampleEvents(): HarperEvent[] {
     buildEmailReplyEvent({ subject: "Re: 제안", attachments: [{ filename: "cv.pdf", contentType: "application/pdf", size: 1200 }], thread: "> 지난 메일" }),
     buildEmailReplyEvent({ subject: "Re: 가입", attachments: [], signupReply: true }),
     buildBackgroundRunEvent(run("career_schedule_due", { sourceEvents: [{ sourceKind: "schedule", sourceId: "s-1", revision: 2, scheduleKey: "career_check_in", intervalDays: 3, instruction: "Review suitable external opportunities using the current Brief, saved evaluations and contact history. Respect external recommendation settings; no generic Career check-in is requested." }] })),
-    buildBackgroundRunEvent(run("career_schedule_due", { sourceEvents: [{ sourceKind: "schedule", sourceId: "s-2", revision: 1, title: "면접 준비", occurredAt: "2026-11-24T00:00:00Z", instruction: "Prepare the Cedar interview notes", targetRefs: { roleId: "role-1" } }] }), { schedule: { originalText: "다음 주 화요일에 면접 준비 도와줘", changedBy: "user" } }),
+    buildBackgroundRunEvent(run("career_schedule_due", { sourceEvents: [{ sourceKind: "schedule", sourceId: "s-2", revision: 1, scheduleRevision: 4, title: "면접 준비", occurredAt: "2026-11-24T00:00:00Z", instruction: "Prepare the Cedar interview notes", targetRefs: { roleId: "role-1" } }] }), { schedules: { "s-2": { originalText: "다음 주 화요일에 면접 준비 도와줘", changedBy: "user" } } }),
     buildBackgroundRunEvent(run("career_schedule_due", { sourceEvents: [{ sourceKind: "schedule", sourceId: "s-3", intervalDays: 7, title: "매주 정리" }] })),
     buildBackgroundRunEvent(run("career_daily_due", { sourceEvents: [{ sourceKind: "talent_selection", sourceId: "sel-1", dailySourceId: "d-1", roleIds: ["role-1"] }] })),
     buildBackgroundRunEvent(run("career_daily_due", { sourceEvents: [{ sourceKind: "role_closure", sourceId: "c-1", dailySourceId: "d-2", summary: "Acme Data role closed" }] })),
@@ -276,7 +277,7 @@ test("delegated work tells the run where its result goes, without the old manage
 test("channel rules: fixed text per channel, display syntax kept, delivery facts stated", () => {
   const base = { locale: "ko", version: "professional" as const };
   const web = renderChannelRules("web_chat", base);
-  for (const kept of ["[[form:formId]]", "[posting](roleId)", "[[career_ui:{\"type\":\"card\"", "[[CAREER_CHOICE_BUTTONS]]", "[[integration:gmail-read]]", "[[CALL]]", HARPER_NO_REPLY_MARKER])
+  for (const kept of ["[[form:formId]]", "[posting](role:<roleId>)", "(role:<roleId>)", "[[career_ui:{\"type\":\"card\"", "[[CAREER_CHOICE_BUTTONS]]", "[[integration:gmail-read]]", "[[CALL]]", HARPER_NO_REPLY_MARKER])
     assert.ok(web.includes(kept), kept);
   assert.doesNotMatch(web, /folded into the work log|While Gmail is not connected|Gmail lets Harper work from|upsert_opportunities|HARPER_ONBOARDING_DONE/);
   assert.match(renderChannelRules("web_chat", { ...base, onboardingActive: true }), /\[\[HARPER_ONBOARDING_DONE\]\]/);
@@ -322,8 +323,9 @@ test("channel rules: fixed text per channel, display syntax kept, delivery facts
   // 2026-11-26: background 2,778 (a run reaches them only by email, so the chat display rules left it).
   // 2026-11-26: web_chat 6,143 (the card says it is how a proposed next step gets its yes or no).
   // 2026-11-26: web_chat 4,466 (where each setting lives stays in docs/product.md; repeated sentences merged).
+  // 2026-12-02: email_outbound 1,797 (a Role's title links to its page: background runs recommended Roles without it).
   const bounds: Record<keyof typeof sizes, [number, number]> = {
-    web_chat: [4_000, 5_000], email: [3_400, 4_300], email_outbound: [1_300, 1_700], background: [2_500, 3_100],
+    web_chat: [4_000, 5_000], email: [3_400, 4_300], email_outbound: [1_300, 1_900], background: [2_500, 3_100],
     voice: [1_500, 1_900], voice_focused: [1_150, 1_450], voice_mock: [950, 1_200],
   };
   for (const [key, size] of Object.entries(sizes) as Array<[keyof typeof sizes, number]>)
@@ -432,4 +434,19 @@ test("roles prepared for a /jobs posting without a Harper role reach the first c
   assert.ok(text.includes("chosen for the posting, not for this person"));
   assert.ok(text.includes("Harper-connected: Platform Engineer at Beta (role role-h)"));
   assert.ok(text.includes("Public posting: Server Engineer at Gamma, Seoul (role role-p)"));
+});
+
+test("Apply with Harper is an application from its first turn, even behind another message", async () => {
+  const { skillsForEvent } = await import("@/lib/career/skills");
+  const mention = [{ roleId: "role-2", label: "Cedar · Data" }];
+  const none = { firstContact: false, earlyConversation: false };
+  for (const event of [
+    buildChatMessageEvent({ applyRequest: true, mentionedOpportunities: mention }),
+    buildChatMessageEvent({ applyRequest: true, mentionedOpportunities: mention, arrivedWhileWorking: true }),
+  ]) {
+    assert.equal(event.scenario, "application_draft");
+    assert.ok(skillsForEvent(event, none).includes("application"));
+  }
+  // Without a named opportunity there is nothing to apply to; it reads as the message it is.
+  assert.equal(buildChatMessageEvent({ applyRequest: true }).scenario, "chat");
 });

@@ -310,6 +310,7 @@ Dev controls의 `지원 중 미리보기`는 같은 팝업에 빈 화면을 표�
 로컬 draft이며 `답변 보내기` 한 번으로 전체 응답을 원자적으로 저장한다. 일반 채팅 입력은 유지한다.
 작성 중 revision이 바뀌면 기존 답을 보존하고 최신 질문을 명시적으로 확인하게 한다.
 종료·응답 완료 상태는 읽기 전용으로 표시하며 다른 미해결 폼으로 자동 이동하지 않는다.
+지원 확인 폼(역할 + `apply_postings`)은 승인이 곧 제출이라, 버튼 이름과 상관없이 버튼 위에 `text-xs text-neutral-muted` 한 줄로 "승인하면 Harper가 이 내용 그대로 지원서를 제출해요."를 둔다.
 
 On mobile, `ChatComposerFrame` and its token overlay use 16px input text in both
 collapsed and focused states to prevent Safari focus zoom. Only the placeholder
@@ -472,6 +473,15 @@ Quiet compact action:
 </MuteButton>
 ```
 
+`MuteButton variant="glass"`는 `GLASS_CONTROL_SURFACE_CLASS_NAME`의 반투명 배경과 얕은 그림자를 쓴다. 좌상단과 우하단에는 흰색 안쪽 반사광이 있다. 기본 크기는 `md`다. Career 상단의 홈·채팅·기회 탐색에도 같은 표면을 적용한다. 다른 버튼은 `glass` 변형을 쓰고, 탭 묶음 같은 컨트롤에는 공용 클래스를 직접 적용한다. 채팅 입력창은 `COMPOSER_SURFACE_CLASS_NAME`을 사용한다.
+
+```tsx
+<MuteButton variant="glass" onClick={onOpenSettings}>
+  <Settings aria-hidden className="size-4" strokeWidth={1.6} />
+  설정
+</MuteButton>
+```
+
 High-contrast action:
 
 ```tsx
@@ -594,6 +604,7 @@ actions portal into `FloatingPortalContainer`, inside the modal's focus boundary
 | Quiet compact action | `MuteButton` |
 | Tab explanations | `Tabs` items support `tooltipVariant="light"`, sharing the existing light tooltip appearance through `Tooltips`. Org Inbox's pending and suggested tabs show plain labels without info icons and reveal their existing descriptions on hover/focus. |
 | Icon-only action | `MuteButton` |
+| Career 패널 뒤로가기 | `CareerBackButton`은 `MuteButton variant="glass"`와 `ChevronLeft`를 쓴다. `className`의 `size-*`로 버튼 크기를, `iconClassName`의 `size-*`로 아이콘 크기를 바꾼다. `CareerMobileBackButton`은 오른쪽 패널과 새 기회 상세에서 버튼을 화면 왼쪽 위에 고정한다. |
 | Panel anchored to a trigger (column settings, To-do list) | `Popover`, `PopoverTrigger`, `PopoverAnchor`, `PopoverContent` from `src/components/ui/popover.tsx`. `PopoverContent` renders in a portal with the shared floating surface; pass `surface={false}` when the content draws its own box. Feature code does not import `@radix-ui/react-popover` directly. |
 | Toggle chips (reasons, templates, who writes) | `MuteButton` with `variant="selected"` for the chosen chip and `variant="default"` for the rest; `variant="draft"` (dashed) for a new item not saved yet; `variant="neutral"` with `aria-disabled` for a chip that always stays on. Do not pass color or border classes from the call site. |
 | Inline text action inside a form (미리보기) | `MuteButton variant="link"` |
@@ -677,7 +688,7 @@ actions portal into `FloatingPortalContainer`, inside the modal's focus boundary
 | Apply with Harper saved application | `ApplicationReviewPanel` uses shared inputs and `PreparationDocumentPicker.tsx` on a `career-glass` surface. The assistant reply persists an application reference and renders `ApplicationReviewEntry inline` directly below its content. Role detail may reopen that same form in `TalentCareerModal`. Keep labels beside single checkboxes/radios, choices aligned at their first text line, and final transmission actions after the fields. Preserve editable answers across polling and keep completed fields readable. |
 | Apply with Harper answered history | `ApplicationQuestionHistoryRow` uses a transparent `MuteButton`, rotating `ChevronRight`, and a 200 ms grid/opacity disclosure. Keep collapsed content inert and ARIA-linked to the trigger, honor reduced motion, and preserve the user's accepted inline edits in the expanded record. Desktop hierarchy: quiet trigger, readable question, muted answer, subtle left rule. |
 | Career question input | `QuestionComposer` in `src/components/career/chat/` shares the Apply with Harper and internal Role written-answer input: `ChatComposerSurface`, question navigation, auto-resizing answer field, skip and close actions. `InternalCallAnswersSlot` collects individual answers locally, then submits them together after review; closing preserves the draft. |
-| Career tasks | `CareerTasksPanel` with `CareerActionItemsPanel` / `CareerActionItemList`: persistent LLM-curated actions on desktop’s right home panel and mobile home/tasks. The entire shared `CardButton` is clickable and retains native keyboard/disabled behavior. The action caption row (`data-career-followup-run`: button text and a trailing muted `ArrowRight`, a plain `div` with 14px/500 text) runs the card's action at once, and Close stays a separate button on that row. Tapping anywhere else on the card (or Enter on it) sends nothing: it opens `CareerActionItemMenu` on `TalentCareerModal`, which lifts a copy of the card's title and description in place over a blurred home (`bg-surface/30 backdrop-blur-md`) and opens a `ChatComposerSurface` menu below it, moved up only when it would leave the viewport and closed on window resize: ‘…’ 전송 with `ArrowUp` (send-message cards only), 답장, 닫기 — following the user's reference of a lifted card with a menu. A card without button text shows 답장 on its row. No eyebrow. Urgent items have a small critical Badge at the top right. Title uses 22px/1.3 light text; description uses 14px/1.5. Urgent cards use an absolutely positioned critical Badge instead of an outline, with title padding to prevent overlap. Priority alone controls display order (higher first; stable ID ties), with no client truncation. The followup heading counts this list. 답장 attaches title/description above the composer for every card; 전송 sends the saved action text. Loading/error/empty states belong to this reader. Before onboarding completes, reuse `CareerHomePanel variant="onboarding"`. |
+| Career tasks | `CareerTasksPanel` with `CareerActionItemsPanel` / `CareerActionItemList`: persistent LLM-curated actions on desktop’s right home panel and mobile home/tasks. The entire shared `CardButton` is clickable and retains native keyboard/disabled behavior. The action row (`data-career-followup-run`) displays a text-only black `Button` with `asChild` and runs the card's action at once, and Close stays a separate button on that row. Tapping anywhere else on the card (or Enter on it) sends nothing: it opens `CareerActionItemMenu` on `TalentCareerModal`, which lifts a copy of the card's title and description in place over a blurred home (`bg-surface/30 backdrop-blur-md`) and opens a `ChatComposerSurface` menu below it, moved up only when it would leave the viewport and closed on window resize: ‘…’ 전송 with `ArrowUp` (send-message cards only), 답장, 닫기 — following the user's reference of a lifted card with a menu. A card without button text shows 답장 on its row. No eyebrow. Urgent items have a small critical Badge at the top right. Title uses 22px/1.3 light text; description uses 14px/1.5. Urgent cards use an absolutely positioned critical Badge instead of an outline, with title padding to prevent overlap. Priority alone controls display order (higher first; stable ID ties), with no client truncation. The followup heading counts this list. 답장 attaches title/description above the composer for every card; 전송 sends the saved action text. Loading/error/empty states belong to this reader. Before onboarding completes, reuse `CareerHomePanel variant="onboarding"`. |
 | Career opportunity summary | `CareerOpportunitySummary` at the bottom of the completed-onboarding task list, shared by desktop and mobile. A shared `Card` matches the shared 420px desktop followup/opportunity width and available mobile width and contains a subdued heading plus three number/label columns: Saved, Applied, In progress. Read the full `historyOpportunityCounts.savedStages.saved/applied/connected` aggregates from the existing history context; do not count loaded pages or combine these stages. Keep zero counts visible and show skeletons during initial history loading. |
 | Mobile push navigation | `PushNavigationFrame` and `PushNavigationContent` in `src/components/ui/push-navigation.tsx` are shared by Career and Org. They reveal a full-height `bg-neutral-50` sidebar by shifting the whole visible screen right, including its header and composer. `--push-navigation-width` controls both the sidebar width and screen offset (`min(75vw,360px)`). The screen keeps its width, remains partially visible, and casts a subtle left-edge shadow over the sidebar; do not dim or blur it. Career now uses top tabs with an editable home composer; Org uses the frame through `OrgMobileNavigationProvider` with `md:contents` to preserve desktop layout. Shared `DialogContent` accepts `portalContainer` so the sidebar and transparent dismissal area stay inside the frame, outside the shifted surface. Preserve each domain's navigation items and selected styling. Selecting an item, tapping the exposed screen, or pressing Escape closes the menu. Shared Dialog owns focus and dismissal; both transitions honor reduced motion. |
 | Career top navigation | `CareerWorkspaceNav` composes neutral `TabBoxes` with desktop Chat/Opportunities and mobile Home/Chat/Opportunities, keyboard arrow/Home/End navigation, settings and the existing avatar menu. Desktop Home sits at the left. `CareerWorkspaceScreen` keeps one chat instance mounted while the right panel changes. Profile, resources, Brief and company watchlist remain available from the profile menu and existing URLs. `/career/chat` is a real route; do not redirect it to Home. |
@@ -906,6 +917,8 @@ Accept Intro와 같은 헤더·본문·하단 여백 및 공통 `Radio` 두 행�
 
 실제 Role 활성화 뒤 슬롯 배정을 확인한 안내는 공통 `ToastProvider`의 `dark` variant를 사용한다. 배경과 테두리는 검은색(`bg-black border-black`), 글자는 흰색(`text-white`)이며 기존 토스트의 위치·접근성 처리를 재사용한다. 역할 작성이나 채용 시작 온보딩 진입에는 표시하지 않는다.
 
+토스트의 `actions`(되돌리기, 저장한 기회 보기 등)는 메시지 오른쪽에 밑줄 없는 둥근 글자 버튼으로 붙는다. hover와 누름은 글자색을 옅게 깐 배경(`bg-current/10`, `/15`)으로 보여 variant마다 따로 칠하지 않는다.
+
 후보자 검토의 모바일 헤더는 후보 이동(`1 / N`)과 Save·Pass·주요 액션을 같은 줄에 두고, Role 이동은 다음 줄에 둔다. 긴 프로필 URL은 원문과 링크를 유지하면서 `overflow-wrap: anywhere`로 줄바꿈해 본문에 가로 스크롤이 생기지 않게 한다.
 
 Career `suggest_form`은 함께 검토할 입력을 `kind=form`으로, 하나씩 진행할 일을 `kind=suggestion`의 `type=action` 항목으로 저장한다.
@@ -914,7 +927,7 @@ assistant 본문의 form 참조가 저장된 내용을 표시한다. 항목별 �
 하나의 user 메시지로 저장하며 각 폼의 정확한 revision과 응답 원본을 함께 보존한다.
 서버에서 계속 실행되는 요청도 타임라인의 기존 Thinking·Working 표시를 사용한다.
 진행 표시는 입력 잠금과 분리하며, 각 invocation의 공개 도구 로그를 같은 `ChatThinkingLogPanel`로 보여준다.
-답변 대기 폼만 남으면 실행 표시를 끈다. 입력창 위에는 진행 문구 대신 지원 진행 패널(`CareerApplicationProgressPanel`) 하나만 둔다. 대신 맡은 지원이 하나라도 있을 때만 보이고, 기본은 한 줄로 접혀 있다: `지원 3건 · 제출 1 · 답 필요 1 · 진행 중 1`과 `펼치기`. 사람이 할 일인 `답 필요`만 `bg-action-faded`/`text-action`으로 강조하고 나머지 수는 조용한 회색이다. 펼치면 공고마다 한 줄(이름, 4칸 막대, 상태 한 줄, 할 일이 있으면 `답하기`)이고, 줄을 누르면 그 공고의 4단계(지원 확인 · 회사 양식 채우기 · 내 답 확인 · 제출)가 공고 페이지 진행 상자(`OneScreenProgressBox`)와 같은 모양으로 열린다. 로그인·메일 인증 코드·새 질문·다시 시도는 큰 단계 아래 들여 쓴 작은 줄이라 진행률이 뒤로 가지 않는다. 펼친 내용은 최대 높이 안에서 따로 스크롤해 모바일에서도 채팅을 가리지 않는다. 설명 문장은 더 붙이지 않는다. 단계는 Harper의 말이 아니라 기록(폼, 브라우저 실행, 제출 영수증)으로 계산하므로 답이 흘러나오는 동안에도 보인다. `답하기`는 대화 속 그 폼으로 이동하고, 폼이 지금 화면에 없으면 버튼을 두지 않는다. 진행 중 점의 깜빡임은 동작 줄이기 설정에서 멈춘다. 11/26 사용자 결정: 제출되기 전까지 지원이 어디쯤인지 볼 수 없는 것이 후보 쪽 가장 큰 문제였고, 이 패널이 `답 기다리는 지원 N개` 칩을 대신한다.
+답변 대기 폼만 남으면 실행 표시를 끈다. 입력창 위에는 진행 문구 대신 지원 진행 패널(`CareerApplicationProgressPanel`) 하나만 둔다. 대신 맡은 지원이 하나라도 있을 때만 보이고, 기본은 한 줄로 접혀 있다: `지원 3건 · 제출 1 · 답 필요 1 · 진행 중 1`과 `펼치기`. 사람이 할 일인 `답 필요`만 `bg-action-faded`/`text-action`으로 강조하고 나머지 수는 조용한 회색이다. 펼치면 공고마다 한 줄(이름, 3칸 막대, 상태 한 줄, 할 일이 있으면 `답하기`)이고, 줄을 누르면 그 공고의 3단계(지원서 준비 · 내 확인 · 제출, 12/1부터 확인은 한 번)가 공고 페이지 진행 상자(`OneScreenProgressBox`)와 같은 모양으로 열린다. 로그인·메일 인증 코드·새 질문·다시 시도는 큰 단계 아래 들여 쓴 작은 줄이라 진행률이 뒤로 가지 않는다. 펼친 내용은 최대 높이 안에서 따로 스크롤해 모바일에서도 채팅을 가리지 않는다. 설명 문장은 더 붙이지 않는다. 단계는 Harper의 말이 아니라 기록(폼, 브라우저 실행, 제출 영수증)으로 계산하므로 답이 흘러나오는 동안에도 보인다. `답하기`는 대화 속 그 폼으로 이동하고, 폼이 지금 화면에 없으면 버튼을 두지 않는다. 진행 중 점의 깜빡임은 동작 줄이기 설정에서 멈춘다. 11/26 사용자 결정: 제출되기 전까지 지원이 어디쯤인지 볼 수 없는 것이 후보 쪽 가장 큰 문제였고, 이 패널이 `답 기다리는 지원 N개` 칩을 대신한다.
 
 매칭 히스토리와 새 기회 목록은 `history/NewOpportunityCard`를 공유한다. 이 컴포넌트가
 기존 `OpportunityCard`의 펼치기·피드백·지원하기·스와이프 액션을 조합하며, 매칭 히스토리의
@@ -982,6 +995,7 @@ streaming 구간은 대기하고, 완성된 버블에 짧은 fade/slide 진입�
 - 업로드 label은 내부 native file input을 sr-only로 두어 키보드 접근을 유지한다. `CareerProfileSourceCard`와 업로드 카드의 focus-within ring은 바깥 표면에 표시한다.
 - 팔로업·기회 목록은 `--career-panel-width`를 공유하고, 768–1023px에서는 `--career-panel-width-compact`를 쓴다. 1024px 이상에서 내 기회 상세 패널은 가용 너비의 50%, 최대 660px까지 펼쳐진다. 원본의 Apple/system font와 ink/secondary/soft 세 색을 유지한다. 새 기회는 internal의 “답이 필요해요”와 external의 “직접 지원” 섹션으로 나누고, 각 섹션 안에서 최신 추천 순서로 나열한다. “답이 필요해요” 아래에는 추천 응답 안내를 표시하며 빈 섹션은 숨긴다.
 - 모바일 상단 탐색은 흰색→투명 gradient overlay다. 홈·채팅·기회 스크롤 영역은 화면 위에서 시작하고 첫 내용에만 top padding을 둔다. 제목·서브 탭·본문이 상단 뒤로 지나가며 safe area와 키보드 focus scroll-padding을 보존한다.
+- 모바일 홈·채팅·기회 본문을 좌우로 밀면 이웃 화면이 손가락을 따라온다. 화면 폭의 40%를 밀거나 36px 이상 빠르게 밀면 탭을 옮긴다. 할 일·기회 카드의 자체 제스처, 가로 스크롤 영역, 세로 스크롤, 화면 가장자리의 시스템 제스처가 우선한다. 입력창은 홈과 채팅이 공유하며 기회 상세에서는 화면을 밀어 탭을 바꾸지 않는다.
 - 데스크톱의 채팅과 오른쪽 패널도 스크롤 영역이 화면 위에서 시작한다. 첫 내용의 top padding과 focus scroll-padding을 유지하고, workspace 전체 너비의 단일 gradient·blur overlay로 패널 사이와 바깥 여백까지 덮는다. 효과는 위에서부터 옅어져 높이의 80%에서 완전히 투명해지며, overlay는 포인터 입력을 가로채지 않는다.
 
 ### Onboarding 기능 안내

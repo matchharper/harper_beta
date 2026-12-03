@@ -16,6 +16,10 @@ import {
   type CareerOpportunitySavedStage,
 } from "@/components/career/types";
 import { getErrorMessage } from "@/hooks/career/careerHelpers";
+import {
+  buildOpportunityFeedbackNoteContent,
+  TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE,
+} from "@/lib/career/opportunityFeedbackNote";
 import { showOpportunityDiscoveryStartedToast } from "@/hooks/career/opportunityDiscoveryToast";
 import {
   deriveHistoryOpportunityCounts,
@@ -132,6 +136,11 @@ export function useCareerHistoryState(args: {
     message: CareerMessagePayload
   ) => void | Promise<void>;
   onHistoryActionUserMessage?: (message: CareerMessagePayload) => void;
+  /** Shows a chat note before the server saves it; the returned function swaps in the saved one. */
+  onHistoryActionPendingUserMessage?: (pending: {
+    content: string;
+    messageType: string;
+  }) => (message: CareerMessagePayload | null) => void;
   onPendingInternalOpportunityCallRequestChanged?: (
     callRequest: CareerInternalOpportunityCallRequest | null
   ) => void;
@@ -148,6 +157,7 @@ export function useCareerHistoryState(args: {
     initialSessionPage,
     onHistoryActionAssistantMessage,
     onHistoryActionUserMessage,
+    onHistoryActionPendingUserMessage,
     onPendingInternalOpportunityCallRequestChanged,
     onPendingInternalOpportunityCallRequestsChanged,
     userId,
@@ -701,6 +711,9 @@ export function useCareerHistoryState(args: {
         insertedFallbackOpportunity = true;
       }
 
+      let settleFeedbackNote:
+        | ((message: CareerMessagePayload | null) => void)
+        | undefined;
       try {
         // Keep the optimistic choice local until the undo window closes. No
         // server-side feedback or chat trigger exists if the user cancels.
@@ -730,6 +743,26 @@ export function useCareerHistoryState(args: {
           }
           return false;
         }
+        // The server writes this note with the feedback; show it now instead of after the save.
+        if (
+          conversationId &&
+          (feedback === "positive" || feedback === "negative") &&
+          previousItem.sourceType !== "internal" &&
+          !previousItem.isInternal
+        ) {
+          settleFeedbackNote = onHistoryActionPendingUserMessage?.({
+            content: buildOpportunityFeedbackNoteContent({
+              action: feedback,
+              companyName: previousItem.companyName,
+              locale,
+              roleId: previousItem.roleId,
+              sourceType: previousItem.sourceType,
+              targetKind: previousItem.targetKind,
+              title: previousItem.title,
+            }),
+            messageType: TALENT_MESSAGE_TYPE_OPPORTUNITY_FEEDBACK_NOTE,
+          });
+        }
         const payload = await patchHistoryOpportunity({
           action: "feedback",
           acceptanceMaterial: previousItem.acceptanceMaterial,
@@ -749,7 +782,9 @@ export function useCareerHistoryState(args: {
             replaceOpportunityId: localOpportunityId,
           });
         }
-        if (payload.userMessage) {
+        if (settleFeedbackNote) {
+          settleFeedbackNote(payload.userMessage ?? null);
+        } else if (payload.userMessage) {
           onHistoryActionUserMessage?.(payload.userMessage);
         }
         if (Array.isArray(payload.pendingInternalOpportunityCallRequests)) {
@@ -784,6 +819,7 @@ export function useCareerHistoryState(args: {
         });
         return true;
       } catch (error) {
+        settleFeedbackNote?.(null);
         if (shouldUpdateHistoryCache) {
           restoreHistoryOpportunity(localOpportunityId, previousItem);
           setHistoryOpportunityCounts(previousCounts);
@@ -813,7 +849,9 @@ export function useCareerHistoryState(args: {
       applyHistoryOpportunityCountsInsertion,
       applyHistoryOpportunityCountsTransition,
       conversationId,
+      locale,
       onHistoryActionAssistantMessage,
+      onHistoryActionPendingUserMessage,
       onHistoryActionUserMessage,
       onPendingInternalOpportunityCallRequestChanged,
       onPendingInternalOpportunityCallRequestsChanged,

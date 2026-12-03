@@ -10,6 +10,7 @@ import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { readNextScheduledSearches } from "@/lib/org/decisionCounts.server";
 import {
   fetchOrgAgentPipelineSnapshot,
+  fetchOrgAgentRoleIds,
   fetchOrgAgentRoles,
   fetchRecentOrgAgentRecommendations,
   fetchOrgAgentWorkspaceAvailability,
@@ -79,6 +80,7 @@ import { formatInProgressSlackRoleCreations } from "@/lib/org/agent/slackRoleCre
 import { externalSourcingEnabledFor, formatExternalCandidateStatuses } from "@/lib/org/agent/externalSourcing";
 import { listExternalCandidateStatuses } from "@/lib/org/agent/externalSourcing.server";
 import { conversationCompatibilityText, type OrgAgentConversationInput } from "./conversationInput";
+import { withOrgReadScope } from "@/lib/org/requestScope.server";
 
 export type OrgAgentPromptContext = {
   accessText?: string;
@@ -618,7 +620,15 @@ export function formatOrgAgentCurrentRoleContext(context: Pick<OrgAgentPromptCon
  * Candidate profiles and large role pipelines are never injected here. The
  * model must request those through read_talent/read_role.
  */
-export async function buildOrgAgentPromptContext(args: {
+type OrgAgentPromptContextArgs = Parameters<typeof readOrgAgentPromptContext>[0];
+
+// The context is one read before the model runs. Its permission, workspace and
+// Role reads are shared inside it; every tool afterwards checks access again.
+export function buildOrgAgentPromptContext(args: OrgAgentPromptContextArgs) {
+  return withOrgReadScope(() => readOrgAgentPromptContext(args));
+}
+
+async function readOrgAgentPromptContext(args: {
   admin: OrgAgentAdminClient;
   beforeMessageId?: number | null;
   includeLatestConversation?: boolean;
@@ -636,7 +646,6 @@ export async function buildOrgAgentPromptContext(args: {
   const workspaceId = args.conversation.company_workspace_id;
   const {companyAgentIsCorrespondence,companyAgentScope,formatCompanyAgentServiceScope}=await import("@/lib/agentContacts/companyScope");
   const service=companyAgentScope(args.admin);
-  const access = await readOrgRoleAccess({ admin: args.admin, user: args.user, workspaceId });
   const isSlack = args.messageType === "slack" || Boolean(args.slackThreadId);
   const scope: OrgAgentPromptMessageScope = isSlack
     ? { kind: "slack", slackThreadId: text(args.slackThreadId) }
@@ -651,15 +660,60 @@ export async function buildOrgAgentPromptContext(args: {
       : `chat:${args.conversation.id}`);
   const currentUserMessageId =
     args.currentUserMessageId ?? args.beforeMessageId ?? null;
-  const workspace = await fetchWorkspaceForOrgAgent({
-    admin: args.admin,
-    workspaceId,
-  });
+  const [access, workspace] = await Promise.all([
+    readOrgRoleAccess({ admin: args.admin, user: args.user, workspaceId }),
+    fetchWorkspaceForOrgAgent({
+      admin: args.admin,
+      workspaceId,
+    }),
+  ]);
   // Workspace identity, canonical internal role criteria, and memory presence
   // are authoritative. A failed read aborts rather than pretending there are
   // no roles or memories.
   const notes: string[] = [];
   let pendingUpdateUnavailable = false;
+  const rolesPromise = fetchOrgAgentRoles({ admin: args.admin, user: args.user, workspaceId });
+  // The pipeline index needs only the Roles, so it reads alongside the rest.
+  // The prompt shows identity, Role and stage; criterion grades and meetings are
+  // read with read_talent/read_role, so the board is read lean here.
+  const pipelinePromise = fetchOrgAgentRoleIds({ admin: args.admin, user: args.user, workspaceId }).then(
+    (roleIds) =>
+      fetchOrgAgentPipelineSnapshot({
+        admin: args.admin,
+        audience:
+          args.readAudience ??
+          (scope.kind === "slack" ? "company_safe" : "caller"),
+        lean: true,
+        recentLimit: 20,
+        roleIds,
+        user: args.user,
+        workspaceId,
+      }).catch((error) => {
+        console.warn("[org/agent/context]", {
+          error: getLlmErrorMessage(error) || String(error),
+          label: "pipeline",
+        });
+        notes.push(
+          "pipeline_unavailable=true reason=read_failed; do not report candidate counts as zero or exact"
+        );
+        return null;
+      }),
+    () => null
+  );
+  const inProgressRoleCreationsPromise =
+    scope.kind === "slack"
+      ? optionalContext({
+          fallback:
+            "unavailable=true; do not claim there are no in-progress role creations",
+          label: "in_progress_role_creations",
+          task: () =>
+            formatInProgressSlackRoleCreations({
+              admin: args.admin as ReturnType<typeof getSupabaseAdmin>,
+              workspaceId,
+              user: args.user,
+            }),
+        })
+      : Promise.resolve("-");
   const [
     roles,
     availability,
@@ -673,7 +727,7 @@ export async function buildOrgAgentPromptContext(args: {
     externalCandidates,
     otherSlackAppMessages,
   ] = await Promise.all([
-    fetchOrgAgentRoles({ admin: args.admin, user: args.user, workspaceId }),
+    rolesPromise,
     fetchOrgAgentWorkspaceAvailability({ admin: args.admin, workspace }),
     optionalContext({
       fallback: [],
@@ -762,45 +816,9 @@ export async function buildOrgAgentPromptContext(args: {
         })
       : Promise.resolve([]),
   ]);
-  const inProgressRoleCreationsText =
-    scope.kind === "slack"
-      ? await optionalContext({
-          fallback:
-            "unavailable=true; do not claim there are no in-progress role creations",
-          label: "in_progress_role_creations",
-          task: () =>
-            formatInProgressSlackRoleCreations({
-              admin: args.admin as ReturnType<typeof getSupabaseAdmin>,
-              workspaceId,
-              user: args.user,
-            }),
-        })
-      : "-";
-
-  let pipeline: Awaited<
-    ReturnType<typeof fetchOrgAgentPipelineSnapshot>
-  > | null = null;
-  try {
-    pipeline = await fetchOrgAgentPipelineSnapshot({
-      admin: args.admin,
-      audience:
-        args.readAudience ??
-        (scope.kind === "slack" ? "company_safe" : "caller"),
-      recentLimit: 20,
-      roles,
-      user: args.user,
-      workspaceId,
-    });
-  } catch (error) {
-    console.warn("[org/agent/context]", {
-      error: getLlmErrorMessage(error) || String(error),
-      label: "pipeline",
-    });
-    notes.push(
-      "pipeline_unavailable=true reason=read_failed; do not report candidate counts as zero or exact"
-    );
-  }
-
+  // Retained data and the next searches need only the Roles; they read while
+  // the pipeline index is still loading.
+  const retainedMoreDataPromise = (async (): Promise<OrgAgentMoreDataResult | null> => {
   let retainedMoreData: OrgAgentMoreDataResult | null = null;
   if (currentUserMessageId || args.initialDataKinds?.length) {
     try {
@@ -838,9 +856,11 @@ export async function buildOrgAgentPromptContext(args: {
       );
     }
   }
+  return retainedMoreData;
+  })();
 
   // The same next search the To-do and the chat chip show.
-  const nextSearchByRoleId = await readNextScheduledSearches({
+  const nextSearchByRoleIdPromise = readNextScheduledSearches({
     admin: args.admin as any,
     roleIds: roles.map((role) => role.roleId),
     now: new Date(),
@@ -851,6 +871,13 @@ export async function buildOrgAgentPromptContext(args: {
     });
     return null;
   });
+  const [inProgressRoleCreationsText, pipeline, retainedMoreData, nextSearchByRoleId] =
+    await Promise.all([
+      inProgressRoleCreationsPromise,
+      pipelinePromise,
+      retainedMoreDataPromise,
+      nextSearchByRoleIdPromise,
+    ]);
   const formattedRoles = formatRoles(
     roles,
     pipeline?.countsByRoleId ?? null,

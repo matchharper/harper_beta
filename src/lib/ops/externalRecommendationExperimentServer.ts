@@ -4,7 +4,6 @@ import { EXPERIMENT } from "../externalRecommendationsV2/contract";
 import type {
   ExternalExperimentRun,
   ExternalExperimentRecommendation,
-  ExternalExperimentReceipt,
   ExternalSurface,
 } from "./externalRecommendationExperiment";
 
@@ -14,8 +13,6 @@ const METRIC_KEYS = [
   "salaryFillMs",
   "scoringMs",
   "rerankMs",
-  "externalWorkerCostRecords",
-  "scoringUnknownCostAttempts",
 ] as const;
 type RunProjection = Omit<ExternalExperimentRun, "metrics"> &
   Record<(typeof METRIC_KEYS)[number], unknown>;
@@ -63,12 +60,10 @@ export async function fetchExternalExperimentRuns(
 export async function fetchExternalExperimentOutcomes(
   admin: TalentAdminClient,
   runs: ExternalExperimentRun[],
-  start: string,
   end: string
 ) {
   const ids = runs.map((r) => r.id);
   const recommendations: ExternalExperimentRecommendation[] = [];
-  const receipts: ExternalExperimentReceipt[] = [];
   // Bound concurrency instead of waiting for every run batch sequentially.
   let nextOffset = 0;
   const loadBatch = async () => {
@@ -77,8 +72,8 @@ export async function fetchExternalExperimentOutcomes(
       nextOffset += 100;
       if (offset >= ids.length) return;
       const chunk = ids.slice(offset, offset + 100);
-      const [recPage, costPage] = await Promise.all([
-        pages<ExternalExperimentRecommendation>(() =>
+      recommendations.push(
+        ...(await pages<ExternalExperimentRecommendation>(() =>
           admin
             .from("talent_opportunity_recommendation")
             .select(
@@ -87,25 +82,12 @@ export async function fetchExternalExperimentOutcomes(
             .in("external_experiment_run_id", chunk)
             .lte("recommended_at", end)
             .order("id")
-        ),
-        pages<ExternalExperimentReceipt>(() =>
-          admin
-            .from("llm_logs")
-            .select(
-              "id,request_id:meta->>requestId,estimated_cost_usd,cost_status"
-            )
-            .in("meta->>requestId", chunk)
-            .gte("created_at", start)
-            .lte("created_at", end)
-            .order("id")
-        ),
-      ]);
-      recommendations.push(...recPage);
-      receipts.push(...costPage);
+        ))
+      );
     }
   };
   await Promise.all(
     Array.from({ length: Math.min(6, Math.ceil(ids.length / 100)) }, loadBatch)
   );
-  return { recommendations, receipts };
+  return { recommendations };
 }

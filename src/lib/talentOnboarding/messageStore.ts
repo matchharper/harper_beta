@@ -20,6 +20,24 @@ const HIDDEN_MESSAGE_TYPES = new Set([
   TALENT_MESSAGE_TYPE_SESSION_REENGAGEMENT_SKIP,
 ]);
 
+const MESSAGE_HISTORY_COLUMNS = "id, conversation_id, user_id, role, content, message_type, payload, thinking_logs, created_at";
+
+function readMessageHistory<T extends { error: { code: string } | null }>(
+  admin: TalentAdminClient,
+  forModel: boolean,
+  read: (table: ReturnType<typeof messageHistoryTable>) => PromiseLike<T>,
+) {
+  if (!forModel) return read(messageHistoryTable(admin, "talent_messages"));
+  return Promise.resolve(read(messageHistoryTable(admin, "career_model_messages"))).then(result =>
+    result.error?.code === "PGRST205" || result.error?.code === "42P01"
+      ? read(messageHistoryTable(admin, "talent_messages")) : result);
+}
+
+function messageHistoryTable(admin: TalentAdminClient, name: "talent_messages" | "career_model_messages") {
+  // Both readers expose these same message columns.
+  return admin.from(name as "talent_messages");
+}
+
 function removeHiddenMessages(messages: TalentMessageRow[]) {
   return messages.filter(
     (message) => !HIDDEN_MESSAGE_TYPES.has(message.message_type ?? "") &&
@@ -58,17 +76,15 @@ export async function fetchMessagesAfterId(args: {
   let cursor = args.afterMessageId;
 
   while (true) {
-    let query = args.admin
-      .from("talent_messages")
-      .select(
-        "id, conversation_id, user_id, role, content, message_type, payload, thinking_logs, created_at"
-      )
-      .eq("conversation_id", args.conversationId)
-      .gt("id", cursor)
-      .order("id", { ascending: true })
-      .limit(pageSize);
-    if (args.userMessagesBeforeId !== undefined) query = query.or(`role.neq.user,id.lt.${args.userMessagesBeforeId}`);
-    const { data, error } = await query;
+    const { data, error } = await readMessageHistory(args.admin, true, table => {
+      const query = table.select(MESSAGE_HISTORY_COLUMNS)
+        .eq("conversation_id", args.conversationId)
+        .gt("id", cursor)
+        .order("id", { ascending: true })
+        .limit(pageSize);
+      return args.userMessagesBeforeId === undefined
+        ? query : query.or(`role.neq.user,id.lt.${args.userMessagesBeforeId}`);
+    });
 
     if (error) {
       throw new Error(
@@ -330,24 +346,23 @@ export async function fetchRecentMessages(args: {
   conversationId: string;
   limit?: number;
   userMessagesBeforeId?: number;
+  forModel?: boolean;
 }) {
   const { admin, conversationId, limit = 24 } = args;
-  let query = admin
-    .from("talent_messages")
-    .select(
-      "id, conversation_id, user_id, role, content, message_type, payload, thinking_logs, created_at"
-    )
-    .eq("conversation_id", conversationId)
-    .neq("message_type", "career_turn_activity")
-    .neq("message_type", CAREER_COACHING_ACTIVITY_MESSAGE_TYPE)
-    .neq("message_type", "application_start_offer")
-    .neq("message_type", "simulation_session")
-    .neq("message_type", "simulation_action")
-    .or("payload->>hidden.is.null,payload->>hidden.eq.false")
-    .order("id", { ascending: false })
-    .limit(limit);
-  if (args.userMessagesBeforeId !== undefined) query = query.or(`role.neq.user,id.lt.${args.userMessagesBeforeId}`);
-  const { data, error } = await query;
+  const { data, error } = await readMessageHistory(admin, args.forModel === true, table => {
+    const query = table.select(MESSAGE_HISTORY_COLUMNS)
+      .eq("conversation_id", conversationId)
+      .neq("message_type", "career_turn_activity")
+      .neq("message_type", CAREER_COACHING_ACTIVITY_MESSAGE_TYPE)
+      .neq("message_type", "application_start_offer")
+      .neq("message_type", "simulation_session")
+      .neq("message_type", "simulation_action")
+      .or("payload->>hidden.is.null,payload->>hidden.eq.false")
+      .order("id", { ascending: false })
+      .limit(limit);
+    return args.userMessagesBeforeId === undefined
+      ? query : query.or(`role.neq.user,id.lt.${args.userMessagesBeforeId}`);
+  });
 
   if (error) {
     throw new Error(error.message ?? "Failed to load recent talent_messages");

@@ -135,11 +135,7 @@ test("company-first intro decisions are executable from web chat and Slack", () 
   );
   assert.match(
     tool?.function.description ?? "",
-    /first complete call records no decision and returns confirmation_required/i
-  );
-  assert.match(
-    tool?.function.description ?? "",
-    /Call this tool again.*immediately previous Harper message/i
+    /without a separate confirmation turn/i
   );
   assert.match(
     tool?.function.description ?? "",
@@ -812,11 +808,7 @@ test("ordinary candidate connection keeps scheduling on the stage-move path", ()
 
   assert.match(
     decision?.function.description ?? "",
-    /immediately previous Harper message asked for approval/
-  );
-  assert.match(
-    decision?.function.description ?? "",
-    /server verifies that adjacency.*confirmation_required/
+    /without a separate confirmation turn/
   );
   assert.match(
     decision?.function.description ?? "",

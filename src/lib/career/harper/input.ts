@@ -7,12 +7,15 @@
  * for the whole reply; writes reach the model as tool results and the next reply
  * reads the files again.
  */
+import "@/lib/llm/registerMarkdownText";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import type { CareerRecommendationPace } from "@/lib/career/recommendationPace";
 import type { CareerDevSkill } from "@/lib/career/devSkill";
 import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
 import { buildHarperPrompt } from "@/lib/career/prompts/mainPrompts";
+import FIRST_QUESTIONS from "@/lib/career/prompts/first-questions.md";
 import { EARLY_USER_MESSAGE_COUNT } from "@/lib/career/prompts/conversationPlan";
 import { getCareerPromptLanguageName, normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
 import { renderChannelRules, renderReplyCheck, renderEvent } from "@/lib/career/events";
@@ -26,6 +29,7 @@ import {
 } from "@/lib/career/workspace";
 import type { TalentContextSourceRef } from "@/lib/talentOnboarding/talentContexts";
 import { resolveHarperTools, TOOL_NAME_ALIASES } from "./tools/registry";
+import { REPLY_TOOL } from "./tools/reply";
 import type {
   HarperBlock,
   HarperChannel,
@@ -46,6 +50,8 @@ export type PrepareHarperInputArgs = {
   timeZone: string;
   requestTime: Date;
   version?: CareerConversationVersion;
+  /** How Harper goes about recommending (dev controls); unset is the default pace. */
+  recommendationPace?: CareerRecommendationPace;
   onboardingActive: boolean;
   userChatTurnCount: number;
   /** False while the person has not finished the signup form. */
@@ -60,6 +66,7 @@ export type PrepareHarperInputArgs = {
   voiceMode?: "default" | "focused" | "mock";
   /** The goal the runtime already knows this work is about (a goal note id or path). */
   activeGoal?: string;
+  workspaceProfile?: NonNullable<Parameters<typeof readWorkspaceCore>[1]>["profile"];
   /**
    * Outside text this input already carries (a company's message, mail from someone else, the mailbox). What the run
    * writes into USER.md and companies/ carries these sources and waits unconfirmed, as after reading mail or a page
@@ -72,6 +79,11 @@ export type PrepareHarperInputArgs = {
   skillExtras?: readonly string[];
   /** Server-authorized skill selected for this input, not a conversation setting. */
   devSkills?: readonly CareerDevSkill[];
+  /**
+   * The person reads this reply live and the chat model writes no text beside its calls (OpenAI Responses): the reply
+   * is offered as a call (tools/reply.ts).
+   */
+  replyCall?: boolean;
   /** A channel adapter's allow list (old or new tool names). An empty list offers no tools. */
   allowedToolNames?: readonly string[] | null;
   /** Tools a channel leaves out for this call. */
@@ -89,10 +101,29 @@ export type HarperInput = {
   workspace: WorkspaceSession;
   offloads: OffloadStore;
   skills: SkillName[];
+  /** The skills this work brought, without the ones every web chat input carries. */
+  workSkills?: SkillName[];
   metrics: { systemChars: number; toolChars: number; coreTokens: number };
 };
 
-const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle", "resumed_work", "reply_check"];
+/** Skills whose bodies every web-chat input carries (see prepareHarperInput). */
+export const WEB_CHAT_CORE_SKILLS = ["opportunity-search", "recommendation-writing"] as const satisfies readonly SkillName[];
+
+const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle", "resumed_work", "reply_check", "first_questions"];
+
+/**
+ * The person's messages (chat, call, mail; the one this reply answers included) up to which a web-chat reply after
+ * signup asks before searching. The user asked for this rule as the last thing the model reads (2026-12-01): the
+ * first-conversation skill already says it, but the rest of the input pulled the model into searching first.
+ */
+export const FIRST_QUESTIONS_USER_MESSAGE_LIMIT = 4;
+
+/** A web-chat reply to someone who finished signup and has written to Harper at least once and at most the limit. */
+export function asksBeforeFirstSearch(args: Pick<PrepareHarperInputArgs, "channel" | "runKind" | "onboardingActive" | "signupFinished" | "delegated" | "userChatTurnCount">): boolean {
+  return args.channel === "web_chat" && args.runKind === "chat" && !args.onboardingActive &&
+    args.signupFinished !== false && !args.delegated &&
+    args.userChatTurnCount >= 1 && args.userChatTurnCount <= FIRST_QUESTIONS_USER_MESSAGE_LIMIT;
+}
 
 /** harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle (‖ = cache breakpoint). */
 export function orderHarperBlocks(blocks: HarperBlock[]): HarperBlock[] {
@@ -134,9 +165,9 @@ export function harperSkillsForInput(args: Pick<PrepareHarperInputArgs, "event" 
   return [...new Set<SkillName>([...skills, ...(args.channel === "web_chat" ? args.devSkills ?? [] : [])])];
 }
 
-async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, activeGoal?: string) {
+async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, options: Parameters<typeof readWorkspaceCore>[1]) {
   try {
-    const core = await readWorkspaceCore(scope, activeGoal ? { activeGoal } : {});
+    const core = await readWorkspaceCore(scope, options);
     // Files the input shows whole count as read to the end, so a whole-file write can name their revision.
     workspace.noteCoreRead(core);
     return { text: renderWorkspaceCore(core), tokens: core.files.reduce((sum, file) => sum + file.tokens, 0) };
@@ -149,7 +180,10 @@ async function renderCore(scope: WorkspaceScope, workspace: WorkspaceSession, ac
   }
 }
 
-export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<HarperInput> {
+export async function prepareHarperInput(
+  args: PrepareHarperInputArgs,
+  work?: Promise<{ activeGoal?: string; sections: readonly string[] }>,
+): Promise<HarperInput> {
   const locale = normalizeCareerPromptLocale(args.locale);
   const offloads = new OffloadStore(args.replyId ?? crypto.randomUUID(), args.resume?.offloads ?? []);
   const scope: WorkspaceScope = {
@@ -159,17 +193,28 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
     locale,
     timeZone: args.timeZone,
     runKind: args.runKind,
+    ...(args.recommendationPace ? { recommendationPace: args.recommendationPace } : {}),
     provenance: { externalRead: Boolean(args.externalSources?.length), sourceRefs: (args.externalSources ?? []).map(source => ({ ...source })) },
     ...(args.workspaceDeps ? { deps: args.workspaceDeps } : {}),
   };
   const workspace = new WorkspaceSession(scope, { offloads, ledger: args.resume?.readLedger });
-  const skills = harperSkillsForInput(args);
+  // In web chat the recommending skills are part of the cached start of every input: a request for opportunities
+  // can come in any words, and reading them first took a model step of 11-16 seconds on every such request
+  // (2026-12-01: earlier replies' reads are not in the conversation, so each request read them again).
+  const coreSkills: SkillName[] = args.channel === "web_chat" && !args.delegated ? [...WEB_CHAT_CORE_SKILLS] : [];
+  const skills = harperSkillsForInput(args).filter(name => !coreSkills.includes(name));
   // A resumed reply keeps the workspace it started with; the files it changed since are in its transcript.
   const workspaceText = args.workspaceText ?? args.resume?.workspace;
-  const core = workspaceText !== undefined
-    ? { text: workspaceText, tokens: 0 }
-    : await renderCore(scope, workspace, args.activeGoal);
-  const bundle = await buildWorkBundle({ scope, targets: args.event.targets ?? [], skills, sections: args.workBundle });
+  const [core, bundle] = await Promise.all([
+    workspaceText !== undefined ? { text: workspaceText, tokens: 0 } : renderCore(scope, workspace, {
+      activeGoal: work ? work.then(context => args.activeGoal ?? context.activeGoal) : args.activeGoal,
+      profile: args.workspaceProfile,
+    }),
+    (work ?? Promise.resolve(undefined)).then(context => buildWorkBundle({
+      scope, targets: args.event.targets ?? [], skills, sections: context?.sections ?? args.workBundle,
+      pace: args.recommendationPace,
+    })),
+  ]);
   const candidates: HarperBlock[] = [
     {
       key: "harper",
@@ -177,10 +222,16 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
         outputLanguage: getCareerPromptLanguageName(locale),
         promptExperiment: args.promptExperiment,
         conversationVersion: args.version,
+        recommendationPace: args.recommendationPace,
       }),
       cacheable: true,
     },
-    { key: "skills_index", text: renderSkillsIndex(), cacheable: true },
+    {
+      key: "skills_index",
+      text: [renderSkillsIndex(args.recommendationPace), coreSkills.length ? renderSkillBodies(coreSkills, args.recommendationPace) : ""]
+        .filter(Boolean).join("\n\n"),
+      cacheable: true,
+    },
     { key: "workspace", text: core.text, cacheable: true },
     {
       key: "event_channel",
@@ -202,22 +253,26 @@ export async function prepareHarperInput(args: PrepareHarperInputArgs): Promise<
     { key: "work_bundle", text: bundle, cacheable: false, placement: "turn_start" },
     // The memory review and a delegated run send nothing to the person (their final text is a record or a report),
     // and both must keep what is still unknown, so the check on an outgoing reply doesn't belong in them.
-    { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel), cacheable: false, placement: "after_conversation" },
+    { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel, args.recommendationPace), cacheable: false, placement: "after_conversation" },
+    // After the reply check, so it is the very last thing read; outside the cached prefix, so it breaks no cache.
+    { key: "first_questions", text: asksBeforeFirstSearch(args) ? FIRST_QUESTIONS : "", cacheable: false, placement: "after_conversation" },
   ];
   const blocks = orderHarperBlocks(candidates.filter(block => block.text.trim()));
   const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });
-  const tools = filterHarperTools(resolved.tools, {
+  const tools = [...filterHarperTools(resolved.tools, {
     allowedToolNames: args.allowedToolNames,
     excludeToolNames: args.excludeToolNames,
     legacyNames: harperLegacyNames,
-  });
+  }), ...(args.replyCall && args.channel === "web_chat" && args.runKind === "chat" && !args.delegated ? [REPLY_TOOL] : [])];
   return {
     blocks,
     tools,
     toolNames: tools.map(tool => tool.function.name),
     workspace,
     offloads,
-    skills,
+    skills: [...coreSkills, ...skills],
+    /** The skills this work brought (the always-present web chat ones aside); work it hands off starts with them. */
+    workSkills: skills,
     metrics: {
       systemChars: blocks.reduce((sum, block) => sum + block.text.length, 0),
       toolChars: JSON.stringify(tools).length,
@@ -238,18 +293,39 @@ export async function buildWorkBundle(args: {
   targets: HarperWorkTarget[];
   skills: SkillName[];
   sections?: readonly string[];
+  pace?: CareerRecommendationPace;
 }): Promise<string> {
   const sections = (args.sections ?? []).map(section => section.trim()).filter(Boolean);
-  const skills = args.skills.length ? renderSkillBodies(args.skills) : "";
-  const roleFacts = await targetRoleFacts(args.scope, args.targets, sections).catch(() => "");
-  return [skills, roleFacts, ...sections].filter(Boolean).join("\n\n");
+  const skills = args.skills.length ? renderSkillBodies(args.skills, args.pace) : "";
+  // Application work starts from the posting's application form when its hiring system publishes one, so whether it
+  // can be prepared right here is known before the first step (design 10), and from their resume, so whether it needs
+  // reworking for this posting is too (design 10.7: the reply that didn't read it never asked).
+  const application = args.skills.includes("application");
+  const [roleFacts, resume] = await Promise.all([
+    targetRoleFacts(args.scope, args.targets, sections, { applicationForm: application }).catch(() => ""),
+    application ? primaryResumeText(args.scope, args.targets).catch(() => "") : "",
+  ]);
+  return [skills, roleFacts, resume, ...sections].filter(Boolean).join("\n\n");
 }
 
-async function targetRoleFacts(scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[]) {
+/** Their primary resume as `read` shows it, for application work on a role the turn is about. */
+async function primaryResumeText(scope: WorkspaceScope, targets: HarperWorkTarget[]) {
+  if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
+  const { documentPath, documentsAdapter, readDocumentRows } = await import("@/lib/career/workspace/adapters/profile");
+  const rows = await readDocumentRows(scope, { limit: 20 });
+  const primary = rows.find(row => row.is_primary && row.kind === "resume") ?? rows.find(row => row.kind === "resume");
+  if (!primary) return "";
+  const file = await documentsAdapter.read(scope, documentPath(primary));
+  return [`Their resume (${file.path}):`, file.header, file.text].filter(Boolean).join("\n");
+}
+
+async function targetRoleFacts(
+  scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[], options: { applicationForm?: boolean },
+) {
   if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
   const { readRoleContextBundle, targetRoleIds } = await import("./roleBundle");
   const ids = (await targetRoleIds(scope.admin, scope.userId, targets))
     // A caller that already put a role's context in (a daily run's sources) isn't repeated.
     .filter(id => !sections.some(section => section.includes(`roleId: ${id}`)));
-  return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids) : "";
+  return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids, options) : "";
 }

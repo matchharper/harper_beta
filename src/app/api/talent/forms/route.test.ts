@@ -148,6 +148,8 @@ function harness(savedForm = form, anonymous = false, replaced: Record<string, u
     "@/lib/career/forms/responseError": responseError,
     "@/lib/documents/pdfDiagnostics": { recordPdfExport: async (input: object) => { pdfExports.push({ ...input }); } },
     "@/lib/llm/toolError": { formatToolError },
+    // What they typed and haven't sent: none in these answers' tests, and clearing it after an answer is best-effort.
+    "@/lib/career/forms/drafts": { currentDraft: () => undefined, readCareerFormDrafts: async () => new Map(), deleteCareerFormDrafts: async () => {} },
     ...replaced,
   };
   const loaded = {

@@ -19,7 +19,7 @@ export type FullJdPromptCandidate = {
   cachedRoleSummary?: string | null;
   /** A company approach has no posted role; roleId is then its evaluation key. */
   opportunityKind?: "role" | "company";
-  openRoles?: { total: number; titles: string[] };
+  openRoles?: { total: number };
   company: {
     description?: string | null;
     employeeCountRange?: unknown;

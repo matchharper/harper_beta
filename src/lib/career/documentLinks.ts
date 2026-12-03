@@ -52,6 +52,13 @@ export function extractCareerDocumentLinks(content: string) {
   return { content: lines.join("\n").trim(), documents };
 }
 
+const INLINE_DOCUMENT_LINK = new RegExp(`^documentId:(${UUID})$`, "i");
+
+/** A document named inside a sentence ([title](documentId:<id>)) links to it; on a line of its own it is a card. */
+export function documentIdFromLink(value: unknown) {
+  return INLINE_DOCUMENT_LINK.exec(String(value ?? "").trim())?.[1].toLowerCase() ?? "";
+}
+
 /** Documents and call notes open in the documents workspace. */
 export function getCareerDocumentHref(documentId: string) {
   return `/career/documents?documentId=${encodeURIComponent(documentId)}`;

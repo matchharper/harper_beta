@@ -27,6 +27,8 @@ function describeWritable(file: WorkspaceFile) {
 
 export class WorkspaceSession {
   private readonly readLedger: Map<string, string>;
+  /** Files this reply wrote whole. */
+  private readonly written = new Set<string>();
   /** Line ranges read so far, per path and revision; a file read to its last line enters the ledger. */
   private readonly coverage = new Map<string, { revision: string; total: number; ranges: Array<[number, number]> }>();
 
@@ -173,9 +175,12 @@ export class WorkspaceSession {
             : `Nothing was saved: a whole write of ${path} needs the revision this reply read to the end, and this reply has not read ${path} to the end.`,
         };
     }
+    // This reply wrote the whole text: writing it again needs no revision (a change by anyone else is still refused).
+    const held = revision === null && this.written.has(key) ? this.readLedger.get(key) : undefined;
     try {
-      const receipt = await adapter.write(this.scope, path, input.content, revision, this.callOptions(extra));
+      const receipt = await adapter.write(this.scope, path, input.content, revision, { ...this.callOptions(extra), ...(held ? { heldRevision: held } : {}) });
       if (receipt.revision) this.readLedger.set(ledgerKey(receipt.path), receipt.revision);
+      this.written.add(ledgerKey(receipt.path));
       return { ok: true, path: receipt.path, revision: receipt.revision, text: receipt.summary };
     } catch (error) {
       return { ok: false, text: this.failure("Writing", path, error) };

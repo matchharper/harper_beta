@@ -200,7 +200,7 @@ export function periodicFactsSql(args: { userId: string; runId: string; schedule
     SELECT cw.company_workspace_id,cw.company_name,string_agg(DISTINCT f.instruction,' / ') AS instruction FROM follows f
     JOIN public.company_workspace cw ON (f.scope='workspace' AND cw.company_workspace_id=f.company_workspace_id)
       OR (f.scope='company' AND cw.company_db_id=f.company_db_id)
-    WHERE ${blocked("cw")}
+    WHERE ${blocked("cw")} AND (cw.private_to_talent_id IS NULL OR cw.private_to_talent_id=${owner})
     GROUP BY cw.company_workspace_id,cw.company_name
   ), follow_changes AS MATERIALIZED (
     SELECT * FROM (

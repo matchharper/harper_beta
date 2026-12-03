@@ -1,4 +1,5 @@
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
+import { RESUME_ITEM_TYPE, keptResumeChanges, resumeItemChangeIds } from "./resumeItem";
 import { z } from "zod";
 import type { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/admin";
 import {
@@ -251,7 +252,7 @@ export async function listCareerForms(
 const ANSWER_RESPONSES = 30;
 const ANSWER_ITEMS = 40;
 const ANSWER_PREVIEW = 300;
-const NOT_REUSABLE = new Set(["checkbox", "consent", "document", "markdown", "change"]);
+const NOT_REUSABLE = new Set(["checkbox", "consent", "document", "resume", "markdown", "change"]);
 
 function answerLabel(item: CareerFormItem, value: CareerFormValue | undefined) {
   if (value === undefined || value === null || NOT_REUSABLE.has(item.type)) return null;
@@ -411,7 +412,10 @@ export async function executeSuggestForm(
     };
   }
   if (!input.form) throw new Error("form is required");
-  if (args.workId) input.form.relatedRefs = [...(input.form.relatedRefs ?? []).filter(ref => ref.type !== "work" || ref.id !== args.workId), { type: "work", id: args.workId }];
+  // The previous runtime's delegated work waits for its form's answer, so the form belongs to the work and closes with
+  // it (career_form_revision_state). A Harper delegated run reports and ends; its form is answered in the conversation
+  // that handed the work over, so it is not tied to the work, or it would close the moment the run finished.
+  if (args.workId && !isHarperRuntime()) input.form.relatedRefs = [...(input.form.relatedRefs ?? []).filter(ref => ref.type !== "work" || ref.id !== args.workId), { type: "work", id: args.workId }];
   await assertConversation(args);
   const documents = await assertDocumentOwnership(
     args,
@@ -478,7 +482,7 @@ export async function executeSuggestForm(
           : "Saved; not displayed.",
       guarded.added ? (isHarperRuntime()
         ? "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). A web submission follows this box when the browser run carries the role (relate the form to it); for an email, while the person keeps it checked, send_as_user summary_link names the role, on every retried send too."
-        : "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). For a web application code follows this box at use_browser(mode=execute) (link it to the role with relatedRefs); for a mail, if the user keeps it checked, pass profile_link (company name and posting title) to write_email, and again on every retried send.") : "",
+        : "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). For a web application code follows this box at use_browser(submit) (link it to the role with relatedRefs); for a mail, if the user keeps it checked, pass profile_link (company name and posting title) to write_email, and again on every retried send.") : "",
       prefill.note,
       formatCareerFormForModel(form),
     ].filter(Boolean).join("\n"),
@@ -511,6 +515,10 @@ function validateResponse(
     const item = form.items.find(item => item.id === id)!;
     const value = input.values[id];
     if ((item.type === "checkbox" || item.type === "consent") && typeof value !== "boolean") throw new CareerFormError("invalid_answer", "Checkbox value must be boolean");
+    if (item.type === RESUME_ITEM_TYPE) {
+      const ids = new Set(resumeItemChangeIds(item));
+      if (!Array.isArray(value) || value.some(id => !ids.has(id))) throw new CareerFormError("invalid_answer", "Unknown resume change");
+    }
     if (["select", "multiselect"].includes(item.type)) {
       const options = getCareerFormContent(item).options;
       const ids = new Set((Array.isArray(options) ? options : []).map(option => typeof option === "string" ? option : option?.id));
@@ -634,8 +642,71 @@ export async function prepareCareerFormResponse(args: Scope & { input: unknown; 
     if (!file.snapshotId) throw new Error("Selected file could not be pinned");
     selectedFiles.push({ itemId: item.id, documentId, revision: file.revision ?? null, snapshotId: file.snapshotId, fileName: file.name });
   }
+  // A resume item goes out as its resume with the changes they kept, made now from those exact changes (resumeItem.ts).
+  for (const answer of submitted) for (const item of form.items) {
+    if (item.type !== RESUME_ITEM_TYPE || (answers && !(item.id in answer.values))) continue;
+    const content = getCareerFormContent(item);
+    if (typeof content.documentId !== "string") continue;
+    const { data: base, error: baseError } = await args.admin.from("talent_documents").select("id,file_name,structured_content")
+      .eq("talent_id", args.userId).eq("id", content.documentId).eq("is_deleted", false).maybeSingle();
+    if (baseError) throw new Error(baseError.message);
+    if (!base) throw new CareerFormError("file_unavailable", `${item.label}: the resume it starts from is no longer there`);
+    let kept: ReturnType<typeof keptResumeChanges>;
+    try {
+      kept = keptResumeChanges(item, answer.values[item.id], (base.structured_content as { content?: unknown } | null)?.content);
+    } catch (cause) {
+      throw new CareerFormError("invalid_answer", `${item.label}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    let documentId = content.documentId;
+    let revision = typeof content.revision === "number" ? content.revision : undefined;
+    if (kept.length) {
+      const { generateResume } = await import("@/lib/resumes/service");
+      // Named for the posting it goes to, so their documents tell this version from the one it came from.
+      const target = await applicationTargetRole(args, form);
+      const person = (base.structured_content as { content?: { basics?: { name?: unknown } } } | null)?.content?.basics?.name;
+      const made = await generateResume({
+        admin: args.admin, userId: args.userId, userMessageId: input.requestId, requestId: `${input.requestId}:${item.id}`,
+        input: {
+          action: "copy", document_id: content.documentId, expected_revision: revision, changes: kept,
+          document_name: target && typeof person === "string" && person.trim()
+            ? `${person.trim()} — ${[target.company, target.title].filter(Boolean).join(" ")}` : base.file_name,
+          ...(target ? { target_role: target } : {}),
+        },
+      });
+      documentId = made.documentId;
+      revision = made.revision ?? undefined;
+    }
+    const { prepareAttachments } = await import("../externalOperations/attachments");
+    const [file] = await prepareAttachments({ ...args, requestId: `${input.requestId}:${item.id}` }, [{ document_id: documentId,
+      ...(typeof revision === "number" ? { revision } : {}) }]);
+    if (!file.snapshotId) throw new Error("Selected file could not be pinned");
+    selectedFiles.push({ itemId: item.id, documentId, revision: file.revision ?? null, snapshotId: file.snapshotId, fileName: file.name });
+  }
   if (selectedFiles.length) response.selectedFiles = selectedFiles;
   return response;
+}
+
+/** The one posting a form applies to (its related role), as a resume's target; none when it covers several or none. */
+async function applicationTargetRole(scope: Pick<Scope, "admin">, form: CareerForm) {
+  const roleIds = [...new Set((form.relatedRefs ?? []).filter(ref => ref.type === "role").map(ref => ref.id))];
+  if (roleIds.length !== 1) return null;
+  const { data } = await (scope.admin.from as any)("company_roles").select("name,company_workspace:company_workspace(company_name)")
+    .eq("role_id", roleIds[0]).maybeSingle();
+  const title = typeof data?.name === "string" ? data.name.trim() : "";
+  if (!title) return null;
+  const company = typeof data?.company_workspace?.company_name === "string" ? data.company_workspace.company_name.trim() : "";
+  return { title, ...(company ? { company } : {}) };
+}
+
+/** Whether this conversation has an application form waiting on the person (the postings it would submit, or the earlier flow's start form). */
+export async function hasOpenApplicationForm(scope: Pick<Scope, "admin" | "userId" | "conversationId">) {
+  const { data, error } = await (scope.admin.rpc as any)("read_open_career_forms", { p_user_id: scope.userId, p_conversation_id: scope.conversationId });
+  if (error) throw new Error(error.message);
+  const { approvalSubmitsApplication, looksLikeApplicationStart } = await import("@/lib/shareLinks/formGuard");
+  return ((data ?? []) as Array<{ id?: number; payload?: Record<string, unknown> }>).some(row => {
+    const form = parseCareerForm({ ...(row.payload ?? {}), formId: row.payload?.formId ?? row.id });
+    return Boolean(form && !form.hidden && (approvalSubmitsApplication(form) || looksLikeApplicationStart(form)));
+  });
 }
 
 export async function hideCareerForm(scope: Scope & { formId: number }) {

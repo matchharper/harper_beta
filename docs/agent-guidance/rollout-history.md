@@ -2,6 +2,55 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-03 매칭 안 된 회사는 넣은 사람만 본다 · 회사 참조 인덱스 (운영 DB)
+
+사용자가 "Apply to production DB"로 승인해, 로컬 정본 `supabase/migrations/20261203030000_career_unmatched_company_private.sql`을 운영 DB에 적용했다(version `20261203030000`, psql 한 transaction, 같은 transaction에서 `schema_migrations`에 기록). 웹·수집기 코드는 아직 배포하지 않았다.
+
+- **먼저 한 것**: `private_to_talent_id` 칼럼은 잠금 대기 3초로 다섯 번째에 추가됐다. `career_company_domain_key_v1`와 두 인덱스(`company_workspace_private_to_talent_idx`, `company_workspace_homepage_domain_idx`)는 `CONCURRENTLY`로 먼저 만들었다. 나머지 파일 전체는 한 번에 적용됐다.
+- **확인**: 되돌린 transaction에서 `careers.upstage.ai`가 기존 Upstage를 찾고, 없는 회사 이름은 넣은 사람만 보는 줄 하나를 만들었다. 적용 뒤 `private_to_talent_id`가 있는 줄은 0개다.
+- **배포 전까지**: 운영 웹은 옛 경로(주소 등록 insert, 공고 RPC의 workspace 생성, `career_write_company_datum_v1`)를 그대로 써서 공유 줄을 만든다. 이번 함수들은 옛 코드와 함께 돌아도 된다. 바뀐 공유 함수(`career_company_workspace_public_v1`, `career_company_home_v1`, `career_resolve_public_company_v1`, `career_company_blocked_v1`, `career_search_companies_v1`, `career_company_coflow_v1`, `role_search_row_eligible`, `role_search_fill`)는 비공개 줄이 없는 동안 결과가 같고, 주소 해석만 같은 도메인으로도 찾는다.
+- **되돌리기**: 웹을 먼저 되돌린 뒤, 바꾼 공유 함수를 이전 migration(`20261117160000`, `20261118110000`, `20261118120000`, `20261117190000`, `20261130190000`)의 정의로 다시 만들고, 새 함수 5개와 트리거 `company_workspace_sync_role_search`를 지운다. 칼럼은 남겨도 된다.
+- **함께 적용**: `20261203020000_company_workspace_reference_indexes.sql`의 인덱스 4개를 `CONCURRENTLY`로 만들었다(`schema_migrations`에는 기록하지 않음). 첫 시도에서 큰 테이블 인덱스 연결이 끊겨 나머지를 하나씩 다시 만들었다.
+
+## 2026-12-02 가입을 마치지 않은 사람에게 기본 실행 두 번 (운영 DB)
+
+**수정(21:18 KST, version `20261202121822`, 정본 `supabase/migrations/20261202211500_career_signup_second_run_stays_current.sql`).** 처음 적용한 버전은 두 번째 실행을 만들자마자 예약을 멈추면서 `directive_revision`을 올렸다. 실행은 시작할 때 자기 예약의 `directive_revision`이 만들 때와 같은지 확인하므로(`assertCareerSourceEventsCurrent`), 첫 두 번째 실행(21:09 KST, run `8bc560c7`)이 14초 만에 취소됐고 메일은 가지 않았다. 적용 전 3일 동안 같은 대상의 실행 356건은 모두 완료됐다. 고친 버전은 두 번째 실행을 만들 때 예약을 건드리지 않고, 다음 예정 시각에 실행 없이 멈춘다. 운영 `enqueue_career_processing` 본문 md5가 수정 파일과 같다(`2deb77ea…`). 취소된 그 한 명의 예약은 다시 켜서 원래 시각(12/05 21:09 KST)에 두 번째 실행이 돈다. 테스트에 '두 번째 실행의 예약이 만든 때와 같은가'를 넣었고, 실제 확인 함수로 첫 버전은 거절되고 수정 버전은 통과하는 것을 PGlite에서 확인했다.
+
+사용자가 "응, 적용해"로 승인해, 로컬 정본 `supabase/migrations/20261202200000_career_signup_two_default_runs.sql`을 20:51 KST에 운영 DB에 적용했다(MCP `apply_migration`, version `20261202115137`). 파일의 `begin;`·`commit;` 줄만 빼고 같은 본문이다. 실행마다 몇 번째인지 알려 주는 웹 코드(`src/lib/career/background/prompt.ts`의 `formatSignupContact`)는 배포하지 않았다. 그래서 운영 실행 입력에는 아직 그 문장이 없고, 횟수와 멈춤은 DB가 정한다.
+
+- **바뀐 동작**: 가입 완료 표시가 없고 그 사람이 쓴 메시지(가입 영수증 포함, 답장 멈춤·온보딩 상태 행 제외)가 없는 사람에게 기본 실행(`career_check_in`)이 두 번만 돈다. 두 번째 실행 뒤 다음 예정 시각에 실행 없이 예약을 멈추고 `target_refs.signupContactsDone`을 남긴다(`enqueue_career_processing`, 아래 수정 뒤 기준). 그 사람의 메시지가 생기면 트리거 `resume_career_check_in_on_their_message`가 예약을 다시 켜고, 다음 실행은 그때부터 주기 뒤다. 가입을 마치면 하루 뒤 정기 실행이 된다(`ensure_career_check_in`, 멈춤 표시를 지움). 근거와 기준은 [harness 3.2](../career-agent-harness-ko.md) '가입 전에 생긴 예약'에 있다.
+- **적용 전**: 운영 `ensure_career_check_in` 본문은 `20261201130000`과 같았다(공백 정규화 md5). 운영 `enqueue_career_processing`은 주석이 없을 뿐, 주석을 빼면 `20261125100000`과 같았다.
+- **적용 뒤**: 두 함수 본문의 md5가 새 파일과 같다. 새 함수 `career_signup_contact_runs`는 `postgres`·`service_role`만 실행한다. 트리거 함수는 `security definer`다. Worker(`harper_worker`)는 메시지를 쓰지만 예약을 고칠 권한이 없어서, invoker로 두면 Worker의 메시지 저장이 실패한다(PGlite에서 확인). 기존 계정 정리로 예약 937개가 멈췄다(이미 두 번 돈 789개, 가입한 지 일주일이 넘은 148개). 일주일 안에 가입한 26명은 남은 횟수만큼 실행이 돈다.
+- **적용 중 잠금**: 적용 트랜잭션은 18초 걸렸다. 그동안 `talent_messages`에 트리거를 붙이는 잠금 때문에 Worker(`harper_opportunity_worker`)의 실행 가져가기 조회 6건이 `lock timeout`으로 취소됐다(20:51:49~56 KST). 몇 초마다 다시 도는 조회라 다음 조회에서 실행을 가져갔다(적용 뒤 3분 안에 3건 시작). 로그에 메시지 저장 실패는 없다. 다음에 자주 쓰는 표에 트리거를 붙일 때는 큰 `update`와 트랜잭션을 나눈다.
+- **되돌리기**: `enqueue_career_processing`은 `20261125100000`, `ensure_career_check_in`은 `20261201130000`의 정의로 다시 만들고, 트리거 `resume_career_check_in_on_their_message`와 함수 `resume_career_check_in_on_their_message`·`career_signup_contact_runs`를 지운다. 멈춘 예약은 `target_refs->>'signupContactsDone'='true' and status='paused'`인 행을 `status='active'`로 되돌리고 표시를 지우면 된다. 다음 실행 시각은 바꾸지 않았으므로, 시각이 지난 행은 되살리자마자 돈다.
+- **Notion**: 「Career Harper — 현재 가능한 기능과 한계」에 '이번 배포에서 달라진 점 · 2026-12-02 · 가입을 마치지 않은 사람에게 가는 메일' 절, '가입 정보 입력 순서'의 가입 미완료 설명, 변경 이력 한 줄을 넣었다.
+- **확인할 것**: 고친 뒤 첫 두 번째 실행은 23:19 KST 예정이다. 그 실행이 완료되는지(취소되지 않는지)와, 그다음 예정 시각에 예약이 실행 없이 멈추는지 본다.
+
+## 2026-12-02 회사 사실 함수 v2 추가 (운영 DB)
+
+사용자가 "운영 DB에 추가해"로 승인해, 로컬 정본 `supabase/migrations/20261202150000_career_company_facts_v2.sql`을 운영 DB에 적용했다(version `20261202091303`). 새 함수를 더한 것이고, 운영 웹이 부르는 `career_company_facts_v1`은 그대로라 운영 동작은 바뀌지 않았다. v2를 부르는 웹 코드(`companies/discovery.ts`)는 아직 로컬에만 있다.
+
+- v2는 설립 연도·위치·규모 범위와 `role_search`에서 읽은 열린 공고 수·최신 게시일·가까운 제목 3개만 준다. 최근 합류자 출신·리더·경력 기록 인원·학교/전 직장 겹침은 없다.
+- 권한은 v1과 같다(`service_role`만 실행). 적용 뒤 회사 40곳으로 불러 38곳의 사실이 왔다(내부 회사 제외).
+- 적용 전 쓰기 없이 잰 시간(회사 260곳, 40곳씩): 캐시가 식었을 때 가장 느린 묶음이 v1 6.4초, v2 0.26초.
+- 되돌릴 때는 `drop function public.career_company_facts_v2(uuid[], vector)`. 그 전에 v2를 부르는 웹 코드가 배포됐다면 그 코드를 먼저 되돌린다.
+
+## 2026-12-02 체크포인트 복구가 체크포인트 있는 대화만 열기 (운영 DB)
+
+사용자가 "운영에 적용해"로 승인해, 로컬 정본 `supabase/migrations/20261202130000_career_checkpoint_recovery_index.sql`을 18:10~18:11 KST에 운영 DB에 직접 반영했다. MCP로 부분 인덱스 `talent_agent_runtime_has_checkpoint_idx`(16kB, valid)를 `CONCURRENTLY`로 먼저 만들고, `claim_career_agent_checkpoint_recovery`를 같은 식의 조건 한 줄을 더한 정의로 바꿨다. 실행 권한(`postgres`, `service_role`)은 그대로다. 웹 코드는 바꾸지 않았다. `supabase_migrations.schema_migrations`에는 기록하지 않았으므로 이 파일을 다시 일괄 적용하지 않는다.
+
+- 전: 1분마다 대화 6,588행의 `state`(압축 81MB, 대부분 `previous`)를 풀어 체크포인트 0~2개를 찾았다. 호출당 약 300MB, 평균 0.9초, 최대 31초였다.
+- 후: 반영 뒤 실제 cron 호출 3회의 평균이 36ms·7.4MB였다. 안쪽 조회는 새 인덱스로 체크포인트가 있는 9행만 열었다.
+- 되돌릴 때는 `20261108141000_career_execution_environment.sql`의 함수 정의를 다시 적용하고 인덱스를 지운다.
+
+## 2026-12-02 복구 조회·조회 경로 인덱스 (운영 DB)
+
+사용자가 "운영에 적용해"로 승인해, 로컬 정본 `supabase/migrations/20261202120000_polling_and_lookup_indexes.sql`을 17:45~18:00 KST에 운영 DB에 직접 반영했다. MCP로 문장마다 `CONCURRENTLY`로 실행했고, 첫 인덱스는 다른 연결의 `career_company_search` COPY 트랜잭션이 끝날 때까지 약 3분 기다렸다. 웹·Worker 코드는 바꾸지 않았다. `supabase_migrations.schema_migrations`에는 기록하지 않았으므로 이 파일을 다시 일괄 적용하지 않는다.
+
+- 만듦(모두 `indisvalid`·`indisready` 확인): `documents_url_hash_idx`(16MB), `talent_messages_user_created_all_idx`(20MB), `talent_activity_events_talent_created_idx`(4.6MB), `landing_logs_local_id_idx`(4.3MB), `talent_opportunity_delivery_career_recovery_idx`, `opportunity_discovery_run_internal_eval_recovery_idx`, `opportunity_discovery_run_active_talent_idx`, `talent_opportunity_delivery_email_retry_idx`, `opportunity_discovery_run_delivery_retry_pending_idx`, `company_first_search_runs_notice_due_idx`(나머지는 8~16kB).
+- 지움: `career_internal_evaluation_recovery_idx`. 새 인덱스가 있어도 플래너가 이 인덱스를 골라 행마다 `coverage`를 풀었다.
+- 반영 뒤 운영 `EXPLAIN (ANALYZE, BUFFERS)`: 문서 URL 조회 7페이지·1.9ms(전 약 1GB·0.9초), 대화 검색 인덱스 사용·11ms(전 930MB·3.8초), 메일 발송 복구 1페이지(전 410MB·1.8초), 내부 평가 복구 630페이지·23ms(전 28,598페이지·738ms), Worker 실행 수 세기 50페이지·0.5ms(전 약 1.4GB), 메일 재시도 대상 1페이지(전 약 70MB), 회사 검색 결과 알림 5페이지(전 약 95MB), 활동 기록 12페이지.
+- 되돌릴 때는 새 인덱스를 지우고 `career_internal_evaluation_recovery_idx`를 다시 만든다.
 ## 2026-12-02 GTM #5 최신 글 다음 페이지 읽기 고침 (#542 → #543, #544 → #545, #546 → #548, #551 → #553) — 웹
 
 사용자 요청("배포하고 원인확인되면 후속 수정 까지 배포하는거로 할수있어?")으로 원인 확인용 기록, 수정 두 개, 실패 문구 기록을 차례로 `dev`에 머지하고 운영에 배포했다. #548은 #547(보내는 메일함 여러 개)과, #553은 #552(한도는 메일함마다)와 함께 나갔다. 둘 다 다른 작업의 release PR이다. 운영 DB·Worker 변경은 없다.
@@ -278,6 +327,26 @@
 - 바뀐 것: `official_jobs_onescreen_v1` A/B 대상 워크스페이스를 Blockit에서 Blockit·NARWHAL PROJECT·vooy로 넓혔다. 공고에 실제 회사명이 보이는 회사만 넣었고, 익명 공고·Role 없는 공고·Harper 자체 공고는 넣지 않았다(이유는 AGENTS.md 11/30 항목). /ops A/B 카드는 회사 이름을 모두 제목에 적고, 5단계는 그 브라우저가 연 A/B 공고의 회사로 간 소개만 센다.
 - 확인: Vercel 운영 빌드 성공. Blockit만 넣고 새 집계 SQL과 이전 SQL을 운영 DB에서 비교해 A/B 브라우저·가입·제출·소개 수가 같았다. 배포 직후에는 새로 든 두 회사 공고의 조회가 아직 없어 실제 배정 기록은 확인하지 못했다.
 - 되돌리기: `src/lib/officialJobs/oneScreen.ts`의 `abWorkspaceIds`를 Blockit 하나로 되돌린다. 이미 쿠키를 받은 브라우저는 두 회사 공고에서 다시 기본 화면을 본다.
+
+## 2026-12-01 LinkedIn만 낸 가입자의 경력 회사 연결·로고 채우기 (운영 DB만, 웹 미배포)
+
+사용자 요청("채워줘")으로 20:53~20:55 KST에 운영 `talent_experiences`를 고쳤다. 9/23 커밋 `c55ebf03d` 뒤로 LinkedIn만 내고 가입하면 회사 매칭을 건너뛰어 `company_id`와 `company_logo`가 비었다. 가입 경로 수정은 로컬에만 있다(`profileIngestionCompanyResolution.ts`).
+
+- 대상: 2026-09-23 이후 가입했고 이력서 본문이 없는 사용자(탈퇴 제외)의 경력 중 `company_id`가 비고 `company_link`가 있는 4,044개.
+- 매칭: 가입 경로와 같은 `resolveTalentExperienceCompanies`를 LLM 없이 돌렸다(LinkedIn 회사 URL 2,123개, 홈페이지 1개). 연결된 회사 이름이 경력 이름과 다른 171개는 번역이거나 LinkedIn 회사 페이지가 인수·개명 뒤로 넘어간 경우였다.
+- 쓰기: 594명의 경력 2,124개에 `company_id`와 `company_db.logo`(2,087개에 있음)를 넣었다. 사람마다 한 문장으로 묶어 프로필 revision이 하나씩 생겼다(`compatibility_write` 532명, 버전 프로필이 없던 62명은 `existing_profile` 첫 revision). 30분 안에 프로필이 바뀐 사람은 건너뛰도록 했고, 건너뛴 사람은 없었다.
+- 되돌리기: 해당 시각 revision의 바로 앞 revision snapshot에 원래 값(빈 값)이 있다. 이 변경으로 다시 색인된 탐색 예약은 없다.
+
+## 2026-11-30 공고 검색 테이블 `role_search` (운영 DB만, 웹 미배포)
+
+사용자 요청("검색 전용 테이블을 만들어서, 최대한 시간을 단축시켜봐", 같은 날 Supabase를 XL로 올림)으로 18:20 KST 무렵 적용했다. 웹 코드는 로컬 dev에만 있고 배포하지 않았다. 운영 웹은 아직 옛 HNSW 검색 함수를 부른다.
+
+- `role_search_table`(로컬 `20261130190000`): `pg_prewarm`·`pg_buffercache` 확장, `role_search` 테이블과 인덱스 2개, `company_roles` AFTER INSERT/UPDATE 트리거 2개(`sync_role_search`, 검색에 쓰는 값이 바뀔 때만), 채우기 함수 `role_search_fill`, 검색 함수 `career_search_role_table_v1`(service_role만), 메모리 유지 함수 `role_search_prewarm`과 1분 pg_cron 작업 `role-search-prewarm`.
+- 트리거는 적용 직후 실제 행으로 확인하고 되돌렸다(값이 같은 수정은 건너뜀, 바뀌면 반영, 마감되면 삭제).
+- 채우기: `role_search_fill`을 UUID 첫 글자 16조각으로 두 번에 나눠 돌렸다(약 10분). 133,027행, 본체 520MB, 전체 1.38GB. `ANALYZE`와 prewarm 뒤 공유 메모리 적중 100%.
+- `company_workspace_internal_index`(로컬 `20261130191000`): `company_workspace (company_workspace_id) where is_internal` 부분 인덱스.
+- 임시로 실행 계획을 보는 `tmp_explain_role_search(text)`(service_role만)를 만들었다가 같은 날 지웠다.
+- 되돌리기: 트리거 2개와 cron 작업을 지우면 원본 쓰기에 영향이 없다. 테이블·함수는 그 뒤에 지운다. 웹은 `EXTERNAL_ROLE_SEARCH=hnsw`로 옛 검색에 돌아간다.
 
 ## 2026-11-30 Harper 재설계 런타임과 로컬 dev 11/25~30 (#485, worker 2bd0931) — 웹·운영 DB·Worker
 

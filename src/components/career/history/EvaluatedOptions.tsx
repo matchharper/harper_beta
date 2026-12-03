@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronRight, Loader2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Check, ChevronRight, Loader2, ThumbsUp } from "lucide-react";
+import { showToast } from "@/components/toast/toast";
 import { MuteButton } from "@/components/ui/button";
 import { TabBoxes } from "@/components/ui/tab-boxes";
 import {
@@ -17,25 +18,33 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
 import { cn } from "@/lib/utils";
+import { useToastStore } from "@/store/useToastStore";
 import type {
   EvaluatedCompany,
+  EvaluatedHeadcount,
   EvaluatedOptions,
   EvaluatedRole,
 } from "@/lib/career/matching/evaluatedOptions.server";
 import { formatSignedPercent } from "../company/CompanyFactsGrid";
 import { formatMonthLabel } from "../company/CompanyProfileCharts";
-import { formatEmployeeCountRange } from "../watchlist/watchlistFormatters";
+import { formatEmployeeCountRange, formatFoundedYear } from "../watchlist/watchlistFormatters";
+import { useSavePosting } from "./useSavePosting";
 
 // A person's searches evaluate about 600 options at the median; rows render in pages to keep the page light.
 const PAGE_ROWS = 200;
+// 관심 있어요 is saved when this window passes, so 되돌리기 leaves no recommendation or chat note behind.
+const LIKE_UNDO_MS = 5000;
 
 export type EvaluatedTab = "roles" | "companies";
 
 /** Every option Harper's searches evaluated for this person, best first; refreshed when Harper searches again. */
+const evaluatedOptionsQueryKey = (userId: string | null | undefined) =>
+  ["career-evaluated-options", userId] as const;
+
 export function useEvaluatedOptions(userId: string | null | undefined) {
   const { fetchWithAuth } = useCareerApi();
   return useQuery({
-    queryKey: ["career-evaluated-options", userId],
+    queryKey: evaluatedOptionsQueryKey(userId),
     enabled: Boolean(userId),
     staleTime: 60_000,
     queryFn: async ({ signal }): Promise<EvaluatedOptions> => {
@@ -124,66 +133,139 @@ const rowProps = (open: (() => void) | null) =>
       }
     : {};
 
-function RoleCompany({ row }: { row: EvaluatedRole }) {
+type CareerT = ReturnType<typeof useCareerT>;
+
+/** The headcount the company page shows, and its change over the months 국민연금 covers. */
+function headcountText(value: EvaluatedHeadcount | null, lang: "ko" | "en", t: CareerT) {
+  if (!value) return { main: null, sub: null };
+  if (value.kind === "range") return { main: formatEmployeeCountRange(value.range, lang, t) || null, sub: null };
+  const main = t("career.company.page.people_count", "{count}명", {
+    values: { count: value.count.toLocaleString() },
+  });
+  if (value.changeRate === null) return { main, sub: null };
+  const rate = formatSignedPercent(value.changeRate);
+  return {
+    main,
+    sub:
+      value.months >= 12
+        ? t("career.company.page.headcount_yoy", "1년 전보다 {rate}", { values: { rate } })
+        : t("career.company.page.headcount_change", "{months}개월 전보다 {rate}", {
+            values: { months: value.months - 1, rate },
+          }),
+  };
+}
+
+/** A muted line under a cell's main text. */
+function SubLine({ children, className }: { children: React.ReactNode; className?: string }) {
+  if (!children) return null;
+  return <span className={cn("mt-0.5 block text-[12px] text-neutral-muted", className)}>{children}</span>;
+}
+
+function RoleCompany({ row, lang }: { row: EvaluatedRole; lang: "ko" | "en" }) {
+  const t = useCareerT();
+  const facts = [
+    formatFoundedYear(row.companyFoundedYear, lang, t),
+    headcountText(row.companyHeadcount, lang, t).main,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Logo url={row.companyLogoUrl} />
-      <span className="truncate">{row.companyName}</span>
+    <span className="block min-w-0">
+      <span className="flex min-w-0 items-center gap-2">
+        <Logo url={row.companyLogoUrl} />
+        <span className="truncate text-neutral-primary">{row.companyName}</span>
+      </span>
+      {/* Under the name past the logo on desktop; the narrow mobile column gives it the full width and two lines. */}
+      <SubLine className="line-clamp-2 break-words md:line-clamp-1 md:pl-7">{facts}</SubLine>
     </span>
   );
 }
 
-function RolesTable({
+/** 관심 있어요 on a row; the row opens the posting, so the button keeps its click and Enter to itself. */
+function LikeButton({ liked, onLike }: { liked: boolean; onLike: () => void }) {
+  const t = useCareerT();
+  const label = t("career.common.opportunity_type_meta.external_positive_action", "관심 있어요");
+  return (
+    <MuteButton
+      variant="transparent"
+      size="sm"
+      aria-label={label}
+      aria-pressed={liked}
+      title={label}
+      className={cn("size-8 p-0", liked && "text-action hover:text-action")}
+      onClick={(event) => {
+        event.stopPropagation();
+        onLike();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <ThumbsUp aria-hidden className={cn("size-4 transition-transform", liked && "scale-110 fill-current")} />
+    </MuteButton>
+  );
+}
+
+export function RolesTable({
   rows,
   showStatus,
   onOpen,
+  onLike,
 }: {
   rows: readonly EvaluatedRole[];
   showStatus: boolean;
   onOpen: (row: EvaluatedRole) => void;
+  onLike: (row: EvaluatedRole) => void;
 }) {
   const t = useCareerT();
   const { locale } = useMessages();
   const lang = locale === "en" ? "en" : "ko";
-  const date = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ko-KR", { month: "short", day: "numeric" });
+  // Fixed widths, so a long location or name is cut in its cell instead of widening the table past the panel.
   return (
-    <Table className="text-[13px]">
+    <Table className="table-fixed text-[13px]">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           {/* Mobile reads the company first; desktop keeps the role first. */}
-          <TableHead className="md:hidden">{t("career.history.evaluated.company", "회사")}</TableHead>
+          <TableHead className="w-[42%] md:hidden">{t("career.history.evaluated.company", "회사")}</TableHead>
           <TableHead>{t("career.history.evaluated.role", "역할")}</TableHead>
-          <TableHead className="hidden md:table-cell">{t("career.history.evaluated.company", "회사")}</TableHead>
-          <TableHead className="hidden md:table-cell">{t("career.history.evaluated.location", "위치")}</TableHead>
-          <TableHead className="hidden w-16 md:table-cell">{t("career.history.evaluated.posted", "게시")}</TableHead>
-          {showStatus ? <TableHead className="w-12" /> : null}
+          <TableHead className="hidden w-[38%] md:table-cell">{t("career.history.evaluated.company", "회사")}</TableHead>
+          {showStatus ? <TableHead className="w-14" /> : null}
+          <TableHead className="w-10 md:w-12">
+            <span className="sr-only">
+              {t("career.common.opportunity_type_meta.external_positive_action", "관심 있어요")}
+            </span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.roleId} {...rowProps(() => onOpen(row))}>
-            <TableCell className="max-w-[140px] md:hidden">
-              <RoleCompany row={row} />
-            </TableCell>
-            <TableCell className="max-w-[260px]">
-              <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
-            </TableCell>
-            <TableCell className="hidden max-w-[180px] md:table-cell">
-              <RoleCompany row={row} />
-            </TableCell>
-            <TableCell className="hidden max-w-[160px] truncate text-neutral-muted md:table-cell">
-              {formatCareerLocation(row.location, lang) ?? row.location}
-            </TableCell>
-            <TableCell className="hidden whitespace-nowrap text-neutral-muted md:table-cell">
-              {row.postedAt ? date.format(new Date(row.postedAt)) : null}
-            </TableCell>
-            {showStatus ? (
-              <TableCell>
-                <Status recommended={row.recommended} feedback={row.feedback} />
+        {rows.map((row) => {
+          const liked = row.feedback === "like";
+          const location = formatCareerLocation(row.location, lang) ?? row.location;
+          return (
+            <TableRow key={row.roleId} {...rowProps(() => onOpen(row))}>
+              <TableCell className="md:hidden">
+                <RoleCompany row={row} lang={lang} />
               </TableCell>
-            ) : null}
-          </TableRow>
-        ))}
+              <TableCell>
+                <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
+                <SubLine className="truncate">{location}</SubLine>
+              </TableCell>
+              <TableCell className="hidden md:table-cell">
+                <RoleCompany row={row} lang={lang} />
+              </TableCell>
+              {showStatus ? (
+                <TableCell>
+                  {/* A liked posting shows it on its icon. */}
+                  {liked ? null : <Status recommended={row.recommended} feedback={row.feedback} />}
+                </TableCell>
+              ) : null}
+              {/* Mobile keeps the icon at the row's bottom right, under the wrapped text. */}
+              <TableCell className="py-1 pr-1 pl-0 align-bottom md:pr-2 md:align-middle">
+                <span className="flex justify-end">
+                  <LikeButton liked={liked} onLike={() => onLike(row)} />
+                </span>
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );
@@ -202,25 +284,7 @@ function CompaniesTable({
   const { locale } = useMessages();
   const lang = locale === "en" ? "en" : "ko";
 
-  const headcount = (row: EvaluatedCompany) => {
-    const value = row.headcount;
-    if (!value) return { main: null, sub: null };
-    if (value.kind === "range") return { main: formatEmployeeCountRange(value.range, lang, t) || null, sub: null };
-    const main = t("career.company.page.people_count", "{count}명", {
-      values: { count: value.count.toLocaleString() },
-    });
-    if (value.changeRate === null) return { main, sub: null };
-    const rate = formatSignedPercent(value.changeRate);
-    return {
-      main,
-      sub:
-        value.months >= 12
-          ? t("career.company.page.headcount_yoy", "1년 전보다 {rate}", { values: { rate } })
-          : t("career.company.page.headcount_change", "{months}개월 전보다 {rate}", {
-              values: { months: value.months - 1, rate },
-            }),
-    };
-  };
+  const headcount = (row: EvaluatedCompany) => headcountText(row.headcount, lang, t);
 
   const funding = (row: EvaluatedCompany) => {
     const value = row.funding;
@@ -285,6 +349,88 @@ function CompaniesTable({
 }
 
 /**
+ * 관심 있어요 on a row: the icon fills at once and a toast offers 되돌리기 and 저장한 기회 보기. The posting is saved
+ * (recommendation and like, as on its own page) when the toast closes or 저장한 기회 보기 is pressed, so 되돌리기
+ * writes nothing. Clicking the filled icon before then is 되돌리기 too.
+ */
+function useLikeWithUndo(userId: string | null | undefined, onOpenSaved: () => void) {
+  const t = useCareerT();
+  const logCareerEvent = useCareerLogEvent();
+  const queryClient = useQueryClient();
+  const savePosting = useSavePosting();
+  // Undo of each posting still in its window; a save outlives this page, so leaving it does not cancel one.
+  const pendingUndo = useRef(new Map<string, () => void>());
+
+  const setFeedback = (roleId: string, feedback: string | null) =>
+    queryClient.setQueryData<EvaluatedOptions>(evaluatedOptionsQueryKey(userId), (data) =>
+      data && {
+        ...data,
+        // `recommended` stays as it was, so the row stays on the page until the list is read again.
+        roles: data.roles.map((row) => (row.roleId === roleId ? { ...row, feedback } : row)),
+      }
+    );
+
+  return (row: EvaluatedRole) => {
+    const undoPending = pendingUndo.current.get(row.roleId);
+    if (undoPending) return undoPending();
+    if (row.feedback === "like") return;
+
+    const toastId = `reviewed-like-${row.roleId}`;
+    const previous = row.feedback;
+    let saving: Promise<void> | null = null;
+    const settle = () => {
+      window.clearTimeout(timer);
+      pendingUndo.current.delete(row.roleId);
+    };
+    const save = () =>
+      (saving ??= (async () => {
+        settle();
+        try {
+          await savePosting(row.roleId);
+          // /ops/update-metrics counts this as a reaction on this page, like 관심 on a posting opened from it.
+          logCareerEvent("click_reviewed_role_positive", { roleId: row.roleId });
+        } catch (error) {
+          setFeedback(row.roleId, previous);
+          showToast({
+            message: t("career.company.jobs.save_failed", "포지션을 저장하지 못했어요. 다시 시도해 주세요."),
+            variant: "error",
+          });
+          throw error;
+        }
+      })());
+    const undo = () => {
+      if (saving) return;
+      settle();
+      setFeedback(row.roleId, previous);
+      useToastStore.getState().remove(toastId);
+    };
+    const timer = window.setTimeout(() => void save().catch(() => undefined), LIKE_UNDO_MS);
+    pendingUndo.current.set(row.roleId, undo);
+
+    void queryClient.cancelQueries({ queryKey: evaluatedOptionsQueryKey(userId) });
+    setFeedback(row.roleId, "like");
+    useToastStore.getState().remove(toastId);
+    showToast({
+      id: toastId,
+      message: t("career.history.evaluated.liked_toast", "저장함에 담았어요"),
+      variant: "dark",
+      duration: LIKE_UNDO_MS,
+      actions: [
+        { label: t("career.history.evaluated.like_undo", "되돌리기"), onClick: undo },
+        {
+          label: t("career.history.evaluated.open_saved", "저장한 기회 보기"),
+          // The save takes about 2s; 저장함 opens now and shows the posting when the save adds it to the list.
+          onClick: () => {
+            void save().catch(() => undefined);
+            onOpenSaved();
+          },
+        },
+      ],
+    });
+  };
+}
+
+/**
  * A page in the opportunities panel: every option Harper's searches evaluated, postings and companies
  * on separate tabs, best first. Options already recommended are left out until the filter is turned off.
  */
@@ -296,6 +442,7 @@ export function EvaluatedOptionsPage({
   onChangeTab,
   onOpenPosting,
   onOpenCompany,
+  onOpenSaved,
 }: {
   userId: string | null | undefined;
   tab: EvaluatedTab;
@@ -304,10 +451,13 @@ export function EvaluatedOptionsPage({
   onChangeTab: (tab: EvaluatedTab) => void;
   onOpenPosting: (roleId: string) => void;
   onOpenCompany: (companyDbId: number) => void;
+  /** 저장함, where a liked posting is kept. */
+  onOpenSaved: () => void;
 }) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
   const query = useEvaluatedOptions(userId);
+  const like = useLikeWithUndo(userId, onOpenSaved);
   const [hideRecommended, setHideRecommended] = useState(true);
   const [shown, setShown] = useState(PAGE_ROWS);
   const { roles, companies } = useMemo(() => {
@@ -382,6 +532,7 @@ export function EvaluatedOptionsPage({
             logCareerEvent("click_reviewed_role_open", { roleId: row.roleId });
             onOpenPosting(row.roleId);
           }}
+          onLike={like}
         />
       ) : (
         <CompaniesTable

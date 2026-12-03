@@ -6,7 +6,7 @@ import {
 import { logger } from "@/utils/logger";
 import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 
-type ResumeCompanyResolutionRunner = <
+type CompanyResolutionRunner = <
   T extends TalentExperienceCompanyResolutionInput,
 >(args: {
   admin: any;
@@ -14,21 +14,15 @@ type ResumeCompanyResolutionRunner = <
   enableLlmResolution?: boolean;
 }) => Promise<TalentExperienceCompanyResolutionResult<T>>;
 
-export async function resolveResumeExperienceCompaniesSafely<
+// LinkedIn experiences carry the company's LinkedIn id and URL, which the
+// resolver matches to company_db before any name-based step.
+export async function resolveExperienceCompaniesSafely<
   T extends TalentExperienceCompanyResolutionInput,
 >(args: {
   admin: any;
   experiences: T[];
-  hasResumeText: boolean;
-  resolveCompanies?: ResumeCompanyResolutionRunner;
+  resolveCompanies?: CompanyResolutionRunner;
 }): Promise<T[]> {
-  if (!args.hasResumeText) {
-    logger.log(
-      "[TalentIngest] company resolution skipped for LinkedIn-only ingestion"
-    );
-    return args.experiences;
-  }
-
   try {
     const resolution = await (
       args.resolveCompanies ?? resolveTalentExperienceCompanies

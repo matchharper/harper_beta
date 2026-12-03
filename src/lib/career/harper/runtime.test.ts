@@ -6,6 +6,7 @@ import { HarperRuntime, isHarperRuntime, renderResumedWork } from "./runtime";
 import { filterHarperTools, orderHarperBlocks, type HarperInput } from "./input";
 import type { HarperBlock } from "./types";
 import type { CareerReplyCheckpoint } from "../capabilities/runtime";
+import { CareerKeptReplyEnd } from "../keptReply";
 
 const tool = (name: string) => ({
   type: "function" as const,
@@ -67,6 +68,48 @@ test("every step offers the same tools and blocks; nothing is loaded or selected
   assert.deepEqual(runtime.completedRecord().handbooks, []);
 });
 
+test("a reply's text ends the reply with a publish and file edits only while the person waits for it", () => {
+  const publish = { name: "upsert_opportunities", input: { items: [{ target: "3", explanation: "why" }] } };
+  const edit = { name: "edit", input: { path: "goals/a/GOAL.md" } };
+  assert.equal(make().closesReply([publish, edit]), true);
+  // Recording without publishing, a hide or stage change, or anything that finds more is not the end of a reply.
+  assert.equal(make().closesReply([edit]), false);
+  assert.equal(make().closesReply([{ name: "upsert_opportunities", input: { items: [{ target: "3", stage: "applied" }] } }]), false);
+  assert.equal(make().closesReply([publish, { name: "search_opportunities", input: {} }]), false);
+  // A run without them goes on to reach them by email after publishing.
+  assert.equal(make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) }).closesReply([publish]), false);
+});
+
+test("the text stays the reply when only saving files failed, not when the publish failed or a call never ran", async () => {
+  const runtime = make();
+  const step = runtime.resolveStep(false);
+  await runtime.recordResult("upsert_opportunities", { ok: true, modelOutput: "Item 1 (3)\nList operation add." }, step, {}, "publish");
+  await runtime.recordResult("write", { ok: false, modelOutput: "goals/a/GOAL.md exists at revision 1." }, step, {}, "write");
+  await runtime.recordResult("upsert_opportunities", { ok: false, modelOutput: "Item 1 (4)\nNot done: the role closed." }, step, {}, "closed");
+  assert.equal(runtime.keepsReply(["publish", "write"]), true);
+  assert.equal(runtime.keepsReply(["closed", "write"]), false);
+  // A call held back for the person's new message has no receipt.
+  assert.equal(runtime.keepsReply(["publish", "held"]), false);
+});
+
+test("once its words are kept, the reply takes no new input and ends where some is waiting", async () => {
+  const appended: unknown[] = [];
+  let pending = false;
+  const inputInbox = { append: async (messages: unknown[]) => { appended.push(messages); return false; },
+    messageIds: () => [], hasPending: async () => pending, save: async () => {} };
+  const runtime = make({ inputInbox });
+  const step = runtime.resolveStep(false);
+  const input = { transport: "anthropic" as const, messages: [] };
+  assert.equal(await runtime.runCompletion(step, input, async () => "first"), "first");
+  assert.equal(appended.length, 1, "before: new input joins the reply");
+  runtime.markReplyKept();
+  assert.equal(await runtime.runCompletion(step, input, async () => "repair"), "repair");
+  assert.equal(appended.length, 1, "after: nothing joins a repair no one sees");
+  pending = true;
+  await assert.rejects(runtime.runCompletion(step, input, async () => "unseen"), CareerKeptReplyEnd);
+  assert.equal(appended.length, 1, "the waiting input is left for the next reply");
+});
+
 test("scheduled role reads load no handbook in a Harper run", async () => {
   const runtime = make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) });
   const step = runtime.resolveStep(false);
@@ -91,7 +134,8 @@ test("the checkpoint carries the read ledger and offloaded results", async () =>
   await runtime.beforeCompletion(step, { transport: "anthropic", messages: [{ role: "user", content: "hi" }] });
   assert.equal(saved?.harper?.contract, "harper_v1");
   assert.deepEqual(saved?.harper?.readLedger, { "USER.md": "r3" });
-  assert.equal(saved?.harper?.workspace, blocks.find(block => block.key === "workspace")?.text);
+  assert.equal(saved?.systemBlocks.find(block => block.key === "workspace")?.text, blocks.find(block => block.key === "workspace")?.text);
+  assert.equal(saved?.harper?.workspace, undefined);
   assert.equal(saved?.harper?.offloads[0]?.path, "tool-results/call_1.txt");
   assert.deepEqual(saved?.capabilityIds, []);
 });
@@ -141,4 +185,30 @@ test("a channel allow list admits a Harper tool by its own name or when every na
   assert.deepEqual(filterHarperTools(tools, { allowedToolNames: ["send_as_user"] }).map(t => t.function.name), ["send_as_user"]);
   assert.deepEqual(filterHarperTools(tools, { allowedToolNames: [] }), []);
   assert.deepEqual(filterHarperTools(tools, { excludeToolNames: ["browser"] }).map(t => t.function.name), ["read", "message", "send_as_user", "contact_company"]);
+});
+
+test("the first model can stream while the compact checkpoint is saved, but its result waits for the receipt", async () => {
+  let finishSave!: () => void;
+  let providerStarted!: () => void;
+  const saveGate = new Promise<void>(resolve => { finishSave = resolve; });
+  const provider = new Promise<void>(resolve => { providerStarted = resolve; });
+  let checkpoint: CareerReplyCheckpoint | undefined;
+  const runtime = make({ inputInbox: {
+    append: async () => false,
+    messageIds: () => [1],
+    save: async value => { checkpoint = value; await saveGate; },
+  } });
+  const messages = [{ role: "system", content: "Full input" }, { role: "user", content: "hi" }];
+  let returned = false;
+  const result = runtime.runCompletion(runtime.resolveStep(false), { transport: "chat", messages }, async () => {
+    providerStarted();
+    return "hello";
+  }).then(value => { returned = true; return value; });
+  await provider;
+  assert.equal(returned, false);
+  assert.equal(messages[0].content, "Full input");
+  assert.deepEqual(checkpoint?.messages[0], { role: "system", content: "" });
+  assert.ok(checkpoint?.systemBlocks.some(block => block.key === "workspace"));
+  finishSave();
+  assert.equal(await result, "hello");
 });

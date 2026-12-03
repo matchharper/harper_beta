@@ -1,4 +1,4 @@
-import { getLocalizedRoleSummaryContent } from "./companyRoles/summary";
+import { getLocalizedRoleSummaryContent, getLocalizedRoleSummarySections, type RoleSummarySection } from "./companyRoles/summary";
 import { executeSql } from "./externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "./sqlLiteral";
 import {
@@ -539,6 +539,8 @@ export type TalentOpportunityHistoryItem = {
   externalRankingScore?: number | null;
   recommendationSummary: string | null;
   roleSummary?: string | null;
+  /** The role summary's labeled sections, when it has them (getLocalizedRoleSummarySections). */
+  roleSummarySections?: RoleSummarySection[] | null;
   /** Opportunity target ID: the Role, or the company workspace when targetKind is company. */
   roleId: string;
   targetKind?: "role" | "company";
@@ -1873,6 +1875,7 @@ function mapRecommendationRow(
         ? row.score
         : null,
     roleSummary: getLocalizedRoleSummaryContent(role.summary, locale),
+    roleSummarySections: getLocalizedRoleSummarySections(role.summary, locale),
     recommendationSummary:
       row.list_explanation || row.fit_summary || null,
     roleId: String(row.role_id ?? ""),
@@ -2006,6 +2009,7 @@ function mapPostingRoleRow(
     ),
     recommendationScore: null,
     roleSummary: getLocalizedRoleSummaryContent(row.summary, locale),
+    roleSummarySections: getLocalizedRoleSummarySections(row.summary, locale),
     recommendationSummary:
       existingRecommendation?.fit_summary ?? null,
     roleId,
@@ -3193,6 +3197,21 @@ export async function updateTalentOpportunityHistoryItem(args: {
 
   const now = new Date().toISOString();
 
+  // Read alongside the check below: both are round trips and neither needs the other.
+  const recommendationTypeRead =
+    args.action === "feedback" &&
+    (args.feedback === "positive" || args.feedback === "negative")
+      ? Promise.resolve(
+          (args.admin.from("talent_opportunity_recommendation" as any) as any)
+            .select(
+              "opportunity_type, company_role:company_roles!inner(source_type)"
+            )
+            .eq("id", opportunityId)
+            .eq("talent_id", args.userId)
+            .maybeSingle()
+        )
+      : null;
+
   if (args.action === "feedback" || args.action === "saved_stage") {
     await assertCurrentTalentRecommendation({
       ...args,
@@ -3243,17 +3262,9 @@ export async function updateTalentOpportunityHistoryItem(args: {
 
   if (args.action === "feedback") {
     let isInternalRecommendation = false;
-    if (args.feedback === "positive" || args.feedback === "negative") {
+    if (recommendationTypeRead) {
       const { data: recommendationType, error: recommendationTypeError } =
-        await (
-          args.admin.from("talent_opportunity_recommendation" as any) as any
-        )
-          .select(
-            "opportunity_type, company_role:company_roles!inner(source_type)"
-          )
-          .eq("id", opportunityId)
-          .eq("talent_id", args.userId)
-          .maybeSingle();
+        await recommendationTypeRead;
       if (recommendationTypeError) throw recommendationTypeError;
       const companyRole = Array.isArray(recommendationType?.company_role)
         ? recommendationType.company_role[0]

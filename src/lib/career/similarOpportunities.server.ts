@@ -117,6 +117,7 @@ export async function fetchSimilarCandidates(
     where w.company_workspace_id <> seed.company_workspace_id
       and (w.company_db_id is null or seed.company_db_id is null or w.company_db_id <> seed.company_db_id)
       and not coalesce(w.is_internal, false)
+      and (w.private_to_talent_id is null or w.private_to_talent_id = ${user})
       and (p.role_id is null or (
         r.role_id is not null
         and r.source_type = 'external'

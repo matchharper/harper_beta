@@ -58,3 +58,23 @@ export async function webResultRef(
     revision: captured.observationId,
   };
 }
+
+/** A URL cited as a source without a saved page: its version records the URL only and claims no read. */
+export async function citedUrlRef(context: Pick<ResourceContext, "admin">, url: string): Promise<ResourceRef> {
+  const captured = await capturePublicSource({
+    admin: context.admin,
+    url,
+    title: url,
+    content: url,
+    source: {
+      provider: "cited_url",
+      contract: "cited-url-v1",
+      coverage: "A URL given as a source. The page has not been read.",
+    },
+  });
+  return {
+    kind: "web_resource",
+    id: String(captured.documentId),
+    revision: captured.observationId,
+  };
+}

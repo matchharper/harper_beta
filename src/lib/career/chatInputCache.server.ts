@@ -2,6 +2,8 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import type { TalentConversationRow, TalentMessageRow, TalentSettingRow } from "@/lib/talentOnboarding/models";
 import type { TalentConversationSummaryRow } from "@/lib/talentOnboarding/conversationSummary";
 import type { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
+import { callCareerChatRpc } from "./chatPersistence.server";
+import type { CareerAgentRuntimeState } from "./capabilities/runtime";
 import type { CareerInboxSnapshot } from "./work/inbox";
 
 type Gmail = Awaited<ReturnType<typeof fetchActiveTalentGmailIntegration>>;
@@ -72,4 +74,26 @@ export async function readCareerInboxContext(args: { admin: TalentAdminClient; u
   if (error) throw error;
   console.info("[career-input-read]", JSON.stringify({ kind: "inbox", invocationId, elapsedMs: Date.now() - startedAt }));
   return { inbox: data.inbox as CareerInboxSnapshot, context: merge(args.userId, args.conversationId, previous, data.context) };
+}
+
+export async function claimCareerChatInputs(
+  args: { admin: TalentAdminClient; userId: string; conversationId: string },
+  invocationId: string,
+  claimId: string,
+) {
+  const previous = cached(args.userId, args.conversationId);
+  const result = await callCareerChatRpc<{
+    claim: { accepted: boolean; completed?: boolean; state: CareerAgentRuntimeState };
+    prepared: { inbox: CareerInboxSnapshot; context: unknown } | null;
+  }>(args.admin, "claim_career_chat_inputs", {
+    p_user_id: args.userId, p_conversation_id: args.conversationId,
+    p_invocation_id: invocationId, p_claim_id: claimId, p_cached: revisions(previous),
+  });
+  if (!result) return undefined;
+  return {
+    claim: result.claim,
+    prepared: result.prepared ? {
+      inbox: result.prepared.inbox, context: merge(args.userId, args.conversationId, previous, result.prepared.context),
+    } : undefined,
+  };
 }

@@ -48,6 +48,8 @@ export async function executeSharedWebSearch(
     query,
     structuredText,
     options: parseWebSearchOptions(input),
+    // Without printed references the model cites a result by URL, so the pages are saved alongside the answer.
+    saveSources: options.resourceRefs ? "await" : "background",
   });
   return {
     query: response.query,

@@ -13,6 +13,7 @@ import { readTalentSchedules } from "@/lib/career/meetings/server";
 import type { TalentMeetingSchedule } from "@/lib/career/meetings/types";
 import { formatCareerSchedules, listCareerSchedules, readCareerSchedule } from "@/lib/career/schedules/server";
 import { formatCareerFormForModel } from "@/lib/career/forms/format";
+import { readCareerFormDrafts, typedAnswerLines } from "@/lib/career/forms/drafts";
 import { parseCareerForm } from "@/lib/career/forms/schema";
 import { executorContext, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound, readOnly } from "../errors";
@@ -38,8 +39,9 @@ const ACTION_PREAMBLE = [
   "The person's to-do list on Career home, the first thing they see there: what they could do now, so they never have to work out what comes next. A card's button does its step in one tap; tapping the rest of the card offers send, reply and close.",
 ];
 const ACTION_SECTION = { key: "items", heading: "## Open" };
-const ACTION_NOTE = "Cards show exactly as written, so write them in the language you use with the person. A row is a title line, then optional indented detail (why now, what happens), button (the short label on the card's button), send (what the button sends as their message; without it the button opens a reply with the card attached) and urgency (soon or urgent, only for a real time reason). The top row shows first. Removing a row closes the card; the work behind it stays.";
-const ACTION_FIELDS = ["detail", "button", "send", "urgency"] as const;
+const ACTION_NOTE = "Cards show exactly as written, so write them in the language you use with the person. A row is a title line, then optional indented detail (why now, what happens), button (the short label on the card's button), send (what the button sends as their message; without it the button opens a reply with the card attached), open (form <id> or role <id>: the button opens that form beside the chat, or that opportunity's page, and sends nothing) and urgency (soon or urgent, only for a real time reason). The top row shows first. Removing a row closes the card; the work behind it stays.";
+const ACTION_FIELDS = ["detail", "button", "send", "open", "urgency"] as const;
+const OPEN_TARGET = /^(form)\s+#?(\d+)$|^(role)\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const URGENCIES = new Set(["normal", "soon", "urgent"]);
 
 type ActionRow = RowItem & { item: CareerActionItem };
@@ -51,6 +53,7 @@ function actionRow(item: CareerActionItem, timeZone: string): ActionRow {
     item.description.trim() ? `detail: ${oneLine(item.description)}` : "",
     item.buttonText.trim() ? `button: ${oneLine(item.buttonText)}` : "",
     item.action.type === "send_message" && item.action.text.trim() ? `send: ${oneLine(item.action.text)}` : "",
+    item.action.open ? `open: ${item.action.open.kind} ${item.action.open.id}` : "",
     item.urgency !== "normal" ? `urgency: ${item.urgency}` : "",
   ].filter(Boolean);
   const added = item.createdAt ? formatDay(item.createdAt, timeZone) : "";
@@ -87,9 +90,14 @@ function actionContent(text: string, old: CareerActionItem | null, priority: num
   const urgency = (fields.urgency ?? "normal").trim().toLowerCase() || "normal";
   if (!title) throw new WorkspaceError("Nothing was saved: every row needs a title line.");
   if (!URGENCIES.has(urgency)) throw new WorkspaceError(`Nothing was saved: "${title}" has urgency "${urgency}"; use soon or urgent, or leave it out.`);
-  const action = send
+  const openText = (fields.open ?? "").trim();
+  const target = openText ? OPEN_TARGET.exec(openText) : null;
+  if (openText && !target) throw new WorkspaceError(`Nothing was saved: "${title}" has open "${openText}"; use form <id> or role <role id>, or leave it out.`);
+  const open = target ? { kind: (target[1] ?? target[3])!.toLowerCase() as "form" | "role", id: (target[2] ?? target[4])!.toLowerCase() } : undefined;
+  const base = send
     ? { type: "send_message" as const, text: send }
-    : old?.action.type === "compose_reply" ? old.action : { type: "compose_reply" as const, text: "" };
+    : old?.action.type === "compose_reply" ? { type: old.action.type, text: old.action.text } : { type: "compose_reply" as const, text: "" };
+  const action = open ? { ...base, open } : base;
   return { title, description: detail, buttonText: (fields.button ?? "").trim(), action, priority, urgency };
 }
 
@@ -527,18 +535,26 @@ export async function followsSummary(scope: WorkspaceScope) {
 
 // forms/
 
-type OpenForm = { formId: number; revision: number; title: string; text: string; createdAt: string | null };
+type OpenForm = { formId: number; revision: number; title: string; text: string; createdAt: string | null; typed: number };
 
 async function readOpenForms(scope: WorkspaceScope): Promise<OpenForm[]> {
   if (!scope.conversationId) return [];
   const { data, error } = await (scope.admin.rpc as any)("read_open_career_forms", { p_user_id: scope.userId, p_conversation_id: scope.conversationId });
   if (error) throw new Error(error.message);
   const seen = new Set<number>();
-  return ((data ?? []) as Row[]).flatMap(row => {
+  const forms = ((data ?? []) as Row[]).flatMap(row => {
     const form = parseCareerForm({ ...(row.payload ?? {}), formId: row.payload?.formId ?? row.id });
     if (!form || form.hidden || seen.has(form.formId)) return [];
     seen.add(form.formId);
-    return [{ formId: form.formId, revision: form.revision, title: form.title ?? "", text: `${formatCareerFormForModel(form)}\n`, createdAt: row.created_at ?? null }];
+    return [{ form, createdAt: row.created_at ?? null }];
+  });
+  // What they have typed in and not sent, kept as they type (forms/drafts.ts): Harper reads it with the form.
+  const drafts = await readCareerFormDrafts({ ...scope, conversationId: scope.conversationId }, forms.map(({ form }) => form.formId));
+  return forms.map(({ form, createdAt }) => {
+    const typed = typedAnswerLines(form, drafts.get(form.formId));
+    const text = [formatCareerFormForModel(form),
+      ...(typed.length ? ["Typed in by them and not sent yet; not an answer, an approval or consent:", ...typed] : [])].join("\n");
+    return { formId: form.formId, revision: form.revision, title: form.title ?? "", text: `${text}\n`, createdAt, typed: typed.length };
   });
 }
 
@@ -571,7 +587,7 @@ export const formsAdapter: WorkspaceAdapter = {
 
 export async function formIndexLines(scope: WorkspaceScope) {
   const forms = await readOpenForms(scope);
-  return forms.slice(0, 20).map(form => `- ${formName(form)} · revision ${form.revision}${form.title ? ` · ${form.title}` : ""}`)
+  return forms.slice(0, 20).map(form => `- ${formName(form)} · revision ${form.revision}${form.title ? ` · ${form.title}` : ""}${form.typed ? ` · ${form.typed} answers typed in, not sent` : ""}`)
     .concat(forms.length > 20 ? [`- ${forms.length - 20} more in forms/`] : []);
 }
 

@@ -95,7 +95,7 @@ test("signals are dated shared records read latest first with the company's last
   assert.equal(await scalar(db, "select count(*)::int value from career_company_signal_checks"), 0);
 });
 
-test("a check searches once per company, saves each dated source once, and records checks that find nothing", { timeout: 60_000 }, async t => {
+test("a check searches once per company, answers right away, and saves one record over the sources it kept", { timeout: 60_000 }, async t => {
   const db = await database();
   t.after(() => db.close());
   const admin = resourcePgliteTransport(db);
@@ -124,46 +124,55 @@ test("a check searches once per company, saves each dated source once, and recor
     return { query: args.query, coverage: "fixture", results };
   };
   const seen: string[][] = [];
-  let answer: Awaited<ReturnType<SignalExtractor>> = [];
+  let answer: Awaited<ReturnType<SignalExtractor>> = null;
   const extract: SignalExtractor = async ({ sources: given }) => { seen.push(given.map(source => source.url)); return answer; };
   // Result numbers follow the deduplicated captured results: team, news, other.
-  answer = [
-    { result: 1, date: "2026-11-03", content: "Orbit is hiring engineers for its new Seoul team." },
-    { result: 2, date: "2026-10-20", content: "Orbit entered Korea and plans to hire locally." },
-  ];
+  answer = { date: "2026-11-03", results: [1, 2],
+    text: "Orbit is hiring engineers for its new Seoul team (linkedin.com); 2026-10-20 it entered Korea and plans to hire locally (news.example)." };
   const [one, two] = await Promise.all([orbit, orbit].map(() => checkCompanySignals(context, orbit, { search: search as never, extract })));
   assert.deepEqual([one.status, two.status].sort(), ["checked", "waited"]);
+  const checked = one.status === "checked" ? one : two;
+  // The answer carries what the check found before its record is saved.
+  assert.deepEqual(checked.signals?.items.map(item => item.date), ["2026-11-03"]);
+  assert.match(formatCompanySignals(checked.signals), /^hiring signals as of \d{4}-\d{2}-\d{2}: 2026-11-03 Orbit is hiring engineers .*\(news\.example\)\.$/);
+  await checked.saving;
   assert.equal(queries.length, 1, "one check runs the news search once");
   assert.ok(queries.every(q => q.query.startsWith("Orbit orbit.example")));
   assert.deepEqual(queries.map(q => Object.keys(q.options as object).sort()), [["category", "startPublishedDate"]]);
   assert.deepEqual(seen, [["https://www.linkedin.com/posts/orbit-team", "https://news.example/orbit-korea", "https://news.example/another-company"]]);
   const stored = (await readCompanySignals(admin, [orbit])).get(orbit)!;
-  assert.equal(stored.total, 2);
-  assert.deepEqual(stored.items.map(item => item.date), ["2026-11-03", "2026-10-20"]);
+  assert.equal(stored.total, 1, "one check is one record");
+  assert.deepEqual(stored.items.map(item => [item.date, item.url]), [["2026-11-03", "https://www.linkedin.com/posts/orbit-team"]]);
+  assert.equal(stored.items[0].content, answer.text);
+  assert.equal(await scalar(db, "select jsonb_array_length(source_refs)::int value from company_datas where company_workspace_id=$1", [orbit]), 2);
   assert.ok(stored.checkedAt);
 
   // Checked within the recheck period: nothing is searched.
   assert.equal((await checkCompanySignals(context, orbit, { search: search as never, extract })).status, "current");
   assert.equal(queries.length, 1);
 
-  // Fifteen days later the same pages are already on record; only the new one is read.
-  await db.query("update career_company_signal_checks set checked_at=now()-interval '15 days'");
+  // Twenty-two days later the pages already on record are not read again; only the others are.
+  await db.query("update career_company_signal_checks set checked_at=now()-interval '22 days'");
   results = [...results, hit("https://news.example/orbit-layoffs", "Orbit cut staff", sources.later, "2026-11-17T00:00:00.000Z")];
-  answer = [{ result: 2, date: "2026-11-17", content: "Orbit laid off part of its sales team." }];
+  answer = { date: "2026-11-17", results: [2], text: "Orbit laid off part of its sales team (news.example)." };
   const recheck = await checkCompanySignals(context, orbit, { search: search as never, extract });
-  assert.deepEqual(recheck, { status: "checked", saved: 1 });
+  assert.equal(recheck.status, "checked");
   assert.deepEqual(seen.at(-1), ["https://news.example/another-company", "https://news.example/orbit-layoffs"]);
+  await recheck.saving;
   const after = (await readCompanySignals(admin, [orbit])).get(orbit)!;
-  assert.equal(after.total, 3);
-  assert.match(formatCompanySignals(after), /^hiring signals as of \d{4}-\d{2}-\d{2}: 2026-11-17 Orbit laid off part of its sales team\. \(news\.example\); 2026-11-03 Orbit is hiring engineers for its new Seoul team\. \(linkedin\.com\); 2026-10-20 Orbit entered Korea and plans to hire locally\. \(news\.example\)$/);
+  assert.equal(after.total, 2);
+  assert.equal(formatCompanySignals(after), formatCompanySignals(recheck.signals).replace(/as of \d{4}-\d{2}-\d{2}/, `as of ${after.checkedAt!.slice(0, 10)}`));
+  assert.match(formatCompanySignals(after), /^hiring signals as of \d{4}-\d{2}-\d{2}: 2026-11-17 Orbit laid off part of its sales team \(news\.example\)\.; 2026-11-03 Orbit is hiring/);
 
   // A check that finds nothing is a fact too; a failed one is not.
-  answer = [];
-  assert.deepEqual(await checkCompanySignals(context, quiet, { search: search as never, extract }), { status: "checked", saved: 0 });
+  answer = null;
+  const nothing = await checkCompanySignals(context, quiet, { search: search as never, extract });
+  assert.equal(nothing.status, "checked");
+  await nothing.saving;
   assert.match(formatCompanySignals((await readCompanySignals(admin, [quiet])).get(quiet)), /^no public hiring signal found as of \d{4}-\d{2}-\d{2}$/);
   const offline = await workspace(db, "Offline", "https://offline.example");
   const failing = async () => { throw new Error("provider down"); };
-  assert.deepEqual(await checkCompanySignals(context, offline, { search: failing as never, extract }), { status: "failed", saved: 0 });
+  assert.deepEqual(await checkCompanySignals(context, offline, { search: failing as never, extract }), { status: "failed" });
   assert.equal((await readCompanySignals(admin, [offline])).get(offline)?.checkedAt, null);
   assert.equal(formatCompanySignals((await readCompanySignals(admin, [offline])).get(offline)), "");
   assert.equal(await scalar(db, "select count(*)::int value from career_company_summary_leases"), 0);

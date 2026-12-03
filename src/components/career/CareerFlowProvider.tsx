@@ -37,7 +37,6 @@ import { useEventCallback } from "@/hooks/useEventCallback";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerAuth } from "@/hooks/career/useCareerAuth";
 import { useCareerChat } from "@/hooks/career/useCareerChat";
-import { useCareerChatAutoScroll } from "@/hooks/career/useCareerChatAutoScroll";
 import { useCareerMessageHistory } from "@/hooks/career/useCareerMessageHistory";
 import { getCareerBrowserTimeZone } from "@/lib/career/requestTimeZone";
 import { useCareerOnboardingProgress } from "@/hooks/career/useCareerOnboardingProgress";
@@ -51,6 +50,10 @@ import { useCareerTalentSettings } from "@/hooks/career/useCareerTalentSettings"
 import { useCareerSession } from "@/hooks/career/useCareerSession";
 import { useCareerSavedLocale } from "@/hooks/career/useCareerSavedLocale";
 import { getErrorMessage, toUiMessage } from "@/hooks/career/careerHelpers";
+import {
+  extractCareerOpportunityMentions,
+  stripCareerOpportunityMentionMetadata,
+} from "@/lib/career/opportunityMentionText";
 import { useCareerHistoryState } from "@/hooks/career/useCareerHistoryState";
 import {
   useCareerLiveSync,
@@ -405,9 +408,8 @@ export const CareerFlowProvider = ({
     stage,
     setStage,
     messages,
-    scrollTick,
-    sentMessageTick,
     appendMessage,
+    replaceMessage,
     removeMessages,
     chatPending,
     chatAdmissionPending,
@@ -521,6 +523,31 @@ export const CareerFlowProvider = ({
       appendLatestMessagesToCache([message]);
     },
     [appendLatestMessagesToCache, appendMessage]
+  );
+
+  // Shown on the click; the saved message replaces it in place, or it goes if none was saved.
+  const showPendingHistoryActionUserMessage = useCallback(
+    (pending: { content: string; messageType: string }) => {
+      const id = `pending-history-action:${crypto.randomUUID()}`;
+      const opportunityMentions = extractCareerOpportunityMentions(pending.content);
+      appendMessage({
+        id,
+        role: "user",
+        content: stripCareerOpportunityMentionMetadata(pending.content),
+        messageType: pending.messageType,
+        createdAt: new Date().toISOString(),
+        ...(opportunityMentions.length > 0 ? { opportunityMentions } : {}),
+      });
+      return (message: CareerMessagePayload | null) => {
+        if (!message) {
+          removeMessages([id]);
+          return;
+        }
+        replaceMessage(id, toUiMessage(message));
+        appendLatestMessagesToCache([message]);
+      };
+    },
+    [appendLatestMessagesToCache, appendMessage, removeMessages, replaceMessage]
   );
 
   const prepareChatDraft = useCallback(
@@ -648,6 +675,7 @@ export const CareerFlowProvider = ({
     initialSessionPage: historySessionPage,
     onHistoryActionAssistantMessage: enqueueHistoryActionAssistantMessage,
     onHistoryActionUserMessage: appendHistoryActionUserMessage,
+    onHistoryActionPendingUserMessage: showPendingHistoryActionUserMessage,
     onPendingInternalOpportunityCallRequestChanged:
       mergePendingInternalOpportunityCallRequest,
     onPendingInternalOpportunityCallRequestsChanged:
@@ -868,7 +896,9 @@ export const CareerFlowProvider = ({
       link?: string;
       messageType?: TalentUserChatMessageType;
       opportunityMentions?: CareerOpportunityMention[];
+      applyRequest?: boolean;
       viewedRoleId?: string;
+      viewedFormId?: number;
       onError?: () => void;
       onSuccess?: () => void;
     }) => {
@@ -1888,16 +1918,6 @@ export const CareerFlowProvider = ({
     () => sessionReengagementStreamMessage ? [...messages, sessionReengagementStreamMessage] : messages,
     [messages, sessionReengagementStreamMessage]
   );
-
-  useCareerChatAutoScroll({
-    preserveReadingPosition: messages.some(m=>m.applicationActivity || m.messageType === "application_activity" || m.simulationSession),
-    conversationId,
-    initialScrollPending: chatSessionPending,
-    messageCount: timelineMessages.length,
-    sentMessageTick,
-    scrollRef,
-    scrollTick: scrollTick + (sessionReengagementStreamMessage?.content.length ?? 0),
-  });
 
   const userChatCount = useMemo(
     () =>

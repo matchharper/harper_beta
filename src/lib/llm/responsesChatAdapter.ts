@@ -1,4 +1,4 @@
-import { getOpenAIChatPreset, GPT_61_SOL_MODEL, GPT_61_SOL_ULTRAFAST_MODEL } from "./modelConfig";
+import { getOpenAIChatPreset, ULTRAFAST_BASE_MODELS } from "./modelConfig";
 
 export type OpenAIResponsesReasoningEffort =
   | "none"
@@ -197,6 +197,7 @@ export function buildOpenAIResponsesRequest(args: {
   requestBody: Record<string, unknown>;
 }) {
   const tierModel = getOpenAIChatPreset(args.model)?.tierModel ?? args.model;
+  const ultrafastBaseModel = ULTRAFAST_BASE_MODELS[tierModel];
   const tools = toOpenAIResponsesTools(args.requestBody.tools);
   const text = toOpenAIResponsesTextConfig(args.requestBody.response_format);
   const promptCacheKey =
@@ -221,8 +222,8 @@ export function buildOpenAIResponsesRequest(args: {
     ...(maxOutputTokens == null
       ? {}
       : { max_output_tokens: Number(maxOutputTokens) }),
-    ...(tierModel === GPT_61_SOL_ULTRAFAST_MODEL
-      ? { model: GPT_61_SOL_MODEL, service_tier: "ultrafast" as const }
+    ...(ultrafastBaseModel
+      ? { model: ultrafastBaseModel, service_tier: "ultrafast" as const }
       : { model: tierModel }),
     reasoning: { effort: args.reasoningEffort },
     store: false,

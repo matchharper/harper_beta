@@ -49,7 +49,7 @@ export async function browserInput(input: Record<string, unknown>, context: Harp
     ...(read?.kind === "browser_run" ? { execution_id: session } : session ? { session_id: session } : {}),
     task: text(input.task),
     url: text(input.url),
-    mode: text(input.mode),
+    mode: input.submit === true ? "execute" : text(input.mode),
     role_refs: roles.length ? roles : undefined,
     effect_key: text(input.key),
     save_login: typeof input.save_login === "boolean" ? input.save_login : undefined,
@@ -66,9 +66,9 @@ const parameters = params({
   session: str("Session or run ID."),
   task: str("The outcome wanted, the person's authority, the facts it needs, whether they have an account there."),
   url: str(),
-  mode: oneOf(["prepare", "execute"]),
+  submit: bool("Submit or send what the person approved."),
   roles: list("Role IDs of this application."),
-  attachments: list("execute only: document IDs (ID@revision) or pinned file IDs from the reviewed form."),
+  attachments: list("With submit: document IDs (ID@revision) or pinned file IDs from the reviewed form."),
   key: str("e.g. apply:<role>"),
   summary_link: bool("Overrides the reviewed form's 'Harper 후보 요약 링크 넣기' box only when the person said so in chat."),
   save_login: bool(),
@@ -87,8 +87,10 @@ export const BROWSER_TOOLS: HarperToolDefinition[] = [
     view: channel => ({ description: `${D.browser}\n${channel === "email" ? N.browser_email : N.browser_chat}`, parameters }),
     async execute(input, context) {
       const mapped = await browserInput(input, context);
-      // Test accounts never submit applications outside Harper.
-      if (mapped.action === "run" && mapped.mode === "execute" && await harperToolDeps.isTestAccount(owner(context).userId))
+      // Test accounts never submit applications outside Harper, except to a test-only fixture Role that lists them.
+      const userId = owner(context).userId;
+      if (mapped.action === "run" && mapped.mode === "execute" && await harperToolDeps.isTestAccount(userId)
+        && !await harperToolDeps.testAccountMaySubmit(userId, { roleRefs: mapped.role_refs, url: mapped.url }))
         return { ok: false, status: "not_submitted", modelOutput: TEST_ACCOUNT_REFUSAL };
       return legacy("use_browser", mapped, context);
     },

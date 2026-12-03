@@ -382,6 +382,7 @@ async function fetchRecentVisibleSummaryMessages(args: {
         conversationId: args.conversationId,
         limit: fetchLimit,
         userMessagesBeforeId: args.pendingUserMessageId,
+        forModel: true,
       });
     const messages = fetched.filter(isVisibleSummaryRecentMessage);
     if (messages.length > targetLimit || fetched.length < fetchLimit || fetchLimit === MAX_RECENT_MESSAGE_LOOKUP) {

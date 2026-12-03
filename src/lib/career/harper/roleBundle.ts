@@ -5,11 +5,13 @@
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 
-export async function readRoleContextBundle(admin: TalentAdminClient, userId: string, roleIds: readonly string[]) {
+export async function readRoleContextBundle(
+  admin: TalentAdminClient, userId: string, roleIds: readonly string[], options: { applicationForm?: boolean } = {},
+) {
   const ids = [...new Set(roleIds.filter(Boolean))];
   if (!ids.length) return "";
   const { runGetRoleContext } = await import("@/lib/talentOnboarding/tools");
-  const result = await runGetRoleContext({ admin, userId, roleIds: ids, activityOffset: 0 });
+  const result = await runGetRoleContext({ admin, userId, roleIds: ids, activityOffset: 0, applicationForm: options.applicationForm });
   const found = result.roles.filter(role => role.found).map(role => role.roleId);
   const [cards, { readReactedStanding }] = await Promise.all([
     readEmployerCards(admin, userId, found), import("@/lib/career/companies/reactedStanding"),

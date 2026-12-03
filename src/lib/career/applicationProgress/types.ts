@@ -3,14 +3,15 @@
  * to follow progress is the biggest problem for the person). Built from durable records only (forms and their answers,
  * browser runs and sessions, sends), never from Harper's words, so the panel stays accurate while the reply streams.
  *
- * Four main steps are fixed so the percentage never goes back. What happens only on some sites (a login, a mail code, a
- * question that appears while submitting, a retry) is a sub-step inside a main step. Pure types and helpers; the
+ * Three main steps are fixed so the percentage never goes back: Harper prepares everything, the person confirms it once
+ * on one form, and Harper submits (application skill, 2026-12-01). What happens only on some sites (a login, a mail
+ * code, a question that appears while submitting, a retry) is a sub-step inside a main step. Pure types and helpers; the
  * server builds the list and /api/talent/work returns it with each poll (1s while work runs, else 5s).
  */
 
-export type CareerApplicationStepKey = "confirm" | "fill" | "review" | "submit";
+export type CareerApplicationStepKey = "fill" | "confirm" | "submit";
 
-/** skipped: the step was not needed (no review because nothing new to ask). It counts as done for the percentage. */
+/** skipped: the step was not needed (a submission handed over in chat, with no form). It counts as done for the percentage. */
 export type CareerApplicationStepState = "done" | "current" | "todo" | "skipped" | "failed";
 
 /** email_link: a link the site mailed, which the person opens (a code is verification_code). */
@@ -35,9 +36,9 @@ export type CareerApplicationStep = {
   state: CareerApplicationStepState;
   /** When it finished (done/skipped/failed), or when the work now under way in it started (current). ISO 8601. */
   at?: string;
-  /** confirm and review: when the person answered its form, if they did (a form closed without an answer has none). */
+  /** confirm: when the person answered its form, if they did (a form closed without an answer has none). */
   answeredAt?: string;
-  /** Number of questions on the form waiting for the person (confirm or review), when one is open. */
+  /** confirm: the number of questions on the form waiting for the person, when one is open. */
   questions?: number;
   subSteps?: CareerApplicationSubStep[];
 };
@@ -71,7 +72,7 @@ export type CareerApplicationProgress = {
   companyName: string | null;
   title: string | null;
   status: CareerApplicationStatus;
-  /** Always four, in the order confirm, fill, review, submit. */
+  /** Always three, in the order fill, confirm, submit. */
   steps: CareerApplicationStep[];
   action?: CareerApplicationAction;
   /**
@@ -89,7 +90,7 @@ export type CareerApplicationProgress = {
   browserSessionId?: string;
 };
 
-export const CAREER_APPLICATION_STEP_KEYS: readonly CareerApplicationStepKey[] = ["confirm", "fill", "review", "submit"];
+export const CAREER_APPLICATION_STEP_KEYS: readonly CareerApplicationStepKey[] = ["fill", "confirm", "submit"];
 
 /** Whole percent of main steps finished (done or skipped). 100 only when submitted. */
 export function careerApplicationPercent(progress: Pick<CareerApplicationProgress, "steps">): number {

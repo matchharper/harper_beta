@@ -188,6 +188,10 @@ async function jsonCall(
     throw new InvalidCompletionJson(raw);
   }
 }
+/** A sectioned summary as text: one "label: content" line per section. */
+export function roleSummaryText(sections: readonly { label: string; content: string }[]) {
+  return sections.map((section) => `${section.label}: ${section.content}`).join("\n");
+}
 export function summary(card: RoleCard, lang: string) {
   const s = card.roleSummary?.[lang] as { content?: unknown } | undefined;
   return typeof s?.content === "string" ? s.content.trim() : "";
@@ -380,9 +384,13 @@ export async function generateSummaries(
   const batches = chunks(
     args.surface === "worker" ? missing : missing.slice(0, 10)
   );
+  // Every section has a label and its content (2026-12-01); one without either is left out.
+  const sectionSchema = z.object({ label: z.string().trim().min(1), content: z.string().trim().min(1) });
   const evaluationSchema = z.object({
     roleId: z.string().uuid(),
-    fitSummary: z.string().trim().min(1),
+    sections: z.array(z.unknown()).transform((items) =>
+      items.flatMap((item) => { const parsed = sectionSchema.safeParse(item); return parsed.success ? [parsed.data] : []; })
+    ).pipe(z.array(sectionSchema).min(1)),
   });
   const counts = await mapConcurrent(batches, 4, async (batch) => {
     let result: { evaluations: unknown[] };
@@ -434,7 +442,9 @@ export async function generateSummaries(
         description: card.row.description ?? "",
         companyWorkspaceId: card.companyWorkspaceId,
         payload: {
-          content: e.fitSummary,
+          // Readers that take the summary as text (scoring input, the agent's lines, the worker) keep reading content.
+          content: roleSummaryText(e.sections),
+          sections: e.sections,
           version: "v2-neutral-source-hash",
           sourceHash: fullJdRoleSourceHash(card),
           generatedAt: new Date().toISOString(),

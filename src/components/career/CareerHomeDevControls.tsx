@@ -1,5 +1,6 @@
 // career-i18n-skip-file: Internal developer controls and synthetic preview copy.
 import { APPLICATION_TEST_START } from "@/lib/career/devApplicationStart";
+import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_MODEL } from "@/lib/llm/decisions";
 import {
   APPLICATION_CHECKPOINT_USER_ID,
   APPLICATION_CHECKPOINT_LABEL,
@@ -61,6 +62,7 @@ import {
 import { useCareerBrowserServiceTierStore } from "@/store/useCareerBrowserServiceTierStore";
 import { useCareerPromptVariantStore } from "@/store/useCareerPromptVariantStore";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
+import type { CareerRecommendationPace } from "@/lib/career/recommendationPace";
 import {
   CAREER_PROMPT_FILES,
   CAREER_PROMPT_VARIANTS,
@@ -68,6 +70,13 @@ import {
 import { useCareerSidebarContext } from "./CareerSidebarContext";
 
 const CareerUiPreviewModal = dynamic(() => import("./CareerUiPreviewModal"));
+
+/** The recommendation paces dev controls offer (lib/career/recommendationPace.ts). */
+const RECOMMENDATION_PACE_OPTIONS: Array<{ pace: CareerRecommendationPace; label: string }> = [
+  { pace: "fast", label: "빠르게 (기본)" },
+  { pace: "balanced", label: "중간 (12/1 지침)" },
+  { pace: "thorough", label: "꼼꼼하게 (11/30 지침)" },
+];
 const CareerExternalFitsDevModal = dynamic(
   () => import("./CareerExternalFitsDevModal")
 );
@@ -188,6 +197,20 @@ export default function CareerHomeDevControls({
   const setConversationVersion = useCareerWorkspaceUiStore(
     (state) => state.setConversationVersion
   );
+  const recommendationPace = useCareerWorkspaceUiStore(
+    (state) => state.recommendationPace
+  );
+  const replyNoticePreview = useCareerWorkspaceUiStore(
+    (state) => state.replyNoticePreview
+  );
+  const setReplyNoticePreview = useCareerWorkspaceUiStore(
+    (state) => state.setReplyNoticePreview
+  );
+  const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
+  const setDecisionsModel = useCareerWorkspaceUiStore((state) => state.setDecisionsModel);
+  const setRecommendationPace = useCareerWorkspaceUiStore(
+    (state) => state.setRecommendationPace
+  );
   const [browserUseOpen, setBrowserUseOpen] = React.useState(false);
   const [pendingActionsOpen, setPendingActionsOpen] = React.useState(false);
   const { fetchWithAuth } = useCareerApi();
@@ -250,7 +273,9 @@ export default function CareerHomeDevControls({
     React.useState<WonderfulRoleResetTarget | null>(null);
   const [wonderfulResetStatus, setWonderfulResetStatus] = React.useState("");
   const wonderfulResetSubmitting = React.useRef(false);
-  const [harperResetPending, setHarperResetPending] = React.useState(false);
+  const [harperResetPending, setHarperResetPending] = React.useState<
+    "external" | "internal" | null
+  >(null);
   const [harperResetStatus, setHarperResetStatus] = React.useState("");
   const harperResetSubmitting = React.useRef(false);
   const [uiPreviewOpen, setUiPreviewOpen] = React.useState(false);
@@ -370,15 +395,21 @@ export default function CareerHomeDevControls({
       setWonderfulResetPending(null);
     }
   };
-  const handleResetHarperRole = async () => {
+  const handleResetHarperRole = async (target: "external" | "internal") => {
     if (!user || harperResetSubmitting.current) return;
     harperResetSubmitting.current = true;
-    setHarperResetPending(true);
+    setHarperResetPending(target);
     setHarperResetStatus("");
     try {
-      logCareerEvent("click_home_dev_reset_harper_role");
+      logCareerEvent(
+        target === "internal"
+          ? "click_home_dev_reset_harper_internal_role"
+          : "click_home_dev_reset_harper_role"
+      );
       const response = await fetchWithAuth(
-        "/api/talent/dev-reset-harper-role",
+        target === "internal"
+          ? "/api/talent/dev-reset-harper-internal-role"
+          : "/api/talent/dev-reset-harper-role",
         {
           method: "POST",
         }
@@ -404,7 +435,9 @@ export default function CareerHomeDevControls({
         ].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
       );
       setHarperResetStatus(
-        "Harper Founding Engineer를 새 기회에 다시 추가했습니다."
+        target === "internal"
+          ? "Harper Founding Engineer(내부)를 Harper의 연결 제안으로 다시 추천했습니다."
+          : "Harper Founding Engineer를 새 기회에 다시 추가했습니다."
       );
     } catch (error) {
       setHarperResetStatus(
@@ -412,7 +445,7 @@ export default function CareerHomeDevControls({
       );
     } finally {
       harperResetSubmitting.current = false;
-      setHarperResetPending(false);
+      setHarperResetPending(null);
     }
   };
   const reengagementPendingActions = useCareerReengagementPendingActions({
@@ -764,6 +797,50 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
       </fieldset>
+      <fieldset className="mt-4 min-w-0 space-y-2">
+        <legend className="text-[13px] font-medium text-neutral-primary">
+          추천 방식
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {RECOMMENDATION_PACE_OPTIONS.map(({ pace, label }) => (
+            <MuteButton
+              key={pace}
+              aria-pressed={recommendationPace === pace}
+              variant={recommendationPace === pace ? "dark" : "default"}
+              onClick={() => setRecommendationPace(pace)}
+            >
+              {label}
+            </MuteButton>
+          ))}
+        </div>
+        <p className="text-[12px] leading-5 text-neutral-muted">
+          다음에 보내는 메시지부터 적용돼요. 중간과 꼼꼼하게는 그날 snapshot의 추천 지침을 그대로 씁니다.
+        </p>
+      </fieldset>
+      <fieldset className="mt-4 min-w-0 space-y-2">
+        <legend className="text-[13px] font-medium text-neutral-primary">
+          평가 모델
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          <MuteButton
+            aria-pressed={decisionsModel === null || decisionsModel === PPLX_DECIDER_MODEL}
+            variant={decisionsModel === null || decisionsModel === PPLX_DECIDER_MODEL ? "dark" : "default"}
+            onClick={() => setDecisionsModel(null)}
+          >
+            pplx-decider (기본)
+          </MuteButton>
+          <MuteButton
+            aria-pressed={decisionsModel === OPENAI_DECISIONS_MODEL}
+            variant={decisionsModel === OPENAI_DECISIONS_MODEL ? "dark" : "default"}
+            onClick={() => setDecisionsModel(OPENAI_DECISIONS_MODEL)}
+          >
+            gpt-6-luna
+          </MuteButton>
+        </div>
+        <p className="text-[12px] leading-5 text-neutral-muted">
+          다음에 보내는 메시지가 시작한 기회 검색부터 이 모델로 채점해요. 두 모델의 점수는 서로 재사용하지 않아요.
+        </p>
+      </fieldset>
       {onRunTargetCompanyStrategy ? (
         <CareerTargetCompanyDevControl
           disabled={!user || !conversationId || stage === "profile" || currentDataJobPostingRecommendationTestPending}
@@ -807,17 +884,31 @@ export default function CareerHomeDevControls({
             </MuteButton>
           ))}
           <MuteButton
-            onClick={() => void handleResetHarperRole()}
-            disabled={!user || harperResetPending}
+            onClick={() => void handleResetHarperRole("external")}
+            disabled={!user || harperResetPending !== null}
           >
-            {harperResetPending ? (
+            {harperResetPending === "external" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            {harperResetPending
+            {harperResetPending === "external"
               ? "초기화 중..."
               : "Harper Founding Engineer 초기화 · 새 기회"}
+          </MuteButton>
+          <MuteButton
+            title="Harper 워크스페이스의 testOnly 내부 Role을 이 계정에 Harper 연결 제안으로 다시 추천합니다. 이 계정과 Role 사이의 연결 요청·회사 질문·진행 기록은 지웁니다."
+            onClick={() => void handleResetHarperRole("internal")}
+            disabled={!user || harperResetPending !== null}
+          >
+            {harperResetPending === "internal" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {harperResetPending === "internal"
+              ? "초기화 중..."
+              : "Harper Founding Engineer (내부) 초기화 · 다시 추천"}
           </MuteButton>
           {process.env.NODE_ENV === "development" && onRunMoreOpportunitiesTest ? (
             <MuteButton
@@ -949,6 +1040,22 @@ export default function CareerHomeDevControls({
           <Bell className="size-3.5" />
           Web Push 테스트
         </MuteButton>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Text as="span" type="subtle">
+          모바일 답장 알림
+        </Text>
+        <MuteButton
+          aria-pressed={replyNoticePreview}
+          variant={replyNoticePreview ? "dark" : "default"}
+          onClick={() => setReplyNoticePreview(!replyNoticePreview)}
+        >
+          <MessageSquareText className="size-3.5" />
+          {replyNoticePreview ? "On" : "Off"}
+        </MuteButton>
+        <Text as="span" type="subtle">
+          채팅 밖에서 Harper 답장이 끝난 상태를 모든 페이지에 고정
+        </Text>
       </div>
       {webPushOpen ? (
         <CareerWebPushDevModal onClose={() => setWebPushOpen(false)} />

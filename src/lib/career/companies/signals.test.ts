@@ -44,22 +44,28 @@ test("a company is due a check when never checked or checked longer ago than the
   assert.equal(signalsDue({ checkedAt: new Date(now - (SIGNAL_RECHECK_DAYS + 1) * day).toISOString() }, now), true);
 });
 
-test("found signals keep one listed result each, with a real date that is not in the future", () => {
+test("a check's text keeps the listed results it rests on, with a real date that is not in the future", () => {
   const now = Date.parse("2026-11-19T12:00:00Z");
-  assert.deepEqual(parseFoundSignals({ signals: [
-    { result: 1, date: "2026-11-03", content: " Hiring  engineers. " },
-    { result: 1, date: "2026-11-04", content: "A second record for the same page." },
-    { result: 2, date: "2026-02-30", content: "Not a calendar date." },
-    { result: 3, date: "2026-12-25", content: "After today." },
-    { result: 4, date: "Nov 3", content: "Not a date." },
-    { result: 9, date: "2026-11-01", content: "No such result." },
-    { result: 5, date: "2026-11-19", content: "" },
-    { result: 6, date: "2026-11-19", content: "Published today." },
-  ] }, 6, now), [
-    { result: 1, date: "2026-11-03", content: "Hiring engineers." },
-    { result: 6, date: "2026-11-19", content: "Published today." },
-  ]);
-  assert.deepEqual(parseFoundSignals({ nothing: true }, 3, now), []);
+  const found = (latest_date: string, results: number[], text = "2026-11-03 — Hiring  engineers in Seoul (news.example).") =>
+    parseFoundSignals({ results, latest_date, text }, 6, now);
+  // The text's own leading date is said once by the saved record.
+  assert.deepEqual(found("2026-11-03", [1, 1, 9, 2]), { date: "2026-11-03", text: "Hiring engineers in Seoul (news.example).", results: [1, 2] });
+  assert.deepEqual(found("2026-11-19", [6], "Published today (news.example)."), { date: "2026-11-19", text: "Published today (news.example).", results: [6] });
+  assert.equal(found("2026-02-30", [1]), null);
+  assert.equal(found("2026-12-25", [1]), null);
+  assert.equal(found("Nov 3", [1]), null);
+  assert.equal(found("2026-11-01", [9]), null);
+  assert.equal(found("2026-11-01", [1], " "), null);
+  assert.equal(parseFoundSignals({ nothing: true }, 3, now), null);
+});
+
+test("a check's text names its sources, so its line does not add one site", () => {
+  assert.equal(formatCompanySignals(signals({ checkedAt: "2026-11-30T03:00:00Z", total: 2, items: [
+    { date: "2026-11-24", content: "Plans to grow its Canada team (betakit.com); 2026-11-11 EMEA headcount up about 50% over three years (cnbc.com).",
+      url: "https://www.betakit.com/databricks" },
+    { date: "2026-10-09", content: "Began hiring engineers in Korea.", url: "https://news.example/a" },
+  ] })), "hiring signals as of 2026-11-30: 2026-11-24 Plans to grow its Canada team (betakit.com); 2026-11-11 EMEA headcount up about 50% over three years (cnbc.com).; " +
+    "2026-10-09 Began hiring engineers in Korea. (news.example)");
 });
 
 test("the extractor reads each result with its number, date, source and excerpt", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCareerToolStartThinkingLog, isCareerApplicationCheckTool } from "./toolThinkingLog";
+import { getCareerToolStartThinkingLog, isCareerApplicationBrowserRun, isCareerApplicationCheckTool } from "./toolThinkingLog";
 
 test("does not invent a thinking log for an unknown tool", () => {
   assert.equal(getCareerToolStartThinkingLog("unknown_tool", "ko"), "");
@@ -45,4 +45,10 @@ test("only a browser run that reads a form before review counts as an applicatio
   assert.equal(isCareerApplicationCheckTool("use_browser", { action: "run", mode: "execute" }), false);
   assert.equal(isCareerApplicationCheckTool("use_browser", { action: "close" }), false);
   assert.equal(isCareerApplicationCheckTool("open_url", { action: "run" }), false);
+  // Harper's browser submits with submit: true instead of an execute mode: that run reads no form.
+  assert.equal(isCareerApplicationCheckTool("browser", { action: "run", submit: true }), false);
+  // The Gmail offer follows any application browser run: a code may come while it reads the form or submits.
+  assert.equal(isCareerApplicationBrowserRun("browser", { action: "run", submit: true }), true);
+  assert.equal(isCareerApplicationBrowserRun("use_browser", { action: "run", mode: "execute" }), true);
+  assert.equal(isCareerApplicationBrowserRun("browser", { action: "read" }), false);
 });

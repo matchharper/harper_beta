@@ -236,8 +236,8 @@ export const MailTab = memo(function MailTab({ detail }: MailTabProps) {
     ? `${detail.name} <${detail.email ?? "email 없음"}>`
     : (detail.email ?? "email 없음");
   const previewHtml = useMemo(
-    () => renderEmailBodyHtmlWithHarperFooter(content),
-    [content]
+    () => renderEmailBodyHtmlWithHarperFooter(content, detail.emailLocale ?? "ko"),
+    [content, detail.emailLocale]
   );
   const canSend =
     Boolean(detail.email?.trim()) &&

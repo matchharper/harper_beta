@@ -175,16 +175,16 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         matchPrefix: "/ops/debugging/ab-tests",
       },
       {
-        description: "LLM API와 AWS EC2 비용 및 credit 확인",
-        href: "/ops/cost",
-        label: "비용",
-        matchPrefix: "/ops/cost",
-      },
-      {
         description: "이전 Talent 지표 페이지",
         href: "/ops/metrics/archived",
         label: "Archived",
         matchPrefix: "/ops/metrics/archived",
+      },
+      {
+        description: "가입부터 대신 지원 확인까지 단계별 도달 비율",
+        href: "/ops/metrics/funnel",
+        label: "가입 퍼널",
+        matchPrefix: "/ops/metrics/funnel",
       },
     ],
   },
@@ -205,7 +205,7 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         matchPrefix: "/ops/debugging/job-search-sql",
       },
       {
-        description: "사용자를 선택해 초기 공고 검색 목록 확인",
+        description: "사용자를 선택해 search_opportunities를 실행하고 평가 결과 확인",
         href: "/ops/debugging/external-search",
         label: "사용자별 공고 검색",
         matchPrefix: "/ops/debugging/external-search",

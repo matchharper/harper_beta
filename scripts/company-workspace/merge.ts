@@ -41,7 +41,7 @@ async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("Missing DATABASE_URL");
   const sql = postgres(url, { max: 1, prepare: false, ssl: "require", onnotice: () => {}, connect_timeout: 30 });
-  const runId = `merge-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13)}`;
+  const runId = `merge-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}`;
   const results: Record<string, unknown>[] = [];
   try {
     const refs = await loadRefs(sql);
@@ -125,6 +125,8 @@ async function mergeOne(tx: postgres.TransactionSql, refs: Ref[], keep: string, 
   const fill: Record<string, unknown> = {};
   for (const column of FILL) if (keepRow[column] == null && dropRow[column] != null) fill[column] = dropRow[column];
   if (!keepRow.has_career_page && dropRow.has_career_page) fill.has_career_page = true;
+  // A company kept for one talent becomes shared once it is merged with a shared one.
+  if (keepRow.private_to_talent_id && !dropRow.private_to_talent_id) fill.private_to_talent_id = null;
   await tx`DELETE FROM company_workspace WHERE company_workspace_id = ${drop}`;
   if (Object.keys(fill).length) await tx`UPDATE company_workspace SET ${tx(fill)}, updated_at = now() WHERE company_workspace_id = ${keep}`;
   return { keepName: keepRow.company_name, dropName: dropRow.company_name, roles: roleCount, moved, leftBehind, filled: Object.keys(fill), droppedRow: dropRow };

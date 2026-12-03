@@ -79,11 +79,8 @@ test("inline groups retain drafts and reviewed revisions, then submit once witho
     assert.ok(dom.window.document.querySelector('[aria-label="Ordinary chat"]'));
     forms[0] = { ...forms[0], revision: 2, title: "수정된 지원 10" };
     await refresh();
-    assert.equal(field(10).value, "내 경험");
-    assert.equal(field(10).disabled, true);
-    assert.ok(button("답변 보내기").disabled);
-    await act(async () => button("최신 질문 확인").click());
-    assert.equal(field(10).value, "내 경험", "unchanged text fields retain user edits");
+    assert.equal(field(10).value, "내 경험", "Harper's new revision takes over and keeps what they typed into the same question");
+    assert.equal(field(10).disabled, false);
     assert.equal(dom.window.document.querySelector<HTMLInputElement>('[data-career-form-id="10"] input[type="checkbox"]')!.checked, false);
     await act(async () => dom.window.document.querySelector<HTMLInputElement>('[data-career-form-id="10"] input[type="radio"]')!.click());
     assert.equal(posts.length, 0, "a group action remains a local choice until batch submit");

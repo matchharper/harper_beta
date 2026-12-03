@@ -39,13 +39,15 @@ export const RESPONSES_ANSWER_RULE = "for a score rubric a number from 0 to 4 wi
  * themselves: on 2026-11-26 the answer rule changed without a version bump, and 9–25% of later searches' options
  * kept scores asked the old way. The Decisions key stays as it was, since changing it rescores every user's pool.
  */
-export function evaluatorKey(provider: FitProvider, options: { level?: boolean } = {}) {
+export function evaluatorKey(provider: FitProvider, options: { level?: boolean; model?: string } = {}) {
   if (provider === "terra")
     return `${LEVEL_PROMPT_VERSION}:${fingerprint({ rubric: levelRubric, answer: RESPONSES_ANSWER_RULE }).slice(0, 12)}:${provider}:${providerModels[provider]}`;
+  // A Decisions model chosen for one search (dev controls) names its own key, so its scores stay apart.
+  const model = provider === "openai" && options.model ? options.model : providerModels[provider];
   // Harper's searches ask a Decisions model the level rubric; the Worker engine keeps v4 under its own key.
   if (options.level)
-    return `${LEVEL_PROMPT_VERSION}:${fingerprint({ rubric: levelRubric, rank: `interest-gated-${REACH_FLOOR}` }).slice(0, 12)}:${provider}:${providerModels[provider]}`;
-  return `${PROMPT_VERSION}:${provider}:${providerModels[provider]}`;
+    return `${LEVEL_PROMPT_VERSION}:${fingerprint({ rubric: levelRubric, rank: `interest-gated-${REACH_FLOOR}` }).slice(0, 12)}:${provider}:${model}`;
+  return `${PROMPT_VERSION}:${provider}:${model}`;
 }
 export function fingerprint(value: unknown): string {
   const stable = (v: unknown): unknown =>

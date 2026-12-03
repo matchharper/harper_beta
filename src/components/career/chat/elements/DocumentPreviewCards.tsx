@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useCareerT } from "@/i18n/useCareerT";
+import { ResumeChangesButton } from "../../resume/ResumeChanges";
 
 function DocumentPreviewCard({ document }: { document: CareerDocumentLink }) {
   const closeMobileChat = useCareerMobileChatClose();
@@ -36,7 +37,7 @@ function DocumentPreviewCard({ document }: { document: CareerDocumentLink }) {
     },
   });
 
-  return (
+  const card = (
     <PreviewUI
       onClick={() => {
         closeMobileChat?.();
@@ -52,6 +53,14 @@ function DocumentPreviewCard({ document }: { document: CareerDocumentLink }) {
       }
     />
   );
+  // A resume Harper wrote from another one can show what changed; other documents have nothing to compare.
+  if (metadata?.kind !== "resume") return card;
+  return (
+    <div className="flex max-w-full flex-col items-start gap-1.5">
+      {card}
+      <ResumeChangesButton documentId={document.id} className="px-1" />
+    </div>
+  );
 }
 
 export const PreviewUI = ({
@@ -60,23 +69,30 @@ export const PreviewUI = ({
   title,
   description,
   trailing,
+  titleAdornment,
   wrapDescription = false,
   disabled = false,
+  selected = false,
 }: {
   onClick?: () => void;
   icon: React.ReactNode;
   title: string;
+  /** Shown right after the title, such as an unread dot. */
+  titleAdornment?: React.ReactNode;
   description: string;
   trailing?: React.ReactNode;
   wrapDescription?: boolean;
   disabled?: boolean;
+  /** Open beside the chat: the card itself is outlined, so the mark follows its own size and corners. */
+  selected?: boolean;
 }) => {
   const content = (
     <>
       <span className="shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 flex flex-col">
-        <span className="block break-words text-sm font-normal text-neutral-primary">
-          {title}
+        <span className="flex min-w-0 items-center gap-1.5 text-sm font-normal text-neutral-primary">
+          <span className="min-w-0 break-words">{title}</span>
+          {titleAdornment}
         </span>
         <span
           className={`block break-words mt-0.5 text-xs text-neutral-muted font-light ${wrapDescription ? "whitespace-pre-line" : "truncate"}`}
@@ -87,8 +103,9 @@ export const PreviewUI = ({
       {trailing ? <span className="shrink-0">{trailing}</span> : null}
     </>
   );
-  const className =
-    "career-glass career-work-surface group w-[320px] max-w-full gap-4 flex flex-row items-center px-5";
+  const className = `career-glass career-work-surface group w-[320px] max-w-full gap-4 flex flex-row items-center px-5${
+    selected ? " outline-solid outline-2 outline-action/40" : ""
+  }`;
   return onClick ? (
     <CardButton
       onClick={onClick}

@@ -8,8 +8,12 @@ const comparable = (value: string) => value.toLowerCase().replace(/[\s.,()·&_-]
 const titled = (label: string) => label.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 // Second-level labels under a country domain (scatterlab.co.kr, example.com.au) are not the company's name.
 const SECOND_LEVEL = new Set(["co", "com", "or", "ne", "ac", "go", "re", "pe", "net", "org", "gov", "edu"]);
+// On a site many companies share (cartanova.notion.site), the company is the subdomain, not the host.
+const SHARED_HOSTS = new Set(["notion.site", "oopy.io", "github.io", "vercel.app", "netlify.app", "pages.dev", "web.app", "webflow.io",
+  "framer.website", "wixsite.com", "carrd.co", "super.site", "imweb.me", "tistory.com", "blogspot.com", "myshopify.com", "herokuapp.com"]);
 const siteLabel = (host: string) => {
   const parts = host.split(".");
+  if (parts.length >= 3 && SHARED_HOSTS.has(parts.slice(-2).join("."))) return parts.at(-3)!;
   return parts.length >= 3 && parts.at(-1)!.length === 2 && SECOND_LEVEL.has(parts.at(-2)!) ? parts.at(-3)! : parts.at(-2) ?? host;
 };
 
@@ -33,40 +37,51 @@ export function companyIdentityOf(value: string) {
   return { name: titled(siteLabel(host)), homepageUrl: `https://${host}`, match: `%${host}%`, column: "homepage_url", canAdd: siteRoot };
 }
 
+/** An address as the company resolver reads it. The name made from the address only names a new record; it is not matched. */
+export function identityTarget(identity: ReturnType<typeof companyIdentityOf>) {
+  return identity.column === "linkedin_url"
+    ? { linkedinUrl: identity.linkedinUrl, addAs: identity.name }
+    : { officialWebsite: identity.homepageUrl, addAs: identity.name };
+}
+
+/** The company record an address names for this talent: the shared record it matches, or the talent's own unmatched one. */
+export async function companyForTalent(admin: TalentAdminClient, target: Record<string, unknown>, talentId: string, register = true) {
+  const { data, error } = await (admin.rpc as any)("career_company_for_talent_v1", {
+    p_target: target, p_talent_id: talentId, p_register: register,
+  });
+  if (error) throw new Error(error.message);
+  const result = (data ?? {}) as Row;
+  const id = result.companyRef?.kind === "company_workspace" ? String(result.companyRef.id) : null;
+  return id ? { id, name: String(result.name ?? target.addAs ?? target.name ?? id), isInternal: result.isInternal === true, isPrivate: result.status === "private" } : null;
+}
+
 /**
  * The one company a Memory row or note is about, from whatever Harper knows:
  * a workspace ID, an official site or LinkedIn company page, or a name. Any
- * company qualifies, Harper-connected ones included; an unknown site or page is
- * added to the shared directory as search does.
+ * company qualifies, Harper-connected ones included. An address no shared
+ * company matches is added for this talent alone; other talents do not see it.
  */
-export async function resolveLinkedCompany(admin: TalentAdminClient, reference: string, options: { register?: boolean } = {}) {
+export async function resolveLinkedCompany(admin: TalentAdminClient, reference: string, options: { register?: boolean; talentId: string }) {
   const value = reference.trim();
   if (!value) throw new Error("Name the company by name, official site, LinkedIn page or workspace ID.");
   if (UUID.test(value)) {
-    const { data, error } = await db(admin, "company_workspace").select("company_workspace_id,company_name")
+    const { data, error } = await db(admin, "company_workspace").select("company_workspace_id,company_name,private_to_talent_id")
       .eq("company_workspace_id", value).maybeSingle();
     if (error) throw new Error(error.message);
-    if (!data) throw new Error(`Company ${value} is unavailable.`);
+    if (!data || (data.private_to_talent_id && data.private_to_talent_id !== options.talentId)) throw new Error(`Company ${value} is unavailable.`);
     return { id: data.company_workspace_id as string, name: (data.company_name ?? value) as string };
   }
   if (looksLikeCompanyUrl(value)) {
     let identity;
     try { identity = companyIdentityOf(value); } catch (error) { throw new Error(`${value}: ${(error as Error).message}.`); }
-    const { data, error } = await db(admin, "company_workspace").select("company_workspace_id,company_name")
-      .ilike(identity.column, identity.match).order("is_internal", { ascending: false }).limit(1);
-    if (error) throw new Error(error.message);
-    if (data?.[0]) return { id: data[0].company_workspace_id as string, name: (data[0].company_name ?? identity.name) as string };
+    const register = options.register !== false && identity.canAdd;
+    const found = await companyForTalent(admin, identityTarget(identity), options.talentId, register);
+    if (found) return { id: found.id, name: found.name, ...(found.isPrivate ? { added: true } : {}) };
     if (options.register === false) throw new Error(`${value} is not in Harper's company directory.`);
-    if (!identity.canAdd) throw new Error(`No company in Harper's directory has the site of ${value}, and a page address does not add one. Name the company's own site or LinkedIn company page.`);
-    const { data: created, error: insertError } = await db(admin, "company_workspace").insert({
-      company_name: identity.name, homepage_url: identity.homepageUrl ?? null, linkedin_url: identity.linkedinUrl ?? null,
-      is_internal: false, is_scrape_original: false, has_career_page: false,
-    }).select("company_workspace_id,company_name").single();
-    if (insertError) throw new Error(insertError.message);
-    return { id: created.company_workspace_id as string, name: created.company_name as string, added: true };
+    throw new Error(`No company in Harper's directory has the site of ${value}, and a page address does not add one. Name the company's own site or LinkedIn company page.`);
   }
   const { searchCareerCompanies } = await import("../companies/server");
-  const companies: Row[] = (await searchCareerCompanies({ admin, queries: [value] })).companies
+  const companies: Row[] = (await searchCareerCompanies({ admin, queries: [value], talentId: options.talentId })).companies
     .filter((company: Row) => typeof company.companyWorkspaceId === "string");
   const exact = companies.filter(company => company.name && comparable(company.name) === comparable(value));
   if (exact.length === 1) return { id: exact[0].companyWorkspaceId as string, name: exact[0].name as string };

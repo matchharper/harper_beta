@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  chooseCompaniesToFill, COMPANY_PREPARATION_CONCURRENCY, needsInformation, prepareCompanies, retrievalRanks, scoreRanks,
+  chooseCompaniesToFill, COMPANY_PREPARATION_CONCURRENCY, prepareCompanies, retrievalRanks, scoreRanks,
 } from "./fill";
 
 const context = { admin: {} as never, userId: "u1" };
 
 test("companies near the top by score or by retrieval are filled when their information is missing or stale", () => {
-  const now = Date.parse("2026-11-19T00:00:00Z");
-  const fresh = { checkedAt: "2026-11-15T00:00:00Z" }, old = { checkedAt: "2026-10-01T00:00:00Z" };
-  assert.equal(needsInformation("current", fresh, now), false);
-  assert.equal(needsInformation("current", old, now), true);
-  assert.equal(needsInformation("stale", fresh, now), true);
-  assert.equal(needsInformation("missing", fresh, now), true);
-  assert.equal(needsInformation(undefined, undefined, now), true);
-
   const byScore = scoreRanks([
     { key: "company:a", score: 70 }, { key: "role:r1", score: 90 }, { key: "company:b", score: 40 },
     { key: "company:c", score: null }, { key: "company:d", score: 65 },

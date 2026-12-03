@@ -1,6 +1,8 @@
 import { OpenAI } from "openai";
 import { tracedLlmFetch } from "./providerTrace";
+import { getLlmUsageContext } from "./usageContext";
 import { addLlmCallToRunUsage } from "./runUsage";
+import { streamedJsonStringField } from "./streamedJsonField";
 import { logger } from "@/utils/logger";
 import {
   buildOpenAIResponsesRequest,
@@ -9,6 +11,7 @@ import {
 } from "@/lib/llm/responsesChatAdapter";
 import {
   GPT_6_LUNA_MODEL,
+  chatApiModel,
   isOpenRouterModel,
   isOpenRouterGlm53FlashModel,
   OPENROUTER_ZAI_PROVIDER_SLUG,
@@ -210,18 +213,37 @@ async function createOpenAIResponsesCompletionStream(args: {
   reasoningEffort: OpenAIResponsesReasoningEffort;
   requestBody: Record<string, unknown>;
   signal?: AbortSignal;
+  /** A call whose string field is shown as it streams, like text (the Career `reply` call). */
+  streamedCall?: { name: string; field: string };
 }) {
+  // Output item id → the field's decoder; the calls' ids go on the message as `_streamed_call_ids`.
+  const streamedCalls = new Map<string, (chunk: string) => string>();
+  const streamedCallIds: string[] = [];
+  const request = { ...buildOpenAIResponsesRequest(args), stream: true } as Parameters<OpenAI["responses"]["create"]>[0] & { stream: true };
+  const usageContext = getLlmUsageContext();
+  const sourceMessageId = usageContext?.sourceMessageId;
+  if (usageContext?.careerChannel === "chat" && sourceMessageId) {
+    console.info("[career-model-request]", JSON.stringify({ sourceMessageId, model: args.model, startedAt: new Date().toISOString() }));
+  }
   const stream = await args.llmClient.responses.create(
-    {
-      ...buildOpenAIResponsesRequest(args),
-      stream: true,
-    } as any,
+    request,
     { signal: args.signal }
   );
   let finalResponse: any = null;
 
   for await (const event of stream as any) {
     args.signal?.throwIfAborted();
+    if (args.streamedCall && event?.type === "response.output_item.added" && event.item?.type === "function_call"
+      && event.item.name === args.streamedCall.name && typeof event.item.id === "string") {
+      streamedCalls.set(event.item.id, streamedJsonStringField(args.streamedCall.field));
+      if (typeof event.item.call_id === "string") streamedCallIds.push(event.item.call_id);
+      continue;
+    }
+    if (event?.type === "response.function_call_arguments.delta" && typeof event.delta === "string") {
+      const text = streamedCalls.get(event.item_id)?.(event.delta);
+      if (text) await args.onTextDelta(text);
+      continue;
+    }
     if (
       event?.type === "response.output_text.delta" &&
       typeof event.delta === "string" &&
@@ -250,7 +272,9 @@ async function createOpenAIResponsesCompletionStream(args: {
   if (!finalResponse) {
     throw new Error("OpenAI Responses stream ended without a final response");
   }
-  return toChatCompletionFromOpenAIResponse(finalResponse);
+  const completion = toChatCompletionFromOpenAIResponse(finalResponse);
+  if (streamedCallIds.length) Object.assign(completion.choices[0].message, { _streamed_call_ids: streamedCallIds });
+  return completion;
 }
 
 function buildChatCompletionRequestParts(
@@ -259,16 +283,18 @@ function buildChatCompletionRequestParts(
 ) {
   const llmClient = getChatClientForModel(model);
   const provider = getLlmChatProviderForModel(model);
+  // An OpenRouter or Anthropic selection ID may carry the effort; the API takes the plain model.
+  const apiModel = provider === "openai" ? model : chatApiModel(model);
   const rawRequestBody: Record<string, unknown> = {
     ...args.buildRequest(model),
-    model,
+    model: apiModel,
   };
   if (provider === "openrouter" && args.chatCompletionReasoning) {
     rawRequestBody.reasoning = {
       effort: args.chatCompletionReasoning.reasoningEffort,
     };
   }
-  if (provider === "openrouter" && isOpenRouterGlm53FlashModel(model)) {
+  if (provider === "openrouter" && isOpenRouterGlm53FlashModel(apiModel)) {
     const existingProvider = rawRequestBody.provider;
     rawRequestBody.provider = {
       ...(existingProvider &&
@@ -280,7 +306,7 @@ function buildChatCompletionRequestParts(
       only: [OPENROUTER_ZAI_PROVIDER_SLUG],
     };
   }
-  const requestBody = omitUnsupportedSamplingParameters(model, {
+  const requestBody = omitUnsupportedSamplingParameters(apiModel, {
     ...rawRequestBody,
     messages: Array.isArray(rawRequestBody.messages)
       ? rawRequestBody.messages.map((message: any) => {
@@ -297,7 +323,7 @@ function buildChatCompletionRequestParts(
       : rawRequestBody.messages,
   });
 
-  return { llmClient, provider, rawRequestBody, requestBody };
+  return { apiModel, llmClient, provider, rawRequestBody, requestBody };
 }
 
 function structuredChatCompletionResponseFormat(
@@ -758,12 +784,12 @@ export async function createChatCompletionWithFallback(args: {
 }> {
   const createForModel = async (model: string) => {
     args.signal?.throwIfAborted();
-    const { llmClient, provider, rawRequestBody, requestBody } =
+    const { apiModel, llmClient, provider, rawRequestBody, requestBody } =
       buildChatCompletionRequestParts(args, model);
     let response: any;
     if (args.structuredOutput && provider === "anthropic") {
       response = await createAnthropicStructuredChatCompletion({
-        model,
+        model: apiModel,
         requestBody,
         signal: args.signal,
         structuredOutput: args.structuredOutput,
@@ -900,6 +926,8 @@ export async function createChatCompletionStreamWithFallback(args: {
     reasoningEffort: OpenAIResponsesReasoningEffort;
   };
   signal?: AbortSignal;
+  /** A call whose string field is shown as it streams (OpenAI Responses only). */
+  streamedCall?: { name: string; field: string };
   validateResponse?: (response: any, model: string) => void;
 }): Promise<{
   fallbackReason?: ChatCompletionFallbackReason;
@@ -926,6 +954,7 @@ export async function createChatCompletionStreamWithFallback(args: {
         reasoningEffort: args.openAIResponses.reasoningEffort,
         requestBody: rawRequestBody,
         signal: args.signal,
+        streamedCall: args.streamedCall,
       });
     } else {
       response = await createChatCompletionStream({

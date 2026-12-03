@@ -10,11 +10,19 @@ import { supabase } from "@/lib/supabase";
 import type { CareerChatPanelContextValue } from "../CareerChatPanelContext";
 import type { CareerHistoryOpportunity } from "../types";
 
-test("external application choices persist distinct stages, retry failed saves and start the existing role chat once", async () => {
+test("external application choices persist distinct stages and ask Harper without waiting for the save", async () => {
   const dom = new JSDOM(
     "<!doctype html><html><body><div id='root'></div></body></html>",
     { url: "http://localhost", pretendToBeVisual: true }
   );
+  dom.window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  })) as unknown as typeof dom.window.matchMedia;
   const globals: Record<string, unknown> = {
     window: dom.window,
     document: dom.window.document,
@@ -62,7 +70,7 @@ test("external application choices persist distinct stages, retry failed saves a
     onSendChatMessage: (
       args: Parameters<CareerChatPanelContextValue["onSendChatMessage"]>[0]
     ) => {
-      assert.equal(args.text, "Example · Engineer에 지원할게. 지원 방법을 알아보고 필요한 자료를 준비해서 보여줘.");
+      assert.equal(args.text, "Example · Engineer에 지원할게.");
       assert.deepEqual(args.opportunityMentions, [
         { label: "Example · Engineer", roleId: "external-role" },
       ]);
@@ -119,66 +127,64 @@ test("external application choices persist distinct stages, retry failed saves a
   };
   try {
     await render("direct");
-    assert.ok(button("채용 페이지에서 지원").classList.contains("w-full"));
+    assert.ok(button("채용 페이지 열기").classList.contains("w-full"));
     assert.ok(button("Harper와 지원하기").classList.contains("w-full"));
+    await act(async () => button("채용 페이지 열기").click());
+    assert.deepEqual(events, ["posting"]);
+
+    events.length = 0;
     let finishSave: (result: boolean) => void = () => {};
     save = () =>
       new Promise<boolean>((resolve) => {
         finishSave = resolve;
       });
     await act(async () => {
-      button("채용 페이지에서 지원").click();
-      button("채용 페이지에서 지원").click();
+      button("직접 지원했어요").click();
+      button("직접 지원했어요").click();
     });
-    assert.deepEqual(events, ["posting", "save:applied"]);
-    assert.equal(button("채용 페이지에서 지원").disabled, true);
+    assert.deepEqual(events, ["save:applied"]);
+    assert.equal(button("직접 지원했어요").disabled, true);
     assert.equal(button("Harper와 지원하기").disabled, true);
     await act(async () => finishSave(true));
-    assert.deepEqual(events, [
-      "posting",
-      "save:applied",
-      "close",
-      "applied-tab",
-    ]);
+    assert.deepEqual(events, ["save:applied", "close", "applied-tab"]);
 
+    // The request to Harper goes out and the modal closes while the save is still running.
+    events.length = 0;
+    save = () =>
+      new Promise<boolean>((resolve) => {
+        finishSave = resolve;
+      });
+    await render("harper");
+    await act(async () => {
+      button("Harper와 지원하기").click();
+      button("Harper와 지원하기").click();
+    });
+    assert.deepEqual(events, ["send", "close", "chat", "save:saved"]);
+    await act(async () => {
+      finishSave(true);
+      finishChat();
+    });
+
+    // A failed save does not hold back the request.
     events.length = 0;
     save = async () => false;
-    await render("harper");
+    await render("harper-failed-save");
     await act(async () => button("Harper와 지원하기").click());
-    assert.deepEqual(events, ["save:saved"]);
-    assert.equal(button("Harper와 지원하기").disabled, false);
-    await render("harper", "ko", false, "다시 시도해주세요.");
+    assert.deepEqual(events, ["send", "close", "chat", "save:saved"]);
+    await act(async () => finishChat());
+
+    events.length = 0;
+    await render("save-error", "ko", false, "다시 시도해주세요.");
     assert.equal(
       dom.window.document.querySelector('[role="alert"]')?.textContent,
       "다시 시도해주세요."
     );
 
-    save = async () => true;
-    await act(async () => {
-      button("Harper와 지원하기").click();
-      button("Harper와 지원하기").click();
-    });
-    assert.deepEqual(events, [
-      "save:saved",
-      "save:saved",
-      "send",
-      "close",
-      "chat",
-    ]);
-    assert.equal(button("Harper와 지원하기").disabled, true);
-    await act(async () => finishChat());
-
-    events.length = 0;
-    await render("failed-direct");
-    save = async () => false;
-    await act(async () => button("채용 페이지에서 지원").click());
-    assert.deepEqual(events, ["posting", "save:applied"]);
-
     events.length = 0;
     await render("pending", "en", true);
-    assert.equal(button("Apply on company site").disabled, true);
     assert.equal(button("Apply with Harper").disabled, true);
-    await act(async () => button("Apply on company site").click());
+    assert.equal(button("I applied myself").disabled, true);
+    await act(async () => button("I applied myself").click());
     assert.deepEqual(events, []);
   } finally {
     await act(async () => {

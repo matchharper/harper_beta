@@ -12,7 +12,9 @@ export function startCareerReply(
   delivery: CareerInvocationDelivery = {},
 ) {
   const execution = (async () => {
-    const { data, error } = await (scope.admin.from as any)("talent_external_operations")
+    const { data, error } = delivery.initialInvocation !== undefined
+      ? { data: delivery.initialInvocation, error: null }
+      : await (scope.admin.from as any)("talent_external_operations")
       .select("*").eq("user_id", scope.userId).eq("conversation_id", scope.conversationId)
       .eq("kind", "career_invocation").is("parent_id", null).neq("status", "completed")
       .eq("request->>execution_environment", careerExecutionEnvironment())
@@ -39,7 +41,7 @@ export function streamCareerReply(
   scope: WorkScope,
   source: TalentMessageRow,
   after: (work: () => Promise<void>) => void,
-  prepared: Pick<CareerInvocationDelivery, "initialSetting" | "initialConversation" | "deadlineAt"> = {},
+  prepared: Pick<CareerInvocationDelivery, "initialSetting" | "initialConversation" | "deadlineAt" | "initialInvocation"> = {},
 ) {
   const encoder = new TextEncoder();
   let connected = true;

@@ -13,6 +13,12 @@ export function expiredExternalRoleSql(alias = "cr") {
     OR COALESCE(${alias}.status IN (${closedRoleStatusesSql}), false))`;
 }
 
+/** Postings of a company another talent added without a match (company_workspace.private_to_talent_id) are not this talent's. */
+export function privateCompanyExclusionSql(userId: string, alias = "cr") {
+  return `NOT EXISTS (SELECT 1 FROM public.company_workspace pw WHERE pw.company_workspace_id=${alias}.company_workspace_id
+    AND pw.private_to_talent_id IS NOT NULL AND pw.private_to_talent_id <> ${sqlLiteral(userId)}::uuid)`;
+}
+
 export function eligibilitySql(args: {
   userId: string;
   blockedCompanies: string[];
@@ -25,6 +31,7 @@ export function eligibilitySql(args: {
     "cr.source_type = 'external'",
     "COALESCE(cr.source_provider,'') <> 'user_submitted'",
     args.excludeInternalCompanies ? "NOT COALESCE(cw.is_internal,false)" : "",
+    privateCompanyExclusionSql(args.userId),
     "COALESCE(cr.is_expired,false) = false",
     "(cr.expires_at IS NULL OR cr.expires_at > now())",
     `cr.status NOT IN (${closedRoleStatusesSql})`,

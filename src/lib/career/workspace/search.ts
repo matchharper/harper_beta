@@ -32,7 +32,7 @@ async function resolveCompanyFilter(scope: WorkspaceScope, company: string) {
   }
   const { resolveLinkedCompany } = await import("@/lib/career/companies/linked");
   try {
-    const found = await resolveLinkedCompany(scope.admin, value, { register: false });
+    const found = await resolveLinkedCompany(scope.admin, value, { register: false, talentId: scope.userId });
     return { id: found.id, name: found.name };
   } catch (error) {
     throw new WorkspaceError(errorText(error));

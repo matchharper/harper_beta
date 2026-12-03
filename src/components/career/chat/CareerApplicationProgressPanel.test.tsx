@@ -46,18 +46,17 @@ const step = (key: CareerApplicationStepKey, state: CareerApplicationStepState, 
   ({ key, state, ...extra }) satisfies CareerApplicationStep;
 const submitted: CareerApplicationProgress = {
   id: "role-a", companyName: "A사", title: "백엔드 엔지니어", status: "submitted", updatedAt: ago(1), submittedAt: ago(1),
-  steps: [step("confirm", "done", { at: ago(30) }), step("fill", "done"), step("review", "skipped"), step("submit", "done")],
+  steps: [step("fill", "done"), step("confirm", "skipped"), step("submit", "done")],
 };
 const needsAnswers: CareerApplicationProgress = {
   id: "role-b", companyName: "B사", title: "데이터 엔지니어", status: "needs_you", updatedAt: ago(2),
   action: { kind: "answer_form", formId: 20 },
-  steps: [step("confirm", "done", { at: ago(20), answeredAt: ago(20) }),
-    step("fill", "done", { subSteps: [{ key: "login", state: "done", site: "원티드" }] }),
-    step("review", "current", { questions: 2 }), step("submit", "todo")],
+  steps: [step("fill", "done", { subSteps: [{ key: "login", state: "done", site: "원티드" }] }),
+    step("confirm", "current", { questions: 2 }), step("submit", "todo")],
 };
 const filling: CareerApplicationProgress = {
   id: "role-c", companyName: "C사", title: "ML 엔지니어", status: "running", updatedAt: ago(0),
-  steps: [step("confirm", "done"), step("fill", "current", { at: ago(2) }), step("review", "todo"), step("submit", "todo")],
+  steps: [step("fill", "current", { at: ago(2) }), step("confirm", "todo"), step("submit", "todo")],
 };
 const snapshot = (applications?: CareerApplicationProgress[], forms: CareerForm[] = []) =>
   ({ forms, pending: 0, latestMessageId: 1, completionCursor: null, activities: [],
@@ -165,7 +164,7 @@ test("collapsed, one line counts the applications and stresses what needs the pe
     assert.equal(toggle?.getAttribute("aria-expanded"), "false");
     const summary = view.panel()?.querySelector('[aria-live="polite"]');
     assert.deepEqual([...summary!.children].map(child => child.textContent), ["지원 3건", "제출 1", "답 필요 1", "진행 중 1"]);
-    assert.match(summary!.children[2].className, /text-action/);
+    assert.match(summary!.children[2].className, /text-info-strong/);
     assert.match(toggle!.textContent ?? "", /펼치기$/);
     assert.equal(view.panel()?.querySelector("ul"), null);
     // Only the counts that exist are shown.
@@ -175,7 +174,7 @@ test("collapsed, one line counts the applications and stresses what needs the pe
   } finally { await view.cleanup(); }
 });
 
-test("expanded, each application is a row with its status line; a row opens its four steps", async () => {
+test("expanded, each application is a row with its status line; a row opens its three steps", async () => {
   const view = await mount();
   try {
     await view.render(snapshot([submitted, needsAnswers, filling]));
@@ -185,8 +184,8 @@ test("expanded, each application is a row with its status line; a row opens its 
     const rows = [...view.document.querySelectorAll("[data-career-application-progress] ul > li")];
     assert.equal(rows.length, 3);
     assert.match(rows[0].textContent ?? "", /^A사 · 백엔드 엔지니어제출 완료 · \S/);
-    assert.match(rows[1].textContent ?? "", /B사 · 데이터 엔지니어내 답을 확인해 주세요/);
-    assert.match(rows[2].textContent ?? "", /C사 · ML 엔지니어회사 양식 채우는 중 · 2분째/);
+    assert.match(rows[1].textContent ?? "", /B사 · 데이터 엔지니어준비 완료, 제출할 내용을 확인하고 승인해 주세요/);
+    assert.match(rows[2].textContent ?? "", /C사 · ML 엔지니어지원서 준비하는 중 · 2분째/);
 
     const rowButton = view.row("B사")!.querySelector("button")!;
     assert.equal(rowButton.getAttribute("aria-expanded"), "false");
@@ -194,33 +193,32 @@ test("expanded, each application is a row with its status line; a row opens its 
     assert.equal(rowButton.getAttribute("aria-expanded"), "true");
     const box = view.document.getElementById(rowButton.getAttribute("aria-controls")!)!;
     // The step it is on (the third), while two are finished.
-    assert.match(box.textContent ?? "", /제출까지 4단계 중 3단계50%/);
+    assert.match(box.textContent ?? "", /제출까지 3단계 중 2단계33%/);
     const progress = box.querySelector('[role="progressbar"]')!;
     assert.equal(progress.getAttribute("aria-valuenow"), "2");
     const steps = [...box.querySelectorAll(":scope ol > li")];
     const lines = steps.map(item => item.querySelector("div")?.textContent ?? "");
-    assert.match(lines[0], /^지원 확인 \(완료\).+ 답함$/);
-    assert.deepEqual(lines.slice(1), ["회사 양식 채우기 (완료)", "내 답 확인 (답 필요)내 답을 확인해 주세요", "제출"]);
-    assert.equal(steps[2].getAttribute("aria-current"), "step");
+    assert.deepEqual(lines, ["지원서 준비 (완료)", "내 확인 (답 필요)준비 완료, 제출할 내용을 확인하고 승인해 주세요", "제출"]);
+    assert.equal(steps[1].getAttribute("aria-current"), "step");
     // A site login is a smaller line under the main step it happened in.
-    const login = steps[1].querySelector("ul > li");
+    const login = steps[0].querySelector("ul > li");
     assert.equal(login?.textContent, "원티드 로그인 (완료)");
   } finally { await view.cleanup(); }
 });
 
-test("a skipped review reads as skipped, a submitted one is 100% with its time, a closed one is a red line", async () => {
+test("a skipped confirmation reads as skipped, a submitted one is 100% with its time, a closed one is a red line", async () => {
   const view = await mount();
   const closed: CareerApplicationProgress = {
     id: "role-d", companyName: "D사", title: null, status: "closed", updatedAt: ago(3), failure: { reason: "closed" },
-    steps: [step("confirm", "failed"), step("fill", "todo"), step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "failed"), step("confirm", "todo"), step("submit", "todo")],
   };
   try {
     await view.render(snapshot([submitted, closed]));
     await view.click(view.toggle());
     await view.click(view.row("A사")!.querySelector("button"));
     const box = view.row("A사")!.querySelector('[role="progressbar"]')!.parentElement!;
-    assert.match(box.textContent ?? "", /^제출 완료 · \S.*100%지원 확인/);
-    assert.match(box.textContent ?? "", /내 답 확인건너뜀 · 물을 게 없었어요/);
+    assert.match(box.textContent ?? "", /^제출 완료 · \S.*100%지원서 준비/);
+    assert.match(box.textContent ?? "", /내 확인건너뜀 · 물을 게 없었어요/);
 
     const closedRow = view.row("D사")!;
     const status = closedRow.querySelector("button span.truncate.text-critical");
@@ -236,12 +234,12 @@ test("sub-steps that wait on the person and Harper between steps read plainly", 
   const login: CareerApplicationProgress = {
     id: "role-e", companyName: "E사", title: "프론트엔드", status: "needs_you", updatedAt: ago(1),
     action: { kind: "open_browser", sessionId: "session-e" },
-    steps: [step("confirm", "done"), step("fill", "current", { subSteps: [{ key: "login", state: "current", site: "원티드" }] }),
-      step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "current", { subSteps: [{ key: "login", state: "current", site: "원티드" }] }),
+      step("confirm", "todo"), step("submit", "todo")],
   };
   const waiting: CareerApplicationProgress = {
     id: "role-f", companyName: "F사", title: "iOS", status: "waiting", updatedAt: ago(1), browserSessionId: "session-f",
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "current"), step("submit", "todo")],
+    steps: [step("fill", "done"), step("confirm", "current"), step("submit", "todo")],
   };
   try {
     await view.render(snapshot([login, waiting]));
@@ -265,14 +263,14 @@ test("a running row's line is the step under way, not a login an earlier step st
   // starts there; the row does not rely on that): the row is submitting.
   const submitting: CareerApplicationProgress = {
     id: "role-g", companyName: "G사", title: "데이터 분석가", status: "running", updatedAt: ago(0),
-    steps: [step("confirm", "done"), step("fill", "done", { subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(3) }] }),
-      step("review", "skipped"), step("submit", "current", { at: ago(3) })],
+    steps: [step("fill", "done", { subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(3) }] }),
+      step("confirm", "skipped"), step("submit", "current", { at: ago(3) })],
   };
   // No step under way: Harper goes on from the page the person returned, so the open login is the line.
   const returned: CareerApplicationProgress = {
     id: "role-h", companyName: "H사", title: "QA", status: "waiting", updatedAt: ago(1),
-    steps: [step("confirm", "done"), step("fill", "done", { subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(1) }] }),
-      step("review", "done"), step("submit", "todo")],
+    steps: [step("fill", "done", { subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(1) }] }),
+      step("confirm", "done"), step("submit", "todo")],
   };
   try {
     await view.render(snapshot([submitting, returned]));
@@ -426,13 +424,13 @@ test("a running step counts its minutes, and a browser left with the person says
   const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000 - 5_000).toISOString();
   const submitting: CareerApplicationProgress = {
     id: "role-g", companyName: "G사", title: "백엔드", status: "running", updatedAt: ago(0),
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "skipped"), step("submit", "current", { at: ago(2) })],
+    steps: [step("fill", "done"), step("confirm", "skipped"), step("submit", "current", { at: ago(2) })],
   };
   const login = (expiresAt: string): CareerApplicationProgress => ({
     id: "role-h", companyName: "H사", title: "프론트엔드", status: "needs_you", updatedAt: ago(5),
     action: { kind: "open_browser", sessionId: "session-h" },
-    steps: [step("confirm", "done"), step("fill", "current", { at: ago(6), subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(5), expiresAt }] }),
-      step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "current", { at: ago(6), subSteps: [{ key: "login", state: "current", site: "원티드", at: ago(5), expiresAt }] }),
+      step("confirm", "todo"), step("submit", "todo")],
   });
   const line = (name: string) => view.row(name)!.querySelector("button span.truncate:not(.font-medium)")!;
   try {
@@ -462,13 +460,13 @@ test("a paused application is continued, and a closed login reopened, with the p
   const paused: CareerApplicationProgress = {
     id: "role-g", kind: "role", companyName: "G사", title: "백엔드", status: "needs_you", updatedAt: ago(180),
     action: { kind: "continue" },
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "done"), step("confirm", "todo"), step("submit", "todo")],
   };
   const closedLogin: CareerApplicationProgress = {
     id: "role-h", kind: "role", companyName: "H사", title: "프론트엔드", status: "needs_you", updatedAt: ago(40),
     action: { kind: "reopen_browser", sessionId: "session-h" },
-    steps: [step("confirm", "done"), step("fill", "current", { subSteps: [{ key: "login", state: "failed", site: "원티드", at: ago(40) }] }),
-      step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "current", { subSteps: [{ key: "login", state: "failed", site: "원티드", at: ago(40) }] }),
+      step("confirm", "todo"), step("submit", "todo")],
   };
   const button = (name: string, label: string) => view.row(name)!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   try {
@@ -478,7 +476,7 @@ test("a paused application is continued, and a closed login reopened, with the p
     // The box says since when nothing happened, at the step it stopped before.
     await view.click(view.row("G사")!.querySelector("button"));
     const steps = [...view.row("G사")!.querySelectorAll("ol > li")].map(item => item.textContent ?? "");
-    assert.match(steps[2], /^내 답 확인.+ 이후 진행된 일이 없어요\. Harper가 채팅에서 물어본 게 있으면 채팅에서 답해 주세요\.$/);
+    assert.match(steps[1], /^내 확인.+ 이후 진행된 일이 없어요\. Harper가 채팅에서 물어본 게 있으면 채팅에서 답해 주세요\.$/);
     assert.match(view.row("H사")!.textContent ?? "", /H사 · 프론트엔드원티드 로그인 창이 닫혔어요/);
     await view.click(view.row("H사")!.querySelector("button"));
     assert.equal(view.row("H사")!.querySelector("ol > li ul > li")?.textContent, "원티드 로그인 (멈춤)다시 열기를 누르면 Harper가 창을 다시 열어요");
@@ -517,15 +515,15 @@ test("a Harper turn on hold in the chat points to its newest message without say
   const asking: CareerApplicationProgress = {
     id: "role-i", companyName: "I사", title: "디자이너", status: "needs_you", updatedAt: ago(10),
     action: { kind: "reply_in_chat" },
-    steps: [step("confirm", "done"), step("fill", "current", { at: ago(12) }), step("review", "todo"), step("submit", "todo")],
+    steps: [step("fill", "current", { at: ago(12) }), step("confirm", "todo"), step("submit", "todo")],
   };
   // The hold is the conversation's (a turn waits behind a newer request) and names no application: every paused row has it.
   const alsoPaused: CareerApplicationProgress = { ...asking, id: "role-k", companyName: "K사", title: "QA",
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "todo"), step("submit", "todo")] };
+    steps: [step("fill", "done"), step("confirm", "todo"), step("submit", "todo")] };
   const stopped: CareerApplicationProgress = {
     id: "role-j", companyName: "J사", title: "PM", status: "failed", updatedAt: ago(10), failure: { reason: "stopped" },
     action: { kind: "continue" },
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "skipped"), step("submit", "failed", { at: ago(10) })],
+    steps: [step("fill", "done"), step("confirm", "skipped"), step("submit", "failed", { at: ago(10) })],
   };
   try {
     await view.render(snapshot([asking, alsoPaused, stopped]), [], chat);
@@ -535,7 +533,7 @@ test("a Harper turn on hold in the chat points to its newest message without say
     assert.match(view.row("K사")!.textContent ?? "", /K사 · QA진행이 멈췄어요/);
     await view.click(view.row("K사")!.querySelector("button"));
     const detail = [...view.row("K사")!.querySelectorAll("ol > li")].map(item => item.textContent ?? "")[2];
-    assert.match(detail, /^내 답 확인.+ 이후 진행된 일이 없어요\. Harper가 채팅에서 물어본 게 있으면 채팅에서 답해 주세요\.$/);
+    assert.match(detail, /^내 확인.+ 이후 진행된 일이 없어요\. Harper가 채팅에서 물어본 게 있으면 채팅에서 답해 주세요\.$/);
     assert.doesNotMatch(view.panel()!.textContent ?? "", /답을 기다려요|채팅에서 답하기/);
     const viewChat = view.row("I사")!.querySelector('button[aria-label="I사 · 디자이너 채팅 보기"]');
     assert.equal(viewChat?.textContent, "채팅 보기");
@@ -564,7 +562,7 @@ test("a mail link the site sent is asked like a code", async () => {
   const view = await mount();
   const link: CareerApplicationProgress = {
     id: "role-k", companyName: "K사", title: "QA", status: "needs_you", updatedAt: ago(2),
-    steps: [step("confirm", "done"), step("fill", "done"), step("review", "skipped"),
+    steps: [step("fill", "done"), step("confirm", "skipped"),
       step("submit", "current", { at: ago(3), subSteps: [{ key: "email_link", state: "current", at: ago(2) }] })],
   };
   try {

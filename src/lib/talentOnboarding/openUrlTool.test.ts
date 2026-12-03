@@ -343,6 +343,25 @@ test("updates an existing URL by id without requiring a unique URL constraint", 
   assert.equal(saved.documentId, 17);
 });
 
+test("a posting saved without its application form is read once more for the form, then served from the saved page", async () => {
+  const url = "https://jobs.ashbyhq.com/granola/13670a9a-2f49-48f3-9b15-1399d00aef9d";
+  const formResponse = () => new Response(JSON.stringify({ data: { jobPosting: { title: "Account Executive", descriptionHtml: "<p>Sell.</p>",
+    applicationForm: { sections: [{ fieldEntries: [{ field: { title: "Resume", type: "File" }, isRequired: true }] }] } } } }),
+  { status: 200, headers: { "content-type": "application/json" } });
+  const exa = { getContents: async () => { throw new Error("Exa is not needed for an Ashby posting"); } } as never;
+  for (const [contract, fetches] of [["public-job-page-v1", 1], ["public-application-form-v1", 0]] as const) {
+    let calls = 0;
+    const { admin, getCaptured } = createOpenUrlAdmin({ id: 9, url, title: "Account Executive", markdown: "Saved posting body", source_scope: "public",
+      provenance: { contract }, created_at: "2026-01-01T00:00:00Z", last_successful_check_at: new Date().toISOString() });
+    const page = await openUrlWithDocumentsCache({ admin, url, exa, fetcher: (async () => { calls += 1; return formResponse(); }) as typeof fetch });
+    assert.equal(calls, fetches);
+    if (fetches) {
+      assert.match(page.markdown, /## Application form[\s\S]*- Resume \(required; file\)/);
+      assert.equal((getCaptured()?.p_provenance as { contract?: string } | undefined)?.contract, "public-application-form-v1");
+    } else assert.equal(page.markdown, "Saved posting body");
+  }
+});
+
 test("a live read reuses a page captured within the last day and fetches an older one", async () => {
   const url = "https://example.com/recent-posting";
   for (const [hoursAgo, fetches] of [[2, 0], [30, 1]] as const) {

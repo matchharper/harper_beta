@@ -80,6 +80,68 @@ export async function testTalentAccountExclusion() {
   return `(${(ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]).join(",")})`;
 }
 
+type RoleReader = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      in: (column: string, values: string[]) => PromiseLike<{
+        data: Array<Record<string, unknown>> | null;
+        error: { message: string } | null;
+      }>;
+    };
+  };
+};
+
+function testOnlyRoleAllows(information: unknown, userId: string) {
+  const info = information && typeof information === "object" ? (information as Record<string, unknown>) : {};
+  const flag = info.testOnly;
+  const testOnly = flag === true || ["true", "1", "yes", "on"].includes(String(flag ?? "").trim().toLowerCase());
+  const allowed = Array.isArray(info.testTalentIds) ? info.testTalentIds.map((id) => String(id).trim()) : [];
+  return testOnly && allowed.includes(userId);
+}
+
+function origin(value: unknown) {
+  try {
+    return new URL(String(value)).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The one submission a test account may make: to test-only Roles (`information.testOnly`) that list
+ * it in `testTalentIds`, on those Roles' own posting site. Their fixture receives the application;
+ * no company does. Every other outward action of a test account stays refused.
+ */
+export async function testAccountMaySubmitToRoles(
+  userId: string,
+  input: { roleRefs?: unknown; url?: unknown }
+) {
+  const roleIds = Array.isArray(input.roleRefs)
+    ? [...new Set(input.roleRefs.map((id) => String(id).trim()).filter(Boolean))]
+    : [];
+  if (!roleIds.length) return false;
+  const { data, error } = await (getTalentSupabaseAdmin() as unknown as RoleReader)
+    .from("company_roles")
+    .select("role_id,information,external_jd_url")
+    .in("role_id", roleIds);
+  if (error) throw new Error(`Test role check failed: ${error.message}`);
+  return testRolesAllowSubmission(data ?? [], roleIds.length, userId, input.url);
+}
+
+/** Every named Role was found, is test-only and lists this account; a given URL is on one of their posting sites. */
+export function testRolesAllowSubmission(
+  roles: Array<Record<string, unknown>>,
+  expected: number,
+  userId: string,
+  url?: unknown
+) {
+  if (!expected || roles.length !== expected || !roles.every((role) => testOnlyRoleAllows(role.information, userId)))
+    return false;
+  if (url === undefined || url === null || url === "") return true;
+  const target = origin(url);
+  return !!target && roles.some((role) => origin(role.external_jd_url) === target);
+}
+
 export const TEST_ACCOUNT_OUTWARD_ACTION_REFUSAL =
   "This is a Harper test account, so nothing was sent, submitted or scheduled outside Harper. Tell the user the action was prepared but not carried out for that reason.";
 

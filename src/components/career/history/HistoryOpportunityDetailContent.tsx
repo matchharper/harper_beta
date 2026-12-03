@@ -16,6 +16,7 @@ import {
 } from "../CareerHistoryPanel";
 import { getCareerCompanySectionTitle } from "../opportunityTypeMeta";
 import RichText from "@/components/ui/rich-text";
+import RoleSummaryBody from "./RoleSummaryBody";
 import {
   ArrowLeft,
   ArrowRight,
@@ -300,7 +301,7 @@ export const HistoryOpportunityOverview = ({
           <h2 className="text-sm text-neutral-muted">
             {t("career.profile.documents.call_note_key_points", "요약")}
           </h2>
-          <RichText variant="career" content={roleSummary} />
+          <RoleSummaryBody sections={item.roleSummarySections} text={roleSummary} />
         </section>
       ) : null}
       {hasRecommendationContent && (
@@ -618,7 +619,7 @@ export const HistoryOpportunityInlinePage = ({
       tabIndex={-1}
       aria-label={item.title}
       className={cn(
-        "min-w-0 pb-8 text-neutral-primary outline-none",
+        "min-w-0 pb-24 text-neutral-primary outline-none md:pb-8",
         className
       )}
     >

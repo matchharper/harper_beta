@@ -171,6 +171,21 @@ export async function executeMeetingCoordination(args: {
     );
 
   if (action === "prepare") {
+    // The attendee and recommendation reads run while access is checked; the
+    // access result still comes first, and the request is saved after all succeed.
+    const attendeesPromise = resolveWorkspaceAttendees({
+      admin,
+      user: args.user,
+      workspaceId: args.workspaceId,
+      actorLabel: args.actorLabel,
+      attendeeEmails: input.attendeeEmails ?? [],
+    });
+    attendeesPromise.catch(() => undefined);
+    const recommendationPromise = db.query(
+      "select * from talent_opportunity_recommendation where id=$1::uuid",
+      [position!.recommendationId]
+    );
+    recommendationPromise.catch(() => undefined);
     await assertOrgWorkspacePermission({
       admin,
       user: args.user,
@@ -188,19 +203,12 @@ export async function executeMeetingCoordination(args: {
       throw new Error(
         "Meeting duration must be a positive whole number of minutes"
       );
-    const { attendees, organizer } = await resolveWorkspaceAttendees({
-      admin,
-      user: args.user,
-      workspaceId: args.workspaceId,
-      actorLabel: args.actorLabel,
-      attendeeEmails: input.attendeeEmails ?? [],
-    });
+    const [{ attendees, organizer }, [rec]] = await Promise.all([
+      attendeesPromise,
+      recommendationPromise,
+    ]);
     if (attendees.some((a) => !a.email))
       throw new Error("Every company attendee needs a verified email");
-    const [rec] = await db.query(
-      "select * from talent_opportunity_recommendation where id=$1::uuid",
-      [position!.recommendationId]
-    );
     const config = {
       companyAttendees: attendees,
       organizer,
@@ -273,6 +281,14 @@ export async function executeMeetingCoordination(args: {
   const needsAvailability = ["read", "prepare", "confirm", "update"].includes(
     action
   );
+  // The saved Calendar event is read while availability loads.
+  const previousDeliveryPromise: Promise<Array<{ external_event_id?: string | null }>> = row
+    ? db.query(
+        "select external_event_id from meeting_schedule_calendar_events where schedule_id=$1::uuid",
+        [row.id]
+      )
+    : Promise.resolve([]);
+  previousDeliveryPromise.catch(() => undefined);
   const availability =
     ownerId && needsAvailability
       ? await fetchMeetingAvailabilityForCompanyUser({
@@ -309,26 +325,27 @@ export async function executeMeetingCoordination(args: {
       ? [ownerId]
       : [];
   const evidence: string[] = [];
-  const [previousDelivery] = row
-    ? await db.query(
-        "select external_event_id from meeting_schedule_calendar_events where schedule_id=$1::uuid",
-        [row.id]
+  const [previousDelivery] = await previousDeliveryPromise;
+  // Each teammate's Calendar is a separate account; they sync at the same time.
+  if (needsAvailability) {
+    const syncs = await Promise.all(
+      attendeeIds.map((id) =>
+        syncGoogleCalendarBusyBlocksIfStaleForCompanyUser({
+          admin,
+          companyUserId: id,
+          workspaceId: args.workspaceId,
+          timezone,
+          skipIfNotActive: true,
+          minimumIntervalMs: start ? 0 : undefined,
+        })
       )
-    : [];
-  if (needsAvailability)
-    for (const id of attendeeIds) {
-      const sync = await syncGoogleCalendarBusyBlocksIfStaleForCompanyUser({
-        admin,
-        companyUserId: id,
-        workspaceId: args.workspaceId,
-        timezone,
-        skipIfNotActive: true,
-        minimumIntervalMs: start ? 0 : undefined,
-      });
+    );
+    syncs.forEach((sync, index) =>
       evidence.push(
-        `Calendar for teammate ${id}: ${sync.status}; ${sync.lastSyncedAt ? `last checked ${formatLlmDateTime(sync.lastSyncedAt)}` : "personal conflicts unverified"}.`
-      );
-    }
+        `Calendar for teammate ${attendeeIds[index]}: ${sync.status}; ${sync.lastSyncedAt ? `last checked ${formatLlmDateTime(sync.lastSyncedAt)}` : "personal conflicts unverified"}.`
+      )
+    );
+  }
   const [harperBusy, calendarBusy] = needsAvailability
     ? await Promise.all([
         fetchConfirmedHarperBusyRanges({

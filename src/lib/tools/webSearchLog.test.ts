@@ -217,3 +217,33 @@ test("JSONB rows can be read and summed without treating unknown costs as zero",
     await pg.close();
   }
 });
+
+test("a search cited by URL returns before its pages are saved; a search that prints references waits", async () => {
+  const saves: Array<ReturnType<typeof deferred<void>>> = [];
+  const scheduled: Array<() => Promise<void>> = [];
+  const admin = {
+    from: () => ({ insert: async () => ({ error: null }) }),
+    rpc: async (_name: string, args: { p_url: string }) => {
+      const save = deferred<void>();
+      saves.push(save);
+      await save.promise;
+      return { data: { documentId: 7, observationId: `observation:${args.p_url}` }, error: null };
+    },
+  } as unknown as TalentAdminClient;
+  const exa = { search: async () => ({ results: [{ url: "https://a.example/page", title: "Page", text: "Body" }] }) } as unknown as ExaSearchClient;
+  const logging = { scheduleAfter: (task: () => Promise<void>) => { scheduled.push(task); } };
+
+  const byUrl = await executeSharedWebSearch({ query: "page" }, { admin, exa, logging });
+  assert.equal(saves.length, 1, "the save has started");
+  assert.equal(byUrl.results[0].url, "https://a.example/page");
+  assert.equal("resourceRef" in byUrl.results[0], false);
+  assert.equal(scheduled.length, 2, "the log write and the save outlive the response");
+  saves[0].resolve();
+  await Promise.all(scheduled.map(task => task()));
+
+  const printed = executeSharedWebSearch({ query: "page" }, { admin, exa, logging, resourceRefs: true });
+  await new Promise(resolve => setImmediate(resolve));
+  saves[1].resolve();
+  assert.deepEqual((await printed).results[0].resourceRef,
+    { kind: "web_resource", id: "7", revision: "observation:https://a.example/page" });
+});

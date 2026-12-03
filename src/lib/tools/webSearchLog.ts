@@ -65,10 +65,15 @@ export function recordWebSearchLog(args: {
       error: error && typeof error === "object" && "message" in error ? error.message : String(error),
     });
   });
+  keepAfterResponse(pending, args.scheduleAfter);
+}
+
+/** Keeps already-started work alive after a streamed response or Queue handler completes. */
+export function keepAfterResponse(pending: Promise<void>, scheduleAfter?: WebSearchLogging["scheduleAfter"]) {
   try {
-    (args.scheduleAfter ?? after)(() => pending);
+    (scheduleAfter ?? after)(() => pending);
   } catch {
-    // CLI/local callers have no Next request lifetime. The write already runs
+    // CLI/local callers have no Next request lifetime. The work already runs
     // in their Node process; a missing request context must not fail the search.
   }
 }

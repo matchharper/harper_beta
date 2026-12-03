@@ -20,28 +20,18 @@
       transparent 70%
     ),
     linear-gradient(180deg, #f5f6f8, #e9ecf0);
-  --career-glass-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.52),
-    rgba(255, 255, 255, 0.34)
-  );
+  --career-glass-image: var(--background-image-glass);
   --career-work-image: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.44),
     rgba(255, 255, 255, 0.26)
   );
-  --career-glass-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.75) inset,
-    0 -1px 0 rgba(255, 255, 255, 0.25) inset,
-    0 0 0 0.5px rgba(255, 255, 255, 0.35),
-    0 18px 40px -22px rgba(30, 25, 20, 0.22), 0 1px 2px rgba(30, 25, 20, 0.03);
+  --career-glass-shadow: var(--shadow-glass);
   /* Foundations: components below alias these values instead of drifting apart. */
-  --career-ink: #1d1d1f;
+  --career-ink: var(--color-glass-ink);
   --career-ink-secondary: #6e6e73;
   --career-ink-soft: #aeaeb2;
-  --career-font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "Apple SD Gothic Neo", "PretendardVariable", system-ui, sans-serif;
+  --career-font-family: var(--font-glass);
   --font-sans: var(--career-font-family);
   --career-ink-placeholder: #8b8b93;
   --career-radius-card: 18px;
@@ -50,23 +40,23 @@
   --career-radius-item: 8px;
   --career-radius-dialog: 24px;
   --career-radius-mobile-dialog: 20px;
-  --career-radius-pill: 999px;
-  --career-glass-blur: 40px;
+  --career-radius-pill: var(--radius-glass-pill);
+  --career-glass-blur: var(--blur-glass);
   --career-glass-saturation: 1.6;
-  --career-surface-clear: rgb(255 255 255 / 0);
+  --career-surface-clear: var(--color-glass-clear);
   --career-surface-raised: rgb(255 255 255 / 0.64);
   --career-surface-inset: rgb(255 255 255 / 0.3);
   --career-surface-hover: rgb(255 255 255 / 0.55);
-  --career-surface-pressed: rgb(29 29 31 / 0.07);
+  --career-surface-pressed: var(--color-glass-pressed);
   --career-surface-selected: rgb(255 255 255 / 0.8);
   --career-stroke: rgb(0 0 0 / 0.09);
   --career-stroke-subtle: rgb(0 0 0 / 0.06);
-  --career-focus: rgb(10 122 255 / 0.55);
+  --career-focus: var(--color-glass-focus);
   --career-selected-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
-  --career-duration-press: 120ms;
-  --career-duration-state: 180ms;
+  --career-duration-press: var(--duration-glass-press);
+  --career-duration-state: var(--duration-glass-state);
   --career-duration-enter: 240ms;
-  --career-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --career-ease: var(--ease-glass);
   --career-space-card: 18px;
   --career-space-stack: 12px;
   --career-chat-width: 560px;
@@ -312,6 +302,7 @@
   color: inherit;
 }
 .career-top-tabs {
+  --career-top-tab-height: 40px;
   padding: 3px;
   border-radius: var(--career-radius-pill);
   width: auto;
@@ -325,8 +316,8 @@
   gap: 2px;
 }
 .career-top-tabs [role="tab"] {
-  height: 40px;
-  min-height: 40px;
+  height: var(--career-top-tab-height);
+  min-height: var(--career-top-tab-height);
   padding: 0 12px;
   border-radius: var(--career-radius-pill);
   background: transparent;
@@ -377,6 +368,50 @@
   min-width: 0;
   min-height: 0;
   position: relative;
+}
+[data-career-mobile-pager] {
+  position: relative;
+  overflow: clip;
+}
+[data-career-mobile-pager] > :is(.career-chat-column, .career-right-column),
+[data-career-mobile-pager] :is(.career-mobile-home, .career-chat-timeline) {
+  position: absolute;
+  inset: 0;
+}
+[data-career-mobile-pager] > .career-chat-column {
+  pointer-events: none;
+}
+[data-career-mobile-pager] :is(.career-chat-surface, [data-career-chat-layout]) {
+  overflow: visible;
+}
+[data-career-mobile-pager] :is(.career-mobile-home, .career-right-scroll, [data-career-timeline]) {
+  /* A swiped card can briefly extend past its page's vertical scroller. */
+  overflow-x: hidden;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="home"] {
+  --career-mobile-page-index: 0;
+  pointer-events: auto;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="chat"] {
+  --career-mobile-page-index: 1;
+  pointer-events: auto;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface="history"] {
+  --career-mobile-page-index: 2;
+}
+[data-career-mobile-pager] [data-career-mobile-page-surface] {
+  translate: calc((var(--career-mobile-page-index) - var(--career-mobile-page-position)) * 100%) 0;
+}
+[data-career-mobile-pager] [data-career-mobile-composer] {
+  /* The same input stays at the bottom of home and chat, then leaves with chat. */
+  translate: min(0px, calc((1 - var(--career-mobile-page-position)) * 100%)) 0;
+}
+/* Harper's reply notice sits above whatever is fixed at the bottom of the page. */
+[data-career-reply-notice] {
+  bottom: var(--career-reply-notice-base);
+}
+:root:has([data-career-mobile-ask-bar]) [data-career-reply-notice] {
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2.5rem);
 }
 .career-right-column {
   --career-panel-shadow-gutter: 20px;
@@ -570,20 +605,6 @@
   min-height: 0;
   flex-direction: column;
 }
-.career-load-older {
-  position: absolute;
-  top: calc(
-    var(--career-mobile-header-height, var(--career-topbar-height)) + 4px
-  );
-  inset-inline: 0;
-  z-index: 30;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.career-load-older > button {
-  pointer-events: auto;
-}
 /* Shared by cards, tables, code and other scrollable chat content. */
 .career-chat-column :where(*) {
   scrollbar-width: none;
@@ -593,16 +614,17 @@
 }
 .career-chat-timeline,
 .career-mobile-home {
-  /* Let text fade before the floating composer, including an open reply card. */
+  /* Let text fade before the floating composer, including an open reply card. Over the row of buttons above the
+     input the chat still shows, fading out across the row, so the row has no background of its own. */
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + 8px)
+    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
   );
   mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + 8px)
+    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
   );
 }
 .career-chat-timeline[hidden],
@@ -1518,8 +1540,8 @@
 .career-followup-close {
   position: absolute;
   right: var(--career-space-card);
-  /* Centers the smaller label on the action row's line. */
-  bottom: calc(var(--career-space-card) - 2px);
+  bottom: calc(var(--career-space-card) + 16px);
+  translate: 0 50%;
 }
 .career-followup-item:has(.career-followup-close) .career-followup-action {
   padding-right: 56px;

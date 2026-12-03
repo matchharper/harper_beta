@@ -1,4 +1,4 @@
-import { CareerInlineForms } from "../CareerInlineForms";
+import { CareerChatForms } from "../CareerChatForms";
 import dynamic from "next/dynamic";
 import {
   createContext,
@@ -12,6 +12,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, BriefcaseBusiness, Search } from "lucide-react";
 import type { FetchWithAuth } from "@/hooks/career/useCareerApi";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
+import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerMobileHistoryOpportunities } from "@/hooks/career/useCareerMobileHistoryOpportunities";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
@@ -603,7 +604,7 @@ function InlineUiView({
     return <CareerInlineCard card={reference} runtime={runtime} />;
   if (reference.type === "forms")
     return (
-      <CareerInlineForms
+      <CareerChatForms
         formIds={reference.formIds}
         grouped={reference.grouped}
       />
@@ -659,6 +660,7 @@ function ConnectedInlineUi({
   const [savingId, setSavingId] = useState<string | null>(null);
   const saving = useRef(false);
   const applyWithHarper = useApplyWithHarper();
+  const logCareerEvent = useCareerLogEvent();
   const [error, setError] = useState("");
   const refresh = async (roleId: string) => {
     await history.onRefreshHistoryOpportunities(roleId);
@@ -739,20 +741,21 @@ function ConnectedInlineUi({
       : undefined,
     onSave: save,
     onApply: (item) => {
-      if (item.isInternal || item.sourceType === "internal") open(item);
-      else if (!isCompanyOpportunity(item)) setApplication(item);
+      if (item.isInternal || item.sourceType === "internal") return open(item);
+      // 지원하기 / 합류 방법 찾기 from a chat card; /ops/update-metrics reads it per recommendation.
+      logCareerEvent("click_chat_opportunity_apply", {
+        opportunityId: item.id,
+        roleId: item.roleId,
+      });
+      if (!isCompanyOpportunity(item)) setApplication(item);
       else
         void applyWithHarper.start(item, {
           source: "opportunity_card",
-          onBeforeStart: async () =>
-            (await history.onUpdateHistoryOpportunityFeedback(
-              item.id,
-              "positive",
-              {
-                fallbackOpportunity: item,
-                savedStage: "saved",
-              }
-            )) === true,
+          save: () =>
+            history.onUpdateHistoryOpportunityFeedback(item.id, "positive", {
+              fallbackOpportunity: item,
+              savedStage: "saved",
+            }),
           requestText: (opportunity) =>
             getCompanyJoinRequestText(opportunity, t),
         });
@@ -800,7 +803,7 @@ export default function CareerInlineUi({
   const runtime = useContext(RuntimeContext);
   if (reference.type === "forms")
     return (
-      <CareerInlineForms
+      <CareerChatForms
         formIds={reference.formIds}
         grouped={reference.grouped}
       />

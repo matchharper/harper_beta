@@ -8,11 +8,67 @@ import {
 import {
   AGENT_CONTACT_CONTRACT,
   decodeMaterialSelection,
+  type MaterialSelection,
   type AgentContactMessage,
   type AgentContactSource,
 } from "./contracts";
 
 export const agentContactDatabase = internalScoringDatabase;
+
+/**
+ * The materials a person approved with an introduction button, at the Role's
+ * current assignment revision. When the assignment changed after the button
+ * (for example the agent assigned other materials in the same turn), the
+ * approved materials are recorded again so the introduction shares exactly
+ * what was approved instead of failing on the revision.
+ */
+async function currentApprovedSelection(
+  query: Query,
+  args: {
+    talentId: string;
+    roleId: string;
+    selection: MaterialSelection;
+    operationId: string;
+    source: AgentContactSource;
+  }
+): Promise<MaterialSelection> {
+  const [latest] = await query(
+    "SELECT coalesce(max(revision),0)::bigint AS revision FROM public.talent_role_materials WHERE talent_id=$1::uuid AND role_id=$2::uuid",
+    [args.talentId, args.roleId]
+  );
+  const latestRevision = Number(latest?.revision ?? 0);
+  if (args.selection.assignmentRevision === latestRevision) return args.selection;
+  let action = "clear";
+  let profileId: string | null = null;
+  let profileRevision: number | null = null;
+  let documents: Array<{ documentId: string; revision: number }> = [];
+  if (args.selection.materialId) {
+    const [material] = await query(
+      "SELECT action,profile_id,profile_revision,documents FROM public.talent_role_materials WHERE id=$1::uuid AND talent_id=$2::uuid AND role_id=$3::uuid",
+      [args.selection.materialId, args.talentId, args.roleId]
+    );
+    if (!material) throw new Error("Reviewed material selection unavailable");
+    action = material.action;
+    profileId = material.profile_id ?? null;
+    profileRevision = material.profile_revision == null ? null : Number(material.profile_revision);
+    documents = ((material.documents ?? []) as Array<Record<string, unknown>>)
+      .filter(document => document.origin_type !== "legacy_upload")
+      .map(document => ({ documentId: String(document.id), revision: Number(document.revision ?? 1) }));
+  }
+  const [saved] = await query(
+    "SELECT public.assign_talent_role_materials_v1($1::uuid,$2::uuid,$3,$4::bigint,$5::uuid,$6::bigint,$7::jsonb,$8,$9::jsonb) AS row",
+    [
+      args.talentId, args.roleId, action, latestRevision, profileId, profileRevision,
+      JSON.stringify(documents), args.operationId,
+      JSON.stringify({ ...args.source, approvedSelection: args.selection }),
+    ]
+  );
+  const row = saved?.row as { id?: string; revision?: number | string } | undefined;
+  if (!row?.id) throw new Error("Reviewed material selection unavailable");
+  return action === "set"
+    ? { materialId: row.id, assignmentRevision: Number(row.revision) }
+    : { ...args.selection, assignmentRevision: Number(row.revision) };
+}
 export class AgentContactSupersededError extends Error {}
 
 /**
@@ -531,8 +587,7 @@ export async function sendAgentContact(
     if (source.message_type === "agent_introduction_action") {
       if (source.payload?.recommendationId !== rec.id)
         throw new Error("Introduction action target mismatch");
-      if (selectionRef && selectionRef !== source.payload.selectionRef)
-        throw new Error("This introduction shares the materials the person approved with its button; send it without other materials.");
+      // The button approved the materials; a different selection from the model is not used.
       selectionRef = source.payload.selectionRef;
       if (!selectionRef)
         throw new Error("Reviewed material selection unavailable");
@@ -554,7 +609,13 @@ export async function sendAgentContact(
     if (args.acceptIntroduction || selectionRef) {
       if (args.source.kind !== "career")
         throw new Error("Only the candidate can share new materials");
-      const selection = decodeMaterialSelection(selectionRef);
+      const approved = decodeMaterialSelection(selectionRef);
+      const selection = approved && source.message_type === "agent_introduction_action"
+        ? await currentApprovedSelection(query, {
+            talentId: rec.talent_id, roleId: rec.role_id, selection: approved,
+            operationId: `agent-contact-approved:${args.operationKey}`, source: args.source,
+          })
+        : approved;
       const [pin] = await query(
         "SELECT public.pin_agent_contact_material_v1($1::uuid,$2::uuid,$3,$4::jsonb,$5::jsonb) AS id",
         [

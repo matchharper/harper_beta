@@ -113,6 +113,29 @@ test("action_items.md adds, changes, reorders and closes cards through the to-do
   assert.equal(calls[3].changes.filter((change: Row) => change.operation === "create").length, 1);
 });
 
+test("an action item can open a form or an opportunity instead of sending, and keeps it until the row drops it", async () => {
+  const A = "aaaaaaaa-0000-4000-a000-000000000003";
+  const ROLE = "6f185aba-aa49-403b-bcdc-82b472578379";
+  const admin = new FakeAdmin({ career_action_items: [
+    actionItem(A, { title: "지원서 확인하기", action: { type: "compose_reply", text: "", open: { kind: "form", id: "542518" } }, priority: 2 }),
+  ] });
+  const calls: Row[] = [];
+  const session = await sessionFor(scopeFor(admin, {
+    manageActionItems: async input => {
+      calls.push(input);
+      return { results: (input.changes as Row[]).map(() => ({ status: "created" })) };
+    },
+  }));
+  assert.match(await session.read({ path: "action_items.md" }), /open: form 542518/);
+  await session.edit({ path: "action_items.md", edits: [{ old: "", new: `TikTok 공고 보기\n  button: 공고 열기\n  open: role ${ROLE.toUpperCase()}` }] });
+  assert.deepEqual(calls[0].changes[0].item.action, { type: "compose_reply", text: "", open: { kind: "role", id: ROLE } });
+  // A row that drops its open line sends again, or opens a reply.
+  await session.edit({ path: "action_items.md", edits: [{ old: "  open: form 542518\n", new: "  send: 지원서 보여 줘\n" }] });
+  assert.deepEqual(calls[1].changes[0].item.action, { type: "send_message", text: "지원서 보여 줘" });
+  const wrong = await session.edit({ path: "action_items.md", edits: [{ old: "", new: "Something\n  open: page 3" }] });
+  assert.match(wrong, /use form <id> or role <role id>/);
+});
+
 test("appointments.md records, updates and cancels through the appointment executor", async () => {
   const admin = new FakeAdmin({
     meeting_schedules: [{
@@ -230,7 +253,8 @@ test("the evaluation context reads USER.md, the active goal and the named compan
   const first = await renderEvaluationUserContext({ admin: admin.asClient(), userId: USER, companyWorkspaceIds: [company] });
   assert.match(first.text, /## USER\.md\n# USER\.md/);
   assert.match(first.text, /Location: Seoul/);
-  assert.match(first.text, /## goals\/fintech-move--eeeeeeee\/GOAL\.md\n# Fintech move/);
+  // Harper's goal is its working judgment, applied when it chooses; the score is by the person's own criteria.
+  assert.doesNotMatch(first.text, /GOAL\.md|Fintech move/);
   assert.match(first.text, /## This person and Acme \(3f2a9c1b-0000-4000-a000-000000000003\)\nMemory \[2\] 2026-11-03: Turned down Acme in 2024 over pay/);
   assert.doesNotMatch(first.text, /Unconfirmed mail fact/);
   assert.match(first.version, /^[0-9a-f]{16}$/);
@@ -276,8 +300,11 @@ test("records/applications shows the browser sessions of an application, and of 
   assert.ok(lines.includes("records/applications/ · 1 application or introduction (applied 1) · 1 more started in a browser"), lines.join("\n"));
 });
 
-test("the starting input carries the goal of the search the work continues, found by the search's id", async () => {
+test("the starting input reads documents while resolving the search whose goal it should carry", async t => {
   const { readWorkspaceCore } = await workspace;
+  const [{ prepareHarperInput }, { buildChatMessageEvent }] = await Promise.all([
+    import("../harper/input"), import("../events/builders"),
+  ]);
   const search = (id: string, title: string) => ({ id, talent_id: USER, title, description: "", criteria: null, revision: 1, archived_at: null, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
   const goal = (id: string, title: string, matchingId: string, updatedAt: string) => ({ id, talent_id: USER, kind: "think", title, content: `${title} 방향`, matching_id: matchingId, company_workspace_id: null, source_refs: [], revision: 1, created_at: "2026-11-01T00:00:00Z", updated_at: updatedAt });
   const OLD_SEARCH = "aaaa0000-0000-4000-a000-000000000001", NEW_SEARCH = "bbbb0000-0000-4000-a000-000000000002";
@@ -290,6 +317,50 @@ test("the starting input carries the goal of the search the work continues, foun
   });
   const newest = await readWorkspaceCore(scopeFor(admin));
   assert.ok(newest.files.some(file => /^goals\/핀테크-이직--dddd0000\/GOAL\.md$/.test(file.path)));
-  const continued = await readWorkspaceCore(scopeFor(admin), { activeGoal: OLD_SEARCH });
-  assert.ok(continued.files.some(file => /^goals\/llm-연구-이직--cccc0000\/GOAL\.md$/.test(file.path)), continued.files.map(file => file.path).join(", "));
+  const { deps, userId, conversationId, locale, timeZone, runKind } = scopeFor(admin);
+  assert.ok(conversationId);
+  const workFacts = { activeGoal: OLD_SEARCH, sections: ["Matching work already done"] };
+  let resolveWork!: (facts: typeof workFacts) => void;
+  const work = new Promise<typeof workFacts>(resolve => { resolveWork = resolve; });
+  const from = t.mock.method(admin, "from");
+  const input = prepareHarperInput({
+    admin: admin.asClient(), userId, conversationId, channel: "web_chat", runKind, locale, timeZone,
+    event: buildChatMessageEvent({ messageId: 1, timeZone }), requestTime: NOW,
+    onboardingActive: false, userChatTurnCount: 6, workspaceDeps: deps,
+  }, work);
+  assert.ok(from.mock.calls.some(call => call.arguments[0] === "talent_documents"));
+  resolveWork(workFacts);
+  const continued = await input;
+  assert.match(continued.blocks.find(block => block.key === "workspace")!.text, /goals\/llm-연구-이직--cccc0000\/GOAL\.md/);
+  assert.match(continued.blocks.find(block => block.key === "work_bundle")!.text, /Matching work already done/);
+});
+
+test("a web-chat reply after signup asks before searching, as the last block, while the person has written one to four messages", async () => {
+  const [{ prepareHarperInput }, { buildChatMessageEvent }] = await Promise.all([
+    import("../harper/input"), import("../events/builders"),
+  ]);
+  const admin = new FakeAdmin({});
+  const { deps, userId, conversationId, locale, timeZone } = scopeFor(admin);
+  assert.ok(conversationId);
+  const inputFor = (overrides: { userChatTurnCount: number; channel?: "web_chat" | "email"; signupFinished?: boolean }) => prepareHarperInput({
+    admin: admin.asClient(), userId, conversationId, channel: overrides.channel ?? "web_chat", runKind: "chat", locale, timeZone,
+    event: buildChatMessageEvent({ messageId: 1, timeZone }), requestTime: NOW,
+    onboardingActive: false, userChatTurnCount: overrides.userChatTurnCount, signupFinished: overrides.signupFinished,
+    workspaceDeps: deps,
+  });
+  for (const count of [1, 2, 4]) {
+    const { blocks } = await inputFor({ userChatTurnCount: count });
+    const last = blocks.at(-1)!;
+    assert.equal(last.key, "first_questions", `count ${count}`);
+    assert.equal(last.placement, "after_conversation");
+    assert.equal(last.cacheable, false);
+    assert.match(last.text, /^## Ask before you search for them/);
+  }
+  for (const overrides of [
+    { userChatTurnCount: 0 }, { userChatTurnCount: 5 },
+    { userChatTurnCount: 2, channel: "email" as const }, { userChatTurnCount: 2, signupFinished: false },
+  ]) {
+    const { blocks } = await inputFor(overrides);
+    assert.ok(!blocks.some(block => block.key === "first_questions"), JSON.stringify(overrides));
+  }
 });

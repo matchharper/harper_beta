@@ -16,6 +16,8 @@ export function fakeAdmin(tables: Record<string, Row[]>) {
       rpcCalls.push({ name, args });
       // Every role in these tables is one the person may read.
       if (name === "career_resource_direct_available_v1") return Promise.resolve({ data: true, error: null });
+      // A captured public source answers with its page and version.
+      if (name === "career_capture_public_source_v1") return Promise.resolve({ data: { documentId: 501, observationId: `observation:${args.p_url}` }, error: null });
       return Promise.resolve({ data: { id: args.p_note ?? "note", kind: args.p_kind ?? "think", title: args.p_title ?? "", content: "", revision: 2,
         matching_id: args.p_matching ?? null, company_workspace_id: null, created_at: "2026-11-25T00:00:00Z", updated_at: "2026-11-25T00:00:00Z" }, error: null });
     },
@@ -49,7 +51,15 @@ export function fakeAdmin(tables: Record<string, Row[]>) {
 export type LegacyCall = { name: string; input: Record<string, any> };
 
 /** Records every call into today's executors; a response function per tool name shapes its result. */
-export function recordLegacyCalls(responses: Record<string, (input: Record<string, any>) => unknown> = {}, options: { testAccount?: boolean } = {}) {
+type CompanyResolution = { ids: string[]; registered: string[]; notes: string[] };
+
+export function recordLegacyCalls(responses: Record<string, (input: Record<string, any>) => unknown> = {}, options: {
+  testAccount?: boolean;
+  /** Whether the test account's submission targets an allowlisted test-only Role; by default it does not. */
+  testRoleSubmission?: (input: { roleRefs?: unknown; url?: unknown }) => boolean;
+  /** Names, sites and LinkedIn pages → companies; by default no company is known. */
+  resolveCompanies?: (refs: string[]) => CompanyResolution;
+} = {}) {
   const calls: LegacyCall[] = [];
   const cadence: number[] = [];
   setHarperToolDeps({
@@ -58,6 +68,9 @@ export function recordLegacyCalls(responses: Record<string, (input: Record<strin
       return responses[name]?.(input as Record<string, any>) ?? { ok: true, modelOutput: `${name} done` };
     },
     isTestAccount: async () => options.testAccount === true,
+    testAccountMaySubmit: async (_userId, input) => options.testRoleSubmission?.(input) ?? false,
+    resolveCompanies: async (_context, refs) => options.resolveCompanies?.(refs)
+      ?? { ids: [], registered: [], notes: refs.map(ref => `${ref}: not in Harper's company directory; name its official website or LinkedIn page to add it`) },
     saveCadence: async (_context, days) => { cadence.push(days); return { settingDays: Math.min(7, Math.round(days)), schedule: `Schedule run; every ${days} days` }; },
   });
   return { calls, cadence };

@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local request cancellation diagnostic</title>
+<pre id="result"></pre>
+<script>
+const output = document.getElementById('result');
+const report = (...values) => output.textContent += values.join(' ') + '\n';
+report('fetch:', fetch.toString());
+window.addEventListener('unhandledrejection', event => report('UNHANDLED:', event.reason?.stack ?? event.reason));
+const controller = new AbortController();
+fetch('/favicon.ico', { signal: controller.signal }).catch(error => report('CAUGHT:', error.name));
+controller.abort();
+setTimeout(() => report('DONE'), 1000);
+</script>

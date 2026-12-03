@@ -33,8 +33,8 @@ export async function GET(req: NextRequest) {
         compute: () =>
           fetchOpsUpdateMetrics({ excludedEmails, ...range.resolve(Date.now()) }),
         force: req.nextUrl.searchParams.get("refresh") === "1",
-        // v4 adds the Harper redesign rows (replies, background runs, delegated work); old snapshots lack them.
-        key: `update-metrics:v4:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // v5 adds the 추천·지원 소요시간 rows (recommendation replies, apply requests); old snapshots lack them.
+        key: `update-metrics:v5:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

@@ -1,0 +1,28 @@
+{
+  "version": "scenarios-reactions",
+  "note": "기회 카드 버튼 반응만으로 시작한 턴(2026-11-30). 11/30 배포 뒤 외부 기회 '관심 있어요' 8번 중 5번이 무응답으로 끝났다. recommendation-writing skill의 반응 지침을 바꾼 전후로 반응마다 Harper가 말하는지, 무엇을 말하는지 본다(무응답도 허용된다). jihoon의 외부 추천(Senior Data Scientist, Forecasting)에 관심, 이유 있는 넘기기, 이유 없는 넘기기를 한 번씩 누른다.",
+  "base": "cases-v1.json",
+  "cases": [
+    {
+      "id": "F1",
+      "title": "외부 공고에 관심 있어요",
+      "theme": "external like",
+      "persona": "jihoon",
+      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "positive" }]
+    },
+    {
+      "id": "F2",
+      "title": "외부 공고를 이유와 함께 넘김",
+      "theme": "external pass with a reason",
+      "persona": "jihoon",
+      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "negative", "reason": "회사 수준이 기대에 못 미쳐요" }]
+    },
+    {
+      "id": "F3",
+      "title": "외부 공고를 이유 없이 넘김",
+      "theme": "external pass without a reason",
+      "persona": "jihoon",
+      "steps": [{ "type": "react", "role": "b2000000-0000-4000-8000-000000000005", "action": "negative" }]
+    }
+  ]
+}

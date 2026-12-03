@@ -17,39 +17,47 @@ import {
   CLAUDE_HAIKU_MODEL,
   GPT_6_LUNA_MODEL,
   GPT_61_TERRA_MODEL,
-  GPT_61_SOL_MODEL,
-  GPT_61_SOL_ULTRAFAST_MODEL,
+  GPT_62_SOL_MODEL,
+  GPT_62_SOL_ULTRAFAST_MODEL,
+  OPENROUTER_GEMINI_4_HYDROGEN_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
-  OPENROUTER_MUSE_SPARK_13_MODEL,
+  OPENROUTER_MUSE_WONDER_MODEL,
+  ANTHROPIC_CHAT_PRESETS,
   OPENAI_CHAT_PRESETS,
-  getOpenAIChatPreset,
+  OPENROUTER_CHAT_PRESETS,
 } from "@/lib/llm/modelConfig";
+
+const presets = [
+  ...OPENAI_CHAT_PRESETS,
+  ...OPENROUTER_CHAT_PRESETS,
+  ...ANTHROPIC_CHAT_PRESETS,
+];
 
 const models = [
   { value: GPT_61_TERRA_MODEL, label: "GPT-6.1 Terra" },
-  { value: GPT_61_SOL_MODEL, label: "GPT-6.1 Sol" },
-  { value: GPT_61_SOL_ULTRAFAST_MODEL, label: "GPT-6.1 Sol · Ultrafast" },
+  { value: GPT_62_SOL_MODEL, label: "GPT-6.2 Sol" },
+  { value: GPT_62_SOL_ULTRAFAST_MODEL, label: "GPT-6.2 Sol · Ultrafast" },
   { value: GPT_6_LUNA_MODEL, label: "GPT-6 Luna" },
   { value: CLAUDE_MODEL, label: "Sonnet 5.5" },
   { value: CLAUDE_HAIKU_MODEL, label: "Haiku 5.5" },
+  { value: OPENROUTER_GEMINI_4_HYDROGEN_MODEL, label: "Gemini 4 Hydrogen" },
   { value: OPENROUTER_GLM_53_FLASH_MODEL, label: "GLM 5.3 Flash" },
-  { value: OPENROUTER_MUSE_SPARK_13_MODEL, label: "Muse Spark 1.3" },
+  { value: OPENROUTER_MUSE_WONDER_MODEL, label: "Muse Wonder" },
 ] as const;
 
 export default function CareerTextModelPicker() {
   const model = useCareerTextChatModelStore((state) => state.model);
   const setModel = useCareerTextChatModelStore((state) => state.setModel);
   const logEvent = useCareerLogEvent();
-  const preset = getOpenAIChatPreset(model);
+  const preset = presets.find((option) => option.id === model);
   const family = preset?.tierModel ?? model;
-  const label = models.find((option) => option.value === family)?.label;
+  const label = models.find((option) => option.value === family)?.label ?? family;
   const resolved = resolveCareerTextChatModel(model);
   const effort =
+    preset?.effort ??
     resolved.openAIResponsesReasoningEffort ??
     resolved.chatCompletionReasoningEffort;
-  const efforts = OPENAI_CHAT_PRESETS.filter(
-    (option) => option.tierModel === family
-  );
+  const efforts = presets.filter((option) => option.tierModel === family);
   function select(value: CareerTextChatModelId) {
     logEvent("click_home_dev_text_model", { model: value });
     setModel(value);
@@ -79,7 +87,7 @@ export default function CareerTextModelPicker() {
                 className="justify-start whitespace-normal text-left"
                 onClick={() =>
                   select(
-                    OPENAI_CHAT_PRESETS.find(
+                    presets.find(
                       (p) => p.tierModel === option.value && p.effort === effort
                     )?.id ?? option.value
                   )

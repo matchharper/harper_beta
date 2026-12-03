@@ -250,6 +250,20 @@
   text-wrap: balance;
 }
 
+@utility glass-button-interaction {
+  -webkit-tap-highlight-color: transparent;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-glass-focus);
+    outline-offset: 3px;
+  }
+
+  &:not(:disabled, [aria-disabled="true"]):active {
+    translate: 0 1px;
+    transition-duration: var(--duration-glass-press);
+  }
+}
+
 @layer utilities {
   @font-face {
     font-family: "PretendardVariable";

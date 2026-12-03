@@ -54,7 +54,7 @@ class SearchFixture {
   companyRows: any[] = [];
   companyFacts: any[] = [];
   /** Replaces the preparation of company information, when set. */
-  prepareCompanies?: (context: unknown, ids: string[], options: { budgetMs: number }) => Promise<unknown>;
+  prepareCompanies?: (context: unknown, ids: string[], options: { budgetMs: number; signals?: boolean }) => Promise<unknown>;
   behavior: string | null = "Stored behavior";
   profile = {
     profileId: id(9),
@@ -141,7 +141,7 @@ class SearchFixture {
       insert: (patch: any) => new Query(this, table, "insert", patch),
     }),
     rpc: async (name: string, args: any) => {
-      if (name === "career_company_facts_v1")
+      if (name === "career_company_facts_v2")
         return { data: copy(this.companyFacts.filter(row => args.p_workspaces.includes(row.company_workspace_id))), error: null };
       if (name === "career_company_coflow_v1" || name === "career_search_companies_v1")
         return { data: [], error: null };
@@ -1106,7 +1106,9 @@ test("external search real executor with local I/O and synthetic Decisions recei
       );
       for (const call of fixture.calls) {
         assert.match(call.input, /Stored behavior/);
-        assert.match(call.input, /Frozen complete Brief/);
+        // A new search of a matching scores against the person's brief as it stands now, not the one the matching began with.
+        assert.match(call.input, /Changed current Brief/);
+        assert.doesNotMatch(call.input, /Frozen complete Brief/);
         assert.match(call.input, /Full experience/);
       }
       const rendered: any = withCompactTalentToolModelResult(
@@ -1573,46 +1575,33 @@ test("external search real executor with local I/O and synthetic Decisions recei
     assert.equal(fixture.run.status,"completed");assert.equal(fixture.calls.length,0);assert.equal(fixture.retrievalCalls,0);
     assert.deepEqual(fixture.run.candidate_role_ids,[]);
   });
-  await t.test("companies near the top whose information was missing are prepared, judged again and listed once", async () => {
+  await t.test("companies near the top whose information was missing are prepared after the search, never judged again", async () => {
     fixture = new SearchFixture(0);
     const [alpha, beta] = [id(301), id(302)];
     fixture.companyRows = [alpha, beta].map((company, i) => ({ company_workspace_id: company, company_name: ["Alpha", "Beta"][i],
       company_description: "Builds developer tools", open_role_count: 0, open_role_titles: null }));
     Object.assign(fixture.run.request, { companyCandidateIds: [alpha, beta], kinds: ["companies"],
       angles: { [alpha]: ["about"], [beta]: ["about"] }, evaluationLimit: 2 });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
     const prepared: string[][] = [];
     fixture.prepareCompanies = async (_context, ids, options) => {
       prepared.push([...ids]);
-      assert.ok(options.budgetMs > 0);
-      // Alpha's information arrives within the budget; Beta's is still being gathered.
-      fixture.companyFacts = [{ company_workspace_id: alpha, facts: { team: { staff: 12, joined12m: 4, left12m: 1, asOf: "2026-11-01" } } }];
+      // A search reads no hiring signals, so it prepares the overview only.
+      assert.equal(options.signals, false);
+      // Preparation that never finishes during the search must not hold the search back.
+      await held;
       return { ready: [alpha], pending: [beta], failed: [], deferred: [] };
     };
     await runSearch();
     assert.equal(fixture.run.status, "completed", fixture.run.error);
+    // Each company is judged once, with what was on record; nothing is judged again.
+    assert.deepEqual(fixture.calls.map(call => call.ids), [[`company:${alpha}`, `company:${beta}`]]);
+    assert.equal(fixture.data.talent_external_evaluations.length, 2);
+    assert.equal(fixture.run.metrics.companyFill, undefined);
+    for (let i = 0; i < 50 && !prepared.length; i++) await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(prepared, [[alpha, beta]]);
-    assert.deepEqual(fixture.calls.map(call => call.ids), [[`company:${alpha}`, `company:${beta}`], [`company:${alpha}`]]);
-    const evaluations = fixture.data.talent_external_evaluations;
-    assert.equal(evaluations.length, 3);
-    const latest = evaluations.at(-1);
-    assert.equal(latest.company_workspace_id, alpha);
-    assert.match(JSON.stringify(latest.input_snapshot.candidate), /team in Harper's partial LinkedIn records as of 2026-11-01: 12 current, 4 joined and 1 left/);
-    // The run lists each company once: Alpha by its second evaluation.
-    assert.deepEqual([...fixture.run.evaluation_ids].sort(), [evaluations[1].id, latest.id].sort());
-    assert.deepEqual(fixture.run.metrics.companyFill, { ready: [alpha], pending: [beta], failed: [], deferred: [], judgedAgain: 1 });
-
-    // Nothing ready within the budget: the company keeps its first evaluation and is judged once.
-    fixture = new SearchFixture(0);
-    fixture.companyRows = [{ company_workspace_id: alpha, company_name: "Alpha", open_role_count: 0, open_role_titles: null }];
-    Object.assign(fixture.run.request, { companyCandidateIds: [alpha], kinds: ["companies"], evaluationLimit: 1 });
-    fixture.prepareCompanies = async (_context, _ids, options) => {
-      assert.equal((options as { startWithinBudget?: boolean }).startWithinBudget, true);
-      return { ready: [], pending: [], failed: [], deferred: [alpha] };
-    };
-    await runSearch();
-    assert.equal(fixture.run.status, "completed", fixture.run.error);
-    assert.equal(fixture.calls.length, 1);
-    assert.deepEqual(fixture.run.metrics.companyFill, { ready: [], pending: [], failed: [], deferred: [alpha], judgedAgain: 0 });
+    release();
   });
 
 });

@@ -33,11 +33,6 @@ export type ExternalExperimentRecommendation = {
   feedback: string | null;
   feedback_at: string | null;
 };
-export type ExternalExperimentReceipt = {
-  request_id: string;
-  estimated_cost_usd: number;
-  cost_status: string;
-};
 const DAY = 86_400_000;
 const number = (v: unknown) =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
@@ -97,7 +92,6 @@ export function selectExternalExperimentRuns(args: {
 export function buildExternalRecommendationExperiment(args: {
   runs: ExternalExperimentRun[];
   recommendations: ExternalExperimentRecommendation[];
-  receipts: ExternalExperimentReceipt[];
   excludedUserIds: Set<string>;
   surface: ExternalSurface;
   now: number;
@@ -118,12 +112,6 @@ export function buildExternalRecommendationExperiment(args: {
       continue;
     byRun.set(run.id, [...(byRun.get(run.id) ?? []), rec]);
   }
-  const receipts = new Map<string, ExternalExperimentReceipt[]>();
-  for (const receipt of args.receipts)
-    receipts.set(receipt.request_id, [
-      ...(receipts.get(receipt.request_id) ?? []),
-      receipt,
-    ]);
   const variants = (["control", "v2"] as const).map(
     (variant): OpsAbTestVariant => {
       const group = runs.filter((r) => r.variant === variant);
@@ -164,37 +152,6 @@ export function buildExternalRecommendationExperiment(args: {
           const v = number(r.metrics[key]);
           return v === null ? [] : [v / 1000];
         });
-      const costs = terminal.map((r) => {
-        const web = receipts.get(r.id) ?? [];
-        const worker = Array.isArray(r.metrics.externalWorkerCostRecords)
-          ? (r.metrics.externalWorkerCostRecords as Record<string, unknown>[])
-          : [];
-        const known = web.filter(
-          (x) =>
-            ["priced", "estimated", "provider_reported"].includes(
-              x.cost_status
-            ) && number(x.estimated_cost_usd) !== null
-        );
-        const workerKnown = worker.filter(
-          (x) =>
-            x.pricingAvailable === true && number(x.estimatedCostUsd) !== null
-        );
-        return {
-          present: web.length + worker.length > 0,
-          priced: known.length + workerKnown.length > 0,
-          usd:
-            known.reduce((s, x) => s + x.estimated_cost_usd, 0) +
-            workerKnown.reduce((s, x) => s + Number(x.estimatedCostUsd), 0),
-          unknown:
-            web.length -
-            known.length +
-            worker.length -
-            workerKnown.length +
-            (number(r.metrics.scoringUnknownCostAttempts) ?? 0),
-        };
-      });
-      const measuredCosts = costs.filter((c) => c.priced);
-      const sum = measuredCosts.reduce((s, c) => s + c.usd, 0);
       const recs = group.flatMap((r) => byRun.get(r.id) ?? []);
       const likes = recs.filter((r) =>
         ["like", "positive"].includes(r.feedback ?? "")
@@ -223,16 +180,6 @@ export function buildExternalRecommendationExperiment(args: {
         sampleCount: first.size,
         primary,
         summaryMetrics: [
-          {
-            ...metric(
-              "평균 비용",
-              mean(measuredCosts.map((c) => c.usd)),
-              "usd"
-            ),
-            description:
-              "종료된 run 중 가격이 확인된 API 비용 소계의 평균입니다. 일부 호출·공유 캐시·인프라 비용은 빠질 수 있으며, 비용 기록이 없는 run을 0원으로 계산하지 않습니다.",
-            detail: `비용 확인 ${measuredCosts.length} / 종료 ${terminal.length} run · 가격 미확인 ${costs.reduce((total, c) => total + c.unknown, 0)}건`,
-          },
           {
             ...metric("평균 시간", mean(durations), "duration_seconds"),
             description:
@@ -341,29 +288,6 @@ export function buildExternalRecommendationExperiment(args: {
             mean(stage("rerankMs")),
             "duration_seconds"
           ),
-          metric(
-            "API 비용 소계 · 확인 가능분",
-            measuredCosts.length ? sum : null,
-            "usd"
-          ),
-          metric(
-            "기록 실행당 API 비용 소계",
-            mean(measuredCosts.map((c) => c.usd)),
-            "usd"
-          ),
-          ratio(
-            "비용 영수증 있는 종료 실행",
-            costs.filter((c) => c.present).length,
-            terminal.length
-          ),
-          metric(
-            "가격 미확인 호출·시도",
-            costs.reduce((s, c) => s + c.unknown, 0)
-          ),
-          metric(
-            "비용 기록 없는 종료 실행",
-            costs.filter((c) => !c.present).length
-          ),
         ],
       };
     }
@@ -400,6 +324,6 @@ export function buildExternalRecommendationExperiment(args: {
     conclusion,
     firstObservedAt: runs[0]?.created_at ?? null,
     lastObservedAt: runs.at(-1)?.created_at ?? null,
-    caveat: `표시된 측정 버전만 집계. 다른 버전·버전 미기록·강제 배정 ${scoped.length - runs.length}건 제외. 선택 기간·추천 경로별 사용자 첫 실행 1건에서 저장한 공고/회사 정보의 첫 클릭을 7일 관찰하며 실패·빈 결과도 분모에 포함합니다. 7일 미경과 사용자는 대기입니다. 기존 clicked_at은 JD 링크와 회사 정보 열기를 포함합니다. 클릭은 지원 완료가 아니며 저장은 실제 화면 노출을 뜻하지 않습니다. 전체 추천 경로 비교이며 양쪽 모두 공통 타이틀 개선이 포함됩니다. CI는 반복 관찰용 참고치로 자동 승패 판정을 하지 않습니다. 시간은 실행 생성부터 종료까지이며 daily 대기를 포함합니다. 비용은 연결된 API 영수증과 Worker 외부 단계의 확인 가능한 소계이며 누락 호출·공유 캐시 생성·인프라 비용은 포함하지 않습니다. 누락을 0원으로 보지 않습니다.`,
+    caveat: `표시된 측정 버전만 집계. 다른 버전·버전 미기록·강제 배정 ${scoped.length - runs.length}건 제외. 선택 기간·추천 경로별 사용자 첫 실행 1건에서 저장한 공고/회사 정보의 첫 클릭을 7일 관찰하며 실패·빈 결과도 분모에 포함합니다. 7일 미경과 사용자는 대기입니다. 기존 clicked_at은 JD 링크와 회사 정보 열기를 포함합니다. 클릭은 지원 완료가 아니며 저장은 실제 화면 노출을 뜻하지 않습니다. 전체 추천 경로 비교이며 양쪽 모두 공통 타이틀 개선이 포함됩니다. CI는 반복 관찰용 참고치로 자동 승패 판정을 하지 않습니다. 시간은 실행 생성부터 종료까지이며 daily 대기를 포함합니다.`,
   };
 }
