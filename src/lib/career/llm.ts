@@ -2,7 +2,7 @@ import { renderCareerImageMessages, type CareerDocumentImage } from "@/lib/talen
 import Anthropic from "@anthropic-ai/sdk";
 import { formatToolResultText } from "@/lib/llm/promptText";
 import { tracedLlmFetch } from "@/lib/llm/providerTrace";
-import { DEFAULT_CAREER_TEXT_CHAT_MODEL, resolveCareerTextChatModel, careerTextAssistantModelOptions, isCareerTextChatModelId, type CareerTextChatModelId } from "./textChatModelConfig";
+import { DEFAULT_CAREER_TEXT_CHAT_MODEL, careerTextAssistantModelOptions, isCareerTextChatModelId, type CareerTextChatModelId } from "./textChatModelConfig";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import {
   runToolCall,
@@ -90,9 +90,10 @@ export const CAREER_LLM_CONFIG = {
   // 사용처: 일반 커리어 채팅, kickoff, onboarding defer,
   // profile ingestion, refresh insights, ops 요약/추천, additional question selector.
   assistant: {
-    anthropicOverloadFallbackModel: DEFAULT_CAREER_TEXT_CHAT_MODEL,
-    openAIResponsesReasoningEffort: resolveCareerTextChatModel(DEFAULT_CAREER_TEXT_CHAT_MODEL).openAIResponsesReasoningEffort,
-    primaryModel: DEFAULT_CAREER_TEXT_CHAT_MODEL,
+    // Another provider: the default may itself be Claude, and an overloaded model cannot stand in for itself.
+    anthropicOverloadFallbackModel: GPT_61_TERRA_MODEL,
+    // primaryModel plus the effort its ID names.
+    ...careerTextAssistantModelOptions(DEFAULT_CAREER_TEXT_CHAT_MODEL),
     fallbackModel: DEFAULT_CAREER_TEXT_CHAT_MODEL,
   },
   // 일반 텍스트 커리어 채팅 설정. Realtime 전화/음성 응답에는 적용되지 않는다.
@@ -1602,14 +1603,7 @@ type CareerAssistantModelConfig = {
 };
 
 function assistantModelConfig(): CareerAssistantModelConfig {
-  return {
-    anthropicOverloadFallbackModel:
-      CAREER_LLM_CONFIG.assistant.anthropicOverloadFallbackModel,
-    fallbackModel: CAREER_LLM_CONFIG.assistant.fallbackModel,
-    openAIResponsesReasoningEffort:
-      CAREER_LLM_CONFIG.assistant.openAIResponsesReasoningEffort,
-    primaryModel: CAREER_LLM_CONFIG.assistant.primaryModel,
-  };
+  return { ...CAREER_LLM_CONFIG.assistant };
 }
 
 function resolveNativeAnthropicFallbackModelConfig(
