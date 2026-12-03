@@ -116,6 +116,25 @@ test("mail and unseen-reply rows become counts and rates per day", () => {
   assert.equal(updateMetricChartValue(result.metrics.unseenEmailActionRate?.[0]), null);
 });
 
+test("landing visits convert to signup and to finished onboarding within a day of the visit", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    landing: [
+      { at: at(0.1), onboardedAt: at(0.3), signedUpAt: at(0.2) },
+      // Signed up the same day, never finished onboarding.
+      { at: at(0.2), onboardedAt: null, signedUpAt: at(0.25) },
+      // Signed up within the day, finished onboarding two days later.
+      { at: at(0.3), onboardedAt: at(2.5), signedUpAt: at(0.4) },
+      { at: at(0.4), signedUpAt: null },
+    ],
+    nowMs,
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.landingConversion?.[0], { denominator: 4, kind: "rate", numerator: 3 });
+  assert.deepEqual(result.metrics.landingOnboardedConversion?.[0], { denominator: 4, kind: "rate", numerator: 1 });
+});
+
 test("linked job rates use all attributed signups, stay on signup day, and pool people across days", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
