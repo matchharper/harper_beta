@@ -33,14 +33,24 @@ export type SyncProjectInput = {
 
 export type SyncInput = {
   observedAt: string;
-  /** The read listed every open project: projects not in it are closed. */
+  /** The read listed every open project: projects not in it (or not in openIds) are closed. */
   complete: boolean;
+  /** Every open project id of the read, when its projects are sent in several calls. */
+  openIds?: string[];
   slots?: { used: number; total: number } | null;
   projects: SyncProjectInput[];
 };
 
-/** What Harper knows about a page: which kind of posting it is and who is behind it. */
-export type PageFacts = { group: BoardGroup; company: string | null; shownAs: string | null; ab: boolean };
+/** What Harper knows about a page: its role (none for 묶음), the company behind it, and the name its posting shows. */
+export type PageFacts = { roleId: string | null; company: string | null; shownAs: string | null; anonymous: boolean | null; ab: boolean };
+
+/** The company name a LinkedIn title shows: "SWE at a $5B AI Company, Seoul" → "$5B AI Company". */
+export function nameFromTitle(title: string): string | null {
+  const at = title.indexOf(" at ");
+  if (at < 0) return null;
+  const name = title.slice(at + 4).split(/\s[—–-]\s|:\s|,\s|\s\(/)[0].replace(/^(a|an|the)\s+/i, "").trim();
+  return name || null;
+}
 
 const normalizeText = (value: string | null | undefined) => String(value ?? "").replace(/\s+/g, " ").trim();
 const sameText = (a: string | null | undefined, b: string | null | undefined) => normalizeText(a) === normalizeText(b);
@@ -132,15 +142,16 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
     }
   }
 
+  const shownAs = nameFromTitle(input.title);
   return {
     ...base,
     project: input.project,
     status: "open",
     closedOn: null,
     slug,
-    group: facts?.group ?? base.group,
-    company: facts ? facts.company : base.company,
-    shownAs: facts ? facts.shownAs : base.shownAs,
+    group: facts ? pageGroup({ roleId: facts.roleId, shownAs: shownAs ?? facts.shownAs, company: facts.company, anonymous: facts.anonymous }) : base.group,
+    company: facts ? (facts.roleId ? facts.company : null) : base.company,
+    shownAs: shownAs ?? facts?.shownAs ?? base.shownAs,
     ab: facts?.ab ?? base.ab,
     title: input.title,
     posted: input.posted,
@@ -192,10 +203,10 @@ export function closeProject(project: BoardProject, observedAt: string): BoardPr
 /** Which group a page belongs to, from its posting and the company behind it. */
 export function pageGroup(args: { roleId: string | null; shownAs: string | null; company: string | null; anonymous: boolean | null }): BoardGroup {
   if (!args.roleId) return "bundle";
-  if (args.anonymous) return "masked";
+  // What LinkedIn shows decides it: a posting that shows the company's own name is real even if the role is set anonymous.
   const squash = (value: string | null) => String(value ?? "").toLowerCase().replace(/[^a-z0-9가-힣]/g, "").replace(/ai$/, "");
   const shown = squash(args.shownAs);
   const company = squash(args.company);
-  if (!shown || !company) return "masked";
+  if (!shown || !company) return args.anonymous === false && shown ? "real" : "masked";
   return shown.includes(company) || company.includes(shown) ? "real" : "masked";
 }

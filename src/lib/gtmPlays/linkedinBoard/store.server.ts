@@ -9,7 +9,7 @@ import { listAnalyticsExcludedEmails } from "@/lib/testAccounts";
 import { LINKEDIN_BOARD_HARPER_SQL } from "./harper.sql";
 import { kstDay } from "./model";
 import {
-  closeProject, markSkippedReportDays, mergeProject, pageGroup, type PageFacts, type SyncInput,
+  closeProject, markSkippedReportDays, mergeProject, type PageFacts, type SyncInput,
 } from "./sync";
 import type {
   BoardAdvice, BoardDocument, BoardHarper, BoardMeta, BoardProject, HarperDay,
@@ -100,9 +100,10 @@ async function readPageFacts(slugs: string[]): Promise<Map<string, PageFacts>> {
   );
   for (const row of rows) {
     out.set(row.slug, {
-      group: pageGroup({ roleId: row.role_id, shownAs: row.shown, company: row.company, anonymous: row.anonymous }),
-      company: row.role_id ? row.company : null,
+      roleId: row.role_id,
+      company: row.company,
       shownAs: row.shown,
+      anonymous: row.anonymous,
       ab: Boolean(row.workspace_id && OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.includes(row.workspace_id) && row.role_status === "active"),
     });
   }
@@ -147,7 +148,8 @@ export async function syncLinkedinJobBoard(input: SyncInput) {
     projects.push(mergeProject(existing, item, input.observedAt, slug ? facts.get(slug) ?? null : null));
   }
   if (input.complete) {
-    for (const p of current.projects) if (!seen.has(p.id)) projects.push(closeProject(p, input.observedAt));
+    const open = new Set([...seen, ...(input.openIds ?? [])]);
+    for (const p of current.projects) if (!open.has(p.id)) projects.push(closeProject(p, input.observedAt));
   }
   const allSlugs = [...new Set([...current.projects, ...projects].map((p) => p.slug).filter((s): s is string => Boolean(s)))].sort();
   const harper = await countHarper(allSlugs, input.observedAt);
