@@ -110,6 +110,8 @@ const linkedinBoardSync = z.object({
   observedAt: boardInstant.optional().transform((value) => value ?? new Date().toISOString()),
   /** true: `projects` is every open project, so the others are closed. */
   complete: z.boolean().default(false),
+  /** Every open project id, when the projects are sent in several calls (closing looks at this, not only `projects`). */
+  openIds: z.array(z.string().trim().min(1)).optional(),
   slots: z.object({ used: z.number().int().min(0), total: z.number().int().min(0) }).nullish(),
   projects: z.array(z.object({
     id: z.string().trim().min(1),
