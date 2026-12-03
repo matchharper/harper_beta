@@ -5,6 +5,9 @@ import { requireInternalApiUser, toInternalApiErrorResponse } from "@/lib/intern
 import { billingErrorResponse } from "@/lib/org/billing/http";
 import { GtmWritesOffError, gtmWritesEnabled } from "@/lib/gtmPlays/constants";
 import { listApplyFunnel, listCompanyApplications, loadCandidatePagePreview } from "@/lib/gtmPlays/applyFunnel.server";
+import {
+  readLinkedinJobBoard, saveLinkedinJobBoardAdvice, syncLinkedinJobBoard,
+} from "@/lib/gtmPlays/linkedinBoard/store.server";
 import { APPLICANT_FILE_MAX_BYTES } from "@/lib/gtmPlays/agent/applicantSheet";
 import { importApplicantFile } from "@/lib/gtmPlays/agent/applicantUpload.server";
 import { AGENT_CONFIG_ID } from "@/lib/gtmPlays/agent/config";
@@ -98,6 +101,43 @@ const agentSource = agentSourceId;
 /** A 설정 묶음's id (agent/config.ts). */
 const agentConfigId = z.string().regex(AGENT_CONFIG_ID);
 const includeTest = z.boolean().default(false);
+// 링크드인 공고 현황 (tab 6): a read of the Recruiter screens (docs/scheduled/linkedin-jobs-board-sync-ko.md) and its TL;DR.
+const boardDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const boardInstant = z.string().datetime({ offset: true }).transform((value) => new Date(value).toISOString());
+const boardEvent = z.object({ d: boardDay, kind: z.enum(["repost", "edit", "role"]), note: z.string().optional() });
+const linkedinBoardSync = z.object({
+  /** When the Recruiter screens were read (default: now). Harper numbers are counted up to this time. */
+  observedAt: boardInstant.optional().transform((value) => value ?? new Date().toISOString()),
+  /** true: `projects` is every open project, so the others are closed. */
+  complete: z.boolean().default(false),
+  slots: z.object({ used: z.number().int().min(0), total: z.number().int().min(0) }).nullish(),
+  projects: z.array(z.object({
+    id: z.string().trim().min(1),
+    project: z.string().trim().min(1),
+    title: z.string().trim().min(1),
+    body: z.string().nullish(),
+    slug: z.string().trim().min(1).nullish(),
+    posted: boardDay,
+    expires: boardDay.nullish(),
+    listViews: z.number().int().min(0).nullish(),
+    periods: z.array(z.tuple([boardDay, boardDay.nullable()])).optional(),
+    days: z.record(boardDay, z.tuple([z.number().int().min(0), z.number().int().min(0)]).nullable()).optional(),
+    obs: z.array(z.tuple([boardInstant, boardDay, z.number().int().min(0)])).optional(),
+    events: z.array(boardEvent).optional(),
+    content: z.record(boardDay, z.object({ title: z.string().optional(), body: z.string().optional(), slug: z.string().nullish() })).optional(),
+    liFrom: boardDay.nullish(),
+  })),
+});
+const linkedinBoardAdvice = z.object({
+  generatedAt: boardInstant.optional().transform((value) => value ?? new Date().toISOString()),
+  basis: z.string().optional(),
+  items: z.array(z.object({
+    lead: z.string().trim().min(1),
+    body: z.string(),
+    refs: z.array(z.tuple([z.string(), z.string()])).default([]),
+  })),
+});
+
 /** #5 writes need the same switch as the other plays (sending, paid runs, records). */
 function assertAgentWrites() {
   if (!gtmWritesEnabled()) throw new GtmWritesOffError();
@@ -105,6 +145,19 @@ function assertAgentWrites() {
 
 const handlers: Record<string, Handler> = {
   config: async () => ({ writes: gtmWritesEnabled() }),
+
+  /** 링크드인 공고 현황: the stored board, read only (the screen works the numbers out from it). */
+  "linkedinBoard.view": async () => readLinkedinJobBoard(),
+  /** A read of the Recruiter screens folded into the board; Harper numbers are recounted up to that read. */
+  "linkedinBoard.sync": async (data) => {
+    assertAgentWrites();
+    return syncLinkedinJobBoard(linkedinBoardSync.parse(data));
+  },
+  /** A new TL;DR, saved only when there is something new to say. */
+  "linkedinBoard.advice": async (data) => {
+    assertAgentWrites();
+    return saveLinkedinJobBoardAdvice(linkedinBoardAdvice.parse(data));
+  },
 
   "funnel.list": async (data) => listApplyFunnel(z.object({ days: days.default(30) }).parse(data)),
   "funnel.applications": async (data) => listCompanyApplications(z.object({
