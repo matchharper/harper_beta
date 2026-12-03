@@ -2,6 +2,23 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-03 origin 작업이 대화를 1분마다 깨우던 고리 제거 · 이미지 스트림 400 (운영 DB·웹)
+
+사용자가 "지금 멈추고 원인도 고쳐"로 멈춤을, "전부 배포까지 하자"로 배포와 migration 적용을 승인했다. 원인과 수정은 [harness](../career-agent-harness-ko.md)의 12/3 기록과 #559에 있다. 관련 사건은 harper_incidents #137이다.
+
+- **멈춤(운영 데이터, 14:55:41 KST)**: 11/30부터 1분마다 대화를 깨우던 origin 작업 6개(`245280e8`, `6c3b333d`, `7bfeb4e6`, `87b77961`, `8a783f52`, `dc4db396`, 대화 5개)를 `ready`에서 `waiting`으로 바꾸고 revision을 1 올렸다. 15:04에 다시 보니 그 뒤 `work_update` 사건은 0건이고, 운영 전체에 `ready`·`running`인 origin 작업도 0건이었다.
+- **운영 DB(15:22 KST)**: `20261203160000_career_drop_origin_work_recovery`를 psql 한 transaction에서 적용하고(잠금 대기 5초), 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 적용 전 트리거 `career_recover_origin_work`는 켜져 있었고, 함수 `career_recover_origin_work_v1`의 공백 정규화 md5는 `0c52e0cd…`였다. 적용 뒤 둘 다 없다. 운영 웹 코드는 이 트리거를 쓰지 않아 웹보다 먼저 적용했다.
+- **웹**: release PR #563(dev → main)을 머지해 운영이 `b3c82e1b`에서 `b3044f9b`로 바뀌었다. Vercel 운영 배포 `dpl_3a1HyqZ8UJhfcsrDZdw3hPFJNoYS`는 15:27 KST에 시작해 15:40 KST에 Ready가 됐다. 담긴 PR은 다음과 같다.
+  - #559: 트리거 삭제 migration, Harper 런타임에 보내던 wait·finish 안내 삭제, PGlite 재현 테스트
+  - #560: 사진이 붙은 메시지의 Anthropic 스트림 요청이 400으로 실패하던 문제
+  - #561: 뒤에서 하는 일 탭에서 끝나거나 중단한 작업을 '끝난 작업' 목록 하나로 접음
+  - #562: `/ops/update-metrics`에 '랜딩→온보딩 완료' 줄 추가, '랜딩 전환율'을 '랜딩→가입'으로 바꿈
+  - #558: 앞 배포의 운영 적용 기록
+- **Worker**: 바뀐 것이 없어 반영하지 않았다(`main` `78d77e0` 그대로).
+- **남은 한계**: Harper 런타임에서는 origin 작업을 닫을 수 없다. `replaces`로 고쳐진 예전 origin 작업은 `ready`로 목록에 남지만, 대화를 반복해서 깨우지는 않는다.
+- **되돌리기**: 웹은 Vercel에서 `b3c82e1b` 배포로 되돌린다. 트리거는 `20261113155021`의 정의로 다시 만들 수 있지만, 그러면 `ready`인 origin 작업이 있는 대화가 다시 1분마다 돈다. Harper 런타임을 쓰는 동안에는 되살리지 않는다.
+- **Notion**: 「Career Harper — 현재 가능한 기능과 한계」의 12/03 백그라운드 탭 설명에 '끝난 작업' 목록을 더했다. origin 작업 고리와 이미지 400은 버그 수정이고, 랜딩→온보딩 지표는 내부 운영 화면이라 Notion에 넣지 않았다.
+
 ## 2026-12-03 로컬 dev 정리 배포 · Career 기본 모델 Sonnet medium (웹·Worker·운영 DB)
 
 사용자가 "로컬 전체 커밋해. 그리고 배포까지 가자"와 "전부 배포애 운영 DB에도"로 승인했다. 두 checkout의 미커밋·미푸시 변경을 모두 커밋해 내보냈다.
