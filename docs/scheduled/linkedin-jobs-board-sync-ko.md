@@ -1,10 +1,10 @@
 # 링크드인 공고 현황 동기화 — 예약 작업 실행 계약
 
-문서 기준: 2026-12-03. 화면은 `/ops/gtm-plays?tab=6`(링크드인 공고 현황), 저장은 운영 DB `ops_linkedin_job_board`, 계산은 `src/lib/gtmPlays/linkedinBoard/`에 있다.
+문서 기준: 2026-12-03. 예약 작업 이름은 "링크드인 공고 현황 업데이트"(Claude 앱). 첫 데이터(12/3 16:05 KST까지)는 운영 DB에 직접 넣었다. 화면은 `/ops/gtm-plays?tab=6`(링크드인 공고 현황), 저장은 운영 DB `ops_linkedin_job_board`, 계산은 `src/lib/gtmPlays/linkedinBoard/`에 있다.
 
 ## 목적
 
-매일 **09:00·21:00 KST**에 LinkedIn Recruiter 화면을 읽어 현황판을 업데이트한다. 한 번의 업데이트에서 링크드인 숫자, Harper 숫자(서버가 그 시각까지 다시 셈), 필요하면 TL;DR까지 함께 바꾼다. 화면 맨 위의 '마지막 업데이트'가 이 시각이다.
+매일 아침·저녁 9시 무렵(**08:47·20:47 KST**, 사용자의 Chrome이 켜져 있을 때) LinkedIn Recruiter 화면을 읽어 현황판을 업데이트한다. 한 번의 업데이트에서 링크드인 숫자, Harper 숫자(서버가 그 시각까지 다시 셈), 필요하면 TL;DR까지 함께 바꾼다. 화면 맨 위의 '마지막 업데이트'가 이 시각이다.
 
 - **LinkedIn에서는 읽기만 한다.** 공고를 열거나 닫거나 고치지 않는다(그 일은 [LinkedIn Jobs GTM 계약](./linkedin-jobs-marketplace-gtm-ko.md)).
 - 사용하는 브라우저는 사용자의 Chrome(Claude in Chrome)이다. Recruiter와 `matchharper.com` Ops에 이미 로그인되어 있어야 한다. 로그인·CAPTCHA·권한 화면이 나오면 추측해서 넘기지 않고 멈춰 사용자에게 알린다.
@@ -68,8 +68,8 @@ JSON.stringify({ id: location.pathname.split("/")[4], days: Object.fromEntries(O
 
 `https://www.linkedin.com/talent/hire/{id}/job-post`에서 지금 공고의 직함(`title`), 본문 전문(`body`), `External application URL`의 Harper 페이지 slug(`/jobs/{slug}`의 slug, `slug`)를 읽는다.
 
-- **09:00 실행**: 열린 프로젝트 모두 읽는다(게시 중 편집을 잡기 위해).
-- **21:00 실행**: 현황판에 없는 프로젝트와 게시일이 바뀐 프로젝트만 읽는다. 나머지는 `title`만 Jobs 목록 값으로 보내고 `body`·`slug`는 뺀다(빼면 저장된 값을 유지한다).
+- **아침 실행**: 열린 프로젝트 모두 읽는다(게시 중 편집을 잡기 위해).
+- **저녁 실행**: 현황판에 없는 프로젝트와 게시일이 바뀐 프로젝트만 읽는다. 나머지는 `title`만 Jobs 목록 값으로 보내고 `body`·`slug`는 뺀다(빼면 저장된 값을 유지한다).
 
 서버가 이전 게시의 내용과 비교해 '다시 올림 / 표현 수정 / 다른 공고로 바뀜(Harper 페이지가 바뀜)'을 정한다. 직접 판단해 적지 않는다.
 
@@ -89,6 +89,8 @@ await window.harperLinkedinJobBoard.sync({
   ],
 });
 ```
+
+한 번에 보내기 큰 경우 프로젝트를 8개 안팎씩 나눠 여러 번 보낸다. 모든 호출에 같은 `observedAt`과 `openIds`(1단계에서 읽은 열린 프로젝트 id 전체)를 넣고, `complete: true`는 마지막 호출에만 넣는다.
 
 결과의 `opened`·`closed`를 확인한다. `쓰기 꺼짐` 오류면 운영 서버 탭이 아닌 것이다. 같은 실행을 다시 보내도 결과는 같다(날짜별 값은 덮어쓰고, 기록은 합친다).
 

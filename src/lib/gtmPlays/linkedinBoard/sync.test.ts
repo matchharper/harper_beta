@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closeProject, markSkippedReportDays, mergeProject, pageGroup } from "./sync";
+import { closeProject, markSkippedReportDays, mergeProject, nameFromTitle, pageGroup } from "./sync";
 
-const facts = { group: "real" as const, company: "A", shownAs: "A", ab: false };
+const facts = { roleId: "r", company: "A", shownAs: "A", anonymous: false, ab: false };
 const first = mergeProject(null, {
   id: "1", project: "A - SWE", title: "SWE at A", body: "Build agents.", slug: "a-swe", posted: "2026-11-01",
   expires: "2026-12-01", listViews: 100, days: { "2026-11-01": [100, 5] },
@@ -50,7 +50,8 @@ test("a page with a role is real when LinkedIn shows the company's own name", ()
   assert.equal(pageGroup({ roleId: null, shownAs: "Startups", company: null, anonymous: null }), "bundle");
   assert.equal(pageGroup({ roleId: "r", shownAs: "Acme", company: "Acme AI", anonymous: false }), "real");
   assert.equal(pageGroup({ roleId: "r", shownAs: "Fast-Growing AI Company", company: "Acme", anonymous: false }), "masked");
-  assert.equal(pageGroup({ roleId: "r", shownAs: "Acme", company: "Acme", anonymous: true }), "masked");
+  // The role is set anonymous but the posting shows the company's own name.
+  assert.equal(pageGroup({ roleId: "r", shownAs: "Acme", company: "Acme", anonymous: true }), "real");
 });
 
 test("a finished day that reads 0 in every project is a day the report skipped", () => {
@@ -64,4 +65,15 @@ test("a finished day that reads 0 in every project is a day the report skipped",
   // Today is still being counted.
   assert.deepEqual(out[0].days?.["2026-11-04"], [0, 0]);
   assert.deepEqual(markSkippedReportDays([read("1", 5)], "2026-11-04")[0].days?.["2026-11-03"], [0, 0]);
+});
+
+test("the name a posting shows comes from its LinkedIn title", () => {
+  assert.equal(nameFromTitle("Site CTO, Thailand (7+ yrs): Build the Team at a $5B Enterprise AI Company"), "$5B Enterprise AI Company");
+  assert.equal(nameFromTitle("Software Engineer, AI Agents at Acme (Seed-Backed), San Francisco"), "Acme");
+  assert.equal(nameFromTitle("Product Designer, Seoul (4+ yrs) at acme — the agent that does things"), "acme");
+  assert.equal(nameFromTitle("Frontend Engineer, Seoul"), null);
+  const masked = mergeProject(null, { id: "9", project: "B", title: "PM, Seoul at a $5B AI Company", posted: "2026-11-01" },
+    "2026-11-01T00:00:00.000Z", { roleId: "r", company: "Acme", shownAs: "Acme", anonymous: false, ab: false });
+  assert.equal(masked.group, "masked");
+  assert.equal(masked.shownAs, "$5B AI Company");
 });
