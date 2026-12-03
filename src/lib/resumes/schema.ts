@@ -1,6 +1,5 @@
 import { RESUME_RENDER_VERSION } from "./template";
 import Ajv from "ajv";
-import { randomUUID } from "node:crypto";
 import { applyResumeChangesWithRecords, type ResumeChange, type ResumeChangeRecord } from "./changes";
 
 export const GENERATED_RESUME_ORIGIN = "harper_generated_resume";
@@ -361,7 +360,7 @@ export function structureResume(
       throw new Error(
         "New resume entries must omit id; preserve IDs only from the current document."
       );
-    item.id ??= randomUUID();
+    item.id ??= crypto.randomUUID();
   }
   return {
     schema_version: 1,
