@@ -22,7 +22,7 @@ Harper가 일의 종류마다 어떻게 일하는지 담은 [Agent Skills](https
 | `company-research` | 회사를 조사할 때 | 회사 조사 글 호출(`companySnapshot.ts`), 사용자가 고른 글 예시(`prompts/companyResearchExample.ts`, references에 원문 그대로), 공용 회사 자료 규칙([harness](../../../../docs/career-agent-harness-ko.md) 4.3) |
 | `opportunity-access` | 채용하는 사람에게 닿는 길을 찾을 때 | `opportunity_access` handbook, `application` handbook 첫 문단, 11/23 '합류 방법 찾기' |
 | `application` | 지원할 때 | `application` handbook 2개, 브라우저 정책 가운데 판단에 쓰는 부분(`simulation/applicationBrowserServer.ts`, `applicationReviewWriting.ts`), `use_browser` 설명의 실행 계약(구현 계획대로 본문에 둔다), 11/23 지침(여러 지원 한 번에 승인, 필수 칸, 후보 요약 링크, 1:1 메일 모양) |
-| `resume` | 이력서와 자료를 쓸 때 | `resume`·`career_evidence` handbook, 이력서 원칙(`prompts/resumePolicy.ts`), 이력서 수정안·지원 초안 호출(`simulation/suggestionWriter.ts`, `draft.ts`), 이력서 형식(`resumes/schema.ts`, references) |
+| `resume` | 이력서와 자료를 쓸 때 | `resume`·`career_evidence` handbook, 이력서 원칙(`prompts/resumePolicy.ts`), 이력서 수정안·지원 초안 호출(`simulation/suggestionWriter.ts`, `draft.ts`), 이력서 형식(`resumes/schema.ts`, 본문의 Format 절) |
 | `outreach` | 회사나 사람에게 연락할 때 | 회사 연락 메일 작성 호출의 전달 원칙(`companyTalentRequests/copyPrompt.ts`), 회사 연결 통화의 질문 방식(`buildInternalOpportunityRealtimeInstruction`), 리크루터 연락 조사 |
 | `interview` | 면접 준비, 모의면접 | 모의면접 지침(`cases/mockInterviewPrompts.ts`), 도구 정책의 면접 준비 문장 |
 | `offer-decision` | 오퍼 비교와 협상 | 원본이 없어 새로 썼다. 근거 없는 수치는 넣지 않았다 |

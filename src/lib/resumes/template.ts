@@ -137,3 +137,34 @@ export function resumeHtml(content: ResumeContent, fontCss: string) {
   </style></head><body><header><h1>${text(content.basics.name)}</h1>
   <div class="contacts">${[...(contact ? [contact] : []), ...contactLinks(content).map(link => link.display)].map(value => `<span class="contact">${text(value)}</span>`).join(" · ")}</div></header>${sections.join("")}</body></html>`;
 }
+
+/**
+ * A Harper resume as Harper reads it to edit: every field on its own line after its JSON pointer, so a change names the
+ * exact field (`/experience/<entry-id>/bullets/1`). Lines inside an entry give the rest of the path after the entry's.
+ */
+export function resumeFieldText(content: ResumeContent) {
+  const lines: string[] = [`/language: ${content.language}`];
+  const value = (item: unknown) => typeof item === "string" ? item : JSON.stringify(item);
+  for (const [key, item] of Object.entries(content.basics)) {
+    if (key === "links" && Array.isArray(item))
+      item.forEach((link, index) => lines.push(`/basics/links/${index}: ${link.label} · ${link.url}`));
+    else if (item !== undefined) lines.push(`/basics/${key}: ${value(item)}`);
+  }
+  const entry = (path: string, item: Record<string, unknown>, indent = "") => {
+    lines.push("", `${indent}${path}`);
+    for (const [key, field] of Object.entries(item)) {
+      if (key === "id" || key === "entries" || field === undefined) continue;
+      if (key === "bullets" && Array.isArray(field)) field.forEach((bullet, index) => lines.push(`${indent}  bullets/${index}: ${bullet}`));
+      else lines.push(`${indent}  ${key}: ${value(field)}`);
+    }
+  };
+  for (const key of ["education", "experience", "projects", "extracurricular", "skills"] as const) {
+    content[key]?.forEach((item, index) => entry(`/${key}/${item.id ?? index}`, item));
+  }
+  content.additional_sections?.forEach((section, index) => {
+    const path = `/additional_sections/${section.id ?? index}`;
+    entry(path, section);
+    section.entries.forEach((item, entryIndex) => entry(`${path}/entries/${item.id ?? entryIndex}`, item, "  "));
+  });
+  return lines.join("\n");
+}

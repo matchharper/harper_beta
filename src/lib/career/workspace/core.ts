@@ -3,14 +3,17 @@
  * full and indexes of the folders that grow. It is read once per reply and stays fixed for the whole
  * reply; writes reach the model as tool results and the next reply reads the files again.
  */
+import { readCareerPromptValue, readCareerResourceValue } from "@/lib/career/promptReadCache.server";
 import { countCareerTokens } from "@/lib/career/modelInputFit";
 import { CORE_BUDGET } from "./budget";
 import { readActionItemsFile, followsSummary, formIndexLines, scheduleIndexLines, upcomingAppointmentLines } from "./adapters/home";
 import { companyFilePath, readCompanyRecords, readContextRows, unconfirmedSource, userModel, type ContextItem } from "./adapters/userContext";
 import { readSelfFile } from "./adapters/selfFiles";
 import { goalIndexLine, notePath, readActiveGoal, readMatchingRecords, readNoteRecords, searchFolder } from "./adapters/notes";
+import { workspaceDeps } from "./deps";
+import { briefDifference } from "./candidates";
 import { journalIndexLine, readJournalEntries } from "./adapters/journal";
-import { documentIndexLine, readDocumentRows, readProfileFile } from "./adapters/profile";
+import { documentIndexLine, readDocumentRows, readProfileFile, type WorkspaceProfileInputs } from "./adapters/profile";
 import { recordIndexLines } from "./adapters/records";
 import { formatDay } from "./paths";
 import { displayLines, formatCount, newestFirst, plural } from "./readContract";
@@ -87,19 +90,29 @@ async function settle<T>(work: () => Promise<T>): Promise<{ ok: true; value: T }
   }
 }
 
-export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string } = {}): Promise<WorkspaceCoreSnapshot> {
+export async function readWorkspaceCore(scope: WorkspaceScope, options: { activeGoal?: string | Promise<string | undefined>; profile?: WorkspaceProfileInputs } = {}): Promise<WorkspaceCoreSnapshot> {
+  const contextRead = readCareerPromptValue(scope.userId, "workspace-context-rows", () => readContextRows(scope));
+  const matchingRead = readCareerResourceValue(scope.userId, "workspace-matchings", () => readMatchingRecords(scope));
   const [rows, harper, preferences, bringUp, goal, actions, profile, notes, matchings, companies, documents, records, schedules, follows, appointments, forms, journal] = await Promise.all([
-    settle(() => readContextRows(scope)),
+    settle(() => contextRead),
     settle(() => readSelfFile(scope, "HARPER.md")),
     settle(() => readSelfFile(scope, "PREFERENCES.md")),
     settle(() => readSelfFile(scope, "TO_BRING_UP.md")),
-    settle(() => readActiveGoal(scope, options.activeGoal)),
+    // Reading the goal can create a missing note for an old search. Wait for focus before that path.
+    settle(async () => {
+      const active = await readActiveGoal(scope, await options.activeGoal, matchingRead);
+      // The goal's search history is read when Harper chooses to; the input says only that it is there and how large.
+      const matchingId = active?.goal.matchingId;
+      const search = matchingId ? await workspaceDeps(scope).poolCounts(scope.admin, { userId: scope.userId, matchingId, timeZone: scope.timeZone })
+        .catch(() => null) : null;
+      return active ? { ...active, search } : active;
+    }),
     settle(() => readActionItemsFile(scope)),
-    settle(() => readProfileFile(scope)),
+    settle(() => readProfileFile(scope, options.profile)),
     settle(() => readNoteRecords(scope, "work")),
-    settle(() => readMatchingRecords(scope)),
-    settle(() => readCompanyRecords(scope)),
-    settle(() => readDocumentRows(scope)),
+    settle(() => matchingRead),
+    settle(() => readCompanyRecords(scope, undefined, contextRead)),
+    settle(() => readCareerResourceValue(scope.userId, "workspace-documents", () => readDocumentRows(scope))),
     settle(() => recordIndexLines(scope)),
     settle(() => scheduleIndexLines(scope)),
     settle(() => followsSummary(scope)),
@@ -138,6 +151,20 @@ export async function readWorkspaceCore(scope: WorkspaceScope, options: { active
   const indexes: string[] = [];
   const unavailable = (folder: string) => indexes.push(`${folder} could not be read for this input.`);
   if (goal.ok && !goal.value) indexes.push("goals/ · no goal yet");
+  if (goal.ok && goal.value?.goal.matchingId) {
+    const folder = goal.value.path.replace(/GOAL\.md$/, "");
+    const counts = goal.value.search;
+    // Each search scores against the brief as it stands then; a brief changed after the latest search means the options so far were judged by an earlier one.
+    const difference = counts?.lastBrief != null && rows.ok ? briefDifference(counts.lastBrief, rows.value.filter(row => row.collection === "brief")) : null;
+    const moved = difference?.changes.length
+      ? `; their search brief has changed since that search (${plural(difference.changes.length, "change")}), so these were scored against an earlier one`
+      : "";
+    indexes.push(counts
+      ? counts.evaluated
+        ? `${folder} · its search: ${formatCount(counts.evaluated)} options evaluated, ${formatCount(counts.recommended)} recommended to them, ${formatCount(counts.notYet)} not yet${counts.lastSearch ? `; last searched ${counts.lastSearch}` : ""}${moved} (search.md, candidates.md)`
+        : `${folder} · its search has evaluated nothing yet${moved}`
+      : `${folder} · its search's counts could not be read for this input${moved} (search.md, candidates.md)`);
+  }
   if (goal.ok && goal.value?.others.length) {
     const others = goal.value.others;
     indexes.push([`goals/ · ${plural(others.length + 1, "goal")}; the others, most recently edited first:`,

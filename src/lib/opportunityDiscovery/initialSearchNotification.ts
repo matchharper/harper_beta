@@ -73,13 +73,13 @@ export async function sendInitialSearchStartedEmail(args: {
     conversationId: args.conversationId,
     userId: args.userId,
   });
-  const text = appendHarperEmailFooterText(email.body);
+  const text = appendHarperEmailFooterText(email.body, locale);
   const result = await sendResendEmail({
     headers: {
       "X-Harper-Mail-Type": "initialOpportunitySearchStarted",
       "X-Harper-Talent-Id": args.userId,
     },
-    html: renderEmailBodyHtmlWithHarperFooter(email.body),
+    html: renderEmailBodyHtmlWithHarperFooter(email.body, locale),
     idempotencyKey: `initial-opportunity-search-started:${args.opportunityRunId}`,
     replyTo: replyAlias.address,
     subject: email.subject,

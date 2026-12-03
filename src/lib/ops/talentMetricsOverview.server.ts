@@ -45,7 +45,9 @@ function overviewSql() {
   client = postgres(transactionDatabaseUrl(databaseUrl), {
     connect_timeout: 10,
     idle_timeout: 20,
-    max: 3,
+    // /ops/metrics/funnel runs six reads side by side (signupFunnel.server.ts); the transaction pooler holds a
+    // backend only while each one runs.
+    max: 6,
     prepare: false,
     ...(/supabase\.(co|com)|pooler\.supabase/i.test(databaseUrl)
       ? { ssl: "require" as const }

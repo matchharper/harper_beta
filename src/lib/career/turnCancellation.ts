@@ -43,7 +43,9 @@ function toolLine(tool: UnfinishedTool) {
   const outcome = tool.successful === false ? "did not succeed" : tool.status;
   // The gist is an index entry into the full record, kept short so later replies don't carry the input again.
   const gist = firstLine(tool.execution?.input);
-  return `- ${tool.name ?? "tool"}${outcome ? ` (${outcome})` : ""}${gist ? `: ${gist.length > 160 ? `${gist.slice(0, 159)}…` : gist}` : ""}`;
+  // A search's options are also kept, shorter and with where each stands now, in its goal's candidates.md.
+  const kept = tool.name === "search_opportunities" && tool.successful !== false ? "; its options are in that goal's candidates.md" : "";
+  return `- ${tool.name ?? "tool"}${outcome ? ` (${outcome})` : ""}${gist ? `: ${gist.length > 160 ? `${gist.slice(0, 159)}…` : gist}` : ""}${kept}`;
 }
 
 function toolDetail(tool: UnfinishedTool) {

@@ -13,12 +13,14 @@ export async function GET(req: NextRequest) {
     const companyDbId = params.has("companyDbId")
       ? Number(params.get("companyDbId"))
       : null;
+    const companyWorkspaceId = params.get("companyWorkspaceId") || null;
     const roleId = params.get("roleId") || null;
     const offset = Number(params.get("offset") ?? 0);
     if (
-      (companyDbId === null && !roleId) ||
+      (companyDbId === null && !companyWorkspaceId && !roleId) ||
       (companyDbId !== null &&
         (!Number.isSafeInteger(companyDbId) || companyDbId <= 0)) ||
+      (companyWorkspaceId !== null && !isPostingRoleId(companyWorkspaceId)) ||
       (roleId !== null && !isPostingRoleId(roleId)) ||
       !Number.isSafeInteger(offset) ||
       offset < 0
@@ -31,6 +33,7 @@ export async function GET(req: NextRequest) {
     const page = await fetchCompanyJobsPage({
       admin: getTalentSupabaseAdmin(),
       companyDbId,
+      companyWorkspaceId,
       roleId,
       offset,
       titleQuery: params.get("q"),

@@ -1,4 +1,6 @@
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import { DEFAULT_CAREER_RECOMMENDATION_PACE, isCareerRecommendationPace, type CareerRecommendationPace } from "@/lib/career/recommendationPace";
+import { CAREER_DECISIONS_MODELS, type CareerDecisionsModel } from "@/lib/career/evaluatorChoice";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
@@ -26,10 +28,18 @@ type CareerWorkspaceUiStoreState = {
   ) => void;
   conversationVersion: CareerConversationVersion;
   setConversationVersion: (version: CareerConversationVersion) => void;
+  recommendationPace: CareerRecommendationPace;
+  setRecommendationPace: (pace: CareerRecommendationPace) => void;
+  /** Dev controls: the Decisions model that scores searches; null keeps the configured one. */
+  decisionsModel: CareerDecisionsModel | null;
+  setDecisionsModel: (model: CareerDecisionsModel | null) => void;
   chatPanelWidthPct: number;
   desktopSidebarCollapsed: boolean;
   devControlsHidden: boolean;
   setDevControlsHidden: (hidden: boolean) => void;
+  /** Dev only: keep the mobile "Harper replied" notice on every non-chat page. */
+  replyNoticePreview: boolean;
+  setReplyNoticePreview: (on: boolean) => void;
   companyJobsOpportunity: CareerHistoryOpportunity | null;
   companyJobsOnOpenChat: (() => void) | null;
   setCompanyJobsOpportunity: (
@@ -54,10 +64,16 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
         set({ lastMyOpportunitiesTab }),
       conversationVersion: "professional",
       setConversationVersion: (conversationVersion) => set({ conversationVersion }),
+      recommendationPace: DEFAULT_CAREER_RECOMMENDATION_PACE,
+      setRecommendationPace: (recommendationPace) => set({ recommendationPace }),
+      decisionsModel: null,
+      setDecisionsModel: (decisionsModel) => set({ decisionsModel }),
       chatPanelWidthPct: CAREER_CHAT_PANEL_DEFAULT_WIDTH_PCT,
       desktopSidebarCollapsed: false,
       devControlsHidden: false,
       setDevControlsHidden: (devControlsHidden) => set({ devControlsHidden }),
+      replyNoticePreview: false,
+      setReplyNoticePreview: (replyNoticePreview) => set({ replyNoticePreview }),
       companyJobsOpportunity: null,
       companyJobsOnOpenChat: null,
       setCompanyJobsOpportunity: (item, onOpenChat) =>
@@ -83,9 +99,12 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
       partialize: (state) => ({
         lastMyOpportunitiesTab: state.lastMyOpportunitiesTab,
         conversationVersion: state.conversationVersion,
+        recommendationPace: state.recommendationPace,
+        decisionsModel: state.decisionsModel,
         chatPanelWidthPct: state.chatPanelWidthPct,
         desktopSidebarCollapsed: state.desktopSidebarCollapsed,
         devControlsHidden: state.devControlsHidden,
+        replyNoticePreview: state.replyNoticePreview,
       }),
       merge: (persistedState, currentState) => {
         const state =
@@ -94,6 +113,10 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
         return {
           ...currentState,
           conversationVersion: state?.conversationVersion === "friendly" ? "friendly" : "professional",
+          recommendationPace: isCareerRecommendationPace(state?.recommendationPace)
+            ? state.recommendationPace : DEFAULT_CAREER_RECOMMENDATION_PACE,
+          decisionsModel: (CAREER_DECISIONS_MODELS as readonly string[]).includes(String(state?.decisionsModel))
+            ? state!.decisionsModel! : null,
           lastMyOpportunitiesTab:
             state?.lastMyOpportunitiesTab === "applied" ||
             state?.lastMyOpportunitiesTab === "hidden" ||
@@ -105,6 +128,7 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
           ),
           desktopSidebarCollapsed: state?.desktopSidebarCollapsed === true,
           devControlsHidden: state?.devControlsHidden === true,
+          replyNoticePreview: state?.replyNoticePreview === true,
         };
       },
     }

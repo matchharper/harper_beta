@@ -38,6 +38,8 @@ export async function searchCareerCompanies(args: {
   admin: TalentAdminClient;
   queries: string[];
   offset?: number;
+  /** A company added for one talent without a match is found only by that talent. */
+  talentId?: string;
 }) {
   const { queries, offset } = companySearchInputSchema.parse(args);
   const searchTerms = [...new Set(queries)].map(query => ({
@@ -57,6 +59,7 @@ export async function searchCareerCompanies(args: {
     .from('company_workspace')
     .select('company_workspace_id,company_db_id,company_name,homepage_url,linkedin_url')
     .or(filters.join(','))
+    .or(args.talentId ? `private_to_talent_id.is.null,private_to_talent_id.eq.${args.talentId}` : 'private_to_talent_id.is.null')
     .order('test_score', { ascending: false, nullsFirst: false })
     .order('company_name')
     .order('company_workspace_id')

@@ -1,5 +1,7 @@
+import { runDetached } from "@/lib/server/runDetached";
 import { roleTitleNeighborsSql } from "./roleTitleSearchSql";
 import { buildFilterFirstRoleSql } from "./filterFirstSql";
+import { buildRoleTableSearchSql, roleSearchRowsSql } from "./roleSearchSql";
 import { z } from "zod";
 import { searchTitleText } from "./searchTitles";
 import { type V2SearchPlan } from "./countries";
@@ -44,12 +46,8 @@ export async function embedTitles(
   const body = await response.json();
   if (!response.ok) throw new TitleEmbeddingHttpError(response.status);
   onUsage?.(body.usage, Date.now() - began);
-  await recordDirectUsage(
-    "embeddings",
-    EMBEDDING_MODEL,
-    body.usage,
-    Date.now() - began
-  );
+  const embeddedMs = Date.now() - began;
+  runDetached("embedding usage", () => recordDirectUsage("embeddings", EMBEDDING_MODEL, body.usage, embeddedMs));
   const rows = (body.data ?? []).sort((a: any, b: any) => a.index - b.index);
   if (rows.length !== titles.length) throw new Error("Missing title embedding");
   return rows.map((r: any) => {
@@ -158,6 +156,10 @@ export async function retrieveRoles(args: {
   vectors?: number[][];
   targetSalaryKrw?: number | null;
   listOnly?: boolean;
+  /** The evaluation's language: a posting with a summary in it is scored from the summary, so its text is not read. */
+  summaryLanguage?: "ko" | "en";
+  /** Called with the selected postings and their employers once they are chosen, before their text is read. */
+  onRanked?: (refs: Array<{ role_id: string; company_workspace_id: string }>) => void;
   signal?: AbortSignal;
 }) {
   // The RPC has a 50s DB budget. Do not race it with the admin client's
@@ -171,12 +173,19 @@ export async function retrieveRoles(args: {
   if (vectors.length !== 1)
     throw new Error("Expected one combined search-title embedding");
   signal.throwIfAborted();
-  const sql = buildFilterFirstRoleSql({ ...args, vector: vectors[0] });
+  // The search table (exact comparison after the conditions) is the search; EXTERNAL_ROLE_SEARCH=hnsw
+  // goes back to the per-condition HNSW indexes on company_roles until those are dropped.
+  const table = process.env.EXTERNAL_ROLE_SEARCH !== "hnsw";
+  if (table && !args.listOnly) return readRoleTableSearch(args, vectors[0], signal);
+  const sql = table
+    ? buildRoleTableSearchSql({ ...args, vector: vectors[0] })
+    : buildFilterFirstRoleSql({ ...args, vector: vectors[0] });
   for (let attempt = 0; ; attempt++) {
-    const requestDeadline = AbortSignal.timeout(60_000);
+    const requestDeadline = AbortSignal.timeout(table ? 25_000 : 60_000);
     // The API returns at most 1000 rows per response; a larger retrieval comes back as one JSON array.
     const { data, error } = await (args.admin.rpc as any)(
-      (args.limit ?? 0) > 1000 ? "career_search_external_roles_rows_v1" : "search_external_roles_filter_first", { p_sql: sql })
+      table ? "career_search_role_table_v1"
+        : (args.limit ?? 0) > 1000 ? "career_search_external_roles_rows_v1" : "search_external_roles_filter_first", { p_sql: sql })
       .abortSignal(AbortSignal.any([signal, requestDeadline]));
     // Caller cancellation and the total budget must never launch another read.
     signal.throwIfAborted();
@@ -194,4 +203,42 @@ export async function retrieveRoles(args: {
       }
     );
   }
+}
+
+/** Postings whose text one statement reads; a search reads its slices at once. */
+const ROLE_TEXT_SLICE = 50;
+
+/**
+ * The search table's search in two steps: the selected IDs with their ranking values (memory-only, well
+ * under a second), then the posting text for those IDs in slices read together, since a JD is a disk read
+ * of company_roles' TOAST and one statement reads them one after another.
+ */
+async function readRoleTableSearch(args: Parameters<typeof retrieveRoles>[0], vector: number[], signal: AbortSignal) {
+  const sql = buildRoleTableSearchSql({ ...args, vector, idsOnly: true });
+  const call = async (query: string) => {
+    for (let attempt = 0; ; attempt++) {
+      const requestDeadline = AbortSignal.timeout(25_000);
+      const { data, error } = await (args.admin.rpc as any)("career_search_role_table_v1", { p_sql: query })
+        .abortSignal(AbortSignal.any([signal, requestDeadline]));
+      signal.throwIfAborted();
+      if (!error) return flattenRpcRows(data) as RawRoleRow[];
+      const timedOut = error.code === "57014" || requestDeadline.aborted || error.message.startsWith("AbortError:");
+      if (attempt > 0 || !timedOut) throw new Error(`External role retrieval: ${error.message}`);
+    }
+  };
+  const ranked = await call(sql);
+  // What follows the search can start on the employers while the postings' text is read.
+  args.onRanked?.(ranked.flatMap((row: any) => row.role_id && row.company_workspace_id
+    ? [{ role_id: String(row.role_id), company_workspace_id: String(row.company_workspace_id) }] : []));
+  const ids = ranked.flatMap((row) => (row.role_id ? [String(row.role_id)] : []));
+  const slices: string[][] = [];
+  for (let i = 0; i < ids.length; i += ROLE_TEXT_SLICE) slices.push(ids.slice(i, i + ROLE_TEXT_SLICE));
+  const texts = new Map((await Promise.all(slices.map((slice) => call(roleSearchRowsSql(slice, { summaryLanguage: args.summaryLanguage })))))
+    .flat().map((row) => [String(row.role_id), row] as const));
+  // Search order and ranking values from the search; a posting deleted in between is left out.
+  const rows = ranked.flatMap((rank) => {
+    const text = texts.get(String(rank.role_id));
+    return text ? [{ ...text, ...rank } as RawRoleRow] : [];
+  });
+  return { rows, sql };
 }

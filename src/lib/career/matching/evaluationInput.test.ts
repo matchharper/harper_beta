@@ -42,16 +42,19 @@ function companyAdmin(options: { failFirstSavedRead?: boolean; omitFromFirstSave
 }
 
 test("company material reads each company's saved research once and keeps the overview projection as before", async () => {
+  // Postings' employers and companies judged themselves are read as each becomes known, so each side has its read.
   const { loadEvaluationMaterial } = await import("./evaluationInput");
   const { readCompanyProjections } = await import("../resources/companyData");
-  const { readCompanyStanding } = await import("../companies/standing");
+  const { formatCompanyStanding, readCompanyStanding } = await import("../companies/standing");
   const fixture = companyAdmin();
   const roleRows = [{ role_id: id(100), company_workspace_id: employer, role_name: "Engineer", company_name: "Employer" }];
   const material = await loadEvaluationMaterial({ admin: fixture.admin, userId, context: {}, roleRows, companyIds: companies });
-  assert.equal(fixture.rpcCalls.filter(call => call.name === "career_read_company_datas_v2").length, 1);
+  const savedReads = fixture.rpcCalls.filter(call => call.name === "career_read_company_datas_v2");
+  assert.deepEqual(savedReads.flatMap(call => call.args.p_workspaces).sort(), [...companies, employer].sort());
   // The enrollment table from that read reaches the standing of the companies and of a posting's employer.
-  for (const company of [...companies, employer]) assert.equal(material.standing.get(company)?.pension?.members, 132);
-  assert.deepEqual([...material.standing], [...await readCompanyStanding(fixture.admin, [...companies, employer])]);
+  for (const company of [...companies, employer]) assert.match(formatCompanyStanding(material.standing.get(company)), /average monthly pay KRW 3\.59M/);
+  const byId = (entries: Iterable<[string, unknown]>) => [...entries].sort(([a], [b]) => a.localeCompare(b));
+  assert.deepEqual(byId(material.standing), byId(await readCompanyStanding(fixture.admin, [...companies, employer])));
   // What a separate overview read gives: the first paragraph, and none of the table read for the company's standing.
   const separate = await readCompanyProjections({ admin: fixture.admin, userId },
     companies.map(company => ({ kind: "company_workspace", id: company })), { mode: "list" });
@@ -65,6 +68,7 @@ test("company material reads each company's saved research once and keeps the ov
 
 test("when the shared read fails or misses a company, the overview and the standing still read it themselves", async () => {
   const { loadEvaluationMaterial } = await import("./evaluationInput");
+  const { formatCompanyStanding } = await import("../companies/standing");
   for (const options of [{ failFirstSavedRead: true }, { omitFromFirstSavedRead: companies[1] }]) {
     const fixture = companyAdmin(options);
     const material = await loadEvaluationMaterial({ admin: fixture.admin, userId, context: {}, roleRows: [], companyIds: companies });
@@ -72,7 +76,7 @@ test("when the shared read fails or misses a company, the overview and the stand
       assert.equal(material.companyOverviews.projections.get("company_workspace:" + company)?.summary?.content, "Builds payment APIs.", JSON.stringify(options));
     assert.equal(material.companyOverviews.unavailable, false);
     if (options.failFirstSavedRead)
-      for (const company of companies) assert.equal(material.standing.get(company)?.pension?.members, 132);
+      for (const company of companies) assert.match(formatCompanyStanding(material.standing.get(company)), /average monthly pay KRW 3\.59M/);
   }
 });
 

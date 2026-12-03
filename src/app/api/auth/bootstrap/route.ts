@@ -59,12 +59,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Google sign-in supplies a name and picture; email-code sign-in supplies
+  // neither, so a name the person saved in settings is kept on later sign-ins.
+  const providerName: string | null =
+    user.user_metadata?.full_name ?? user.user_metadata?.name ?? null;
+  const providerPicture: string | null =
+    user.user_metadata?.avatar_url ?? null;
   const payload = {
     user_id: user.id,
     email: user.email ?? null,
-    name:
-      user.user_metadata?.full_name ?? user.user_metadata?.name ?? "Anonymous",
-    profile_picture: user.user_metadata?.avatar_url ?? null,
+    name: providerName ?? "Anonymous",
+    profile_picture: providerPicture,
   };
   const disposition = getCompanyBootstrapDisposition({
     hasCompanyUser: Boolean(existingCompanyResult.data),
@@ -77,8 +82,8 @@ export async function POST(req: NextRequest) {
       .from("company_users")
       .update({
         email: payload.email,
-        name: payload.name,
-        profile_picture: payload.profile_picture,
+        ...(providerName ? { name: providerName } : {}),
+        ...(providerPicture ? { profile_picture: providerPicture } : {}),
       })
       .eq("user_id", user.id);
 

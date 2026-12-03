@@ -121,7 +121,9 @@ function materialFailedPart(failed: {
   linkedin: boolean;
   resume: boolean;
 }): "resume" | "profile" {
-  return failed.part === "profile" && failed.resume && !failed.linkedin ? "resume" : failed.part;
+  return failed.part === "profile" && failed.resume && !failed.linkedin
+    ? "resume"
+    : failed.part;
 }
 
 const KO: OneScreenCopy = {
@@ -146,7 +148,8 @@ const KO: OneScreenCopy = {
   googleInSafari: "Safari에서 Google로 계속하기",
   safariMissingHelp: "Safari가 안 열리면",
   copyLink: "링크 복사",
-  copyLinkDone: "링크를 복사했습니다. Safari나 Chrome 주소창에 붙여넣어 주세요.",
+  copyLinkDone:
+    "링크를 복사했습니다. Safari나 Chrome 주소창에 붙여넣어 주세요.",
   copyLinkFailed:
     "링크 복사에 실패했습니다. 주소창의 URL을 Safari나 Chrome에서 직접 열어 주세요.",
   googleInBrowserTitle: "Google 계정으로 계속하려면",
@@ -180,11 +183,11 @@ const KO: OneScreenCopy = {
   privacyNoticeSuffix: "에 동의하게 됩니다.",
 
   nameLabel: "이름",
-  nameFromGoogle: "이름 (Google에서 가져왔어요)",
+  nameFromGoogle: "이름",
   nameRequired: "이름을 적어 주세요.",
 
-  materialLabel: "이력서 또는 LinkedIn (하나만 있어도 돼요)",
-  similarMaterialLabel: "이력서 또는 LinkedIn (하나만 있어도 돼요)",
+  materialLabel: "이력서 또는 LinkedIn",
+  similarMaterialLabel: "이력서 또는 LinkedIn",
   cvTile: "이력서",
   linkedinTile: "LinkedIn",
   linkedinLabel: "LinkedIn",

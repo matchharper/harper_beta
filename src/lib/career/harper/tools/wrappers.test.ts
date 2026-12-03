@@ -11,8 +11,8 @@ const id = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.re
 const ROLE = id("a"), ROLE2 = id("b"), REC = id("c"), COMPANY = id("d"), DOC = id("e"), PROFILE = id("f"), MATCHING = id("1"), MEETING = id("2");
 
 type Row = Record<string, any>;
-async function run(name: string, input: Record<string, unknown>, options: { tables?: Record<string, Row[]>; background?: boolean; channel?: "web_chat" | "email" | "voice" | "background"; responses?: Record<string, (input: Row) => unknown>; testAccount?: boolean; researchMatchingId?: string } = {}) {
-  const recorder = recordLegacyCalls(options.responses, { testAccount: options.testAccount });
+async function run(name: string, input: Record<string, unknown>, options: { tables?: Record<string, Row[]>; background?: boolean; channel?: "web_chat" | "email" | "voice" | "background"; responses?: Record<string, (input: Row) => unknown>; testAccount?: boolean; testRoleSubmission?: (input: { roleRefs?: unknown; url?: unknown }) => boolean; researchMatchingId?: string; resolveCompanies?: Parameters<typeof recordLegacyCalls>[1] extends infer O ? O extends { resolveCompanies?: infer R } ? R : never : never } = {}) {
+  const recorder = recordLegacyCalls(options.responses, { testAccount: options.testAccount, testRoleSubmission: options.testRoleSubmission, resolveCompanies: options.resolveCompanies });
   try {
     const context = toolContext({ tables: options.tables, background: options.background, channel: options.channel, researchMatchingId: options.researchMatchingId });
     const result = await executeHarperTool(name, input, context) as Row;
@@ -57,7 +57,7 @@ test("browser maps sessions, roles, attachments, key and the summary-link overri
   const prepare = await run("browser", { action: "run", task: "Read the form", roles: [ROLE], url: "https://jobs.example/ml" }, { tables });
   assert.deepEqual(prepare.calls[0], { name: "use_browser", input: { action: "run", task: "Read the form", url: "https://jobs.example/ml", role_refs: [ROLE] } });
   const submit = await run("browser", {
-    action: "run", session: id("5"), mode: "execute", task: "Submit", roles: [ROLE], key: `apply:${ROLE}`, attachments: [`${DOC}@3`, SNAP], summary_link: true,
+    action: "run", session: id("5"), submit: true, task: "Submit", roles: [ROLE], key: `apply:${ROLE}`, attachments: [`${DOC}@3`, SNAP], summary_link: true,
   }, { tables });
   assert.deepEqual(submit.calls[0].input, {
     action: "run", session_id: id("5"), task: "Submit", mode: "execute", role_refs: [ROLE], effect_key: `apply:${ROLE}`,
@@ -71,6 +71,16 @@ test("browser maps sessions, roles, attachments, key and the summary-link overri
   const blocked = await run("browser", { action: "run", mode: "execute", key: "k" }, { tables, testAccount: true });
   assert.equal(blocked.calls.length, 0);
   assert.match(String(blocked.result.modelOutput), /test account/);
+  // A test account submits only to a test-only fixture Role that lists it, and the check sees that Role and URL.
+  const FIXTURE = "https://fixture.example.test/simple";
+  const seen: Array<{ roleRefs?: unknown; url?: unknown }> = [];
+  const fixture = await run("browser", { action: "run", mode: "execute", key: "k", roles: [id("6")], url: FIXTURE },
+    { tables, testAccount: true, testRoleSubmission: input => { seen.push(input); return true; } });
+  assert.deepEqual(seen, [{ roleRefs: [id("6")], url: FIXTURE }]);
+  assert.equal(fixture.calls[0].name, "use_browser");
+  const realRole = await run("browser", { action: "run", mode: "execute", key: "k", roles: [id("6")] },
+    { tables, testAccount: true, testRoleSubmission: () => false });
+  assert.equal(realRole.calls.length, 0);
 });
 
 test("message in a background run saves the form and emails the body", async () => {
@@ -128,6 +138,38 @@ test("message: email delivery, the team, a live reply, task rows and coaching ca
   ]);
   assert.match(String(coaching.result.modelOutput), /Coaching card suggested: "Stay or move"; 10 minutes/);
   await assert.rejects(run("message", { form_items: [{ label: "x", type: "text" }] }, { channel: "voice" }), /call/);
+  // A change to an open form: the same card's next revision, its other items as they were.
+  const shown = { formId: 547291, revision: 1, kind: "form", state: "open", title: "Furiosa 지원서", relatedRefs: [{ type: "role", id: ROLE }],
+    items: [{ id: "phone", label: "Phone", type: "text", content: {} }, { id: "resume", label: "이력서", type: "markdown", content: { value: "없어요" } }] };
+  const revised = await run("message", { form: "form:547291", form_items: [{ id: "resume", label: "이력서", type: "markdown", value: "새 이력서를 넣었어요" },
+    { id: "note", label: "안내", type: "markdown", value: "확인해 주세요" }] }, { responses: { suggest_form: input => input.action === "read" ? { form: shown } : { formId: 547291, revision: 2 } } });
+  assert.deepEqual(revised.calls.map(call => [call.input.action, call.input.formId, call.input.expectedRevision]), [["read", 547291, undefined], ["update", 547291, 1]]);
+  assert.deepEqual((revised.calls[1].input.form as Row).items, [
+    { id: "phone", label: "Phone", type: "text", content: {} },
+    { id: "resume", label: "이력서", type: "markdown", content: { value: "새 이력서를 넣었어요" } },
+    { id: "note", label: "안내", type: "markdown", content: { value: "확인해 주세요" } },
+  ]);
+  assert.deepEqual((revised.calls[1].input.form as Row).relatedRefs, [{ type: "role", id: ROLE }]);
+  await assert.rejects(run("message", { form: "547291", form_items: [{ id: "phone", label: "Phone", type: "text" }] },
+    { responses: { suggest_form: () => ({ form: { ...shown, state: "answered" } }) } }), /answered; show a new form/);
+  // A resume item carries the changes for the posting, checked now against the resume they start from.
+  const { parseResumeInput, structureResume } = await import("@/lib/resumes/schema");
+  const resume = structureResume(parseResumeInput({ action: "create", document_name: "Kim",
+    content: { language: "en", basics: { name: "Kim" }, experience: [{ title: "Engineer", organization: "A", bullets: ["Built models"] }] } }));
+  const entry = resume.content.experience![0].id;
+  const saved = [{ id: DOC, talent_id: USER, is_deleted: false, revision: 2, file_name: "Kim.pdf", origin_type: "harper_generated_resume", structured_content: resume }];
+  const change = { op: "set", path: `/experience/${entry}/bullets/0`, value: "Built models for three customers", why: "Customer delivery" };
+  const withResume = await run("message", { form_items: [{ id: "resume", label: "이력서", type: "resume", value: DOC, changes: [change] }],
+    related: [`document:${DOC}`] }, { tables: { talent_documents: saved }, responses: { suggest_form: () => ({ formId: 4 }) } });
+  assert.deepEqual((withResume.calls[0].input.form as Row).relatedRefs, [{ type: "document", id: DOC }], "a document is related as results print it");
+  const resumeItem = (withResume.calls[0].input.form as Row).items[0];
+  assert.deepEqual([resumeItem.content.documentId, resumeItem.content.revision, resumeItem.content.value], [DOC, 2, ["c1"]]);
+  assert.deepEqual([resumeItem.content.records[0].before, resumeItem.content.records[0].after, resumeItem.content.records[0].why],
+    ["Built models", "Built models for three customers", "Customer delivery"]);
+  await assert.rejects(run("message", { form_items: [{ label: "이력서", type: "resume", value: DOC, changes: [{ op: "set", path: "/experience/nope/title", value: "Lead" }] }] },
+    { tables: { talent_documents: saved } }), /changes/);
+  await assert.rejects(run("message", { form_items: [{ label: "이력서", type: "resume", value: DOC, changes: [change] }] },
+    { tables: { talent_documents: [{ ...saved[0], origin_type: "upload", structured_content: null }] } }), /uploaded file/);
 });
 
 test("contact_company resolves the target, sets the materials and starts the introduction", async () => {
@@ -247,7 +289,7 @@ test("something new in their name waits for them unless a message of theirs stan
   };
   // Harper's own run: new things in their name are prepared and brought to them.
   for (const [name, input] of [
-    ["browser", { action: "run", mode: "execute", task: "Submit", roles: [ROLE] }],
+    ["browser", { action: "run", submit: true, task: "Submit", roles: [ROLE] }],
     ["contact_company", { to: REC, body: "Hello", introduce: true }],
     ["contact_company", { to: REC, body: "Hello" }],
     ["send_as_user", { kind: "email", to: ["lead@acme.example"], subject: "Hi", body: "Hello" }],
@@ -260,9 +302,9 @@ test("something new in their name waits for them unless a message of theirs stan
   }
   // Continuing what they started goes ahead: a prepared form, a reply in an introduction, a submission under way,
   // and a reply where their account already wrote.
-  assert.deepEqual((await attempt("browser", { action: "run", mode: "prepare", task: "Read the form", roles: [ROLE] })).calls, ["use_browser"]);
+  assert.deepEqual((await attempt("browser", { action: "run", task: "Read the form", roles: [ROLE] })).calls, ["use_browser"]);
   assert.deepEqual((await attempt("contact_company", { to: INTRO, body: "Tuesday works." })).calls, ["contact_company"]);
-  assert.deepEqual((await attempt("browser", { action: "run", session: SESSION, mode: "execute", task: "Enter the code" })).calls, ["use_browser"]);
+  assert.deepEqual((await attempt("browser", { action: "run", session: SESSION, submit: true, task: "Enter the code" })).calls, ["use_browser"]);
   const reply = { kind: "email", reply_to: "acct/m1", body: "Thanks, Tuesday works." };
   assert.deepEqual((await attempt("send_as_user", reply, { theirThread: true })).calls, ["write_email"]);
   assert.equal((await attempt("send_as_user", reply, { theirThread: false })).status, "needs_their_decision");
@@ -411,21 +453,178 @@ test("upsert_opportunities splits each item into publishing, hiding, stage and d
     { target: id("9"), decision: "keep" },
     { target: 7, explanation: "Small team, strong founders" },
   ] }, { tables });
-  // Items run in their own order, one receipt each.
+  // Each kind of change is one call for every item that asks for it, items in their own order.
   assert.deepEqual(calls, [
-    { name: "upsert_opportunities", input: { action: "add", items: [{ recommendationId: REC, explanation: "Their infra team is growing", rank: 1 }] } },
+    { name: "apply_to_internal_role", input: { roleId: id("9") } },
+    { name: "upsert_opportunities", input: { action: "add", items: [
+      { recommendationId: REC, explanation: "Their infra team is growing", rank: 1 },
+      { candidate: 7, explanation: "Small team, strong founders" },
+    ] } },
     { name: "upsert_opportunities", input: { action: "archive", items: [{ roleId: ROLE }] } },
     { name: "upsert_opportunities", input: { action: "set_stage", items: [{ companyWorkspaceId: COMPANY, savedStage: "applied" }] } },
-    { name: "update_recommended_opportunity_feedback", input: { items: [{ roleId: ROLE2, feedback: "dislike", feedbackReason: "Too far" }] } },
-    { name: "apply_to_internal_role", input: { roleId: id("9") } },
-    { name: "update_recommended_opportunity_feedback", input: { items: [{ roleId: id("9"), feedback: "keep" }] } },
-    { name: "upsert_opportunities", input: { action: "add", items: [{ candidate: 7, explanation: "Small team, strong founders" }] } },
+    { name: "update_recommended_opportunity_feedback", input: { items: [
+      { roleId: ROLE2, feedback: "dislike", feedbackReason: "Too far" },
+      { roleId: id("9"), feedback: "keep" },
+    ] } },
   ]);
   // A wrong target is that item's failure, not the call's.
   const mixed = await run("upsert_opportunities", { items: [{ target: "Acme", explanation: "x" }, { target: REC, explanation: "Strong team" }] }, { tables });
   assert.deepEqual(mixed.calls.map(call => call.name), ["upsert_opportunities"]);
-  assert.match(String(mixed.result.modelOutput), /Item 1 \(Acme\)\nNot done: target "Acme" is not an option number/);
-  await assert.rejects(run("upsert_opportunities", { items: [{ target: "Acme" }] }, { tables }), /not an option number/);
+  assert.match(String(mixed.result.modelOutput), /Item 1 \(Acme\)\nNot done: Acme: not in Harper's company directory/);
+  await assert.rejects(run("upsert_opportunities", { items: [{ target: "Acme" }] }, { tables }), /official website or LinkedIn page/);
+});
+
+test("upsert_opportunities publishes whatever points at an opportunity, resolving and importing it first", async () => {
+  const tables = {
+    company_roles: [{ role_id: ROLE, source_type: "external", external_jd_url: "https://jobs.example/saved" }],
+    company_workspace: [{ company_workspace_id: COMPANY }],
+  };
+  const NEW_ROLE = id("7"), EVERFUL = id("8");
+  const resolved: string[][] = [];
+  const resolveCompanies = (refs: string[]) => {
+    resolved.push(refs);
+    if (refs[0] === "https://www.everful.com") return { ids: [EVERFUL], registered: [EVERFUL], notes: ["https://www.everful.com: added to Harper's company directory as \"Everful\""] };
+    if (refs[0] === "Toss") return { ids: [COMPANY], registered: [], notes: [] };
+    if (refs[0] === "Tos") return { ids: [COMPANY, id("6")], registered: [], notes: ["Tos: no exact name; compared Toss, Tossplace"] };
+    return { ids: [], registered: [], notes: [`${refs[0]}: not in Harper's company directory`] };
+  };
+  const responses = { save_job_posting: () => ({ ok: true, postingRoleIds: [NEW_ROLE], modelOutput: "Public posting indexed" }) };
+  const published = await run("upsert_opportunities", { items: [
+    { target: "https://www.everful.com", explanation: "Series A, building a global commerce team" },
+    { target: "https://jobs.example/saved", explanation: "Saved posting" },
+    { target: "https://jobs.example/new", kind: "posting", explanation: "New posting" },
+    { target: `company_workspace:${COMPANY}`, explanation: "Printed reference" },
+    { target: "Toss", explanation: "Known by name" },
+  ] }, { tables, responses, resolveCompanies });
+  // The posting is imported while targets resolve; then every item is published in one write.
+  assert.deepEqual(published.calls, [
+    { name: "save_job_posting", input: { postings: [{ url: "https://jobs.example/new", mode: "index" }] } },
+    { name: "upsert_opportunities", input: { action: "add", items: [
+      { companyWorkspaceId: EVERFUL, explanation: "Series A, building a global commerce team" },
+      { roleId: ROLE, explanation: "Saved posting" },
+      { roleId: NEW_ROLE, explanation: "New posting" },
+      { companyWorkspaceId: COMPANY, explanation: "Printed reference" },
+      { companyWorkspaceId: COMPANY, explanation: "Known by name" },
+    ] } },
+  ]);
+  assert.deepEqual(resolved.map(refs => refs[0]).sort(), ["Toss", "https://www.everful.com"]);
+  assert.match(String(published.result.modelOutput), /added to Harper's company directory as "Everful"/);
+  assert.match(String(published.result.modelOutput), /https:\/\/jobs\.example\/new: imported into Harper's postings/);
+  // An ambiguous name and a social post say what would work instead; nothing is published for them.
+  const failed = await run("upsert_opportunities", { items: [
+    { target: "Tos", explanation: "x" },
+    { target: "https://www.linkedin.com/posts/someone_hiring-123", explanation: "x" },
+  ] }, { tables, resolveCompanies });
+  assert.deepEqual(failed.calls, []);
+  assert.match(String(failed.result.modelOutput), /Item 1 \(Tos\)\nNot done: Tos: no exact name; compared Toss, Tossplace\. Give its official website/);
+  assert.match(String(failed.result.modelOutput), /is a social post: save it with save_job_posting/);
+});
+
+test("upsert_opportunities publishes one opportunity per company in a reply, across its calls", async () => {
+  const OTHER = id("9"), ROLE3 = id("3");
+  const tables = {
+    company_roles: [{ role_id: ROLE, company_workspace_id: COMPANY }, { role_id: ROLE2, company_workspace_id: COMPANY },
+      { role_id: ROLE3, company_workspace_id: OTHER }],
+    company_workspace: [{ company_workspace_id: COMPANY }, { company_workspace_id: OTHER }],
+  };
+  const recorder = recordLegacyCalls();
+  try {
+    // One reply's calls share its workspace session.
+    const context = toolContext({ tables });
+    const first = await executeHarperTool("upsert_opportunities", { items: [
+      { target: `role:${ROLE}`, explanation: "Best of the three" },
+      { target: `role:${ROLE2}`, explanation: "Same company" },
+      { target: `role:${ROLE3}`, explanation: "Another company" },
+    ] }, context) as Row;
+    assert.deepEqual(recorder.calls.map(call => call.input.items), [[
+      { roleId: ROLE, explanation: "Best of the three" }, { roleId: ROLE3, explanation: "Another company" }]]);
+    assert.match(String(first.modelOutput), /Item 2 \(role:[^)]+\)\nNot done: Its company already has an opportunity in this reply \(item 1 of this call\)/);
+    // A later call in the same reply: the company's other posting waits, the same one can be updated.
+    const second = await executeHarperTool("upsert_opportunities", { items: [
+      { target: `role:${ROLE2}`, explanation: "Trying again" },
+      { target: `role:${ROLE}`, explanation: "Sharper reason" },
+    ] }, context) as Row;
+    assert.deepEqual(recorder.calls.at(-1)?.input.items, [{ roleId: ROLE, explanation: "Sharper reason" }]);
+    assert.match(String(second.modelOutput), new RegExp(`Not done: Its company already has an opportunity in this reply \\(role:${ROLE}, published earlier in this reply\\)`));
+    // The next reply starts fresh.
+    await executeHarperTool("upsert_opportunities", { items: [{ target: `role:${ROLE2}`, explanation: "Next reply" }] }, toolContext({ tables }));
+    assert.deepEqual(recorder.calls.at(-1)?.input.items, [{ roleId: ROLE2, explanation: "Next reply" }]);
+  } finally {
+    setHarperToolDeps();
+  }
+});
+
+test("upsert_opportunities resolves a page Harper has no posting for only as kind says", async () => {
+  const tables = { company_workspace: [{ company_workspace_id: COMPANY, company_name: "42dot", homepage_url: "https://42dot.ai/careers" }] };
+  const page = "https://42dot.ai/en/company/about";
+  const resolveCompanies = (refs: string[]) => refs[0] === page ? { ids: [COMPANY], registered: [], notes: [] } : { ids: [], registered: [], notes: [] };
+  // Company: the company whose site it is; nothing is imported.
+  const company = await run("upsert_opportunities", { items: [{ target: page, kind: "company", explanation: "Hyundai's software center" }] },
+    { tables, resolveCompanies });
+  assert.deepEqual(company.calls, [{ name: "upsert_opportunities", input: { action: "add", items: [{ companyWorkspaceId: COMPANY, explanation: "Hyundai's software center" }] } }]);
+  // Without kind nothing is guessed: neither imported nor published.
+  await assert.rejects(run("upsert_opportunities", { items: [{ target: page, explanation: "x" }] }, { tables, resolveCompanies }),
+    /Harper has no posting at this address\. Say what it is: kind posting imports it/);
+  // Posting: imported, and published as the role it became.
+  const NEW_ROLE = id("7");
+  const posting = await run("upsert_opportunities", { items: [{ target: "https://42dot.ai/careers/123", kind: "posting", explanation: "Robotics" }] },
+    { tables, resolveCompanies, responses: { save_job_posting: () => ({ ok: true, postingRoleIds: [NEW_ROLE], modelOutput: "Public posting indexed" }) } });
+  assert.deepEqual(posting.calls.map(call => call.name), ["save_job_posting", "upsert_opportunities"]);
+  assert.deepEqual(posting.calls[1].input.items, [{ roleId: NEW_ROLE, explanation: "Robotics" }]);
+  // A company's front page is not a posting; a name is never a posting.
+  await assert.rejects(run("upsert_opportunities", { items: [{ target: "https://42dot.ai", kind: "posting", explanation: "x" }] }, { tables, resolveCompanies }),
+    /not a posting\. Give the posting's own URL, or kind company/);
+  await assert.rejects(run("upsert_opportunities", { items: [{ target: "42dot", kind: "posting", explanation: "x" }] }, { tables, resolveCompanies }),
+    /a posting is named by its URL, ID or option number/);
+});
+
+test("upsert_opportunities writes several items once and keeps each item's receipt, retrying alone when the write fails", async () => {
+  const CLOSED = id("4");
+  const tables = {
+    company_roles: [{ role_id: ROLE, source_type: "external" }, { role_id: ROLE2, source_type: "external" }, { role_id: CLOSED, source_type: "external" }],
+    company_workspace: [{ company_workspace_id: COMPANY }],
+  };
+  const recOf = (row: Row) => `rec-${row.roleId ?? row.companyWorkspaceId}`;
+  // The list write as the database runs it: one recommendation per item in order, or nothing when any item is refused.
+  const responses = { upsert_opportunities: (input: Row) => {
+    if (input.items.some((row: Row) => row.roleId === CLOSED)) throw new Error("Role is unavailable");
+    const ids = input.items.map(recOf);
+    return { action: "add", recommendationIds: ids, companyOverviews: `Employer cards not yet shown in this request:\n${input.items.length} employers`,
+      searchWork: "Search work in this request so far: 1 search.", modelOutput: `List operation add; recommendations: ${ids.join(", ")}.` };
+  } };
+  const items = [
+    { target: ROLE, explanation: "Strong infra team" },
+    { target: COMPANY, explanation: "Series B, hiring in Seoul" },
+    { target: ROLE2, explanation: "Owns the data platform" },
+  ];
+  const once = await run("upsert_opportunities", { items }, { tables, responses });
+  assert.deepEqual(once.calls, [{ name: "upsert_opportunities", input: { action: "add", items: [
+    { roleId: ROLE, explanation: "Strong infra team" },
+    { companyWorkspaceId: COMPANY, explanation: "Series B, hiring in Seoul" },
+    { roleId: ROLE2, explanation: "Owns the data platform" },
+  ] } }]);
+  const receipt = String(once.result.modelOutput);
+  assert.equal(once.result.ok, true);
+  assert.match(receipt, new RegExp(`^Item 1 \\(${ROLE}\\)\nList operation add; recommendations: rec-${ROLE}\\.\n\nItem 2 \\(${COMPANY}\\)\nList operation add; recommendations: rec-${COMPANY}\\.\n\nItem 3 \\(${ROLE2}\\)\nList operation add; recommendations: rec-${ROLE2}\\.\n\n`));
+  // What belongs to the write as a whole is said once, after the items.
+  assert.equal(receipt.split("Employer cards not yet shown").length, 2);
+  assert.match(receipt, /3 employers\n\nSearch work in this request so far: 1 search\.$/);
+
+  // A target that can't be resolved and a closed role fail alone; the others are still published, in input order.
+  const mixed = await run("upsert_opportunities", { items: [
+    { target: ROLE, explanation: "Strong infra team" },
+    { target: "Acme", explanation: "x" },
+    { target: CLOSED, explanation: "Closed last week" },
+    { target: COMPANY, explanation: "Series B, hiring in Seoul" },
+  ] }, { tables, responses });
+  assert.deepEqual(mixed.calls.map(call => call.input.items.map((row: Row) => row.roleId ?? row.companyWorkspaceId)),
+    [[ROLE, CLOSED, COMPANY], [ROLE], [CLOSED], [COMPANY]], "the refused write is retried item by item");
+  const text = String(mixed.result.modelOutput);
+  assert.equal(mixed.result.ok, false);
+  const order = [`Item 1 (${ROLE})\nList operation add; recommendations: rec-${ROLE}.`, "Item 2 (Acme)\nNot done: Acme: not in Harper's company directory",
+    `Item 3 (${CLOSED})\nNot done: Role is unavailable`, `Item 4 (${COMPANY})\nList operation add; recommendations: rec-${COMPANY}.`].map(part => text.indexOf(part));
+  assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), text);
+  assert.equal(text.split("Search work in this request so far").length, 2, "the request's search work once, at the end");
 });
 
 test("read_companies, upsert_company and follow_company resolve companies, sources and follows", async () => {
@@ -441,7 +640,11 @@ test("read_companies, upsert_company and follow_company resolve companies, sourc
     sourceRefs: [{ kind: "web_resource", id: page }, { kind: "web_resource", id: "W1", revision: "obs2" }],
     dataRef: { kind: "company_datum", id: entry, revision: "3" },
   }] } });
-  await assert.rejects(run("upsert_company", { entries: [{ company: "Acme", label: "summary", content: "x", sources: ["https://unread.example"] }] }), /no page from this URL/);
+  // A URL with no saved page is captured as the URL alone, which claims no read.
+  const cited = await run("upsert_company", { entries: [{ company: "Acme", label: "summary", content: "x", sources: ["https://unread.example"] }] });
+  assert.deepEqual(cited.calls[0].input.entries[0].sourceRefs, [{ kind: "web_resource", id: "501", revision: "observation:https://unread.example/" }]);
+  const capture = (cited.context.admin as Row).rpcCalls.find((call: Row) => call.name === "career_capture_public_source_v1");
+  assert.equal(capture.args.p_provenance.contract, "cited-url-v1");
   // A Harper-connected company's own site names its public record (found or made by name and site): public research is
   // not written into the customer's workspace, and search's refusal of such companies does not apply here.
   const documents = [{ id: page, url: "https://acme.ai/about", source_scope: "public", markdown: "About", current_observation_id: "o1" }];

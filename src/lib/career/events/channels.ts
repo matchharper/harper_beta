@@ -3,13 +3,35 @@
  * (docs/harper-redesign/implementation-plan-ko.md B4). Fixed per channel and options, so it is cacheable.
  * Display syntax and delivery facts only; how to work lives in the skills.
  */
+import "@/lib/llm/registerMarkdownText";
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import { DEFAULT_CAREER_RECOMMENDATION_PACE, type CareerRecommendationPace, type CareerRecommendationSnapshotPace } from "@/lib/career/recommendationPace";
 import type { HarperChannel } from "@/lib/career/harper/types";
+import THOROUGH_REPLY_CHECK_WEB_CHAT from "@/lib/career/prompts/snapshots/2026-11-30/rendered/reply-check/web_chat.md";
+import THOROUGH_REPLY_CHECK_EMAIL from "@/lib/career/prompts/snapshots/2026-11-30/rendered/reply-check/email.md";
+import THOROUGH_REPLY_CHECK_BACKGROUND from "@/lib/career/prompts/snapshots/2026-11-30/rendered/reply-check/background.md";
+import BALANCED_REPLY_CHECK_WEB_CHAT from "@/lib/career/prompts/snapshots/2026-12-01/rendered/reply-check/web_chat.md";
+import BALANCED_REPLY_CHECK_EMAIL from "@/lib/career/prompts/snapshots/2026-12-01/rendered/reply-check/email.md";
+import BALANCED_REPLY_CHECK_BACKGROUND from "@/lib/career/prompts/snapshots/2026-12-01/rendered/reply-check/background.md";
 import { getCareerPromptLanguageName } from "@/lib/career/promptLocale";
 import { buildCareerUiNames } from "@/lib/career/prompts/textChatDisplay";
 import { CAREER_CHOICE_BUTTONS_RULE } from "@/lib/career/prompts/rawPrompts";
 import { TALENT_ONBOARDING_DONE_MARKER } from "@/lib/talentOnboarding/completion";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
+
+/** The reply check of the balanced and thorough recommendation paces, as rendered on 2026-12-01 and 2026-11-30. */
+const SNAPSHOT_REPLY_CHECK: Record<CareerRecommendationSnapshotPace, Record<Exclude<HarperChannel, "voice">, string>> = {
+  balanced: {
+    web_chat: BALANCED_REPLY_CHECK_WEB_CHAT,
+    email: BALANCED_REPLY_CHECK_EMAIL,
+    background: BALANCED_REPLY_CHECK_BACKGROUND,
+  },
+  thorough: {
+    web_chat: THOROUGH_REPLY_CHECK_WEB_CHAT,
+    email: THOROUGH_REPLY_CHECK_EMAIL,
+    background: THOROUGH_REPLY_CHECK_BACKGROUND,
+  },
+};
 
 /** A web-chat reply that is exactly this shows nothing. The runtime passes it as the no-message marker. */
 export const HARPER_NO_REPLY_MARKER = "[[NO_REPLY]]";
@@ -33,7 +55,7 @@ const EMAIL_CHOICE_BUTTONS = `- A question with two or three answer options can 
 
 function careerLinks() {
   const site = getConfiguredPublicSiteUrl();
-  return `Career links for email: Career ${new URL("/career", site).href} · Documents ${new URL("/career/profile?profileSection=links", site).href} · Signup form ${new URL("/career/onboarding", site).href}`;
+  return `Career links for email: [Career](${new URL("/career", site).href}) · [Documents](${new URL("/career/profile?profileSection=links", site).href}) · [Signup form](${new URL("/career/onboarding", site).href})`;
 }
 
 function webChatRules(options: ChannelRuleOptions) {
@@ -44,7 +66,7 @@ Names on Career's screens, for when the person needs to find something there; ot
 ${buildCareerUiNames(getCareerPromptLanguageName(options.locale))}
 
 - Markdown renders in chat. Do not begin a message with a timestamp or relative-time label. ${options.version === "professional" ? "Do not use emojis." : "Use [[bubble]] to give distinct thoughts or conversational moves their own bubbles, keeping closely related content together. Each completed segment renders as one bubble and the last appears when the message finishes; place the delimiter only between complete blocks, outside code, links, card markers and generated artifacts."}
-- A standalone [posting](roleId) line shows an existing Role's posting card; an opportunity ID is not a roleId. Link other Harper pages only by the exact path a tool result gives (Workspace path), with a descriptive label; otherwise say where it is on screen. Don't build routes from IDs.
+- [A Role's title](role:<roleId>) links its name to its page; name each Role you recommend this way. A standalone [posting](role:<roleId>) line shows its posting card. An opportunity ID is not a roleId. Link other Harper pages only by the exact path a tool result gives (Workspace path), with a descriptive label; otherwise say where it is on screen. Don't build routes from IDs.
 - A standalone [[career_ui:{...}]] reference, outside code or quotes, shows live workspace data inline. Showing it changes nothing, and its IDs are actual ones from records:
   - {"type":"matching","matchingId":"...","runId":"optional"}: the opportunities a search reviewed, with a recommended/excluded filter and their actions.
   - {"type":"opportunities","scope":"all"}: saved and in-progress opportunities; scope can be "saved" or "progress", or give "roleIds":["..."] instead for specific roles.
@@ -66,7 +88,7 @@ ${CAREER_CHOICE_BUTTONS_RULE}
 
 const OUTBOUND_EMAIL_RULES = `- Use the shared Career voice and the recipient's language. Write it the way a person writes an email: prose in paragraphs, without headings, bullet or numbered lists, tables or bold. Choose the length that makes this contact useful; write a natural greeting and sign-off from Harper. The renderer adds neither, and it appends Harper's fixed footer (a contact for a human, and how to change or stop Harper's emails), so don't write those.
 - Make why you are writing now understandable from the current facts and relevant conversation. Earlier messages are history, not a new request or consent. Use scheduled times to orient the contact; assertions about attendance or outcomes need their own evidence.
-- Put the real URLs for joining or acting as links in the sentences; separate paragraphs with actual line breaks. Email supports no app cards or other interactive markers. Keep the subject separate from the body.
+- Link words in your sentences to the real URLs for joining or acting: [words](URL) shows as the words linked, and [a Role's title](role:<roleId>) links it to its page; name each Role you recommend this way. Separate paragraphs with actual line breaks. Email supports no app cards or other interactive markers. Keep the subject separate from the body.
 ${EMAIL_CHOICE_BUTTONS}`;
 
 function emailRules(options: ChannelRuleOptions) {
@@ -77,7 +99,7 @@ ${OUTBOUND_EMAIL_RULES}
   return `## Channel: email
 The person wrote to Harper by email. Only the final email body reaches them, as a reply in the same thread; intermediate messages, saved forms and browser cards are not delivered.
 - Write a natural email reply in the person's language, using Korean honorifics when appropriate. Keep person and company names faithful to the source; write explanations, table cells and amounts in the reply language. Choose length from the current request.
-- Write prose in paragraphs, the way a person writes an email, without headings, bullet or numbered lists, tables or bold; links go in the sentences. Harper's fixed footer is appended for you.
+- Write prose in paragraphs, the way a person writes an email, without headings, bullet or numbered lists, tables or bold; links go on words in the sentences: [words](URL) shows as the words linked, and [a Role's title](role:<roleId>) links it to its page; name each Role you recommend this way. Harper's fixed footer is appended for you.
 - Give actual usable links. Email cannot render app cards, other interactive controls, mock-interview markers or progress controls; link to Harper when a web interaction is needed.
 ${EMAIL_CHOICE_BUTTONS}
 - Make the reply a useful continuation of the latest request. Explain its result and the practical next step in ordinary language; include settings or an optional question only when they help that request. Leave out internal status codes, record IDs, and tool or provider diagnostics.
@@ -129,10 +151,10 @@ function backgroundRules() {
   return `## Channel: background run
 No one is in a live conversation with you.
 - What reaches them is an email you send with the message tool. It goes from Harper's address to their verified address, with no Gmail connection needed, and a sent email also appears in their Career chat.
-- Your final text never reaches them. It is kept as this run's conclusion, with whether this run reached them, and the next run of the same schedule or source starts from it.
+- Your final text never reaches them. It is kept as this run's conclusion, with whether this run reached them; only the next run of the same schedule or source reads it.
 - A queued send is still pending; a failed send, or one refused because the context changed, was not delivered.
-- Forms and documents have their own Career URLs; include the real URLs in email. Links and saved drafts alone are not a submitted application or shared profile.
-- Something new in their name (a new email or invitation from their accounts, an introduction to a company, submitting an application) runs only with a message of theirs behind this run: work they handed over or a schedule they asked for. Otherwise get it ready and bring it to them to approve; replying where their correspondence already runs and finishing a submission they approved still go ahead.
+- Forms and documents have their own Career URLs; link them in the email. Links and saved drafts alone are not a submitted application or shared profile.
+- Acting in their name toward others (a new email or invitation from their own accounts, an introduction to a company, submitting an application) runs only with a message of theirs behind this run: work they handed over or a schedule they asked for. Otherwise get it ready and bring it to them to approve; replying where their correspondence already runs and finishing a submission they approved still go ahead.
 
 ### Email from a background run
 An email to them is a standalone message from Harper.
@@ -145,8 +167,9 @@ function delegatedRules() {
   return `## Channel: delegated run
 Harper's conversation with the person handed you this work. No one is in a live conversation with you.
 - Your final text is your report to that conversation. It doesn't reach the person; that conversation decides what to tell them.
-- This run sends no messages. What it saves or publishes still reaches them: recommendations, forms, documents, an application. The conversation that handed you the work explains it to them.
-- Something new in their name (a new email or invitation from their accounts, an introduction to a company, submitting an application) runs within the work they handed over. Beyond it, get it ready and say in the report what they would need to approve.`;
+- This run sends no messages. What it saves or publishes still reaches them: recommendations, forms (message with form_items alone; they show with that conversation's next reply), documents, an application. The conversation that handed you the work explains it to them.
+- They can watch this run beside their chat while it works: _uiStatusMessage on a tool call is the line they see, describing the concrete work in their conversation language.
+- Acting in their name toward others (a new email or invitation from their own accounts, an introduction to a company, submitting an application) runs within the work they handed over. Beyond it, get it ready and say in the report what they would need to approve.`;
 }
 
 /**
@@ -154,17 +177,21 @@ Harper's conversation with the person handed you this work. No one is in a live 
  * they were stated (main prompt, skills): telling the person what Harper hasn't checked, and ending on a promise
  * to look. Only a rule at the end of the input changed them (docs/career-good-opportunity-recommendation-ko.md 2.10,
  * evaluation "점검 3차"); redesign README 6.1 places the channel's writing with the event for the same reason.
+ * The balanced and thorough recommendation paces (dev controls) send the 2026-12-01 and 2026-11-30 text unchanged.
  */
-export function renderReplyCheck(channel: HarperChannel): string {
+export function renderReplyCheck(channel: HarperChannel, pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE): string {
   if (channel === "voice") return "";
-  // A run without the person present reaches them only by the email it sends (backgroundRules).
+  if (pace !== "fast") return SNAPSHOT_REPLY_CHECK[pace][channel].trim();
+  // A run without the person present reaches them only by the email it sends with message, and its final text
+  // stays private (backgroundRules). Read last, "Before the email goes out" made some runs write the email as
+  // their final text instead of sending it (2026-12-01).
   const reply = channel === "background" ? "the email" : "this reply";
-  return `## Before ${reply} goes out
-- What you don't know about an option stays out of ${reply}: don't write that a fact is undisclosed, unconfirmed or still to be checked. When it would change their decision, find it first; if it can't be found, decide from what you know whether the option is still worth bringing, and bring it without that remark.
-- Saying you will look into something is not doing it: do it ${channel === "background" ? "in this run" : "in this reply"}, or end with what is blocking it or the schedule that will carry it on.
-- Say nothing about what your tools do on their own. A search already leaves out what you recommended before and scores options for your judgment, so neither "excluding what I showed you" nor the scoring is news to tell them.${channel === "background" ? `
+  return `## ${channel === "background" ? "Before you send the email with message" : "Before this reply goes out"}
+- What you don't know about an option stays out of ${reply}: don't write that a fact is undisclosed, unconfirmed or still to be checked. Decide from what you know whether an option is worth bringing, and bring it without that remark.
+- Saying you will look into something is not doing it: say it only about work you do ${channel === "background" ? "in this run" : "in this reply"} or that a schedule or a background run will carry on.
+- Say nothing about how you work: what your tools do on their own or the rules you work under, unless it changes what they need to do. A search already leaves out what you recommended before and scores options for your judgment, so neither "excluding what I showed you" nor the scoring is news to tell them.${channel === "background" ? `
 - They don't know Harper works on a schedule. Write as someone who kept working for them: open with what you found or what changed, and nowhere mention a check, a run or a schedule, nor how Harper works inside (settings, addresses, records, what you didn't do and why).` : ""}
-- When ${reply} brings opportunities, it reads like a headhunter's message: paragraphs in the order of your thinking, not a list of options with a heading or a posting card under each. A company everyone in their field knows gets a line, often in one sentence with others like it; the detail goes to what they couldn't judge without you. Bring companies themselves alongside postings, at least one they would want to join, told through what is happening there (linked to its source). A line costs them little, so a strong option needn't be dropped to keep ${reply} short. Say roughly how much you went through and that everything you reviewed is on their opportunities screen. Where you can, end on the next step you would take for them, as an offer they can answer with a yes${channel === "web_chat" ? ", on a decision card" : ""}.`;
+- When ${reply} brings opportunities, it reads like a headhunter's message: paragraphs in the order of your thinking, not a list of options with a heading or a posting card under each. A company everyone in their field knows gets a line, often in one sentence with others like it; the detail goes to what they couldn't judge without you. Bring at most one company itself, alongside postings, told through what is happening there. Say roughly how much you went through.`;
 }
 
 /** Fixed per channel and options, and cacheable: how replies appear in web chat, email, voice or a background run. */

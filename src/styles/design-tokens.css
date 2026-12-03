@@ -79,6 +79,29 @@
   --color-overlay: color-mix(in srgb, var(--color-shadow) 16%, transparent);
   --blur-overlay: 2px;
 
+  --color-glass-ink: #1d1d1f;
+  --color-glass-clear: rgb(255 255 255 / 0);
+  --color-glass-pressed: rgb(29 29 31 / 0.07);
+  --color-glass-focus: rgb(10 122 255 / 0.55);
+  --background-image-glass: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.52),
+    rgb(255 255 255 / 0.34)
+  );
+  --shadow-glass:
+    0 1px 0 rgb(255 255 255 / 0.75) inset,
+    0 -1px 0 rgb(255 255 255 / 0.25) inset,
+    0 0 0 0.5px rgb(255 255 255 / 0.35),
+    0 18px 40px -22px rgb(30 25 20 / 0.22), 0 1px 2px rgb(30 25 20 / 0.03);
+  --radius-glass-pill: 999px;
+  --blur-glass: var(--blur-2xl);
+  --duration-glass-state: 180ms;
+  --duration-glass-press: 120ms;
+  --ease-glass: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-glass:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Apple SD Gothic Neo", "PretendardVariable", system-ui, sans-serif;
+
   --color-card: var(--color-surface);
   --color-card-foreground: var(--color-surface-foreground);
   --color-card-border: var(--color-surface-border);
@@ -165,6 +188,9 @@
   --blur-button: var(--blur-surface);
   --button-border-width: var(--surface-border-width);
   --font-weight-button: var(--font-weight-control);
+
+  --color-button-glass-hover: rgb(236 239 245 / 26%);
+  --color-button-glass-pressed: rgb(224 229 239 / 28%);
 
   --color-composer: color-mix(in srgb, var(--color-surface) 50%, transparent);
   --color-composer-border: var(--color-stroke-subtle);
@@ -277,7 +303,6 @@
   --color-mock-critical: #d93025;
   --color-mock-positive: #1bcb5d;
   --color-brand-linkedin: #0a66c2;
-  --color-chart-cost: #e38b2c;
   --color-chart-baseline: #44505e;
   --color-surface-tint: color-mix(
     in srgb,
@@ -333,15 +358,6 @@
     rgb(0 0 0 / 30%) 44%,
     rgb(0 0 0 / 80%) 100%
   );
-  --color-chart-claude: #c15f3c;
-  --color-chart-openai: #10a37f;
-  --color-chart-openrouter: #6d5bd0;
-  --color-chart-exa: #3478f6;
-  --color-chart-cyan: #0891b2;
-  --color-chart-pink: #be4890;
-  --color-chart-olive: #71852c;
-  --color-chart-slate: #64748b;
-  --color-chart-brown: #9c6b42;
   --checkbox-check-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.75 8.25 6.75 11.25 12.25 5.75' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --checkbox-indeterminate-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 8H12' stroke='white' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E");
 

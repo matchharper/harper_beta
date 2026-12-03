@@ -23,8 +23,6 @@ test("a publication's pay lines and employer cards are read together", async () 
   };
   const text = await describePublishedOpportunities({ admin: admin as never, userId: "u1" }, ["rec-1"]);
   assert.match(text ?? "", /Backend Engineer @ Acme: Pay disclosed by the employer: USD 100k/);
-  // The employer-card read of the same publication starts before the pay-line role read answers.
-  const reads = log.map((entry, index) => [entry, index] as const).filter(([entry]) => entry === "read talent_opportunity_recommendation");
-  assert.equal(reads.length, 2);
-  assert.ok(reads[1][1] < log.indexOf("answered company_roles"), log.join(", "));
+  // One read of the publication's recommendations serves both the pay lines and the employer cards.
+  assert.equal(log.filter(entry => entry === "read talent_opportunity_recommendation").length, 1, log.join(", "));
 });

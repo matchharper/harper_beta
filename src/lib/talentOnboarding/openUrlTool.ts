@@ -13,12 +13,15 @@ import { capturePublicSource, publicResourceKey } from "@/lib/career/resources/c
 import { databaseError, resourceDb } from "@/lib/career/resources/types";
 import {withProviderUsage} from "@/lib/career/resources/providerUsage";
 import { JobPostingGoneError, readAtsPosting } from "@/lib/career/atsPostings";
+import { applicationFormProvider, readPublicApplicationPage } from "@/lib/career/applicationForms";
 
 const DEFAULT_MAX_MARKDOWN_CHARS = 20_000;
 const MAX_MARKDOWN_CHARS = 40_000;
 const DIRECT_FETCH_MAX_CHARACTERS = 2_000_000;
 const DIRECT_FETCH_TIMEOUT_MS = 8_000;
 const LIVE_READ_REUSE_MS = 24 * 3_600_000;
+/** A saved page under this contract carries the posting's application form; earlier saves of the same URL don't. */
+const APPLICATION_FORM_CONTRACT = "public-application-form-v1";
 
 const directJobPostingTurndown = new TurndownService({
   bulletListMarker: "-",
@@ -115,10 +118,24 @@ function directJobPostingUrl(url: string) {
   return null;
 }
 
+async function readApplicationFormPage(fetcher: typeof fetch, url: string): Promise<PageSource | null> {
+  try {
+    const page = await readPublicApplicationPage(url, fetcher);
+    return page && { markdown: normalizeDocumentText(page.markdown), resolvedUrl: normalizeOpenUrl(page.resolvedUrl), title: page.title, contract: APPLICATION_FORM_CONTRACT };
+  } catch (error) {
+    throwIfToolControlError(error);
+    // The site's form data is unavailable or changed shape; the posting is still read the usual way.
+    return null;
+  }
+}
+
 async function fetchDirectJobPosting(args: {
   fetcher: typeof fetch;
   url: string;
-}) {
+  formTried?: boolean;
+}): Promise<PageSource | null> {
+  const form = args.formTried ? null : await readApplicationFormPage(args.fetcher, args.url);
+  if (form) return form;
   const ats = await readAtsPosting(args.url, args.fetcher);
   if (ats) {
     const markdown = normalizeDocumentText([`# ${ats.title}`, ats.companyName ? `Company: ${ats.companyName}` : "",
@@ -200,7 +217,7 @@ type OpenUrlOptions = {
   offset?: unknown;
   maxAgeHours?: unknown;
 };
-type PageSource = { markdown: string; resolvedUrl: string; title: string };
+type PageSource = { markdown: string; resolvedUrl: string; title: string; contract?: string };
 type ProviderPage = { source: PageSource; crawled: boolean };
 
 async function prepareOpenUrl(args: OpenUrlOptions & { url: string }) {
@@ -210,6 +227,7 @@ async function prepareOpenUrl(args: OpenUrlOptions & { url: string }) {
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("offset must be a nonnegative integer.");
   const maxAgeHours = args.maxAgeHours === undefined ? undefined : Number(args.maxAgeHours);
   if (maxAgeHours !== undefined && (!Number.isInteger(maxAgeHours) || maxAgeHours < -1 || maxAgeHours > 720)) throw new Error("maxAgeHours must be -1 through 720, following the provider contract.");
+  let formSource: PageSource | null | undefined;
   const cached = await fetchCachedDocument({
     admin: args.admin,
     urlVariants: getUrlCacheVariants(args.url, normalizedUrl),
@@ -217,15 +235,20 @@ async function prepareOpenUrl(args: OpenUrlOptions & { url: string }) {
 
   if (cached) {
     const { contract, searchTextLimitReached } = cached.provenance;
-    const needsPageBody = contract === "exa-search-metadata-v1" ||
+    const needsPageBody = contract === "exa-search-metadata-v1" || contract === "cited-url-v1" ||
       (contract === "exa-search-text-v1" && (searchTextLimitReached !== false || offset >= cached.markdown.length));
     // A live read (0) reuses a page Harper captured within the last day; the receipt says cached.
     const lastCapturedAt = Date.parse(cached.lastSuccessfulCheckAt ?? cached.sourceFetchedAt ?? "");
     const freshEnough = maxAgeHours === undefined || maxAgeHours === -1 ||
       (maxAgeHours === 0 && lastCapturedAt >= Date.now() - LIVE_READ_REUSE_MS) ||
       (maxAgeHours > 0 && cached.sourceFetchedAt && Date.parse(cached.sourceFetchedAt) >= Date.now() - maxAgeHours * 3600000);
-    if (!needsPageBody && freshEnough)
-      return { page: formatCachedOpenUrlResult(cached, maxMarkdownChars, offset) };
+    if (!needsPageBody && freshEnough) {
+      // A posting saved before Harper read application forms is read again once so the form is kept with it.
+      if (contract === APPLICATION_FORM_CONTRACT || !applicationFormProvider(normalizedUrl))
+        return { page: formatCachedOpenUrlResult(cached, maxMarkdownChars, offset) };
+      formSource = await readApplicationFormPage(args.fetcher ?? fetch, normalizedUrl);
+      if (!formSource) return { page: formatCachedOpenUrlResult(cached, maxMarkdownChars, offset) };
+    }
   }
   const requestedAt = new Date().toISOString();
   const leaseOwner = cached ? crypto.randomUUID() : undefined;
@@ -241,7 +264,7 @@ async function prepareOpenUrl(args: OpenUrlOptions & { url: string }) {
 
   let directSource: PageSource | null = null;
   try {
-    directSource = await fetchDirectJobPosting({ fetcher: args.fetcher ?? fetch, url: normalizedUrl });
+    directSource = formSource ?? await fetchDirectJobPosting({ fetcher: args.fetcher ?? fetch, url: normalizedUrl, formTried: formSource === null });
   } catch (error) {
     throwIfToolControlError(error);
     // The employer's own job site said the posting is closed; another reader cannot say more.
@@ -263,7 +286,9 @@ async function finishOpenUrl(
   const direct = Boolean(read.directSource);
   const excerpt = documentExcerpt(source.markdown);
   const fetchedAt = direct || confirmedCrawl ? requestedAt : undefined;
-  const coverage = direct
+  const coverage = source.contract === APPLICATION_FORM_CONTRACT
+    ? "Public job page and application form from the hiring system's own data."
+    : direct
     ? "Public job-page extraction."
     : confirmedCrawl
       ? "Provider confirmed a successful crawl during this request; source fetch time records the request start."
@@ -272,7 +297,7 @@ async function finishOpenUrl(
   // Previously public sources and dedicated public job adapters establish scope.
   const captured = direct || cached ? await capturePublicSource({ admin, url: normalizedUrl,
     title: source.title, content: source.markdown, leaseOwner,
-    source: { provider: direct ? "public_job_page" : "exa_public_contents", contract: direct ? "public-job-page-v1" : "exa-public-contents-v1",
+    source: { provider: direct ? "public_job_page" : "exa_public_contents", contract: source.contract ?? (direct ? "public-job-page-v1" : "exa-public-contents-v1"),
       requestedAt, fetchedAt, coverage } }) : null;
   const clamped = clampMarkdown(source.markdown.slice(offset), maxMarkdownChars);
 

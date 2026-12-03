@@ -81,6 +81,7 @@ export function formatRoleContextForModel(roles: readonly Record<string, unknown
         role?.summaryUnavailable ? "Summary unavailable in the conversation language; full description follows." : null,
         role?.description ? `Job description: ${descriptionText(String(role.description))}` : null,
         formatPublicRolePostings(role?.publicPostings),
+        typeof role?.applicationForm === "string" ? role.applicationForm : null,
         company?.shortDescription ? `Company summary: ${company.shortDescription}` : null,
         company?.description ? `Company detail: ${company.description}` : null,
         company?.hqLocation ? `Company HQ: ${company.hqLocation}` : null,

@@ -1,4 +1,5 @@
 import { useCareerWorkspaceNavigation } from "./CareerWorkspaceNavigationContext";
+import { createPortal } from "react-dom";
 import ProgressOpportunityList from "./history/ProgressOpportunityList";
 import { useOpportunityStatusChange } from "@/hooks/career/useOpportunityStatusChange";
 import { useEventCallback } from "@/hooks/useEventCallback";
@@ -70,6 +71,7 @@ import { useApplyWithHarper } from "./history/ApplyWithHarperButton";
 import { getCompanyJoinRequestText, isCompanyOpportunity } from "./history/hiringPost";
 import CareerCompanyPage from "./company/CareerCompanyPage";
 import OpportunityDetailPage from "./history/OpportunityDetailPage";
+import { CareerMobileOpportunityAskBar } from "./history/OpportunityAskActions";
 import PostingDetailPage from "./history/PostingDetailPage";
 import InternalConnectionAcceptanceModal from "./InternalConnectionAcceptanceModal";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
@@ -559,7 +561,13 @@ const HistoryEmptyStatePanel = ({
   );
 };
 
-const CareerHistoryPanel = () => {
+const CareerHistoryPanel = ({
+  isActive = true,
+  mobileBackTarget,
+}: {
+  isActive?: boolean;
+  mobileBackTarget?: HTMLElement | null;
+}) => {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
   const router = useRouter();
@@ -623,18 +631,19 @@ const CareerHistoryPanel = () => {
   const [companyDetailOpportunity, setCompanyDetailOpportunity] =
     useState<CareerHistoryOpportunity | null>(null);
   const companyPagePushedRef = useRef(false);
-  const currentHistoryTabQuery = router.query[HISTORY_TAB_QUERY_KEY];
-  const currentSavedStageQuery = router.query[HISTORY_SAVED_STAGE_QUERY_KEY];
-  const currentRoleQuery = router.query[HISTORY_ROLE_QUERY_KEY];
+  const historyQuery = isActive ? router.query : {};
+  const currentHistoryTabQuery = historyQuery[HISTORY_TAB_QUERY_KEY];
+  const currentSavedStageQuery = historyQuery[HISTORY_SAVED_STAGE_QUERY_KEY];
+  const currentRoleQuery = historyQuery[HISTORY_ROLE_QUERY_KEY];
   const requestedCompanyDbId = (() => {
-    const value = Number(getQueryValue(router.query[HISTORY_COMPANY_QUERY_KEY]));
+    const value = Number(getQueryValue(historyQuery[HISTORY_COMPANY_QUERY_KEY]));
     return Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
   })();
   const companyDetailCompanyDbId = requestedCompanyDbId;
   const requestedPostingRoleId =
-    getNormalizedQueryValue(router.query[HISTORY_POSTING_QUERY_KEY]) || null;
+    getNormalizedQueryValue(historyQuery[HISTORY_POSTING_QUERY_KEY]) || null;
   const requestedReviewedTab: EvaluatedTab | null = (() => {
-    const value = getNormalizedQueryValue(router.query[HISTORY_REVIEWED_QUERY_KEY]);
+    const value = getNormalizedQueryValue(historyQuery[HISTORY_REVIEWED_QUERY_KEY]);
     return value === "roles" || value === "companies" ? value : null;
   })();
   const reviewedPagePushedRef = useRef(false);
@@ -825,7 +834,7 @@ const CareerHistoryPanel = () => {
   }, [currentRoleQuery, router]);
 
   useEffect(() => {
-    if (!router.isReady) return;
+    if (!isActive || !router.isReady) return;
     if (isCareerHistoryPanelPathname(router.asPath)) {
       return;
     }
@@ -843,7 +852,7 @@ const CareerHistoryPanel = () => {
       undefined,
       { shallow: true, scroll: false }
     );
-  }, [router]);
+  }, [isActive, router]);
 
   const sortedOpportunities = useMemo(
     () => [...historyOpportunities].sort(compareRecommendedAtDesc),
@@ -916,20 +925,33 @@ const CareerHistoryPanel = () => {
     companyDetailCompanyDbId !== null ? "company" : "role";
 
   useEffect(() => {
+    if (!isActive) return;
     setDesktopRoleActionOpportunity(
       desktopRoleActionOpportunity,
       desktopRoleActionScope
     );
   }, [
+    isActive,
     desktopRoleActionOpportunity,
     desktopRoleActionScope,
     setDesktopRoleActionOpportunity,
   ]);
 
   useEffect(
-    () => () => setDesktopRoleActionOpportunity(null),
-    [setDesktopRoleActionOpportunity]
+    () => isActive ? () => setDesktopRoleActionOpportunity(null) : undefined,
+    [isActive, setDesktopRoleActionOpportunity]
   );
+
+  // The detail closed after a reaction is that moment only: once its `id` leaves the URL,
+  // a later link to the same opportunity (a chat note, say) opens it as usual.
+  useEffect(() => {
+    if (
+      feedbackRoleQueryIgnoreRef.current &&
+      feedbackRoleQueryIgnoreRef.current !== requestedRoleId
+    ) {
+      feedbackRoleQueryIgnoreRef.current = null;
+    }
+  }, [requestedRoleId]);
 
   useEffect(() => {
     if (activeTab !== "new" || !requestedRoleId || !requestedOpportunity)
@@ -1213,8 +1235,10 @@ const CareerHistoryPanel = () => {
         promptImmediately?: boolean;
       }
     ) => {
-      if (activeTab === "new" && feedback !== null) {
-        feedbackRoleQueryIgnoreRef.current = getOpportunityUrlRoleId(item);
+      const roleId = getOpportunityUrlRoleId(item);
+      // Only a reaction inside that opportunity's open detail closes it.
+      if (activeTab === "new" && feedback !== null && roleId === requestedRoleId) {
+        feedbackRoleQueryIgnoreRef.current = roleId;
       }
       return onUpdateHistoryOpportunityFeedback(item.id, feedback, {
         fallbackOpportunity: item,
@@ -1236,6 +1260,7 @@ const CareerHistoryPanel = () => {
       activeTab,
       historyOpportunityCounts.new,
       onUpdateHistoryOpportunityFeedback,
+      requestedRoleId,
     ]
   );
 
@@ -1258,7 +1283,7 @@ const CareerHistoryPanel = () => {
       }
       void applyWithHarper.start(item, {
         source: "opportunity_card",
-        onBeforeStart: () => {
+        save: () => {
           logCareerEvent("click_history_external_apply_with_harper", {
             roleId: item.roleId,
             opportunityId: item.id,
@@ -1520,7 +1545,7 @@ const CareerHistoryPanel = () => {
   } = useCareerMobileHistoryOpportunities({
     loadAllProgress: true,
     historyUpdateError,
-    enabled: activeTab !== "new",
+    enabled: isActive && activeTab !== "new",
     activeTab: activeDisplayTab,
     historyLoading,
     historyOpportunities,
@@ -1533,7 +1558,7 @@ const CareerHistoryPanel = () => {
 
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
-    if (!sentinel || !hasMoreListItems || listLoading || historyUpdateError) return;
+    if (!isActive || !sentinel || !hasMoreListItems || listLoading || historyUpdateError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -1546,7 +1571,7 @@ const CareerHistoryPanel = () => {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [requestedRoleId, activeDisplayTab, hasMoreListItems, listLoading, historyUpdateError, loadMoreListItems]);
+  }, [isActive, requestedRoleId, activeDisplayTab, hasMoreListItems, listLoading, historyUpdateError, loadMoreListItems]);
 
   const isConversationCompleted = stage === "completed";
   const isOpportunitySearchActive =
@@ -1740,7 +1765,7 @@ const CareerHistoryPanel = () => {
               items={newItems}
               loadingMore={historyLoadingMore}
               onApply={handleApplyOpportunity}
-              onLoadMore={loadMoreNewOpportunities}
+              onLoadMore={isActive ? loadMoreNewOpportunities : undefined}
               onNegative={handleNegativeAction}
               onKeep={handleKeepOpportunity}
               onOpenCompanyInfo={openHistoryCompanyInfo}
@@ -1794,6 +1819,10 @@ const CareerHistoryPanel = () => {
                 companyPagePushedRef.current = true;
                 updateHistoryLocation("new", activeSavedStatus, { companyDbId, mode: "push" });
               }}
+              onOpenSaved={() =>
+                // Pushed, so going back returns to this page.
+                updateHistoryLocation("saved", "saved", { companyDbId: null, mode: "push", postingRoleId: null })
+              }
             />
           ) : null}
 
@@ -1835,11 +1864,24 @@ const CareerHistoryPanel = () => {
             />
           ) : null}
 
+          {/* Mobile details have no composer, so asking Harper about this one sits fixed at the bottom right. */}
+          {mobileBackTarget && !showCompanyPage && !showPostingPage && modalOpportunity
+            ? createPortal(
+                <CareerMobileOpportunityAskBar
+                  key={modalOpportunity.id}
+                  item={modalOpportunity}
+                  onOpenChat={() => openChatTab("navigate_history_role_action_chat")}
+                />,
+                mobileBackTarget
+              )
+            : null}
+
           {!showCompanyPage && !showPostingPage && modalOpportunity && activeTab === "new" ? (
             <OpportunityDetailPage
               key={modalOpportunity.id}
               item={modalOpportunity}
               backLabel={opportunityBackLabel}
+              mobileBackTarget={mobileBackTarget}
               onBack={closeOpportunityModal}
               onOpenCompany={openHistoryCompanyInfo}
               onOpenLink={(url) => openHistoryLink(modalOpportunity, url)}

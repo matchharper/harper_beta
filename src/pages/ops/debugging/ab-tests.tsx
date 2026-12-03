@@ -57,7 +57,6 @@ function formatDuration(value: number | null) {
 function formatMetric(metric: OpsAbTestMetric) {
   if (metric.displayValue) return metric.displayValue;
   if (metric.value === null) return "-";
-  if (metric.format === "usd") return `$${metric.value.toFixed(5)}`;
   if (metric.format === "rate") return formatPercent(metric.value);
   if (metric.format === "duration_seconds") return formatDuration(metric.value);
   if (metric.format === "number") return metric.value.toFixed(1);
@@ -66,7 +65,6 @@ function formatMetric(metric: OpsAbTestMetric) {
 
 function formatDifference(metric: OpsAbTestMetric, difference: number) {
   const magnitude = Math.abs(difference);
-  if (metric.format === "usd") return `$${magnitude.toFixed(5)}`;
   if (metric.format === "rate") {
     return formatSignedPercentagePoint(magnitude).replace("+", "");
   }
@@ -82,12 +80,7 @@ function getDifferenceLabel(
 ) {
   if (firstValue === null || secondValue === null) return "비교 대기";
   const difference = secondValue - firstValue;
-  const equalityThreshold =
-    metric.format === "usd"
-      ? 0.000005
-      : metric.format === "rate"
-        ? 0.0005
-        : 0.05;
+  const equalityThreshold = metric.format === "rate" ? 0.0005 : 0.05;
   if (Math.abs(difference) < equalityThreshold) return "동일";
   return `${difference > 0 ? "B" : "A"} ${formatDifference(
     metric,

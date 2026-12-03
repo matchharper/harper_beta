@@ -1,6 +1,6 @@
 /**
  * Where the companies a person reacted to stand, beside the employers a turn is about: pay on record for the role
- * they reacted to, National Pension average income, funding, size, and which research is saved about each (its
+ * they reacted to, the company's average pay, headcount, funding, and which research is saved about each (its
  * revenue and growth live there). A single company's numbers say little; Harper judges whether a place is at the
  * level this person looks for against the places they liked and passed on (docs/evaluation/career-workspace-fit).
  */
@@ -8,7 +8,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import { estimatedBaseSalaryText, publishedPayText, shortEstimatedBaseSalary } from "@/lib/companyRoles/publishedCompensation";
 import { readCompanyBundles } from "@/lib/career/resources/companyData";
-import { NATIONAL_PENSION_LABEL, readCompanyStanding, type CompanyStanding } from "./standing";
+import { NATIONAL_PENSION_LABEL, formatHeadcount, formatPay, readCompanyStanding, type CompanyStanding } from "./standing";
 
 type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
@@ -18,18 +18,17 @@ const REACTION_ROWS = 80;
 const COMPANIES = 16;
 const STANDING_PART = 12;
 
+/** Average pay as a share of the ceiling, which orders the companies by pay. */
 const payShare = (standing: CompanyStanding | undefined) => {
-  const pension = standing?.pension;
-  return pension?.averageIncome && pension.ceiling
-    ? Math.round(Math.min(pension.averageIncome, pension.ceiling) / pension.ceiling * 100) : null;
+  const pay = standing?.pay;
+  return pay?.ceiling ? Math.round(Math.min(pay.average, pay.ceiling) / pay.ceiling * 100) : null;
 };
 
 function standingText(standing: CompanyStanding | undefined) {
-  const pension = standing?.pension, funding = standing?.funding;
-  const share = payShare(standing);
+  const funding = standing?.funding;
   return [
-    share !== null ? `National Pension income ${share}% of the ceiling (KRW ${(pension!.averageIncome! / 1_000_000).toFixed(2)}M a month, ${pension!.month})` : "no National Pension pay on record",
-    pension ? `${pension.members} enrolled` : standing?.linkedinEmployees ? `${standing.linkedinEmployees} on LinkedIn` : "",
+    standing?.pay ? formatPay(standing.pay) : "no average pay on record",
+    formatHeadcount(standing?.headcount),
     [funding?.stage ?? funding?.lastRound?.stage, funding?.total ? `${funding.total} raised` : ""].filter(Boolean).join(", "),
   ].filter(Boolean).join(" · ");
 }
@@ -103,7 +102,7 @@ export async function readReactedStanding(admin: TalentAdminClient, userId: stri
       topics.length ? `research topics: ${topics.join(", ")}` : ""].filter(Boolean).join(" · ")}` };
   }).sort((a, b) => (b.share ?? -1) - (a.share ?? -1));
   return [
-    "How this employer stands beside the companies they reacted to (Harper's records; their reactions in parentheses). National Pension income is the average reported monthly income across a company's whole Korean entity: one pay signal, not the company's level. A large sales or support team or fast hiring pulls it down, and it stops at the ceiling, so a company paying most people above it reads near 100%.",
+    "How this employer stands beside the companies they reacted to (Harper's records; their reactions in parentheses), highest average pay first. Average pay is across everyone at a company in Korea: one pay signal, not the company's level. A large sales or support team or fast hiring pulls it down, and each person counts only up to the cap, so a company paying most people more reads near the cap.",
     ...lines.map(line => line.text),
   ].join("\n");
 }

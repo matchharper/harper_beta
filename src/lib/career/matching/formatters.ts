@@ -5,7 +5,7 @@ import { formatPromptText } from "@/lib/llm/promptText";
 import { FIT_RANKING_WEIGHTS, LEGACY_FIT_RANKING_WEIGHTS, rankScore, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
 import { publishedPayText, shortEstimatedBaseSalary } from "@/lib/companyRoles/publishedCompensation";
 import { careerOpportunityUrl } from "../opportunityLinks";
-import { COMPANY_CARD_NOTE, indentLines } from "../companies/card";
+import { indentLines } from "../companies/card";
 const list = (value: any) => (Array.isArray(value) ? value : []);
 const brief = (value: any) =>
   list(value)
@@ -229,7 +229,6 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
       e.source_profile_id ? `  Profile ${e.source_profile_id}; revision ${e.source_profile_revision}; evidence scope ${e.evidence_scope}.` : ""
     );
   }
-  if (carded.size) lines.push(COMPANY_CARD_NOTE);
   for (const publication of list(value?.coverage?.recommendations))
     lines.push(
       `${options.roleIdsOnly ? `Role ${publication.roleId}` : `Recommendation ${publication.recommendationId}; role ${publication.roleId}`}; ${publication.created ? "created" : "reused"}; feedback ${publication.feedback ?? "none"}; saved stage ${publication.savedStage ?? "none"}.`

@@ -33,7 +33,7 @@ export type OpsAbTestConclusion = {
 };
 
 export type OpsAbTestMetric = {
-  format: "count" | "duration_seconds" | "number" | "rate" | "usd";
+  format: "count" | "duration_seconds" | "number" | "rate";
   label: string;
   value: number | null;
   description?: string;

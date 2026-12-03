@@ -1,3 +1,4 @@
+import { runDetached } from "@/lib/server/runDetached";
 import { recordDirectUsage } from "./usage";
 import { sendDecisions } from "../llm/decisions";
 import type { ScoringInputParts } from "./scoringInput";
@@ -169,15 +170,15 @@ export async function callDecisions(
   input: string | ScoringInputParts,
   roleIds: string[],
   signal?: AbortSignal,
-  /** level: the rubric that judges a move up or down (Harper's searches). */
-  options: { level?: boolean } = {}
+  /** level: the rubric that judges a move up or down (Harper's searches); model: a Decisions model chosen for this search. */
+  options: { level?: boolean; model?: string } = {}
 ) {
   const scoringRubric = rubricFor(provider, options);
   if (provider === "terra") return callResponsesFit(providerModels.terra, input, roleIds, scoringRubric, signal);
   // A Decisions model served by OpenRouter receives the OpenRouter form its evaluation used
   // (docs/evaluation/external-decisions-summary-ranking, 2026-11-26); the OpenAI form serves OpenAI models.
   const response = await callDecisionRequest(provider, buildDecisionRequest(provider, input, roleIds, scoringRubric), signal,
-    provider === "openai" ? { openrouterRequest: buildDecisionRequest("jev", input, roleIds, scoringRubric) } : {});
+    provider === "openai" ? { openrouterRequest: buildDecisionRequest("jev", input, roleIds, scoringRubric), model: options.model } : {});
   const parsed = parseDecisionBatch(provider, response.raw, roleIds, scoringRubric);
   return { ...parsed, attempts: response.attempts, unknownCostAttempts: response.unknownCostAttempts,
     elapsedMs: response.elapsedMs, usage: response.raw.usage ?? null, model: response.model };
@@ -244,7 +245,8 @@ export async function callResponsesFit(
       throw Object.assign(error instanceof Error ? error : new Error("Responses evaluator failed"), { attempts });
     }
   }
-  await recordDirectUsage("openai_responses", model, raw.usage, Date.now() - started);
+  const responsesMs = Date.now() - started;
+  runDetached("responses evaluator usage", () => recordDirectUsage("openai_responses", model, raw.usage, responsesMs));
   const text = (raw.output ?? []).flatMap((item: any) => item.content ?? []).find((part: any) => part.type === "output_text")?.text ?? "{}";
   let answers: Record<string, unknown>[] = [];
   try { answers = JSON.parse(text).answers ?? []; } catch { answers = []; }
@@ -266,7 +268,7 @@ export async function callResponsesFit(
 
 /** Shared transport; callers own their questions and parse the answers. */
 export async function callDecisionRequest(provider: FitProvider, request: Record<string, unknown>, signal?: AbortSignal,
-  options: { openrouterRequest?: Record<string, unknown> } = {}) {
+  options: { openrouterRequest?: Record<string, unknown>; model?: string } = {}) {
   // "openai" is the configured Decisions model (src/lib/llm/decisions.ts) with OpenAI's request shape;
   // "jev" is OpenRouter's own shape for typesafe/jev.
   const key = process.env.OPENROUTER_API_KEY;
@@ -336,16 +338,15 @@ export async function callDecisionRequest(provider: FitProvider, request: Record
       );
     } finally {
       if (!receivedUsage) {
-        await recordDirectUsage(endpoint, providerModels[provider], null, Date.now() - attemptStarted);
+        // A usage receipt is a record, not part of the answer: the next batch does not wait for its database write.
+        const elapsedMs = Date.now() - attemptStarted;
+        runDetached("decisions usage", () => recordDirectUsage(endpoint, providerModels[provider], null, elapsedMs));
       }
     }
   }
-  await recordDirectUsage(
-    endpoint,
-    typeof raw.model === "string" ? raw.model : providerModels[provider],
-    raw.usage,
-    Date.now() - started
-  );
+  const usedModel = typeof raw.model === "string" ? raw.model : providerModels[provider];
+  const usedMs = Date.now() - started;
+  runDetached("decisions usage", () => recordDirectUsage(endpoint, usedModel, raw.usage, usedMs));
   return {
     raw,
     attempts,

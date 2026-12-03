@@ -61,7 +61,7 @@ test("every reference file on disk is registered and readable at its workspace p
     }
     assert.equal(readSkillFile(`/skills/${name}/SKILL.md`), readFileSync(path.join(folder, name, "SKILL.md"), "utf8"));
   }
-  assert.equal(listSkillFiles().length, SKILL_NAMES.length + 6);
+  assert.equal(listSkillFiles().length, SKILL_NAMES.length + 5);
   assert.equal(readSkillFile("skills/unknown/SKILL.md"), undefined);
   assert.equal(readSkillFile("skills/resume/references/missing.md"), undefined);
   assert.equal(findSkill("unknown"), undefined);

@@ -9,7 +9,7 @@ import OfficialJobMarkdown from "@/components/jobs/OfficialJobMarkdown";
 import OfficialJobsCtaLink from "@/components/jobs/OfficialJobsCtaLink";
 import OfficialJobsEventTracker from "@/components/jobs/OfficialJobsEventTracker";
 import OfficialJobsHeader from "@/components/jobs/OfficialJobsHeader";
-import OfficialJobOneScreen from "@/components/jobs/OfficialJobOneScreen";
+import OfficialJobOneScreen from "@/components/jobs/oneScreen/OfficialJobOneScreen";
 import OfficialJobsOneScreenCtaLink from "@/components/jobs/OfficialJobsOneScreenCta";
 import {
   OFFICIAL_JOBS_ONESCREEN_ANCHOR_ID,
@@ -17,7 +17,7 @@ import {
   type OfficialJobsOneScreenHrefs,
 } from "@/components/jobs/oneScreenLinks";
 import OfficialJobsReferralCta from "@/components/jobs/OfficialJobsReferralCta";
-import { OneScreenOrDivider } from "@/components/jobs/OfficialJobOneScreenParts";
+import { OneScreenOrDivider } from "@/components/jobs/oneScreen/fields";
 import { MuteButton } from "@/components/ui/button";
 import { Page } from "@/components/layout/Page";
 import { PageContainer } from "@/components/layout/PageContainer";

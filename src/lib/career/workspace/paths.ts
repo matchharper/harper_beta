@@ -72,6 +72,19 @@ export function contentRevision(text: string) {
   return createHash("sha256").update(text).digest("hex").slice(0, 10);
 }
 
+/** One formatter per time zone: building one costs far more than formatting, and a file can format thousands of dates. */
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+function timeFormatter(timeZone: string) {
+  let formatter = timeFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    });
+    timeFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /** Date and minute in the person's time zone, as the event's `Now:` line shows them. */
 export function formatTime(value: string | Date | null | undefined, timeZone: string) {
   if (!value) return "";
@@ -79,9 +92,7 @@ export function formatTime(value: string | Date | null | undefined, timeZone: st
   if (!Number.isFinite(date.getTime())) return "";
   let parts: Intl.DateTimeFormatPart[];
   try {
-    parts = new Intl.DateTimeFormat("en-CA", {
-      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    }).formatToParts(date);
+    parts = timeFormatter(timeZone).formatToParts(date);
   } catch {
     return formatTime(date, "Asia/Seoul");
   }

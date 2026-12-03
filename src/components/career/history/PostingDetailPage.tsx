@@ -1,10 +1,7 @@
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
-import {
-  useCareerCompanyFollowContext,
-  useCareerHistoryContext,
-} from "@/components/career/CareerSidebarContext";
+import { useCareerCompanyFollowContext } from "@/components/career/CareerSidebarContext";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
@@ -22,6 +19,7 @@ import {
 } from "./HistoryOpportunityDetailActions";
 import OpportunityDetailPage from "./OpportunityDetailPage";
 import { postingDetailQueryKey } from "./postingDetail";
+import { useSavePosting } from "./useSavePosting";
 
 /**
  * A posting that is not yet one of this person's opportunities, opened as a page. Liking it or
@@ -50,8 +48,6 @@ export default function PostingDetailPage({
   const { locale } = useMessages();
   const { user } = useCareerCompanyFollowContext();
   const { fetchWithAuth } = useCareerApi();
-  const { onRefreshHistoryOpportunities } = useCareerHistoryContext();
-  const queryClient = useQueryClient();
   const logCareerEvent = useCareerLogEvent();
   const queryKey = postingDetailQueryKey(user?.id, roleId, locale);
   const query = useQuery({
@@ -73,25 +69,11 @@ export default function PostingDetailPage({
   const item = query.data ?? null;
   const liked = item?.feedback === "positive" && item.savedStage !== "hidden";
 
-  /** Makes the posting one of this person's opportunities, liked; returns it with its own id. */
+  const savePosting = useSavePosting();
   const ensureSaved = async (current: CareerHistoryOpportunity) => {
     if (current.feedback === "positive" && current.savedStage !== "hidden")
       return current;
-    const response = await fetchWithAuth("/api/talent/opportunities/save", {
-      method: "POST",
-      body: JSON.stringify({ roleId: current.roleId, locale }),
-    });
-    const result = await response.json();
-    if (!response.ok || !result.opportunity) throw new Error("Save failed");
-    const saved = result.opportunity as CareerHistoryOpportunity;
-    queryClient.setQueryData(queryKey, saved);
-    // The history list must hold it before the apply flow updates it.
-    await Promise.allSettled([
-      onRefreshHistoryOpportunities(saved.roleId),
-      queryClient.invalidateQueries({ queryKey: ["career-company-jobs"] }),
-      queryClient.invalidateQueries({ queryKey: ["career-similar-opportunities"] }),
-    ]);
-    return saved;
+    return savePosting(current.roleId);
   };
 
   const run = async (action: "like" | "apply") => {

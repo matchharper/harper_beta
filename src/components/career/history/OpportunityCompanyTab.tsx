@@ -10,7 +10,9 @@ import {
 } from "../company/CareerCompanyPage";
 import type { CareerHistoryOpportunity } from "../types";
 import { OpportunityFacts } from "./OpportunityCard";
-import OpportunityCompanySummary from "./OpportunityCompanySummary";
+import OpportunityCompanySummary, {
+  getOpportunityCompanyTarget,
+} from "./OpportunityCompanySummary";
 
 /** The 회사 정보 tab of an opportunity: the same company view as the company page. */
 export default function OpportunityCompanyTab({
@@ -25,7 +27,10 @@ export default function OpportunityCompanyTab({
   const t = useCareerT();
   const companyDbId = item.companyDbId ?? null;
   const detailQuery = useCareerCompanyDetail(companyDbId);
-  const profileQuery = useCareerCompanyProfile(companyDbId);
+  const profileQuery = useCareerCompanyProfile(
+    companyDbId,
+    getOpportunityCompanyTarget(item)
+  );
   const company = detailQuery.data ?? null;
   const companyUrl = item.companyHomepageUrl ?? item.companyLinkedinUrl;
 
@@ -45,6 +50,14 @@ export default function OpportunityCompanyTab({
           ) : null}
         </div>
         <OpportunityFacts item={item} section="company" />
+        <CompanyFactsGrid
+          profile={profileQuery.data}
+          basics={{
+            employeeCountRange: item.companyEmployeeCountRange,
+            foundedYear: item.companyFoundedYear,
+            location: item.companyHqLocation,
+          }}
+        />
         <OpportunityCompanySummary item={item} />
       </section>
     );

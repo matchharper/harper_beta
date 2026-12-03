@@ -107,7 +107,7 @@ export default function ExternalOpportunityApplyModal({
               className="w-full"
               size="lg"
               pending={busy}
-              onBeforeStart={() => apply(() => onSave("saved"))}
+              save={() => onSave("saved")}
               onOpenChat={() => {
                 onClose();
                 onOpenChat();
@@ -162,7 +162,7 @@ export default function ExternalOpportunityApplyModal({
               className="w-full"
               size="lg"
               pending={busy}
-              onBeforeStart={() => apply(() => onSave("saved"))}
+              save={() => onSave("saved")}
               onOpenChat={() => {
                 onClose();
                 onOpenChat();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildHarperEmailFooterHtml, harperEmailFooterText, HARPER_EMAIL_FOOTER_TEXT } from "./harperFooter";
+import { buildHarperEmailFooterHtml, harperEmailFooterText } from "./harperFooter";
 import { signCareerEmailUnsubscribe, signCrmBroadcastUnsubscribe, verifyCareerEmailUnsubscribe } from "./security";
 
 // The secret is read when a link is signed, so setting it here is enough.
@@ -25,10 +25,10 @@ test("a CRM unsubscribe link cannot stop career emails, nor the other way round"
 
 test("the footer offers the unsubscribe link only when given one", () => {
   const url = "https://matchharper.com/api/email/career-unsubscribe?u=a&t=b";
-  assert.equal(harperEmailFooterText(), HARPER_EMAIL_FOOTER_TEXT);
-  assert.ok(harperEmailFooterText({ unsubscribeUrl: url }).endsWith(`Or unsubscribe: ${url}`));
-  assert.doesNotMatch(buildHarperEmailFooterHtml(), /unsubscribe/);
-  const html = buildHarperEmailFooterHtml({ unsubscribeUrl: url });
+  assert.doesNotMatch(harperEmailFooterText("ko"), /unsubscribe/);
+  assert.ok(harperEmailFooterText("ko", { unsubscribeUrl: url }).endsWith(`Or unsubscribe: ${url}`));
+  assert.doesNotMatch(buildHarperEmailFooterHtml("en"), /unsubscribe/);
+  const html = buildHarperEmailFooterHtml("en", { unsubscribeUrl: url });
   assert.match(html, /href="https:\/\/matchharper\.com\/api\/email\/career-unsubscribe\?u=a&amp;t=b"/);
   assert.match(html, />unsubscribe<\/a>\.<\/p>/);
 });

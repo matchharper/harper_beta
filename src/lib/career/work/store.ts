@@ -130,10 +130,10 @@ export async function readDelegatedTaskEventInput(scope: WorkScope, workId: stri
 }
 
 /** Only execution facts enter context. The saved transcript stays private. */
-export async function readWorkContext(scope: WorkScope, workId?: string) {
+export async function readWorkContext(scope: WorkScope, workId?: string, state?: Parameters<typeof import("./pendingReplies").listPendingReplies>[2]) {
   if (workId) {
     const { work, sources, others, nextCursor, mail } = await readDelegatedWork(scope, workId);
-    return { works: [work, ...others], text: [formatWork(work),mail,
+    return { works: [work, ...others], nextCursor, text: [formatWork(work),mail,
       ...sources.map(row => `Original user message ${row.id}:\n${formatTalentMessageContentForModel(row, { includeCreatedAt: false })}`),
       `Other work (${listCoverage(others.length, Boolean(nextCursor))}); observed ${formatLlmDateTime(new Date().toISOString())}; manage_work reads details:`,
       ...others.map(other => formatWorkIndex(other)),
@@ -143,13 +143,13 @@ export async function readWorkContext(scope: WorkScope, workId?: string) {
   }
   const { listPendingReplies, formatPendingReply } = await import("./pendingReplies");
   const [{ works, nextCursor }, pending] = await Promise.all([
-    listWork(scope,undefined,false,undefined,true), listPendingReplies(scope),
+    listWork(scope,undefined,false,undefined,true), listPendingReplies(scope, undefined, state),
   ]);
   // Harper has no manage_work: it changes open delegated work with delegate's replaces (harper/tools/work.ts).
   const heading = isHarperRuntime()
     ? "Open delegated work and unfinished replies for this person (delegate with replaces changes a delegated one; work from another conversation stays with it):"
     : "Unfinished responsibilities for this user (manage_work reads original instructions and results; another origin remains its executor):";
-  return { works, text: works.length || pending.length ? [heading,
+  return { works, nextCursor, text: works.length || pending.length ? [heading,
     ...pending.map(formatPendingReply), ...works.map(work => formatWorkIndex(work)), nextCursor ? `More work; nextCursor ${nextCursor}` : "End of list."].join("\n\n")
     : "Unfinished work / suspended replies in this conversation: none." };
 }

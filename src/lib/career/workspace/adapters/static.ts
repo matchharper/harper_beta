@@ -7,13 +7,13 @@ import { PRODUCT_DOC_DESCRIPTION, PRODUCT_DOC_PATH, renderProductDoc } from "@/l
 import { notFound, readOnly } from "../errors";
 import { asFolder, contentRevision } from "../paths";
 import { fileTokens, pageEntries } from "../readContract";
-import type { WorkspaceAdapter, WorkspaceListing } from "../types";
+import type { WorkspaceAdapter, WorkspaceListing, WorkspaceScope } from "../types";
 
 // skills/
 
-function skillEntries(folder: string): WorkspaceListing[] {
-  const skills = listSkills();
-  const files = listSkillFiles();
+function skillEntries(folder: string, pace: WorkspaceScope["recommendationPace"]): WorkspaceListing[] {
+  const skills = listSkills(pace);
+  const files = listSkillFiles(pace);
   const fileEntry = (path: string, text: string, depth: 1 | 2): WorkspaceListing => {
     const name = path.split("/")[1];
     const skill = skills.find(item => item.name === name);
@@ -41,13 +41,13 @@ function skillEntries(folder: string): WorkspaceListing[] {
 export const skillsAdapter: WorkspaceAdapter = {
   prefix: "skills/",
   description: "How to do each kind of work well: one folder per skill with SKILL.md and longer references. Read-only.",
-  async list(_scope, folder, cursor) {
-    return pageEntries(skillEntries(asFolder(folder)), cursor);
+  async list(scope, folder, cursor) {
+    return pageEntries(skillEntries(asFolder(folder), scope.recommendationPace), cursor);
   },
-  async read(_scope, path) {
-    const text = readSkillFile(path);
+  async read(scope, path) {
+    const text = readSkillFile(path, scope.recommendationPace);
     if (text === undefined) throw notFound(path);
-    const skill = listSkills().find(item => path.startsWith(`skills/${item.name}/`));
+    const skill = listSkills(scope.recommendationPace).find(item => path.startsWith(`skills/${item.name}/`));
     return { path, text: text.endsWith("\n") ? text : `${text}\n`, revision: skill?.version ?? contentRevision(text), updatedAt: null, writable: "none" };
   },
   async write(_scope, path) { throw readOnly(path, "the team keeps skills"); },

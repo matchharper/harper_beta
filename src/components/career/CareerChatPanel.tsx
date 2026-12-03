@@ -91,11 +91,15 @@ const CareerChatPanelContent = ({
   pendingAction,
   onPendingActionHandled,
   homeContent,
+  mobilePage,
+  showMobileChat = false,
   onMessageSubmit,
 }: {
   pendingAction?: CareerComposerPendingAction | null;
   onPendingActionHandled?: () => void;
   homeContent?: React.ReactNode;
+  mobilePage?: "home" | "chat" | "history" | null;
+  showMobileChat?: boolean;
   onMessageSubmit?: () => void;
 } = {}) => {
   const t = useCareerT();
@@ -108,6 +112,8 @@ const CareerChatPanelContent = ({
   const [composerOverlayHeight, setComposerOverlayHeight] = useState(
     DEFAULT_COMPOSER_OVERLAY_HEIGHT_PX
   );
+  // The row of buttons and application progress over the input: the chat shows through it, fading out.
+  const [composerActionsHeight, setComposerActionsHeight] = useState(0);
   const [pendingActionActivationPending, setPendingActionActivationPending] =
     useState(false);
   const {
@@ -232,6 +238,11 @@ const CareerChatPanelContent = ({
         setComposerOverlayHeight((currentHeight) =>
           Math.abs(currentHeight - nextHeight) <= 1 ? currentHeight : nextHeight
         );
+        const actions = element.querySelector<HTMLElement>("[data-career-composer-actions]");
+        const nextActionsHeight = actions ? Math.ceil(actions.getBoundingClientRect().height) : 0;
+        setComposerActionsHeight((currentHeight) =>
+          Math.abs(currentHeight - nextActionsHeight) <= 1 ? currentHeight : nextActionsHeight
+        );
       });
     };
 
@@ -257,12 +268,15 @@ const CareerChatPanelContent = ({
         "--career-chat-content-max-width":
           "calc(var(--career-chat-width, 560px) + 40px)",
         "--career-composer-height": `${composerOverlayHeight}px`,
+        "--career-composer-actions-height": `${composerActionsHeight}px`,
         "--career-timeline-bottom-padding": `${
           composerOverlayHeight + TIMELINE_BOTTOM_VISIBLE_GAP_PX
         }px`,
       }) as React.CSSProperties,
-    [composerOverlayHeight]
+    [composerActionsHeight, composerOverlayHeight]
   );
+  const homeActive = mobilePage ? mobilePage === "home" : Boolean(homeContent);
+  const chatActive = mobilePage ? mobilePage === "chat" : !homeContent;
 
   const chatContent = showInitialWelcome ? (
     <CareerWelcomeScreen />
@@ -272,20 +286,36 @@ const CareerChatPanelContent = ({
       className="relative isolate flex min-h-0 flex-1 flex-col overflow-clip [transform:translate(0)]"
       style={chatLayoutStyle}
     >
-      {homeContent && <div className="career-mobile-home">{homeContent}</div>}
-      <div className="career-chat-timeline" hidden={Boolean(homeContent)}>
+      {homeContent && (
+        <div
+          className="career-mobile-home"
+          data-career-mobile-page-surface="home"
+          inert={!homeActive}
+        >
+          {homeContent}
+        </div>
+      )}
+      <div
+        className="career-chat-timeline"
+        data-career-mobile-page-surface="chat"
+        hidden={!chatActive && !showMobileChat}
+        inert={!chatActive}
+      >
         <CareerTimelineSection
+          active={chatActive}
           onOpenPendingAction={handleOpenPendingAction}
           pendingActionActivationPending={pendingActionActivationPending}
         />
       </div>
       <div
         ref={composerOverlayRef}
+        data-career-mobile-composer
+        data-career-workspace-swipe-ignore
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-composer-fade"
       >
         <div className="pointer-events-auto">
           <CareerComposerSection
-            showConversationActions={!homeContent}
+            showConversationActions={!homeActive}
             onMessageSubmit={onMessageSubmit}
             onPendingActionHandlerChange={handlePendingActionHandlerChange}
           />

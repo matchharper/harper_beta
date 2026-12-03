@@ -29,6 +29,7 @@
 - `testOnly: true`가 canonical 격리 표식이다.
 - `testFixture`는 어떤 테스트가 만든 role인지 추적하고 정확히 정리하기 위한 값이다.
 - `testTalentIds`는 회사 측 E2E에 직접 fixture recommendation이 꼭 필요할 때만 사용한다. 실제 talent ID를 넣으면 안 된다.
+- `talent_test_accounts`에 등록된 테스트 계정은 지원서를 제출하지 못한다. 예외는 하나다. 모든 대상 Role이 `testOnly`이고 그 Role의 `testTalentIds`에 이 계정이 있으면 제출할 수 있다. 시작 URL을 주는 경우에는 그 Role의 `external_jd_url`과 같은 사이트여야 한다. 이렇게 하면 Harper가 소유한 fixture 폼(예: `harper-apply-browser-lab-20261022.vercel.app/simple`)으로 지원 컨펌부터 제출까지 시험할 수 있다. 메일 발송과 캘린더 쓰기는 계속 막힌다. [판정](../src/lib/testAccounts.ts)
 - `workspace.is_internal`, role 이름의 `E2E` 접두어, 고정 UUID, 테스트 종료 후 cleanup은 격리 표식이 아니다.
 
 ## 다중 방어선

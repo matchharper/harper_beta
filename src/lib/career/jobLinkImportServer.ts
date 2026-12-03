@@ -300,86 +300,17 @@ async function findWorkspaceByExactUrl(args: {
   );
 }
 
-async function findWorkspaceByExactName(args: {
-  admin: TalentAdminClient;
-  companyName: string;
-}) {
-  const exactName = cleanText(args.companyName, 240);
-  if (!exactName) return null;
-  const escapedName = exactName.replace(
-    /[\\%_]/g,
-    (character) => `\\${character}`
-  );
-  const [companyNameResult, publishedNameResult] = await Promise.all([
-    args.admin
-      .from("company_workspace")
-      .select("company_workspace_id, company_db_id")
-      .eq("is_internal", false)
-      .ilike("company_name", escapedName)
-      .limit(2),
-    args.admin
-      .from("company_workspace")
-      .select("company_workspace_id, company_db_id")
-      .eq("is_internal", false)
-      .ilike("published_name", escapedName)
-      .limit(2),
-  ]);
-  if (companyNameResult.error || publishedNameResult.error) {
-    throw new Error("Failed to match an exact company workspace name.");
-  }
-  const matches = new Map<string, CompanyWorkspace>();
-  for (const row of [
-    ...((companyNameResult.data ?? []) as CompanyWorkspace[]),
-    ...((publishedNameResult.data ?? []) as CompanyWorkspace[]),
-  ]) {
-    matches.set(row.company_workspace_id, row);
-  }
-  return matches.size === 1 ? [...matches.values()][0] : null;
-}
-
-async function findCompanyDbId(args: {
-  admin: TalentAdminClient;
-  companyName: string;
-}) {
-  const exactName = cleanText(args.companyName, 240);
-  if (!exactName) return null;
-  const escapedName = exactName.replace(
-    /[\\%_]/g,
-    (character) => `\\${character}`
-  );
-  const { data, error } = await args.admin
-    .from("company_db")
-    .select("id")
-    .ilike("name", escapedName)
-    .limit(2);
-  if (error) throw new Error(error.message ?? "Failed to match company name.");
-  const rows = (data ?? []) as Array<{ id: number }>;
-  return rows.length === 1 ? rows[0].id : null;
-}
-
-async function findWorkspaceByCompanyDbId(
-  admin: TalentAdminClient,
-  companyDbId: number | null
-) {
-  if (!companyDbId) return null;
-  return maybeSingle<CompanyWorkspace>(
-    admin
-      .from("company_workspace")
-      .select("company_workspace_id, company_db_id")
-      .eq("company_db_id", companyDbId)
-      .eq("is_internal", false)
-      .order("is_scrape_original", { ascending: false })
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle(),
-    "Failed to match company workspace."
-  );
-}
-
+/**
+ * The company a posting belongs to. The job board's own company identity and the
+ * careers page come first; otherwise the shared resolver matches a shared company
+ * record or directory entry. A company that matches none is kept for this talent
+ * alone, so a posting never adds a company other talents see.
+ */
 async function resolveWorkspace(args: {
   admin: TalentAdminClient;
   draft: CareerJobPostingDraft;
-}) {
+  talentId: string;
+}): Promise<CompanyWorkspace> {
   const providerWorkspace = await findWorkspaceByProviderIdentity({
     admin: args.admin,
     provider: args.draft.provider,
@@ -394,21 +325,19 @@ async function resolveWorkspace(args: {
   });
   if (urlWorkspace) return urlWorkspace;
 
-  const nameWorkspace = await findWorkspaceByExactName({
-    admin: args.admin,
-    companyName: args.draft.companyName,
+  const { data, error } = await (args.admin.rpc as any)("career_company_for_talent_v1", {
+    p_target: {
+      name: cleanText(args.draft.companyName, 240),
+      careerUrl: args.draft.providerCompanyUrl,
+      logoUrl: args.draft.companyLogoUrl,
+    },
+    p_talent_id: args.talentId,
+    p_register: true,
   });
-  if (nameWorkspace) return nameWorkspace;
-
-  const companyDbId = await findCompanyDbId({
-    admin: args.admin,
-    companyName: args.draft.companyName,
-  });
-  return {
-    companyDbId,
-    workspace:
-      (await findWorkspaceByCompanyDbId(args.admin, companyDbId)) ?? null,
-  };
+  if (error) throw new Error(error.message ?? "Failed to match the posting's company.");
+  const ref = record(record(data).companyRef);
+  if (ref.kind !== "company_workspace" || !text(ref.id)) throw new Error("Failed to match the posting's company.");
+  return { company_workspace_id: String(ref.id), company_db_id: null };
 }
 
 function buildRolePayload(
@@ -461,7 +390,7 @@ function buildWorkspacePayload(
 
 /** The public branch uses the same identity/workspace resolver, but never accepts
  * personal overrides or promotes an old private information payload. */
-export async function indexCareerJobLink(args: { admin: TalentAdminClient; url: string; title?: string; companyName?: string }) {
+export async function indexCareerJobLink(args: { admin: TalentAdminClient; talentId: string; url: string; title?: string; companyName?: string }) {
   const identity = parseCareerJobUrl(args.url), existing = await findExistingRole(args.admin, identity);
   // The exact title and employer the agent read on the page complete a body the extractor could not structure.
   const draft = await fetchCareerJobPosting({ url: identity.canonicalUrl,
@@ -491,9 +420,8 @@ export async function indexCareerJobLink(args: { admin: TalentAdminClient; url: 
     observationId = await readSource();
     if (!observationId) throw new Error("This URL has no independently verified public source. It can remain a private saved posting.");
   }
-  const resolution = await resolveWorkspace({ admin: args.admin, draft });
-  const workspace = "workspace" in resolution ? resolution.workspace : resolution;
-  const companyDbId = "workspace" in resolution ? resolution.companyDbId : resolution.company_db_id;
+  const workspace = await resolveWorkspace({ admin: args.admin, draft, talentId: args.talentId });
+  const companyDbId = workspace.company_db_id;
   const result = await db.rpc("career_index_public_job_v1", { p_existing_role: existing?.role_id ?? null,
     p_workspace_id: workspace?.company_workspace_id ?? null, p_role: buildRolePayload(draft, identity),
     p_workspace: buildWorkspacePayload(draft, companyDbId), p_observation: observationId });
@@ -541,14 +469,8 @@ export async function importCareerJobLink(
     // or closed. A posting the user asks to save is still saved.
     if (args.savedStage === null && draft.closedReason)
       throw new JobPostingClosedError(identity.canonicalUrl, draft.closedReason);
-    const resolution = await resolveWorkspace({ admin: args.admin, draft });
-    if ("workspace" in resolution) {
-      workspace = resolution.workspace;
-      companyDbId = resolution.companyDbId;
-    } else {
-      workspace = resolution;
-      companyDbId = resolution.company_db_id;
-    }
+    workspace = await resolveWorkspace({ admin: args.admin, draft, talentId: args.talentId });
+    companyDbId = workspace.company_db_id;
   }
 
   const { data, error } = await (args.admin.rpc as any)(

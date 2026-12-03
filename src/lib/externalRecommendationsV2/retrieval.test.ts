@@ -4,6 +4,9 @@ import { getTalentSupabaseAdmin } from "../talentOnboarding/admin";
 import { retrieveRoles } from "./retrieval";
 import type { V2SearchPlan } from "./countries";
 
+// These cases cover the HNSW path's timeouts and retries; the search table's path is tested at the end.
+process.env.EXTERNAL_ROLE_SEARCH = "hnsw";
+
 const plan: V2SearchPlan = {
   searchIntentSummary: "Backend work",
   roleTitles: ["Backend Engineer"],
@@ -159,4 +162,40 @@ test("the total retrieval deadline includes retries", async (t) => {
     name: "TimeoutError",
   });
   assert.equal(queries.length, 2);
+});
+
+test("the search table reads ranked IDs, then their text in slices, in search order", async () => {
+  process.env.EXTERNAL_ROLE_SEARCH = "table";
+  try {
+    const ids = Array.from({ length: 120 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const calls: string[] = [];
+    const admin = {
+      rpc(name: string, args: { p_sql: string }) {
+        assert.equal(name, "career_search_role_table_v1");
+        calls.push(args.p_sql);
+        const ranked = !args.p_sql.includes("cr.role_id = ANY");
+        const asked = ranked ? [] : [...args.p_sql.matchAll(/'([0-9a-f-]{36})'::uuid/g)].map((m) => m[1]);
+        // The text of one posting has gone missing since the search; it is left out, not invented.
+        const data = ranked
+          ? ids.map((role_id, i) => ({ role_id, search_rank: 120 - i }))
+          : asked.filter((id) => id !== ids[5]).reverse().map((role_id) => ({ role_id, role_name: `R ${role_id.slice(-3)}` }));
+        return { abortSignal: () => Promise.resolve({ data, error: null }) };
+      },
+    };
+    const { rows: found } = await retrieveRoles({ ...input, admin: admin as any, limit: 120 });
+    assert.equal(calls.length, 1 + Math.ceil(120 / 50));
+    assert.match(calls[0], /FROM selected s ORDER BY/);
+    assert.deepEqual(found.map((row) => row.role_id), ids.filter((_, i) => i !== 5));
+    assert.equal((found[0] as any).search_rank, 120);
+    assert.equal((found[0] as any).role_name, `R ${ids[0].slice(-3)}`);
+    assert.match(calls[1], /left\(cr\.description, 12000\) AS description/);
+
+    // An evaluation in Korean scores a posting with a Korean summary from it, so its text is not read.
+    calls.length = 0;
+    await retrieveRoles({ ...input, admin: admin as any, limit: 120, summaryLanguage: "ko" });
+    for (const sql of calls.slice(1))
+      assert.match(sql, /CASE WHEN cr\.summary->'ko'->>'content' ~ '\\S' THEN NULL ELSE left\(cr\.description, 12000\) END AS description/);
+  } finally {
+    process.env.EXTERNAL_ROLE_SEARCH = "hnsw";
+  }
 });

@@ -2,6 +2,8 @@
 
 > **재설계 브랜치(`claude/harper-redesign`, 미배포).** 기본 런타임은 Harper다(`src/lib/career/harper/`). Harper 답장은 `HarperRuntime`(이 폴더의 `CareerCapabilityRuntime`을 이어받음)으로 돈다. 도구 목록과 입력 블록은 답장 내내 고정이고, capability·handbook 로더와 Decisions 호출이 없다. claim, checkpoint, 이어 가기, 취소, 영수증은 아래 계약 그대로다. 이 문서의 나머지는 `CAREER_AGENT_RUNTIME=legacy`일 때와, legacy 런타임이 시작한 답장을 이어 갈 때의 동작이다. 설계: [구현 계획](../../../../docs/harper-redesign/implementation-plan-ko.md) B5.
 
+Harper의 웹 채팅에서 입력 조회·claim·체크포인트·완료 저장을 바꿀 때는 [채팅 요청과 답장 실행 계약](../../../../docs/career-agent-harness-ko.md#36-채팅-요청과-답장-실행-계약)을 따른다. 전후 실측 기준과 로그는 [Career 채팅 지연 측정](../../../../docs/agent-guidance/investigation.md#career-채팅-지연-측정)에 있다.
+
 The post-onboarding text runtime supplies general tools without an application mode. Account, channel and trusted caller eligibility are resolved before loading; a loader never broadens that boundary. Onboarding, Realtime voice and explicitly tool-free callers keep their own contracts.
 
 `registry.ts` defines reusable capability bundles. The full eligible catalog remains visible; `load_career_capabilities` exposes a bundle's schemas and policies from the next completion. The original assistant also has `load_handbook`. Internal loading has no UI status, external effect or consent implication.

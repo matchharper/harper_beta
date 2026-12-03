@@ -51,15 +51,13 @@ test("one entry field changes while all other fields, IDs and metadata are prese
   const original = initial();
   const snapshot = structuredClone(original);
   const expected = structuredClone(original);
+  const path = `/experience/${original.content.experience![0].id}/description`;
   expected.content.experience![0].description = "Revised";
+  // The change is kept as applied, with where it landed and the text before it.
+  expected.change_log = [{ op: "set", path, section: "experience", entries: ["First · Engineer"], field: "description",
+    before: "Original", after: "Revised", why: "Shows the scope" }];
   assert.deepEqual(
-    edit(original, [
-      {
-        op: "set",
-        path: `/experience/${original.content.experience![0].id}/description`,
-        value: "Revised",
-      },
-    ]),
+    edit(original, [{ op: "set", path, value: "Revised", why: "Shows the scope" }]),
     expected
   );
   assert.deepEqual(original, snapshot);
@@ -180,4 +178,29 @@ test("a numeric skill-group target reports its exact path and valid IDs without 
   ]);
   assert.equal(corrected.content.experience![0].description, "Revised");
   assert.deepEqual(corrected.content.skills![0].items, ["English", "TypeScript", "Korean"]);
+});
+
+test("move reorders entries and bullets, and a copy starts its own change log", () => {
+  const original = initial();
+  const [first, second] = original.content.experience!;
+  const moved = edit(original, [
+    { op: "move", path: `/experience/${second.id}`, to: `/experience/${first.id}`, why: "Research first" },
+    { op: "move", path: `/experience/${first.id}/bullets/0`, to: `/experience/${first.id}/bullets/-` },
+  ]);
+  assert.deepEqual(moved.content.experience!.map(entry => entry.organization), ["Second", "First"]);
+  assert.deepEqual(moved.content.experience![1].bullets, ["Two", "One"]);
+  assert.deepEqual(moved.change_log!.map(({ op, after, above, why }) => ({ op, after, above, why })), [
+    { op: "move", after: "Second · Researcher", above: "First · Engineer", why: "Research first" },
+    { op: "move", after: "One", above: undefined, why: undefined },
+  ]);
+  // A later edit adds to the log; a copy of the result starts from nothing.
+  const edited = edit(moved, [{ op: "remove", path: `/experience/${first.id}/bullets/0`, why: "Off topic" }]);
+  assert.equal(edited.change_log!.length, 3);
+  assert.deepEqual(edited.change_log![2], { op: "remove", path: `/experience/${first.id}/bullets/0`, section: "experience",
+    entries: ["First · Engineer"], field: "bullets", before: "Two", why: "Off topic" });
+  const copied = structureResume(parseResumeInput({ action: "copy", document_name: "copy", document_id: "b00f9944-e939-4d66-93e5-7f44f2655ba4",
+    expected_revision: 1 }), edited);
+  assert.equal(copied.change_log, undefined);
+  assert.throws(() => edit(original, [{ op: "move", path: `/experience/${first.id}`, to: `/education/-` }]), /same list/);
+  assert.throws(() => edit(original, [{ op: "move", path: `/experience/${first.id}` } as ResumeChange]), /move needs to/);
 });

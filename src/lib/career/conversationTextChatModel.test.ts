@@ -16,6 +16,16 @@ test("server-generated replies reuse only this owner's conversation choice and d
     };
     const result = await readCareerConversationTextChatModel({ admin: { from: () => query } as any, userId: "owner", conversationId: "conversation" });
     assert.equal(result.model, payload && "careerTextChatModel" in payload ? payload.careerTextChatModel : DEFAULT_CAREER_TEXT_CHAT_MODEL);
-    assert.deepEqual(filters, [["user_id", "owner"], ["conversation_id", "conversation"], ["id", { ascending: false }]]);
+    assert.deepEqual(filters, [["user_id", "owner"], ["conversation_id", "conversation"], ["role", "user"], ["id", { ascending: false }]]);
   }
+});
+
+test("a saved form answer, which records no request choices, reads the conversation's newest recorded ones", async () => {
+  const { readCareerConversationChoicePayload } = await import("./conversationTextChatModel.server");
+  const recorded = { careerTextChatModel: "claude-sonnet-5-5", careerConversationVersion: "professional", careerRecommendationPace: "fast" };
+  const query: any = {
+    select: () => query, eq: () => query, not: () => query, order: () => query, limit: () => query,
+    maybeSingle: async () => ({ data: { payload: recorded }, error: null }),
+  };
+  assert.deepEqual(await readCareerConversationChoicePayload({ admin: { from: () => query } as any, userId: "owner", conversationId: "conversation" }), recorded);
 });

@@ -3,7 +3,7 @@ import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 import { formatTalentMessageContentForModel } from "../messageForModel";
 import type { CareerInputInbox, CareerReplyCheckpoint } from "../capabilities/runtime";
 import type { CareerConversationEvent } from "./events";
-import type { WorkScope } from "./store";
+import { readWork, type WorkScope } from "./store";
 
 export type CareerInboxSnapshot = {
   messages: TalentMessageRow[];
@@ -87,5 +87,59 @@ export function createCareerInputInbox(args: {
       return true;
     },
     save: args.save,
+  };
+}
+
+const sourceIds = (refs: unknown) => (Array.isArray(refs) ? refs : []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
+
+/**
+ * The input of a delegated run: changes to its work. The conversation that handed the work over changes it with
+ * delegate's replaces (a second application, a code the person sent). The run reads that change at its next step and
+ * carries it on in the same transcript, with what it has already done, instead of a new run starting over. The work's
+ * person messages are the messages delivered to the run, so its tools act with them as their source.
+ */
+export function createCareerWorkInbox(args: {
+  scope: WorkScope;
+  /** Moved forward to the revision each change brings; the run's tools and report read it. */
+  work: { id: string; revision: number };
+  sourceIds: number[];
+  save: (checkpoint: CareerReplyCheckpoint) => Promise<void>;
+  preferredLocale?: string | null;
+  timeZone?: string | null;
+}): CareerInputInbox {
+  const delivered = new Set(args.sourceIds);
+  const startedAt = args.work.revision;
+  // The sources the run started with are already in its task; only ones a later change adds are new.
+  const initial = readWork(args.scope, args.work.id).then(work => {
+    if (work.revision <= startedAt) for (const id of sourceIds(work.request.source_refs)) delivered.add(id);
+  }).catch(() => undefined);
+  const open = (status: string) => !["completed", "cancelled"].includes(status);
+  return {
+    messageIds: () => [...delivered],
+    eventIds: () => [],
+    async hasPending() {
+      const work = await readWork(args.scope, args.work.id);
+      return open(work.status) && work.revision > args.work.revision;
+    },
+    async append(messages) {
+      await initial;
+      const work = await readWork(args.scope, args.work.id);
+      if (!open(work.status) || work.revision <= args.work.revision) return false;
+      const added = sourceIds(work.request.source_refs).filter(id => !delivered.has(id));
+      const rows = added.length ? await args.scope.admin.from("talent_messages").select("*")
+        .eq("user_id", args.scope.userId).eq("conversation_id", args.scope.conversationId).eq("role", "user")
+        .in("id", added).order("id", { ascending: true }) : { data: [], error: null };
+      if (rows.error) throw rows.error;
+      const change = String(work.request.change ?? work.request.instruction ?? "").trim();
+      messages.push({ role: "user", content: [
+        `The conversation that handed you this work changed it while you were working (revision ${args.work.revision} → ${work.revision}). This is the same work: carry the change on in this run, together with what you have already done, and report on all of it.`,
+        change ? `Its instruction now:\n${change}` : "",
+        rows.data?.length ? formatCareerInboxMessages(rows.data as TalentMessageRow[], args) : "",
+      ].filter(Boolean).join("\n\n") });
+      for (const id of added) delivered.add(id);
+      args.work.revision = work.revision;
+      return true;
+    },
+    save: checkpoint => args.save({ ...checkpoint, workRevision: args.work.revision }),
   };
 }

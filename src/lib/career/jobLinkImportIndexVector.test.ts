@@ -61,6 +61,8 @@ function directory() {
         data = { roleId: ROLE_ID, createdRole: true };
       }
       if (name === "save_role_title_embeddings") data = 1;
+      if (name === "career_company_for_talent_v1")
+        data = { status: "private", companyRef: { kind: "company_workspace", id: "workspace" } };
       const response = { data, error: null };
       return {
         abortSignal: async () => response,
@@ -118,18 +120,20 @@ function network(t: TestContext, embeddingStatus = 200) {
 test("directory indexing saves the title vector of the indexed role", async (t) => {
   const { admin, writes } = directory();
   const embedded = network(t);
-  const indexed = await indexCareerJobLink({ admin, url: URL_ });
+  const indexed = await indexCareerJobLink({ admin, talentId: "00000000-0000-4000-a000-000000000001", url: URL_ });
   assert.equal(indexed.roleId, ROLE_ID);
   assert.deepEqual(embedded, [["Platform Engineer"]]);
   assert.deepEqual(
     writes.map((write) => write.name),
     [
       "career_capture_public_source_v1",
+      "career_company_for_talent_v1",
       "career_index_public_job_v1",
       "save_role_title_embeddings",
     ]
   );
-  assert.deepEqual(writes[2].args.p_rows, [
+  assert.equal(writes[1].args.p_talent_id, "00000000-0000-4000-a000-000000000001");
+  assert.deepEqual(writes[3].args.p_rows, [
     { roleId: ROLE_ID, title: "Platform Engineer", embedding: VECTOR },
   ]);
 });
@@ -138,7 +142,7 @@ test("a failed title vector keeps the indexed posting", async (t) => {
   const { admin, writes } = directory();
   const embedded = network(t, 401);
   const logged = t.mock.method(console, "error", () => {});
-  const indexed = await indexCareerJobLink({ admin, url: URL_ });
+  const indexed = await indexCareerJobLink({ admin, talentId: "00000000-0000-4000-a000-000000000001", url: URL_ });
   assert.equal(indexed.roleId, ROLE_ID);
   assert.equal(embedded.length, 1);
   assert.ok(

@@ -169,7 +169,8 @@ export async function writePublicCompanyDatum(
         ...args,
         p_user: context.userId,
       })
-    : await db.rpc("career_write_company_datum_v1", args);
+    // A company no shared record matches is added for this person only (career_write_company_datum_v2).
+    : await db.rpc("career_write_company_datum_v2", { ...args, p_talent_id: context.userId });
   databaseError(result.error);
   return record(result.data);
 }

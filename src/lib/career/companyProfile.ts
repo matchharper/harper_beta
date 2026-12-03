@@ -134,12 +134,19 @@ function toOrganizations(
   }));
 }
 
+/**
+ * 국민연금, funding and open roles are saved on company workspaces; LinkedIn and people
+ * come from the directory entry. A workspace not yet matched to the directory still
+ * answers with what it holds.
+ */
 export async function fetchCompanyProfile(args: {
-  companyDbId: number;
+  companyDbId?: number | null;
+  companyWorkspaceId?: string | null;
   talentId: string | null;
 }): Promise<CompanyProfile> {
   const db = getCompanyLeadershipClient();
-  const companyDbId = args.companyDbId;
+  const requestedDbId = args.companyDbId ?? null;
+  const workspaceId = args.companyWorkspaceId ?? null;
 
   return db.begin(async (tx) => {
     await tx.unsafe(
@@ -148,6 +155,7 @@ export async function fetchCompanyProfile(args: {
 
     const [companyRow] = await tx<
       {
+        company_db_id: string | number | null;
         crunchbase_information: unknown;
         employee_count: number | null;
         investors: string | null;
@@ -161,11 +169,22 @@ export async function fetchCompanyProfile(args: {
         recent_roles: number;
       }[]
     >`
-      WITH workspaces AS MATERIALIZED (
-        SELECT company_workspace_id FROM public.company_workspace
-        WHERE company_db_id = ${companyDbId}::bigint
+      WITH target AS MATERIALIZED (
+        SELECT COALESCE(
+          ${requestedDbId}::bigint,
+          (SELECT w.company_db_id::bigint FROM public.company_workspace w
+            WHERE w.company_workspace_id = ${workspaceId}::uuid)
+        ) AS company_db_id
+      ),
+      workspaces AS MATERIALIZED (
+        SELECT w.company_workspace_id FROM public.company_workspace w
+        WHERE w.company_db_id = (SELECT company_db_id FROM target)
+        UNION
+        SELECT w.company_workspace_id FROM public.company_workspace w
+        WHERE w.company_workspace_id = ${workspaceId}::uuid
       )
       SELECT
+        t.company_db_id,
         cd.crunchbase_information,
         CASE WHEN jsonb_typeof(cd.harvestapi_information->'employeeCount') = 'number'
           THEN (cd.harvestapi_information->>'employeeCount')::float END AS employee_count,
@@ -195,7 +214,8 @@ export async function fetchCompanyProfile(args: {
             AND (r.expires_at IS NULL OR r.expires_at >= now())
             AND COALESCE(r.posted_at, r.created_at) >= now() - interval '14 days'
         ) AS recent_roles
-      FROM public.company_db cd
+      FROM target t
+      LEFT JOIN public.company_db cd ON cd.id = t.company_db_id
       LEFT JOIN LATERAL (
         SELECT cdata.* FROM public.company_data cdata
         WHERE cdata.company_workspace_id IN (SELECT company_workspace_id FROM workspaces)
@@ -203,9 +223,10 @@ export async function fetchCompanyProfile(args: {
         ORDER BY cdata.updated_at DESC NULLS LAST
         LIMIT 1
       ) fund ON TRUE
-      WHERE cd.id = ${companyDbId}::bigint
     `;
 
+    const companyDbId =
+      companyRow?.company_db_id == null ? null : Number(companyRow.company_db_id);
     if (!companyRow) {
       return {
         companyDbId,
@@ -217,12 +238,14 @@ export async function fetchCompanyProfile(args: {
       };
     }
 
-    const talent = args.talentId
-      ? await loadTalentBackground(tx, args.talentId)
-      : null;
-    const people = (await memberProfilesDescribeCompany(tx, companyDbId))
-      ? await loadPeople(tx, companyDbId, talent)
-      : null;
+    const talent =
+      args.talentId && companyDbId
+        ? await loadTalentBackground(tx, args.talentId)
+        : null;
+    const people =
+      companyDbId && (await memberProfilesDescribeCompany(tx, companyDbId))
+        ? await loadPeople(tx, companyDbId, talent)
+        : null;
     // 국민연금 covers only the Korean entity, wherever the company is based.
     const employeeCount = Number(companyRow.employee_count) || 0;
     const npsMonths = companyRow.nps ? parseNpsHeadcount(companyRow.nps) : [];

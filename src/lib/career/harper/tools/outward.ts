@@ -45,6 +45,15 @@ async function setMaterials(context: HarperToolContext, roleId: string, values: 
   return legacy("assign_to_role", { roleId, action: "set", expectedRevision, ...(profile ?? {}), ...(documents.length ? { documents } : {}) }, context);
 }
 
+/** The turn's own message is an introduction button press. */
+async function introductionButtonTurn(context: HarperToolContext) {
+  const messageId = Number(context.userMessageId);
+  if (!(messageId > 0)) return false;
+  const { userId } = owner(context);
+  const [message] = await readRows(table(context, "talent_messages").select("message_type").eq("user_id", userId).eq("id", messageId).limit(1));
+  return message?.message_type === "agent_introduction_action";
+}
+
 export async function executeContactCompany(input: Record<string, unknown>, context: HarperToolContext) {
   const to = text(input.to);
   const body = text(input.body);
@@ -55,7 +64,11 @@ export async function executeContactCompany(input: Record<string, unknown>, cont
   const parts: Array<{ label?: string; result: Row }> = [];
   let selectionRef: string | undefined;
   const materials = strings(input.materials);
-  if (materials.length) {
+  // An introduction button already approved its materials; those are what the introduction shares.
+  const buttonApproved = materials.length > 0 && await introductionButtonTurn(context);
+  if (buttonApproved) {
+    parts.push({ label: "Materials", result: { ok: true, modelOutput: "Not assigned: this introduction shares the materials the person approved with its button." } });
+  } else if (materials.length) {
     const roleId = "roleId" in target ? target.roleId : undefined;
     if (!roleId) throw new HarperToolInputError("materials need to be an opportunity or role of this person.");
     const assigned = await setMaterials(context, roleId, materials);

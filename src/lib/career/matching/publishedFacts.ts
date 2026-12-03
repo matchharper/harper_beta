@@ -29,12 +29,13 @@ export function payFact(role: Row): string | null {
 export async function describePublishedOpportunities(owner: Owner, recommendationIds: unknown, signal?: AbortSignal, alreadyRead?: Set<string>) {
   const ids = Array.isArray(recommendationIds) ? recommendationIds.filter((id): id is string => typeof id === "string") : [];
   if (!ids.length) return undefined;
-  // The employer cards come from their own reads, so they start alongside the pay lines.
+  // One read of the recommendations serves both: the employer cards go on from it alongside the pay lines.
+  const recommendations: Promise<{ data: Row[] | null; error: unknown }> = Promise.resolve((owner.admin.from("talent_opportunity_recommendation" as never) as any)
+    .select("id,role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids));
   const overviewRead = import("./store")
-    .then(({ readPublishedCompanyOverviews }) => readPublishedCompanyOverviews(owner, ids, signal, alreadyRead))
+    .then(({ readPublishedCompanyOverviews }) => readPublishedCompanyOverviews(owner, ids, signal, alreadyRead, recommendations))
     .catch(() => undefined);
-  const { data: recs } = await (owner.admin.from("talent_opportunity_recommendation" as never) as any)
-    .select("id,role_id,company_workspace_id").eq("talent_id", owner.userId).in("id", ids);
+  const { data: recs } = await recommendations;
   const roleIds = (recs ?? []).flatMap((rec: Row) => rec.role_id ? [rec.role_id] : []);
   const { data: roles } = roleIds.length
     ? await (owner.admin.from("company_roles" as never) as any)

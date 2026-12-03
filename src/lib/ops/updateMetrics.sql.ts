@@ -46,7 +46,6 @@ test_only_roles as materialized (
  * 자료: a resume file or a LinkedIn URL on the profile now. 좋아요/싫어요: feedback given in the first 3 days
  * on a recommendation made in the first 3 days. An exclusion because the person already applied counts as 좋아요:
  * it is a good opportunity they had already applied to, and until 2026-11-21 it was stored as a like.
- * 비용·시간 come from UPDATE_METRICS_LLM_USAGE_SQL.
  */
 export const UPDATE_METRICS_SIGNUPS_SQL = String.raw`
 with ${BASE_CTES},
@@ -149,66 +148,69 @@ order by signups.created_at
 `;
 
 /**
- * 비용·시간 of the talents who signed up in [$1, $2): llm_logs for that talent in the first 3 days, without the
- * per-tool attribution rows (they repeat the parent call's cost). Talents with no calls have no row.
- * llm_logs rows are wide, so the heap pages read decide the time: each signup reads only its own first 3 days
- * through llm_logs_user_key_created_idx, not every call it made in the window.
+ * Clicks on an opportunity's main button, each carrying the recommendation in meta_data.opportunityId: 지원하기 on a
+ * posting, 합류 방법 찾기 on a company. The list and detail log career_click_history_external_apply; the chat card logs
+ * career_click_chat_opportunity_apply (added 2026-12-01) and, for a company, career_click_apply_with_harper. Before that
+ * chat log, a posting clicked in chat shows only through the choice made in the window it opens.
+ * career_click_posting_apply carries no recommendation and always comes with career_click_history_external_apply.
  */
-export const UPDATE_METRICS_LLM_USAGE_SQL = String.raw`
-with ${BASE_CTES},
-signups as materialized (
-  select users.user_id, users.created_at
-  from included_users users
-  where users.created_at >= $1::timestamptz
-    and users.created_at < $2::timestamptz
-)
-select
-  signups.user_id::text as "userId",
-  coalesce(sum(log.estimated_cost_usd), 0)::float8 as "costUsd3d",
-  coalesce(sum(
-    case when (log.meta ->> 'elapsedMs') ~ '^[0-9]+(\.[0-9]+)?$' then (log.meta ->> 'elapsedMs')::numeric end
-  ), 0)::float8 as "llmMs3d"
-from signups
-join public.llm_logs log
-  on coalesce(log.user_id::text, log.meta ->> 'userId') = signups.user_id::text
-  and log.created_at >= signups.created_at
-  and log.created_at < signups.created_at + interval '3 days'
-where coalesce(log.meta ->> 'costKind', '') <> 'attribution'
-group by signups.user_id
-`;
+const OPPORTUNITY_APPLY_CLICKS = String.raw`(
+  'career_click_history_external_apply',
+  'career_click_mobile_history_external_apply',
+  'career_click_chat_opportunity_apply',
+  'career_click_apply_with_harper',
+  'career_click_history_external_apply_with_harper',
+  'career_click_history_external_apply_directly',
+  'career_click_mobile_history_external_apply_directly'
+)`;
 
 /**
- * Recommendations made outside the Worker's scheduled runs, per KST day: all of them and those that are not an official
- * posting — a company itself (company_workspace_id) or a hiring post (company_roles.information.hiringPost).
+ * Companies (company_workspace_id, no Role) and official external postings Harper recommended per KST day, and how
+ * many of each are liked now or had their main button clicked so far. Worker scheduled recommendations, links the
+ * person added themselves (user_link_import), internal Roles and hiring posts are left out. 좋아요 follows the signups
+ * rule above: an exclusion because the person already applied counts as one.
  */
 export const UPDATE_METRICS_RECOMMENDATIONS_SQL = String.raw`
 with ${BASE_CTES},
--- Few Roles are hiring posts: list them once instead of opening every recommended Role.
-hiring_post_roles as materialized (
-  select role.role_id
-  from public.company_roles role
-  where jsonb_typeof(role.information -> 'hiringPost') = 'object'
-),
 recommendations as materialized (
   select
-    recommendation.talent_id,
+    recommendation.id,
     recommendation.recommended_at,
-    recommendation.company_workspace_id is not null or recommendation.opportunity_type = 'company' as is_company,
-    hiring_post.role_id is not null as is_hiring_post
+    recommendation.role_id is null as is_company,
+    case
+      when lower(coalesce(recommendation.feedback, '')) in ('like', 'positive') then true
+      when lower(coalesce(recommendation.feedback, '')) in ('dislike', 'negative')
+        then position('${OPERATIONAL_OPPORTUNITY_FEEDBACK_REASON.AlreadyApplied}' in coalesce(recommendation.feedback_reason, '')) > 0
+      else false
+    end as liked
   from public.talent_opportunity_recommendation recommendation
   join included_users users on users.user_id = recommendation.talent_id
-  left join hiring_post_roles hiring_post on hiring_post.role_id = recommendation.role_id
+  left join public.company_roles role on role.role_id = recommendation.role_id
   where recommendation.recommended_at >= $1::timestamptz
     and recommendation.recommended_at < $2::timestamptz
-    and coalesce(recommendation.kind, '') <> 'worker'
-    and not exists (select 1 from test_only_roles test_role where test_role.role_id = recommendation.role_id)
+    and coalesce(recommendation.kind, '') not in ('worker', 'user_link_import')
+    and (
+      (recommendation.role_id is null and recommendation.company_workspace_id is not null)
+      or (role.source_type = 'external' and jsonb_typeof(role.information -> 'hiringPost') is distinct from 'object')
+    )
+),
+-- A click can come any time after the recommendation, so read clicks up to now.
+clicked as materialized (
+  select distinct log.meta_data ->> 'opportunityId' as id
+  from public.logs log
+  where log.type in ${OPPORTUNITY_APPLY_CLICKS}
+    and log.created_at >= $1::timestamptz
 )
 select
-  to_char(recommended_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
-  count(*)::int as "total",
-  count(*) filter (where coalesce(is_company, false))::int as "company",
-  count(*) filter (where coalesce(is_hiring_post, false) and not coalesce(is_company, false))::int as "hiringPost"
+  to_char(recommendations.recommended_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*) filter (where is_company)::int as "companies",
+  count(*) filter (where is_company and liked)::int as "companiesLiked",
+  count(clicked.id) filter (where is_company)::int as "companiesClicked",
+  count(*) filter (where not is_company)::int as "postings",
+  count(*) filter (where not is_company and liked)::int as "postingsLiked",
+  count(clicked.id) filter (where not is_company)::int as "postingsClicked"
 from recommendations
+left join clicked on clicked.id = recommendations.id::text
 group by 1
 order by 1
 `;
@@ -524,7 +526,8 @@ const OPENED_BEFORE = (log: string, type: string, key: string) => String.raw`exi
  * Who clicked each watched place on Career and who reacted after, one row per (KST day, metric, person); the keys
  * are SURFACE_PEOPLE_METRICS (updateMetrics.ts). A reaction belongs to a place when the person opened that posting
  * or company there first: 관심 있어요·지원하기 on a posting page (career_click_posting_positive|apply, roleId), or a
- * follow (career_click_company_follow, companyId). A 할 일 reaching chat is logged by the chat route
+ * follow (career_click_company_follow, companyId). 관심 있어요 on a row of the page itself
+ * (career_click_reviewed_role_positive) is a reaction there without opening anything. A 할 일 reaching chat is logged by the chat route
  * (career_action_item_sent); counting it from talent_messages.payload would read every message's payload.
  */
 export const UPDATE_METRICS_SURFACES_SQL = String.raw`
@@ -541,6 +544,7 @@ logs as materialized (
       'career_click_reviewed_open',
       'career_click_reviewed_role_open',
       'career_click_reviewed_company_open',
+      'career_click_reviewed_role_positive',
       'career_click_posting_positive',
       'career_click_posting_apply',
       'career_click_company_follow'
@@ -557,6 +561,7 @@ events as (
       when 'career_click_company_job_open_detail' then 'companyJobClickers'
       when 'career_click_company_job_save' then 'companyJobFeedbackers'
       when 'career_click_reviewed_open' then 'reviewedOpeners'
+      when 'career_click_reviewed_role_positive' then 'reviewedFeedbackers'
       else 'reviewedClickers'
     end as event,
     log.user_id,
@@ -686,4 +691,231 @@ select
 from events
 group by 1
 order by 1
+`;
+
+/** Whether `${recommendation}` is liked now; an exclusion because the person already applied counts as a like. */
+const LIKED_NOW = (recommendation: string) => String.raw`case
+  when lower(coalesce(${recommendation}.feedback, '')) in ('like', 'positive') then true
+  when lower(coalesce(${recommendation}.feedback, '')) in ('dislike', 'negative')
+    then position('${OPERATIONAL_OPPORTUNITY_FEEDBACK_REASON.AlreadyApplied}' in coalesce(${recommendation}.feedback_reason, '')) > 0
+  else false
+end`;
+
+/** How long after the person's message a recommendation still belongs to the reply to it. */
+const RECOMMENDATION_TURN_MINUTES = 30;
+/** A reply is saved once its last tool ends; how long after the last recommendation it may still come. */
+const REPLY_AFTER_RECOMMENDATION_MINUTES = 10;
+
+/**
+ * Replies in chat that carried recommendations, one row per reply, on the KST day of the person's message: how long
+ * from that message until the reply ended, and how many of its recommendations are liked now.
+ *
+ * Read without opening reply payloads (a reply's payload holds its whole tool record, so reading them for the window
+ * took a minute). A recommendation belongs to the person's latest message before it (within 30 minutes). Recommendations
+ * saved while a run without the person was going (opportunity_discovery_run: 3-day runs, schedules, reviews) are not
+ * chat replies. The reply is the first assistant chat row after the last of them: the final reply is appended when the
+ * turn ends, after its tools, while a reply's preface comes before its tools. Messages the person sent while the reply
+ * was running split its recommendations; parts that end at the same reply join, and its time runs from the earliest.
+ * Only replies to what the person said in chat count (CHAT_MESSAGE_TYPES), and a reply they stopped does not.
+ * Worker recommendations, links the person added and test-only Roles are left out.
+ */
+export const UPDATE_METRICS_RECOMMENDATION_TURNS_SQL = String.raw`
+with ${BASE_CTES},
+recommendations as materialized (
+  select
+    recommendation.talent_id,
+    recommendation.recommended_at,
+    ${LIKED_NOW("recommendation")} as liked
+  from public.talent_opportunity_recommendation recommendation
+  join included_users users on users.user_id = recommendation.talent_id
+  where recommendation.recommended_at >= $1::timestamptz
+    and recommendation.recommended_at < $2::timestamptz + interval '${RECOMMENDATION_TURN_MINUTES} minutes'
+    and coalesce(recommendation.kind, '') not in ('worker', 'user_link_import')
+    and not exists (select 1 from test_only_roles role where role.role_id = recommendation.role_id)
+),
+background_runs as materialized (
+  select
+    run.talent_id,
+    coalesce(run.started_at, run.created_at) as started_at,
+    coalesce(run.completed_at, run.updated_at) as ended_at
+  from public.opportunity_discovery_run run
+  where run.talent_id in (select talent_id from recommendations)
+    and run.created_at >= $1::timestamptz - interval '1 day'
+    and run.created_at < $2::timestamptz + interval '${RECOMMENDATION_TURN_MINUTES} minutes'
+),
+chat_recommendations as materialized (
+  select recommendation.*
+  from recommendations recommendation
+  where not exists (
+    select 1
+    from background_runs run
+    where run.talent_id = recommendation.talent_id
+      and recommendation.recommended_at >= run.started_at
+      and recommendation.recommended_at <= run.ended_at
+  )
+),
+-- Everything the person sent (talent_messages_user_created_idx); a stop ends a reply rather than asking for one.
+messages as materialized (
+  select
+    message.id,
+    message.user_id,
+    message.conversation_id,
+    message.created_at,
+    coalesce(message.message_type, 'chat') as message_type
+  from public.talent_messages message
+  where message.role = 'user'
+    and message.created_at >= $1::timestamptz
+    and message.created_at < $2::timestamptz
+    and message.user_id in (select talent_id from chat_recommendations)
+),
+timeline as (
+  select talent_id as user_id, recommended_at as at, liked, false as is_message
+  from chat_recommendations
+  union all
+  select user_id, created_at, null, true
+  from messages
+  where message_type <> 'career_turn_stop'
+),
+attributed as (
+  select
+    user_id,
+    at,
+    liked,
+    is_message,
+    max(case when is_message then at end) over (
+      partition by user_id order by at, is_message desc rows unbounded preceding
+    ) as asked_at
+  from timeline
+),
+parts as (
+  select user_id, asked_at, max(at) as last_at, count(*) as recommendations, count(*) filter (where liked) as liked
+  from attributed
+  where not is_message
+    and asked_at is not null
+    and at < asked_at + interval '${RECOMMENDATION_TURN_MINUTES} minutes'
+  group by 1, 2
+),
+asked as (
+  select distinct on (parts.user_id, parts.asked_at)
+    parts.*,
+    message.conversation_id,
+    message.message_type
+  from parts
+  join messages message on message.user_id = parts.user_id and message.created_at = parts.asked_at
+  order by parts.user_id, parts.asked_at, message.id
+),
+replied as (
+  select asked.*, reply.replied_at
+  from asked
+  cross join lateral (
+    select min(reply.created_at) as replied_at
+    from public.talent_messages reply
+    where reply.conversation_id = asked.conversation_id
+      and reply.message_type = 'chat'
+      and reply.role = 'assistant'
+      and reply.created_at >= asked.last_at
+      and reply.created_at < asked.last_at + interval '${REPLY_AFTER_RECOMMENDATION_MINUTES} minutes'
+  ) reply
+  where reply.replied_at is not null
+),
+turns as (
+  select
+    user_id,
+    replied_at,
+    min(asked_at) as asked_at,
+    (array_agg(message_type order by asked_at))[1] as message_type,
+    sum(recommendations)::int as recommendations,
+    sum(liked)::int as liked
+  from replied
+  group by 1, 2
+)
+select
+  to_char(turns.asked_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  turns.user_id::text as "userId",
+  (extract(epoch from turns.replied_at - turns.asked_at) / 60)::float8 as "minutes",
+  turns.recommendations as "recommendations",
+  turns.liked as "liked"
+from turns
+where turns.message_type in ${CHAT_MESSAGE_TYPES}
+  and not exists (
+    select 1
+    from messages stop
+    where stop.user_id = turns.user_id
+      and stop.message_type = 'career_turn_stop'
+      and stop.created_at > turns.asked_at
+      and stop.created_at < turns.replied_at
+  )
+order by turns.asked_at
+`;
+
+/** How soon after the request a posting's form must show to count as shown for that request. */
+export const APPLY_FORM_WINDOW_MINUTES = 60;
+
+/**
+ * 'Harper와 지원하기' on a posting (career_click_apply_with_harper with a Role; the company card's 합류 방법 찾기 logs
+ * the same event without one), one row per person and posting at its first click in [$1, $2), on that KST day. The
+ * form for it is the first career_form after the click that names the Role (payload.relatedRefs); it shows with the
+ * reply it was made in (presentationDeferred), so it shows when the first final reply after it was saved. Only a
+ * form shown within 60 minutes counts. Submitted: the /ops/metrics application rules (confirmedApplicationCtes) for
+ * that person and Role, at any time; a 회사 메일 application names no Role and is not matched.
+ * $4 / $5: SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts).
+ */
+export const UPDATE_METRICS_APPLY_REQUESTS_SQL = String.raw`
+with ${BASE_CTES},
+${confirmedApplicationCtes({ notSubmitted: "$5", submitted: "$4" })},
+requests as materialized (
+  select distinct on (log.user_id, role.role_id)
+    log.user_id,
+    role.role_id,
+    log.created_at as requested_at
+  from public.logs log
+  join included_users users on users.user_id = log.user_id
+  join public.company_roles role on role.role_id = case
+    when pg_input_is_valid(log.meta_data ->> 'roleId', 'uuid') then (log.meta_data ->> 'roleId')::uuid
+  end
+  where log.type = 'career_click_apply_with_harper'
+    and log.created_at >= $1::timestamptz
+    and log.created_at < $2::timestamptz
+    and not exists (select 1 from test_only_roles test where test.role_id = role.role_id)
+  order by log.user_id, role.role_id, log.created_at
+)
+select
+  to_char(requests.requested_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  requests.user_id::text as "userId",
+  (extract(epoch from shown.shown_at - requests.requested_at) / 60)::float8 as "formMinutes",
+  coalesce(application.submitted, false) as "submitted"
+from requests
+left join lateral (
+  select form.created_at, form.conversation_id
+  from public.talent_messages form
+  where form.user_id = requests.user_id
+    and form.message_type = 'career_form'
+    and form.created_at >= requests.requested_at
+    and form.created_at < requests.requested_at + interval '${APPLY_FORM_WINDOW_MINUTES} minutes'
+    and exists (
+      select 1
+      from jsonb_array_elements(
+        case when jsonb_typeof(form.payload -> 'relatedRefs') = 'array' then form.payload -> 'relatedRefs' else '[]'::jsonb end
+      ) ref
+      where ref ->> 'type' = 'role' and ref ->> 'id' = requests.role_id::text
+    )
+  order by form.created_at
+  limit 1
+) form on true
+left join lateral (
+  select reply.created_at as shown_at
+  from public.talent_messages reply
+  where reply.conversation_id = form.conversation_id
+    and reply.message_type = 'chat'
+    and reply.role = 'assistant'
+    and reply.created_at >= form.created_at
+    and reply.created_at < requests.requested_at + interval '${APPLY_FORM_WINDOW_MINUTES} minutes'
+    and reply.payload ? 'workCompletedAt'
+  order by reply.created_at
+  limit 1
+) shown on true
+left join applications application
+  on application.user_id = requests.user_id
+  and application.application_key = requests.role_id::text
+order by requests.requested_at
 `;

@@ -1,10 +1,12 @@
 /**
- * A company's standing as durable facts: what its Korean entity pays on average according to National Pension
- * records, how it has been funded, and how many people LinkedIn lists. These are the facts that tell a strong
- * company from a merely similar one (docs/career-good-opportunity-recommendation-ko.md 2.18). The evaluator and
- * Harper read the same line; how much it matters for a person is their judgment.
+ * A company's standing as durable facts: how many people work there and how that changed, what it pays on
+ * average, and how it has been funded. These are the facts that tell a strong company from a merely similar one
+ * (docs/career-good-opportunity-recommendation-ko.md 2.18). The evaluator and Harper read the same line; how much
+ * it matters for a person is their judgment. The headcount is the one the company page shows
+ * (chooseCompanyHeadcount); the line names facts, not the records they come from.
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { MIN_KOREA_SHARE, chooseCompanyHeadcount, type CompanyHeadcount, type CompanyProfileHeadcountMonth } from "@/lib/career/companyProfileTypes";
 
 type Row = Record<string, any>;
 const db = (admin: TalentAdminClient, table: string) => admin.from(table as never) as any;
@@ -48,17 +50,13 @@ const pensionRate = (month: string) => (month >= "2026-01" ? 0.095 : 0.09);
 const PENSION_CEILINGS: Array<[string, number]> = [["2024-07", 6_170_000], ["2025-07", 6_370_000], ["2026-07", 6_590_000]];
 const pensionCeiling = (month: string) => [...PENSION_CEILINGS].reverse().find(([from]) => month >= from)?.[1];
 
-export type PensionStanding = {
-  /** The enrolled workplace's name as the record gives it (the Korean entity of a foreign company). */
-  entity?: string;
+/** Average reported monthly pay of the enrolled Korean staff, from the latest month's bill; each person counts up to the ceiling. */
+export type CompanyPay = {
   month: string;
-  members: number;
-  firstMonth?: { month: string; members: number };
-  joined: number | null;
-  left: number | null;
-  /** Average reported monthly income of the enrolled, from the month's bill; capped at the ceiling. */
-  averageIncome?: number;
+  average: number;
   ceiling?: number;
+  /** The records cover only the company's Korean office, not the whole company. */
+  koreanOffice?: boolean;
 };
 
 export type FundingStanding = {
@@ -72,7 +70,7 @@ export type FundingStanding = {
 /** The schools LinkedIn shows for a company's members: self-reported, every function, the largest only. */
 export type SchoolMix = { members: number; asOf?: string; top: Array<{ school: string; count: number }> };
 
-export type CompanyStanding = { pension?: PensionStanding; funding?: FundingStanding; linkedinEmployees?: number; schools?: SchoolMix };
+export type CompanyStanding = { headcount?: CompanyHeadcount; pay?: CompanyPay; funding?: FundingStanding; schools?: SchoolMix };
 
 /** Fewer members than this make a school's share mostly chance. */
 const SCHOOL_MIX_MIN_MEMBERS = 30;
@@ -91,7 +89,7 @@ export function schoolMixOf(peopleStats: unknown, members: number | undefined, a
 export function formatSchoolMix(mix: SchoolMix | undefined) {
   if (!mix) return "";
   const shares = mix.top.map(item => `${item.school} ${Math.max(1, Math.round(item.count / mix.members * 100))}%`).join(", ");
-  return `Most common schools of its LinkedIn members (share of all ${mix.members.toLocaleString("en")}, self-reported${mix.asOf ? `, as of ${mix.asOf}` : ""}; background only, not a measure of the team): ${shares}`;
+  return `Most common schools of its people (self-reported${mix.asOf ? `, as of ${mix.asOf}` : ""}; background only, not a measure of the team): ${shares}`;
 }
 
 const number = (cell: string | undefined) => {
@@ -101,10 +99,12 @@ const number = (cell: string | undefined) => {
   return Number.isFinite(value) ? value : null;
 };
 
-/** The saved monthly table (latest month, the first month, joins and leaves, and the month's bill). */
-export function parsePensionStanding(content: string | null | undefined): PensionStanding | undefined {
-  if (!content) return undefined;
-  const months: Array<{ month: string; members: number; hires: number | null; leaves: number | null; bill: number | null }> = [];
+type RecordMonth = CompanyProfileHeadcountMonth & { bill: number | null };
+
+/** The saved monthly table: members, joins, leaves and the month's bill, oldest first. */
+export function parseRecordMonths(content: string | null | undefined): RecordMonth[] {
+  if (!content) return [];
+  const months: RecordMonth[] = [];
   for (const line of content.split(/\r?\n/)) {
     const cells = line.split("|").map(cell => cell.trim());
     if (!/^\d{4}-\d{2}$/.test(cells[1] ?? "")) continue;
@@ -112,40 +112,38 @@ export function parsePensionStanding(content: string | null | undefined): Pensio
     if (members === null) continue;
     months.push({ month: cells[1], members, hires: number(cells[3]), leaves: number(cells[4]), bill: number(cells[5]) });
   }
-  if (!months.length) return undefined;
-  months.sort((a, b) => a.month.localeCompare(b.month));
-  const first = months[0], last = months[months.length - 1];
-  const sum = (pick: (m: (typeof months)[number]) => number | null) => {
-    const values = months.map(pick).filter((v): v is number => v !== null);
-    return values.length ? values.reduce((total, v) => total + v, 0) : null;
-  };
-  const ceiling = pensionCeiling(last.month);
-  const averageIncome = last.bill && last.members ? last.bill / last.members / pensionRate(last.month) : undefined;
-  const entity = content.match(/사업장:\s*([^·\n]+?)\s*·/)?.[1]?.trim();
-  return {
-    entity,
-    month: last.month,
-    members: last.members,
-    firstMonth: months.length > 1 ? { month: first.month, members: first.members } : undefined,
-    joined: sum(m => m.hires),
-    left: sum(m => m.leaves),
-    averageIncome,
-    ceiling,
-  };
+  return months.sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/** Average monthly pay from the latest month's bill: the bill is the contribution rate of everyone's reported pay. */
+export function payOf(months: readonly RecordMonth[]): CompanyPay | undefined {
+  const last = months.at(-1);
+  if (!last?.bill || !last.members) return undefined;
+  return { month: last.month, average: last.bill / last.members / pensionRate(last.month), ceiling: pensionCeiling(last.month) };
 }
 
 const million = (won: number) => `KRW ${(won / 1_000_000).toFixed(2)}M`;
+const people = (n: number) => n.toLocaleString("en");
 
-export function formatPensionStanding(p: PensionStanding | undefined, months = 12) {
-  if (!p) return "";
-  const flow = [
-    p.firstMonth ? `${p.firstMonth.members} in ${p.firstMonth.month}` : "",
-    p.joined !== null || p.left !== null ? `${months} months +${p.joined ?? 0}/−${p.left ?? 0}` : "",
-  ].filter(Boolean).join("; ");
-  const pay = p.averageIncome && p.ceiling
-    ? `; average reported monthly income ${million(p.averageIncome)}, ${Math.round(Math.min(p.averageIncome, p.ceiling) / p.ceiling * 100)}% of the ${million(p.ceiling)} ceiling`
-    : "";
-  return `National Pension (Korea${p.entity ? `, ${p.entity}` : ""}): ${p.members} enrolled employees as of ${p.month}${flow ? ` (${flow})` : ""}${pay}`;
+/** One headcount: the count with its 12-month change when monthly records give it, else the count or size range. */
+export function formatHeadcount(headcount: CompanyHeadcount | undefined) {
+  if (!headcount) return "";
+  if (headcount.kind === "range") {
+    const { start, end } = headcount.range;
+    return start == null ? "" : `headcount ${people(start)}${end ? `–${people(end)}` : "+"}`;
+  }
+  const change = headcount.change;
+  if (!change) return `headcount ${people(headcount.count)}`;
+  const flow = [`${people(change.current - change.change)} in ${change.firstMonth}`,
+    change.hires !== null && change.leaves !== null ? `${people(change.hires)} joined, ${people(change.leaves)} left since` : ""].filter(Boolean).join("; ");
+  return `headcount ${people(change.current)} as of ${change.lastMonth} (${flow})`;
+}
+
+/** Average monthly pay; pay above the ceiling counts as the ceiling, so a company paying most people more reads at it. */
+export function formatPay(pay: CompanyPay | undefined) {
+  if (!pay) return "";
+  const cap = pay.ceiling ? `, each person counted up to ${million(pay.ceiling)}` : "";
+  return `average monthly pay${pay.koreanOffice ? " of its Korean office" : ""} ${million(Math.min(pay.average, pay.ceiling ?? Infinity))} (${pay.month}${cap})`;
 }
 
 /** "FuturePlay(Seed Round), TIPS Program(Grant)" and "A, B, and C" both become names. */
@@ -182,7 +180,9 @@ export function fundingStandingOf(row: Row | undefined): FundingStanding | undef
   const stage = usableFunding(row.last_funding_stage, 32) ?? undefined;
   const investors = parseInvestorNames(row.main_investors).map(investor => investor.name);
   if (!total && !lastRound?.amount && !stage && !investors.length) return undefined;
-  return { stage, total, lastRound, investors, researchedAt: String(row.searched_at ?? row.updated_at ?? "").slice(0, 7) || undefined };
+  // Some rows carry the epoch (1970-01-01) as searched_at for "never searched"; the row's update date is when it was researched then.
+  const researchedAt = [row.searched_at, row.updated_at].map(value => String(value ?? "").slice(0, 7)).find(month => month >= "2000");
+  return { stage, total, lastRound, investors, researchedAt };
 }
 
 export function formatFundingStanding(f: FundingStanding | undefined) {
@@ -194,36 +194,50 @@ export function formatFundingStanding(f: FundingStanding | undefined) {
   return `Funding${f.researchedAt ? ` (researched ${f.researchedAt})` : ""}: ${parts.filter(Boolean).join("; ")}`;
 }
 
-/** One line: National Pension enrollment and pay, funding, LinkedIn size. Empty when nothing is on record. */
+/** One line: headcount and its change, average pay, funding. Empty when nothing is on record. */
 export function formatCompanyStanding(s: CompanyStanding | undefined) {
   if (!s) return "";
-  return [
-    formatPensionStanding(s.pension),
-    formatFundingStanding(s.funding),
-    s.linkedinEmployees ? `LinkedIn lists ${s.linkedinEmployees.toLocaleString("en")} employees` : "",
-  ].filter(Boolean).join(" · ");
+  return [formatHeadcount(s.headcount), formatPay(s.pay), formatFundingStanding(s.funding)].filter(Boolean).join(" · ");
 }
 
 /** An `in` filter travels in the request URL, so hundreds of IDs are read in parts. */
 const IN_PART = 100;
-async function inParts<T, R>(ids: readonly T[], read: (part: T[]) => Promise<R[]>) {
+/** LinkedIn size of a workspace's directory company is read in parts too: each part is answered at the same time. */
+const LINKEDIN_PART = 175;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function inParts<T, R>(ids: readonly T[], read: (part: T[]) => Promise<R[]>, size = IN_PART) {
   const parts: T[][] = [];
-  for (let i = 0; i < ids.length; i += IN_PART) parts.push(ids.slice(i, i + IN_PART));
+  for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
   return (await Promise.all(parts.map(read))).flat();
 }
 
 /**
- * Funding and LinkedIn size of these companies, and their National Pension standing from the saved table when
- * `pension` is given (a caller that already read the table passes it; otherwise it is read here). A part that
- * cannot be read is left out; the rest still arrives.
+ * Each workspace's LinkedIn size from its directory company, in one read. Of the profile's people stats only the
+ * first "School" stat is read: schoolMixOf uses nothing else, and the whole list made this read about 1.8 MB for
+ * 600 companies (2026-11-30).
+ */
+async function readLinkedinSizes(admin: TalentAdminClient, ids: readonly string[]) {
+  const { executeSql } = await import("@/lib/externalRecommendationsV2/retrieval");
+  return inParts(ids.filter(id => UUID.test(id)), part => executeSql<Row>(admin, `
+    SELECT cw.company_workspace_id::text AS company_workspace_id,
+      cd.harvestapi_information->'employeeCount' AS employees, cd.employee_count_range AS size_range,
+      (SELECT jsonb_agg(stat) FROM (
+        SELECT stat FROM jsonb_array_elements(CASE WHEN jsonb_typeof(cd.harvestapi_information->'peopleStats')='array'
+          THEN cd.harvestapi_information->'peopleStats' END) WITH ORDINALITY listed(stat, position)
+        WHERE stat->>'statTitle'='School' ORDER BY position LIMIT 1) school) AS people,
+      cd.last_harvestapi_updated_at
+    FROM public.company_workspace cw JOIN public.company_db cd ON cd.id=cw.company_db_id
+    WHERE cw.company_workspace_id = ANY(ARRAY[${part.map(id => `'${id}'::uuid`).join(",")}])`, part.length), LINKEDIN_PART);
+}
+
+/**
+ * Headcount, average pay and funding of these companies: the monthly Korean records saved for a company, its
+ * LinkedIn page and researched funding. A part that cannot be read is left out; the rest still arrives.
  */
 export async function readCompanyStanding(admin: TalentAdminClient, companyWorkspaceIds: readonly string[],
   options: {
-    pensionTables?: ReadonlyMap<string, string>;
     /** The caller's read of these companies' saved research with the enrollment table; resolving to nothing reads it here. */
     saved?: Promise<Awaited<ReturnType<typeof import("../resources/companyData").readCompanyBundles>> | undefined>;
-    /** company_workspace rows with company_db_id the caller already read. */
-    workspaces?: readonly Row[];
     signal?: AbortSignal;
   } = {}): Promise<Map<string, CompanyStanding>> {
   const ids = [...new Set(companyWorkspaceIds.filter(Boolean))];
@@ -236,7 +250,7 @@ export async function readCompanyStanding(admin: TalentAdminClient, companyWorks
       return empty;
     }
   };
-  const [funding, workspaces, tables] = await Promise.all([
+  const [funding, sizes, tables] = await Promise.all([
     settle(() => inParts(ids, async part => {
       const { data, error } = await db(admin, "company_data")
         .select("company_workspace_id,total_funding_raised,last_funding_stage,last_funding_round_description,main_investors,confidence,searched_at,updated_at")
@@ -244,12 +258,9 @@ export async function readCompanyStanding(admin: TalentAdminClient, companyWorks
       if (error) throw new Error(error.message);
       return (data ?? []) as Row[];
     }), [] as Row[], "funding"),
-    options.workspaces ? Promise.resolve(options.workspaces) : settle(() => inParts(ids, async part => {
-      const { data, error } = await db(admin, "company_workspace").select("company_workspace_id,company_db_id").in("company_workspace_id", part);
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Row[];
-    }), [] as Row[], "workspaces"),
-    options.pensionTables ? Promise.resolve(options.pensionTables) : settle(async () => {
+    settle(async () => new Map((await readLinkedinSizes(admin, ids)).map(row => [row.company_workspace_id, row])),
+      new Map<string, Row>(), "LinkedIn size"),
+    settle(async () => {
       const { readCompanyBundles } = await import("../resources/companyData");
       const bundles = await options.saved ?? await readCompanyBundles(admin, ids, [NATIONAL_PENSION_LABEL]);
       return new Map(bundles.flatMap(bundle => {
@@ -258,29 +269,24 @@ export async function readCompanyStanding(admin: TalentAdminClient, companyWorks
       }));
     }, new Map<string, string>(), "pension"),
   ]);
-  const dbIds = [...new Set(workspaces.map(row => row.company_db_id).filter((id: unknown) => id != null))];
-  const sizes = dbIds.length ? await settle(async () => {
-    const rows = await inParts(dbIds, async part => {
-      const { data, error } = await db(admin, "company_db")
-        .select("id,employees:harvestapi_information->employeeCount,people:harvestapi_information->peopleStats,last_harvestapi_updated_at").in("id", part);
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Row[];
-    });
-    return new Map(rows.map(row => [row.id, row]));
-  }, new Map<unknown, Row>(), "LinkedIn size") : new Map<unknown, Row>();
   const fundingOf = new Map<string, Row>();
   for (const row of funding) if (!fundingOf.has(row.company_workspace_id)) fundingOf.set(row.company_workspace_id, row);
   for (const id of ids) {
-    const linkedin = sizes.get(workspaces.find(row => row.company_workspace_id === id)?.company_db_id);
+    const linkedin = sizes.get(id);
     const size = linkedin ? Number(linkedin.employees) : undefined;
     const schools = schoolMixOf(linkedin?.people, size, String(linkedin?.last_harvestapi_updated_at ?? ""));
+    const months = parseRecordMonths(tables.get(id));
+    const headcount = chooseCompanyHeadcount({ months, linkedin: size, range: linkedin?.size_range }) ?? undefined;
+    const pay = payOf(months);
+    // Records that describe only a Korean office say what that office pays.
+    if (pay && size && size > 0 && months.at(-1)!.members / size < MIN_KOREA_SHARE) pay.koreanOffice = true;
     const value: CompanyStanding = {
       ...(schools ? { schools } : {}),
-      pension: parsePensionStanding(tables.get(id)),
+      headcount,
+      pay,
       funding: fundingStandingOf(fundingOf.get(id)),
-      linkedinEmployees: size && Number.isFinite(size) && size > 0 ? size : undefined,
     };
-    if (value.pension || value.funding || value.linkedinEmployees) standing.set(id, value);
+    if (value.headcount || value.pay || value.funding) standing.set(id, value);
   }
   return standing;
 }

@@ -1,25 +1,51 @@
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { useCareerFormReference } from "./CareerFormReferenceProvider";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { MuteButton } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Radio } from "@/components/ui/radio";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerT } from "@/i18n/useCareerT";
 import { CareerFormCheckboxRow, CareerFormField, isCareerFormCheckbox } from "./CareerFormCard";
 import { CareerChecklistRows } from "./CareerChecklistRows";
-import { useApplicationComposerDraft } from "./useApplicationComposerDraft";
+import { careerFormDraftsKey, useApplicationComposerDraft } from "./useApplicationComposerDraft";
 import { formatCareerDocumentLink } from "@/lib/career/documentLinks";
 import type { CareerFormErrorCode } from "@/lib/career/forms/responseError";
+import { approvalSubmitsApplication } from "@/lib/shareLinks/formGuard";
+import { carryCareerFormDraft } from "@/lib/career/forms/carryDraft";
+import { scheduleCareerFormDraftSave } from "./formDraftSync";
 import { emptyRequiredItems, getCareerFormContent, getCareerFormInitialValues, getCareerSuggestionAnswers, isCareerActionChecklist, parseCareerForm, parseCareerFormResponse, type CareerForm, type CareerFormValue, type CareerFormResponse } from "@/lib/career/forms/schema";
 
-type FormEntry = { form: CareerForm; responses: CareerFormResponse[] };
+/** draft: what they typed and haven't sent, saved on the server as they type (forms/drafts.ts), from any device. */
+export type FormEntry = { form: CareerForm; responses: CareerFormResponse[]; draft?: { revision: number; values: Record<string, CareerFormValue> } };
 // The server says why it did not save an answer with a code only; its own text never reaches the screen.
 type Refusal = { code: CareerFormErrorCode; retryable: boolean };
 // `refusal` is absent when the connection failed. `repeats` counts the same answers failing the same way in a row.
 type Failure = { key: string; repeats: number; refusal?: Refusal; forms: CareerForm[]; values: Record<string, CareerFormValue>[] };
-const formKey = (conversationId: string | undefined, formId: number) => ["career-form-references", conversationId, formId] as const;
+export const formKey = (conversationId: string | undefined, formId: number) => ["career-form-references", conversationId, formId] as const;
+
+/** One form and its saved answers, as every reference of it reads them (they share the query cache). */
+export async function fetchCareerFormEntry(
+  fetchWithAuth: ReturnType<typeof useCareerApi>["fetchWithAuth"],
+  conversationId: string,
+  formId: number
+): Promise<FormEntry> {
+  const result = await fetchWithAuth(`/api/talent/forms?conversationId=${encodeURIComponent(conversationId)}&formId=${formId}`);
+  if (!result.ok) throw new Error("Form unavailable");
+  const data = await result.json();
+  const form = parseCareerForm(data.form);
+  if (!form || form.formId !== formId) throw new Error("Form unavailable");
+  const responses = (Array.isArray(data.responses) ? data.responses : [])
+    .flatMap((entry: { response?: unknown }) => {
+      const response = parseCareerFormResponse(entry.response);
+      return response?.formId === formId ? [response] : [];
+    });
+  const draft = data.draft && typeof data.draft === "object" && data.draft.revision === form.revision
+    && data.draft.values && typeof data.draft.values === "object" ? { revision: form.revision, values: data.draft.values } : undefined;
+  return { form, responses, ...(draft ? { draft } : {}) };
+}
 
 type Draft = { form: CareerForm; values: Record<string, CareerFormValue>; actionId?: string };
 const isDraft = (value: unknown): value is Draft => Boolean(value && typeof value === "object" &&
@@ -34,19 +60,24 @@ export function approvedAction(form: CareerForm, chosen?: string) {
   return form.positive?.id ?? chosen;
 }
 
-/** A reference reads existing forms. It never creates, reopens or submits one. */
-export function CareerInlineForms({ formIds, grouped = false, origin, onOriginChange }: {
+/**
+ * A reference reads existing forms. It never creates, reopens or submits one.
+ * `sheet`: shown in a mobile bottom sheet that carries the title, so the cards drop their glass and the buttons that
+ * answer stay at the sheet's bottom while the person scrolls and types.
+ */
+export function CareerInlineForms({ formIds, grouped = false, origin, onOriginChange, sheet = false }: {
   formIds: number[];
   grouped?: boolean;
   origin?: { conversationId: string; revision: number };
   onOriginChange?: () => void;
+  sheet?: boolean;
 }) {
   const context = useOptionalCareerChatPanelContext();
   const { fetchWithAuth } = useCareerApi();
   const t = useCareerT();
   const client = useQueryClient();
   const id = useId();
-  const [open, setOpen] = useState(!grouped);
+  const [open, setOpen] = useState(!grouped || sheet);
   const reveal = useCallback(() => setOpen(true), []);
   const { ref: formReferenceRef, owns: ownsForm, reveal: revealForm } = useCareerFormReference(formIds, reveal);
   const ownedIds = formIds.filter(ownsForm);
@@ -63,23 +94,11 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const carousel = useRef<HTMLDivElement>(null);
   const conversationId = origin?.conversationId ?? context?.conversationId ?? undefined;
   const [drafts, setDrafts] = useApplicationComposerDraft<Draft>(
-    `career-inline-forms:${context?.user?.id}:${conversationId}`, isDraft);
+    careerFormDraftsKey(context?.user?.id, conversationId), isDraft);
   const queries = useQueries({ queries: formIds.map(formId => ({
     queryKey: formKey(conversationId, formId),
     enabled: Boolean(conversationId),
-    queryFn: async (): Promise<FormEntry> => {
-      const result = await fetchWithAuth(`/api/talent/forms?conversationId=${encodeURIComponent(conversationId!)}&formId=${formId}`);
-      if (!result.ok) throw new Error("Form unavailable");
-      const data = await result.json();
-      const form = parseCareerForm(data.form);
-      if (!form || form.formId !== formId) throw new Error("Form unavailable");
-      const responses = (Array.isArray(data.responses) ? data.responses : [])
-        .flatMap((entry: { response?: unknown }) => {
-          const response = parseCareerFormResponse(entry.response);
-          return response?.formId === formId ? [response] : [];
-        });
-      return { form, responses };
-    },
+    queryFn: () => fetchCareerFormEntry(fetchWithAuth, conversationId!, formId),
     refetchOnWindowFocus: true,
     refetchInterval: open ? 5000 : false,
   })) });
@@ -92,6 +111,18 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const shown = latest.map(form => form.state === "open" && !isCareerActionChecklist(form) ? drafts[form.formId]?.form ?? form : form);
   const editable = latest.filter(form => form.state === "open" && !form.hidden && !isCareerActionChecklist(form));
   const changed = editable.some(form => drafts[form.formId] && drafts[form.formId].form.revision !== form.revision);
+  // Harper revised a form they were typing into: the new revision takes over with what they typed (forms/carryDraft.ts).
+  const revised = editable.filter(form => drafts[form.formId] && drafts[form.formId].form.revision < form.revision)
+    .map(form => `${form.formId}@${form.revision}`).join(",");
+  useEffect(() => {
+    if (!revised) return;
+    setDrafts(current => Object.fromEntries(Object.entries(current).map(([formId, draft]) => {
+      const next = editable.find(form => String(form.formId) === formId);
+      return next && draft.form.revision < next.revision
+        ? [formId, { form: next, values: carryCareerFormDraft(draft.form, draft.values, next) }] : [formId, draft];
+    })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per revision that moved
+  }, [revised]);
   const unavailable = !conversationId || queries.some((query, index) => ownsForm(formIds[index]) && (query.isError || !query.data));
   // A failure stays until a form it covers is answered, for example from another window.
   const failed = failure?.forms.some(form => !latest.some(entry => entry.formId === form.formId && entry.state === "answered")) ? failure : null;
@@ -139,8 +170,17 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   // Several reviews in one reply (for example applications prepared together) can be approved with one press.
   const approvable = editable.filter(form => form.positive);
   const approving = approvable.filter(form => approvedAction(form, drafts[form.formId]?.actionId) === form.positive?.id).length;
+  // What they typed on another device or before a reload; this device's own draft comes first.
+  const savedDraft = (form: CareerForm) => {
+    const draft = allEntries.find(entry => entry.form.formId === form.formId)?.draft;
+    return draft?.revision === form.revision ? { ...getCareerFormInitialValues(form), ...draft.values } : undefined;
+  };
   const update = (form: CareerForm, values: Record<string, CareerFormValue>, actionId?: string) => {
     setDrafts(current => ({ ...current, [form.formId]: { form, values, ...(actionId ? { actionId } : {}) } }));
+    if (!conversationId || isCareerActionChecklist(form)) return;
+    scheduleCareerFormDraftSave(`${conversationId}:${form.formId}`, () => fetchWithAuth("/api/talent/forms/draft", {
+      method: "POST", body: JSON.stringify({ conversationId, formId: form.formId, revision: form.revision, values }),
+    }));
   };
   const submitChecklistRow = async (form: CareerForm, itemId: string, actionId: string, requestId: string) => {
     if (!conversationId) throw new Error("Conversation unavailable");
@@ -174,7 +214,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
     const responses = editable.map(form => {
       const actionId = approveAll ? approvedAction(form, drafts[form.formId]?.actionId) : singleAction ?? drafts[form.formId]?.actionId;
       return { formId: form.formId, revision: form.revision,
-        values: drafts[form.formId]?.values ?? getCareerFormInitialValues(form), ...(actionId ? { actionId } : {}) };
+        values: drafts[form.formId]?.values ?? savedDraft(form) ?? getCareerFormInitialValues(form), ...(actionId ? { actionId } : {}) };
     });
     const signature = JSON.stringify(responses);
     const emptyRequired = responses.flatMap(response => {
@@ -241,6 +281,8 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
     }
   };
   const closedText = t("career.forms.closed", "종료된 질문이에요.");
+  // In a sheet the answering buttons stay at its bottom edge, over what scrolls under them.
+  const stickyBar = "sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3";
   if (originChanged) return <MuteButton onClick={onOriginChange}>
     {t("career.forms.load_latest", "최신 질문 확인")}
   </MuteButton>;
@@ -249,10 +291,10 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
       <MuteButton key={form.formId} onClick={() => revealForm(form.formId)}>
         {form.title ?? t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", "1")}<ArrowDown className="size-4" />
       </MuteButton>)}
-    {grouped && ownedIds.length > 0 && <MuteButton aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+    {grouped && !sheet && ownedIds.length > 0 && <MuteButton aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
       {t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", String(ownedIds.length))}
     </MuteButton>}
-    {open && ownedIds.length > 0 && <div id={id} className="space-y-3">
+    {open && ownedIds.length > 0 && <div id={id} className={cn("space-y-3", sheet && "[&>[role=alert]]:px-4 [&>[role=status]]:px-4")}>
       {conversationId && queries.some(query => query.isPending) && <p role="status">{t("career.forms.loading", "질문을 불러오는 중이에요.")}</p>}
       {(!conversationId || queries.some(query => query.isError)) && <div role="alert">{t("career.forms.unavailable", "질문을 불러오지 못했어요.")}
         <MuteButton onClick={() => queries.forEach(query => void query.refetch())}>{t("career.forms.retry", "다시 불러오기")}</MuteButton></div>}
@@ -267,24 +309,19 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
           const current = latest[index];
           const draft = current.state === "open" ? drafts[form.formId] : undefined;
           const recorded = entries[index].responses.filter(response => response.revision === form.revision);
-          const values: Record<string, CareerFormValue> = draft?.values ?? Object.assign(getCareerFormInitialValues(form), ...recorded.map(response => response.values));
+          const values: Record<string, CareerFormValue> = draft?.values ?? (current.state === "open" ? savedDraft(form) : undefined)
+            ?? Object.assign(getCareerFormInitialValues(form), ...recorded.map(response => response.values));
           const selectedAction = draft?.actionId ?? recorded.at(-1)?.actionId;
           const stale = current.revision !== form.revision;
           const disabled = pending || current.state !== "open" || stale;
           const actions = [form.negative, form.positive].filter(Boolean);
           const checklist = isCareerActionChecklist(form);
           return <div key={form.formId} data-career-form-id={form.formId} data-career-form-revision={form.revision}
-            className={`career-glass shrink-0 snap-start scroll-mt-20 w-full max-w-[640px] ${checklist ? "self-start space-y-1 px-4 pt-4 pb-1 sm:px-5" : "space-y-4 p-4"}`}>
-            {form.title && <h3 className={checklist ? "text-base font-semibold leading-6" : "text-base font-medium"}>{form.title}</h3>}
+            className={sheet && !checklist ? "shrink-0 snap-start w-full space-y-4 px-4 pt-1"
+              : `career-glass shrink-0 snap-start scroll-mt-20 w-full max-w-[640px] ${checklist ? "self-start space-y-1 px-4 pt-4 pb-1 sm:px-5" : "space-y-4 p-4"}`}>
+            {form.title && !(sheet && !grouped) && <h3 className={checklist ? "text-base font-semibold leading-6" : "text-base font-medium"}>{form.title}</h3>}
             {stale && <div role="status">{t("career.forms.changed", "질문이 변경됐어요. 최신 내용을 확인해 주세요.")}
-              <MuteButton onClick={() => {
-                const preserved = Object.fromEntries(Object.entries(values).filter(([key]) => {
-                  const item = form.items.find(item => item.id === key);
-                  return item && !["checkbox", "consent", "select", "multiselect"].includes(item.type) &&
-                    JSON.stringify(item) === JSON.stringify(current.items.find(item => item.id === key));
-                }));
-                update(current, { ...getCareerFormInitialValues(current), ...preserved });
-              }}>{t("career.forms.load_latest", "최신 질문 확인")}</MuteButton></div>}
+              <MuteButton onClick={() => update(current, carryCareerFormDraft(form, values, current))}>{t("career.forms.load_latest", "최신 질문 확인")}</MuteButton></div>}
             {/* 답변한 폼은 저장된 값과 대화 기록이 결과를 보여 주므로 상태 문구를 넣지 않는다. 종료된 폼만 알린다. */}
             {!stale && current.state !== "open" && current.state !== "answered" && <p role="status">{closedText}</p>}
             {checklist ? <CareerChecklistRows key={form.revision} form={form} responses={recorded}
@@ -305,32 +342,36 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
                 </div>;
             })}
             {current.state !== "open" && selectedAction && <p className="text-sm">{actions.find(action => action?.id === selectedAction)?.label}</p>}
-            {current.state === "open" && actions.length > 0 && <div className="flex flex-wrap gap-4">
+            {/* Approving an application form is the decision to submit: said here whatever Harper named the button. */}
+            {current.state === "open" && form.positive && approvalSubmitsApplication(form) && <p className="text-xs text-neutral-muted">
+              {t("career.forms.application_submits", "승인하면 Harper가 이 내용 그대로 지원서를 제출해요.")}
+            </p>}
+            {current.state === "open" && actions.length > 0 && <div className={sheet && !grouped ? stickyBar : "flex flex-wrap gap-4"}>
               {actions.map(action => grouped
                 ? <Radio key={action!.id} name={`${id}-${form.formId}-action`} value={action!.id} label={action!.label}
                     disabled={disabled} checked={selectedAction === action!.id} onChange={() => update(form, values, action!.id)} />
-                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={action === form.positive ? "bg-black text-white" : undefined} disabled={disabled || unavailable} onClick={() => void submit(action!.id)}>{action!.label}</MuteButton>)}
+                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={cn(action === form.positive && "bg-black text-white", sheet && "flex-1")} disabled={disabled || unavailable} onClick={() => void submit(action!.id)}>{action!.label}</MuteButton>)}
             </div>}
           </div>;
         })}
       </div>
-      {emptyRequiredNotice && <p role="alert" className="text-sm text-critical">
+      {emptyRequiredNotice && <p role="alert" className={cn("text-sm text-critical", sheet && "px-4")}>
         {t("career.forms.required_empty", "필수 칸이 비어 있어요: {labels}. 비어 있으면 지원서 제출이 막힐 수 있어요. 이대로 보내려면 한 번 더 눌러 주세요.")
           .replace("{labels}", emptyRequiredNotice.labels.join(", "))}
       </p>}
-      {failed && <div className="space-y-2">
+      {failed && <div className={cn("space-y-2", sheet && "px-4")}>
         <p role="alert" className="text-sm text-critical">{failed.refusal ? errorText[failed.refusal.code]
           : t("career.forms.batch_failed", "답변 전송을 확인하지 못했어요. 최신 질문을 확인한 뒤 다시 보내 주세요. 작성 내용은 유지돼요.")}</p>
         {notice && notified !== failed.key && <MuteButton disabled={notifying} onClick={() => void notify(failed, notice)}>
           {t("career.forms.error.notify", "Harper에게 알리기")}
         </MuteButton>}
       </div>}
-      {editable.length > 0 && (grouped || !shown[0]?.positive && !shown[0]?.negative) && <div className="flex flex-wrap gap-2">
-        <MuteButton variant="dark" disabled={pending || changed || unavailable} onClick={() => void submit()}>
+      {editable.length > 0 && (grouped || !shown[0]?.positive && !shown[0]?.negative) && <div className={sheet ? cn(stickyBar, "mx-0") : "flex flex-wrap gap-2"}>
+        <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable} onClick={() => void submit()}>
           {t("career.forms.send_answers", "답변 보내기")}
         </MuteButton>
         {grouped && approvable.length > 1 &&
-          <MuteButton variant="dark" disabled={pending || changed || unavailable || !approving} onClick={() => void submit(undefined, true)}>
+          <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable || !approving} onClick={() => void submit(undefined, true)}>
             {t("career.forms.approve_all", "모두 승인 ({count})").replace("{count}", String(approving))}
           </MuteButton>}
       </div>}

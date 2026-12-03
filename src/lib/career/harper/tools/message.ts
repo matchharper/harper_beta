@@ -1,19 +1,21 @@
 import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@/lib/llm/toolDescriptions";
 import type { HarperChannel } from "@/lib/career/harper/types";
+import { parseCareerForm } from "@/lib/career/forms/schema";
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, isUrl, legacy, list, objectItems, oneOf, owner, params, printedRef, readRows,
-  record, resolveDocument, str, strings, table, text, type Row,
+  record, resolveDocument, str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 
-const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "change", "markdown", "action"] as const;
+const FORM_ITEM_TYPES = ["text", "textarea", "select", "multiselect", "checkbox", "consent", "document", "resume", "change", "markdown", "action"] as const;
 /** Email receipts that were sent or are still being sent (background/delivery.ts). */
 const EMAIL_ON_ITS_WAY = new Set(["sent", "queued", "sending", "retry"]);
 
 /** A related reference's kind, found from the ID: role, opportunity, document, browser session, work, or a URL. */
 export async function relatedRef(context: HarperToolContext, written: string) {
   if (isUrl(written)) return { type: "url", id: written };
-  const value = printedRef(written)?.id ?? written;
+  // Written the way results print references ("role:<id>", "document:<id>"), or as the ID alone.
+  const value = printedRef(written)?.id ?? written.replace(/^(?:document|browser_session|work)\s*:\s*/i, "");
   const { userId } = owner(context);
   if (!UUID.test(value)) return { type: "document", id: (await resolveDocument(context, value)).documentId };
   const found = async (name: string, column: string, ownerColumn?: string) =>
@@ -52,6 +54,7 @@ async function formItem(context: HarperToolContext, raw: unknown, index: number)
     content = { documentId, ...(revision !== undefined ? { revision } : {}) };
   }
   if (type === "action") content = {};
+  if (type === "resume") content = await resumeItemContent(context, value, item.changes);
   return {
     id: text(item.id) ?? `item_${index + 1}`,
     label,
@@ -61,6 +64,31 @@ async function formItem(context: HarperToolContext, raw: unknown, index: number)
     ...(type === "action" ? { positive: { id: "start", label: text(item.button) ?? label, message: typeof value === "string" && value.trim() ? value : label } } : {}),
     ...(item.required === true ? { required: true } : {}),
   };
+}
+
+/**
+ * A resume item: the resume it starts from (one Harper saved) and the changes for this posting, checked against it now
+ * so a wrong path comes back here rather than when the person approves (forms/resumeItem.ts).
+ */
+async function resumeItemContent(context: HarperToolContext, value: unknown, written: unknown) {
+  if (typeof value !== "string" || !value.trim())
+    throw new HarperToolInputError("A resume item's value is the resume it starts from (ID or ID@revision of a resume you saved).");
+  const { documentId, revision } = await resolveDocument(context, value);
+  const [row] = await readRows(table(context, "talent_documents").select("id,revision,file_name,origin_type,structured_content")
+    .eq("talent_id", owner(context).userId).eq("id", documentId).limit(1));
+  const { GENERATED_RESUME_ORIGIN } = await import("@/lib/resumes/schema");
+  if (!row?.structured_content || row.origin_type !== GENERATED_RESUME_ORIGIN)
+    throw new HarperToolInputError(`${text(row?.file_name) ?? documentId} is an uploaded file, not a resume you saved. Save its text as a resume as it is (upsert_document), then give the changes against that resume.`);
+  if (revision !== undefined && Number(row.revision) !== revision)
+    throw new HarperToolInputError(`${text(row.file_name)} is at revision ${row.revision}, not ${revision}; read it again.`);
+  const { prepareResumeItemChanges } = await import("@/lib/career/forms/resumeItem");
+  try {
+    const { changes, records } = prepareResumeItemChanges(
+      { documentId, revision: Number(row.revision), resume: row.structured_content as never }, Array.isArray(written) ? written : []);
+    return { documentId, revision: Number(row.revision), changes, records, value: changes.map(change => change.id) };
+  } catch (error) {
+    throw new HarperToolInputError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** form_* fields → today's suggest_form draft. Rows that are all actions are a suggestion list; anything else is a form. */
@@ -97,6 +125,40 @@ async function coachingCard(context: HarperToolContext, topic: string, minutes: 
   return { ...updated, modelOutput: coachingText(updated) };
 }
 
+/**
+ * A change to a form already shown (form: its ID): items with an ID it has replace those, new ones are added and the
+ * rest stay, so the same card shows the next revision and what the person typed into unchanged items stays there.
+ */
+async function reviseForm(context: HarperToolContext, input: Record<string, unknown>) {
+  // The form's number however it was written: 547291, "form:547291", "[[form:547291]]" or "547291@1".
+  const formId = Number(/\d+/.exec(String(input.form))?.[0]);
+  if (!Number.isSafeInteger(formId) || formId <= 0) throw new HarperToolInputError(`form: "${String(input.form)}" is not a form ID.`);
+  const read = await legacy("suggest_form", { action: "read", formId }, context);
+  const current = record(read.form);
+  if (!Array.isArray(current.items)) throw new HarperToolInputError(`Form ${formId} was not found in this conversation.`);
+  if (current.state && current.state !== "open") throw new HarperToolInputError(`Form ${formId} is ${String(current.state)}; show a new form instead.`);
+  const change = await formDraft(context, input);
+  const items = (current.items as Row[]).map(item => change.items.find(next => next.id === item.id) ?? item);
+  for (const next of change.items) if (!items.some(item => item.id === next.id)) items.push(next);
+  const form = {
+    kind: current.kind, items,
+    title: change.title ?? current.title,
+    positive: change.positive ?? current.positive,
+    negative: change.negative ?? current.negative,
+    relatedRefs: input.related === undefined ? current.relatedRefs : change.relatedRefs,
+  };
+  const saved = await legacy("suggest_form", { action: "update", formId, expectedRevision: Number(current.revision), form: withoutUndefined(form) }, context);
+  // What they typed into the old revision stays theirs in the new one, as their screen carries it (forms/drafts.ts).
+  const previous = parseCareerForm(read.form);
+  const next = parseCareerForm(saved.form);
+  if (previous && next && context.conversationId) {
+    const { carryCareerFormDraftToRevision } = await import("@/lib/career/forms/drafts");
+    await carryCareerFormDraftToRevision({ ...owner(context), conversationId: context.conversationId }, previous, next)
+      .catch(error => console.warn("[career] form draft not carried to the new revision", error));
+  }
+  return saved;
+}
+
 export async function executeMessage(input: Record<string, unknown>, context: HarperToolContext) {
   const to = text(input.to) ?? "user";
   const body = text(input.body);
@@ -108,7 +170,10 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
   }
   if (to !== "user") throw new HarperToolInputError('to is "user" or "harper_team".');
   const parts: Array<{ label?: string; result: Row }> = [];
-  if (Array.isArray(input.form_items) && input.form_items.length) {
+  if (input.form !== undefined) {
+    if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
+    parts.push({ label: "Form", result: await reviseForm(context, input) });
+  } else if (Array.isArray(input.form_items) && input.form_items.length) {
     if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
     const saved = await legacy("suggest_form", { action: "create", form: await formDraft(context, input) }, context);
     parts.push({ label: "Form", result: saved });
@@ -133,7 +198,7 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
     if (!parts.length) return { ok: false, status: "not_sent", modelOutput: note };
     parts.push({ result: { modelOutput: note } });
   }
-  if (!parts.length) throw new HarperToolInputError("body, form_items or coaching_topic is needed.");
+  if (!parts.length) throw new HarperToolInputError("body, form_items, form or coaching_topic is needed.");
   return combine(parts);
 }
 
@@ -145,6 +210,7 @@ const formItemSchema = objectItems({
   value: {},
   before: str(),
   options: list(),
+  changes: list(undefined, { type: "object" }),
   required: bool(),
   button: str(),
 }, ["label", "type"]);
@@ -155,6 +221,7 @@ const coreProperties = {
   body: str(),
 };
 const formProperties = {
+  form: str(),
   form_title: str(),
   form_items: list(undefined, formItemSchema),
   form_approve: str(),

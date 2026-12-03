@@ -24,7 +24,7 @@ export async function readPoolSummary(admin: TalentAdminClient, args: { userId: 
 }
 
 /** The matching's options, highest weighted score first, with their numbers. */
-export async function readPoolPage(admin: TalentAdminClient, args: { userId: string; matchingId: string; cursor?: string; limit?: number }) {
+export async function readPoolPage(admin: TalentAdminClient, args: { userId: string; matchingId: string; cursor?: string; limit?: number; locale?: string | null }) {
   const offset = Math.max(0, Number.parseInt(args.cursor ?? "0", 10) || 0);
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
   const { data, error, count } = await db(admin, "talent_matching_candidates")
@@ -36,7 +36,7 @@ export async function readPoolPage(admin: TalentAdminClient, args: { userId: str
   const key = (r: Row) => r.role_id ? `role:${r.role_id}` : `company:${r.company_workspace_id}`;
   const recOf = new Map((recs ?? []).map((r: Row) => [key(r), r]));
   const lines = await formatPoolOptions(admin, {
-    userId: args.userId,
+    userId: args.userId, locale: args.locale,
     options: (data ?? []).map((r: Row) => ({ key: { roleId: r.role_id, companyWorkspaceId: r.company_workspace_id }, number: r.number,
       score: r.latest_score, angles: r.angles })),
   });
@@ -48,6 +48,6 @@ export async function readPoolPage(admin: TalentAdminClient, args: { userId: str
   return {
     matchingId: args.matchingId,
     modelOutput: [`Options of matching ${args.matchingId}: ${count ?? 0}, highest weighted score first.`, "", ...marked, "",
-      next != null ? `Next: cursor ${next}.` : "", "Team numbers come from Harper's career records as of the date shown."].filter((l, i, all) => l !== "" || all[i - 1] !== "").join("\n"),
+      next != null ? `Next: cursor ${next}.` : ""].filter((l, i, all) => l !== "" || all[i - 1] !== "").join("\n"),
   };
 }

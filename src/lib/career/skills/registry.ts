@@ -8,6 +8,11 @@
 import "@/lib/llm/registerMarkdownText";
 import { createHash } from "node:crypto";
 import { CAREER_DEV_SKILL } from "../devSkill";
+import { DEFAULT_CAREER_RECOMMENDATION_PACE, type CareerRecommendationPace, type CareerRecommendationSnapshotPace } from "../recommendationPace";
+import THOROUGH_OPPORTUNITY_SEARCH from "../prompts/snapshots/2026-11-30/skills/opportunity-search/SKILL.md";
+import THOROUGH_RECOMMENDATION_WRITING from "../prompts/snapshots/2026-11-30/skills/recommendation-writing/SKILL.md";
+import BALANCED_OPPORTUNITY_SEARCH from "../prompts/snapshots/2026-12-01/skills/opportunity-search/SKILL.md";
+import BALANCED_RECOMMENDATION_WRITING from "../prompts/snapshots/2026-12-01/skills/recommendation-writing/SKILL.md";
 import TARGET_COMPANY_STRATEGY from "./target-company-strategy/SKILL.md";
 import APPLICATION from "./application/SKILL.md";
 import CAREER_COACHING from "./career-coaching/SKILL.md";
@@ -29,7 +34,6 @@ import MEMORY_REVIEW from "./memory-review/SKILL.md";
 import RECOMMENDATION_WRITING from "./recommendation-writing/SKILL.md";
 import WHAT_PEOPLE_MOVE_FOR from "./recommendation-writing/references/what-people-move-for.md";
 import RESUME from "./resume/SKILL.md";
-import RESUME_FORMAT from "./resume/references/resume-format.md";
 import STRONG_RESUME from "./resume/references/strong-resume.md";
 
 /** Index order. */
@@ -87,7 +91,7 @@ const SOURCES: Record<SkillName, { markdown: string; references?: Record<string,
   application: { markdown: APPLICATION },
   resume: {
     markdown: RESUME,
-    references: { "references/resume-format.md": RESUME_FORMAT, "references/strong-resume.md": STRONG_RESUME },
+    references: { "references/strong-resume.md": STRONG_RESUME },
   },
   outreach: { markdown: OUTREACH },
   interview: { markdown: INTERVIEW },
@@ -102,6 +106,27 @@ const SOURCES: Record<SkillName, { markdown: string; references?: Record<string,
   "proactive-contact": { markdown: PROACTIVE_CONTACT },
   "memory-review": { markdown: MEMORY_REVIEW },
 };
+
+/**
+ * The balanced and thorough recommendation paces (dev controls) read the text of the skills on recommending as it
+ * stood on 2026-12-01 and 2026-11-30 (prompts/snapshots/<date>/skills); every other skill is the same in every pace.
+ */
+const SNAPSHOT_MARKDOWN: Record<CareerRecommendationSnapshotPace, Partial<Record<SkillName, string>>> = {
+  balanced: {
+    "opportunity-search": BALANCED_OPPORTUNITY_SEARCH,
+    "recommendation-writing": BALANCED_RECOMMENDATION_WRITING,
+  },
+  thorough: {
+    "opportunity-search": THOROUGH_OPPORTUNITY_SEARCH,
+    "recommendation-writing": THOROUGH_RECOMMENDATION_WRITING,
+  },
+};
+
+function sourceOf(name: SkillName, pace: CareerRecommendationPace) {
+  const source = SOURCES[name];
+  const snapshot = pace === "fast" ? undefined : SNAPSHOT_MARKDOWN[pace][name];
+  return snapshot ? { ...source, markdown: snapshot } : source;
+}
 
 export function isSkillName(value: string): value is SkillName {
   return (ALL_SKILL_NAMES as readonly string[]).includes(value);
@@ -175,13 +200,14 @@ function contentVersion(markdown: string, references: Record<string, string>) {
   return hash.digest("hex").slice(0, 12);
 }
 
-let loaded: ReadonlyMap<SkillName, Skill> | undefined;
+const loaded = new Map<CareerRecommendationPace, ReadonlyMap<SkillName, Skill>>();
 
-function registry(): ReadonlyMap<SkillName, Skill> {
-  if (loaded) return loaded;
+function registry(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE): ReadonlyMap<SkillName, Skill> {
+  const cached = loaded.get(pace);
+  if (cached) return cached;
   const skills = new Map<SkillName, Skill>();
   for (const folder of ALL_SKILL_NAMES) {
-    const { markdown, references = {} } = SOURCES[folder];
+    const { markdown, references = {} } = sourceOf(folder, pace);
     const parsed = parseSkillMarkdown(markdown);
     if (parsed.name !== folder) throw new Error(`skills/${folder}/SKILL.md names itself "${parsed.name}".`);
     skills.set(folder, Object.freeze({
@@ -190,44 +216,45 @@ function registry(): ReadonlyMap<SkillName, Skill> {
       version: contentVersion(markdown, references),
     }));
   }
-  return (loaded = skills);
+  loaded.set(pace, skills);
+  return skills;
 }
 
-export function listSkills(): Skill[] {
-  return SKILL_NAMES.map(name => registry().get(name)!);
+export function listSkills(pace?: CareerRecommendationPace): Skill[] {
+  return SKILL_NAMES.map(name => registry(pace).get(name)!);
 }
 
-export function findSkill(name: string): Skill | undefined {
-  return (SKILL_NAMES as readonly string[]).includes(name) ? registry().get(name as SkillName) : undefined;
+export function findSkill(name: string, pace?: CareerRecommendationPace): Skill | undefined {
+  return (SKILL_NAMES as readonly string[]).includes(name) ? registry(pace).get(name as SkillName) : undefined;
 }
 
 /** Every skill file as the workspace shows it: `skills/<name>/SKILL.md` and its references. */
-export function listSkillFiles(): Array<{ path: string; text: string }> {
-  return listSkills().flatMap(skill => [
-    { path: skillPath(skill.name), text: SOURCES[skill.name].markdown },
+export function listSkillFiles(pace: CareerRecommendationPace = DEFAULT_CAREER_RECOMMENDATION_PACE): Array<{ path: string; text: string }> {
+  return listSkills(pace).flatMap(skill => [
+    { path: skillPath(skill.name), text: sourceOf(skill.name, pace).markdown },
     ...Object.keys(skill.references).sort().map(path => ({ path: `skills/${skill.name}/${path}`, text: skill.references[path] })),
   ]);
 }
 
 /** A skill file by workspace path, or undefined when no such file exists. */
-export function readSkillFile(path: string): string | undefined {
+export function readSkillFile(path: string, pace?: CareerRecommendationPace): string | undefined {
   const normalized = path.trim().replace(/^\.?\/+/, "");
-  return listSkillFiles().find(file => file.path === normalized)?.text;
+  return listSkillFiles(pace).find(file => file.path === normalized)?.text;
 }
 
 /** Always in the base input and identical on every call: one line per skill, name and when to use it. */
-export function renderSkillsIndex(): string {
+export function renderSkillsIndex(pace?: CareerRecommendationPace): string {
   return [
     "## Skills index",
     "A skill's body is at skills/<name>/SKILL.md; paths inside a body are relative to its folder.",
-    ...listSkills().map(skill => `- ${skill.name} — ${skill.description}`),
+    ...listSkills(pace).map(skill => `- ${skill.name} — ${skill.description}`),
   ].join("\n");
 }
 
 /** Bodies of the given skills in index order, each marked with its name and path. */
-export function renderSkillBodies(names: readonly SkillName[]): string {
+export function renderSkillBodies(names: readonly SkillName[], pace?: CareerRecommendationPace): string {
   const wanted = new Set(names);
-  return [...registry().values()]
+  return [...registry(pace).values()]
     .filter(skill => wanted.has(skill.name))
     .map(skill => `<skill name="${skill.name}" path="${skillPath(skill.name)}">\n${skill.body}\n</skill>`)
     .join("\n\n");

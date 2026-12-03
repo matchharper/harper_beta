@@ -2,9 +2,8 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import { resolveCompanyLogoUrl } from "@/lib/imageUrl";
-import { MIN_KOREA_SHARE } from "@/lib/career/companyLeadership";
 import { parseCrunchbaseRounds, parseLastRound, parseNpsHeadcount, usableFunding } from "@/lib/career/companyProfile";
-import { getReliableHeadcount, smoothHeadcountMonths } from "@/lib/career/companyProfileTypes";
+import { chooseCompanyHeadcount } from "@/lib/career/companyProfileTypes";
 
 /**
  * Every option Harper's searches scored for one person, best first: the postings and the companies
@@ -14,6 +13,7 @@ import { getReliableHeadcount, smoothHeadcountMonths } from "@/lib/career/compan
 // Matchings hold about 600 options at the median and 1,100 at p90 (2026-11-24); a person has a few.
 const MAX_ROWS = 5000;
 const NPS_LABEL = "국민연금 가입 현황";
+const FACTS_PART = 150;
 
 export type EvaluatedRole = {
   roleId: string;
@@ -21,8 +21,9 @@ export type EvaluatedRole = {
   companyName: string | null;
   companyLogoUrl: string | null;
   companyDbId: number | null;
+  companyFoundedYear: number | null;
+  companyHeadcount: EvaluatedHeadcount | null;
   location: string | null;
-  postedAt: string | null;
   recommended: boolean;
   feedback: string | null;
 };
@@ -52,7 +53,6 @@ type Row = {
   company_workspace_id: string;
   title: string | null;
   location_text: string | null;
-  posted_at: string | null;
   company_name: string | null;
   logo_url: string | null;
   company_db_logo: string | null;
@@ -64,6 +64,7 @@ type Row = {
 type CompanyRow = {
   company_workspace_id: string;
   location: string | null;
+  founded_year: number | null;
   employee_count_range: unknown;
   employee_count: number | null;
   nps: string | null;
@@ -75,14 +76,11 @@ type CompanyRow = {
 
 function headcountOf(row: CompanyRow | undefined): EvaluatedHeadcount | null {
   if (!row) return null;
-  const linkedin = Number(row.employee_count) || 0;
-  const months = row.nps ? smoothHeadcountMonths(parseNpsHeadcount(row.nps)) : [];
-  const nps = getReliableHeadcount(months);
-  // 국민연금 covers only the Korean entity; a global company's few Korean staff would understate it.
-  if (nps && (!linkedin || nps.current / linkedin >= MIN_KOREA_SHARE))
-    return { kind: "count", count: nps.current, changeRate: nps.changeRate, months: nps.monthCount };
-  if (linkedin) return { kind: "count", count: linkedin, changeRate: null, months: 0 };
-  return row.employee_count_range ? { kind: "range", range: row.employee_count_range } : null;
+  const headcount = chooseCompanyHeadcount({
+    months: row.nps ? parseNpsHeadcount(row.nps) : [], linkedin: row.employee_count, range: row.employee_count_range });
+  if (!headcount) return null;
+  return headcount.kind === "range" ? { kind: "range", range: headcount.range }
+    : { kind: "count", count: headcount.count, changeRate: headcount.change?.changeRate ?? null, months: headcount.change?.monthCount ?? 0 };
 }
 
 function fundingOf(row: CompanyRow | undefined): EvaluatedCompany["funding"] {
@@ -103,7 +101,7 @@ async function readCompanyFacts(admin: TalentAdminClient, workspaceIds: string[]
   const rows = await executeSql<CompanyRow>(
     admin,
     `
-    select w.company_workspace_id, cd.location, cd.employee_count_range,
+    select w.company_workspace_id, cd.location, cd.founded_year, cd.employee_count_range,
       case when jsonb_typeof(cd.harvestapi_information->'employeeCount') = 'number'
         then (cd.harvestapi_information->>'employeeCount')::float end as employee_count,
       (select d.content from public.company_datas d
@@ -139,7 +137,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       order by coalesce(c.role_id::text, 'company:' || c.company_workspace_id::text), c.latest_score desc
     )
     select p.role_id, w.company_workspace_id,
-      r.name as title, r.location_text, r.posted_at,
+      r.name as title, r.location_text,
       coalesce(nullif(trim(w.published_name), ''), w.company_name) as company_name, w.logo_url, cd.logo as company_db_logo, w.company_db_id,
       t.id as recommendation_id, t.feedback
     from pool p
@@ -166,26 +164,32 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
   );
   const logoOf = (row: Row) =>
     resolveCompanyLogoUrl({ companyDbLogoUrl: row.company_db_logo, workspaceLogoUrl: row.logo_url });
-  const roles: EvaluatedRole[] = [];
-  const companyRows: Row[] = [];
-  for (const row of rows) {
-    if (!row.role_id) {
-      companyRows.push(row);
-      continue;
-    }
-    roles.push({
-      roleId: row.role_id,
+  const roleRows = rows.filter((row) => row.role_id);
+  const companyRows = rows.filter((row) => !row.role_id);
+  // One read for both tabs: a posting shows its company's founding year and headcount as the company tab does.
+  const workspaceIds = [...new Set(rows.map((row) => row.company_workspace_id))];
+  // A person's postings span about 600 companies: one read added 0.6s to the page, parallel parts about 0.2s (2026-12-01).
+  const parts = await Promise.all(
+    Array.from({ length: Math.ceil(workspaceIds.length / FACTS_PART) }, (_, index) =>
+      readCompanyFacts(admin, workspaceIds.slice(index * FACTS_PART, (index + 1) * FACTS_PART))
+    )
+  );
+  const facts = new Map(parts.flatMap((part) => [...part]));
+  const roles = roleRows.map((row): EvaluatedRole => {
+    const fact = facts.get(row.company_workspace_id);
+    return {
+      roleId: row.role_id!,
       title: row.title,
       companyName: row.company_name,
       companyLogoUrl: logoOf(row),
       companyDbId: row.company_db_id,
+      companyFoundedYear: Number(fact?.founded_year) || null,
+      companyHeadcount: headcountOf(fact),
       location: row.location_text,
-      postedAt: row.posted_at,
       recommended: Boolean(row.recommendation_id),
       feedback: row.feedback ?? null,
-    });
-  }
-  const facts = await readCompanyFacts(admin, companyRows.map((row) => row.company_workspace_id));
+    };
+  });
   const companies = companyRows.map((row): EvaluatedCompany => {
     const fact = facts.get(row.company_workspace_id);
     return {

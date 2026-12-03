@@ -16,6 +16,7 @@ import CareerHomeDevControls from "./CareerHomeDevControls";
 import CareerPersonaReport from "./CareerPersonaReport";
 import { CareerActionItemsPanel } from "./CareerActionItemsPanel";
 import { CareerContentSuggestionsPanel } from "./CareerContentSuggestionsPanel";
+import { CareerExploreSection } from "./explore/CareerExploreSection";
 import { CareerOpportunitySummary } from "./CareerOpportunitySummary";
 import UpcomingAppointments from "./UpcomingAppointments";
 import type { CareerComposerPendingAction } from "@/lib/career/pendingActions";
@@ -141,11 +142,14 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
             />
           </div>
           <CareerContentSuggestionsPanel />
+          {/* 둘러보기 experiment: only the /career/preview workspace (tasksOverride) shows it for now. */}
+          {tasksOverride !== undefined && <CareerExploreSection onOpenChat={onOpenChat} />}
         </>
       ) : !workspaceDataLoading ? (
         <CareerHomePanel variant="onboarding" onOpenChat={onOpenChat} />
       ) : null}
-      <CareerNextStepsButton onOpenChat={onOpenChat} />
+      {/* 할 일을 알려주세요 버튼은 잠시 감춰 둔다. */}
+      {/* <CareerNextStepsButton onOpenChat={onOpenChat} /> */}
       {completed && <CareerOpportunitySummary />}
       {tasksOverride === undefined && (
         <CareerHomeDevControls onOpenChat={onOpenChat} />

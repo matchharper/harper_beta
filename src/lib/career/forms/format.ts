@@ -1,7 +1,9 @@
 import {
+  careerFormValueSchema,
   emptyRequiredItems,
   findCareerFormAction,
   getCareerFormContent,
+  getCareerFormInitialValues,
   isCareerActionChecklist,
   type CareerForm,
   type CareerFormResponse,
@@ -19,6 +21,21 @@ export function formatCareerFormValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * What the person has typed into an open form that differs from what it was shown with, as the chat message they
+ * write beside it carries it. Nothing here was sent: it is no answer, approval or consent.
+ */
+export function careerFormTypedAnswers(form: CareerForm, values: unknown) {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return [];
+  const initial = getCareerFormInitialValues(form);
+  return form.items.flatMap(item => {
+    if (!(item.id in initial)) return [];
+    const parsed = careerFormValueSchema.safeParse((values as Record<string, unknown>)[item.id]);
+    if (!parsed.success || JSON.stringify(parsed.data) === JSON.stringify(initial[item.id])) return [];
+    return [{ id: item.id, label: item.label, value: parsed.data }];
+  });
+}
+
 export function formatCareerFormForModel(form: CareerForm): string {
   const lines = [
     `Form ${form.formId}, revision ${form.revision} (${form.kind})${form.hidden ? " — hidden" : ""}`,
@@ -29,8 +46,15 @@ export function formatCareerFormForModel(form: CareerForm): string {
     lines.push(`- ${item.id} | ${item.label} | ${item.type}${item.required ? " | required" : ""}`);
     if (item.description) lines.push(`  Description: ${item.description}`);
     const content = getCareerFormContent(item);
-    for (const [key, value] of Object.entries(content))
+    for (const [key, value] of Object.entries(content)) {
+      // A resume item's records repeat its changes, laid out for the screen.
+      if (item.type === "resume" && key === "records") continue;
+      if (item.type === "resume" && key === "changes" && Array.isArray(value)) {
+        lines.push("  changes (value lists the ones kept):", ...value.map(change => `  - ${formatCareerFormValue(change)}`));
+        continue;
+      }
       lines.push(`  ${key}: ${formatCareerFormValue(value)}`);
+    }
     for (const action of [item.positive, item.negative])
       if (action)
         lines.push(

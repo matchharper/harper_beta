@@ -61,6 +61,7 @@ import { isHarperRuntime } from "./harper/runtime";
 import { prepareHarperInput } from "./harper/input";
 import { buildHarperChatTurnRequest } from "./harper/chatTurnRequest";
 import { readCareerConversationVersion } from "./conversationVersion";
+import { readCareerRecommendationPace } from "./recommendationPace";
 import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 
 type DebugMessage = {
@@ -402,6 +403,7 @@ export async function buildCareerTextChatDebugPrompt(args: {
       timeZone: args.timeZone ?? "Asia/Seoul",
       requestTime: new Date(),
       version: readCareerConversationVersion(latestUserMessage?.payload),
+      recommendationPace: readCareerRecommendationPace(latestUserMessage?.payload),
       allowedToolNames: args.allowedToolNames,
     })),
     admin, userId, conversationId,

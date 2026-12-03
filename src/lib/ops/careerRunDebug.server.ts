@@ -3,6 +3,7 @@ import { renderCareerBackgroundInvocation } from "@/lib/career/background/prompt
 import { prepareCareerInboxContext } from "@/lib/career/background/inbox";
 import type { CareerBackgroundRun } from "@/lib/career/background/types";
 import { renderReplyEmail } from "@/lib/email/runtime/format";
+import { emailLocale } from "@/lib/email/runtime/store";
 import { careerEmailChoiceHref } from "@/lib/email/choiceLinks";
 import { InternalApiError } from "@/lib/internalApi";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
@@ -204,7 +205,7 @@ export async function runCareerRunDebug(
               if (channel === "chat" || !contacts.some(contact => contact.channel === "email")) {
                 const contact = channel === "email"
                   ? { channel, subject, text: renderReplyEmail(body, {
-                    footer: true,
+                    footer: emailLocale(setting),
                     // The same options a real send shows; no reply address exists in a preview.
                     choiceHref: careerEmailChoiceHref({ talentId: userId, recipient: String(account.data?.email ?? ""), subject }),
                   }).text } as const

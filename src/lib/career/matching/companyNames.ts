@@ -13,12 +13,12 @@ const PARTIAL_MATCH_LIMIT = 3;
 const comparable = (value: string) => value.toLowerCase().replace(/[\s.,()·&_-]+/g, "");
 
 /** Map the employers an agent names to directory companies, preferring exact names over substring matches. */
-export async function resolveCompanyNames(admin: TalentAdminClient, names: string[]): Promise<ResolvedCompanyName[]> {
+export async function resolveCompanyNames(admin: TalentAdminClient, names: string[], talentId?: string): Promise<ResolvedCompanyName[]> {
   const { searchCareerCompanies } = await import("../companies/server");
   const queries = [...new Set(names.map(name => name.trim()).filter(Boolean))];
   const found = await Promise.all(queries.map(async query => ({
     query,
-    companies: (await searchCareerCompanies({ admin, queries: [query] })).companies
+    companies: (await searchCareerCompanies({ admin, queries: [query], talentId })).companies
       .filter(company => typeof company.companyWorkspaceId === "string"),
   })));
   const internal = await internalWorkspaceIds(admin, found.flatMap(item => item.companies.map(company => company.companyWorkspaceId as string)));

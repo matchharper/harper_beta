@@ -8,10 +8,12 @@ import { CORE_BUDGET, refuseOversizeWrite } from "../budget";
 import { conversationMailSources, writeNote } from "@/lib/career/notes/store";
 import { db, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound, readOnly } from "../errors";
-import { asFolder, formatDay, matchesId, parseRecordName, recordName } from "../paths";
+import { asFolder, formatDay, formatTime, matchesId, parseRecordName, recordName } from "../paths";
+import { briefDifference, withOptionDetails } from "../candidates";
+import { readContextRows } from "./userContext";
 import { fileTokens, ilikeAny, locateMatches, newestFirst, pageEntries } from "../readContract";
 import { applyTextEdits } from "../rows";
-import type { WorkspaceAdapter, WorkspaceCallOptions, WorkspaceFile, WorkspaceHit, WorkspaceListing, WorkspaceQuery, WorkspaceScope } from "../types";
+import type { PoolOptionRow, WorkspaceAdapter, WorkspaceCallOptions, WorkspaceFile, WorkspaceHit, WorkspaceListing, WorkspaceQuery, WorkspaceScope } from "../types";
 
 type Row = Record<string, any>;
 
@@ -39,8 +41,12 @@ export type MatchingRecord = {
   updatedAt: string;
 };
 
-/** How many options candidates.md lists, highest score first. */
-export const CANDIDATE_LIST_SIZE = 100;
+/**
+ * Options of candidates.md's "not yet recommended" part that show what a search result shows (the posting's summary,
+ * the company's facts, what has passed between the person and the company); the rest are one line each.
+ * A request for more opportunities starts from the same options (agentTurnRuntime's readSearchCandidates).
+ */
+export const CANDIDATE_DETAIL_OPTIONS = 30;
 
 const NOTE_COLUMNS = "id,kind,title,content,matching_id,company_workspace_id,revision,created_at,updated_at,company:company_workspace(company_name)";
 
@@ -120,30 +126,36 @@ function noteFile(path: string, note: NoteRecord): WorkspaceFile {
   return { path, text: noteText(note), revision: String(note.revision), updatedAt: note.updatedAt, writable: "whole", dated: true };
 }
 
-function brief(value: unknown) {
-  return (Array.isArray(value) ? value : [])
-    .map((row: Row) => `- ${row?.ref ? `[${row.ref}] ` : ""}${row?.label ?? ""}: ${row?.content ?? ""}`)
-    .join("\n");
-}
-
+/**
+ * A search's history (docs/career-recommendation-speed-design-ko.md 3.2): what it scores against, whether the
+ * person's brief has moved since its latest search, each search it ran, and the totals.
+ */
 async function searchText(scope: WorkspaceScope, matching: MatchingRecord) {
   const criteria = matching.criteria as Row | string | null;
-  const conditions = typeof criteria === "string" ? criteria : brief(criteria?.brief ?? criteria?.searchBrief);
-  const scopeText = typeof criteria === "object" && criteria && typeof criteria.scope === "string" ? criteria.scope : "";
-  let exploration: string | undefined;
-  try {
-    exploration = await workspaceDeps(scope).explorationSummary(scope.admin, { userId: scope.userId, matchingId: matching.id });
-  } catch {
-    exploration = "The exploration summary could not be read.";
-  }
+  const scopeText = typeof criteria === "object" && criteria && typeof criteria.scope === "string" ? criteria.scope.trim() : "";
+  const deps = workspaceDeps(scope);
+  const current = await readContextRows(scope).then(rows => rows.filter(row => row.collection === "brief")).catch(() => null);
+  const [exploration, history] = await Promise.all([
+    deps.explorationSummary(scope.admin, { userId: scope.userId, matchingId: matching.id }).catch(() => "The exploration summary could not be read."),
+    deps.searchHistory(scope.admin, { userId: scope.userId, matchingId: matching.id, timeZone: scope.timeZone, currentBrief: current }).catch(() => null),
+  ]);
+  const difference = current && history?.lines.length ? briefDifference(history.latestBrief, current) : null;
+  const moved = !current ? "Whether their search brief has changed since the latest search could not be read."
+    : difference?.changes.length
+      ? `Their search brief has changed since the latest search${difference.latest ? ` (latest change ${formatTime(difference.latest, scope.timeZone)})` : ""}: ${difference.changes.join("; ")}. The options scored so far were judged by the earlier brief; the next search scores against the current one.`
+      : "";
   return [
     `# ${matching.title}`,
     `Matching ${matching.id} · revision ${matching.revision} · ${matching.archivedAt ? "archived" : "active"} · created ${formatDay(matching.createdAt, scope.timeZone)} · updated ${formatDay(matching.updatedAt, scope.timeZone)}`,
     matching.description.trim(),
     "",
-    "## Fixed conditions",
-    conditions || "(none recorded)",
-    scopeText,
+    "## Conditions",
+    `Each search scores options against their search brief in USER.md as it stands when the search runs, within this search's scope, set ${formatDay(matching.createdAt, scope.timeZone)}:`,
+    scopeText || "(no scope beyond their search brief)",
+    ...(moved ? [moved] : []),
+    "",
+    "## Searches, newest first",
+    ...(history === null ? ["The searches could not be read."] : history.lines.length ? history.lines : ["No search has run yet."]),
     "",
     "## Exploration so far",
     (exploration ?? "No options evaluated for this matching yet.").replace(/ Read them with section=pool\./g, ""),
@@ -152,33 +164,49 @@ async function searchText(scope: WorkspaceScope, matching: MatchingRecord) {
 
 async function candidatesText(scope: WorkspaceScope, matching: MatchingRecord) {
   const deps = workspaceDeps(scope);
-  const pool = await deps.poolOptions(scope.admin, { userId: scope.userId, matchingId: matching.id, limit: CANDIDATE_LIST_SIZE });
+  // The options Harper reads to bring more carry what a search result shows about them, so they can be chosen and
+  // explained from the file; the rest stay one line each, so the file stays readable however large the search grew.
+  const readDetails = (options: readonly PoolOptionRow[]) => options.length
+    ? deps.poolOptionDetails(scope.admin, { userId: scope.userId, options, locale: scope.locale })
+    : Promise.resolve([] as string[][]);
+  const keyOf = (options: readonly PoolOptionRow[]) => options.map(option => option.text.split("\n")[0]).join("\n");
+  // The first options are known from the pool's first page; their details are read while the rest of the pool loads.
+  let early: { key: string; details: Promise<string[][]> } | null = null;
+  const pool = await deps.poolOptions(scope.admin, {
+    userId: scope.userId, matchingId: matching.id, timeZone: scope.timeZone, locale: scope.locale,
+    leadingOpen: {
+      count: CANDIDATE_DETAIL_OPTIONS,
+      found: options => {
+        early = { key: keyOf(options), details: readDetails(options) };
+        early.details.catch(() => undefined);
+      },
+    },
+  });
   if (!pool.total) return `# Options of "${matching.title}"\nNo options evaluated for this matching yet.\n`;
-  const companyIds = [...new Set(pool.options.flatMap(option => option.companyWorkspaceId ? [option.companyWorkspaceId] : []))];
-  let cards = new Map<string, string>();
-  let cardsNote = "";
+  const part = (standing: "open" | "recommended" | "closed") => pool.options.filter(option => option.standing === standing);
+  const open = part("open"), recommended = part("recommended"), closed = part("closed");
+  const leading = open.slice(0, CANDIDATE_DETAIL_OPTIONS);
+  const started = early as { key: string; details: Promise<string[][]> } | null;
+  let details: string[][] = [];
+  let detailsNote = "";
   try {
-    cards = await deps.renderCompanyCards(scope.admin, companyIds, { userId: scope.userId, locale: scope.locale });
-    if (cards.size) cardsNote = await import("@/lib/career/companies/card").then(module => module.COMPANY_CARD_NOTE ?? "").catch(() => "");
+    details = started?.key === keyOf(leading) ? await started.details : await readDetails(leading);
   } catch {
-    cardsNote = "Company cards are unavailable for this read.";
+    detailsNote = "What the first options' postings and companies are could not be read this time; their lines are short.";
   }
-  const shownCards = new Set<string>();
-  const options = pool.options.map(option => {
-    const lines = option.text.split("\n");
-    const id = option.companyWorkspaceId;
-    if (id && cards.has(id) && !shownCards.has(id)) {
-      shownCards.add(id);
-      lines.push(...cards.get(id)!.split("\n"));
-    }
+  const render = (options: typeof pool.options, withDetails: boolean) => options.map((option, index) => {
+    const lines = (withDetails && details[index] ? withOptionDetails(option, details[index]) : option.text).split("\n");
     return [lines[0], ...lines.slice(1).map(line => `  ${line}`)].join("\n");
   });
+  const section = (title: string, options: typeof pool.options, withDetails = false) =>
+    options.length ? ["", `## ${title} (${options.length.toLocaleString("en-US")})`, ...render(options, withDetails)] : [];
   return [
     `# Options of "${matching.title}"`,
-    `${pool.total} options evaluated, highest score first${pool.total > pool.options.length ? `; the ${pool.options.length} highest are below` : ""}. A company's card follows its first option.`,
-    cardsNote,
-    "",
-    ...options,
+    `${pool.total.toLocaleString("en-US")} options evaluated: ${open.length.toLocaleString("en-US")} not yet recommended, ${recommended.length.toLocaleString("en-US")} recommended to them, ${closed.length.toLocaleString("en-US")} postings closed since. Each score was given against their search brief as it stood at the search that evaluated the option (search.md). The first ${CANDIDATE_DETAIL_OPTIONS} not yet recommended show what a search result shows: the posting's summary, the company's facts and what has passed between them and the company; the postings after them on the first page show their summary.`,
+    detailsNote,
+    ...section("Not yet recommended, best first", open, true),
+    ...section("Recommended to them, newest first", recommended),
+    ...section("Postings closed since they were evaluated", closed),
   ].filter((line, index) => line !== "" || index > 0).join("\n") + "\n";
 }
 
@@ -285,7 +313,7 @@ function folderEntries(state: NotesState, scope: WorkspaceScope, folder: string)
   });
   const matchingFiles = (base: string, matching: MatchingRecord, depth: 1 | 2): WorkspaceListing[] => [
     { path: `${base}search.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "fixed conditions and exploration so far of this search", depth },
-    { path: `${base}candidates.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "options evaluated for this search, highest score first, with company cards", depth },
+    { path: `${base}candidates.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "every option this search evaluated: not yet recommended (best first, the first with their postings and companies), recommended to them, closed since", depth },
   ];
   const notesFolder = (base: string, notes: NoteRecord[], depth: 1 | 2): WorkspaceListing[] => notes.length
     ? [{ path: `${base}notes/`, kind: "folder", tokens: 0, updatedAt: newestFirst(notes)[0].updatedAt, description: "earlier work notes of this search, read-only", count: notes.length, depth }]
@@ -402,6 +430,37 @@ function searchNotes(notes: NoteRecord[], query: WorkspaceQuery): WorkspaceHit[]
   });
 }
 
+/**
+ * Options a search evaluated whose company or role title holds the words: one hit per candidates.md, with the matching
+ * options and where each stands with the person. A company filter keeps options of that company.
+ */
+async function optionHits(scope: WorkspaceScope, prefix: "goals/" | "searches/", query: WorkspaceQuery): Promise<WorkspaceHit[]> {
+  const state = await readState(scope);
+  const goals = state.notes.filter(note => note.kind === "think" && note.matchingId && state.matchings.has(note.matchingId));
+  const pointed = new Set(goals.map(goal => goal.matchingId!));
+  const folders = new Map<string, string>(prefix === "goals/"
+    ? goals.map(goal => [goal.matchingId!, goalPath(goal).replace(/GOAL\.md$/, "")])
+    : [...state.matchings.values()].filter(matching => !pointed.has(matching.id) && !matching.archivedAt).map(matching => [matching.id, searchFolder(matching)]));
+  if (!folders.size) return [];
+  // A company filter asks for every option of that company, found by its name.
+  const words = query.companyName && query.companyWorkspaceId ? query.companyName : query.query;
+  const matches = await workspaceDeps(scope).poolSearch(scope.admin, {
+    userId: scope.userId, matchingIds: [...folders.keys()], query: words, timeZone: scope.timeZone, limit: 40,
+  });
+  const byFile = new Map<string, typeof matches>();
+  for (const match of matches) {
+    if (query.companyWorkspaceId && match.companyWorkspaceId !== query.companyWorkspaceId) continue;
+    const path = `${folders.get(match.matchingId)}candidates.md`;
+    byFile.set(path, [...(byFile.get(path) ?? []), match]);
+  }
+  return [...byFile].map(([path, found]) => ({
+    path, startLine: 0, endLine: 0, dated: true,
+    date: found.map(match => match.date).filter(Boolean).sort().at(-1) ?? null,
+    excerpt: `${found.length === 1 ? "an evaluated option" : `${found.length} evaluated options`}: ${found.slice(0, 4).map(match => match.text).join("; ")}${found.length > 4 ? "; …" : ""}`.slice(0, 700),
+    score: Math.max(...found.map(match => match.score)),
+  }));
+}
+
 function notesAdapter(prefix: "goals/" | "searches/" | "notes/", description: string): WorkspaceAdapter {
   return {
     prefix,
@@ -413,14 +472,15 @@ function notesAdapter(prefix: "goals/" | "searches/" | "notes/", description: st
     async read(scope, path) {
       return readTarget(scope, path, await readState(scope));
     },
-    async write(scope, path, content, revision) {
+    async write(scope, path, content, revision, options) {
       const { saved, savedPath, created } = await writeTarget(scope, path, current => {
-        if (!current.missing && revision === null)
+        const expected = revision ?? (!current.missing && options?.heldRevision === String(current.revision) ? options.heldRevision : null);
+        if (!current.missing && expected === null)
           throw new WorkspaceError(`${path} exists at revision ${current.revision}. A whole write replaces it and needs ${path}@${current.revision} after reading it to the end; edit changes part of it.`);
         if (current.missing && revision !== null) throw new WorkspaceError(`${path} does not exist yet; write it without a revision to create it.`);
-        if (!current.missing && current.revision !== revision)
-          throw new WorkspaceError(`${path} is at revision ${current.revision}, not ${revision}; nothing was saved.`);
-        return { text: content, expectedRevision: revision === null ? undefined : Number(revision) };
+        if (!current.missing && current.revision !== expected)
+          throw new WorkspaceError(`${path} is at revision ${current.revision}, not ${expected}; nothing was saved.`);
+        return { text: content, expectedRevision: expected === null ? undefined : Number(expected) };
       });
       return { path: savedPath, revision: String(saved.revision), summary: `${savedPath} ${created ? "created" : "replaced"} · revision ${saved.revision}.` };
     },
@@ -429,14 +489,18 @@ function notesAdapter(prefix: "goals/" | "searches/" | "notes/", description: st
       return { path: savedPath, revision: String(saved.revision), summary: `${savedPath} ${created ? "created" : "edited"} · revision ${saved.revision}.` };
     },
     async search(scope, query) {
-      // searches/ holds no notes of its own; its notes are under notes/.
       const filter = ilikeAny(["title", "content"], query.query);
-      if (prefix === "searches/" || !filter) return [];
-      const { data, error } = await db(scope.admin, "talent_notes").select(NOTE_COLUMNS)
-        .eq("talent_id", scope.userId).eq("kind", prefix === "goals/" ? "think" : "work").or(filter)
-        .order("updated_at", { ascending: false }).limit(200);
-      if (error) throw new Error(error.message);
-      return searchNotes(((data ?? []) as Row[]).map(toNote), query);
+      if (!filter) return [];
+      // searches/ holds no notes of its own (its notes are under notes/), only its search's options.
+      const notes = prefix === "searches/" ? Promise.resolve([] as WorkspaceHit[])
+        : Promise.resolve(db(scope.admin, "talent_notes").select(NOTE_COLUMNS)
+          .eq("talent_id", scope.userId).eq("kind", prefix === "goals/" ? "think" : "work").or(filter)
+          .order("updated_at", { ascending: false }).limit(200)).then(({ data, error }: { data: Row[] | null; error: { message: string } | null }) => {
+            if (error) throw new Error(error.message);
+            return searchNotes((data ?? []).map(toNote), query);
+          });
+      const options = prefix === "notes/" ? Promise.resolve([] as WorkspaceHit[]) : optionHits(scope, prefix, query);
+      return (await Promise.all([notes, options])).flat();
     },
   };
 }
@@ -473,8 +537,8 @@ async function goalsWithSearches(scope: WorkspaceScope, goals: NoteRecord[], mat
   return readNoteRecords(scope, "think");
 }
 
-export async function readActiveGoal(scope: WorkspaceScope, activeGoal?: string) {
-  const [think, matchings] = await Promise.all([readNoteRecords(scope, "think"), readMatchingRecords(scope)]);
+export async function readActiveGoal(scope: WorkspaceScope, activeGoal?: string, matchingRead?: Promise<MatchingRecord[]>) {
+  const [think, matchings] = await Promise.all([readNoteRecords(scope, "think"), matchingRead ?? readMatchingRecords(scope)]);
   const goals = await goalsWithSearches(scope, think, matchings);
   if (!goals.length) return null;
   let goal: NoteRecord | undefined;

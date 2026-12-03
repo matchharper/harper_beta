@@ -67,6 +67,8 @@ type CompanyJobIndexRow = {
 export async function fetchCompanyJobIndex(
   args: {
     companyDbId?: number | null;
+    /** A company recommended as itself has a workspace, not always a company_db row. */
+    companyWorkspaceId?: string | null;
     roleId?: string | null;
     offset: number;
     titleQuery?: string | null;
@@ -81,6 +83,11 @@ export async function fetchCompanyJobIndex(
       with target as (
         select ${args.companyDbId ?? null}::integer as company_db_id, null::uuid as workspace_id
         where ${args.companyDbId ?? null}::integer is not null
+        union all
+        select cw.company_db_id, cw.company_workspace_id
+        from public.company_workspace cw
+        where cw.company_workspace_id = ${args.companyWorkspaceId ?? null}::uuid
+          and ${args.companyDbId ?? null}::integer is null
         union all
         select cw.company_db_id, cw.company_workspace_id
         from public.company_roles r
@@ -129,6 +136,7 @@ export async function fetchCompanyJobIndex(
           )
           and (r.expires_at is null or r.expires_at >= now())
           and (coalesce(r.source_provider, '') <> 'user_submitted' or rec.id is not null)
+          and (cw.private_to_talent_id is null or cw.private_to_talent_id = ${args.userId}::uuid or rec.id is not null)
       ), scored as (
         select *, case when trim(raw_score) ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
           then trim(raw_score)::numeric else null end as score from jobs
@@ -161,6 +169,7 @@ export async function fetchCompanyJobIndex(
 export async function fetchCompanyJobsPage(args: {
   admin: TalentAdminClient;
   companyDbId?: number | null;
+  companyWorkspaceId?: string | null;
   roleId?: string | null;
   locale?: string | null;
   offset: number;

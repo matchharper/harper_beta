@@ -26,10 +26,11 @@ import { ArrowUp, Square } from "lucide-react";
 
 import { Textarea } from "@/components/ui/textarea";
 import { BareButton, MuteButton } from "@/components/ui/button";
+import { COMPOSER_SURFACE_CLASS_NAME } from "@/components/ui/composer-surface";
 import { cn } from "@/lib/utils";
 
 export const CHAT_COMPOSER_GLASS_SURFACE_CLASS_NAME =
-  "border-(length:--composer-border-width) border-composer-border-mobile md:border-composer-border bg-composer bg-composer-image text-composer-foreground shadow-(--shadow-composer) backdrop-blur-composer font-composer";
+  `${COMPOSER_SURFACE_CLASS_NAME} text-composer-foreground font-composer`;
 
 export function ChatComposerSurface({
   className,

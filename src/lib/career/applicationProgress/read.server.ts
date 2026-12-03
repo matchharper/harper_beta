@@ -5,6 +5,8 @@ import {
   careerApplicationStoppedSince,
   CAREER_APPLICATION_WINDOW_MS,
   CAREER_STOP_REASON,
+  CAREER_APPLICATION_DROP_MESSAGE_TYPE,
+  type ApplicationDropRow,
   type ApplicationMessageRow,
   type ApplicationOpenForm,
   type ApplicationOperationRow,
@@ -105,12 +107,12 @@ export async function readCareerApplicationProgress(args: {
       .order("created_at", { ascending: false })
       .limit(OPERATION_LIMIT),
     // stop_career_conversation writes one per Stop, listing the requests (their source messages) it ended. A run that
-    // Stop ended started before it, so the window covers it.
+    // Stop ended started before it, so the window covers it. The person's drops from the panel come with them.
     db.from("talent_messages")
-      .select("createdAt:created_at,sourceMessageIds:payload->sourceMessageIds")
+      .select("messageType:message_type,createdAt:created_at,sourceMessageIds:payload->sourceMessageIds,applicationId:payload->>applicationId")
       .eq("user_id", args.userId)
       .eq("conversation_id", args.conversationId)
-      .eq("message_type", "career_turn_stop")
+      .in("message_type", ["career_turn_stop", CAREER_APPLICATION_DROP_MESSAGE_TYPE])
       .gte("created_at", since)
       .order("id", { ascending: false })
       .limit(STOP_LIMIT),
@@ -174,9 +176,16 @@ export async function readCareerApplicationProgress(args: {
     }));
   // Each request a Stop ended, with that Stop's time; each work a Stop cancelled, with its cancellation's.
   const stoppedSources = new Map<string, string | undefined>();
-  for (const stop of rows<{ createdAt?: string | null; sourceMessageIds?: unknown }>(stops, "Application stops"))
+  const drops: ApplicationDropRow[] = [];
+  for (const stop of rows<{ messageType?: string | null; createdAt?: string | null; sourceMessageIds?: unknown; applicationId?: string | null }>(
+    stops, "Application stops")) {
+    if (stop.messageType === CAREER_APPLICATION_DROP_MESSAGE_TYPE) {
+      if (stop.applicationId && stop.createdAt) drops.push({ applicationId: stop.applicationId, createdAt: stop.createdAt });
+      continue;
+    }
     for (const id of Array.isArray(stop.sourceMessageIds) ? stop.sourceMessageIds : [])
       stoppedSources.set(String(id), latest(stoppedSources.get(String(id)), stop.createdAt));
+  }
   const cancelledWorks = new Map(rows<{ id: string; status?: string | null; note?: string | null; updatedAt?: string | null }>(
     workRows, "Application work")
     .filter((row) => row.status === "cancelled" && row.note === CAREER_STOP_REASON).map((row) => [row.id, row.updatedAt ?? undefined]));
@@ -194,7 +203,7 @@ export async function readCareerApplicationProgress(args: {
   });
   const stopClosed = rows<{ sessionId?: string | null }>(cleanupRows, "Application stop cleanups")
     .flatMap((row) => row.sessionId ? [row.sessionId] : []);
-  const built = { ...input, messages: messagesWithStops, operations: operationsWithStops, roles,
+  const built = { ...input, messages: messagesWithStops, operations: operationsWithStops, roles, drops,
     closingBrowserSessionIds: [...new Set([...closingBrowserSessionIds, ...stopClosed])] };
   const stoppedSince = careerApplicationStoppedSince(built);
   // A request counts only while the turn that took it holds it (CareerApplicationProgressInput.requests).

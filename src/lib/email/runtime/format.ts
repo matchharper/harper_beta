@@ -7,8 +7,9 @@ import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkRehype from "remark-rehype";
 import rehypeSanitize from "rehype-sanitize";
 import rehypeStringify from "rehype-stringify";
-import { isPostingRoleId } from "@/lib/career/postingLinks";
+import { isPostingRoleId, roleIdFromLink } from "@/lib/career/postingLinks";
 import { careerOpportunityUrl } from "@/lib/career/opportunityLinks";
+import { documentIdFromLink, getCareerDocumentHref } from "@/lib/career/documentLinks";
 import { stripCareerReengagementActions } from "@/lib/career/reengagementActions";
 import { stripMockInterviewMarkers } from "@/lib/career/mockInterviewOffers";
 import { extractStartOfferPayload } from "@/lib/career/simulation/startOfferPayload";
@@ -24,6 +25,7 @@ import {
 import {
   buildHarperEmailFooterHtml,
   harperEmailFooterText,
+  type HarperEmailLocale,
 } from "@/lib/email/harperFooter";
 
 function emailHref(value: string, baseUrl: string) {
@@ -62,6 +64,16 @@ const EMAIL_STYLES: Record<string, string> = {
   a: "color:#2563eb;text-decoration:underline",
   hr: "border:0;border-top:1px solid #e5e7eb;margin:18px 0;",
 };
+/** Role (role:<id>) and document (documentId:<id>) links become their pages before the sanitizer drops schemes it does not know. */
+function linkRoles(node: EmailAstNode, baseUrl: string): void {
+  node.children?.forEach((child) => linkRoles(child, baseUrl));
+  if (node.tagName !== "a") return;
+  const roleId = roleIdFromLink(node.properties?.href);
+  const documentId = documentIdFromLink(node.properties?.href);
+  if (roleId) node.properties!.href = careerOpportunityUrl(roleId, baseUrl);
+  else if (documentId) node.properties!.href = new URL(getCareerDocumentHref(documentId), baseUrl).href;
+}
+
 function decorateEmailAst(node: EmailAstNode, baseUrl: string): void {
   if (node.children)
     node.children = node.children.map((child) => {
@@ -187,7 +199,8 @@ export function renderReplyEmail(
   content: string,
   options: {
     baseUrl?: string;
-    footer?: boolean;
+    /** Adds Harper's footer in the recipient's email language. */
+    footer?: HarperEmailLocale;
     audience?: "talent" | "company";
     /** Where each of Harper's answer options leads; without it they are left out. */
     choiceHref?: EmailChoiceHref;
@@ -219,6 +232,7 @@ export function renderReplyEmail(
       .use(remarkGfm)
       .use(remarkCjkFriendly)
       .use(remarkRehype)
+      .use(() => (tree: unknown) => linkRoles(tree as EmailAstNode, baseUrl))
       .use(rehypeSanitize)
       .use(
         () => (tree: unknown) => decorateEmailAst(tree as EmailAstNode, baseUrl)
@@ -248,12 +262,12 @@ export function renderReplyEmail(
   textBody = textBody.replace(/\n{3,}/g, "\n\n").trim();
   return {
     text: options.footer
-      ? `${textBody}\n\n${harperEmailFooterText({ unsubscribeUrl: options.unsubscribeUrl })}`
+      ? `${textBody}\n\n${harperEmailFooterText(options.footer, { unsubscribeUrl: options.unsubscribeUrl })}`
       : textBody,
     html: wrapEmailHtml(
       htmlBody +
         (options.footer
-          ? buildHarperEmailFooterHtml({ unsubscribeUrl: options.unsubscribeUrl })
+          ? buildHarperEmailFooterHtml(options.footer, { unsubscribeUrl: options.unsubscribeUrl })
           : "")
     ),
   };

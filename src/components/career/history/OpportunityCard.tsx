@@ -1,8 +1,14 @@
-import { ArrowUpRight, Building2, ChevronDown, ChevronRight } from "lucide-react";
+import {
+  ArrowUpRight,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { ClickablePanel } from "@/components/ui/clickable-panel";
 import RichText from "@/components/ui/rich-text";
+import RoleSummaryBody from "./RoleSummaryBody";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatEstimatedAnnualSalary } from "@/lib/career/estimatedSalary";
@@ -17,7 +23,11 @@ import {
   formatFoundedYear,
 } from "../watchlist/watchlistFormatters";
 import OpportunityDevelopmentMetrics from "./OpportunityDevelopmentMetrics";
-import { getExternalOpportunityLabel, isCompanyOpportunity } from "./hiringPost";
+import {
+  getExternalOpportunityLabel,
+  isCompanyOpportunity,
+  isHiringPostOpportunity,
+} from "./hiringPost";
 import { formatOpportunityPostingDate } from "./opportunityPostingStatus";
 import OpportunityPreferenceFit from "./OpportunityPreferenceFit";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
@@ -157,7 +167,8 @@ export function OpportunityFacts({
     formatEmployeeCountRange(item.companyEmployeeCountRange, locale, t),
   ].filter(Boolean);
 
-  const showDates = section !== "company" && Boolean(postedDate || deadlineDate);
+  const showDates =
+    section !== "company" && Boolean(postedDate || deadlineDate);
   const showCompany = section !== "role" && companyFacts.length > 0;
   if (!showDates && !showCompany) return null;
 
@@ -222,11 +233,9 @@ export function OpportunityRoleInformation({
                 {t("career.profile.documents.call_note_key_points", "요약")}
               </h4>
               <div className="min-w-0">
-                <RichText
-                  className="break-keep"
-                  variant="career"
-                  typography="body"
-                  content={item.roleSummary}
+                <RoleSummaryBody
+                  sections={item.roleSummarySections}
+                  text={item.roleSummary}
                 />
               </div>
             </section>
@@ -374,8 +383,11 @@ export default function OpportunityCard({
     </span>
   );
   const companyOpportunity = isCompanyOpportunity(item);
+  // An open posting needs no label; only company and hiring-post cards say what they are.
   const connectionLabel = !isInternal
-    ? getExternalOpportunityLabel(item, t)
+    ? companyOpportunity || isHiringPostOpportunity(item)
+      ? getExternalOpportunityLabel(item, t)
+      : null
     : item.opportunityType === OpportunityType.IntroRequest
       ? getCareerOpportunityTypeLabel(item.opportunityType, t)
       : t(
@@ -438,7 +450,11 @@ export default function OpportunityCard({
         }
         contentId={contentId}
         expanded={expanded}
-        label={companyOpportunity ? item.companyName : `${item.title} · ${item.companyName}`}
+        label={
+          companyOpportunity
+            ? item.companyName
+            : `${item.title} · ${item.companyName}`
+        }
         onToggle={onToggle}
         onOpenDetail={onOpenDetail}
       >
@@ -465,21 +481,31 @@ export default function OpportunityCard({
               />
             ) : null}
           </div>
-          <span
-            className={cn(
-              "career-opportunity-type",
-              isInternal &&
-                item.opportunityType !== OpportunityType.IntroRequest
-                ? "text-black"
-                : "text-(--career-ink-soft)"
-            )}
-          >
-            {connectionLabel}
-          </span>
+          {connectionLabel ? (
+            <span
+              className={cn(
+                "career-opportunity-type",
+                isInternal &&
+                  item.opportunityType !== OpportunityType.IntroRequest
+                  ? "text-black"
+                  : "text-(--career-ink-soft)"
+              )}
+            >
+              {connectionLabel}
+            </span>
+          ) : null}
           <span className="career-opportunity-role">
-            <span className={cn("career-opportunity-title", titleClassName, companyOpportunity && "line-clamp-2")}>
+            <span
+              className={cn(
+                "career-opportunity-title",
+                titleClassName,
+                companyOpportunity && "line-clamp-2"
+              )}
+            >
               {/* A company opportunity has no role title; its line says why to approach it. */}
-              {companyOpportunity ? item.recommendationSummary ?? item.companyDescription ?? "" : item.title}
+              {companyOpportunity
+                ? (item.recommendationSummary ?? item.companyDescription ?? "")
+                : item.title}
             </span>
             {titleAdornment}
           </span>

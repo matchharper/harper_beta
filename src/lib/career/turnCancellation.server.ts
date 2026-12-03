@@ -26,6 +26,8 @@ type TurnScope = {
   replyId?: string;
   workId?: string;
   workRevision?: number;
+  /** A delegated run that reads changes to its work at its next step (work inbox): a newer revision is input, not an end. */
+  absorbsWorkChanges?: boolean;
 };
 
 export async function careerTurnIsStopped(scope: TurnScope): Promise<boolean> {
@@ -51,7 +53,7 @@ export async function careerTurnStopReason(scope: TurnScope): Promise<CareerTurn
     const { data, error } = await workRead;
     if (error) throw error;
     if (!data || data.status === "cancelled") return "stopped";
-    revised = scope.workRevision !== undefined && data.revision !== scope.workRevision && data.status !== "waiting" && data.status !== "completed";
+    revised = !scope.absorbsWorkChanges && scope.workRevision !== undefined && data.revision !== scope.workRevision && data.status !== "waiting" && data.status !== "completed";
   }
   const revision = revised ? "revised" as const : null;
   if (!scope.sourceMessageId) {

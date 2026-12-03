@@ -77,9 +77,16 @@ test("app control payloads never appear as email body and footer is added only w
   assert.equal(emailVisibleMarkdown(source), "답변입니다.");
   assert.doesNotMatch(renderReplyEmail(source).text, /chris@/);
   assert.match(
-    renderReplyEmail(source, { footer: true }).text,
+    renderReplyEmail(source, { footer: "ko" }).text,
     /chris@matchharper.com/
   );
+});
+
+test("the footer's link back to Harper is linked text in the recipient's language", () => {
+  const english = renderReplyEmail("Hi Emily,", { footer: "en" });
+  assert.match(english.html, /<a href="[^"]+\/career"[^>]*>Go to Harper<\/a>/);
+  assert.doesNotMatch(english.html + english.text, /Harper로 이동/);
+  assert.match(renderReplyEmail("안녕하세요", { footer: "ko" }).html, />Harper로 이동<\/a>/);
 });
 
 test("partial and inherited web controls are removed without changing ordinary Markdown", () => {

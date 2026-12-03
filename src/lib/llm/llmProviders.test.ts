@@ -104,6 +104,41 @@ test("routes Z.ai models to OpenRouter with explicit reasoning effort", async ()
   });
 });
 
+test("sends a Career OpenRouter effort selection as the plain model with that effort", async () => {
+  const { createChatCompletionWithFallback, openrouterClient } =
+    await loadLlm();
+  const modelConfig = resolveCareerTextChatModel("z-ai/glm-5.3-flash-medium");
+  assert.equal(modelConfig.model, "z-ai/glm-5.3-flash-medium");
+  const completions = openrouterClient.chat.completions as any;
+  const originalCreate = completions.create;
+  let receivedBody: Record<string, any> | null = null;
+  completions.create = async (body: Record<string, any>) => {
+    receivedBody = body;
+    return { choices: [{ message: { content: "ok" } }] };
+  };
+
+  try {
+    await createChatCompletionWithFallback({
+      buildRequest: () => ({ messages: [{ content: "hello", role: "user" }] }),
+      chatCompletionReasoning: modelConfig.chatCompletionReasoningEffort
+        ? { reasoningEffort: modelConfig.chatCompletionReasoningEffort }
+        : undefined,
+      model: modelConfig.model,
+    });
+  } finally {
+    completions.create = originalCreate;
+  }
+
+  assert.ok(receivedBody);
+  const requestBody = receivedBody as unknown as Record<string, any>;
+  assert.equal(requestBody.model, "z-ai/glm-5.3-flash");
+  assert.deepEqual(requestBody.reasoning, { effort: "medium" });
+  assert.deepEqual(requestBody.provider, {
+    allow_fallbacks: false,
+    only: ["z-ai"],
+  });
+});
+
 test("sends the Career Muse option to OpenRouter with xhigh reasoning", async () => {
   const { createChatCompletionWithFallback, openrouterClient } =
     await loadLlm();

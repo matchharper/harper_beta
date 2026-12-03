@@ -29,7 +29,7 @@ frozen gold의 단일 exact ID와 비교하면 매회 4건의 차이가 남고 s
 
 canonical implementation은 [`src/lib/talentOnboarding/companyResolution.ts`](../../../src/lib/talentOnboarding/companyResolution.ts)다. production 기본 경로는 다음 순서로만 자동 연결한다.
 
-이 resolver는 profile ingestion에 정제된 이력서 본문이 전달된 경우에만 실행한다. 이력서와 LinkedIn을 함께 제출한 경우에는 실행하지만, LinkedIn만 제출한 경우에는 내부 후보 조회와 GLM 호출을 모두 건너뛴다.
+이 resolver는 이력서가 있든 LinkedIn만 있든 profile ingestion마다 실행한다. LinkedIn 경력은 회사의 LinkedIn 회사 번호와 회사 URL을 갖고 있어 대부분 아래 2·3번에서 바로 연결되고, 그렇지 않은 경력만 이름 기반 단계로 넘어간다. Harper 런타임에서는 GLM 판단을 끄므로 이름 기반 단계는 연결하지 않는다. 2026-12-01 전에는 LinkedIn만 낸 경우 resolver 전체를 건너뛰어, 9월 말부터 LinkedIn만 낸 가입자의 경력에 `company_id`와 로고가 거의 붙지 않았다.
 
 1. 이미 검증 가능한 내부 `company_db.id`
 2. LinkedIn actor의 별도 `linkedin_company_id`

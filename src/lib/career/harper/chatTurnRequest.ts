@@ -10,6 +10,7 @@ import type { TalentAdminClient, TalentMessageRow } from "@/lib/talentOnboarding
 import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundInvocation, type CareerBackgroundRun } from "@/lib/career/background/types";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 import type { CareerConversationVersion } from "@/lib/career/conversationVersion";
+import type { CareerRecommendationPace } from "@/lib/career/recommendationPace";
 import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
 import type { CareerPromptOpportunityStatus, CareerPostOnboardingContext } from "@/lib/career/prompts/types";
 import type { HarperTurnRequest } from "@/lib/career/agentTurnRuntime.server";
@@ -82,6 +83,7 @@ export type HarperChatTurnFacts = {
   timeZone: string;
   requestTime: Date;
   version: CareerConversationVersion;
+  recommendationPace?: CareerRecommendationPace;
   promptExperiment?: CareerPromptExperiment;
   allowedToolNames?: readonly string[] | null;
   /** Tools this turn leaves out (the reply checklist where no visible chat reply is written). */
@@ -114,6 +116,15 @@ function payloadOf(row: TalentMessageRow | null | undefined): Payload {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Payload : {};
 }
 
+/** The form open beside the chat when the message was sent (chat route `viewedForm`). */
+function viewedFormOf(payload: Payload): ChatMessageEventInput["viewedForm"] {
+  const form = payload.viewedForm && typeof payload.viewedForm === "object" ? payload.viewedForm as Payload : null;
+  if (!form || !Number.isSafeInteger(form.formId) || !Number.isSafeInteger(form.revision)) return null;
+  const typed = Array.isArray(form.typed) ? form.typed.flatMap((answer: Payload) =>
+    answer && typeof answer.id === "string" ? [{ id: answer.id, label: typeof answer.label === "string" ? answer.label : answer.id, value: answer.value }] : []) : [];
+  return { formId: form.formId, revision: form.revision, title: typeof form.title === "string" ? form.title : "", ...(typed.length ? { typed } : {}) };
+}
+
 function chatMessageInput(row: TalentMessageRow, timeZone: string, arrivedWhileWorking: boolean): ChatMessageEventInput {
   const payload = payloadOf(row);
   const action = payload.careerInputAction && typeof payload.careerInputAction === "object" ? payload.careerInputAction as Payload : {};
@@ -129,9 +140,11 @@ function chatMessageInput(row: TalentMessageRow, timeZone: string, arrivedWhileW
     viewedOpportunity: viewed && typeof viewed.roleId === "string"
       ? { roleId: viewed.roleId, label: typeof viewed.label === "string" ? viewed.label : viewed.roleId }
       : null,
+    viewedForm: viewedFormOf(payload),
     // Postings they named in the message (the /jobs draft, the composer's @-mention) are what the message is about.
     mentionedOpportunities: extractCareerOpportunityMentions(String(row.content ?? ""))
       .flatMap(mention => mention.roleId && !mention.targetKind ? [{ roleId: mention.roleId, label: mention.label || mention.roleId }] : []),
+    applyRequest: action.applyRequest === true,
     selectedMatchingId: typeof payload.selectedMatchingId === "string" ? payload.selectedMatchingId : null,
     actionItem: actionItem && typeof actionItem.id === "string"
       ? { id: actionItem.id, revision: Number(actionItem.revision ?? 0), title: typeof actionItem.title === "string" ? actionItem.title : null }
@@ -176,6 +189,8 @@ function chatInputEvent(facts: HarperChatTurnFacts, rows: readonly TalentMessage
   const first = events[0];
   return {
     ...first,
+    // An application asked for in any of them is the work this reply does, whatever came first.
+    scenario: events.find(event => event.scenario === "application_draft")?.scenario ?? first.scenario,
     summary: `The person sent ${events.length} messages before this reply; they are the latest messages in the conversation.`,
     facts: events.flatMap(event => event.facts),
     refs: [...new Set(events.flatMap(event => event.refs ?? []))],
@@ -299,6 +314,7 @@ export async function buildHarperChatTurnRequest(facts: HarperChatTurnFacts): Pr
     timeZone: facts.timeZone,
     requestTime: facts.requestTime,
     version: facts.version,
+    recommendationPace: facts.recommendationPace,
     onboardingActive: facts.onboardingActive,
     userChatTurnCount: facts.userChatTurnCount,
     signupFinished: facts.signupFinished,

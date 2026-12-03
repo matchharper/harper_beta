@@ -78,6 +78,12 @@ const CareerDocumentFormatIcon = ({ fileName }: { fileName: string }) => {
 const documentCategory = (kind: string) =>
   kind === "resume" || kind === "call_note" ? kind : "other";
 
+/** Bodies kept as text, with no file: Harper's resumes and documents, and Markdown. They open in the document view. */
+const opensAsText = (document: CareerTalentDocument) =>
+  document.originType === "harper_generated_resume" ||
+  document.originType === "harper_authored_document" ||
+  document.contentType === "text/markdown";
+
 const CareerDocumentsSettingsSection = ({
   documents,
   onAddDocument,
@@ -219,7 +225,7 @@ const CareerDocumentsSettingsSection = ({
     } else if (isGmailCareerHistory) {
       logCareerEvent("document_open", { documentId: document.id, source: "document_list" });
       onEditDocument(document);
-    } else if (document.originType === "harper_generated_resume" || document.contentType === "text/markdown") {
+    } else if (opensAsText(document)) {
       onOpenDocument(document);
     } else if (document.storagePath || document.downloadUrl) {
       // Opening an uploaded file is not evidence of a completed download.
@@ -309,10 +315,9 @@ const CareerDocumentsSettingsSection = ({
               ? t("career.profile.documents.call_note_title", "Harper와의 통화")
               : document.fileName;
           const canOpen =
-            document.originType === "harper_generated_resume" ||
+            opensAsText(document) ||
             document.kind === "call_note" ||
             isGmailCareerHistory ||
-            document.contentType === "text/markdown" ||
             Boolean(document.storagePath || document.downloadUrl);
           return (
             <CareerProfileSourceCard

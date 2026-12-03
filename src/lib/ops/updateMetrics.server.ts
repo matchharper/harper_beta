@@ -15,25 +15,27 @@ import {
   updateMetricsWindow,
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
+  type UpdateMetricsApplyRequestRow,
   type UpdateMetricsEmailRow,
   type UpdateMetricsEventRow,
   type UpdateMetricsJobRoleRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
+  type UpdateMetricsRecommendationTurnRow,
   type UpdateMetricsSignupRow,
   type UpdateMetricsSurfaceRow,
   type UpdateMetricsUnseenReplyRow,
-  type UpdateMetricsUsageRow,
 } from "@/lib/ops/updateMetrics";
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
+  UPDATE_METRICS_APPLY_REQUESTS_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
   UPDATE_METRICS_EMAILS_SQL,
   UPDATE_METRICS_EVENTS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
-  UPDATE_METRICS_LLM_USAGE_SQL,
+  UPDATE_METRICS_RECOMMENDATION_TURNS_SQL,
   UPDATE_METRICS_RECOMMENDATIONS_SQL,
   UPDATE_METRICS_SIGNUPS_SQL,
   UPDATE_METRICS_SURFACES_SQL,
@@ -65,10 +67,7 @@ export async function fetchOpsUpdateMetrics(args: {
   const window = [new Date(startMs).toISOString(), new Date(endMs).toISOString()];
   const withPeople = [...window, excludedEmails];
 
-  const signupsWithJobs = readOnly<Omit<UpdateMetricsSignupRow, "costUsd3d" | "llmMs3d">>(
-    UPDATE_METRICS_SIGNUPS_SQL,
-    withPeople
-  ).then(async (signups) => {
+  const signupsWithJobs = readOnly<UpdateMetricsSignupRow>(UPDATE_METRICS_SIGNUPS_SQL, withPeople).then(async (signups) => {
     const [attribution, jobs] = await Promise.all([
       attributeTalentSignups({
         excludedEmails,
@@ -105,7 +104,6 @@ export async function fetchOpsUpdateMetrics(args: {
 
   const [
     { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups },
-    usage,
     recommendations,
     landing,
     emails,
@@ -116,7 +114,6 @@ export async function fetchOpsUpdateMetrics(args: {
     events,
   ] = await Promise.all([
     signupsWithJobs,
-    readOnly<UpdateMetricsUsageRow>(UPDATE_METRICS_LLM_USAGE_SQL, withPeople),
     readOnly<UpdateMetricsRecommendationRow>(UPDATE_METRICS_RECOMMENDATIONS_SQL, withPeople),
     readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_LANDING_SQL, window),
     readOnly<UpdateMetricsEmailRow>(UPDATE_METRICS_EMAILS_SQL, withPeople),
@@ -135,11 +132,20 @@ export async function fetchOpsUpdateMetrics(args: {
     ]),
     readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
+  // The 추천·지원 소요시간 rows run after the rest, so the two batches do not load the database at once.
+  const [recommendationTurns, applyRequests] = await Promise.all([
+    readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
+    readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
+      ...withPeople,
+      SUBMITTED_SENTENCE,
+      NOT_SUBMITTED_SENTENCE,
+    ]),
+  ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
-  const usageByUser = new Map(usage.map((row) => [row.userId, row]));
   return buildOpsUpdateMetrics({
     applications,
+    applyRequests,
     emails,
     events,
     from: range.from,
@@ -149,10 +155,9 @@ export async function fetchOpsUpdateMetrics(args: {
     landing,
     nowMs,
     recommendations,
+    recommendationTurns,
     signups: signups.map((row) => ({
       ...row,
-      costUsd3d: usageByUser.get(row.userId)?.costUsd3d ?? 0,
-      llmMs3d: usageByUser.get(row.userId)?.llmMs3d ?? 0,
       appliedAt: stepsByUser.get(row.userId)?.appliedAt ?? null,
       connectedAt: stepsByUser.get(row.userId)?.connectedAt ?? null,
     })),

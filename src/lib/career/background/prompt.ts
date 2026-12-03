@@ -20,6 +20,17 @@ export function formatCareerApplicationEvent(content: string) {
   return `Application event (not a user-authored message or new authorization):\n\n${content}`;
 }
 
+/**
+ * Someone who has not finished signing up and has not written to Harper gets two default runs; after the second the
+ * reservation pauses until they write or finish signing up (migration 20261202200000, Shaun 12/02).
+ */
+export function formatSignupContact(contact: { run?: number; of?: number; nextAt?: string | null }) {
+  const opening = "They have not finished signing up and have not written to Harper.";
+  return contact.run && contact.of && contact.run < contact.of
+    ? `${opening} Harper's default run reaches them ${contact.of} times; this is run ${contact.run}${contact.nextAt ? `, and the next is due ${formatLlmDateTime(contact.nextAt)} (${PROMPT_TIME_ZONE})` : ""}. After the last one, Harper does not reach them again until they write to Harper or finish signing up.`
+    : `${opening} This is the last of Harper's default runs for them: after it, Harper does not reach them again until they write to Harper or finish signing up.`;
+}
+
 export function renderCareerBackgroundInvocation(run: CareerBackgroundRun) {
   if (run.trigger === "gmail_connected") return "The candidate has connected Gmail with read access. Use the inbox to learn what matters for this person’s career, guided by this conversation, what their private records already contain, and what is still unknown. Mail may document their work, studies and contributions as well as active applications and upcoming decisions. Choose relevant sources and save supported findings where future Career work can use them. Your final response goes to this chat. This event is not a user message or authorization to send or apply.";
   if (run.trigger === "conversation_completed") return buildCareerEntryHandoffInstruction();
@@ -74,6 +85,7 @@ export function renderCareerBackgroundInvocation(run: CareerBackgroundRun) {
         ? "Harper identified this Role as a potential opportunity for the candidate. Read its current public facts and the candidate context to decide whether to propose it. This is a Harper-origin recommendation source; any company introduction request is recorded separately."
         : typeof source.summary === "string" ? source.summary : "",
       ...formatScheduleTargets(source.targetRefs),
+      source.signupContact ? formatSignupContact(source.signupContact) : "",
       source.sourceKind === "public_discovery" ? `Changed public resources: ${JSON.stringify(source.resourceRefs ?? [])}. These are retrieval candidates for the active delegated search; they are not personal recommendations or permission to contact anyone.` : "",
       source.dailySourceId ? `Delivery sourceIds entry for this update: ${source.dailySourceId}.` : "",
       source.recommendationId ? `Existing recommendation: ${source.recommendationId}.` : "",

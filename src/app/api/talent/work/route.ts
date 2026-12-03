@@ -6,6 +6,7 @@ import { z } from "zod";
 import { parseCareerForm } from "@/lib/career/forms/schema";
 import { projectCareerWorkActivity } from "@/lib/career/work/activity";
 import { readCareerApplicationProgress } from "@/lib/career/applicationProgress/read.server";
+import { readCareerBackgroundWork } from "@/lib/career/backgroundWork/server";
 
 /** Small conversation projection; private execution transcripts never leave the server. */
 export async function GET(req: NextRequest) {
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
     .eq("conversation_id", conversationId.data)
     .eq("kind", "delegated_work")
     .not("status", "in", "(completed,cancelled)"));
-  const [forms, pending, work, completed, dependencies, applications] = await Promise.all([
+  const [forms, pending, work, completed, dependencies, applications, background] = await Promise.all([
     openForms,
     invocations,
     liveWork,
@@ -92,9 +93,11 @@ export async function GET(req: NextRequest) {
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    // Stop in the chat ends this conversation's replies; a browser held by background work is stopped from its tab.
     (admin.from as any)("talent_external_operations").select("id", { count: "exact", head: true })
       .eq("user_id", user.id).eq("conversation_id", conversationId.data)
-      .or("and(kind.eq.career_dependency,status.eq.reserved),and(kind.eq.browser_session,status.eq.human)"),
+      .or("and(kind.eq.career_dependency,status.eq.reserved),and(kind.eq.browser_session,status.eq.human)")
+      .is("request->>work_id", null),
     // The progress panel is an addition: a failed read leaves it empty and never fails the work status.
     readCareerApplicationProgress({
       admin,
@@ -128,6 +131,11 @@ export async function GET(req: NextRequest) {
       console.error("[career-work] Application progress unavailable", error instanceof Error ? error.message : String(error));
       return [];
     }),
+    // Background work is an addition too: a failed read hides the tab and never fails the work status.
+    readCareerBackgroundWork({ admin, userId: user.id, conversationId: conversationId.data }).catch((error: unknown) => {
+      console.error("[career-work] Background work unavailable", error instanceof Error ? error.message : String(error));
+      return [];
+    }),
   ]);
   if (
     dependencies.error ||
@@ -143,9 +151,10 @@ export async function GET(req: NextRequest) {
     );
   // Running output can be older than the latest history page after concurrent
   // inputs. Read it by invocation identity rather than relying on that page.
-  const owners = new Map<string, string>((work.data ?? []).flatMap((row: {id:string; origin_reply_id?:string}) => row.origin_reply_id ? [[row.id,row.origin_reply_id]] : []));
-  const replyIds = [...new Set<string>((pending.data ?? []).map((row: { id: string; parent_id?: string }) =>
-    (row.parent_id && owners.get(row.parent_id)) || `invocation:${row.id}`))];
+  // Only this conversation's own replies: a delegated run's steps come with background, and the reply that handed it
+  // over has finished.
+  const replyIds = [...new Set<string>((pending.data ?? []).filter((row: { parent_id?: string }) => !row.parent_id)
+    .map((row: { id: string }) => `invocation:${row.id}`))];
   const displays = replyIds.length ? await admin.from("talent_messages")
     .select("*").eq("user_id", user.id).eq("conversation_id", conversationId.data)
     .in("message_type", ["career_turn_activity", "chat"])
@@ -179,15 +188,18 @@ export async function GET(req: NextRequest) {
       return (row.input_message_ids ?? []).filter(id => !delivered.has(id));
     }),
     pending: pending.count ?? 0,
+    // The chat's Stop covers this conversation's own replies. Background work has its own Stop (its tab), so a Stop
+    // meant for a reply never ends an application being prepared behind it.
     canStop: Boolean(
-      work.count || dependencies.count ||
+      dependencies.count ||
       // An unanswered review form is user input, not running automation.
       (pending.data ?? []).some(
-        (row: { cleanup?: boolean; cleanup_browser_session?: string }) =>
-          !row.cleanup && !row.cleanup_browser_session
+        (row: { parent_id?: string | null; cleanup?: boolean; cleanup_browser_session?: string }) =>
+          !row.parent_id && !row.cleanup && !row.cleanup_browser_session
       )
     ),
-    activeInvocationIds: [...new Set([...(pending.data ?? []).map((row: { id: string }) => row.id), ...replyIds.filter(id => id.startsWith("invocation:")).map(id => id.slice(11))])],
+    activeInvocationIds: [...new Set([...(pending.data ?? []).filter((row: { parent_id?: string }) => !row.parent_id)
+      .map((row: { id: string }) => row.id), ...replyIds.map(id => id.slice(11))])],
     activities: (pending.data ?? []).flatMap(
       (row: {
         id: string;
@@ -196,7 +208,9 @@ export async function GET(req: NextRequest) {
         cleanup?: boolean;
         cleanup_browser_session?: string;
         activity?: { logs?: unknown; startedAt?: string; waitingForReply?: boolean };
-      }) => row.parent_id && !owners.has(row.parent_id) ? [] :
+      }) => row.parent_id ? [] :
+        // A delegated run's steps show in its background tab and its chat card (background), not under the reply
+        // that handed it over: that reply has finished, and a log growing under it would look like it is still working.
         projectCareerWorkActivity({
           id: row.id,
           created_at: row.created_at,
@@ -205,11 +219,12 @@ export async function GET(req: NextRequest) {
             cleanup_browser_session: row.cleanup_browser_session,
           },
           result: { activity: row.activity },
-        }).map(activity => ({ ...activity, ...(row.parent_id && owners.has(row.parent_id) ? { ownerReplyId: owners.get(row.parent_id) } : {}) }))
+        })
     ),
-    retrying: (pending.data ?? []).some((row: { last_error?: string }) =>
-      Boolean(row.last_error)
+    retrying: (pending.data ?? []).some((row: { parent_id?: string; last_error?: string }) =>
+      !row.parent_id && Boolean(row.last_error)
     ),
     applications,
+    background,
   });
 }

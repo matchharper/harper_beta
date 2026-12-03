@@ -8,8 +8,6 @@ type Query = (
 
 export class CareerRoleResetConflict extends Error {}
 
-// The caller must supply a transaction. All mutations are scoped to the
-// authenticated talent and this one role, including company-side pair state.
 export async function resetWonderfulRoleRecommendation(
   query: Query,
   talentId: string,
@@ -17,6 +15,16 @@ export async function resetWonderfulRoleRecommendation(
 ) {
   const selected = getWonderfulRoleResetTarget(target);
   if (!selected) throw new CareerRoleResetConflict("초기화할 Wonderful 역할을 찾지 못했습니다.");
+  return resetInternalRoleRecommendation(query, talentId, selected);
+}
+
+// The caller must supply a transaction. All mutations are scoped to the
+// authenticated talent and this one role, including company-side pair state.
+export async function resetInternalRoleRecommendation(
+  query: Query,
+  talentId: string,
+  selected: { roleId: string; label: string }
+) {
   const scope = [talentId, selected.roleId];
   await query(
     `select pg_advisory_xact_lock(hashtextextended('talent-role-recommendation-change:' || $1, 0))`,

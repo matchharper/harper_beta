@@ -42,7 +42,7 @@ async function submissionUnderway(context: HarperToolContext, session: string | 
 
 /** What this call would newly commit them to, or null when it prepares, reads, or continues what they started. */
 export async function newCommitment(name: string, args: Row, context: HarperToolContext): Promise<string | null> {
-  if (name === "browser" && text(args.action) === "run" && text(args.mode) === "execute")
+  if (name === "browser" && text(args.action) === "run" && (args.submit === true || text(args.mode) === "execute"))
     return await submissionUnderway(context, text(args.session)) ? null : "Submitting an application";
   if (name === "contact_company") {
     if (args.introduce === true || strings(args.materials).length) return "Introducing them to a company";

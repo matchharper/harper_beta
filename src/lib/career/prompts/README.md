@@ -11,6 +11,7 @@
 | [internal-opportunities.md](./internal-opportunities.md) | main.md의 `{internal_opportunities}` 자리에 들어가는 Harper 연결 기회 문단. legacy 온보딩·음성 지침([rawPrompts.ts](./rawPrompts.ts))도 같은 문장을 쓴다. |
 | [textChatDisplay.ts](./textChatDisplay.ts) | 텍스트 채팅의 화면 표시 계약(`career_chat_display`). 화면 이름을 번역 사전에서 읽어 TS로 둔다. |
 | [experiments/](./experiments/) | 운영에서 쓰지 않는 비교·실험용 프롬프트. dev 대화 버전 ‘friendly’의 말투 문단과 [끝맺음 평가](../../../../scripts/evalCareerReplyContinuation.ts)의 `light` 변형이 있다. |
+| [snapshots/](./snapshots/) | 날짜별로 저장한 지침. [2026-11-30](./snapshots/2026-11-30/README.md)은 대화 중 추천을 빠르게 바꾸기 전의 Harper 지침 전체이고, dev controls '추천 방식 → 꼼꼼하게'가 그중 추천 부분을 읽는다. [2026-12-01](./snapshots/2026-12-01/README.md)은 추천을 두세 단계로 줄이기 전의 추천 지침이고, '추천 방식 → 중간'이 읽는다. |
 | [archive/](./archive/) | 어디서도 쓰지 않는 옛 프롬프트와 옛 구조 설명. 코드가 읽지 않으며 참고로만 둔다. |
 
 `.md` 프롬프트는 텍스트로 import한다. Next 빌드는 [next.config.mjs](../../../../next.config.mjs)의 규칙으로, tsx 테스트·평가 스크립트는 [registerMarkdownText.ts](../../llm/registerMarkdownText.ts)로 읽는다. `.md`를 import하는 파일은 그 앞에 `import "@/lib/llm/registerMarkdownText";`를 둔다.
@@ -31,6 +32,8 @@ Harper 런타임에서는 채널과 실행의 종류가 달라도 모든 호출�
 | `workspace` | 작업 공간 핵심 파일과 색인 | [workspace/](../workspace/) |
 | `event` | 무엇이 깨웠는지, 관련 사실, 현재 시각 | [events/](../events/) |
 | `work_bundle` | 런타임이 일의 종류를 알 때 함께 넣는 재료와 skill 본문 | `buildWorkBundle`, `renderSkillBodies` |
+| `reply_check` | 답하기 전 확인. 대화 뒤 맨 끝에 붙고 캐시 밖이다. | `renderReplyCheck`([events/](../events/)) |
+| `first_questions` | 가입 뒤 웹 채팅에서 사용자 메시지가 1~4개인 동안만, `reply_check` 뒤에 붙는 "찾기 전에 묻기" 블록(2026-12-01 사용자 지시). | [first-questions.md](./first-questions.md), `asksBeforeFirstSearch` |
 
 ### skills
 

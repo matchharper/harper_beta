@@ -94,13 +94,14 @@ function selfAdapter(name: SelfFileName): WorkspaceAdapter {
       if (path !== name) throw notFound(path);
       return readSelfFile(scope, name);
     },
-    async write(scope, path, content, revision) {
+    async write(scope, path, content, revision, options) {
       const row = await readSelfRow(scope, SELF_FILES[name].kind);
-      if (row && revision === null)
+      const expected = revision ?? (row && options?.heldRevision === String(row.revision) ? options.heldRevision : null);
+      if (row && expected === null)
         throw new WorkspaceError(`${name} exists at revision ${row.revision}. A whole write replaces it and needs ${name}@${row.revision} after reading it to the end; edit changes part of it.`);
       if (!row && revision !== null) throw new WorkspaceError(`${name} does not exist yet; write ${name} without a revision creates it.`);
-      if (row && String(row.revision) !== revision)
-        throw new WorkspaceError(`${name} is at revision ${row.revision}, not ${revision}; nothing was saved.`);
+      if (row && String(row.revision) !== expected)
+        throw new WorkspaceError(`${name} is at revision ${row.revision}, not ${expected}; nothing was saved.`);
       refuseUnattendedChange(scope, name, String(row?.content ?? ""), content);
       refuseOversizeWrite(name, SELF_BUDGET[name], String(row?.content ?? ""), content);
       const saved = await saveSelfFile(scope, name, content, row);

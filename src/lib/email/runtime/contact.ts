@@ -24,7 +24,7 @@ import { htmlToPlainText } from "@/lib/email/parse";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 import {
   buildHarperEmailFooterHtml,
-  HARPER_EMAIL_FOOTER_TEXT,
+  harperEmailFooterText,
 } from "@/lib/email/harperFooter";
 import { generateCandidateContactDraft } from "@/lib/companyTalentRequests/copy";
 import {
@@ -597,15 +597,16 @@ async function crmCopy(ctx: Context): Promise<ContactCopy | null> {
   const unsubscribeUrl = new URL("/api/email/crm-unsubscribe", getConfiguredPublicSiteUrl());
   unsubscribeUrl.searchParams.set("u", String(ctx.job.user_id));
   unsubscribeUrl.searchParams.set("t", signCrmBroadcastUnsubscribe(String(ctx.job.user_id)));
-  const line = BROADCAST_UNSUBSCRIBE_LINE[p.locale === "en" ? "en" : "ko"];
+  const locale = p.locale === "en" ? "en" : "ko";
+  const line = BROADCAST_UNSUBSCRIBE_LINE[locale];
   const unsubscribeHtml =
     `<p style="margin:0 0 12px;font-size:12px;line-height:1.6;color:#6b7280;">${line.before}` +
     `<a href="${escapeHtmlAttribute(unsubscribeUrl.href)}" style="color:#6b7280;">${line.link}</a>${line.after}</p>`;
   return {
     subject: p.subject,
     body: plain,
-    html: wrapEmailHtml(p.htmlBody + buildHarperEmailFooterHtml() + unsubscribeHtml),
-    text: `${plain}\n\n${HARPER_EMAIL_FOOTER_TEXT}\n\n${line.before}${line.link}${line.after} ${unsubscribeUrl.href}`,
+    html: wrapEmailHtml(p.htmlBody + buildHarperEmailFooterHtml(locale) + unsubscribeHtml),
+    text: `${plain}\n\n${harperEmailFooterText(locale)}\n\n${line.before}${line.link}${line.after} ${unsubscribeUrl.href}`,
     from: typeof p.from === "string" && p.from.trim() ? p.from.trim() : undefined,
     headers: {
       "List-Unsubscribe": `<${unsubscribeUrl.href}>`,
@@ -873,7 +874,7 @@ export async function processEmailContact(
       ...(copy.html
         ? { html: copy.html, text: copy.text ?? htmlToPlainText(copy.html) }
         : renderReplyEmail(copy.emailBody ?? copy.body, {
-            footer: true,
+            footer: ctx.locale === "en" ? "en" : "ko",
             choiceHref: careerEmailChoiceHref({
               talentId: job.user_id, recipient: profile.email, replyTo: alias, subject: copy.subject,
               opensCompose: await opensReplyComposeFor(profile.email),

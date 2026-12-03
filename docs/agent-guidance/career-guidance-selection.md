@@ -227,6 +227,46 @@ origin/dev의 11/26~28 지원·연락 변경은 옛 경로(main.md, application 
 
 도구 설명 전체 30,278 → 30,847자(예산 31,000). 실제 모델로는 아직 돌려 보지 않았다.
 
+## 2026-11-30 대화 중 추천을 빠르게, dev controls로 11/30 지침과 비교 (로컬, 미배포)
+
+11/30 운영의 추천 요청 다섯 번이 각각 7~11분 걸렸다. 원인은 매 답에서 시장 전체를 확인하게 한 지침이었다([설계](../career-recommendation-speed-design-ko.md), [정본 2.20](../career-good-opportunity-recommendation-ko.md)). 바꾸기 전 지침 전체를 [snapshot](../../src/lib/career/prompts/snapshots/2026-11-30/README.md)에 저장했다.
+
+- 빠르게(로컬 기본): harper.md `## Good opportunities`·`## Whether an opportunity is worth moving to`, `opportunity-search`·`recommendation-writing` skill, 답하기 전 확인을 고쳤다. 목표의 남은 후보, 경로를 한 번에 담은 검색 한 번, 회사 카드로 가져오고, 깊은 확인은 사람이 고른 기회에 한다.
+- 꼼꼼하게: dev controls '추천 방식'에서 고르면 위 다섯 곳만 snapshot 글을 그대로 넣는다. 나머지 지침은 두 방식이 같다. 고른 값은 사용자 메시지 payload의 `careerRecommendationPace`로 이어 실행·큐 답장까지 간다. dev controls가 없는 경로는 기본값(`recommendationPace.ts`)을 쓴다.
+- 추천 저장(`upsert_opportunities`)의 `target`이 공고 URL(새 공고는 가져온 뒤), 회사 사이트·LinkedIn 회사 페이지, 한 곳으로 정해지는 회사 이름, 결과에 찍힌 참조도 받는다. 저장은 회사 조사를 기다리지 않는다. 도구라서 두 방식에 같이 적용된다([설계 3.3](../career-recommendation-speed-design-ko.md)).
+- 확인: 두 방식의 입력을 조립해 비교했다(`recommendationPace.test.ts`). 실제 모델로는 아직 돌려 보지 않았다.
+
+## 2026-12-01 지원 양식은 open_url로 읽기, 로그인 플랫폼은 공식 경로부터, 메일 인증은 Gmail 연결로 (로컬, 미배포)
+
+사용자는 지원 양식을 파악하려고 매번 `use_browser` 준비 실행을 여는 것이 너무 오래 걸린다고 했다. 11/30 측정에서 준비 실행은 지원 턴 시간의 38%였다(1회 중앙값 57초). 최근 21일 브라우저로 최종 제출한 공고 140건 가운데 113건(81%)이 Ashby·Greenhouse·Lever·Greeting·Ninehire에 있었고, 이 다섯 곳은 로그인 없이 공개 데이터로 양식을 준다. 같은 14일 동안 준비 실행 1,648건 중 199건(12%)은 원티드·리멤버·LinkedIn 같은 로그인 플랫폼에서 시작해 대부분 로그인 화면에서 멈췄다.
+
+- `open_url`이 이 다섯 ATS의 공고를 읽으면 공고 본문 앞에 지원 양식(질문, 선택지, 필수 표시, 조건부 항목, 동의 원문)을 함께 돌려준다(`career/applicationForms.ts`). Ashby·Greenhouse는 공개 API, Lever·Greeting은 서버가 그린 지원 페이지, Ninehire는 사이트의 양식 endpoint를 읽는다.
+- 같은 날 사용자가 더 넣을 ATS를 찾아보라고 해서 21일 준비 실행 전체의 지원 사이트와 공고 색인 규모를 보고 넓혔다. Workable(양식 endpoint), Rippling·Breezy(페이지의 서버 데이터), JazzHR·Teamtailor·Recruitee(서버가 그린 HTML 양식, 공통 파서)와, 회사 도메인에 Greenhouse를 넣은 공고(`gh_jid`, 쿠팡·인스타카트 등)를 더했다. 회사 도메인은 주소의 회사 이름으로 보드를 찾고, Greenhouse가 그 공고를 같은 도메인에 올려 둔 경우에만 쓴다. 넣지 않은 곳: SmartRecruiters(양식 API가 봇 차단), Personio(맞춤 질문 라벨을 누를 때 불러옴), RoundHR(칸이 코드로만 옴), 토스(Greenhouse 데이터 위에 자기 양식을 그림), Pinpoint(이력서 칸이 HTML에 없음), Workday·SuccessFactors(로그인 뒤 양식), hrmos·Dover(화면에서만 그림).
+- 재생으로 확인하니 Ashby 공고 지원 요청에서 Harper는 공고를 `get_role_context`로 이미 읽어 `open_url`을 부르지 않고 바로 준비 실행으로 갔다. 그래서 역할 전문 읽기(jd full)도 공개 공고면 같은 양식을 붙인다(`talentOnboarding/tools.ts`). 요약 읽기는 검색·추천에서 자주 쓰여 붙이지 않는다. 양식이 붙은 뒤에도 Harper는 "확인된 사실을 미리 채워 두려고" 준비 실행을 불렀다. 원인은 준비를 브라우저 단계로 읽히게 한 기존 문장이었다: handbook의 "실제 지원 양식은 use_browser 준비 모드에서 채워 보며 확인하고, 준비 task에는 … 사실을 담는다"와 "준비는 use_browser 한 번에 runs 목록으로 함께 시작한다", skill의 "The actual form … is seen by preparing it in Harper's browser", "start the preparations together", 리뷰 절의 브라우저 괄호, 도구 설명과 겹치는 준비·제출 실행 설명, use_browser 설명의 task에 넣을 사실 목록(profile, resume, …). 처음에는 반대 문장(준비 실행은 양식을 읽을 수 없을 때만)을 덧댔다가, 사용자 지적으로 되돌리고 이 문장들을 지웠다. 양식을 어디서 읽는지는 open_url 설명 한 문장과 도구 결과가 알린다. 지운 뒤 handbook은 47자, skill은 403자, use_browser 설명은 112자 짧아졌다. 지운 상태로 재생하면 원티드 공고는 브라우저를 열지 않고 공식 경로부터 찾았다(1/1). FuriosaAI(Greenhouse)는 양식을 받고도 준비 실행을 불렀다(2/2). 양식 머리말에 출처별 사실(정의 데이터는 전체 필드, HTML은 답하기 전 화면)을 넣고, browser 설명에 제출 실행이 새 브라우저에서도 채운다는 계약을 넣어도 2/2였다. 남은 끌림은 도구 계약 자체다. 지원하기 버튼 문구가 "준비해서 보여줘"이고, browser의 기본 모드 이름이 prepare이며 설명이 "task의 사실로 칸을 끝까지 채운다"이다. 덧댄 지침("준비 실행은 양식을 읽을 수 없을 때만")만 2/2로 막았다.
+
+이어서 사용자는 browser는 그냥 browser이고 도구 설명에 안내를 넣지 말라고 했다. 모델에게는 `mode`(prepare/execute) 대신 `submit` 하나만 보인다(넣지 않으면 아무것도 내보내지 않음, `browser/submitFlag.ts`가 실행기의 두 모드로 바꾼다). 운영 `use_browser` 설명은 실행 계약만 남겨 7,495자에서 약 2,500자, Harper `browser` 설명은 960자에서 702자가 됐다. 같은 날 사용자는 원티드 같은 로그인 플랫폼 공고는 계정을 묻지 말고, 사용자가 그 링크에서 직접 지원하게 하고, 이력서와 회사 최근 소식에 비춘 직접 지원 메일을 준비해 같이 보낼지 묻게 하라고 했다(작은 회사는 직접 메일에 더 잘 답한다). handbook과 skill의 플랫폼 로그인·계정 문장을 그렇게 바꾸고, 계정 select는 Workday처럼 회사마다 계정을 만드는 ATS에만 남겼다. 재생 결과: FuriosaAI는 준비 실행 없이 1/2(나머지 1번은 양식 화면 확인 실행), 원티드는 2번 모두 계정을 묻지 않고 직접 지원을 안내하며 이력서와 담당자 메일 초안을 만들었다. 메일은 아직 회사 최근 소식을 담지 않았고, 한 번은 보낼지 카드로 물었지만 한 번은 경험을 묻는 질문으로 끝났다.
+ 이 기능 전에 저장된 같은 주소의 페이지는 한 번 다시 읽어 양식을 붙인다(contract `public-application-form-v1`). 실제 공고로 돌려 보니 0.2~0.8초가 걸렸고, Granola 공고는 준비 실행(75초)이 본 9개 항목과 같았다.
+- 지원 지침(handbook v36, application skill): open_url 결과에 양식이 있으면 그것으로 확인하고, 없을 때만 준비 실행으로 확인한다. 로그인 플랫폼은 "로그인 전에는 브라우저로 열어도 양식을 볼 수 없다"는 사실을 적고, 웹 검색으로 공식 채용 페이지나 ATS부터 찾게 했다.
+- 메일 인증: 사이트가 지원자 메일로 코드나 링크를 보내면 Gmail이 없는 사람에게 코드·링크를 붙여 달라고 하지 않고, 인증은 Harper가 할 테니 Gmail 읽기를 연결해 달라고 부탁한다. 연결되면 기존 `gmail_connected` 사건(`background/gmailReview.ts`)이 같은 지원을 깨운다. 사용자가 채팅으로 보낸 코드·링크도 그대로 쓴다. `use_browser` 도구 설명의 "링크를 여기에 붙여 주세요" 예시 문장은 지웠다.
+
+제출 실행은 준비 실행 없이도 시작된다(지난 21일 제출의 절반은 새 브라우저에서 다시 채웠다). 준비 실행이 하던 마감 확인은 준비를 건너뛴 공고에서는 제출 실행 때 드러난다.
+
+기준 점검(같은 날 마지막): '공고 읽기(open_url, get_role_context full)에 양식이 오면 그것을 쓰고, 안 오면 브라우저로 열어 양식을 확인한다.' 앞서 원인 문장을 지울 때 이 기준까지 지워져 handbook·skill에 양식을 어디서 보는지가 없었고, harper.md는 브라우저를 '쓰고 제출하는 데'로만 소개했다. 기준을 한 문장씩 제자리에 되돌리고 harper.md의 브라우저 소개를 '공고 읽기에 없는 양식을 보고, 채우고 제출하는 데'로 고쳤다. EU Greenhouse 공고는 `boards-api.eu`가 없어 읽지 못하던 것을 고쳤다. 코드 판정 규칙으로 21일 준비 실행 1,323건을 나누면 양식을 읽는 ATS 38%, 로그인 플랫폼 18%, 계정 ATS(Workday 등) 6%, 확인했지만 못 읽는 ATS 3%, 그 밖의 회사 사이트 35%다. 표본 22개 중 18개를 읽었고, 못 읽은 4개는 내려간 공고 2개, gh_jid 없는 회사 사이트 1개, 고치기 전 EU Greenhouse 1개였다. 재생(쓰기 없음, gpt-6.1-terra): 새 런타임과 운영(legacy) 런타임 모두 Greenhouse 공고는 역할 읽기의 양식으로 시작 폼을 만들고 브라우저를 열지 않았고(각 1/1), 토스 공고는 양식이 없어 브라우저로 지원 양식만 조사했다(새 런타임 1/1, legacy 2/2. legacy 1번은 첫 안내만 하고 도구 없이 끝나 따로 셌다). 재생 환경은 브라우저 결과를 실제로 받지 않으므로, 브라우저가 본 양식으로 그다음을 잘 잇는지는 확인하지 못했다.
+
+규칙을 harper.md로 옮김(같은 날 밤): 로컬 Thinking Machines Lab(Ashby) 지원에서 Harper가 양식을 브라우저 준비 실행(109초)으로 열었다(메시지 540592). 사람이 공고 화면을 보며 "그럼 지원해줘"라고 써서 런타임이 그 공고의 요약(`get_role_context` summary)을 넣었는데, 요약에는 양식이 붙지 않는다. harper.md는 브라우저를 '공고 읽기에 없는 양식을 보는 데'로 소개했고, `get_role_context`가 준 공고를 `open_url`로 '다시 읽지' 말라고 했다. 사용자는 지원에 양식이 필요하면 그 URL을 먼저 `open_url`로 읽고, 양식이 같이 오면 그것을 쓰고, 없으면 브라우저로 보는 규칙을 두기로 했다. ATS 목록은 지침에 두지 않는다. 처음에는 이 규칙을 skill에 넣었지만 재생 3번 모두 browser를 먼저 불렀다. 지원 버튼이나 보던 공고로 온 턴은 application skill을 미리 싣지 않아, 모델이 skill을 읽기 전이나 같은 단계에서 도구를 골랐다. 그래서 규칙은 harper.md의 Browser 소개 줄에 두었다. skill의 같은 문장과 harper.md의 '공고 읽기에 없는 양식', '다시 읽지'는 지웠다(harper.md +65자, skill −151자). 재생 결과(쓰기 없음, Sonnet 5.5)는 다음과 같다. Thinking Machines Lab은 3/3 `open_url`로 양식을 받았고, 브라우저 없이 35~37초에 확인 폼까지 갔다. 리멤버 새 요청은 2/2 웹 검색으로 회사 채용 페이지(Greeting)를 확인했다. 같은 공고가 없자 리멤버에서 직접 지원하라고 안내하고 이력서를 준비했으며, 계정을 묻거나 브라우저를 열지 않았다. 원티드 공고 둘 중 회사 자료에 지원 메일이 있던 곳은 메일 경로로 갔다(2/2). Anthropic 공고는 웹 검색으로 Greenhouse 공고를 찾아 `open_url`의 양식으로 확인 폼까지 갔다(2/2). 앞 턴이 원티드 로그인 브라우저를 이미 연 대화와 이전 준비가 남은 리멤버 대화는 그 상태를 이어 가서 판단에서 뺐다. 재생 환경은 Ashby 양식 조회(읽기 전용 GraphQL POST)를 막았고, 페이지 갱신 lease RPC에 null을 돌려 저장본이 있는 URL에서 읽은 양식을 버렸다. 둘 다 운영과 같게 고쳤다(`scripts/workspaceFit/env.ts`). 운영 코드도 같은 URL을 다른 요청이 읽는 중이면 이미 읽은 양식을 버리고 저장본을 준다(`talentOnboarding/openUrlTool.ts`의 lease 실패 분기).
+
+## 2026-12-01 지원은 한 번만 확인받기: 다 준비한 뒤 한 장으로 묻고 승인하면 제출 (로컬, 미배포)
+
+khj6051 계정의 David AI 지원에서 폼이 두 번 나왔다. 첫 턴(Sonnet 5.5)은 `open_url`로 Ashby 양식을 읽고 이력서까지 쓴 뒤, 답이 다 채워진 시작 폼을 보였다. 그런데 `submit_scope` 기본값이 '제출 전에 한 번 더 보여주세요'였다. 지침은 시작 폼 → 준비 → 검토를 다른 단계로 두었고, Harper가 새로 쓴 것(이력서)이 있으면 검토를 한 번 더 하라고 했다. 폼 답변 턴은 기본 모델(gpt-6.1-terra)로 돌았고, 같은 내용의 검토 폼을 다시 만들었다. 사용자는 지원이 '양식을 읽고 제출할 것을 전부 준비한다 → 한 번 확인받으면 제출한다'여야 한다고 했다. 정한 것과 이유는 [한 번 확인 설계](../career-apply-one-confirmation-design-ko.md)에 있다.
+
+- application skill: "Taking it on"을 한 번 확인 계약으로 바꿨다. 준비를 먼저 끝내고 지원 확인 폼 한 장을 보인다. 폼에는 실제로 나갈 내용(웹 양식의 질문과 답, 메일의 받는 사람·제목·본문, 첨부)과 어디서도 못 찾은 사실만 담는다. 승인이 곧 제출 결정이고 승인 버튼도 그렇게 쓴다. `submit_scope`, 시작 폼의 `save_login`·`account_…`, "새로 쓴 게 있으면 검토를 한 번 더" 문장, 서술형 답 재료를 미리 묻는 단계를 지웠다. 계정 ATS는 양식을 보기 전에 로그인을 넘긴다. 메일 지원은 승인하면 그 사람의 Gmail로 보내므로, 보낼 수 없는 상태면 보내기 연결 카드를 폼과 함께 둔다. 11/26 "확인 폼은 둔다"는 확인 폼을 준비 뒤로 옮겨 검토와 합치는 것으로 바뀐다.
+- `harper.md` "Delegating"과 `delegate` 도구 설명: "여러 공고의 지원 준비를 공고마다 다른 실행으로" 예시를 지웠다. 맡긴 실행은 폼을 저장할 수 없어서 한 장 확인과 부딪쳤다.
+- 코드: 폼·통화 답변처럼 요청 선택이 기록되지 않은 원문으로 시작한 턴은 사람이 마지막으로 보낸 요청의 선택(모델 등)을 따른다(`chatTurn.ts`, `readCareerConversationChoicePayload`). Harper 답장은 그 턴이 돈 모델만 남기므로 읽지 않는다. 진행 패널은 '지원서 준비 → 내 확인 → 제출' 3단계다(`applicationProgress/build.ts`). Gmail 대기 카드는 지원 브라우저가 돌 때(읽기·제출) 뜨고, '지원 정보 확인 중' 문구는 제출이 아닌 실행에만 붙는다(`toolThinkingLog.ts`). legacy handbook은 바꾸지 않았다.
+- 재생(쓰기 없음, 메시지 539618, 요청 1초 전 시점): 재생 환경의 열린 폼 읽기가 기준 시각 뒤 폼까지 보여 줘서 첫 재생이 나중 턴의 검토 폼을 내밀었다. `scripts/workspaceFit/env.ts`에서 고쳤다. 고친 뒤 Sonnet 5.5는 2/2, gpt-6.1-terra는 2/2가 확인 폼 한 장을 냈고 `submit_scope`는 없었다. Sonnet 1번은 Ashby 양식의 필수 항목(Preferred Full Name, LinkedIn 포함)을 그대로 담고 승인 버튼을 "이대로 제출"로 썼다. 승인 턴은 그 답장의 마지막 모델 입력에 '이대로 제출' 폼 답을 이어 붙여 시험했다(실제 턴 입력과 같지 않은 근사). Sonnet 3/3, terra 3/3이 다시 묻지 않고 승인한 값과 이력서 첨부로 바로 `browser` 제출을 불렀다. terra는 처음에 3/3 모두 이력서를 다시 물었는데, 재생에서 이력서 저장이 막혀 폼의 이력서 칸이 비어 있었기 때문이다.
+- 재생에서 찾은 것 1, 브라우저 재확인: 새 지침에서 terra는 `open_url`로 Ashby 양식을 받은 뒤에도 2/2가 브라우저 준비 실행으로 같은 양식을 다시 '확인'했다(Sonnet 1/2). 바꾸기 전 지침(revision `425e3554d30b`를 모델 입력에만 끼워 재생)에서는 0/2였다. 시작 폼은 대략이어도 됐지만, 한 장 확인은 나갈 내용을 확정해야 해서 확인하려 드는 것으로 본다. skill 한 문장을 바꾼 두 후보는 2/2, 1/2로 거의 그대로였다. 공고 읽기 결과의 머리글을 "these are all its fields, including those shown only after earlier answers, and opening it in a browser shows no more"로 사실을 더 적자 1/3이 됐다(`applicationForms.ts`). 남은 재확인은 이 사례에서 사람에게 묻는 횟수를 늘리지 않지만 시간이 1분 남짓 더 든다. 운영 기록에서 다시 본다.
+- 재생에서 찾은 것 2, 승인 버튼: terra는 승인 버튼을 "내용 확인하기", "검토 완료"처럼 써서 누르면 제출된다는 것이 드러나지 않았다(9번 중 6번. Sonnet은 2번 모두 제출을 말했다). 승인이 곧 제출이라 동의의 경계다. 모델 문구를 검사하지 않고, 지원 확인 폼(역할 + `apply_postings`, `submit_scope` 없음)이면 화면이 버튼 위에 "승인하면 Harper가 이 내용 그대로 지원서를 제출해요."를 붙인다(`formGuard.ts` `approvalSubmitsApplication`, `CareerInlineForms.tsx`). 재생한 폼 11장 중 1장(terra)은 `apply_postings`를 빠뜨려 이 안내가 붙지 않는다. 그 폼도 역할에는 연결돼 진행 패널과 제출 범위 확인은 그대로 돈다.
+
+
 ## 2026-12-01 첫 메시지는 추천 먼저, 기다리는 연결 소식, 끝난 진행은 늘 알리기 (로컬, 미배포)
 
 사용자가 이탈 분석(3·4·5·10번)을 보고 정했다. 공고 없이 가입하고 말을 걸지 않은 사람은 첫 메시지에 추천이 없었고, 11/30 배포 뒤 Harper 자리가 없는 공고로 가입하고 준비된 공고가 있던 22명 중 9명(41%)도 첫 메시지에 추천이 0개였다. 결정과 근거는 [추천 정본](../career-good-opportunity-recommendation-ko.md) 3절 2026-12-01, 구조는 [하네스](../career-agent-harness-ko.md) 3.5 '가입 직후 첫 추천과 연결 뒤 기다림'에 있다.
@@ -240,3 +280,28 @@ origin/dev의 11/26~28 지원·연락 변경은 옛 경로(main.md, application 
 - 같은 날 이어서 바꾼 것(사용자 결정, 첫 메시지가 검색 시간만큼 늦었기 때문): 채팅의 첫 메시지는 검색을 기다리지 않는다. 첫 메시지는 소개 → 읽었다는 것 → 지금 찾고 있고 찾는 대로 따로 보낸다는 말 → 질문 하나다. 갖지 않은 기회를 늘어놓거나 약속하지 않고, 스스로 검색하지 않는다. 저장된 검색이 이미 있으면 그 후보를 첫 메시지에서 가져간다. 결과 메시지는 다시 소개하거나 같은 질문을 되풀이하지 않고, 그사이 그 사람이 쓴 말을 몇 마디로 받아 반영하며 이미 답한 것은 다시 답하지 않는다. 검색이 실패했거나 끝나지 않았거나 아무것도 못 찾았으면 결과 메시지가 직접 검색한다. Harper 연결 공고로 온 사람은 첫 메시지가 그 공고를 다루고, 결과 메시지가 첫 메시지와 겹치지 않게 Harper의 한두 곳을 더한다. 메일로 가입을 마친 답장은 그대로 한 통이다. 새 사건 `first_recommendations`는 `first-conversation`과 `recommendation-writing`을 받는다. 결과를 기다리는 동안의 채팅 답장은 '첫 검색이 돌고 있고 결과는 따로 간다'는 사실을 받고, skill도 그 답장은 말에 답하고 후보는 결과 메시지에 맡긴다고 말한다("Getting to know a new user"의 '찾은 것을 가져간다'에도 이 예외를 괄호로 붙였다). 결과 메시지의 직접 검색은 검색이 실패했거나 아무것도 못 찾았을 때만이고, 아직 도는 검색이었으면 저장된 검색부터 읽는다. 예시는 첫 메시지와 결과 메시지 둘로 나눴다. `proactive-contact`: 하루 뒤 후속이 '최근 채팅 메시지를 못 봤다'는 사실을 받으면, 거기서 추천한 것도 그 사람에게는 새것이라 가장 좋은 것을 앞세울 수 있다. 같은 날 제3자 검토로 이 셋을 넣었다.
 
 되돌리기: skill 셋과 `preload.ts`·`redesign.json`·테스트 두 개를 `36227457`의 내용으로 되돌리면 첫 메시지가 질문 먼저로 돌아간다. 그때 첫 메시지 입력(`background/runStart.ts`의 `firstMessageInput`)과 결과 메시지 실행(`queueFirstRecommendations`)도 함께 빼야 한다. 남기면 후보를 받고도 쓰지 말라는 지침과 부딪친다. 두 통 흐름만 되돌리려면 `firstMessageInput`이 다시 첫 검색(`firstRecommendationsInput`)을 부르게 하고, `server.ts`의 `finishCompletedCareerRun`에서 `queueFirstRecommendations`를 빼고, skill의 첫 메시지 문단과 예시를 한 통으로 되돌린다. 실제 모델로는 아직 돌려 보지 않았다.
+
+## 2026-12-02 끝맺음 조건을 걷고 짧은 지침과 예시로 (로컬, 미배포)
+
+추천 답이 매번 "A와 B 중 어느 쪽이 끌리세요?"로 끝났다. 사용자 결정에 따라 끝맺음 조건을 지우고, Muse식 한 문장과 사용자 예시 세 가지만 남겼다. 바꾼 곳은 harper.md `Ending a reply`·`How you work`, 빠르게 방식의 답하기 전 확인(`events/channels.ts`), `recommendation-writing`의 첫 예시 끝과 반응 절이다. 중간·꼼꼼하게 방식의 스냅샷과 legacy main.md는 그대로다. 근거와 남은 확인은 [추천 정본](../career-good-opportunity-recommendation-ko.md) 8절의 2026-12-02 항목에 있다.
+
+## 2026-12-02 지원은 뒤에서, 이력서는 새로 쓰고 바뀐 점을 남기기 (로컬, 미배포)
+
+[뒤에서 도는 지원 설계 9절](../career-background-apply-and-resume-tailoring-design-ko.md)을 구현하며 지침을 지금 구조에 맞게 고쳤다. 덧댄 예외 문장은 없다.
+
+- `harper.md` "Delegating": 기본은 직접 하되, 몇 분 걸리고 단계마다 사람이 필요 없는 일(지원 준비, 여러 회사 깊은 조사)은 뒤에서 돌려 대화를 비운다. 같은 목적으로 열린 일이 있으면 `replaces`로 그 일에 더한다. "조각마다 실행 하나"를 지웠다.
+- application skill: "In the background" 절을 더했다(대화에서는 맡기고, 맡긴 실행이 확인 폼까지 하고 `message`의 `form_items`만으로 저장). "Preparing"의 맞춤 이력서를 resume skill에 따라 이 공고용으로 쓰는 이력서로 바꾸고, 확인 폼의 이력서 줄은 맞는 이유만 쓴다(바뀐 점은 폼에서 열림).
+- resume skill "Deliver and save": 역할·지원용 버전은 통째로, 필요한 만큼 자유롭게 쓰고 `built_from`과 `notes`(어디를 왜)를 남긴다. 확정 단계는 없다. 업로드 원본에서 만든 문서도 `built_from`에 원본을 둔다.
+- 도구 설명: `delegate`에 `title`과 진행 중 변경 계약, `upsert_document`에 `notes`. 맡긴 실행 채널 규칙에 폼 저장과 진행 줄(`_uiStatusMessage`)이 그 사람에게 보인다는 사실을 더했다.
+- 도구 JSON 총량은 31,690자로 예산 31,000자를 넘는다. 이번 변경이 약 300자를 더했고, 그 전에 다른 변경으로 이미 약 390자가 넘어 있었다(registry.test.ts).
+
+## 2026-12-03 지원 버튼 턴은 판단·제안부터, 일하는 방식은 말하지 않기 (로컬, 미배포)
+
+MangoBoost 원티드 공고의 지원 버튼 턴에서 Harper는 이 답장 안에서 공식 경로를 찾다가 놓쳤다. 그러고는 "원티드는 계정으로만 지원할 수 있어서요" 같은 내부 제약을 설명했다. 원인과 시험은 [뒤에서 도는 지원 설계 10.7절](../career-background-apply-and-resume-tailoring-design-ko.md)에 있다. 덧댄 예외 문장은 없다.
+
+- `harper.md` Narration: Harper가 일하는 방식(도구, 파일, 내부 상태, 따르는 규칙과 한계, 스스로 하는 실행과 확인)은 사람이 할 일이나 결정이 바뀔 때만, 그 말로 한다. How you work의 앞글 문장에서 "and why, then do it in the same reply"를 덜었다.
+- 빠르게 방식의 답장 전 확인(`events/channels.ts`): "도구가 알아서 하는 일"을 "일하는 방식: 도구가 알아서 하는 일과 따르는 규칙"으로 넓혔다. 중간·꼼꼼하게 스냅샷은 그대로다.
+- application skill: 첫 절 "Taking it on"이 이 답장(가진 것으로 제안하고 묻기)과 뒤 실행(답을 받은 뒤 경로·양식·사람 찾기)을 나눈다. "In the background"는 이 절로 합쳤고, 확인 폼 명세는 "One look before it goes out"으로 옮겼다.
+- application skill 첫 절(같은 날 다시 고침): 지원 요청은 준비 전체의 동의다. 직접 메일과 이력서 보강은 첫 답장에서 회사와 사람을 보고 정해 말한다. 메일 판단 근거는 '이 사람이 이 자리에 내세울 근거의 강도'에서 '서류로는 전해지지 않을, 이 사람이 거기서 말할 수 있는 것'으로 바꿨다. 이력서는 본문이 없으면 읽고, 그 사람만 말해 줄 수 있는 것은 지금 묻는다. '지원 범위 밖의 제안'과 '가진 것으로만'은 지웠다.
+- application skill "The route": 플랫폼 공고의 내부 규칙 이유("Harper doesn't apply through it")를 지우고 방법만 남겼다. 메일은 위 판단을 따라 결정하는 사람과 주소를 찾아 준비한다. "고르지 않은 것은 준비하지 말라"는 "고르지 않은 공고"로 좁혔다.
+- 이력서: "지원 요청은 준비 전체의 동의"를 "준비는 지원 요청으로 시작한다"로 바꿨다. 이력서는 그 사람이 자신을 내보이는 것이라, 고치겠다고 이유와 함께 말하고 괜찮은지 묻는다. 지원 skill이 실리고 대상 공고가 있는 턴에는 주 이력서 본문을 공고 사실 뒤에 넣는다(`harper/input.ts` `buildWorkBundle`).

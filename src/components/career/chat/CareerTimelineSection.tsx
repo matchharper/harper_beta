@@ -10,13 +10,14 @@ import { ApplicationSimulationCard } from "./elements/ApplicationSimulationCard"
 import { ApplicationStartCard } from "./ApplicationStartCard";
 import { SimulationNextActionCard } from "./SimulationNextActionCard";
 import type { SimulationCardRequest } from "@/lib/career/simulation/session";
-import { Loader2, Plus, Upload, X } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Upload, X } from "lucide-react";
 import {
   FormEvent,
   Fragment,
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,7 +26,6 @@ import { getCareerLinkLabels } from "@/components/career/constants";
 import { useCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
 import {
   ChatDateDivider,
-  ChatLoadOlderButton,
   getChatMessageDateKey,
 } from "@/components/chat/ChatTimeline";
 import {
@@ -94,6 +94,7 @@ import { useMessages } from "@/i18n/useMessage";
 import { formatChatDateDividerLabel } from "@/lib/chat/dateDivider";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
+import { useEventCallback } from "@/hooks/useEventCallback";
 import { showToast } from "@/components/toast/toast";
 import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/documentUploadLimits";
 
@@ -735,11 +736,13 @@ export const TimelineMessageList = memo(function TimelineMessageList({
 });
 
 type CareerTimelineSectionProps = {
+  active?: boolean;
   onOpenPendingAction?: (ref: string) => void | Promise<void>;
   pendingActionActivationPending?: boolean;
 };
 
 const CareerTimelineSection = ({
+  active = true,
   onOpenPendingAction,
   pendingActionActivationPending = false,
 }: CareerTimelineSectionProps) => {
@@ -855,8 +858,15 @@ const CareerTimelineSection = ({
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
-  const [showLoadOlderButton, setShowLoadOlderButton] = useState(false);
   const [stickToBottom, setStickToBottom] = useState(true);
+  const historyStartRef = useRef<HTMLDivElement>(null);
+  const olderPageRequestRef = useRef<HTMLDivElement | null>(null);
+  const olderPageAnchorRef = useRef<{
+    element: HTMLElement;
+    top: number;
+    oldestMessageId: CareerMessage["id"] | undefined;
+  } | null>(null);
+  const oldestHistoryMessageId = historyMessages[0]?.id;
   const [interestSelectionState, setInterestSelectionState] = useState<{
     messageKey: string;
     options: TalentOnboardingInterestOptionId[];
@@ -924,50 +934,104 @@ const CareerTimelineSection = ({
     [scrollRef]
   );
 
-  const syncScrollState = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const nextShowLoadOlderButton = el.scrollTop <= 24;
-    setShowLoadOlderButton((prev) =>
-      prev === nextShowLoadOlderButton ? prev : nextShowLoadOlderButton
-    );
-    const distanceToBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
-    const nextStickToBottom = distanceToBottom <= BOTTOM_THRESHOLD_PX;
-    setStickToBottom((prev) =>
-      prev === nextStickToBottom ? prev : nextStickToBottom
-    );
-  }, [scrollRef]);
-
-  useEffect(() => {
-    syncScrollState();
-  }, [messages.length, syncScrollState]);
+  // Following the newest message is the reader's choice: scrolling up stops it at once, and coming back to the
+  // bottom resumes it. Growing content never changes it, so a streaming reply cannot pull the reader back down.
+  const followingRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const setFollowing = useCallback((following: boolean) => {
+    followingRef.current = following;
+    setStickToBottom(following);
+  }, []);
 
   const handleTimelineScroll = useCallback(() => {
-    syncScrollState();
-  }, [syncScrollState]);
-
-  const handleLoadOlderMessages = useCallback(async () => {
-    if (!hasOlderMessages || loadingOlderMessages) return;
-
+    const anchor = olderPageAnchorRef.current;
+    if (anchor) anchor.top = anchor.element.getBoundingClientRect().top;
     const el = scrollRef.current;
-    const previousScrollHeight = el?.scrollHeight ?? null;
-    const previousScrollTop = el?.scrollTop ?? 0;
+    if (!el) return;
+    const distanceToBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const movedUp = el.scrollTop < lastScrollTopRef.current - 1;
+    lastScrollTopRef.current = el.scrollTop;
+    // Content that shrinks clamps the position upward but leaves the reader at the bottom.
+    if (distanceToBottom <= 1) setFollowing(true);
+    else if (movedUp) setFollowing(false);
+    else if (distanceToBottom <= BOTTOM_THRESHOLD_PX) setFollowing(true);
+  }, [scrollRef, setFollowing]);
 
-    await onLoadOlderMessages();
+  const handleJumpToLatest = useCallback(() => {
+    setFollowing(true);
+    scrollToBottom("auto");
+  }, [scrollToBottom, setFollowing]);
 
-    if (!el || previousScrollHeight === null) return;
+  const loadOlderAtTop = useEventCallback(async () => {
+    const el = scrollRef.current;
+    if (
+      !active ||
+      !el?.clientHeight ||
+      !hasOlderMessages ||
+      sessionPending ||
+      loadingOlderMessages ||
+      olderPageRequestRef.current === el
+    ) {
+      return;
+    }
 
-    window.requestAnimationFrame(() => {
-      const scrollHeightDelta = el.scrollHeight - previousScrollHeight;
-      el.scrollTop = previousScrollTop + scrollHeightDelta;
-      syncScrollState();
-    });
+    const element = el.querySelector<HTMLElement>(
+      "[data-career-message-container]"
+    );
+    olderPageAnchorRef.current = element
+      ? {
+          element,
+          top: element.getBoundingClientRect().top,
+          oldestMessageId: oldestHistoryMessageId,
+        }
+      : null;
+    olderPageRequestRef.current = el;
+    try {
+      await onLoadOlderMessages();
+    } finally {
+      if (olderPageRequestRef.current === el) olderPageRequestRef.current = null;
+    }
+  });
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const anchor = olderPageAnchorRef.current;
+    if (!el || !anchor) return;
+    if (
+      anchor.oldestMessageId !== oldestHistoryMessageId &&
+      el.contains(anchor.element)
+    ) {
+      // Use the existing row so changes at the bottom do not affect the reading position.
+      el.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+      lastScrollTopRef.current = el.scrollTop;
+      olderPageAnchorRef.current = null;
+    } else if (!loadingOlderMessages) {
+      olderPageAnchorRef.current = null;
+    }
+  }, [loadingOlderMessages, oldestHistoryMessageId, scrollRef]);
+
+  useEffect(() => {
+    const root = scrollRef.current;
+    const start = historyStartRef.current;
+    if (!active || !root || !start || !hasOlderMessages || sessionPending) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) void loadOlderAtTop();
+      },
+      { root }
+    );
+    observer.observe(start);
+    return () => observer.disconnect();
   }, [
+    active,
     hasOlderMessages,
-    loadingOlderMessages,
-    onLoadOlderMessages,
+    loadOlderAtTop,
+    oldestHistoryMessageId,
     scrollRef,
-    syncScrollState,
+    sessionPending,
+    user?.id,
   ]);
 
   const workStatus = useCareerOpenForms(conversationId);
@@ -1032,37 +1096,71 @@ const CareerTimelineSection = ({
     [messages, pauseCloseTyping]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     initialBottomSyncDoneRef.current = false;
   }, [conversationId, inputMode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (initialBottomSyncDoneRef.current) return;
     if (!conversationId || sessionPending || inputMode === "call") return;
-    if (!hasTimelineMessages) return;
+    const el = scrollRef.current;
+    if (!el || !hasTimelineMessages) return;
 
-    initialBottomSyncDoneRef.current = true;
-    const id = window.requestAnimationFrame(() => {
+    const scrollToInitialPosition = () => {
+      if (!el.clientHeight) return false;
+      initialBottomSyncDoneRef.current = true;
       scrollToBottom("auto");
-      syncScrollState();
+      lastScrollTopRef.current = el.scrollTop;
+      setFollowing(true);
+      return true;
+    };
+    if (scrollToInitialPosition() || typeof ResizeObserver === "undefined") return;
+
+    // Mobile can mount the chat while the home tab still hides it.
+    const observer = new ResizeObserver(() => {
+      if (scrollToInitialPosition()) observer.disconnect();
     });
-    return () => window.cancelAnimationFrame(id);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [
     conversationId,
     inputMode,
     hasTimelineMessages,
+    scrollRef,
     scrollToBottom,
     sessionPending,
-    syncScrollState,
+    setFollowing,
   ]);
 
+  // Sending a message brings the reader back to the conversation's end.
+  const latestUserMessageId = latestTimelineMessage?.role === "user" ? latestTimelineMessage.id : undefined;
+  useEffect(() => {
+    if (latestUserMessageId !== undefined) setFollowing(true);
+  }, [latestUserMessageId, setFollowing]);
+
+  // Content that grows while the reader follows (a streaming reply, Harper's steps, a card that loads) keeps them at
+  // the end. A reader who scrolled up has already stopped following, so nothing here moves them.
+  const timelineContentRef = useRef<HTMLDivElement>(null);
+  const hasUser = Boolean(user);
+  useEffect(() => {
+    const content = timelineContentRef.current;
+    if (!hasUser || !content || inputMode === "call" || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (followingRef.current) scrollToBottom("auto");
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasUser, inputMode, scrollToBottom]);
+
+  const replyStreaming = assistantTyping || Boolean(latestTimelineMessage?.typing);
   useEffect(() => {
     if (!stickToBottom || inputMode === "call") return;
     if (!hasTimelineMessages) return;
 
     const id = window.requestAnimationFrame(() => {
-      scrollToBottom("smooth");
-      syncScrollState();
+      // The ref, not the rendered state: a scroll up in this frame has already stopped following.
+      // While a reply streams, a jump rather than an animation, so nothing is left moving against the reader.
+      if (followingRef.current) scrollToBottom(replyStreaming ? "auto" : "smooth");
     });
     return () => window.cancelAnimationFrame(id);
   }, [
@@ -1072,10 +1170,10 @@ const CareerTimelineSection = ({
     hasTimelineMessages,
     inputMode,
     latestTimelineMessageKey,
+    replyStreaming,
     scrollToBottom,
     showSessionReengagementPending,
     stickToBottom,
-    syncScrollState,
   ]);
 
   const handleToggleInterestOption = useCallback(
@@ -1323,7 +1421,7 @@ const CareerTimelineSection = ({
     );
   }
 
-  return (
+  const timeline = (
     <div
       ref={scrollRef}
       data-career-timeline
@@ -1331,25 +1429,26 @@ const CareerTimelineSection = ({
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0 pt-4 scrollbar-thin scrollbar-thumb-neutral-1000-a10 scrollbar-track-transparent"
       style={TIMELINE_SCROLL_STYLE}
     >
-      <div className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1")}>
-        {showLoadOlderButton && hasOlderMessages && (
-          <div className="career-load-older">
-            <ChatLoadOlderButton
-              label={t(
-                "career.chat.career_timeline_section.0t1ynxd",
-                "이전 대화 더 보기"
-              )}
-              loading={loadingOlderMessages}
-              loadingLabel={t(
-                "career.chat.career_timeline_section.0bh3gyc",
-                "불러오는 중..."
-              )}
-              onClick={handleLoadOlderMessages}
-            />
-          </div>
-        )}
-
-        {(sessionPending || awaitingFirstMessage) && !hasTimelineMessages && (
+      {hasOlderMessages && (
+        <div ref={historyStartRef} className="pointer-events-none relative h-px">
+          {loadingOlderMessages && (
+            <div
+              role="status"
+              className="absolute inset-x-0 bottom-0 flex justify-center text-neutral-muted"
+            >
+              <Loader2
+                aria-hidden="true"
+                className="size-4 motion-safe:animate-spin"
+              />
+              <span className="sr-only">
+                {t("career.chat.career_timeline_section.0bh3gyc", "불러오는 중...")}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+      <div ref={timelineContentRef} className={cn("mx-auto flex w-full max-w-[var(--career-chat-content-max-width)] flex-col gap-2 px-5 py-1")}>
+        {sessionPending && !hasTimelineMessages && (
           <div className="flex min-h-[52vh] items-center justify-center">
             <FaceLoading
               label={t(
@@ -1463,7 +1562,7 @@ const CareerTimelineSection = ({
             <CareerWorkActivity
               className={timelineMessages.at(-1)?.role === "user" ? "mt-3" : undefined}
               conversationId={conversationId}
-              admitting={chatAdmissionPending && !timelineMessages.some(message => message.workPending)}
+              admitting={(chatAdmissionPending || awaitingFirstMessage) && !timelineMessages.some(message => message.workPending)}
               visibleReplyIds={timelineMessages.map(message => message.workReplyId ?? "")}
             />
           )}
@@ -1790,6 +1889,25 @@ const CareerTimelineSection = ({
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {timeline}
+      {!stickToBottom && (
+        <MuteButton
+          variant="glass"
+          aria-label={t(
+            "career.chat.career_timeline_section.jump_to_latest",
+            "최신 메시지로 이동"
+          )}
+          className="absolute right-4 bottom-[calc(var(--career-composer-height,0px)+0.75rem)] z-10 size-9 md:right-6"
+          onClick={handleJumpToLatest}
+        >
+          <ChevronDown aria-hidden="true" className="size-4.5" />
+        </MuteButton>
+      )}
+    </>
   );
 };
 

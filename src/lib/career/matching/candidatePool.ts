@@ -1,8 +1,12 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { formatCompanyPersonalContext, readCompanyPersonalContext, type CompanyPersonalContext } from "../companies/personalContext";
 import { assessmentRank, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
-import { readCompanyFacts, formatCompanyFacts, embedHint, type CompanyFacts } from "@/lib/career/companies/discovery";
+import { readCompanyFacts, formatCompanyFacts, type CompanyFacts } from "@/lib/career/companies/discovery";
+import { withKnown, type KnownCompanies } from "@/lib/career/companies/card";
+import { z } from "zod";
+import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { mergeRunMetrics } from "./runMetrics";
+import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 
 /**
  * A matching's pool: every option evaluated for it, numbered once. A search
@@ -34,28 +38,27 @@ function scoreOf(assessment: Row | null | undefined) {
   try { const s = assessmentRank(assessment); return Number.isFinite(s) ? s : null; } catch { return null; }
 }
 
-async function readPool(admin: TalentAdminClient, matchingId: string): Promise<PoolEntry[]> {
+const poolEntries = (rows: unknown): PoolEntry[] => ((rows ?? []) as Row[]).map(r => ({ number: r.number, roleId: r.role_id,
+  companyWorkspaceId: r.company_workspace_id, firstRunId: r.first_run_id, score: r.latest_score }));
+async function readPool(admin: TalentAdminClient, matchingId: string): Promise<Array<PoolEntry & { angles: string[] }>> {
   const { data, error } = await db(admin, "talent_matching_candidates")
-    .select("number,role_id,company_workspace_id,first_run_id,latest_score").eq("matching_id", matchingId);
+    .select("number,role_id,company_workspace_id,first_run_id,latest_score,angles").eq("matching_id", matchingId);
   if (error) throw new Error(error.message);
-  return (data ?? []).map((r: Row) => ({ number: r.number, roleId: r.role_id, companyWorkspaceId: r.company_workspace_id,
-    firstRunId: r.first_run_id, score: r.latest_score }));
+  return ((data ?? []) as Row[]).map(r => ({ ...poolEntries([r])[0], angles: Array.isArray(r.angles) ? r.angles.map(String) : [] }));
 }
 
-/** Options that cannot be the strongest any more: closed postings and ones the person declined. */
-async function unavailable(admin: TalentAdminClient, userId: string, pool: PoolEntry[]) {
+/** Options that cannot be the strongest any more are closed postings and ones the person declined. */
+async function closedPostings(admin: TalentAdminClient, pool: PoolEntry[]) {
   // Ranks that matter for the stopping signal are near the top; check those postings.
   const roleIds = [...pool].filter(p => p.roleId && p.score != null).sort((a, b) => b.score! - a.score!).slice(0, 60).map(p => p.roleId!);
-  const [closed, declined] = await Promise.all([
-    roleIds.length ? db(admin, "company_roles").select("role_id").in("role_id", roleIds)
-      .or("is_expired.eq.true,status.in.(expired,closed,inactive,archived,ended)") : { data: [] },
-    db(admin, "talent_opportunity_recommendation").select("role_id,company_workspace_id")
-      .eq("talent_id", userId).not("feedback", "is", null).neq("feedback", "like"),
-  ]);
-  return new Set<string>([
-    ...(closed.data ?? []).map((r: Row) => `role:${r.role_id}`),
-    ...(declined.data ?? []).map((r: Row) => keyOf({ roleId: r.role_id, companyWorkspaceId: r.company_workspace_id })),
-  ]);
+  const closed = roleIds.length ? await db(admin, "company_roles").select("role_id").in("role_id", roleIds)
+    .or("is_expired.eq.true,status.in.(expired,closed,inactive,archived,ended)") : { data: [] };
+  return ((closed.data ?? []) as Row[]).map(r => `role:${r.role_id}`);
+}
+async function declinedOptions(admin: TalentAdminClient, userId: string) {
+  const declined = await db(admin, "talent_opportunity_recommendation").select("role_id,company_workspace_id")
+    .eq("talent_id", userId).not("feedback", "is", null).neq("feedback", "like");
+  return ((declined.data ?? []) as Row[]).map(r => keyOf({ roleId: r.role_id, companyWorkspaceId: r.company_workspace_id }));
 }
 
 const ranked = (pool: PoolEntry[], skip: Set<string>) => pool
@@ -66,21 +69,35 @@ function bestNewRank(order: PoolEntry[], fresh: Set<string>): NewRank | null {
   return index < 0 ? null : { number: order[index].number, rank: index + 1, of: order.length };
 }
 
-/** Records a completed search's evaluations in its matching and returns the ledger for it. */
+/** What a search result shows of each option in its matching: its number, the search that found it first, its routes. */
+export const MATCHING_CANDIDATE_COLUMNS = "number,role_id,company_workspace_id,first_run_id,angles";
+
+/**
+ * Records a completed search's evaluations in its matching and returns the ledger for it, with the matching's
+ * options as numbered after it. The ledger is saved while the caller goes on; `ledgerSaved` settles once it
+ * is stored (a failure is logged, and the ledger still answers this request).
+ */
 export async function recordSearchInPool(admin: TalentAdminClient, args: { userId: string; matchingId: string; run: Row }) {
   const { userId, matchingId, run } = args;
-  const ids: string[] = Array.isArray(run.evaluation_ids) ? run.evaluation_ids : [];
-  // Small batches keep the id list inside the request URL limit. They and the pool as it was are read together.
-  const [evaluationParts, before] = await Promise.all([
-    Promise.all(Array.from({ length: Math.ceil(ids.length / 100) }, async (_, i) => {
-      const { data, error } = await db(admin, "talent_external_evaluations")
-        .select("id,role_id,company_workspace_id,assessment").in("id", ids.slice(i * 100, (i + 1) * 100));
-      if (error) throw new Error(error.message);
-      return (data ?? []) as Row[];
-    })),
+  const runId = z.string().uuid().parse(run.id), owner = z.string().uuid().parse(userId);
+  // Reads that do not depend on what this search adds start together: its evaluations, the pool as it was, the
+  // declined options and the searches of the matching so far.
+  const [evaluations, before, declined, runs] = await Promise.all([
+    // The search's evaluation IDs stay in the database. Of an assessment only what assessmentRank reads is
+    // returned; an assessment without a numeric rank or a fit is scored as a whole, so it comes whole.
+    executeSql<Row>(admin, `
+      SELECT e.id, e.role_id, e.company_workspace_id,
+        CASE WHEN jsonb_typeof(e.assessment->'rank')='number' OR jsonb_typeof(e.assessment->'fit') <> 'null'
+          THEN jsonb_build_object('rank', e.assessment->'rank', 'fit', e.assessment->'fit') ELSE e.assessment END AS assessment
+      FROM public.talent_external_evaluations e
+      WHERE e.id = ANY(ARRAY(SELECT unnest(r.evaluation_ids) FROM public.external_recommendation_runs r
+        WHERE r.id='${runId}'::uuid AND r.talent_id='${owner}'::uuid))`, 100_000),
     readPool(admin, matchingId),
+    declinedOptions(admin, userId),
+    db(admin, "external_recommendation_runs").select("id,created_at")
+      .eq("matching_id", matchingId).eq("talent_id", userId).lte("created_at", run.created_at)
+      .then(({ data }: { data: Row[] | null }) => data ?? []),
   ]);
-  const evaluations: Row[] = evaluationParts.flat();
   const angleMap: Record<string, string[]> = run.request?.angles ?? {};
   const roleAngle = run.request?.roleIds?.length && !run.request?.plan ? "roles" : "postings";
   const items = evaluations.map(e => ({
@@ -90,15 +107,28 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
   })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 
   const known = new Set(before.map(keyOf));
-  const { error } = await (admin.rpc as any)("career_record_matching_candidates_v1", {
+  // The scores after this search are the earlier pool's with this search's on top, so which top postings have
+  // closed is checked while the search is recorded instead of after it.
+  const itemOf = new Map(items.map(i => [keyOf(i), i]));
+  const scored = [...before.map(p => ({ ...p, score: itemOf.get(keyOf(p))?.score ?? p.score })),
+    ...items.filter(i => !known.has(keyOf(i))).map(i => ({ roleId: i.roleId, companyWorkspaceId: i.companyWorkspaceId, score: i.score }))];
+  const closing = closedPostings(admin, scored as PoolEntry[]);
+  closing.catch(() => undefined);
+  // The function returns the matching's options as they are after this search.
+  const { data: recorded, error } = await (admin.rpc as any)("career_record_matching_candidates_v1", {
     p_matching: matchingId, p_talent: userId, p_run: run.id, p_items: items,
   });
   if (error) throw new Error(error.message);
-  const [{ after, skip }, { data: runs }] = await Promise.all([
-    readPool(admin, matchingId).then(async after => ({ after, skip: await unavailable(admin, userId, after) })),
-    db(admin, "external_recommendation_runs").select("id,created_at")
-      .eq("matching_id", matchingId).eq("talent_id", userId).lte("created_at", run.created_at),
-  ]);
+  const after = poolEntries(recorded);
+  const closed = await closing;
+  // Each option's routes are its earlier ones and this search's, as the function stores them.
+  const anglesBefore = new Map(before.map(p => [keyOf(p), p.angles]));
+  const candidates = after.map(p => {
+    const key = keyOf(p);
+    return { number: p.number, role_id: p.roleId, company_workspace_id: p.companyWorkspaceId, first_run_id: p.firstRunId,
+      angles: [...new Set([...(anglesBefore.get(key) ?? []), ...(itemOf.get(key)?.angles ?? [])])] };
+  });
+  const skip = new Set<string>([...closed, ...declined]);
   const angles = [...new Set(items.flatMap(i => i.angles))];
   const freshItems = items.filter(i => !known.has(keyOf(i)));
   const order = ranked(after, skip);
@@ -108,7 +138,7 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
     if (best) bestNewByAngle[angle] = best;
   }
   const ledger: Ledger = {
-    search: (runs ?? []).length || 1,
+    search: runs.length || 1,
     evaluated: items.length,
     postings: items.filter(i => i.roleId).length,
     companies: items.filter(i => !i.roleId).length,
@@ -119,18 +149,25 @@ export async function recordSearchInPool(admin: TalentAdminClient, args: { userI
     bestNewByAngle,
     angles,
   };
-  await mergeRunMetrics(admin, run.id, { ledger })
+  const ledgerSaved = mergeRunMetrics(admin, run.id, { ledger })
     .catch((error: unknown) => console.warn("[career/matching-pool] ledger not saved", String(error)));
-  return { ledger, pool: after };
+  return { ledger, pool: after, candidates: candidates as Row[], ledgerSaved };
 }
 
-/** What each route has contributed in this matching so far. */
-export async function readRouteHistory(admin: TalentAdminClient, matchingId: string, userId: string) {
-  const { data } = await db(admin, "external_recommendation_runs").select("metrics,created_at")
-    .eq("matching_id", matchingId).eq("talent_id", userId).order("created_at");
+/**
+ * What each route has contributed in this matching so far. `current` is a search whose ledger was just made:
+ * it counts with that ledger, whether or not the saved one has arrived yet.
+ */
+export async function readRouteHistory(admin: TalentAdminClient, matchingId: string, userId: string,
+  current?: { runId: string; ledger: Promise<Ledger | undefined> }) {
+  const [{ data }, currentLedger] = await Promise.all([
+    db(admin, "external_recommendation_runs").select("id,metrics,created_at")
+      .eq("matching_id", matchingId).eq("talent_id", userId).order("created_at"),
+    current?.ledger,
+  ]);
   const routes = new Map<string, RouteHistory>();
   for (const row of data ?? []) {
-    const ledger: Ledger | undefined = row.metrics?.ledger;
+    const ledger: Ledger | undefined = current && row.id === current.runId && currentLedger ? currentLedger : row.metrics?.ledger;
     if (!ledger) continue;
     for (const angle of ledger.angles) {
       const r = routes.get(angle) ?? { searches: 0, best: null, latest: null };
@@ -194,51 +231,112 @@ function payText(r: Row) {
   return `pay ${range}${r.salary_is_predicted ? " (model estimate)" : ""}`;
 }
 
+export type PoolOption = { key: PoolKey; number?: number; score: number | null; fresh?: boolean; angles?: string[] };
+
+/**
+ * What the option lines show about these options: each posting, its employer and each company's facts and this
+ * person's history. It needs no option numbers, so a caller reads it while the options are numbered.
+ * `employers` (each option's company workspace, when the caller already has it) lets the company reads start
+ * with the posting read; a posting whose employer it did not name is read after it. Open-role titles are not
+ * shown (2026-11-30), so no title embedding is needed.
+ */
+export async function readPoolOptionFacts(admin: TalentAdminClient, args: {
+  userId: string; keys: PoolKey[];
+  employers?: readonly (string | null | undefined)[];
+  /** What a search read of these companies while judging them; only the rest is read. */
+  known?: Pick<KnownCompanies, "facts" | "personal">;
+}) {
+  const readCompanies = (ids: string[]) => Promise.all([
+    ids.length ? db(admin, "company_workspace").select("company_workspace_id,company_name,company_description").in("company_workspace_id", ids)
+      .then(({ data }: { data: Row[] | null }) => data ?? []) : [] as Row[],
+    withKnown(ids, args.known?.facts, rest => readCompanyFacts(admin, rest, { userId: args.userId, roleTitles: false })),
+    withKnown(ids, args.known?.personal, rest =>
+      readCompanyPersonalContext(admin, args.userId, rest, { recommended: true }).catch(() => new Map<string, CompanyPersonalContext>())),
+  ]);
+  const roleIds = args.keys.flatMap(k => k.roleId ? [k.roleId] : []);
+  const named = [...new Set([...args.keys.flatMap(k => k.companyWorkspaceId ? [k.companyWorkspaceId] : []),
+    ...(args.employers ?? []).filter((id): id is string => Boolean(id))])];
+  const [roles, early] = await Promise.all([
+    roleIds.length
+      ? db(admin, "company_roles").select("role_id,name,location_text,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id,summary").in("role_id", roleIds)
+        .then(({ data }: { data: Row[] | null }) => data ?? [])
+      : [] as Row[],
+    args.employers ? readCompanies(named) : undefined,
+  ]);
+  const companyIds = [...new Set([...args.keys.flatMap(k => k.companyWorkspaceId ? [k.companyWorkspaceId] : []),
+    ...roles.map((r: Row) => r.company_workspace_id)])];
+  const late = await readCompanies(early ? companyIds.filter(id => !named.includes(id)) : companyIds);
+  const parts = early ? [early, late] : [late];
+  return {
+    roleOf: new Map(roles.map((r: Row) => [r.role_id, r])),
+    companyOf: new Map(parts.flatMap(([rows]) => rows).map((c: Row) => [c.company_workspace_id, c])),
+    facts: new Map(parts.flatMap(([, facts]) => [...facts])),
+    personal: new Map(parts.flatMap(([, , personal]) => [...personal])),
+  };
+}
+export type PoolOptionFacts = Awaited<ReturnType<typeof readPoolOptionFacts>>;
+
 /** Compact lines for options, highest score first. */
 export async function formatPoolOptions(admin: TalentAdminClient, args: {
-  userId: string; options: { key: PoolKey; number?: number; score: number | null; fresh?: boolean; angles?: string[] }[];
-  /** What the search was after; picks each company's closest open roles. */
-  titleHint?: string;
+  userId: string; options: PoolOption[]; locale?: string | null; companyOnce?: boolean;
 }) {
-  const roleIds = args.options.flatMap(o => o.key.roleId ? [o.key.roleId] : []);
-  const { data: roles } = roleIds.length
-    ? await db(admin, "company_roles").select("role_id,name,location_text,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id").in("role_id", roleIds)
-    : { data: [] };
-  const roleOf = new Map((roles ?? []).map((r: Row) => [r.role_id, r]));
-  const companyIds = [...new Set([...args.options.flatMap(o => o.key.companyWorkspaceId ? [o.key.companyWorkspaceId] : []),
-    ...(roles ?? []).map((r: Row) => r.company_workspace_id)])];
-  const [{ data: companies }, facts, personal] = await Promise.all([
-    companyIds.length ? db(admin, "company_workspace").select("company_workspace_id,company_name,company_description").in("company_workspace_id", companyIds) : { data: [] },
-    (async () => {
-      const titleVector = await embedHint(args.titleHint);
-      return readCompanyFacts(admin, companyIds, { userId: args.userId, titleVector });
-    })(),
-    readCompanyPersonalContext(admin, args.userId, companyIds).catch(() => new Map<string, CompanyPersonalContext>()),
-  ]);
+  return formatPoolOptionLines(await readPoolOptionFacts(admin, { userId: args.userId, keys: args.options.map(o => o.key) }),
+    args.options, { locale: args.locale, companyOnce: args.companyOnce });
+}
+
+/**
+ * The posting's stored summary (`summary[lang].content`: what the company does and what the role owns, written once
+ * for every reader), in the conversation's language when there is one. It tells what the role is without opening
+ * the posting; a posting without one has none written yet (2026-11-30: 43% of the options searched that week had one).
+ */
+function postingSummary(summary: unknown, locale?: string | null) {
+  const first = String(locale ?? "").toLowerCase().startsWith("ko") ? "ko" : "en";
+  const text = getLocalizedRoleSummaryContent(summary, first) ?? getLocalizedRoleSummaryContent(summary, first === "ko" ? "en" : "ko");
+  return text ? text.replace(/\s*\n\s*/g, " ") : "";
+}
+
+/**
+ * The option lines from what readPoolOptionFacts read. `companyOnce` gives a company's facts and its history with
+ * the person only at its first option in the list; a later option of the same company points back to it.
+ */
+export function formatPoolOptionLines({ roleOf, companyOf, facts, personal }: PoolOptionFacts, options: PoolOption[],
+  view: { locale?: string | null; companyOnce?: boolean } = {}) {
   const personalLine = (companyId: string | undefined) => {
     const text = companyId ? formatCompanyPersonalContext(personal.get(companyId)) : "";
     return text ? `\n  ${text}` : "";
   };
-  const companyOf = new Map((companies ?? []).map((c: Row) => [c.company_workspace_id, c]));
+  const firstOption = new Map<string, string>();
+  // The option that already showed this company, when the view shows each company once.
+  const shownAt = (companyId: string | undefined, head: string) => {
+    if (!view.companyOnce || !companyId) return undefined;
+    const first = firstOption.get(companyId);
+    if (!first) firstOption.set(companyId, head);
+    return first;
+  };
   const now = new Date();
-  return args.options.map(o => {
+  return options.map(o => {
     const head = o.number != null ? `[${o.number}]` : `[${o.key.roleId ?? o.key.companyWorkspaceId}]`;
     const tail = [o.score != null ? String(Math.round(scoreForLlm(o.score))) : "not scored", o.fresh ? "new" : "",
       o.angles?.length ? o.angles.map(a => ANGLE_LABEL[a] ?? a).join("/") : ""].filter(Boolean).join(" · ");
     if (o.key.roleId) {
       const r = roleOf.get(o.key.roleId) as Row | undefined;
       const c = r ? companyOf.get(r.company_workspace_id) as Row | undefined : undefined;
+      const earlier = shownAt(r?.company_workspace_id, head);
       // For a posting, the employer's other openings are a count, not a list.
       const employer = facts.get(r?.company_workspace_id) as CompanyFacts | undefined;
       const employerFacts = employer ? { ...employer, hiring: employer.hiring ? { openRoles: employer.hiring.openRoles } : undefined } : undefined;
       const detail = [r?.location_text, r?.posted_at ? `posted ${String(r.posted_at).slice(0, 10)}` : "", r ? payText(r) : "",
-        formatCompanyFacts(employerFacts, { now })].filter(Boolean).join(" · ");
-      return `${head} ${c?.company_name ?? "?"} · ${r?.name ?? "role"} · ${tail}${detail ? `\n  ${detail}` : ""}${personalLine(r?.company_workspace_id)}`;
+        earlier ? `company as at ${earlier}` : formatCompanyFacts(employerFacts, { now })].filter(Boolean).join(" · ");
+      const about = postingSummary(r?.summary, view.locale);
+      // The role ID is what a posting card in the reply needs, so the reply can be written with the publish that cites it.
+      const roleRef = o.number != null ? ` (role:${o.key.roleId})` : "";
+      return `${head} ${c?.company_name ?? "?"} · ${r?.name ?? "role"}${roleRef} · ${tail}${detail ? `\n  ${detail}` : ""}${about ? `\n  Posting: ${about}` : ""}${earlier ? "" : personalLine(r?.company_workspace_id)}`;
     }
     const c = companyOf.get(o.key.companyWorkspaceId!) as Row | undefined;
+    const earlier = shownAt(o.key.companyWorkspaceId!, head);
     const what = String(c?.company_description ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
-    const detail = [what, formatCompanyFacts(facts.get(o.key.companyWorkspaceId!) as CompanyFacts | undefined, { now })].filter(Boolean).join(" · ");
-    return `${head} ${c?.company_name ?? "?"} · company · ${tail}${detail ? `\n  ${detail}` : ""}${personalLine(o.key.companyWorkspaceId!)}`;
+    const detail = [what, earlier ? `company as at ${earlier}` : formatCompanyFacts(facts.get(o.key.companyWorkspaceId!) as CompanyFacts | undefined, { now })].filter(Boolean).join(" · ");
+    return `${head} ${c?.company_name ?? "?"} · company · ${tail}${detail ? `\n  ${detail}` : ""}${earlier ? "" : personalLine(o.key.companyWorkspaceId!)}`;
   });
 }
 

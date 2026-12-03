@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { setTimeout as delay } from "node:timers/promises";
 import { getCareerDevSqlClient } from "@/lib/career/devSql";
 import { appendHarperEmailFooterText, renderEmailBodyHtmlWithHarperFooter } from "@/lib/email/harperFooter";
+import { emailLocale } from "@/lib/email/runtime/store";
 import { createEmailReplyAlias } from "@/lib/email/inbound";
 import { getDefaultResendFromEmail, sendResendEmail } from "@/lib/email/send";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
@@ -105,11 +106,16 @@ async function sendReadyEmail(
 ) {
   const admin = getTalentSupabaseAdmin();
   const userId = account.id;
-  const replyAlias = await createEmailReplyAlias({ admin, conversationId, userId });
-  const text = appendHarperEmailFooterText(body);
+  const [replyAlias, setting] = await Promise.all([
+    createEmailReplyAlias({ admin, conversationId, userId }),
+    (admin.from as any)("talent_setting").select("setting_locale,preferred_locale").eq("user_id", userId).maybeSingle(),
+  ]);
+  if (setting.error) throw setting.error;
+  const locale = emailLocale(setting.data);
+  const text = appendHarperEmailFooterText(body, locale);
   const result = await sendResendEmail({
     headers: { "X-Harper-Mail-Type": "career_agent", "X-Harper-Talent-Id": userId },
-    html: renderEmailBodyHtmlWithHarperFooter(body),
+    html: renderEmailBodyHtmlWithHarperFooter(body, locale),
     idempotencyKey: `career-demo-application:${conversationId}:${sentAt}`,
     replyTo: replyAlias.address,
     subject: fixture.email.subject,

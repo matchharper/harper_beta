@@ -438,6 +438,8 @@ export type CareerHistoryOpportunity = {
   externalRankingScore?: number | null;
   recommendationSummary?: string | null;
   roleSummary?: string | null;
+  /** The role summary's labeled sections, when it has them; roleSummary is the same summary as text. */
+  roleSummarySections?: { label: string; content: string }[] | null;
   /** Opportunity target ID: the Role, or the company workspace when targetKind is company. */
   roleId: string;
   targetKind?: "role" | "company";

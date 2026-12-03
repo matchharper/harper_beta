@@ -13,17 +13,18 @@ export async function readOrgCandidateSaves(
 ): Promise<OrgBoardItem[]> {
   if (!items.length) return items;
   const ids = items.map((item) => candidateSaveId(workspaceId, item));
-  const records: Array<{ id: string; created_at: string; metadata: unknown }> =
-    [];
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const { data, error } = await admin
-      .from("talent_progress")
-      .select("id,created_at,metadata")
-      .eq("kind", ORG_CANDIDATE_SAVE_KIND)
-      .in("id", ids.slice(offset, offset + 100));
-    if (error) throw error;
-    records.push(...(data ?? []));
-  }
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(ids.length / 100) }, async (_, page) => {
+      const { data, error } = await admin
+        .from("talent_progress")
+        .select("id,created_at,metadata")
+        .eq("kind", ORG_CANDIDATE_SAVE_KIND)
+        .in("id", ids.slice(page * 100, page * 100 + 100));
+      if (error) throw error;
+      return (data ?? []) as Array<{ id: string; created_at: string; metadata: unknown }>;
+    })
+  );
+  const records = pages.flat();
   const byId = new Map(records.map((row) => [row.id, row]));
   return items.map((item) => {
     const row = byId.get(candidateSaveId(workspaceId, item));

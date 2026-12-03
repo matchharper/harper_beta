@@ -3,8 +3,8 @@ import { readCompanyDetails } from "../resources/companyData";
 import { resolveCompanyRefs } from "../matching/searchRoutes";
 import { indexCompanies } from "./discovery";
 import { runDetached } from "@/lib/server/runDetached";
-import { checkCompanySignals } from "./signals";
-import { COMPANY_CARD_NOTE, formatCompanyCard, indentLines, readCompanyCards } from "./card";
+import { checkCompanySignals, type CompanySignals } from "./signals";
+import { formatCompanyCard, indentLines, readCompanyCards } from "./card";
 
 /**
  * Several companies at once: a compact card (overview, team, leaders, hiring,
@@ -28,27 +28,30 @@ const clip = (value: unknown, size: number) => {
 export async function readCompanies(admin: TalentAdminClient, args: {
   userId: string; companies: unknown[]; topics?: string[]; check?: boolean; matchingId?: string; signal?: AbortSignal;
 }) {
-  const { ids: resolved, notes } = await resolveCompanyRefs(admin, args.matchingId, args.companies);
+  const { ids: resolved, notes } = await resolveCompanyRefs(admin, args.matchingId, args.companies, args.userId);
   const ids = resolved.slice(0, MAX_COMPANIES);
   if (resolved.length > MAX_COMPANIES) notes.push(`Read the first ${MAX_COMPANIES} of ${resolved.length}; ask again for the rest.`);
   if (!ids.length) return { companies: [], modelOutput: [...notes, "No company to read."].join("\n") };
   const context = { admin, userId: args.userId };
   // Topics and a check read each company's saved research in detail; the card alone is read in one batch below.
+  // A check answers with what it found; its record is saved after, so the card shows it from here.
+  const checkedSignals = new Map<string, CompanySignals>();
   const details = args.check || args.topics?.length ? await Promise.all(ids.map(async id => {
     const signal = args.check ? AbortSignal.timeout(60_000) : args.signal;
-    const [detail] = await Promise.all([
+    const [detail, checked] = await Promise.all([
       readCompanyDetails(context, [{ kind: "company_workspace", id }], {
         mode: args.check ? "detail" : "list", refresh: Boolean(args.check), labels: args.topics?.length ? args.topics : undefined, signal,
       }).catch(() => undefined),
       // Signals checked within the recheck period are already on the card.
       args.check ? checkCompanySignals(context, id, { signal }).catch(() => undefined) : undefined,
     ]);
+    if (checked?.signals) checkedSignals.set(id, checked.signals);
     return detail;
   })) : [];
   // The cards below do not read the search index; a checked company enters it for the next search.
   if (args.check) runDetached("company search index", () => indexCompanies(admin, { ids }));
   const [cards, numbers] = await Promise.all([
-    readCompanyCards(admin, ids, { userId: args.userId, signal: args.signal }),
+    readCompanyCards(admin, ids, { userId: args.userId, signal: args.signal, signals: checkedSignals }),
     args.matchingId
       ? db(admin, "talent_matching_candidates").select("number,company_workspace_id").eq("matching_id", args.matchingId).in("company_workspace_id", ids)
       : Promise.resolve({ data: [] }),
@@ -70,6 +73,6 @@ export async function readCompanies(admin: TalentAdminClient, args: {
   return {
     companies: ids.map(id => ({ companyWorkspaceId: id, name: cards.get(id)?.name })),
     companiesShown: [...cards.keys()],
-    modelOutput: [...notes, ...blocks, COMPANY_CARD_NOTE].join("\n\n"),
+    modelOutput: [...notes, ...blocks].join("\n\n"),
   };
 }

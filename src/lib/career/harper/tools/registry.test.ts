@@ -133,15 +133,7 @@ test("each definition's legacy list and the alias table agree", () => {
   }
 });
 
-test("logs, costs, batching and work-log labels recognize the new names beside the old ones", async () => {
-  const { taskGroupForSource } = await import("@/lib/ops/taskCosts");
-  assert.equal(taskGroupForSource("career_tool:update_talent_profile"), "profile");
-  assert.equal(taskGroupForSource("career_tool:update_profile"), "profile");
-  assert.equal(taskGroupForSource("career_tool:upsert_opportunities"), "recommendation");
-  assert.equal(taskGroupForSource("career_tool:update_settings"), "career-chat");
-  assert.equal(taskGroupForSource("career_tool:read"), "career-chat", "reads of several kinds count as conversation work");
-  assert.equal(taskGroupForSource("career_tool:web_search"), "research");
-  assert.equal(taskGroupForSource("career_tool:message"), "other");
+test("batching and work-log labels recognize the new names beside the old ones", async () => {
   const { careerToolCallGroups } = await import("@/lib/career/browser/concurrentPreparation");
   assert.deepEqual(careerToolCallGroups([
     { name: "browser", input: { action: "run", task: "a", roles: ["r1"] } },

@@ -235,3 +235,16 @@ test("Stop between tool calls prevents the second effect and any fallback respon
     if (oldAnthropic === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = oldAnthropic;
   }
 });
+
+test("a run that reads changes to its work at its next step is not ended by a newer revision, but still by a cancel", async () => {
+  // 12/2: a second application joined running work while its run was inside a browser call; the call's own check saw
+  // the newer revision and ended the run, and a fresh run started the applications over.
+  const { scope } = fixture();
+  const { workScope, work } = withWork(scope, { status: "running", revision: 3 });
+  const absorbing = { ...workScope, absorbsWorkChanges: true };
+  work.revision = 4;
+  assert.equal(await careerTurnStopReason(workScope), "revised");
+  assert.equal(await careerTurnStopReason(absorbing), null);
+  work.status = "cancelled";
+  assert.equal(await careerTurnStopReason(absorbing), "stopped");
+});

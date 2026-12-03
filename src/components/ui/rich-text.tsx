@@ -243,6 +243,7 @@ export default function RichText({
   trailingInlineNode,
   additionalRemarkPlugins = [],
   renderLink,
+  urlTransform,
   responsiveTables = false,
 }: {
   className?: string;
@@ -263,6 +264,8 @@ export default function RichText({
     children: ReactNode;
     text: string;
   }) => ReactNode | undefined;
+  /** Which link and image URLs survive; by default Markdown keeps only web, mail and relative ones. */
+  urlTransform?: React.ComponentProps<typeof ReactMarkdown>["urlTransform"];
 } & (
   | { content: string; children?: never }
   | { children: string; content?: never }
@@ -550,6 +553,7 @@ export default function RichText({
           ...(additionalRemarkPlugins ?? []),
         ]}
         components={components}
+        urlTransform={urlTransform}
       >
         {markdownContent}
       </ReactMarkdown>

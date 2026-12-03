@@ -7,6 +7,8 @@ import { fetchTalentStructuredProfile, fetchTalentUserProfile, buildTalentProfil
 import { fetchTalentSetting } from "@/lib/talentOnboarding/stateStore";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { fetchTalentDocument } from "@/lib/talentOnboarding/documentStore";
+import { GENERATED_RESUME_ORIGIN, readResumeContent } from "@/lib/resumes/schema";
+import { resumeFieldText } from "@/lib/resumes/template";
 import type { TalentUserProfileRow } from "@/lib/talentOnboarding/models";
 import { readProfileSnapshot } from "@/lib/career/profiles/store";
 import { db } from "../deps";
@@ -48,11 +50,16 @@ async function readProfileRows(scope: WorkspaceScope, filter?: { isDefault?: boo
 const profileHeader = (row: ProfileRow) => [`profile ${row.id}`, row.title ?? "", row.current_revision != null ? `revision ${row.current_revision}` : "",
   row.is_default ? "default" : "", row.is_archived ? "archived" : ""].filter(Boolean).join(" · ") + (row.purpose ? ` — ${row.purpose}` : "");
 
-export async function readProfileFile(scope: WorkspaceScope): Promise<WorkspaceFile> {
+export type WorkspaceProfileInputs = {
+  setting: Awaited<ReturnType<typeof fetchTalentSetting>>;
+  gmailConnected: boolean;
+};
+
+export async function readProfileFile(scope: WorkspaceScope, inputs?: WorkspaceProfileInputs): Promise<WorkspaceFile> {
   const [profile, setting, gmail, versions] = await Promise.all([
     fetchTalentUserProfile({ admin: scope.admin, userId: scope.userId }),
-    fetchTalentSetting({ admin: scope.admin, userId: scope.userId }).catch(() => null),
-    fetchActiveTalentGmailIntegration({ admin: scope.admin, talentId: scope.userId }).then(Boolean).catch(() => null),
+    inputs ? inputs.setting : fetchTalentSetting({ admin: scope.admin, userId: scope.userId }).catch(() => null),
+    inputs ? inputs.gmailConnected : fetchActiveTalentGmailIntegration({ admin: scope.admin, talentId: scope.userId }).then(Boolean).catch(() => null),
     // Profiles saved before versions existed have no row; the profile itself still reads.
     readProfileRows(scope, { isDefault: true }).catch(() => [] as ProfileRow[]),
   ]);
@@ -166,6 +173,15 @@ export async function readDocumentRows(scope: WorkspaceScope, options: { text?: 
   return (data ?? []) as DocumentRow[];
 }
 
+/** Saved JSON that no longer reads as a resume falls back to its text, which has no paths. */
+function editableResumeText(structured: unknown) {
+  try {
+    return resumeFieldText(readResumeContent(structured));
+  } catch {
+    return null;
+  }
+}
+
 function documentText(row: DocumentRow) {
   const text = String(row.extracted_text ?? "").trim();
   return pagedText(text || "(no text was extracted from this document)");
@@ -197,7 +213,9 @@ export const documentsAdapter: WorkspaceAdapter = {
     if (rows.length !== 1) throw rows.length ? new WorkspaceError(`${id} starts more than one document id.`) : notFound(path);
     const document = await fetchTalentDocument({ admin: scope.admin, documentId: rows[0].id, userId: scope.userId });
     if (!document) throw notFound(path);
-    const row = { ...rows[0], extracted_text: document.extracted_text } as DocumentRow;
+    // A resume Harper wrote reads as its fields, each with the path upsert_document changes it by.
+    const resume = document.origin_type === GENERATED_RESUME_ORIGIN ? editableResumeText(document.structured_content) : null;
+    const row = { ...rows[0], extracted_text: resume ?? document.extracted_text } as DocumentRow;
     const paged = documentText(row);
     return {
       path,

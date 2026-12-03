@@ -233,7 +233,8 @@ test("Career tool budgets cover every provider, streaming mode, failures and bat
             await assert.rejects(streaming
               ? runCareerChatAssistantStream({ ...args, executeTool: async () => { executions++; throw control; } })
               : runCareerChatAssistant({ ...args, executeTool: async () => { executions++; throw control; } }), error => error === control, label);
-            assert.equal(executions, 1, label);
+            // The step's reads start together; the control error ends the request before any later step.
+            assert.equal(executions, Math.min(batchSize, expected), label);
             assert.equal(requests, 1, label);
 
           }

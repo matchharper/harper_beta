@@ -23,6 +23,7 @@ import type { OrgWorkspaceCreateResult, WorkspaceSignupState } from "./signup";
 import { companyHomepageInput, signupRpc } from "./signupServer";
 import { readCandidateDeliveryFacts, type CandidateDeliveryFacts } from "@/lib/companyFirstSearch/candidateDelivery";
 import { readCandidateLinkIntroIds } from "./candidateLinkIntro";
+import { readOrgBoardBundle, type OrgBoardBundleDetail } from "./boardBundle.server";
 import {
   approveConnection,
   claimConnection,
@@ -45,8 +46,7 @@ import { isInternalEmail } from "@/lib/internalAccess";
 import { extractCompanyCandidateIntroduction } from "@/lib/org/autoIntroRecommendation";
 import { companyIntroRoleIsAvailable } from "@/lib/org/companyIntroRoleAvailability";
 import { buildOrgIntroEmailDraft } from "@/lib/org/introEmail";
-import { buildOrgIntroCandidateProfessionalSummary } from "@/lib/org/introEmailProfessionalSummary";
-import { parseCareerPromptLocale } from "@/lib/career/promptLocale";
+import { loadOrgIntroEmailContext } from "@/lib/org/introEmailContext.server";
 import { appendOrgIntroCaptureDisclosure } from "@/lib/org/introEmailDisclosure";
 import {
   orgIntroBookingLinkAsText,
@@ -2684,6 +2684,18 @@ function buildBoardStages(args: {
   return stages.sort((left, right) => left.sortOrder - right.sortOrder);
 }
 
+/** The board's tag map from rows already read in tag order (newest first). */
+function groupBoardTags(rows: TalentOpportunityTagRow[]) {
+  const map = Object.assign(new Map<string, TalentOpportunityTagRow[]>(), { complete: true });
+  for (const row of rows) {
+    const key = `${row.talent_id}:${row.opportunity_id}`;
+    const current = map.get(key) ?? [];
+    current.push(row);
+    map.set(key, current);
+  }
+  return map;
+}
+
 async function fetchTagsForBoard(args: {
   admin: SupabaseAdminClient;
   roleIds: string[];
@@ -2733,7 +2745,10 @@ export async function fetchFitDetailsForBoard(args: {
   admin: SupabaseAdminClient;
   recommendationRows: Array<Pick<RecommendationRow, "role_id" | "talent_id">>;
   workspaceId: string;
+  /** The same sources already read in one round trip (board bundle). */
+  preloaded?: OrgBoardBundleDetail;
 }) {
+  const preloaded = args.preloaded;
   const talentIdsByRoleId = new Map<string, string[]>();
   for (const row of args.recommendationRows) {
     const talentIds = talentIdsByRoleId.get(row.role_id) ?? [];
@@ -2748,10 +2763,12 @@ export async function fetchFitDetailsForBoard(args: {
   const { CHANGED_CRITERION_NOTE, currentCompanyCriteriaEvaluations, isGradedCriterion, settleStaleRereads } = await import(
     "@/lib/companyFirstSearch/presentation"
   );
-  const currentRolesPromise = (args.admin.from("company_internal_roles" as any) as any)
+  const currentRolesPromise = preloaded
+    ? Promise.resolve({ data: preloaded.currentRoles, error: null })
+    : (args.admin.from("company_internal_roles" as any) as any)
     .select("role_id,criteria,updated_at").in("role_id", [...talentIdsByRoleId.keys()]);
 
-  const resultsPromise = Promise.all(
+  const resultsPromise = preloaded ? Promise.resolve([preloaded.fits]) : Promise.all(
     Array.from(talentIdsByRoleId.entries()).flatMap(([roleId, talentIds]) =>
       chunkValues(uniqueTexts(talentIds)).map(async (talentIdChunk) => {
         const { data, error } = await (
@@ -2788,7 +2805,7 @@ export async function fetchFitDetailsForBoard(args: {
     )
   );
 
-  const presentationResultsPromise = Promise.all(
+  const presentationResultsPromise = preloaded ? Promise.resolve([preloaded.presentations]) : Promise.all(
     Array.from(talentIdsByRoleId.entries()).flatMap(([roleId, talentIds]) =>
       chunkValues(uniqueTexts(talentIds)).map(async talentIdChunk => {
         const { data, error } = await (args.admin.from("talent_opportunity_matching_review" as any) as any)
@@ -2803,7 +2820,7 @@ export async function fetchFitDetailsForBoard(args: {
   );
   // The candidate-first path writes its report with the actual introduction,
   // after Harper's connection confirmation. It never rewrites the shared fit.
-  const introductionResultsPromise = Promise.all(
+  const introductionResultsPromise = preloaded ? Promise.resolve([preloaded.introductions]) : Promise.all(
     Array.from(talentIdsByRoleId.entries()).flatMap(([roleId, talentIds]) =>
       chunkValues(uniqueTexts(talentIds)).map(async talentIdChunk => {
         const { data, error } = await (args.admin.from("talent_progress" as any) as any)
@@ -2818,7 +2835,7 @@ export async function fetchFitDetailsForBoard(args: {
     )
   );
   // Role start proposals carry their own per-criterion grades in the company-safe presentation.
-  const companyIntroResultsPromise = Promise.all(
+  const companyIntroResultsPromise = preloaded ? Promise.resolve([preloaded.companyIntros]) : Promise.all(
     Array.from(talentIdsByRoleId.entries()).flatMap(([roleId, talentIds]) =>
       chunkValues(uniqueTexts(talentIds)).map(async talentIdChunk => {
         const { data, error } = await (args.admin.from("company_intro_candidates" as any) as any)
@@ -2834,7 +2851,15 @@ export async function fetchFitDetailsForBoard(args: {
     )
   );
   // Grades written after a rubric change win over every older source.
-  const overlayResultsPromise = Promise.all(
+  const sessionByRoleId = new Map((preloaded?.sessions ?? []).map((row) => [row.role_id, row]));
+  const overlayResultsPromise = preloaded
+    ? Promise.resolve(Array.from(talentIdsByRoleId.entries()).map(([roleId, talentIds]) =>
+        uniqueTexts(talentIds).flatMap((talentId) => {
+          const entry = sessionByRoleId.get(roleId)?.criterion_evaluations?.[talentId];
+          return entry ? [{ talent_id: talentId, role_id: roleId,
+            evaluations: entry.evaluations, updated_at: entry.updatedAt }] : [];
+        })))
+    : Promise.all(
     Array.from(talentIdsByRoleId.entries()).flatMap(([roleId, talentIds]) =>
       chunkValues(uniqueTexts(talentIds)).map(async talentIdChunk => {
         const { data, error } = await (args.admin.from("company_role_start_sessions" as any) as any)
@@ -3100,14 +3125,18 @@ export async function resolveOrgAgentPrivateCandidateEmails(args: {
     }
   };
   // Escaped ILIKE is exact, case-insensitive address matching (not a wildcard search).
-  const talents = (await Promise.all(args.emails.map(email => readAll(() =>
-    (args.admin.from("talent_users" as any) as any).select("user_id,email")
-      .ilike("email", email.replace(/[\\%_]/g, "\\$&")).order("user_id")
-  )))).flat();
+  // The workspace's Roles do not depend on the addresses; both read at once.
+  const [talentPages, roles] = await Promise.all([
+    Promise.all(args.emails.map(email => readAll(() =>
+      (args.admin.from("talent_users" as any) as any).select("user_id,email")
+        .ilike("email", email.replace(/[\\%_]/g, "\\$&")).order("user_id")
+    ))),
+    readAll(() => (args.admin.from("company_roles" as any) as any)
+      .select("role_id,source_type").eq("company_workspace_id", args.workspaceId).order("role_id")),
+  ]);
+  const talents = talentPages.flat();
   if (!talents.length) return [];
   const talentIds = uniqueTexts(talents.map(row => row.user_id));
-  const roles = await readAll(() => (args.admin.from("company_roles" as any) as any)
-    .select("role_id,source_type").eq("company_workspace_id", args.workspaceId).order("role_id"));
   const roleIds = roles.map(row => row.role_id);
   if (!roleIds.length) return [];
   const [recommendations, intros] = await Promise.all([
@@ -3218,6 +3247,39 @@ async function fetchUpcomingMeetingsByRecommendation(args: {
   return meetingsByRecommendation;
 }
 
+/** The closure notice map from rows already read newest first, for the board's rows only. */
+function latestClosureNoticeAt(
+  rows: Array<{ recommendation_id: string | null; created_at: string }>,
+  recommendationRows: Array<{ id: string; saved_stage: string | null }>
+) {
+  const closed = new Set(recommendationRows.flatMap((row) =>
+    normalizeText(row.saved_stage).toLowerCase() === "closed" ? [row.id] : []));
+  const latest = new Map<string, string>();
+  for (const row of rows) {
+    if (row.recommendation_id && closed.has(row.recommendation_id) && !latest.has(row.recommendation_id)) {
+      latest.set(row.recommendation_id, row.created_at);
+    }
+  }
+  return latest;
+}
+
+/** The first upcoming confirmed meeting per recommendation, from rows already read soonest first. */
+function upcomingMeetingsFromRows(
+  rows: Array<{ recommendation_id: string | null; title: string | null; confirmed_start_at: string | null; confirmed_end_at: string | null }>,
+  recommendationRows: Array<{ id: string }>
+) {
+  const ids = new Set(recommendationRows.map((row) => row.id));
+  const meetings = new Map<string, { endAt: string; startAt: string; title: string }>();
+  for (const row of rows) {
+    const recommendationId = normalizeText(row.recommendation_id);
+    const startAt = normalizeText(row.confirmed_start_at);
+    const endAt = normalizeText(row.confirmed_end_at);
+    if (!ids.has(recommendationId) || !startAt || !endAt || meetings.has(recommendationId)) continue;
+    meetings.set(recommendationId, { endAt, startAt, title: normalizeText(row.title) || "Interview" });
+  }
+  return meetings;
+}
+
 async function fetchLatestProcessClosureNoticeAtByRecommendation(args: {
   admin: SupabaseAdminClient;
   recommendationIds: string[];
@@ -3271,6 +3333,8 @@ export async function fetchOrgBoard(args: {
   includeProfileLabels?: boolean;
   /** Count-only reads: skip fit details, meetings, closure notices and profile labels. */
   lean?: boolean;
+  /** The web board's "slots full" notice. Readers that do not show it skip the per-Role reads. */
+  includeTalentFirstCapacity?: boolean;
   query?: string | null;
   recommendedDate?: string | null;
   recommendedFromDate?: string | null;
@@ -3302,6 +3366,10 @@ export async function fetchOrgBoard(args: {
     args.includeInternalStages !== false && hasAllWorkspaceAccess;
 
   if (!workspaceId) throw new OrgHttpError(400, "workspaceId is required");
+  // The Role rows are read while access is checked; nothing is returned until
+  // the check passes.
+  const roleRowsPromise = fetchRoleRowsForWorkspace(admin, workspaceId, args.user);
+  roleRowsPromise.catch(() => undefined);
   if (args.allowInternalOpsAccess === true) {
     const workspace = await fetchWorkspaceById(admin, workspaceId);
     if (!workspace) throw new OrgHttpError(404, "Workspace not found");
@@ -3314,7 +3382,7 @@ export async function fetchOrgBoard(args: {
     });
   }
 
-  const roleRows = await fetchRoleRowsForWorkspace(admin, workspaceId, args.user);
+  const roleRows = await roleRowsPromise;
   const roleById = new Map(roleRows.map((row) => [row.role_id, row]));
   if (selectedRoleId && !roleById.has(selectedRoleId)) {
     throw new OrgHttpError(404, "Role not found");
@@ -3331,7 +3399,9 @@ export async function fetchOrgBoard(args: {
         customStages: customStages.complete,
         tags: true,
       },
-      talentFirstCapacityBlockedRoleIds: await readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
+      ...(args.includeTalentFirstCapacity === false
+        ? {}
+        : { talentFirstCapacityBlockedRoleIds: await readTalentFirstCapacityBlockedRoleIds(admin, roleIds) }),
       items: [],
       ...(args.countReviewing ? { reviewingCountByRoleId: {} } : {}),
       roleId: selectedRoleId,
@@ -3406,13 +3476,42 @@ export async function fetchOrgBoard(args: {
     );
   }
 
+  // A lean read (the company-side agent's index) takes the board's rows in one
+  // round trip after authorization. Date, talent and search filters keep the
+  // separate reads, as does the full web board.
+  const workspacePromise = fetchWorkspaceById(admin, workspaceId);
+  workspacePromise.catch(() => undefined);
+  // The bundle only saves round trips: if it cannot run, the separate reads give the same rows.
+  // A page of named recommendations also takes its fit, meeting and closure rows with it;
+  // the whole web board keeps its separate reads.
+  const bundle =
+    (args.lean || recommendationIds) && !dateRange.startIso && !dateRange.endIso && !args.talentIds
+      ? await readOrgBoardBundle({
+          admin,
+          workspaceId,
+          roleIds,
+          recommendationIds: recommendationIds ? storedRecommendationIds ?? [] : null,
+          detail: !args.lean,
+        }).catch((bundleError) => {
+          console.warn("[org/board] bundle read failed; using separate reads", {
+            error: bundleError instanceof Error ? bundleError.message : String(bundleError),
+          });
+          return null;
+        })
+      : null;
   const [customStages, recommendationResult, introResult, workspace] = await Promise.all([
-    fetchCustomStages(admin, roleIds),
-    storedRecommendationIds?.length === 0
+    bundle
+      ? Object.assign(bundle.customStages as RoleStageRow[], {
+          complete: bundle.customStages.length < ORG_BOARD_STAGE_DEPENDENCY_CAP,
+        })
+      : fetchCustomStages(admin, roleIds),
+    bundle
+      ? Promise.resolve({ data: bundle.recommendations, error: null })
+      : storedRecommendationIds?.length === 0
       ? Promise.resolve({ data: [], error: null })
       : recommendationQuery,
-    companyIntroQuery,
-    fetchWorkspaceById(admin, workspaceId),
+    bundle ? Promise.resolve({ data: bundle.intros, error: null }) : companyIntroQuery,
+    workspacePromise,
   ]);
   const { data: recommendations, error } = recommendationResult;
   if (error) throw error;
@@ -3476,23 +3575,30 @@ export async function fetchOrgBoard(args: {
     upcomingMeetingsByRecommendation,
     talentFirstCapacityBlockedRoleIds,
   ] = await Promise.all([
-    fetchTalentRows(admin, talentIds),
-    fetchTagsForBoard({ admin, roleIds, talentIds }),
+    bundle
+      ? new Map((bundle.talents as TalentUserRow[]).map((row) => [row.user_id, row] as const))
+      : fetchTalentRows(admin, talentIds),
+    bundle ? groupBoardTags(bundle.tags as TalentOpportunityTagRow[]) : fetchTagsForBoard({ admin, roleIds, talentIds }),
     args.includeProfileLabels === false || args.lean
       ? {
           recentCompanies: new Map<string, OrgBoardProfileLabel[]>(),
           recentSchools: new Map<string, OrgBoardProfileLabel[]>(),
         }
       : fetchBoardProfileLabels({ admin, talentIds }),
-    recommendationIds
+    bundle
+      ? Object.assign(new Set(bundle.connectedRecommendationIds), { complete: bundle.connectedComplete })
+      : recommendationIds
       ? fetchOrgConnectedRecommendationIdsForPage({
           admin,
           recommendationIds: recommendationRows.map((row) => row.id),
         })
       : fetchOrgConnectedRecommendationIds({ admin, roleIds }),
     // Lean reads pass no rows, so these return empty without a query.
-    fetchFitDetailsForBoard({ admin, recommendationRows: args.lean ? [] : [...recommendationRows,...companyIntroRows], workspaceId }),
-    fetchLatestProcessClosureNoticeAtByRecommendation({
+    fetchFitDetailsForBoard({ admin, recommendationRows: args.lean ? [] : [...recommendationRows,...companyIntroRows], workspaceId,
+      preloaded: bundle?.detail }),
+    bundle?.detail
+      ? latestClosureNoticeAt(bundle.detail.closures, recommendationRows)
+      : fetchLatestProcessClosureNoticeAtByRecommendation({
       admin,
       recommendationIds: args.lean ? [] : recommendationRows.flatMap((row) =>
         normalizeText(row.saved_stage).toLowerCase() === "closed"
@@ -3500,12 +3606,16 @@ export async function fetchOrgBoard(args: {
           : []
       ),
     }),
-    fetchUpcomingMeetingsByRecommendation({
-      admin,
-      recommendationIds: args.lean ? [] : recommendationRows.map((row) => row.id),
-      workspaceId,
-    }),
-    readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
+    bundle?.detail
+      ? upcomingMeetingsFromRows(bundle.detail.meetings, recommendationRows)
+      : fetchUpcomingMeetingsByRecommendation({
+          admin,
+          recommendationIds: args.lean ? [] : recommendationRows.map((row) => row.id),
+          workspaceId,
+        }),
+    args.includeTalentFirstCapacity === false
+      ? undefined
+      : readTalentFirstCapacityBlockedRoleIds(admin, roleIds),
   ]);
   const customStageByTagKey = new Map(
     customStages.map((row) => [
@@ -3607,7 +3717,12 @@ export async function fetchOrgBoard(args: {
     }
   );
   const [candidateDeliveryFacts, candidateLinkIntroIds] = await Promise.all([
-    readCandidateDeliveryFacts({admin,workspaceId, roleIds, talentIds:introTalentIds}),
+    bundle
+      ? new Map<string, CandidateDeliveryFacts>(bundle.deliveryFacts.map((row) => [
+          `${row.talent_id}:${row.role_id}`,
+          { availableInAppAt: row.available_in_app_at, emailSentAt: row.email_sent_at },
+        ]))
+      : readCandidateDeliveryFacts({admin,workspaceId, roleIds, talentIds:introTalentIds}),
     readCandidateLinkIntroIds(admin, companyIntroRows),
   ]);
   const companyIntroItems = companyIntroRows.flatMap((row): OrgBoardItem[] => {
@@ -4666,81 +4781,24 @@ async function sendOrgIntroEmail(args: {
 
   const storedSubject = normalizeText(existingMessage?.subject);
   const storedBody = normalizeText(existingMessage?.body_text);
-  let introLocale: "en" | "ko" = "ko";
-  let candidateProfessionalSummary: string | null = null;
-  if ((!storedSubject || !storedBody) && !args.draft) {
-    const sharedMaterial = await resolveRoleSharedMaterials({
-      admin: args.admin, userId: args.candidate.talentId,
-      roleId: args.role.role_id, workspaceId: args.workspace.company_workspace_id,
-      recommendationId: args.recommendation.id,
-    });
-    const [talentSettingResult, experienceResult] = await Promise.all([
-      (args.admin.from("talent_setting" as any) as any)
-        .select("preferred_locale, setting_locale")
-        .eq("user_id", args.candidate.talentId)
-        .maybeSingle(),
-      sharedMaterial?.profile_snapshot
-        ? Promise.resolve({ data: sharedMaterial.profile_snapshot.talentExperiences, error: null })
-        : (args.admin.from("talent_experiences" as any) as any)
-        .select("company_name, role, start_date, end_date, description")
-        .eq("talent_id", args.candidate.talentId)
-        .order("start_date", { ascending: false, nullsFirst: false }),
-    ]);
-    const { data: talentSetting, error: talentSettingError } =
-      talentSettingResult;
-    if (talentSettingError) throw talentSettingError;
-    if (experienceResult.error) throw experienceResult.error;
-    introLocale =
-      parseCareerPromptLocale(
-        talentSetting?.setting_locale ?? talentSetting?.preferred_locale
-      ) ?? "ko";
-    candidateProfessionalSummary = buildOrgIntroCandidateProfessionalSummary(
-      (experienceResult.data ?? []).map(
-        (
-          experience: Pick<
-            TalentExperienceRow,
-            "company_name" | "end_date" | "role" | "start_date" | "description"
-          >
-        ) => ({
-          companyName: experience.company_name,
-          endDate: experience.end_date,
-          role: experience.role,
-          startDate: experience.start_date,
-          description: experience.description,
-        })
-      )
-    );
-  }
   const generatedDraft =
     storedSubject && storedBody
       ? null
       : args.draft
         ? { ...args.draft, model: "company_template" }
-        : await buildOrgIntroEmailDraft({
-          candidateName:
-            normalizeText(args.candidate.name) || candidateEmail.split("@")[0],
-          candidateProfessionalSummary,
-          companySummary:
-            [args.workspace.company_description, args.workspace.pitch]
-              .map((value) => normalizeText(value))
-              .find(Boolean)
-              ?.slice(0, 1_200) ?? null,
-          companyName: args.workspace.company_name,
-          companyUserName: args.companyUser.name,
-          companyUserRole: args.companyUser.role,
-          connectionEvidence: coerceJsonStringList(
-            args.recommendation.fit_reasons
-          )
-            .map((value) => value.slice(0, 600))
-            .slice(0, 4),
-          locale: introLocale,
-          roleSummary:
-            normalizeText(args.role.description).slice(0, 1_600) || null,
-          roleTitle: args.role.name,
-          senderName: "Harper",
-          // The hand-off line points to the link added below the body.
-          bookingLink: Boolean(args.bookingLink),
-        });
+        : await buildOrgIntroEmailDraft(
+          await loadOrgIntroEmailContext({
+            admin: args.admin,
+            // The hand-off points to the link added below the body.
+            bookingLink: Boolean(args.bookingLink),
+            candidate: { ...args.candidate, email: candidateEmail },
+            companyUser: args.companyUser,
+            fitReasons: coerceJsonStringList(args.recommendation.fit_reasons),
+            recommendationId: args.recommendation.id,
+            role: args.role,
+            workspace: args.workspace,
+          })
+        );
   // The link goes in the body only; a link field put in the subject is dropped.
   const subject = (storedSubject || generatedDraft?.subject || "")
     .split(ORG_INTRO_TEMPLATE_FIELDS.bookingLink)

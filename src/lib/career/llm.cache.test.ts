@@ -74,6 +74,17 @@ for (const hasToolNames of [false, true]) {
         return request.system.slice(0, indices.at(-1)! + 1);
       };
       assert.deepEqual(cachedPrefix(requests[0]), cachedPrefix(requests[1]));
+      // The tool list has one breakpoint, so the conversation's own fits within Anthropic's four.
+      for (const request of requests) {
+        assert.equal(request.tools.filter((tool: any) => tool.cache_control).length, 1);
+        assert.deepEqual(request.messages.at(-1).content.at(-1).cache_control, { type: "ephemeral" });
+      }
+      // The next completion resends the first one's conversation unchanged, so it reads it from the cache.
+      const unmarked = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => key === "cache_control" ? undefined : v));
+      assert.deepEqual(
+        unmarked(requests[1].messages.slice(0, requests[0].messages.length)),
+        unmarked(requests[0].messages)
+      );
       assert.ok(plan.promptBlocks.some((block) => block.key === "career_main"));
       assert.ok(!plan.promptBlocks.some((block) => block.key === "tool_policy"));
       for (const request of requests) {
@@ -95,7 +106,7 @@ for (const hasToolNames of [false, true]) {
   });
 }
 
-test("on Anthropic what woke the turn stays where the turn began; the reply check follows the last tool result", async () => {
+test("on Anthropic what woke the turn stays where the turn began; the reply check follows the last tool result and the cached conversation", async () => {
   const { withConversationBlocks } = await import("./llm");
   const blocks = [
     { text: "What woke you: a schedule came due.", placement: "turn_start" as const },
@@ -112,16 +123,19 @@ test("on Anthropic what woke the turn stays where the turn began; the reply chec
     { type: "text", text: "더 추천해 줘" },
     { type: "text", text: "What woke you: a schedule came due.\n\n## Candidates" },
   ] });
+  const cached = { cache_control: { type: "ephemeral" } };
   assert.deepEqual(afterTools.at(-1), { role: "user", content: [
     { type: "tool_result", tool_use_id: "t1", content: "ok" },
-    { type: "text", text: "follow-up note" },
+    { type: "text", text: "follow-up note", ...cached },
     { type: "text", text: "## Before this reply goes out" },
   ] });
   // On the turn's first completion both land on its only message, in the same order as before.
   assert.deepEqual(withConversationBlocks([{ role: "user", content: "안녕" }], blocks).at(-1)?.content, [
     { type: "text", text: "안녕" },
-    { type: "text", text: "What woke you: a schedule came due.\n\n## Candidates" },
+    { type: "text", text: "What woke you: a schedule came due.\n\n## Candidates", ...cached },
     { type: "text", text: "## Before this reply goes out" },
   ]);
-  assert.equal(withConversationBlocks([{ role: "user", content: "안녕" }], []).at(-1)?.content, "안녕");
+  assert.deepEqual(withConversationBlocks([{ role: "user", content: "안녕" }], []).at(-1)?.content, [
+    { type: "text", text: "안녕", ...cached },
+  ]);
 });

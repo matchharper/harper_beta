@@ -11,7 +11,6 @@ import {
   selectExternalExperimentRuns,
   type ExternalExperimentRun as Run,
   type ExternalExperimentRecommendation as Rec,
-  type ExternalExperimentReceipt,
 } from "./externalRecommendationExperiment";
 const day = 86400000;
 const now = Date.parse("2026-11-01T00:00:00Z");
@@ -56,13 +55,11 @@ function rec(r: Run, clickAgo: number): Rec {
 function summary(
   runs: Run[],
   recommendations: Rec[] = [],
-  receipts: ExternalExperimentReceipt[] = [],
   excludedUserIds = new Set<string>()
 ) {
   return build({
     runs,
     recommendations,
-    receipts,
     excludedUserIds,
     now,
     surface: "web",
@@ -100,7 +97,6 @@ test("exclude old implementations, internal accounts, cross-surface and forced c
       run("forced", b, 10, { variant: "control" }),
     ],
     [],
-    [],
     new Set([a2])
   );
   assert.equal(s.status, "awaiting_data");
@@ -118,34 +114,6 @@ test("only first-run clicks inside seven days count, never foreign-user attribut
   assert.equal(s.variants[0].primary.numerator, 1);
   assert.equal(s.variants[0].primary.denominator, 3);
 });
-test("unknown or absent costs stay missing, not free; priced Worker/API receipts combine once", () => {
-  const r = run("r", a);
-  const unknown = summary(
-    [r],
-    [],
-    [{ request_id: "r", estimated_cost_usd: 0, cost_status: "unpriced" }]
-  );
-  assert.equal(metric(unknown, "API 비용 소계 · 확인 가능분"), null);
-  assert.equal(metric(unknown, "가격 미확인 호출·시도"), 1);
-  assert.equal(metric(summary([r]), "API 비용 소계 · 확인 가능분"), null);
-  const combined = summary(
-    [
-      run("r", a, 10, {
-        metrics: {
-          measurementVersion: EXTERNAL_MEASUREMENT_VERSION,
-          externalWorkerCostRecords: [
-            { pricingAvailable: true, estimatedCostUsd: 0.03 },
-            { pricingAvailable: false, estimatedCostUsd: 0 },
-          ],
-        },
-      }),
-    ],
-    [],
-    [{ request_id: "r", estimated_cost_usd: 0.02, cost_status: "estimated" }]
-  );
-  assert.equal(metric(combined, "API 비용 소계 · 확인 가능분"), 0.05);
-  assert.equal(metric(combined, "가격 미확인 호출·시도"), 1);
-});
 test("latency includes terminal failures, incomplete runs are visible separately", () => {
   const s = summary([
     run("ok", a),
@@ -160,7 +128,7 @@ test("latency includes terminal failures, incomplete runs are visible separately
   assert.equal(metric(s, "실패율 · 종료 실행 기준"), 0.5);
 });
 
-test("summary compares five metrics with terminal-run averages and recommendation feedback", () => {
+test("summary compares four metrics with terminal-run averages and recommendation feedback", () => {
   const done = run("done", a);
   const failed = run("failed", a2, 10, {
     status: "failed",
@@ -177,36 +145,32 @@ test("summary compares five metrics with terminal-run averages and recommendatio
       feedback,
     })
   );
-  const result = summary([done, failed, active], recommendations, [
-    { request_id: done.id, estimated_cost_usd: 0.02, cost_status: "priced" },
-    { request_id: failed.id, estimated_cost_usd: 0.04, cost_status: "priced" },
-    { request_id: active.id, estimated_cost_usd: 10, cost_status: "priced" },
-  ]);
+  const result = summary([done, failed, active], recommendations);
   const metrics = result.variants[0].summaryMetrics!;
-  assert.equal(metrics.length, 5);
+  assert.equal(metrics.length, 4);
   assert.deepEqual(
     metrics.map((m) => m.value),
-    [0.03, 40, 0.75, 2, 2]
+    [40, 0.75, 2, 2]
   );
-  assert.equal(metrics[3].displayValue, "2.00배");
+  assert.equal(metrics[2].displayValue, "2.00배");
   assert.deepEqual(
     result.variants[1].summaryMetrics!.map((m) => m.value),
-    Array(5).fill(null)
+    Array(4).fill(null)
   );
 });
 
-test("zero dislikes, absent receipts and empty completed runs are explicit", () => {
+test("zero dislikes and empty completed runs are explicit", () => {
   const r = run("r", a);
   const empty = summary([r]).variants[0].summaryMetrics!;
   assert.deepEqual(
     empty.map((m) => m.value),
-    [null, 20, null, null, 0]
+    [20, null, null, 0]
   );
   const liked = summary([r], [{ ...rec(r, 9), feedback: "like" }]).variants[0]
     .summaryMetrics!;
-  assert.equal(liked[2].value, 1);
-  assert.equal(liked[3].value, null);
-  assert.equal(liked[3].displayValue, "싫어요 없음");
+  assert.equal(liked[1].value, 1);
+  assert.equal(liked[2].value, null);
+  assert.equal(liked[2].displayValue, "싫어요 없음");
 });
 
 test("all surfaces pool run metrics and feedback while counting each user once", () => {
@@ -224,15 +188,6 @@ test("all surfaces pool run metrics and feedback while counting each user once",
       { ...rec(excluded, 7), feedback: "like" },
       { ...rec(old, 7), feedback: "like" },
     ],
-    receipts: [
-      { request_id: web.id, estimated_cost_usd: 0.02, cost_status: "priced" },
-      {
-        request_id: worker.id,
-        estimated_cost_usd: 0.04,
-        cost_status: "priced",
-      },
-      { request_id: daily.id, estimated_cost_usd: 0.08, cost_status: "priced" },
-    ],
     excludedUserIds: new Set([a2]),
     surface: "all",
     now,
@@ -243,11 +198,11 @@ test("all surfaces pool run metrics and feedback while counting each user once",
   assert.equal(metric(result, "전체 실행"), 2);
   assert.deepEqual(
     result.variants[0].summaryMetrics!.map((m) => m.value),
-    [0.03, 20, 1, 1, 1]
+    [20, 1, 1, 1]
   );
   assert.deepEqual(
     result.variants[1].summaryMetrics!.map((m) => m.value),
-    [0.08, 20, 1, null, 1]
+    [20, 1, null, 1]
   );
 });
 
@@ -265,7 +220,6 @@ test("observed production version remains visible before the new producers ship"
       first,
     ],
     [{ ...rec(first, 9), feedback: "like" }, rec(second, 8)],
-    [{ request_id: first.id, estimated_cost_usd: 0.04, cost_status: "priced" }],
     new Set([a2])
   );
   assert.equal(result.measurementVersion, production.measurementVersion);
@@ -281,7 +235,7 @@ test("observed production version remains visible before the new producers ship"
   );
   assert.deepEqual(
     result.variants[0].summaryMetrics!.map((m) => m.value),
-    [0.04, 20, 1, null, 1]
+    [20, 1, null, 1]
   );
 });
 

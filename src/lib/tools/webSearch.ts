@@ -10,6 +10,7 @@ import {
 } from "@/lib/tools/exaClient";
 import {
   captureWebSearchAttribution,
+  keepAfterResponse,
   recordWebSearchLog,
   type WebSearchLogging,
 } from "@/lib/tools/webSearchLog";
@@ -85,6 +86,12 @@ export async function runWebSearch(args: {
   structuredText?: string;
   logging?: WebSearchLogging;
   options?: WebSearchOptions;
+  /**
+   * await (default): each result carries the saved version (resourceRef) its caller cites.
+   * background: results return at once and their pages are saved alongside, for callers
+   * that cite by URL.
+   */
+  saveSources?: "await" | "background";
 }): Promise<WebSearchResponse> {
   const query = String(args.query ?? "").trim();
   const maxResults = clampCount(args.maxResults, DEFAULT_RESULT_COUNT);
@@ -199,7 +206,7 @@ export async function runWebSearch(args: {
     ];
   });
 
-  const saved = await saveDocumentCaches({
+  const saving = saveDocumentCaches({
     admin: args.admin,
     documents: resultsWithText.flatMap((result) =>
       result.text
@@ -221,7 +228,13 @@ export async function runWebSearch(args: {
     ),
   });
 
-  const sourceRefs = new Map(saved.publicResources.map(source => [source.url, source.ref]));
+  let sourceRefs = new Map<string, NonNullable<WebSearchResult["resourceRef"]>>();
+  if (args.saveSources !== "background") {
+    sourceRefs = new Map((await saving).publicResources.map(source => [source.url, source.ref]));
+  } else if (resultsWithText.some(result => result.text)) {
+    keepAfterResponse(saving.then(() => undefined, (error) =>
+      console.warn("[web-search] search results not saved", error instanceof Error ? error.message : String(error))), args.logging?.scheduleAfter);
+  }
   const citationUrls = [...new Set((response.output?.grounding ?? []).flatMap(entry => entry.citations.map(citation => citation.url)))];
   const resultNumber = new Map(resultsWithText.map((result, index) => [result.url, index + 1]));
   // The synthesis cites [n] = n-th grounding URL. Point each marker at the numbered result

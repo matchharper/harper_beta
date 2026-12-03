@@ -128,6 +128,50 @@ export async function readCareerSchedule(args: {
   return schedule;
 }
 
+export type CareerScheduleOrigin = { originalText: string | null; sourceMessageId: number | null; changedBy: string | null };
+
+/**
+ * For each schedule a run continues: the person's message it was set up from, and who changed it last. A run may
+ * rewrite its own schedule's instruction for later runs (the schedule tool), and the instruction is replaced whole, so
+ * the run reads the person's own words beside it. source_message_id is kept from creation; later changes leave it.
+ */
+export async function readCareerScheduleOrigins(args: {
+  admin: TalentAdminClient;
+  userId: string;
+  scheduleIds: string[];
+}): Promise<Record<string, CareerScheduleOrigin>> {
+  if (!args.scheduleIds.length) return {};
+  const { data, error } = await database(args.admin)
+    .from("talent_agent_schedules")
+    .select("id,source_message_id,last_change:talent_external_operations!talent_agent_schedules_last_operation_id_fkey(request)")
+    .eq("talent_id", args.userId)
+    .in("id", args.scheduleIds);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Array<{ id: string; source_message_id: number | string | null; last_change: { request?: { actor?: unknown } } | null }>;
+  const messageIds = [...new Set(rows.map(row => Number(row.source_message_id)).filter(id => id > 0))];
+  const messages = messageIds.length
+    ? await database(args.admin)
+      .from("talent_messages")
+      .select("id,role,content,created_at,message_type,payload")
+      .eq("user_id", args.userId)
+      .eq("role", "user")
+      .in("id", messageIds)
+    : { data: [], error: null };
+  if (messages.error) throw new Error(messages.error.message);
+  // Dated, so a relative time in their words ("next Tuesday") still reads right in a later run.
+  const texts = new Map(((messages.data ?? []) as Array<Record<string, unknown>>).map(message =>
+    [Number(message.id), formatTalentMessageContentForLlmPrompt(message as never, { includeCreatedAt: true })]));
+  return Object.fromEntries(rows.map(row => {
+    const sourceMessageId = Number(row.source_message_id) > 0 ? Number(row.source_message_id) : null;
+    const actor = row.last_change?.request?.actor;
+    return [String(row.id), {
+      originalText: (sourceMessageId && texts.get(sourceMessageId)) || null,
+      sourceMessageId,
+      changedBy: typeof actor === "string" ? actor : null,
+    }];
+  }));
+}
+
 export async function writeCareerSchedule(args: {
   admin: TalentAdminClient;
   userId: string;

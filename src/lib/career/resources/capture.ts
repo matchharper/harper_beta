@@ -3,7 +3,8 @@ import { databaseError, fingerprint, record, resourceDb, text } from "./types";
 
 /** Providers, not model arguments, establish permission to reuse a source. */
 export type PublicCapture = {
-  provider: "exa_search" | "public_job_page" | "exa_public_contents";
+  /** cited_url: a URL given as a source and not read; its version holds only the URL. */
+  provider: "exa_search" | "public_job_page" | "exa_public_contents" | "cited_url";
   contract: string;
   publishedAt?: string;
   fetchedAt?: string;
@@ -65,6 +66,5 @@ export async function capturePublicSource(args: {
     observedAt: text(value.observedAt),
     lastSuccessfulCheckAt: text(value.lastSuccessfulCheckAt),
     sourceFetchedAt: text(value.sourceFetchedAt) || null,
-    indexState: text(value.indexState),
   };
 }

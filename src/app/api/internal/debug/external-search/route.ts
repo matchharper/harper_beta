@@ -5,10 +5,10 @@ import {
   toInternalApiErrorResponse,
 } from "@/lib/internalApi";
 import { searchFitOptions } from "@/lib/ops/externalFitPlaygroundServer";
-import { previewExternalSearch } from "@/lib/ops/externalSearchPreview.server";
+import { runSearchOpportunitiesDebug } from "@/lib/ops/searchOpportunitiesDebug";
 
 export const runtime = "nodejs";
-export const maxDuration = 180;
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 function json(data: unknown) {
@@ -19,7 +19,7 @@ function json(data: unknown) {
 function failure(error: unknown) {
   const response = toInternalApiErrorResponse(
     error,
-    "공고를 검색하지 못했습니다."
+    "검색하지 못했습니다."
   );
   response.headers.set("Cache-Control", "private, no-store");
   return response;
@@ -39,10 +39,7 @@ export async function POST(req: NextRequest) {
   try {
     await requireInternalApiUser(req);
     return json(
-      await previewExternalSearch(
-        await req.json().catch(() => null),
-        AbortSignal.any([req.signal, AbortSignal.timeout(165_000)])
-      )
+      await runSearchOpportunitiesDebug(await req.json().catch(() => null))
     );
   } catch (error) {
     return failure(error);

@@ -219,6 +219,13 @@ export function useBrowserSessionOpener(sessionId: string | null) {
   };
 }
 
+/** The live view of a running browser of this conversation, from the dock's own poll. null when it is not live. */
+export function useBrowserSessionLiveUrl(sessionId: string | null) {
+  const dock = useContext(BrowserDockContext);
+  const view = sessionId ? dock?.views.find((item) => item.session.id === sessionId) : undefined;
+  return view && browserLive(view) ? view.liveUrl : null;
+}
+
 export function BrowserSessionLink({ sessionId }: { sessionId: string }) {
   const dock = useContext(BrowserDockContext);
   const t = useCareerT();

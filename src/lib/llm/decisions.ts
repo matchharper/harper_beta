@@ -69,9 +69,15 @@ export function prepareDecisionsCall(request: Row, options: DecisionsOptions & {
  */
 export async function sendDecisions(
   request: Row,
-  options: DecisionsOptions & { signal?: AbortSignal; timeoutMs: number; fetch?: typeof fetch }
+  options: DecisionsOptions & {
+    signal?: AbortSignal; timeoutMs: number; fetch?: typeof fetch;
+    /** This call's primary model instead of DECISIONS_MODEL (dev controls); the fallback stays the configured one. */
+    model?: string;
+  }
 ) {
-  const models = [decisionsModel(), decisionsFallbackModel()].filter((model): model is string => !!model);
+  const primary = options.model?.trim() || decisionsModel();
+  const fallback = decisionsFallbackModel();
+  const models = [primary, fallback && fallback !== primary ? fallback : null].filter((model): model is string => !!model);
   for (const [index, model] of models.entries()) {
     const last = index === models.length - 1;
     let call: ReturnType<typeof prepareDecisionsCall>;

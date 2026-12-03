@@ -1,12 +1,20 @@
 import { careerT } from "@/lib/career/translatedCareerMessage";
 import { getCareerLanguageSettingToolStatus } from "@/lib/talentOnboarding/languageSettingTool";
 
-/** A browser run that reads an application form before the user reviews it (`browser` is use_browser's new name). */
+/** A browser run for an application, reading or filling its form or submitting it (`browser` is use_browser's new name). */
+export function isCareerApplicationBrowserRun(
+  toolName: string,
+  input?: Record<string, unknown>
+) {
+  return (toolName === "use_browser" || toolName === "browser") && input?.action === "run";
+}
+
+/** A browser run that reads an application form, not one that submits it (use_browser's execute, Harper's submit). */
 export function isCareerApplicationCheckTool(
   toolName: string,
   input?: Record<string, unknown>
 ) {
-  return (toolName === "use_browser" || toolName === "browser") && input?.action === "run" && input.mode !== "execute";
+  return isCareerApplicationBrowserRun(toolName, input) && input?.mode !== "execute" && input?.submit !== true;
 }
 
 export function getCareerToolStartThinkingLog(

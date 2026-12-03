@@ -175,6 +175,38 @@ export function BrowserPreviewSurface({
   );
 }
 
+/**
+ * A read-only live view that fills its box (cropped to it, like the surface's preview), for a glance at Harper's
+ * browser inside another card. It takes no input; the dock's viewer stays the place to control the browser.
+ */
+export function BrowserLiveGlance({ liveUrl, title, className }: { liveUrl: string; title: string; className?: string }) {
+  const { iframeRef, ratio } = useLiveBrowserViewport(liveUrl);
+  return (
+    <span className={`relative block overflow-hidden [container-type:size] ${className ?? ""}`}>
+      <iframe
+        inert
+        ref={iframeRef}
+        src={liveUrl}
+        title={title}
+        tabIndex={-1}
+        allow="autoplay"
+        referrerPolicy="no-referrer"
+        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-0"
+        style={{
+          width: ratio ? `max(100cqw, ${100 * ratio}cqh)` : "100%",
+          height: ratio ? `max(100cqh, ${100 / ratio}cqw)` : "100%",
+          opacity: ratio ? 1 : 0,
+        }}
+      />
+      {!ratio ? (
+        <span role="status" className="absolute inset-0 grid place-items-center text-neutral-soft">
+          <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-label={title} />
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function BrowserPreviewAction(props: MuteButtonProps) {
   return (
     <MuteButton

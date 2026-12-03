@@ -114,7 +114,10 @@ export type CareerChatPanelContextValue = {
     link?: string;
     messageType?: TalentUserChatMessageType;
     opportunityMentions?: CareerOpportunityMention[];
+    /** Sent by the Apply with Harper button of the mentioned opportunity. */
+    applyRequest?: boolean;
     viewedRoleId?: string;
+    viewedFormId?: number;
     selectedMatchingId?: string;
     pendingAction?: CareerPendingActionReference;
     actionItem?: { id: string; revision: number };

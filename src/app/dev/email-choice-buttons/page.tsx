@@ -18,7 +18,7 @@ const SAMPLES = [
     key: "recommendation",
     label: "정기 추천 메일 (선택지 3개, 꼬리말 포함)",
     subject: "이번 주에 눈여겨볼 기회 2곳",
-    footer: true,
+    footer: "ko" as const,
     markdown: `호진님, 이번 주에 살펴본 기회 중 두 곳을 먼저 말씀드릴게요.
 
 **Leaflet** — 데이터 플랫폼 팀 백엔드 엔지니어
@@ -40,7 +40,7 @@ Harper 드림`,
     key: "reply",
     label: "이메일 답장 (선택지 2개, 꼬리말 없음)",
     subject: "Re: 소개 제안",
-    footer: false,
+    footer: undefined,
     markdown: `네, 확인했어요. Leaflet 채용 담당자께 소개를 부탁드리기 전에 한 가지만 여쭤볼게요.
 
 이력서는 지난달에 올리신 버전으로 보내 드려도 될까요?
