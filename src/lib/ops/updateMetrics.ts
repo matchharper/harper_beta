@@ -206,7 +206,14 @@ export const UPDATE_METRICS = {
     better: "up",
     detail:
       "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 본 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
-    label: "랜딩 전환율",
+    label: "랜딩→가입",
+    unit: "percent",
+  },
+  landingOnboardedConversion: {
+    better: "up",
+    detail:
+      "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입하고 /career/onboarding까지 마친 비율입니다. 온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'와 같이 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것이고, 랜딩을 본 뒤 하루 안에 마친 것만 셉니다. 본 지 하루가 안 된 방문은 지금까지 마친 것으로 셉니다.",
+    label: "랜딩→온보딩 완료",
     unit: "percent",
   },
   jobsWithoutRoleSignups: {
@@ -854,7 +861,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     detail: "후보자 랜딩 /를 새 디자인으로 바꿨습니다.",
     key: "2026-11-20-landing",
     links: [PR_400],
-    lines: ["landingConversion"],
+    lines: ["landingConversion", "landingOnboardedConversion"],
     primary: "landingConversion",
     talentCharts: ["signups"],
     title: "새 랜딩",
@@ -992,6 +999,8 @@ export type UpdateMetricsRecommendationRow = {
 
 export type UpdateMetricsLandingRow = {
   at: Date | string;
+  /** When the browser's signup finished onboarding (the /ops/metrics/funnel '온보딩 완료' rule). */
+  onboardedAt?: Date | string | null;
   signedUpAt: Date | string | null;
 };
 
@@ -1290,9 +1299,11 @@ export function buildOpsUpdateMetrics(args: {
     )
   );
 
+  const landedWithin = (row: UpdateMetricsLandingRow, reachedAt: Date | string | null | undefined) =>
+    within(reachedAt ?? null, new Date(row.at).getTime(), LANDING_CONVERSION_DAYS);
   const landing = byDay(args.landing, (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
-    converted: rows.filter((row) => within(row.signedUpAt, new Date(row.at).getTime(), LANDING_CONVERSION_DAYS))
-      .length,
+    converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
+    onboarded: rows.filter((row) => landedWithin(row, row.onboardedAt)).length,
     visitors: rows.length,
   }));
 
@@ -1444,6 +1455,7 @@ export function buildOpsUpdateMetrics(args: {
     gmailRate: signups.map((rows) => share(rows, (row) => within(row.gmailAt, signedUpMs(row), COHORT_DAYS))),
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),
+    landingOnboardedConversion: landing.map((item) => rate(item.onboarded, item.visitors)),
     jobsWithoutRoleSignups: count(jobsSignups.map((rows) => rows.length)),
     jobsWithoutRoleRecommended: jobsSignups.map((rows) => share(rows, (row) => row.recommendations3d > 0)),
     jobsWithRoleSignups: count(linkedJobsSignups.map((rows) => rows.length)),
