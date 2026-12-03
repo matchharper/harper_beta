@@ -648,7 +648,7 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
  * (docs/career-recommendation-fast-flow-ko.md, docs/career-recommendation-speed-design-ko.md). Set this to the KST
  * date it reaches production.
  */
-const RECOMMENDATION_SPEED_DEPLOYED_ON: string | null = null;
+const RECOMMENDATION_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const RECOMMENDATION_SPEED_DETAIL =
   "추천을 부탁하면 Harper가 남은 후보를 먼저 보고 필요할 때만 한 번 검색한 뒤, 다섯 개 안팎을 골라 한 번에 보여 주고 답을 끝냅니다. 기회 검색은 검색 전용 테이블을 쓰고, 한 답에는 회사 하나에 기회 하나만 담습니다.";
 /**
@@ -656,7 +656,7 @@ const RECOMMENDATION_SPEED_DETAIL =
  * (src/lib/career/applicationForms.ts, docs/agent-guidance/career-guidance-selection.md 12/1). Set this to the KST date
  * it reaches production.
  */
-const APPLY_SPEED_DEPLOYED_ON: string | null = null;
+const APPLY_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
