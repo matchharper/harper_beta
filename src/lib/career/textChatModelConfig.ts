@@ -28,8 +28,29 @@ export type CareerTextChatModelId = (typeof CAREER_TEXT_CHAT_MODEL_IDS)[number];
 
 export const CAREER_TEXT_CHAT_MODEL_HEADER = "x-career-text-chat-model";
 
-export const DEFAULT_CAREER_TEXT_CHAT_MODEL: CareerTextChatModelId =
-  GPT_61_TERRA_MODEL;
+/**
+ * A Career text chat model ID from the env, or Sonnet (medium) when it is unset or not a Career text chat model.
+ * The same ID also names the effort: `claude-sonnet-5-5` is medium, `claude-sonnet-5-5-high` is high.
+ */
+export function careerTextChatModelFromEnv(value: string | undefined): CareerTextChatModelId {
+  const configured = value?.trim();
+  if (!configured) return CLAUDE_MODEL;
+  if (isCareerTextChatModelId(configured)) return configured;
+  console.warn("[career-text-chat-model] NEXT_PUBLIC_CAREER_TEXT_CHAT_MODEL is not a Career text chat model ID; using the code default", {
+    configured,
+    fallback: CLAUDE_MODEL,
+  });
+  return CLAUDE_MODEL;
+}
+
+/**
+ * The chat model for everyone whose request cannot pick one, and the team picker's starting value.
+ * NEXT_PUBLIC_ so the server and the picker read the same value; Next.js fixes it at build time,
+ * so a change in Vercel takes effect from the next deployment.
+ */
+export const DEFAULT_CAREER_TEXT_CHAT_MODEL: CareerTextChatModelId = careerTextChatModelFromEnv(
+  process.env.NEXT_PUBLIC_CAREER_TEXT_CHAT_MODEL
+);
 
 /** Work Harper hands off to run in the background (delegate, not quick): nobody waits on each step, so medium effort. */
 export const CAREER_DELEGATED_TEXT_CHAT_MODEL: CareerTextChatModelId = `${GPT_61_TERRA_MODEL}-medium`;

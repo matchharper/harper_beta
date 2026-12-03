@@ -6,13 +6,13 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_SOL_MODEL,
   GPT_61_SOL_ULTRAFAST_MODEL,
-  GPT_61_TERRA_MODEL,
   OPENROUTER_GEMINI_38_FLASH_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
   OPENROUTER_MUSE_SPARK_13_MODEL,
 } from "@/lib/llm/modelConfig";
 import {
   DEFAULT_CAREER_TEXT_CHAT_MODEL,
+  careerTextChatModelFromEnv,
   isCareerTextChatModelId,
   resolveCareerTextChatModel,
   resolveCareerTextChatModelForRequest,
@@ -30,12 +30,10 @@ test("allows only the Career dev-control text chat models", () => {
   assert.equal(isCareerTextChatModelId("grok-4.3"), false);
 });
 
-test("uses GPT-6.1 Terra high by default and maps model-specific reasoning effort", () => {
-  assert.equal(DEFAULT_CAREER_TEXT_CHAT_MODEL, GPT_61_TERRA_MODEL);
-  assert.deepEqual(resolveCareerTextChatModel("unsupported"), {
-    model: GPT_61_TERRA_MODEL,
-    openAIResponsesReasoningEffort: "high",
-  });
+test("uses Claude Sonnet medium by default and maps model-specific reasoning effort", () => {
+  assert.equal(DEFAULT_CAREER_TEXT_CHAT_MODEL, CLAUDE_MODEL);
+  // The plain Sonnet ID leaves effort to each call: medium for chat.
+  assert.deepEqual(resolveCareerTextChatModel("unsupported"), { model: CLAUDE_MODEL });
   assert.deepEqual(resolveCareerTextChatModel(OPENROUTER_GEMINI_38_FLASH_MODEL), {
     chatCompletionReasoningEffort: "high",
     model: OPENROUTER_GEMINI_38_FLASH_MODEL,
@@ -128,10 +126,7 @@ test("the newer picker models resolve with their own reasoning efforts", () => {
 
 test("ignores a per-request model override without dev-control access", () => {
   for (const model of [CLAUDE_HAIKU_MODEL, OPENROUTER_GLM_53_FLASH_MODEL, GPT_61_SOL_ULTRAFAST_MODEL]) {
-    assert.deepEqual(resolveCareerTextChatModelForRequest(model, false), {
-      model: GPT_61_TERRA_MODEL,
-      openAIResponsesReasoningEffort: "high",
-    });
+    assert.deepEqual(resolveCareerTextChatModelForRequest(model, false), { model: CLAUDE_MODEL });
     assert.equal(resolveCareerTextChatModelForRequest(model, true).model, model);
   }
 });
@@ -159,4 +154,16 @@ test("separate effort selections survive saved turns and become canonical provid
     assert.equal(request.reasoning.effort, preset.effort);
     assert.equal(resolveCareerTextChatModelForRequest(preset.id, false).model, DEFAULT_CAREER_TEXT_CHAT_MODEL);
   }
+});
+
+test("the env picks the default chat model by its picker ID and falls back to Sonnet medium", () => {
+  assert.equal(careerTextChatModelFromEnv(undefined), CLAUDE_MODEL);
+  assert.equal(careerTextChatModelFromEnv("  "), CLAUDE_MODEL);
+  assert.equal(careerTextChatModelFromEnv(" gpt-6.1-terra "), "gpt-6.1-terra");
+  assert.equal(careerTextChatModelFromEnv(`${CLAUDE_MODEL}-high`), `${CLAUDE_MODEL}-high`);
+  assert.deepEqual(resolveCareerTextChatModel(careerTextChatModelFromEnv(`${CLAUDE_MODEL}-high`)), {
+    anthropicEffort: "high",
+    model: `${CLAUDE_MODEL}-high`,
+  });
+  assert.equal(careerTextChatModelFromEnv("claude-sonnet-medium"), CLAUDE_MODEL);
 });
