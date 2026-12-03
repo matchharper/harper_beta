@@ -2,6 +2,24 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-03 로컬 dev 정리 배포 · Career 기본 모델 Sonnet medium (웹·Worker·운영 DB)
+
+사용자가 "로컬 전체 커밋해. 그리고 배포까지 가자"와 "전부 배포애 운영 DB에도"로 승인했다. 두 checkout의 미커밋·미푸시 변경을 모두 커밋해 내보냈다.
+
+- **웹**: release PR #557(dev → main, #554·#555·#556)을 머지해 운영이 `3f019835`에서 `b3c82e1b`로 바뀌었다. Vercel 운영 배포 `dpl_8JphPH56FoLXNk6ou5xeJpyDxKC3`는 11:51 KST에 시작해 12:12 KST에 Ready가 됐다. 11/30~12/03 로컬 dev 작업(추천을 두세 단계로 줄이기, 브라우저 없이 공개 지원 양식 읽기 포함)과 Career 기본 대화 모델 변경이 함께 나갔다.
+- **Career 기본 모델**: GPT에서 Claude Sonnet 5.5(effort medium)로 바꿨다. `NEXT_PUBLIC_CAREER_TEXT_CHAT_MODEL`이 비어 있으면 이 모델을 쓰고, 값을 바꾸면 다시 배포해야 반영된다. 위임 작업 모델(`gpt-6.1-terra-medium`)은 그대로다. Anthropic이 과부하면 GPT 6.1 terra로 넘긴다. 새 사용자 메시지는 요청할 때 모델을 기록하고, 폼 응답과 서버 이벤트는 그 대화에서 마지막으로 기록된 사용자 메시지의 모델을 따른다(`chatTurn.ts`, `conversationTextChatModel.server.ts`). 그래서 기존 대화는 그 사람이 다음 메시지를 보낼 때 Sonnet으로 바뀐다. 배포 뒤 8분 동안 새 사용자 메시지 5건은 모두 Sonnet으로 돌았고, 배포 전에 시작된 턴 7개와 폼 응답 4건은 `gpt-6.1-terra`로 돌았다(llm_logs). 캐싱 현황판(harper_incidents #49)의 Career 대화 기준이 바뀌므로, `[cache-chat]` 사건이 열리면 `의도한 변경`으로 답한다.
+- **Worker**: PR #80을 머지한 `main` `78d77e0`으로 release를 만들어 Opportunity scheduler와 Slack agent worker를 옮겼다. Slack 답장은 스레드마다 동시에 처리한다. 다른 상시 서비스는 바뀐 것이 임베딩 `::halfvec` 캐스트뿐이라 이전 release에 두었다(12/02 halfvec migration 뒤로는 같은 동작). 서버 기록은 `/home/ec2-user/deployment-records/20261203/worker-78d77e0`에 있고, harper_incidents #1에 `배포 worker 78d77e0` 댓글을 남겼다.
+- **운영 DB(웹 배포 뒤)**: 12:15 KST에 아래 3개를 psql로 파일마다 한 transaction에서 적용하고, 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 이전 웹은 새 실패 기록 결과(`deferred`, `recovered`)를 모르고, 새 웹은 새 객체가 없으면 이전 경로로 돌아가므로 웹을 먼저 냈다.
+  - `20261130072855_career_invocation_failure_and_model_history`: 모델이 읽는 대화 기록을 view `career_model_messages`(화면용 실행 이벤트를 뺀 payload)에서 읽는다. 실행 실패 기록은 시도 시각을 받아 `deferred`·`recovered`를 돌려준다. 이전 4인자 호출은 5인자 함수로 넘기는 wrapper로 남겼다.
+  - `20261130160000_career_chat_roundtrips`: 대화 입력 받기·가져가기·답장 저장을 각각 한 번에 하는 함수 3개(`admit_career_chat_input`, `claim_career_chat_inputs`, `commit_career_chat_reply`).
+  - `20261201120000_career_memory_review_person_days`: 밤 돌아보기는 그 사람이 메시지를 보냈거나 기회에 반응한 날에만 돈다. Harper만 메시지를 보낸 날은 돌지 않는다. 파일의 `begin;`·`commit;` 줄만 빼고 적용했다. 같은 version을 쓰는 `20261201120000_career_email_unsubscribe.sql`을 나중에 기록하면 version이 겹친다.
+- **인덱스 삭제**: 12:16 KST에 `llm_logs_user_key_created_idx`(96MB)를 `DROP INDEX CONCURRENTLY`로 지우고 `20261130140000`으로 기록했다. 마지막으로 읽힌 때는 11:04 KST이고, 이전 배포의 /ops 업데이트 지표가 읽었다. 새 배포에는 이 식으로 읽는 코드가 없다.
+- **적용 전 확인**: 바꾼 함수 4개의 운영 본문 md5가 저장소의 직전 정의와 같았다(`read_career_chat_inputs` 20261111095048, `read_career_inbox` 20261106075716, `claim_career_agent_turn` 20261029163255, `record_career_invocation_failure` 20261126230000). `enqueue_career_memory_reviews`는 20261125200000 정의였다. 새 함수가 부르는 함수는 모두 운영에 있었다.
+- **적용 뒤 확인**: 함수 본문 md5가 모두 파일과 같고, 실행 권한은 `service_role`에만 있다. view는 `security_invoker`이고 `service_role`만 읽는다. 적용 뒤 4분 동안 대화 답장 20건이 저장됐고 그 사이 들어온 사용자 메시지 1건에도 답했다. 실패 기록이 남은 실행 요청, 실패한 턴과 실행은 없었다. 배포 뒤 Vercel 오류는 전부터 있던 묶음(브라우저 세션 없음, 진행 중인 답장 있음)뿐이다.
+- **되돌리기**: 웹을 먼저 되돌린다. 4인자 `record_career_invocation_failure`를 `20261126230000` 정의로 다시 만든 뒤 5인자 함수를 지운다. 나머지 세 함수는 위 직전 migration 정의로 다시 만들고, 새 함수 3개와 view `career_model_messages`를 지운다. `enqueue_career_memory_reviews`는 `20261125200000` 정의로 다시 만든다. 인덱스는 `20261121120000`의 `CREATE INDEX`를 `CONCURRENTLY`로 실행한다.
+- **업데이트 지표**: `OPS_TRACKED_CHANGES`의 '추천 소요시간 줄이기'와 '지원 소요시간 줄이기' 배포일을 2026-12-03으로 채웠다. 이 기록과 함께 dev에 들어가 다음 배포에 나간다.
+- **Notion**: 「Career Harper — 현재 가능한 기능과 한계」, 「추천 방식」, 「Slack Harper」, 「후보자 수락부터 회사 미팅까지」, 「회사 제품 종합」, 「회사 Workspace」를 이번 배포 기준으로 고쳤다(기본 모델, 두세 단계 추천, 새 지원 흐름, 확인 없이 실행하는 회사 결정, 소개 메일 모양, /org 이메일 코드 로그인, 활동한 날만 도는 밤 돌아보기 등). 「추천 방식」의 예약 점검 모델(GPT-6 Luna)과 Career 페이지(Haiku 5.5)가 서로 다른 것은 이번 배포와 무관해 그대로 두었다.
+
 ## 2026-12-03 매칭 안 된 회사는 넣은 사람만 본다 · 회사 참조 인덱스 (운영 DB)
 
 사용자가 "Apply to production DB"로 승인해, 로컬 정본 `supabase/migrations/20261203030000_career_unmatched_company_private.sql`을 운영 DB에 적용했다(version `20261203030000`, psql 한 transaction, 같은 transaction에서 `schema_migrations`에 기록). 웹·수집기 코드는 아직 배포하지 않았다.
