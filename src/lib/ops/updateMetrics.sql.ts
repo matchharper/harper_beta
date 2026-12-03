@@ -217,7 +217,9 @@ order by 1
 
 /**
  * Browsers that saw the candidate landing (/ logs landing_stats_exposure; other pages do not) in [$1, $2), at their
- * first exposure in the window, and when that browser signed up (career_signup_completed carries the landing id).
+ * first exposure in the window, when that browser signed up (career_signup_completed carries the landing id), and when
+ * that signup finished onboarding: the earlier of career_onboarding_submitted and the profile_submit turn, the
+ * /ops/metrics/funnel '온보딩 완료' rule (SIGNUP_FUNNEL_LOG_STEPS_SQL).
  */
 export const UPDATE_METRICS_LANDING_SQL = String.raw`
 with visits as (
@@ -229,18 +231,37 @@ with visits as (
     and created_at < $2::timestamptz
   group by local_id
 ),
-signups as (
-  select log.meta_data ->> 'landingLocalId' as local_id, log.created_at
+signups as materialized (
+  select log.meta_data ->> 'landingLocalId' as local_id, log.user_id, log.created_at
   from public.logs log
   where log.type = 'career_signup_completed'
     and log.created_at >= $1::timestamptz
     and nullif(log.meta_data ->> 'landingLocalId', '') is not null
+),
+onboarded as (
+  select
+    people.user_id,
+    least(
+      (
+        select min(log.created_at)
+        from public.logs log
+        where log.type = 'career_onboarding_submitted' and log.user_id = people.user_id
+      ),
+      (
+        select min(message.created_at)
+        from public.talent_messages message
+        where message.user_id = people.user_id and message.role = 'user' and message.message_type = 'profile_submit'
+      )
+    ) as onboarded_at
+  from (select distinct user_id from signups where user_id is not null) people
 )
 select
   visits.first_seen_at as "at",
-  min(signups.created_at) as "signedUpAt"
+  min(signups.created_at) as "signedUpAt",
+  min(onboarded.onboarded_at) as "onboardedAt"
 from visits
 left join signups on signups.local_id = visits.local_id and signups.created_at >= visits.first_seen_at
+left join onboarded on onboarded.user_id = signups.user_id
 group by visits.local_id, visits.first_seen_at
 order by visits.first_seen_at
 `;

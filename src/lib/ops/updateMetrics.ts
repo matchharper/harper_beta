@@ -206,7 +206,14 @@ export const UPDATE_METRICS = {
     better: "up",
     detail:
       "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 본 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
-    label: "랜딩 전환율",
+    label: "랜딩→가입",
+    unit: "percent",
+  },
+  landingOnboardedConversion: {
+    better: "up",
+    detail:
+      "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입하고 /career/onboarding까지 마친 비율입니다. 온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'와 같이 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것이고, 랜딩을 본 뒤 하루 안에 마친 것만 셉니다. 본 지 하루가 안 된 방문은 지금까지 마친 것으로 셉니다.",
+    label: "랜딩→온보딩 완료",
     unit: "percent",
   },
   jobsWithoutRoleSignups: {
@@ -648,7 +655,7 @@ export const OPS_JOBS_WITH_ROLE_CHART = {
  * (docs/career-recommendation-fast-flow-ko.md, docs/career-recommendation-speed-design-ko.md). Set this to the KST
  * date it reaches production.
  */
-const RECOMMENDATION_SPEED_DEPLOYED_ON: string | null = null;
+const RECOMMENDATION_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const RECOMMENDATION_SPEED_DETAIL =
   "추천을 부탁하면 Harper가 남은 후보를 먼저 보고 필요할 때만 한 번 검색한 뒤, 다섯 개 안팎을 골라 한 번에 보여 주고 답을 끝냅니다. 기회 검색은 검색 전용 테이블을 쓰고, 한 답에는 회사 하나에 기회 하나만 담습니다.";
 /**
@@ -656,7 +663,7 @@ const RECOMMENDATION_SPEED_DETAIL =
  * (src/lib/career/applicationForms.ts, docs/agent-guidance/career-guidance-selection.md 12/1). Set this to the KST date
  * it reaches production.
  */
-const APPLY_SPEED_DEPLOYED_ON: string | null = null;
+const APPLY_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
@@ -854,7 +861,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     detail: "후보자 랜딩 /를 새 디자인으로 바꿨습니다.",
     key: "2026-11-20-landing",
     links: [PR_400],
-    lines: ["landingConversion"],
+    lines: ["landingConversion", "landingOnboardedConversion"],
     primary: "landingConversion",
     talentCharts: ["signups"],
     title: "새 랜딩",
@@ -992,6 +999,8 @@ export type UpdateMetricsRecommendationRow = {
 
 export type UpdateMetricsLandingRow = {
   at: Date | string;
+  /** When the browser's signup finished onboarding (the /ops/metrics/funnel '온보딩 완료' rule). */
+  onboardedAt?: Date | string | null;
   signedUpAt: Date | string | null;
 };
 
@@ -1290,9 +1299,11 @@ export function buildOpsUpdateMetrics(args: {
     )
   );
 
+  const landedWithin = (row: UpdateMetricsLandingRow, reachedAt: Date | string | null | undefined) =>
+    within(reachedAt ?? null, new Date(row.at).getTime(), LANDING_CONVERSION_DAYS);
   const landing = byDay(args.landing, (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
-    converted: rows.filter((row) => within(row.signedUpAt, new Date(row.at).getTime(), LANDING_CONVERSION_DAYS))
-      .length,
+    converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
+    onboarded: rows.filter((row) => landedWithin(row, row.onboardedAt)).length,
     visitors: rows.length,
   }));
 
@@ -1444,6 +1455,7 @@ export function buildOpsUpdateMetrics(args: {
     gmailRate: signups.map((rows) => share(rows, (row) => within(row.gmailAt, signedUpMs(row), COHORT_DAYS))),
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),
+    landingOnboardedConversion: landing.map((item) => rate(item.onboarded, item.visitors)),
     jobsWithoutRoleSignups: count(jobsSignups.map((rows) => rows.length)),
     jobsWithoutRoleRecommended: jobsSignups.map((rows) => share(rows, (row) => row.recommendations3d > 0)),
     jobsWithRoleSignups: count(linkedJobsSignups.map((rows) => rows.length)),

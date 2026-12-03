@@ -391,3 +391,65 @@ test("Gmail sync lease, reconnect generation and trigger cleanup fence delayed j
     await db.close();
   }
 });
+
+test("a finished turn does not wake its conversation again for its own origin work", async () => {
+  const db = await setup();
+  try {
+    const request = await admit(db, "origin-loop");
+    const initial = (await inbox(db))[0].id;
+    await claimInbox(db, initial);
+    await saveInbox(db, initial, [request.id]);
+    const current = await work(db, "start", {
+      mode: "current",
+      identity: "apply:loop",
+      instruction: "Prepare this application",
+      source_refs: [request.id],
+      claim_id: "owner",
+      origin_reply_id: `invocation:${initial}`,
+    });
+    // An update (Harper's delegate with replaces) leaves origin work ready and wakes its conversation once.
+    await work(db, "update", {
+      work_id: current.id,
+      expected_revision: current.revision,
+      instruction: "Prepare it for my review",
+      source_refs: [request.id],
+    });
+    const wakes = async () =>
+      Number(
+        await scalar(
+          db,
+          "(select count(*) from talent_external_operations where kind='career_event' and request->>'kind'='work_update' and request->>'reference'=$1)",
+          [current.id]
+        )
+      );
+    const finishTurns = async () => {
+      for (const { id } of await inbox(db))
+        await db.query(
+          "update talent_external_operations set status='completed' where id=$1",
+          [id]
+        );
+    };
+    assert.equal(await wakes(), 1);
+    // Up to 20261203160000 each finished turn woke the next while the work stayed ready, and the Harper
+    // runtime has no manage_work to mark it waiting or finished: production ran this once a minute.
+    await finishTurns();
+    assert.equal(await wakes(), 2);
+    await finishTurns();
+    assert.equal(await wakes(), 3);
+    await db.exec(
+      await readFile(
+        "supabase/migrations/20261203160000_career_drop_origin_work_recovery.sql",
+        "utf8"
+      )
+    );
+    await finishTurns();
+    assert.equal(await wakes(), 3);
+    assert.deepEqual(await inbox(db), []);
+    assert.equal(
+      await scalar(db, "(select status from talent_external_operations where id=$1)", [current.id]),
+      "ready"
+    );
+  } finally {
+    await db.close();
+  }
+});

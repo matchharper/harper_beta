@@ -1106,7 +1106,7 @@ async function createAnthropicMessageStreamResponse(args: {
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
     system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
     messages: withConversationBlocks(
-      args.messages,
+      await renderCareerImageMessages(args.messages, "anthropic"),
       args.systemBlocks.filter((block) => block.placement)
     ),
     stream: true,
