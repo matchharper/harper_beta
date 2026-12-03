@@ -2076,6 +2076,7 @@ export const ko = {
     "career.background.stopped": "중단했어요",
     "career.background.stopped_line": "중단했어요 · 이미 한 일은 그대로 남아요",
     "career.background.untitled": "뒤에서 하는 일",
+    "career.background.finished": "끝난 작업",
     "career.background.done_pending":
       "끝났어요 · 결과를 정리해 채팅으로 보내 드리고 있어요",
     "career.forms.panel.close": "닫기",
