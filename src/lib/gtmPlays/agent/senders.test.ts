@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  agentDayCap, brakesAfterSave, capsPerMailbox, effectiveSenders, normalizeSenderBrakes, normalizeSenders, pickSender, primarySender, senderBraked,
+  senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, threadSender, type AgentSender, type SenderPickState,
+} from "./senders";
+
+const resend: AgentSender = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
+const gmail: AgentSender = { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10 };
+const state = (senders: AgentSender[], used: Record<string, number> = {}, unavailable: Record<string, string> = {}): SenderPickState => ({
+  senders, used: new Map(Object.entries(used)), unavailable: new Map(Object.entries(unavailable)),
+});
+
+test("a saved list is cleaned: valid addresses once, names on one line, caps whole and in range", () => {
+  const { senders, dropped } = normalizeSenders([
+    { email: " Ashley@MatchHarper.com ", name: " Ashley \n Kim ", enabled: true, dailyCap: null },
+    { email: "ashley@matchharper.com", name: "twice" },
+    { email: "not an address", name: "x" },
+    { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: false, dailyCap: "12.7" },
+    { email: "b@talentharper.com", name: "B", dailyCap: -3 },
+    { email: "c@talentharper.com", name: "C", dailyCap: 99_999 },
+    null,
+  ]);
+  assert.equal(dropped, 3);
+  assert.deepEqual(senders, [
+    { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null },
+    { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: false, dailyCap: 12 },
+    { email: "b@talentharper.com", name: "B", enabled: true, dailyCap: 0 },
+    { email: "c@talentharper.com", name: "C", enabled: true, dailyCap: 2000 },
+  ]);
+  assert.deepEqual(normalizeSenders("nope"), { senders: [], dropped: 0 });
+});
+
+test("without a saved list the older settings' one sender sends, on and with no max of its own", () => {
+  assert.deepEqual(effectiveSenders({ senders: [], senderEmail: " Ashley@matchharper.com", senderName: "Ashley Kim" }), [resend]);
+  assert.deepEqual(effectiveSenders({ senders: [], senderEmail: "", senderName: "Ashley Kim" }), []);
+  assert.deepEqual(effectiveSenders({ senders: [gmail], senderEmail: "ashley@matchharper.com", senderName: "x" }), [gmail]);
+});
+
+test("the first mailbox that is on is the primary one", () => {
+  assert.equal(primarySender([{ ...resend, enabled: false }, gmail])?.email, gmail.email);
+  assert.equal(primarySender([{ ...resend, enabled: false }])?.email, resend.email);
+  assert.equal(primarySender([]), null);
+});
+
+test("talentharper.com mailboxes go through Gmail, others through Resend", () => {
+  const domains = ["talentharper.com"];
+  assert.equal(senderProvider("ashley@talentharper.com", domains), "gmail");
+  assert.equal(senderProvider(" Ashley@TalentHarper.com ", domains), "gmail");
+  assert.equal(senderProvider("ashley@matchharper.com", domains), "resend");
+  assert.equal(senderProvider("", domains), "resend");
+});
+
+test("a first mail goes from the mailbox that sent the fewest today, within each one's daily max", () => {
+  assert.equal(pickSender(state([resend, gmail]))?.email, resend.email, "a tie goes to the list's order");
+  assert.equal(pickSender(state([resend, gmail], { [resend.email]: 3, [gmail.email]: 2 }))?.email, gmail.email);
+  assert.equal(pickSender(state([resend, gmail], { [resend.email]: 30, [gmail.email]: 10 }))?.email, resend.email, "gmail is at its max");
+  assert.equal(pickSender(state([gmail], { [gmail.email]: 10 })), null);
+  assert.equal(pickSender(state([gmail], { [gmail.email]: 10 }), { overCap: true })?.email, gmail.email, "a request may go over");
+});
+
+test("a mailbox that is off, braked, held, unnamed or not set up is never picked", () => {
+  assert.equal(pickSender(state([{ ...resend, enabled: false }, gmail]))?.email, gmail.email);
+  assert.equal(pickSender(state([resend, gmail], {}, { [resend.email]: "braked" }))?.email, gmail.email);
+  assert.equal(pickSender(state([{ ...resend, name: " " }, gmail]))?.email, gmail.email);
+  assert.equal(pickSender(state([resend, gmail], {}, { [resend.email]: "x", [gmail.email]: "y" }), { overCap: true }), null);
+});
+
+test("a thread's next mail goes from its first mail's mailbox while that one can send", () => {
+  const both = state([resend, gmail], { [gmail.email]: 4 });
+  assert.equal(threadSender(both, "ASHLEY@talentharper.com").sender?.email, gmail.email);
+  assert.match(threadSender(state([resend, { ...gmail, enabled: false }]), gmail.email).wait ?? "", /꺼져 있어요/);
+  assert.match(threadSender(state([resend]), gmail.email).wait ?? "", /목록에 없어요/);
+  assert.match(threadSender(state([resend, gmail], { [gmail.email]: 10 }), gmail.email).wait ?? "", /하루 최대/);
+  assert.match(threadSender(state([resend, gmail], {}, { [gmail.email]: "자동 정지" }), gmail.email).wait ?? "", /자동 정지/);
+  assert.match(threadSender(both, null).wait ?? "", /목록에 없어요/);
+});
+
+test("the room left today: a mailbox without its own max has no limit", () => {
+  assert.equal(senderRoomLeft(gmail, 3), 7);
+  assert.equal(senderRoomLeft(gmail, 30), 0);
+  assert.equal(senderRoomLeft(resend, 500), Number.POSITIVE_INFINITY);
+  assert.equal(senderRoomTotal(state([resend, gmail])), Number.POSITIVE_INFINITY);
+  assert.equal(senderRoomTotal(state([{ ...resend, dailyCap: 150 }, gmail], { [resend.email]: 20, [gmail.email]: 4 })), 136);
+  assert.equal(senderRoomTotal(state([{ ...resend, dailyCap: 150 }, gmail], {}, { [gmail.email]: "held" })), 150);
+  assert.equal(senderRoomTotal(state([{ ...resend, enabled: false }])), 0);
+});
+
+test("a braked mailbox stays braked until Ops turns it on again", () => {
+  assert.equal(senderBraked(null), false);
+  assert.equal(senderBraked({ reason: "x", at: "2026-12-10T00:00:00.000Z", since: null }), true);
+  assert.equal(senderBraked({ reason: "x", at: "2026-12-10T00:00:00.000Z", since: "2026-12-11T00:00:00.000Z" }), false);
+  assert.equal(senderBraked({ reason: "x", at: "2026-12-12T00:00:00.000Z", since: "2026-12-11T00:00:00.000Z" }), true);
+  const brakes = normalizeSenderBrakes({ "Ashley@talentharper.com": { reason: "반송", at: "2026-12-10T00:00:00.000Z" }, bad: { at: "x" } });
+  assert.deepEqual(Object.keys(brakes), ["ashley@talentharper.com"]);
+  const off = { ...gmail, enabled: false };
+  const after = brakesAfterSave(brakes, [resend, off], [resend, gmail], "2026-12-11T00:00:00.000Z");
+  assert.equal(after[gmail.email].since, "2026-12-11T00:00:00.000Z", "turned on again: counted from now");
+  assert.equal(senderBraked(after[gmail.email]), false);
+  assert.deepEqual(brakesAfterSave(brakes, [resend, off], [resend, off], "2026-12-11T00:00:00.000Z"), brakes, "still off: unchanged");
+});
+
+test("the list reads as one line for /ops and the 설정 묶음", () => {
+  assert.equal(sendersLine([resend, gmail, { ...gmail, email: "b@talentharper.com", enabled: false, dailyCap: null }]),
+    "ashley@matchharper.com · ashley@talentharper.com (하루 10통) · b@talentharper.com (꺼짐)");
+});
+
+test("with a saved list each mailbox's daily max is the only limit; the day's whole is the ones that are on, together", () => {
+  const listed = [{ ...resend, dailyCap: 150 }, gmail, { ...gmail, email: "b@talentharper.com", enabled: false, dailyCap: 40 }];
+  assert.equal(capsPerMailbox({ senders: listed }), true);
+  assert.equal(agentDayCap({ senders: listed, dailyMailCap: 600 }), 160);
+  // Turned off later in the day: only its own share goes.
+  assert.equal(agentDayCap({ senders: [{ ...resend, dailyCap: 150, enabled: false }, gmail], dailyMailCap: 160 }), 10);
+  // No list: the older single number, as before.
+  assert.equal(capsPerMailbox({ senders: [] }), false);
+  assert.equal(agentDayCap({ senders: [], dailyMailCap: 150 }), 150);
+});
+
+test("a listed mailbox stored without a daily max reads as the older day's number, never as no limit", () => {
+  assert.deepEqual(sendersWithCaps([resend, gmail], 150), [{ ...resend, dailyCap: 150 }, gmail]);
+  assert.deepEqual(sendersWithCaps([resend], 9_999), [{ ...resend, dailyCap: 2000 }]);
+  assert.ok(sendersWithCaps([resend], 150).every((sender) => Number.isFinite(senderRoomLeft(sender, 0))));
+});

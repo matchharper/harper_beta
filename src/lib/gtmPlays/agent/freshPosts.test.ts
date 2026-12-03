@@ -3,7 +3,7 @@ import test from "node:test";
 import { budgetOptionOf, budgetOptions } from "./budget";
 import {
   FRESH_POST_COST_USD, FRESH_POST_MAX_PAGES, FRESH_POST_PAGE, FreshPostSearchError, freshPostAuthor, freshPostCost, freshPostElements,
-  freshPostSearchUrl, freshPostsGoOn, postedLimit, readFreshPostPaging, readFreshPosts,
+  freshPagingShape, freshPagingStop, freshPostSearchUrl, freshPostsGoOn, postedLimit, readFreshPostPaging, readFreshPosts,
 } from "./freshPosts";
 import { personKey } from "./people";
 import {
@@ -147,20 +147,57 @@ test("a later page: the page number with the token the page before gave; the fir
   assert.equal(freshPostElements({ status: "error" }), 0);
 });
 
-test("a query reads on only while the whole page is new, full, and more pages exist, up to the page limit (Shaun 12/2)", () => {
+test("a query reads on while most of the page is new, full, and more pages exist, up to the page limit (Shaun 12/2)", () => {
   const paging = { token: "next", totalPages: 10 };
-  const full = { page: 1, elements: FRESH_POST_PAGE, seenOnPage: 0, paging };
+  const full = { page: 1, elements: FRESH_POST_PAGE, posts: 44, judgedOnPage: 0, paging };
   assert.equal(freshPostsGoOn(full), true);
-  // A post judged before: the rest of the newest-first list is older, judged too.
-  assert.equal(freshPostsGoOn({ ...full, seenOnPage: 1 }), false);
+  // A few posts judged before are other wordings' (12/2: the first pass read no second page because of them).
+  assert.equal(freshPostsGoOn({ ...full, judgedOnPage: 6 }), true);
+  // Half or more judged before: this wording's last run reached here.
+  assert.equal(freshPostsGoOn({ ...full, judgedOnPage: 22 }), false);
+  assert.equal(freshPostsGoOn({ ...full, posts: 0 }), false);
   // The last page: not full, no token, or the last of totalPages.
-  assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1 }), false);
-  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), false);
+  // A page short of 50 with totalPages saying more: reads on (12/2 19:57, 49 of 50 with 5 pages). Without totalPages it is the last.
+  assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1 }), true);
+  assert.equal(freshPostsGoOn({ ...full, elements: FRESH_POST_PAGE - 1, paging: { token: "next", totalPages: null } }), false);
+  // treg gives no token (12/2): the page number asks for the next page while totalPages says there is one.
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 10 } }), true);
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: 1 } }), false);
+  // Neither a token nor totalPages: no sign of a next page.
+  assert.equal(freshPostsGoOn({ ...full, paging: { token: null, totalPages: null } }), false);
+  // treg gave the same page again: half or more already read on an earlier page of the query.
+  assert.equal(freshPostsGoOn({ ...full, page: 2, repeatedOnPage: 22 }), false);
+  assert.equal(freshPostsGoOn({ ...full, page: 2, repeatedOnPage: 5 }), true);
   assert.equal(freshPostsGoOn({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), false);
   // totalPages unknown: the token decides.
   assert.equal(freshPostsGoOn({ ...full, paging: { token: "next", totalPages: null } }), true);
   assert.equal(freshPostsGoOn({ ...full, page: FRESH_POST_MAX_PAGES - 1 }), true);
   assert.equal(freshPostsGoOn({ ...full, page: FRESH_POST_MAX_PAGES }), false);
+});
+
+test("why a query read no further page, in the order the rule checks; null while it reads on (12/2 진단)", () => {
+  const full = { page: 1, elements: FRESH_POST_PAGE, posts: 44, judgedOnPage: 0, paging: { token: "next", totalPages: 10 } };
+  assert.equal(freshPagingStop(full), null);
+  assert.equal(freshPagingStop({ ...full, page: FRESH_POST_MAX_PAGES }), "page_limit");
+  assert.equal(freshPagingStop({ ...full, paging: { token: null, totalPages: null } }), "no_token");
+  // 12/2's answers: totalPages, no token: reads on.
+  assert.equal(freshPagingStop({ ...full, paging: { token: null, totalPages: 5 } }), null);
+  assert.equal(freshPagingStop({ ...full, page: 2, repeatedOnPage: 44 }), "repeat(44/44)");
+  assert.equal(freshPagingStop({ ...full, page: 3, paging: { token: "next", totalPages: 3 } }), "last_page(3)");
+  assert.equal(freshPagingStop({ ...full, elements: 37 }), null);
+  assert.equal(freshPagingStop({ ...full, elements: 37, paging: { token: "next", totalPages: null } }), "not_full(37)");
+  assert.equal(freshPagingStop({ ...full, posts: 0 }), "no_posts");
+  assert.equal(freshPagingStop({ ...full, judgedOnPage: 22 }), "judged(22/44)");
+});
+
+test("the paging shape for the log: the answer's keys besides the posts, the paging values short, a token as its length", () => {
+  assert.equal(
+    freshPagingShape({ elements: [{}], status: "ok", pagination: { paginationToken: "abcdef", totalPages: 7, hasMore: true, pageNumber: 1 } }),
+    "keys:status,pagination pagination:{paginationToken=str6,totalPages=7,hasMore=true,pageNumber=1}",
+  );
+  assert.equal(freshPagingShape({ elements: [] }), "keys:-");
+  assert.equal(freshPagingShape({ elements: [], pagination: null }), "keys:pagination pagination:{}");
+  assert.equal(freshPagingShape(null), "keys:-");
 });
 
 test("the plan knows about pages and broad wordings; the web search's plan does not (Shaun 12/2, 검색어 넓히기)", () => {
@@ -183,6 +220,14 @@ test("the revision sees how many pages a query read; the log keeps it", () => {
   assert.match(revision, /open to work: 140 \/ 9 \/ 2 \(3 pages read\)/);
   const entry = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [row], samples: [], stopped: "done" });
   assert.equal(entry?.yields[0].pages, 3);
+  // Why it stopped paging: kept in the log, not shown to the planner.
+  const stopped = { ...row, pageStop: "no_token · p1 · keys:pagination pagination:{totalPages=1}" };
+  const kept = readSignalLogEntry({ at: "2026-12-02T03:00:00.000Z", plans: [], yields: [stopped], samples: [], stopped: "done" });
+  assert.equal(kept?.yields[0].pageStop, stopped.pageStop);
+  const seen = planPrompt({
+    source: LINKEDIN_FRESH_SEARCH, previous: { plan: "p", reason: null, queries: [], stage: "signal" }, yields: [stopped], keptSamples: [], rejectedSamples: [], budgetLeftUsd: 0.3,
+  }).user;
+  assert.doesNotMatch(seen, /no_token/);
 });
 
 test("정보 부족 '애매'도 보내기: an /ops switch, on unless saved off (Shaun 12/2)", () => {

@@ -40,13 +40,15 @@ import { gtmSignupsCte } from "./signups.server";
 import { PROFILE_READ_ESTIMATE_USD, needsProfileRead } from "./profileRead";
 import { readPersonProfile } from "./profileRead.server";
 import { agentPostingList, renderAgentMail } from "./render";
-import { followUpsOnHold, readReplyReadingTroubles } from "./replies.server";
+import { followUpHolds, readReplyReadingTroubles } from "./replies.server";
 import { withReviews } from "./review";
 import { MAIL_FACTS_UNSURE_NOTE, postingsToMail } from "./review";
 import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
+import { agentDayCap } from "./senders";
+import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import { channelRoomToday, mailsToSendNow, sendWindowNow, sendWindowOf, sentTimingNote, spendTickMail, tickMailBudget } from "./sendPace.server";
 import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
@@ -83,7 +85,8 @@ import {
 } from "./tickRules";
 import { signalTuningVersion, type SignalTuning } from "./tuning";
 import {
-  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, channelSql, channelUseToday, laneSql,
+  addAgentRunCounts, agentDeliveryStats, agentDeliveryStatsByChannel, brakeAgent, brakeAgentChannel, brakeAgentSender, channelSql,
+  channelUseToday, laneSql, readSenderBrakes,
   closedOf, closedRoleIds, countAgentSendQueue, ensureDailyAgentRun, insertAgentPeople,
   leaseAgentRun, listAgentPeopleToHandle, listRunningEmailLookups, markSearchPassStart, noteAgentRunSendError, readAgentPerson,
   readAgentSenderUser, readAgentSettings, readDailyAgentRun, readRunSignalLog, readSearchOutcomes, readSearchPassStarts, readSignalLogs,
@@ -1127,11 +1130,14 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
   const pending = new Set<string>();
   let paused: string | null = null;
   let sent = 0;
+  // A mailbox whose provider refused or did not answer waits for the next tick; the others go on (agent/senders.ts).
+  const senders = await tickSenderPlan(settings, now);
   for (const mail of await listPendingAgentMails(PENDING_GRACE_MS, PENDING_MAILS)) {
     const person = mail.personId ? await readAgentPerson(mail.personId) : null;
     const stale = Date.now() - Date.parse(mail.createdAt) > IDEMPOTENCY_WINDOW_MS;
+    const held = Boolean(paused) || senders.held.has(mail.fromEmail.trim().toLowerCase());
     if (person && (person.mailId === mail.id || person.followupMailId === mail.id)) {
-      if (!stale && !paused) {
+      if (!stale && !held) {
         try {
           await resendAgentMail(mail, sendCallTimeoutMs(tick.startedAt, Date.now()));
           continue;
@@ -1162,7 +1168,7 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
     pending.add(person.id);
     // A job-page request's mail goes at any hour and outside the cold pace (agent/request.ts REQUEST_SEND_HOURS).
     const requested = person.method === "request";
-    if (paused || (!requested && !sendWindowNow(settings, now)) || agentSenderProblem(settings) || !maySendNow(tick.startedAt, Date.now())) continue;
+    if (held || (!requested && !sendWindowNow(settings, now)) || agentSenderProblem(settings) || !maySendNow(tick.startedAt, Date.now())) continue;
     try {
       const result = await resendAgentMail(mail, sendCallTimeoutMs(tick.startedAt, Date.now()));
       pending.delete(person.id);
@@ -1189,9 +1195,10 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
         }
         continue;
       }
-      // Refused (the row failed: a later tick writes a new one) or unknown (asked again next tick): sending waits.
+      // Refused (the row failed: a later tick writes a new one) or unknown (asked again next tick): sending waits, from
+      // that mailbox only while another one can still send.
       if (error.kind === "refused") pending.delete(person.id);
-      paused = error.message;
+      if (!senders.hold(error.fromEmail ?? mail.fromEmail, error.message)) paused = error.message;
     }
   }
   return { sent, paused, pending };
@@ -1208,6 +1215,7 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
   if (!sendWindowNow(settings, now) || agentSenderProblem(settings)) return { sent: 0, paused: null };
   const budget = await tickMailBudget(settings, now);
   const room = await channelRoomToday(settings, now);
+  const senders = await tickSenderPlan(settings, now);
   let sent = 0;
   for (const { person, due } of await mailsToSendNow(settings, now, limit)) {
     if (pending.has(person.id)) continue;
@@ -1219,18 +1227,22 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
     let result: Awaited<ReturnType<typeof deliverAgentMail>>;
     try {
       result = await deliverAgentMail({
-        person, postings: ready.postings, events: ready.events, settings, sentBy, followup: false,
+        person, postings: ready.postings, events: ready.events, settings, sentBy, followup: false, senders,
         timeoutMs: sendCallTimeoutMs(tick.startedAt, Date.now()),
-        render: (_mailId, links) => renderAgentMail({
+        render: (_mailId, links, sender) => renderAgentMail({
           language: person.language ?? "ko", subject: ready.subject, body: ready.body, name: person.name, harperUrl: links.harperUrl,
-          postings: ready.postings, senderName: settings.senderName ?? "", senderEmail: settings.senderEmail ?? "",
+          postings: ready.postings, senderName: sender.name, senderEmail: sender.email,
           unsubscribeUrl: links.unsubscribeUrl,
           offer: storedOffer(person.messageKind), events: ready.events, eventsFirst: person.intent === "event",
         }),
       });
     } catch (error) {
-      // The provider or the sender settings, not this person: everyone stays approved; the next tick tries again.
-      if (error instanceof AgentSendError && error.kind !== "recipient") return { sent, paused: error.message };
+      // The provider or the sender settings, not this person: everyone stays approved; the next tick tries again. With
+      // another mailbox that can send, only this one waits (agent/senders.ts) and the others go on.
+      if (error instanceof AgentSendError && error.kind !== "recipient") {
+        if (senders.hold(error.fromEmail, error.message)) continue;
+        return { sent, paused: error.message };
+      }
       // This mail cannot go (the address, or a failure before the provider): the person stops here.
       const message = errorText(error);
       await updateAgentPerson(person.id, { status: "failed", skipReason: message.slice(0, 300) },
@@ -1392,9 +1404,12 @@ async function followUps(
   tick: Tick, sentBy: string, limit: number, pending: ReadonlySet<string>,
   isHumanOwned: (rootMailId: string) => Promise<boolean> = followupThreadHumanOwned,
 ): Promise<SendOutcome> {
-  // While a team mailbox's replies are not being read, nothing is sent or ended here (replies.server.ts).
-  if (await followUpsOnHold()) return { sent: 0, paused: null };
+  // While a team mailbox's replies are not being read, nothing is sent or ended here (replies.server.ts); a sending
+  // mailbox's trouble holds its own threads only.
+  const holds = await followUpHolds();
+  if (holds.all) return { sent: 0, paused: null };
   const { settings, now } = tick;
+  const senders = await tickSenderPlan(settings, now);
   // A channel that is off or at its daily max is left out here, so its follow-ups never hold the batch from the others.
   const startRoom = await channelRoomToday(settings, now);
   const full = AGENT_CHANNELS.filter((channel) => startRoom.left(channel) <= 0);
@@ -1409,8 +1424,12 @@ async function followUps(
     order by (p.events @> '[{"kind":"followup_sent"}]'::jsonb) desc, p.signal_at desc nulls last, p.followup_due_at
     limit ${limit}::int
   `);
+  // The mailbox each thread started from: its follow-up goes from it (agent/senders.ts).
+  const firsts = await firstMailSenders(due.map((row) => row.id));
   for (const { id } of due) {
     if (pending.has(id)) continue;
+    const firstFrom = firsts.get(id)?.fromEmail ?? "";
+    if (holds.mailboxes.has(firstFrom)) continue;
     const person = await readAgentPerson(id);
     if (!person) continue;
     const followedUp = person.events.some((event) => event.kind === "followup_sent");
@@ -1441,6 +1460,8 @@ async function followUps(
       const channel = channelOf(person);
       const customer = isCustomerRolePerson(person);
       if (customer ? !customerOn : room.left(channel) <= 0) continue;
+      // Its mailbox off, braked, held this tick or at its daily max: the follow-up stays due (before the search's cost).
+      if (!senders.thread(firstFrom).sender) continue;
       // A thread a human answered from Ashley's Gmail gets no automatic mail (Slack notes only).
       let humanOwned: boolean;
       try {
@@ -1534,17 +1555,19 @@ async function followUps(
       let result: Awaited<ReturnType<typeof deliverAgentMail>>;
       try {
         result = await deliverAgentMail({
-          person, postings: plan.postings, events: plan.events ?? [], settings, sentBy, followup: true,
+          person, postings: plan.postings, events: plan.events ?? [], settings, sentBy, followup: true, senders,
           timeoutMs: sendCallTimeoutMs(tick.startedAt, Date.now()),
-          render: (_mailId, links) => renderAgentFollowup({
+          render: (_mailId, links, sender) => renderAgentFollowup({
             plan, language, firstSubject: person.draftSubject, name: person.name, harperUrl: links.harperUrl,
-            senderName: settings.senderName ?? "", unsubscribeUrl: links.unsubscribeUrl,
+            senderName: sender.name, unsubscribeUrl: links.unsubscribeUrl,
           }),
         });
       } catch (error) {
         if (error instanceof AgentSendError && error.kind !== "recipient") {
-          // Not the person's: the follow-up stays due (a stuck one is settled on the next tick).
+          // Not the person's: the follow-up stays due (a stuck one is settled on the next tick). Another mailbox's
+          // threads go on while one can send.
           await updateAgentPerson(id, { addCostUsd: costUsd }, null, ["sent"]);
+          if (senders.hold(error.fromEmail, error.message)) continue;
           return { sent: 0, paused: error.message };
         }
         await updateAgentPerson(id, { status: "ended", endedAt: now.toISOString(), followupDueAt: null, addCostUsd: costUsd },
@@ -1628,6 +1651,13 @@ async function sendMails(tick: Tick, sentBy: string): Promise<void> {
     tick.problems.push(`메일 보내기를 잠시 멈췄어요 (다음 실행에서 다시 해요) · ${paused}`);
     await agentAlert("send_paused", paused);
   }
+  // A mailbox that waited while the others went on (agent/senders.ts): on the run and in Slack, once an hour each.
+  for (const [mailbox, why] of (await tickSenderPlan(tick.settings, tick.now)).held) {
+    if (why === paused) continue;
+    tick.bump("sender_held");
+    tick.problems.push(`${mailbox} 메일함에서 보내지 못해 이번 실행에서는 쉬었어요 (다른 메일함은 보냈어요) · ${why}`);
+    await agentAlert("sender_paused", `${mailbox} · ${why}`, { key: mailbox });
+  }
 }
 
 /**
@@ -1655,6 +1685,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
     tick.problems.push(line);
     await agentAlert("tick_error", line);
   }
+  await brakeSenders(tick);
   const reason = brakeReason(await agentDeliveryStats(BRAKE_DAYS));
   if (!reason) return false;
   await brakeAgent(reason);
@@ -1663,6 +1694,35 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
   tick.problems.push(reason);
   tick.bump("braked");
   return true;
+}
+
+/**
+ * The same rule on each sending mailbox's own mails (12/2, agent/senders.ts), while the list has more than one: only
+ * that mailbox turns off (no new mails from it; its replies are still read and answered), the others go on.
+ */
+async function brakeSenders(tick: Tick): Promise<void> {
+  const listed = tick.settings.senders ?? [];
+  const on = listed.filter((sender) => sender.enabled);
+  if (listed.length < 2 || !on.length) return;
+  try {
+    const stats = await agentDeliveryStatsBySender(BRAKE_DAYS, on.map((sender) => sender.email), await readSenderBrakes());
+    for (const sender of on) {
+      const why = brakeReason(stats.get(sender.email) ?? { sent: 0, bounced: 0, complained: 0 }, `메일함 ${sender.email}`, "sender");
+      if (!why || !(await brakeAgentSender(sender.email, why))) continue;
+      tick.settings.senders = (tick.settings.senders ?? []).map((item) => (item.email === sender.email ? { ...item, enabled: false } : item));
+      console.warn("[gtm-agent] sender brake", sender.email, why);
+      const others = tick.settings.senders.some((item) => item.enabled)
+        ? "다른 메일함은 계속 보내요" : "켜진 다른 메일함이 없어 새 메일은 보내지 않아요";
+      await agentAlert("sender_brake", `${why} · ${others}`, { key: sender.email, mentionUserId: tick.settings.handoffSlackUserId });
+      tick.bump("braked_sender");
+    }
+  } catch (error) {
+    // The whole agent's brake still runs; a brake that cannot be checked is said in Slack, not only on the run.
+    console.error("[gtm-agent] sender brake", error);
+    const line = `메일함별 멈춤을 확인하지 못했어요 · ${errorText(error).slice(0, 160)}`;
+    tick.problems.push(line);
+    await agentAlert("tick_error", line);
+  }
 }
 
 /**
@@ -2017,7 +2077,7 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
     // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
-    const otherFirstMails = settings.dailyMailCap - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
+    const otherFirstMails = agentDayCap(settings) - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
     const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
     const queueFull = !idle && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");

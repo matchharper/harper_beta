@@ -32,7 +32,7 @@ export function freshPostSearchUrl(base: string, query: string, oldestDays: numb
   return `${base}${FRESH_POST_TOOL}?${params.toString()}`;
 }
 
-/** Pages one query reads at most (signals.ts TREG_POST_MAX_PAGES): on while each page is all new (freshPostsGoOn). */
+/** Pages one query reads at most (signals.ts TREG_POST_MAX_PAGES): on while most of each page is new (freshPostsGoOn). */
 export const FRESH_POST_MAX_PAGES = TREG_POST_MAX_PAGES;
 
 /** What treg's answer says about the next page: the token to ask for it with, and how many pages there are (null: not said). */
@@ -44,18 +44,60 @@ export function readFreshPostPaging(body: unknown): { token: string | null; tota
 }
 
 /**
- * Whether one query reads the page after `page`: there is one (a token, and `page` below totalPages when treg says it),
- * the page was full (`elements`: its posts before any were left out), none of its posts was seen before (`seenOnPage`:
- * judged by an earlier search or earlier in this one; newest first, so a seen post means the rest is older and seen
- * too), and `page` is below FRESH_POST_MAX_PAGES. The search's money and time are checked by the caller.
+ * The shape of an answer's paging, for the log (12/2: no query read a second page and the answer's shape was not known):
+ * the answer's own keys besides the posts, and the paging object's keys with a short value each (a token as its length
+ * only). No post content.
+ */
+export function freshPagingShape(body: unknown): string {
+  const record = asRecord(body);
+  const keys = Object.keys(record).filter((key) => key !== "elements" && key !== "element").slice(0, 12);
+  const paging = asRecord(record.pagination);
+  const show = (value: unknown) => (typeof value === "number" || typeof value === "boolean" ? String(value)
+    : typeof value === "string" ? `str${value.length}` : value === null ? "null" : Array.isArray(value) ? `list${value.length}` : typeof value);
+  const inner = Object.entries(paging).slice(0, 12).map(([key, value]) => `${key}=${show(value)}`).join(",");
+  return `keys:${keys.join(",") || "-"}${record.pagination !== undefined ? ` pagination:{${inner}}` : ""}`;
+}
+
+/**
+ * Why one query reads no further page, in the order freshPostsGoOn checks (null: it reads on). `readMore` false is the
+ * caller's (money or time).
+ *
+ * treg's post search gives no token (12/2: every answer had pagination totalPages/pageNumber/pageSize and no
+ * paginationToken, so no query read a second page): the page number asks for the next page, as
+ * scripts/linkedinHiringPosts does. A token is sent when one comes; without one, totalPages has to say more pages exist.
+ * A later page that mostly repeats this query's earlier pages (`repeatedOnPage`: treg gave the same page again) stops it.
+ * A page short of 50 says it is the last only when treg gives no totalPages (12/2 19:57: pages of 45~49 with totalPages
+ * 2~5 came back; LinkedIn leaves some posts out of a page).
+ */
+export function freshPagingStop(args: Parameters<typeof freshPostsGoOn>[0]): string | null {
+  const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
+  if (args.page >= max) return "page_limit";
+  if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return `last_page(${args.paging.totalPages})`;
+  if (!args.paging.token && args.paging.totalPages === null) return "no_token";
+  if (args.paging.totalPages === null && args.elements < FRESH_POST_PAGE) return `not_full(${args.elements})`;
+  if (!(args.posts > 0)) return "no_posts";
+  if ((args.repeatedOnPage ?? 0) * 2 >= args.posts) return `repeat(${args.repeatedOnPage}/${args.posts})`;
+  if (args.judgedOnPage * 2 >= args.posts) return `judged(${args.judgedOnPage}/${args.posts})`;
+  return null;
+}
+
+/**
+ * Whether one query reads the page after `page`: there is one (`page` below totalPages; when treg gives no totalPages, a
+ * token and a full page: `elements`, its posts before any were left out), fewer than half of its people's posts (`posts`)
+ * were judged by an earlier search (`judgedOnPage`), and `page` is below FRESH_POST_MAX_PAGES. The search's money and
+ * time are checked by the caller.
+ *
+ * Why half (12/2, the first pass after the deploy read no second page): newest first, a page that is mostly judged
+ * before is where this wording's last run reached. A few judged posts are other wordings' (the same post matches several
+ * wordings), and posts met earlier in the same pass are those too: neither says the older ones were read.
  */
 export function freshPostsGoOn(args: {
-  page: number; elements: number; seenOnPage: number; paging: { token: string | null; totalPages: number | null }; maxPages?: number;
+  page: number; elements: number; posts: number; judgedOnPage: number; paging: { token: string | null; totalPages: number | null };
+  maxPages?: number;
+  /** Posts on this page this query already read on an earlier page. */
+  repeatedOnPage?: number;
 }): boolean {
-  const max = args.maxPages ?? FRESH_POST_MAX_PAGES;
-  if (args.page >= max || !args.paging.token) return false;
-  if (args.paging.totalPages !== null && args.page >= args.paging.totalPages) return false;
-  return args.elements >= FRESH_POST_PAGE && args.seenOnPage === 0;
+  return freshPagingStop(args) === null;
 }
 
 /** How many posts treg's answer holds before any is left out (a company page's, one without text), or 0. */

@@ -15,6 +15,8 @@ import { agentCompanyNumbers } from "@/lib/gtmPlays/agent/companyNumbers.server"
 import { agentConversationHealth } from "@/lib/gtmPlays/agent/conversationViews.server";
 import { listAgentLog, listAgentSearchLog } from "@/lib/gtmPlays/agent/log.server";
 import { normalizeSignalSettings } from "@/lib/gtmPlays/agent/tuning";
+import { MAX_SENDERS, normalizeSenders } from "@/lib/gtmPlays/agent/senders";
+import { agentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import { CANDIDATE_CHANNELS, normalizeChannelSettings, type AgentCandidateChannel } from "@/lib/gtmPlays/agent/channels";
 import {
   cleanHandoffSlackUserId, DEFAULT_REPLY_AGENT_ENABLED,
@@ -81,6 +83,8 @@ const agentSettingsSchema = z.object({
   signals: z.record(z.string(), z.unknown()),
   /** Each channel's on/off and daily max: checked and clamped by normalizeChannelSettings (agent/channels.ts). */
   channels: z.record(z.string(), z.unknown()).default({}),
+  /** The mailboxes the agent sends from, in order (agent/senders.ts normalizeSenders); none: the one sender above. */
+  senders: z.array(z.unknown()).max(MAX_SENDERS).default([]),
   /** Ashley's replies and company mails (agent/settingsFields.ts). */
   replyAgentEnabled: z.boolean().default(DEFAULT_REPLY_AGENT_ENABLED),
   handoffSlackUserId: z.string().trim().max(100).nullish()
@@ -124,6 +128,8 @@ const handlers: Record<string, Handler> = {
   }).parse(data)),
   /** Today's mails per channel (and their people) and why the brake turned a channel off, read only. */
   "agent.channels": async () => agentChannelsToday(),
+  /** 보내는 메일함: each mailbox's facts (how it sends, why it cannot, today, its last days, its domain's spam rate). */
+  "agent.senders": async () => agentSendersView(),
   /** 고객사 공고 아웃리치 (설정): the customer Roles Ops can pick, by company, with the first mails each carried; read only. */
   "agent.customerRoles": async () => listCustomerRoleOptions(),
   /** 수치 · 회사: what the period's candidates led to at outside companies (company mails) and Harper customers. */
@@ -137,6 +143,8 @@ const handlers: Record<string, Handler> = {
     find: z.enum(LOG_FIND_FILTERS).nullish(),
     // A 채널 row's people (agent/channels.ts), and the 돕는 쪽 line's people (the givers, left out otherwise).
     channel: z.enum(CANDIDATE_CHANNELS as [AgentCandidateChannel, ...AgentCandidateChannel[]]).nullish(), givers: z.boolean().default(false),
+    // A 계정 row's people: the mailbox their first mail went from, or "none" (numbers.ts NO_SENDER: no mail yet).
+    sender: z.string().trim().toLowerCase().min(1).max(320).nullish(),
     reason: z.enum(AGENT_EXCLUDE_BUCKETS as [AgentExcludeBucket, ...AgentExcludeBucket[]]).nullish(),
     runId: uuid.nullish(), tuningVersion: z.string().max(40).nullish(), configId: agentConfigId.nullish(), q: z.string().max(200).nullish(),
     // The people found by this search query ("" = the uploaded-file people, who have none), an explicit set (수치 · 회사:
@@ -159,10 +167,13 @@ const handlers: Record<string, Handler> = {
   "agent.settings.save": async (data, user) => {
     assertAgentWrites();
     const { version, ...input } = agentSettingsSchema.parse(data);
+    const senders = normalizeSenders(input.senders);
+    if (senders.dropped) throw new AgentActionError("보내는 메일함 주소를 확인해 주세요 (형식이 틀렸거나 같은 주소가 두 번 있어요).");
     return {
       settings: await saveAgentSettingsFromForm({
         settings: {
           ...input, signals: normalizeSignalSettings(input.signals).settings, channels: normalizeChannelSettings(input.channels).settings,
+          senders: senders.senders,
         },
         loadedVersion: version ?? null, userId: user.id,
       }),

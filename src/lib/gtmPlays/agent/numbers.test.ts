@@ -3,8 +3,8 @@ import test from "node:test";
 import { ashleyCostUsd, cappedCostBy, cappedCostPerContact, cappedCostUsd } from "./daily";
 import { columnCount, FUNNEL_COLUMNS, inFunnelColumn } from "./funnel";
 import {
-  agentNumbersRows, allTimeFrom, channelOfPerson, costPerSignup, dayLines, isQuietDay, NO_QUERY, noSearchRecord, NUMBERS_ROWS, numbersKeyOf,
-  numbersPick, numbersRunOf, signupsPerDay, yieldsOfSignalLog,
+  agentNumbersRows, allTimeFrom, channelOfPerson, costPerSignup, dayLines, isQuietDay, NO_QUERY, NO_SENDER, noSearchRecord, NUMBERS_ROWS,
+  numbersKeyOf, numbersPick, numbersRunOf, senderKeyOf, signupsPerDay, yieldsOfSignalLog,
   type NumbersPerson, type NumbersPick, type NumbersRows, type NumbersRun,
 } from "./numbers";
 import { periodLength, resolveAgentPeriod } from "./period";
@@ -88,12 +88,13 @@ const rowsOf = (kind: NumbersRows) => agentNumbersRows({
 
 /**
  * What the log keeps for a pick (views.server.ts listAgentPeopleLog: source, the day as the period, search_query in its
- * SQL; the channel by channelOfPerson).
+ * SQL; the channel by channelOfPerson, the mailbox by senderKeyOf).
  */
 const inPick = (pick: NumbersPick, row: Person) => (!pick.source || row.source === pick.source)
   && (!pick.day || row.foundDay === pick.day) && row.foundDay >= FROM && row.foundDay <= TO
   && (pick.query === null || (pick.query === NO_QUERY ? row.searchQuery == null : row.searchQuery === pick.query))
-  && (!pick.channel || channelOfPerson(row) === pick.channel);
+  && (!pick.channel || channelOfPerson(row) === pick.channel)
+  && (pick.sender === null || senderKeyOf(row) === pick.sender);
 
 test("every row kind adds up to the same 합계, for every people column", () => {
   const totals = NUMBERS_ROWS.map((kind) => rowsOf(kind).total.numbers);
@@ -139,7 +140,7 @@ test("a number's people in the log are exactly the people it counts, in every ro
 
 test("a number click carries the row's key in its own field and the panel's filters", () => {
   const filters = { source: "hn", config: "aaaaaaaaaaaa" };
-  const none = { source: null, day: null, query: null, config: null, channel: null };
+  const none = { source: null, day: null, query: null, config: null, channel: null, sender: null };
   assert.deepEqual(numbersPick("day", "2026-11-18", filters), { ...none, source: "hn", day: "2026-11-18", config: filters.config });
   assert.deepEqual(numbersPick("query", NO_QUERY, filters), { ...none, source: "hn", query: "", config: filters.config });
   // 찾은 곳 rows: the row is the source, the 합계 every source.
@@ -149,6 +150,49 @@ test("a number click carries the row's key in its own field and the panel's filt
   // 채널 rows: the channel with the panel's 찾은 곳; the 합계 every channel.
   assert.deepEqual(numbersPick("channel", "comment", filters), { ...none, source: "hn", config: filters.config, channel: "comment" });
   assert.deepEqual(numbersPick("channel", null, filters), { ...none, source: "hn", config: filters.config });
+  // 계정 rows: the mailbox (or no mail yet) with the panel's 찾은 곳; the 합계 every mailbox.
+  assert.deepEqual(numbersPick("sender", "ashley@talentharper.com", filters), { ...none, source: "hn", config: filters.config, sender: "ashley@talentharper.com" });
+  assert.deepEqual(numbersPick("sender", NO_SENDER, filters), { ...none, source: "hn", config: filters.config, sender: NO_SENDER });
+  assert.deepEqual(numbersPick("sender", null, filters), { ...none, source: "hn", config: filters.config });
+});
+
+test("계정 rows: the listed mailboxes first in their order (even empty), other addresses, then the people no mail went to", () => {
+  const day = "2026-11-18";
+  const matchharper = "ashley@matchharper.com";
+  const talentharper = "ashley@talentharper.com";
+  const found: Person[] = [
+    mailed(day, { mailFrom: matchharper, clickedAt: `${day}T03:00:00Z` }),
+    replied(day, { mailFrom: matchharper, signedUpAt: `${day}T06:00:00Z` }),
+    mailed(day, { mailFrom: " Ashley@TalentHarper.com " }),
+    // A mailbox taken off the list keeps its people's row.
+    mailed(day, { mailFrom: "old@matchharper.com" }),
+    person(day, { status: "excluded", excludeReason: "no_email" }),
+    person(day, { status: "approved" }),
+    person(day, { status: "excluded", excludeReason: "giver", giverKind: "recruiter" }),
+  ];
+  const spend = [{ personId: found[0].personId, step: "compose" as const, usd: 0.02 }, { personId: found[4].personId, step: "lookup" as const, usd: 0.12 }];
+  const { total, rows } = agentNumbersRows({
+    kind: "sender", from: FROM, to: TO, people: found, spend, runs, searchPeople, always: [talentharper, matchharper, "new@talentharper.com"],
+  });
+  assert.deepEqual(rows.map((row) => row.key), [talentharper, matchharper, "new@talentharper.com", "old@matchharper.com", NO_SENDER]);
+  const by = Object.fromEntries(rows.map((row) => [row.key, row]));
+  assert.deepEqual([by[matchharper].numbers.contacted, by[matchharper].numbers.signedUp], [2, 1]);
+  assert.deepEqual([by[talentharper].numbers.contacted, by["new@talentharper.com"].numbers.found], [1, 0]);
+  assert.deepEqual([by[NO_SENDER].numbers.found, by[NO_SENDER].numbers.contacted, by[NO_SENDER].numbers.excluded], [2, 0, 1]);
+  assert.deepEqual([total.numbers.found, total.numbers.givers], [6, 1]);
+  // The mailbox is picked when the mail goes: no searches and no search cost on its rows, only the people's own costs.
+  assert.ok([total, ...rows].every((row) => !row.run.searches && !row.costBy.search && !row.search.found));
+  assert.deepEqual([by[matchharper].numbers.costUsd, by[NO_SENDER].numbers.costUsd], [0.02, 0.12]);
+  // The row's key is the log's mailbox filter: every number is exactly its people.
+  for (const row of [total, ...rows]) {
+    const pick = numbersPick("sender", row.key, { source: null, config: null });
+    for (const column of FUNNEL_COLUMNS) {
+      const shown = found.filter((item) => inPick(pick, item) && logFiltersMatch(filtersForColumn(column), item));
+      assert.equal(shown.length, columnCount(row.numbers, column), `${row.key} ${column}`);
+    }
+  }
+  assert.equal(numbersKeyOf("sender", found[2]), talentharper);
+  assert.equal(senderKeyOf({ mailFrom: null }), NO_SENDER);
 });
 
 test("찾은 곳 rows: turned-on sources first (even empty), then the rest by people; each source's own searches and cost", () => {

@@ -19,6 +19,10 @@ import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields"
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
 import { personMemoryKeys, urlFingerprint, type SearchOutcomeRow, type SignalLogEntry } from "./signals";
+import {
+  agentDayCap, brakesAfterSave, normalizeSenderBrakes, normalizeSenders, primarySender, sendersWithCaps, type AgentSender,
+  type SenderBrake,
+} from "./senders";
 import { normalizeSignalSettings } from "./tuning";
 import { DEFAULT_AGENT_SETTINGS } from "./types";
 
@@ -38,6 +42,8 @@ type SettingsRow = {
   reply_agent_enabled?: boolean | null; handoff_slack_user_id?: string | null;
   /** Missing before 20261123100000_gtm_agent_channels.sql (the defaults then). */
   channels?: unknown; channel_brakes?: unknown;
+  /** Missing before 20261202140000_gtm_agent_senders.sql (no list then: the one sender above). */
+  senders?: unknown; sender_brakes?: unknown;
 };
 
 const iso = (value: string | Date | null | undefined) => (value ? new Date(value).toISOString() : null);
@@ -58,6 +64,8 @@ function mapSettings(row: SettingsRow | undefined): AgentSettings {
     signals: normalizeSignalSettings(row.signals ?? {}).settings,
     ...replySettingsFromRow(row),
     channels: normalizeChannelSettings(row.channels ?? {}).settings,
+    // Every listed mailbox with its daily max (one stored without reads as the older 하루 메일 수, agent/senders.ts).
+    senders: sendersWithCaps(normalizeSenders(row.senders ?? []).senders, row.daily_mail_cap),
     version: Number(row.version ?? 1),
     updatedAt: iso(row.updated_at),
   };
@@ -101,11 +109,14 @@ export async function saveAgentSettings(
   for (const key of AGENT_CHANNELS) {
     if (!before.channels[key].enabled && channels[key].enabled) brakes[key] = { reason: null, at: null, since: new Date().toISOString() };
   }
+  // The mailboxes (agent/senders.ts): with a list, sender_name / sender_email are its first mailbox that is on.
+  const mailboxes = await sendersToSave(settings, before);
   const [row] = await gtmWrite((sql) => sql<SettingsRow[]>`
     update public.gtm_agent_settings set
       enabled = coalesce(${settings.enabled ?? null}::boolean, enabled),
-      sender_name = ${settings.senderName}, sender_email = ${settings.senderEmail},
-      daily_mail_cap = ${settings.dailyMailCap}, daily_cost_usd = ${settings.dailyCostUsd},
+      sender_name = ${mailboxes.senderName}, sender_email = ${mailboxes.senderEmail},
+      ${mailboxes.columns ? sql`senders = ${sql.json(mailboxes.columns.senders as never)}, sender_brakes = ${sql.json(mailboxes.columns.brakes as never)},` : sql``}
+      daily_mail_cap = ${mailboxes.dailyMailCap ?? settings.dailyMailCap}, daily_cost_usd = ${settings.dailyCostUsd},
       send_start_hour = ${settings.sendStartHour}, send_end_hour = ${settings.sendEndHour},
       send_weekdays = ${cleanSendWeekdays(settings.sendWeekdays)}::int[],
       followup_days = ${settings.followupDays},
@@ -119,6 +130,89 @@ export async function saveAgentSettings(
   `);
   if (!row && expected !== undefined) throw new AgentSettingsStaleError();
   return mapSettings(row);
+}
+
+/**
+ * What a save stores for the mailboxes: the list and its brakes (a braked mailbox turned on again counts from now),
+ * and the older single-sender columns from the list's first mailbox that is on. Before the migration a list of more
+ * than the one sender cannot be stored and the save is turned away (the older columns alone are saved otherwise).
+ */
+async function sendersToSave(
+  settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName">, before: AgentSettings,
+): Promise<{
+  senderEmail: string | null; senderName: string | null;
+  /**
+   * With a list: the daily maxes of its mailboxes that are on, together, kept in the older column for what still reads
+   * it (up to the column's own limit, 500: the agent itself goes by each mailbox's max, agent/senders.ts).
+   */
+  dailyMailCap: number | null;
+  columns: { senders: AgentSender[]; brakes: Record<string, SenderBrake> } | null;
+}> {
+  const senders = normalizeSenders(settings.senders ?? []).senders;
+  const primary = primarySender(senders);
+  const senderEmail = primary ? primary.email : settings.senderEmail;
+  const senderName = primary ? primary.name || null : settings.senderName;
+  const dailyMailCap = senders.length
+    ? Math.min(DAILY_MAIL_CAP_COLUMN_MAX, agentDayCap({ senders: sendersWithCaps(senders, before.dailyMailCap), dailyMailCap: 0 }))
+    : null;
+  const [ready] = await gtmRead((sql) => sql<Array<{ ok: boolean }>>`
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'gtm_agent_settings' and column_name = 'sender_brakes'
+    ) as ok
+  `);
+  if (!ready?.ok) {
+    const plain = senders.length <= 1 && senders.every((sender) => sender.enabled && sender.dailyCap === null);
+    if (!plain) throw new Error("보내는 메일함 목록을 저장할 DB 칸이 아직 없어요 (migration 20261202140000_gtm_agent_senders 먼저 적용)");
+    return { senderEmail, senderName, dailyMailCap: null, columns: null };
+  }
+  const brakes = brakesAfterSave(await readSenderBrakes(), before.senders, senders, new Date().toISOString());
+  return { senderEmail, senderName, dailyMailCap, columns: { senders, brakes } };
+}
+
+/** gtm_agent_settings.daily_mail_cap's own check (20261117140000_gtm_agent.sql: 0..500). */
+const DAILY_MAIL_CAP_COLUMN_MAX = 500;
+
+/** Why and when the brake stopped each mailbox (agent/senders.ts); none before the migration. */
+export async function readSenderBrakes(): Promise<Record<string, SenderBrake>> {
+  try {
+    const [row] = await gtmRead((sql) => sql<Array<{ sender_brakes: unknown }>>`select sender_brakes from public.gtm_agent_settings where id`);
+    return normalizeSenderBrakes(row?.sender_brakes);
+  } catch (error) {
+    if (["42P01", "42703"].includes((error as { code?: string }).code ?? "")) return {};
+    throw error;
+  }
+}
+
+/**
+ * The brake for one mailbox (agent/tickRules.ts brakeReason on its own mails): turns it off in the list with why, only
+ * while it is on; the older sender columns follow the list's first mailbox that is on. A new settings version, as a
+ * channel's brake (an Ops form opened before cannot turn it back on unseen). Returns whether it did.
+ */
+export async function brakeAgentSender(email: string, reason: string): Promise<boolean> {
+  const address = email.trim().toLowerCase();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const [row] = await gtmRead((sql) => sql<Array<{ senders: unknown; sender_brakes: unknown; version: number; daily_mail_cap: number }>>`
+      select senders, sender_brakes, version, daily_mail_cap from public.gtm_agent_settings where id
+    `);
+    if (!row) return false;
+    const senders = normalizeSenders(row.senders).senders;
+    if (!senders.some((sender) => sender.email === address && sender.enabled)) return false;
+    const next = senders.map((sender) => (sender.email === address ? { ...sender, enabled: false } : sender));
+    const primary = primarySender(next);
+    const brakes = normalizeSenderBrakes(row.sender_brakes);
+    brakes[address] = { reason: reason.slice(0, 500), at: new Date().toISOString(), since: brakes[address]?.since ?? null };
+    const updated = await gtmWrite((sql) => sql<Array<{ id: boolean }>>`
+      update public.gtm_agent_settings set senders = ${sql.json(next as never)}, sender_brakes = ${sql.json(brakes as never)},
+        sender_email = ${primary?.email ?? null}, sender_name = ${primary?.name || null},
+        daily_mail_cap = ${Math.min(DAILY_MAIL_CAP_COLUMN_MAX, agentDayCap({ senders: sendersWithCaps(next, row.daily_mail_cap), dailyMailCap: 0 }))},
+        version = version + 1, updated_at = now()
+      where id and version = ${row.version}::int
+      returning id
+    `);
+    if (updated.length) return true;
+  }
+  return false;
 }
 
 /**

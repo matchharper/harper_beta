@@ -35,12 +35,14 @@ const CLOCK_SKEW_MS = 10 * 60_000;
 
 /**
  * The team mailboxes read for replies: the configured list (GTM_AGENT_REPLY_MAILBOXES, separated by commas, spaces
- * or semicolons) plus the agent's sender, which every agent mail names as Reply-To. Lower-cased, valid addresses
- * only, no repeats.
+ * or semicolons) plus the agent's senders, which every agent mail names as Reply-To (each of its mailboxes, and any
+ * other address an agent mail went from within the reply window: agent/senders.server.ts). Lower-cased, valid
+ * addresses only, no repeats.
  */
-export function replyMailboxes(configured: string | null | undefined, sender: string | null | undefined): string[] {
+export function replyMailboxes(configured: string | null | undefined, sender: string | readonly string[] | null | undefined): string[] {
   const mailboxes = new Set<string>();
-  for (const value of [...String(configured ?? "").split(/[\s,;]+/), String(sender ?? "")]) {
+  const senders = typeof sender === "string" ? [sender] : [...(sender ?? [])];
+  for (const value of [...String(configured ?? "").split(/[\s,;]+/), ...senders.map(String)]) {
     const email = value.trim().toLowerCase();
     if (/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(email)) mailboxes.add(email);
   }

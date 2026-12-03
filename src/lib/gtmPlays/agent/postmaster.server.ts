@@ -1,6 +1,6 @@
 import "server-only";
 
-import { gmailServiceAccountConfigured, workspaceUserAuthorization } from "@/lib/contentsEngine/gmail";
+import { gmailServiceAccountConfigured, gmailServiceAccountEnvNames, workspaceUserAuthorization } from "@/lib/contentsEngine/gmail";
 import {
   isScopeNotAllowed, POSTMASTER_API, POSTMASTER_SCOPE, readSpam, SCOPE_NOT_ALLOWED, type GmailSpam, type GmailSpamPeriod,
   type SpamPost,
@@ -25,7 +25,12 @@ const cache = new Map<string, { at: number; value: GmailSpam }>();
 const reading = new Map<string, Promise<GmailSpam>>();
 
 export async function readGmailSpam(senderEmail: string | null, period: GmailSpamPeriod | null = null, now = new Date()): Promise<GmailSpam | null> {
-  const user = (process.env.GTM_POSTMASTER_USER?.trim() || senderEmail?.trim() || "").toLowerCase();
+  // GTM_POSTMASTER_USER only for a sender of its own Workspace (12/2: each sending domain's Workspace has its own
+  // service account; a talentharper.com domain is read as its own mailbox).
+  const override = process.env.GTM_POSTMASTER_USER?.trim().toLowerCase() || "";
+  const sameWorkspace = Boolean(override) && (!senderEmail?.trim()
+    || gmailServiceAccountEnvNames(override).email === gmailServiceAccountEnvNames(senderEmail).email);
+  const user = ((sameWorkspace ? override : "") || senderEmail?.trim() || "").toLowerCase();
   const domain = ((senderEmail?.trim() || user).toLowerCase().split("@")[1] ?? "").trim();
   if (!domain) return null;
   const key = `${user}|${domain}|${period ? `${period.from}|${period.to}|${period.label}` : ""}`;
@@ -43,7 +48,7 @@ export async function readGmailSpam(senderEmail: string | null, period: GmailSpa
 }
 
 async function query(user: string, domain: string, period: GmailSpamPeriod | null, now: Date): Promise<GmailSpam> {
-  if (!gmailServiceAccountConfigured()) return { status: "setup", domain, reason: "이 서버에 Google 서비스 계정이 없어요" };
+  if (!gmailServiceAccountConfigured(user)) return { status: "setup", domain, reason: "이 서버에 Google 서비스 계정이 없어요" };
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let authorization: string;
   try {

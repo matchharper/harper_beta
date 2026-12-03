@@ -11,8 +11,11 @@ import { defaultSignalSourceSetting, type SignalSourceSetting } from "@/lib/gtmP
 import type { AgentSettings } from "@/lib/gtmPlays/agent/types";
 import type { ChannelBrake } from "@/lib/gtmPlays/agent/store.server";
 import type { CustomerRoleCompany } from "@/lib/gtmPlays/agent/views.server";
+import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
+import { agentDayCap, primarySender } from "@/lib/gtmPlays/agent/senders";
 import { formatKst, useGtmAction } from "../api";
 import { Button, ErrorNotice, Hint, Select, TextInput } from "../ui";
+import AgentSendersField, { initialSenders, sendersWarning } from "./AgentSendersField";
 import { WEEKDAYS, sourceLabel } from "./labels";
 
 const GROUP_LABEL: Record<SignalSourceGroup, string> = { sns: "SNS", community: "개발자 커뮤니티", blog: "블로그", web: "직접 추가한 곳" };
@@ -35,9 +38,10 @@ export function agentSenderWarning(name: string | null | undefined, email: strin
   return null;
 }
 
+/** The save's dailyMailCap (route.ts: 0..500, the column's own check); the agent goes by each mailbox's daily max. */
+const DAILY_MAIL_CAP_FIELD_MAX = 500;
+
 const HINTS = {
-  sender: "에이전트 메일의 보내는 사람이에요. 답장도 이 주소로 와요.",
-  dailyMailCap: "하루에 보낼 메일 수예요. 후보 메일(첫 메일 + 후속 메일)과 회사 메일을 각각 이만큼 보내고, Ashley 답장은 세지 않아요.",
   dailyCostUsd: "하루 비용 상한이에요(Ashley 답장 비용은 빼요). 닿으면 그날은 찾기·보내기를 멈춰요.",
   hours: "고른 요일·시간(한국 시간)에만 메일을 보내요. 새 사람 찾기와 메일 쓰기도 고른 요일에만 해요. 시간은 8시~21시 안에서만 골라요.",
   followupDays: "메일을 보낸 뒤 반응이 없으면 이만큼 지나서 후속 메일을 한 번 보내요. 그래도 없으면 끝내요.",
@@ -47,11 +51,11 @@ const HINTS = {
   blocked: "여기 넣은 도메인에서는 검색하지도, 사람을 남기지도 않아요. 이 도메인의 주소나 이 도메인 회사에 다니는 후보, 이 회사의 채용 글에도 메일을 보내지 않아요.",
   newDomains: "최근 목록 밖 웹에서 사람을 찾은 도메인이에요. '목록에 넣기'는 1번에, '막기'는 2번에 넣어요.",
   channels: "에이전트가 사람을 찾는 길이에요. 끈 채널의 사람에게는 메일을 쓰지도 보내지도 않아요.",
-  mainChannels: "하루 메일 수 안에서 보내요.",
+  mainChannels: "메일함마다 하루 최대 안에서 보내요.",
   fillChannels: "채널마다 하루 최대만큼만 보내요(후속 메일 포함, 0~100통).",
   requestChannels: "공고 페이지에서 '비슷한 공고 추천받기'를 누른 분에게 바로 보내는 메일이에요. 하루 최대만큼만 받고 보내요(후속 메일 포함, 0~100통). 끄면 공고 페이지에서 버튼이 사라져요.",
   companyChannels: "채용 글을 올린 회사의 대표·리더에게 보내는 회사 메일이에요. 하루 최대만큼만 보내요(후속 메일 포함, 0~100통).",
-  customerRoles: "체크한 Harper 고객사 공고에 경력이 맞는 사람을 구매 DB에서 찾아 실명 공고로 메일을 보내요. 첫 메일은 하루 최대만큼만, 후속 메일 다음·일반 첫 메일보다 먼저 보내요. 모두 하루 메일 수 안이에요. 지금 다른 고객사에 다니는 사람, 회원, 수신거부, 30일 안에 연락한 사람은 빼요. 구매 DB 채널을 끄면 이것도 멈춰요.",
+  customerRoles: "체크한 Harper 고객사 공고에 경력이 맞는 사람을 구매 DB에서 찾아 실명 공고로 메일을 보내요. 첫 메일은 하루 최대만큼만, 후속 메일 다음·일반 첫 메일보다 먼저 보내요. 모두 메일함 하루 최대 안이에요. 지금 다른 고객사에 다니는 사람, 회원, 수신거부, 30일 안에 연락한 사람은 빼요. 구매 DB 채널을 끄면 이것도 멈춰요.",
   customerRolesDailyMax: "고객사 공고로 보내는 첫 메일의 하루 최대예요(0~100통). 후속 메일은 세지 않아요.",
   customerProfileDailyMax: "주소가 없는 구매 DB 사람을 LinkedIn 프로필로 고르고 treg로 주소를 찾아 보내는 첫 메일의 하루 최대예요(0~50통, 0이면 꺼짐). 위 하루 최대 안에서, 주소가 있는 사람으로 다 채우지 못한 만큼만 써요. 하루 5통으로 2주 시험하고, 가입이 없으면 꺼요(12/1 결정).",
   mailFactsUnsure: "따로 채점이 '잘 맞음'을 하나도 주지 않았을 때, 그 사람 정보에 없는 것(사는 곳, 경력 연수 등)만 걸려서 '애매'인 공고로 메일을 써요. 맞는지 자체가 의심되는 '애매'와 '안 맞음'은 넣지 않아요. 링크드인 글·프로필처럼 검색으로 찾은 사람만이고, 지원자·구매 DB·고객사 공고는 '잘 맞음'만 보내요. 끄면 12/2 전처럼 '잘 맞음'만 보내요.",
@@ -107,8 +111,10 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * the code defaults apply. A save carries the version the form was loaded from; the server turns away a save from an
  * older screen, and never changes the on/off from here.
  */
-export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null }: {
+export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null, senderFacts = null }: {
   settings: AgentSettings; writes: boolean; onSaved: (settings: AgentSettings) => void;
+  /** 보내는 메일함's facts beside the list (agent.senders); null while loading. */
+  senderFacts?: AgentSendersView | null;
   /** Domains the open-web search kept people on in recent runs (most first). */
   newDomains?: Array<{ domain: string; kept: number }>;
   /** Why and when the brake turned each channel off (agent.channels): shown on the channel's row while it is off. */
@@ -122,7 +128,8 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   // before the 8–21 limit start inside it.
   const [draft, setDraft] = useState<Draft>(() => {
     const { updatedAt: _updatedAt, version: _version, enabled: _enabled, ...rest } = settings;
-    return { ...rest, ...clampSendHours(rest.sendStartHour, rest.sendEndHour) };
+    // Settings saved before the mailbox list start from the one sender they had.
+    return { ...rest, ...clampSendHours(rest.sendStartHour, rest.sendEndHour), senders: initialSenders(settings) };
   });
   const [newSource, setNewSource] = useState("");
   const [newBlocked, setNewBlocked] = useState("");
@@ -143,7 +150,7 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
     ...current, channels: { ...current.channels, [key]: { ...current.channels[key], ...patch } },
   }));
   const setSignals = (patch: Partial<Draft["signals"]>) => setDraft((current) => ({ ...current, signals: { ...current.signals, ...patch } }));
-  const warning = agentSenderWarning(draft.senderName, draft.senderEmail);
+  const warning = sendersWarning(draft.senders);
   const listed = new Set(Object.keys(signals.sources));
   const offered = newDomains.filter((item) => !listed.has(item.domain) && !signals.blockedDomains.includes(item.domain));
   const addSource = (value: string) => {
@@ -186,25 +193,22 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   const hours = clampSendHours(draft.sendStartHour, draft.sendEndHour);
   const hoursMoved = hours.startHour !== draft.sendStartHour || hours.endHour !== draft.sendEndHour;
   const submit = async () => {
-    const result = await save.run("agent.settings.save", { ...draft, ...hours, version: settings.version } as unknown as Record<string, unknown>);
+    // The older sender fields follow the list's first mailbox that is on, and the older day cap is what the mailboxes
+    // that are on may send together (the server saves them so too; the limit itself is each mailbox's, Shaun 12/2).
+    const primary = primarySender(draft.senders);
+    const dailyMailCap = Math.min(DAILY_MAIL_CAP_FIELD_MAX, Math.max(0, agentDayCap(draft)));
+    const result = await save.run("agent.settings.save", {
+      ...draft, ...hours, dailyMailCap, senderName: primary?.name || draft.senderName, senderEmail: primary?.email ?? draft.senderEmail,
+      version: settings.version,
+    } as unknown as Record<string, unknown>);
     if (result) onSaved(result.settings);
   };
   const { start: earliest, end: latest } = SEND_HOURS_LIMIT;
   return (
     <div className="space-y-5">
       {warning ? <p className={opsTheme.errorNotice}>{warning}</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="보내는 사람 이름" hint={HINTS.sender}>
-          <TextInput value={draft.senderName ?? ""} onChange={(event) => set("senderName", event.target.value || null)} />
-        </Field>
-        <Field label="보내는 메일 주소" hint={HINTS.sender}>
-          <TextInput value={draft.senderEmail ?? ""} onChange={(event) => set("senderEmail", event.target.value || null)} />
-        </Field>
-      </div>
+      <AgentSendersField senders={draft.senders} saved={settings.senders} facts={senderFacts} onChange={(senders) => set("senders", senders)} />
       <div className="flex flex-wrap gap-4">
-        <Field label="하루 메일 수 (후보·회사 각각)" hint={HINTS.dailyMailCap}>
-          <NumberInput value={draft.dailyMailCap} min={0} max={500} onChange={(value) => set("dailyMailCap", value)} />
-        </Field>
         <Field label="하루 비용 상한($)" hint={HINTS.dailyCostUsd}>
           <NumberInput value={draft.dailyCostUsd} min={0} max={1000} step={0.5} onChange={(value) => set("dailyCostUsd", value)} />
         </Field>

@@ -77,6 +77,17 @@ test("which address the agent may mail", () => {
   assert.equal(agentSenderProblem({ senderEmail: "sender@matchharper.com", senderName: "Sender" }), null);
 });
 
+test("with a list of mailboxes, the agent can send while one that is on has an address and a name", () => {
+  const a = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
+  const b = { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10 };
+  // The list wins over the older fields, which may be empty.
+  assert.equal(agentSenderProblem({ senderEmail: null, senderName: null, senders: [a, b] }), null);
+  assert.equal(agentSenderProblem({ senderEmail: null, senderName: null, senders: [{ ...a, enabled: false }, b] }), null);
+  assert.equal(agentSenderProblem({ senderEmail: "x@y.com", senderName: "X", senders: [{ ...a, enabled: false }] }), "켜진 보내는 메일함이 없어요");
+  assert.equal(agentSenderProblem({ senderEmail: null, senderName: null, senders: [{ ...a, name: "" }] }), "보내는 사람 이름이 없어요");
+  assert.equal(agentSenderProblem({ senderEmail: "x@y.com", senderName: "X", senders: [] }), null);
+});
+
 test("a work address: only with 회사 주소 쓰기, on their current company's domain, not a team's, not for a layoff find", () => {
   const on = workAddressRule({ currentCompany: "Acme Labs", method: "signal_post" }, true);
   for (const source of ["lookup", "vendor", "post"] as const) assert.equal(agentMailableAddress("jane@acmelabs.com", source, [], [], on), true, source);

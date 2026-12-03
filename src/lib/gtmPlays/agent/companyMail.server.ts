@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { gmailSenderDomains } from "@/lib/contentsEngine/gmail";
 import { sendResendEmail } from "@/lib/email/send";
 import { externalEmailHash } from "@/lib/org/agent/externalInvite.server";
 import type { RoleStartBrief } from "@/lib/org/roleStart/brief";
@@ -32,9 +33,13 @@ import { measured } from "./compose.server";
 import type { ConversationStore, InterestSignal } from "./conversation";
 import { EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD, lookupTimedOut } from "./emailLookup";
 import { cancelEmailLookup, checkCompanyContactLookup, startCompanyContactLookup } from "./emailLookup.server";
+import { agentGmailMessageId } from "./gmailMime";
 import { agentSenderProblem } from "./mailRules";
 import { detectLanguage } from "./match";
 import { closePendingAgentMail, countAgentMailsToday } from "./send.server";
+import { capsPerMailbox, senderProvider } from "./senders";
+import { companyThreadSender, tickSenderPlan, type SenderPlan } from "./senders.server";
+import { sendThroughGmail } from "./senderSend.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS, classifySendError } from "./sendErrors";
 import { sendWindowNow } from "./sendPace.server";
 import { isBlockedCompany } from "./exclusion.server";
@@ -634,9 +639,26 @@ type CompanyMailPayload = {
   threadHeaders: Record<string, string>;
 };
 
-/** One provider call under the mail's idempotency key (the first mails' sender, From, Reply-To and opt-out headers). */
-async function callProvider(mail: CompanyMailPayload, timeoutMs: number): Promise<string | null> {
+/** What a provider call gave back: its id, and the Message-ID when it is known at once (a Gmail send's). */
+type ProviderSent = { providerId: string | null; rfcMessageId?: string | null };
+
+/**
+ * One provider call under the mail's idempotency key (the first mails' sender, From, Reply-To and opt-out headers). A
+ * Gmail mailbox's mail goes through the Gmail API (send.server.ts callProvider); `retry`: looked up there first.
+ */
+async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?: { since: string }): Promise<ProviderSent> {
   const unsubscribeUrl = gtmUnsubscribeUrl(mail.id, gtmMailLinkOrigin());
+  if (senderProvider(mail.fromEmail, gmailSenderDomains()) === "gmail") {
+    return sendThroughGmail({
+      mailId: mail.id, ref: mail.id, messageId: agentGmailMessageId(mail.id, mail.fromEmail),
+      to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
+      headers: {
+        ...threadHeadersOf(mail.threadHeaders),
+        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
+  }
   try {
     const sent = await sendResendEmail({
       from: gtmFromHeader({ fromName: mail.fromName, fromEmail: mail.fromEmail }),
@@ -653,9 +675,9 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number): Promis
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
     });
-    return sent.id ?? null;
+    return { providerId: sent.id ?? null };
   } catch (error) {
-    throw new AgentSendError(classifySendError(error), mail.id);
+    throw new AgentSendError(classifySendError(error), mail.id, mail.fromEmail);
   }
 }
 
@@ -670,11 +692,12 @@ function threadHeadersOf(headers: Record<string, string> | null | undefined): Re
 }
 
 /** The row after a provider call: sent with its id, or failed (refused / not this address), or left "sending" (unknown). */
-async function recordProviderCall(mailId: string, outcome: { providerId: string | null } | { error: AgentSendError }) {
+async function recordProviderCall(mailId: string, outcome: ProviderSent | { error: AgentSendError }) {
   const table = gtmMailsTable(getSupabaseAdmin());
   if ("providerId" in outcome) {
+    const rfc = outcome.rfcMessageId ? { rfc_message_id: outcome.rfcMessageId } : {};
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const { error } = await table.update({ status: "sent", provider_message_id: outcome.providerId, error: null }).eq("id", mailId);
+      const { error } = await table.update({ status: "sent", provider_message_id: outcome.providerId, error: null, ...rfc }).eq("id", mailId);
       if (!error) return;
       console.error("[gtm-agent] company mail sent but the log update failed", mailId, error);
     }
@@ -690,13 +713,23 @@ async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sent
   // Turned off since the tick started, or the cap filled up meanwhile: nothing more goes out this tick.
   const current = await readAgentSettings();
   if (!current.enabled) return { status: "later", reason: "agent_off" };
-  if (await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) return { status: "later", reason: "daily_cap" };
+  // Without a list of mailboxes, the older 하루 메일 수 for company mails; with one, each mailbox's own max (the pick below).
+  if (!capsPerMailbox(ctx.settings) && await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) {
+    return { status: "later", reason: "daily_cap" };
+  }
   // A sourced thread's mail: the company_post channel turned off (the brake, Ops) or filled up meanwhile.
   if (mail.facts.channel === "company_post" && channelRoomLeft(current.channels?.company_post, await countSourcedMailsToday(ctx.now)) <= 0) {
     return { status: "later", reason: "channel_full" };
   }
-  const fromName = ctx.settings.senderName?.trim() ?? "";
-  const fromEmail = ctx.settings.senderEmail?.trim().toLowerCase() ?? "";
+  // The mailbox (agent/senders.ts): a thread's next mail from the one its first mail went from, a new thread's from the
+  // first mailbox that is on; none free now: later.
+  const senders = ctx.senders ?? await tickSenderPlan(ctx.settings, ctx.now);
+  const chosen = mail.facts.threadRootId
+    ? senders.thread(await companyThreadSender(mail.facts.threadRootId))
+    : senders.company();
+  if (!chosen.sender) return { status: "later", reason: "sender_wait" };
+  const fromName = chosen.sender.name.trim();
+  const fromEmail = chosen.sender.email.trim().toLowerCase();
   const to = mail.to.trim().toLowerCase();
   const snapshot: GtmPostingSnapshot = {
     title: mail.posting.title, companyName: mail.posting.companyName, location: mail.posting.location,
@@ -716,13 +749,16 @@ async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sent
     id: mail.id, to, subject: mail.subject, html: mail.html, text: mail.text, fromName, fromEmail, threadHeaders: mail.headers,
   };
   try {
-    const providerId = await callProvider(payload, sendCallTimeoutMs(ctx.startedAt, Date.now()));
-    await recordProviderCall(mail.id, { providerId });
+    const sent = await callProvider(payload, sendCallTimeoutMs(ctx.startedAt, Date.now()));
+    await recordProviderCall(mail.id, sent);
+    senders.spend(fromEmail);
     return { status: "sent" };
   } catch (error) {
     if (!(error instanceof AgentSendError)) throw error;
     await recordProviderCall(mail.id, { error });
-    return error.kind === "recipient" ? { status: "blocked", reason: error.message.slice(0, 160) } : { status: "paused", reason: error.message };
+    if (error.kind === "recipient") return { status: "blocked", reason: error.message.slice(0, 160) };
+    senders.hold(fromEmail, error.message);
+    return { status: "paused", reason: error.message };
   }
 }
 
@@ -749,15 +785,18 @@ async function settleStuckMails(ctx: TickContext): Promise<string | null> {
     }
     if (!maySendNow(ctx.startedAt, Date.now())) return null;
     try {
-      const providerId = await callProvider({
+      const sent = await callProvider({
         id: row.id, to: row.to_email, subject: row.subject, html: row.html, text: row.text_body,
         fromName: row.from_name ?? "", fromEmail: row.from_email ?? "", threadHeaders: row.company_mail?.headers ?? {},
-      }, sendCallTimeoutMs(ctx.startedAt, Date.now()));
-      await recordProviderCall(row.id, { providerId });
+      }, sendCallTimeoutMs(ctx.startedAt, Date.now()), { since: row.created_at });
+      await recordProviderCall(row.id, sent);
     } catch (sendError) {
       if (!(sendError instanceof AgentSendError)) throw sendError;
       await recordProviderCall(row.id, { error: sendError });
-      if (sendError.kind !== "recipient") return sendError.message;
+      if (sendError.kind !== "recipient") {
+        ctx.senders?.hold(row.from_email, sendError.message);
+        return sendError.message;
+      }
     }
   }
   return null;
@@ -925,6 +964,8 @@ type TickContext = {
   now: Date;
   startedAt: number;
   settings: AgentSettings;
+  /** The tick's mailboxes (agent/senders.server.ts), shared with the candidate mails (none: an address lookup only). */
+  senders?: SenderPlan;
   runId: string | null;
   configId: string | null;
   lookupsStarted: number;
@@ -952,9 +993,10 @@ export type RunCompanyMailsInput = {
 };
 
 /**
- * One send tick's company mails (run inside sendMails, under their own daily cap: `dailyMailCap` company mails
- * a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the stop's red
- * line), a provider pause, and why postings wait.
+ * One send tick's company mails (run inside sendMails): with a list of mailboxes, within each one's own daily max
+ * (they count with the candidate mails from it, Shaun 12/2); without one, under their own daily cap (`dailyMailCap`
+ * company mails a day, apart from the candidate mails', Shaun 11/22). Returns what went out, the run's problems (the
+ * stop's red line), a provider pause, and why postings wait.
  */
 export async function runCompanyMails(input: RunCompanyMailsInput): Promise<CompanyMailTickResult> {
   const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {} };
@@ -967,15 +1009,19 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
   const { settings, now } = input;
   const ctx: TickContext = {
     now, startedAt: input.startedAt, settings, runId: input.runId ?? null, configId: input.configId ?? null,
-    lookupsStarted: 0, memberSearches: 0,
+    lookupsStarted: 0, memberSearches: 0, senders: await tickSenderPlan(settings, now),
   };
   const windowOpen = sendWindowNow(settings, now) && !agentSenderProblem(settings);
   if (windowOpen) {
     const paused = await settleStuckMails(ctx);
     if (paused) return { ...empty, paused };
   }
-  // Company mails have their own day cap, the same number as the candidate mails' (Shaun 11/22).
-  let quota = Math.max(0, settings.dailyMailCap - await countAgentMailsToday(now, "company"));
+  // With a list of mailboxes, what they may still send today (each mail then waits for its own mailbox's room, Shaun 12/2
+  // "한도는 계정별로"); without one, company mails have their own day cap, the older 하루 메일 수 (Shaun 11/22).
+  const room = ctx.senders?.roomTotal() ?? Number.POSITIVE_INFINITY;
+  let quota = capsPerMailbox(settings) && Number.isFinite(room)
+    ? Math.max(0, room)
+    : Math.max(0, settings.dailyMailCap - await countAgentMailsToday(now, "company"));
   // The sourced ones (and their threads' S3s) also within the company_post channel's daily max (Shaun 11/23).
   const sourcedToday = { n: await countSourcedMailsToday(now) };
   const origin = gtmMailLinkOrigin();

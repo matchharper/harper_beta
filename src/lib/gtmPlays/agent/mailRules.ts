@@ -3,6 +3,7 @@
  * reach a mail as plain words. Pure, so the run, the Ops screen and the tests agree.
  */
 import { isHarperMailAddress, isPersonalMailAddress, mailDomain, mailboxCanExist } from "../personalMail";
+import { senderProblem, type AgentSender } from "./senders";
 import type { AgentEmailSource, AgentPerson, AgentSettings } from "./types";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -221,9 +222,17 @@ export function handleLatinName(handle: string | null | undefined): string | nul
 /**
  * Why the agent cannot send mail at all right now (shown on /ops #5), or null. The sender is chris@matchharper.com
  * by default, as #1 and #4 (Shaun 11/17), and can be changed on /ops #5 to an address on another domain once that
- * domain is set up for sending.
+ * domain is set up for sending. With a list of mailboxes (agent/senders.ts, 12/2): none of them is on, or none that is
+ * on has an address and a name (each mailbox's own limits and setup are the pick's).
  */
-export function agentSenderProblem(settings: Pick<AgentSettings, "senderEmail" | "senderName">): string | null {
+export function agentSenderProblem(
+  settings: Pick<AgentSettings, "senderEmail" | "senderName"> & { senders?: readonly AgentSender[] | null },
+): string | null {
+  if (settings.senders?.length) {
+    const on = settings.senders.filter((sender) => sender.enabled);
+    if (!on.length) return "켜진 보내는 메일함이 없어요";
+    return on.some((sender) => !senderProblem(sender)) ? null : senderProblem(on[0]);
+  }
   const email = settings.senderEmail?.trim().toLowerCase() ?? "";
   if (!email) return "보내는 주소가 없어요";
   if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(email)) return "보내는 주소를 확인해 주세요";
