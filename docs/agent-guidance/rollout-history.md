@@ -2,6 +2,14 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-04 메일 현황 탭의 Resend 메일 기록 테이블 (운영 DB)
+
+사용자가 "새 표를 만드는 DB 마이그레이션 … 너가 알아서해 승인함"으로 migration 적용을, "Resend 대시보드 Webhooks … 이것도 너가 알아서해 승인함"으로 Resend 웹후크에 `email.sent`를 켜는 것을 승인했다. 화면은 `/ops/gtm-plays?tab=7`(메일 현황)이다. 웹은 아직 배포하지 않았다.
+
+- **운영 DB(웹 배포 전, 14:45 KST 무렵)**: `20261204150000_resend_email_events`를 Supabase migration으로 적용했다(이력 version `20261204054558 resend_email_events`, `lock_timeout` 3초). 새 테이블 `resend_email_events`(email_id·type 기본 키, `(type, occurred_at)` 인덱스, RLS 켬, `service_role`만)만 만들고 기존 객체는 바꾸지 않았다. 적용 뒤 칼럼·RLS·인덱스를 읽기 전용으로 확인했다.
+- **Resend 웹후크**: 사용자의 컴퓨터가 꺼져 있어 대시보드를 열 수 없었다. 대신 메일 현황의 '지난 30일 채우기'가 처음 돌 때 서버가 Resend API로 `matchharper.com/api/internal/email/resend`로 가는 웹후크에 `email.sent`가 없으면 더한다(다른 이벤트와 주소는 그대로). 웹 배포 뒤 이 버튼을 처음 누를 때 켜진다.
+- **되돌리기**: 테이블은 다른 곳에서 쓰지 않으므로 `drop table public.resend_email_events`로 지운다. 웹후크의 `email.sent`는 Resend 대시보드에서 끈다(웹이 배포돼 있지 않으면 지금 운영 코드는 이 이벤트를 받아도 무시한다).
+
 ## 2026-12-03 링크드인 공고 현황 탭 (운영 DB·웹)
 
 사용자가 "완료되면 배포까지 진행하자"로 배포를, "모두 승인"으로 새 테이블 migration과 하루 두 번 도는 예약 작업을 승인했다. 화면은 `/ops/gtm-plays?tab=6`, 동기화 계약은 [linkedin-jobs-board-sync-ko.md](../scheduled/linkedin-jobs-board-sync-ko.md)다.
