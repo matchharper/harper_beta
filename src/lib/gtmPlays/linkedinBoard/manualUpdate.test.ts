@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { missesFromExtension, planManualSync, projectsToRead, readsFromExtension, SYNC_CHUNK } from "./manualUpdate";
+import { missesFromExtension, planManualSync, projectsToRead, readsFromExtension, SYNC_CHUNK, type ReportRead } from "./manualUpdate";
 import { mergeProject } from "./sync";
 import type { BoardDocument, BoardProject } from "./types";
 
@@ -55,7 +55,7 @@ test("a newer posting or no open job is left for the scheduled sync", () => {
 
 test("empty reads and misses are reported by name; calls are chunked with one observedAt", () => {
   const projects = Array.from({ length: SYNC_CHUNK + 2 }, (_, i) => project(String(i + 1), "2026-11-01"));
-  const reads = projects.map((p) => ({ id: p.id, days: { "2026-11-02": [1, 0] as [number, number] }, periods: [["2026-11-01", null]] as Array<[string, string | null]> }));
+  const reads: ReportRead[] = projects.map((p) => ({ id: p.id, days: { "2026-11-02": [1, 0] }, periods: [["2026-11-01", null]] }));
   reads[0] = { id: "1", days: {}, periods: [["2026-11-01", null]] };
   const plan = planManualSync(doc(projects), reads, [{ id: "999", reason: "열리지 않았어요" }], AT);
   assert.equal(plan.updated, SYNC_CHUNK + 1);
