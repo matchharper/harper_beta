@@ -9,6 +9,7 @@
 - **LinkedIn에서는 읽기만 한다.** 공고를 열거나 닫거나 고치지 않는다(그 일은 [LinkedIn Jobs GTM 계약](./linkedin-jobs-marketplace-gtm-ko.md)).
 - 사용하는 브라우저는 사용자의 Chrome(Claude in Chrome)이다. Recruiter와 `matchharper.com` Ops에 이미 로그인되어 있어야 한다. 로그인·CAPTCHA·권한 화면이 나오면 추측해서 넘기지 않고 멈춰 사용자에게 알린다.
 - 용어: 공고 = LinkedIn Job, 프로젝트 = Recruiter 프로젝트(현황판 한 줄), 칸 = Recruiter job slot, Harper 페이지 = `matchharper.com/jobs/{slug}`.
+- 화면의 **업데이트 하기** 버튼은 이 순서 중 2단계(리포트)만 누른 사람의 Chrome에서 읽어 `complete: false`로 저장한다([Chrome 확장](../../tools/linkedin-board-updater/README.md)). 1단계 목록, 3단계 공고 내용, 5단계 TL;DR과 프로젝트 닫기·새 게시 기록은 이 예약 작업만 한다.
 
 ## 순서
 

@@ -166,7 +166,7 @@ export default function GtmPlaysWorkspace() {
       {!canFetch || writes === null ? null : <>
       {tab === "1" ? <FunnelTab /> : null}
       {tab === "5" ? <AgentTab writes={Boolean(writes)} /> : null}
-      {tab === "6" ? <LinkedinBoardTab /> : null}
+      {tab === "6" ? <LinkedinBoardTab writes={Boolean(writes)} /> : null}
       </>}
     </div>
   );
