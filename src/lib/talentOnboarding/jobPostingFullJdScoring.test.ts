@@ -343,6 +343,10 @@ test("sanitizes external HTML and formats company data once", () => {
   assert.equal(sanitizeFullJdPromptText("a&nbsp;b"), "a b");
 });
 
+test("a posting cut at its limit never ends in half an emoji, which the model API rejects as invalid JSON", () => {
+  assert.equal(sanitizeFullJdPromptText("balance.\n\n🌴 Perks", 11), "balance.\n\n");
+});
+
 test("uses a stable non-PII cache shard key", () => {
   const first = fullJdPromptCacheKey("8f345ba8-user-private", 16);
   assert.equal(first, fullJdPromptCacheKey("8f345ba8-user-private", 16));

@@ -208,7 +208,7 @@ function TrustItem({
           {children}
         </div>
       </div>
-      <p className="mt-5 px-1 text-[15px] leading-[1.6] md:text-[16px]">
+      <p className="mt-5 px-1 text-[15px] md:text-[16px]">
         <strong className="font-semibold text-(--tl-ink)">{title}</strong>{" "}
         <span className="text-(--tl-ink-2)">{body}</span>
       </p>
@@ -261,7 +261,7 @@ function ConfirmVisual({
             <div className="text-[13.5px] font-medium tracking-[-0.01em] text-(--tl-ink)">
               {copy.title}
             </div>
-            <div className="mt-0.5 text-[11.5px] leading-[1.45] text-(--tl-ink-2)">
+            <div className="mt-0.5 text-[11.5px] text-(--tl-ink-2)">
               {copy.meta}
             </div>
           </div>
@@ -419,7 +419,7 @@ function OfferVisual({ copy }: { copy: TrustCopy["items"]["offer"] }) {
       >
         <span className="flex min-w-0 items-center gap-2 text-[12.5px] text-(--tl-ink)">
           <HarperMark className="size-5" />
-          <span className="leading-[1.35]">{copy.toggle}</span>
+          <span>{copy.toggle}</span>
         </span>
         <span
           className={cn(

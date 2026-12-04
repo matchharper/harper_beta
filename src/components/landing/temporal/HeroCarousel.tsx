@@ -66,7 +66,7 @@ const CARD_FADE =
 
 /** 카드 안 여백과 기본 글자. CONTENT_WIDTH 기준 값이라 화면에서는 줄어든 크기로 보인다. */
 const CARD_CONTENT =
-  "px-[26px] pb-10 pt-6 text-[15px] leading-[25.5px] text-[#1d1d1f]";
+  "px-[26px] pb-10 pt-6 text-[15px] text-[#1d1d1f]";
 
 /* ---------- 움직임 ---------- */
 
@@ -721,7 +721,7 @@ function useLiveStatus(live: boolean) {
 function StatusLine({ text, live }: { text: string; live: boolean }) {
   const working = useLiveStatus(live);
   return (
-    <div className={cn(tw.statusLine, "py-1 text-[14px] leading-6")}>
+    <div className={cn(tw.statusLine, "py-1 text-[14px]")}>
       {working ? (
         <>
           <WorkingDots />
@@ -752,10 +752,10 @@ function CardContent({ card, live }: { card: CarouselCard; live: boolean }) {
   if (card.kind === "followups") {
     return (
       <div className="flex flex-col">
-        <div className="text-[12.5px] leading-[18.75px] text-[#aeaeb2]">
+        <div className="text-[12.5px] text-[#aeaeb2]">
           {card.date}
         </div>
-        <div className="mt-1 text-[16px] font-medium leading-6 tracking-[-0.2px]">
+        <div className="mt-1 text-[16px] font-medium tracking-[-0.2px]">
           {card.heading}
         </div>
         <div className="mt-5 flex flex-col gap-3">
@@ -768,18 +768,18 @@ function CardContent({ card, live }: { card: CarouselCard; live: boolean }) {
               }
               transition={{ duration: 1.2, delay: 0.9, ease: EASE }}
             >
-              <div className="text-[22px] font-light leading-[28.6px] tracking-[-0.3px]">
+              <div className="text-[22px] font-light tracking-[-0.3px]">
                 {item.title}
               </div>
-              <div className="mt-1.5 text-[14px] leading-[21px] text-[#6e6e73]">
+              <div className="mt-1.5 text-[14px] text-[#6e6e73]">
                 {item.body}
               </div>
               <div className="mt-3 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[14px] font-medium leading-[22px]">
+                <span className="inline-flex items-center gap-1.5 text-[14px] font-medium">
                   {item.action}
                   <ArrowRight className="size-3.5 text-[#aeaeb2]" />
                 </span>
-                <span className="px-1.5 py-1 text-[12.5px] leading-[18.75px] text-[#aeaeb2]">
+                <span className="px-1.5 py-1 text-[12.5px] text-[#aeaeb2]">
                   {card.close}
                 </span>
               </div>
@@ -800,13 +800,13 @@ function CardContent({ card, live }: { card: CarouselCard; live: boolean }) {
           </p>
         ) : null}
         <div className={cn(tw.glassStrong, "rounded-[18px] p-4")}>
-          <div className="text-[16px] font-medium leading-6">{card.title}</div>
+          <div className="text-[16px] font-medium">{card.title}</div>
           {card.fields.map((field) => (
             <div key={field.label} className="mt-4">
               <div
                 className={cn(
                   tw.fieldLabel,
-                  "text-[14px] font-medium leading-5 text-[#1d1d1f]"
+                  "text-[14px] font-medium text-[#1d1d1f]"
                 )}
               >
                 {field.label}
@@ -845,7 +845,7 @@ function CardContent({ card, live }: { card: CarouselCard; live: boolean }) {
       <div
         className={cn(
           tw.answer,
-          "[&>*+*]:mt-4 [&_h4]:text-[16px] [&_h4]:font-medium [&_h4]:leading-6 [&_h4]:tracking-normal [&_h4+*]:mt-2 [&_li+li]:mt-0 [&_li]:pl-1 [&_ul]:pl-5"
+          "[&>*+*]:mt-4 [&_h4]:text-[16px] [&_h4]:font-medium [&_h4]:tracking-normal [&_h4+*]:mt-2 [&_li+li]:mt-0 [&_li]:pl-1 [&_ul]:pl-5"
         )}
       >
         {card.blocks.map((block, index) => {
@@ -881,7 +881,7 @@ function CardContent({ card, live }: { card: CarouselCard; live: boolean }) {
             eager
             className="rounded-[8px]"
           />
-          <span className="flex flex-col leading-tight">
+          <span className="flex flex-col">
             <span className="text-[13px] font-medium">
               {card.applied.title}
             </span>
@@ -904,7 +904,7 @@ function PromptBubble({ card }: { card: CarouselCard }) {
   return (
     <motion.div
       className={cn(
-        "relative max-w-full rounded-[22px] bg-white/92 px-[18px] py-[13px] text-[15px] leading-normal tracking-[-0.01em] text-[#1d1d1f]",
+        "relative max-w-full rounded-[22px] bg-white/92 px-[18px] py-[13px] text-[15px] tracking-[-0.01em] text-[#1d1d1f]",
         "shadow-[rgb(29_29_31/0.1)_0_1px_2px_0,rgb(29_29_31/0.07)_0_3px_9px_0,rgb(29_29_31/0.12)_0_9px_45px_0]",
         "backdrop-blur-[24px] backdrop-saturate-[1.6]",
         isNotice &&
@@ -955,7 +955,7 @@ function PromptBubble({ card }: { card: CarouselCard }) {
           <>
             <HarperMark className="mt-0.5 size-[22px]" />
             <span>
-              <span className="mb-0.5 block text-xs font-medium leading-[1.3] text-white/60">
+              <span className="mb-0.5 block text-[12px] font-medium text-white/60">
                 {notice.label}
               </span>
               {notice.text}

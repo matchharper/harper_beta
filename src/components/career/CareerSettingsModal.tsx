@@ -1220,7 +1220,7 @@ export const CareerMePanel = ({
             type="button"
             aria-label={t("career.common.career_support_inquiry_modal.11apzn2", "닫기")}
             onClick={close}
-            className="career-glass inline-flex size-12 items-center justify-center !rounded-full text-neutral-primary transition-opacity active:opacity-60"
+            className="career-glass inline-flex size-(--career-topbar-control-height) items-center justify-center !rounded-full text-neutral-primary transition-opacity active:opacity-60"
           >
             <X aria-hidden="true" className="size-6" strokeWidth={1.75} />
           </BareButton>

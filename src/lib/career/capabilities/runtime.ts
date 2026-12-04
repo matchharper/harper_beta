@@ -74,6 +74,8 @@ export type CareerReplyCheckpoint = {
   workRevision?: number;
   /** Harper runtime only: the run's read ledger and offloaded results (docs/harper-redesign B5, B8). */
   harper?: HarperCheckpointState;
+  /** Words this reply wrote alongside its tool calls. An email reply sends them, in order, before its last words. */
+  shownText?: string[];
   /** Delivery ownership and original context required to recover an unpublished continuation. */
   continuation?: {
     assistantModel?: string;
@@ -203,6 +205,7 @@ export class CareerCapabilityRuntime {
     for (const id of options.resume?.record.activated ?? []) this.activated.add(id);
     for (const id of options.resume?.record.used ?? []) this.used.add(id);
     this.toolResults.push(...(options.resume?.record.toolResults ?? []));
+    this.shown.push(...(options.resume?.shownText ?? []));
     for (const id of options.resume?.record.loadedHandbooks ?? []) {
       const book = findCareerHandbook(id);
       if (book) this.handbooks.loaded.add(book.id);
@@ -249,6 +252,13 @@ export class CareerCapabilityRuntime {
    * (harper/tools/reply.ts). The previous runtime never shows a reply before its calls.
    */
   recordsOnly(_calls: readonly { name: string; input: Record<string, unknown> }[]) { return false; }
+  private readonly shown: string[] = [];
+  /**
+   * A channel that delivers the whole reply at once (an email reply) keeps the words written alongside tool calls
+   * here; they stay with the reply's checkpoint, so a resumed reply still sends them.
+   */
+  showText(text: string) { this.shown.push(text); }
+  get shownText(): readonly string[] { return this.shown; }
   private replyKept = false;
   private recordingAfterReply = false;
   /**
@@ -305,6 +315,7 @@ export class CareerCapabilityRuntime {
         tools: step.tools, capabilityIds: [...this.loaded], handbooks: this.handbooks.snapshot(), record: { ...this.completedRecord(), status: "in_progress" },
         continuation: this.options.continuation ?? this.options.resume?.continuation,
         ...this.checkpointExtras(),
+        ...(this.shown.length ? { shownText: [...this.shown] } : {}),
         ...(this.options.inputInbox ? { inputMessageIds: this.options.inputInbox.messageIds(), inputEventIds: this.options.inputInbox.eventIds?.() ?? [] } : {}),
         ...(this.deferredWork.size ? { waitFor: [...this.deferredWork.values()] } : {}) };
       if (shouldYield) {

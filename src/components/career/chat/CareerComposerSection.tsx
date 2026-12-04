@@ -591,15 +591,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         "선택한 요청에 바로 답변해 주세요."
       );
     }
-    if (stage === "completed") {
-      return t(
-        "career.chat.career_composer_section.0e686ow",
-        "새로운 조건이나 궁금한 점을 남겨주세요"
-      );
-    }
     return t(
       "career.chat.career_composer_section.017fk2m",
-      "원하는 방향을 편하게 말해주세요. @로 기회를 골라 물어볼 수 있어요."
+      "무엇이든 요청하세요"
     );
   })();
 
@@ -1481,6 +1475,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 readOnly={isDictating}
                 mobileLeadingAction={
                   isDictating ? undefined : <ChatComposerActionMenu
+                    // The + sits 8px (ml-2) inside the composer; this lines the menu up with the composer's left edge.
+                    alignOffset={-8}
+                    size="lg"
                     animated={false}
                     className="border-transparent! bg-transparent! backdrop-blur-none! hover:bg-transparent! active:bg-transparent! data-[state=open]:bg-transparent!"
                     triggerIcon={

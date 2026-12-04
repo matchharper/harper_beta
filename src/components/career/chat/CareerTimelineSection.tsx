@@ -1901,7 +1901,8 @@ const CareerTimelineSection = ({
             "career.chat.career_timeline_section.jump_to_latest",
             "최신 메시지로 이동"
           )}
-          className="absolute right-4 bottom-[calc(var(--career-composer-height,0px)+0.75rem)] z-10 size-9 md:right-6"
+          // Right edge on the composer's: centered at --career-chat-width inside its 20px (md:px-5) side padding.
+          className="absolute right-4 bottom-[calc(var(--career-composer-height,0px)+0.75rem)] z-10 size-9 md:right-[max(1.25rem,calc((100%-var(--career-chat-width))/2))]"
           onClick={handleJumpToLatest}
         >
           <ChevronDown aria-hidden="true" className="size-4.5" />
