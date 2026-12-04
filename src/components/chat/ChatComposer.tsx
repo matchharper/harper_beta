@@ -274,7 +274,16 @@ export const ChatComposerFrame = forwardRef<
       data-has-context={Boolean(context)}
       onClickCapture={handleCollapsedTokenClickCapture}
       onPointerCancel={finishPointerInteraction}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
+        // The leading action is a button of its own, and its menu is portaled out of the surface:
+        // pressing either is not pressing the composer.
+        const target = event.target as Element;
+        if (
+          !event.currentTarget.contains(target) ||
+          target.closest("[data-chat-composer-leading-action]")
+        ) {
+          return;
+        }
         setPointerActive(true);
       }}
       onPointerUp={finishPointerInteraction}
@@ -304,6 +313,7 @@ export const ChatComposerFrame = forwardRef<
         {overlay}
         {mobileLeadingAction ? (
           <div
+            data-chat-composer-leading-action
             className={cn(
               "relative z-20 flex items-center transition-[margin,opacity,transform] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:hidden motion-reduce:transition-none",
               expanded

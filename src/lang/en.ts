@@ -847,7 +847,7 @@ export const en = {
     "career.chat.career_call_screen.1lwovam": "Career Interview Progress",
     "career.chat.career_call_screen.force_complete_label": "Finish Now",
     "career.chat.career_call_screen.tool_executing": "Looking up information...",
-    "career.chat.career_composer_section.017fk2m": "Tell me what you're looking for. Use @ to ask about an opportunity.",
+    "career.chat.career_composer_section.017fk2m": "Ask for anything",
     "career.chat.career_composer_section.02tj0kp": "About 5 minutes",
     "career.chat.career_composer_section.041n9nc": "Analyzing your resume and links.",
     "career.chat.career_composer_section.0bxwclq": "Summarizing the call.",

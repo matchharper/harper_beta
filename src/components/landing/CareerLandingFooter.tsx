@@ -273,15 +273,16 @@ export default function CareerLandingFooter({
     openCustomCrispWidget();
   };
 
-  const liststyle = `mt-4 flex flex-col gap-2 md:gap-3 text-xs md:text-sm font-light ${
+  // 모바일은 글자가 작아 300이 흐리게 보이므로 400으로 두고, 데스크탑만 300을 쓴다.
+  const liststyle = `mt-4 flex flex-col gap-2 md:gap-3 text-xs md:text-sm font-normal md:font-light ${
     isDark ? "text-on-inverse/90" : "text-neutral-primary/90"
   }`;
-  const liStyle = `cursor-pointer text-xs md:text-sm font-light hover:font-normal transition duration-300 ${
+  const liStyle = `cursor-pointer text-xs md:text-sm font-normal md:font-light md:hover:font-normal transition duration-300 ${
     isDark ? "text-on-inverse/90 hover:text-on-inverse" : "text-neutral-primary hover:text-neutral-primary/90"
   }`;
   const labelStyle = isDark
-    ? "font-light text-sm text-on-inverse/60"
-    : "font-light text-sm text-neutral-700/80";
+    ? "font-normal md:font-light text-sm text-on-inverse/60"
+    : "font-normal md:font-light text-sm text-neutral-700/80";
   const strongTextStyle = isDark ? "text-on-inverse" : "text-neutral-primary";
 
   if (audience === "company") {

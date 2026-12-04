@@ -59,7 +59,7 @@ export function VoicesSection() {
             <li key={voice.name} className="h-full">
               <SectionReveal className="h-full">
                 <figure className="flex h-full flex-col justify-between gap-8 rounded-[22px] bg-white/75 p-7 shadow-[0_0_0_0.5px_rgb(20_30_45/0.08),0_1px_2px_rgb(20_30_45/0.04)] md:p-8">
-                  <blockquote className="text-[16px] leading-[1.7] tracking-[-0.01em] text-(--tl-ink) md:text-[17px]">
+                  <blockquote className="text-[16px] tracking-[-0.01em] text-(--tl-ink) md:text-[17px]">
                     {voice.quote}
                   </blockquote>
                   <figcaption className="flex items-center gap-3 border-t border-black/[0.06] pt-4">

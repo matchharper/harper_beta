@@ -7,6 +7,8 @@
  * - 색: 바탕 #F5F6F8→#E9ECF0의 하늘색 회색, 글자 #1D1D1F / #6E6E73 / #AEAEB2, 강조는 잉크 검정 하나.
  * - 표면: Career glass(white 52%→34%, blur 40px, 5중 그림자). 카드 모서리 18px, 큰 타일 28px.
  * - 글꼴: Career 시스템 글꼴. 제목은 600, 자간 -0.03em. 숫자는 300.
+ * - 행간: 글은 페이지 루트의 1.6 하나를 물려받는다. 제목·큰 숫자만 `HEADING_LEADING`을 쓴다. 요소마다 따로 넣지 않는다.
+ *   크기만 다른 제목은 `cn("text-[...]", tw.heading)`으로 크기를 앞에 둔다.
  * - 움직임: cubic-bezier(.22,1,.36,1) 하나. 동작 줄이기 설정에서는 반복 애니메이션을 멈춘다.
  *
  * 반복 애니메이션의 `@keyframes`(tl-live-breath·tl-working-dot·tl-shimmer·tl-caret)만
@@ -15,6 +17,9 @@
  */
 
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
+const HEADING_LEADING = "leading-[1.3]";
+// 글자 크기는 빼고 둔다. `cn`에서 글자 크기 클래스가 뒤에 오면 tailwind-merge가 앞의 leading을 지우기 때문이다.
+const HEADING = `font-semibold ${HEADING_LEADING} text-[#1d1d1f] [&_em]:not-italic [&_em]:text-[#8a8a90]`;
 const GLASS_FILTER =
   "backdrop-blur-(--career-glass-blur) backdrop-saturate-(--career-glass-saturation)";
 const FOCUS =
@@ -23,7 +28,7 @@ const FOCUS =
 export const tw = {
   /* ---------- Page ---------- */
   page: [
-    "relative min-h-screen overflow-x-clip break-keep antialiased [text-rendering:optimizeLegibility]",
+    "relative min-h-screen overflow-x-clip break-keep leading-[1.6] antialiased [text-rendering:optimizeLegibility]",
     "bg-(--tl-base) font-(family-name:--career-font-family) text-(--tl-ink)",
     "[--tl-ink:var(--career-ink,#1d1d1f)] [--tl-ink-2:var(--career-ink-secondary,#6e6e73)]",
     "[--tl-ink-3:var(--career-ink-soft,#aeaeb2)] [--tl-hair:rgb(0_0_0/0.07)] [--tl-base:#f3f5f7]",
@@ -31,14 +36,16 @@ export const tw = {
   shell: "mx-auto w-full max-w-[1160px] px-5 md:px-10",
 
   /* ---------- Type ---------- */
-  display:
-    "text-[clamp(34px,5.4vw,64px)] font-semibold leading-[1.12] tracking-[-0.035em] text-[#1d1d1f] [&_em]:not-italic [&_em]:text-[#8a8a90]",
-  h2: "text-[clamp(28px,3.5vw,44px)] font-semibold leading-[1.2] tracking-[-0.03em] text-[#1d1d1f] [&_em]:not-italic [&_em]:text-[#8a8a90]",
-  lede: "text-[15.5px] leading-[1.7] tracking-[-0.005em] text-[#6e6e73] md:text-[17px]",
+  display: `text-[clamp(34px,5.4vw,64px)] tracking-[-0.035em] ${HEADING}`,
+  h2: `text-[clamp(28px,3.5vw,44px)] tracking-[-0.03em] ${HEADING}`,
+  /** 크기만 다른 제목. `cn("text-[...]", tw.heading)`처럼 크기를 앞에 둔다. */
+  heading: HEADING,
+  /** 호출부가 글자 크기를 바꿀 수 있는 제목 컴포넌트가 마지막에 붙여 제목 행간을 지킨다. */
+  headingLeading: HEADING_LEADING,
+  lede: "text-[15.5px] tracking-[-0.005em] text-[#6e6e73] md:text-[17px]",
   statement:
-    "text-[clamp(20px,2.1vw,27px)] font-medium leading-normal tracking-[-0.025em]",
-  statValue:
-    "text-[clamp(34px,4.2vw,52px)] font-light leading-[1.05] tracking-[-0.04em] tabular-nums text-[#1d1d1f]",
+    "text-[clamp(20px,2.1vw,27px)] font-medium tracking-[-0.025em]",
+  statValue: `text-[clamp(34px,4.2vw,52px)] font-light ${HEADING_LEADING} tracking-[-0.04em] tabular-nums text-[#1d1d1f]`,
   statUnit: "ml-0.5 text-[0.5em] font-normal tracking-normal text-[#6e6e73]",
 
   /* ---------- Surfaces ---------- */
@@ -51,7 +58,7 @@ export const tw = {
 
   /* ---------- Pills & buttons ---------- */
   pill: [
-    "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] leading-none text-[#1d1d1f]",
+    "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] text-[#1d1d1f]",
     "bg-[linear-gradient(180deg,rgb(255_255_255/0.62),rgb(255_255_255/0.4))]",
     "shadow-[inset_0_1px_0_rgb(255_255_255/0.85),0_0_0_0.5px_rgb(0_0_0/0.08),0_6px_14px_-10px_rgb(30_25_20/0.35)]",
   ].join(" "),
@@ -82,23 +89,23 @@ export const tw = {
   shimmerText:
     "bg-[linear-gradient(90deg,#aeaeb2_0%,#aeaeb2_40%,#1d1d1f_50%,#aeaeb2_60%,#aeaeb2_100%)] bg-size-[200%_100%] bg-clip-text text-transparent animate-[tl-shimmer_1.6s_linear_infinite] motion-reduce:animate-none",
   statusLine:
-    "inline-flex items-center gap-1.5 text-[13px] leading-[22px] text-[#aeaeb2]",
+    "inline-flex items-center gap-1.5 text-[13px] text-[#aeaeb2]",
   caret:
     "ml-px inline-block h-[1.05em] w-[1.5px] align-[-0.15em] bg-[#1d1d1f] animate-[tl-caret_1s_steps(1)_infinite] motion-reduce:animate-none",
 
   /* ---------- Rich answer content ---------- */
   answer: [
     "[&>*+*]:mt-3 [&_strong]:font-semibold",
-    "[&_h4]:text-[14.5px] [&_h4]:font-semibold [&_h4]:leading-[1.6] [&_h4]:tracking-[-0.01em]",
+    "[&_h4]:text-[14.5px] [&_h4]:font-semibold [&_h4]:tracking-[-0.01em]",
     "[&_ul]:list-disc [&_ul]:pl-[18px] [&_li+li]:mt-1 [&_li]:marker:text-[#aeaeb2]",
   ].join(" "),
   sourceChip:
-    "ml-0.5 inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full bg-[#1d1d1f]/5 px-2 align-[1px] text-[11.5px] font-medium leading-none text-[#6e6e73]",
+    "ml-0.5 inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full bg-[#1d1d1f]/5 px-2 align-[1px] text-[11.5px] font-medium text-[#6e6e73]",
 
   /* ---------- Fields ---------- */
-  fieldLabel: "text-[12.5px] leading-[1.4] text-[#6e6e73]",
+  fieldLabel: "text-[12.5px] text-[#6e6e73]",
   field: [
-    "mt-1.5 min-h-9 rounded-xl px-3 py-2 text-[13.5px] leading-5 text-[#1d1d1f]",
+    "mt-1.5 min-h-9 rounded-xl px-3 py-2 text-[13.5px] text-[#1d1d1f]",
     "bg-[linear-gradient(180deg,rgb(255_255_255/0.6),rgb(255_255_255/0.42))]",
     "shadow-[inset_0_1px_0_rgb(255_255_255/0.8),0_0_0_0.5px_rgb(0_0_0/0.07)]",
   ].join(" "),

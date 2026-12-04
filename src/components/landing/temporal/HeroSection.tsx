@@ -46,8 +46,11 @@ function Ticker({
     return () => window.clearInterval(intervalId);
   }, [reducedMotion, ticks.length]);
 
+  // offsetWidth는 정수로 반올림돼 실제 폭보다 작아질 수 있다. 그러면 짧은 문구도 말줄임표가 붙으므로 올림한다.
   useLayoutEffect(() => {
-    if (measureRef.current) setTextWidth(measureRef.current.offsetWidth);
+    if (measureRef.current) {
+      setTextWidth(Math.ceil(measureRef.current.getBoundingClientRect().width));
+    }
   }, [text]);
 
   return (
@@ -79,7 +82,7 @@ function Ticker({
         {text}
       </span>
       <motion.span
-        className="relative inline-grid h-5 min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-left"
+        className="relative inline-grid min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden text-left"
         initial={false}
         animate={{ width: textWidth ?? "auto" }}
         transition={{ duration: 0.5, ease: EASE }}
@@ -87,7 +90,7 @@ function Ticker({
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             key={text}
-            className="col-start-1 row-start-1 truncate leading-5"
+            className="col-start-1 row-start-1 truncate"
             initial={{ opacity: 0, y: 12, filter: "blur(4px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: -12, filter: "blur(4px)" }}
@@ -195,8 +198,8 @@ export function HeroSection({
         </motion.div>
         <motion.h1
           className={cn(
-            "text-[clamp(30px,5.0vw,52px)] font-semibold leading-[1.12] tracking-[-0.035em] text-[#1d1d1f] [&_em]:not-italic [&_em]:text-[#8a8a90]",
-            "mt-7 md:mt-8"
+            "mt-7 text-[clamp(30px,5vw,52px)] tracking-[-0.035em] md:mt-8",
+            tw.heading
           )}
           {...enter(0.08)}
         >

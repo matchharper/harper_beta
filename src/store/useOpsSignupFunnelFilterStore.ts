@@ -6,9 +6,13 @@ import {
   SIGNUP_FUNNEL_WINDOWS,
 } from "@/lib/ops/signupFunnel";
 
-// /ops/metrics/funnel(가입 퍼널)에서 마지막으로 고른 가입 기간과 "가입 후 N일" 기간. 다음에 들어와도 그대로 보인다.
+// /ops/metrics/funnel(가입 퍼널)에서 마지막으로 고른 가입 기간, "가입 후 N일" 기간, 아래 추이 차트의 주별·일별. 다음에
+// 들어와도 그대로 보인다.
 
 export type SignupFunnelPeriod = { type: "preset"; weeks: number } | { from: string; to: string; type: "custom" };
+
+/** How the trend charts at the bottom group signups: by signup week (Monday, KST) or signup day (KST). */
+export type SignupFunnelTrendUnit = "week" | "day";
 
 type State = {
   days: number | null;
@@ -17,11 +21,14 @@ type State = {
   setDays: (days: number | null) => void;
   setHasHydrated: (hasHydrated: boolean) => void;
   setPeriod: (period: SignupFunnelPeriod) => void;
+  setUnit: (unit: SignupFunnelTrendUnit) => void;
+  unit: SignupFunnelTrendUnit;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const DEFAULT_PERIOD: SignupFunnelPeriod = { type: "preset", weeks: SIGNUP_FUNNEL_PRESET_WEEKS[0] };
 const DEFAULT_DAYS = 7;
+const DEFAULT_UNIT: SignupFunnelTrendUnit = "week";
 
 const isDate = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
@@ -46,6 +53,10 @@ function normalizeDays(value: unknown): number | null {
   return match ? match.days : DEFAULT_DAYS;
 }
 
+function normalizeUnit(value: unknown): SignupFunnelTrendUnit {
+  return value === "day" ? "day" : DEFAULT_UNIT;
+}
+
 export const useOpsSignupFunnelFilterStore = create<State>()(
   persist(
     (set) => ({
@@ -56,6 +67,8 @@ export const useOpsSignupFunnelFilterStore = create<State>()(
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       // The page checks a picked range; a stored one is checked again when it is read back.
       setPeriod: (period) => set({ period }),
+      setUnit: (unit) => set({ unit: normalizeUnit(unit) }),
+      unit: DEFAULT_UNIT,
     }),
     {
       merge: (persisted, current) => {
@@ -64,11 +77,12 @@ export const useOpsSignupFunnelFilterStore = create<State>()(
           ...current,
           days: "days" in stored ? normalizeDays(stored.days) : DEFAULT_DAYS,
           period: normalizePeriod(stored.period),
+          unit: normalizeUnit(stored.unit),
         };
       },
       name: "ops-signup-funnel-filters",
       onRehydrateStorage: () => (state) => state?.setHasHydrated(true),
-      partialize: (state) => ({ days: state.days, period: state.period }),
+      partialize: (state) => ({ days: state.days, period: state.period, unit: state.unit }),
       storage: createJSONStorage(() => localStorage),
       version: 1,
     }
