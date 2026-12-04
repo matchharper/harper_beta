@@ -217,7 +217,7 @@ function chartGeometry(chart: MailChart, dayCount: number) {
     if (spot) taken.push(spot.box);
     return { y, label: line.label, spot };
   });
-  const topAnchor = topLabel ? (topLabel.x < PL + 30 ? "start" : topLabel.x > VW - PR - 30 ? "end" : "middle") : "middle";
+  const topAnchor: "start" | "end" | "middle" = topLabel ? (topLabel.x < PL + 30 ? "start" : topLabel.x > VW - PR - 30 ? "end" : "middle") : "middle";
   return { xAt, yAt, ticks, xStep, paths, lines, topLabel, topAnchor };
 }
 
