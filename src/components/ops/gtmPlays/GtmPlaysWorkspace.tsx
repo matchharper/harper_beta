@@ -5,6 +5,7 @@ import { cx, opsTheme } from "@/components/ops/theme";
 import AgentTab from "./AgentTab";
 import { gtmCall } from "./api";
 import FunnelTab from "./FunnelTab";
+import LinkedinBoardTab from "./LinkedinBoardTab";
 import { Badge } from "./ui";
 
 type Behind = { button: string; does: string; cost: string };
@@ -48,6 +49,25 @@ const TABS = [
       { button: "수치", does: "고른 기간에 찾은 사람을 찾은 곳(또는 날짜·검색어·채널)마다 세요(맨 위는 합계): 찾음 → 제외 → 연락 → 클릭 → 가입(가입률 = 가입 ÷ 연락) → 관심·지원 → 회사 연결, 답장, 비용. 최근 며칠 비용과 오늘 비용(한도와 함께)도 보여요. 돕는 쪽으로 기록한 사람(채용하는 대표·리더, 리크루터, 코치·멘토, 행사 주최)은 후보 숫자에 넣지 않고 따로 세요. 수치 · 회사 맨 위 회사 소싱은 채용 글로 찾은 회사를 회사 수로 세요.", cost: "읽기만" },
       { button: "로그", does: "사람: 찾은 모든 사람 한 줄씩(찾은 곳·단계·찾은 글·제외 이유, 연락한 사람은 메일 제목·제안(공고 · 상담 · 일반이면 공고와 행사)·본문과 메일 반응). 수치의 숫자를 누르면 그 숫자의 사람만 보여요. 검색: 검색 한 번·지원자 파일 한 번에 한 줄씩(어디서 무엇을 찾았고 몇 명이 나왔고 얼마 썼는지). 줄을 누르면 오른쪽에 전체 기록이 열려요.", cost: "읽기만" },
       { button: "답장 옴", does: "보낸 사람 기록에서 받은 답장을 붙여 넣으면 후속 메일은 보내지 않아요. '연락 그만'이면 수신 거부 목록에 넣어요.", cost: "저장" },
+    ],
+  },
+  {
+    id: "6",
+    label: "링크드인 공고 현황",
+    subtitle: "링크드인 조회 → Harper 페이지 도착 → 가입 → 맡김",
+    unfinished: false,
+    purpose: "링크드인 Recruiter에 올린 공고(프로젝트 한 줄)마다 조회·지원 클릭한 횟수와, 그 공고의 Harper 페이지에 도착·가입·맡김까지를 날짜별로 이어 봐요. 다시 올림·표현 수정·다른 공고로 바뀜과 그때의 직함·본문도 남아요. 맨 위 TL;DR은 숫자를 보고 지금 해 볼 것을 적어요.",
+    steps: [
+      "매일 아침·저녁 9시 무렵 예약 작업이 Chrome에서 Recruiter를 읽어 업데이트",
+      "기간·일별/주별을 골라 합계와 그룹별 숫자 보기",
+      "공고를 눌러 히스토리·차트·Harper 숫자 보기",
+      "TL;DR에서 손볼 공고를 눌러 바로 상세로",
+    ],
+    note: "링크드인 숫자는 Recruiter 프로젝트 리포트, Harper 숫자는 그 시각까지의 Harper 기록이에요. 리포트에 빠진 날은 누적 조회의 차이로 조회를 채워요. Recruiter에서 닫힌 프로젝트는 '닫힌 공고'로 옮겨 기록을 남겨요.",
+    behind: [
+      { button: "화면 열기 · 기간 · 공고 누르기", does: "마지막 업데이트 때 저장한 링크드인 숫자와 Harper 숫자를 읽어 화면에서 계산해요. 화면을 열 때 DB를 다시 세지 않아요.", cost: "읽기만" },
+      { button: "(예약 작업) 업데이트", does: "Recruiter의 열린 공고·칸 수·프로젝트 리포트·공고 직함과 본문을 읽어 저장하고, 그 시각까지의 Harper 도착·가입·맡김을 다시 세요. 목록에서 빠진 프로젝트는 닫힌 공고로 옮겨요. 링크드인에서는 읽기만 해요.", cost: "저장" },
+      { button: "(예약 작업) TL;DR", does: "숫자가 바뀌어 새로 할 말이 있을 때만 다시 써요. 그대로면 언제 쓴 것인지 함께 보여 줘요.", cost: "AI 1회(쓸 때만)" },
     ],
   },
 ] as const satisfies ReadonlyArray<{
@@ -99,7 +119,7 @@ export default function GtmPlaysWorkspace() {
         {writes === false ? <Badge tone="critical" title="이 서버에서는 보기만 돼요. 저장·발송·검색은 운영 서버에서만 돼요.">쓰기 꺼짐</Badge> : null}
       </div>
       <div className="mb-6 border-b border-neutral-1000-a10 pb-5">
-        <div className="mb-3 grid gap-2 sm:grid-cols-2" role="tablist">
+        <div className="mb-3 grid gap-2 sm:grid-cols-3" role="tablist">
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -146,6 +166,7 @@ export default function GtmPlaysWorkspace() {
       {!canFetch || writes === null ? null : <>
       {tab === "1" ? <FunnelTab /> : null}
       {tab === "5" ? <AgentTab writes={Boolean(writes)} /> : null}
+      {tab === "6" ? <LinkedinBoardTab /> : null}
       </>}
     </div>
   );

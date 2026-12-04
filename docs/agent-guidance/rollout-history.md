@@ -21,6 +21,18 @@
 - **확인하지 않은 것**: 새 release로 도는 첫 예약 실행(12/5 00:00 직행, 00:30 VC, 06:00 LinkedIn).
 - **Notion**: 「채용 공고 수집 — 직행·LinkedIn·VC 사이트」에 '요구 연차 정리' 절과 변경 이력을 더했다.
 
+## 2026-12-03 링크드인 공고 현황 탭 (운영 DB·웹)
+
+사용자가 "완료되면 배포까지 진행하자"로 배포를, "모두 승인"으로 새 테이블 migration과 하루 두 번 도는 예약 작업을 승인했다. 화면은 `/ops/gtm-plays?tab=6`, 동기화 계약은 [linkedin-jobs-board-sync-ko.md](../scheduled/linkedin-jobs-board-sync-ko.md)다.
+
+- **운영 DB(웹 배포 전, 18:40 KST 무렵)**: `20261203190000_ops_linkedin_job_board`를 Supabase migration으로 적용했다. 새 테이블 `ops_linkedin_job_board`(key + JSON, RLS 켬, `service_role`만)만 만들고 기존 객체는 바꾸지 않았다. 적용 뒤 anon 읽기 권한이 없음을 확인했다.
+- **웹**: release PR #566(dev → main, #565·#564)을 머지해 운영이 `b3044f9b`에서 `03a9778a`로 바뀌었다. Vercel 운영 배포 `dpl_EkRRs4a1dPSZ2Mn5aibaZaaNGMm6`는 18:53 KST에 시작해 19:10 KST에 Ready가 됐다. 운영 도메인에서 탭을 연 확인은 사용자의 Chrome이 연결되지 않아 다음 동기화 때 한다.
+- **첫 데이터(운영 데이터, 19:15 KST 무렵)**: Chrome이 연결되지 않아 동기화 API 대신 SQL로 넣었다. 12/3 16:05 KST에 Recruiter에서 읽은 열린 프로젝트 31개(칸 31/31)의 날짜별 조회·지원 클릭한 횟수와 공고 목록, `linkedin_job_snapshots`(9/28~11/19)의 누적 조회와 직함 기록, TL;DR을 넣었다. 프로젝트 행은 서버와 같은 병합 규칙(`sync.ts`)을 로컬에서 돌려 만들었고, Harper 숫자는 `harper.sql.ts`와 같은 SQL을 16:05 KST까지로 운영 DB에서 계산해 넣었다. 같은 이름의 다른 프로젝트가 섞여 직함이 날마다 오간 게시 5건은 직함 기록을 넣지 않았다. 과거에 닫힌 프로젝트는 넣지 않았다(다음 동기화부터 닫히는 것이 '닫힌 공고'로 쌓인다).
+- **후속(#567)**: 링크드인에 보이는 이름을 공고 직함의 `… at {이름}`에서 읽고, 그 이름으로 실명/가린 이름을 나눈다. 역할이 익명으로 설정됐어도 직함이 회사 이름을 그대로 쓰면 실명이다. 첫 데이터는 이 규칙으로 넣었다.
+- **예약 작업**: Claude 앱의 "링크드인 공고 현황 업데이트"가 매일 08:47·20:47 KST에 사용자의 Chrome에서 Recruiter를 읽어 `linkedinBoard.sync`로 보낸다. LinkedIn에서는 읽기만 한다.
+- **되돌리기**: 웹은 Vercel에서 `b3044f9b` 배포로 되돌린다. 테이블은 다른 곳에서 쓰지 않으므로 그대로 두거나 `drop table public.ops_linkedin_job_board`로 지운다.
+- **Notion**: 「GTM plays (Ops /ops/gtm-plays)」에 탭 6을 더했다.
+
 ## 2026-12-03 origin 작업이 대화를 1분마다 깨우던 고리 제거 · 이미지 스트림 400 (운영 DB·웹)
 
 사용자가 "지금 멈추고 원인도 고쳐"로 멈춤을, "전부 배포까지 하자"로 배포와 migration 적용을 승인했다. 원인과 수정은 [harness](../career-agent-harness-ko.md)의 12/3 기록과 #559에 있다. 관련 사건은 harper_incidents #137이다.
