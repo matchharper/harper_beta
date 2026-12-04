@@ -35,6 +35,7 @@ export type ChatComposerActionMenuItem = {
 
 type ChatComposerActionMenuProps = {
   align?: "start" | "center" | "end";
+  alignOffset?: number;
   animated?: boolean;
   className?: string;
   contentClassName?: string;
@@ -44,6 +45,8 @@ type ChatComposerActionMenuProps = {
   onOpenChange?: (open: boolean) => void;
   open?: boolean;
   sideOffset?: number;
+  /** lg: touch-sized menu (more padding, rounder, larger rows), as on mobile. */
+  size?: "md" | "lg";
   trigger?: ReactNode;
   triggerIcon?: ReactNode;
   triggerAriaLabel?: string;
@@ -51,6 +54,7 @@ type ChatComposerActionMenuProps = {
 
 export function ChatComposerActionMenu({
   align = "start",
+  alignOffset,
   animated = true,
   className,
   contentClassName,
@@ -60,6 +64,7 @@ export function ChatComposerActionMenu({
   onOpenChange,
   open: controlledOpen,
   sideOffset = 10,
+  size = "md",
   trigger,
   triggerIcon,
   triggerAriaLabel = "추가 메뉴 열기",
@@ -67,6 +72,7 @@ export function ChatComposerActionMenu({
   const [internalOpen, setInternalOpen] = useState(false);
   const openedWithPointerRef = useRef(false);
   const open = controlledOpen ?? internalOpen;
+  const large = size === "lg";
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (controlledOpen === undefined) setInternalOpen(nextOpen);
@@ -94,6 +100,7 @@ export function ChatComposerActionMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}
+        alignOffset={alignOffset}
         side="top"
         sideOffset={sideOffset}
         onCloseAutoFocus={(event) => {
@@ -106,13 +113,19 @@ export function ChatComposerActionMenu({
         className={cn(
           "w-[min(320px,calc(100vw-32px))] p-0 text-neutral-primary",
           CHAT_COMPOSER_PICKER_SURFACE_CLASS_NAME,
+          large && "rounded-[24px]",
           animated
             ? "data-[state=open]:duration-200 data-[state=closed]:duration-150 data-[state=closed]:slide-out-to-bottom-2 data-[side=top]:slide-in-from-bottom-3"
             : "data-[state=open]:!animate-none data-[state=closed]:!animate-none",
           contentClassName
         )}
       >
-        <div className="min-h-0 overflow-y-auto px-1 py-1">
+        <div
+          className={cn(
+            "min-h-0 overflow-y-auto",
+            large ? "px-1.5 py-2.5" : "px-1 py-1"
+          )}
+        >
           {items.map((item, index) => {
             const previousSection = items[index - 1]?.sectionLabel;
             const showSection =
@@ -140,23 +153,34 @@ export function ChatComposerActionMenu({
                     {index > 0 ? (
                       <DropdownMenuSeparator className="mx-1 my-1" />
                     ) : null}
-                    <DropdownMenuLabel className="flex h-8 w-full items-center overflow-hidden whitespace-nowrap px-2 py-0 font-normal text-neutral-primary/50">
+                    <DropdownMenuLabel
+                      className={cn(
+                        "flex w-full items-center overflow-hidden whitespace-nowrap py-0 font-normal text-neutral-primary/50",
+                        large ? "h-9 px-3" : "h-8 px-2"
+                      )}
+                    >
                       <ChatComposerPickerItemContent
                         item={{
                           id: `section-${item.sectionLabel}`,
                           text: item.sectionLabel ?? "",
                           type: "text",
                         }}
+                        size={size}
                       />
                     </DropdownMenuLabel>
                   </>
                 ) : null}
                 <DropdownMenuItem
                   className={cn(
-                    "mb-0.5 flex w-full cursor-pointer flex-row items-center justify-start gap-0 overflow-hidden whitespace-nowrap rounded-lg border-0 px-2 text-left shadow-none last:mb-0 focus-visible:ring-inset focus-visible:ring-offset-0",
+                    "mb-0.5 flex w-full cursor-pointer flex-row items-center justify-start gap-0 overflow-hidden whitespace-nowrap border-0 text-left shadow-none last:mb-0 focus-visible:ring-inset focus-visible:ring-offset-0",
+                    large ? "rounded-2xl px-3" : "rounded-lg px-2",
                     item.subtextLayout === "stacked"
-                      ? "min-h-12 py-1.5"
-                      : "h-8 py-0"
+                      ? large
+                        ? "min-h-14 py-2"
+                        : "min-h-12 py-1.5"
+                      : large
+                        ? "h-11 py-0"
+                        : "h-8 py-0"
                   )}
                   disabled={pickerItem.disabled}
                   onPointerDown={(event) => event.preventDefault()}
@@ -169,6 +193,7 @@ export function ChatComposerActionMenu({
                   <ChatComposerPickerItemContent
                     item={pickerItem}
                     layout={item.subtextLayout}
+                    size={size}
                   />
                 </DropdownMenuItem>
               </Fragment>

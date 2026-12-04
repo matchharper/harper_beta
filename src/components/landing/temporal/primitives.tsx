@@ -88,7 +88,7 @@ export function TwoLineTitle({
 }) {
   const [first, ...rest] = lines;
   return (
-    <Tag className={cn(tw.h2, className)}>
+    <Tag className={cn(tw.h2, className, tw.headingLeading)}>
       {first}
       {rest.length > 0 ? (
         <>
@@ -329,7 +329,7 @@ export function WaveTitle({
 
   const [first, second = ""] = lines;
   return (
-    <h2 ref={ref} className={cn(tw.h2, className)}>
+    <h2 ref={ref} className={cn(tw.h2, className, tw.headingLeading)}>
       <WaveText key={`a-${round}`} text={first} />
       {second ? (
         <>

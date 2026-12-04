@@ -153,20 +153,27 @@ export function useChatComposerPickerKeyboard({
 export function ChatComposerPickerItemContent({
   item,
   layout = "inline",
+  size = "md",
 }: {
   item: ChatComposerPickerItem;
   layout?: ChatComposerPickerItemLayout;
+  /** lg: touch-sized rows, as in the mobile + menu. */
+  size?: "md" | "lg";
 }) {
   const isText = item.type === "text";
   const tone = isText ? (item.tone ?? "muted") : "default";
   const isStacked = layout === "stacked";
+  const large = size === "lg";
 
   return (
     <>
       {item.imageSrc || item.icon ? (
         <span
           aria-hidden="true"
-          className="relative mr-2 flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-lg text-neutral-primary/70 [&_svg]:size-4"
+          className={cn(
+            "relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg text-neutral-primary/70",
+            large ? "mr-3 size-6 [&_svg]:size-5" : "mr-2 size-5 [&_svg]:size-4"
+          )}
         >
           {item.icon}
           {item.imageSrc ? (
@@ -192,7 +199,8 @@ export function ChatComposerPickerItemContent({
       >
         <span
           className={cn(
-            "min-w-0 truncate text-[13px] font-normal",
+            "min-w-0 truncate font-normal",
+            large ? "text-[15px]" : "text-[13px]",
             tone === "critical"
               ? "text-critical"
               : tone === "muted"
@@ -204,7 +212,12 @@ export function ChatComposerPickerItemContent({
         </span>
         {item.subText ? (
           isStacked ? (
-            <span className="w-full min-w-0 truncate text-[11px] font-normal leading-4 text-neutral-primary/40">
+            <span
+              className={cn(
+                "w-full min-w-0 truncate font-normal leading-4 text-neutral-primary/40",
+                large ? "text-[12px]" : "text-[11px]"
+              )}
+            >
               {item.subText}
             </span>
           ) : (
@@ -212,7 +225,12 @@ export function ChatComposerPickerItemContent({
               <span aria-hidden="true" className="shrink-0 text-neutral-primary/20">
                 ·
               </span>
-              <span className="min-w-0 max-w-[38%] shrink truncate text-[12px] font-normal text-neutral-primary/40">
+              <span
+                className={cn(
+                  "min-w-0 max-w-[38%] shrink truncate font-normal text-neutral-primary/40",
+                  large ? "text-[13px]" : "text-[12px]"
+                )}
+              >
                 {item.subText}
               </span>
             </>
@@ -220,7 +238,12 @@ export function ChatComposerPickerItemContent({
         ) : null}
       </span>
       {item.trailingText ? (
-        <span className="ml-4 min-w-0 shrink truncate text-[12px] font-normal text-neutral-primary/40">
+        <span
+          className={cn(
+            "ml-4 min-w-0 shrink truncate font-normal text-neutral-primary/40",
+            large ? "text-[13px]" : "text-[12px]"
+          )}
+        >
           {item.trailingText}
         </span>
       ) : null}

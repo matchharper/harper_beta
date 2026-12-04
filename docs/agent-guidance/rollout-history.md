@@ -2,6 +2,25 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-04 수집 실행 결과 보관 기간 변경 (수집 서버 정리와 수집 release)
+
+사용자가 "네, 진행"으로 서버 정리와 runner 수정을, "배포해"로 수집 runner 배포를 승인했다. 웹·Worker 배포 승인은 아니다.
+
+- **서버 정리(17:20 KST)**: 수집 서버 디스크 여유가 3.82GiB였다(시작 기준 3GiB). 7일 지난 실행 28개에서 VC `collected.sqlite`·`companies/`와 LinkedIn `raw_*.json` 46개(11.60GiB)를 지웠고, 여유가 16.19GiB가 됐다. 상태·로그·요약 파일은 남겼다.
+- **수집**: 17:49 KST에 수집 release `26e0303-collection-20261204b-86b8d8e87642`로 `collection-current`만 바꿨다. `deploy/run_collection.py`가 자원 확인 전에 정리하고, 7일 지난 실행의 위 큰 파일을 지운다. 실행 폴더는 지금처럼 30일 둔다. timer와 service는 바꾸지 않았고 코드는 commit하지 않았다. 수치, 서버 기록, 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+- **확인하지 않은 것**: 새 release로 도는 첫 예약 실행(12/5 00:00 직행)의 정리 결과.
+- **Notion**: 「채용 공고 수집 — 직행·LinkedIn·VC 사이트」의 '수집 실행과 복구'에 저장 공간 대기와 실행 기록 보관 기간(큰 중간 파일 7일, 수동 복구는 7일 안)을 더하고 변경 이력을 남겼다.
+
+## 2026-12-04 공고 요구 연차를 `seniority_level`에 저장 (수집 release와 운영 데이터)
+
+사용자가 "파서를 수집기에도 넣어"로 수집기 변경과 일괄 반영을, "배포해"로 수집기 배포를 승인했다. 웹 배포 승인은 아니다.
+
+- **운영 데이터(배포 전, 11:53~13:54 KST)**: data_sc `jobpostings/seniority_backfill.py`로 열린 외부 공고 38,172건의 `seniority_level`을 수집기와 같은 규칙으로 바꿨다. 계획한 38,195건 중 23건은 VC가 주 출처인 회사의 LinkedIn 공고라 바뀌지 않았다. 바꾼 행의 이전 값은 로컬 `data_sc/output/jobpostings/seniority_backfill/applied_*.jsonl`에 있다. 같은 날 `scripts/backfillRoleSummaries.ts --by-location`으로 열린 직행·VC 공고의 공고 요약을 위치에 맞는 언어 하나로 채웠다(~18:20 KST). 한국어 22,068건과 영어 62,303건이 비어 있었고, 끝난 뒤 대상 122,927건이 모두 그 언어의 요약을 가졌다. 이 요약은 로컬 프롬프트(연차 절 포함)로 만들었다. 채우는 동안 두 가지가 막았다. 이 Mac의 연결이 끊기면 남은 묶음이 한꺼번에 실패해서, 스크립트가 기다렸다가 다시 하도록 고쳤다. 또 공고 본문을 자르는 코드가 이모지를 반으로 잘라 모델 API가 그 묶음 10건을 400으로 거절했다. 이 문제는 `jobPostingFullJdScoring.ts`가 기존 `safeSlice`를 쓰도록 로컬에서 고쳤고, 같은 입력을 쓰는 운영 적합성 평가에도 해당하지만 배포하지 않았다.
+- **수집**: 14:07 KST에 수집 release `26e0303-collection-20261204-cf3a4478d05f`로 `collection-current`만 바꿨다. 새 `jobpostings/seniority_years.py`와 그 시험, LinkedIn·VC(두 곳)·직행 저장 코드 4개 파일이 바뀌었고 timer와 service는 바꾸지 않았다. 코드는 아직 commit하지 않았다. 서버 기록, 확인 범위, 되돌리는 법은 workspace의 `data_sc/deploy/README.md`에 있다.
+- **웹·Worker**: 바꾸지 않았다. 공고 요약 프롬프트의 연차 절과 후보 줄의 연차 표시는 로컬 dev에만 있다.
+- **확인하지 않은 것**: 새 release로 도는 첫 예약 실행(12/5 00:00 직행, 00:30 VC, 06:00 LinkedIn).
+- **Notion**: 「채용 공고 수집 — 직행·LinkedIn·VC 사이트」에 '요구 연차 정리' 절과 변경 이력을 더했다.
+
 ## 2026-12-03 링크드인 공고 현황 탭 (운영 DB·웹)
 
 사용자가 "완료되면 배포까지 진행하자"로 배포를, "모두 승인"으로 새 테이블 migration과 하루 두 번 도는 예약 작업을 승인했다. 화면은 `/ops/gtm-plays?tab=6`, 동기화 계약은 [linkedin-jobs-board-sync-ko.md](../scheduled/linkedin-jobs-board-sync-ko.md)다.

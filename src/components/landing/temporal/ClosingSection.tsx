@@ -326,7 +326,12 @@ function ClosingSky({ copy, startHref, onStartClick, action }: ActionProps) {
           height={30}
           className="h-[30px] w-auto"
         />
-        <h2 className="mt-7 text-[clamp(32px,4vw,46px)] font-semibold leading-[1.2] tracking-[-0.035em] text-[#1d1d1f]">
+        <h2
+          className={cn(
+            "mt-7 text-[clamp(32px,4vw,46px)] tracking-[-0.035em]",
+            tw.heading
+          )}
+        >
           {copy.title[0]}
           <br />
           {copy.title[1]}
@@ -582,10 +587,10 @@ function ClosingClockwork({
             </span>
           </h2>
           <div className="mx-auto flex w-full max-w-[32rem] flex-col items-start gap-4 lg:mx-0 lg:max-w-none">
-            <p className="text-[19px] leading-[1.55] tracking-[-0.01em] text-[#1d1d1f]/62 md:text-[21px]">
+            <p className="text-[19px] tracking-[-0.01em] text-[#1d1d1f]/62 md:text-[21px]">
               {cw.lead}
             </p>
-            <p className="text-[15.5px] leading-[1.7] text-[#1d1d1f]/62 md:text-[16px]">
+            <p className="text-[15.5px] text-[#1d1d1f]/62 md:text-[16px]">
               {cw.body}
             </p>
             {action ? (

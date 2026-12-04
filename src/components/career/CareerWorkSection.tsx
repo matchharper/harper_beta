@@ -13,6 +13,7 @@ import RichText from "@/components/ui/rich-text";
 import { TabBoxes } from "@/components/ui/tab-boxes";
 import { journalDisplayText } from "@/lib/career/journalDisplay";
 import type { JournalListEntry } from "@/lib/career/workspace/adapters/journal";
+import { careerPanelScroller } from "./careerPanelScroller";
 import {
   CareerScheduleDetail,
   CareerSchedulesView,
@@ -170,7 +171,7 @@ export function CareerWorkSection() {
     });
   };
   const scrollTop = () =>
-    root.current?.closest(".career-right-scroll")?.scrollTo({ top: 0 });
+    careerPanelScroller(root.current)?.scrollTo({ top: 0 });
   const open = (id: string) => {
     openedHere.current = true;
     setQuery({ workItem: id }, "push");

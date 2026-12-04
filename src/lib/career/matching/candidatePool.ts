@@ -7,6 +7,7 @@ import { z } from "zod";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { mergeRunMetrics } from "./runMetrics";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
+import { seniorityText } from "@/lib/companyRoles/seniority";
 
 /**
  * A matching's pool: every option evaluated for it, numbered once. A search
@@ -258,7 +259,7 @@ export async function readPoolOptionFacts(admin: TalentAdminClient, args: {
     ...(args.employers ?? []).filter((id): id is string => Boolean(id))])];
   const [roles, early] = await Promise.all([
     roleIds.length
-      ? db(admin, "company_roles").select("role_id,name,location_text,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id,summary").in("role_id", roleIds)
+      ? db(admin, "company_roles").select("role_id,name,location_text,seniority_level,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id,summary").in("role_id", roleIds)
         .then(({ data }: { data: Row[] | null }) => data ?? [])
       : [] as Row[],
     args.employers ? readCompanies(named) : undefined,
@@ -325,7 +326,7 @@ export function formatPoolOptionLines({ roleOf, companyOf, facts, personal }: Po
       // For a posting, the employer's other openings are a count, not a list.
       const employer = facts.get(r?.company_workspace_id) as CompanyFacts | undefined;
       const employerFacts = employer ? { ...employer, hiring: employer.hiring ? { openRoles: employer.hiring.openRoles } : undefined } : undefined;
-      const detail = [r?.location_text, r?.posted_at ? `posted ${String(r.posted_at).slice(0, 10)}` : "", r ? payText(r) : "",
+      const detail = [r?.location_text, r ? seniorityText(r) : "", r?.posted_at ? `posted ${String(r.posted_at).slice(0, 10)}` : "", r ? payText(r) : "",
         earlier ? `company as at ${earlier}` : formatCompanyFacts(employerFacts, { now })].filter(Boolean).join(" · ");
       const about = postingSummary(r?.summary, view.locale);
       // The role ID is what a posting card in the reply needs, so the reply can be written with the publish that cites it.

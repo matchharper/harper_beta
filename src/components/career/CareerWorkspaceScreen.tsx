@@ -49,6 +49,7 @@ import {
 } from "./mobile/useCareerMobilePager";
 import { cn } from "@/lib/utils";
 import type { CareerComposerPendingAction } from "@/lib/career/pendingActions";
+import { careerPanelScroller } from "./careerPanelScroller";
 type ScreenProps = {
   activeTab?: CareerWorkspaceTab;
   historyContent?: React.ReactNode;
@@ -177,7 +178,7 @@ function CareerWorkspaceLayout({
     if (!isConversation) closeFormPanel?.();
   }, [isConversation, closeFormPanel]);
   const scrollToTop = useCallback(
-    () => scrollRef.current?.scrollTo({ top: 0 }),
+    () => careerPanelScroller(scrollRef.current)?.scrollTo({ top: 0 }),
     []
   );
   // A form opened from the chat beside another page (the background tab, the profile) brings the conversation
@@ -265,6 +266,10 @@ function CareerWorkspaceLayout({
               : t("career.workspace.my_information", "내 정보");
   // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
   const meSheet = mobile && activeTab === "me";
+  // Pages outside the pager scroll with the document, so iOS Safari draws them under its floating toolbar. The pager
+  // keeps its own scrollers: home, chat and opportunities sit side by side, each at its own scroll position.
+  const documentScroll =
+    mobile && !fillParent && !isConversation && mobilePage === null && inputMode !== "call";
   const BackButton = mobile ? CareerMobileBackButton : CareerBackButton;
   const panelBackButton = showPanelBack ? (
     <BackButton
@@ -282,6 +287,7 @@ function CareerWorkspaceLayout({
         )}
         data-career-theme="sky"
         data-career-sheet={meSheet || undefined}
+        data-career-document-scroll={documentScroll || undefined}
       >
         {mobile && panelBackButton}
         {mobile && activeTab === "history" && (

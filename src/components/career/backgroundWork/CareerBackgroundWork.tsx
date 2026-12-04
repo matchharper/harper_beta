@@ -24,6 +24,7 @@ import { WorkBackButton } from "../CareerAutomationSettingsSection";
 import { useBrowserSessionLiveUrl, useBrowserSessionOpener } from "../BrowserSessionDock";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
+import { careerPanelScroller } from "../careerPanelScroller";
 
 /**
  * Work Harper hands off to run in the background (delegate): a tab after 채팅 / 기회 (mobile: 홈 / 채팅 / 기회) while
@@ -440,7 +441,7 @@ export function CareerBackgroundWorkPage({ works, conversationId, className }: {
   const finished = ordered.filter((work) => !careerBackgroundWorkOpen(work));
   const finishedLabel = t("career.background.finished", "끝난 작업");
   const opened = openedId ? ordered.find((work) => work.id === openedId) : undefined;
-  const scrollTop = () => root.current?.closest(".career-right-scroll")?.scrollTo({ top: 0 });
+  const scrollTop = () => careerPanelScroller(root.current)?.scrollTo({ top: 0 });
   if (opened) {
     return (
       <div ref={root} className={cn("flex w-full max-w-[640px] flex-col gap-5 pb-6", className)}>

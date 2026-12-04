@@ -100,6 +100,7 @@ import { getHistoryOpportunityBucket, isSavedHistoryOpportunity } from "@/hooks/
 import CareerJobLinkImportButton from "./history/CareerJobLinkImportButton";
 import OpportunitySearch from "./history/OpportunitySearch";
 import EvaluatedOptionsButton, { EvaluatedOptionsPage, type EvaluatedTab } from "./history/EvaluatedOptions";
+import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
 type HistoryTabId = "new" | "saved" | "archived";
 type HistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
 
@@ -1412,7 +1413,7 @@ const CareerHistoryPanel = ({
     logCareerEvent("click_history_open_detail");
     const roleId = getOpportunityUrlRoleId(item);
 
-    const scroller = listRoot.current?.closest(".career-right-scroll");
+    const scroller = careerPanelScroller(listRoot.current);
     const card = listRoot.current?.querySelector(
       `[data-opportunity-id="${CSS.escape(item.id)}"]`
     );
@@ -1420,9 +1421,7 @@ const CareerHistoryPanel = ({
       returnToCard.current = {
         id: item.id,
         tab: activeDisplayTab,
-        offset:
-          card.getBoundingClientRect().top -
-          scroller.getBoundingClientRect().top,
+        offset: card.getBoundingClientRect().top - careerScrollerTop(scroller),
       };
     }
     if (activeTab === "archived" && isArchivedOpportunity(item)) {
@@ -1471,15 +1470,13 @@ const CareerHistoryPanel = ({
     returnToCard.current = null;
     if (origin.tab !== activeDisplayTab) return;
     const frame = requestAnimationFrame(() => {
-      const scroller = listRoot.current?.closest(".career-right-scroll");
+      const scroller = careerPanelScroller(listRoot.current);
       const card = listRoot.current?.querySelector(
         `[data-opportunity-id="${CSS.escape(origin.id)}"]`
       );
       if (!scroller || !card) return;
       scroller.scrollTop +=
-        card.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top -
-        origin.offset;
+        card.getBoundingClientRect().top - careerScrollerTop(scroller) - origin.offset;
       card
         .querySelector<HTMLElement>('[role="button"]')
         ?.focus({ preventScroll: true });

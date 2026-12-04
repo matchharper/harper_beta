@@ -7,6 +7,7 @@ import { Tooltips } from "@/components/ui/tooltip";
 import { useOpsMetricSnapshotQuery } from "@/hooks/ops/useOpsMetricSnapshotQuery";
 import { isInternalEmail } from "@/lib/internalAccess";
 import {
+  kstDate,
   kstWeekStart,
   SIGNUP_FUNNEL_MAX_DAYS,
   SIGNUP_FUNNEL_PRESET_WEEKS,
@@ -17,10 +18,11 @@ import {
   type SignupFunnelRow,
 } from "@/lib/ops/signupFunnel";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useOpsSignupFunnelFilterStore } from "@/store/useOpsSignupFunnelFilterStore";
+import { type SignupFunnelTrendUnit, useOpsSignupFunnelFilterStore } from "@/store/useOpsSignupFunnelFilterStore";
 import { useOpsInternalDataExclusionStore } from "@/store/useOpsInternalDataExclusionStore";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1_000;
 
 const HEADER_CONTROL =
   "relative inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[7px] border border-[#ECEAE6] bg-white px-3 py-1.5 text-xs tabular-nums text-neutral-primary";
@@ -83,13 +85,64 @@ function shortDate(date: string) {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
-function SectionTitle({ detail, title, aside }: { aside?: string; detail: string; title: string }) {
+/** `children`: a control at the right end of the title row. */
+function SectionTitle({
+  aside,
+  children,
+  detail,
+  title,
+}: {
+  aside?: string;
+  children?: React.ReactNode;
+  detail: string;
+  title: string;
+}) {
   return (
     <div className="mb-3 flex items-baseline gap-2">
       <Tooltips side="top" text={detail}>
         <h2 className="cursor-help text-base font-semibold text-neutral-primary">{title}</h2>
       </Tooltips>
       {aside ? <span className="text-xs tabular-nums text-neutral-muted">{aside}</span> : null}
+      {children ? <div className="ml-auto self-center">{children}</div> : null}
+    </div>
+  );
+}
+
+const TREND_UNITS: Array<{ label: string; value: SignupFunnelTrendUnit }> = [
+  { label: "주별", value: "week" },
+  { label: "일별", value: "day" },
+];
+
+function TrendUnitToggle({
+  onChange,
+  unit,
+}: {
+  onChange: (unit: SignupFunnelTrendUnit) => void;
+  unit: SignupFunnelTrendUnit;
+}) {
+  return (
+    <div
+      aria-label="묶는 단위"
+      className="inline-flex overflow-hidden rounded-[7px] border border-[#ECEAE6] bg-white"
+      role="group"
+    >
+      {TREND_UNITS.map((option) => {
+        const active = unit === option.value;
+        return (
+          <button
+            aria-pressed={active}
+            className={cx(
+              "px-3 py-1.5 text-xs",
+              active ? "bg-[#1A1A1A] text-white" : "text-neutral-muted hover:text-neutral-primary"
+            )}
+            key={option.value}
+            onClick={() => onChange(option.value)}
+            type="button"
+          >
+            {option.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -206,41 +259,58 @@ function niceTop(max: number) {
   return Math.min(1, Math.ceil(raw / step) * step);
 }
 
-/** Per signup week: the share of that week's signups that reached each step, one line per step. */
-function WeeklyChart({
+/** At most this many dates under the x axis, so 91 days of labels do not run into each other. */
+const MAX_X_LABELS = 16;
+
+/**
+ * Per signup week (Monday, KST) or day (KST): the share of that week's or day's signups that reached each step, one
+ * line per step. A week or day with no signups between the first and the last keeps its place on the axis, without a
+ * point.
+ */
+function TrendChart({
   days,
   nowMs,
   rows,
   steps,
+  unit,
 }: {
   days: number | null;
   nowMs: number;
   rows: SignupFunnelRow[];
   steps: CohortStep[];
+  unit: SignupFunnelTrendUnit;
 }) {
   const { hover, ref, setHover, track } = useHover();
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [focus, setFocus] = useState<string | null>(null);
 
   const weeks = useMemo(() => {
-    const byWeek = new Map<string, SignupFunnelRow[]>();
+    const bucketMs = (unit === "week" ? 7 : 1) * DAY_MS;
+    const byStart = new Map<string, SignupFunnelRow[]>();
     for (const row of rows) {
-      const key = kstWeekStart(row.t);
-      byWeek.set(key, [...(byWeek.get(key) ?? []), row]);
+      const key = unit === "week" ? kstWeekStart(row.t) : kstDate(row.t);
+      byStart.set(key, [...(byStart.get(key) ?? []), row]);
     }
-    return [...byWeek.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([start, list]) => {
-        const weekEndMs = Date.parse(`${start}T00:00:00Z`) - 9 * 60 * 60 * 1_000 + 7 * DAY_MS;
-        return {
-          counts: steps.map((step) => list.filter((row) => reached(row, step.index, days)).length),
-          // Still filling: signups are still coming in, or the window after the last signup has not passed.
-          partial: weekEndMs + (days ?? 0) * DAY_MS > nowMs,
-          signups: list.length,
-          start,
-        };
-      });
-  }, [days, nowMs, rows, steps]);
+    const keys = [...byStart.keys()].sort();
+    if (!keys.length) return [];
+    const starts: string[] = [];
+    const lastMs = Date.parse(`${keys[keys.length - 1]}T00:00:00Z`);
+    for (let ms = Date.parse(`${keys[0]}T00:00:00Z`); ms <= lastMs; ms += bucketMs) {
+      starts.push(new Date(ms).toISOString().slice(0, 10));
+    }
+    return starts.map((start) => {
+      const list = byStart.get(start) ?? [];
+      const endMs = Date.parse(`${start}T00:00:00Z`) - KST_OFFSET_MS + bucketMs;
+      return {
+        counts: steps.map((step) => list.filter((row) => reached(row, step.index, days)).length),
+        // Still filling: signups are still coming in, or the window after the last signup has not passed.
+        partial: endMs + (days ?? 0) * DAY_MS > nowMs,
+        signups: list.length,
+        start,
+      };
+    });
+  }, [days, nowMs, rows, steps, unit]);
+  const labelEvery = Math.ceil(weeks.length / MAX_X_LABELS);
 
   const visible = steps.filter((step) => !hidden.has(step.key));
   const rate = (week: (typeof weeks)[number], position: number) =>
@@ -275,11 +345,14 @@ function WeeklyChart({
               </text>
             </g>
           ))}
-          {weeks.map((item, index) => (
-            <text fill="#A3A3A3" fontSize={11} key={item.start} textAnchor="middle" x={x(index)} y={HEIGHT - 8}>
-              {shortDate(item.start)}~
-            </text>
-          ))}
+          {weeks.map((item, index) =>
+            index % labelEvery ? null : (
+              <text fill="#A3A3A3" fontSize={11} key={item.start} textAnchor="middle" x={x(index)} y={HEIGHT - 8}>
+                {shortDate(item.start)}
+                {unit === "week" ? "~" : ""}
+              </text>
+            )
+          )}
           {hover ? (
             <line stroke="#DAD6CF" x1={x(hover.index)} x2={x(hover.index)} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
           ) : null}
@@ -302,7 +375,7 @@ function WeeklyChart({
                       cy={y(point.value)}
                       fill={weeks[point.index].partial ? "#FFFFFF" : color}
                       key={point.index}
-                      r={hover?.index === point.index ? 4.5 : 3}
+                      r={hover?.index === point.index ? 4.5 : weeks.length > 40 ? 2 : 3}
                       stroke={weeks[point.index].partial ? color : "#FFFFFF"}
                       strokeWidth={weeks[point.index].partial ? 1.5 : 1}
                     />
@@ -326,7 +399,8 @@ function WeeklyChart({
         {hover && week ? (
           <TooltipBox hover={hover} pinned>
             <div className="font-semibold">
-              {shortDate(week.start)} 주 가입 {week.signups.toLocaleString("ko-KR")}명
+              {shortDate(week.start)}
+              {unit === "week" ? " 주" : ""} 가입 {week.signups.toLocaleString("ko-KR")}명
               {week.partial ? " (진행 중)" : ""}
             </div>
             {visible.map((step) => {
@@ -383,7 +457,7 @@ function WeeklyChart({
 
 /**
  * /ops/metrics/funnel: of the people who signed up in the period, how many reached each step, split by entry
- * (/jobs posting or not). The top charts take the whole period; the weekly charts split it by signup week.
+ * (/jobs posting or not). The top charts take the whole period; the trend charts split it by signup week or day.
  */
 export default function OpsSignupFunnelWorkspace() {
   const authLoading = useAuthStore((state) => state.loading);
@@ -394,6 +468,8 @@ export default function OpsSignupFunnelWorkspace() {
   const hasHydrated = useOpsSignupFunnelFilterStore((state) => state.hasHydrated);
   const setPeriod = useOpsSignupFunnelFilterStore((state) => state.setPeriod);
   const setDays = useOpsSignupFunnelFilterStore((state) => state.setDays);
+  const unit = useOpsSignupFunnelFilterStore((state) => state.unit);
+  const setUnit = useOpsSignupFunnelFilterStore((state) => state.setUnit);
   // Waits for the stored filters, so a visit never first computes the default period it is about to leave.
   const canFetch =
     !authLoading &&
@@ -499,7 +575,7 @@ export default function OpsSignupFunnelWorkspace() {
           ) : null}
           <Tooltips
             side="bottom"
-            text="가입한 뒤 이 기간 안에 처음 도달한 사람만 셉니다. 분모는 기간 안의 가입자 전원이라, 가입한 지 얼마 안 된 사람이 많은 최근 주는 기간이 차면서 값이 오를 수 있습니다(선그래프의 빈 점)."
+            text="가입한 뒤 이 기간 안에 처음 도달한 사람만 셉니다. 분모는 기간 안의 가입자 전원이라, 가입한 지 얼마 안 된 사람이 많은 최근 주나 날은 기간이 차면서 값이 오를 수 있습니다(선그래프의 빈 점)."
           >
             <label className={HEADER_CONTROL}>
               <span>{windowLabel} 안</span>
@@ -554,12 +630,22 @@ export default function OpsSignupFunnelWorkspace() {
             </section>
           ))}
           {COHORTS.map((cohort) => (
-            <section key={`${cohort.key}-weekly`}>
+            <section key={`${cohort.key}-trend`}>
               <SectionTitle
-                detail={`${cohort.detail} 가입한 주(월요일 시작, KST)별로 그 주 가입자 중 각 단계에 도달한 비율입니다. 범례를 누르면 선을 숨기고, 올리면 그 선만 진하게 보입니다.`}
-                title={`${cohort.title} · 주별`}
+                detail={`${cohort.detail} ${
+                  unit === "week" ? "가입한 주(월요일 시작, KST)별로 그 주 가입자 중" : "가입한 날(KST)별로 그날 가입자 중"
+                } 각 단계에 도달한 비율입니다. 범례를 누르면 선을 숨기고, 올리면 그 선만 진하게 보입니다.`}
+                title={`${cohort.title} · ${unit === "week" ? "주별" : "일별"}`}
+              >
+                <TrendUnitToggle onChange={setUnit} unit={unit} />
+              </SectionTitle>
+              <TrendChart
+                days={days}
+                nowMs={nowMs}
+                rows={cohorts[cohort.key]}
+                steps={COHORT_STEPS[cohort.key]}
+                unit={unit}
               />
-              <WeeklyChart days={days} nowMs={nowMs} rows={cohorts[cohort.key]} steps={COHORT_STEPS[cohort.key]} />
             </section>
           ))}
         </div>

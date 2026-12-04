@@ -19,7 +19,10 @@ export function CareerBackButton({
     <MuteButton
       {...props}
       variant="glass"
-      className={cn("size-8 shrink-0 p-0", className)}
+      className={cn(
+        "size-(--career-topbar-control-height) shrink-0 p-0",
+        className
+      )}
     >
       <ChevronLeft
         aria-hidden
@@ -39,7 +42,8 @@ export function CareerMobileBackButton({
     <CareerBackButton
       {...props}
       className={cn(
-        "fixed top-[max(0.5rem,env(safe-area-inset-top))] left-2 z-40 size-10",
+        // Centered in the mobile top bar's content row (its height minus 8px padding above and below), as the tabs are.
+        "fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+(var(--career-topbar-height)-1rem-var(--career-topbar-control-height))/2)] left-2 z-40",
         className
       )}
       iconClassName={cn("size-5", iconClassName)}
