@@ -12,6 +12,16 @@
 - **정하지 않은 것**: 일일 자료 모으기가 실패해도 예약 점검 run은 계속 만들지(사건 "조치"의 정할 것). 이번에는 바꾸지 않았다.
 - **되돌리기**: `20261201130000`의 함수 정의로 다시 만든다. 그러면 지워진 talent의 후속 연락이 다시 전체를 막을 수 있다.
 
+## 2026-12-05 메일 현황 탭과 링크드인 공고 현황 '업데이트 하기' (웹·Resend 웹후크·운영 데이터)
+
+사용자가 "위 너가 모두 진행해"로 두 PR의 `dev` 머지, 운영 배포, 배포 직후 '지난 30일 채우기' 한 번을 승인했다. Resend 웹후크에 `email.sent`를 켜는 것은 12/4에 승인받았다(아래 12/4 항목). DB 변경은 12/4에 이미 적용했다.
+
+- **웹**: #569(메일 현황 탭 7)와 #570(링크드인 공고 현황 '업데이트 하기' 버튼, Chrome 확장 `tools/linkedin-board-updater`)을 `dev`에 머지하고, release PR #574(dev → main)를 머지해 운영이 `d6beb6d3`에서 `7fc5590a`로 바뀌었다. Vercel 운영 배포(GitHub deployment `8302046071`)는 10:48 KST에 시작해 11:03 KST에 Ready가 됐다. 12:20 KST에 #576(#575)이 이어 배포돼 지금 운영은 `1f16ad04`이고 이 변경을 그대로 담고 있다.
+- **지난 30일 채우기(운영 데이터, 13:40 KST 무렵)**: 운영 `/ops/gtm-plays?tab=7`에서 버튼을 한 번 눌렀다. 첫 호출이 Resend API로 `matchharper.com/api/internal/email/resend` 웹후크에 `email.sent`를 더했고(화면에 웹후크 오류 없음, 13:41 KST부터 `source = webhook`인 `sent` 줄이 들어옴), 이어서 Resend 메일 목록을 읽어 `resend_email_events`에 `source = backfill`로 넣었다. 들어간 범위는 11/6~12/5(Resend가 보관한 30일)이고, 보냄 16,638 · 반송 50 · 스팸 신고 1이다. 끝나자 채우기 안내가 사라지고 기준 점검에 숫자가 나왔다.
+- **확인한 것**: 운영 화면에서 탭 7의 기준 점검·날짜별 추이가 보이고, 최근 30일로 바꿔도 읽힌다. talentharper.com의 Gmail 스팸 신고율은 '읽지 못함'(Google Cloud에서 Gmail Postmaster Tools API를 켜야 함)으로 보인다.
+- **확인하지 않은 것**: '업데이트 하기' 버튼을 실제 Recruiter 로그인으로 누른 결과(확장 설치가 필요해 사용자가 처음 누를 때 확인된다).
+- **되돌리기**: 웹은 Vercel에서 `d6beb6d3` 배포로 되돌린다(그러면 #576의 장애 수정도 함께 빠지므로 `1f16ad04`에서 #569·#570만 되돌리는 쪽이 낫다). 웹후크의 `email.sent`는 Resend 대시보드에서 끈다. 채운 줄은 `delete from resend_email_events where source = 'backfill'`로 지운다.
+
 ## 2026-12-04 수집 실행 결과 보관 기간 변경 (수집 서버 정리와 수집 release)
 
 사용자가 "네, 진행"으로 서버 정리와 runner 수정을, "배포해"로 수집 runner 배포를 승인했다. 웹·Worker 배포 승인은 아니다.

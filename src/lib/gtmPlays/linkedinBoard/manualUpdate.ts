@@ -1,16 +1,21 @@
 /**
  * 링크드인 공고 현황 · 업데이트 하기: anyone on the team presses it, in a Chrome that has the Recruiter account signed
- * in and the extension (tools/linkedin-board-updater) installed. The extension reads each open project's report with
- * the same reading the scheduled sync uses (docs/scheduled/linkedin-jobs-board-sync-ko.md 2단계), and the page turns
- * those reads into sync calls. Pure, so the rules are tested (manualUpdate.test.ts).
+ * in and the extension (tools/linkedin-board-updater) installed. The extension reads the Recruiter screens with the same
+ * reading the scheduled sync uses (docs/scheduled/linkedin-jobs-board-sync-ko.md), and the page turns those reads into
+ * sync calls. Pure, so the rules are tested (manualUpdate.test.ts).
  *
- * The button refreshes the report numbers of the projects the board already has open. It does not read the Jobs list
- * or the job posts, so it never closes a project nor records a new posting: a project whose report shows no open job,
- * or a posting newer than the one the board knows, keeps its numbers fresh and is left for the scheduled sync, which
- * reads everything. The TL;DR is not rewritten either.
+ * With the whole Jobs list read, the button is a full sync like the scheduled one: every open project's list numbers
+ * (posted day, deadline, cumulative views, slots) and report, the posting's text for a new project, a new posting or a
+ * changed title, and `complete: true` so a project no longer listed moves to 닫힌 공고. Then a weekday press keeps the
+ * board in step with LinkedIn even when the scheduled sync cannot run.
+ *
+ * Without it (an older extension, or a list that did not come back whole), it refreshes only the report numbers of the
+ * projects the board already has open, as before: a project whose report shows no open job, or a posting newer than the
+ * one the board knows, keeps its numbers fresh and is left for a full read. The TL;DR is never rewritten here.
  */
+import { addDays, kstDay } from "./model";
 import type { SyncInput, SyncProjectInput } from "./sync";
-import type { BoardDocument, LiReportDay } from "./types";
+import type { BoardDocument, BoardMiss, BoardProject, LiReportDay } from "./types";
 
 /** What the extension read from one project's report. */
 export type ReportRead = {
@@ -22,14 +27,37 @@ export type ReportRead = {
 /** A project the extension could not read, and why (in the screen's words). */
 export type ReportMiss = { id: string; reason: string };
 
+/** One row of the Recruiter Jobs list (Open, newest first). */
+export type ListRow = {
+  id: string;
+  project: string;
+  title: string;
+  posted: string | null;
+  /** "Expiring in N days". */
+  expDays: number | null;
+  listViews: number | null;
+};
+export type ListRead = { rows: ListRow[]; slots: { used: number; total: number } | null; total: number };
+
+/** What a job post page showed. */
+export type PostRead = { id: string; title: string | null; body: string | null; slug: string | null };
+
 export type ManualUpdatePlan = {
-  /** The sync calls to send, in order (all with the same `observedAt`, never `complete`). */
+  /** The sync calls to send, in order (all with the same `observedAt`; the last one is `complete` in a full sync). */
   calls: SyncInput[];
+  /** True when the whole Jobs list was read: new postings, closed projects, slots and deadlines are synced too. */
+  full: boolean;
+  /** Why a list that was read is not used for a full sync (shown to the presser). */
+  listNote: string | null;
   /** Projects whose numbers the calls update. */
   updated: number;
-  /** Projects whose report shows no open job: the scheduled sync closes them. */
+  /** New projects (full sync). */
+  added: string[];
+  /** Projects the full sync closes (no longer listed). */
+  closing: string[];
+  /** Projects whose report shows no open job: a full read closes them (report-only plan). */
   looksClosed: string[];
-  /** Projects posted again since the board's posting: numbers updated, the new posting left for the scheduled sync. */
+  /** Projects posted again since the board's posting: numbers updated, the new posting left for a full read (report-only plan). */
   reposted: string[];
   /** Projects not updated, by name. */
   missed: Array<{ name: string; reason: string }>;
@@ -38,10 +66,15 @@ export type ManualUpdatePlan = {
 /** Projects per sync call (the scheduled sync's own size). */
 export const SYNC_CHUNK = 8;
 
+/** A whole-list read that would close more than this share of the open projects is not trusted to close any. */
+const MAX_CLOSE_SHARE = 0.5;
+const MAX_CLOSE_ALWAYS_OK = 3;
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 const isPeriod = (value: unknown): value is [string, string | null] => Array.isArray(value)
   && typeof value[0] === "string" && DAY.test(value[0]) && (value[1] === null || (typeof value[1] === "string" && DAY.test(value[1])));
+const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
 
 /** The extension's reads, keeping only well-formed values (one bad value would make the server refuse the whole call). */
 export function readsFromExtension(value: unknown): ReportRead[] {
@@ -70,29 +103,151 @@ export function missesFromExtension(value: unknown): ReportMiss[] {
   });
 }
 
-/** The open projects the extension should read, newest posting first. */
-export function projectsToRead(doc: BoardDocument): Array<{ id: string; name: string }> {
+/** The Jobs list the extension read, or null (an older extension does not read it). Malformed rows are dropped. */
+export function listFromExtension(value: unknown): ListRead | null {
+  if (!value || typeof value !== "object") return null;
+  const { rows, slots, total } = value as Record<string, unknown>;
+  if (!Array.isArray(rows) || !isCount(total)) return null;
+  const kept = rows.flatMap((row): ListRow[] => {
+    if (!row || typeof row !== "object") return [];
+    const r = row as Record<string, unknown>;
+    const id = text(r.id);
+    if (!id || !/^\d{1,20}$/.test(id)) return [];
+    return [{
+      id,
+      project: text(r.project) ?? "",
+      title: text(r.title) ?? "",
+      posted: typeof r.posted === "string" && DAY.test(r.posted) ? r.posted : null,
+      expDays: isCount(r.expDays) ? r.expDays : null,
+      listViews: isCount(r.listViews) ? r.listViews : null,
+    }];
+  });
+  const s = slots as Record<string, unknown> | null | undefined;
+  return {
+    rows: kept,
+    slots: s && isCount(s.used) && isCount(s.total) ? { used: s.used, total: s.total } : null,
+    total,
+  };
+}
+
+export function postsFromExtension(value: unknown): PostRead[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): PostRead[] => {
+    if (!item || typeof item !== "object") return [];
+    const r = item as Record<string, unknown>;
+    const id = text(r.id);
+    return id ? [{ id, title: text(r.title), body: text(r.body), slug: text(r.slug) }] : [];
+  });
+}
+
+/**
+ * The open projects the extension should read, newest posting first, with what the board knows of each, so the
+ * extension reads a post only where it may have changed.
+ */
+export function projectsToRead(doc: BoardDocument): Array<{ id: string; name: string; posted: string; title: string }> {
   return doc.projects
     .filter((project) => project.status === "open")
     .sort((a, b) => b.posted.localeCompare(a.posted))
-    .map((project) => ({ id: project.id, name: project.project }));
+    .map((project) => ({ id: project.id, name: project.project, posted: project.posted, title: project.title }));
 }
 
-export function planManualSync(doc: BoardDocument, reads: ReportRead[], misses: ReportMiss[], observedAt: string): ManualUpdatePlan {
+/** A post is worth reading for a project the board does not know, a new posting, or a changed title. */
+export function needsPost(known: { posted: string; title: string } | undefined, row: Pick<ListRow, "posted" | "title">) {
+  return !known || known.posted !== row.posted || (Boolean(row.title) && known.title !== row.title);
+}
+
+function chunked(projects: SyncProjectInput[], base: Omit<SyncInput, "projects" | "complete">, last: Partial<SyncInput>): SyncInput[] {
+  const calls: SyncInput[] = [];
+  for (let i = 0; i < projects.length; i += SYNC_CHUNK) {
+    calls.push({ ...base, complete: false, projects: projects.slice(i, i + SYNC_CHUNK) });
+  }
+  if (!calls.length) calls.push({ ...base, complete: false, projects: [] });
+  Object.assign(calls[calls.length - 1], last);
+  return calls;
+}
+
+export function planManualSync(
+  doc: BoardDocument,
+  reads: ReportRead[],
+  misses: ReportMiss[],
+  observedAt: string,
+  list: ListRead | null = null,
+  posts: PostRead[] = [],
+): ManualUpdatePlan {
   const byId = new Map(doc.projects.map((project) => [project.id, project] as const));
-  const nameOf = (id: string) => byId.get(id)?.project ?? id;
+  const readById = new Map(reads.filter((read) => read.periods.length && Object.keys(read.days).length).map((read) => [read.id, read]));
+  const listName = new Map((list?.rows ?? []).map((row) => [row.id, row.project]));
+  const nameOf = (id: string) => byId.get(id)?.project ?? listName.get(id) ?? id;
+  const missed: Array<{ name: string; reason: string }> = misses.map((miss) => ({ name: nameOf(miss.id), reason: miss.reason }));
+  const missedIds = new Map<string, string>(misses.map((miss) => [miss.id, miss.reason]));
+  for (const read of reads) {
+    if (!readById.has(read.id) && !missedIds.has(read.id)) {
+      missed.push({ name: nameOf(read.id), reason: "리포트에서 숫자를 읽지 못했어요" });
+      missedIds.set(read.id, "리포트에서 숫자를 읽지 못했어요");
+    }
+  }
+
+  const whole = list && list.total > 0 && list.rows.length === list.total && list.rows.every((row) => row.posted);
+  const openStored = doc.projects.filter((project) => project.status === "open");
+  const listed = new Set((list?.rows ?? []).map((row) => row.id));
+  const closing = whole ? openStored.filter((project) => !listed.has(project.id)) : [];
+  const tooMany = closing.length > Math.max(MAX_CLOSE_ALWAYS_OK, openStored.length * MAX_CLOSE_SHARE);
+  let listNote: string | null = null;
+  if (list && !whole) listNote = `공고 목록을 다 읽지 못했어요(${list.rows.length}/${list.total}). 새 게시·닫힌 공고·칸 수는 이번에 반영하지 않았어요.`;
+  else if (whole && tooMany) listNote = `공고 목록에 없는 공고가 ${closing.length}개라 닫지 않았어요. 목록 화면이 평소와 다른지 확인해 주세요.`;
+
+  if (whole && !tooMany) {
+    const postById = new Map(posts.map((post) => [post.id, post]));
+    const day = kstDay(observedAt);
+    const projects: SyncProjectInput[] = [];
+    const added: string[] = [];
+    const missList: BoardMiss[] = [];
+    for (const row of list.rows) {
+      const stored: BoardProject | undefined = byId.get(row.id);
+      const read = readById.get(row.id);
+      const post = postById.get(row.id);
+      const samePosting = stored && stored.posted === row.posted;
+      const input: SyncProjectInput = {
+        id: row.id,
+        project: row.project || stored?.project || row.id,
+        // The stored title for a posting whose post was not read: the list's wording would record an edit that was not made.
+        title: post?.title || (samePosting ? stored.title : row.title || stored?.title || row.id),
+        posted: row.posted!,
+        ...(row.expDays !== null ? { expires: addDays(day, row.expDays) } : {}),
+        ...(row.listViews !== null ? { listViews: row.listViews } : {}),
+        ...(post?.body ? { body: post.body } : {}),
+        ...(post?.slug ? { slug: post.slug } : {}),
+        ...(read ? { days: read.days, periods: read.periods } : {}),
+      };
+      if (!stored) added.push(input.project);
+      if (!read) {
+        const reason = missedIds.get(row.id) ?? "리포트를 읽지 못했어요";
+        if (!missedIds.has(row.id)) missed.push({ name: input.project, reason });
+        missList.push({ id: row.id, name: input.project, reason: `${reason} (목록 숫자만 업데이트)` });
+      }
+      projects.push(input);
+    }
+    return {
+      calls: chunked(projects, { observedAt, openIds: list.rows.map((row) => row.id), slots: list.slots }, { complete: true, missed: missList }),
+      full: true,
+      listNote,
+      updated: projects.filter((project) => project.days).length,
+      added,
+      closing: closing.map((project) => project.project),
+      looksClosed: [],
+      reposted: [],
+      missed,
+    };
+  }
+
+  // Report numbers only, for the projects the board already has open.
   const projects: SyncProjectInput[] = [];
   const looksClosed: string[] = [];
   const reposted: string[] = [];
-  const missed = misses.map((miss) => ({ name: nameOf(miss.id), reason: miss.reason }));
-  for (const read of reads) {
+  for (const read of readById.values()) {
     const stored = byId.get(read.id);
     if (!stored || stored.status !== "open") continue;
     const { periods, days } = read;
-    if (!periods.length || !Object.keys(days).length) {
-      missed.push({ name: stored.project, reason: "리포트에서 숫자를 읽지 못했어요" });
-      continue;
-    }
     const open = periods.filter(([, end]) => end === null).map(([start]) => start).sort();
     if (!open.length) {
       looksClosed.push(stored.project);
@@ -104,9 +259,16 @@ export function planManualSync(doc: BoardDocument, reads: ReportRead[], misses: 
     else reposted.push(stored.project);
     projects.push(input);
   }
-  const calls: SyncInput[] = [];
-  for (let i = 0; i < projects.length; i += SYNC_CHUNK) {
-    calls.push({ observedAt, complete: false, projects: projects.slice(i, i + SYNC_CHUNK) });
-  }
-  return { calls, updated: projects.length, looksClosed, reposted, missed };
+  const missList: BoardMiss[] = [...missedIds].map(([id, reason]) => ({ id, name: nameOf(id), reason }));
+  return {
+    calls: projects.length ? chunked(projects, { observedAt }, { missed: missList }) : [],
+    full: false,
+    listNote,
+    updated: projects.length,
+    added: [],
+    closing: [],
+    looksClosed,
+    reposted,
+    missed,
+  };
 }

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closeProject, markSkippedReportDays, mergeProject, nameFromTitle, pageGroup } from "./sync";
+import { skippedReportDays, withSkippedDays } from "./model";
+import { closeProject, foldRead, mergeProject, nameFromTitle, normalizeSlug, pageGroup } from "./sync";
+import type { BoardProject } from "./types";
 
 const facts = { roleId: "r", company: "A", shownAs: "A", anonymous: false, ab: false };
 const first = mergeProject(null, {
@@ -11,7 +13,8 @@ const first = mergeProject(null, {
 test("the first read keeps the posting's text and its cumulative views", () => {
   assert.deepEqual(first.periods, [["2026-11-01", null]]);
   assert.deepEqual(first.content["2026-11-01"], { title: "SWE at A", body: "Build agents.", slug: "a-swe" });
-  assert.deepEqual(first.obs, [["2026-11-01T12:00:00.000Z", "2026-11-01", 100]]);
+  // The list's cumulative views, with the report's count of that UTC day as read in the same sync.
+  assert.deepEqual(first.obs, [["2026-11-01T12:00:00.000Z", "2026-11-01", 100, 100]]);
   assert.deepEqual(first.events, []);
 });
 
@@ -54,17 +57,60 @@ test("a page with a role is real when LinkedIn shows the company's own name", ()
   assert.equal(pageGroup({ roleId: "r", shownAs: "Acme", company: "Acme", anonymous: true }), "real");
 });
 
-test("a finished day that reads 0 in every project is a day the report skipped", () => {
-  const read = (id: string, views: number) => ({
-    id, project: id, title: id, posted: "2026-11-01",
-    days: { "2026-11-02": [views, 1], "2026-11-03": [0, 0], "2026-11-04": [0, 0] } as Record<string, [number, number]>,
+test("a finished day that reads 0/0 or skipped in every project that has it, five or more, is a skipped day", () => {
+  const p = (views: number, li: BoardProject["li"] = {}): Pick<BoardProject, "li" | "readAt"> => ({
+    readAt: "2026-11-05T01:00:00.000Z",
+    li: { "2026-11-02": [views, 1], "2026-11-03": [0, 0], "2026-11-05": [0, 0], ...li },
   });
-  const out = markSkippedReportDays([read("1", 5), read("2", 0), read("3", 7), read("4", 2), read("5", 9)], "2026-11-04");
-  assert.equal(out[0].days?.["2026-11-03"], null);
-  assert.deepEqual(out[1].days?.["2026-11-02"], [0, 1]);
-  // Today is still being counted.
-  assert.deepEqual(out[0].days?.["2026-11-04"], [0, 0]);
-  assert.deepEqual(markSkippedReportDays([read("1", 5)], "2026-11-04")[0].days?.["2026-11-03"], [0, 0]);
+  // 11/3 reads nothing everywhere (one project already stored it as skipped); 11/5 is still being counted.
+  const board = [p(5), p(0), p(7), p(2, { "2026-11-03": null }), p(9)];
+  assert.deepEqual([...skippedReportDays(board)], ["2026-11-03"]);
+  // A quiet day for some projects is not skipped while another project counted views that day.
+  assert.deepEqual([...skippedReportDays([...board, p(3, { "2026-11-03": [4, 0] })])], []);
+  // Four projects cannot tell a skipped day from a quiet one.
+  assert.deepEqual([...skippedReportDays(board.slice(0, 4))], []);
+  // A project read on 11/3 itself was still counting 11/3: it does not vote.
+  assert.deepEqual([...skippedReportDays([...board.slice(0, 4), { ...p(1), readAt: "2026-11-03T02:00:00.000Z" }])], []);
+  const settled = withSkippedDays(board[0], new Set(["2026-11-03"]));
+  assert.equal(settled.li["2026-11-03"], null);
+  assert.deepEqual(settled.li["2026-11-02"], [5, 1]);
+  assert.equal(withSkippedDays(board[0], new Set(["2026-11-04"])), board[0]);
+});
+
+test("a read of nothing never hides a count, but a skipped day can replace a 0/0, and 0/0 can come back", () => {
+  const stored = mergeProject(first, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", days: { "2026-11-02": [0, 0], "2026-11-03": [8, 1] } },
+    "2026-11-04T00:30:00.000Z", facts);
+  const skipped = mergeProject(stored, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", days: { "2026-11-02": null, "2026-11-03": null } },
+    "2026-11-05T00:30:00.000Z", facts);
+  assert.equal(skipped.li["2026-11-02"], null);
+  assert.deepEqual(skipped.li["2026-11-03"], [8, 1]);
+  // Whether a 0/0 read of a skipped day is skipped is decided over the whole board after the merge.
+  const again = mergeProject(skipped, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", days: { "2026-11-02": [0, 0] } },
+    "2026-11-06T00:30:00.000Z", facts);
+  assert.deepEqual(again.li["2026-11-02"], [0, 0]);
+});
+
+test("a read that brought the report sets the read time; the list's views keep the report's count of that day", () => {
+  assert.equal(first.readAt, "2026-11-01T12:00:00.000Z");
+  const read = mergeProject(first, {
+    id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", listViews: 140, days: { "2026-11-02": [40, 2] },
+  }, "2026-11-02T11:47:00.000Z", facts);
+  assert.equal(read.readAt, "2026-11-02T11:47:00.000Z");
+  assert.deepEqual(read.obs[1], ["2026-11-02T11:47:00.000Z", "2026-11-01", 140, 40]);
+  // A list-only row (its report not read) keeps the old read time, and its views carry no count of the day.
+  const listOnly = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", listViews: 150 },
+    "2026-11-03T11:47:00.000Z", facts);
+  assert.equal(listOnly.readAt, "2026-11-02T11:47:00.000Z");
+  assert.deepEqual(listOnly.obs[2], ["2026-11-03T11:47:00.000Z", "2026-11-01", 150]);
+});
+
+test("an apply link's slug loses its query, hash and slashes", () => {
+  assert.equal(normalizeSlug("a-pm?utm_source=linkedin&utm_content=1"), "a-pm");
+  assert.equal(normalizeSlug("/a-pm/#top"), "a-pm");
+  assert.equal(normalizeSlug("?x"), null);
+  assert.equal(normalizeSlug(null), null);
+  assert.equal(mergeProject(first, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01", slug: "a-swe?utm_source=li" },
+    "2026-11-02T00:00:00.000Z", facts).slug, "a-swe");
 });
 
 test("the name a posting shows comes from its LinkedIn title", () => {
@@ -76,4 +122,29 @@ test("the name a posting shows comes from its LinkedIn title", () => {
     "2026-11-01T00:00:00.000Z", { roleId: "r", company: "Acme", shownAs: "Acme", anonymous: false, ab: false });
   assert.equal(masked.group, "masked");
   assert.equal(masked.shownAs, "$5B AI Company");
+});
+
+test("a read of one project cannot turn a skipped day back into 0, and repairs the rows that hold it as 0", () => {
+  const stored = (id: string, day: [number, number] | null): BoardProject => ({
+    ...mergeProject(null, { id, project: `P${id}`, title: `T${id}`, posted: "2026-11-01", days: { "2026-11-24": [9, 1], "2026-11-25": day, "2026-11-26": [7, 0] } },
+      "2026-11-27T00:30:00.000Z", null),
+  });
+  // Four projects hold 11/25 as skipped, one (an older chunked read) as 0/0, one is closed and listed no more.
+  const board = [stored("1", null), stored("2", null), stored("3", null), stored("4", null), stored("5", [0, 0]), { ...stored("6", [3, 0]), status: "closed" as const }];
+  const fold = foldRead(board, [{ id: "1", project: "P1", title: "T1", posted: "2026-11-01", days: { "2026-11-25": [0, 0], "2026-11-28": [4, 1] } }],
+    { observedAt: "2026-11-29T00:30:00.000Z", complete: false }, () => null);
+  assert.deepEqual(fold.skipped, []); // the closed project counted views that day, so it is not a skipped day…
+  const open = board.filter((p) => p.status === "open");
+  const fold2 = foldRead(open, [{ id: "1", project: "P1", title: "T1", posted: "2026-11-01", days: { "2026-11-25": [0, 0], "2026-11-28": [4, 1] } }],
+    { observedAt: "2026-11-29T00:30:00.000Z", complete: false }, () => null);
+  assert.deepEqual(fold2.skipped, ["2026-11-25"]); // …among these five it is.
+  const byId = new Map(fold2.rows.map((p) => [p.id, p]));
+  assert.deepEqual([...byId.keys()].sort(), ["1", "5"]);
+  assert.equal(byId.get("1")!.li["2026-11-25"], null);
+  assert.equal(byId.get("1")!.readAt, "2026-11-29T00:30:00.000Z");
+  assert.equal(byId.get("5")!.li["2026-11-25"], null);
+  assert.equal(byId.get("5")!.readAt, "2026-11-27T00:30:00.000Z");
+  // A whole-list read closes the open projects it does not list, and only those.
+  const closing = foldRead(board, [], { observedAt: "2026-11-29T00:30:00.000Z", complete: true, openIds: ["1", "2", "3", "4"] }, () => null);
+  assert.deepEqual(closing.closed, ["P5"]);
 });

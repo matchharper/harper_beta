@@ -172,7 +172,8 @@ function ProjectRow({ row, onPick }: { row: BoardRow; onPick: () => void }) {
       <div className={cx(COL.due, "text-[13px]", tabular)}><Due due={row.due} /></div>
       <div className={cx(COL.trend, "flex items-center")}><Spark spark={row.spark} /></div>
       <div className={cx(COL.views, tabular)}>
-        {row.views}{row.gapTitle ? <span title={row.gapTitle} className={muted}>*</span> : null}
+        <div>{row.views}{row.gapTitle ? <span title={row.gapTitle} className={muted}>*</span> : null}</div>
+        {row.asOf ? <div title="마지막 업데이트에서 이 공고는 읽지 못해 그 전에 읽은 숫자예요" className="text-[11px] text-info">{row.asOf}</div> : null}
       </div>
       <div className={cx(COL.clicks, tabular)}><Stat value={row.clicks} rate={row.clickRate} /></div>
     </div>
@@ -291,6 +292,7 @@ function Detail({ d, onClose, onToggleHistory }: { d: DetailView; onClose: () =>
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">{d.project}</div>
           <div className={cx("mt-0.5 text-[12px]", muted)}>{d.kind}</div>
+          {d.asOf ? <div className="mt-0.5 text-[12px] text-info">{d.asOf}</div> : null}
         </div>
         <button type="button" onClick={onClose} aria-label="상세 닫기" className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-md bg-bg-weak"><X className="h-3 w-3" aria-hidden /></button>
       </div>
@@ -425,9 +427,13 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
       <ErrorNotice message={load.error} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-start gap-3">
-          <span className={cx("pt-1.5 text-[12px]", muted, tabular)} title="링크드인 수치, Harper 수치, TL;DR을 한 번에 업데이트합니다. TL;DR은 새로 할 말이 있을 때만 다시 씁니다.">
-            마지막 업데이트 {view.lastUpdate ?? "–"}
-          </span>
+          <div className="flex flex-col gap-0.5 pt-1.5">
+            <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치와 Harper 수치를 한 번에 업데이트합니다. TL;DR은 정기 업데이트가 새로 할 말이 있을 때만 다시 씁니다.">
+              마지막 업데이트 {view.lastUpdate ?? "–"}{view.freshness.age ? ` · ${view.freshness.age}` : ""}
+            </span>
+            {view.freshness.behind ? <span className={cx("text-[12px] text-info", tabular)} title={view.freshness.behind.title}>{view.freshness.behind.text}</span> : null}
+            {view.freshness.list ? <span className={cx("text-[12px] text-info", tabular)}>{view.freshness.list}</span> : null}
+          </div>
           <LinkedinBoardUpdate doc={doc} writes={writes} onSaved={refresh} />
         </div>
         <div className="flex flex-wrap gap-2">
@@ -469,7 +475,7 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
       ) : null}
 
       <ul className={cx("list-disc rounded-md bg-bg-weak py-2 pl-7 pr-3 text-[12px] leading-[1.7]", muted)}>
-        <li><b className="font-semibold text-neutral-primary">조회 숫자 옆 *</b> = 고른 기간에 링크드인 리포트에 하루가 통째로 빠진 날이 들어 있음. 그날 조회는 누적 조회의 차이로 채울 수 있으면 채웠고, 지원 클릭한 횟수는 빠져 실제보다 작음 (마우스를 올리면 날짜가 보임)</li>
+        <li><b className="font-semibold text-neutral-primary">조회 숫자 옆 *</b> = 고른 기간에 링크드인 리포트에 하루가 통째로 빠진 날이 들어 있음. 그날 조회는 누적 조회의 차이로 채울 수 있으면 채웠고, 지원 클릭한 횟수는 빠져 실제보다 작음. 지원 클릭률은 그날을 빼고 냄 (마우스를 올리면 날짜가 보임)</li>
         <li>
           <b className="font-semibold text-neutral-primary">조회 흐름</b>
           <ul className="list-[circle] pl-[18px]">
@@ -516,13 +522,13 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
                 <FunnelBox label="도착" value={sum.arrivals} />
                 <FunnelArrow rate={sum.signupRate} title="가입 ÷ 도착" />
                 <FunnelBox label="가입" value={sum.signups} />
-                <FunnelArrow rate={sum.delegRate} title="맡김 ÷ 가입 (가입 3일이 안 지난 사람은 빼고)" />
+                <FunnelArrow rate={sum.delegRate} title="가입 3일이 지난 사람 중 맡긴 사람 ÷ 가입 3일이 지난 사람" />
                 <FunnelBox label="맡김 (지금까지)" value={sum.deleg} />
               </div>
             </div>
           </div>
           <div className={cx("mt-2.5 min-w-[780px] border-t border-neutral-1000-a10 pt-2 text-[12px] leading-normal", muted)}>
-            <b className="font-semibold text-neutral-primary">맡김 (지금까지)</b> = 이 기간에 가입한 사람 중 지금까지 다음 중 하나라도 한 사람: ① 공고에서 &apos;Harper와 지원하기&apos;를 누름 ② Harper 내부 공고에 연결 요청을 보냄 ③ 대신 지원이 확정됨 ④ Harper가 회사에 소개를 보냄. % = 맡김 ÷ 가입. /ops/metrics 공고별 가입 표의 맡김과 같은 기준이며, 최근에 가입한 사람일수록 맡길 시간이 짧아 %가 낮게 나옵니다.
+            <b className="font-semibold text-neutral-primary">맡김 (지금까지)</b> = 이 기간에 가입한 사람 중 지금까지 다음 중 하나라도 한 사람: ① 공고에서 &apos;Harper와 지원하기&apos;를 누름 ② Harper 내부 공고에 연결 요청을 보냄 ③ 대신 지원이 확정됨 ④ Harper가 회사에 소개를 보냄. 숫자는 가입 3일이 안 지난 사람이 벌써 맡긴 것까지 세고, %는 가입 3일이 지난 사람만으로 냅니다(그중 맡긴 사람 ÷ 그 사람들). 맡김을 세는 기준은 /ops/metrics와 같습니다.
           </div>
         </div>
       </div>

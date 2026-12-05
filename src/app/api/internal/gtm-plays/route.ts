@@ -115,6 +115,8 @@ const linkedinBoardSync = z.object({
   /** Every open project id, when the projects are sent in several calls (closing looks at this, not only `projects`). */
   openIds: z.array(z.string().trim().min(1)).optional(),
   slots: z.object({ used: z.number().int().min(0), total: z.number().int().min(0) }).nullish(),
+  /** The open projects this read could not read (the button sends it with its last call). */
+  missed: z.array(z.object({ id: z.string().trim().min(1), name: z.string(), reason: z.string() })).optional(),
   projects: z.array(z.object({
     id: z.string().trim().min(1),
     project: z.string().trim().min(1),
