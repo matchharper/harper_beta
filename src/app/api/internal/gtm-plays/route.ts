@@ -8,6 +8,8 @@ import { listApplyFunnel, listCompanyApplications, loadCandidatePagePreview } fr
 import {
   readLinkedinJobBoard, saveLinkedinJobBoardAdvice, syncLinkedinJobBoard,
 } from "@/lib/gtmPlays/linkedinBoard/store.server";
+import { backfillResendEmailEvents } from "@/lib/gtmPlays/mailStatus/backfill.server";
+import { readMailStatus } from "@/lib/gtmPlays/mailStatus/store.server";
 import { APPLICANT_FILE_MAX_BYTES } from "@/lib/gtmPlays/agent/applicantSheet";
 import { importApplicantFile } from "@/lib/gtmPlays/agent/applicantUpload.server";
 import { AGENT_CONFIG_ID } from "@/lib/gtmPlays/agent/config";
@@ -159,6 +161,17 @@ const handlers: Record<string, Handler> = {
   "linkedinBoard.advice": async (data) => {
     assertAgentWrites();
     return saveLinkedinJobBoardAdvice(linkedinBoardAdvice.parse(data));
+  },
+
+  /** 메일 현황: every sending domain and GTM mailbox against the limits that stop it, for the period; read only. */
+  "mail.status": async (data) => readMailStatus(z.object(agentPeriod).parse(data)),
+  /**
+   * 메일 현황 · 지난 30일 채우기: turns on the Resend webhook's email.sent (first call) and fills the Resend mail record
+   * from Resend's list, one budgeted call at a time (the screen passes the cursor back until done).
+   */
+  "mail.backfill": async (data) => {
+    assertAgentWrites();
+    return backfillResendEmailEvents({ cursor: z.object({ cursor: z.string().max(200).nullish() }).parse(data).cursor ?? null });
   },
 
   "funnel.list": async (data) => listApplyFunnel(z.object({ days: days.default(30) }).parse(data)),
