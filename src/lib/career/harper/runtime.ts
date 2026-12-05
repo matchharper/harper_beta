@@ -46,6 +46,17 @@ const publishesSomething = (input: Record<string, unknown>) => Array.isArray(inp
   Boolean(item) && typeof item === "object" && (typeof (item as Record<string, unknown>).explanation === "string"
     || typeof (item as Record<string, unknown>).rank === "number" || (item as Record<string, unknown>).visible === true));
 
+/**
+ * A message call that saves a form for the person or changes one. In a live reply the form shows at the reply's end
+ * (forms/replyFormMarkers.ts) and a body is not sent (tools/message.ts), so the words beside it need nothing from its
+ * receipt. 12/3-12/5: written before the call ran, 20 replies guessed the form's ID ([[form:pending]]) and the next
+ * step wrote the same reply again.
+ */
+const savesForm = (call: { name: string; input: Record<string, unknown> }) => call.name === "message"
+  && (call.input.to ?? "user") === "user"
+  && ((Array.isArray(call.input.form_items) && call.input.form_items.length > 0) || typeof call.input.form === "string")
+  && call.input.coaching_topic === undefined;
+
 const SENT_TO_USER_BY_EMAIL = (name: string, input: Record<string, unknown>) =>
   // A run without the person present reaches them only by email (tools/message.ts).
   (name === "message" && (input.to ?? "user") === "user" && typeof input.body === "string" && input.body.trim() !== "") ||
@@ -100,16 +111,18 @@ export class HarperRuntime extends CareerCapabilityRuntime {
   }
 
   /**
-   * Text written with calls that only record it, publishing what it recommends and editing files, is the reply once
-   * every call succeeds (2026-11-30): the receipts hold nothing the text still needs, and reading them took another
-   * model step of 15-20 seconds before the same reply. Only while the person waits for this reply; a run without them
-   * goes on to reach them by email after publishing.
+   * Text written with calls that only record it, publishing what it recommends, saving a form for the person and
+   * editing files, is the reply once every call succeeds (2026-11-30, forms 2026-12-05): the receipts hold nothing the
+   * text still needs, and reading them took another model step of 15-20 seconds before the same reply. Only while the
+   * person waits for this reply; a run without them goes on to reach them by email after publishing.
    */
   override closesReply(calls: readonly { name: string; input: Record<string, unknown> }[]) {
     const run = this.options.promptArgs();
     if (run.backgroundInvocation || run.scheduledWork) return false;
-    return calls.length > 0 && calls.every(call => RECORDING_TOOLS.has(call.name))
-      && calls.some(call => call.name === "upsert_opportunities" && publishesSomething(call.input));
+    // A form shows at the end of a live web chat reply only; elsewhere its receipt still matters to what comes next.
+    const form = (call: { name: string; input: Record<string, unknown> }) => this.harper.liveChat && savesForm(call);
+    return calls.length > 0 && calls.every(call => RECORDING_TOOLS.has(call.name) || form(call))
+      && calls.some(call => (call.name === "upsert_opportunities" && publishesSomething(call.input)) || form(call));
   }
 
   /**

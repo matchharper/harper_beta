@@ -1626,6 +1626,9 @@ function resolveNativeAnthropicFallbackModelConfig(
 }
 
 /** Every call of a step ran and none failed: no thrown error, no ok:false result, none skipped or waiting. */
+/** Shows a step's words to the person as they are; false when they were not shown. */
+export type CareerAssistantMessageHandler = (text: string) => void | boolean | Promise<void | boolean>;
+
 function everyCallRecorded(calls: number, blocks: readonly AnthropicToolResultBlock[], results: readonly unknown[]) {
   return blocks.length === calls && results.length === calls && !blocks.some((block) => block.is_error)
     && results.every((result) => !(result !== null && typeof result === "object" && (result as { ok?: unknown }).ok === false));
@@ -1636,13 +1639,13 @@ function everyCallRecorded(calls: number, blocks: readonly AnthropicToolResultBl
  * The rest of the reply only repairs: its words are not shown, and the kept text is the final message.
  */
 function withKeptReply<T extends {
-  onAssistantMessage?: (text: string) => void | Promise<void>;
+  onAssistantMessage?: CareerAssistantMessageHandler;
   onTextDelta?: (delta: string) => void | Promise<void>;
   toolRuntime?: CareerCapabilityRuntime;
 }>(args: T) {
   let kept: string | undefined;
-  const shown = (deliver?: (text: string) => void | Promise<void>) =>
-    deliver && (async (text: string) => { if (kept === undefined) await deliver(text); });
+  const shown = <R,>(deliver?: (text: string) => R | Promise<R>) =>
+    deliver && (async (text: string) => kept === undefined ? await deliver(text) : undefined);
   return {
     args: {
       ...args,
@@ -1714,7 +1717,7 @@ async function runCareerChatAssistantImpl(args: {
   systemBlocks: CareerChatSystemBlock[];
   tools: TalentChatTool[];
   isOnboardingActive?: boolean;
-  onAssistantMessage?: (text: string) => void | Promise<void>;
+  onAssistantMessage?: CareerAssistantMessageHandler;
   onToolStart?: (tool: {
     input: Record<string, unknown>;
     name: string;
@@ -1942,7 +1945,8 @@ async function runCareerChatAssistantImpl(args: {
       // Text that comes with calls which only record it (publishing, file edits) is the reply once they all succeed.
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
-      if (stepText && !closing) await args.onAssistantMessage?.(stepText);
+      // false: the words were not shown (an event that expects no reply shows only the final text).
+      const stepShown = Boolean(stepText) && !closing && (await args.onAssistantMessage?.(stepText)) !== false;
 
       workingMessages.push({
         role: "assistant",
@@ -2144,16 +2148,13 @@ async function runCareerChatAssistantImpl(args: {
       let keptReply = false;
       // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
       // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
-      let shownProgress = Boolean(stepText) && !closing;
+      let shownProgress = stepShown;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else {
-          await args.onAssistantMessage?.(stepText);
-          shownProgress = true;
-        }
+        else shownProgress = (await args.onAssistantMessage?.(stepText)) !== false;
       }
 
       if (shouldStopAfterTool) {
@@ -2326,7 +2327,7 @@ async function runCareerChatAssistantStreamImpl(args: {
     content: string;
     role: "user" | "assistant";
   }>;
-  onAssistantMessage?: (text: string) => void | Promise<void>;
+  onAssistantMessage?: CareerAssistantMessageHandler;
   onStopToolStart?: (tool: AnthropicToolUseStart) => void | Promise<void>;
   onTextDelta: (delta: string) => void | Promise<void>;
   onToolDetected?: (tool: AnthropicToolUseStart) => void | Promise<void>;
@@ -2558,7 +2559,8 @@ async function runCareerChatAssistantStreamImpl(args: {
       // Text that comes with calls which only record it (publishing, file edits) is the reply once they all succeed.
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
-      if (stepText && !closing) await args.onAssistantMessage?.(stepText);
+      // false: the words were not shown (an event that expects no reply shows only the final text).
+      const stepShown = Boolean(stepText) && !closing && (await args.onAssistantMessage?.(stepText)) !== false;
       forwardedVisibleText = "";
 
       workingMessages.push({
@@ -2777,16 +2779,13 @@ async function runCareerChatAssistantStreamImpl(args: {
       let keptReply = false;
       // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
       // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
-      let shownProgress = Boolean(stepText) && !closing;
+      let shownProgress = stepShown;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else {
-          await args.onAssistantMessage?.(stepText);
-          shownProgress = true;
-        }
+        else shownProgress = (await args.onAssistantMessage?.(stepText)) !== false;
       }
 
       const continuationTools =

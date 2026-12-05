@@ -476,10 +476,10 @@ export async function executeSuggestForm(
     form,
     modelOutput: [
       form.relatedRefs?.some(ref => ref.type === "role" || ref.type === "opportunity")
-        ? "Saved for review on the linked opportunity. No chat reference or response was created."
+        ? "Saved for review on the linked opportunity."
         : form.relatedRefs?.some(ref => ref.type === "work")
-          ? "Saved; not displayed in chat. This review is available on opportunities linked to its work."
-          : "Saved; not displayed.",
+          ? "Saved. This review is available on opportunities linked to its work."
+          : "Saved.",
       guarded.added ? (isHarperRuntime()
         ? "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). A web submission follows this box when the browser run carries the role (relate the form to it); for an email, while the person keeps it checked, send_as_user summary_link names the role, on every retried send too."
         : "Added the 'Harper 후보 요약 링크 넣기' checkbox (checked by default): this form reviews an application (a document to a company address, or a web application). For a web application code follows this box at use_browser(submit) (link it to the role with relatedRefs); for a mail, if the user keeps it checked, pass profile_link (company name and posting title) to write_email, and again on every retried send.") : "",

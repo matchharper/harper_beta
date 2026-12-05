@@ -1,7 +1,7 @@
 /**
  * Events: what woke Harper, rendered as facts (docs/harper-redesign/implementation-plan-ko.md B4).
  * - `renderChannelRules`: the fixed `event_channel` block for web chat, email, voice or a background run.
- * - `renderReplyCheck`: the `reply_check` block read last, after the conversation.
+ * - `renderReplyCheck`: the `reply_check` block, with the event after the message that began the turn.
  * - `renderEvent`: the `event` block (`What woke you:`, `Facts:`, `References:`, `Now:` last).
  * - builders: one per kind of wake-up; each returns a `HarperEvent` whose `scenario` is a redesign.json key.
  */

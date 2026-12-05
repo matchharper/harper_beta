@@ -201,7 +201,10 @@ export function parseCareerInlineUi(
         if (trimmed.endsWith("]]")) reference = readCareerInlineUiReference({ type: "forms", formIds: ids, grouped });
       } catch { /* Unfinished or invalid references perform no action. */ }
       if (!reference && streaming && index === lines.length - 1) return;
-      parts.push(reference ? { kind: "ui", reference, key: `ui-${start}` } : { kind: "invalid", key: `ui-${start}` });
+      // A form marker that names no saved form has nothing to show. Replies wrote such markers ([[form:pending]],
+      // [[forms:[]]]) beside the call that saved the form, before its ID existed, and the chat showed an error box
+      // (harper_incidents#160). The form a reply saves shows at the reply's end (forms/replyFormMarkers.ts).
+      if (reference) parts.push({ kind: "ui", reference, key: `ui-${start}` });
       textStart = offset;
       return;
     }
