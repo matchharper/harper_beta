@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { setupDaily as fixture, rec } from "./dailyTestSupport";
 import {
@@ -533,4 +534,18 @@ test("a user-message reference alone does not turn automatic discovery into dele
    assert.match(s.instruction,/^Harper's default periodic run/);
    assert.equal(s.target_refs.internalRecommendations,undefined);
  } finally {await db.close();}
+});
+
+test("a follow-up whose talent was deleted does not stop the day's collection (harper_incidents #162)", async () => {
+  const db = await fixture();
+  try {
+    await db.exec(await readFile("supabase/migrations/20261205120000_career_daily_sources_skip_deleted_talent.sql", "utf8"));
+    const gone = "99999999-9999-4999-8999-999999999999";
+    await db.exec(`insert into company_talent_followups(id,talent_id,due_at,source_kind,source_id) values
+      ('88888888-8888-4888-8888-888888888891','${gone}','2030-01-09','meeting','${rec}'),
+      ('88888888-8888-4888-8888-888888888892','${owner}','2030-01-09','contact','${rec}');`);
+    assert.equal((await collect(db)).runIds.length, 1);
+    const sources = (await db.query<any>("select talent_id,source_id from career_daily_sources where source_kind='company_followup'")).rows;
+    assert.deepEqual(sources, [{ talent_id: owner, source_id: "88888888-8888-4888-8888-888888888892" }]);
+  } finally { await db.close(); }
 });
