@@ -1,5 +1,11 @@
 import { ArrowUpRight, ChevronDown, Menu, X } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useReducedMotion,
+  type Variants,
+} from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -225,7 +231,7 @@ export function TemporalAppBar({
   return (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
       <header
-        className="fixed inset-x-0 top-0 z-60 transition-[background-color,box-shadow,backdrop-filter] duration-240 data-[scrolled=true]:bg-[rgb(245_246_248/0.2)] data-[scrolled=true]:shadow-[0_0.5px_0_rgb(0_0_0/0.08)] data-[scrolled=true]:backdrop-blur-[8px] data-[scrolled=true]:backdrop-saturate-[0.8]"
+        className="fixed inset-x-0 top-0 z-60 transition-[background-color,box-shadow,backdrop-filter] duration-240 data-[scrolled=true]:bg-[rgb(245_246_248/0.2)] md:data-[scrolled=true]:shadow-[0_0.5px_0_rgb(0_0_0/0.08)] data-[scrolled=true]:backdrop-blur-[8px] data-[scrolled=true]:backdrop-saturate-[0.8]"
         data-scrolled={scrolled || openMenu !== null}
       >
         <div
@@ -302,7 +308,7 @@ export function TemporalAppBar({
         hideCloseButton
         aria-describedby={undefined}
         overlayClassName="z-[70] bg-[#f3f5f7] backdrop-blur-none"
-        className="inset-0 z-[80] flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto rounded-none border-0 bg-[#f3f5f7] p-0 text-[#1d1d1f] shadow-none data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100"
+        className="inset-0 z-[80] flex h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto rounded-none border-0 bg-[#f3f5f7] p-0 text-[#1d1d1f] shadow-none duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 motion-reduce:data-[state=closed]:slide-out-to-top-0 motion-reduce:data-[state=open]:slide-in-from-top-0"
       >
         <DialogTitle className="sr-only">{copy.menuTitle}</DialogTitle>
         <div className="flex h-[60px] shrink-0 items-center justify-between px-4 pt-[env(safe-area-inset-top)]">
@@ -317,47 +323,69 @@ export function TemporalAppBar({
             </button>
           </DialogClose>
         </div>
-        <div className="flex flex-1 flex-col px-6 pb-[max(24px,env(safe-area-inset-bottom))]">
-          <MobileGroup title={copy.features}>
-            {featureItems.map((item) => (
-              <MobileLink
-                key={item.href}
-                item={item}
-                onNavigate={() => setMobileOpen(false)}
-              />
-            ))}
-          </MobileGroup>
-          <MobileGroup title={copy.resources}>
-            {resourceItems.map((item) => (
-              <MobileLink
-                key={item.href}
-                item={item}
-                onNavigate={() => setMobileOpen(false)}
-              />
-            ))}
-          </MobileGroup>
-          <Link
-            href={companiesHref}
-            className="mt-8 text-[28px] font-medium tracking-[-0.03em]"
-            onClick={() => setMobileOpen(false)}
-          >
-            {copy.companies}
-          </Link>
-          <Link
-            href={startHref}
-            onClick={(event) => {
-              setMobileOpen(false);
-              onStartClick?.(event);
+        {/* reducedMotion="user": 동작 줄이기 설정에서는 떠오르는 움직임 없이 흐리게만 나타난다. */}
+        <MotionConfig reducedMotion="user">
+          <motion.div
+            className="flex flex-1 flex-col px-6 pb-[max(24px,env(safe-area-inset-bottom))]"
+            initial="hidden"
+            animate="shown"
+            variants={{
+              shown: {
+                transition: { staggerChildren: 0.04, delayChildren: 0.06 },
+              },
             }}
-            className={cn(tw.cta, "mt-auto w-full")}
           >
-            {primaryLabel}
-          </Link>
-        </div>
+            <MobileGroup title={copy.features}>
+              {featureItems.map((item) => (
+                <MobileLink
+                  key={item.href}
+                  item={item}
+                  onNavigate={() => setMobileOpen(false)}
+                />
+              ))}
+            </MobileGroup>
+            <MobileGroup title={copy.resources}>
+              {resourceItems.map((item) => (
+                <MobileLink
+                  key={item.href}
+                  item={item}
+                  onNavigate={() => setMobileOpen(false)}
+                />
+              ))}
+            </MobileGroup>
+            <motion.div className="mt-6" variants={MOBILE_ITEM}>
+              <Link
+                href={companiesHref}
+                className="flex py-2.5 text-[16px] font-medium"
+                onClick={() => setMobileOpen(false)}
+              >
+                {copy.companies}
+              </Link>
+            </motion.div>
+            <motion.div className="mt-auto pt-8" variants={MOBILE_ITEM}>
+              <Link
+                href={startHref}
+                onClick={(event) => {
+                  setMobileOpen(false);
+                  onStartClick?.(event);
+                }}
+                className={cn(tw.cta, "w-full")}
+              >
+                {primaryLabel}
+              </Link>
+            </motion.div>
+          </motion.div>
+        </MotionConfig>
       </DialogContent>
     </Dialog>
   );
 }
+
+/** 모바일 메뉴의 묶음이 하나씩 살짝 떠오르며 나타난다. */
+const MOBILE_ITEM: Variants = {
+  hidden: { opacity: 0, y: 10 },
+  shown: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE } },
+};
 
 function MobileGroup({
   title,
@@ -367,10 +395,10 @@ function MobileGroup({
   children: ReactNode;
 }) {
   return (
-    <section className="mt-6">
+    <motion.section className="mt-6" variants={MOBILE_ITEM}>
       <h3 className="text-[13px] font-medium text-[#8a8a90]">{title}</h3>
       <ul className="mt-2 flex flex-col">{children}</ul>
-    </section>
+    </motion.section>
   );
 }
 

@@ -97,7 +97,7 @@ Harper is writing a standalone email to the authenticated person.
 ${OUTBOUND_EMAIL_RULES}
 - ${careerLinks()}`;
   return `## Channel: email
-The person wrote to Harper by email. Only the final email body reaches them, as a reply in the same thread; intermediate messages, saved forms and browser cards are not delivered.
+The person wrote to Harper by email. Everything you write in this reply, including words written alongside tool calls, reaches them in the order you wrote it as one email in the same thread; saved forms and browser cards are not delivered.
 - Write a natural email reply in the person's language, using Korean honorifics when appropriate. Keep person and company names faithful to the source; write explanations, table cells and amounts in the reply language. Choose length from the current request.
 - Write prose in paragraphs, the way a person writes an email, without headings, bullet or numbered lists, tables or bold; links go on words in the sentences: [words](URL) shows as the words linked, and [a Role's title](role:<roleId>) links it to its page; name each Role you recommend this way. Harper's fixed footer is appended for you.
 - Give actual usable links. Email cannot render app cards, other interactive controls, mock-interview markers or progress controls; link to Harper when a web interaction is needed.

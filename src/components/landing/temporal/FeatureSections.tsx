@@ -514,7 +514,7 @@ function AlwaysVisual({ copy }: { copy: FeaturesCopy["always"]["visual"] }) {
                 </span>
                 <span className="text-(--tl-ink-3)">{copy.notice.time}</span>
               </span>
-              <span className="mt-0.5 block text-[13.5px] leading-[1.5] text-(--tl-ink)">
+              <span className="mt-0.5 block text-[13.5px] text-(--tl-ink)">
                 {copy.notice.text}
               </span>
             </span>
@@ -577,7 +577,7 @@ function AlwaysVisual({ copy }: { copy: FeaturesCopy["always"]["visual"] }) {
                 <span className="block text-[12px] tabular-nums text-(--tl-ink-3)">
                   {entry.time}
                 </span>
-                <span className="block text-[14px] leading-[1.55] text-(--tl-ink)">
+                <span className="block text-[14px] text-(--tl-ink)">
                   {entry.text}
                 </span>
               </span>
@@ -660,7 +660,7 @@ function ReachVisual({ copy }: { copy: FeaturesCopy["reach"]["visual"] }) {
           <div className={cn(tw.field, "truncate")}>{copy.subjectValue}</div>
         </div>
         {/* 다 쓴 본문을 보이지 않게 깔아 두고 같은 칸에 타이핑을 겹친다. 쓰는 동안 카드 높이가 바뀌지 않는다. */}
-        <div className={cn(tw.field, "mt-3 grid leading-[1.7]")}>
+        <div className={cn(tw.field, "mt-3 grid")}>
           <span
             aria-hidden="true"
             className="invisible col-start-1 row-start-1"
@@ -718,7 +718,7 @@ function ReachVisual({ copy }: { copy: FeaturesCopy["reach"]["visual"] }) {
                   {copy.reply.time}
                 </span>
               </span>
-              <span className="mt-1 block text-[14px] leading-[1.55] text-(--tl-ink)">
+              <span className="mt-1 block text-[14px] text-(--tl-ink)">
                 {copy.reply.text}
               </span>
             </span>
@@ -776,7 +776,7 @@ function ApplyVisual({ copy }: { copy: FeaturesCopy["apply"]["visual"] }) {
               {copy.headline}
             </div>
           </div>
-          <div className="text-right text-[11.5px] leading-tight text-(--tl-ink-3)">
+          <div className="text-right text-[11.5px] text-(--tl-ink-3)">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.span
                 key={company.name}
@@ -819,7 +819,7 @@ function ApplyVisual({ copy }: { copy: FeaturesCopy["apply"]["visual"] }) {
                   key={bullet.id}
                   layout
                   transition={{ type: "spring", stiffness: 300, damping: 32 }}
-                  className="flex gap-2.5 text-[13.5px] leading-[1.6] text-(--tl-ink)"
+                  className="flex gap-2.5 text-[13.5px] text-(--tl-ink)"
                 >
                   <span className="mt-[9px] size-1 shrink-0 rounded-full bg-[#aeaeb2]" />
                   <AnimatePresence mode="popLayout" initial={false}>
@@ -889,7 +889,7 @@ function ApplyVisual({ copy }: { copy: FeaturesCopy["apply"]["visual"] }) {
                   className="size-[13px]"
                 />
               </span>
-              <span className="text-[12.5px] leading-[1.55] text-(--tl-ink)">
+              <span className="text-[12.5px] text-(--tl-ink)">
                 {company.note}
               </span>
             </motion.div>
@@ -984,7 +984,7 @@ function AgendaVisual({ copy }: { copy: FeaturesCopy["agenda"]["visual"] }) {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.45, ease: EASE }}
               >
-                <span className="w-[74px] shrink-0 text-[12px] leading-tight text-(--tl-ink-2)">
+                <span className="w-[74px] shrink-0 text-[12px] text-(--tl-ink-2)">
                   {copy.days[event.day]} {copy.dates[event.day]}
                   <br />
                   {event.time}
@@ -1026,7 +1026,7 @@ function AgendaVisual({ copy }: { copy: FeaturesCopy["agenda"]["visual"] }) {
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.55, ease: EASE }}
           >
-            <div className="text-[17px] font-light leading-[1.35] tracking-[-0.2px] text-(--tl-ink)">
+            <div className="text-[17px] font-light tracking-[-0.2px] text-(--tl-ink)">
               {copy.nudge.title}
             </div>
             <div className="mt-1 text-[13px] text-(--tl-ink-2)">

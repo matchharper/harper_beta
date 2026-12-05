@@ -124,7 +124,7 @@ function OpenedFormView({ opened, close }: { opened: CareerOpenedForm; close: ()
           type="button"
           onClick={close}
           aria-label={t("career.forms.panel.close", "닫기")}
-          className="grid size-9 shrink-0 place-items-center rounded-full text-neutral-primary transition-colors hover:bg-neutral-1000-a05"
+          className="grid size-(--career-topbar-control-height) shrink-0 place-items-center rounded-full text-neutral-primary transition-colors hover:bg-neutral-1000-a05"
         >
           <X aria-hidden className="size-[18px]" strokeWidth={1.6} />
         </button>
