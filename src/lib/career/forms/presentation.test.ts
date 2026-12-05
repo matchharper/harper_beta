@@ -14,7 +14,7 @@ test("create/update save deferred forms, never emit a presentation; removed cont
   for (const [action, draft] of [["create", form], ["update", form], ["create", JSON.stringify(form)]] as const) {
     const result = await executeSuggestForm({ admin: admin as never, userId: "user", conversationId: "conversation",
       input: { action, formId: 40, expectedRevision: 1, form: draft }, onMessage: () => assert.fail("Tool must not display a form") });
-    assert.match(result.modelOutput!, /Saved; not displayed/);
+    assert.match(result.modelOutput!, /^Saved\./);
     assert.equal(writes.at(-1).p_payload.presentationDeferred, true);
     assert.equal((result as any).message, undefined);
   }

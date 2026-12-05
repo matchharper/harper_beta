@@ -32,8 +32,8 @@ Harper 런타임에서는 채널과 실행의 종류가 달라도 모든 호출�
 | `workspace` | 작업 공간 핵심 파일과 색인 | [workspace/](../workspace/) |
 | `event` | 무엇이 깨웠는지, 관련 사실, 현재 시각 | [events/](../events/) |
 | `work_bundle` | 런타임이 일의 종류를 알 때 함께 넣는 재료와 skill 본문 | `buildWorkBundle`, `renderSkillBodies` |
-| `reply_check` | 답하기 전 확인. 대화 뒤 맨 끝에 붙고 캐시 밖이다. | `renderReplyCheck`([events/](../events/)) |
-| `first_questions` | 가입 뒤 웹 채팅에서 사용자 메시지가 1~4개인 동안만, `reply_check` 뒤에 붙는 "찾기 전에 묻기" 블록(2026-12-01 사용자 지시). | [first-questions.md](./first-questions.md), `asksBeforeFirstSearch` |
+| `reply_check` | 답하기 전 확인. 사건·재료와 함께 그 답장을 시작한 메시지 바로 뒤에 한 번 붙는다(2026-12-05. 그전에는 호출마다 마지막 도구 결과 뒤에 붙었다). | `renderReplyCheck`([events/](../events/)) |
+| `first_questions` | 가입 뒤 웹 채팅에서 사용자 메시지가 1~4개이고 답을 기다리는 사건인 동안만, 대화 맨 끝(마지막 도구 결과 뒤)에 붙는 "찾기 전에 묻기" 블록(2026-12-01 사용자 지시). | [first-questions.md](./first-questions.md), `asksBeforeFirstSearch` |
 
 ### skills
 

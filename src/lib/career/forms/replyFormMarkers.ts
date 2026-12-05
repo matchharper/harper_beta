@@ -16,6 +16,27 @@ export function withFormMarkers(text: string, formIds: number[]): string {
   return text.trim() ? `${text.trimEnd()}\n\n${marker}` : marker;
 }
 
+/** Forms a reply saves show at its end, each on its own line, unless the reply already places them. */
+export function withFormLines(text: string, formIds: number[]): string {
+  const shown = shownFormIds(text);
+  const missing = [...new Set(formIds)].filter(id => Number.isSafeInteger(id) && id > 0 && !shown.has(id));
+  if (!missing.length) return text;
+  const lines = missing.map(id => `[[form:${id}]]`).join("\n\n");
+  return text.trim() ? `${text.trimEnd()}\n\n${lines}` : lines;
+}
+
+/**
+ * New forms a message (or suggest_form) result saved. A changed form is not one: its card, wherever it is, shows the
+ * change.
+ */
+export function savedFormIds(result: unknown): number[] {
+  if (!result || typeof result !== "object") return [];
+  const row = result as Record<string, unknown>;
+  if (Array.isArray(row.results)) return row.results.flatMap(savedFormIds);
+  const id = Number(row.formId);
+  return row.ok !== false && Number.isSafeInteger(id) && id > 0 && Number(row.revision) === 1 ? [id] : [];
+}
+
 type FormRow = { id: number; created_at?: string; payload: Record<string, unknown> | null };
 
 /** A new application review form: linked to a role or opportunity, not hidden, first revision. */

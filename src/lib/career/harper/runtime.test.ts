@@ -32,6 +32,7 @@ function harperInput(overrides: Partial<HarperInput> = {}): HarperInput {
     offloads,
     skills: ["opportunity-search"],
     metrics: { systemChars: 0, toolChars: 0, coreTokens: 0 },
+    liveChat: true,
     ...overrides,
   };
 }
@@ -78,6 +79,21 @@ test("a reply's text ends the reply with a publish and file edits only while the
   assert.equal(make().closesReply([publish, { name: "search_opportunities", input: {} }]), false);
   // A run without them goes on to reach them by email after publishing.
   assert.equal(make({ promptArgs: promptArgs({ scheduledWork: true, backgroundInvocation: true }) }).closesReply([publish]), false);
+});
+
+test("saving a form ends a live chat reply; the form shows at its end", () => {
+  const form = { name: "message", input: { form_items: [{ label: "Notice period" }] } };
+  const edit = { name: "edit", input: { path: "goals/a/GOAL.md" } };
+  assert.equal(make().closesReply([form]), true);
+  assert.equal(make().closesReply([form, edit]), true);
+  // A body is not sent in a live chat, so the form still ends the reply (12/5: 4 of 6 form saves carried one).
+  assert.equal(make().closesReply([{ name: "message", input: { body: "Hi", form_items: [{ label: "x" }] } }]), true);
+  // Coaching, a note to Harper's team, or anything that finds more needs its receipt.
+  assert.equal(make().closesReply([{ name: "message", input: { form_items: [{ label: "x" }], coaching_topic: "interview" } }]), false);
+  assert.equal(make().closesReply([{ name: "message", input: { to: "harper_team", body: "x", form_items: [{ label: "x" }] } }]), false);
+  assert.equal(make().closesReply([form, { name: "search_opportunities", input: {} }]), false);
+  // A delegated run's form is shown by the conversation that delegated it, not at the end of this run's text.
+  assert.equal(make({ harper: harperInput({ liveChat: false }) }).closesReply([form]), false);
 });
 
 test("the text stays the reply when only saving files failed, not when the publish failed or a call never ran", async () => {

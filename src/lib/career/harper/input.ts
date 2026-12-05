@@ -103,6 +103,8 @@ export type HarperInput = {
   skills: SkillName[];
   /** The skills this work brought, without the ones every web chat input carries. */
   workSkills?: SkillName[];
+  /** A web chat reply the person sees as it is written (not a delegated run): a form it saves shows at its end. */
+  liveChat: boolean;
   metrics: { systemChars: number; toolChars: number; coreTokens: number };
 };
 
@@ -118,10 +120,14 @@ const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", 
  */
 export const FIRST_QUESTIONS_USER_MESSAGE_LIMIT = 4;
 
-/** A web-chat reply to someone who finished signup and has written to Harper at least once and at most the limit. */
-export function asksBeforeFirstSearch(args: Pick<PrepareHarperInputArgs, "channel" | "runKind" | "onboardingActive" | "signupFinished" | "delegated" | "userChatTurnCount">): boolean {
+/**
+ * A web-chat reply to someone who finished signup and has written to Harper at least once and at most the limit.
+ * Not on an event that expects no reply (a return to Career, a reaction): "this reply asks them a question" read
+ * there as a request to write one, and the model said so in the chat (2026-12-03).
+ */
+export function asksBeforeFirstSearch(args: Pick<PrepareHarperInputArgs, "channel" | "runKind" | "onboardingActive" | "signupFinished" | "delegated" | "userChatTurnCount"> & { event?: Pick<HarperEvent, "replyExpected"> }): boolean {
   return args.channel === "web_chat" && args.runKind === "chat" && !args.onboardingActive &&
-    args.signupFinished !== false && !args.delegated &&
+    args.signupFinished !== false && !args.delegated && args.event?.replyExpected !== false &&
     args.userChatTurnCount >= 1 && args.userChatTurnCount <= FIRST_QUESTIONS_USER_MESSAGE_LIMIT;
 }
 
@@ -247,14 +253,16 @@ export async function prepareHarperInput(
       cacheable: true,
     },
     // These change on every reply, so transports with explicit cache breakpoints send them after the
-    // conversation. What woke the reply and what it starts from stay where the reply began; the check
-    // on the outgoing reply is the last thing read before writing it.
+    // conversation. What woke the reply, what it starts from and the check on the outgoing reply stay where the reply
+    // began, read once. Appended after the latest tool results on every step, the check read as a new request: a
+    // return to Career with nothing to say wrote "the system instruction above asks me to write a reply" into the
+    // chat (2026-12-01~04).
     { key: "event", text: renderEvent(args.event, args.requestTime, args.timeZone), cacheable: false, placement: "turn_start" },
     { key: "work_bundle", text: bundle, cacheable: false, placement: "turn_start" },
     // The memory review and a delegated run send nothing to the person (their final text is a record or a report),
     // and both must keep what is still unknown, so the check on an outgoing reply doesn't belong in them.
-    { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel, args.recommendationPace), cacheable: false, placement: "after_conversation" },
-    // After the reply check, so it is the very last thing read; outside the cached prefix, so it breaks no cache.
+    { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel, args.recommendationPace), cacheable: false, placement: "turn_start" },
+    // The very last thing read, as the user asked (2026-12-01); outside the cached prefix, so it breaks no cache.
     { key: "first_questions", text: asksBeforeFirstSearch(args) ? FIRST_QUESTIONS : "", cacheable: false, placement: "after_conversation" },
   ];
   const blocks = orderHarperBlocks(candidates.filter(block => block.text.trim()));
@@ -273,6 +281,7 @@ export async function prepareHarperInput(
     skills: [...coreSkills, ...skills],
     /** The skills this work brought (the always-present web chat ones aside); work it hands off starts with them. */
     workSkills: skills,
+    liveChat: args.channel === "web_chat" && !args.delegated,
     metrics: {
       systemChars: blocks.reduce((sum, block) => sum + block.text.length, 0),
       toolChars: JSON.stringify(tools).length,

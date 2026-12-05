@@ -9,8 +9,9 @@ test("form tokens occupy explicit assistant positions, preserve code and hide pa
   assert.equal(parseCareerInlineUi("```\n[[form:42]]\n```")[0].kind, "text");
   for (const input of ["[[f", "[[form:4", "[[forms:[42,", "[[forms:[42,43]]"])
     assert.deepEqual(parseCareerInlineUi(input, true), []);
-  for (const input of ["[[form:-2]]", "[[forms:[]]]", "[[forms:[42,\"43\"]]]"])
-    assert.equal(parseCareerInlineUi(input)[0].kind, "invalid");
+  // A marker that names no saved form shows nothing, and its text does not leak into the reply.
+  for (const input of ["[[form:-2]]", "[[form:pending]]", "[[forms:[]]]", "[[forms:[42,\"43\"]]]"])
+    assert.deepEqual(parseCareerInlineUi(`준비했어요.\n\n${input}`).map(part => part.kind), ["text"]);
 });
 import { formatCareerInlineCardMarkdown, formatCareerInlineUiReference, parseCareerInlineUi, readCareerInlineUiReference } from "./inlineUi";
 
