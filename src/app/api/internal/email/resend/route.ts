@@ -12,6 +12,8 @@ import {
   isGtmResendDeliveryEventType,
   type ResendDeliveryEventPayload,
 } from "@/lib/contentsEngine/resendDelivery";
+import { isRecordedResendEventType } from "@/lib/email/resendEvents";
+import { recordResendWebhookEvent } from "@/lib/email/resendEvents.server";
 import { verifyResendWebhookSignature } from "@/lib/email/security";
 import {
   ingestExternalInviteDeliveryEvent,
@@ -101,6 +103,17 @@ export async function POST(req: Request) {
   }
 
   const eventType = (event as { type?: unknown }).type;
+  // /ops 메일 현황 counts every mail the account sends: sent, bounced and complained are kept first, for all senders.
+  // A sent event has nothing else to do, so it is acknowledged only once kept (Resend retries it); a failed record of
+  // a bounce or a report is logged and its handlers below still run.
+  if (isRecordedResendEventType(eventType)) {
+    const recorded = await recordResendWebhookEvent(event, svixId);
+    if (eventType === "email.sent") {
+      return recorded
+        ? NextResponse.json({ ok: true, recorded: true }, { status: 200 })
+        : NextResponse.json({ error: "Failed to record sent email" }, { status: 500 });
+    }
+  }
   if (eventType === "email.opened") {
     // External invitations share Harper's sender; match them by provider email ID first.
     if (await handledAsExternalInvite(() => ingestExternalInviteOpenedEvent({

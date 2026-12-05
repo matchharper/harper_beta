@@ -11,6 +11,14 @@
 - **확인하지 않은 것**: 새 release로 도는 첫 예약 실행(12/5 00:00 직행)의 정리 결과.
 - **Notion**: 「채용 공고 수집 — 직행·LinkedIn·VC 사이트」의 '수집 실행과 복구'에 저장 공간 대기와 실행 기록 보관 기간(큰 중간 파일 7일, 수동 복구는 7일 안)을 더하고 변경 이력을 남겼다.
 
+## 2026-12-04 메일 현황 탭의 Resend 메일 기록 테이블 (운영 DB)
+
+사용자가 "새 표를 만드는 DB 마이그레이션 … 너가 알아서해 승인함"으로 migration 적용을, "Resend 대시보드 Webhooks … 이것도 너가 알아서해 승인함"으로 Resend 웹후크에 `email.sent`를 켜는 것을 승인했다. 화면은 `/ops/gtm-plays?tab=7`(메일 현황)이다. 웹은 아직 배포하지 않았다.
+
+- **운영 DB(웹 배포 전, 14:45 KST 무렵)**: `20261204150000_resend_email_events`를 Supabase migration으로 적용했다(이력 version `20261204054558 resend_email_events`, `lock_timeout` 3초). 새 테이블 `resend_email_events`(email_id·type 기본 키, `(type, occurred_at)` 인덱스, RLS 켬, `service_role`만)만 만들고 기존 객체는 바꾸지 않았다. 적용 뒤 칼럼·RLS·인덱스를 읽기 전용으로 확인했다.
+- **Resend 웹후크**: 사용자의 컴퓨터가 꺼져 있어 대시보드를 열 수 없었다. 대신 메일 현황의 '지난 30일 채우기'가 처음 돌 때 서버가 Resend API로 `matchharper.com/api/internal/email/resend`로 가는 웹후크에 `email.sent`가 없으면 더한다(다른 이벤트와 주소는 그대로). 웹 배포 뒤 이 버튼을 처음 누를 때 켜진다.
+- **되돌리기**: 테이블은 다른 곳에서 쓰지 않으므로 `drop table public.resend_email_events`로 지운다. 웹후크의 `email.sent`는 Resend 대시보드에서 끈다(웹이 배포돼 있지 않으면 지금 운영 코드는 이 이벤트를 받아도 무시한다).
+
 ## 2026-12-04 공고 요구 연차를 `seniority_level`에 저장 (수집 release와 운영 데이터)
 
 사용자가 "파서를 수집기에도 넣어"로 수집기 변경과 일괄 반영을, "배포해"로 수집기 배포를 승인했다. 웹 배포 승인은 아니다.

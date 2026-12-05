@@ -6,6 +6,7 @@ import AgentTab from "./AgentTab";
 import { gtmCall } from "./api";
 import FunnelTab from "./FunnelTab";
 import LinkedinBoardTab from "./LinkedinBoardTab";
+import MailStatusTab from "./MailStatusTab";
 import { Badge } from "./ui";
 
 type Behind = { button: string; does: string; cost: string };
@@ -49,6 +50,20 @@ const TABS = [
       { button: "수치", does: "고른 기간에 찾은 사람을 찾은 곳(또는 날짜·검색어·채널)마다 세요(맨 위는 합계): 찾음 → 제외 → 연락 → 클릭 → 가입(가입률 = 가입 ÷ 연락) → 관심·지원 → 회사 연결, 답장, 비용. 최근 며칠 비용과 오늘 비용(한도와 함께)도 보여요. 돕는 쪽으로 기록한 사람(채용하는 대표·리더, 리크루터, 코치·멘토, 행사 주최)은 후보 숫자에 넣지 않고 따로 세요. 수치 · 회사 맨 위 회사 소싱은 채용 글로 찾은 회사를 회사 수로 세요.", cost: "읽기만" },
       { button: "로그", does: "사람: 찾은 모든 사람 한 줄씩(찾은 곳·단계·찾은 글·제외 이유, 연락한 사람은 메일 제목·제안(공고 · 상담 · 일반이면 공고와 행사)·본문과 메일 반응). 수치의 숫자를 누르면 그 숫자의 사람만 보여요. 검색: 검색 한 번·지원자 파일 한 번에 한 줄씩(어디서 무엇을 찾았고 몇 명이 나왔고 얼마 썼는지). 줄을 누르면 오른쪽에 전체 기록이 열려요.", cost: "읽기만" },
       { button: "답장 옴", does: "보낸 사람 기록에서 받은 답장을 붙여 넣으면 후속 메일은 보내지 않아요. '연락 그만'이면 수신 거부 목록에 넣어요.", cost: "저장" },
+    ],
+  },
+  {
+    id: "7",
+    label: "메일 현황",
+    subtitle: "반송·스팸 신고·수신거부가 기준 안에 있는지",
+    unfinished: false,
+    purpose: "하퍼가 보내는 모든 메일(matchharper.com의 서비스 메일과 GTM 메일함, talentharper.com)이 메일을 막는 기준 안에 있는지 봐요. 보내는 곳마다 반송률, Gmail 스팸 신고율, Outlook·Yahoo 스팸 신고율, 수신거부율을 기준과 함께 보여 주고, 날짜별로 Gmail 스팸 신고율과 반송률이 어떻게 움직였는지 그래프와 표로 봐요.",
+    steps: ["기간 고르기(최근 7일 · 최근 30일 · 기간 선택)", "기준 점검에서 넘음인 칸 찾기", "날짜별 추이에서 그날이 언제였는지 보기"],
+    note: "Gmail 스팸 신고율은 Google이 도메인마다 하루 한 번, 1~2일 늦게 줘요(양이 적으면 값이 없어요). 반송·신고·수신거부는 들어오는 대로 쌓여요. 기준: Resend 계정 전체 반송 4%·신고 0.08% 미만, Google 하루 0.3% 미만, 하퍼 GTM 메일함 7일 반송 3%·신고 2건 미만(넘으면 그 메일함이 자동으로 멈춤).",
+    behind: [
+      { button: "화면 열기 · 기간", does: "Resend 메일 기록(보냄·반송·스팸 신고, 반송과 신고는 보낸 날로 셈), GTM 메일함 메일, 서비스 메일 수신거부, Google Postmaster의 도메인별 Gmail 스팸 신고율을 그 기간으로 읽어 보여 줘요.", cost: "읽기만" },
+      { button: "(Resend 웹후크) 메일이 나갈 때마다", does: "Resend로 나가는 모든 메일의 보냄·반송·스팸 신고를 한 줄씩 저장해요(받는 주소는 도메인만).", cost: "저장" },
+      { button: "지난 30일 채우기", does: "Resend 웹후크에 '보냄(email.sent)'이 꺼져 있으면 켜고, Resend가 보관한 지난 30일 메일 목록을 읽어 기록을 채워요. 이미 있는 기록은 그대로 둬요. 기록이 30일 치가 안 될 때만 보여요.", cost: "저장" },
     ],
   },
   {
@@ -119,7 +134,7 @@ export default function GtmPlaysWorkspace() {
         {writes === false ? <Badge tone="critical" title="이 서버에서는 보기만 돼요. 저장·발송·검색은 운영 서버에서만 돼요.">쓰기 꺼짐</Badge> : null}
       </div>
       <div className="mb-6 border-b border-neutral-1000-a10 pb-5">
-        <div className="mb-3 grid gap-2 sm:grid-cols-3" role="tablist">
+        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="tablist">
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -166,7 +181,8 @@ export default function GtmPlaysWorkspace() {
       {!canFetch || writes === null ? null : <>
       {tab === "1" ? <FunnelTab /> : null}
       {tab === "5" ? <AgentTab writes={Boolean(writes)} /> : null}
-      {tab === "6" ? <LinkedinBoardTab /> : null}
+      {tab === "7" ? <MailStatusTab writes={Boolean(writes)} /> : null}
+      {tab === "6" ? <LinkedinBoardTab writes={Boolean(writes)} /> : null}
       </>}
     </div>
   );

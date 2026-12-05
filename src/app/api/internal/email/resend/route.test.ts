@@ -5,6 +5,7 @@ import { before, test } from "node:test";
 const jobId = "00000000-0000-4000-8000-000000000001";
 const inboundEventId = "00000000-0000-4000-8000-000000000002";
 const dispatched: string[] = [];
+const recorded: string[] = [];
 let post: typeof import("./route").POST;
 
 before(async () => {
@@ -19,6 +20,12 @@ before(async () => {
     };
     if (name === "@/lib/email/openTracking") return {};
     if (name === "@/lib/contentsEngine/resendDelivery") return { isGtmResendDeliveryEventType: () => false };
+    if (name === "@/lib/email/resendEvents.server") return {
+      recordResendWebhookEvent: async (event: { data?: { email_id?: string } }) => {
+        recorded.push(event.data?.email_id ?? "");
+        return event.data?.email_id !== "record-fails";
+      },
+    };
     return load.call(this, name, parent, main);
   };
   try { post = (await import("./route")).POST; }
@@ -42,4 +49,14 @@ test("received email always dispatches the created job, with no setting or a sta
     if (previous === undefined) delete process.env.EMAIL_RUNTIME_TARGET;
     else process.env.EMAIL_RUNTIME_TARGET = previous;
   }
+});
+
+test("a sent event is kept for /ops 메일 현황 and acknowledged only once kept", async () => {
+  recorded.length = 0;
+  const send = (emailId: string) => post(new Request("http://localhost/api/internal/email/resend", {
+    method: "POST", body: JSON.stringify({ type: "email.sent", data: { email_id: emailId, from: "hello@matchharper.com", to: ["a@gmail.com"] } }),
+  }));
+  assert.equal((await send("sent-email")).status, 200);
+  assert.equal((await send("record-fails")).status, 500);
+  assert.deepEqual(recorded, ["sent-email", "record-fails"]);
 });

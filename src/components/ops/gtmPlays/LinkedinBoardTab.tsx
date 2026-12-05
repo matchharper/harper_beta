@@ -8,6 +8,7 @@ import {
 } from "@/lib/gtmPlays/linkedinBoard/model";
 import type { BoardDocument, BoardEventKind } from "@/lib/gtmPlays/linkedinBoard/types";
 import { gtmCall, useGtmAction } from "./api";
+import { LinkedinBoardUpdate } from "./LinkedinBoardUpdate";
 import { ErrorNotice } from "./ui";
 
 /** Chart colors: the same marks in the legend, the row trend and the detail charts. */
@@ -383,7 +384,7 @@ function FunnelArrow({ rate, title }: { rate: string; title: string }) {
   );
 }
 
-export default function LinkedinBoardTab() {
+export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
   const load = useGtmAction<BoardDocument>();
   const { run } = load;
   const [state, setState] = useState<BoardState>(INITIAL_BOARD_STATE);
@@ -422,10 +423,13 @@ export default function LinkedinBoardTab() {
   return (
     <div className="flex flex-col gap-3.5 text-[13px] leading-[1.45]">
       <ErrorNotice message={load.error} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치, Harper 수치, TL;DR을 한 번에 업데이트합니다. TL;DR은 새로 할 말이 있을 때만 다시 씁니다.">
-          마지막 업데이트 {view.lastUpdate ?? "–"}
-        </span>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start gap-3">
+          <span className={cx("pt-1.5 text-[12px]", muted, tabular)} title="링크드인 수치, Harper 수치, TL;DR을 한 번에 업데이트합니다. TL;DR은 새로 할 말이 있을 때만 다시 씁니다.">
+            마지막 업데이트 {view.lastUpdate ?? "–"}
+          </span>
+          <LinkedinBoardUpdate doc={doc} writes={writes} onSaved={refresh} />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Toggle<BoardPeriod> label="기간" value={state.period} onChange={(period) => patch({ period })}
             options={[[7, "최근 7일"], [14, "최근 14일"], [30, "최근 30일"], ["all", "처음부터"]]} />
