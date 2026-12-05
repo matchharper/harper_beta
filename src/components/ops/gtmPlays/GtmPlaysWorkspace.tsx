@@ -182,7 +182,7 @@ export default function GtmPlaysWorkspace() {
       {tab === "1" ? <FunnelTab /> : null}
       {tab === "5" ? <AgentTab writes={Boolean(writes)} /> : null}
       {tab === "7" ? <MailStatusTab writes={Boolean(writes)} /> : null}
-      {tab === "6" ? <LinkedinBoardTab /> : null}
+      {tab === "6" ? <LinkedinBoardTab writes={Boolean(writes)} /> : null}
       </>}
     </div>
   );
