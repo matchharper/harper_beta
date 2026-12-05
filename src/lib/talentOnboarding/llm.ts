@@ -545,7 +545,7 @@ export async function runTalentAssistantToolLoop(args: {
   offloads?: OffloadStore;
   messages: TalentChatMessage[];
   /** Commit visible prose before executing this completion's tool batch. */
-  onAssistantMessage?: (text: string) => void | Promise<void>;
+  onAssistantMessage?: (text: string) => void | boolean | Promise<void | boolean>;
   onToolStart?: (args: {
     id: string;
     input: Record<string, unknown>;
@@ -702,8 +702,8 @@ export async function runTalentAssistantToolLoop(args: {
       try { input = JSON.parse(String(toolCall.function?.arguments ?? "{}")); } catch { input = {}; }
       return { name: String(toolCall.function?.name ?? "").trim(), input: input && typeof input === "object" ? input as Record<string, unknown> : {} };
     })));
-    if (assistantContent && !closing) await args.onAssistantMessage?.(assistantContent);
-    let shownProgress = Boolean(assistantContent) && !closing;
+    // false: the words were not shown (an event that expects no reply shows only the final text).
+    let shownProgress = Boolean(assistantContent) && !closing && (await args.onAssistantMessage?.(assistantContent)) !== false;
     // Reply calls whose text already reached the person as it streamed. Words committed above as progress took the
     // streamed text with them, so the call shows it again.
     const streamedReplies = new Set<string>(assistantContent && !closing ? [] : (message?._streamed_call_ids ?? []));
@@ -931,8 +931,7 @@ export async function runTalentAssistantToolLoop(args: {
         lastResult.content = `${lastResult.content}\n\n${KEPT_REPLY_FACT}`;
       } else {
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        await args.onAssistantMessage?.(assistantContent);
-        shownProgress = true;
+        shownProgress = (await args.onAssistantMessage?.(assistantContent)) !== false;
       }
     }
     // Words shown as progress: the next step reads that they reached the person, so it goes on from them.

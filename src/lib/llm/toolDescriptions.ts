@@ -480,7 +480,7 @@ One opportunity per company in a reply.`,
 export const HARPER_TOOL_CHANNEL_NOTES = {
   browser_chat: `[[browser:SESSION_ID]] in your message shows that session.`,
   browser_email: `The result includes an authenticated link to the session for the person.`,
-  message_chat: `In chat, [[form:ID]] in your reply shows a saved form there.`,
+  message_chat: `In chat, a form you save shows at the end of this reply.`,
   upsert_opportunities_chat: `Text you write beside a publish is your reply when the other calls of that response only record (write, edit, upsert_company, upsert_plan) and the publish brings any of its items; what follows only repairs what failed.`,
   message_email: `Email shows no interactive forms or cards: put a saved form's questions in your reply; they answer by replying.`,
 } as const;

@@ -173,7 +173,7 @@ for (const provider of ["anthropic", "openai"] as const) {
     try {
       const { runCareerChatAssistant, runCareerChatAssistantStream } = await import("./llm");
       const { KEPT_REPLY_FACT, SHOWN_PROGRESS_FACT } = await import("@/lib/talentOnboarding/llm");
-      for (const streaming of [false, true]) {
+      for (const streaming of [false, true]) for (const hidden of [false, true]) {
         streamingNow = streaming;
         requests = 0;
         bodies.length = 0;
@@ -184,18 +184,19 @@ for (const provider of ["anthropic", "openai"] as const) {
           messages: [{ role: "user" as const, content: "Recommend me something." }],
           systemBlocks: [{ key: "tool_policy", text: "Use available tools." }],
           tools: ["upsert_opportunities", "edit"].map(tool),
-          // Not a closing step (as a saved form or a search is not): the words are progress.
+          // Not a closing step (as a search is not): the words are progress.
           closesReply: () => false,
           executeTool: async ({ name }: { name: string; input: Record<string, unknown> }) => ({ ok: true, modelOutput: `${name} done` }),
-          onAssistantMessage: (text: string) => { progress.push(text); },
+          // A turn that needs no reply shows only its final text (chatTurn.ts): the handler declines the words.
+          onAssistantMessage: (text: string) => { progress.push(text); return hidden ? false : undefined; },
           onTextDelta: () => {},
           usageLabel: "test:career-closing-step",
         };
         await (streaming ? runCareerChatAssistantStream(args) : runCareerChatAssistant(args));
-        const label = `${provider} streaming=${streaming}`;
+        const label = `${provider} streaming=${streaming} hidden=${hidden}`;
         assert.equal(requests, 2, label);
-        assert.deepEqual(progress, [TEXT], `${label}: the words went out as progress`);
-        assert.ok(bodies[1].includes(SHOWN_PROGRESS_FACT), `${label}: the next step reads that they were shown`);
+        assert.deepEqual(progress, [TEXT], `${label}: the words were offered as progress`);
+        assert.equal(bodies[1].includes(SHOWN_PROGRESS_FACT), !hidden, `${label}: the next step reads whether they were shown`);
         assert.equal(bodies[1].includes(KEPT_REPLY_FACT), false, `${label}: they are not the whole reply`);
       }
     } finally {
@@ -228,7 +229,7 @@ test("a message sent while the files are repaired ends the reply with its kept w
       promptArgs: () => ({ channel: "chat", isOnboardingDone: true, profile: null, structuredProfileText: "", talentContextSection: "", currentPreferences: { preferredLocale: "ko" } }) as any,
       inputInbox: { append: async (messages: unknown[]) => { appended.push(messages); return false; }, messageIds: () => [], hasPending: async () => pending, save: async () => {} },
       harper: { blocks: [{ key: "harper", text: "You are Harper.", cacheable: true }], tools, toolNames: ["upsert_opportunities", "edit"],
-        workspace: { ledger: () => ({}) } as any, offloads: new OffloadStore("message:1"), skills: [], metrics: { systemChars: 0, toolChars: 0, coreTokens: 0 } },
+        workspace: { ledger: () => ({}) } as any, offloads: new OffloadStore("message:1"), skills: [], metrics: { systemChars: 0, toolChars: 0, coreTokens: 0 }, liveChat: true },
     });
     const progress: string[] = [];
     const deltas: string[] = [];

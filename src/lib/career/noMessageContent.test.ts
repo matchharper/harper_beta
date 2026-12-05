@@ -32,3 +32,9 @@ test("keeps non-marker line breaks even when whitespace resembles the marker", (
 
   assert.equal(normalizeNoMessageContent(content, NO_MESSAGE_MARKER), content);
 });
+
+test("a reply that ends with the marker chose not to reply", () => {
+  assert.equal(normalizeNoMessageContent("이번 턴에 드릴 내용은 없어요. [[NO_REPLY]]", "[[NO_REPLY]]"), null);
+  assert.equal(normalizeNoMessageContent("Nothing new came in.\n\n[[NO_REPLY]].", "[[NO_REPLY]]"), null);
+  assert.equal(normalizeNoMessageContent("[[NO_REPLY]] 아닌 답이에요.", "[[NO_REPLY]]"), "[[NO_REPLY]] 아닌 답이에요.");
+});

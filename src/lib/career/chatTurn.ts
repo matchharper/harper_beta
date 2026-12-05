@@ -1506,6 +1506,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   let firstTextReceived = false;
   // Set when this reply first runs a tool; text before that is the reply's preface.
   let toolExecutedInReply = false;
+  // New forms this live web chat reply saved, and the ones its delivered words already placed: the rest show at its
+  // end (forms/replyFormMarkers.ts), so words written beside the saving call need no ID it hasn't returned yet.
+  const formsSavedInReply: number[] = [];
+  const formsShownInReply = new Set<number>();
   let assistantText: string;
   // Older history yields first when the whole request would exceed the
   // model's documented input limit; within it nothing changes.
@@ -1531,13 +1535,18 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         const visibleText = normalizeNoMessageContent(text, noMessageMarker);
         if (visibleText?.trim()) toolRuntime?.showText(stripPostgresUnsafeChars(visibleText.trim()));
       } : async (text) => {
+        // An event that expects no reply shows only the reply's final text (events/channels.ts): words beside its
+        // calls each became a chat message, notes to itself included (2026-12-01~04, returns to Career).
+        if (harperMode && noMessageMarker) return false;
         const visibleText = normalizeNoMessageContent(text, noMessageMarker);
-        if (!visibleText) return;
+        if (!visibleText) return false;
         const content = stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(
           args.transformAssistantTextBeforeInsert?.(visibleText) ?? visibleText
         ));
-        if (!content.trim()) return;
-        if (shouldInsertAssistantMessage && !(await shouldInsertAssistantMessage())) return;
+        if (!content.trim()) return false;
+        if (shouldInsertAssistantMessage && !(await shouldInsertAssistantMessage())) return false;
+        const { shownFormIds } = await import("./forms/replyFormMarkers");
+        for (const id of shownFormIds(content)) formsShownInReply.add(id);
         if (messageWriter) {
           // Words before any of this reply's tools ran stay in the chat as their own message;
           // after that they are progress inside the reply's activity.
@@ -1641,7 +1650,12 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         }
 
 
-        return executeDefaultTalentTool({ name, input: toolInput, callId });
+        const result = await executeDefaultTalentTool({ name, input: toolInput, callId });
+        if (harperInput?.liveChat && (name === "message" || name === "suggest_form")) {
+          const { savedFormIds } = await import("./forms/replyFormMarkers");
+          formsSavedInReply.push(...savedFormIds(result));
+        }
+        return result;
         }
       },
       isOnboardingActive,
@@ -1803,6 +1817,12 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   });
   if (recommendationReceiptRef.current) {
     assistantTextSource = recommendationReceiptRef.current.answerDraft;
+  }
+  // A form this reply saved shows at its end, also when the reply says nothing else.
+  const formsToShow = formsSavedInReply.filter(id => !formsShownInReply.has(id));
+  if (formsToShow.length && !args.adapter) {
+    const { withFormLines } = await import("./forms/replyFormMarkers");
+    assistantTextSource = withFormLines(assistantTextSource, formsToShow);
   }
   // A reply whose words all went out as progress may end with nothing more to say. A review form saved in it still
   // reaches the chat, as it does at the end of any reply (forms/replyFormMarkers.ts).

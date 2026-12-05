@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readUnshownReviewFormIds, shownFormIds, withFormMarkers } from "./replyFormMarkers";
+import { readUnshownReviewFormIds, savedFormIds, shownFormIds, withFormLines, withFormMarkers } from "./replyFormMarkers";
 
 test("a reply that forgot its review form shows it at the end", () => {
   assert.equal(withFormMarkers("준비했어요. 아래에서 확인해 주세요.", [41]), "준비했어요. 아래에서 확인해 주세요.\n\n[[form:41]]");
@@ -12,6 +12,20 @@ test("forms the reply already places are not shown twice", () => {
   assert.deepEqual([...shownFormIds(text)], [41, 42]);
   assert.equal(withFormMarkers(text, [41, 42]), text);
   assert.equal(withFormMarkers("[[form:41]]", [41, 43]), "[[form:41]]\n\n[[form:43]]");
+});
+
+test("forms a reply saved show at its end, each on its own line, unless it places them", () => {
+  assert.equal(withFormLines("지원서 확인해 주세요.", [41, 42]), "지원서 확인해 주세요.\n\n[[form:41]]\n\n[[form:42]]");
+  assert.equal(withFormLines("", [41]), "[[form:41]]");
+  assert.equal(withFormLines("여기서 답해 주세요.\n\n[[form:41]]\n\n고마워요.", [41]), "여기서 답해 주세요.\n\n[[form:41]]\n\n고마워요.");
+});
+
+test("only a form the result newly saved counts, including each one of a batch", () => {
+  assert.deepEqual(savedFormIds({ ok: true, formId: 41, revision: 1 }), [41]);
+  assert.deepEqual(savedFormIds({ ok: true, formId: 41, revision: 2 }), []);
+  assert.deepEqual(savedFormIds({ ok: false, formId: 41, revision: 1 }), []);
+  assert.deepEqual(savedFormIds({ results: [{ ok: true, formId: 41, revision: 1 }, { ok: false, error: "x" }, { formId: 43, revision: 1 }] }), [41, 43]);
+  assert.deepEqual(savedFormIds("Saved."), []);
 });
 
 function admin(tables: { messages: Record<string, unknown>[]; runs: Record<string, unknown>[]; open?: Record<string, unknown>[] }) {
