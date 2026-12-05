@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  missesFromExtension, planManualSync, projectsToRead, readsFromExtension, type ManualUpdatePlan,
+  listFromExtension, missesFromExtension, planManualSync, postsFromExtension, projectsToRead, readsFromExtension,
+  type ManualUpdatePlan,
 } from "@/lib/gtmPlays/linkedinBoard/manualUpdate";
 import type { BoardDocument } from "@/lib/gtmPlays/linkedinBoard/types";
 import { gtmCall } from "./api";
@@ -21,8 +22,9 @@ const REASONS: Record<string, string> = {
 };
 const reasonText = (reason: unknown) => (typeof reason === "string" && REASONS[reason]) || "LinkedIn 리포트를 읽지 못했어요.";
 
-const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 열린 공고의 리포트를 읽어, 링크드인 조회·지원 클릭한 횟수와 Harper 숫자를 바로 업데이트해요. "
-  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. 새로 올린 공고·닫힌 공고·공고 내용과 TL;DR은 정기 업데이트가 반영해요.";
+const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 공고 목록과 열린 공고의 리포트를 읽어, 새로 올린 공고·닫힌 공고·칸 수·마감일, "
+  + "링크드인 조회·지원 클릭한 횟수와 Harper 숫자를 바로 업데이트해요. 새 공고와 다시 올리거나 직함이 바뀐 공고는 공고 내용도 읽어요. "
+  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. TL;DR은 정기 업데이트가 써요.";
 
 type Extension = "checking" | "missing" | "ready";
 type Run =
@@ -51,7 +53,9 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
     const current = request.current;
     if (!current) return;
     const reads = readsFromExtension(raw.reads);
-    const plan = planManualSync(current.doc, reads, missesFromExtension(raw.misses), current.observedAt);
+    const plan = planManualSync(
+      current.doc, reads, missesFromExtension(raw.misses), current.observedAt, listFromExtension(raw.list), postsFromExtension(raw.posts),
+    );
     const note = raw.stopped ? reasonText(raw.stopped) : null;
     if (!plan.calls.length) {
       request.current = null;
@@ -165,17 +169,27 @@ function RunStatus({ run }: { run: Run }) {
     plan.reposted.length ? `다시 올린 공고(숫자는 업데이트함): ${names(plan.reposted)}` : "",
     plan.looksClosed.length ? `닫힌 것 같은 공고: ${names(plan.looksClosed)}` : "",
   ].filter(Boolean);
+  const changes = [
+    plan.added.length ? `새 공고 ${plan.added.length}개` : "",
+    plan.closing.length ? `닫힌 공고 ${plan.closing.length}개` : "",
+  ].filter(Boolean);
   return (
     <span className="text-[12px] text-neutral-primary tabular-nums">
       {plan.updated ? `공고 ${plan.updated}개 업데이트했어요` : "업데이트한 공고가 없어요"}
+      {changes.length ? (
+        <span title={[plan.added.length ? `새 공고: ${names(plan.added)}` : "", plan.closing.length ? `닫힌 공고: ${names(plan.closing)}` : ""].filter(Boolean).join("\n")}>
+          {" "}· {changes.join(" · ")}
+        </span>
+      ) : null}
       {plan.missed.length ? (
         <span className="text-critical" title={plan.missed.map((miss) => `${miss.name}: ${miss.reason}`).join("\n")}>
           {" "}· 못 읽은 공고 {plan.missed.length}개
         </span>
       ) : null}
       {later.length ? (
-        <span title={`정기 업데이트가 반영해요.\n${later.join("\n")}`}> · 정기 업데이트에서 반영 {plan.reposted.length + plan.looksClosed.length}개</span>
+        <span title={`공고 목록까지 읽는 업데이트가 반영해요.\n${later.join("\n")}`}> · 다음 업데이트에서 반영 {plan.reposted.length + plan.looksClosed.length}개</span>
       ) : null}
+      {plan.listNote ? <span className="text-info"> · {plan.listNote}</span> : null}
       {note ? <span> · {note}</span> : null}
     </span>
   );

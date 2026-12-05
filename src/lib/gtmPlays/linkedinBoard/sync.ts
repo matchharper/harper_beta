@@ -5,9 +5,9 @@
  * A sync never loses history: report days already stored stay unless the new read has a value for them, earlier
  * postings and their text stay, and a project missing from a complete read is closed, not removed.
  */
-import { kstDay } from "./model";
+import { kstDay, skippedReportDays, utcDay, withSkippedDays } from "./model";
 import type {
-  BoardContent, BoardEvent, BoardGroup, BoardProject, LiReportDay,
+  BoardContent, BoardEvent, BoardGroup, BoardMiss, BoardProject, LiReportDay,
 } from "./types";
 
 export type SyncProjectInput = {
@@ -38,6 +38,8 @@ export type SyncInput = {
   /** Every open project id of the read, when its projects are sent in several calls. */
   openIds?: string[];
   slots?: { used: number; total: number } | null;
+  /** The open projects this read could not read (the button sends it with its last call); saved for the screen. */
+  missed?: BoardMiss[];
   projects: SyncProjectInput[];
 };
 
@@ -77,6 +79,13 @@ function changeNote(prev: BoardContent, next: BoardContent) {
   return parts.join(" · ");
 }
 
+/** A Harper page slug as read from an apply link: no query, hash or slashes (`a-pm?utm_source=linkedin` → `a-pm`). */
+export function normalizeSlug(slug: string | null): string | null {
+  if (slug === null) return null;
+  const clean = slug.split(/[?#]/)[0].replace(/^\/+|\/+$/g, "").trim();
+  return clean || null;
+}
+
 export function mergeProject(existing: BoardProject | null, input: SyncProjectInput, observedAt: string, facts: PageFacts | null): BoardProject {
   const seenDay = kstDay(observedAt);
   const base: BoardProject = existing ?? {
@@ -84,11 +93,13 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
     shownAs: null, ab: false, title: input.title, posted: input.posted, expires: null, listViews: null, periods: [],
     li: {}, obs: [], events: [], content: {}, liFrom: null,
   };
-  const slug = input.slug === undefined ? base.slug : input.slug;
+  const slug = input.slug === undefined ? base.slug : normalizeSlug(input.slug);
   const li = { ...base.li };
   for (const [d, r] of Object.entries(input.days ?? {})) {
-    // A skipped day never hides a value read before.
-    if (r === null && li[d]) continue;
+    // A skipped day never hides a count read before; a read of nothing (0/0) can be replaced. Whether a 0/0 day was
+    // skipped is decided over the whole board after the merge (skippedReportDays), not by this one read.
+    const kept = li[d];
+    if (r === null && kept && (kept[0] > 0 || kept[1] > 0)) continue;
     li[d] = r;
   }
 
@@ -104,7 +115,11 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
 
   const obs = base.obs.slice();
   for (const o of input.obs ?? []) if (!obs.some(([at]) => at === o[0])) obs.push(o);
-  if (typeof input.listViews === "number" && !obs.some(([at]) => at === observedAt)) obs.push([observedAt, input.posted, input.listViews]);
+  if (typeof input.listViews === "number" && !obs.some(([at]) => at === observedAt)) {
+    // The report's count of this UTC day as read in the same sync: with it, a skipped day between two syncs is exact.
+    const today = input.days?.[utcDay(observedAt)];
+    obs.push(today ? [observedAt, input.posted, input.listViews, today[0]] : [observedAt, input.posted, input.listViews]);
+  }
   obs.sort((a, b) => a[0].localeCompare(b[0]));
 
   let events = mergeEvents(base.events, input.events);
@@ -163,29 +178,50 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
     events,
     content,
     liFrom: input.liFrom === undefined ? base.liFrom : input.liFrom,
+    // Only a read that brought the report moves the read time: a list-only row (its report not read) keeps the old one.
+    readAt: input.days && Object.keys(input.days).length ? observedAt : base.readAt ?? null,
   };
 }
 
 /**
- * The project report shows a day it skipped as 0 for every project. A finished day that reads 0 views and 0 clicks in
- * every project of a read (at least 5 of them) is stored as skipped (null), so it is filled or shown as missing, not as 0.
+ * One read folded into the board: each read project merged, the projects a whole-list read no longer lists closed, then
+ * the days the report skipped judged over the whole board. Returns the rows to write (every project read or closed, and
+ * any other whose skipped days changed), so a read of a few projects can neither mark a quiet day skipped nor leave a
+ * skipped day as 0.
  */
-export function markSkippedReportDays(projects: SyncProjectInput[], today: string): SyncProjectInput[] {
-  const counts = new Map<string, { all: number; zero: number }>();
-  for (const p of projects) {
-    for (const [d, r] of Object.entries(p.days ?? {})) {
-      if (d >= today) continue;
-      const c = counts.get(d) ?? { all: 0, zero: 0 };
-      c.all += 1;
-      if (r === null || (r[0] === 0 && r[1] === 0)) c.zero += 1;
-      counts.set(d, c);
+export function foldRead(
+  current: BoardProject[],
+  items: SyncProjectInput[],
+  input: Pick<SyncInput, "observedAt" | "complete" | "openIds">,
+  factsOf: (slug: string) => PageFacts | null,
+) {
+  const byId = new Map(current.map((p) => [p.id, p]));
+  const seen = new Set<string>();
+  const touched = new Map<string, BoardProject>();
+  for (const item of items) {
+    seen.add(item.id);
+    const existing = byId.get(item.id) ?? null;
+    const slug = item.slug === undefined ? existing?.slug ?? null : normalizeSlug(item.slug);
+    touched.set(item.id, mergeProject(existing, item, input.observedAt, slug ? factsOf(slug) : null));
+  }
+  const closed: string[] = [];
+  if (input.complete) {
+    const open = new Set([...seen, ...(input.openIds ?? [])]);
+    for (const p of current) {
+      if (open.has(p.id) || p.status !== "open") continue;
+      touched.set(p.id, closeProject(p, input.observedAt));
+      closed.push(p.project);
     }
   }
-  const skipped = new Set([...counts].filter(([, c]) => c.all >= 5 && c.zero === c.all).map(([d]) => d));
-  if (!skipped.size) return projects;
-  return projects.map((p) => (p.days
-    ? { ...p, days: Object.fromEntries(Object.entries(p.days).map(([d, r]) => [d, skipped.has(d) ? null : r])) }
-    : p));
+  const board = new Map(byId);
+  for (const p of touched.values()) board.set(p.id, p);
+  const skipped = skippedReportDays([...board.values()]);
+  for (const p of board.values()) {
+    const settled = withSkippedDays(p, skipped);
+    if (settled !== p || touched.has(p.id)) touched.set(p.id, settled);
+    board.set(p.id, settled);
+  }
+  return { rows: [...touched.values()], board: [...board.values()], seen, closed, skipped: [...skipped].sort() };
 }
 
 /** A project an earlier sync saw open and a complete read no longer lists: closed on that day, history kept. */

@@ -13,6 +13,11 @@ export type BoardGroup = "real" | "masked" | "bundle";
 /** A day of the project report: [Total views, Total apply clicks], or null when the report skipped the whole day. */
 export type LiReportDay = [views: number, clicks: number] | null;
 
+/** [ISO time, the open job's posted day, its cumulative views in the Jobs list, the report's views of that UTC day then]. */
+export type BoardObservation =
+  | [at: string, posted: string, views: number]
+  | [at: string, posted: string, views: number, reportToday: number];
+
 /** repost = the same job posted again as it was · edit = its title or text changed · role = it became another job. */
 export type BoardEventKind = "repost" | "edit" | "role";
 export type BoardEvent = { d: string; kind: BoardEventKind; note?: string };
@@ -49,8 +54,16 @@ export type BoardProject = {
   periods: Array<[string, string | null]>;
   /** The project report by day (report days are UTC days). A day missing from the object was not read. */
   li: Record<string, LiReportDay>;
-  /** Each sync's cumulative views of the job open then: [ISO time, that job's posted day, views]. Fills skipped days. */
-  obs: Array<[at: string, posted: string, views: number]>;
+  /**
+   * Each sync's cumulative views of the job open then: [ISO time, that job's posted day, views, the report's views of
+   * that UTC day as read in the same sync]. The last one makes filling a skipped day exact; reads before 12/5 lack it.
+   */
+  obs: BoardObservation[];
+  /**
+   * When the report of this project was last read (the sync's `observedAt`). That UTC day of the report is still being
+   * counted, and a project read earlier than the others shows its numbers as of then.
+   */
+  readAt?: string | null;
   events: BoardEvent[];
   /** What each posting showed, by its posted day (or by the day an edit was seen). */
   content: Record<string, BoardContent>;
@@ -69,14 +82,30 @@ export type BoardHarper = {
   pages: Record<string, Record<string, HarperDay>>;
   /** Browsers that arrived on more than one page: [[page index, KST day], …]. */
   multiA: Array<Array<[number, string]>>;
-  /** People who signed up through more than one page: [[page index, KST day, delegated 0|1], …]. */
-  multiS: Array<Array<[number, string, number]>>;
+  /**
+   * People who signed up through more than one page: [[page index, KST day, delegated 0|1, signed up under 3 days before
+   * the count 0|1], …]. Counts before 12/5 lack the last value.
+   */
+  multiS: Array<Array<[number, string, number] | [number, string, number, number]>>;
 };
 
 export type BoardAdviceItem = { lead: string; body: string; refs: Array<[projectId: string, note: string]> };
 export type BoardAdvice = { generatedAt: string; basis?: string; items: BoardAdviceItem[] };
 
-export type BoardMeta = { updatedAt: string | null; slots: { used: number; total: number } | null };
+/** A project the last read could not read, and why (in the screen's words). */
+export type BoardMiss = { id: string; name: string; reason: string };
+
+export type BoardMeta = {
+  updatedAt: string | null;
+  slots: { used: number; total: number } | null;
+  /**
+   * The last read of the whole Jobs list (`complete: true`): new postings, closed projects, slots and deadlines are as of
+   * then. Null before 12/5.
+   */
+  listAt?: string | null;
+  /** The projects the last read missed. Saved by the read that knew (the button); cleared by a read that missed none. */
+  missed?: { at: string; list: BoardMiss[] } | null;
+};
 
 export type BoardDocument = BoardMeta & {
   projects: BoardProject[];

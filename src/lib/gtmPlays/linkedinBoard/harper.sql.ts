@@ -15,7 +15,8 @@ import { BOT_USER_AGENT_PATTERN } from "@/lib/ops/officialJobsConversion";
  *   or an introduction sent to a company, any time after the account was created (up to $3).
  * - q · qm: signups less than 3 days old at $3, and how many of those already delegated (the rate leaves them out).
  * - multi_arrivals · multi_signups: browsers and people counted on more than one page, so group and total rows
- *   count them once.
+ *   count them once. A sign-up carries whether it delegated and whether it is under 3 days old, so the rows that count a
+ *   person once also count them once in q · qm.
  */
 const excluded = (email: string) =>
   `(lower(btrim(${email})) = any(string_to_array($2::text, ',')) or ` +
@@ -128,7 +129,8 @@ ma as (
   from bf group by anonymous_id having count(*) > 1
 ),
 ms as (
-  select json_agg(json_build_array(slug, to_char((account_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD'), case when dlg then 1 else 0 end) order by slug) as l
+  select json_agg(json_build_array(slug, to_char((account_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD'),
+    case when dlg then 1 else 0 end, case when recent then 1 else 0 end) order by slug) as l
   from dl group by user_id having count(*) > 1
 )
 select
