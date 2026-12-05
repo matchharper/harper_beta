@@ -7,10 +7,8 @@ import { transactionDatabaseUrl } from "@/lib/server/transactionDatabaseUrl";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
 import { listAnalyticsExcludedEmails } from "@/lib/testAccounts";
 import { LINKEDIN_BOARD_HARPER_SQL } from "./harper.sql";
-import { kstDay } from "./model";
-import {
-  closeProject, markSkippedReportDays, mergeProject, type PageFacts, type SyncInput,
-} from "./sync";
+import { legacyReadAt } from "./model";
+import { foldRead, normalizeSlug, type PageFacts, type SyncInput } from "./sync";
 import type {
   BoardAdvice, BoardDocument, BoardHarper, BoardMeta, BoardProject, HarperDay,
 } from "./types";
@@ -56,7 +54,7 @@ async function readOnly<T>(query: string, parameters: string[]): Promise<T[]> {
 }
 
 async function readRows() {
-  const { data, error } = await table().select("key, data");
+  const { data, error } = await table().select("key, data, updated_at");
   if (error) throw new Error(`링크드인 공고 현황을 읽지 못했어요: ${error.message ?? "unknown"}`);
   return data ?? [];
 }
@@ -74,8 +72,14 @@ export async function readLinkedinJobBoard(): Promise<BoardDocument> {
   return {
     updatedAt: meta.updatedAt ?? null,
     slots: meta.slots ?? null,
-    projects: rows.filter((row) => row.key.startsWith("project:")).map((row) => row.data as BoardProject)
+    projects: rows.filter((row) => row.key.startsWith("project:"))
+      .map((row) => {
+        const project = row.data as BoardProject;
+        return project.readAt === undefined ? { ...project, readAt: legacyReadAt(project, row.updated_at, meta.updatedAt) } : project;
+      })
       .sort((a, b) => a.project.localeCompare(b.project)),
+    listAt: meta.listAt ?? null,
+    missed: meta.missed ?? null,
     harper: (rows.find((row) => row.key === "harper")?.data as BoardHarper | undefined) ?? null,
     advice: (rows.find((row) => row.key === "advice")?.data as BoardAdvice | undefined) ?? null,
   };
@@ -115,7 +119,7 @@ async function countHarper(slugs: string[], until: string): Promise<BoardHarper>
   const [row] = await readOnly<{
     daily: Array<[string, string, number, number, number, number, number]>;
     multi_arrivals: Array<Array<[string, string]>>;
-    multi_signups: Array<Array<[string, string, number]>>;
+    multi_signups: Array<Array<[string, string, number, number]>>;
   }>(LINKEDIN_BOARD_HARPER_SQL, [`{${slugs.map((s) => `"${s.replace(/"/g, "")}"`).join(",")}}`, excludedEmailParam(await listAnalyticsExcludedEmails()), until]);
   const index = new Map(slugs.map((s, i) => [s, i]));
   const pages: BoardHarper["pages"] = {};
@@ -129,44 +133,56 @@ async function countHarper(slugs: string[], until: string): Promise<BoardHarper>
     slugs,
     pages,
     multiA: (row?.multi_arrivals ?? []).map((list) => toIndex(list) as Array<[number, string]>),
-    multiS: (row?.multi_signups ?? []).map((list) => toIndex(list) as Array<[number, string, number]>),
+    multiS: (row?.multi_signups ?? []).map((list) => toIndex(list) as Array<[number, string, number, number]>),
   };
 }
 
-/** Folds one read of the Recruiter screens into the board and recounts the Harper numbers up to that read. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An apply link may point at /jobs/<official job id>; Harper serves it at /jobs/<slug>, and the board counts by slug. */
+async function slugsOfJobIds(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const rows = await readOnly<{ id: string; slug: string | null }>(
+    `select j.id::text as id, j.slug from public.official_jobs j where j.id::text = any(string_to_array($1::text, ','))`,
+    [ids.map((id) => id.toLowerCase()).join(",")],
+  );
+  for (const row of rows) if (row.slug) out.set(row.id, row.slug);
+  return out;
+}
+
+/**
+ * Folds one read of the Recruiter screens into the board and recounts the Harper numbers up to that read. Days the
+ * report skipped are judged over the whole board after the merge, and any row they change is written too, so a read of
+ * a few projects can neither mark a quiet day skipped nor turn a skipped day back into a 0.
+ */
 export async function syncLinkedinJobBoard(input: SyncInput) {
   const current = await readLinkedinJobBoard();
-  const byId = new Map(current.projects.map((p) => [p.id, p]));
-  const slugs = [...new Set(input.projects.map((p) => p.slug).filter((s): s is string => Boolean(s)))];
+  const read = input.projects.map((item) => (item.slug === undefined ? item : { ...item, slug: normalizeSlug(item.slug) }));
+  const jobIds = await slugsOfJobIds([...new Set(read.map((p) => p.slug).filter((s): s is string => Boolean(s && UUID.test(s))))]);
+  const items = read.map((item) => (item.slug && jobIds.has(item.slug.toLowerCase()) ? { ...item, slug: jobIds.get(item.slug.toLowerCase())! } : item));
+  const slugs = [...new Set(items.map((p) => p.slug).filter((s): s is string => Boolean(s)))];
   const facts = await readPageFacts(slugs);
-  const seen = new Set<string>();
-  const projects: BoardProject[] = [];
-  for (const item of markSkippedReportDays(input.projects, kstDay(input.observedAt))) {
-    seen.add(item.id);
-    const existing = byId.get(item.id) ?? null;
-    const slug = item.slug === undefined ? existing?.slug ?? null : item.slug;
-    projects.push(mergeProject(existing, item, input.observedAt, slug ? facts.get(slug) ?? null : null));
-  }
-  if (input.complete) {
-    const open = new Set([...seen, ...(input.openIds ?? [])]);
-    for (const p of current.projects) if (!open.has(p.id)) projects.push(closeProject(p, input.observedAt));
-  }
-  const allSlugs = [...new Set([...current.projects, ...projects].map((p) => p.slug).filter((s): s is string => Boolean(s)))].sort();
+  const fold = foldRead(current.projects, items, input, (slug) => facts.get(slug) ?? null);
+  const allSlugs = [...new Set(fold.board.map((p) => p.slug).filter((s): s is string => Boolean(s)))].sort();
   const harper = await countHarper(allSlugs, input.observedAt);
   const meta: BoardMeta = {
     updatedAt: !current.updatedAt || input.observedAt > current.updatedAt ? input.observedAt : current.updatedAt,
     slots: input.slots === undefined ? current.slots : input.slots,
+    listAt: input.complete && (!current.listAt || input.observedAt > current.listAt) ? input.observedAt : current.listAt ?? null,
+    missed: input.missed ? { at: input.observedAt, list: input.missed } : current.missed ?? null,
   };
   await writeRows([
-    ...projects.map((p) => ({ key: `project:${p.id}`, data: p })),
+    ...fold.rows.map((p) => ({ key: `project:${p.id}`, data: p })),
     { key: "harper", data: harper },
     { key: "meta", data: meta },
   ]);
   return {
     updatedAt: meta.updatedAt,
-    projects: projects.length,
-    opened: projects.filter((p) => p.status === "open").length,
-    closed: projects.filter((p) => p.status === "closed").map((p) => p.project),
+    projects: fold.seen.size,
+    opened: [...fold.seen].filter((id) => fold.board.find((p) => p.id === id)?.status === "open").length,
+    closed: fold.closed,
+    skippedDays: fold.skipped,
   };
 }
 

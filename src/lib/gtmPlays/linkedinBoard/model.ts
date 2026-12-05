@@ -46,6 +46,8 @@ export function dayRange(from: string, to: string) {
 export function kstDay(iso: string) {
   return new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
 }
+/** The UTC day of an instant: the LinkedIn report's days are UTC days. */
+export const utcDay = (iso: string) => new Date(iso).toISOString().slice(0, 10);
 /** "12/3 16:05" in KST. */
 export function kstStamp(iso: string) {
   const k = new Date(Date.parse(iso) + 9 * 3_600_000).toISOString();
@@ -94,67 +96,168 @@ const NO_COMPARE = "내용 비교 기록 없음";
 export function boardDefinitions(gapDays: string[]) {
   const gapList = gapDays.map(md).join(", ");
   return [
-    { name: "마감일", calc: "링크드인이 공고를 자동으로 닫는 날", src: "Recruiter Jobs 목록의 남은 기간", note: "공고마다 기간이 다릅니다(지금 30일 또는 90일). 다시 올리면(Copy job) 새 공고가 되어 날짜도 바뀝니다." },
-    { name: "조회", calc: "그날 링크드인에서 공고가 보인 횟수", src: "Recruiter 프로젝트 리포트의 날짜별 Total views", note: `사람 수가 아니라 횟수입니다. 한 줄은 Recruiter 프로젝트 하나입니다. 그 프로젝트에서 생긴 일을 세 가지로 표시합니다: 다시 올림(같은 공고를 내용 그대로 새로 올림), 표현 수정(같은 공고의 직함·본문 표현을 고침, 새로 올리며 고쳤든 편집했든), 다른 공고로 바뀜(연결된 Harper 페이지가 바뀜, 그 앞뒤는 선을 잇지 않음). 12/2까지의 게시는 매일 저장한 직함만 비교하고, 직함 기록도 없는 게시는 회색 점선입니다. 리포트가 프로젝트 단위라 새로 올린 날에는 이전 공고의 그날 조회도 함께 들어갑니다.${gapList ? ` 리포트에 하루가 통째로 빠진 날(${gapList})은 동기화 때마다 저장한 누적 조회의 차이로 조회를 채우고, 못 채운 날은 선을 끊습니다. 그날의 지원 클릭한 횟수는 알 수 없어 빠진 날이 든 숫자에 *를 붙입니다.` : ""} 오늘 값은 아직 집계 중입니다.` },
-    { name: "지원 클릭한 횟수", calc: "그날 지원 버튼을 누른 횟수. 비율 = 지원 클릭한 횟수 ÷ 조회", src: "같은 리포트의 날짜별 Total apply clicks", note: "Jobs 목록의 Apply starters와는 다른 숫자라 섞어 쓰지 않습니다. 같은 사람이 여러 번 누르면 여러 번 셉니다." },
+    { name: "마감일", calc: "링크드인이 공고를 자동으로 닫는 날", src: "Recruiter Jobs 목록의 남은 기간", note: "공고마다 기간이 다릅니다(지금 30일 또는 90일). 다시 올리면(Copy job) 새 공고가 되어 날짜도 바뀝니다. 남은 날은 업데이트 시각이 아니라 오늘 날짜로 셉니다. 마지막으로 목록을 읽은 뒤 마감일이 지난 공고는 '지남'으로 보이고, 다음 업데이트가 닫힌 공고로 옮깁니다." },
+    { name: "조회", calc: "그날 링크드인에서 공고가 보인 횟수", src: "Recruiter 프로젝트 리포트의 날짜별 Total views", note: `사람 수가 아니라 횟수입니다. 한 줄은 Recruiter 프로젝트 하나입니다. 그 프로젝트에서 생긴 일을 세 가지로 표시합니다: 다시 올림(같은 공고를 내용 그대로 새로 올림), 표현 수정(같은 공고의 직함·본문 표현을 고침, 새로 올리며 고쳤든 편집했든), 다른 공고로 바뀜(연결된 Harper 페이지가 바뀜, 그 앞뒤는 선을 잇지 않음). 12/2까지의 게시는 매일 저장한 직함만 비교하고, 직함 기록도 없는 게시는 회색 점선입니다. 리포트가 프로젝트 단위라 새로 올린 날에는 이전 공고의 그날 조회도 함께 들어갑니다.${gapList ? ` 리포트에 하루가 통째로 빠진 날(${gapList})은 동기화 때마다 저장한 누적 조회와 그때 리포트가 보인 그날 조회로 빠진 날의 조회를 채우고, 못 채운 날은 선을 끊습니다. 그날의 지원 클릭한 횟수는 알 수 없어 빠진 날이 든 숫자에 *를 붙입니다.` : ""} 공고마다 마지막으로 읽은 날의 값은 아직 집계 중이라 하루 평균에서 뺍니다. 다른 공고보다 먼저 읽힌 채 남은 공고는 'M/D HH:MM 기준'으로 표시합니다.` },
+    { name: "지원 클릭한 횟수", calc: "그날 지원 버튼을 누른 횟수. 비율 = 지원 클릭한 횟수 ÷ 조회(지원 클릭한 횟수를 아는 날만)", src: "같은 리포트의 날짜별 Total apply clicks", note: "Jobs 목록의 Apply starters와는 다른 숫자라 섞어 쓰지 않습니다. 같은 사람이 여러 번 누르면 여러 번 셉니다. 리포트가 빠져 조회만 채운 날은 비율의 분모에서도 뺍니다." },
     { name: "도착", calc: "링크드인에서 와서 Harper 페이지를 처음 연 브라우저 수", src: "Harper 기록 (official_job_events, 링크드인 출처·앱 표시)", note: "브라우저 기준이라 같은 사람도 기기가 다르면 따로 셉니다. 봇과 내부·테스트 계정은 뺍니다. 링크드인 출처가 확인된 방문만 세므로, 출처가 안 남은 방문은 링크드인에서 왔어도 빠질 수 있습니다. 공고 여러 개가 한 페이지를 쓰면 공고별로 나눌 수 없어 합쳐 보여 줍니다(공고 N개 합산). 공고 줄은 그 페이지를 연 브라우저를 모두 세고, 묶음·합계 줄은 여러 페이지를 연 브라우저를 한 번만 셉니다." },
     { name: "가입", calc: "도착한 브라우저와 이어진 새 Career 계정. 비율 = 가입 ÷ 도착", src: "/ops/jobs '새로 가입'과 같은 연결 규칙", note: "Safari·Chrome으로 옮겨 가입해도 로그인 링크로 이어서 셉니다. 공고 줄은 그 페이지를 거쳐 가입한 사람을 모두 세고(여러 페이지를 봤으면 각 페이지에 셈), 묶음·합계 줄은 한 사람을 한 번만 셉니다. 맡김도 같은 방식입니다." },
-    { name: "맡김", calc: "이 기간 가입자 중 지금까지 맡긴 사람. 비율 = 맡김 ÷ 가입(가입 3일이 안 지난 사람은 빼고)", src: "/ops/metrics의 '맡김' 규칙 (공고별 가입 표와 같음)", note: "맡김은 'Harper와 지원하기', 내부 연결 요청, 대신 지원 확정, 회사 소개 중 하나입니다. 기간 제한 없이 지금까지 센 값이라, 최근 가입자가 많은 기간일수록 %가 낮게 나옵니다." },
+    { name: "맡김", calc: "이 기간 가입자 중 지금까지 맡긴 사람. 비율 = 가입 3일이 지난 사람 중 맡긴 사람 ÷ 가입 3일이 지난 사람", src: "/ops/metrics의 '맡김' 규칙 (공고별 가입 표와 같음)", note: "맡김은 'Harper와 지원하기', 내부 연결 요청, 대신 지원 확정, 회사 소개 중 하나입니다. 숫자는 가입 3일이 안 지난 사람이 벌써 맡긴 것까지 세지만, 비율은 판단할 시간이 지난 사람만으로 냅니다(분자와 분모가 같은 사람들). 기간 제한 없이 지금까지 센 값이라 오래전 가입자일수록 맡길 시간이 깁니다." },
     { name: "비율을 내지 않는 곳", calc: "도착 ÷ 지원 클릭한 횟수", src: "링크드인과 Harper", note: "링크드인은 누른 횟수, Harper는 브라우저 수라 단위가 달라 비율로 나누지 않습니다. 상세에서 두 숫자를 나란히만 보여 줍니다. 날짜도 링크드인 리포트는 UTC 날짜, Harper는 한국시간입니다." },
   ];
 }
 
-// ---------- skipped report days, filled from cumulative views ----------
+// ---------- skipped report days ----------
 /**
- * Share of a UTC day's views that came before a sync taken at this time. Measured on 114 pairs of 10:20 KST
- * records (01:20 UTC): 2.6% at 5.6% of the day, so views run at about 0.47 of an even pace in those hours.
+ * The first report day that was not over when the project was last read: that day (and any later one) is still being
+ * counted. Without a read time, the last day read is taken as the one being counted.
+ */
+export function countingFrom(p: Pick<BoardProject, "li" | "readAt">): string | null {
+  if (p.readAt) return utcDay(p.readAt);
+  const days = Object.keys(p.li).sort();
+  return days.length ? days[days.length - 1] : null;
+}
+
+/** A finished report day reads nothing in at least this many projects: LinkedIn skipped it, not the projects. */
+export const SKIP_MIN_PROJECTS = 5;
+
+/**
+ * Days the project report skipped. The report shows a skipped day as 0 views and 0 clicks for every project, so a
+ * finished day (before each project's last read) that reads 0/0 or is already marked skipped in every project that has
+ * it, at least SKIP_MIN_PROJECTS of them, is one. Judged over the whole board, not one read: a read of a few projects
+ * cannot tell a skipped day from a quiet one, and a day once stored as 0 must still be recognised.
+ */
+export function skippedReportDays(projects: Array<Pick<BoardProject, "li" | "readAt">>): Set<string> {
+  const votes = new Map<string, { all: number; empty: number }>();
+  for (const p of projects) {
+    const from = countingFrom(p);
+    for (const [d, r] of Object.entries(p.li)) {
+      if (from !== null && d >= from) continue;
+      const v = votes.get(d) ?? { all: 0, empty: 0 };
+      v.all += 1;
+      if (r === null || (r[0] === 0 && r[1] === 0)) v.empty += 1;
+      votes.set(d, v);
+    }
+  }
+  return new Set([...votes].filter(([, v]) => v.all >= SKIP_MIN_PROJECTS && v.empty === v.all).map(([d]) => d));
+}
+
+/** The project with its 0/0 reads of skipped days stored as skipped (null); the same object when nothing changes. */
+export function withSkippedDays<T extends Pick<BoardProject, "li">>(p: T, skipped: Set<string>): T {
+  let li: BoardProject["li"] | null = null;
+  for (const d of skipped) {
+    const r = p.li[d];
+    if (r && r[0] === 0 && r[1] === 0) {
+      li ??= { ...p.li };
+      li[d] = null;
+    }
+  }
+  return li ? { ...p, li } : p;
+}
+
+/**
+ * Rows saved before 12/5 have no read time. Every write of a project row then came from a read of its report, a few
+ * minutes after the read began: the read's start is the last sync time (the board's, or a list read the row kept) up to
+ * an hour before the write, else the write itself.
+ */
+export function legacyReadAt(project: Pick<BoardProject, "obs">, updatedAt: string | undefined, boardUpdatedAt: string | null | undefined) {
+  if (!updatedAt) return null;
+  const written = Date.parse(updatedAt);
+  const starts = [boardUpdatedAt, ...project.obs.map(([at]) => at)]
+    .filter((at): at is string => Boolean(at))
+    .filter((at) => Date.parse(at) <= written && written - Date.parse(at) <= 3_600_000)
+    .sort();
+  return starts.length ? new Date(Date.parse(starts[starts.length - 1])).toISOString() : new Date(written).toISOString();
+}
+
+// ---------- skipped days, filled from cumulative views ----------
+/**
+ * Share of a UTC day's views that came before a sync taken at this time, for reads that did not keep the report's own
+ * count of their day (before 12/5). Measured on 114 pairs of 10:20 KST records (01:20 UTC): 2.6% at 5.6% of the day,
+ * so views run at about 0.47 of an even pace in those hours. It holds only for reads early in the UTC day.
  */
 export function shareBefore(atIso: string) {
   const t = new Date(atIso);
   return ((t.getUTCHours() * 60 + t.getUTCMinutes()) / 1440) * 0.47;
 }
+/** Reads up to this UTC hour are close enough to the measured 01:20 for shareBefore. */
+const SHARE_MODEL_LAST_HOUR = 4;
+const shareModelHolds = (atIso: string) => new Date(atIso).getUTCHours() < SHARE_MODEL_LAST_HOUR;
+
+type Observation = { at: string; day: string; posted: string; views: number; today: number | null };
 
 /**
- * Views of each day the report skipped, from two syncs of the same job around it. Between syncs S1 and S2 the job's
- * cumulative views grow by (1−f1)·R(day of S1) + R(days between) + f2·R(day of S2); when the skipped day is the
- * only unknown, it follows. A sync of another job (a new posting) in between, or a second unknown day, leaves it unfilled.
+ * Views of each day the report skipped, from two syncs of the same job around it (S1 on or before the day, S2 after),
+ * when the skipped day is the only unknown. A sync of another job (a new posting) in between, or a second unknown day,
+ * leaves it unfilled.
+ *
+ * Between the syncs the job's cumulative views grow by (views of S1's day after S1) + R(days between) + (views of S2's
+ * day before S2). Syncs since 12/5 keep the report's own count of their day at that moment (P), so the two ends are
+ * R(S1's day) − P1 and P2, exactly. Older syncs estimate them with shareBefore, which holds only early in the UTC day;
+ * a pair that has neither is left unfilled.
  */
-export function fillSkippedDays(p: Pick<BoardProject, "li" | "obs">): Record<string, number> {
+export function fillSkippedDays(p: Pick<BoardProject, "li" | "obs"> & { periods?: BoardProject["periods"] }): Record<string, number> {
   const out: Record<string, number> = {};
   const skipped = Object.keys(p.li).filter((d) => p.li[d] === null);
   if (!skipped.length || p.obs.length < 2) return out;
-  const obs = p.obs
-    .map(([at, posted, views]) => ({ at, day: new Date(at).toISOString().slice(0, 10), posted, views }))
+  const obs: Observation[] = p.obs
+    .map(([at, posted, views, today]) => ({ at, day: utcDay(at), posted, views, today: typeof today === "number" ? today : null }))
     .sort((a, b) => a.at.localeCompare(b.at));
+  const earlierJobs = (posted: string) => (p.periods ?? []).some(([from]) => from < posted);
   for (const gap of skipped) {
-    let s1: (typeof obs)[number] | null = null;
-    let s2: (typeof obs)[number] | null = null;
+    let s1: Observation | null = null;
+    let s2: Observation | null = null;
     for (const o of obs) {
       if (o.day <= gap) s1 = o;
       else if (!s2) s2 = o;
     }
     if (!s1 || !s2 || s1.posted !== s2.posted || s1.posted > gap) continue;
-    const f1 = shareBefore(s1.at);
-    const f2 = shareBefore(s2.at);
-    let known = 0;
-    let ok = true;
-    for (const d of dayRange(s1.day, s2.day)) {
-      if (d === gap) continue;
-      const weight = d === s1.day ? 1 - f1 : d === s2.day ? f2 : 1;
-      const r = p.li[d];
-      if (!r) {
-        if (d === s2.day && f2 < 0.01) continue;
-        ok = false;
-        break;
-      }
-      known += weight * r[0];
-    }
-    if (!ok) continue;
-    const coefficient = gap === s1.day ? 1 - f1 : 1;
-    const views = Math.round((s2.views - s1.views - known) / coefficient);
-    if (views >= 0) out[gap] = views;
+    const views = s1.today !== null && s2.today !== null
+      ? exactFill(p.li, gap, s1, s2, earlierJobs(s1.posted))
+      : shareModelHolds(s1.at) && shareModelHolds(s2.at) ? modelFill(p.li, gap, s1, s2) : null;
+    if (views !== null && views >= 0) out[gap] = views;
   }
   return out;
+}
+
+function exactFill(li: BoardProject["li"], gap: string, s1: Observation, s2: Observation, reposted: boolean): number | null {
+  const p1 = s1.today ?? 0;
+  const p2 = s2.today ?? 0;
+  // On a repost day the project report also counts the earlier job, which the job's cumulative views do not.
+  if (reposted && s1.day === s1.posted) return null;
+  let known = p2;
+  for (const d of dayRange(addDays(s1.day, 1), addDays(s2.day, -1))) {
+    if (d === gap) continue;
+    const r = li[d];
+    if (!r) return null;
+    known += r[0];
+  }
+  if (gap === s1.day) {
+    // The views of the skipped day before S1 are P1, unless the report already showed the day as skipped then.
+    if (p1 === 0 && !shareModelHolds(s1.at)) return null;
+    return Math.round(s2.views - s1.views - known + p1);
+  }
+  const r1 = li[s1.day];
+  if (!r1) return null;
+  known += Math.max(0, r1[0] - p1);
+  return Math.round(s2.views - s1.views - known);
+}
+
+function modelFill(li: BoardProject["li"], gap: string, s1: Observation, s2: Observation): number | null {
+  const f1 = shareBefore(s1.at);
+  const f2 = shareBefore(s2.at);
+  let known = 0;
+  for (const d of dayRange(s1.day, s2.day)) {
+    if (d === gap) continue;
+    const weight = d === s1.day ? 1 - f1 : d === s2.day ? f2 : 1;
+    const r = li[d];
+    if (!r) {
+      if (d === s2.day && f2 < 0.01) continue;
+      return null;
+    }
+    known += weight * r[0];
+  }
+  const coefficient = gap === s1.day ? 1 - f1 : 1;
+  return Math.round((s2.views - s1.views - known) / coefficient);
 }
 
 // ---------- the board ----------
@@ -163,16 +266,27 @@ type Prepared = BoardProject & {
   posts: string[];
   ev: BoardEvent[];
   filled: Record<string, number>;
+  /** The report day still being counted when the project was last read (null when nothing was read). */
+  partialDay: string | null;
+  /** "12/4 11:10" when the last update did not read this open project, so its numbers are as of then. */
+  behindSince: string | null;
 };
 type LiAt = { v: number; c: number; kind: "report" | "filled" | "gap" } | undefined;
-type Sum = { v: number; c: number; gaps: string[]; filled: string[] };
+/** v: views, c: apply clicks, vc: views of the days whose clicks are known (the click rate's base). */
+type Sum = { v: number; c: number; vc: number; gaps: string[]; filled: string[] };
 type HSum = { a: number; s: number; m: number; q: number; qm: number };
 type Series = { from: string; x: number[] | null | undefined; gap: number; filled: number; ev: BoardEvent[] };
 
 export type BoardContext = {
+  /** The KST day of the last update: the board's numbers are as of it, and every window ends on it. */
   today: string;
+  /** The calendar's KST day when the screen is open: deadlines and ages count from it, not from the last update. */
+  calendarToday: string;
+  now: string;
   projects: Prepared[];
   harper: BoardHarper | null;
+  /** The Harper day still being counted (the KST day of the Harper count). */
+  harperPartialDay: string | null;
   /** Report days skipped for some project, filled or not. */
   gapDays: string[];
   slugIndex: Record<string, number>;
@@ -180,8 +294,15 @@ export type BoardContext = {
 
 export function prepareBoard(doc: BoardDocument, now = new Date()): BoardContext {
   const today = doc.updatedAt ? kstDay(doc.updatedAt) : kstDay(now.toISOString());
+  const nowDay = kstDay(now.toISOString());
   const gaps = new Set<string>();
-  const projects = doc.projects.map((p): Prepared => {
+  // A day stored as 0/0 by a read that could not tell it was skipped is skipped here too (read-time, so old data reads right).
+  const skipped = skippedReportDays(doc.projects);
+  const latestRead = doc.projects
+    .filter((p) => p.status === "open" && p.readAt)
+    .reduce<string | null>((latest, p) => (latest && Date.parse(latest) >= Date.parse(p.readAt!) ? latest : p.readAt!), null);
+  const projects = doc.projects.map((raw): Prepared => {
+    const p = withSkippedDays(raw, skipped);
     const periods = (p.periods.length ? p.periods : [[p.posted, null] as [string, null]]).slice()
       .sort((a, b) => a[0].localeCompare(b[0]));
     const posts = periods.map(([from]) => from);
@@ -190,11 +311,27 @@ export function prepareBoard(doc: BoardDocument, now = new Date()): BoardContext
       if (i > 0 && !ev.some((e) => e.d === d)) ev.push({ d, kind: "repost", note: NO_COMPARE });
     });
     for (const [d, r] of Object.entries(p.li)) if (r === null && d <= today) gaps.add(d);
-    return { ...p, periods, posts, firstPost: posts[0] ?? p.posted, ev, filled: fillSkippedDays(p) };
+    // One read gives every project the same time; ten minutes absorbs the write times of rows saved before 12/5.
+    const behind = p.status === "open" && p.readAt && latestRead && Date.parse(latestRead) - Date.parse(p.readAt) > 10 * 60_000;
+    return {
+      ...p, periods, posts, firstPost: posts[0] ?? p.posted, ev,
+      filled: fillSkippedDays({ li: p.li, obs: p.obs, periods }),
+      partialDay: countingFrom(p),
+      behindSince: behind ? kstStamp(p.readAt!) : null,
+    };
   });
   const slugIndex: Record<string, number> = {};
   (doc.harper?.slugs ?? []).forEach((s, i) => { slugIndex[s] = i; });
-  return { today, projects, harper: doc.harper, gapDays: [...gaps].sort(), slugIndex };
+  return {
+    today,
+    calendarToday: nowDay > today ? nowDay : today,
+    now: now.toISOString(),
+    projects,
+    harper: doc.harper,
+    harperPartialDay: doc.harper?.asOf ? kstDay(doc.harper.asOf) : null,
+    gapDays: [...gaps].sort(),
+    slugIndex,
+  };
 }
 
 function liAt(p: Prepared, d: string): LiAt {
@@ -205,15 +342,17 @@ function liAt(p: Prepared, d: string): LiAt {
   return { v: 0, c: 0, kind: "gap" };
 }
 function liSum(p: Prepared, ds: string[]): Sum {
-  const out: Sum = { v: 0, c: 0, gaps: [], filled: [] };
+  const out: Sum = { v: 0, c: 0, vc: 0, gaps: [], filled: [] };
   for (const d of ds) {
     const x = liAt(p, d);
     if (!x) continue;
     if (x.kind === "gap") out.gaps.push(d);
     else {
-      if (x.kind === "filled") out.filled.push(d);
       out.v += x.v;
       out.c += x.c;
+      // A filled day's clicks are unknown, so its views stay out of the click rate's base.
+      if (x.kind === "filled") out.filled.push(d);
+      else out.vc += x.v;
     }
   }
   return out;
@@ -246,10 +385,12 @@ function winFor(ctx: BoardContext, p: Prepared, period: BoardPeriod) {
   if (period === "all") return dayRange(p.firstPost < ctx.today ? p.firstPost : ctx.today, ctx.today);
   return dayRange(addDays(ctx.today, -(period - 1)), ctx.today);
 }
-function spanLabel(ctx: BoardContext, from: string, unit: BoardUnit) {
-  if (unit === "day") return md(from) + (from === ctx.today ? " (오늘, 집계 중)" : "");
+/** A day or week of a chart; `partial` is the day still being counted on that side (LinkedIn or Harper). */
+function spanLabel(ctx: BoardContext, from: string, unit: BoardUnit, partial: string | null) {
+  if (unit === "day") return md(from) + (from === partial ? " (집계 중)" : "");
   const end = addDays(weekStart(from), 6);
-  return `${md(from)}–${md(end > ctx.today ? ctx.today : end)}${end >= ctx.today ? " (오늘 포함, 집계 중)" : ""}`;
+  const shownEnd = end > ctx.today ? ctx.today : end;
+  return `${md(from)}–${md(shownEnd)}${partial && partial >= from && partial <= shownEnd ? " (집계 중인 날 포함)" : ""}`;
 }
 function evText(list: BoardEvent[], unit: BoardUnit) {
   return list.map((e) => ` · ${EVENT_WORD[e.kind]}${unit === "week" ? ` ${md(e.d)}` : ""}${e.note ? ` (${e.note})` : ""}`).join("");
@@ -302,10 +443,13 @@ function series(ctx: BoardContext, p: Prepared, ds: string[], unit: BoardUnit, p
   }
   return out;
 }
-function seriesTip(ctx: BoardContext, s: Series, unit: BoardUnit, withClicks: boolean) {
-  const label = spanLabel(ctx, s.from, unit);
+function seriesTip(ctx: BoardContext, p: Prepared, s: Series, unit: BoardUnit, withClicks: boolean) {
+  const label = spanLabel(ctx, s.from, unit, p.partialDay);
   if (s.x === null) return `${label} · 링크드인 리포트에 빠진 날${evText(s.ev, unit)}`;
-  if (s.x === undefined) return `${label} · 데이터 없음${evText(s.ev, unit)}`;
+  if (s.x === undefined) {
+    const unread = p.partialDay && s.from > p.partialDay && p.readAt;
+    return `${label} · ${unread ? `아직 못 읽음 (${kstStamp(p.readAt!)}에 마지막으로 읽음)` : "데이터 없음"}${evText(s.ev, unit)}`;
+  }
   const filledDay = unit === "day" && s.filled > 0;
   const views = `조회 ${n(s.x[0])}${filledDay ? " (누적 조회 차이로 채움)" : ""}`;
   const clicks = withClicks ? (filledDay ? " · 지원 클릭한 횟수 모름" : ` · 지원 클릭한 횟수 ${n(s.x[1])}`) : "";
@@ -318,10 +462,12 @@ function seriesTip(ctx: BoardContext, s: Series, unit: BoardUnit, withClicks: bo
 const valuesOf = (S: Series[], i: number) => S.map((s) => (s.x === null ? null : s.x === undefined ? undefined : s.x[i]));
 
 export type DueView = { due: string; dDay: string; tone: "danger" | "warn" | "plain"; closed: boolean };
+/** Days to the deadline count from the calendar, so a board nobody updated over a weekend still shows the real D-day. */
 function due(ctx: BoardContext, p: Prepared): DueView {
   if (p.status === "closed") return { due: p.closedOn ? md(p.closedOn) : "", dDay: "닫힘", tone: "plain", closed: true };
   if (!p.expires) return { due: "", dDay: "–", tone: "plain", closed: false };
-  const d = between(ctx.today, p.expires);
+  const d = between(ctx.calendarToday, p.expires);
+  if (d < 0) return { due: md(p.expires), dDay: "지남", tone: "danger", closed: false };
   return { due: md(p.expires), dDay: `D-${d}`, tone: d <= 3 ? "danger" : d <= 7 ? "warn" : "plain", closed: false };
 }
 
@@ -335,30 +481,55 @@ function spark(ctx: BoardContext, p: Prepared, unit: BoardUnit, period: BoardPer
   return {
     line: linePath(vals, 100, 26, max, M.role),
     marks: { repost: markPath(M.repost, S.length, 100, 26), edit: markPath(M.edit, S.length, 100, 26), role: markPath(M.role, S.length, 100, 26) },
-    tips: S.map((s) => seriesTip(ctx, s, unit, false)),
+    tips: S.map((s) => seriesTip(ctx, p, s, unit, false)),
     label: `${unit === "day" ? "일별" : "주별"} 조회 흐름${count ? ` · 다시 올리거나 고친 날 ${count}번` : ""}`,
   };
 }
 
-/** Pages a browser or person reached in the window: count them once in group and total rows. */
+/**
+ * Pages a browser or person reached in the window: count them once in group and total rows. A person counted on several
+ * pages is also counted several times in each page's under-3-days and already-delegated numbers, so those come off too.
+ * Counts before 12/5 do not say who is under 3 days: a sign-up day after the day 3 days before the count is (the day
+ * itself is left out, as it may be either).
+ */
 function overlap(ctx: BoardContext, fromBySlug: Record<string, string>) {
   const w: Record<number, string> = {};
   for (const [s, from] of Object.entries(fromBySlug)) if (ctx.slugIndex[s] !== undefined) w[ctx.slugIndex[s]] = from;
-  let a = 0;
-  let s = 0;
-  let m = 0;
+  const out = { a: 0, s: 0, m: 0, q: 0, qm: 0 };
   for (const list of ctx.harper?.multiA ?? []) {
     let k = 0;
     for (const [i, d] of list) { const f = w[i]; if (f !== undefined && d >= f && d <= ctx.today) k += 1; }
-    if (k > 1) a += k - 1;
+    if (k > 1) out.a += k - 1;
   }
+  const recentAfter = ctx.harper?.asOf ? kstDay(new Date(Date.parse(ctx.harper.asOf) - 3 * 86_400_000).toISOString()) : null;
   for (const list of ctx.harper?.multiS ?? []) {
     let k = 0;
-    let flag = 0;
-    for (const [i, d, dl] of list) { const f = w[i]; if (f !== undefined && d >= f && d <= ctx.today) { k += 1; flag = dl; } }
-    if (k > 1) { s += k - 1; m += (k - 1) * flag; }
+    let delegated = 0;
+    let recent = 0;
+    for (const [i, d, dl, isRecent] of list) {
+      const f = w[i];
+      if (f === undefined || d < f || d > ctx.today) continue;
+      k += 1;
+      delegated = dl;
+      recent = isRecent ?? (recentAfter !== null && d > recentAfter ? 1 : 0);
+    }
+    if (k > 1) {
+      out.s += k - 1;
+      out.m += (k - 1) * delegated;
+      out.q += (k - 1) * recent;
+      out.qm += (k - 1) * recent * delegated;
+    }
   }
-  return { a, s, m };
+  return out;
+}
+
+/**
+ * 맡김 and its rate. The number is everyone who delegated so far; the rate looks only at people whose 3 days have passed,
+ * on both sides of the division (the ones under 3 days who already delegated stay out of the top as well).
+ */
+function delegView(h: Pick<HSum, "s" | "m" | "q" | "qm">) {
+  const judged = h.s - h.q;
+  return judged > 0 ? { v: n(h.m), r: pct(h.m - h.qm, judged) } : { v: h.s ? n(h.m) : "–", r: "" };
 }
 
 export type HistoryView = {
@@ -396,8 +567,8 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
   const marks = (W: number, H: number) => ({
     repost: markPath(M.repost, k, W, H), edit: markPath(M.edit, k, W, H), role: markPath(M.role, k, W, H),
   });
-  const liTips = L.map((s) => seriesTip(ctx, s, unit, true));
-  const hTips = Hs.map((s, i) => `${spanLabel(ctx, s.from, unit)} · 도착 ${aa[i]} · 가입 ${ss[i]} · 맡김 ${s.x ? s.x[2] : 0}${evText(s.ev, unit)}`);
+  const liTips = L.map((s) => seriesTip(ctx, p, s, unit, true));
+  const hTips = Hs.map((s, i) => `${spanLabel(ctx, s.from, unit, ctx.harperPartialDay)} · 도착 ${aa[i]} · 가입 ${ss[i]} · 맡김 ${s.x ? s.x[2] : 0}${evText(s.ev, unit)}`);
 
   const others = ctx.projects.filter((q) => q.id !== p.id && q.slug && q.slug === p.slug);
   const history: HistoryView[] = [];
@@ -428,7 +599,7 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
     history.push(historyRow(p, state, {
       d: a, kind, now: !b,
       label: kind === "first" ? "처음 올림" : EVENT_WORD[kind],
-      period: b ? `${md(a)}–${md(b)} (${between(a, b) + 1}일)` : `${md(a)}–지금 (${between(a, today) + 1}일째)`,
+      period: b ? `${md(a)}–${md(b)} (${between(a, b) + 1}일)` : `${md(a)}–지금 (${between(a, ctx.calendarToday) + 1}일째)`,
       stats, hstats, coNote, note,
     }));
   });
@@ -443,9 +614,10 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
   const since = dayRange(p.posted <= today ? p.posted : today, today);
   const li = liSum(p, since);
   const h = hSum(ctx, p.slug, since);
-  const judged = h.s - h.q;
-  const full = since.filter((d) => d < today);
+  // The day still being counted (and any day after the last read) stays out of the daily average.
+  const full = since.filter((d) => d < today && (p.partialDay === null || d < p.partialDay));
   const fullSum = liSum(p, full);
+  const fullDays = full.filter((d) => { const x = liAt(p, d); return x !== undefined && x.kind !== "gap"; }).length;
   const dueView = due(ctx, p);
   const inWindow = p.ev.filter((e) => e.d >= ds[0] && e.d <= today);
   const kinds: BoardEventKind[] = ["repost", "edit", "role"];
@@ -465,7 +637,8 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
     title: p.title,
     company: p.company ?? (p.group === "bundle" ? "여러 회사" : "–"),
     shownAs: p.shownAs ?? "회사 이름 없음",
-    posted: `${md(p.posted)} (${between(p.posted, today)}일 전)`,
+    posted: `${md(p.posted)} (${between(p.posted, ctx.calendarToday)}일 전)`,
+    asOf: p.behindSince ? `링크드인 숫자는 ${p.behindSince} 기준 (그 뒤 업데이트에서 이 공고를 못 읽음)` : "",
     due: dueView,
     reportUrl: `https://www.linkedin.com/talent/reports/projects/${p.id}/jobs`,
     postUrl: `https://www.linkedin.com/talent/hire/${p.id}/job-post`,
@@ -481,13 +654,13 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
     sinceViews: n(li.v) + (li.gaps.length || li.filled.length ? "*" : ""),
     sinceGapTitle: gapWords(li),
     sinceClicks: n(li.c),
-    sinceRate: pct(li.c, li.v),
-    sinceAvg: n(Math.round(fullSum.v / Math.max(1, full.length - fullSum.gaps.length))),
+    sinceRate: pct(li.c, li.vc),
+    sinceAvg: fullDays ? n(Math.round(fullSum.v / fullDays)) : "–",
     listNote,
     hasPage: Boolean(p.slug),
     hArr: n(h.a),
     hSign: pair(h.s, h.a),
-    hDeleg: judged > 0 ? pair(h.m, judged) : { v: "–", r: "" },
+    hDeleg: delegView(h),
     hPending: h.q > 0 ? `가입 3일이 안 지난 ${h.q}명은 판단 전 (그중 벌써 맡김 ${h.qm}명)` : "",
     sharedTag: others.length ? `공고 ${others.length + 1}개 합산` : "",
   };
@@ -516,6 +689,8 @@ export type BoardRow = {
   gapTitle: string;
   clicks: string;
   clickRate: string;
+  /** "12/4 11:10 기준" when the last update did not read this project. */
+  asOf: string;
 };
 export type BoardBlock = {
   key: string;
@@ -545,7 +720,11 @@ export type BoardGroupView = {
 export type BoardView = ReturnType<typeof buildBoard>;
 
 /** The whole screen for one state of the controls. */
-export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<BoardDocument, "advice" | "updatedAt" | "slots">) {
+export function buildBoard(
+  ctx: BoardContext,
+  state: BoardState,
+  doc: Pick<BoardDocument, "advice" | "updatedAt" | "slots"> & Partial<Pick<BoardDocument, "listAt" | "missed">>,
+) {
   const { period, unit } = state;
   const today = ctx.today;
   const fixedWin = period === "all" ? null : dayRange(addDays(today, -(period - 1)), today);
@@ -558,7 +737,7 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
 
   const totWin: Record<string, string> = {};
   const pagesSeen = new Set<string>();
-  const tot = { v: 0, c: 0, a: 0, s: 0, m: 0, q: 0, gaps: new Set<string>(), filled: new Set<string>() };
+  const tot = { v: 0, c: 0, vc: 0, a: 0, s: 0, m: 0, q: 0, qm: 0, gaps: new Set<string>(), filled: new Set<string>() };
   const groups: BoardGroupView[] = [];
   const sections: Array<{ key: BoardGroup | "closed"; label: string; desc: string; list: Prepared[] }> = [
     ...GROUPS.map((G) => ({ ...G, list: shown.filter((p) => p.group === G.key && p.status === "open") })),
@@ -567,7 +746,7 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
   for (const G of sections) {
     if (!G.list.length) continue;
     const blocks: BoardBlock[] = [];
-    const g = { v: 0, c: 0, a: 0, s: 0, m: 0, q: 0, gaps: new Set<string>(), filled: new Set<string>() };
+    const g = { v: 0, c: 0, vc: 0, a: 0, s: 0, m: 0, q: 0, qm: 0, gaps: new Set<string>(), filled: new Set<string>() };
     const gWin: Record<string, string> = {};
     for (const p of G.list) {
       const blockKey = p.slug ?? `project:${p.id}`;
@@ -579,7 +758,7 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
       const win = winFor(ctx, p, period);
       const li = liSum(p, win);
       const partial = period === "all" && p.liFrom && win[0] < p.liFrom;
-      g.v += li.v; g.c += li.c; tot.v += li.v; tot.c += li.c;
+      g.v += li.v; g.c += li.c; g.vc += li.vc; tot.v += li.v; tot.c += li.c; tot.vc += li.vc;
       li.gaps.forEach((d) => { g.gaps.add(d); tot.gaps.add(d); });
       li.filled.forEach((d) => { g.filled.add(d); tot.filled.add(d); });
       const gapTitle = [gapWords(li), partial && p.liFrom ? `${md(p.liFrom)} 전 일별 값은 리포트에서 못 읽음 · 실제보다 작음` : ""].filter(Boolean).join(" · ");
@@ -595,7 +774,8 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
         views: n(li.v),
         gapTitle,
         clicks: n(li.c),
-        clickRate: pct(li.c, li.v),
+        clickRate: pct(li.c, li.vc),
+        asOf: p.behindSince ? `${p.behindSince} 기준` : "",
       });
     }
     for (const b of blocks) {
@@ -604,35 +784,37 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
       gWin[b.key] = from;
       if (totWin[b.key] === undefined) totWin[b.key] = from;
       const h = hSum(ctx, b.key, dayRange(from, today));
-      const judged = h.s - h.q;
-      g.a += h.a; g.s += h.s; g.m += h.m; g.q += h.q;
-      if (!pagesSeen.has(b.key)) { pagesSeen.add(b.key); tot.a += h.a; tot.s += h.s; tot.m += h.m; tot.q += h.q; }
+      g.a += h.a; g.s += h.s; g.m += h.m; g.q += h.q; g.qm += h.qm;
+      if (!pagesSeen.has(b.key)) {
+        pagesSeen.add(b.key);
+        tot.a += h.a; tot.s += h.s; tot.m += h.m; tot.q += h.q; tot.qm += h.qm;
+      }
       b.arrivals = n(h.a);
       b.signups = pair(h.s, h.a);
-      b.deleg = judged > 0 ? pair(h.m, judged) : { v: "–", r: "" };
+      b.deleg = delegView(h);
       b.shared = b.rows.length > 1;
     }
     const go = overlap(ctx, gWin);
-    g.a -= go.a; g.s -= go.s; g.m -= go.m;
-    const gj = g.s - g.q;
+    g.a -= go.a; g.s -= go.s; g.m -= go.m; g.q -= go.q; g.qm -= go.qm;
     groups.push({
       key: G.key, label: G.label, desc: G.desc, open: Boolean(state.expanded[G.key]),
       nPostings: G.list.length, nPages: blocks.filter((b) => b.hasPage).length, blocks,
       views: n(g.v) + (g.gaps.size || g.filled.size ? "*" : ""),
       gapTitle: gapWords({ gaps: [...g.gaps].sort(), filled: [...g.filled].sort() }),
-      clicks: n(g.c), clickRate: pct(g.c, g.v),
-      arrivals: n(g.a), signups: pair(g.s, g.a), deleg: gj > 0 ? pair(g.m, gj) : { v: "–", r: "" },
+      clicks: n(g.c), clickRate: pct(g.c, g.vc),
+      arrivals: n(g.a), signups: pair(g.s, g.a), deleg: delegView(g),
     });
   }
   const to = overlap(ctx, totWin);
-  tot.a -= to.a; tot.s -= to.s; tot.m -= to.m;
-  const judged = tot.s - tot.q;
+  tot.a -= to.a; tot.s -= to.s; tot.m -= to.m; tot.q -= to.q; tot.qm -= to.qm;
+  const totDeleg = delegView(tot);
   const openShown = shown.filter((p) => p.status === "open");
   const byDate: Record<string, number> = {};
   for (const p of openShown) if (p.expires) byDate[p.expires] = (byDate[p.expires] ?? 0) + 1;
   const deadlines = Object.keys(byDate).sort().map((d) => {
-    const dd = between(today, d);
-    return { day: d, label: md(d), n: byDate[d], title: `${md(d)} (D-${dd}) 마감 ${byDate[d]}개`, soon: dd <= 7 };
+    const dd = between(ctx.calendarToday, d);
+    const left = dd < 0 ? "지남" : `D-${dd}`;
+    return { day: d, label: md(d), n: byDate[d], title: `${md(d)} (${left}) 마감 ${byDate[d]}개`, soon: dd <= 7 };
   });
   const sumGaps = { gaps: [...tot.gaps].sort(), filled: [...tot.filled].sort() };
   const sum = {
@@ -643,12 +825,12 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
     views: n(tot.v) + (sumGaps.gaps.length || sumGaps.filled.length ? "*" : ""),
     gapTitle: gapWords(sumGaps),
     clicks: n(tot.c),
-    clickRate: pct(tot.c, tot.v),
+    clickRate: pct(tot.c, tot.vc),
     arrivals: n(tot.a),
     signups: n(tot.s),
     signupRate: pct(tot.s, tot.a),
     deleg: n(tot.m),
-    delegRate: pct(tot.m, judged),
+    delegRate: totDeleg.r || "–",
   };
   const advice = doc.advice
     ? {
@@ -666,6 +848,7 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
     today,
     periodLabel,
     lastUpdate: doc.updatedAt ? kstStamp(doc.updatedAt) : null,
+    freshness: freshness(ctx, doc),
     slots: doc.slots,
     groupCounts,
     sum,
@@ -676,6 +859,50 @@ export function buildBoard(ctx: BoardContext, state: BoardState, doc: Pick<Board
     advice,
     trendLabel: `${unit === "day" ? "일별" : "주별"} 조회 흐름 (${period === "all" ? "처음부터" : `최근 ${period}일`})`,
     detail: sel ? detail(ctx, sel, state) : null,
+  };
+}
+
+export type FreshnessView = {
+  /** "어제" or "2일 전" when the last update was on an earlier day (KST), as over a weekend without updates; else "". */
+  age: string;
+  /** Open projects the last update did not read: their numbers are as of an earlier read. */
+  behind: { text: string; title: string } | null;
+  /** The Jobs list (new postings, closed projects, slots, deadlines) was last read before the last update. */
+  list: string | null;
+};
+
+/**
+ * What the numbers are as of, said only where it differs from '마지막 업데이트'. Nothing here changes a number: a board
+ * nobody updated keeps the numbers of its last read and says so, and the next read fills every day it missed (the report
+ * keeps 30 days and the Harper count is redone in full).
+ */
+function freshness(ctx: BoardContext, doc: Pick<BoardDocument, "updatedAt"> & Partial<Pick<BoardDocument, "listAt" | "missed">>): FreshnessView {
+  const days = doc.updatedAt ? between(kstDay(doc.updatedAt), ctx.calendarToday) : 0;
+  const behind = ctx.projects.filter((p) => p.behindSince).sort((a, b) => (a.readAt ?? "").localeCompare(b.readAt ?? ""));
+  // A miss explains a project only if it came after that project's last read (a later read without misses leaves it stale).
+  const missedAt = doc.missed ? Date.parse(doc.missed.at) : NaN;
+  const reasons = new Map((doc.missed?.list ?? [])
+    .filter((miss) => {
+      const readAt = ctx.projects.find((p) => p.id === miss.id)?.readAt;
+      return !readAt || missedAt > Date.parse(readAt);
+    })
+    .map((miss) => [miss.id, miss.reason]));
+  // Reads before 12/5 did not record the list read; each list read also left the job's cumulative views (obs).
+  const listAt = doc.listAt ?? ctx.projects.reduce<string | null>((latest, p) => {
+    const last = p.obs.length ? p.obs[p.obs.length - 1][0] : null;
+    return last && (!latest || last > latest) ? last : latest;
+  }, null);
+  return {
+    age: days === 1 ? "어제" : days > 1 ? `${days}일 전` : "",
+    behind: behind.length
+      ? {
+        text: `공고 ${behind.length}개는 ${behind[0].behindSince} 기준 숫자예요 (그 뒤 업데이트에서 못 읽음)`,
+        title: behind.map((p) => `${p.project}: ${p.behindSince} 기준${reasons.get(p.id) ? ` · ${reasons.get(p.id)}` : ""}`).join("\n"),
+      }
+      : null,
+    list: listAt && doc.updatedAt && listAt < doc.updatedAt
+      ? `새 게시·닫힌 공고·칸 수·마감일은 ${kstStamp(listAt)}에 읽은 공고 목록 기준이에요`
+      : null,
   };
 }
 

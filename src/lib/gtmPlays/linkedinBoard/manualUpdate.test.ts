@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { missesFromExtension, planManualSync, projectsToRead, readsFromExtension, SYNC_CHUNK, type ReportRead } from "./manualUpdate";
+import {
+  listFromExtension, missesFromExtension, needsPost, planManualSync, postsFromExtension, projectsToRead, readsFromExtension,
+  SYNC_CHUNK, type ListRead, type ReportRead,
+} from "./manualUpdate";
 import { mergeProject } from "./sync";
 import type { BoardDocument, BoardProject } from "./types";
 
@@ -17,7 +20,10 @@ const AT = "2026-12-04T05:00:00.000Z";
 
 test("only open projects are read, newest posting first", () => {
   const board = doc([project("1", "2026-11-01"), project("2", "2026-11-20"), project("3", "2026-11-10", { status: "closed" })]);
-  assert.deepEqual(projectsToRead(board), [{ id: "2", name: "P2" }, { id: "1", name: "P1" }]);
+  assert.deepEqual(projectsToRead(board), [
+    { id: "2", name: "P2", posted: "2026-11-20", title: "SWE at A2" },
+    { id: "1", name: "P1", posted: "2026-11-01", title: "SWE at A1" },
+  ]);
 });
 
 test("a read of the same posting sends its report and periods, and the server records no edit", () => {
@@ -75,4 +81,80 @@ test("what the extension sends is kept only where it is well formed", () => {
   assert.deepEqual(readsFromExtension(null), []);
   assert.deepEqual(missesFromExtension([{ id: "2", reason: "리포트가 열리지 않았어요" }, { id: "3" }, { reason: "x" }]),
     [{ id: "2", reason: "리포트가 열리지 않았어요" }, { id: "3", reason: "읽지 못했어요" }]);
+});
+
+const row = (id: string, posted: string, extra: Partial<ListRead["rows"][number]> = {}): ListRead["rows"][number] => ({
+  id, project: `P${id}`, title: `SWE at A${id}`, posted, expDays: 20, listViews: 300, ...extra,
+});
+const read = (id: string, posted: string): ReportRead => ({ id, days: { "2026-12-03": [40, 4], "2026-12-04": [5, 0] }, periods: [[posted, null]] });
+
+test("with the whole Jobs list, the button is a full sync: list numbers, posts where needed, and closing", () => {
+  const board = doc([project("1", "2026-11-01"), project("2", "2026-11-20"), project("3", "2026-11-10"), project("4", "2026-11-12")]);
+  const list: ListRead = {
+    rows: [
+      row("1", "2026-11-01", { title: "SWE at A1 (list wording)" }),
+      row("2", "2026-12-01"), // posted again
+      row("4", "2026-11-12"),
+      row("9", "2026-12-02", { project: "P9 new" }), // new
+    ],
+    slots: { used: 4, total: 31 },
+    total: 4,
+  };
+  const plan = planManualSync(board, [read("1", "2026-11-01"), read("2", "2026-12-01"), read("9", "2026-12-02")],
+    [{ id: "4", reason: "리포트가 열리지 않았어요" }], AT, list,
+    [{ id: "2", title: "SWE at A2, Seoul", body: "New text.", slug: "a-2" }, { id: "9", title: null, body: "Hello", slug: "p-9?utm_source=li" }]);
+  assert.equal(plan.full, true);
+  assert.deepEqual(plan.added, ["P9 new"]);
+  assert.deepEqual(plan.closing, ["P3"]);
+  assert.equal(plan.calls.length, 1);
+  const [call] = plan.calls;
+  assert.equal(call.complete, true);
+  assert.deepEqual(call.openIds, ["1", "2", "4", "9"]);
+  assert.deepEqual(call.slots, { used: 4, total: 31 });
+  const byId = new Map(call.projects.map((p) => [p.id, p]));
+  // Same posting, post not read: the stored title goes back, so no edit is recorded from the list's wording.
+  assert.equal(byId.get("1")!.title, "SWE at A1");
+  assert.equal(byId.get("1")!.expires, "2026-12-24");
+  assert.equal(byId.get("1")!.listViews, 300);
+  // A new posting with its post read: the post's title, text and Harper page.
+  assert.deepEqual([byId.get("2")!.title, byId.get("2")!.body, byId.get("2")!.slug, byId.get("2")!.posted], ["SWE at A2, Seoul", "New text.", "a-2", "2026-12-01"]);
+  // A report that was not read: the list numbers still go, the report is reported missing with the reason.
+  assert.equal(byId.get("4")!.days, undefined);
+  assert.deepEqual(call.missed, [{ id: "4", name: "P4", reason: "리포트가 열리지 않았어요 (목록 숫자만 업데이트)" }]);
+  assert.deepEqual(plan.missed, [{ name: "P4", reason: "리포트가 열리지 않았어요" }]);
+  assert.equal(plan.updated, 3);
+  // The new project merges with its posted day, its post's Harper page (cleaned) and the list's title.
+  const merged = mergeProject(null, byId.get("9")!, AT, null);
+  assert.deepEqual([merged.title, merged.slug, merged.readAt], ["SWE at A9", "p-9", AT]);
+});
+
+test("a list that is not whole, or would close too many, closes nothing and the report-only plan runs", () => {
+  const board = doc(Array.from({ length: 8 }, (_, i) => project(String(i + 1), "2026-11-01")));
+  const reads = board.projects.map((p) => read(p.id, "2026-11-01"));
+  const partial = planManualSync(board, reads, [], AT, { rows: [row("1", "2026-11-01")], slots: null, total: 8 });
+  assert.equal(partial.full, false);
+  assert.match(partial.listNote!, /1\/8/);
+  assert.ok(partial.calls.every((call) => !call.complete));
+  assert.equal(partial.updated, 8);
+  const tooFew = planManualSync(board, reads, [], AT, { rows: [row("1", "2026-11-01"), row("2", "2026-11-01")], slots: null, total: 2 });
+  assert.equal(tooFew.full, false);
+  assert.match(tooFew.listNote!, /6개라 닫지 않았어요/);
+  // A row without a posted day cannot be sent: the list is not used.
+  assert.equal(planManualSync(board, reads, [], AT, { rows: board.projects.map((p) => row(p.id, "2026-11-01", p.id === "3" ? { posted: null } : {})), slots: null, total: 8 }).full, false);
+});
+
+test("a post is read for a new project, a new posting or a changed title; the extension's list and posts are checked", () => {
+  assert.equal(needsPost(undefined, { posted: "2026-12-01", title: "A" }), true);
+  assert.equal(needsPost({ posted: "2026-11-01", title: "A" }, { posted: "2026-12-01", title: "A" }), true);
+  assert.equal(needsPost({ posted: "2026-11-01", title: "A" }, { posted: "2026-11-01", title: "B" }), true);
+  assert.equal(needsPost({ posted: "2026-11-01", title: "A" }, { posted: "2026-11-01", title: "A" }), false);
+  assert.deepEqual(listFromExtension({ rows: [{ id: "12", project: " P ", title: "T", posted: "2026-12-01", expDays: 5, listViews: 9 },
+    { id: "x" }, { id: "13", posted: "12/1/2026", expDays: -1 }], slots: { used: 1, total: "2" }, total: 3 }), {
+    rows: [{ id: "12", project: "P", title: "T", posted: "2026-12-01", expDays: 5, listViews: 9 },
+      { id: "13", project: "", title: "", posted: null, expDays: null, listViews: null }],
+    slots: null,
+    total: 3,
+  });
+  assert.equal(listFromExtension(undefined), null);
+  assert.deepEqual(postsFromExtension([{ id: "1", title: " ", body: "B", slug: null }, { title: "x" }]), [{ id: "1", title: null, body: "B", slug: null }]);
 });
