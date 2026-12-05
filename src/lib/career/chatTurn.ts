@@ -1526,7 +1526,11 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       // Large non-read results of a Harper reply are saved to its files and previewed.
       ...(harperInput ? { offloads: harperInput.offloads } : {}),
       hasDeliveredArtifact: () => (!args.adapter || args.adapter.artifactsVisible === true) && (Array.from(artifactMessages.values()).some(message => message.messageType !== "career_turn_activity" || message.workEvents?.some(event => event.kind === "message"))),
-      onAssistantMessage: args.backgroundInvocation || args.adapter ? undefined : async (text) => {
+      // An email reply delivers everything it wrote as one email, so words written alongside tool calls wait for it.
+      onAssistantMessage: args.backgroundInvocation ? undefined : args.adapter ? async (text) => {
+        const visibleText = normalizeNoMessageContent(text, noMessageMarker);
+        if (visibleText?.trim()) toolRuntime?.showText(stripPostgresUnsafeChars(visibleText.trim()));
+      } : async (text) => {
         const visibleText = normalizeNoMessageContent(text, noMessageMarker);
         if (!visibleText) return;
         const content = stripPostgresUnsafeChars(stripTalentOnboardingCompletionMarker(
@@ -1544,18 +1548,13 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
           if (activity) onArtifactMessage(toTalentMessageResponse(activity));
           return;
         }
-        const row = args.adapter
-          ? await args.adapter.persistAssistant({ content, notices: [] })
-          : await (async () => {
-              const { data, error } = await admin.from("talent_messages").insert(withIsMobile({
-                conversation_id: conversationId, user_id: userId, role: "assistant", content,
-                message_type: "chat", thinking_logs: thinkingLogs,
-                payload: { ...(sourceModel ? { careerTextChatModel: sourceModel.model } : {}), workStartedAt: new Date(requestStartedAt).toISOString(), workCompletedAt: new Date().toISOString() },
-              }, isMobile)).select("*").single();
-              if (error || !data) throw new Error(error?.message ?? "Failed to save assistant progress");
-              return data as TalentMessageRow;
-            })();
-        onArtifactMessage(toTalentMessageResponse(row));
+        const { data: row, error } = await admin.from("talent_messages").insert(withIsMobile({
+          conversation_id: conversationId, user_id: userId, role: "assistant", content,
+          message_type: "chat", thinking_logs: thinkingLogs,
+          payload: { ...(sourceModel ? { careerTextChatModel: sourceModel.model } : {}), workStartedAt: new Date(requestStartedAt).toISOString(), workCompletedAt: new Date().toISOString() },
+        }, isMobile)).select("*").single();
+        if (error || !row) throw new Error(error?.message ?? "Failed to save assistant progress");
+        onArtifactMessage(toTalentMessageResponse(row as TalentMessageRow));
         thinkingLogs = [];
         thinkingLogTools.clear();
       },
@@ -1794,6 +1793,9 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   let assistantTextSource = assistantText.trim();
   // A reply that is only the no-reply marker shows nothing, even where the caller expected one.
   if (harperMode && normalizeNoMessageContent(assistantTextSource, HARPER_NO_REPLY_MARKER) === null) assistantTextSource = "";
+  if (args.adapter && toolRuntime?.shownText.length) {
+    assistantTextSource = [...toolRuntime.shownText, assistantTextSource].filter(Boolean).join("\n\n");
+  }
   const { readCareerDelegatedEvents } = await import("./work/events");
   const delegatedEvents = await readCareerDelegatedEvents({admin, userId, conversationId}, capabilityTurn?.runtime.options.inputInbox?.eventIds?.()).catch(error => {
     console.warn("[career] Delegated display logs unavailable", String(error));

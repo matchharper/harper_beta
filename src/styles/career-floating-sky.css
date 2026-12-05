@@ -64,6 +64,11 @@
   --career-panel-width-compact: 440px;
   --career-detail-width: 640px;
   --career-topbar-height: 64px;
+  --career-top-tab-height: 40px;
+  --career-top-tabs-padding: 3px;
+  /* The buttons around the top tabs match the selected (dark) tab, which the eye reads as the tabs' size,
+     not the pill around it. */
+  --career-topbar-control-height: var(--career-top-tab-height);
   --career-page-inset: 28px;
   --career-panel-inset: 40px;
   --career-followup-title-size: 22px;
@@ -287,8 +292,8 @@
   gap: 14px;
 }
 .career-topbar .career-avatar {
-  width: 32px;
-  height: 32px;
+  width: var(--career-topbar-control-height);
+  height: var(--career-topbar-control-height);
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.7);
   color: var(--career-ink);
@@ -302,8 +307,7 @@
   color: inherit;
 }
 .career-top-tabs {
-  --career-top-tab-height: 40px;
-  padding: 3px;
+  padding: var(--career-top-tabs-padding);
   border-radius: var(--career-radius-pill);
   width: auto;
   min-width: 0;
@@ -381,10 +385,12 @@
 [data-career-mobile-pager] > .career-chat-column {
   pointer-events: none;
 }
-[data-career-mobile-pager] :is(.career-chat-surface, [data-career-chat-layout]) {
+[data-career-mobile-pager]
+  :is(.career-chat-surface, [data-career-chat-layout]) {
   overflow: visible;
 }
-[data-career-mobile-pager] :is(.career-mobile-home, .career-right-scroll, [data-career-timeline]) {
+[data-career-mobile-pager]
+  :is(.career-mobile-home, .career-right-scroll, [data-career-timeline]) {
   /* A swiped card can briefly extend past its page's vertical scroller. */
   overflow-x: hidden;
 }
@@ -400,7 +406,11 @@
   --career-mobile-page-index: 2;
 }
 [data-career-mobile-pager] [data-career-mobile-page-surface] {
-  translate: calc((var(--career-mobile-page-index) - var(--career-mobile-page-position)) * 100%) 0;
+  translate: calc(
+      (var(--career-mobile-page-index) - var(--career-mobile-page-position)) *
+        100%
+    )
+    0;
 }
 [data-career-mobile-pager] [data-career-mobile-composer] {
   /* The same input stays at the bottom of home and chat, then leaves with chat. */
@@ -619,12 +629,20 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
+    transparent
+      calc(
+        100% - var(--career-composer-height, 0px) +
+          var(--career-composer-actions-height, 0px) + 8px
+      )
   );
   mask-image: linear-gradient(
     to bottom,
     #000 calc(100% - var(--career-composer-height, 0px) - 12px),
-    transparent calc(100% - var(--career-composer-height, 0px) + var(--career-composer-actions-height, 0px) + 8px)
+    transparent
+      calc(
+        100% - var(--career-composer-height, 0px) +
+          var(--career-composer-actions-height, 0px) + 8px
+      )
   );
 }
 .career-chat-timeline[hidden],
@@ -731,17 +749,25 @@
 }
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
   .career-workspace-body[data-panel="history"] {
-    transition: grid-template-columns var(--career-duration-state) var(--career-ease);
+    transition: grid-template-columns var(--career-duration-state)
+      var(--career-ease);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-opportunity-detail] [role="tabpanel"]:not([hidden]) {
-    animation: career-surface-enter var(--career-duration-state) var(--career-ease);
+    animation: career-surface-enter var(--career-duration-state)
+      var(--career-ease);
   }
 }
 @media (min-width: 1024px) {
-  .career-workspace-body[data-panel="history"]:not([data-call="true"]):has(:is([data-opportunity-detail], [data-career-wide-page])) {
-    grid-template-columns: minmax(0, 1fr) clamp(var(--career-panel-width), 50%, 660px);
+  .career-workspace-body[data-panel="history"]:not([data-call="true"]):has(
+      :is([data-opportunity-detail], [data-career-wide-page])
+    ) {
+    grid-template-columns: minmax(0, 1fr) clamp(
+        var(--career-panel-width),
+        50%,
+        660px
+      );
   }
   /* The panel glass turns opaque right at the column edge; keep detail text off it. */
   .career-right-column [data-career-wide-page] {
@@ -807,7 +833,8 @@
   }
   .career-top-tabs [role="tab"] {
     padding: 0 11px;
-    font-size: var(--career-body-size);
+    font-size: 15px;
+    font-weight: 500;
   }
   .career-topbar-actions {
     gap: 8px;
@@ -833,6 +860,41 @@
     padding-top: var(--career-mobile-header-height);
     scroll-padding-top: var(--career-mobile-header-height);
     padding-bottom: max(32px, env(safe-area-inset-bottom));
+  }
+  /* Career panels start 4px lower than the frame the company screens share, clear of the top tabs. */
+  .career-workspace[data-career-theme="sky"] .career-right-scroll {
+    padding-top: calc(var(--career-mobile-header-height) + 4px);
+    scroll-padding-top: calc(var(--career-mobile-header-height) + 4px);
+  }
+  /* Pages outside the pager scroll with the document, so iOS Safari draws them under its floating toolbar instead
+     of ending above it. The sky stays put on a fixed layer; under the toolbar the page shows the sky's last color. */
+  .career-workspace[data-career-document-scroll] {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    isolation: isolate;
+    background: #e9ecf0;
+  }
+  .career-workspace[data-career-document-scroll]::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--career-sky-background);
+  }
+  .career-workspace[data-career-document-scroll] .career-topbar {
+    position: fixed;
+  }
+  .career-workspace[data-career-document-scroll] .career-right-scroll {
+    overflow: clip visible;
+  }
+  /* The document scrolls in the panel's place, so it keeps what scrolls into view below the top tabs
+     (the panel's padding above: --career-mobile-header-height + 4px). */
+  :root:has(.career-workspace[data-career-document-scroll]:not([data-career-sheet])) {
+    scroll-padding-top: calc(
+      var(--career-topbar-height) + max(0px, env(safe-area-inset-top) - 8px) + 4px
+    );
   }
   .career-mobile-home {
     padding-top: calc(var(--career-mobile-header-height) + 8px);
@@ -1097,7 +1159,8 @@
 .career-composer-width {
   max-width: var(--career-chat-width);
 }
-:root:has([data-career-theme="sky"], [data-harper-theme="sky"]) [role="tab"]:not([data-neutral-tab]) {
+:root:has([data-career-theme="sky"], [data-harper-theme="sky"])
+  [role="tab"]:not([data-neutral-tab]) {
   border-radius: var(--career-radius-item);
 }
 :root:has([data-career-theme="sky"], [data-harper-theme="sky"])

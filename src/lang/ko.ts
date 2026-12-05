@@ -963,8 +963,7 @@ export const ko = {
     "career.chat.career_call_screen.1lwovam": "커리어 인터뷰 진행률",
     "career.chat.career_call_screen.force_complete_label": "지금 마무리하기",
     "career.chat.career_call_screen.tool_executing": "정보 찾는 중...",
-    "career.chat.career_composer_section.017fk2m":
-      "원하는 방향을 편하게 말해주세요. @로 기회를 골라 물어볼 수 있어요.",
+    "career.chat.career_composer_section.017fk2m": "무엇이든 요청하세요",
     "career.chat.career_composer_section.02tj0kp": "약 5분",
     "career.chat.career_composer_section.041n9nc":
       "이력서와 링크를 분석 중입니다.",

@@ -1,4 +1,5 @@
 import type { TalentChatTextContentBlock } from "@/lib/talentOnboarding/llm";
+import { safeSlice } from "@/lib/textSanitization";
 
 export type JobPostingRecommendationStrategy = "full_jd" | "legacy";
 
@@ -75,17 +76,19 @@ function record(value: unknown): JsonRecord | null {
 
 function text(value: unknown, maxChars = 4_000) {
   if (typeof value !== "string" && typeof value !== "number") return "";
-  return String(value).replace(/\s+/g, " ").trim().slice(0, maxChars);
+  return safeSlice(String(value).replace(/\s+/g, " ").trim(), maxChars);
 }
 
 function multiline(value: unknown, maxChars = 4_000) {
   if (typeof value !== "string" && typeof value !== "number") return "";
-  return String(value)
-    .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, maxChars);
+  return safeSlice(
+    String(value)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim(),
+    maxChars
+  );
 }
 
 function stringList(value: unknown, limit = 12, maxChars = 300) {
@@ -403,7 +406,7 @@ function addSection(
   const used = sections.join("\n\n").length;
   const remaining = maxChars - used - title.length - 4;
   if (remaining <= 0) return;
-  sections.push(`[${title}]\n${normalizedBody.slice(0, remaining).trim()}`);
+  sections.push(`[${title}]\n${safeSlice(normalizedBody, remaining).trim()}`);
 }
 
 export function buildFullJdUserContextText(args: {
@@ -547,7 +550,7 @@ export function buildFullJdUserContextText(args: {
     )
   );
 
-  return sections.join("\n\n").slice(0, maxChars).trim();
+  return safeSlice(sections.join("\n\n"), maxChars).trim();
 }
 
 function decodeBasicHtmlEntities(value: string) {
@@ -573,36 +576,44 @@ export function sanitizeFullJdPromptText(
     .replace(/<\/p\s*>/gi, "\n")
     .replace(/<\/li\s*>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
-  return decodeBasicHtmlEntities(withoutUnsafeHtml)
-    .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(
-      /^\s*\[(?:COMPANY|ROLE|END ROLE)[^\]]*\]\s*$/gim,
-      "[escaped delimiter]"
-    )
-    .trim()
-    .slice(0, maxChars);
+  // safeSlice: a cut through an emoji leaves half a character, which the model API rejects as
+  // invalid JSON and fails the whole batch with it (2026-12-04).
+  return safeSlice(
+    decodeBasicHtmlEntities(withoutUnsafeHtml)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(
+        /^\s*\[(?:COMPANY|ROLE|END ROLE)[^\]]*\]\s*$/gim,
+        "[escaped delimiter]"
+      )
+      .trim(),
+    maxChars
+  );
 }
 
 function compactUnknown(value: unknown, maxChars: number): string {
   if (Array.isArray(value)) {
-    return value
-      .map((item) => text(item, 300))
-      .filter(Boolean)
-      .join(", ")
-      .slice(0, maxChars);
+    return safeSlice(
+      value
+        .map((item) => text(item, 300))
+        .filter(Boolean)
+        .join(", "),
+      maxChars
+    );
   }
   const source = record(value);
   if (source) {
-    return Object.entries(source)
-      .flatMap(([key, item]) => {
-        const normalized = compactUnknown(item, 500);
-        return normalized ? [`${text(key, 80)}: ${normalized}`] : [];
-      })
-      .join(" | ")
-      .slice(0, maxChars);
+    return safeSlice(
+      Object.entries(source)
+        .flatMap(([key, item]) => {
+          const normalized = compactUnknown(item, 500);
+          return normalized ? [`${text(key, 80)}: ${normalized}`] : [];
+        })
+        .join(" | "),
+      maxChars
+    );
   }
   return text(value, maxChars);
 }

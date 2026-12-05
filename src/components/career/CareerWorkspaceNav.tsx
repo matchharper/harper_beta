@@ -210,6 +210,7 @@ const CareerWorkspaceNav = ({
           {isMobile ? null : (
             <Tooltips text={t("career.sky.home", "홈")}>
               <MuteButton
+                className="size-(--career-topbar-control-height)"
                 variant="glass"
                 aria-label={t("career.sky.home", "홈")}
                 onClick={() => onChangeTab("home")}
@@ -251,17 +252,16 @@ const CareerWorkspaceNav = ({
         />
         <div className="career-topbar-actions">
           {!isMobile && (
-            <MuteButton
-              className="relative"
-              variant="glass"
-              aria-label={t("career.common.career.1338q8i", "설정")}
-              onClick={onOpenSettings}
-            >
-              <Settings aria-hidden className="size-4" strokeWidth={1.6} />
-              <span className="career-settings-label">
-                {t("career.common.career.1338q8i", "설정")}
-              </span>
-            </MuteButton>
+            <Tooltips text={t("career.common.career.1338q8i", "설정")}>
+              <MuteButton
+                className="size-(--career-topbar-control-height)"
+                variant="glass"
+                aria-label={t("career.common.career.1338q8i", "설정")}
+                onClick={onOpenSettings}
+              >
+                <Settings aria-hidden className="size-[18px]" strokeWidth={1.6} />
+              </MuteButton>
+            </Tooltips>
           )}
           <CareerProfileMenu
             profileImageUrl={profileImageUrl}

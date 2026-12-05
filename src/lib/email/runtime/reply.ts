@@ -439,6 +439,18 @@ export async function processEmailReply(
     assistant.conversation_id !== conversationId
   )
     throw new Error("Saved email response is not owned by this conversation");
+  // A reply that ended with no words is not sent: an email with an empty body reached 14 people (harper_incidents#156).
+  if (!current?.resend_email_id && !String(assistant.content ?? "").trim()) {
+    console.warn("[email-reply] Empty reply not sent", { jobId: job.id, assistantMessageId: assistant.id });
+    await updateEmailJob(admin, "reply", job.id, owner, {
+      status: "skipped",
+      skip_reason: "empty_reply",
+      processed_at: nowIso(),
+      locked_at: null,
+      locked_by: null,
+    });
+    return;
+  }
   let delivery = asObject(
     asObject(current?.metadata).delivery
   ) as EmailDelivery;

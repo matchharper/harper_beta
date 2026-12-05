@@ -3,7 +3,7 @@ import test from "node:test";
 import { CareerHandbookRuntime } from "../handbooks/runtime";
 import { CAREER_HANDBOOK_LOADER, careerHandbookCatalog, findCareerHandbook, type CareerHandbookLease } from "../handbooks/registry";
 import { APPLICATION_HANDBOOK } from "../handbooks/application";
-import { CareerCapabilityRuntime, CareerReplyContinuation } from "./runtime";
+import { CareerCapabilityRuntime, CareerReplyContinuation, type CareerReplyCheckpoint } from "./runtime";
 import { CAREER_CAPABILITIES, CAREER_CAPABILITY_LOADER } from "./registry";
 import { buildCareerDecisionCatalog, buildCareerDecisionRequest, parseCareerPreloadSelection, selectCareerPreloads } from "./decisions";
 
@@ -135,6 +135,17 @@ test("deadline checkpoints exact prior results without consuming another reply; 
   const aborted = new AbortController(); aborted.abort();
   const cancelled = make({ abortSignal: aborted.signal });
   await assert.rejects(cancelled.beforeCompletion(cancelled.resolveStep(false), { transport: "chat", messages: [] }), { name: "AbortError" });
+});
+
+test("words written alongside tool calls stay with the checkpoint, so a resumed email reply still sends them", async () => {
+  let saved: CareerReplyCheckpoint | undefined;
+  const runtime = make({ replyId: "message:7", deadlineAt: 0, checkpoint: async checkpoint => { saved = checkpoint; } });
+  runtime.showText("Sierra에도 같은 내용으로 지원서를 더했어요.");
+  await assert.rejects(runtime.beforeCompletion(runtime.resolveStep(false), { transport: "anthropic", messages: [] }), CareerReplyContinuation);
+  assert.deepEqual(saved?.shownText, ["Sierra에도 같은 내용으로 지원서를 더했어요."]);
+  const resumed = make({ replyId: "message:7", resume: saved });
+  resumed.showText("제출 전에 한 번 확인해 주세요.");
+  assert.deepEqual(resumed.shownText, ["Sierra에도 같은 내용으로 지원서를 더했어요.", "제출 전에 한 번 확인해 주세요."]);
 });
 
 test("Decisions unavailability leaves the main assistant's ordinary loaders usable", async () => {

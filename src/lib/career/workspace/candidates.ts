@@ -10,6 +10,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { db } from "./deps";
 import { formatDay, formatTime } from "./paths";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
+import { seniorityText } from "@/lib/companyRoles/seniority";
 
 type Row = Record<string, any>;
 export type PoolStanding = "open" | "recommended" | "closed";
@@ -61,7 +62,7 @@ const key = (row: Row) => row.role_id ? `role:${row.role_id}` : `company:${row.c
 
 /** An option with its posting and company names, joined by PostgREST so one request per page carries all of it. */
 const POOL_COLUMNS = "number,role_id,company_workspace_id,latest_score,angles,updated_at,company:company_workspace(company_name),"
-  + "role:company_roles(role_id,name,location_text,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id,is_expired,expires_at,status,company:company_workspace(company_name))";
+  + "role:company_roles(role_id,name,location_text,seniority_level,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted,posted_at,company_workspace_id,is_expired,expires_at,status,company:company_workspace(company_name))";
 /**
  * The first page also carries each posting's stored summary, so the options read first say what the role is without
  * a read of the posting; the rest of a large pool stays light.
@@ -140,7 +141,7 @@ function optionBuilder(admin: TalentAdminClient, args: { userId: string; timeZon
         recommendation ? `recommended ${formatDay(recommendedAt, args.timeZone)}${recommendation.feedback ? ` (${recommendation.feedback})` : ""}` : "",
         recommendation && isClosed(role, now) ? "closed since" : "",
       ].filter(Boolean).join(" · ");
-      const detail = role ? [role.location_text, role.posted_at ? `posted ${String(role.posted_at).slice(0, 10)}` : "", payText(role)]
+      const detail = role ? [role.location_text, seniorityText(role), role.posted_at ? `posted ${String(role.posted_at).slice(0, 10)}` : "", payText(role)]
         .filter(Boolean).join(" · ") : "";
       // Only rows of the first page carry a summary (HEAD_COLUMNS); the posting line says what the role is.
       const about = standing === "open" ? postingSummary(role?.summary, args.locale) : "";

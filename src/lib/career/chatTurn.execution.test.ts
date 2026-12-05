@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 // Execute the real turn, substituting external reads/provider/writer boundaries.
 // A response hydration failure must not strand an already delivered invocation.
-function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: number[] } = {}) {
+function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: number[]; progress?: string[] } = {}) {
   const { readMessageIds } = options;
   const events: string[] = [];
   const finished: Record<string, unknown>[] = [];
@@ -50,7 +50,8 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     normalizeTalentRecommendationBatchSize: () => 10, serializeOpportunityRun: () => null,
     buildCareerConversationPromptPlan: () => ({ isOnboardingActive: false, promptBlocks: [] }),
     prepareCareerAgentTurn: async (input: any) => (input.harperTurn && events.push("harper-turn-passed"), { claimId: "claim", replyId: "message:1",
-      runtime: { abortSignal: undefined, options: readMessageIds ? { inputInbox: { messageIds: () => readMessageIds, eventIds: () => [] } } : {}, resolveStep: () => undefined },
+      runtime: { abortSignal: undefined, options: readMessageIds ? { inputInbox: { messageIds: () => readMessageIds, eventIds: () => [] } } : {}, resolveStep: () => undefined,
+        shownText: [] as string[], showText(text: string) { this.shownText.push(text); } },
       getCompletionPayload: () => ({ replyId: "message:1" }),
       complete: async () => { events.push("completed"); }, release: async () => { events.push("released"); },
     }),
@@ -61,7 +62,11 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
       progress: async () => null, delta: async () => null, preface: async () => ({ message: null, activity: null }),
     }),
     runCareerChatAssistantStream: async () => reply,
-    runCareerChatAssistant: async (input: any) => { providerMessages.push(input.messages); return reply; },
+    runCareerChatAssistant: async (input: any) => {
+      providerMessages.push(input.messages);
+      for (const text of options.progress ?? []) await input.onAssistantMessage?.(text);
+      return reply;
+    },
     readCareerDelegatedEvents: async () => [], normalizeNoMessageContent: (text: string) => text,
     resolveTalentOnboardingCompletion: () => ({ completed: false }),
     stripTalentOnboardingCompletionMarker: identity, ensureStandalonePostingLinksInText: identity,
@@ -156,6 +161,22 @@ test("images that arrived with an email are shown with that email only", async (
   const messages = f.providerMessages.at(-1)!;
   assert.equal(JSON.stringify(messages.filter(message => message.careerImages).map(message => [message.content, message.careerImages])),
     JSON.stringify([["hi", [image]]]));
+});
+
+test("an email reply sends the words written alongside its tool calls, then its last words", async () => {
+  const emailReply = async (reply: string, progress: string[]) => {
+    const f = fixture(reply, { progress });
+    const persisted: string[] = [];
+    await f.executeCareerChatTurn({ ...f.args, onLiveMessage: undefined, adapter: {
+      sourceMessage: f.source, adaptPromptBlocks: (blocks: unknown) => blocks, adaptTools: (selection: unknown) => selection,
+      executeTool: async () => ({}), persistAssistant: async ({ content }: any) => { persisted.push(content); return { id: 2, content }; },
+    } });
+    return persisted;
+  };
+  // 2026-12-03: the reply was written with a failing edit, and the step after the results wrote nothing.
+  assert.deepEqual(await emailReply("", ["Sierra에도 같은 내용으로 지원서를 더했어요."]), ["Sierra에도 같은 내용으로 지원서를 더했어요."]);
+  assert.deepEqual(await emailReply("제출 전에 확인해 주세요.", ["지원서를 더했어요."]), ["지원서를 더했어요.\n\n제출 전에 확인해 주세요."]);
+  assert.deepEqual(await emailReply("Hello", []), ["Hello"]);
 });
 
 test("Harper runtime: the turn hands its request to the claimed reply and keeps the same persistence", async () => {

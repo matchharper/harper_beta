@@ -596,14 +596,16 @@ function ChatColumn({
         compact ? "px-4" : "px-5"
       )}
     >
+      {/* 위로 밀려난 대화가 흐려지며 사라지게 한다. 모바일은 상단 바 바로 아래에서 대화가 시작해 위 여백이 거의 없다.
+          데스크탑처럼 96px을 흐리게 하면 첫 메시지까지 흐려지므로 짧게 둔다. */}
       <div
         className={cn(
           "relative min-h-0 flex-1 overflow-hidden",
           compact ? "pt-2" : "pt-[88px]"
         )}
         style={{
-          WebkitMaskImage: "linear-gradient(180deg, transparent 0, #000 96px)",
-          maskImage: "linear-gradient(180deg, transparent 0, #000 96px)",
+          WebkitMaskImage: `linear-gradient(180deg, transparent 0, #000 ${compact ? 24 : 96}px)`,
+          maskImage: `linear-gradient(180deg, transparent 0, #000 ${compact ? 24 : 96}px)`,
         }}
       >
         <div className="mx-auto flex h-full w-full max-w-[560px] flex-col justify-end pb-5">
@@ -633,7 +635,7 @@ function ChatColumn({
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.3 }}
                 className={cn(
-                  "flex flex-col gap-3 text-[14.5px] leading-[1.75] text-(--tl-ink)",
+                  "flex flex-col gap-3 text-[14.5px] text-(--tl-ink)",
                   tw.answer
                 )}
               >
@@ -712,7 +714,7 @@ function ChatColumn({
 
 function UserBubble({ children }: { children: ReactNode }) {
   return (
-    <div className="w-fit max-w-[86%] rounded-[18px] rounded-br-[6px] bg-white/55 px-3.5 py-2 text-[14.5px] leading-[1.7] text-(--tl-ink) shadow-(--career-glass-shadow)">
+    <div className="w-fit max-w-[86%] rounded-[18px] rounded-br-[6px] bg-white/55 px-3.5 py-2 text-[14.5px] text-(--tl-ink) shadow-(--career-glass-shadow)">
       {children}
     </div>
   );
@@ -733,7 +735,7 @@ function Composer({
       <div
         className={cn(tw.glass, "mx-auto w-full max-w-[560px] rounded-[16px]")}
       >
-        <div className="min-h-12 px-3.5 py-3 text-[14.5px] leading-[1.6]">
+        <div className="min-h-12 px-3.5 py-3 text-[14.5px]">
           {hasText ? (
             <span className="text-(--tl-ink)">
               {text}
@@ -790,7 +792,7 @@ function PostingCard({
         <div className="mt-0.5 text-[12.5px] text-(--tl-ink-2)">
           {copy.meta}
         </div>
-        <p className="mt-3 text-[13.5px] leading-[1.7] text-(--tl-ink)">
+        <p className="mt-3 text-[13.5px] text-(--tl-ink)">
           <RichText text={copy.body} />
         </p>
         <p className="mt-2 text-[13px] text-(--tl-ink-2) [&_strong]:font-medium [&_strong]:text-(--tl-ink)">
@@ -861,16 +863,16 @@ function FollowupsPanel({
   return (
     <div>
       <div className="text-[12.5px] text-(--tl-ink-3)">{copy.date}</div>
-      <div className="mt-1 text-[22px] font-light leading-[1.3] tracking-[-0.3px] text-(--tl-ink)">
+      <div className="mt-1 text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
         {copy.heading}
       </div>
       <div className="mt-5 flex flex-col gap-3">
         {copy.items.map((item) => (
           <div key={item.title} className={cn(tw.glass, "p-[18px]")}>
-            <div className="text-[22px] font-light leading-[1.3] tracking-[-0.3px] text-(--tl-ink)">
+            <div className="text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
               {item.title}
             </div>
-            <div className="mt-2 text-[14px] leading-[1.5] text-(--tl-ink-2)">
+            <div className="mt-2 text-[14px] text-(--tl-ink-2)">
               {item.body}
             </div>
             <div className="mt-3 flex items-center justify-between text-[14px]">
