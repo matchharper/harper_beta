@@ -2,6 +2,16 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-05 지워진 talent의 회사 후속 연락이 정기 실행 전체를 막던 장애 (운영 데이터·운영 DB)
+
+사용자가 "이거 빠르게 고쳐서 배포해"로 승인했다. 사건은 harper_incidents #162다. 12/5 00:00 KST부터 `collect_career_daily_sources`가 talent 계정이 없는 회사 후속 연락 1건을 `career_daily_sources`에 넣다가 외래 키 오류로 통째로 실패해, 정기 run(`career_schedule_due`·`career_daily_due`)과 하루 메모 검토 run이 하나도 만들어지지 않았다.
+
+- **운영 데이터(12:16 KST)**: 막던 후속 연락 `302bc445-2b4c-4db9-8b71-261c31df07dd`를 `pending`에서 `cancelled`로 바꾸고 revision을 2로 올렸다. `record_company_followup_event_v1`은 `talent_progress`에 같은 지워진 talent로 기록하려다 외래 키에 걸려 부르지 않았다. 1분 뒤 정기 run이 다시 만들어졌다.
+- **운영 DB(12:18 KST, 웹 배포 전)**: `20261205120000_career_daily_sources_skip_deleted_talent`를 한 transaction에서 적용하고 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 후속 연락 반복에 `talent_users`가 있고 `deleted_at`이 비었는지 조건만 더했고, 나머지 본문은 운영 함수(= `20261201130000`)와 같다. 웹 코드는 바뀌지 않았다.
+- **밀린 예약 우선 처리**: 12/6 23:59 마감 확인 예약(Raewoo Kang, schedule `f69af8d8`, 12/5 09:00 예정)은 다른 경로로 처리된 흔적이 없어, 웹과 같은 `enqueue_career_processing`으로 바로 넣었다(run `2268d752`). 나머지 밀린 예약은 평소 순서(talent_id 순)대로 돈다.
+- **정하지 않은 것**: 일일 자료 모으기가 실패해도 예약 점검 run은 계속 만들지(사건 "조치"의 정할 것). 이번에는 바꾸지 않았다.
+- **되돌리기**: `20261201130000`의 함수 정의로 다시 만든다. 그러면 지워진 talent의 후속 연락이 다시 전체를 막을 수 있다.
+
 ## 2026-12-04 수집 실행 결과 보관 기간 변경 (수집 서버 정리와 수집 release)
 
 사용자가 "네, 진행"으로 서버 정리와 runner 수정을, "배포해"로 수집 runner 배포를 승인했다. 웹·Worker 배포 승인은 아니다.
