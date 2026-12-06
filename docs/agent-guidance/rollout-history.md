@@ -2,6 +2,18 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-06 /jobs 공고의 Google 채용 검색 마크업과 유입 추적 (웹)
+
+사용자가 "ㅇㅋ 그럼 배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. DB 변경은 없다(새 지표 쿼리는 `official_job_events`·`logs`만 읽는다).
+
+- **웹**: #599를 `dev`에 머지하고 release PR #600(dev → main)을 머지해 운영이 `880933a8`에서 `c3f7cd83`으로 바뀌었다(#598 문서 커밋 포함). Vercel 운영 배포(GitHub deployment `8322606562`)는 16:35 KST에 시작해 16:43 KST에 Ready가 됐다.
+- **바뀐 것**: `/jobs/[slug]`의 JobPosting은 진행 중(`active`) Role에 연결되고 나라를 하나로 정할 수 있는 공고에만, Role마다 가장 먼저 게시된 공고 하나에만 넣는다(`jobPosting.ts`). 익명 Role이나 회사 웹사이트가 없는 공고는 `hiringOrganization`을 `confidential`로 쓰고 `sameAs`를 넣지 않는다(예전에는 익명 Role에도 웹사이트가 들어갔다). `addressCountry`와 HTML `description`을 넣고, 마감일·연봉·간편 지원은 넣지 않는다. 대상이 아닌 공고와 마크업 생성 실패는 breadcrumbs만 둔다. 화면·URL·sitemap은 그대로다. 배포 전 운영 데이터로 센 대상은 게시 중 Role 37개 중 33개(한국 17, 해외 16)이고, 한국은 Google 채용 검색 제공 지역이 아니다.
+- **추적**: `/ops/update-metrics` 맨 위 'Google 채용 검색 노출' 줄(배포일 12/06)이 `utm_source=google_jobs_apply`로 들어온 공고 페이지 방문, 그 방문의 가입, 전환율을 보인다. 스냅샷 키는 v6이다. 데일리 Slack 리포트 분류는 바꾸지 않아 이 유입은 '기타'에 소스명 그대로 보인다.
+- **확인한 것**: `jobPosting`·`seo`·`updateMetrics`(PGlite 포함) 테스트 40개, `tsc`, PR·release 미리보기 빌드. 배포 뒤 운영 페이지 5개의 JSON-LD: 도쿄·방콕 익명 공고는 `confidential`과 JP·TH, 실명 공고는 회사명·`sameAs`와 US, 서울 공고는 KR, Remote 공고는 BreadcrumbList만.
+- **확인하지 않은 것**: Google 리치 결과 테스트(Google 로그인이 필요해 하지 않음)와 Google이 다시 크롤링해 채용 검색에 실제로 띄우는 시점. `/ops/update-metrics`의 새 줄은 화면을 열어 보지 않았다.
+- **Notion**: `/jobs` 공개 페이지나 `/ops/update-metrics`를 다루는 관리 문서가 없고, 팀이 운영할 상태·판단 규칙이 바뀐 것이 아니라 쓰지 않았다.
+- **되돌리기**: Vercel에서 `880933a8` 배포로 되돌린다. 남는 데이터는 없다.
+
 ## 2026-12-06 링크드인 공고 현황: 업데이트마다 전체 읽기, 버튼을 누르면 TL;DR 새로 쓰기 (웹·확장 1.2.1)
 
 사용자가 "속도는 상관없어. 모든 수치의 정합성 및 최신으로 업데이트 되는게 더 중요해", "업데이트 버튼을 누르는 경우에는 tldr 까지 업데이트 해주도록 해줘", 본문 읽기 질문 뒤 "배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. DB 변경은 없다(`ops_linkedin_job_board` JSON에 선택 필드 `postReadAt`·`cutRead`·`advice.asOf`만 추가).

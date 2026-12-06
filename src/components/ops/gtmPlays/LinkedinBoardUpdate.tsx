@@ -73,7 +73,7 @@ const REASONS: Record<string, string> = {
 const reasonText = (reason: unknown) => (typeof reason === "string" && REASONS[reason]) || "LinkedIn 리포트를 읽지 못했어요.";
 
 const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 공고 목록, 모든 공고의 리포트와 본문을 읽어, 새로 올린 공고·닫힌 공고·칸 수·마감일, "
-  + "링크드인 조회·지원 클릭한 횟수, 공고 직함·본문과 Harper 숫자를 모두 업데이트해요. 저장한 뒤 그 숫자로 TL;DR을 새로 써요. "
+  + "링크드인 조회·지원 클릭한 횟수, 공고 직함·본문과 Harper 숫자를 모두 업데이트해요. 저장한 뒤 그 숫자로 TL;DR을 새로 써요(2~3분). "
   + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. 공고가 많아 몇 분 걸려요.";
 
 type Extension = "checking" | "missing" | "ready";
@@ -347,7 +347,7 @@ function RunStatus({ run, onRetryAdvice }: { run: Run; onRetryAdvice: (plan: Man
           ? <span> · TL;DR도 새로 썼어요</span>
           : (
             <span className="text-critical" title={advice.message}>
-              {" "}· TL;DR은 쓰지 못했어요(숫자는 저장됨){" "}
+              {" "}· TL;DR은 쓰지 못했어요(숫자는 저장됨): {advice.message.replace(/^TL;DR을 쓰지 못했어요:\s*/, "").slice(0, 160)}{" "}
               <button type="button" onClick={() => onRetryAdvice(plan, note)} className="underline underline-offset-2">TL;DR만 다시 쓰기</button>
             </span>
           )
