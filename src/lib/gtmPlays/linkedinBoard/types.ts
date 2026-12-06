@@ -71,6 +71,11 @@ export type BoardProject = {
   readAt?: string | null;
   /** When the posting's text was last read (an edit seen later is dated between that read and the one that saw it). */
   postReadAt?: string | null;
+  /**
+   * A read of the text that was only the start of the text kept, held back for one read: a page read before it finished
+   * drawing, or the end deleted. The next read with the same shorter text records the deletion; any other clears it.
+   */
+  cutRead?: { at: string; body: string } | null;
   events: BoardEvent[];
   /** What each posting showed, by its posted day (or by the day an edit was seen). */
   content: Record<string, BoardContent>;

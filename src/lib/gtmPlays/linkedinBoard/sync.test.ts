@@ -46,14 +46,35 @@ test("an edit while the posting is open is dated the day it was seen, after the 
   assert.equal(again.events.length, 1);
 });
 
-test("a cut-off read of the same text is not an edit and does not replace the fuller text", () => {
+test("a read that is only the start of the text waits for the next read: cut off, or the end deleted", () => {
   const full = "Build agents.\n\nWork with customers in Seoul. Equity and top-of-market pay.";
   const read = mergeProject(null, { id: "1", project: "A - SWE", title: "SWE at A", body: full, posted: "2026-11-01" },
     "2026-11-02T01:00:00.000Z", facts);
-  const cut = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: "Build agents. Work with", posted: "2026-11-01" },
+  const short = "Build agents. Work with";
+  const cut = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: short, posted: "2026-11-01" },
     "2026-11-03T01:00:00.000Z", facts);
   assert.deepEqual(cut.events, []);
   assert.equal(cut.content["2026-11-01"].body, full);
+  // Held back for the next read, which decides; the text is not taken as read.
+  assert.deepEqual(cut.cutRead, { at: "2026-11-03T01:00:00.000Z", body: short });
+  assert.equal(cut.postReadAt, read.postReadAt);
+  // The full text again: it was a read before the page finished drawing.
+  const full2 = mergeProject(cut, { id: "1", project: "A - SWE", title: "SWE at A", body: full, posted: "2026-11-01" },
+    "2026-11-03T11:00:00.000Z", facts);
+  assert.deepEqual([full2.events, full2.cutRead, full2.content["2026-11-01"].body], [[], null, full]);
+  // A read without the text (the post did not read) keeps waiting.
+  const noText = mergeProject(cut, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-01" },
+    "2026-11-03T11:00:00.000Z", facts);
+  assert.deepEqual(noText.cutRead, cut.cutRead);
+  // The same shorter text again, over a day without updates: the end was deleted, after the last full read (11/2) and
+  // by the read that first saw it (11/3).
+  const deleted = mergeProject(noText, { id: "1", project: "A - SWE", title: "SWE at A", body: short, posted: "2026-11-01" },
+    "2026-11-05T01:00:00.000Z", facts);
+  assert.deepEqual(deleted.events, [{ d: "2026-11-03", kind: "edit", note: "게시 중 편집 (11/2–11/3 사이) · 본문 뒷부분 지움" }]);
+  assert.equal(deleted.content["2026-11-03"].body, short);
+  assert.equal(deleted.content["2026-11-01"].body, full);
+  assert.equal(deleted.cutRead, null);
+  assert.equal(deleted.postReadAt, "2026-11-05T01:00:00.000Z");
   // Spacing and invisible characters are the same text.
   const spaced = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: ` ${full.replace(/ /g, "  ")}\u200b`, posted: "2026-11-01" },
     "2026-11-03T01:00:00.000Z", facts);
