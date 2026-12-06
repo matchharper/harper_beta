@@ -216,6 +216,27 @@ export const UPDATE_METRICS = {
     label: "랜딩→온보딩 완료",
     unit: "percent",
   },
+  googleJobsVisitors: {
+    better: "up",
+    detail:
+      "Google 채용 검색에서 /jobs 공고로 들어온 브라우저 수입니다. Google이 채용 검색의 링크에 붙이는 utm_source=google_jobs_apply로 세고, 처음 들어온 날로 셉니다. 한국은 Google 채용 검색 지역이 아니라 해외 공고 유입만 생깁니다.",
+    label: "Google 채용 유입",
+    unit: "count",
+  },
+  googleJobsSignups: {
+    better: "up",
+    detail:
+      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 수입니다. 들어온 날로 셉니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+    label: "Google 채용 가입",
+    unit: "count",
+  },
+  googleJobsSignupRate: {
+    better: "up",
+    detail:
+      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+    label: "Google 채용→가입",
+    unit: "percent",
+  },
   jobsWithoutRoleSignups: {
     better: null,
     detail:
@@ -668,10 +689,28 @@ const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
 /**
+ * Google 채용 검색 노출 (local, 2026-12-06): /jobs JobPosting markup follows Google job search rules
+ * (src/lib/officialJobs/jobPosting.ts). Set this to the KST date it reaches production.
+ */
+const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = null;
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
+  {
+    bars: ["googleJobsVisitors", "googleJobsSignups"],
+    deployedOn: GOOGLE_JOBS_MARKUP_DEPLOYED_ON,
+    detail:
+      "공고 페이지의 구조화 데이터를 Google 채용 검색 규칙에 맞췄습니다. 진행 중인 Role에 연결되고 나라를 하나로 알 수 있는 공고만 채용 정보로 표시하고, 익명 회사는 confidential로 적습니다. 화면은 바뀌지 않습니다.",
+    key: "google-jobs-markup",
+    links: [],
+    lines: ["googleJobsSignupRate"],
+    primary: "googleJobsVisitors",
+    talentCharts: [],
+    title: "Google 채용 검색 노출",
+  },
   {
     bars: ["recommendationTurns"],
     deployedOn: RECOMMENDATION_SPEED_DEPLOYED_ON,
@@ -1252,6 +1291,8 @@ export function buildOpsUpdateMetrics(args: {
   /** Signups attributed to any /jobs posting. */
   jobsUserIds?: Set<string>;
   landing: UpdateMetricsLandingRow[];
+  /** Browsers that came to a /jobs posting from Google job search (UPDATE_METRICS_GOOGLE_JOBS_SQL). */
+  googleJobs?: UpdateMetricsLandingRow[];
   nowMs: number;
   recommendations: UpdateMetricsRecommendationRow[];
   recommendationTurns?: UpdateMetricsRecommendationTurnRow[];
@@ -1304,6 +1345,10 @@ export function buildOpsUpdateMetrics(args: {
   const landing = byDay(args.landing, (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
     converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
     onboarded: rows.filter((row) => landedWithin(row, row.onboardedAt)).length,
+    visitors: rows.length,
+  }));
+  const googleJobs = byDay(args.googleJobs ?? [], (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
+    converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
     visitors: rows.length,
   }));
 
@@ -1456,6 +1501,9 @@ export function buildOpsUpdateMetrics(args: {
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),
     landingOnboardedConversion: landing.map((item) => rate(item.onboarded, item.visitors)),
+    googleJobsVisitors: count(googleJobs.map((item) => item.visitors)),
+    googleJobsSignups: count(googleJobs.map((item) => item.converted)),
+    googleJobsSignupRate: googleJobs.map((item) => rate(item.converted, item.visitors)),
     jobsWithoutRoleSignups: count(jobsSignups.map((rows) => rows.length)),
     jobsWithoutRoleRecommended: jobsSignups.map((rows) => share(rows, (row) => row.recommendations3d > 0)),
     jobsWithRoleSignups: count(linkedJobsSignups.map((rows) => rows.length)),

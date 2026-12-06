@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   UPDATE_METRICS_APPLY_REQUESTS_SQL,
   UPDATE_METRICS_EVENTS_SQL,
+  UPDATE_METRICS_GOOGLE_JOBS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_RECOMMENDATION_TURNS_SQL,
@@ -283,6 +284,42 @@ test("reply signups, introduction-waiting updates that reached the person, and p
       { day: "2026-12-03", replySignups: 0, waitingUpdates: 1, waitingActed: 1, profileViews: 1 },
       { day: "2026-12-04", replySignups: 0, waitingUpdates: 1, waitingActed: 0, profileViews: 0 },
     ]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("Google job search visits: first visit per browser with the Google tag, and that browser's later signup", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create table official_job_events(anonymous_id text, path text, created_at timestamptz);
+      create table logs(user_id uuid, type text, meta_data jsonb, created_at timestamptz);
+      insert into official_job_events values
+        -- Browser a came twice from Google; its first visit counts.
+        ('a', '/jobs/fde?utm_campaign=google_jobs_apply&utm_source=google_jobs_apply&utm_medium=organic', ${kst("09:00:00")}),
+        ('a', '/jobs/fde?utm_source=google_jobs_apply', ${kst("10:00:00")}),
+        ('b', '/jobs/sre?utm_source=google_jobs_apply', ${kst("11:00:00")}),
+        -- Other sources, a look-alike source, a missing browser and a visit outside the window do not count.
+        ('c', '/jobs/fde?utm_source=linkedin', ${kst("09:00:00")}),
+        ('d', '/jobs/fde?utm_source=google_jobs_apply_test', ${kst("09:00:00")}),
+        (null, '/jobs/fde?utm_source=google_jobs_apply', ${kst("09:00:00")}),
+        ('e', '/jobs/fde?utm_source=google_jobs_apply', '2026-11-21 09:00+09');
+      insert into logs values
+        ('${id(1)}', 'career_signup_completed', '{"landingLocalId":"a"}', ${kst("09:30:00")}),
+        -- Signed up before the Google visit: not from it.
+        ('${id(2)}', 'career_signup_completed', '{"landingLocalId":"b"}', ${kst("08:00:00")}),
+        ('${id(3)}', 'career_onboarding_submitted', '{"landingLocalId":"b"}', ${kst("12:00:00")});
+    `);
+    const rows = (await db.query<{ at: Date; signedUpAt: Date | null }>(UPDATE_METRICS_GOOGLE_JOBS_SQL, window.slice(0, 2)))
+      .rows;
+    assert.deepEqual(
+      rows.map((row) => [new Date(row.at).toISOString(), row.signedUpAt ? new Date(row.signedUpAt).toISOString() : null]),
+      [
+        ["2026-11-20T00:00:00.000Z", "2026-11-20T00:30:00.000Z"],
+        ["2026-11-20T02:00:00.000Z", null],
+      ]
+    );
   } finally {
     await db.close();
   }

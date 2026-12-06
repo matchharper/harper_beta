@@ -33,8 +33,8 @@ export async function GET(req: NextRequest) {
         compute: () =>
           fetchOpsUpdateMetrics({ excludedEmails, ...range.resolve(Date.now()) }),
         force: req.nextUrl.searchParams.get("refresh") === "1",
-        // v5 adds the 추천·지원 소요시간 rows (recommendation replies, apply requests); old snapshots lack them.
-        key: `update-metrics:v5:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // v6 adds the Google 채용 검색 노출 rows (Google job search visits and signups); old snapshots lack them.
+        key: `update-metrics:v6:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {
