@@ -3,7 +3,7 @@
  * reads, in one popup window: the Jobs list (1단계), each listed project's report (2단계: daily views and apply clicks
  * and the project's job list) and, where the board's copy may be out of date, the job post (3단계), the same reading as
  * docs/scheduled/linkedin-jobs-board-sync-ko.md. Then it closes the window. Saving is the Ops page's job, with its
- * signed-in Ops session.
+ * signed-in Ops session. Turned on from the Ops page, it also presses the button by itself twice a day (end of file).
  */
 const PORT_NAME = "linkedin-board";
 const OPS_ORIGINS = new Set(["https://matchharper.com", "https://www.matchharper.com", "https://dev.matchharper.com"]);
@@ -38,7 +38,7 @@ chrome.runtime.onConnect.addListener((port) => {
       return;
     }
     busy = true;
-    readAll(port, job, message.projects).finally(() => {
+    readAll(port, job, message.projects, { allPosts: message.allPosts === true }).finally(() => {
       busy = false;
     });
   });
@@ -57,7 +57,7 @@ const postUrl = (id) => `https://www.linkedin.com/talent/hire/${id}/job-post`;
  * reports that failed. The reports of the board's projects the list does not show are read too (the page sends them as
  * closed reads, so a project is closed on the day LinkedIn closed it).
  */
-async function readAll(port, job, given) {
+async function readAll(port, job, given, options = {}) {
   const known = new Map(
     (Array.isArray(given) ? given : [])
       .filter((project) => project && PROJECT_ID.test(String(project.id)))
@@ -121,7 +121,8 @@ async function readAll(port, job, given) {
       }
       if (outcome.kind === "read") reads.push({ id: target.id, days: outcome.days, periods: outcome.periods });
       else retry.push({ target, reason: outcome.reason || "리포트에서 숫자를 읽지 못했어요" });
-      if (target.row && needsPost(known.get(target.id), target.row)) {
+      // The morning automatic run reads every listed post, so an edit of the text alone is seen within a day.
+      if (target.row && (options.allPosts || needsPost(known.get(target.id), target.row))) {
         const post = await readPost(tabId, target.id);
         if (post.kind === "signin" || post.kind === "gone") {
           stopped = post.kind === "signin" ? "signin" : "window";
@@ -423,3 +424,110 @@ async function readJobPost() {
   const title = document.body.innerText.match(/Job title is “([^”]+)”/);
   return { path: location.pathname, body, slug: slugs[0] || null, title: title ? title[1] : null };
 }
+
+// ---------- 자동 업데이트: Ops에서 켠 Chrome에서만, 아침·저녁 9시 무렵 (KST) ----------
+// The extension opens the Ops page in a background tab at the run time and the page presses its own '업데이트 하기' (the
+// same read and save as a press), then the tab is closed. A Chrome that was not running then catches up at its next
+// start. Nothing runs unless it was turned on from the Ops page in this Chrome, so teammates' Chromes do not all run it.
+const AUTO_ALARM = "board-auto";
+const AUTO_TIMEOUT_ALARM = "board-auto-timeout";
+/** KST hour and minute of the two daily runs (the times the scheduled sync used). */
+const AUTO_TIMES = [[8, 47], [20, 47]];
+const AUTO_TIMEOUT_MIN = 40;
+/** At Chrome's start, a run is due when the last one started longer ago than this (the computer was off at run time). */
+const AUTO_CATCH_UP_HOURS = 11;
+const AUTO_CATCH_UP_DELAY_MIN = 2;
+const KST_MS = 9 * 3600e3;
+
+/** The next run time after now (at least a minute ahead), in ms. */
+function nextAutoAt(now = Date.now()) {
+  const kst = new Date(now + KST_MS);
+  const midnight = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate()) - KST_MS;
+  const times = [];
+  for (const day of [0, 1]) for (const [h, m] of AUTO_TIMES) times.push(midnight + day * 86400e3 + (h * 60 + m) * 60e3);
+  return times.filter((t) => t > now + 60e3).sort((a, b) => a - b)[0];
+}
+
+async function autoState() {
+  const { auto = null, lastAuto = null } = await chrome.storage.local.get(["auto", "lastAuto"]);
+  return { auto: { enabled: Boolean(auto?.enabled), origin: auto?.origin ?? null }, lastAuto };
+}
+
+/** Sets the next run: soon when a run is overdue at Chrome's start (or right after turning it on), else the next time. */
+async function planAuto({ catchUp }) {
+  const { auto, lastAuto } = await autoState();
+  if (!auto.enabled) {
+    await chrome.alarms.clear(AUTO_ALARM);
+    return;
+  }
+  const now = Date.now();
+  const overdue = catchUp && (!lastAuto?.startedAt || now - Date.parse(lastAuto.startedAt) > AUTO_CATCH_UP_HOURS * 3600e3);
+  await chrome.alarms.create(AUTO_ALARM, { when: overdue ? now + AUTO_CATCH_UP_DELAY_MIN * 60e3 : nextAutoAt(now) });
+}
+
+async function recordAuto(entry) {
+  await chrome.storage.local.set({ lastAuto: { ...entry, endedAt: new Date().toISOString() } });
+}
+
+async function runAuto(reason) {
+  const { auto } = await autoState();
+  if (!auto.enabled || !auto.origin || !isOpsOrigin(auto.origin)) return;
+  const { autoTab = null } = await chrome.storage.session.get("autoTab");
+  if (autoTab) return;
+  const startedAt = new Date().toISOString();
+  if (busy) {
+    await recordAuto({ startedAt, reason, ok: false, note: "busy" });
+    return;
+  }
+  let tab;
+  try {
+    tab = await chrome.tabs.create({ url: `${auto.origin}/ops/gtm-plays?tab=6`, active: false });
+  } catch {
+    await recordAuto({ startedAt, reason, ok: false, note: "tab" });
+    return;
+  }
+  await chrome.storage.session.set({ autoTab: { tabId: tab.id, startedAt, reason } });
+  await chrome.alarms.create(AUTO_TIMEOUT_ALARM, { when: Date.now() + AUTO_TIMEOUT_MIN * 60e3 });
+}
+
+async function finishAuto({ ok, note, closeTab = true }) {
+  const { autoTab = null } = await chrome.storage.session.get("autoTab");
+  if (!autoTab) return;
+  await chrome.storage.session.remove("autoTab");
+  await chrome.alarms.clear(AUTO_TIMEOUT_ALARM);
+  await recordAuto({ startedAt: autoTab.startedAt, reason: autoTab.reason, ok, note });
+  if (closeTab) await chrome.tabs.remove(autoTab.tabId).catch(() => {});
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === AUTO_ALARM) runAuto("schedule").finally(() => planAuto({ catchUp: false }));
+  else if (alarm.name === AUTO_TIMEOUT_ALARM) finishAuto({ ok: false, note: "timeout" });
+});
+chrome.runtime.onStartup.addListener(() => {
+  planAuto({ catchUp: true });
+});
+chrome.runtime.onInstalled.addListener(() => {
+  planAuto({ catchUp: false });
+});
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const { autoTab = null } = await chrome.storage.session.get("autoTab");
+  if (autoTab && autoTab.tabId === tabId) await finishAuto({ ok: false, note: "tab-closed", closeTab: false });
+});
+
+// The Ops page (through content.js): whether this tab is an automatic run, the setting, and a run's end.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
+  if (!isOpsOrigin(origin)) return false;
+  (async () => {
+    const { autoTab = null } = await chrome.storage.session.get("autoTab");
+    const mine = Boolean(autoTab && sender.tab && sender.tab.id === autoTab.tabId);
+    if (message?.type === "auto-setting") {
+      await chrome.storage.local.set({ auto: { enabled: message.enabled === true, origin } });
+      await planAuto({ catchUp: message.enabled === true });
+    } else if (message?.type === "auto-done" && mine) {
+      await finishAuto({ ok: message.ok === true, note: typeof message.note === "string" ? message.note.slice(0, 300) : null });
+    }
+    reply({ autoRun: message?.type === "hello" && mine, ...(await autoState()) });
+  })().catch(() => reply(null));
+  return true;
+});
