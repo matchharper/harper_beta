@@ -428,7 +428,7 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex flex-col gap-0.5 pt-1.5">
-            <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치와 Harper 수치를 한 번에 업데이트합니다. TL;DR은 정기 업데이트가 새로 할 말이 있을 때만 다시 씁니다.">
+            <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치와 Harper 수치를 한 번에 업데이트합니다. TL;DR은 클라우드 예약 작업이 새로 할 말이 있을 때만 다시 씁니다.">
               마지막 업데이트 {view.lastUpdate ?? "–"}{view.freshness.age ? ` · ${view.freshness.age}` : ""}
             </span>
             {view.freshness.behind ? <span className={cx("text-[12px] text-info", tabular)} title={view.freshness.behind.title}>{view.freshness.behind.text}</span> : null}
