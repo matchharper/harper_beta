@@ -952,7 +952,7 @@ function ApplySuccessChart({ trend }: { trend: OpsTalentMetricOverviewTrendPoint
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="최종 컨펌은 talent가 Harper에게 실행을 승인한 지원입니다. 같은 공고는 인증 코드·빠진 답 때문에 다시 실행해도 지원 하나로 세고, 처음 실행한 기간에 둡니다. 회사 메일은 문서나 후보 요약 링크가 든 지원 메일만 셉니다. 제출 완료는 그중 한 번이라도 Gmail 발송이 성공했거나 회사 사이트 제출이 확인된 지원입니다(실행 기록의 제출 여부, 11/19 전 실행은 보고 첫 문장). 성공률은 제출 완료 ÷ (최종 컨펌 − 실행 중)입니다. 기록이 시작되기 전 기간은 비워 둡니다."
+          description="최종 컨펌은 talent가 Harper에게 실행을 승인한 지원입니다. 같은 공고는 인증 코드·빠진 답 때문에 다시 실행해도 지원 하나로 세고, 처음 실행한 기간에 둡니다. 회사 메일은 문서나 후보 요약 링크가 든 지원 메일만 셉니다. 제출 완료는 그중 한 번이라도 Gmail 발송이 성공했거나 회사 사이트 제출이 확인된 지원입니다(그 공고의 브라우저 실행 중 하나라도 사이트의 접수를 확인한 것, 11/19 전 실행은 보고 첫 문장). 공고를 적지 않고 같은 브라우저에서 이어 간 실행(인증 코드 입력 등)은 그 브라우저의 공고로 봅니다. 성공률은 제출 완료 ÷ (최종 컨펌 − 실행 중)입니다. 기록이 시작되기 전 기간은 비워 둡니다."
           title="대신지원 성공률"
         />
         <SeriesLegend items={[APPLY_CONFIRMED, APPLY_SUBMITTED, APPLY_SUCCESS_RATE]} />

@@ -93,7 +93,7 @@ test("apply requests: first click per posting, its form within 60 minutes, and w
     await db.exec(`
       ${PEOPLE_TABLES}
       create table logs(type text, user_id uuid, created_at timestamptz, meta_data jsonb);
-      create table talent_external_operations(id uuid default gen_random_uuid(), user_id uuid, kind text,
+      create table talent_external_operations(id uuid default gen_random_uuid(), user_id uuid, kind text, parent_id uuid,
         request jsonb, result jsonb, status text, created_at timestamptz, updated_at timestamptz);
       create table talent_share_links(talent_id uuid, token text);
       insert into logs values
