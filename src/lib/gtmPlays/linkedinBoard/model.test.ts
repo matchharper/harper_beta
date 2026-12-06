@@ -184,7 +184,7 @@ test("a board nobody updated keeps its numbers, says what they are as of, and co
   assert.equal(view.freshness.age, "2일 전");
   assert.equal(view.freshness.behind?.text, "공고 1개는 12/4 10:40 기준 숫자예요 (그 뒤 업데이트에서 못 읽음)");
   assert.match(view.freshness.behind!.title, /B: 12\/4 10:40 기준 · 리포트가 열리지 않았어요/);
-  assert.equal(view.freshness.list, "새 게시·닫힌 공고·칸 수·마감일은 12/4 10:40에 읽은 공고 목록 기준이에요");
+  assert.equal(view.freshness.list, "새 게시·닫힌 공고·칸 수·마감일은 12/4 10:40에 읽은 공고 목록 기준이에요. 그 뒤에 닫힌 공고는 아직 열림으로 보일 수 있어요");
   const rows = view.groups[0].blocks.flatMap((b) => b.rows);
   assert.deepEqual(rows.map((r) => [r.id, r.asOf, r.due.dDay]), [["1", "", "D-23"], ["2", "12/4 10:40 기준", "지남"]]);
   // 12/4 was still being counted when B was last read: it is out of the daily average and marked in the chart.

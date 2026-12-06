@@ -10,7 +10,24 @@ import { Button, Hint } from "./ui";
 /** Message sources of the page ↔ extension (tools/linkedin-board-updater/content.js) talk. */
 const FROM_PAGE = "harper-ops-linkedin-board";
 const FROM_EXTENSION = "harper-linkedin-board-updater";
-const INSTALL_GUIDE = "https://github.com/matchharper/harper_beta/tree/dev/tools/linkedin-board-updater";
+const INSTALL_GUIDE = "https://github.com/matchharper/harper_beta/tree/main/tools/linkedin-board-updater";
+/**
+ * The oldest extension this page works with. 1.1.1 reads the reports of projects that left the list, so they close on
+ * the day LinkedIn closed them; an older one would close them on the day of the press.
+ */
+const MIN_EXTENSION = "1.1.1";
+
+function olderThan(version: string | null, min: string) {
+  if (!version) return true;
+  const a = version.split(".").map(Number);
+  const b = min.split(".").map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
 
 const REASONS: Record<string, string> = {
   signin: "LinkedIn Recruiter에 로그인되어 있지 않아요. 이 Chrome에서 Recruiter에 로그인한 뒤 다시 눌러 주세요.",
@@ -44,6 +61,7 @@ function names(list: string[]) {
  */
 export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocument; writes: boolean; onSaved: () => void }) {
   const [extension, setExtension] = useState<Extension>("checking");
+  const [version, setVersion] = useState<string | null>(null);
   const [run, setRun] = useState<Run>({ kind: "idle" });
   const [guideOpen, setGuideOpen] = useState(false);
   // The request in flight: its id, the board it was planned from, and when the read started.
@@ -83,6 +101,7 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
       if (!data || data.source !== FROM_EXTENSION) return;
       if (data.type === "ready") {
         setExtension("ready");
+        setVersion(typeof data.version === "string" ? data.version : null);
         return;
       }
       if (!request.current || data.requestId !== request.current.id) return;
@@ -105,10 +124,16 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
   }, [save]);
 
   const busy = run.kind === "reading" || run.kind === "saving";
+  const outdated = extension === "ready" && olderThan(version, MIN_EXTENSION);
   const start = () => {
     if (extension !== "ready") {
       setGuideOpen(extension === "missing");
       window.postMessage({ source: FROM_PAGE, type: "ping" }, window.location.origin);
+      return;
+    }
+    if (outdated) {
+      setGuideOpen(true);
+      setRun({ kind: "failed", message: `확장 프로그램이 ${version ?? "예전"} 버전이에요. ${MIN_EXTENSION}로 바꾼 뒤 다시 눌러 주세요.` });
       return;
     }
     const projects = projectsToRead(doc);
@@ -144,14 +169,14 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
         {busy ? null : <Hint label="업데이트 하기" text={BUTTON_HINT} />}
         <RunStatus run={run} />
       </div>
-      {guideOpen && extension !== "ready" ? (
+      {guideOpen && (extension !== "ready" || outdated) ? (
         <div className="rounded-md bg-bg-weak px-3 py-2.5 text-[12px] leading-relaxed text-neutral-primary">
-          <p className="font-semibold">이 Chrome에 확장 프로그램을 한 번 설치해 주세요</p>
+          <p className="font-semibold">{outdated ? `이 Chrome의 확장 프로그램을 ${MIN_EXTENSION}로 바꿔 주세요` : "이 Chrome에 확장 프로그램을 한 번 설치해 주세요"}</p>
           <ol className="mt-1 list-decimal pl-4">
             <li>
               확장 폴더(<a href={INSTALL_GUIDE} target="_blank" rel="noreferrer" className="underline underline-offset-2">tools/linkedin-board-updater</a>)를 받아 압축을 풀어 둡니다.
             </li>
-            <li>Chrome 주소창에 chrome://extensions 를 열고 오른쪽 위 ‘개발자 모드’를 켭니다.</li>
+            <li>Chrome 주소창에 chrome://extensions 를 열고 오른쪽 위 ‘개발자 모드’를 켭니다.{outdated ? " ‘Harper 링크드인 공고 현황 업데이트’의 예전 것은 삭제합니다." : ""}</li>
             <li>‘압축해제된 확장 프로그램을 로드합니다’를 눌러 그 폴더를 고릅니다.</li>
             <li>이 페이지를 새로고침하고 다시 누릅니다. 이 Chrome에서 LinkedIn Recruiter에 로그인되어 있어야 해요.</li>
           </ol>

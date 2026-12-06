@@ -464,7 +464,8 @@ const valuesOf = (S: Series[], i: number) => S.map((s) => (s.x === null ? null :
 export type DueView = { due: string; dDay: string; tone: "danger" | "warn" | "plain"; closed: boolean };
 /** Days to the deadline count from the calendar, so a board nobody updated over a weekend still shows the real D-day. */
 function due(ctx: BoardContext, p: Prepared): DueView {
-  if (p.status === "closed") return { due: p.closedOn ? md(p.closedOn) : "", dDay: "닫힘", tone: "plain", closed: true };
+  // A close seen only as the project missing from the list, before its report is read: LinkedIn closed it that day or before.
+  if (p.status === "closed") return { due: p.closedOn ? `${md(p.closedOn)}${p.closeChecked ? "" : " 또는 그 전"}` : "", dDay: "닫힘", tone: "plain", closed: true };
   if (!p.expires) return { due: "", dDay: "–", tone: "plain", closed: false };
   const d = between(ctx.calendarToday, p.expires);
   if (d < 0) return { due: md(p.expires), dDay: "지남", tone: "danger", closed: false };
@@ -901,7 +902,7 @@ function freshness(ctx: BoardContext, doc: Pick<BoardDocument, "updatedAt"> & Pa
       }
       : null,
     list: listAt && doc.updatedAt && listAt < doc.updatedAt
-      ? `새 게시·닫힌 공고·칸 수·마감일은 ${kstStamp(listAt)}에 읽은 공고 목록 기준이에요`
+      ? `새 게시·닫힌 공고·칸 수·마감일은 ${kstStamp(listAt)}에 읽은 공고 목록 기준이에요. 그 뒤에 닫힌 공고는 아직 열림으로 보일 수 있어요`
       : null,
   };
 }

@@ -4,7 +4,7 @@ import {
   listFromExtension, missesFromExtension, needsPost, planManualSync, postsFromExtension, projectsToRead, readsFromExtension,
   SYNC_CHUNK, type ListRead, type ReportRead,
 } from "./manualUpdate";
-import { mergeProject } from "./sync";
+import { closeProject, foldRead, mergeProject } from "./sync";
 import type { BoardDocument, BoardProject } from "./types";
 
 const facts = { roleId: "r", company: "A", shownAs: "A", anonymous: false, ab: false };
@@ -43,14 +43,19 @@ test("a read of the same posting sends its report and periods, and the server re
   assert.equal(merged.slug, stored.slug);
 });
 
-test("a newer posting or no open job is left for the scheduled sync", () => {
+test("a newer posting is left for a full read; a report with every job closed closes its project on that day", () => {
   const board = doc([project("1", "2026-11-01"), project("2", "2026-11-01")]);
   const plan = planManualSync(board, [
     { id: "1", days: { "2026-11-20": [4, 0] }, periods: [["2026-11-01", "2026-11-19"], ["2026-11-19", null]] },
-    { id: "2", days: { "2026-11-20": [0, 0] }, periods: [["2026-11-01", "2026-11-18"]] },
+    { id: "2", days: { "2026-11-18": [6, 1], "2026-11-20": [0, 0] }, periods: [["2026-11-01", "2026-11-18"]] },
   ], [], AT);
   assert.deepEqual(plan.reposted, ["P1"]);
-  assert.deepEqual(plan.looksClosed, ["P2"]);
+  assert.deepEqual(plan.looksClosed, []);
+  assert.deepEqual(plan.closing, ["P2"]);
+  assert.deepEqual(plan.calls[plan.calls.length - 1].closedReads?.map((r) => r.id), ["2"]);
+  const fold = foldRead(board.projects, plan.calls[0].projects, plan.calls[0], () => null);
+  const p2 = fold.board.find((p) => p.id === "2")!;
+  assert.deepEqual([p2.status, p2.closedOn, p2.li["2026-11-18"], p2.readAt], ["closed", "2026-11-18", [6, 1], AT]);
   const [input] = plan.calls[0].projects;
   assert.equal(input.periods, undefined);
   assert.equal(input.posted, "2026-11-01");
@@ -157,4 +162,51 @@ test("a post is read for a new project, a new posting or a changed title; the ex
   });
   assert.equal(listFromExtension(undefined), null);
   assert.deepEqual(postsFromExtension([{ id: "1", title: " ", body: "B", slug: null }, { title: "x" }]), [{ id: "1", title: null, body: "B", slug: null }]);
+});
+
+test("a full read closes a project that left the list on the day its report says, and checks earlier list-only closes", () => {
+  const unchecked = closeProject(project("5", "2026-11-05"), "2026-12-03T00:00:00.000Z");
+  const board = doc([project("1", "2026-11-01"), project("3", "2026-11-10"), unchecked]);
+  const list: ListRead = { rows: [row("1", "2026-11-01")], slots: { used: 1, total: 31 }, total: 1 };
+  const plan = planManualSync(board, [
+    read("1", "2026-11-01"),
+    { id: "3", days: { "2026-12-01": [9, 1], "2026-12-02": [0, 0] }, periods: [["2026-11-10", "2026-12-01"]] },
+    { id: "5", days: { "2026-11-29": [2, 0] }, periods: [["2026-11-05", "2026-11-29"]] },
+  ], [], AT, list);
+  assert.equal(plan.full, true);
+  assert.deepEqual(plan.closing, ["P3"]);
+  const [call] = plan.calls;
+  assert.deepEqual(call.projects.map((p) => p.id), ["1"]);
+  assert.deepEqual(call.closedReads?.map((r) => r.id), ["3", "5"]);
+  const fold = foldRead(board.projects, call.projects, call, () => null);
+  const byId = new Map(fold.board.map((p) => [p.id, p]));
+  assert.deepEqual([byId.get("3")!.status, byId.get("3")!.closedOn, byId.get("3")!.closeChecked], ["closed", "2026-12-01", true]);
+  assert.deepEqual([byId.get("5")!.closedOn, byId.get("5")!.closeChecked], ["2026-11-29", true]);
+  assert.deepEqual(fold.closed, ["P3"]);
+  // Without its report, a project that left the list closes on the read's day and is checked on the next press.
+  const unread = planManualSync(board, [read("1", "2026-11-01")], [], AT, list);
+  const fold2 = foldRead(board.projects, unread.calls[0].projects, unread.calls[0], () => null);
+  const p3 = fold2.board.find((p) => p.id === "3")!;
+  assert.deepEqual([p3.closedOn, p3.closeChecked], ["2026-12-04", undefined]);
+});
+
+test("the extension reads open projects and recent list-only closes", () => {
+  const now = new Date("2026-12-06T03:00:00.000Z");
+  const board = doc([
+    project("1", "2026-11-01"),
+    closeProject(project("2", "2026-11-02"), "2026-12-05T00:00:00.000Z"),
+    closeProject(project("3", "2026-11-03"), "2026-11-10T00:00:00.000Z"), // closed too long ago to check
+    { ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04", closeChecked: true }, // already from its report
+    { ...project("6", "2026-11-06"), status: "closed", closedOn: "2026-12-06" }, // closed before this fix, on the read's day
+  ]);
+  assert.deepEqual(projectsToRead(board, now).map((p) => p.id), ["6", "2", "1"]);
+});
+
+test("too many reports with every job closed at once close nothing", () => {
+  const board = doc(Array.from({ length: 8 }, (_, i) => project(String(i + 1), "2026-11-01")));
+  const reads: ReportRead[] = board.projects.map((p) => ({ id: p.id, days: { "2026-11-02": [1, 0] }, periods: [["2026-11-01", "2026-11-02"]] }));
+  const plan = planManualSync(board, reads, [], AT);
+  assert.equal(plan.looksClosed.length, 8);
+  assert.deepEqual(plan.closing, []);
+  assert.deepEqual(plan.calls, []);
 });
