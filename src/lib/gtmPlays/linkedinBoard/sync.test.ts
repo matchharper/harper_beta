@@ -153,18 +153,18 @@ test("a report with every job closed sets the day LinkedIn closed it, its last d
   const twoPostings = mergeProject(first, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-11-20" }, "2026-11-20T01:00:00.000Z", facts);
   assert.deepEqual(twoPostings.periods, [["2026-11-01", "2026-11-20"], ["2026-11-20", null]]);
   const listClosed = closeProject(twoPostings, "2026-12-06T02:00:00.000Z");
-  assert.deepEqual([listClosed.closedOn, listClosed.closeUnchecked], ["2026-12-06", true]);
+  assert.deepEqual([listClosed.closedOn, listClosed.closeChecked], ["2026-12-06", undefined]);
   const at = "2026-12-06T03:00:00.000Z";
   const checked = applyClosedRead(listClosed, { id: "1", days: { "2026-12-04": [40, 3], "2026-12-05": [0, 0] }, periods: [["2026-11-20", "2026-12-04"]] }, at);
-  assert.deepEqual([checked.status, checked.closedOn, "closeUnchecked" in checked, checked.readAt], ["closed", "2026-12-04", false, at]);
+  assert.deepEqual([checked.status, checked.closedOn, checked.closeChecked, checked.readAt], ["closed", "2026-12-04", true, at]);
   assert.deepEqual(checked.periods, [["2026-11-01", "2026-11-20"], ["2026-11-20", "2026-12-04"]]);
   assert.deepEqual(checked.li["2026-12-04"], [40, 3]);
   // A report that still shows an open job only adds its days: the list decides whether the project is open.
   const stillOpen = applyClosedRead(twoPostings, { id: "1", days: { "2026-11-21": [5, 0] }, periods: [["2026-11-20", null]] }, at);
   assert.deepEqual([stillOpen.status, stillOpen.closedOn, stillOpen.li["2026-11-21"]], ["open", null, [5, 0]]);
-  // Read open again, a list-only close loses its mark.
-  const reopened = mergeProject(listClosed, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-12-06" }, at, facts);
-  assert.deepEqual([reopened.status, "closeUnchecked" in reopened], ["open", false]);
+  // Read open again, a checked close loses its mark.
+  const reopened = mergeProject(checked, { id: "1", project: "A - SWE", title: "SWE at A", posted: "2026-12-06" }, at, facts);
+  assert.deepEqual([reopened.status, "closeChecked" in reopened], ["open", false]);
 });
 
 test("closed reads close on LinkedIn's day in any call, never a project the list shows open", () => {
@@ -179,5 +179,5 @@ test("closed reads close on LinkedIn's day in any call, never a project the list
   const whole = foldRead(board, [], { observedAt: "2026-12-06T03:00:00.000Z", complete: true, openIds: ["1", "2"], closedReads: [ended("1"), ended("3")] }, () => null);
   assert.deepEqual(whole.closed, ["P3"]);
   const byId = new Map(whole.board.map((x) => [x.id, x]));
-  assert.deepEqual([byId.get("1")!.status, byId.get("3")!.closedOn, byId.get("3")!.closeUnchecked], ["open", "2026-12-02", undefined]);
+  assert.deepEqual([byId.get("1")!.status, byId.get("3")!.closedOn, byId.get("3")!.closeChecked], ["open", "2026-12-02", true]);
 });

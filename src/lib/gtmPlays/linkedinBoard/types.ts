@@ -32,12 +32,12 @@ export type BoardProject = {
   project: string;
   status: "open" | "closed";
   /**
-   * When it is closed: the day LinkedIn closed its last job (from its report), or, until a report is read, the day of the
-   * read that no longer listed it (`closeUnchecked`).
+   * When it is closed: the day LinkedIn closed its last job once its report is read (`closeChecked`); before that, the
+   * day of the read that no longer listed it, so LinkedIn closed it that day or before.
    */
   closedOn: string | null;
-  /** Closed because a whole-list read no longer showed it; its report is not read yet, so `closedOn` is that read's day. */
-  closeUnchecked?: boolean;
+  /** `closedOn` is the day LinkedIn closed it, from its report (closes before 12/6 and list-only closes lack it). */
+  closeChecked?: boolean;
   /** The Harper page the job's apply link opens. */
   slug: string | null;
   group: BoardGroup;

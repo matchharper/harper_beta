@@ -147,9 +147,9 @@ export function postsFromExtension(value: unknown): PostRead[] {
 /** How long a close from the list alone keeps being checked against its report. */
 const CHECK_CLOSE_DAYS = 14;
 
-/** A project a whole-list read closed without its report, recently enough that its report still tells the closing day. */
+/** A project closed without its report confirming the day, recently enough that its report still tells the closing day. */
 function closeToCheck(project: BoardProject, today: string) {
-  return project.status === "closed" && project.closeUnchecked === true && Boolean(project.closedOn)
+  return project.status === "closed" && project.closeChecked !== true && Boolean(project.closedOn)
     && project.closedOn! >= addDays(today, -CHECK_CLOSE_DAYS);
 }
 

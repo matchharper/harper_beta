@@ -180,14 +180,14 @@ test("a full read closes a project that left the list on the day its report says
   assert.deepEqual(call.closedReads?.map((r) => r.id), ["3", "5"]);
   const fold = foldRead(board.projects, call.projects, call, () => null);
   const byId = new Map(fold.board.map((p) => [p.id, p]));
-  assert.deepEqual([byId.get("3")!.status, byId.get("3")!.closedOn, byId.get("3")!.closeUnchecked], ["closed", "2026-12-01", undefined]);
-  assert.deepEqual([byId.get("5")!.closedOn, byId.get("5")!.closeUnchecked], ["2026-11-29", undefined]);
+  assert.deepEqual([byId.get("3")!.status, byId.get("3")!.closedOn, byId.get("3")!.closeChecked], ["closed", "2026-12-01", true]);
+  assert.deepEqual([byId.get("5")!.closedOn, byId.get("5")!.closeChecked], ["2026-11-29", true]);
   assert.deepEqual(fold.closed, ["P3"]);
   // Without its report, a project that left the list closes on the read's day and is checked on the next press.
   const unread = planManualSync(board, [read("1", "2026-11-01")], [], AT, list);
   const fold2 = foldRead(board.projects, unread.calls[0].projects, unread.calls[0], () => null);
   const p3 = fold2.board.find((p) => p.id === "3")!;
-  assert.deepEqual([p3.closedOn, p3.closeUnchecked], ["2026-12-04", true]);
+  assert.deepEqual([p3.closedOn, p3.closeChecked], ["2026-12-04", undefined]);
 });
 
 test("the extension reads open projects and recent list-only closes", () => {
@@ -195,10 +195,11 @@ test("the extension reads open projects and recent list-only closes", () => {
   const board = doc([
     project("1", "2026-11-01"),
     closeProject(project("2", "2026-11-02"), "2026-12-05T00:00:00.000Z"),
-    closeProject(project("3", "2026-11-03"), "2026-11-10T00:00:00.000Z"), // checked too long ago to matter
-    { ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04" }, // already from its report
+    closeProject(project("3", "2026-11-03"), "2026-11-10T00:00:00.000Z"), // closed too long ago to check
+    { ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04", closeChecked: true }, // already from its report
+    { ...project("6", "2026-11-06"), status: "closed", closedOn: "2026-12-06" }, // closed before this fix, on the read's day
   ]);
-  assert.deepEqual(projectsToRead(board, now).map((p) => p.id), ["2", "1"]);
+  assert.deepEqual(projectsToRead(board, now).map((p) => p.id), ["6", "2", "1"]);
 });
 
 test("too many reports with every job closed at once close nothing", () => {

@@ -465,7 +465,7 @@ export type DueView = { due: string; dDay: string; tone: "danger" | "warn" | "pl
 /** Days to the deadline count from the calendar, so a board nobody updated over a weekend still shows the real D-day. */
 function due(ctx: BoardContext, p: Prepared): DueView {
   // A close seen only as the project missing from the list, before its report is read: LinkedIn closed it that day or before.
-  if (p.status === "closed") return { due: p.closedOn ? `${md(p.closedOn)}${p.closeUnchecked ? " 또는 그 전" : ""}` : "", dDay: "닫힘", tone: "plain", closed: true };
+  if (p.status === "closed") return { due: p.closedOn ? `${md(p.closedOn)}${p.closeChecked ? "" : " 또는 그 전"}` : "", dDay: "닫힘", tone: "plain", closed: true };
   if (!p.expires) return { due: "", dDay: "–", tone: "plain", closed: false };
   const d = between(ctx.calendarToday, p.expires);
   if (d < 0) return { due: md(p.expires), dDay: "지남", tone: "danger", closed: false };

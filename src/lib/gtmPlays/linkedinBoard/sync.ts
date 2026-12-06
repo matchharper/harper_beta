@@ -244,6 +244,7 @@ export function foldRead(
 }
 
 /** A project an earlier sync saw open and a complete read no longer lists: closed on that day, history kept. */
+/** Until its report is read (applyClosedRead), the day LinkedIn closed it is only known to be on or before this one. */
 export function closeProject(project: BoardProject, observedAt: string): BoardProject {
   if (project.status === "closed") return project;
   const day = kstDay(observedAt);
@@ -251,16 +252,14 @@ export function closeProject(project: BoardProject, observedAt: string): BoardPr
     ...project,
     status: "closed",
     closedOn: day,
-    // Until its report is read (applyClosedRead), the day LinkedIn closed it is only known to be on or before this one.
-    closeUnchecked: true,
     periods: project.periods.map(([a, b]) => [a, b ?? day] as [string, string | null]),
   };
 }
 
 function withoutCloseMark(project: BoardProject): BoardProject {
-  if (!("closeUnchecked" in project)) return project;
+  if (!("closeChecked" in project)) return project;
   const copy = { ...project };
-  delete copy.closeUnchecked;
+  delete copy.closeChecked;
   return copy;
 }
 
@@ -283,7 +282,7 @@ export function applyClosedRead(project: BoardProject, read: ClosedRead, observe
   // Postings the report's date range no longer shows stay as they were.
   const older = project.periods.filter(([a]) => a < periods[0][0]).map(([a, b]) => [a, b ?? periods[0][0]] as [string, string | null]);
   const closedOn = periods.map(([, end]) => end as string).sort().pop()!;
-  return { ...withoutCloseMark(project), li, ...readTime, status: "closed", closedOn, periods: [...older, ...periods] };
+  return { ...project, li, ...readTime, status: "closed", closedOn, closeChecked: true, periods: [...older, ...periods] };
 }
 
 /** Which group a page belongs to, from its posting and the company behind it. */
