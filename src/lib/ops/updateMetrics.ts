@@ -689,10 +689,10 @@ const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
 /**
- * Google 채용 검색 노출 (local, 2026-12-06): /jobs JobPosting markup follows Google job search rules
- * (src/lib/officialJobs/jobPosting.ts). Set this to the KST date it reaches production.
+ * Google 채용 검색 노출 (deployed 2026-12-06): /jobs JobPosting markup follows Google job search rules
+ * (src/lib/officialJobs/jobPosting.ts). The KST date it reached production.
  */
-const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = null;
+const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = "2026-12-06";
 
 /**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
