@@ -186,8 +186,13 @@ export async function syncLinkedinJobBoard(input: SyncInput) {
   };
 }
 
-/** A new TL;DR, written only when there is something new to say (the screen shows when it was written). */
+/** A new TL;DR (a press of 업데이트 하기 writes it from the saved numbers; the screen shows when it was written). */
 export async function saveLinkedinJobBoardAdvice(advice: BoardAdvice) {
   await writeRows([{ key: "advice", data: advice }]);
   return { generatedAt: advice.generatedAt };
+}
+
+/** The last TL;DR that could not be written, and why (`advice_failure`, for looking into it; the screen does not read it). */
+export async function saveLinkedinJobBoardAdviceFailure(failure: { at: string; message: string; ms: number }) {
+  await writeRows([{ key: "advice_failure", data: failure }]);
 }

@@ -117,7 +117,7 @@ await window.harperLinkedinJobBoard.sync({
 
 ### 5. TL;DR (업데이트 하기를 누를 때마다)
 
-버튼을 누른 업데이트가 숫자를 모두 저장한 뒤, 페이지가 `linkedinBoard.writeAdvice`를 부른다. 운영 서버가 저장된 현황판을 읽어 사실을 만들고([adviceFacts.ts](../../src/lib/gtmPlays/linkedinBoard/adviceFacts.ts)), 모델(Claude Sonnet, 안 되면 gpt-6-luna)이 그 사실로 할 일만 쓴다([advice-prompt.md](../../src/lib/gtmPlays/linkedinBoard/advice-prompt.md)). 자동 업데이트는 TL;DR을 쓰지 않는다. TL;DR이 실패해도 숫자는 이미 저장되어 있고, 예전 TL;DR이 남으며, 버튼 옆 'TL;DR만 다시 쓰기'로 다시 쓴다.
+버튼을 누른 업데이트가 숫자를 모두 저장한 뒤, 페이지가 `linkedinBoard.writeAdvice`를 부른다. 운영 서버가 저장된 현황판을 읽어 사실을 만들고([adviceFacts.ts](../../src/lib/gtmPlays/linkedinBoard/adviceFacts.ts)), 모델(Claude Sonnet, 안 되면 gpt-6-luna)이 그 사실로 할 일만 쓴다([advice-prompt.md](../../src/lib/gtmPlays/linkedinBoard/advice-prompt.md)). 자동 업데이트는 TL;DR을 쓰지 않는다. TL;DR이 실패해도 숫자는 이미 저장되어 있고, 예전 TL;DR이 남으며, 버튼 옆 'TL;DR만 다시 쓰기'로 다시 쓴다. 실패하면 모델마다 실패 이유를 `advice_failure` 행에 남기고 버튼 옆에 보인다. 12/6 첫 시도는 `Unexpected end of JSON input`으로 실패했다: 답 길이 한도 8,000토큰이 한국어 TL;DR과 대체 모델의 추론에 모자라 JSON이 잘린 것으로 보고 32,000토큰으로 올렸다.
 
 - 사실의 숫자는 코드가 계산한다. 합계는 화면의 '처음부터' 보기와 같은 숫자다(buildBoard·detailOf를 그대로 쓴다). 하루 평균(지금 게시 첫 3일, 최근 3일, 최근 7일 일별)은 집계가 끝난 날만으로 낸다. 그래서 업데이트가 없던 주말 뒤 월요일에 눌러도, 아직 집계 중인 날이 평균을 낮추거나 빠진 날이 합쳐져 부풀지 않는다.
 - '다시 올린 효과'는 열린 공고를 바로 이어 다시 올린 경우만, 다시 올리기 전 3일과 다시 올린 날부터 3일(6일 모두 집계가 끝나고 값이 있을 때)을 비교한다. 닫혀 있다가 다시 올린 것과 다른 공고로 바뀐 것은 빼고, 아직 3일이 안 찬 공고는 언제부터 볼 수 있는지 따로 적는다.
