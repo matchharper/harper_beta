@@ -133,6 +133,12 @@ const linkedinBoardSync = z.object({
     content: z.record(boardDay, z.object({ title: z.string().optional(), body: z.string().optional(), slug: z.string().nullish() })).optional(),
     liFrom: boardDay.nullish(),
   })),
+  /** Reports of known projects the read did not list as open: closes them on LinkedIn's closing day (sync.ts applyClosedRead). */
+  closedReads: z.array(z.object({
+    id: z.string().trim().min(1),
+    days: z.record(boardDay, z.tuple([z.number().int().min(0), z.number().int().min(0)]).nullable()),
+    periods: z.array(z.tuple([boardDay, boardDay.nullable()])),
+  })).optional(),
 });
 const linkedinBoardAdvice = z.object({
   generatedAt: boardInstant.optional().transform((value) => value ?? new Date().toISOString()),
