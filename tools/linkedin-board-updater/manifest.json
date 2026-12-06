@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Harper 링크드인 공고 현황 업데이트",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Ops 링크드인 공고 현황의 '업데이트 하기' 버튼이 이 Chrome의 LinkedIn Recruiter 공고 목록과 리포트를 읽게 합니다. Ops에서 켜면 하루 두 번 스스로 업데이트합니다. LinkedIn에서는 읽기만 합니다.",
   "permissions": ["scripting", "alarms", "storage"],
   "host_permissions": ["https://www.linkedin.com/*"],

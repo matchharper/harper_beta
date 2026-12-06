@@ -203,3 +203,24 @@ test("rows saved before 12/5 take their read time from the sync that wrote them"
   assert.equal(legacyReadAt({ obs: [] }, "2026-12-01T00:00:00.000Z", null), "2026-12-01T00:00:00.000Z");
   assert.equal(legacyReadAt({ obs: [] }, undefined, null), null);
 });
+
+test("the last finished days LinkedIn may still lower are said so, and older days are not", () => {
+  const doc: BoardDocument = {
+    updatedAt: "2026-11-10T03:00:00.000Z",
+    slots: null,
+    projects: [project({
+      li: { "2026-11-05": [10, 1], "2026-11-06": [10, 1], "2026-11-07": [10, 1], "2026-11-08": [10, 1], "2026-11-09": [10, 1], "2026-11-10": [2, 0] },
+      readAt: "2026-11-10T03:00:00.000Z",
+    })],
+    harper: null,
+    advice: null,
+  };
+  const view = buildBoard(prepareBoard(doc, new Date("2026-11-10T04:00:00.000Z")), { ...INITIAL_BOARD_STATE, period: 7, sel: "1" }, doc);
+  const tips = view.detail!.li.tips;
+  const tip = (day: string) => tips.find((t) => t.startsWith(day))!;
+  assert.ok(!tip("11/6 ").includes("줄여 고칠 수 있음"));
+  for (const day of ["11/7 ", "11/8 ", "11/9 "]) assert.ok(tip(day).includes("링크드인이 며칠 안에 줄여 고칠 수 있음"), day);
+  // The day being counted says so on its own.
+  assert.ok(tip("11/10 (집계 중)").startsWith("11/10 (집계 중)"));
+  assert.ok(!tip("11/10 (집계 중)").includes("줄여 고칠"));
+});

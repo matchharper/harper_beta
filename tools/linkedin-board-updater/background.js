@@ -1,9 +1,10 @@
 /*
  * Reads the LinkedIn Recruiter screens for Ops' '업데이트 하기' button, in this Chrome's own Recruiter session. It only
  * reads, in one popup window: the Jobs list (1단계), each listed project's report (2단계: daily views and apply clicks
- * and the project's job list) and, where the board's copy may be out of date, the job post (3단계), the same reading as
- * docs/scheduled/linkedin-jobs-board-sync-ko.md. Then it closes the window. Saving is the Ops page's job, with its
- * signed-in Ops session. Turned on from the Ops page, it also presses the button by itself twice a day (end of file).
+ * and the project's job list) and the job post (3단계: every one when the page asks, as it does since 12/6), the
+ * same reading as docs/scheduled/linkedin-jobs-board-sync-ko.md. Then it closes the window. Saving is the Ops page's
+ * job, with its signed-in Ops session. Turned on from the Ops page, it also presses the button by itself twice a day
+ * (end of file).
  */
 const PORT_NAME = "linkedin-board";
 const OPS_ORIGINS = new Set(["https://matchharper.com", "https://www.matchharper.com", "https://dev.matchharper.com"]);
@@ -72,6 +73,7 @@ async function readAll(port, job, given, options = {}) {
   const reads = [];
   const misses = [];
   const posts = [];
+  const postMisses = [];
   let list = null;
   let stopped = null;
   let tabId;
@@ -107,6 +109,7 @@ async function readAll(port, job, given, options = {}) {
       return outcome;
     };
     const retry = [];
+    const postRetry = [];
     for (let i = 0; i < order.length && !stopped; i += 1) {
       if (job.stopped) {
         stopped = "stopped";
@@ -121,7 +124,7 @@ async function readAll(port, job, given, options = {}) {
       }
       if (outcome.kind === "read") reads.push({ id: target.id, days: outcome.days, periods: outcome.periods });
       else retry.push({ target, reason: outcome.reason || "리포트에서 숫자를 읽지 못했어요" });
-      // The morning automatic run reads every listed post, so an edit of the text alone is seen within a day.
+      // The Ops page asks for every listed post (allPosts), so an edit of the text alone is seen at the next update.
       if (target.row && (options.allPosts || needsPost(known.get(target.id), target.row))) {
         const post = await readPost(tabId, target.id);
         if (post.kind === "signin" || post.kind === "gone") {
@@ -129,6 +132,7 @@ async function readAll(port, job, given, options = {}) {
           break;
         }
         if (post.kind === "read") posts.push({ id: target.id, ...post.post });
+        else postRetry.push(target);
       }
     }
     // One more try for the reports that failed, after the others: the first pages of a fresh window fail most.
@@ -146,12 +150,27 @@ async function readAll(port, job, given, options = {}) {
       } else if (outcome.kind === "read") reads.push({ id: target.id, days: outcome.days, periods: outcome.periods });
       else misses.push({ id: target.id, reason: outcome.reason || reason });
     }
+    // One more try for the posts that did not read; the page shows the ones still missing (their numbers are saved).
+    for (const target of postRetry) {
+      if (stopped || job.stopped) {
+        stopped = stopped || "stopped";
+        postMisses.push({ id: target.id, reason: "공고 본문을 읽지 못했어요" });
+        continue;
+      }
+      send(port, { type: "progress", done: order.length, total: order.length, name: `${target.name} 본문 (다시)` });
+      const post = await readPost(tabId, target.id);
+      if (post.kind === "read") posts.push({ id: target.id, ...post.post });
+      else {
+        if (post.kind === "signin" || post.kind === "gone") stopped = post.kind === "signin" ? "signin" : "window";
+        postMisses.push({ id: target.id, reason: "공고 본문을 읽지 못했어요" });
+      }
+    }
   } finally {
     const windowId = job.windowId;
     job.windowId = null;
     if (windowId != null) await chrome.windows.remove(windowId).catch(() => {});
   }
-  send(port, { type: "result", reads, misses, posts, list, total: known.size, stopped });
+  send(port, { type: "result", reads, misses, posts, postMisses, list, total: known.size, stopped });
 }
 
 /** A post is worth reading for a project the board does not know, a new posting, or a changed title. */

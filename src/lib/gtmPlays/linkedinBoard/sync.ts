@@ -5,7 +5,7 @@
  * A sync never loses history: report days already stored stay unless the new read has a value for them, earlier
  * postings and their text stay, and a project missing from a complete read is closed, not removed.
  */
-import { kstDay, skippedReportDays, utcDay, withSkippedDays } from "./model";
+import { kstDay, md, skippedReportDays, utcDay, withSkippedDays } from "./model";
 import type {
   BoardContent, BoardEvent, BoardGroup, BoardMiss, BoardProject, LiReportDay,
 } from "./types";
@@ -63,8 +63,27 @@ export function nameFromTitle(title: string): string | null {
   return name || null;
 }
 
-const normalizeText = (value: string | null | undefined) => String(value ?? "").replace(/\s+/g, " ").trim();
+const normalizeText = (value: string | null | undefined) => String(value ?? "")
+  .normalize("NFKC").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/\s+/g, " ").trim();
 const sameText = (a: string | null | undefined, b: string | null | undefined) => normalizeText(a) === normalizeText(b);
+/**
+ * A posting's text changed from `kept` to `next`. A new read that is only the start of the kept text is the same text cut
+ * off before it finished drawing (every update reads every post, so such a read must not show up as an edit); text added
+ * after the kept text is an edit.
+ */
+function bodiesDiffer(kept: string, next: string) {
+  const k = normalizeText(kept);
+  const n = normalizeText(next);
+  return k !== n && !(k.length > n.length && k.startsWith(n));
+}
+/** The body to keep for the same text: the new read, unless it is a cut-off start of the one kept. */
+function fullerBody(kept: string | undefined, next: string | null | undefined) {
+  if (!next) return undefined;
+  if (!kept) return next;
+  const k = normalizeText(kept);
+  const n = normalizeText(next);
+  return k.length > n.length && k.startsWith(n) ? kept : next;
+}
 
 function mergeEvents(current: BoardEvent[], incoming: BoardEvent[] = []) {
   const out = current.slice();
@@ -84,7 +103,7 @@ function mergeContent(current: Record<string, BoardContent>, incoming: Record<st
 function changeNote(prev: BoardContent, next: BoardContent) {
   const parts: string[] = [];
   if (prev.title && next.title && !sameText(prev.title, next.title)) parts.push(`직함: ${prev.title} → ${next.title}`);
-  if (prev.body && next.body && !sameText(prev.body, next.body)) parts.push("본문 바뀜");
+  if (prev.body && next.body && bodiesDiffer(prev.body, next.body)) parts.push("본문 바뀜");
   return parts.join(" · ");
 }
 
@@ -158,11 +177,17 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
     const shown = latestEdit ? { ...kept, ...content[latestEdit] } : kept;
     const note = changeNote(shown, now);
     if (note && seenDay !== input.posted) {
-      events = mergeEvents(events, [{ d: seenDay, kind: "edit", note: `게시 중 편집 · ${note}` }]);
-      content = mergeContent(content, { [seenDay]: now });
+      // LinkedIn does not say when a posting was edited: it was after the last read of its text and by this one.
+      const lastRead = base.postReadAt ? kstDay(base.postReadAt) : null;
+      const span = lastRead && lastRead < seenDay ? ` (${md(lastRead)}–${md(seenDay)} 사이)` : "";
+      const body = note.includes("본문") ? now.body : fullerBody(shown.body, now.body);
+      events = mergeEvents(events, [{ d: seenDay, kind: "edit", note: `게시 중 편집${span} · ${note}` }]);
+      content = mergeContent(content, { [seenDay]: { ...now, ...(body ? { body } : {}) } });
     } else {
-      // The first read of the text, or the same text: keep what was missing (a body for a title-only record).
-      content = mergeContent(content, { [latestEdit ?? input.posted]: { body: input.body ?? undefined, slug } });
+      // The first read of the text, or the same text: keep what was missing (a body for a title-only record), and the
+      // fuller of two reads of the same text.
+      const key = latestEdit ?? input.posted;
+      content = mergeContent(content, { [key]: { body: fullerBody(content[key]?.body, input.body), slug } });
     }
   }
 
@@ -189,6 +214,8 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
     liFrom: input.liFrom === undefined ? base.liFrom : input.liFrom,
     // Only a read that brought the report moves the read time: a list-only row (its report not read) keeps the old one.
     readAt: input.days && Object.keys(input.days).length ? observedAt : base.readAt ?? null,
+    // A read that brought the posting's text: an edit seen later happened after this.
+    postReadAt: input.body ? observedAt : base.postReadAt ?? null,
   };
 }
 

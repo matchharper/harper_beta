@@ -30,13 +30,43 @@ test("a new posting is a repost, an edit or another job, by what it shows", () =
   assert.equal(read("PM at A", "Own the roadmap.", "a-pm").events[0].kind, "role");
 });
 
-test("an edit while the posting is open is dated the day it was seen", () => {
+test("an edit while the posting is open is dated the day it was seen, after the last read of its text", () => {
   const edited = mergeProject(first, {
     id: "1", project: "A - SWE", title: "SWE, Seoul at A", body: "Build agents.", posted: "2026-11-01",
   }, "2026-11-05T01:00:00.000Z", facts);
-  assert.deepEqual(edited.events, [{ d: "2026-11-05", kind: "edit", note: "게시 중 편집 · 직함: SWE at A → SWE, Seoul at A" }]);
+  // The text was last read on 11/1 (KST), so over a weekend without updates the edit is known only to that range.
+  assert.deepEqual(edited.events, [{ d: "2026-11-05", kind: "edit", note: "게시 중 편집 (11/1–11/5 사이) · 직함: SWE at A → SWE, Seoul at A" }]);
   assert.equal(edited.content["2026-11-05"].title, "SWE, Seoul at A");
   assert.equal(edited.content["2026-11-01"].title, "SWE at A");
+  assert.equal(edited.postReadAt, "2026-11-05T01:00:00.000Z");
+  // Read again the same day: no range, and no second edit for the same text.
+  const again = mergeProject(edited, {
+    id: "1", project: "A - SWE", title: "SWE, Seoul at A", body: "Build agents.", posted: "2026-11-01",
+  }, "2026-11-05T11:00:00.000Z", facts);
+  assert.equal(again.events.length, 1);
+});
+
+test("a cut-off read of the same text is not an edit and does not replace the fuller text", () => {
+  const full = "Build agents.\n\nWork with customers in Seoul. Equity and top-of-market pay.";
+  const read = mergeProject(null, { id: "1", project: "A - SWE", title: "SWE at A", body: full, posted: "2026-11-01" },
+    "2026-11-02T01:00:00.000Z", facts);
+  const cut = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: "Build agents. Work with", posted: "2026-11-01" },
+    "2026-11-03T01:00:00.000Z", facts);
+  assert.deepEqual(cut.events, []);
+  assert.equal(cut.content["2026-11-01"].body, full);
+  // Spacing and invisible characters are the same text.
+  const spaced = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: ` ${full.replace(/ /g, "  ")}\u200b`, posted: "2026-11-01" },
+    "2026-11-03T01:00:00.000Z", facts);
+  assert.deepEqual(spaced.events, []);
+  // A real change of the text is an edit.
+  const changed = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: full.replace("Seoul", "Busan"), posted: "2026-11-01" },
+    "2026-11-03T01:00:00.000Z", facts);
+  assert.deepEqual(changed.events, [{ d: "2026-11-03", kind: "edit", note: "게시 중 편집 (11/2–11/3 사이) · 본문 바뀜" }]);
+  assert.equal(changed.content["2026-11-03"].body, full.replace("Seoul", "Busan"));
+  // So is a sentence added at the end.
+  const added = mergeProject(read, { id: "1", project: "A - SWE", title: "SWE at A", body: `${full} Visa support.`, posted: "2026-11-01" },
+    "2026-11-03T01:00:00.000Z", facts);
+  assert.equal(added.events[0]?.note, "게시 중 편집 (11/2–11/3 사이) · 본문 바뀜");
 });
 
 test("a skipped day never hides a value read before; a complete read closes what it no longer lists", () => {

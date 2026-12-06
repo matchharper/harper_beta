@@ -428,7 +428,7 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex flex-col gap-0.5 pt-1.5">
-            <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치와 Harper 수치를 한 번에 업데이트합니다. TL;DR은 클라우드 예약 작업이 새로 할 말이 있을 때만 다시 씁니다.">
+            <span className={cx("text-[12px]", muted, tabular)} title="링크드인 수치와 Harper 수치를 한 번에 업데이트한 시각. 업데이트 하기와 자동 업데이트가 같은 숫자를 모두 읽고, TL;DR은 업데이트 하기를 누를 때 그 숫자로 새로 씁니다.">
               마지막 업데이트 {view.lastUpdate ?? "–"}{view.freshness.age ? ` · ${view.freshness.age}` : ""}
             </span>
             {view.freshness.behind ? <span className={cx("text-[12px] text-info", tabular)} title={view.freshness.behind.title}>{view.freshness.behind.text}</span> : null}
@@ -449,7 +449,9 @@ export default function LinkedinBoardTab({ writes }: { writes: boolean }) {
             <Chevron open={adviceOpen} />
             <span className="rounded bg-surface-inverse px-1.5 py-px text-[11px] font-semibold text-neutral-00">TL;DR</span>
             <span className="text-[13px] font-semibold">지금 해 볼 것</span>
-            {view.advice.stale ? <span className={cx("text-[11px]", muted, tabular)}>{view.advice.generatedAt}에 쓴 그대로 (이후 새로 할 말 없음)</span> : null}
+            <span className={cx("text-[11px]", view.advice.stale ? "text-info" : muted, tabular)}>
+              {view.advice.generatedAt}에 씀{view.advice.stale ? " · 그 뒤 업데이트된 숫자는 반영 전이에요 (업데이트 하기를 누르면 다시 써요)" : ""}
+            </span>
           </button>
           {adviceOpen ? (
             <ul className={cx("mt-2 list-disc pl-[18px] text-[12px] leading-relaxed", muted)}>
