@@ -1105,6 +1105,15 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       return false;
     })
     : Promise.resolve(false);
+  // An application stopped at a site's verification screen: the person's next message (the code, a question about
+  // it) is application work. The 4 replies of 11/30-12/04 that told the person to enter an emailed code in the
+  // browser themselves all ran without the application skill, which says the code is Harper's to enter.
+  const verificationRead: Promise<boolean> = harperMode && !args.workId
+    ? import("./browser/submissionReceipt").then(({ conversationAwaitsVerification }) => conversationAwaitsVerification({ admin, userId }, conversationId)).catch((error) => {
+      console.warn("[career] verification screens unavailable", { userId, error: String(error) });
+      return false;
+    })
+    : Promise.resolve(false);
   // A coaching card's start or end is the person's own choice: applied here, reported to Harper as a fact.
   const coachingCardFacts = harperMode && !preview && insertedUserMessage ? await applyHarperCoachingCardAction({
     admin, userId, conversationId,
@@ -1161,7 +1170,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     workBundle: args.harper?.workBundle,
     skillExtras: [
       ...(args.harper?.skillExtras ?? []),
-      ...(await openApplicationRead ? ["application"] : []),
+      ...((await openApplicationRead) || (await verificationRead) ? ["application"] : []),
       ...(Array.isArray(delegatedSkills) ? delegatedSkills.filter((name): name is string => typeof name === "string") : []),
     ],
     externalSources: args.harper?.externalSources,

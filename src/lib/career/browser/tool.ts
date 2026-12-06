@@ -29,7 +29,7 @@ import {
 } from "../externalOperations/store";
 import { careerTurnStopReason } from "../turnCancellation.server";
 import { listBrowserSessions } from "./sessionIndex";
-import { browserRunSubmission, markSubmittedApplications } from "./submissionReceipt";
+import { browserRunAwaitsVerification, browserRunSubmission, markSubmittedApplications } from "./submissionReceipt";
 import { after } from "next/server";
 import { keepReceiptScreenshot, receiptScreenshotSettled } from "./receiptScreenshot";
 import { BROWSER_PROFILE_LINK_PARAMETER, browserProfileLinkSchema } from "@/lib/shareLinks/browserParam";
@@ -249,6 +249,25 @@ async function presentBrowserSession(
   if (error) throw new Error("Browser card could not be saved");
   return toTalentMessageResponse(data as TalentMessageRow);
 }
+/**
+ * What a verification screen left open means for continuing the application: what the site sent and where, and that
+ * going on in this browser's session with it is how it gets entered. The run's report says this in its own words, if
+ * at all, and the browser description says only that passwords and CAPTCHAs are the person's.
+ */
+function verificationScreenFact(channel: "email" | "email_link" | "phone", browserStopped: boolean) {
+  const sent = channel === "email_link" ? "a verification link to the applicant's email"
+    : `a one-time code to the applicant's ${channel === "phone" ? "phone" : "email"}`;
+  if (browserStopped)
+    return `This run left the site's verification screen open (it sent ${sent}), but that browser has since stopped: the screen is gone, and the site has to send a new one.`;
+  return [
+    `The site's verification screen is open in this browser: it sent ${sent}.`,
+    channel === "email_link"
+      ? "A submit on this session that carries the link opens it in a new tab and returns to the application."
+      : "A submit on this session that carries the code enters it there.",
+    `The screen lasts until the browser closes, ${Math.round(CAREER_BROWSER_KEEP_ALIVE_SECONDS / 60)} minutes after its last run.`,
+  ].join(" ");
+}
+
 export function formatBrowserToolResult(operations: ExternalOperation[]) {
   return [
     "Browser operations (times Asia/Seoul):",
@@ -306,6 +325,10 @@ export function formatBrowserToolResult(operations: ExternalOperation[]) {
           ? "This was a preparation run, which must not submit, yet it pressed a final button without a confirmed receipt, so the application may have gone in. Tell the user plainly what happened and how they can check (the company's confirmation mail, the site's own list of applications); submit it only if they then ask again, with resubmit_confirmed_by set to that message's ID." : "",
         op.kind === "browser_run" && browserRunSubmission(op.result)
           ? `Submission receipt from the browser agent: ${browserRunSubmission(op.result)}${browserRunSubmission(op.result) === "yes" && Array.isArray(op.request.role_refs) && op.request.role_refs.length ? " (a saved or unstaged linked opportunity moves to 지원함)" : ""}`
+          : "",
+        op.kind === "browser_run" && op.status === "completed" && browserRunAwaitsVerification(op.result)
+          ? verificationScreenFact(browserRunAwaitsVerification(op.result)!,
+            operations.some((session) => session.id === op.parent_id && session.result.browser_availability === "stopped"))
           : "",
         op.result.control_source === "user"
           ? `User selected browser ${op.result.requested_action} in the viewer.`
@@ -718,6 +741,64 @@ export async function earlierSubmitAttempts(context: Pick<ExternalToolContext, "
     + (reported ? " One reported a submission: do not submit again; report what the site shows about it." : "");
 }
 
+type BrowserRunRow = Pick<ExternalOperation, "id" | "kind" | "status" | "created_at" | "updated_at" | "request" | "result" | "provider_refs">;
+
+/** The runs of one browser, newest first. */
+async function runsOfBrowser(context: Pick<ExternalToolContext, "admin" | "userId">, sessionId: string) {
+  const { data, error } = await (context.admin.from as any)("talent_external_operations")
+    .select("id,kind,status,created_at,updated_at,request,result,provider_refs")
+    .eq("user_id", context.userId).eq("kind", "browser_run").eq("parent_id", sessionId)
+    .order("created_at", { ascending: false }).limit(50);
+  if (error) throw new Error("Browser runs unavailable");
+  return (data ?? []) as BrowserRunRow[];
+}
+
+const runRoles = (operation: { request?: Record<string, unknown> | null }) =>
+  Array.isArray(operation.request?.role_refs) ? operation.request.role_refs.map(String).filter(Boolean) : [];
+
+/**
+ * The roles of the application a browser is on, for a run there that names none: those of its latest run that named
+ * any, else those it opened with. Each application has its own browser, so a run that goes on there (a code, an answer,
+ * a look at the page) is for the same one. Without them such a run skipped that application's checks, its receipt
+ * moved nothing to 지원함 and no metric counted it: 30 submits in the 30 days to 12/06 named no role, and none of the 10
+ * the site confirmed counted for an application.
+ */
+export function browserRoleRefs(session: Pick<ExternalOperation, "request">, runs: Pick<ExternalOperation, "request">[]) {
+  const named = runs.find((run) => runRoles(run).length);
+  return named ? runRoles(named) : runRoles(session);
+}
+
+/**
+ * A submit that goes on at the verification screen the bound attempt left in this browser. The site asked for a code or
+ * link after that attempt pressed submit, so its receipt says "unclear", and the run that brought the code was refused
+ * as a second submission (12/04: two applications, on both chat models). Entering the code or opening the link there
+ * finishes that attempt's submission instead. This holds only while the browser that showed the screen still runs (a
+ * closed one reopens on a fresh form, where a submit is a second one) and nothing on it has reported the application
+ * received since: then `received` is that run. `screen` is the newest submit on that browser, the one the code goes on
+ * from. Runs of this application on it may name no role (before 12/06 a run that went on named none).
+ */
+export function continuedVerification(
+  bound: ExternalOperation,
+  session: ExternalOperation,
+  runs: BrowserRunRow[],
+  now = Date.now()
+): { screen: BrowserRunRow } | { received: BrowserRunRow } | null {
+  if (bound.kind !== "browser_run" || bound.parent_id !== session.id || bound.status !== "completed") return null;
+  if (browserRunSubmission(bound.result) !== "unclear" || !browserRunAwaitsVerification(bound.result)) return null;
+  const live = reference(session, "session_id");
+  const availability = session.result.browser_availability;
+  if (!live || bound.provider_refs.session_id !== live || availability === "stopped" || availability === "unknown") return null;
+  const roles = runRoles(bound);
+  const since = runs.filter((run) => run.provider_refs?.session_id === live && Date.parse(run.created_at) >= Date.parse(bound.created_at)
+    && (!runRoles(run).length || runRoles(run).some((role) => roles.includes(role))));
+  const received = since.find((run) => run.status === "completed" && browserRunSubmission(run.result ?? {}) === "yes");
+  if (received) return { received };
+  const screen = since.find((run) => run.request?.mode === "execute");
+  if (!screen || screen.status !== "completed" || !browserRunAwaitsVerification(screen.result ?? {})) return null;
+  const lastUse = Math.max(...since.map((run) => Date.parse(run.updated_at)));
+  return now - lastUse <= CAREER_BROWSER_KEEP_ALIVE_SECONDS * 1000 ? { screen } : null;
+}
+
 const UNKNOWN_OUTCOME_NEXT = "Do not submit again on your own judgment: tell the person the earlier attempt may have gone in and how they can check (the company's confirmation mail, the site's own list of applications). If they then ask to submit again, run execute once more with resubmit_confirmed_by set to that message's ID.";
 /** Why the person's word to submit again was not taken, so Harper asks them instead of trying other messages. */
 const confirmationNotAccepted = (messageId: number, ended: string) =>
@@ -1073,6 +1154,7 @@ export async function executeUseBrowser(
     const closed = await closedPostingBeforePreparation(context, input);
     if (closed) return { ok: false, status: "posting_closed", modelOutput: closed };
   }
+  let continued: { session: ExternalOperation; runs: BrowserRunRow[] } | undefined;
   if (input.session_id) {
     let current = await ownedSession(context, input.session_id);
     // A browser keeps the login setting it started with; switching it mid-session would discard the open page.
@@ -1080,6 +1162,11 @@ export async function executeUseBrowser(
       throw new Error("save_login applies to a new browser: run again without session_id (nothing was started), then close the earlier browser.");
     if (browserHasHumanControl(current)) current = await resumeAfterChatAnswer(context, current);
     if (browserHasHumanControl(current)) return { session: current, modelOutput: formatBrowserToolResult([current]) };
+    continued = { session: current, runs: await runsOfBrowser(context, current.id) };
+    if (!input.role_refs?.length) {
+      const roles = browserRoleRefs(current, continued.runs);
+      if (roles.length) input.role_refs = roles;
+    }
   }
   const overlap = await overlappingBrowserRun(context, input);
   if (overlap) return overlap;
@@ -1094,9 +1181,19 @@ export async function executeUseBrowser(
   const preparedSubmission = input.mode === "execute"
     ? await preparationSubmissionRefusal(context, input.role_refs ?? [], input.resubmit_confirmed_by) : null;
   if (preparedSubmission) return { ok: false, ...preparedSubmission };
-  const effect = input.mode === "execute" ? await reserveWorkEffect(context, input.effect_key, { task: input.task, url: input.url, documents: input.documents, authorization_refs: input.authorization_refs },
+  const effectSnapshot = { task: input.task, url: input.url, documents: input.documents, authorization_refs: input.authorization_refs };
+  let effect = input.mode === "execute" ? await reserveWorkEffect(context, input.effect_key, effectSnapshot,
     { resubmitConfirmedBy: input.resubmit_confirmed_by }) : undefined;
-  const existingEffect = await readBoundEffect(context, effect);
+  let existingEffect = await readBoundEffect(context, effect);
+  const verification = existingEffect && continued ? continuedVerification(existingEffect, continued.session, continued.runs) : null;
+  if (verification && "received" in verification)
+    return { operation: existingEffect, modelOutput: boundEffectRefusal(verification.received as ExternalOperation) };
+  if (verification) {
+    // Finishing the screen's submission is its own action: an effect keyed by that screen, reserved, checked and bound
+    // like any other, while the attempt's own effect keeps its receipt.
+    effect = await reserveWorkEffect(context, `${input.effect_key}#verification:${verification.screen.id}`, effectSnapshot);
+    existingEffect = await readBoundEffect(context, effect);
+  }
   if (existingEffect) return { operation: existingEffect, modelOutput: boundEffectRefusal(existingEffect, input.resubmit_confirmed_by) };
   const files = await prepareAttachments(context, input.documents ?? []);
   if (files.length && !authorization.length)
