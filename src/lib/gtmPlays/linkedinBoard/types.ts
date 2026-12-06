@@ -69,6 +69,13 @@ export type BoardProject = {
    * counted, and a project read earlier than the others shows its numbers as of then.
    */
   readAt?: string | null;
+  /** When the posting's text was last read (an edit seen later is dated between that read and the one that saw it). */
+  postReadAt?: string | null;
+  /**
+   * A read of the text that was only the start of the text kept, held back for one read: a page read before it finished
+   * drawing, or the end deleted. The next read with the same shorter text records the deletion; any other clears it.
+   */
+  cutRead?: { at: string; body: string } | null;
   events: BoardEvent[];
   /** What each posting showed, by its posted day (or by the day an edit was seen). */
   content: Record<string, BoardContent>;
@@ -95,7 +102,11 @@ export type BoardHarper = {
 };
 
 export type BoardAdviceItem = { lead: string; body: string; refs: Array<[projectId: string, note: string]> };
-export type BoardAdvice = { generatedAt: string; basis?: string; items: BoardAdviceItem[] };
+/**
+ * The TL;DR. `asOf` is the board's last update it was written from (a press of 업데이트 하기 writes it after saving the
+ * numbers); a later update makes it older than the numbers on screen.
+ */
+export type BoardAdvice = { generatedAt: string; asOf?: string; basis?: string; items: BoardAdviceItem[] };
 
 /** A project the last read could not read, and why (in the screen's words). */
 export type BoardMiss = { id: string; name: string; reason: string };
