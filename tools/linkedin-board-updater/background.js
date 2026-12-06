@@ -1,9 +1,10 @@
 /*
  * Reads the LinkedIn Recruiter screens for Ops' '업데이트 하기' button, in this Chrome's own Recruiter session. It only
  * reads, in one popup window: the Jobs list (1단계), each listed project's report (2단계: daily views and apply clicks
- * and the project's job list) and, where the board's copy may be out of date, the job post (3단계), the same reading as
- * docs/scheduled/linkedin-jobs-board-sync-ko.md. Then it closes the window. Saving is the Ops page's job, with its
- * signed-in Ops session. Turned on from the Ops page, it also presses the button by itself twice a day (end of file).
+ * and the project's job list) and the job post (3단계: every one when the page asks, as it does since 12/6), the
+ * same reading as docs/scheduled/linkedin-jobs-board-sync-ko.md. Then it closes the window. Saving is the Ops page's
+ * job, with its signed-in Ops session. Turned on from the Ops page, it also presses the button by itself twice a day
+ * (end of file).
  */
 const PORT_NAME = "linkedin-board";
 const OPS_ORIGINS = new Set(["https://matchharper.com", "https://www.matchharper.com", "https://dev.matchharper.com"]);
@@ -50,6 +51,8 @@ chrome.runtime.onConnect.addListener((port) => {
 /** The Recruiter Jobs list, Open postings, newest first (the default "Last viewed by me" reorders while it is read). */
 const LIST_URL = "https://www.linkedin.com/talent/jobs/promoted-basic-jobs/promoted-jobs?jobStatuses=%5B%22LISTED%22%5D&sortBy=NEWEST_FIRST";
 const postUrl = (id) => `https://www.linkedin.com/talent/hire/${id}/job-post`;
+/** More tries for a post that did not read the first time (it is opened up to 1 + POST_RETRIES times). */
+const POST_RETRIES = 2;
 
 /**
  * One press: the Jobs list first (posted day, deadline, cumulative views, slots: new and closed projects come from it),
@@ -72,6 +75,7 @@ async function readAll(port, job, given, options = {}) {
   const reads = [];
   const misses = [];
   const posts = [];
+  const postMisses = [];
   let list = null;
   let stopped = null;
   let tabId;
@@ -107,6 +111,7 @@ async function readAll(port, job, given, options = {}) {
       return outcome;
     };
     const retry = [];
+    const postRetry = [];
     for (let i = 0; i < order.length && !stopped; i += 1) {
       if (job.stopped) {
         stopped = "stopped";
@@ -121,7 +126,7 @@ async function readAll(port, job, given, options = {}) {
       }
       if (outcome.kind === "read") reads.push({ id: target.id, days: outcome.days, periods: outcome.periods });
       else retry.push({ target, reason: outcome.reason || "리포트에서 숫자를 읽지 못했어요" });
-      // The morning automatic run reads every listed post, so an edit of the text alone is seen within a day.
+      // The Ops page asks for every listed post (allPosts), so an edit of the text alone is seen at the next update.
       if (target.row && (options.allPosts || needsPost(known.get(target.id), target.row))) {
         const post = await readPost(tabId, target.id);
         if (post.kind === "signin" || post.kind === "gone") {
@@ -129,6 +134,7 @@ async function readAll(port, job, given, options = {}) {
           break;
         }
         if (post.kind === "read") posts.push({ id: target.id, ...post.post });
+        else postRetry.push(target);
       }
     }
     // One more try for the reports that failed, after the others: the first pages of a fresh window fail most.
@@ -146,12 +152,28 @@ async function readAll(port, job, given, options = {}) {
       } else if (outcome.kind === "read") reads.push({ id: target.id, days: outcome.days, periods: outcome.periods });
       else misses.push({ id: target.id, reason: outcome.reason || reason });
     }
+    // Up to POST_RETRIES more tries for the posts that did not read, after the others and a pause; the page shows the
+    // ones still missing (their numbers are saved, their text stays the last one read).
+    for (const target of postRetry) {
+      let post = { kind: "miss" };
+      for (let attempt = 0; attempt < POST_RETRIES && post.kind === "miss" && !stopped && !job.stopped; attempt += 1) {
+        send(port, { type: "progress", done: order.length, total: order.length, name: `${target.name} 본문 (다시 ${attempt + 1})` });
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        post = await readPost(tabId, target.id);
+        if (post.kind === "signin" || post.kind === "gone") stopped = post.kind === "signin" ? "signin" : "window";
+      }
+      if (post.kind === "read") posts.push({ id: target.id, ...post.post });
+      else {
+        if (job.stopped) stopped = stopped || "stopped";
+        postMisses.push({ id: target.id, reason: "공고 본문을 읽지 못했어요" });
+      }
+    }
   } finally {
     const windowId = job.windowId;
     job.windowId = null;
     if (windowId != null) await chrome.windows.remove(windowId).catch(() => {});
   }
-  send(port, { type: "result", reads, misses, posts, list, total: known.size, stopped });
+  send(port, { type: "result", reads, misses, posts, postMisses, list, total: known.size, stopped });
 }
 
 /** A post is worth reading for a project the board does not know, a new posting, or a changed title. */
@@ -197,8 +219,9 @@ async function readPost(tabId, id) {
   try {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: readJobPost });
     if (!result || SIGN_IN.test(result.path || "")) return { kind: "signin" };
-    if (!result.body && !result.title && !result.slug) return { kind: "miss" };
-    return { kind: "read", post: { title: result.title || null, body: result.body || null, slug: result.slug || null } };
+    // A text still being drawn is a failed read, not a short text.
+    if (!result.settled || !result.body) return { kind: "miss" };
+    return { kind: "read", post: { title: result.title || null, body: result.body, slug: result.slug || null } };
   } catch {
     return { kind: "miss" };
   }
@@ -405,11 +428,27 @@ async function readJobsList() {
 /** Runs inside a job post page: the title LinkedIn shows, the full description and the Harper page it applies to. */
 async function readJobPost() {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const end = Date.now() + 20000;
-  let desc = null;
-  while (Date.now() < end && !(desc = document.querySelector(".job-preview__description"))) await wait(300);
-  await wait(400);
-  const body = desc ? desc.innerText.replace(/^\s*About the job\s*/i, "").trim() : null;
+  const textOf = () => {
+    const desc = document.querySelector(".job-preview__description");
+    return desc ? desc.innerText.replace(/^\s*About the job\s*/i, "").trim() : "";
+  };
+  // LinkedIn draws the text after the page has loaded, so the text is read only once it has stopped changing for 1.5 s.
+  // Text that never settles is not returned (the read counts as failed and is tried again), never a part of it.
+  const end = Date.now() + 25000;
+  let body = "";
+  let since = Date.now();
+  let settled = false;
+  while (Date.now() < end) {
+    const now = textOf();
+    if (now !== body) {
+      body = now;
+      since = Date.now();
+    } else if (body && document.readyState === "complete" && Date.now() - since >= 1500) {
+      settled = true;
+      break;
+    }
+    await wait(300);
+  }
   const slugs = [...document.querySelectorAll("a[href]")]
     .map((a) => {
       try {
@@ -422,7 +461,7 @@ async function readJobPost() {
     .filter((p) => p.startsWith("/jobs/"))
     .map((p) => p.split("/")[2]);
   const title = document.body.innerText.match(/Job title is “([^”]+)”/);
-  return { path: location.pathname, body, slug: slugs[0] || null, title: title ? title[1] : null };
+  return { path: location.pathname, settled, body: settled ? body : null, slug: slugs[0] || null, title: title ? title[1] : null };
 }
 
 // ---------- 자동 업데이트: Ops에서 켠 Chrome에서만, 아침·저녁 9시 무렵 (KST) ----------

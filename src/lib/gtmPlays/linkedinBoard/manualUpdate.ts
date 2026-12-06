@@ -4,20 +4,20 @@
  * reading the scheduled sync uses (docs/scheduled/linkedin-jobs-board-sync-ko.md), and the page turns those reads into
  * sync calls. Pure, so the rules are tested (manualUpdate.test.ts).
  *
- * With the whole Jobs list read, the button is a full sync like the scheduled one: every open project's list numbers
- * (posted day, deadline, cumulative views, slots) and report, the posting's text for a new project, a new posting or a
- * changed title, and `complete: true` so a project no longer listed moves to 닫힌 공고. Then a weekday press keeps the
- * board in step with LinkedIn even when the scheduled sync cannot run.
+ * With the whole Jobs list read, the button is a full sync: every open project's list numbers (posted day, deadline,
+ * cumulative views, slots), report and posting text (every update reads every post, so an edit of the text alone is
+ * seen at the next update), and `complete: true` so a project no longer listed moves to 닫힌 공고. A press and an
+ * automatic run read the same; a press also has the page write a new TL;DR from the saved numbers (advice.server.ts).
  *
  * Without it (an older extension, or a list that did not come back whole), it refreshes only the report numbers of the
  * projects the board already has open, as before: a posting newer than the one the board knows keeps its numbers fresh
- * and is left for a full read. The TL;DR is never rewritten here.
+ * and is left for a full read.
  *
  * Either way, a project whose report shows every job closed is sent as a closed read, so it is closed on the day LinkedIn
  * closed it, with its last days, not on the day of the press (sync.ts applyClosedRead). The extension reads the report of
  * every project the board has open, listed or not, for this.
  */
-import { addDays, kstDay } from "./model";
+import { addDays, kstDay, PROVISIONAL_DAYS } from "./model";
 import type { ClosedRead, SyncInput, SyncProjectInput } from "./sync";
 import type { BoardDocument, BoardMiss, BoardProject, LiReportDay } from "./types";
 
@@ -65,6 +65,8 @@ export type ManualUpdatePlan = {
   reposted: string[];
   /** Projects not updated, by name. */
   missed: Array<{ name: string; reason: string }>;
+  /** Listed projects whose posting text could not be read (numbers updated; the text kept is the last one read). */
+  postMissed: Array<{ name: string; reason: string }>;
 };
 
 /** Projects per sync call (the scheduled sync's own size). */
@@ -154,13 +156,25 @@ function closeToCheck(project: BoardProject, today: string) {
 }
 
 /**
+ * LinkedIn lowers a report's last few finished days for a few days after (model.ts PROVISIONAL_DAYS): a project closed
+ * this recently is read again, so its last days settle like an open project's.
+ */
+const SETTLE_DAYS = PROVISIONAL_DAYS + 1;
+function stillSettling(project: BoardProject, today: string) {
+  return project.status === "closed" && Boolean(project.closedOn) && project.closedOn! >= addDays(today, -SETTLE_DAYS);
+}
+/** A closed project whose report is still worth reading: its closing day to check, or its last days to settle. */
+const readAfterClose = (project: BoardProject, today: string) => closeToCheck(project, today) || stillSettling(project, today);
+
+/**
  * The projects the extension should read, newest posting first, with what the board knows of each, so the extension
- * reads a post only where it may have changed: every open project, and the recent closes whose day is not checked yet.
+ * can tell what changed: every open project, the recent closes whose day is not checked yet, and those closed in the
+ * last few days (LinkedIn still lowers their last days).
  */
 export function projectsToRead(doc: BoardDocument, now = new Date()): Array<{ id: string; name: string; posted: string; title: string }> {
   const today = kstDay(now.toISOString());
   return doc.projects
-    .filter((project) => project.status === "open" || closeToCheck(project, today))
+    .filter((project) => project.status === "open" || readAfterClose(project, today))
     .sort((a, b) => b.posted.localeCompare(a.posted))
     .map((project) => ({ id: project.id, name: project.project, posted: project.posted, title: project.title }));
 }
@@ -190,6 +204,7 @@ export function planManualSync(
   observedAt: string,
   list: ListRead | null = null,
   posts: PostRead[] = [],
+  postMisses: ReportMiss[] = [],
 ): ManualUpdatePlan {
   const byId = new Map(doc.projects.map((project) => [project.id, project] as const));
   const today = kstDay(observedAt);
@@ -249,7 +264,7 @@ export function planManualSync(
     // checked again next time). An earlier close from the list alone gets its day from its report the same way.
     const closedReads: ClosedRead[] = [
       ...closing,
-      ...doc.projects.filter((project) => closeToCheck(project, today) && !listed.has(project.id)),
+      ...doc.projects.filter((project) => readAfterClose(project, today) && !listed.has(project.id)),
     ].flatMap((project) => {
       const read = readById.get(project.id);
       return read ? [closedReadOf(read)] : [];
@@ -268,6 +283,8 @@ export function planManualSync(
       looksClosed: [],
       reposted: [],
       missed,
+      postMissed: postMisses.filter((miss) => listed.has(miss.id) && !postById.has(miss.id))
+        .map((miss) => ({ name: nameOf(miss.id), reason: miss.reason })),
     };
   }
 
@@ -282,7 +299,7 @@ export function planManualSync(
     const { periods, days } = read;
     const open = periods.filter(([, end]) => end === null).map(([start]) => start).sort();
     if (stored.status !== "open") {
-      if (closeToCheck(stored, today) && !open.length) checks.push(closedReadOf(read));
+      if (readAfterClose(stored, today) && !open.length) checks.push(closedReadOf(read));
       continue;
     }
     if (!open.length) {
@@ -311,5 +328,6 @@ export function planManualSync(
     looksClosed: closeByReport ? [] : ended.map(({ project }) => project.project),
     reposted,
     missed,
+    postMissed: [],
   };
 }
