@@ -5,7 +5,7 @@ import {
 } from "@/lib/gtmPlays/linkedinBoard/manualUpdate";
 import type { BoardDocument } from "@/lib/gtmPlays/linkedinBoard/types";
 import { gtmCall } from "./api";
-import { Button, Hint } from "./ui";
+import { Button, Hint, Switch } from "./ui";
 
 /** Message sources of the page ↔ extension (tools/linkedin-board-updater/content.js) talk. */
 const FROM_PAGE = "harper-ops-linkedin-board";
@@ -16,6 +16,38 @@ const INSTALL_GUIDE = "https://github.com/matchharper/harper_beta/tree/main/tool
  * the day LinkedIn closed them; an older one would close them on the day of the press.
  */
 const MIN_EXTENSION = "1.1.1";
+/** The first extension that can press the button by itself twice a day. */
+const AUTO_EXTENSION = "1.2.0";
+const AUTO_HINT = "켜 두면 이 Chrome이 켜져 있을 때 확장이 아침·저녁 9시 무렵 이 페이지를 뒤에서 열어 업데이트 하기를 스스로 누르고, 끝나면 닫아요. "
+  + "그 시간에 Chrome이 꺼져 있었으면 다음에 켤 때 한 번 업데이트해요. LinkedIn Recruiter와 Ops에 로그인되어 있어야 하고, "
+  + "읽는 동안 LinkedIn 창이 잠깐 떠요. 켠 Chrome에서만 돌아요(한 대만 켜 두세요).";
+/** Why an automatic run did not happen, as the background records it. */
+const AUTO_NOTES: Record<string, string> = {
+  busy: "다른 업데이트가 돌고 있었어요",
+  timeout: "40분 안에 끝나지 않았어요(Ops 로그인을 확인해 주세요)",
+  "tab-closed": "Ops 탭이 닫혔어요",
+  tab: "Ops 탭을 열지 못했어요",
+};
+
+type LastAuto = { startedAt: string; endedAt?: string; ok: boolean; note: string | null };
+type AutoView = { enabled: boolean; lastAuto: LastAuto | null };
+
+function autoFrom(data: Record<string, unknown>): AutoView | null {
+  const auto = data.auto as { enabled?: unknown } | null | undefined;
+  if (!auto || typeof auto !== "object") return null;
+  const last = data.lastAuto as Record<string, unknown> | null | undefined;
+  return {
+    enabled: auto.enabled === true,
+    lastAuto: last && typeof last.startedAt === "string"
+      ? { startedAt: last.startedAt, endedAt: typeof last.endedAt === "string" ? last.endedAt : undefined, ok: last.ok === true, note: typeof last.note === "string" ? last.note : null }
+      : null,
+  };
+}
+
+const stampKst = (iso: string) => {
+  const t = new Date(Date.parse(iso) + 9 * 3600e3);
+  return `${t.getUTCMonth() + 1}/${t.getUTCDate()} ${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
+};
 
 function olderThan(version: string | null, min: string) {
   if (!version) return true;
@@ -41,7 +73,7 @@ const reasonText = (reason: unknown) => (typeof reason === "string" && REASONS[r
 
 const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 공고 목록과 열린 공고의 리포트를 읽어, 새로 올린 공고·닫힌 공고·칸 수·마감일, "
   + "링크드인 조회·지원 클릭한 횟수와 Harper 숫자를 바로 업데이트해요. 새 공고와 다시 올리거나 직함이 바뀐 공고는 공고 내용도 읽어요. "
-  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. TL;DR은 정기 업데이트가 써요.";
+  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. TL;DR은 클라우드 예약 작업이 저장된 숫자를 보고 써요.";
 
 type Extension = "checking" | "missing" | "ready";
 type Run =
@@ -50,6 +82,11 @@ type Run =
   | { kind: "saving"; done: number; total: number }
   | { kind: "done"; plan: ManualUpdatePlan; note: string | null }
   | { kind: "failed"; message: string };
+
+/** Tells the extension how an automatic run ended, so it records it and closes the tab it opened. */
+function reportAuto(ok: boolean, note: string) {
+  window.postMessage({ source: FROM_PAGE, type: "auto-done", ok, note }, window.location.origin);
+}
 
 function names(list: string[]) {
   return list.slice(0, 12).join(", ") + (list.length > 12 ? ` 외 ${list.length - 12}개` : "");
@@ -64,8 +101,12 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
   const [version, setVersion] = useState<string | null>(null);
   const [run, setRun] = useState<Run>({ kind: "idle" });
   const [guideOpen, setGuideOpen] = useState(false);
-  // The request in flight: its id, the board it was planned from, and when the read started.
-  const request = useRef<{ id: string; doc: BoardDocument; observedAt: string } | null>(null);
+  const [auto, setAuto] = useState<AutoView | null>(null);
+  // The extension opened this page for an automatic run: the page presses the button once, then reports how it went.
+  const [autoRun, setAutoRun] = useState(false);
+  const autoStarted = useRef(false);
+  // The request in flight: its id, the board it was planned from, when the read started, and whether it is automatic.
+  const request = useRef<{ id: string; doc: BoardDocument; observedAt: string; auto: boolean } | null>(null);
 
   const save = useCallback(async (raw: Record<string, unknown>) => {
     const current = request.current;
@@ -75,9 +116,12 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
       current.doc, reads, missesFromExtension(raw.misses), current.observedAt, listFromExtension(raw.list), postsFromExtension(raw.posts),
     );
     const note = raw.stopped ? reasonText(raw.stopped) : null;
+    const summary = `공고 ${plan.updated}개${plan.missed.length ? ` · 못 읽은 공고 ${plan.missed.length}개` : ""}${note ? ` · ${note}` : ""}`;
     if (!plan.calls.length) {
       request.current = null;
-      setRun(note && !reads.length ? { kind: "failed", message: note } : { kind: "done", plan, note });
+      const failed = Boolean(note && !reads.length);
+      setRun(failed ? { kind: "failed", message: note! } : { kind: "done", plan, note });
+      if (current.auto) reportAuto(!failed, failed ? note! : summary);
       return;
     }
     try {
@@ -86,8 +130,11 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
         await gtmCall("linkedinBoard.sync", plan.calls[i]);
       }
       setRun({ kind: "done", plan, note });
+      if (current.auto) reportAuto(true, summary);
     } catch (caught) {
-      setRun({ kind: "failed", message: caught instanceof Error ? caught.message : "저장하지 못했어요." });
+      const message = caught instanceof Error ? caught.message : "저장하지 못했어요.";
+      setRun({ kind: "failed", message });
+      if (current.auto) reportAuto(false, message);
     } finally {
       request.current = null;
       onSaved();
@@ -102,6 +149,12 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
       if (data.type === "ready") {
         setExtension("ready");
         setVersion(typeof data.version === "string" ? data.version : null);
+        setAuto(autoFrom(data));
+        if (data.autoRun === true) setAutoRun(true);
+        return;
+      }
+      if (data.type === "auto-state") {
+        setAuto(autoFrom(data));
         return;
       }
       if (!request.current || data.requestId !== request.current.id) return;
@@ -110,6 +163,7 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
       } else if (data.type === "result") {
         void save(data);
       } else if (data.type === "error") {
+        if (request.current.auto) reportAuto(false, reasonText(data.reason));
         request.current = null;
         setRun({ kind: "failed", message: reasonText(data.reason) });
       }
@@ -125,7 +179,7 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
 
   const busy = run.kind === "reading" || run.kind === "saving";
   const outdated = extension === "ready" && olderThan(version, MIN_EXTENSION);
-  const start = () => {
+  const start = useCallback((automatic: boolean) => {
     if (extension !== "ready") {
       setGuideOpen(extension === "missing");
       window.postMessage({ source: FROM_PAGE, type: "ping" }, window.location.origin);
@@ -133,20 +187,42 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
     }
     if (outdated) {
       setGuideOpen(true);
-      setRun({ kind: "failed", message: `확장 프로그램이 ${version ?? "예전"} 버전이에요. ${MIN_EXTENSION}로 바꾼 뒤 다시 눌러 주세요.` });
+      const message = `확장 프로그램이 ${version ?? "예전"} 버전이에요. ${MIN_EXTENSION}로 바꾼 뒤 다시 눌러 주세요.`;
+      setRun({ kind: "failed", message });
+      if (automatic) reportAuto(false, message);
       return;
     }
     const projects = projectsToRead(doc);
     if (!projects.length) {
       setRun({ kind: "failed", message: "열린 공고가 없어요." });
+      if (automatic) reportAuto(false, "열린 공고가 없어요.");
       return;
     }
     const id = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : String(Date.now());
-    request.current = { id, doc, observedAt: new Date().toISOString() };
+    request.current = { id, doc, observedAt: new Date().toISOString(), auto: automatic };
     setGuideOpen(false);
     setRun({ kind: "reading", done: 0, total: projects.length, name: null });
-    window.postMessage({ source: FROM_PAGE, type: "read", requestId: id, projects }, window.location.origin);
+    // The morning automatic run reads every post too (an edit of the text alone, which the list does not show).
+    const allPosts = automatic && new Date(Date.now() + 9 * 3600e3).getUTCHours() < 12;
+    window.postMessage({ source: FROM_PAGE, type: "read", requestId: id, projects, allPosts }, window.location.origin);
+  }, [doc, extension, outdated, version]);
+
+  // An automatic run: press once, as soon as the extension has answered and the board is here.
+  useEffect(() => {
+    if (!autoRun || extension !== "ready" || autoStarted.current) return;
+    const timer = window.setTimeout(() => {
+      if (autoStarted.current) return;
+      autoStarted.current = true;
+      if (writes) start(true);
+      else reportAuto(false, "이 서버에서는 저장할 수 없어요(쓰기 꺼짐)");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoRun, extension, writes, start]);
+
+  const setAutoEnabled = (enabled: boolean) => {
+    window.postMessage({ source: FROM_PAGE, type: "auto-setting", enabled }, window.location.origin);
   };
+  const autoReady = extension === "ready" && !olderThan(version, AUTO_EXTENSION);
   const stop = () => window.postMessage({ source: FROM_PAGE, type: "stop" }, window.location.origin);
 
   return (
@@ -154,7 +230,7 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
       <div className="flex flex-wrap items-center gap-2">
         <Button
           className="h-8 px-3 text-[13px]"
-          onClick={start}
+          onClick={() => start(false)}
           disabled={!writes || busy}
           loading={busy}
           title={writes ? undefined : "이 서버에서는 저장할 수 없어요(쓰기 꺼짐). 운영 서버의 Ops에서 눌러 주세요."}
@@ -169,6 +245,18 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
         {busy ? null : <Hint label="업데이트 하기" text={BUTTON_HINT} />}
         <RunStatus run={run} />
       </div>
+      {autoReady && auto ? (
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-neutral-primary">
+          <Switch checked={auto.enabled} onChange={setAutoEnabled} label="이 Chrome에서 하루 두 번 자동 업데이트" />
+          <Hint label="자동 업데이트" text={AUTO_HINT} />
+          {auto.lastAuto ? (
+            <span className={auto.lastAuto.ok ? "tabular-nums" : "tabular-nums text-critical"}>
+              마지막 자동 업데이트 {stampKst(auto.lastAuto.startedAt)}
+              {auto.lastAuto.ok ? ` · ${auto.lastAuto.note ?? "완료"}` : ` · 실패: ${(auto.lastAuto.note && AUTO_NOTES[auto.lastAuto.note]) || auto.lastAuto.note || "알 수 없음"}`}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {guideOpen && (extension !== "ready" || outdated) ? (
         <div className="rounded-md bg-bg-weak px-3 py-2.5 text-[12px] leading-relaxed text-neutral-primary">
           <p className="font-semibold">{outdated ? `이 Chrome의 확장 프로그램을 ${MIN_EXTENSION}로 바꿔 주세요` : "이 Chrome에 확장 프로그램을 한 번 설치해 주세요"}</p>
