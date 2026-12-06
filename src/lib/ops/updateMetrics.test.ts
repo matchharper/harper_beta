@@ -135,6 +135,32 @@ test("landing visits convert to signup and to finished onboarding within a day o
   assert.deepEqual(result.metrics.landingOnboardedConversion?.[0], { denominator: 4, kind: "rate", numerator: 1 });
 });
 
+test("Google job search visits count browsers and those that signed up within a day of the visit", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    googleJobs: [
+      { at: at(0.1), signedUpAt: at(0.2) },
+      // Signed up two days later: not within the day.
+      { at: at(0.2), signedUpAt: at(2.3) },
+      { at: at(0.3), signedUpAt: null },
+      { at: at(1.1), signedUpAt: at(1.15) },
+    ],
+    nowMs,
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.googleJobsVisitors?.slice(0, 2), [
+    { days: 1, kind: "count", value: 3 },
+    { days: 1, kind: "count", value: 1 },
+  ]);
+  assert.deepEqual(result.metrics.googleJobsSignups?.[0], { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(result.metrics.googleJobsSignupRate?.[0], { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.googleJobsSignupRate?.[1], { denominator: 1, kind: "rate", numerator: 1 });
+  // Without the rows (older callers) every day is zero.
+  const none = buildOpsUpdateMetrics({ ...empty, from: "2026-11-20", nowMs, to: "2026-11-23" });
+  assert.deepEqual(none.metrics.googleJobsVisitors?.[0], { days: 1, kind: "count", value: 0 });
+});
+
 test("linked job rates use all attributed signups, stay on signup day, and pool people across days", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,

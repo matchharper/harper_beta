@@ -251,6 +251,29 @@ export async function getOfficialJobPage(
     : null;
 }
 
+/**
+ * The posting a Role's JobPosting markup goes on when the Role has several public postings: the earliest published
+ * (jobPosting.ts). Null when it cannot be read, so the caller leaves the markup out instead of duplicating it.
+ */
+export async function getRepresentativeOfficialJobId(roleId: string): Promise<string | null> {
+  const { data, error } = await supabaseServer
+    .from("official_jobs")
+    .select("id")
+    .eq("role_id", roleId)
+    .eq("is_published", true)
+    .neq("role_title", OFFICIAL_JOBS_INTERNAL_COPY_ROLE_TITLE)
+    .neq("slug", OFFICIAL_JOBS_INTERNAL_COPY_SLUG)
+    .order("published_at", { ascending: true, nullsFirst: false })
+    .order("id", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.warn("official_jobs representative query failed:", error.message);
+    return null;
+  }
+  return data?.id ?? null;
+}
+
 async function withOfficialJobLinkedRole(
   row: OfficialJobRow,
   options: { includeClosedRole: boolean }
@@ -267,7 +290,7 @@ async function withOfficialJobLinkedRole(
       .maybeSingle(),
     supabaseServer
       .from("company_internal_roles")
-      .select("role_id,is_promote")
+      .select("role_id,is_promote,is_anonymous")
       .eq("role_id", row.role_id)
       .maybeSingle(),
   ]);
@@ -290,6 +313,8 @@ async function withOfficialJobLinkedRole(
     linkedRole: {
       workspaceId: role?.company_workspace_id ?? null,
       open: state === "public",
+      status: role?.status ?? null,
+      isAnonymous: settingResult.data?.is_anonymous === true,
     },
   };
 }

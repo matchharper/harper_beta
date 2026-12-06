@@ -57,6 +57,10 @@ export type OfficialJobsOneScreenScope = {
 export type OfficialJobsLinkedRoleState = {
   workspaceId: string | null;
   open: boolean;
+  /** company_roles.status; read for JobPosting markup (jobPosting.ts). */
+  status?: string | null;
+  /** company_internal_roles.is_anonymous; read for JobPosting markup (jobPosting.ts). */
+  isAnonymous?: boolean;
 };
 
 export function decideOfficialJobsOneScreenScope(args: {

@@ -32,6 +32,7 @@ import {
   UPDATE_METRICS_CONNECTIONS_SQL,
   UPDATE_METRICS_EMAILS_SQL,
   UPDATE_METRICS_EVENTS_SQL,
+  UPDATE_METRICS_GOOGLE_JOBS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
@@ -132,14 +133,15 @@ export async function fetchOpsUpdateMetrics(args: {
     ]),
     readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
-  // The 추천·지원 소요시간 rows run after the rest, so the two batches do not load the database at once.
-  const [recommendationTurns, applyRequests] = await Promise.all([
+  // The 추천·지원 소요시간 and Google 채용 rows run after the rest, so the two batches do not load the database at once.
+  const [recommendationTurns, applyRequests, googleJobs] = await Promise.all([
     readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
     readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
       ...withPeople,
       SUBMITTED_SENTENCE,
       NOT_SUBMITTED_SENTENCE,
     ]),
+    readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_GOOGLE_JOBS_SQL, window),
   ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
@@ -149,6 +151,7 @@ export async function fetchOpsUpdateMetrics(args: {
     emails,
     events,
     from: range.from,
+    googleJobs,
     jobsUserIds,
     jobsWithoutRoleUserIds,
     jobsWithRole,
