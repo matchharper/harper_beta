@@ -54,7 +54,8 @@ const postUrl = (id) => `https://www.linkedin.com/talent/hire/${id}/job-post`;
 /**
  * One press: the Jobs list first (posted day, deadline, cumulative views, slots: new and closed projects come from it),
  * then each listed project's report, the job post where the board's copy may be out of date, and one more try for the
- * reports that failed. Without the whole list, the board's open projects are read as before (report numbers only).
+ * reports that failed. The reports of the board's projects the list does not show are read too (the page sends them as
+ * closed reads, so a project is closed on the day LinkedIn closed it).
  */
 async function readAll(port, job, given) {
   const known = new Map(
@@ -94,8 +95,9 @@ async function readAll(port, job, given) {
     const whole = Boolean(list && list.total > 0 && list.rows.length === list.total);
     const targets = new Map();
     for (const row of list?.rows ?? []) targets.set(row.id, { id: row.id, name: row.project || known.get(row.id)?.name || row.id, row });
-    // A list that did not come back whole closes nothing, so the board's open projects are still read.
-    if (!whole) for (const project of known.values()) if (!targets.has(project.id)) targets.set(project.id, { id: project.id, name: project.name, row: null });
+    // The board's projects the list does not show are read too: a list that did not come back whole closes nothing, and a
+    // project that left the list gets closed on the day its report says LinkedIn closed it, not on the day of this read.
+    for (const project of known.values()) if (!targets.has(project.id)) targets.set(project.id, { id: project.id, name: project.name, row: null });
     const order = [...targets.values()];
 
     const readOne = async (target) => {

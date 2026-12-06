@@ -41,7 +41,16 @@ export type SyncInput = {
   /** The open projects this read could not read (the button sends it with its last call); saved for the screen. */
   missed?: BoardMiss[];
   projects: SyncProjectInput[];
+  /**
+   * Reports of known projects the read did not list as open. A report whose jobs are all closed closes its project on
+   * the day LinkedIn closed it (not the day of the read) and keeps its last days; it also corrects a project already
+   * closed on a read's day.
+   */
+  closedReads?: ClosedRead[];
 };
+
+/** A report read of a project that is not in the open list: its days and its jobs as "Job data in view" lists them. */
+export type ClosedRead = { id: string; days: Record<string, LiReportDay>; periods: Array<[string, string | null]> };
 
 /** What Harper knows about a page: its role (none for 묶음), the company behind it, and the name its posting shows. */
 export type PageFacts = { roleId: string | null; company: string | null; shownAs: string | null; anonymous: boolean | null; ab: boolean };
@@ -159,7 +168,7 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
 
   const shownAs = nameFromTitle(input.title);
   return {
-    ...base,
+    ...withoutCloseMark(base),
     project: input.project,
     status: "open",
     closedOn: null,
@@ -192,7 +201,7 @@ export function mergeProject(existing: BoardProject | null, input: SyncProjectIn
 export function foldRead(
   current: BoardProject[],
   items: SyncProjectInput[],
-  input: Pick<SyncInput, "observedAt" | "complete" | "openIds">,
+  input: Pick<SyncInput, "observedAt" | "complete" | "openIds" | "closedReads">,
   factsOf: (slug: string) => PageFacts | null,
 ) {
   const byId = new Map(current.map((p) => [p.id, p]));
@@ -213,6 +222,16 @@ export function foldRead(
       closed.push(p.project);
     }
   }
+  const listed = new Set(input.openIds ?? []);
+  for (const read of input.closedReads ?? []) {
+    // A project the list shows open (in this call or another of the same read) is the list's to decide.
+    if (seen.has(read.id) || listed.has(read.id)) continue;
+    const p = touched.get(read.id) ?? byId.get(read.id);
+    if (!p) continue;
+    const next = applyClosedRead(p, read, input.observedAt);
+    if (p.status === "open" && next.status === "closed") closed.push(p.project);
+    touched.set(read.id, next);
+  }
   const board = new Map(byId);
   for (const p of touched.values()) board.set(p.id, p);
   const skipped = skippedReportDays([...board.values()]);
@@ -232,8 +251,39 @@ export function closeProject(project: BoardProject, observedAt: string): BoardPr
     ...project,
     status: "closed",
     closedOn: day,
+    // Until its report is read (applyClosedRead), the day LinkedIn closed it is only known to be on or before this one.
+    closeUnchecked: true,
     periods: project.periods.map(([a, b]) => [a, b ?? day] as [string, string | null]),
   };
+}
+
+function withoutCloseMark(project: BoardProject): BoardProject {
+  if (!("closeUnchecked" in project)) return project;
+  const copy = { ...project };
+  delete copy.closeUnchecked;
+  return copy;
+}
+
+/**
+ * A report read of a project LinkedIn no longer lists as open. Only a report whose jobs are all closed decides the close:
+ * the project is closed on its last job's closing day, with the report's jobs and days. A report that still shows an open
+ * job only adds its days (the list decides whether that project is open).
+ */
+export function applyClosedRead(project: BoardProject, read: ClosedRead, observedAt: string): BoardProject {
+  const li = { ...project.li };
+  for (const [d, r] of Object.entries(read.days)) {
+    const kept = li[d];
+    if (r === null && kept && (kept[0] > 0 || kept[1] > 0)) continue;
+    li[d] = r;
+  }
+  const readTime = Object.keys(read.days).length ? { readAt: observedAt } : {};
+  const ended = read.periods.length > 0 && read.periods.every(([, end]) => end !== null);
+  if (!ended) return { ...project, li, ...readTime };
+  const periods = read.periods.map(([a, b]) => [a, b] as [string, string | null]).sort((x, y) => x[0].localeCompare(y[0]));
+  // Postings the report's date range no longer shows stay as they were.
+  const older = project.periods.filter(([a]) => a < periods[0][0]).map(([a, b]) => [a, b ?? periods[0][0]] as [string, string | null]);
+  const closedOn = periods.map(([, end]) => end as string).sort().pop()!;
+  return { ...withoutCloseMark(project), li, ...readTime, status: "closed", closedOn, periods: [...older, ...periods] };
 }
 
 /** Which group a page belongs to, from its posting and the company behind it. */
