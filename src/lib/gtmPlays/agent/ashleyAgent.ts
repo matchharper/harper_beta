@@ -261,7 +261,7 @@ export type AshleyIO = {
   companyAsk?: (input: { postingUrl: string; personId: string }) => Promise<CompanyAsk>;
   /**
    * companyAsk, moving a "checking" posting's address lookup on (started or settled; agent/companyMail.server.ts
-   * readyCompanyAsk). Without it (the replay): companyAsk, read only.
+   * readyCompanyAsk), for the agreements a reply holds. Without it (the replay): companyAsk, read only.
    */
   prepareCompanyAsk?: (input: { postingUrl: string; personId: string }) => Promise<CompanyAsk>;
   /**
@@ -362,7 +362,6 @@ export const ASHLEY_NOTE = {
   askStuck: "Ashley · 후보가 동의한 회사 메일이 아직 나가지 못했어요 · ",
   /** Followed by the postings: the reply said she could not ask, and the agreement no longer starts a company mail. */
   askWithdrawn: "Ashley · 회사 메일을 보내지 못해 후보에게 물어볼 수 없었다고 답하고, 동의로 회사 메일이 나가지 않게 했어요 · ",
-  checking: "Ashley · 회사 채용 담당자 주소를 확인한 뒤 답장해요 (회사에 물어볼 수 있을 때만 물어보겠다고 말해요)",
   /** Followed by the hand-off's message id: one reminder per handed-off mail. */
   reminded: "Ashley · 사람에게 넘긴 메일에 하루 넘게 답이 없어 Slack에 다시 알렸어요 · ",
   companyIntro: "Ashley · 회사가 Harper에서 연결을 요청해 후보에게 알림 · ",
@@ -461,19 +460,12 @@ export const COMPANY_ASK_ALERT_MS = 2 * 60 * 60_000;
 export const COMPANY_ASK_MEMBERS_WAIT_MS = COMPANY_MEMBERS_WAIT_MS;
 
 /**
- * How long a reply waits for the hiring-address lookup of a posting the candidate asked about (companyAsk "checking"),
- * counted from that posting's lookup start (the lookup ends or times out within EMAIL_LOOKUP_TIMEOUT_MS, 15 min, and
- * the next tick settles it). Then it goes, and offers nothing it cannot do: a posting still checking reads as "ask the
- * company: no".
+ * How long a reply holding an agreement waits, without reading again, for the hiring-address lookup of its posting
+ * (companyAsk "checking"), counted from that lookup's start (it ends or times out within EMAIL_LOOKUP_TIMEOUT_MS, 15 min,
+ * and the next tick settles it). The lookup starts only once they agreed (Shaun 12/7: she offers to see whether Harper
+ * can reach the company and, if it can, to ask), so it is paid for only a question that will go.
  */
 export const CONTACT_CHECK_WAIT_MS = 25 * 60_000;
-
-/** The outside postings these signals are about whose hiring address is still being checked (companyAsk "checking"). */
-export function checkingPostingUrls(signals: readonly InterestSignal[], postings: readonly ContextPosting[]): string[] {
-  const urls = new Set(signals.map((signal) => signal.postingUrl));
-  return postings.flatMap((item) => (item.posting.kind === "external" && item.posting.url && item.askChecking && urls.has(item.posting.url)
-    ? [item.posting.url] : []));
-}
 
 /**
  * The agreements of this mail no company mail carried yet while one can go: the reply waits for that mail, so that
@@ -556,10 +548,10 @@ export type CandidateDraft =
   | { kind: "decided"; action: Exclude<AshleyDecisionKind, "reply">; type: CandidateType | null; reason: string }
   /**
    * The reply waits for the company mail these agreements start (asks: the postings' URLs, sent from the reply's tick:
-   * candidateMail), or for a posting's hiring-address check (the mail stays undecided; the signals are held). note:
-   * the timeline line (default ASHLEY_NOTE.waiting).
+   * candidateMail; a posting's hiring address is looked up first when not known). The mail stays undecided; the signals
+   * are held.
    */
-  | { kind: "wait"; type: CandidateType; reason: string; signals: InterestSignal[]; note?: string; asks?: string[] }
+  | { kind: "wait"; type: CandidateType; reason: string; signals: InterestSignal[]; asks?: string[] }
   | {
     kind: "reply";
     type: CandidateType;
@@ -685,7 +677,8 @@ async function sentPostings(io: AshleyIO, person: AshleyPerson, root: AshleyMail
       ? await io.companyAsk({ postingUrl: posting.url, personId: person.id }).catch((): CompanyAsk => ({ state: "no" })) : { state: "no" };
     return {
       label: `P${index + 1}`, posting, open: state.open, harperCanApply: harperCanApply(posting, state.open),
-      askCompanyNow: ask.state === "can", askChecking: ask.state === "checking", askedAt: ask.state === "asked" ? ask.at : null,
+      // "checking" too: she offers to see whether Harper can reach the company, and asks it if so (Shaun 12/7).
+      askCompanyNow: ask.state === "can" || ask.state === "checking", askedAt: ask.state === "asked" ? ask.at : null,
       text: state.text,
     };
   }));
@@ -777,7 +770,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
   const { message, person, root, now } = c;
   const mails = mailsOf(c);
   let postings = (await sentPostings(io, person, root)).map((item) => (item.posting.url && c.cannotAsk?.has(item.posting.url)
-    ? { ...item, askCompanyNow: false, askChecking: false } : item));
+    ? { ...item, askCompanyNow: false } : item));
   // The history before the newest mail, without the mails to answer (they are all new to her: none is "earlier").
   const history = historyForMails(await io.store.history(message.counterpartEmail, { threadKey: root.id }), mails);
   const decided = await decideCandidate(io, c, postings, history);
@@ -810,22 +803,10 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
 
     const since = heldSinceAll(mails);
     const held = heldAgreements(mails, person.id);
-    // A question or interest about an outside posting whose hiring address is not known yet: its lookup moves on and
-    // the reply waits for it (at most CONTACT_CHECK_WAIT_MS from that lookup's start), so that she offers to ask a
-    // company only when a mail to it can go (12/1: offers made before the lookup were taken back for 4 candidates,
-    // harper_incidents#152). After the wait, a posting still checking reads as "no".
-    const checking = checkingPostingUrls(signals, postings);
-    if (checking.length) {
-      const settled = await readyAsks(io, checking, person.id);
-      if ([...settled.values()].some((ask) => stillChecking(ask, since, now))) {
-        return { kind: "wait", type: decision.type, reason, signals: holdingSignals(signals, held, now.toISOString(), since), note: ASHLEY_NOTE.checking };
-      }
-      postings = postings.map((item) => {
-        const ask = item.posting.url ? settled.get(item.posting.url) : undefined;
-        if (!ask) return item;
-        return { ...item, askCompanyNow: ask.state === "can", askChecking: false, askedAt: ask.state === "asked" ? ask.at : item.askedAt ?? null };
-      });
-    }
+    // A posting whose hiring address is not known yet is offered too, in those words: she will see whether Harper can
+    // reach the company and, if it can, ask (Shaun 12/7). Its paid lookup starts once they agree (the company mail of the
+    // agreement below), and a reply that could not reach it says so: never a promise taken back (12/1,
+    // harper_incidents#152, waited for the address before offering instead).
     // An agreement no company mail carried yet: the reply waits for that mail (sent from this tick: candidateMail),
     // each agreement at most COMPANY_ASK_WAIT_MS from when it began waiting (a new one is never given up unsent).
     const agreements = agreementsOf(signals, held);
@@ -1294,8 +1275,10 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     const held = mails.flatMap((mail) => mail.signals ?? []).filter((signal) => signal.heldAt);
     let states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     if ([...states.values()].some((state) => stillChecking(state, since, now))) return "waiting_company";
+    // "checking" too: an agreement whose company's address is still being looked up waits here, without a model call.
+    const askable = (url: string) => ["can", "checking"].includes(states.get(url)?.state ?? "no");
     const pending = () => heldAgreements(mails, person.id)
-      .filter((signal) => states.get(signal.postingUrl)?.state === "can" && !cannotAsk?.has(signal.postingUrl));
+      .filter((signal) => askable(signal.postingUrl) && !cannotAsk?.has(signal.postingUrl));
     const urlsOf = (signals: readonly InterestSignal[]) => [...new Set(signals.map((signal) => signal.postingUrl))];
     // Waiting this long, the mail goes even without its Harper members (they were not counted or the search failed).
     const oldest = pending().map((signal) => signal.heldAt!).sort()[0] ?? since;
@@ -1304,6 +1287,10 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
       cannotAsk = tried.cannot;
       states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     }
+    // A held agreement whose company can no longer be reached (no address found, none can be looked up today, the
+    // posting closed): the reply says so now, rather than offering it again.
+    const unreachable = held.filter((signal) => states.get(signal.postingUrl)?.state === "no").map((signal) => signal.postingUrl);
+    if (unreachable.length) cannotAsk = new Set([...(cannotAsk ?? []), ...unreachable]);
     // Each agreement's wait is timed from when it began (a new one held on a later mail gets its own day), and one
     // whose mail was not even tried this tick (no time left, outside the hours) waits for a tick that tries it: the
     // reply never says it could not be done without this tick's try.
@@ -1325,7 +1312,7 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     return decideAndAct(io, message, draft.action, draft.reason, { ...base, stop: { mailId: root.id, personId: person.id } });
   }
   if (draft.kind === "wait") {
-    await noteWait(io, person, draft.note ?? ASHLEY_NOTE.waiting);
+    await noteWait(io, person, ASHLEY_NOTE.waiting);
     await io.store.holdSignals(message.id, draft.signals);
     // The company mail goes now, for the agreement just read (Shaun 12/7): the next tick's reply says it went, or that
     // it could not.

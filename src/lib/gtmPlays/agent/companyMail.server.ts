@@ -1126,8 +1126,8 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
  * company mail of the posting carried them (their agreement, line and question; when it went), else, when a company
  * mail could go at all (agent/companyMail.ts canAskCompanyFrom: an open outside posting of a non-customer, company
  * mails not stopped, not opted out, not a thread a human took over, not a test candidate), "can" with the hiring
- * address known and "checking" while it is not (no lookup yet, or one running), else "no". Ashley offers to ask only
- * on "can" (readyCompanyAsk). Read only. `asIfWritesOn`: the replay asks what production would answer (it never
+ * address known and "checking" while it is not (no lookup yet, or one running), else "no". Ashley offers on "can" and
+ * "checking" to see whether Harper can reach the company and, if it can, to ask (Shaun 12/7). Read only. `asIfWritesOn`: the replay asks what production would answer (it never
  * writes).
  */
 export async function companyAsk(
@@ -1166,11 +1166,11 @@ export async function companyAsk(
 /**
  * companyAsk, and for a posting whose hiring address is not known yet ("checking") its one paid lookup moved on:
  * settled when it ran, started when none did (within the day's money: postingAddress; when none can start, "no").
- * Ashley calls it for a candidate's question or interest about such a posting, and her reply waits (ashleyAgent.ts
- * CONTACT_CHECK_WAIT_MS from that lookup's start) until it says "can" or "no": she offers to ask a company only when a
- * mail to it can go. Before 12/1 the offer came on a lookup still to run, which found no address for about half the
- * postings, and 4 candidates who had agreed and written their summary were then told it could not be done
- * (harper_incidents#152).
+ * Ashley calls it for an agreement her reply holds, and the reply waits (ashleyAgent.ts CONTACT_CHECK_WAIT_MS from
+ * that lookup's start) until the company mail went or the address was not found. The lookup runs only once they
+ * agreed: she offers to see whether Harper can reach the company and, if it can, to ask (Shaun 12/7), so a "could
+ * not reach them" is never a promise taken back (12/1 instead waited for the address before offering, after 4
+ * candidates were told an unconditional offer could not be done, harper_incidents#152).
  */
 export async function readyCompanyAsk(
   input: { postingUrl: string; personId: string },
