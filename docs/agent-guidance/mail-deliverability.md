@@ -148,4 +148,4 @@ limit 10;
 - **발송 표시**: Resend 메일은 `mail_kind`·`mail_stream` 태그(CRM은 `mail_campaign`도)를 늘 단다. 웹후크가 `resend_email_events.mail_kind`에 적는다. migration 전에는 이 칸 없이 저장한다.
 - **Feedback-ID 헤더**: 꺼져 있다. `EMAIL_FEEDBACK_ID_HEADER`가 `resend`, `gmail`, `on`(둘 다) 중 무엇을 담는지에 따라 그 경로에만 단다. 켜기 전에 [확인 스크립트](../../scripts/email/feedbackIdCheck.ts)로 한 통 보내 Gmail 원본에서 확인한다. 우리 값이 그대로 남는지, 도메인 DKIM 서명의 `h=`에 `feedback-id`가 있는지, dkim=pass인지 본다. Gmail API 경로(talentharper.com)는 켠 뒤 Ashley 메일 한 통의 원본으로 같은 것을 본다.
 - **같은 멱등 키의 재시도**: 태그·헤더가 붙기 전에 한 요청을 다시 보내면 Resend가 409(`invalid_idempotent_request`)를 준다. 그때 `send.ts`는 같은 키를 전의 본문으로 다시 보내 첫 응답을 돌려받는다. 새로 보내지 않는다.
-- **적용 순서**: migration `20261207160000`, `20261207170000` → 배포 → 다음 크론 뒤 `gmail_postmaster_syncs` 확인 → 새벽에 backfill 한 번 → 헤더 확인 메일 → 통과한 경로만 켜기.
+- **적용 순서**: migration `20261207160000`, `20261207170000`(12/7 운영 DB에 먼저 적용, [운영 적용 기록](rollout-history.md)) → 새벽 backfill → 헤더 확인 메일 → 배포 → 다음 크론 뒤 `gmail_postmaster_syncs` 확인 → backfill 한 번 더(그사이 태그 없이 나간 메일) → 통과한 경로만 켜기.
