@@ -737,15 +737,17 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
 
 /**
  * Whether the interest mails have something new this tick (run.server.ts interestMailsThisTick; the rest of the time
- * they are looked at each half hour): a candidate's agreement Ashley decided in the last `freshMinutes`, or one whose
- * reply is waiting for its company mail (signals held on a mail not decided yet).
+ * they are looked at each half hour): a candidate's agreement Ashley decided in the last `freshMinutes`. A reply
+ * waiting for its company mail no longer makes every tick look: Ashley's tick sends that mail itself
+ * (ashleyAgent.ts sendCompanyAsks, Shaun 12/7), and the 24 hours such a reply can wait made the full pass run every
+ * 5 minutes.
  */
 export async function interestMailsDue(freshMinutes: number): Promise<boolean> {
   const [row] = await gtmRead((sql) => sql<Array<{ due: boolean }>>`
     select exists (
       select 1 from public.gtm_agent_messages c
       where c.direction = 'inbound' and jsonb_array_length(c.signals) > 0
-        and (c.decided_at is null or c.decided_at >= now() - make_interval(mins => ${freshMinutes}::int))
+        and c.decided_at >= now() - make_interval(mins => ${freshMinutes}::int)
     ) as due
   `);
   return Boolean(row?.due);
