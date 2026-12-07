@@ -647,6 +647,9 @@ async function sendHeldAsks(
   return { cannot, waits };
 }
 
+/** Outcomes of sendCompanyAsks where nothing was tried for the posting (no time left, outside the hours …). */
+const NOT_TRIED: ReadonlySet<string> = new Set(["", "no_time", "not_reached", "no_sender_user"]);
+
 /** A reply still waiting for its company mail COMPANY_ASK_ALERT_MS after it began: the timeline and Slack say why, once. */
 async function tellAskStuck(io: AshleyIO, person: AshleyPerson, who: string, since: string, waits: ReadonlyMap<string, string>): Promise<void> {
   if (person.events.some((event) => event.kind === "note" && event.note?.startsWith(ASHLEY_NOTE.askStuck) && event.at >= since)) return;
@@ -1301,9 +1304,12 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
       cannotAsk = tried.cannot;
       states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     }
-    // Each agreement's wait is timed from when it began (a new one held on a later mail gets its own day).
+    // Each agreement's wait is timed from when it began (a new one held on a later mail gets its own day), and one
+    // whose mail was not even tried this tick (no time left, outside the hours) waits for a tick that tries it: the
+    // reply never says it could not be done without this tick's try.
     const still = pending();
-    if (still.some((signal) => !waitedOut(signal.heldAt ?? null, now))) {
+    const untried = new Set([...(tried?.waits ?? [])].flatMap(([url, reason]) => (NOT_TRIED.has(reason) ? [url] : [])));
+    if (still.some((signal) => !waitedOut(signal.heldAt ?? null, now) || untried.has(signal.postingUrl))) {
       // An address check that found the address turns into waiting for the company mail: the timeline says so.
       await noteWait(io, person, ASHLEY_NOTE.waiting);
       const first = still.map((signal) => signal.heldAt!).sort()[0];

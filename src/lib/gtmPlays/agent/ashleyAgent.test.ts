@@ -1263,6 +1263,23 @@ test("12/7 review: re-holding a mail keeps its earlier agreement the decision le
   assert.ok(h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askWithdrawn) && note.includes("Company A")));
 });
 
+test("12/7 review 2: past its day, an agreement whose mail was not even tried this tick (no time left) still waits; tried and blocked, it is told", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let outcome = "no_time";
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: true,
+    sendAsks: (urls) => new Map(urls.map((url) => [url, outcome])),
+    script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't ask them for this posting." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  const pastDay = new Date(NOW.getTime() + COMPANY_ASK_WAIT_MS + 3_600_000);
+  assert.equal(await processAshleyMessage(h.io, message, pastDay), "waiting_company");
+  assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+  outcome = "company_mailed_today";
+  assert.equal(await processAshleyMessage(h.io, message, new Date(pastDay.getTime() + 5 * 60_000)), "sent");
+  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: no \(they agreed/);
+});
+
 test("12/7 review: the mail waits for its members' search at first, and after COMPANY_ASK_MEMBERS_WAIT_MS goes without them; a sender that throws is a wait", async () => {
   const message = inbound({ newText: "Sure, please ask them." });
   let throws = false;
