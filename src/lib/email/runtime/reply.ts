@@ -478,6 +478,7 @@ export async function processEmailReply(
       }),
       replyTo: replyAlias,
       idempotencyKey: `email-reply/${job.id}`,
+      mailKind: ctx.companyRequestId ? "reply-company-request" : "reply-auto",
     };
     await updateEmailJob(admin, "reply", job.id, owner, {
       metadata: {

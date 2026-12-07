@@ -89,7 +89,7 @@ export type AgentGmailMessage = {
   html: string;
   text: string;
   messageId: string;
-  /** In-Reply-To, References, List-Unsubscribe, List-Unsubscribe-Post (the headers the Resend path sends). */
+  /** In-Reply-To, References, List-Unsubscribe, List-Unsubscribe-Post, Feedback-ID (the headers the Resend path sends). */
   headers?: Record<string, string>;
   /** Fixed in tests. */
   boundary?: string;
