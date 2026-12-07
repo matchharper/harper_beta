@@ -183,14 +183,14 @@ export type CompanyAddressStep =
   | { kind: "waiting"; reason: string }
   | { kind: "none"; reason: string };
 
+/** The address wait when today's money allows no paid lookup (companyAddressStep). */
+export const LOOKUP_NOT_TODAY = "오늘 비용 한도라 주소 찾기를 내일 해요";
+
 /**
  * Address priority (Shaun 11/20 21:31): the posting's own hiring address first (free, and the channel the company
  * published), else the paid lookup's verified address for the company's recruiter or the role's hiring manager; one
  * recipient. A lookup runs once per posting; one that found nothing usable leaves the posting without a mail.
  */
-/** The address wait when today's money allows no paid lookup (companyAddressStep). */
-export const LOOKUP_NOT_TODAY = "오늘 비용 한도라 주소 찾기를 내일 해요";
-
 export function companyAddressStep(args: {
   postingText: string | null; companyDomain: string | null;
   contact: { email: string | null; lookup: CompanyContactLookup | null } | null;
