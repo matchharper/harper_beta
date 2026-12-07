@@ -128,7 +128,10 @@ const COPY = {
     heading: (n: number) => (n === 1 ? "어떤 분인지 짧게 정리하면 이래요." : "맞는 분들을 짧게 정리하면 이래요."),
     interestedMark: " (직접 관심)",
     unnamed: (k: number) => `직접 관심을 보인 분이 ${koCount(Math.max(1, k))} 분 더 있어요`,
-    names: "이름과 연락처는 연결을 요청하시면 후보에게 확인한 뒤 이어드려요.",
+    // The link is the company's way in (/org?gtm=: sign in with a work email, the posting opens as a Role with these
+    // people in it): say so in one sentence, no plan or price (Shaun 12/7: nudge sign-up only where it reads naturally).
+    names: (n: number) =>
+      `Harper에서 회사 이메일로 시작하시면 ${n === 1 ? "이분을" : "이분들을"} 보고 바로 연결을 요청하실 수 있어요. 이름과 연락처는 후보에게 확인한 뒤 이어드려요.`,
     open: (n: number) => `${n}명 자세히 보기`,
     questions: "궁금한 점은 이 메일에 답장 주셔도 돼요.",
     followupLead: (title: string, previous: number, k: number) =>
@@ -162,7 +165,8 @@ const COPY = {
     heading: (n: number) => (n === 1 ? "Here's a quick look at them:" : "Here's a quick look at who fits:"),
     interestedMark: " (interested)",
     unnamed: (k: number) => (k <= 1 ? "One more person has shown direct interest in the role" : `${capitalize(enCount(k))} more people have shown direct interest in the role`),
-    names: "Names and contact details are shared once you request an intro and the candidate agrees.",
+    names: (_n: number) =>
+      "Start on Harper with your work email to see them and request an intro. Names and contact details are shared once the candidate agrees.",
     open: (n: number) => (n === 1 ? "See the candidate" : `See all ${n} candidates`),
     questions: "If you have any questions, just reply to this email.",
     followupLead: (title: string, previous: number, k: number) =>
@@ -233,7 +237,7 @@ export function companyMailMarkdown(input: CompanyMailCopyInput): string {
     ...middle,
     escapeMarkdown(copy.heading(n)),
     candidateList(input, copy),
-    paragraph(escapeMarkdown(copy.names), link),
+    paragraph(escapeMarkdown(copy.names(n)), link),
     input.variant === "S2" || input.variant === "S0" ? escapeMarkdown(copy.questions) : "",
     ...closing,
   ].filter(Boolean).join("\n\n");
