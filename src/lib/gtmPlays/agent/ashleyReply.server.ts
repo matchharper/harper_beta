@@ -22,7 +22,8 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk } from "./companyMail.server";
+import { postingKey } from "./companyMail";
+import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
 import { measured } from "./compose.server";
 import { keyedGmailMessageId } from "./gmailMime";
 import type { ConversationStore } from "./conversation";
@@ -40,7 +41,7 @@ import { sendWindowOpen } from "./sendTiming";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
 import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
-import { readAgentPerson, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
+import { readAgentPerson, readAgentSenderUser, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
 import { SEND_LEASE_MS } from "./tickRules";
 import type { AgentPosting } from "./types";
 
@@ -635,6 +636,20 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     companyAsk: deps.companyAsk ?? ((input) => companyAsk(input, { store })),
     // A test's companyAsk stands for both (nothing looked up); in production the hiring-address lookup moves on here.
     prepareCompanyAsk: deps.companyAsk ?? ((input) => readyCompanyAsk(input, { store, settings, now: new Date() })),
+    // The company mail an agreement starts, sent from Ashley's tick (under its send lease), as the send tick's company
+    // mails would (Shaun 12/7). A test's companyAsk stands in for the company mails: none sent from here then.
+    ...(deps.companyAsk ? {} : {
+      sendCompanyAsks: async (postingUrls: readonly string[]) => {
+        const sentBy = await readAgentSenderUser();
+        if (!sentBy) return new Map<string, string>();
+        const result = await runCompanyMails({ store, now: new Date(), settings, sentBy, startedAt: Date.now(), focus: postingUrls });
+        if (result.problems.length) console.warn("[gtm-agent] Ashley's company mails", result.problems);
+        return new Map(postingUrls.flatMap((url): Array<[string, string]> => {
+          const outcome = result.byPosting[postingKey(url)];
+          return outcome ? [[url, outcome]] : [];
+        }));
+      },
+    }),
     latestInbound,
     queuedReplies: (limit) => queuedReplies(limit).catch((error) => {
       if (missingSchema(error)) return [];

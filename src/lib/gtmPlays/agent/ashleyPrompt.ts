@@ -183,7 +183,6 @@ No offer and no link when they decline, ask to stop, or ask who you are.
 - When they ask something the posting does not say, never pretend you checked and never dodge (first mails sent before 11/21 promised to find out about the team or the pay; later ones only invite questions):
   - "ask the company: yes, once they agree" → say the posting does not say, and offer to put their question to the company without their name. Say plainly that to ask, Harper sends the company a short summary of them with no name (title, years of experience, location, one line on their work), and ask whether that is all right, once ("Ask in this reply" has it; never again once it is under "Already asked"). Promise nothing yet. Then offer the similar roles (find_similar_roles);
   - "ask the company: asked …" → say that you passed their question (or their interest) to the company without their name, with the short summary they agreed to, and that you will pass on what the team says; you cannot promise they answer, or when. Then the next step, unless this thread already offered it;
-  - "ask the company: they agreed; the mail to the company has not gone yet" → say that you are passing their question (or their interest) to the company without their name, with the short summary they agreed to; you cannot promise they answer, or when;
   - a customer or gtm posting → say plainly that the posting does not say, and that once they are on Harper you will put the question to the team when Harper introduces them;
   - an external posting with "ask the company: no" → say plainly that the posting does not say and that you cannot ask that company for them. Never say Harper will introduce them to it, ask its team or find out later. If an earlier mail offered to find out, or they agreed and it could not be done, say honestly that for this posting you could not. Then offer the similar roles Harper sends once they join.
 - When the context has "Ask in this reply", ask exactly that, once, in one short sentence near the end. Never ask again what "Already asked" lists.
@@ -331,8 +330,6 @@ export type ContextPosting = {
   askChecking?: boolean;
   /** A company mail carried their question and summary (companyAsk "asked"): when. */
   askedAt?: string | null;
-  /** They agreed and the company mail has not gone yet after the reply's wait (ashleyAgent.ts COMPANY_ASK_WAIT_MS). */
-  askPending?: boolean;
   /** Its text, when loaded for this mail. */
   text?: string | null;
 };
@@ -367,7 +364,6 @@ const KIND_WORDS: Record<AgentPosting["kind"], string> = {
 
 function askWords(item: ContextPosting): string {
   if (item.askedAt) return `asked ${formatLlmDateTime(item.askedAt)} (their question and the short summary went, no name)`;
-  if (item.askPending) return "they agreed; the mail to the company has not gone yet";
   return item.askCompanyNow ? "yes, once they agree" : "no";
 }
 
