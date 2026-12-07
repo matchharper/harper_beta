@@ -53,7 +53,7 @@ import {
   type SummaryFact,
 } from "./ashleyPrompt";
 import type { AshleyDecisionKind, ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
-import { agreedNow, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
+import { agreedNow, COMPANY_MEMBERS_WAIT_MS, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
 import { agentPersonLink } from "./replies";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
@@ -456,9 +456,9 @@ export const COMPANY_ASK_ALERT_MS = 2 * 60 * 60_000;
 
 /**
  * A company mail waiting this long for its posting's Harper member search (not run this tick, or failed) goes without
- * members, so that a search never holds a candidate's question until the alert.
+ * members, so that a search never holds a candidate's question until the alert (the same wait as the company step's).
  */
-export const COMPANY_ASK_MEMBERS_WAIT_MS = 60 * 60_000;
+export const COMPANY_ASK_MEMBERS_WAIT_MS = COMPANY_MEMBERS_WAIT_MS;
 
 /**
  * How long a reply waits for the hiring-address lookup of a posting the candidate asked about (companyAsk "checking"),

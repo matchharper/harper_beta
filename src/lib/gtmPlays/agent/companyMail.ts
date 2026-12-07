@@ -55,6 +55,11 @@ export const COMPANY_MEMBERS_MAX = 20;
 export const COMPANY_MEMBERS_RECOUNT_MS = 24 * 60 * 60_000;
 /** Company mails one tick sends at most. */
 export const COMPANY_MAILS_PER_TICK = 3;
+/**
+ * A posting whose Harper member search has not run (no search left or no time for one this tick, or it failed) waits
+ * this long after its newest interest, then its mail goes without members: a search never holds an agreed question.
+ */
+export const COMPANY_MEMBERS_WAIT_MS = 60 * 60_000;
 
 /** The red line on /ops (the run's problem) and the Slack alert while company mails are stopped. */
 export const COMPANY_MAILS_STOPPED =
@@ -765,8 +770,13 @@ export type CompanyMailIo = {
   /** The company wrote back in the thread (its history has a mail from that address since `since`). */
   companyReplied: (toEmail: string, since: string) => Promise<boolean>;
   person: (personId: string) => Promise<InterestedPerson | null>;
-  /** Strong members for the posting (counted again when stale or after `newestSignalAt`); null: not counted this tick. */
-  members: (posting: CompanyPostingFacts, newestSignalAt: string) => Promise<StrongMember[] | null>;
+  /**
+   * The posting's strong Harper members (counted again when stale or after `newestSignalAt`), or null while they are not
+   * counted this tick (the mail waits). agreedSince: when the mail's oldest new agreement started waiting (heldAt, else
+   * when it came); once that is COMPANY_MEMBERS_WAIT_MS ago, a posting whose members cannot be counted now goes with the
+   * ones counted before, or none. Sourcing passes none and always waits.
+   */
+  members: (posting: CompanyPostingFacts, newestSignalAt: string, agreedSince?: string) => Promise<StrongMember[] | null>;
   /** The posting's address (a paid lookup started for it is logged under `personId`, the interested candidate). */
   address: (posting: CompanyPostingFacts, personId: string) => Promise<CompanyAddress>;
   suppressed: (email: string) => Promise<boolean>;
@@ -904,7 +914,18 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
   }
   if (!io.windowOpen) return result;
   const since = new Date(io.now.getTime() - COMPANY_SIGNAL_DAYS * DAY_MS).toISOString();
-  const groups = [...interestByPosting(await io.signals(since), since).values()]
+  // Only a posting someone agreed for can get a mail (meetsCompanySendRule below): the rest wait as not_agreed without
+  // being read. On 12/7 77 of the 97 postings with interest in 30 days had no agreement, and reading each of them
+  // (posting, earlier mails, people), oldest first, used the step's time before it reached the agreed postings of
+  // 12/2-12/7.
+  const all = [...interestByPosting(await io.signals(since), since).values()];
+  for (const group of all) {
+    if (group.some(agreedNow)) continue;
+    current = postingKey(group[0].postingUrl);
+    wait("not_agreed");
+  }
+  current = null;
+  const groups = all.filter((group) => group.some(agreedNow))
     .sort((a, b) => Number(replyWaits(b)) - Number(replyWaits(a)) || a[0].at.localeCompare(b[0].at));
   const today = groups.length ? await io.mailedToday() : [];
   const mailedCompanies = new Set(today.map((mail) => companyKey(mail.companyName)).filter(Boolean));
@@ -996,7 +1017,8 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
       continue;
     }
     // The members last: their search is the slow part, done only for a posting whose mail can go now.
-    const members = thread.length ? [] : await io.members(posting, group[group.length - 1].at);
+    const agreedSince = consented.map((item) => item.signal.heldAt ?? item.signal.at).sort()[0];
+    const members = thread.length ? [] : await io.members(posting, group[group.length - 1].at, agreedSince);
     if (!members) { wait("members_not_counted"); continue; }
 
     // Lines: agreed candidates first, then members; every line checked against everyone's tokens.

@@ -970,3 +970,54 @@ test("sourcing: the poster's own address first in the lookup, and only addresses
   assert.equal(lookupCanConfirm({ companyName: "컴퍼니비", companyDomain: "company-b.example" }), true);
   assert.equal(lookupCanConfirm({ companyName: "Company B", companyDomain: null }), true);
 });
+
+test("12/7 after deploy: postings nobody agreed for are not read at all, so older interest never uses the step's time before an agreed posting", async () => {
+  const older = [
+    signal({ personId: "p2", postingUrl: URL_B, summaryConsent: false, at: "2026-11-20T01:00:00.000Z", messageId: "msg-b" }),
+    signal({ personId: "p3", postingUrl: URL_C, summaryConsent: false, companyName: "Company C", at: "2026-11-21T01:00:00.000Z", messageId: "msg-c" }),
+  ];
+  const agreed = signal({ at: "2026-11-22T01:00:00.000Z" });
+  const { io, sent } = fake({ signals: [...older, agreed] });
+  const read: string[] = [];
+  const reading = io.posting;
+  io.posting = async (group) => {
+    read.push(group[0].postingUrl);
+    return reading(group);
+  };
+  // The step has time for one posting only: before, the oldest (unagreed) one took it.
+  let left = 1;
+  io.timeLeft = () => left-- > 0;
+  const result = await runCompanyMailsWith(io);
+  assert.deepEqual(read, [URL_A]);
+  assert.equal(sent.length, 1);
+  assert.equal(result.byPosting[postingKey(URL_B)], "not_agreed");
+  assert.equal(result.byPosting[postingKey(URL_C)], "not_agreed");
+  assert.equal(result.waiting.not_agreed, 2);
+});
+
+test("12/7 review: the members' wait is timed from the oldest new agreement (heldAt, else when it came); sourcing passes no agreement and keeps waiting", async () => {
+  const held = signal({ personId: "p1", at: "2026-11-22T14:10:00.000Z", heldAt: "2026-11-23T00:00:00.000Z" });
+  const later = signal({ personId: "p2", at: "2026-11-22T20:00:00.000Z", messageId: "msg-2" });
+  // An unagreed newer signal on the posting does not move the agreement's clock.
+  const newer = signal({ personId: "p3", at: "2026-11-23T00:50:00.000Z", messageId: "msg-3", summaryConsent: false });
+  const { io } = fake({ signals: [held, later, newer] });
+  const seen: Array<[string, string | undefined]> = [];
+  const counting = io.members;
+  io.members = async (item, newestSignalAt, agreedSince) => {
+    seen.push([newestSignalAt, agreedSince]);
+    return counting(item, newestSignalAt, agreedSince);
+  };
+  await runCompanyMailsWith(io);
+  assert.deepEqual(seen, [["2026-11-23T00:50:00.000Z", "2026-11-22T20:00:00.000Z"]]);
+
+  const base = fake({ signals: [], members: { [POST_A]: [member("m1"), member("m2")] } });
+  withSourcing(base, { leads: [lead()] });
+  const sourced: Array<string | undefined> = [];
+  const sourceMembers = base.io.members;
+  base.io.members = async (item, newestSignalAt, agreedSince) => {
+    sourced.push(agreedSince);
+    return sourceMembers(item, newestSignalAt, agreedSince);
+  };
+  await runCompanyMailsWith(base.io);
+  assert.deepEqual(sourced, [undefined]);
+});

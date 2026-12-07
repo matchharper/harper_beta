@@ -25,6 +25,11 @@ export const TICK_LIMIT_MS = 300_000;
 export const SEND_UNTIL_MS = 240_000;
 /** No new person after this (picking postings takes 30-90 s). */
 export const PEOPLE_UNTIL_MS = 170_000;
+/**
+ * No company mail member search starts after this (a search and its job scores can take minutes; one still running at
+ * TICK_LIMIT_MS is killed with the whole tick and saves nothing, so the next tick starts it again).
+ */
+export const MEMBER_SEARCH_UNTIL_MS = 150_000;
 /** A search runs at most this long (partial results are kept) … */
 export const SEARCH_MAX_MS = 150_000;
 /** … ends by this point of the tick (its people are written after) … */
