@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 import { gmailSenderDomains } from "@/lib/contentsEngine/gmail";
 import { sendResendEmail } from "@/lib/email/send";
 import { externalEmailHash } from "@/lib/org/agent/externalInvite.server";
@@ -133,6 +134,8 @@ async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: {
         ...mail.thread,
         "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        // While the header is on for the Gmail path (feedbackId.ts); Resend mail gets it from mailKind below.
+        ...gmailFeedbackIdHeaders(mail.thread ? "gtm-followup" : "gtm-first"),
       },
     }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
   }
@@ -150,6 +153,7 @@ async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: {
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
+      mailKind: mail.thread ? "gtm-followup" : "gtm-first",
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
     });
     return { providerId: sent.id ?? null };

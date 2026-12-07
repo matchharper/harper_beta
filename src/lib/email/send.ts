@@ -1,6 +1,7 @@
 import { resendApiUrl } from "./transport";
 import { EmailPermanentError } from "./runtime/types";
 import { isUndeliverableEmail } from "@/lib/testAccounts";
+import { mailMarkVariants, type MailKind, type MailMarks } from "./feedbackId";
 
 type SendResendEmailArgs = {
   signal?: AbortSignal;
@@ -9,6 +10,10 @@ type SendResendEmailArgs = {
   headers?: Record<string, string>;
   html: string;
   idempotencyKey?: string;
+  /** Which kind of mail this is: the Feedback-ID header and the Resend tags (feedbackId.ts). */
+  mailKind?: MailKind;
+  /** A CRM broadcast's campaign value (feedbackId.ts crmCampaign). */
+  mailCampaign?: string | null;
   replyTo?: string | string[] | null;
   subject: string;
   text: string;
@@ -46,25 +51,16 @@ export async function sendResendEmail(args: SendResendEmailArgs) {
       `Email not sent: ${undeliverable.join(", ")} is a reserved test address`
     );
   }
-  const payload: Record<string, unknown> = {
-    from: args.from?.trim() || getDefaultResendFromEmail(),
-    to: [args.to],
-    subject: args.subject,
-    text: args.text,
-    html: args.html,
-  };
-  if (args.cc && args.cc.length > 0) {
-    payload.cc = args.cc;
-  }
-  if (args.headers && Object.keys(args.headers).length > 0) {
-    payload.headers = args.headers;
-  }
-  const replyTo = Array.isArray(args.replyTo)
-    ? args.replyTo.map((email) => email.trim()).filter(Boolean)
-    : args.replyTo?.trim();
-  if (replyTo && (!Array.isArray(replyTo) || replyTo.length > 0)) {
-    payload.reply_to = replyTo;
-  }
+  const from = args.from?.trim() || getDefaultResendFromEmail();
+  // The marks this send carries first, then the other ways an earlier request under the same key may have been sent
+  // (feedbackId.ts mailMarkVariants): before the marks were added, or before or after the Feedback-ID switch changed.
+  const [marks, ...earlier] = mailMarkVariants({
+    mailKind: args.mailKind,
+    mailCampaign: args.mailCampaign,
+    from,
+    idempotencyKey: args.idempotencyKey,
+    headers: args.headers,
+  });
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${readResendApiKey()}`,
@@ -75,11 +71,64 @@ export async function sendResendEmail(args: SendResendEmailArgs) {
     headers["Idempotency-Key"] = args.idempotencyKey.slice(0, 256);
   }
 
+  const first = await postResendEmail(headers, resendPayload(args, from, marks), args.signal);
+  if (first.ok) return first.data as ResendEmail;
+  // Resend refuses a key it has seen with a different body (409 invalid_idempotent_request): a retry of a request sent
+  // before the marks changed. The same key with that earlier body replays its first answer and sends nothing new.
+  // Any other answer to that earlier body is what the request sent before the marks would get now, so it is the one
+  // thrown (a network error throws as it did).
+  if (args.idempotencyKey && isChangedIdempotentRequest(first)) {
+    for (const variant of earlier) {
+      const replay = await postResendEmail(headers, resendPayload(args, from, variant), args.signal);
+      if (replay.ok) return replay.data as ResendEmail;
+      if (!isChangedIdempotentRequest(replay)) throw sendFailure(replay);
+    }
+  }
+  throw sendFailure(first);
+}
+
+function sendFailure(answer: ResendAnswer): Error {
+  return new Error(
+    `Failed to send email: HTTP ${answer.status} ${JSON.stringify(answer.data)}`
+  );
+}
+
+/** The request body, in the same key order with or without marks (with none it is the body sent before them). */
+function resendPayload(args: SendResendEmailArgs, from: string, marks: MailMarks | null): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    from,
+    to: [args.to],
+    subject: args.subject,
+    text: args.text,
+    html: args.html,
+  };
+  if (args.cc && args.cc.length > 0) {
+    payload.cc = args.cc;
+  }
+  const mailHeaders = { ...(marks?.headers ?? {}), ...(args.headers ?? {}) };
+  if (Object.keys(mailHeaders).length > 0) {
+    payload.headers = mailHeaders;
+  }
+  if (marks?.tags.length) {
+    payload.tags = marks.tags;
+  }
+  const replyTo = Array.isArray(args.replyTo)
+    ? args.replyTo.map((email) => email.trim()).filter(Boolean)
+    : args.replyTo?.trim();
+  if (replyTo && (!Array.isArray(replyTo) || replyTo.length > 0)) {
+    payload.reply_to = replyTo;
+  }
+  return payload;
+}
+
+type ResendAnswer = { ok: boolean; status: number; data: unknown };
+
+async function postResendEmail(headers: Record<string, string>, payload: Record<string, unknown>, signal?: AbortSignal): Promise<ResendAnswer> {
   const response = await fetch(resendApiUrl("/emails"), {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
-    signal: args.signal,
+    signal,
   });
   const raw = await response.text().catch(() => "");
   let data: unknown = raw;
@@ -88,14 +137,13 @@ export async function sendResendEmail(args: SendResendEmailArgs) {
   } catch {
     data = { raw };
   }
+  return { ok: response.ok, status: response.status, data };
+}
 
-  if (!response.ok) {
-    throw new Error(
-      `Failed to send email: HTTP ${response.status} ${JSON.stringify(data)}`
-    );
-  }
-
-  return data as ResendEmail;
+function isChangedIdempotentRequest(answer: ResendAnswer): boolean {
+  if (answer.status !== 409) return false;
+  const name = answer.data && typeof answer.data === "object" ? (answer.data as { name?: unknown }).name : null;
+  return name === "invalid_idempotent_request";
 }
 
 export async function getResendEmail(emailId: string) {

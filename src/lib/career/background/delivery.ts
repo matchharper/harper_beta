@@ -19,6 +19,7 @@ import { send } from "@vercel/queue";
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
 import { unlinkUnavailableCareerRoles } from "./emailRoleLinks";
 import { isCareerPeriodicRun } from "./scheduledModel";
+import { careerMailKind } from "@/lib/email/feedbackId";
 import {
   careerEmailUnsubscribeHeaders,
   careerEmailUnsubscribeUrl,
@@ -574,6 +575,8 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
             }),
           }),
           headers: careerEmailUnsubscribeHeaders(unsubscribeUrl),
+          // Stored with the payload, so a retry repeats the same request (feedbackId.ts mailMarks).
+          mailKind: careerMailKind(sourceRun.data.trigger_payload?.contactScope, isCareerPeriodicRun(sourceRun.data)),
           idempotencyKey: `career-agent/${invocation.runId}`,
         };
         receipt = await rpc(admin, "reserve_career_agent_email", {

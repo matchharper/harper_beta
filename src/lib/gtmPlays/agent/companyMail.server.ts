@@ -48,6 +48,7 @@ import { mayAgentSpend, recordAgentSpend } from "./spend.server";
 import { mapAgentPerson, readAgentPerson, readAgentSettings, readChannelBrakes, updateAgentPerson } from "./store.server";
 import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRules";
 import type { AgentPerson, AgentSettings } from "./types";
+import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 
 /**
  * #5 non-customer company mail against the real tables, the provider, Exa and the model (the rules and the tick are
@@ -656,6 +657,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
         ...threadHeadersOf(mail.threadHeaders),
         "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...gmailFeedbackIdHeaders("gtm-company"),
       },
     }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
   }
@@ -673,6 +675,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
+      mailKind: "gtm-company",
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
     });
     return { providerId: sent.id ?? null };

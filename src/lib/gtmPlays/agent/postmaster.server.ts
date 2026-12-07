@@ -24,15 +24,24 @@ const cache = new Map<string, { at: number; value: GmailSpam }>();
 // Loads at the same time share one read.
 const reading = new Map<string, Promise<GmailSpam>>();
 
-export async function readGmailSpam(senderEmail: string | null, period: GmailSpamPeriod | null = null, now = new Date()): Promise<GmailSpam | null> {
-  // GTM_POSTMASTER_USER only for a sender of its own Workspace (12/2: each sending domain's Workspace has its own
-  // service account; a talentharper.com domain is read as its own mailbox).
+/**
+ * The Workspace user who reads a sender's domain in Postmaster, and that domain: the sender mailbox unless
+ * GTM_POSTMASTER_USER names another in its own Workspace (12/2: each sending domain's Workspace has its own service
+ * account; a talentharper.com domain is read as its own mailbox). Null without a domain.
+ */
+export function resolvePostmasterUser(senderEmail: string | null): { user: string; domain: string } | null {
   const override = process.env.GTM_POSTMASTER_USER?.trim().toLowerCase() || "";
   const sameWorkspace = Boolean(override) && (!senderEmail?.trim()
     || gmailServiceAccountEnvNames(override).email === gmailServiceAccountEnvNames(senderEmail).email);
   const user = ((sameWorkspace ? override : "") || senderEmail?.trim() || "").toLowerCase();
   const domain = ((senderEmail?.trim() || user).toLowerCase().split("@")[1] ?? "").trim();
-  if (!domain) return null;
+  return domain ? { user, domain } : null;
+}
+
+export async function readGmailSpam(senderEmail: string | null, period: GmailSpamPeriod | null = null, now = new Date()): Promise<GmailSpam | null> {
+  const reader = resolvePostmasterUser(senderEmail);
+  if (!reader) return null;
+  const { user, domain } = reader;
   const key = `${user}|${domain}|${period ? `${period.from}|${period.to}|${period.label}` : ""}`;
   const kept = cache.get(key);
   if (kept && now.getTime() - kept.at < (kept.value.status === "ok" ? KEEP_MS : KEEP_FAILED_MS)) return kept.value;
@@ -48,8 +57,22 @@ export async function readGmailSpam(senderEmail: string | null, period: GmailSpa
 }
 
 async function query(user: string, domain: string, period: GmailSpamPeriod | null, now: Date): Promise<GmailSpam> {
-  if (!gmailServiceAccountConfigured(user)) return { status: "setup", domain, reason: "이 서버에 Google 서비스 계정이 없어요" };
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const poster = await postmasterPoster(user, domain, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if ("reason" in poster) return { status: poster.status, domain, reason: poster.reason };
+  return readSpam(poster.post, domain, period, now);
+}
+
+/**
+ * A domainStats:query call for the domain as the Workspace user, or why there is none (a missing setup step, a failed
+ * sign-in). `signal` bounds the sign-in and, without `requestTimeoutMs`, every call; with it each call gets its own.
+ */
+export async function postmasterPoster(
+  user: string,
+  domain: string,
+  opts: { signal: AbortSignal; requestTimeoutMs?: number },
+): Promise<{ post: SpamPost } | { status: "setup" | "error"; reason: string }> {
+  if (!gmailServiceAccountConfigured(user)) return { status: "setup", reason: "이 서버에 Google 서비스 계정이 없어요" };
+  const { signal } = opts;
   let authorization: string;
   try {
     authorization = await Promise.race([
@@ -57,18 +80,18 @@ async function query(user: string, domain: string, period: GmailSpamPeriod | nul
       new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("Google 로그인 시간 초과")))),
     ]);
   } catch (error) {
-    if (isScopeNotAllowed(error)) return { status: "setup", domain, reason: SCOPE_NOT_ALLOWED };
-    return { status: "error", domain, reason: errorText(error).slice(0, 300) };
+    if (isScopeNotAllowed(error)) return { status: "setup", reason: SCOPE_NOT_ALLOWED };
+    return { status: "error", reason: errorText(error).slice(0, 300) };
   }
   const post: SpamPost = async (body) => {
     const response = await fetch(`${POSTMASTER_API}/domains/${encodeURIComponent(domain)}/domainStats:query`, {
       method: "POST",
       headers: { Authorization: authorization, "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal,
+      signal: opts.requestTimeoutMs ? AbortSignal.timeout(opts.requestTimeoutMs) : signal,
     });
     const parsed: unknown = await response.json().catch(() => null);
     return response.ok ? { ok: true, body: parsed } : { ok: false, status: response.status, body: parsed };
   };
-  return readSpam(post, domain, period, now);
+  return { post };
 }

@@ -3,9 +3,13 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { resendWebhookEventRow, type ResendEmailEventRow } from "./resendEvents";
 
-type QueryResult = PromiseLike<{ error: { message?: string } | null }>;
+type QueryError = { code?: string; message?: string };
+type QueryResult = PromiseLike<{ error: QueryError | null }>;
 type EventsTable = {
-  upsert: (values: ResendEmailEventRow[], options: { onConflict: string; ignoreDuplicates: boolean }) => QueryResult;
+  upsert: (
+    values: Array<Omit<ResendEmailEventRow, "mail_kind"> & { mail_kind?: string | null }>,
+    options: { onConflict: string; ignoreDuplicates: boolean },
+  ) => QueryResult;
 };
 
 function eventsTable() {
@@ -19,8 +23,25 @@ function eventsTable() {
  */
 export async function saveResendEmailEvents(rows: ResendEmailEventRow[]): Promise<void> {
   if (!rows.length) return;
-  const { error } = await eventsTable().upsert(rows, { onConflict: "email_id,type", ignoreDuplicates: true });
+  const options = { onConflict: "email_id,type", ignoreDuplicates: true };
+  let { error } = await eventsTable().upsert(rows, options);
+  // Before the migration that adds mail_kind (20261207160000) the row is kept without it, so deploying the code first
+  // loses no event; scripts/email/backfill-resend-mail-kind.sql fills the kind later.
+  if (error && isMissingMailKindColumn(error)) {
+    ({ error } = await eventsTable().upsert(rows.map(withoutMailKind), options));
+  }
   if (error) throw new Error(`Resend 메일 기록을 저장하지 못했어요: ${error.message ?? "unknown"}`);
+}
+
+/** PostgREST's "column not in the schema cache" (PGRST204) or Postgres's undefined column (42703), about mail_kind. */
+export function isMissingMailKindColumn(error: QueryError): boolean {
+  return (error.code === "PGRST204" || error.code === "42703") && /mail_kind/.test(error.message ?? "");
+}
+
+function withoutMailKind(row: ResendEmailEventRow): Omit<ResendEmailEventRow, "mail_kind"> {
+  const copy: Partial<ResendEmailEventRow> = { ...row };
+  delete copy.mail_kind;
+  return copy as Omit<ResendEmailEventRow, "mail_kind">;
 }
 
 /**
