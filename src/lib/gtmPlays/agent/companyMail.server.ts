@@ -990,6 +990,14 @@ export type RunCompanyMailsInput = {
    * mails stuck mid-send and company sourcing still run.
    */
   interest?: boolean;
+  /**
+   * Only these postings' interest mails (their URLs), now: Ashley sends the company mail a candidate just agreed to
+   * from her reply (ashleyAgent.ts sendCompanyAsks), instead of leaving it to the next pass over every posting. Their
+   * members are counted if they are not yet; mails stuck mid-send and company sourcing are left to the send tick.
+   */
+  focus?: readonly string[];
+  /** With focus: a posting whose members are not counted goes without them (else it waits for their search). */
+  withoutMembers?: boolean;
 };
 
 /**
@@ -999,8 +1007,10 @@ export type RunCompanyMailsInput = {
  * stop's red line), a provider pause, and why postings wait.
  */
 export async function runCompanyMails(input: RunCompanyMailsInput): Promise<CompanyMailTickResult> {
-  const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {} };
+  const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {}, byPosting: {} };
   if (!gtmWritesEnabled()) return empty;
+  const focus = input.focus ? new Set(input.focus.map((url) => postingKey(url)).filter(Boolean)) : null;
+  if (focus && !focus.size) return empty;
   const stop = await companyMailsStopped();
   if (stop.stopped) {
     if (stop.newStop) await agentAlert("complaint", COMPANY_MAILS_STOPPED);
@@ -1012,7 +1022,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     lookupsStarted: 0, memberSearches: 0, senders: await tickSenderPlan(settings, now),
   };
   const windowOpen = sendWindowNow(settings, now) && !agentSenderProblem(settings);
-  if (windowOpen) {
+  if (windowOpen && !focus) {
     const paused = await settleStuckMails(ctx);
     if (paused) return { ...empty, paused };
   }
@@ -1033,7 +1043,11 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     timeLeft: () => maySendNow(input.startedAt, Date.now()),
     quotaLeft: async () => quota,
     stopped: async () => false,
-    signals: (since) => input.interest === false ? Promise.resolve([]) : input.store.interestSignals({ since }),
+    signals: async (since) => {
+      if (input.interest === false) return [];
+      const signals = await input.store.interestSignals({ since });
+      return focus ? signals.filter((signal) => focus.has(postingKey(signal.postingUrl))) : signals;
+    },
     posting: readCompanyPosting,
     previousMails: readPreviousMails,
     mailedToday: () => readMailedToday(now),
@@ -1056,14 +1070,17 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
         const visible = kept.length ? new Set(await visibleMembers(await postingCompanyNames(posting), kept)) : new Set<string>();
         return memberFacts(kept.filter((id) => visible.has(id)));
       }
-      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK) return null;
+      // Not counted this tick: the mail waits for the search (a thread's members are fixed by its first mail), unless
+      // Ashley's reply has waited long enough that it goes without them.
+      const notCounted = focus && input.withoutMembers ? [] : null;
+      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK) return notCounted;
       ctx.memberSearches += 1;
       let ids: string[];
       try {
         ids = await searchStrongMembers(posting);
       } catch (error) {
         console.error("[gtm-agent] company mail member search", posting.postingUrl, errorText(error));
-        return null;
+        return notCounted;
       }
       await saveMembers(key, posting.companyName, ids);
       return memberFacts(ids);
@@ -1087,7 +1104,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     },
     note: noteOnce,
     writeWithHistory: input.writeWithHistory,
-    sourcing: sourcingIo(ctx, sourcedToday),
+    sourcing: focus ? undefined : sourcingIo(ctx, sourcedToday),
   };
   return runCompanyMailsWith(io);
 }

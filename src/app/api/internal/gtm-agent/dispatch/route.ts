@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   await recordUnmatchedSkipped(replies.mailboxes ?? []);
   // Ashley answers the mails just read (agent/ashleyReply.server.ts): only while on (/ops), inside the sending hours,
   // at most ~60 s; it never throws, so it can never fail the tick.
-  const ashley = await runAshleyReplies({ budgetMs: 60_000 });
+  const ashley = await runAshleyReplies({ budgetMs: 60_000, startedAt });
   try {
     return NextResponse.json({ ok: true, replies, ashley, ...(await runAgentSendTick({ startedAt, sendLeaseKilled: ashley.sendLeaseKilled })) });
   } catch (error) {

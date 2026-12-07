@@ -36,9 +36,15 @@ export type InterestSignal = {
   summaryConsent: boolean;
   /**
    * Set while Ashley's reply to this mail waits for the company mail the agreement starts (ashleyAgent.ts
-   * COMPANY_ASK_WAIT_MS): when the wait began. The mail stays undecided meanwhile.
+   * COMPANY_ASK_WAIT_MS): when the wait began. The mail stays undecided meanwhile, and its posting's company mail goes
+   * before the others' (companyMail.ts runCompanyMailsWith).
    */
   heldAt?: string;
+  /**
+   * Ashley's reply told them she could not ask the company for this posting after all (when): their agreement stays
+   * on record but starts no company mail (companyMail.ts agreedNow). A later mail that agrees again starts one.
+   */
+  askClosedAt?: string;
   /** When the inbound mail that carried the signal was received. */
   at: string;
   /** gtm_agent_messages.id of that inbound mail. */

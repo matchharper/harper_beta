@@ -3,11 +3,13 @@
  * talks to agrees that their question or interest goes to an outside posting's company with a short nameless summary
  * (InterestSignal.summaryConsent, agent/conversation.ts), Ashley writes to that company's hiring address with that
  * candidate, their question and at most 2 strong Harper members, all nameless (agent/companyMailCopy.ts has the words).
- * Ashley's reply to that candidate waits for this mail (ashleyAgent.ts), so "I asked them" is true when she says it.
+ * Ashley's reply to that candidate waits for this mail (ashleyAgent.ts), so "I asked them" is true when she says it; the
+ * mail is sent from her tick as soon as she reads the agreement (runCompanyMails focus, Shaun 12/7), and the send tick's
+ * pass below is the backstop.
  *
  * When a posting's mail goes (runCompanyMailsWith, in the send window on the send tick, after the candidate first mails
- * and follow-ups, under their own daily cap of the same number, Shaun 11/22; the agreements are looked at each half hour
- * or sooner when one is new: run.server.ts interestMailsThisTick):
+ * and follow-ups, within its mailbox's daily max, Shaun 12/2; the agreements are looked at each half hour or sooner when
+ * one is new: run.server.ts interestMailsThisTick):
  *   - an outside posting (not a Harper customer's), still open, company mails not stopped (a spam
  *     complaint on any company mail stops them all: agent/companyMail.server.ts companyMailsStopped);
  *   - at least 1 candidate who agreed and whom no earlier mail of the posting carried, and an address (the posting's
@@ -812,7 +814,56 @@ export type CompanySourcingIo = {
   skip: (personId: string, reason: SourcingSkipReason, detail?: string | null) => Promise<void>;
 };
 
-export type CompanyMailTickResult = { sent: number; problems: string[]; paused: string | null; waiting: Record<string, number> };
+/**
+ * byPosting: what became of each posting the tick looked at (postingKey → "sent", or why it waits; a posting the tick
+ * did not reach has none).
+ */
+export type CompanyMailTickResult = {
+  sent: number; problems: string[]; paused: string | null; waiting: Record<string, number>; byPosting: Record<string, string>;
+};
+
+/**
+ * Why a posting's company mail can never go as things are (the rest of runCompanyMailsWith's reasons clear by
+ * themselves: the day's cap, one mail per company a day, the writer or the provider down, the hours …). Ashley tells a
+ * candidate whose agreement meets one of these that she could not ask (ashleyAgent.ts), instead of waiting for it.
+ */
+export const COMPANY_MAIL_WONT_GO: ReadonlySet<string> = new Set([
+  "posting_unknown", "skipped", "human_owned", "person_unknown", "stopped_only", "test_only", "not_agreed", "no_address",
+  "suppressed", "blocked_company", "question_leak", "company_replied", "blocked",
+]);
+
+/** A company mail's wait reason in words (timeline notes and Slack). */
+export function companyWaitLabel(reason: string | null | undefined): string {
+  const labels: Record<string, string> = {
+    daily_cap: "오늘 보낼 수 있는 메일 수를 다 썼어요",
+    sender_wait: "보낼 수 있는 메일함이 지금 없어요",
+    agent_off: "에이전트가 꺼져 있어요",
+    company_mailed_today: "오늘 이 회사에 이미 회사 메일을 보냈어요 (회사마다 하루 한 통)",
+    ashley_mailed_today: "Ashley가 오늘 이미 이 회사 주소에 메일을 보냈어요",
+    thread_id_pending: "앞 회사 메일의 Message-ID를 아직 못 받았어요",
+    channel_full: "회사 소싱 채널의 오늘 한도가 찼어요",
+    members_not_counted: "Harper 회원 검색이 이번 실행에서 돌지 못했어요",
+    address_waiting: "채용 담당자 주소를 찾는 중이에요",
+    lines_error: "후보 요약 줄을 쓰지 못했어요 (모델 오류)",
+    paused: "메일 발송이 잠시 멈췄어요",
+    no_address: "회사 메일을 보낼 주소가 없어요",
+    suppressed: "회사 주소가 연락 받지 않기 목록에 있어요",
+    blocked_company: "막은 회사예요",
+    question_leak: "질문에 이름·회사·학교·링크가 들어 있어요",
+    mail_leak: "후보 요약 줄에 이름·회사·학교·링크가 들어가 다시 써야 해요",
+    no_time: "이번 실행에 회사 메일을 보낼 시간이 남지 않았어요",
+    not_reached: "보내는 시간이 아니거나 이번 실행에서 차례가 오지 않았어요",
+    company_mails_stopped: "스팸 신고로 회사 메일이 멈춰 있어요",
+    no_sender_user: "회사 메일을 기록할 Ops 사용자가 없어요 (설정을 한 번 저장해 주세요)",
+    error: "회사 메일을 보내다 오류가 났어요",
+    company_replied: "회사가 답한 스레드라 사람이 이어 써야 해요",
+    human_owned: "사람이 답한 회사 스레드예요",
+    blocked: "메일 서비스가 이 주소로 보내기를 거절했어요",
+    skipped: "공고가 닫혔거나 회사 메일을 보내지 않는 공고예요",
+    posting_unknown: "공고를 찾지 못했어요",
+  };
+  return reason ? labels[reason] ?? reason : "이번 실행에서 회사 메일 차례가 오지 않았어요";
+}
 
 /** The default when no writer is wired: the thread goes to a human (a timeline line says so). */
 const HAND_TO_HUMAN = "회사가 답장한 스레드라 고정 문구 대신 사람이 이어 써야 해요 (회사 메일을 보내지 않았어요)";
@@ -824,19 +875,37 @@ function headersFor(thread: readonly CompanyMailRecord[]): Record<string, string
 }
 
 /**
- * One tick's company mails. Postings go in the order their interest came (oldest first). Returns what went out, the
- * problems for the run (the stop's red line), a provider pause (sending stops for the tick), and why postings wait.
+ * The signal's agreement still stands: they agreed, and no Ashley reply told them since that she could not ask
+ * (askClosedAt). Only such an agreement starts a company mail.
+ */
+export const agreedNow = (signal: Pick<InterestSignal, "summaryConsent" | "askClosedAt">) => signal.summaryConsent && !signal.askClosedAt;
+
+/** A posting a candidate agreed for while Ashley's reply to them waits for its company mail (signals held, heldAt). */
+const replyWaits = (group: readonly InterestSignal[]) => group.some((signal) => agreedNow(signal) && Boolean(signal.heldAt));
+
+/**
+ * One tick's company mails. Postings whose candidate waits for Ashley's reply on this mail go first, then the rest in
+ * the order their interest came (oldest first): 12/2-12/7 the oldest postings, which could never go (no address, a
+ * question that names someone), came first every tick and took the tick's member searches, so 7 agreed postings never
+ * got their turn. Returns what went out, the problems for the run (the stop's red line), a provider pause (sending
+ * stops for the tick), and why postings wait (in all and per posting).
  */
 export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMailTickResult> {
-  const result: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {} };
-  const wait = (reason: string) => { result.waiting[reason] = (result.waiting[reason] ?? 0) + 1; };
+  const result: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {}, byPosting: {} };
+  // The posting the loop is on: its wait is kept per posting too (byPosting).
+  let current: string | null = null;
+  const wait = (reason: string) => {
+    result.waiting[reason] = (result.waiting[reason] ?? 0) + 1;
+    if (current) result.byPosting[current] = reason;
+  };
   if (await io.stopped()) {
     result.problems.push(COMPANY_MAILS_STOPPED);
     return result;
   }
   if (!io.windowOpen) return result;
   const since = new Date(io.now.getTime() - COMPANY_SIGNAL_DAYS * DAY_MS).toISOString();
-  const groups = [...interestByPosting(await io.signals(since), since).values()].sort((a, b) => a[0].at.localeCompare(b[0].at));
+  const groups = [...interestByPosting(await io.signals(since), since).values()]
+    .sort((a, b) => Number(replyWaits(b)) - Number(replyWaits(a)) || a[0].at.localeCompare(b[0].at));
   const today = groups.length ? await io.mailedToday() : [];
   const mailedCompanies = new Set(today.map((mail) => companyKey(mail.companyName)).filter(Boolean));
   const mailedAddresses = new Set(today.map((mail) => mail.toEmail.toLowerCase()));
@@ -845,6 +914,7 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
 
   for (const group of groups) {
     if (result.sent >= COMPANY_MAILS_PER_TICK || !io.timeLeft()) { halted = true; break; }
+    current = postingKey(group[0].postingUrl);
     if (await io.quotaLeft() <= 0) { wait("daily_cap"); halted = true; break; }
     const posting = await io.posting(group);
     if (!posting) { wait("posting_unknown"); continue; }
@@ -884,15 +954,23 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
     const fresh = known.filter((item) => !item.person.isTest && !item.person.stopped);
     if (!fresh.length) { wait(known.some((item) => item.person.stopped) ? "stopped_only" : "test_only"); continue; }
     // The rule before the address: a paid lookup only for a posting whose mail would go.
-    const consented = fresh.filter((item) => item.signal.summaryConsent);
+    const consented = fresh.filter((item) => agreedNow(item.signal));
     if (!meetsCompanySendRule({ agreed: consented.length, hasAddress: true })) { wait("not_agreed"); continue; }
-    const members = thread.length ? [] : await io.members(posting, group[group.length - 1].at);
-    if (!members) { wait("members_not_counted"); continue; }
+    // Only the agreed candidates' questions go (Shaun 11/21 17:04: a question goes with the candidate's agreement). One
+    // that names a candidate never goes: known before any paid lookup or member search (checked again with the members'
+    // names once they are counted).
+    const questions = consented.map((item) => item.signal.question?.trim() ?? "").filter(Boolean);
+    const questionLeaks = (tokens: readonly string[]) => questions.some((question) => textLeaks(question, tokens).length);
+    if (questionLeaks(mailTokens(fresh.map((item) => item.person), []))) {
+      for (const { signal } of consented) await io.note(signal.personId, "질문에 이름·회사·학교·링크가 들어 있어 회사 메일을 보내지 않고 사람에게 넘겨요");
+      wait("question_leak");
+      continue;
+    }
     const earlierIds = [...new Set(thread.flatMap((mail) => mail.facts?.interestedPersonIds ?? []))];
     // New since the last mail: not counted before, or agreeing now (a person counted earlier who still has not agreed
     // is not "more interest" again, review 11/21).
     const counted = new Set(earlierIds);
-    const newcomers = fresh.filter((item) => !counted.has(item.signal.personId) || item.signal.summaryConsent);
+    const newcomers = fresh.filter((item) => !counted.has(item.signal.personId) || agreedNow(item.signal));
     const stoppedIds = new Set(known.filter((item) => item.person.stopped).map((item) => item.signal.personId));
     const interestedIds = [...new Set([...earlierIds, ...fresh.map((item) => item.signal.personId)])].filter((id) => !stoppedIds.has(id));
 
@@ -917,12 +995,13 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
       wait("blocked_company");
       continue;
     }
+    // The members last: their search is the slow part, done only for a posting whose mail can go now.
+    const members = thread.length ? [] : await io.members(posting, group[group.length - 1].at);
+    if (!members) { wait("members_not_counted"); continue; }
 
-    // Lines: agreed candidates first, then members; every line checked against everyone's tokens. Only the agreed
-    // candidates' questions go (Shaun 11/21 17:04: a question goes with the candidate's agreement).
+    // Lines: agreed candidates first, then members; every line checked against everyone's tokens.
     const tokens = mailTokens(fresh.map((item) => item.person), members);
-    const questions = consented.map((item) => item.signal.question?.trim() ?? "").filter(Boolean);
-    if (questions.some((question) => textLeaks(question, tokens).length)) {
+    if (questionLeaks(tokens)) {
       for (const { signal } of consented) await io.note(signal.personId, "질문에 이름·회사·학교·링크가 들어 있어 회사 메일을 보내지 않고 사람에게 넘겨요");
       wait("question_leak");
       continue;
@@ -1043,7 +1122,7 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
       id: mailId, to: address.email, subject: rendered.subject, html: rendered.html, text: rendered.text,
       headers: facts.headers ?? {}, language: posting.language, posting, personId: fresh[0].signal.personId, facts,
     });
-    if (sent.status === "paused") { result.paused = sent.reason; halted = true; break; }
+    if (sent.status === "paused") { result.paused = sent.reason; result.byPosting[current] = "paused"; halted = true; break; }
     if (sent.status === "later") { wait(sent.reason); halted = true; break; }
     if (sent.status === "blocked") {
       for (const { signal } of fresh) await io.note(signal.personId, `회사 메일을 보내지 않았어요 · ${sent.reason}`);
@@ -1051,12 +1130,14 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
       continue;
     }
     result.sent += 1;
+    result.byPosting[current] = "sent";
     if (key) mailedCompanies.add(key);
     mailedAddresses.add(address.email.toLowerCase());
     for (const { signal } of newcomers) {
       await io.note(signal.personId, `회사 메일 보냄 (${facts.variant}) · ${posting.companyName} · ${posting.title} · 보이는 후보 ${visible}명`);
     }
   }
+  current = null;
   if (!halted && io.sourcing) await runSourcedMails(io, io.sourcing, result, wait);
   return result;
 }

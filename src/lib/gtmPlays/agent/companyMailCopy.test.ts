@@ -39,7 +39,7 @@ test("S1 KO: the count line without 'Harper에', the question, the bullets with 
   assert.match(mail.text, /백엔드 엔지니어 · 경력 6년 · 멕시코시티 \(직접 관심\)/);
   assert.match(mail.text, /백엔드 엔지니어 · 경력 8년 · 서울\n/);
   assert.doesNotMatch(mail.text, /경력 8년 · 서울 \(직접 관심\)/);
-  assert.match(mail.text, /이름과 연락처는 연결을 요청하시면 후보에게 확인한 뒤 이어드려요\./);
+  assert.match(mail.text, /Harper에서 회사 이메일로 시작하시면 이분들을 보고 바로 연결을 요청하실 수 있어요\. 이름과 연락처는 후보에게 확인한 뒤 이어드려요\./);
   assert.match(mail.text, /2명 자세히 보기/);
   assert.match(mail.text, /Ashley Kim 드림\nTalent Partner, Harper · matchharper\.com/);
   assert.match(mail.html, /org\?gtm=mail-1/);
@@ -149,7 +149,7 @@ test("S0 KO (company sourcing): the poster by name, S2's layout without any 직�
   assert.equal(mail.subject, "백엔드 엔지니어 포지션에 맞는 분들이 있어 연락드려요");
   assert.match(mail.text, /^안녕하세요, 지훈님\.\nHarper에서 회사 채용을 돕고 있는 Ashley Kim입니다\./);
   assert.match(mail.text, /\n\nCompany A의 백엔드 엔지니어 포지션에 맞는 분이 2명 있어 연락드려요\.\n\n맞는 분들을 짧게 정리하면 이래요\./);
-  assert.match(mail.text, /이름과 연락처는 연결을 요청하시면 후보에게 확인한 뒤 이어드려요\./);
+  assert.match(mail.text, /Harper에서 회사 이메일로 시작하시면 이분들을 보고 바로 연결을 요청하실 수 있어요\. 이름과 연락처는 후보에게 확인한 뒤 이어드려요\./);
   assert.match(mail.text, /2명 자세히 보기/);
   assert.match(mail.text, /궁금한 점은 이 메일에 답장 주셔도 돼요\./);
   assert.match(mail.text, /Ashley Kim 드림\nTalent Partner, Harper · matchharper\.com/);
@@ -179,4 +179,21 @@ test("S3 in a sourced thread greets the same person by name", () => {
     lines: [{ line1: "백엔드 엔지니어 · 경력 4년", line2: "결제 정산 배치를 Go로 다시 짜서 운영", interested: true }],
   });
   assert.match(mail.text, /^안녕하세요, 지훈님\.\n\n지난번에 백엔드 엔지니어 포지션에 맞는 분 2명을 소개드렸는데/);
+});
+
+test("the link line says where it opens (sign in with a work email, request an intro there); the thread mails do not repeat it", () => {
+  const one = text({ visible: 1, lines: [base.lines[0]] });
+  assert.match(one, /Harper에서 회사 이메일로 시작하시면 이분을 보고 바로 연결을 요청하실 수 있어요\./);
+  assert.match(one, /1명 자세히 보기/);
+  const en = text({ language: "en" });
+  assert.match(en, /Start on Harper with your work email to see them and request an intro\. Names and contact details are shared once the candidate agrees\./);
+  // No plan or price in a first company mail.
+  assert.doesNotMatch(`${text({})}\n${en}`, /무료|free|trial|요금|plan/i);
+  // S3 and Ashley's written thread mail keep only the link.
+  assert.doesNotMatch(text({ variant: "S3", previousVisible: 1, previousSubject: "s" }), /회사 이메일로 시작/);
+  const written = renderWrittenCompanyMail({
+    language: "ko", previousSubject: "s", body: "답장 감사합니다.", visible: 2, senderName: "Ashley Kim",
+    landingUrl: base.landingUrl, unsubscribeUrl: null,
+  });
+  assert.doesNotMatch(written.text, /회사 이메일로 시작/);
 });
