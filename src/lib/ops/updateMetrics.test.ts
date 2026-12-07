@@ -541,16 +541,17 @@ test("this deploy is read on the rows that were already there, with one new row 
   assert.equal(byKey.get("2026-12-01-introduction-waiting")?.primary, "waitingUpdateActionRate");
 });
 
-test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02)", () => {
+test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02, 2026-12-07)", () => {
   const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
   const gmail = byKey.get("2026-11-20-gmail")!;
   const deploys = trackedChangeDeploys(gmail);
-  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02"]);
+  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02", "2026-12-07"]);
   assert.ok(deploys.every((deploy) => deploy.key === gmail.key && deploy.later === undefined), "each mark opens the row");
   assert.doesNotMatch(deploys[0].detail, /12\/2|12-02|2026-12/, "the first deploy's words don't carry the later one");
   assert.deepEqual(deploys[1].links.map((link) => link.label), ["PR #523"]);
+  assert.deepEqual(deploys[2].links.map((link) => link.label), ["PR #617", "PR #618"]);
   assert.deepEqual(deploys[1].talentCharts, ["gmail"], "a later deploy marks the row's charts unless it says otherwise");
-  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-02", primary: "gmailRate" });
+  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-07", primary: "gmailRate" });
   const greeting = byKey.get("2026-11-24-first-greeting")!;
   assert.deepEqual(latestTrackedDeploy(greeting), { deployedOn: "2026-12-01", primary: "recommendedRate24h" });
   for (const change of OPS_TRACKED_CHANGES) {
