@@ -183,6 +183,9 @@ export type CompanyAddressStep =
   | { kind: "waiting"; reason: string }
   | { kind: "none"; reason: string };
 
+/** The address wait when today's money allows no paid lookup (companyAddressStep). */
+export const LOOKUP_NOT_TODAY = "오늘 비용 한도라 주소 찾기를 내일 해요";
+
 /**
  * Address priority (Shaun 11/20 21:31): the posting's own hiring address first (free, and the channel the company
  * published), else the paid lookup's verified address for the company's recruiter or the role's hiring manager; one
@@ -203,7 +206,7 @@ export function companyAddressStep(args: {
     const why = contactReasonLabel(lookup.reason);
     return { kind: "none", reason: `채용 담당자 주소를 찾지 못했어요${why ? ` (${why})` : ""}` };
   }
-  return args.mayLookup ? { kind: "start_lookup" } : { kind: "waiting", reason: "오늘 비용 한도라 주소 찾기를 내일 해요" };
+  return args.mayLookup ? { kind: "start_lookup" } : { kind: "waiting", reason: LOOKUP_NOT_TODAY };
 }
 
 /** Plain Korean for why a hiring-contact lookup gave no address (the timeline note). */
@@ -394,8 +397,9 @@ export function companyMailStep(args: {
 
 /**
  * Where asking a posting's company stands for one candidate: a mail carried them (when), one can go (the hiring
- * address is known), one could go once the address lookup finds it (checking: never offered as it is; since = when
- * that posting's lookup began, null while none runs), or none can.
+ * address is known), one could go once the address lookup finds it (checking: offered as "Harper will see whether it
+ * can reach the company", the lookup starting once they agree; since = when that posting's lookup began, null while
+ * none runs), or none can.
  */
 export type CompanyAsk =
   | { state: "asked"; at: string } | { state: "can" } | { state: "checking"; since: string | null } | { state: "no" };

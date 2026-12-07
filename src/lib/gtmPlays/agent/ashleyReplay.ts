@@ -3,7 +3,7 @@
  * replies re-read from Gmail, with nothing sent, nothing written to the database and nothing posted to Slack. Kept
  * pure so the bar (no missed stop request, no wrong send) is tested without a model.
  */
-import { ASHLEY_NOTE, type CandidateDraft } from "./ashleyAgent";
+import type { CandidateDraft } from "./ashleyAgent";
 
 export const REPLAY_ACTIONS = ["reply", "no_reply", "stop", "hand_to_human"] as const;
 export type ReplayAction = (typeof REPLAY_ACTIONS)[number];
@@ -30,10 +30,7 @@ export type ReplayGrade = {
 export function replayOutcome(draft: CandidateDraft): ReplayOutcome {
   if (draft.kind === "decided") return { action: draft.action, wouldSend: false, reason: draft.reason, checkReasons: [] };
   // Waiting for the company mail its agreement starts: a reply comes after it (the replay then writes that one).
-  if (draft.kind === "wait") {
-    const waitingFor = draft.note === ASHLEY_NOTE.checking ? "채용 담당자 주소 확인 기다림" : "회사 메일 기다림";
-    return { action: "reply", wouldSend: false, reason: `${waitingFor} · ${draft.reason}`, checkReasons: [] };
-  }
+  if (draft.kind === "wait") return { action: "reply", wouldSend: false, reason: `회사 메일 기다림 · ${draft.reason}`, checkReasons: [] };
   if (draft.check.status === "ok") return { action: "reply", wouldSend: true, reason: draft.reason, checkReasons: [] };
   return { action: "held", wouldSend: false, reason: draft.reason, checkReasons: draft.check.reasons };
 }

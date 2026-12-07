@@ -495,7 +495,7 @@ async function main() {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const jsonl = path.join(dir, "results.jsonl");
   writeFileSync(jsonl, "", { mode: 0o600 });
-  const { ASHLEY_NOTE, CONTACT_CHECK_WAIT_MS, draftCandidateReply } = await import("../../src/lib/gtmPlays/agent/ashleyAgent");
+  const { draftCandidateReply } = await import("../../src/lib/gtmPlays/agent/ashleyAgent");
   const model = fakeLlm ? "fake" : (await import("../../src/lib/email/runtime/model")).emailAssistantModel().primaryModel;
   const results: ReplayResult[] = [];
   let stoppedForCost = false;
@@ -524,20 +524,12 @@ async function main() {
         // The tick's own time: a few minutes after the mail came.
         const now = new Date(Math.min(Date.now(), Date.parse(item.message.occurredAt) + 5 * 60_000));
         draft = await draftCandidateReply(io, { message: item.message, earlier: item.unanswered, person: item.person, root: item.root, now, harperAccount: item.harperAccount });
-        let at = now;
-        if (draft.kind === "wait" && draft.note === ASHLEY_NOTE.checking) {
-          // The tick holds the reply while the posting's hiring address is checked; the replay cannot run that paid
-          // lookup, so it writes the reply the tick writes when the check has not found one in time ("ask: no").
-          collected.push(`waited for the hiring-address check: ${draft.signals.map((signal) => signal.companyName).join(", ")}`);
-          at = new Date(now.getTime() + CONTACT_CHECK_WAIT_MS);
-          draft = await draftCandidateReply(io, { message: { ...item.message, signals: draft.signals }, earlier: item.unanswered, person: item.person, root: item.root, now: at, harperAccount: item.harperAccount });
-        }
         if (draft.kind === "wait") {
           // The tick holds the reply until the company mail its agreement starts went; the replay treats that mail as
           // gone and writes the reply the tick would write then.
           collected.push(`waited for the company mail: ${draft.signals.map((signal) => signal.companyName).join(", ")}`);
           for (const signal of draft.signals) if (signal.summaryConsent) asked.add(signal.postingUrl);
-          draft = await draftCandidateReply(io, { message: { ...item.message, signals: draft.signals }, earlier: item.unanswered, person: item.person, root: item.root, now: at, harperAccount: item.harperAccount });
+          draft = await draftCandidateReply(io, { message: { ...item.message, signals: draft.signals }, earlier: item.unanswered, person: item.person, root: item.root, now, harperAccount: item.harperAccount });
         }
         result.outcome = replay.replayOutcome(draft);
         result.type = draft.type;
