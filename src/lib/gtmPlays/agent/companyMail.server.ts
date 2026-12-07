@@ -17,7 +17,7 @@ import { GTM_SENDER_DOMAIN, companyDomain, gtmFromHeader, gtmMailLinkOrigin } fr
 import { agentAlert } from "./alerts.server";
 import { channelRoomLeft, type AgentChannelKey } from "./channels";
 import {
-  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, SOURCING_LEADS_PER_TICK, askedPersonIds,
+  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, SOURCING_LEADS_PER_TICK, askedPersonIds,
   canAskCompanyFrom, type CompanyAsk, comparableHost,
   companyAddressStep, companyLinePrompt, companyLineSchema, hiringEmailFromText, matchesCustomer, parseCompanyLines, postingKey, runCompanyMailsWith,
   type CompanyAddress, type CompanyContactLookup, type CompanyContactPoster, type CompanyHistoryWriter, type CompanyMailFacts,
@@ -46,7 +46,7 @@ import { isBlockedCompany } from "./exclusion.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
 import { mayAgentSpend, recordAgentSpend } from "./spend.server";
 import { mapAgentPerson, readAgentPerson, readAgentSettings, readChannelBrakes, updateAgentPerson } from "./store.server";
-import { maySendNow, sendCallTimeoutMs } from "./tickRules";
+import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRules";
 import type { AgentPerson, AgentSettings } from "./types";
 
 /**
@@ -1058,7 +1058,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
       return (await input.store.history(toEmail)).some((entry) => entry.author === "counterpart" && Date.parse(entry.at) >= after);
     },
     person: interestedPerson,
-    members: async (posting, newestSignalAt) => {
+    members: async (posting, newestSignalAt, agreedSince) => {
       const key = postingKey(posting.postingUrl);
       const row = await readPostingRow(key);
       const countedAt = row?.members_counted_at ? new Date(row.members_counted_at).getTime() : Number.NaN;
@@ -1071,16 +1071,25 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
         return memberFacts(kept.filter((id) => visible.has(id)));
       }
       // Not counted this tick: the mail waits for the search (a thread's members are fixed by its first mail), unless
-      // Ashley's reply has waited long enough that it goes without them.
-      const notCounted = focus && input.withoutMembers ? [] : null;
-      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK) return notCounted;
+      // its agreement has waited long enough (Ashley's reply says so; the sweep reads agreedSince): then it goes with
+      // the members counted before, still visible, or none. Sourcing passes no agreedSince and always waits.
+      const waitedOut = (focus && input.withoutMembers)
+        || (agreedSince !== undefined && now.getTime() - Date.parse(agreedSince) >= COMPANY_MEMBERS_WAIT_MS);
+      const notCounted = async () => {
+        if (!waitedOut) return null;
+        const kept = row?.member_ids ?? [];
+        if (!kept.length) return [];
+        const visible = new Set(await visibleMembers(await postingCompanyNames(posting), kept));
+        return memberFacts(kept.filter((id) => visible.has(id)));
+      };
+      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK || Date.now() - input.startedAt >= MEMBER_SEARCH_UNTIL_MS) return notCounted();
       ctx.memberSearches += 1;
       let ids: string[];
       try {
         ids = await searchStrongMembers(posting);
       } catch (error) {
         console.error("[gtm-agent] company mail member search", posting.postingUrl, errorText(error));
-        return notCounted;
+        return notCounted();
       }
       await saveMembers(key, posting.companyName, ids);
       return memberFacts(ids);

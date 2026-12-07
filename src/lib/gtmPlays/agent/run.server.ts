@@ -1620,7 +1620,9 @@ async function companyMails(tick: Tick, sentBy: string): Promise<string | null> 
     if (company.sent) tick.bump("company_mail_sent", company.sent);
     // Why postings wait, in the logs (not the run's counts: the same posting waits on every tick, so a sum misleads).
     // A candidate's agreement that cannot go is told in Slack from Ashley's reply (ashleyAgent.ts tellAskStuck).
-    if (Object.keys(company.byPosting).length) console.info("[gtm-agent] company mails", JSON.stringify(company.byPosting));
+    // The postings nobody agreed for (most of them) are left out: they wait for an agreement, not for this step.
+    const waits = Object.fromEntries(Object.entries(company.byPosting).filter(([, reason]) => reason !== "not_agreed"));
+    if (Object.keys(waits).length) console.info("[gtm-agent] company mails", JSON.stringify(waits));
     return company.paused;
   } catch (error) {
     console.error("[gtm-agent] company mails", error);
