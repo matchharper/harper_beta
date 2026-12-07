@@ -330,6 +330,8 @@ export type ContextPosting = {
   askChecking?: boolean;
   /** A company mail carried their question and summary (companyAsk "asked"): when. */
   askedAt?: string | null;
+  /** They agreed, and the company mail could not go (ashleyAgent.ts withdrawAgreements): read as "no". */
+  askClosed?: boolean;
   /** Its text, when loaded for this mail. */
   text?: string | null;
 };
@@ -364,6 +366,7 @@ const KIND_WORDS: Record<AgentPosting["kind"], string> = {
 
 function askWords(item: ContextPosting): string {
   if (item.askedAt) return `asked ${formatLlmDateTime(item.askedAt)} (their question and the short summary went, no name)`;
+  if (item.askClosed) return "no (they agreed, but the mail to the company could not go)";
   return item.askCompanyNow ? "yes, once they agree" : "no";
 }
 

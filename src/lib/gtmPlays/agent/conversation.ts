@@ -40,6 +40,11 @@ export type InterestSignal = {
    * before the others' (companyMail.ts runCompanyMailsWith).
    */
   heldAt?: string;
+  /**
+   * Ashley's reply told them she could not ask the company for this posting after all (when): their agreement stays
+   * on record but starts no company mail (companyMail.ts agreedNow). A later mail that agrees again starts one.
+   */
+  askClosedAt?: string;
   /** When the inbound mail that carried the signal was received. */
   at: string;
   /** gtm_agent_messages.id of that inbound mail. */

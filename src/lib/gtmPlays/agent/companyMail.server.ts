@@ -993,10 +993,11 @@ export type RunCompanyMailsInput = {
   /**
    * Only these postings' interest mails (their URLs), now: Ashley sends the company mail a candidate just agreed to
    * from her reply (ashleyAgent.ts sendCompanyAsks), instead of leaving it to the next pass over every posting. Their
-   * members are counted if they are not yet (a failed or skipped search lets the mail go without members: the
-   * question is what the candidate agreed to); mails stuck mid-send and company sourcing are left to the send tick.
+   * members are counted if they are not yet; mails stuck mid-send and company sourcing are left to the send tick.
    */
   focus?: readonly string[];
+  /** With focus: a posting whose members are not counted goes without them (else it waits for their search). */
+  withoutMembers?: boolean;
 };
 
 /**
@@ -1069,8 +1070,9 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
         const visible = kept.length ? new Set(await visibleMembers(await postingCompanyNames(posting), kept)) : new Set<string>();
         return memberFacts(kept.filter((id) => visible.has(id)));
       }
-      // A focused mail goes without members rather than wait for a search (its candidate is waiting for Ashley's reply).
-      const notCounted = focus ? [] : null;
+      // Not counted this tick: the mail waits for the search (a thread's members are fixed by its first mail), unless
+      // Ashley's reply has waited long enough that it goes without them.
+      const notCounted = focus && input.withoutMembers ? [] : null;
       if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK) return notCounted;
       ctx.memberSearches += 1;
       let ids: string[];

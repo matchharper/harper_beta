@@ -1598,8 +1598,9 @@ const COMPANY_MAIL_FRESH_MINUTES = 15;
 /**
  * Whether this send tick goes through the interest mails (the company step's agreements of the last 30 days and their
  * postings, ~80 reads that each tick did for nothing most of the time, Shaun 11/30): each half hour (a tick starting in
- * the first five minutes), or sooner when something new is there (store.server.ts interestMailsDue). The rest of the
- * company step (its stop, mails stuck mid-send, company sourcing) runs every tick.
+ * the first five minutes), or sooner when an agreement was just decided (store.server.ts interestMailsDue). A reply
+ * waiting for its company mail sends it from Ashley's tick. The rest of the company step (its stop, mails stuck
+ * mid-send, company sourcing) runs every tick.
  */
 async function interestMailsThisTick(tick: Tick): Promise<boolean> {
   if (new Date(tick.startedAt).getUTCMinutes() % 30 < SEND_TICK_MINUTES) return true;

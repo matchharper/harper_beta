@@ -53,7 +53,7 @@ import {
   type SummaryFact,
 } from "./ashleyPrompt";
 import type { AshleyDecisionKind, ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
-import { COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
+import { agreedNow, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
 import { agentPersonLink } from "./replies";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
@@ -267,9 +267,11 @@ export type AshleyIO = {
   /**
    * Sends now the company mail of these postings, for the agreements held on a candidate's mails (agent/companyMail.server.ts
    * runCompanyMails with focus): each posting's URL → "sent", or why it waits (companyMail.ts COMPANY_MAIL_WONT_GO: for
-   * good); none: not looked at. Without it (the replay, a test): the reply waits for the send tick's company mails.
+   * good); none: not looked at. withoutMembers: a posting whose Harper members are not counted goes without them
+   * (else it waits for their search: a thread's members are fixed by its first mail). Without it (the replay, a test):
+   * the reply waits for the send tick's company mails.
    */
-  sendCompanyAsks?: (postingUrls: readonly string[]) => Promise<Map<string, string>>;
+  sendCompanyAsks?: (postingUrls: readonly string[], opts?: { withoutMembers?: boolean }) => Promise<Map<string, string>>;
   /** Replies decided and queued in an earlier tick and not sent yet, oldest first (none: nothing to flush). */
   queuedReplies?: (limit: number) => Promise<QueuedReply[]>;
   /** The candidate's latest mail to us (a relay goes in that thread). */
@@ -453,6 +455,12 @@ export const COMPANY_ASK_WAIT_MS = 24 * 60 * 60_000;
 export const COMPANY_ASK_ALERT_MS = 2 * 60 * 60_000;
 
 /**
+ * A company mail waiting this long for its posting's Harper member search (not run this tick, or failed) goes without
+ * members, so that a search never holds a candidate's question until the alert.
+ */
+export const COMPANY_ASK_MEMBERS_WAIT_MS = 60 * 60_000;
+
+/**
  * How long a reply waits for the hiring-address lookup of a posting the candidate asked about (companyAsk "checking"),
  * counted from that posting's lookup start (the lookup ends or times out within EMAIL_LOOKUP_TIMEOUT_MS, 15 min, and
  * the next tick settles it). Then it goes, and offers nothing it cannot do: a posting still checking reads as "ask the
@@ -472,7 +480,7 @@ export function checkingPostingUrls(signals: readonly InterestSignal[], postings
  * "I asked them without your name" is true when Ashley writes it.
  */
 export function openAsks(signals: readonly InterestSignal[], postings: readonly ContextPosting[]): InterestSignal[] {
-  return signals.filter((signal) => signal.summaryConsent
+  return signals.filter((signal) => agreedNow(signal)
     && postings.some((item) => item.posting.kind === "external" && item.posting.url === signal.postingUrl && item.askCompanyNow));
 }
 
@@ -485,31 +493,52 @@ export function heldAgreements(mails: ReadonlyArray<Pick<ConversationMessage, "s
   for (const signal of mails.flatMap((mail) => mail.signals ?? [])) {
     if (signal.heldAt && signal.personId === personId && signal.postingUrl) latest.set(signal.postingUrl, signal);
   }
-  return [...latest.values()].filter((signal) => signal.summaryConsent);
+  return [...latest.values()].filter(agreedNow);
 }
 
 /**
  * This reply's agreements: its decision's signals, and an agreement held on the mails it answers for a posting the
- * decision says nothing about (a model that does not repeat the yes must not lose it). Per posting, the decision wins.
+ * decision says nothing about (a model that does not repeat the yes must not lose it). Per posting, the decision wins;
+ * an agreement already held keeps when it began waiting (heldAt), so each one's wait is timed on its own.
  */
 export function agreementsOf(signals: readonly InterestSignal[], held: readonly InterestSignal[]): InterestSignal[] {
+  const heldAt = new Map(held.map((signal) => [signal.postingUrl, signal.heldAt]));
   const decided = new Set(signals.map((signal) => signal.postingUrl));
-  return [...signals.filter((signal) => signal.summaryConsent), ...held.filter((signal) => !decided.has(signal.postingUrl))];
+  return [
+    ...signals.filter(agreedNow).map((signal) => (heldAt.get(signal.postingUrl) ? { ...signal, heldAt: heldAt.get(signal.postingUrl) } : signal)),
+    ...held.filter((signal) => !decided.has(signal.postingUrl)),
+  ];
 }
 
 /**
- * The reply's signals once it says she could not ask for these postings: no agreement left for them, so no later
- * company mail carries a candidate told it could not be done. A posting with only a held agreement gets a signal of
- * its own on this mail (the latest signal is the one the company mail reads).
+ * The signals a waiting reply holds on its newest mail: the decision's, each agreement keeping when it began waiting
+ * (a new one from `at`, the rest from the batch's start), and the held agreements the decision says nothing about
+ * (holdSignals replaces that mail's signals: one held there before would be lost).
+ */
+export function holdingSignals(signals: readonly InterestSignal[], held: readonly InterestSignal[], at: string, since: string | null): InterestSignal[] {
+  const heldAt = new Map(held.map((signal) => [signal.postingUrl, signal.heldAt]));
+  const decided = new Set(signals.map((signal) => signal.postingUrl));
+  return [
+    ...signals.map((signal) => ({ ...signal, heldAt: heldAt.get(signal.postingUrl) ?? (agreedNow(signal) ? at : since ?? at) })),
+    ...held.filter((signal) => !decided.has(signal.postingUrl)),
+  ];
+}
+
+/**
+ * The reply's signals once it says she could not ask for these postings: their agreement is closed (askClosedAt), so
+ * no later company mail carries a candidate told it could not be done; that they agreed stays on record. A posting
+ * with only a held agreement gets a signal of its own on this mail (the latest signal is the one the company mail
+ * reads).
  */
 export function withdrawAgreements(
-  signals: readonly InterestSignal[], held: readonly InterestSignal[], urls: ReadonlySet<string>, message: Pick<ConversationMessage, "id" | "occurredAt">,
+  signals: readonly InterestSignal[], held: readonly InterestSignal[], urls: ReadonlySet<string>,
+  message: Pick<ConversationMessage, "id" | "occurredAt">, closedAt: string,
 ): InterestSignal[] {
-  const out = signals.map((signal) => (urls.has(signal.postingUrl) && signal.summaryConsent ? { ...signal, summaryConsent: false } : signal));
+  const out = signals.map((signal) => (urls.has(signal.postingUrl) && agreedNow(signal) ? { ...signal, askClosedAt: closedAt } : signal));
   const present = new Set(out.map((signal) => signal.postingUrl));
   for (const signal of held) {
     if (!urls.has(signal.postingUrl) || present.has(signal.postingUrl)) continue;
-    const copy: InterestSignal = { ...signal, summaryConsent: false, at: message.occurredAt, messageId: message.id };
+    const copy: InterestSignal = { ...signal, askClosedAt: closedAt, at: message.occurredAt, messageId: message.id };
     delete copy.heldAt;
     out.push(copy);
     present.add(signal.postingUrl);
@@ -599,14 +628,16 @@ async function noteWait(io: AshleyIO, person: AshleyPerson, note: string): Promi
  * things are (COMPANY_MAIL_WONT_GO), and why the others that did not go wait. Null without a sender (the replay, a
  * test). A failure is logged and reads as a wait: the next tick tries again.
  */
-async function sendHeldAsks(io: AshleyIO, urls: readonly string[]): Promise<{ cannot: Set<string>; waits: Map<string, string> } | null> {
+async function sendHeldAsks(
+  io: AshleyIO, urls: readonly string[], opts: { withoutMembers: boolean },
+): Promise<{ cannot: Set<string>; waits: Map<string, string> } | null> {
   if (!io.sendCompanyAsks || !urls.length) return null;
   let outcomes: Map<string, string>;
   try {
-    outcomes = await io.sendCompanyAsks(urls);
+    outcomes = await io.sendCompanyAsks(urls, opts);
   } catch (error) {
     console.error("[gtm-agent] Ashley's company mail", urls, errorText(error));
-    outcomes = new Map();
+    outcomes = new Map(urls.map((url) => [url, "error"]));
   }
   const cannot = new Set(urls.filter((url) => COMPANY_MAIL_WONT_GO.has(outcomes.get(url) ?? "")));
   const waits = new Map(urls.flatMap((url): Array<[string, string]> => {
@@ -775,6 +806,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     }
 
     const since = heldSinceAll(mails);
+    const held = heldAgreements(mails, person.id);
     // A question or interest about an outside posting whose hiring address is not known yet: its lookup moves on and
     // the reply waits for it (at most CONTACT_CHECK_WAIT_MS from that lookup's start), so that she offers to ask a
     // company only when a mail to it can go (12/1: offers made before the lookup were taken back for 4 candidates,
@@ -783,8 +815,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     if (checking.length) {
       const settled = await readyAsks(io, checking, person.id);
       if ([...settled.values()].some((ask) => stillChecking(ask, since, now))) {
-        const heldAt = since ?? now.toISOString();
-        return { kind: "wait", type: decision.type, reason, signals: signals.map((signal) => ({ ...signal, heldAt })), note: ASHLEY_NOTE.checking };
+        return { kind: "wait", type: decision.type, reason, signals: holdingSignals(signals, held, now.toISOString(), since), note: ASHLEY_NOTE.checking };
       }
       postings = postings.map((item) => {
         const ask = item.posting.url ? settled.get(item.posting.url) : undefined;
@@ -793,25 +824,27 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
       });
     }
     // An agreement no company mail carried yet: the reply waits for that mail (sent from this tick: candidateMail),
-    // at most COMPANY_ASK_WAIT_MS.
-    const held = heldAgreements(mails, person.id);
+    // each agreement at most COMPANY_ASK_WAIT_MS from when it began waiting (a new one is never given up unsent).
     const agreements = agreementsOf(signals, held);
     const open = openAsks(agreements, postings);
-    if (open.length && !waitedOut(since, now)) {
-      const heldAt = since ?? now.toISOString();
+    if (open.some((signal) => !waitedOut(signal.heldAt ?? null, now))) {
       return {
-        kind: "wait", type: decision.type, reason, signals: signals.map((signal) => ({ ...signal, heldAt })),
+        kind: "wait", type: decision.type, reason, signals: holdingSignals(signals, held, now.toISOString(), since),
         asks: [...new Set(open.map((signal) => signal.postingUrl))],
       };
     }
     // The reply never leaves an agreement waiting (Shaun 12/7): one no company mail carried by now is told it could not
-    // be done ("ask the company: no"), and starts no mail later.
-    const askedUrls = new Set(postings.flatMap((item) => (item.askedAt && item.posting.url ? [item.posting.url] : [])));
-    const unasked = new Set(agreements.map((signal) => signal.postingUrl).filter((url) => !askedUrls.has(url)));
-    const withdrawn = postings.filter((item) => item.posting.url && unasked.has(item.posting.url)
-      && (item.askCompanyNow || c.cannotAsk?.has(item.posting.url))).map((item) => `${item.posting.companyName} — ${item.posting.title}`);
-    const replySignals = unasked.size ? withdrawAgreements(signals, held, unasked, message) : signals;
-    postings = postings.map((item) => (item.posting.url && unasked.has(item.posting.url) ? { ...item, askCompanyNow: false } : item));
+    // be done ("ask the company: no …"), and starts no mail later.
+    const outside = new Map(postings.flatMap((item) => (item.posting.kind === "external" && item.posting.url ? [[item.posting.url, item] as const] : [])));
+    const unasked = new Set(agreements.map((signal) => signal.postingUrl).filter((url) => outside.has(url) && !outside.get(url)!.askedAt));
+    // The ones she had offered, was waiting for, or tried this tick: the team hears she told them it could not be done.
+    const heldUrls = new Set(held.map((signal) => signal.postingUrl));
+    const withdrawn = [...unasked].flatMap((url) => {
+      const item = outside.get(url)!;
+      return item.askCompanyNow || heldUrls.has(url) || c.cannotAsk?.has(url) ? [`${item.posting.companyName} — ${item.posting.title}`] : [];
+    });
+    const replySignals = unasked.size ? withdrawAgreements(signals, held, unasked, message, now.toISOString()) : signals;
+    postings = postings.map((item) => (item.posting.url && unasked.has(item.posting.url) ? { ...item, askCompanyNow: false, askClosed: true } : item));
 
     const alreadyAsked = askedBefore(person.events);
     const asks = asksFor({ decision, postings, person, alreadyAsked });
@@ -1258,18 +1291,23 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     const held = mails.flatMap((mail) => mail.signals ?? []).filter((signal) => signal.heldAt);
     let states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     if ([...states.values()].some((state) => stillChecking(state, since, now))) return "waiting_company";
-    const waitingFor = () => [...new Set(heldAgreements(mails, person.id)
-      .filter((signal) => states.get(signal.postingUrl)?.state === "can" && !cannotAsk?.has(signal.postingUrl))
-      .map((signal) => signal.postingUrl))];
-    const tried = await sendHeldAsks(io, waitingFor());
+    const pending = () => heldAgreements(mails, person.id)
+      .filter((signal) => states.get(signal.postingUrl)?.state === "can" && !cannotAsk?.has(signal.postingUrl));
+    const urlsOf = (signals: readonly InterestSignal[]) => [...new Set(signals.map((signal) => signal.postingUrl))];
+    // Waiting this long, the mail goes even without its Harper members (they were not counted or the search failed).
+    const oldest = pending().map((signal) => signal.heldAt!).sort()[0] ?? since;
+    const tried = await sendHeldAsks(io, urlsOf(pending()), { withoutMembers: now.getTime() - Date.parse(oldest) >= COMPANY_ASK_MEMBERS_WAIT_MS });
     if (tried) {
       cannotAsk = tried.cannot;
       states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     }
-    if (waitingFor().length && !waitedOut(since, now)) {
+    // Each agreement's wait is timed from when it began (a new one held on a later mail gets its own day).
+    const still = pending();
+    if (still.some((signal) => !waitedOut(signal.heldAt ?? null, now))) {
       // An address check that found the address turns into waiting for the company mail: the timeline says so.
       await noteWait(io, person, ASHLEY_NOTE.waiting);
-      if (tried?.waits.size && now.getTime() - Date.parse(since) >= COMPANY_ASK_ALERT_MS) await tellAskStuck(io, person, who, since, tried.waits);
+      const first = still.map((signal) => signal.heldAt!).sort()[0];
+      if (tried?.waits.size && now.getTime() - Date.parse(first) >= COMPANY_ASK_ALERT_MS) await tellAskStuck(io, person, who, first, tried.waits);
       return "waiting_company";
     }
   }
@@ -1285,7 +1323,7 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     await io.store.holdSignals(message.id, draft.signals);
     // The company mail goes now, for the agreement just read (Shaun 12/7): the next tick's reply says it went, or that
     // it could not.
-    await sendHeldAsks(io, draft.asks ?? []);
+    await sendHeldAsks(io, draft.asks ?? [], { withoutMembers: false });
     return "waiting_company";
   }
   const outcome = await sendReply(io, {
@@ -2030,9 +2068,10 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
   } catch (error) {
     tick.errors.push(`hand-off reminders: ${errorText(error)}`);
   }
-  // Mails still waiting (for their company mail, or for the next send day) are looked at cheaply (no model call) and
-  // do not take the tick's places: up to `limit` other addresses are handled after them (review 11/21: five waits
-  // blocked the queue for 2 hours).
+  // Mails still waiting (for their company mail, or for the next send day) need no model call of Ashley's and do not
+  // take the tick's places: up to `limit` other addresses are handled after them (review 11/21: five waits blocked the
+  // queue for 2 hours). A mail waiting for its company mail tries that mail again (sendCompanyAsks: mostly reads; the
+  // member search and the line writer only for a mail that can go now), within the tick's deadline.
   // One row per address (its other mails are read with it), and not the addresses Ashley already wrote to today:
   // they wait for the next send day and must not fill the fetch (review 11/22: 50 mails of one address hid the rest).
   const messages = await io.store.listUndecidedInbound(opts.limit * WAITING_FETCH_FACTOR, { firstPerAddress: true, notMailedOn: opts.now });

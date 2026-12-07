@@ -22,7 +22,7 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { postingKey } from "./companyMail";
+import { COMPANY_MAILS_STOPPED, postingKey } from "./companyMail";
 import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
 import { measured } from "./compose.server";
 import { keyedGmailMessageId } from "./gmailMime";
@@ -552,6 +552,10 @@ export type AshleyDeps = {
   budgetMs?: number;
   /** Where asking a posting's company stands for a candidate (default: agent/companyMail.server.ts companyAsk). */
   companyAsk?: AshleyIO["companyAsk"];
+  /** When the route's call started (the dispatch reads the mailboxes first): a company mail's send is timed from it. */
+  startedAt?: number;
+  /** Ashley's part ends by then (runAshleyReplies): no company mail is started after it. */
+  deadline?: number;
 };
 
 /** The server's I/O for the agent (the replay builds its own, read-only, with no sender). */
@@ -637,17 +641,20 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     // A test's companyAsk stands for both (nothing looked up); in production the hiring-address lookup moves on here.
     prepareCompanyAsk: deps.companyAsk ?? ((input) => readyCompanyAsk(input, { store, settings, now: new Date() })),
     // The company mail an agreement starts, sent from Ashley's tick (under its send lease), as the send tick's company
-    // mails would (Shaun 12/7). A test's companyAsk stands in for the company mails: none sent from here then.
+    // mails would (Shaun 12/7): timed from the route's start (sendCallTimeoutMs, maySendNow), and not past Ashley's
+    // deadline. A test's companyAsk stands in for the company mails: none sent from here then.
     ...(deps.companyAsk ? {} : {
-      sendCompanyAsks: async (postingUrls: readonly string[]) => {
+      sendCompanyAsks: async (postingUrls: readonly string[], opts: { withoutMembers?: boolean } = {}) => {
+        const each = (reason: string) => new Map(postingUrls.map((url) => [url, reason]));
+        if (deps.deadline && Date.now() > deps.deadline) return each("no_time");
         const sentBy = await readAgentSenderUser();
-        if (!sentBy) return new Map<string, string>();
-        const result = await runCompanyMails({ store, now: new Date(), settings, sentBy, startedAt: Date.now(), focus: postingUrls });
-        if (result.problems.length) console.warn("[gtm-agent] Ashley's company mails", result.problems);
-        return new Map(postingUrls.flatMap((url): Array<[string, string]> => {
-          const outcome = result.byPosting[postingKey(url)];
-          return outcome ? [[url, outcome]] : [];
-        }));
+        if (!sentBy) return each("no_sender_user");
+        const result = await runCompanyMails({
+          store, now: new Date(), settings, sentBy, startedAt: deps.startedAt ?? Date.now(), focus: postingUrls,
+          withoutMembers: Boolean(opts.withoutMembers),
+        });
+        if (result.problems.includes(COMPANY_MAILS_STOPPED)) return each("company_mails_stopped");
+        return new Map(postingUrls.map((url) => [url, result.byPosting[postingKey(url)] ?? "not_reached"]));
       },
     }),
     latestInbound,
@@ -687,8 +694,9 @@ export async function runAshleyReplies(args: AshleyDeps = {}): Promise<AshleyTic
     if (!lease) return { ran: false, reason: "send_lease_busy", outcomes: {}, errors: [] };
     killed = lease.killed;
     try {
-      const io = await ashleyServerIO(args);
-      const tick = await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline: Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS) });
+      const deadline = Date.now() + (args.budgetMs ?? ASHLEY_TICK_BUDGET_MS);
+      const io = await ashleyServerIO({ ...args, deadline });
+      const tick = await processAshleyReplies(io, { limit: args.limit ?? ASHLEY_TICK_LIMIT, now, deadline });
       return killed ? { ...tick, sendLeaseKilled: true } : tick;
     } finally {
       await releaseAgentSendLease(lease.token).catch((error) => console.error("[gtm-agent] send lease not released after Ashley", error));
