@@ -6,9 +6,10 @@ import { readFileSync } from "node:fs";
 
 // Execute the real turn, substituting external reads/provider/writer boundaries.
 // A response hydration failure must not strand an already delivered invocation.
-function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: number[]; progress?: string[] } = {}) {
+function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: number[]; progress?: string[]; dependencies?: Record<string, any> } = {}) {
   const { readMessageIds } = options;
   const events: string[] = [];
+  const harperRequests: any[] = [];
   const finished: Record<string, unknown>[] = [];
   const providerMessages: any[][] = [];
   let profileReads = 0;
@@ -26,6 +27,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     readCareerPromptValue: (_user: string, _key: string, load: () => unknown) => load(),
     stripPostgresUnsafeChars: identity, sanitizeSingleLineDbText: identity,
     readCareerSourceTextChatModel: () => undefined, resolveCareerTextChatModel: () => ({ model: "fixture" }),
+    getLlmChatProviderForModel: () => "anthropic",
     // The source records no request choices, so the turn reads the conversation's last ones (none here).
     readCareerConversationChoicePayload: async () => undefined,
     fetchActiveTalentGmailIntegration: empty, fetchRecentMessagesWithSummary: async () => [source],
@@ -91,6 +93,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     applyHarperCoachingCardAction: async () => [],
     buildHarperChatTurnRequest: async (facts: any) => {
       events.push("harper-request");
+      harperRequests.push(facts);
       return { channel: "web_chat", runKind: "chat", event: { kind: "user_message", scenario: "chat", channel: "web_chat", summary: "s", facts: [], replyExpected: true },
         locale: facts.locale, timeZone: "Asia/Seoul", requestTime: new Date(), onboardingActive: false, userChatTurnCount: 1 };
     },
@@ -98,6 +101,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     executeHarperTool: async (name: string) => { events.push(`harper-tool:${name}`); return {}; },
     rearmMailWaits: async () => { events.push("mail-waits-rearmed"); },
     HarperRuntime: class {},
+    ...options.dependencies,
   };
   const compiledModule = { exports: {} as typeof import("./chatTurn") };
   vm.runInNewContext(ts.transpileModule(readFileSync("src/lib/career/chatTurn.ts", "utf8"), {
@@ -110,7 +114,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     initialConversation: { id: "conversation" }, initialSetting: setting, onLiveMessage() {},
     onArtifactMessage: () => events.push("delivered"), scheduleAfter() {},
   };
-  return { ...compiledModule.exports, args, events, finished, providerMessages, source, profileReads: () => profileReads };
+  return { ...compiledModule.exports, args, events, finished, harperRequests, providerMessages, source, profileReads: () => profileReads };
 }
 
 test("execution-only turn persists and delivers the original reply without hydrating an unused response", async () => {
@@ -187,6 +191,25 @@ test("Harper runtime: the turn hands its request to the claimed reply and keeps 
   // A claimed reply builds its own Harper input after the claim; the turn does not build a second one.
   assert.ok(!f.events.includes("harper-input"));
   for (const event of ["persisted", "delivered", "notices-committed", "completed", "released"]) assert.ok(f.events.includes(event), event);
+});
+
+test("Harper runtime: an early chat reply judges Gmail from the sign-in address, though the legacy profile is not read", async () => {
+  // 12/3-12/7: Harper turns stopped reading the legacy profile, the Gmail fact got no address, and every
+  // gmail.com signup was told their mailbox could not connect. gmailOffer.test.ts injects the Google check.
+  const gmailAddresses: unknown[] = [];
+  const f = fixture("Hello", { harper: true, dependencies: {
+    EARLY_USER_MESSAGE_COUNT: 3,
+    fetchTalentUserProfile: async () => ({ email: "person@gmail.com" }),
+    readGmailOfferFacts: async (args: { email?: string | null }) => {
+      gmailAddresses.push(args.email);
+      return ["Gmail is not connected. Their sign-in address is a Google mailbox."];
+    },
+  } });
+  await f.executeCareerChatTurn(f.args);
+  assert.deepEqual(gmailAddresses, ["person@gmail.com"]);
+  assert.equal(f.harperRequests.length, 1);
+  assert.ok(f.harperRequests[0].extraFacts.includes("Gmail is not connected. Their sign-in address is a Google mailbox."));
+  assert.equal(f.profileReads(), 0, "the legacy structured profile stays unread on a Harper turn");
 });
 
 test("an empty reply is marked unprompted only when its turn read no message from the person", async () => {
