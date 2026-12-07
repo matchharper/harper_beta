@@ -12,6 +12,9 @@
  *   mail and reports. Each path stays off until one mail shows the header arrives as ours and inside the domain's DKIM
  *   signature (scripts/email/feedbackIdCheck.ts): Resend sends through Amazon SES, which adds a Feedback-ID of its own,
  *   and Workspace signs only some headers; no document says what happens to ours.
+ *   Resend, checked 2026-12-07: the mail arrived with SES's Feedback-ID only (ours was replaced), and the
+ *   matchharper.com signature (s=resend) covers From, To, Subject, Message-ID, Date, MIME-Version and Content-Type, not
+ *   Feedback-ID. So `resend` stays off: Google gives no per-kind value for Resend mail. Gmail API: not checked yet.
  *
  * The header is `[campaign:]kind:stream:harper`. Gmail aggregates each field apart, from the right: `harper` (all our
  * mail), the stream (career, reply, crm, gtm, …), the kind (career-periodic, gtm-followup, …) and, for a broadcast,

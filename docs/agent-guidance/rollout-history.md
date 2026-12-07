@@ -8,7 +8,8 @@
 
 - **운영 DB(웹 배포 전, 17:55 KST 무렵)**: `20261207160000_resend_email_events_mail_kind`(`resend_email_events.mail_kind` 칸)와 `20261207170000_gmail_postmaster_history`(`gmail_postmaster_stats`·`gmail_postmaster_syncs` 테이블, `gmail_daily_by_kind(date, date)` 함수)를 파일마다 한 transaction에서 적용하고(`lock_timeout` 3초), 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 기존 객체는 `resend_email_events`에 비어 있는 칸 하나를 더한 것 말고 바꾸지 않았다. 지금 운영 웹은 새 칸·테이블·함수를 읽지도 쓰지도 않는다.
 - **확인한 것**: 적용 뒤 칸과 설명, 두 테이블의 RLS와 권한(`service_role`만), 함수 실행 권한(anon·authenticated 없음), 함수 본문이 파일과 같은지(md5), 이력 두 줄을 읽었다. 함수를 UTC 12/5 하루로 돌려 봤다: matchharper.com 1,669통, Gmail로 1,501통, 종류는 모두 보낸 주소로 짐작(`kind_guessed`), 스팸률은 아직 읽은 적 없음(`not_read`, 크론은 배포 뒤에 돈다).
-- **남은 것**: 12/8 새벽 backfill(`scripts/email/backfill-resend-mail-kind.sql`), 헤더 확인 메일, 배포, 배포 뒤 첫 크론의 `gmail_postmaster_syncs` 확인과 backfill 한 번 더.
+- **헤더 확인 메일(18:51 KST)**: 승현님이 자기 맥에서 `scripts/email/feedbackIdCheck.ts`로 자기 Gmail에 한 통 보냈다(이 작업 환경은 api.resend.com 연결이 막혀 있다). 원본에는 Amazon SES의 `Feedback-ID` 하나만 있었고(우리 값은 SES가 바꿈), matchharper.com 서명(`s=resend`)은 Feedback-ID를 덮지 않았다. dkim·spf·dmarc는 pass였다. 그래서 Resend 경로의 헤더는 켜지 않는다. 승현님이 그 전에 Vercel Production에 넣은 `EMAIL_FEEDBACK_ID_HEADER`는 지우도록 안내했다(배포 전이라 영향 없음). 배포할 때 지워졌는지 먼저 확인한다.
+- **남은 것**: 12/8 새벽 backfill(`scripts/email/backfill-resend-mail-kind.sql`), 배포, 배포 뒤 첫 크론의 `gmail_postmaster_syncs` 확인과 backfill 한 번 더.
 - **되돌리기**: `drop function public.gmail_daily_by_kind(date, date)`, `drop table public.gmail_postmaster_syncs, public.gmail_postmaster_stats`, `alter table public.resend_email_events drop column mail_kind`, 그리고 `schema_migrations`의 두 줄을 지운다. 새 웹을 배포하기 전이면 쓰는 곳이 없다. 배포한 뒤에 지우면 웹후크는 칸 없이 다시 저장하고, 크론은 `not_migrated`로 끝난다.
 
 ## 2026-12-07 GTM #5: 후보가 동의한 회사 질문을 그 자리에서 보내고, 못 보내면 그대로 말하기 (웹, 두 번)

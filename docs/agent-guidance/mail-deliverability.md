@@ -11,7 +11,7 @@
 3. **작은 분모**: Gmail로 300통이면 신고 1건이 0.33%다. 숫자 하나로 원인을 단정하지 않는다. 0.3%를 넘기는 데 필요한 신고 수(`ceil(0.003 × Gmail로 보낸 수)`)를 같이 보인다.
 4. **값 없음은 0%가 아니다**: `spam_rate_state`가 `no_number`면 그날을 읽었지만 Google이 숫자를 주지 않았다. 메일이 적었거나 아직 나오지 않은 경우다. `not_read`는 그날을 읽은 기록이 없다는 뜻이다.
 5. **값은 바뀐다**: Google은 며칠 안에 값을 고친다. 12/3 값은 12/6에 0.00%로 읽혔고 12/7에 약 1.14%로 읽혔다. 답에는 언제 읽은 값인지(`read_at`)를 같이 쓰고, `history`가 있으면 바뀐 사실을 말한다. 승현님이 본 /ops 숫자와 다르면 우리 쪽 기록(읽은 시각, 동기화 실패)을 먼저 의심한다.
-6. **종류별로 나눌 수 없다**: 스팸률은 도메인 전체 값이다. 종류별 값은 Feedback-ID 헤더를 켠 뒤 Google이 준 `fbl_spam_rate`뿐이다. 그 전에는 날마다 각 종류가 Gmail 메일의 몇 %였는지(`gmail_share`)와 여러 날의 경향으로 **추정**만 한다. 추정이라고 쓰고, 표본 수와 불확실성(예: 순열검정 p값)을 함께 쓴다.
+6. **종류별로 나눌 수 없다**: 스팸률은 도메인 전체 값이다. 종류별 값은 Feedback-ID 헤더를 켠 뒤 Google이 준 `fbl_spam_rate`뿐인데, Resend로 나가는 메일(matchharper.com)은 이 헤더를 쓸 수 없다(12/7 확인, 4절). 그래서 matchharper.com은 날마다 각 종류가 Gmail 메일의 몇 %였는지(`gmail_share`)와 여러 날의 경향으로 **추정**만 한다. 추정이라고 쓰고, 표본 수와 불확실성(예: 순열검정 p값)을 함께 쓴다.
 7. **Gmail 신고는 한 통씩 오지 않는다**: `resend_email_events`의 `complained`와 `gtm_mails.delivery_status = 'complained'`는 Gmail이 아닌 곳(Outlook·Yahoo 등)의 신고다. Gmail 신고는 Postmaster 비율로만 보인다.
 8. **사각지대**:
    - 팀원이 Workspace에서 직접 보낸 matchharper.com 메일도 matchharper.com 스팸률에 들어가지만, 우리 기록에는 없다.
@@ -67,7 +67,7 @@ order by sent_gmail desc;
 
 그날 Gmail로 보낸 수(분모의 상한), 신고 수 상한, 0.3%에 필요한 신고 수, 종류별 비중을 함께 말한다. 한 종류를 원인으로 말하려면 여러 날에 걸친 근거가 필요하다. 그 종류가 많은 날마다 값이 오르는지 보고, 날짜별 종류별 Gmail 수와 신고 상한으로 Poisson 회귀(종류별 신고율 추정)를 돌린다. 12/7 분석에서는 11/8~12/5 28일로 제품 메일 약 0.07%, GTM 메일 약 2%가 나왔다. 둘 다 추정이고, 튄 날에 GTM 비중이 높았는지는 순열검정에서 p≈0.24라 유의하지 않았다.
 
-### 3.4 종류별 Google 값 (Feedback-ID, 헤더를 켠 뒤)
+### 3.4 종류별 Google 값 (Feedback-ID, 헤더를 켠 경로만: 지금은 없음)
 
 ```sql
 -- Google이 그날 따로 보여 준 Feedback-ID 값
@@ -146,6 +146,8 @@ limit 10;
 ## 4. 지금 상태 (2026-12-07, 로컬 구현·배포 전)
 
 - **발송 표시**: Resend 메일은 `mail_kind`·`mail_stream` 태그(CRM은 `mail_campaign`도)를 늘 단다. 웹후크가 `resend_email_events.mail_kind`에 적는다. migration 전에는 이 칸 없이 저장한다.
-- **Feedback-ID 헤더**: 꺼져 있다. `EMAIL_FEEDBACK_ID_HEADER`가 `resend`, `gmail`, `on`(둘 다) 중 무엇을 담는지에 따라 그 경로에만 단다. 켜기 전에 [확인 스크립트](../../scripts/email/feedbackIdCheck.ts)로 한 통 보내 Gmail 원본에서 확인한다. 우리 값이 그대로 남는지, 도메인 DKIM 서명의 `h=`에 `feedback-id`가 있는지, dkim=pass인지 본다. Gmail API 경로(talentharper.com)는 켠 뒤 Ashley 메일 한 통의 원본으로 같은 것을 본다.
+- **Feedback-ID 헤더**: 꺼져 있다. `EMAIL_FEEDBACK_ID_HEADER`가 `resend`, `gmail`, `on`(둘 다) 중 무엇을 담는지에 따라 그 경로에만 단다. 켜기 전에 [확인 스크립트](../../scripts/email/feedbackIdCheck.ts)로 한 통 보내 Gmail 원본에서 확인한다. 우리 값이 그대로 남는지, 도메인 DKIM 서명의 `h=`에 `feedback-id`가 있는지, dkim=pass인지 본다.
+  - **Resend 경로(12/7 확인, 켜지 않는다)**: 승현님 Gmail로 보낸 확인 메일(Resend id `01a24fea-92bc-73b3-9d56-d24ed1bf2876`)에는 Amazon SES의 `Feedback-ID`(`…:AmazonSES`) 하나만 있었다. 우리 값은 SES가 바꿨다. matchharper.com 서명(`s=resend`)의 `h=`는 From·To·Subject·Message-ID·Date·MIME-Version·Content-Type이고, Feedback-ID는 amazonses.com 서명만 덮는다. dkim·spf·dmarc는 pass였다. 그래서 `resend`를 켜도 Google이 matchharper.com에 종류별 값을 주지 않는다. Resend 설정이나 보내는 방식이 바뀌지 않는 한 다시 시험하지 않는다.
+  - **Gmail API 경로(talentharper.com)**: 확인하지 않았다. 켜려면 `gmail`을 켠 뒤 Ashley 메일 한 통의 원본으로 같은 것을 본다.
 - **같은 멱등 키의 재시도**: 태그·헤더가 붙기 전에 한 요청을 다시 보내면 Resend가 409(`invalid_idempotent_request`)를 준다. 그때 `send.ts`는 같은 키를 전의 본문으로 다시 보내 첫 응답을 돌려받는다. 새로 보내지 않는다.
-- **적용 순서**: migration `20261207160000`, `20261207170000`(12/7 운영 DB에 먼저 적용, [운영 적용 기록](rollout-history.md)) → 새벽 backfill → 헤더 확인 메일 → 배포 → 다음 크론 뒤 `gmail_postmaster_syncs` 확인 → backfill 한 번 더(그사이 태그 없이 나간 메일) → 통과한 경로만 켜기.
+- **적용 순서**: migration `20261207160000`, `20261207170000`(12/7 운영 DB에 먼저 적용, [운영 적용 기록](rollout-history.md)) → 새벽 backfill → 배포 → 다음 크론 뒤 `gmail_postmaster_syncs` 확인 → backfill 한 번 더(그사이 태그 없이 나간 메일). 헤더 확인 메일은 12/7에 보냈고 Resend 경로는 통과하지 못했다(위).
