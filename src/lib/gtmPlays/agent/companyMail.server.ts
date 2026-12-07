@@ -17,7 +17,8 @@ import { GTM_SENDER_DOMAIN, companyDomain, gtmFromHeader, gtmMailLinkOrigin } fr
 import { agentAlert } from "./alerts.server";
 import { channelRoomLeft, type AgentChannelKey } from "./channels";
 import {
-  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, SOURCING_LEADS_PER_TICK, askedPersonIds,
+  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, LOOKUP_NOT_TODAY, SOURCING_LEADS_PER_TICK,
+  askedPersonIds,
   canAskCompanyFrom, type CompanyAsk, comparableHost,
   companyAddressStep, companyLinePrompt, companyLineSchema, hiringEmailFromText, matchesCustomer, parseCompanyLines, postingKey, runCompanyMailsWith,
   type CompanyAddress, type CompanyContactLookup, type CompanyContactPoster, type CompanyHistoryWriter, type CompanyMailFacts,
@@ -1188,8 +1189,10 @@ export async function readyCompanyAsk(
     now: deps.now ?? new Date(), startedAt: Date.now(), settings: deps.settings, runId: null, configId: null,
     lookupsStarted: 0, memberSearches: 0,
   };
-  await postingAddress(posting, ctx, input.personId);
+  const address = await postingAddress(posting, ctx, input.personId);
   const after = await companyAsk(input, deps);
-  // No lookup runs (today's money is spent): nothing to wait for, and nothing to offer.
-  return after.state === "checking" && !after.since ? { state: "no" } : after;
+  // No lookup can run (today's money is spent): nothing to wait for. One that failed to start (the provider) stays
+  // "checking" and is started again on the next tick.
+  return after.state === "checking" && !after.since && "waiting" in address && address.waiting === LOOKUP_NOT_TODAY
+    ? { state: "no" } : after;
 }

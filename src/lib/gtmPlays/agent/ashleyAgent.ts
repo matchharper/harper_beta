@@ -384,9 +384,9 @@ export const searchedBefore = (events: readonly AgentEvent[]) =>
 /**
  * What to ask in this reply (design 5장 "넣는 정보와 동의", D; Shaun 11/21 17:04): a question or interest about an
  * outside posting without the agreement yet that it goes to the company with a short nameless summary, or a fact of
- * the summary's first line not known. Never what was asked before. Only for postings a company mail could go for now
- * (askCompanyNow): with none, nothing goes, so nothing is asked (replay 11/21: "I can't ask Company A" followed by
- * "May Harper send the company a nameless summary?").
+ * the summary's first line not known. Never what was asked before. Only for postings a company mail could go for
+ * (askCompanyNow: the address known, or to be looked up once they agree): with none, nothing goes, so nothing is asked
+ * (replay 11/21: "I can't ask Company A" followed by "May Harper send the company a nameless summary?").
  */
 export function asksFor(args: {
   decision: CandidateDecision; postings: readonly ContextPosting[]; person: Pick<AshleyPerson, "headline" | "location">;
@@ -659,7 +659,9 @@ async function readyAsks(io: AshleyIO, urls: readonly string[], personId: string
   const ask = io.prepareCompanyAsk ?? io.companyAsk;
   const states = new Map<string, CompanyAsk>();
   for (const url of new Set(urls)) {
-    states.set(url, ask ? await ask({ postingUrl: url, personId }).catch((): CompanyAsk => ({ state: "no" })) : { state: "no" });
+    // A read that failed is left out: the agreement keeps waiting for the next tick, never told "could not" for it.
+    const state = ask ? await ask({ postingUrl: url, personId }).catch(() => null) : { state: "no" as const };
+    if (state) states.set(url, state);
   }
   return states;
 }
@@ -1272,11 +1274,14 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
   const since = heldSinceAll(mails);
   let cannotAsk: Set<string> | undefined;
   if (since && (io.prepareCompanyAsk ?? io.companyAsk)) {
-    const held = mails.flatMap((mail) => mail.signals ?? []).filter((signal) => signal.heldAt);
+    // Only the agreements: a question held with them starts no paid lookup and holds nothing (it is answered, with a
+    // conditional offer, once the agreements are settled).
+    const held = heldAgreements(mails, person.id);
     let states = await readyAsks(io, held.map((signal) => signal.postingUrl), person.id);
     if ([...states.values()].some((state) => stillChecking(state, since, now))) return "waiting_company";
-    // "checking" too: an agreement whose company's address is still being looked up waits here, without a model call.
-    const askable = (url: string) => ["can", "checking"].includes(states.get(url)?.state ?? "no");
+    // "checking" too: an agreement whose company's address is still being looked up waits here, without a model call;
+    // and one whose state could not be read this tick.
+    const askable = (url: string) => !states.has(url) || ["can", "checking"].includes(states.get(url)!.state);
     const pending = () => heldAgreements(mails, person.id)
       .filter((signal) => askable(signal.postingUrl) && !cannotAsk?.has(signal.postingUrl));
     const urlsOf = (signals: readonly InterestSignal[]) => [...new Set(signals.map((signal) => signal.postingUrl))];
