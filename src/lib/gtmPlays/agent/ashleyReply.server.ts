@@ -44,6 +44,7 @@ import { recordAgentSpend } from "./spend.server";
 import { readAgentPerson, readAgentSenderUser, readAgentSettings, releaseAgentSendLease, takeAgentSendLease, updateAgentPerson } from "./store.server";
 import { SEND_LEASE_MS } from "./tickRules";
 import type { AgentPosting } from "./types";
+import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 
 /**
  * #5 Ashley's reply agent, wired to the database, the model, Resend and Slack (the rules: ashleyAgent.ts). The
@@ -493,14 +494,14 @@ async function send(mail: OutgoingMail): Promise<{ providerMessageId: string | n
     const sent = await sendThroughGmail({
       mailId: null, ref: mail.idempotencyKey, messageId: keyedGmailMessageId(mail.idempotencyKey, mail.fromEmail),
       to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
-      headers: mail.headers,
+      headers: { ...mail.headers, ...gmailFeedbackIdHeaders("gtm-reply") },
     }, { timeoutMs: SEND_TIMEOUT_MS, lookFirst: true });
     return { providerMessageId: sent.providerId, rfcMessageId: sent.rfcMessageId };
   }
   const sent = await sendResendEmail({
     from: gtmFromHeader({ fromName: mail.fromName, fromEmail: mail.fromEmail }), to: mail.to, subject: mail.subject,
     html: mail.html, text: mail.text, replyTo: mail.fromEmail, headers: mail.headers, idempotencyKey: mail.idempotencyKey,
-    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    mailKind: "gtm-reply", signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
   const providerMessageId = sent.id ?? null;
   // The RFC Message-ID (the next reply's In-Reply-To): read back once; a later read is not needed to send.

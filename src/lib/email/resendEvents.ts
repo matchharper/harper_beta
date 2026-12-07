@@ -21,6 +21,11 @@ export type ResendEmailEventRow = {
   /** A bounce's kind and reason, short. */
   detail: string | null;
   source: "webhook" | "backfill";
+  /**
+   * The `mail_kind` tag the send carried (feedbackId.ts), or null: sent without one (before 12/7, or a keyed send with
+   * no kind) or not in the event. scripts/email/backfill-resend-mail-kind.sql fills the null rows from the send logs.
+   */
+  mail_kind: string | null;
 };
 
 const EVENT_TYPES: Record<string, ResendEmailEventType> = {
@@ -61,6 +66,15 @@ function isoOrNull(...values: unknown[]): string | null {
   return null;
 }
 
+/** The `mail_kind` tag from an event's tags (an object, or Resend's `[{ name, value }]` list), or null. */
+export function mailKindTag(tags: unknown): string | null {
+  const value = Array.isArray(tags)
+    ? (tags.map(asObject).find((tag) => text(tag.name) === "mail_kind")?.value)
+    : asObject(tags).mail_kind;
+  const kind = text(value).toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{0,62}$/.test(kind) ? kind : null;
+}
+
 function bounceDetail(bounce: unknown): string | null {
   const b = asObject(bounce);
   const parts = [text(b.type), text(b.subType), text(b.message)].filter(Boolean);
@@ -83,6 +97,7 @@ export function resendWebhookEventRow(event: unknown, now: Date = new Date()): R
     occurred_at: isoOrNull(data.created_at, payload.created_at) ?? now.toISOString(),
     detail: type === "bounced" ? bounceDetail(data.bounce) : null,
     source: "webhook",
+    mail_kind: mailKindTag(data.tags),
   };
 }
 
@@ -103,6 +118,7 @@ export function resendListedEmailRows(email: unknown): ResendEmailEventRow[] {
     occurred_at: occurredAt,
     detail: null,
     source: "backfill" as const,
+    mail_kind: mailKindTag(item.tags),
   };
   const rows: ResendEmailEventRow[] = [{ ...base, type: "sent" }];
   const last = LAST_EVENT_TYPES[text(item.last_event)];

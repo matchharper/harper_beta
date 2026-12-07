@@ -180,6 +180,7 @@ export async function POST(req: NextRequest) {
       to: email,
       ...emailContent,
       idempotencyKey: `career-email-change-${user.id}-${requestCode}`,
+      mailKind: "auth-code",
     });
 
     return NextResponse.json({

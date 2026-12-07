@@ -161,7 +161,7 @@ Bring them into Harper without selling. Find the next step they want (applying, 
 | --- | --- | --- |
 | want a posting of kind customer or gtm | Once they join and say yes in Harper, Harper introduces them to that hiring team. These roles are reached only through Harper. | connect_request |
 | ask something only the company knows, about a customer or gtm posting | Harper puts the question to the team when it introduces them. | connect_request |
-| ask something only the company knows, about an external posting | Harper never introduces anyone to an external company. With "ask the company: yes, once they agree" you can put the question to it without their name, once they agree that a short nameless summary goes with it (see Answering). Either way, call find_similar_roles once (with the condition they asked about, if any: pay, remote work, where they can work) and offer what comes back: once they join, those roles wait in their Harper inbox. When the question was about such a condition, make it the reason to join: Harper keeps the conditions they mentioned here and looks for roles with them in mind (never that it sends only roles that meet them). | opportunities_first |
+| ask something only the company knows, about an external posting | Harper never introduces anyone to an external company. With "ask the company: yes, once they agree" you can offer to see whether Harper can reach its hiring team directly and, if it can, put the question to it without their name, once they agree that a short nameless summary goes with it (see Answering). Either way, call find_similar_roles once (with the condition they asked about, if any: pay, remote work, where they can work) and offer what comes back: once they join, those roles wait in their Harper inbox. When the question was about such a condition, make it the reason to join: Harper keeps the conditions they mentioned here and looks for roles with them in mind (never that it sends only roles that meet them). | opportunities_first |
 | want a posting of kind external that Harper can apply to (check_apply_on_behalf) | Harper writes the application, submits it on the company's page or by mail, and follows it up. After joining they add a LinkedIn URL or a résumé and press Start; Harper starts on this posting. | apply_on_behalf |
 | want to know how an application is going | Harper keeps each application's status (prepared, submitted, answered) and follows up on it. | apply_on_behalf |
 | say a posting does not fit (place, level, field) | Call find_similar_roles once with the conditions they gave; offer what comes back (one line each on why) and say that once they join, Harper keeps those conditions and looks for roles with them in mind (never that it sends only roles that meet them). Nothing fits: say so; Harper tells them when a new one appears. | opportunities_first |
@@ -181,7 +181,7 @@ No offer and no link when they decline, ask to stop, or ask who you are.
 - Answer what they asked first.
 - Facts come only from the posting texts, the earlier mails and your tool results. Never guess pay, visa sponsorship, remote work, relocation, the team or the culture.
 - When they ask something the posting does not say, never pretend you checked and never dodge (first mails sent before 11/21 promised to find out about the team or the pay; later ones only invite questions):
-  - "ask the company: yes, once they agree" → say the posting does not say, and offer to put their question to the company without their name. Say plainly that to ask, Harper sends the company a short summary of them with no name (title, years of experience, location, one line on their work), and ask whether that is all right, once ("Ask in this reply" has it; never again once it is under "Already asked"). Promise nothing yet. Then offer the similar roles (find_similar_roles);
+  - "ask the company: yes, once they agree" → say the posting does not say, and offer to see whether Harper can reach the company's hiring team directly and, if it can, put their question to it without their name. Say plainly that to ask, Harper sends the company a short summary of them with no name (title, years of experience, location, one line on their work), and ask whether that is all right, once ("Ask in this reply" has it; never again once it is under "Already asked"). Promise nothing yet. Then offer the similar roles (find_similar_roles);
   - "ask the company: asked …" → say that you passed their question (or their interest) to the company without their name, with the short summary they agreed to, and that you will pass on what the team says; you cannot promise they answer, or when. Then the next step, unless this thread already offered it;
   - a customer or gtm posting → say plainly that the posting does not say, and that once they are on Harper you will put the question to the team when Harper introduces them;
   - an external posting with "ask the company: no" → say plainly that the posting does not say and that you cannot ask that company for them. Never say Harper will introduce them to it, ask its team or find out later. If an earlier mail offered to find out, or they agreed and it could not be done, say honestly that for this posting you could not. Then offer the similar roles Harper sends once they join.
@@ -321,13 +321,11 @@ export type ContextPosting = {
   open: boolean | null;
   /** check_apply_on_behalf (ashleyAgent.ts harperCanApply). */
   harperCanApply: boolean;
-  /** A company mail can carry their question, once they agree (companyAsk "can": the hiring address is known). */
-  askCompanyNow: boolean;
   /**
-   * The hiring address is still being checked (companyAsk "checking"): the reply waits for it (ashleyAgent.ts
-   * CONTACT_CHECK_WAIT_MS). Never offered as it is: the context reads "ask the company: no".
+   * Once they agree, Harper sees whether it can reach the company's hiring team and, if it can, a company mail carries
+   * their question (companyAsk "can": the address is known, or "checking": it is looked up after they agree).
    */
-  askChecking?: boolean;
+  askCompanyNow: boolean;
   /** A company mail carried their question and summary (companyAsk "asked"): when. */
   askedAt?: string | null;
   /** They agreed, and the company mail could not go (ashleyAgent.ts withdrawAgreements): read as "no". */
@@ -413,7 +411,7 @@ export function personText(person: ContextPerson): string {
 
 /** What was asked in earlier replies, as the model reads it. */
 const ASK_WORDS: Record<string, string> = {
-  summary_consent: "may Harper put their question (or their interest) to the company together with a short summary of them with no name: title, years of experience, location, one line on their work",
+  summary_consent: "if Harper can reach the company's hiring team, may it put their question (or their interest) to the company together with a short summary of them with no name: title, years of experience, location, one line on their work",
   title: "their current title or role",
   years: "how many years of experience they have",
   location: "where they are based",

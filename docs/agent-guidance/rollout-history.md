@@ -2,6 +2,29 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-07 메일 종류 표시와 Gmail Postmaster 기록 (운영 DB, 웹 배포 전)
+
+사용자가 "모두 너가 진행해"로 dev PR, migration 2개 적용, 지난 30일 backfill(새벽), 헤더 확인 메일을 맡겼다. 웹은 아직 배포하지 않았다(배포는 따로 "배포해"를 받는다). 코드는 `feat/mail-feedback-id`(dev 대상 PR)에 있다.
+
+- **운영 DB(웹 배포 전, 17:55 KST 무렵)**: `20261207160000_resend_email_events_mail_kind`(`resend_email_events.mail_kind` 칸)와 `20261207170000_gmail_postmaster_history`(`gmail_postmaster_stats`·`gmail_postmaster_syncs` 테이블, `gmail_daily_by_kind(date, date)` 함수)를 파일마다 한 transaction에서 적용하고(`lock_timeout` 3초), 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 기존 객체는 `resend_email_events`에 비어 있는 칸 하나를 더한 것 말고 바꾸지 않았다. 지금 운영 웹은 새 칸·테이블·함수를 읽지도 쓰지도 않는다.
+- **확인한 것**: 적용 뒤 칸과 설명, 두 테이블의 RLS와 권한(`service_role`만), 함수 실행 권한(anon·authenticated 없음), 함수 본문이 파일과 같은지(md5), 이력 두 줄을 읽었다. 함수를 UTC 12/5 하루로 돌려 봤다: matchharper.com 1,669통, Gmail로 1,501통, 종류는 모두 보낸 주소로 짐작(`kind_guessed`), 스팸률은 아직 읽은 적 없음(`not_read`, 크론은 배포 뒤에 돈다).
+- **헤더 확인 메일(18:51 KST)**: 승현님이 자기 맥에서 `scripts/email/feedbackIdCheck.ts`로 자기 Gmail에 한 통 보냈다(이 작업 환경은 api.resend.com 연결이 막혀 있다). 원본에는 Amazon SES의 `Feedback-ID` 하나만 있었고(우리 값은 SES가 바꿈), matchharper.com 서명(`s=resend`)은 Feedback-ID를 덮지 않았다. dkim·spf·dmarc는 pass였다. 그래서 Resend 경로의 헤더는 켜지 않는다. 승현님이 그 전에 Vercel Production에 넣은 `EMAIL_FEEDBACK_ID_HEADER`는 지우도록 안내했다(배포 전이라 영향 없음). 배포할 때 지워졌는지 먼저 확인한다.
+- **남은 것**: 12/8 새벽 backfill(`scripts/email/backfill-resend-mail-kind.sql`), 배포, 배포 뒤 첫 크론의 `gmail_postmaster_syncs` 확인과 backfill 한 번 더.
+- **되돌리기**: `drop function public.gmail_daily_by_kind(date, date)`, `drop table public.gmail_postmaster_syncs, public.gmail_postmaster_stats`, `alter table public.resend_email_events drop column mail_kind`, 그리고 `schema_migrations`의 두 줄을 지운다. 새 웹을 배포하기 전이면 쓰는 곳이 없다. 배포한 뒤에 지우면 웹후크는 칸 없이 다시 저장하고, 크론은 `not_migrated`로 끝난다.
+
+## 2026-12-07 GTM #5: 후보가 동의한 회사 질문을 그 자리에서 보내고, 못 보내면 그대로 말하기 (웹, 두 번)
+
+사용자가 "너의 제안대로 진행하자"(구현과 제3자 검토), "ㅇㅇ 배포까지 진행해"로 승인했다. 같은 원인의 harper_incidents 사건은 열지 못했다(이슈 생성이 이 세션의 권한 검사에서 거절됨). 그래서 PR에 '관련 사건' 줄이 없다. DB 변경은 없다(`askClosedAt`은 기존 JSON 신호 안의 선택 필드).
+
+- **웹**: #605를 `dev`에 머지하고 release PR #606(dev → main)을 머지해 운영이 `5cc8e26f`에서 `492e6fc2`로 바뀌었다(#604 문서 커밋 포함). Vercel 운영 배포(GitHub deployment `8341157602`)는 16:16 KST에 시작해 16:23 KST에 Ready가 됐고, `gtm_agent_runs.code_version`이 `492e6fc2fb75`로 바뀐 것으로 운영이 이 커밋을 도는 것을 확인했다.
+- **원인**: 12/2 09:54 이후 회사 메일이 한 통도 나가지 않았다. 회사 메일 단계가 30일 안의 동의를 오래된 순으로 보면서, 주소가 없거나 질문에 이름이 든 공고에도 Harper 회원 검색(실행당 2번)을 먼저 써서 보낼 수 있는 공고까지 차례가 오지 않았다. 그사이 동의 8건(12/2~12/7)은 2시간 기다린 뒤 "회사에 전달하고 있어요"(askPending)를 받았다.
+- **바뀐 것**: 동의를 읽은 Ashley 실행이 그 공고의 회사 메일을 바로 보낸다(같은 보내기 lease, 메일함별 하루 한도, 회사마다 하루 한 통). 영영 갈 수 없는 이유면 바로 "물어볼 수 없었다", 풀리는 이유면 실행마다 다시 보내고 2시간 뒤 Slack 한 번, 24시간이 지나면 회수(`askClosedAt`)하고 그렇게 답한다. 회원 검색은 1시간 기다린 뒤엔 회원 없이 보낸다. 회사 메일 단계는 기다리는 공고부터, 주소·질문·수신거부·막은 회사를 회원 검색 전에 본다. askPending 문구는 없앴다. 첫 회사 메일(S0·S1·S2)의 링크 앞 문장을 "Harper에서 회사 이메일로 시작하시면 이분들을 보고 바로 연결을 요청하실 수 있어요"로 바꿨다(사용자: 가입을 자연스럽게 이끌되 어색하면 말하지 말 것). 요금·플랜은 말하지 않고, S3와 스레드 메일은 그대로다.
+- **배포 뒤 확인한 것**: 주소가 있는데 막혀 있던 옛 동의(11/23 1건, 12/2~12/7 7건)는 회사 메일 단계(30분마다)에서 나가야 했지만(사용자 승인, 후보에게 정정 메일은 보내지 않음), 16:30·17:00 두 번 돌고도 한 통도 나가지 않았고 회원 검색도 저장되지 않았다. 최근 30일 관심 공고 97개 중 동의가 있는 공고는 20개인데, 단계가 동의 없는 공고까지 오래된 순으로 읽다 시간을 다 쓰고, 늦게 시작한 회원 검색은 300초 제한에 끊긴 것으로 판단했다(예전 회원 검색도 실행 시작 뒤 265~275초에만 저장됐고 14:00 뒤로는 0건). 후속 #607(동의한 공고만 읽기, 회원 검색은 150초 안에만 시작, 동의가 1시간 기다리면 전에 센 회원 또는 회원 없이 보냄)을 별도 에이전트 검토 뒤 `dev`에 머지하고, 사용자 승인("진행해")으로 release PR #608을 머지해 운영이 `75250b4d`가 됐다(17:35 KST 시작, 17:46 KST Ready). 17:44~18:04에 7통이 나갔다(Cloudflare 회원 2명, Billennium·Autodesk·Tessera Labs·WRITER·alchemy·clickhouse는 회원 없이). 8건으로 셌던 나머지 하나(11/23 Visa 공고)는 질문에 회사 이름이 들어 있어 11/24에 사람에게 넘긴 건이라 원래 나갈 수 없는 것이었다.
+- **확인한 것**: GTM agent 테스트 748개, `tsc`, 바꾼 파일 eslint, PR·release 미리보기 빌드. 작업을 보지 않은 별도 에이전트가 두 번 검토했고 지적한 것을 고쳤다.
+- **확인하지 않은 것**: 실제 모델로 Ashley의 회수 답장 문구를 재생하지 않았다. 시작된 집중 발송 안의 회원 검색은 시간으로 끊지 않는다. 모델·발송 오류가 이어지면 24시간 동안 실행마다 다시 시도한다.
+- **Notion**: GTM 플레이 문서의 #5 회사 쪽 절과 변경 이력을 고쳤다.
+- **되돌리기**: Vercel에서 `492e6fc2`(후속만) 또는 `5cc8e26f`(둘 다)로 되돌린다. 남는 `askClosedAt`은 예전 코드가 읽지 않는다(그 동의는 다시 회사 메일 대상이 된다).
+
 ## 2026-12-06 /jobs 공고의 Google 채용 검색 마크업과 유입 추적 (웹)
 
 사용자가 "ㅇㅋ 그럼 배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. DB 변경은 없다(새 지표 쿼리는 `official_job_events`·`logs`만 읽는다).

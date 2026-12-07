@@ -129,6 +129,7 @@ export async function sendCareerCompletionEmail(
         choiceHref: careerEmailChoiceHref({ talentId: userId, recipient: to, replyTo, subject: copy.subject }),
       }),
       idempotencyKey: `career-completion/${invocationId}`,
+      mailKind: "career-unseen",
       signal: AbortSignal.timeout(60_000),
     });
     resendEmailId = sent.id;

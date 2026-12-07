@@ -46,6 +46,7 @@ import { buildFirstContactEvent } from "@/lib/career/events/builders";
 import { emailCopy } from "./copy";
 import { callEmailInternalApi } from "./internalApi";
 import { deliverEmail, type EmailDelivery } from "./transport";
+import { contactMailKind, crmCampaign } from "@/lib/email/feedbackId";
 import {
   companyRequestWaitUntil,
   connectionNoticeWaitUntil,
@@ -869,6 +870,9 @@ export async function processEmailContact(
     delivery = {
       from: copy.from ?? getDefaultResendFromEmail(),
       ...(copy.headers ? { headers: copy.headers } : {}),
+      // Saved as runtimeDelivery, so a retry repeats the same request (feedbackId.ts mailMarks).
+      mailKind: contactMailKind(copy.mailType),
+      mailCampaign: copy.mailType === "crm_broadcast" ? crmCampaign(copy.metadata?.crmBroadcastId) : null,
       to: profile.email,
       subject: copy.subject,
       ...(copy.html
