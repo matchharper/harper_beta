@@ -591,6 +591,8 @@ export type OpsTrackedChange = UpdateMetricChart & {
   title: string;
 };
 
+const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
+const PR_617 = { label: "PR #617", url: "https://github.com/matchharper/harper_beta/pull/617" };
 const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
 const PR_523 = { label: "PR #523", url: "https://github.com/matchharper/harper_beta/pull/523" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
@@ -695,10 +697,45 @@ const APPLY_SPEED_DETAIL =
 const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = "2026-12-06";
 
 /**
+ * Gmail 카드 되살리기 (deployed 2026-12-07): Harper replies read the signup address again (the Gmail offer fact lost it
+ * with 8057d38, deployed 12/3), and the first-conversation wording has Sonnet show the card once like GPT did. Read on
+ * the 'Gmail 연결' row as a later deploy. The KST date it reached production.
+ */
+const GMAIL_OFFER_FIX_DEPLOYED_ON: string | null = "2026-12-07";
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
+  {
+    deployedOn: "2026-11-20",
+    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
+    key: "2026-11-20-gmail",
+    later: [
+      {
+        deployedOn: "2026-12-02",
+        detail:
+          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
+        links: [PR_523],
+      },
+      ...(GMAIL_OFFER_FIX_DEPLOYED_ON
+        ? [
+            {
+              deployedOn: GMAIL_OFFER_FIX_DEPLOYED_ON,
+              detail:
+                "Harper 답장이 가입 메일 주소를 다시 읽어, 12/3 배포 뒤 모두를 'Google 메일이 아닌 사람'으로 보고 카드를 빼던 문제를 고칩니다. 채팅 모델이 Sonnet이어도 말을 건 사람의 공고 없는 첫 답장에 질문과 함께 Gmail 읽기 연결 카드를 한 번 넣고, Google 메일이 아닌 사람에게는 Gmail 이야기를 먼저 꺼내지 않습니다('Gmail 제안 (말 건 사람)' 선).",
+              links: [PR_617, PR_618],
+            },
+          ]
+        : []),
+    ],
+    links: [PR_400],
+    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
+    primary: "gmailRate",
+    talentCharts: ["gmail"],
+    title: "Gmail 연결",
+  },
   {
     bars: ["googleJobsVisitors", "googleJobsSignups"],
     deployedOn: GOOGLE_JOBS_MARKUP_DEPLOYED_ON,
@@ -754,24 +791,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "applyRequestSubmitRate",
     talentCharts: ["applySuccess"],
     title: "지원 소요시간 줄이기 · 제출",
-  },
-  {
-    deployedOn: "2026-11-20",
-    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
-    key: "2026-11-20-gmail",
-    later: [
-      {
-        deployedOn: "2026-12-02",
-        detail:
-          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
-        links: [PR_523],
-      },
-    ],
-    links: [PR_400],
-    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
-    primary: "gmailRate",
-    talentCharts: ["gmail"],
-    title: "Gmail 연결",
   },
   {
     // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first

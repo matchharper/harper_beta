@@ -2,14 +2,28 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
-## 2026-12-07 메일 종류 표시와 Gmail Postmaster 기록 (운영 DB, 웹 배포 전)
+## 2026-12-07 Ashley 조건부 회사 질문 제안, 메일 종류 표시 웹 (웹, release #613)
+
+사용자가 GTM #5 스레드와 스팸률 스레드에서 각각 "배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 이 배포로 운영 DB를 바꾸지 않았다. #610의 migration 2개는 바로 아래 항목대로 먼저 적용됐고, 배포 전 읽기 전용으로 `resend_email_events.mail_kind`, `gmail_postmaster_syncs`, `gmail_daily_by_kind`가 있는 것을 확인했다.
+
+- **웹**: #611을 `dev`에 머지하고 release PR #613(dev → main)을 머지해 운영이 `75250b4d`에서 `543f4b58`로 바뀌었다(#610, #612, #609 함께). Vercel 운영 배포(GitHub deployment `8344641049`)는 19:13 KST에 시작해 19:22 KST에 Ready가 됐다.
+- **바뀐 것(#611)**: Ashley는 채용 담당자 주소를 모르는 하퍼 밖 공고도 바로 "회사 채용 담당자에게 직접 연락할 수 있는지 확인해 보고, 연락할 수 있으면 이름 없이 물어보겠다"고 제안한다(12/1의 제안 전 최대 25분 주소 대기를 없앰). 유료 주소 찾기는 동의한 뒤에만 시작하고, 동의를 담은 답장은 찾는 동안 모델 호출 없이 기다렸다가 "물어봤다" 또는 "연락할 방법을 찾지 못해 물어볼 수 없었다"고 답한다. 동의 상태를 읽지 못한 실행은 계속 기다리고, 주소 찾기 시작이 실패하면 다음 실행에서 다시 시작하며, 오늘 비용 한도일 때만 바로 "물어볼 수 없었다"가 된다.
+- **바뀐 것(#610, #612)**: 바로 아래 항목과 `docs/agent-guidance/mail-deliverability.md`에 있다. 배포 뒤 첫 크론의 `gmail_postmaster_syncs` 확인과 backfill은 그 항목의 남은 일이다.
+- **확인한 것**: GTM agent 테스트 753개, `tsc`, 바꾼 파일 eslint, release 미리보기 빌드. 작업을 보지 않은 별도 에이전트가 #611을 두 번 검토했다(1차 지적 3건: 일시 오류가 동의를 영구 회수, 동의 없는 질문에도 유료 주소 찾기, 재생 스크립트의 없어진 분기. 고친 뒤 2차에서 문제 없음).
+- **확인하지 않은 것**: 실제 모델로 조건부 제안 문구를 재생하지 않았다. 주소를 못 찾는 공고(12/1 기준 약 절반)는 동의 뒤 "물어볼 수 없었다" 답장과 Slack 알림이 늘어난다.
+- **Notion**: GTM 플레이 문서의 #5 회사 쪽 1번과 변경 이력을 고쳤다.
+- **되돌리기**: Vercel에서 `75250b4d`로 되돌린다. 남는 데이터는 없다(바뀐 것은 판단과 문구뿐).
+
+## 2026-12-07 메일 종류 표시와 Gmail Postmaster 기록 (운영 DB 먼저 적용, 웹은 release #613)
 
 사용자가 "모두 너가 진행해"로 dev PR, migration 2개 적용, 지난 30일 backfill(새벽), 헤더 확인 메일을 맡겼다. 웹은 아직 배포하지 않았다(배포는 따로 "배포해"를 받는다). 코드는 `feat/mail-feedback-id`(dev 대상 PR)에 있다.
 
 - **운영 DB(웹 배포 전, 17:55 KST 무렵)**: `20261207160000_resend_email_events_mail_kind`(`resend_email_events.mail_kind` 칸)와 `20261207170000_gmail_postmaster_history`(`gmail_postmaster_stats`·`gmail_postmaster_syncs` 테이블, `gmail_daily_by_kind(date, date)` 함수)를 파일마다 한 transaction에서 적용하고(`lock_timeout` 3초), 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 기존 객체는 `resend_email_events`에 비어 있는 칸 하나를 더한 것 말고 바꾸지 않았다. 지금 운영 웹은 새 칸·테이블·함수를 읽지도 쓰지도 않는다.
 - **확인한 것**: 적용 뒤 칸과 설명, 두 테이블의 RLS와 권한(`service_role`만), 함수 실행 권한(anon·authenticated 없음), 함수 본문이 파일과 같은지(md5), 이력 두 줄을 읽었다. 함수를 UTC 12/5 하루로 돌려 봤다: matchharper.com 1,669통, Gmail로 1,501통, 종류는 모두 보낸 주소로 짐작(`kind_guessed`), 스팸률은 아직 읽은 적 없음(`not_read`, 크론은 배포 뒤에 돈다).
 - **헤더 확인 메일(18:51 KST)**: 승현님이 자기 맥에서 `scripts/email/feedbackIdCheck.ts`로 자기 Gmail에 한 통 보냈다(이 작업 환경은 api.resend.com 연결이 막혀 있다). 원본에는 Amazon SES의 `Feedback-ID` 하나만 있었고(우리 값은 SES가 바꿈), matchharper.com 서명(`s=resend`)은 Feedback-ID를 덮지 않았다. dkim·spf·dmarc는 pass였다. 그래서 Resend 경로의 헤더는 켜지 않는다. 승현님이 그 전에 Vercel Production에 넣은 `EMAIL_FEEDBACK_ID_HEADER`는 지우도록 안내했다(배포 전이라 영향 없음). 배포할 때 지워졌는지 먼저 확인한다.
-- **남은 것**: 12/8 새벽 backfill(`scripts/email/backfill-resend-mail-kind.sql`), 배포, 배포 뒤 첫 크론의 `gmail_postmaster_syncs` 확인과 backfill 한 번 더.
+- **배포(19:22 KST, release #613, `543f4b58`)**: 위 항목. 19:27 KST에 운영 `gtm_agent_runs.code_version`이 `543f4b583f9e`였다. 배포 뒤 Resend로 나간 5통(정기 추천 3, 맡긴 일 1, GTM 후속 1)은 모두 웹후크가 `mail_kind`를 적었고(빈 칸 0), 그 시간 `career_email_messages`·`gtm_mails` 발송은 모두 `sent`였다. 배포 전에 승현님이 Vercel Production의 `EMAIL_FEEDBACK_ID_HEADER`를 지웠다(18:56 KST, 승현님 확인). Notion: GTM 플레이 문서 #7 '숫자는 어디서 오나'·'현재 제한'과 변경 이력.
+- **첫 동기화(19:34 KST, 승현님이 Vercel 크론을 손으로 Run)**: 두 도메인 모두 `ok`, 8/9~12/6(120일)을 읽었다. matchharper.com은 2,160줄(스팸률 120, 전달 오류 1,680, 인증 360)이고 120일 모두 스팸률 숫자가 있었다. 12/3은 1.15%(12/7 /ops에서 읽은 약 1.14%와 같은 값), 11/28 0.99%, 12/2 0.95%이고, 기간 최고는 3.85%다. 전달 오류율은 최고 0.37%, 인증 성공률은 spf·dkim·dmarc 모두 1이다. talentharper.com은 120줄 모두 숫자 없음(양이 적음)이다. Feedback-ID 값은 없다(헤더를 켜지 않음).
+- **남은 것**: 12/8 04:40 KST backfill 한 번(배포 뒤이므로 한 번으로 충분하다), 05:17 KST 정기 크론이 스스로 도는지 확인.
 - **되돌리기**: `drop function public.gmail_daily_by_kind(date, date)`, `drop table public.gmail_postmaster_syncs, public.gmail_postmaster_stats`, `alter table public.resend_email_events drop column mail_kind`, 그리고 `schema_migrations`의 두 줄을 지운다. 새 웹을 배포하기 전이면 쓰는 곳이 없다. 배포한 뒤에 지우면 웹후크는 칸 없이 다시 저장하고, 크론은 `not_migrated`로 끝난다.
 
 ## 2026-12-07 GTM #5: 후보가 동의한 회사 질문을 그 자리에서 보내고, 못 보내면 그대로 말하기 (웹, 두 번)

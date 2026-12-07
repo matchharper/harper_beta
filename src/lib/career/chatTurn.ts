@@ -1086,13 +1086,14 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   // Gmail's state for a reply in their first conversations, where the first-conversation skill says when asking them to
   // connect it fits (Shaun 12/02; gmailOffer.ts); read alongside the facts below. A connected mailbox needs no fact: its
   // tools are there. Replies to them only: a run's own message (the first message, the one with its results, the inbox
-  // review after a connection) has the run as its event and gets none.
+  // review after a connection) has the run as its event and gets none. Harper turns skip the legacy profile read above,
+  // so the sign-in address comes from the same cached profile read that profile.md uses.
   const gmailOfferFactsRead: Promise<string[]> = harperMode && !preview && harperChannel === "web_chat" && !args.harper?.backgroundRun && !args.workId
     && !activeGmailIntegration && capabilityPromptArgs.signupFinished !== false
     && (capabilityPromptArgs.userChatTurnCount ?? 0) <= EARLY_USER_MESSAGE_COUNT
-    ? readGmailOfferFacts({
-      admin, userId, conversationId, email: profile?.email, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
-    }).catch((error) => {
+    ? Promise.resolve(profile ?? fetchTalentUserProfile({ admin, userId })).then(signIn => readGmailOfferFacts({
+      admin, userId, conversationId, email: signIn?.email, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+    })).catch((error) => {
       console.warn("[career] Gmail offer state unavailable", { userId, error: String(error) });
       return [] as string[];
     })
