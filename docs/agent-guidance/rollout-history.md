@@ -36,7 +36,7 @@
 - **배포(19:22 KST, release #613, `543f4b58`)**: 위 항목. 19:27 KST에 운영 `gtm_agent_runs.code_version`이 `543f4b583f9e`였다. 배포 뒤 Resend로 나간 5통(정기 추천 3, 맡긴 일 1, GTM 후속 1)은 모두 웹후크가 `mail_kind`를 적었고(빈 칸 0), 그 시간 `career_email_messages`·`gtm_mails` 발송은 모두 `sent`였다. 배포 전에 승현님이 Vercel Production의 `EMAIL_FEEDBACK_ID_HEADER`를 지웠다(18:56 KST, 승현님 확인). Notion: GTM 플레이 문서 #7 '숫자는 어디서 오나'·'현재 제한'과 변경 이력.
 - **첫 동기화(19:34 KST, 승현님이 Vercel 크론을 손으로 Run)**: 두 도메인 모두 `ok`, 8/9~12/6(120일)을 읽었다. matchharper.com은 2,160줄(스팸률 120, 전달 오류 1,680, 인증 360)이고 120일 모두 스팸률 숫자가 있었다. 12/3은 1.15%(12/7 /ops에서 읽은 약 1.14%와 같은 값), 11/28 0.99%, 12/2 0.95%이고, 기간 최고는 3.85%다. 전달 오류율은 최고 0.37%, 인증 성공률은 spf·dkim·dmarc 모두 1이다. talentharper.com은 120줄 모두 숫자 없음(양이 적음)이다. Feedback-ID 값은 없다(헤더를 켜지 않음).
 - **backfill(12/8 04:40 KST, 운영 DB 쓰기)**: `scripts/email/backfill-resend-mail-kind.sql`을 한 transaction에서 한 번 돌려 빈 `mail_kind` 19,324줄을 모두 채웠다(sent 19,264, bounced 59, complained 1, 남은 빈 칸 0). sent 상위는 career-periodic 14,096, career-delegated 1,302, gtm-first 1,149, crm-broadcast 1,000, reply-auto 960이다. 시작 전 10초 넘게 도는 쿼리는 없었다.
-- **남은 것**: 05:17 KST 정기 크론이 스스로 도는지 확인.
+- **정기 크론(12/8 05:17 KST)**: Vercel 크론이 스스로 돌았다. 두 도메인 `ok`, 최근 14일(11/23~12/6)을 다시 읽어 matchharper.com 252줄을 저장했다. Google이 12/4 스팸률을 0.00%에서 0.46%로 고쳤고, 고치기 전 값은 `history`에 남았다(12/3이 0%로 읽혔다가 1.14%로 바뀐 것과 같은 일). 남은 확인은 없다.
 - **되돌리기**: `drop function public.gmail_daily_by_kind(date, date)`, `drop table public.gmail_postmaster_syncs, public.gmail_postmaster_stats`, `alter table public.resend_email_events drop column mail_kind`, 그리고 `schema_migrations`의 두 줄을 지운다. 새 웹을 배포하기 전이면 쓰는 곳이 없다. 배포한 뒤에 지우면 웹후크는 칸 없이 다시 저장하고, 크론은 `not_migrated`로 끝난다.
 
 ## 2026-12-07 GTM #5: 후보가 동의한 회사 질문을 그 자리에서 보내고, 못 보내면 그대로 말하기 (웹, 두 번)
