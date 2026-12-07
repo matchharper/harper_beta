@@ -143,11 +143,11 @@ limit 10;
 
 `setup`이면 Postmaster 설정 단계가 빠졌다(`detail`에 어느 단계인지 있다). `partial`이면 스팸률은 읽었지만 다른 묶음 일부가 실패했다. 실패한 묶음이 `delivery`나 `fbl_rates`이고 오류가 400이면, 필터 문법을 Google 문서와 맞춰 본다.
 
-## 4. 지금 상태 (2026-12-07, 로컬 구현·배포 전)
+## 4. 지금 상태 (2026-12-07 19:22 KST 배포, release #613)
 
 - **발송 표시**: Resend 메일은 `mail_kind`·`mail_stream` 태그(CRM은 `mail_campaign`도)를 늘 단다. 웹후크가 `resend_email_events.mail_kind`에 적는다. migration 전에는 이 칸 없이 저장한다.
 - **Feedback-ID 헤더**: 꺼져 있다. `EMAIL_FEEDBACK_ID_HEADER`가 `resend`, `gmail`, `on`(둘 다) 중 무엇을 담는지에 따라 그 경로에만 단다. 켜기 전에 [확인 스크립트](../../scripts/email/feedbackIdCheck.ts)로 한 통 보내 Gmail 원본에서 확인한다. 우리 값이 그대로 남는지, 도메인 DKIM 서명의 `h=`에 `feedback-id`가 있는지, dkim=pass인지 본다.
   - **Resend 경로(12/7 확인, 켜지 않는다)**: 승현님 Gmail로 보낸 확인 메일(Resend id `01a24fea-92bc-73b3-9d56-d24ed1bf2876`)에는 Amazon SES의 `Feedback-ID`(`…:AmazonSES`) 하나만 있었다. 우리 값은 SES가 바꿨다. matchharper.com 서명(`s=resend`)의 `h=`는 From·To·Subject·Message-ID·Date·MIME-Version·Content-Type이고, Feedback-ID는 amazonses.com 서명만 덮는다. dkim·spf·dmarc는 pass였다. 그래서 `resend`를 켜도 Google이 matchharper.com에 종류별 값을 주지 않는다. Resend 설정이나 보내는 방식이 바뀌지 않는 한 다시 시험하지 않는다.
   - **Gmail API 경로(talentharper.com)**: 확인하지 않았다. 켜려면 `gmail`을 켠 뒤 Ashley 메일 한 통의 원본으로 같은 것을 본다.
 - **같은 멱등 키의 재시도**: 태그·헤더가 붙기 전에 한 요청을 다시 보내면 Resend가 409(`invalid_idempotent_request`)를 준다. 그때 `send.ts`는 같은 키를 전의 본문으로 다시 보내 첫 응답을 돌려받는다. 새로 보내지 않는다.
-- **적용 순서**: migration `20261207160000`, `20261207170000`(12/7 운영 DB에 먼저 적용, [운영 적용 기록](rollout-history.md)) → 새벽 backfill → 배포 → 다음 크론 뒤 `gmail_postmaster_syncs` 확인 → backfill 한 번 더(그사이 태그 없이 나간 메일). 헤더 확인 메일은 12/7에 보냈고 Resend 경로는 통과하지 못했다(위).
+- **적용 순서**: migration `20261207160000`, `20261207170000`(12/7 운영 DB에 먼저 적용, [운영 적용 기록](rollout-history.md)) → 배포(12/7 19:22 KST) → 12/8 05:17 KST 첫 크론 뒤 `gmail_postmaster_syncs` 확인 → 새벽 backfill 한 번(배포 뒤라 한 번이면 된다). 헤더 확인 메일은 12/7에 보냈고 Resend 경로는 통과하지 못했다(위).
