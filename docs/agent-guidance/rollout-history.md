@@ -62,6 +62,8 @@
 - **확인한 것**: `jobPosting`·`seo`·`updateMetrics`(PGlite 포함) 테스트 40개, `tsc`, PR·release 미리보기 빌드. 배포 뒤 운영 페이지 5개의 JSON-LD: 도쿄·방콕 익명 공고는 `confidential`과 JP·TH, 실명 공고는 회사명·`sameAs`와 US, 서울 공고는 KR, Remote 공고는 BreadcrumbList만.
 - **확인하지 않은 것**: Google 리치 결과 테스트(Google 로그인이 필요해 하지 않음)와 Google이 다시 크롤링해 채용 검색에 실제로 띄우는 시점. `/ops/update-metrics`의 새 줄은 화면을 열어 보지 않았다.
 - **Notion**: `/jobs` 공개 페이지나 `/ops/update-metrics`를 다루는 관리 문서가 없고, 팀이 운영할 상태·판단 규칙이 바뀐 것이 아니라 쓰지 않았다.
+- **배포 뒤 확인 (12/7~12/8)**: Search Console에 도메인 속성 `matchharper.com`을 만들고(GoDaddy에 인증 TXT 추가) 리치 결과 테스트로 새 JobPosting이 유효한 것을 확인했다. 해외 대상 공고 16개를 URL 검사의 색인 요청으로 다시 읽게 했고(하루 요청 한도는 약 11건에서 걸렸다), 16개 모두 요청이 들어간 것을 `official_job_events`의 `Google-InspectionTool` 방문으로 확인했다. 그중 13개는 배포 뒤 Googlebot 크롤링을 확인했다. Googlebot이 렌더링 없이 가져가면 이 기록에 남지 않으므로(홍콩 FDE는 기록 없이 Last crawl 12/7 12:24) 크롤링 여부는 URL 검사의 Last crawl로 본다. sitemap 처리 상태는 Success다.
+- **정정 (12/7)**: PR #599에 적은 "이전 마크업은 노출 대상이 0건"은 틀렸다. 배포 전 마크업으로도 Job Postings Valid가 7개였고(12/2 크롤링된 해외 공고 포함), 9/5~12/5 Job listing 노출은 2회·클릭 0회, `utm_source=google_jobs_apply` 유입은 전체 기간 0건이다. 병목은 형식이 아니라 Google이 거의 띄우지 않은 것이며, 이번 변경은 그 병목을 직접 풀지 않는다. 12/28쯤 Search Console 실적 → Search appearance → Job listing 노출이 두 자릿수가 안 되면 이 채널에 더 투자하지 않는다(Indexing API 자동화 보류).
 - **되돌리기**: Vercel에서 `880933a8` 배포로 되돌린다. 남는 데이터는 없다.
 
 ## 2026-12-06 링크드인 공고 현황: TL;DR 답 잘림 수정 (웹)
