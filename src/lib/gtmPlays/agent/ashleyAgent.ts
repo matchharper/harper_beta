@@ -706,6 +706,22 @@ export function publicFinding(person: Pick<AshleyPerson, "source"> & Partial<Pic
   return host ? `their public page on ${host}, where they wrote their email` : null;
 }
 
+/**
+ * The fixed reply to a question about who she is or how Harper got their address (ASHLEY_COPY), "person" when only a
+ * person may answer it (an address from the applicant list or the database), or null for the writer: any other mail,
+ * and how Harper found someone whose own public page has their address ("Found publicly": the writer says where).
+ */
+export function fixedAnswer(
+  type: string, person: Pick<AshleyPerson, "source"> & Partial<Pick<AgentPerson, "method" | "emailSource" | "signalUrl">>, language: AshleyLanguage,
+): readonly string[] | "person" | null {
+  const copy = ASHLEY_COPY[language];
+  if (type === "identity_question") return [...copy.aiAnswer, copy.askAnything];
+  if (type !== "address_source" || publicFinding(person)) return null;
+  if (person.emailSource === "vendor") return copy.foundByVendor;
+  if (person.emailSource === "lookup") return copy.foundByLookup;
+  return "person";
+}
+
 const contextPerson = (person: AshleyPerson): ContextPerson => ({
   name: person.name, headline: person.headline, location: person.location, currentCompany: person.currentCompany,
   profileText: person.profileText, source: person.source, language: person.language,
@@ -787,6 +803,19 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const signals = signalsOf(decision, postings, message, person.id);
     const theirText = mails.map(mailText).join("\n");
     const language: AshleyLanguage = languageOf(theirText) === "ko" || (!/[a-z]{3,}/i.test(theirText) && person.language === "ko") ? "ko" : "en";
+
+    // Who she is, or how Harper got an address a lookup found: a fixed reply, never the writer's words (Shaun 12/9:
+    // answered at once instead of waiting for a person); an address from a list or the database is a person's to explain.
+    const fixed = fixedAnswer(decision.type, person, language);
+    if (fixed === "person") return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
+    if (fixed) {
+      const body = [ASHLEY_COPY[language].greeting(person.name), ...fixed].join("\n\n");
+      const check = checkBeforeSend({
+        draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),
+        windowOpen: io.settings.windowOpen(now), personAnswered: await io.store.personAnswered(root.id, message.occurredAt),
+      });
+      return { kind: "reply", type: decision.type, reason, signals: [], body, link: null, check, language, asks: [], searched: false, found: [], fixedCopy: true };
+    }
 
     // After a relay: one fixed answer, then nothing (design 5장 "메일 중계는 한 쌍에 한 번").
     const relays = (await io.relays.forPerson(person.id)).filter((relay) => Date.parse(relay.createdAt) <= Date.parse(message.occurredAt));

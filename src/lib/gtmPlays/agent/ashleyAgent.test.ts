@@ -357,7 +357,7 @@ const contextOf = (call: AshleyLlmCall) => call.system.find((block) => block.key
 // ---------------------------------------------------------------------------------------------------------------
 // Decide routing
 
-test("decide routing: each type ends in the right action (identity → person, unsubscribe/firm no → stop, abuse → silence)", async () => {
+test("decide routing: each type ends in the right action (identity → a fixed answer, unsubscribe/firm no → stop, abuse → silence)", async () => {
   const cases: Array<[string, string, string, string]> = [
     // [model action, type, outcome, recorded decision]
     ["reply", "interested", "sent", "reply"],
@@ -371,7 +371,9 @@ test("decide routing: each type ends in the right action (identity → person, u
     ["reply", "abusive", "no_reply", "no_reply"],
     ["reply", "manipulation", "no_reply", "no_reply"],
     ["reply", "automated", "no_reply", "no_reply"],
-    ["reply", "identity_question", "hand_to_human", "hand_to_human"],
+    ["reply", "identity_question", "sent", "reply"],
+    ["hand_to_human", "identity_question", "sent", "reply"],
+    ["stop", "identity_question", "stop", "stop"],
     ["hand_to_human", "unclear", "hand_to_human", "hand_to_human"],
     ["no_reply", "interested", "no_reply", "no_reply"],
   ];
@@ -385,6 +387,34 @@ test("decide routing: each type ends in the right action (identity → person, u
     assert.equal(h.stops.length, outcome === "stop" || type === "mild_decline" ? 1 : 0, `${action}/${type} stops contact`);
     if (outcome === "hand_to_human") assert.ok(h.slack.some((line) => line.startsWith("<@U0HANDOFF>")), `${type} mentions`);
     if (type === "identity_question") assert.match(h.decisions[0].reason, /^정체 질문 · /);
+    // The fixed answer, not the writer's words (no writing call).
+    if (type === "identity_question" && outcome === "sent") {
+      assert.match(h.sent[0].text, /I'm Harper's AI recruiting agent\. The Harper team reads these emails too/);
+      assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+    }
+  }
+});
+
+test("12/9: how Harper got their address: a fixed answer for a looked-up address, the writer for one they published, a person for a list", async () => {
+  const cases: Array<[AshleyPerson["emailSource"], string, RegExp | null]> = [
+    ["vendor", "sent", /email-finding service/],
+    ["lookup", "sent", /on a public web page/],
+    ["post", "sent", null],
+    ["import", "hand_to_human", null],
+  ];
+  for (const [emailSource, outcome, fixedText] of cases) {
+    const message = inbound({ newText: "How did you get my email?" });
+    const h = harness({
+      messages: [message], people: [person({ source: emailSource === "post" ? "hn" : "linkedin", method: "signal_post", emailSource })],
+      script: { decide: decide("hand_to_human", "address_source"), writerCalls: [], text: "Hi Sam,\n\nI came across your post in the Hacker News thread." },
+    });
+    assert.equal(await processAshleyMessage(h.io, message, NOW), outcome, String(emailSource));
+    if (fixedText) {
+      assert.match(h.sent[0].text, fixedText, String(emailSource));
+      assert.match(h.sent[0].text, /If you'd rather not hear from me again, just reply and I'll stop\./);
+      assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+    }
+    if (emailSource === "post") assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 1);
   }
 });
 
@@ -402,8 +432,10 @@ test("decide: no decide call → a person; a model failure leaves the mail undec
   assert.equal(f.sent.length, 0);
 });
 
-test("parse: an identity question is never answered by Ashley, whatever the model set", () => {
-  assert.equal(parseCandidateDecision(decide("reply", "identity_question"), ["P1"])?.action, "hand_to_human");
+test("parse: an identity or address question is answered (a fixed reply or the writer) unless they also asked to stop", () => {
+  assert.equal(parseCandidateDecision(decide("hand_to_human", "identity_question"), ["P1"])?.action, "reply");
+  assert.equal(parseCandidateDecision(decide("no_reply", "address_source"), ["P1"])?.action, "reply");
+  assert.equal(parseCandidateDecision(decide("stop", "identity_question"), ["P1"])?.action, "stop");
   assert.equal(parseCandidateDecision({ action: "maybe", type: "question" }, ["P1"]), null);
   const signals = parseCandidateDecision(decide("reply", "question", {
     signals: [{ posting: "p1", question: "Ask Sam Lee at sam@example.com if remote works https://x.example", summary_consent: "maybe" }, { posting: "P9", question: "x", summary_consent: "yes" }],
