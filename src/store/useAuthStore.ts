@@ -18,6 +18,7 @@ import {
   CAREER_UTM_SOURCE_STORAGE_KEY,
   normalizeCareerUtmSource,
 } from "@/lib/career/utm";
+import { markCareerSignedInBefore } from "@/lib/career/signedInBefore";
 
 type AuthState = {
   loading: boolean;
@@ -25,12 +26,15 @@ type AuthState = {
   user: User | null;
   persona: AuthPersona | null;
   setLoginPersona: (session: Session, persona: AuthPersona) => void;
+  /** The sign-in about to complete on this page is for this persona: its session arrives already bound to it. */
+  expectLoginPersona: (persona: AuthPersona) => void;
   initializeLoginPersona: (pagePersona: AuthPersona) => void;
   init: () => Promise<void>;
   signOut: (options?: { scope: "local" | "global" }) => Promise<void>;
 };
 
 let subscribed = false; // ✅ onAuthStateChange 중복 방지
+let expectedLoginPersona: AuthPersona | null = null;
 const LOGIN_COMPLETED_EVENT_TYPE = "login_completed";
 const LOGIN_LOGGED_ACCESS_TOKEN_KEY = "harper_logged_login_access_token";
 
@@ -79,6 +83,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ session, user: session.user, persona, loading: false });
   },
 
+  expectLoginPersona: (persona) => {
+    expectedLoginPersona = persona;
+  },
+
   initializeLoginPersona: (pagePersona) => {
     const { loading, session, persona, setLoginPersona } = get();
     if (loading || !session || persona) return;
@@ -102,6 +110,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           : null),
       loading: false,
     });
+    // A session on this browser that isn't a company login: /career/join opens on Welcome back from now on.
+    if (data.session && get().persona !== "company") markCareerSignedInBefore();
 
     if (subscribed) return;
     subscribed = true;
@@ -115,11 +125,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     supabase.auth.onAuthStateChange((event, sess) => {
       const previous = get();
       const sessionKey = getAuthSessionKey(sess);
-      const persona =
+      let persona =
         readAuthPersona(sess) ??
         (sessionKey && sessionKey === getAuthSessionKey(previous.session)
           ? previous.persona
           : null);
+      // Bind before anyone renders the new session: unbound, AuthPersonaGate swaps the login page for its loader.
+      if (event === "SIGNED_IN" && sess && !persona && expectedLoginPersona) {
+        persona = expectedLoginPersona;
+        const stored = serializeAuthPersona(sess, persona);
+        try {
+          if (stored) window.localStorage.setItem(AUTH_PERSONA_STORAGE_KEY, stored);
+        } catch {
+          // The store still holds it for this tab.
+        }
+      }
+      if (event === "SIGNED_IN") expectedLoginPersona = null;
       set({
         session: sess ?? null,
         user: sess?.user ?? null,
@@ -128,6 +149,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
 
       if (typeof window === "undefined") return;
+      if (sess && persona !== "company") markCareerSignedInBefore();
 
       if (event === "SIGNED_OUT") {
         // Do not clear another tab's newer login during an old session's logout.

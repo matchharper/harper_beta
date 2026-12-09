@@ -7,6 +7,8 @@
  *   node --env-file=.env.local --import tsx scripts/workspaceFit/applyTurn.ts --label a01 --message-id 548946 \
  *     [--model claude-sonnet-5-5-low] [--runs 1] [--text "<what the button now sends, before the mention>"] \
  *     [--delegated "<task>"]   (run as the background run that was handed this task, with the application skill)
+ *     [--company "<company workspace id>=<name>"]   (the press is on that company's card instead: its mention and the
+ *                                                   button flag replace the message's own)
  *   (TSX_TSCONFIG_PATH=scripts/tsconfig.json)
  *
  * Reads run as they would. upsert_document and message run too: their writes are held, and later reads of the same
@@ -107,13 +109,21 @@ async function main() {
   if (!message) throw new Error(`message ${messageId} not found`);
   const cutoff = new Date(new Date(message.created_at).getTime() - 1000).toISOString();
   // The button's sentence as it is sent now; the opportunity mention after it stays.
-  const content = text ? String(message.content).replace(/^[^\n]*/, text) : message.content;
+  let content = text ? String(message.content).replace(/^[^\n]*/, text) : message.content;
+  let payload = { ...(message.payload ?? {}), careerTextChatModel: model };
+  const company = option("--company");
+  if (company) {
+    const [roleId, label] = [company.slice(0, company.indexOf("=")), company.slice(company.indexOf("=") + 1)];
+    const mention = encodeURIComponent(JSON.stringify([{ label, roleId, targetKind: "company" }]));
+    content = `${String(content).split("\n")[0]}\n\n[[HARPER_OPPORTUNITY_MENTIONS_V1:${mention}]]`;
+    payload = { ...payload, careerInputAction: { ...(payload.careerInputAction ?? {}), applyRequest: true } };
+  }
   const config = {
     userId: message.user_id, conversationId: message.conversation_id, roleId: "", companyWorkspaceId: "", recommendationId: "",
     recommendationMessageId: 0, cutoff, recommendationBaseline: {}, previousTurnRecord: null, questionTurnReplyIds: [],
     sourceMessage: {
       id: message.id, created_at: message.created_at, content, message_type: message.message_type,
-      payload: { ...(message.payload ?? {}), careerTextChatModel: model },
+      payload,
     },
   } as Config;
   installEnvironment(config, { cutoff });

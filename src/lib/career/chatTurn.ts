@@ -154,6 +154,7 @@ import {
 } from "@/lib/opportunityDiscovery/messageMarker";
 import { fetchActiveTalentGmailIntegration } from "@/lib/integrations/gmail";
 import { fetchCareerEntrySource } from "@/lib/career/postOnboardingContext";
+import { readExploreCardLines, readExploreSignupPicks } from "@/lib/career/explore/server";
 import { browserRunSubmits } from "@/lib/career/browser/submitFlag";
 import { readGmailOfferFacts } from "@/lib/career/gmailOffer";
 
@@ -725,12 +726,22 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     // An admitted message supplies the chat event. Its signup entry is used by
     // first contact and background work, where a person may not have written.
     harperMode && args.inboxId && existingSourceMessage && !args.backgroundInvocation
-      ? null : fetchCareerEntrySource({
-          admin,
-          conversationId,
-          userId,
-          includePostingDetails: args.backgroundInvocation?.trigger === "conversation_completed",
-        }),
+      ? null : Promise.all([
+          fetchCareerEntrySource({
+            admin,
+            conversationId,
+            userId,
+            includePostingDetails: args.backgroundInvocation?.trigger === "conversation_completed",
+          }),
+          // The first message after signup also reads what they picked for Harper on the signup screen, and the
+          // 둘러보기 cards it can offer when they came without a posting or a pick.
+          args.backgroundInvocation?.trigger === "conversation_completed"
+            ? Promise.all([readExploreSignupPicks(admin, userId), readExploreCardLines(admin, userId)]).catch(error => {
+                console.error("[career-chat] signup picks unavailable", error instanceof Error ? error.message : String(error));
+                return [null, null] as const;
+              })
+            : [null, null] as const,
+        ]).then(([source, [handedOver, exploreCards]]) => ({ ...source, handedOver, exploreCards })),
     explicitPendingOpportunityFeedbackContext === undefined
       ? fetchPendingOpportunityFeedbackPromptContext({
           admin,
@@ -1174,7 +1185,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     reengagementOpportunities,
     scheduledOpportunities,
     pendingOpportunityFeedbackContext: fetchedPendingOpportunityFeedbackContext,
-    entry: { intentSummary: entrySource?.intentSummary, opportunityContext: entrySource?.opportunityContext, fromMail: entrySource?.fromMail },
+    entry: { intentSummary: entrySource?.intentSummary, opportunityContext: entrySource?.opportunityContext, fromMail: entrySource?.fromMail, handedOver: entrySource?.handedOver, exploreCards: entrySource?.exploreCards },
     signupFinished: capabilityPromptArgs.signupFinished ?? true,
     onboardingActive: isOnboardingActiveForTurn,
     userChatTurnCount: capabilityPromptArgs.userChatTurnCount ?? 0,
@@ -1530,11 +1541,9 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       // Large non-read results of a Harper reply are saved to its files and previewed.
       ...(harperInput ? { offloads: harperInput.offloads } : {}),
       hasDeliveredArtifact: () => (!args.adapter || args.adapter.artifactsVisible === true) && (Array.from(artifactMessages.values()).some(message => message.messageType !== "career_turn_activity" || message.workEvents?.some(event => event.kind === "message"))),
-      // An email reply delivers everything it wrote as one email, so words written alongside tool calls wait for it.
-      onAssistantMessage: args.backgroundInvocation ? undefined : args.adapter ? async (text) => {
-        const visibleText = normalizeNoMessageContent(text, noMessageMarker);
-        if (visibleText?.trim()) toolRuntime?.showText(stripPostgresUnsafeChars(visibleText.trim()));
-      } : async (text) => {
+      // An email reply is one email, the text the reply ends with. Words written beside tool calls were sent with it
+      // (2026-12-04) and carried notes to itself and chat-style progress lines into the email (2026-12-07~09).
+      onAssistantMessage: args.backgroundInvocation ? undefined : args.adapter ? () => "held" as const : async (text) => {
         // An event that expects no reply shows only the reply's final text (events/channels.ts): words beside its
         // calls each became a chat message, notes to itself included (2026-12-01~04, returns to Career).
         if (harperMode && noMessageMarker) return false;
@@ -1807,9 +1816,6 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   let assistantTextSource = assistantText.trim();
   // A reply that is only the no-reply marker shows nothing, even where the caller expected one.
   if (harperMode && normalizeNoMessageContent(assistantTextSource, HARPER_NO_REPLY_MARKER) === null) assistantTextSource = "";
-  if (args.adapter && toolRuntime?.shownText.length) {
-    assistantTextSource = [...toolRuntime.shownText, assistantTextSource].filter(Boolean).join("\n\n");
-  }
   const { readCareerDelegatedEvents } = await import("./work/events");
   const delegatedEvents = await readCareerDelegatedEvents({admin, userId, conversationId}, capabilityTurn?.runtime.options.inputInbox?.eventIds?.()).catch(error => {
     console.warn("[career] Delegated display logs unavailable", String(error));

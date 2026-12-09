@@ -18,6 +18,7 @@ import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { MessagesProvider } from "@/i18n/useMessage";
 import { cn } from "@/lib/cn";
+import { pub } from "@/components/landing/public/ui";
 import { getCompanyLocalePath } from "@/lib/companyLandingSeo";
 import { useAuthStore } from "@/store/useAuthStore";
 
@@ -80,7 +81,12 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
   const [aboutLocale, setAboutLocale] = useState<OfficialJobsLocale>(locale);
   const copy = ABOUT_COPY[aboutLocale];
   usePublicPageVisitLog();
-  const { careerStartHref, handleCareerStartClick } = useCareerLandingStart({
+  const {
+    careerSignInHref,
+    careerStartHref,
+    handleCareerSignInClick,
+    handleCareerStartClick,
+  } = useCareerLandingStart({
     trackingEnabled: false,
   });
   const [isEmailCopied, setIsEmailCopied] = useState(false);
@@ -128,28 +134,28 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
       <MessagesProvider locale={aboutLocale}>
         <div id="top" className={cn("career-landing-preview", tw.page)}>
           <TemporalAppBar
-            companiesHref={getCompanyLocalePath(aboutLocale)}
+            audienceHref={getCompanyLocalePath(aboutLocale)}
             startHref={careerStartHref}
             onStartClick={handleCareerStartClick}
+            signInHref={careerSignInHref}
+            onSignInClick={handleCareerSignInClick}
             signedIn={Boolean(user)}
             sectionHrefPrefix="/"
           />
 
-          <main className="relative overflow-hidden px-5 pb-28 pt-32 md:px-10 md:pb-40 md:pt-44">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-[-260px] h-[640px] w-[1000px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgb(255_255_255/0.95),rgb(255_255_255/0))]"
-            />
-            <article className="relative mx-auto max-w-[760px]">
-              <p className="text-[14px] font-medium text-action">
-                {copy.eyebrow}
-              </p>
-              <h1 className={cn("text-lg font-medium mt-5 text-balance")}>
+          <main
+            className={cn(
+              "pb-24 pt-[124px] md:pb-32 md:pt-[156px]"
+            )}
+          >
+            <article className={pub.containerProse}>
+              <p className={pub.eyebrow}>{copy.eyebrow}</p>
+              <h1 className={cn(pub.h1, "mt-4")}>
                 We are rebuilding how people discover their next team.
               </h1>
 
-              <div className="mt-4 space-y-6 text-[15px] leading-[1.8] tracking-[-0.005em] font-normal text-(--tl-ink-2) md:text-[16px]">
-                <p className="text-(--tl-ink)">
+              <div className={cn(pub.prose, "mt-8 space-y-6 md:mt-10")}>
+                <p className="text-pub-ink">
                   Everyone deserves equal access to the best builds on earth.
                 </p>
                 <p>
@@ -171,24 +177,29 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
                   at public indexes like LinkedIn when it’s too late, entirely
                   missing the hidden market.
                 </p>
-                <p className="pt-2 text-base text-(--tl-ink)">
+                <p className="pt-2 font-medium text-pub-ink">
                   — Chris & Daniel
                 </p>
               </div>
 
-              <div className="mt-16 border-t border-(--tl-hair) pt-10 text-[15px] leading-[1.7] text-(--tl-ink-2)">
+              <div
+                className={cn(
+                  pub.body,
+                  "mt-16 border-t border-pub-line pt-10 md:mt-20"
+                )}
+              >
                 {copy.roleIntro}
                 <br />
                 {copy.thanks}
                 {harperJobs.length > 0 ? (
-                  <ul className="mt-6 list-disc space-y-1.5 pl-5 marker:text-(--tl-ink-3)">
+                  <ul className="mt-6 list-disc space-y-2 pl-5 marker:text-pub-ink-3">
                     {harperJobs.map((job) => (
                       <li key={job.id} className="group/job">
                         <OfficialJobsCtaLink
                           job={job}
                           locale={aboutLocale}
-                          variant="transparent"
-                          className="min-h-0 justify-start p-0 text-left text-[15px] font-normal leading-[1.7] text-action hover:bg-transparent md:border-0 md:bg-transparent"
+                          variant="bare"
+                          className={cn(pub.link, "inline-flex text-left")}
                         >
                           <span className="inline-flex items-center gap-1.5">
                             <span>{job.roleTitle}</span>
@@ -212,16 +223,15 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
                 ) : null}
                 <div className="mt-8 flex flex-wrap items-center gap-2">
                   <span>Contact</span>
-                  <span
+                  <button
+                    type="button"
                     onClick={handleCopyEmail}
-                    className={cn("text-action cursor-pointer")}
+                    className={pub.link}
                   >
                     {CONTACT_EMAIL}
-                  </span>
+                  </button>
                   {isEmailCopied ? (
-                    <span className="text-[13px] text-(--tl-ink-3)">
-                      Copied
-                    </span>
+                    <span className={pub.caption}>Copied</span>
                   ) : null}
                 </div>
               </div>

@@ -137,17 +137,6 @@ test("deadline checkpoints exact prior results without consuming another reply; 
   await assert.rejects(cancelled.beforeCompletion(cancelled.resolveStep(false), { transport: "chat", messages: [] }), { name: "AbortError" });
 });
 
-test("words written alongside tool calls stay with the checkpoint, so a resumed email reply still sends them", async () => {
-  let saved: CareerReplyCheckpoint | undefined;
-  const runtime = make({ replyId: "message:7", deadlineAt: 0, checkpoint: async checkpoint => { saved = checkpoint; } });
-  runtime.showText("Sierra에도 같은 내용으로 지원서를 더했어요.");
-  await assert.rejects(runtime.beforeCompletion(runtime.resolveStep(false), { transport: "anthropic", messages: [] }), CareerReplyContinuation);
-  assert.deepEqual(saved?.shownText, ["Sierra에도 같은 내용으로 지원서를 더했어요."]);
-  const resumed = make({ replyId: "message:7", resume: saved });
-  resumed.showText("제출 전에 한 번 확인해 주세요.");
-  assert.deepEqual(resumed.shownText, ["Sierra에도 같은 내용으로 지원서를 더했어요.", "제출 전에 한 번 확인해 주세요."]);
-});
-
 test("Decisions unavailability leaves the main assistant's ordinary loaders usable", async () => {
   const previous = process.env.OPENAI_API_KEY; delete process.env.OPENAI_API_KEY;
   try {

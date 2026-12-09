@@ -161,14 +161,17 @@ export const COMPANY_TOOLS: HarperToolDefinition[] = [
   {
     name: "read_companies",
     description: D.read_companies,
-    parameters: params({ companies: list(), topics: list(), check: bool() }, ["companies"]),
+    parameters: params({ companies: list(), topics: list(), check: bool(), find_contacts: bool() }, ["companies"]),
     channels: ALL_CHANNELS,
     legacy: ["read_companies"],
     async execute(input, context) {
       const companies = strings(input.companies);
       if (!companies.length) throw new HarperToolInputError("companies is needed.");
       const topics = strings(input.topics);
-      return legacy("read_companies", { companies, ...(topics.length ? { topics } : {}), ...(input.check === true ? { check: true } : {}) }, context);
+      return legacy("read_companies", {
+        companies, ...(topics.length ? { topics } : {}), ...(input.check === true ? { check: true } : {}),
+        ...(input.find_contacts === true ? { find_contacts: true } : {}),
+      }, context);
     },
   },
   {

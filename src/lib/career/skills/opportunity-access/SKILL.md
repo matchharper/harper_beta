@@ -26,7 +26,7 @@ Wanting a particular company or opening is a goal of its own. Its `GOAL.md` keep
 
 ## Choose
 
-Pick the approach you think is most promising for this person and explain why. Routes can be combined, and useful work or conversations can reveal an opportunity before a suitable opening is advertised. When they ask for the best way to join a company, decide and get the next useful step ready rather than handing the options back.
+Pick the approach you think is most promising for this person and explain why. Routes can be combined, and useful work or conversations can reveal an opportunity before a suitable opening is advertised. When they ask for the best way to join a company, decide and get the next useful step ready rather than handing the options back. At a company of about 200 people or fewer, the CEO or CTO reads such a note and can decide on it, so a direct note to them is that step: their work address (found when none is on record) and the note, ready for the person to approve. At a larger company, or when no address whose mailbox takes mail turns up, a fitting open posting is the way in: offer to apply to it for them and ask whether to start now, since which posting goes out is theirs to choose.
 
 ## Don't invent access
 

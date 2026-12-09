@@ -70,7 +70,8 @@ function matchesFilters(row: any, params: URLSearchParams) {
 const DATED = new Set([
   "talent_messages", "talent_external_operations", "talent_notes", "talent_contexts", "talent_context_revisions",
   "talent_opportunity_recommendation", "talent_conversation_summaries", "talent_activity_events", "company_datas",
-  "logs", "talent_documents", "opportunity_discovery_run",
+  "logs", "talent_documents", "opportunity_discovery_run", "career_model_messages", "career_action_items", "talent_matchings",
+  "external_recommendation_runs",
 ]);
 
 /** Checked in the database: stable, or no write in the body. */
@@ -137,7 +138,15 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
         const rows = await response.json();
         return json(Array.isArray(rows) ? rows.filter(row => !row?.created_at || Date.parse(row.created_at) < Date.parse(cutoff)) : rows);
       }
-      if (method === "GET" || method === "HEAD" || (READ_RPCS.has(name) && !writes)) return realFetch(request);
+      if (method === "GET" || method === "HEAD" || (READ_RPCS.has(name) && !writes)) {
+        const response = await realFetch(request);
+        if (process.env.REPLAY_LEAK_TRACE && response.ok) {
+          const text = await response.clone().text();
+          const late = [...text.matchAll(/"created_at":\s*"([^"]+)"/g)].filter(match => Date.parse(match[1]) >= Date.parse(cutoff)).length;
+          if (late) process.stderr.write(`[leak] rpc ${name} ${late} rows after cutoff ${rawSql.slice(0, 200).replace(/\s+/g, " ")}\n`);
+        }
+        return response;
+      }
       record?.heldWrites.push({ method, path, body: body.slice(0, 2000) });
       // A form saved by the run: answer as the database would, with the form's message row.
       if (name === "write_career_form") {
@@ -178,6 +187,10 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
         const response = await realFetch(new Request(url, { method, headers: request.headers, signal: request.signal }));
         if (method === "HEAD" || !response.ok) return response;
         const text = await response.text();
+        if (process.env.REPLAY_LEAK_TRACE) {
+          const late = [...text.matchAll(/"created_at":\s*"([^"]+)"/g)].filter(match => Date.parse(match[1]) >= Date.parse(cutoff)).length;
+          if (late) process.stderr.write(`[leak] ${table} ${late} rows after cutoff ${url.search.slice(0, 200)}\n`);
+        }
         const held = (record?.heldRows[table] ?? []).filter(row => matchesFilters(row, ownFilters));
         if (!text && !held.length) return new Response(text, { status: response.status, headers: response.headers });
         const headers = new Headers(response.headers);
@@ -206,8 +219,10 @@ export function installEnvironment(config: Config, options: { cutoff?: string; p
   async function web(url: URL, request: Request): Promise<Response> {
     const record = runScope.getStore();
     const method = request.method.toUpperCase();
-    // Ashby's public job board reads a posting and its application form with a GraphQL POST that changes nothing.
-    const search = url.hostname === "api.exa.ai" || (url.hostname === "jobs.ashbyhq.com" && url.pathname === "/api/non-user-graphql");
+    // Ashby's public job board reads a posting and its application form with a GraphQL POST that changes nothing, and
+    // treg's people lookups (read_companies find_contacts) only read, at a few cents each.
+    const search = url.hostname === "api.exa.ai" || (url.hostname === "jobs.ashbyhq.com" && url.pathname === "/api/non-user-graphql")
+      || (url.hostname === "treg.to" && url.pathname.startsWith("/call/treg.people."));
     if (method !== "GET" && method !== "HEAD" && !search) {
       record?.refused.push(`${method} ${url.host}${url.pathname}`);
       return json({ error: "refused in the frozen experiment environment" }, 403);

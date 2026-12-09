@@ -222,7 +222,7 @@ function ReplySpecimen({ questionFirst = false }: { questionFirst?: boolean }) {
           />
         </div>
       </CareerAnimatedRegion>
-      <CareerAnimatedRegion open={selected}>
+      {selected ? (
         <div className="career-reply-slot">
           <CareerPendingActionContextCard
             action={{ ...actions[0], kind: "action_item" }}
@@ -231,7 +231,7 @@ function ReplySpecimen({ questionFirst = false }: { questionFirst?: boolean }) {
             onToggleExpanded={() => {}}
           />
         </div>
-      </CareerAnimatedRegion>
+      ) : null}
       <ChatComposerFrame
         rows={1}
         value={value}

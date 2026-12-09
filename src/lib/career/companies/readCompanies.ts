@@ -8,8 +8,9 @@ import { formatCompanyCard, indentLines, readCompanyCards } from "./card";
 
 /**
  * Several companies at once: a compact card (overview, team, leaders, hiring,
- * hiring signals, access), saved research by topic, and with check=true the
- * public overview and hiring signals brought up to date where they are due. Both
+ * hiring signals, access), the people found to contact there, saved research by topic, with check=true the
+ * public overview and hiring signals brought up to date where they are due, and with findContacts=true the CEO and CTO
+ * looked up for companies with no one on record to write to (contactFinder.ts). Both
  * are saved as shared research with their check dates, so the next reader of the
  * same company, in this conversation or another person's, starts from them.
  * A check used to also search "recent posts" on every call; that search was the
@@ -26,7 +27,7 @@ const clip = (value: unknown, size: number) => {
 };
 
 export async function readCompanies(admin: TalentAdminClient, args: {
-  userId: string; companies: unknown[]; topics?: string[]; check?: boolean; matchingId?: string; signal?: AbortSignal;
+  userId: string; companies: unknown[]; topics?: string[]; check?: boolean; findContacts?: boolean; matchingId?: string; signal?: AbortSignal;
 }) {
   const { ids: resolved, notes } = await resolveCompanyRefs(admin, args.matchingId, args.companies, args.userId);
   const ids = resolved.slice(0, MAX_COMPANIES);
@@ -48,17 +49,29 @@ export async function readCompanies(admin: TalentAdminClient, args: {
     if (checked?.signals) checkedSignals.set(id, checked.signals);
     return detail;
   })) : [];
+  // The CEO and CTO of companies with no one on record to write to, looked up before the cards read who is on record.
+  const looked = args.findContacts
+    ? await import("./contactFinder").then(({ lookUpCompanyContacts }) => lookUpCompanyContacts(admin, ids, args.signal)).catch((error: unknown) => {
+      args.signal?.throwIfAborted();
+      console.warn("[career/read-companies] contact lookup failed", error instanceof Error ? error.message : String(error));
+      return { notes: new Map(ids.map(id => [id, "Contacts: the lookup failed this time; none were found."])), unsaved: new Map() };
+    })
+    : undefined;
   // The cards below do not read the search index; a checked company enters it for the next search.
   if (args.check) runDetached("company search index", () => indexCompanies(admin, { ids }));
   const [cards, numbers] = await Promise.all([
-    readCompanyCards(admin, ids, { userId: args.userId, signal: args.signal, signals: checkedSignals }),
+    readCompanyCards(admin, ids, { userId: args.userId, signal: args.signal, signals: checkedSignals, contacts: true }),
     args.matchingId
       ? db(admin, "talent_matching_candidates").select("number,company_workspace_id").eq("matching_id", args.matchingId).in("company_workspace_id", ids)
       : Promise.resolve({ data: [] }),
   ]);
   const numberOf = new Map((numbers.data ?? []).map((r: Row) => [r.company_workspace_id, r.number]));
+  const { formatCompanyContacts } = looked?.unsaved.size ? await import("./contacts") : { formatCompanyContacts: undefined };
   const blocks = ids.map((id, index) => {
-    const card = cards.get(id);
+    const found = cards.get(id);
+    // People found just now that could not be kept are shown in place of the record.
+    const card = found && !found.contacts && looked?.unsaved.get(id) && formatCompanyContacts
+      ? { ...found, contacts: formatCompanyContacts(looked.unsaved.get(id)) } : found;
     const projection = details[index]?.projections ? [...details[index]!.projections.values()][0] : undefined;
     const head = `${numberOf.has(id) ? `[${numberOf.get(id)}] ` : ""}${card?.name || projection?.name || id} · company ${id}`;
     const topics = card?.topics.length ? card.topics : projection?.labels?.map(label => label.label) ?? [];
@@ -68,6 +81,7 @@ export async function readCompanies(admin: TalentAdminClient, args: {
       ? "A newer overview is being prepared in the background; this one is from its last check." : projection?.refreshNote;
     return [head, card && indentLines(formatCompanyCard(card)), card?.site && `  Site: ${card.site}`,
       topics.length && `  Research topics: ${topics.join(", ")}`, refreshNote && `  ${refreshNote}`,
+      looked?.notes.get(id) && `  ${looked.notes.get(id)}`,
       ...topicText.map(t => `  ${t}`)].filter(Boolean).join("\n");
   });
   return {

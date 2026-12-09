@@ -40,7 +40,9 @@ import {
 } from "@/lib/llm/modelConfig";
 import {
   KEPT_REPLY_FACT,
-  SHOWN_PROGRESS_FACT,
+  careerProgressDelivery,
+  careerProgressFact,
+  type CareerProgressDelivery,
   runTalentAssistantCompletion,
   runTalentAssistantToolLoop,
   type TalentChatMessage,
@@ -102,7 +104,9 @@ export const CAREER_LLM_CONFIG = {
   // 사용처: /api/talent/chat, src/lib/career/chatTurn.ts,
   // onboarding completion wrapup에서 유저 메시지에 답하거나 tool loop를 돌릴 때.
   chat: {
-    maxTokens: 12288,
+    // Room for thinking at effort high plus a long tool input or reply. At 12,288, 2.7% of Haiku steps in
+    // scheduled runs (310 in 4 days, mostly upsert_opportunities) were cut off and redone (2026-12-10).
+    maxTokens: 64_000,
     temperature: 0.7,
   },
   // 대화 저장/응답 이후 assistant 답변에서 structured insight JSON을 뽑을 때.
@@ -735,12 +739,12 @@ function withToolResultFollowupInstruction(
     forceFinalAnswer?: boolean;
     /** The step's text stays the reply although a call failed (onKeptReply). */
     keptReply?: boolean;
-    /** The step's text was shown to the person as progress. */
-    shownProgress?: boolean;
+    /** What became of the step's text: shown to the person as progress, or held back for the final text. */
+    progress?: CareerProgressDelivery;
   }
 ): AnthropicUserContentBlock[] {
   if (blocks.length === 0) return blocks;
-  const fact = options?.keptReply ? KEPT_REPLY_FACT : options?.shownProgress ? SHOWN_PROGRESS_FACT : "";
+  const fact = options?.keptReply ? KEPT_REPLY_FACT : careerProgressFact(options?.progress);
   const facts: AnthropicUserContentBlock[] = fact ? [{ type: "text", text: fact }] : [];
   const assistantInstructions = buildAssistantInstructionsFromToolResults(
     options?.toolResults ?? []
@@ -992,7 +996,7 @@ async function createAnthropicMessage(args: {
   };
   logCareerChatLlmRequestBody({
     requestBody,
-    stream: false,
+    stream: true,
     usageLabel: args.usageLabel,
   });
 
@@ -1005,19 +1009,21 @@ async function createAnthropicMessage(args: {
     maxRetries: 0,
   });
   const contextManagement = harperContextManagement(model);
+  // Streamed and collected whole: the SDK refuses a non-streaming request whose max_tokens could
+  // take over 10 minutes, and a step cut at max_tokens loses its tool call or its reply.
   const json = (contextManagement
-    ? await client.beta.messages.create(
+    ? await client.beta.messages.stream(
         {
           ...requestBody,
           betas: [CAREER_CONTEXT_EDITING_BETA],
           context_management: contextManagement,
-        } as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming,
+        } as Anthropic.Beta.Messages.MessageCreateParamsStreaming,
         { signal: args.abortSignal },
-      )
-    : await client.messages.create(
-        requestBody as Anthropic.MessageCreateParamsNonStreaming,
+      ).finalMessage()
+    : await client.messages.stream(
+        requestBody as Anthropic.MessageCreateParamsStreaming,
         { signal: args.abortSignal },
-      )) as AnthropicMessageResponse;
+      ).finalMessage()) as AnthropicMessageResponse;
   const appliedEdits = readAppliedContextEdits(
     (json as { context_management?: unknown }).context_management
   );
@@ -1627,7 +1633,7 @@ function resolveNativeAnthropicFallbackModelConfig(
 
 /** Every call of a step ran and none failed: no thrown error, no ok:false result, none skipped or waiting. */
 /** Shows a step's words to the person as they are; false when they were not shown. */
-export type CareerAssistantMessageHandler = (text: string) => void | boolean | Promise<void | boolean>;
+export type CareerAssistantMessageHandler = (text: string) => void | boolean | "held" | Promise<void | boolean | "held">;
 
 function everyCallRecorded(calls: number, blocks: readonly AnthropicToolResultBlock[], results: readonly unknown[]) {
   return blocks.length === calls && results.length === calls && !blocks.some((block) => block.is_error)
@@ -1946,7 +1952,7 @@ async function runCareerChatAssistantImpl(args: {
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
       // false: the words were not shown (an event that expects no reply shows only the final text).
-      const stepShown = Boolean(stepText) && !closing && (await args.onAssistantMessage?.(stepText)) !== false;
+      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(stepText)) : undefined;
 
       workingMessages.push({
         role: "assistant",
@@ -2148,13 +2154,13 @@ async function runCareerChatAssistantImpl(args: {
       let keptReply = false;
       // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
       // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
-      let shownProgress = stepShown;
+      let progress = stepProgress;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else shownProgress = (await args.onAssistantMessage?.(stepText)) !== false;
+        else progress = careerProgressDelivery(await args.onAssistantMessage?.(stepText));
       }
 
       if (shouldStopAfterTool) {
@@ -2190,7 +2196,7 @@ async function runCareerChatAssistantImpl(args: {
               ).find((block) => block.key === "application_handoff_contract")
                 ?.text,
               keptReply,
-              shownProgress,
+              progress,
             }
           ),
         });
@@ -2560,7 +2566,7 @@ async function runCareerChatAssistantStreamImpl(args: {
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
       // false: the words were not shown (an event that expects no reply shows only the final text).
-      const stepShown = Boolean(stepText) && !closing && (await args.onAssistantMessage?.(stepText)) !== false;
+      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(stepText)) : undefined;
       forwardedVisibleText = "";
 
       workingMessages.push({
@@ -2779,13 +2785,13 @@ async function runCareerChatAssistantStreamImpl(args: {
       let keptReply = false;
       // The step's words reached the person as progress. The next step reads that fact, so it goes on from them instead
       // of writing the same reply again once the results are in (2026-12-03, any call, not only a publish).
-      let shownProgress = stepShown;
+      let progress = stepProgress;
       if (closing) {
         if (!shouldStopAfterTool && everyCallRecorded(toolUseBlocks.length, toolResultBlocks, rawToolResults)) return stepText;
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else shownProgress = (await args.onAssistantMessage?.(stepText)) !== false;
+        else progress = careerProgressDelivery(await args.onAssistantMessage?.(stepText));
       }
 
       const continuationTools =
@@ -2835,7 +2841,7 @@ async function runCareerChatAssistantStreamImpl(args: {
               callableToolNames: continuationToolNames,
               forceFinalAnswer: continuationToolNames.length === 0,
               keptReply,
-              shownProgress,
+              progress,
             }
           ),
         });

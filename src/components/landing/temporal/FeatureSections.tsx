@@ -469,7 +469,7 @@ function FeatureRow({
           <div
             className={cn(
               tw.tile,
-              "flex h-[540px] items-center justify-center px-4 md:h-[580px] md:px-10"
+              "flex h-[540px] items-center justify-center px-0 md:h-[580px] md:px-10"
             )}
           >
             {children}

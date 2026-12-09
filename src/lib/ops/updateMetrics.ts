@@ -4,8 +4,10 @@
 // 사용자가 정한 화면 원칙(2026-11-24). 이 화면을 고칠 때 먼저 읽고 지킨다.
 //  1. 우리가 배포한 변화 중 지표로 추적해야 하는 것만 둔다. 단순 오류 수정은 넣지 않는다.
 //  2. 맨 위에는 화면별 반응(OPS_SURFACE_CHARTS: 할 일, 공고 아래 비슷한 기회, 회사의 다른 공고, 검토한 전체 기회를 누른
-//     사람과 그 뒤 반응한 사람, 2026-11-26)을 접히는 줄 하나에 넣는다(2026-12-01). 그 아래에 회사·공고 추천의 좋아요·지원
-//     클릭 비율(OPS_RECOMMENDATION_CHARTS, 2026-12-01)을 펼쳐 둔다. 그 아래에 여러 변화가 함께 반영되는 대표 지표 하나
+//     사람과 그 뒤 반응한 사람, 2026-11-26)을 접히는 줄 하나에 넣는다(2026-12-01). 그 바로 아래 접히는 줄에는 둘러보기
+//     (OPS_EXPLORE_CHARTS: 본 사람 → 카드를 연 사람 → 맡긴 사람과 단계별 비율, 2026-12-08)를 둔다. 단계마다 그날 본 사람 안에서
+//     세어 분자가 늘 분모에 든다. 그래프 아래에는 사용자가 요청한 카드별 표(exploreCardTotals, 2026-12-08)를 둔다. 그 아래에 회사·공고 추천의 좋아요·지원 클릭 비율(OPS_RECOMMENDATION_CHARTS, 2026-12-01)을
+//     펼쳐 둔다. 그 아래에 여러 변화가 함께 반영되는 대표 지표 하나
 //     (OPS_HEADLINE_CHART: 가입과 3일 안 채팅)를 두고, 추적 중인 변화의 배포일을 세로선으로 표시한다.
 //     내부 Role이 연결된 /jobs 유입의 가입·추천·연결요청(OPS_JOBS_WITH_ROLE_CHART)은 대표 지표 아래 접히는 줄에 둔다.
 //  3. 그 아래는 추적할 작업 단위(OPS_TRACKED_CHANGES)마다 접히는 줄을 둔다. 접힌 줄에는 이름, 배포일, 대표 값의 배포 전후만
@@ -73,6 +75,16 @@ export type UpdateMetricDefinition = {
 
 const SINCE_SO_FAR = "가입한 지 기간이 안 된 사람은 지금까지 한 것으로 셉니다.";
 const ONCE_PER_PERSON = "한 점(하루·한 주) 안에서 같은 사람은 한 번만 셉니다.";
+const LANDING_MEMBERS =
+  "기존 회원은 뺍니다: 방문 전에 만든 계정의 주소로 로그인한 브라우저와 방문 전에 가입한 브라우저입니다.";
+const LOGIN_MEMBERS =
+  "기존 회원은 뺍니다: 로그인 화면에 오기 전에 만든 계정과 이어진 브라우저, 그 전에 로그인한 적 있는 브라우저입니다.";
+const ONBOARDED =
+  "온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'처럼 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것입니다.";
+const RECURRING_TASK =
+  "반복 작업은 사람이 부탁한 반복 예약(매일·매주 확인 등, Harper의 기본 정기 실행은 빼고), 회사 팔로우, Gmail 연결 중 처음 생긴 것입니다.";
+const APPLY_OR_INTRO_REQUEST =
+  "요청은 'Harper와 지원하기'·연결 수락을 누르거나 채팅에서 연결을 부탁한 것, 그리고 채팅으로 지원을 부탁해 Harper가 그 공고의 지원 확인 폼을 보여 준 것입니다.";
 /** What "지원" counts for the /jobs entry rows: the /ops/metrics 맡김 plus the person's own 직접 지원. */
 const APPLIED_7D =
   "가입 후 7일 안에 지원한 사람의 비율입니다. 지원은 다음 중 하나라도 한 것입니다: ① 공고의 'Harper와 지원하기'를 누름 ② 하퍼 자리에 연결 요청을 보냄 ③ 대신 지원을 확정함(제출에 실패해도 셈) ④ Harper가 회사에 소개를 보냄 ⑤ 공고의 '직접 지원했어요'(채용 글이면 '직접 연락했어요')를 누름. ①~④는 /ops/metrics의 '맡김'과 같습니다. ⑤는 본인이 누른 표시라 실제로 냈는지는 확인하지 못합니다.";
@@ -84,17 +96,30 @@ const RECOMMENDATION_REACTION =
   "추천한 날로 세고, 반응은 지금까지 한 것을 셉니다. 그래서 최근 값은 오를 수 있습니다. 사람이 열어 보지 않은 추천도 분모에 들어갑니다. Worker 정기 추천과 사용자가 직접 넣은 링크는 뺍니다.";
 const RECOMMENDED_POSTINGS = "공고는 외부 공식 공고만 셉니다. 하퍼 자리(내부 Role)와 채용 글은 뺍니다.";
 const RECOMMENDATION_LIKE =
-  "좋아요는 지금 상태로 봅니다. 지원하기·합류 방법 찾기로 저장된 것도 좋아요로 남고, ‘이미 지원했던 회사/역할’로 제외한 것도 좋아요로 셉니다.";
+  "좋아요는 지금 상태로 봅니다. 지원하기·연락하기로 저장된 것도 좋아요로 남고, ‘이미 지원했던 회사/역할’로 제외한 것도 좋아요로 셉니다.";
 /** Which replies the 추천 소요시간 rows read (UPDATE_METRICS_RECOMMENDATION_TURNS_SQL). */
 const RECOMMENDATION_TURN =
   "추천 답은 사람이 채팅으로 보낸 메시지(직접 입력, '기회 더 찾아줘' 같은 버튼, 폼 답)에 Harper가 회사·공고를 추천하며 답한 것입니다. 정기 실행·예약처럼 사람 없이 돈 실행의 추천, Worker 추천, 사람이 직접 넣은 링크는 뺍니다. 사람이 중단한 답도 뺍니다.";
 /** Which requests the 지원 소요시간 rows read (UPDATE_METRICS_APPLY_REQUESTS_SQL). */
 const APPLY_REQUEST =
-  "요청은 공고의 'Harper와 지원하기'를 누른 것입니다. 같은 공고를 다시 눌러도 처음 누른 날에 한 번만 셉니다. 회사 카드의 '합류 방법 찾기'와 채팅으로만 한 요청은 세지 않습니다.";
+  "요청은 공고의 'Harper와 지원하기'를 누른 것입니다. 같은 공고를 다시 눌러도 처음 누른 날에 한 번만 셉니다. 회사 카드의 '연락하기'와 채팅으로만 한 요청은 세지 않습니다.";
 const APPLY_SUBMITTED =
   "제출은 /ops/metrics '대신지원 성공률'과 같은 기준으로, 그 공고를 대상으로 한 회사 사이트 실행이 제출을 확인한 것입니다. 회사 메일로 낸 지원은 어느 공고인지 남지 않아 세지 않습니다. 제출은 지금까지 된 것을 세므로 최근 값은 오를 수 있습니다.";
 const RECOMMENDATION_CLICK =
   "기회 목록·상세에서 누른 것과 채팅 카드에서 누른 것을 셉니다. 채팅 카드의 공고 '지원하기'는 누를 때 남기는 기록(career_click_chat_opportunity_apply)이 생기기 전에는 이어서 연 창에서 'Harper와 지원하기'를 고른 것만 셉니다. 2026-11-10~11-24 사이 클릭 일부는 어느 추천인지 남지 않아 빠집니다.";
+/** How the 회사 연락하기 rows split and match (UPDATE_METRICS_COMPANY_CONTACT_SQL). */
+const COMPANY_RECOMMENDATION_PATH =
+  "정기 실행·예약·리뷰 실행이 도는 동안 저장된 추천은 정기 실행, 나머지는 채팅 추천으로 셉니다. 두 막대를 더하면 '회사 연락하기'(추천 반응 그래프)의 분모입니다.";
+const COMPANY_MAIL =
+  "메일은 그 사람의 Gmail에서 발송에 성공한 메일 중 받는 사람·참조 주소의 도메인이 회사 홈페이지 도메인과 같은 것입니다. 홈페이지가 채용 플랫폼·링크 서비스·개인 메일 도메인이면 맞추지 않습니다.";
+
+/** How the 둘러보기 rows count (UPDATE_METRICS_EXPLORE_SQL). */
+const EXPLORE_VIEW =
+  "본 사람은 홈의 둘러보기가 화면에 들어오거나(제목과 첫 카드가 보일 만큼) 전체 보기를 연 사람입니다. 카드를 누른 사람은 그날 본 것으로도 남습니다.";
+const EXPLORE_HANDED =
+  "맡김은 채팅으로 보내는 카드(메세지 전송·답장)는 그 메시지가 채팅에 들어간 것, 화면을 여는 카드(통화·Gmail·검토한 기회)는 시작하기를 누른 것입니다. 홈의 'N명이 맡겼어요'와 같은 기준입니다.";
+const EXPLORE_RATE =
+  "비율은 날마다 사람 단위로 셉니다. 분자는 늘 분모에 든 사람 중에서 그날 한 사람입니다. 주로 묶으면 날마다의 분자와 분모를 더합니다(이틀 본 사람은 두 번).";
 
 /** Every metric the screen can draw. Keys are stable: tracked changes and stored snapshots refer to them. */
 export const UPDATE_METRICS = {
@@ -143,14 +168,56 @@ export const UPDATE_METRICS = {
   },
   companyJoinClickRate: {
     better: "up",
-    detail: `Harper가 회사 자체를 추천한 것 중 '합류 방법 찾기'를 누른 비율입니다. ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
-    label: "회사 합류 방법 찾기",
+    detail: `Harper가 회사 자체를 추천한 것 중 '연락하기'(12/8 전 이름은 '합류 방법 찾기')를 누른 비율입니다. ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
+    label: "회사 연락하기",
     unit: "percent",
   },
   postingApplyClickRate: {
     better: "up",
     detail: `Harper가 공고를 추천한 것 중 '지원하기'를 누른 비율입니다. ${RECOMMENDED_POSTINGS} ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
     label: "공고 지원하기",
+    unit: "percent",
+  },
+  companyRecommendationsChat: {
+    better: null,
+    detail: `Harper가 채팅에서 회사 자체를 추천한 수입니다. ${COMPANY_RECOMMENDATION_PATH} Worker 정기 추천과 사용자가 직접 넣은 링크는 뺍니다.`,
+    label: "채팅 회사 추천",
+    unit: "count",
+  },
+  companyRecommendationsRun: {
+    better: null,
+    detail: `Harper가 정기 실행·예약처럼 사람 없이 돈 실행에서 회사 자체를 추천한 수입니다. ${COMPANY_RECOMMENDATION_PATH} Worker 정기 추천과 사용자가 직접 넣은 링크는 뺍니다.`,
+    label: "정기 실행 회사 추천",
+    unit: "count",
+  },
+  companyChatContactRate: {
+    better: "up",
+    detail: `채팅에서 회사를 추천한 것 중 '연락하기'(12/8 전 이름은 '합류 방법 찾기')를 누른 비율입니다. ${COMPANY_RECOMMENDATION_PATH} ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
+    label: "채팅 추천 연락하기",
+    unit: "percent",
+  },
+  companyRunContactRate: {
+    better: "up",
+    detail: `정기 실행에서 회사를 추천한 것 중 '연락하기'를 누른 비율입니다. ${COMPANY_RECOMMENDATION_PATH} ${RECOMMENDATION_CLICK} ${RECOMMENDATION_REACTION}`,
+    label: "정기 실행 추천 연락하기",
+    unit: "percent",
+  },
+  companyContactMailRate: {
+    better: "up",
+    detail: `회사 추천 중 '연락하기'를 누른 것 가운데, 처음 누른 뒤 그 회사에 메일이 나간 비율입니다. ${COMPANY_MAIL} ${RECOMMENDATION_REACTION}`,
+    label: "연락하기 뒤 메일",
+    unit: "percent",
+  },
+  companyMailRate: {
+    better: "up",
+    detail: `회사 추천 중 추천 뒤 그 회사에 메일이 나간 비율입니다. '연락하기'를 누르지 않고 채팅으로 부탁해 보낸 메일도 셉니다. ${COMPANY_MAIL} ${RECOMMENDATION_REACTION}`,
+    label: "추천 회사에 메일",
+    unit: "percent",
+  },
+  companyContactGmailRate: {
+    better: "up",
+    detail: `회사 추천 중 '연락하기'를 누른 것 가운데, 처음 누른 뒤 하루 안까지 그 사람이 Gmail을 연결해 둔 비율입니다. 누르기 전에 연결한 사람도 셉니다. Harper는 연결된 Gmail로만 메일을 보냅니다. ${RECOMMENDATION_REACTION}`,
+    label: "연락하기 뒤 Gmail 연결",
     unit: "percent",
   },
   recommendationRecipients: {
@@ -198,21 +265,20 @@ export const UPDATE_METRICS = {
   },
   landingVisitors: {
     better: "up",
-    detail: "후보자 랜딩(/)을 처음 본 브라우저 수입니다(landing_stats_exposure).",
+    detail: `후보자 랜딩(/)을 처음 본 브라우저 수입니다(landing_stats_exposure). ${LANDING_MEMBERS}`,
     label: "랜딩 방문",
     unit: "count",
   },
   landingConversion: {
     better: "up",
-    detail:
-      "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 본 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+    detail: `후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 본 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다. ${LANDING_MEMBERS}`,
     label: "랜딩→가입",
     unit: "percent",
   },
   landingOnboardedConversion: {
     better: "up",
     detail:
-      "후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입하고 /career/onboarding까지 마친 비율입니다. 온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'와 같이 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것이고, 랜딩을 본 뒤 하루 안에 마친 것만 셉니다. 본 지 하루가 안 된 방문은 지금까지 마친 것으로 셉니다.",
+      `후보자 랜딩을 본 브라우저 중 하루 안에 같은 브라우저로 가입하고 /career/onboarding까지 마친 비율입니다. 온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'와 같이 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것이고, 랜딩을 본 뒤 하루 안에 마친 것만 셉니다. 본 지 하루가 안 된 방문은 지금까지 마친 것으로 셉니다. ${LANDING_MEMBERS}`,
     label: "랜딩→온보딩 완료",
     unit: "percent",
   },
@@ -406,6 +472,55 @@ export const UPDATE_METRICS = {
     label: "관심·지원·팔로우한 사람",
     unit: "count",
   },
+  exploreViewers: {
+    better: "up",
+    detail: `둘러보기를 본 사람 수입니다. ${EXPLORE_VIEW} ${ONCE_PER_PERSON}`,
+    label: "본 사람",
+    unit: "count",
+  },
+  exploreOpeners: {
+    better: "up",
+    detail: `그날 둘러보기를 본 사람 중 카드를 눌러 펼친 사람 수입니다. ${ONCE_PER_PERSON}`,
+    label: "카드를 연 사람",
+    unit: "count",
+  },
+  exploreHanders: {
+    better: "up",
+    detail: `그날 둘러보기를 본 사람 중 카드로 일을 맡긴 사람 수입니다. ${EXPLORE_HANDED} ${ONCE_PER_PERSON}`,
+    label: "맡긴 사람",
+    unit: "count",
+  },
+  exploreHandRate: {
+    better: "up",
+    detail: `둘러보기를 본 사람 중 그날 카드로 일을 맡긴 사람의 비율입니다. ${EXPLORE_HANDED} ${EXPLORE_RATE}`,
+    label: "본 사람 중 맡김",
+    unit: "percent",
+  },
+  exploreOpenRate: {
+    better: "up",
+    detail: `둘러보기를 본 사람 중 그날 카드를 눌러 펼친 사람의 비율입니다. ${EXPLORE_RATE}`,
+    label: "본 사람 중 카드 엶",
+    unit: "percent",
+  },
+  exploreOpenHandRate: {
+    better: "up",
+    detail: `둘러보기를 보고 카드를 연 사람 중 그날 일을 맡긴 사람의 비율입니다. 카드 내용을 읽고 시작하기까지 갔는지를 봅니다. ${EXPLORE_RATE}`,
+    label: "카드 연 사람 중 맡김",
+    unit: "percent",
+  },
+  exploreHideRate: {
+    better: "down",
+    detail: `둘러보기를 본 사람 중 그날 카드를 숨긴 사람의 비율입니다. ${EXPLORE_RATE}`,
+    label: "본 사람 중 숨김",
+    unit: "percent",
+  },
+  exploreFollowUpRate: {
+    better: "up",
+    detail:
+      "둘러보기 카드의 메시지가 채팅에 들어간 사람 중, 그 뒤 24시간 안에 채팅을 다시 보낸 사람의 비율입니다. 답장 카드는 Harper가 먼저 묻기 때문에 그 질문에 답했는지가 여기에 보입니다. 다른 둘러보기 카드로 보낸 메시지는 세지 않고, 화면을 여는 카드는 메시지가 없어 빠집니다. 보낸 날로 세고 지금까지 답한 것을 세므로 최근 값은 오를 수 있습니다. 비율은 날마다 사람 단위로 셉니다.",
+    label: "보낸 뒤 24시간 안 다시 말함",
+    unit: "percent",
+  },
   applyConfirmed: {
     better: null,
     detail:
@@ -503,6 +618,90 @@ export const UPDATE_METRICS = {
     detail:
       "그날(KST) 'Harper와 지원하기'를 누른 사람 중 같은 날 다른 공고에도 눌러 두 개 이상 맡긴 사람의 비율입니다. 주로 묶으면 그 주의 날마다 센 사람을 더합니다.",
     label: "같은 날 두 번째 요청",
+    unit: "percent",
+  },
+  landingStartRate: {
+    better: "up",
+    detail: `후보자 랜딩을 본 브라우저 중 하루 안에 시작 버튼(본문·헤더·푸터·/about, click_start)을 누른 비율입니다. 누르면 로그인 화면으로 갑니다. 본 지 하루가 안 된 방문은 지금까지 누른 것으로 셉니다. ${LANDING_MEMBERS}`,
+    label: "랜딩→시작 클릭",
+    unit: "percent",
+  },
+  loginScreens: {
+    better: null,
+    detail: `로그인 화면에 온 새 사람 수입니다. 랜딩의 시작 버튼을 누른 브라우저(누른 날)와 /jobs 로그인 화면을 처음 본 브라우저(본 날, 앱 안 브라우저 안내 포함)를 더합니다. /jobs 로그인 화면 기록은 11월 12일부터 있습니다. ${LOGIN_MEMBERS}`,
+    label: "로그인 화면",
+    unit: "count",
+  },
+  loginSignupRate: {
+    better: "up",
+    detail: `로그인 화면에 온 새 사람 중 하루 안에 계정을 만든 비율입니다. 랜딩은 시작 버튼을 누른 때부터, /jobs는 로그인 화면을 처음 본 때부터 잽니다. /jobs는 앱 안 브라우저에서 Safari·Chrome으로 넘어가 만든 계정도 같은 사람으로 셉니다. 하루가 안 된 사람은 지금까지 만든 것으로 셉니다. ${LOGIN_MEMBERS}`,
+    label: "로그인 화면→가입",
+    unit: "percent",
+  },
+  landingSignupOnboardedRate: {
+    better: "up",
+    detail: `랜딩으로 가입한 사람(가입 경로가 /jobs 공고도 Ashley도 아닌 사람) 중 3일 안에 온보딩을 마친 비율입니다. ${ONBOARDED} ${SINCE_SO_FAR}`,
+    label: "랜딩 가입→온보딩 완료",
+    unit: "percent",
+  },
+  jobsSignupOnboardedRate: {
+    better: "up",
+    detail: `/jobs 공고로 가입한 사람 중 3일 안에 온보딩을 마친 비율입니다. ${ONBOARDED} ${SINCE_SO_FAR}`,
+    label: "공고 가입→온보딩 완료",
+    unit: "percent",
+  },
+  landingChatThrice3d: {
+    better: "up",
+    detail: `랜딩으로 가입한 사람(가입 경로가 /jobs 공고도 Ashley도 아닌 사람) 중 가입 3일 안에 Harper에게 채팅을 3번 이상 보낸 비율입니다. 직접 쓴 말과 채팅 버튼(추천 더 받기, 연결 요청, 폼 답)을 셉니다. ${SINCE_SO_FAR}`,
+    label: "3일 안 채팅 3번 이상(랜딩)",
+    unit: "percent",
+  },
+  recurringTask3d: {
+    better: "up",
+    detail: `그날 가입한 사람 중 3일 안에 Harper에게 반복 작업을 맡긴 비율입니다. ${RECURRING_TASK} ${SINCE_SO_FAR}`,
+    label: "3일 안 반복 작업 맡김",
+    unit: "percent",
+  },
+  applyRequest3d: {
+    better: "up",
+    detail: `그날 가입한 사람 중 3일 안에 지원이나 연결을 부탁한 비율입니다. ${APPLY_OR_INTRO_REQUEST} ${SINCE_SO_FAR}`,
+    label: "3일 안 지원·연결 요청",
+    unit: "percent",
+  },
+  inAppNotices: {
+    better: null,
+    detail: `/jobs 로그인 화면을 LinkedIn·Instagram 같은 앱 안 브라우저에서 처음 열어 'Safari·Chrome으로 열어 주세요' 안내를 본 새 사람 수입니다. 처음 본 날로 셉니다. 기록은 11월 12일부터 있습니다. ${LOGIN_MEMBERS}`,
+    label: "앱 안 안내 화면",
+    unit: "count",
+  },
+  inAppOutsideRate: {
+    better: "up",
+    detail: `앱 안 브라우저 안내를 본 사람 중 하루 안에 같은 로그인으로 Safari·Chrome의 로그인 화면에 온 비율입니다. 하루가 안 된 사람은 지금까지 온 것으로 셉니다. ${LOGIN_MEMBERS}`,
+    label: "앱 안→Safari·Chrome",
+    unit: "percent",
+  },
+  ashleyClickers: {
+    better: null,
+    detail: `Ashley 메일(첫 메일이나 후속 메일)의 링크를 처음 누른 주소 수입니다. 처음 누른 날로 셉니다. 테스트 사람과 직접 신청한 사람은 빼고, 메일이 가기 전부터 계정이 있던 사람도 뺍니다.`,
+    label: "메일 링크 클릭",
+    unit: "count",
+  },
+  ashleyClickCtaRate: {
+    better: "up",
+    detail: `Ashley 메일 링크를 누른 주소 중 누른 지 3일 안에 메일 페이지의 시작하기(본문 버튼, 위 막대의 시작하기·로그인, 푸터)를 누른 비율입니다. 첫 메일과 후속 메일 중 먼저 누른 때로 봅니다. 기록은 12월 9일 배포 뒤부터 있습니다. 누른 지 3일이 안 된 사람은 지금까지 누른 것으로 셉니다.`,
+    label: "메일 링크 클릭→CTA 클릭",
+    unit: "percent",
+  },
+  ashleyClickSignupRate: {
+    better: "up",
+    detail: `Ashley 메일 링크를 누른 주소 중 3일 안에 새 계정을 만든 비율입니다. 메일 링크로 만든 계정, 메일을 가져간 계정, 같은 주소의 계정 중 메일이 간 뒤 만든 것을 셉니다. 누른 지 3일이 안 된 사람은 지금까지 만든 것으로 셉니다.`,
+    label: "메일 링크 클릭→가입",
+    unit: "percent",
+  },
+  ashleyClickOnboardedRate: {
+    better: "up",
+    detail: `Ashley 메일 링크를 누른 주소 중 누른 지 3일 안에 그 주소로 만든 새 계정이 온보딩을 마친 비율입니다. 계정은 '메일 링크 클릭→가입'과 같은 기준으로 잇습니다. ${ONBOARDED} 누른 지 3일이 안 된 사람은 지금까지 마친 것으로 셉니다.`,
+    label: "메일 링크 클릭→온보딩 완료",
     unit: "percent",
   },
 } as const satisfies Record<string, UpdateMetricDefinition>;
@@ -608,6 +807,31 @@ export const OPS_SURFACE_CHARTS: Array<UpdateMetricChart & { key: string; title:
 export const OPS_SURFACE_ROW = { key: "surfaces", title: "화면별 반응" };
 
 /**
+ * 둘러보기 (2026-12-08): who saw it, opened a card and handed Harper the work, and whether the conversation went on. One
+ * folded row under 화면별 반응, for the same reason; the folded row shows 본 사람 중 맡김 over the chosen range, and the
+ * open row ends with the 카드별 table (exploreCardTotals).
+ */
+export const OPS_EXPLORE_CHARTS: Array<UpdateMetricChart & { key: string; title: string }> = [
+  {
+    bars: ["exploreViewers", "exploreOpeners", "exploreHanders"],
+    key: "explore-people",
+    lines: ["exploreHandRate"],
+    title: "본 사람 → 맡긴 사람",
+  },
+  {
+    key: "explore-steps",
+    lines: ["exploreOpenRate", "exploreOpenHandRate", "exploreHideRate", "exploreFollowUpRate"],
+    title: "단계별 비율",
+  },
+];
+
+export const OPS_EXPLORE_ROW = { key: "explore", primary: "exploreHandRate", title: "둘러보기" } satisfies {
+  key: string;
+  primary: UpdateMetricKey;
+  title: string;
+};
+
+/**
  * How recommended companies and postings are reacted to (2026-12-01), company and posting on one axis. Drawn open under
  * 화면별 반응, for the same reason.
  */
@@ -668,10 +892,111 @@ const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
 /**
+ * Userflow 개선안 (2026-12-08, not deployed): the signup paths and the first conversation, drawn screen by screen on the
+ * board with each step's tracking metric. One row per improvement; put the KST date in deployedOn when it ships.
+ */
+const USERFLOW_LINKS = [
+  { label: "Userflow 개선안", url: "https://app.notion.com/p/Userflow-4307277d26df803ebd34e0aafcd74620" },
+  { label: "개선안 판", url: "https://claude.ai/artifact/KrEGxjKYfCvaMK1VEi1PLk" },
+];
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
+  {
+    // 회사 CTA 기획 (2026-12-08, not deployed): the funnel per company recommendation, chat and run apart because run
+    // recommendations are about three in four and are pressed far less. Replies are not read yet (UPDATE_METRICS_COMPANY_CONTACT_SQL).
+    bars: ["companyRecommendationsChat", "companyRecommendationsRun"],
+    deployedOn: null,
+    detail:
+      "회사 카드의 '합류 방법 찾기'를 '연락하기'로 바꾸고, 누르면 Harper가 그 회사의 CEO·CTO와 확인된 메일 주소를 보고 연락을 준비합니다.",
+    key: "company-contact",
+    links: [{ label: "회사 CTA 기획", url: "https://app.notion.com/p/42f7277d26df806e9005f6bd483bc7a3" }],
+    lines: [
+      "companyChatContactRate",
+      "companyRunContactRate",
+      "companyContactGmailRate",
+      "companyContactMailRate",
+      "companyMailRate",
+    ],
+    primary: "companyChatContactRate",
+    stackBars: true,
+    talentCharts: [],
+    title: "회사 연락하기",
+  },
+  {
+    bars: ["signups"],
+    deployedOn: null,
+    detail:
+      "/career에 들어오면 가입 화면이 대신 보낸 첫말로 대화가 시작되고, Harper는 상황을 묻지 않고 이 사람에게 맞는 일 둘을 제안해 하나를 맡게 합니다. 온보딩에서 고른 일과 Ashley 메일의 회사는 첫 대화에서 바로 시작합니다.",
+    key: "userflow-first-conversation",
+    links: USERFLOW_LINKS,
+    lines: ["landingChatThrice3d", "recurringTask3d", "applyRequest3d"],
+    primary: "applyRequest3d",
+    talentCharts: ["messages", "activeTalents", "applyDelegation"],
+    title: "Userflow 개선 · 첫 메시지와 첫 대화",
+  },
+  {
+    bars: ["landingVisitors"],
+    deployedOn: null,
+    detail: "랜딩·회사·채용 공고 페이지의 앱바, 푸터, 버튼을 하나로 맞추고 랜딩 첫 화면(히어로)을 바꿉니다.",
+    key: "userflow-landing",
+    links: USERFLOW_LINKS,
+    lines: ["landingStartRate", "landingConversion"],
+    primary: "landingStartRate",
+    talentCharts: ["signups"],
+    title: "Userflow 개선 · 랜딩",
+  },
+  {
+    bars: ["loginScreens"],
+    deployedOn: null,
+    detail:
+      "로그인 화면을 온보딩과 같은 틀로 바꾸고 이메일 인증번호와 Google만 둡니다. 비밀번호 없이 처음 보는 메일이면 가입, 있던 메일이면 로그인입니다.",
+    key: "userflow-login",
+    links: USERFLOW_LINKS,
+    lines: ["loginSignupRate"],
+    primary: "loginSignupRate",
+    talentCharts: ["signups"],
+    title: "Userflow 개선 · 로그인",
+  },
+  {
+    bars: ["signups"],
+    deployedOn: null,
+    detail:
+      "온보딩을 이름·공유·자료 세 단계로 줄이고, 프로필을 읽는 동안 Harper에게 맡길 일을 고르게 합니다. Ashley 메일로 온 사람에게는 맡길 일 대신 메일의 회사를 보여 줍니다.",
+    key: "userflow-onboarding",
+    links: USERFLOW_LINKS,
+    lines: ["landingSignupOnboardedRate", "jobsSignupOnboardedRate"],
+    primary: "landingSignupOnboardedRate",
+    talentCharts: [],
+    title: "Userflow 개선 · 온보딩",
+  },
+  {
+    bars: ["ashleyClickers"],
+    deployedOn: null,
+    detail:
+      "Ashley 메일 링크가 메일의 공고를 보여 주는 페이지로 열리고, 시작하기를 누르면 메일을 받은 주소로 바로 인증번호를 보냅니다. 로그인 뒤 메일 공고를 다시 보여 주던 화면은 뺍니다.",
+    key: "userflow-ashley",
+    links: USERFLOW_LINKS,
+    lines: ["ashleyClickCtaRate", "ashleyClickSignupRate", "ashleyClickOnboardedRate"],
+    primary: "ashleyClickSignupRate",
+    talentCharts: ["signups"],
+    title: "Userflow 개선 · Ashley 메일 진입",
+  },
+  {
+    bars: ["inAppNotices"],
+    deployedOn: null,
+    detail:
+      "공고 링크가 LinkedIn·Instagram 같은 앱 안 브라우저로 열리면 iOS는 Safari, Android는 Chrome으로 바로 넘기고, 넘기지 못하면 지금 안내 화면을 보여 줍니다.",
+    key: "userflow-in-app-browser",
+    links: USERFLOW_LINKS,
+    lines: ["inAppOutsideRate"],
+    primary: "inAppOutsideRate",
+    talentCharts: ["signups"],
+    title: "Userflow 개선 · 앱 안 브라우저",
+  },
   {
     bars: ["recommendationTurns"],
     deployedOn: RECOMMENDATION_SPEED_DEPLOYED_ON,
@@ -956,6 +1281,27 @@ export type OpsUpdateMetricsResponse = {
   generatedAt: string;
   /** One value per day in `days`. A key can be missing in a result saved by an older build. */
   metrics: Partial<Record<UpdateMetricKey, UpdateMetricValue[]>>;
+  /** 둘러보기 per card, for the 카드별 table (exploreCardTotals). Missing in a result saved by an older build. */
+  exploreCards?: OpsExploreCard[];
+};
+
+/**
+ * One 둘러보기 card's days with anything, as this response's person numbers. Each rate's numerator list is within its
+ * denominator list on the same day: openedHome within shownHome, openedHanded within opened.
+ */
+export type OpsExploreCard = {
+  days: Array<{
+    day: string;
+    handed: number[];
+    hid: number[];
+    opened: number[];
+    openedHanded: number[];
+    openedHome: number[];
+    shownHome: number[];
+  }>;
+  id: string;
+  status: string;
+  title: string;
 };
 
 export type UpdateMetricsSignupRow = {
@@ -977,6 +1323,14 @@ export type UpdateMetricsSignupRow = {
   recommendations3d: number;
   signedUpAt: Date | string;
   userId: string;
+  /** Chat turns in the first 3 days. */
+  chats3d?: number;
+  /** Onboarding finished: the earlier of the submission log and the profile_submit turn (/ops/metrics/funnel). */
+  onboardedAt?: Date | string | null;
+  /** First recurring task left with Harper: a schedule they asked for, a company follow or a Gmail connection. */
+  recurringTaskAt?: Date | string | null;
+  /** First application or introduction request, including an application form shown for one asked in chat. */
+  applyRequestAt?: Date | string | null;
 };
 
 /** One attributed signup, with outcomes for the internal Role linked to their entry job only. */
@@ -997,9 +1351,48 @@ export type UpdateMetricsRecommendationRow = {
   postingsLiked: number;
 };
 
+/**
+ * Companies Harper recommended on a KST day, in chat or in a run without the person, and what came of them so far
+ * (UPDATE_METRICS_COMPANY_CONTACT_SQL). Each count is a part of the recommendations its rate reads it against.
+ */
+export type UpdateMetricsCompanyContactRow = {
+  chat: number;
+  chatClicked: number;
+  /** Pressed, and the person had connected Gmail by a day after the first press. */
+  clickedGmail: number;
+  /** Pressed, and mail went to the company after the first press. */
+  clickedMailed: number;
+  day: string;
+  /** Mail went to the company after the recommendation. */
+  mailed: number;
+  run: number;
+  runClicked: number;
+};
+
 export type UpdateMetricsLandingRow = {
   at: Date | string;
+  /** First start button pressed on the landing after the visit; it leads to the login screen. */
+  startedAt?: Date | string | null;
   /** When the browser's signup finished onboarding (the /ops/metrics/funnel '온보딩 완료' rule). */
+  onboardedAt?: Date | string | null;
+  signedUpAt: Date | string | null;
+};
+
+/** A new person's first /jobs login screen (UPDATE_METRICS_JOBS_LOGIN_SQL). */
+export type UpdateMetricsJobsLoginRow = {
+  at: Date | string;
+  /** The first screen was the in-app browser notice. */
+  inApp: boolean;
+  /** When the same login reached a login screen in Safari·Chrome from the notice. */
+  outsideAt: Date | string | null;
+  signedUpAt: Date | string | null;
+};
+
+/** An address's first click on an Ashley mail link (UPDATE_METRICS_ASHLEY_CLICKS_SQL). */
+export type UpdateMetricsAshleyClickRow = {
+  at: Date | string;
+  /** When the mail page's start button (to /career/join) was first pressed. */
+  ctaAt?: Date | string | null;
   onboardedAt?: Date | string | null;
   signedUpAt: Date | string | null;
 };
@@ -1028,6 +1421,30 @@ export type UpdateMetricsSurfaceRow = {
   day: string;
   event: SurfacePeopleMetric;
   userId: string;
+};
+
+/** What one person did with one 둘러보기 card on a KST day (UPDATE_METRICS_EXPLORE_CARDS_SQL). */
+export type UpdateMetricsExploreCardRow = {
+  cardId: string;
+  day: string;
+  handed: boolean;
+  hid: boolean;
+  opened: boolean;
+  openedHome: boolean;
+  shownHome: boolean;
+  userId: string;
+};
+
+/** What one person did in 둘러보기 on a KST day (UPDATE_METRICS_EXPLORE_SQL). */
+export type UpdateMetricsExploreRow = {
+  day: string;
+  followedUp: boolean;
+  handed: boolean;
+  hid: boolean;
+  opened: boolean;
+  sent: boolean;
+  userId: string;
+  viewed: boolean;
 };
 
 /** 대신 지원 confirmed on a KST day, and how many of them were submitted. */
@@ -1242,8 +1659,14 @@ export function trackedChangeComparison(
 export function buildOpsUpdateMetrics(args: {
   applications: UpdateMetricsApplicationRow[];
   applyRequests?: UpdateMetricsApplyRequestRow[];
+  ashleyClicks?: UpdateMetricsAshleyClickRow[];
+  companyContacts?: UpdateMetricsCompanyContactRow[];
   emails: UpdateMetricsEmailRow[];
   events?: UpdateMetricsEventRow[];
+  explore?: UpdateMetricsExploreRow[];
+  exploreCardRows?: UpdateMetricsExploreCardRow[];
+  /** Every 둘러보기 card in the list's order (UPDATE_METRICS_EXPLORE_CARD_LIST_SQL). */
+  exploreCardList?: Array<{ id: string; status: string; title: string }>;
   /** KST dates [from, to] the rows were read for. */
   from: string;
   /** Signups attributed to a /jobs posting with no internal Role behind it. */
@@ -1251,7 +1674,10 @@ export function buildOpsUpdateMetrics(args: {
   jobsWithRole: UpdateMetricsJobRoleRow[];
   /** Signups attributed to any /jobs posting. */
   jobsUserIds?: Set<string>;
+  jobsLogins?: UpdateMetricsJobsLoginRow[];
   landing: UpdateMetricsLandingRow[];
+  /** Signups attributed to neither a /jobs posting nor Ashley. */
+  landingUserIds?: Set<string>;
   nowMs: number;
   recommendations: UpdateMetricsRecommendationRow[];
   recommendationTurns?: UpdateMetricsRecommendationTurnRow[];
@@ -1304,8 +1730,33 @@ export function buildOpsUpdateMetrics(args: {
   const landing = byDay(args.landing, (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
     converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
     onboarded: rows.filter((row) => landedWithin(row, row.onboardedAt)).length,
+    started: rows.filter((row) => landedWithin(row, row.startedAt)).length,
     visitors: rows.length,
   }));
+
+  // The login screen: a landing start click (it leads there) or a /jobs login screen, on the day it was reached.
+  const loginScreens = byDay(
+    [
+      ...args.landing.flatMap((row) => (row.startedAt ? [{ at: row.startedAt, signedUpAt: row.signedUpAt }] : [])),
+      ...(args.jobsLogins ?? []),
+    ],
+    (row) => kstDateOnly(new Date(row.at).getTime())
+  );
+  const reachedWithin = (row: { at: Date | string }, reachedAt: Date | string | null | undefined, daysAfter: number) =>
+    within(reachedAt ?? null, new Date(row.at).getTime(), daysAfter);
+  const inAppNotices = byDay(
+    (args.jobsLogins ?? []).filter((row) => row.inApp),
+    (row) => kstDateOnly(new Date(row.at).getTime())
+  );
+  const ashleyClicks = byDay(args.ashleyClicks ?? [], (row) => kstDateOnly(new Date(row.at).getTime()));
+  const inSet = (ids: Set<string> | undefined) =>
+    signups.map((rows) => rows.filter((row) => ids?.has(row.userId) === true));
+  const landingSignups = inSet(args.landingUserIds);
+  const jobsAllSignups = inSet(args.jobsUserIds);
+  const onboardedWithin3d = (row: UpdateMetricsSignupRow) =>
+    within(row.onboardedAt ?? row.onboardingSubmittedAt, signedUpMs(row), COHORT_DAYS);
+  const requestedWithin3d = (row: UpdateMetricsSignupRow) =>
+    within(row.applyRequestAt ?? null, signedUpMs(row), COHORT_DAYS);
 
   const emails = byDay(args.emails, (row) => row.day).map((rows) =>
     rows.reduce(
@@ -1354,6 +1805,38 @@ export function buildOpsUpdateMetrics(args: {
     }));
   const people = (key: SurfacePeopleMetric) => peopleByDay(surfacePeople.get(key) ?? []);
 
+  // 둘러보기: every step is counted among the people who saw it that day, so each numerator is a part of its denominator.
+  const explore = byDay(args.explore ?? [], (row) => row.day);
+  const exploreSeen = explore.map((rows) => rows.filter((row) => row.viewed));
+  const exploreOpened = exploreSeen.map((rows) => rows.filter((row) => row.opened));
+  const explorePeople = (groups: UpdateMetricsExploreRow[][]) =>
+    peopleByDay(groups.map((rows) => new Set(rows.map((row) => personNumber(row.userId)))));
+  const exploreShare = (groups: UpdateMetricsExploreRow[][], test: (row: UpdateMetricsExploreRow) => boolean) =>
+    groups.map((rows) => rate(rows.filter(test).length, rows.length));
+  const exploreCardDays = new Map<string, Map<string, UpdateMetricsExploreCardRow[]>>();
+  for (const row of args.exploreCardRows ?? []) {
+    if (!indexOf.has(row.day)) continue;
+    const byCardDay = exploreCardDays.get(row.cardId) ?? new Map<string, UpdateMetricsExploreCardRow[]>();
+    byCardDay.set(row.day, [...(byCardDay.get(row.day) ?? []), row]);
+    exploreCardDays.set(row.cardId, byCardDay);
+  }
+  const ids = (rows: UpdateMetricsExploreCardRow[], test: (row: UpdateMetricsExploreCardRow) => boolean) =>
+    rows.filter(test).map((row) => personNumber(row.userId));
+  const exploreCards: OpsExploreCard[] = (args.exploreCardList ?? []).map((card) => ({
+    days: [...(exploreCardDays.get(card.id) ?? new Map<string, UpdateMetricsExploreCardRow[]>())].map(([day, rows]) => ({
+      day,
+      handed: ids(rows, (row) => row.handed),
+      hid: ids(rows, (row) => row.hid),
+      opened: ids(rows, (row) => row.opened),
+      openedHanded: ids(rows, (row) => row.opened && row.handed),
+      openedHome: ids(rows, (row) => row.shownHome && row.openedHome),
+      shownHome: ids(rows, (row) => row.shownHome),
+    })),
+    id: card.id,
+    status: card.status,
+    title: card.title,
+  }));
+
   const recommendationTurns = byDay(args.recommendationTurns ?? [], (row) => row.day);
   const applyRequests = byDay(args.applyRequests ?? [], (row) => row.day);
   const sum = <T>(rows: T[], value: (row: T) => number) => rows.reduce((total, row) => total + Number(value(row) ?? 0), 0);
@@ -1387,6 +1870,15 @@ export function buildOpsUpdateMetrics(args: {
     "postings",
     "postingsClicked",
     "postingsLiked",
+  ]);
+  const companyContacts = daily(args.companyContacts, [
+    "chat",
+    "chatClicked",
+    "clickedGmail",
+    "clickedMailed",
+    "mailed",
+    "run",
+    "runClicked",
   ]);
   const events = daily(args.events, ["profileViews", "replySignups", "waitingActed", "waitingUpdates"]);
 
@@ -1425,6 +1917,17 @@ export function buildOpsUpdateMetrics(args: {
     reviewedOpeners: people("reviewedOpeners"),
     reviewedClickers: people("reviewedClickers"),
     reviewedFeedbackers: people("reviewedFeedbackers"),
+    exploreViewers: explorePeople(exploreSeen),
+    exploreOpeners: explorePeople(exploreOpened),
+    exploreHanders: explorePeople(exploreSeen.map((rows) => rows.filter((row) => row.handed))),
+    exploreHandRate: exploreShare(exploreSeen, (row) => row.handed),
+    exploreOpenRate: exploreShare(exploreSeen, (row) => row.opened),
+    exploreOpenHandRate: exploreShare(exploreOpened, (row) => row.handed),
+    exploreHideRate: exploreShare(exploreSeen, (row) => row.hid),
+    exploreFollowUpRate: exploreShare(
+      explore.map((rows) => rows.filter((row) => row.sent)),
+      (row) => row.followedUp
+    ),
     signups: count(signups.map((rows) => rows.length)),
     chatRate24h: signups.map((rows) => share(rows, (row) => chattedWithin(row, 1))),
     chatRate3d: signups.map((rows) => share(rows, (row) => chattedWithin(row, COHORT_DAYS))),
@@ -1436,6 +1939,17 @@ export function buildOpsUpdateMetrics(args: {
     postingLikeRate: recommendations.map((item) => rate(item.postingsLiked, item.postings)),
     companyJoinClickRate: recommendations.map((item) => rate(item.companiesClicked, item.companies)),
     postingApplyClickRate: recommendations.map((item) => rate(item.postingsClicked, item.postings)),
+    companyRecommendationsChat: count(companyContacts.map((item) => item.chat)),
+    companyRecommendationsRun: count(companyContacts.map((item) => item.run)),
+    companyChatContactRate: companyContacts.map((item) => rate(item.chatClicked, item.chat)),
+    companyRunContactRate: companyContacts.map((item) => rate(item.runClicked, item.run)),
+    companyContactGmailRate: companyContacts.map((item) =>
+      rate(item.clickedGmail, item.chatClicked + item.runClicked)
+    ),
+    companyContactMailRate: companyContacts.map((item) =>
+      rate(item.clickedMailed, item.chatClicked + item.runClicked)
+    ),
+    companyMailRate: companyContacts.map((item) => rate(item.mailed, item.chat + item.run)),
     recommendationRecipients: count(recipients.map((rows) => rows.length)),
     recipientLikeRate: recipients.map((rows) => share(rows, (row) => row.liked3d > 0)),
     applyWithHarperRate: recipients.map((rows) =>
@@ -1485,7 +1999,76 @@ export function buildOpsUpdateMetrics(args: {
     applyConfirmed: count(applications.map((item) => item.confirmed)),
     applySubmitted: count(applications.map((item) => item.submitted)),
     applySuccessRate: applications.map((item) => rate(item.submitted, item.confirmed)),
+    landingStartRate: landing.map((item) => rate(item.started, item.visitors)),
+    loginScreens: count(loginScreens.map((rows) => rows.length)),
+    loginSignupRate: loginScreens.map((rows) =>
+      rate(rows.filter((row) => reachedWithin(row, row.signedUpAt, 1)).length, rows.length)
+    ),
+    landingSignupOnboardedRate: landingSignups.map((rows) => share(rows, onboardedWithin3d)),
+    jobsSignupOnboardedRate: jobsAllSignups.map((rows) => share(rows, onboardedWithin3d)),
+    landingChatThrice3d: landingSignups.map((rows) => share(rows, (row) => (row.chats3d ?? 0) >= 3)),
+    recurringTask3d: signups.map((rows) =>
+      share(rows, (row) => within(row.recurringTaskAt ?? null, signedUpMs(row), COHORT_DAYS))
+    ),
+    applyRequest3d: signups.map((rows) => share(rows, requestedWithin3d)),
+    inAppNotices: count(inAppNotices.map((rows) => rows.length)),
+    inAppOutsideRate: inAppNotices.map((rows) =>
+      rate(rows.filter((row) => reachedWithin(row, row.outsideAt, 1)).length, rows.length)
+    ),
+    ashleyClickers: count(ashleyClicks.map((rows) => rows.length)),
+    ashleyClickCtaRate: ashleyClicks.map((rows) =>
+      rate(rows.filter((row) => reachedWithin(row, row.ctaAt, COHORT_DAYS)).length, rows.length)
+    ),
+    ashleyClickSignupRate: ashleyClicks.map((rows) =>
+      rate(rows.filter((row) => reachedWithin(row, row.signedUpAt, COHORT_DAYS)).length, rows.length)
+    ),
+    ashleyClickOnboardedRate: ashleyClicks.map((rows) =>
+      rate(rows.filter((row) => reachedWithin(row, row.onboardedAt, COHORT_DAYS)).length, rows.length)
+    ),
   };
 
-  return { days, generatedAt: new Date(args.nowMs).toISOString(), metrics };
+  return { days, exploreCards, generatedAt: new Date(args.nowMs).toISOString(), metrics };
+}
+
+/** One row of the 둘러보기 카드별 table: people over the chosen days, each counted once. */
+export type ExploreCardTotals = {
+  handed: number;
+  hid: number;
+  /** Of the people the card was on the home for, those who opened it there on such a day. */
+  homeOpenRate: UpdateMetricValue;
+  id: string;
+  /** Of the people who opened it, those who handed it over the day they opened it. */
+  openHandRate: UpdateMetricValue;
+  opened: number;
+  shownHome: number;
+  status: string;
+  title: string;
+};
+
+/**
+ * The 카드별 table over KST days [from, to]: active cards, and others only when someone did something with them. Most
+ * handed over first, then most opened, then the list's order.
+ */
+export function exploreCardTotals(response: OpsUpdateMetricsResponse, from: string, to: string): ExploreCardTotals[] {
+  return (response.exploreCards ?? [])
+    .map((card) => {
+      const days = card.days.filter((item) => item.day >= from && item.day <= to);
+      const people = (key: Exclude<keyof OpsExploreCard["days"][number], "day">) =>
+        new Set(days.flatMap((item) => item[key])).size;
+      return {
+        handed: people("handed"),
+        hid: people("hid"),
+        homeOpenRate: rate(people("openedHome"), people("shownHome")),
+        id: card.id,
+        openHandRate: rate(people("openedHanded"), people("opened")),
+        opened: people("opened"),
+        shownHome: people("shownHome"),
+        status: card.status,
+        title: card.title,
+      };
+    })
+    .filter((card) => card.status === "active" || card.shownHome + card.opened + card.handed + card.hid > 0)
+    .map((card, order) => ({ card, order }))
+    .sort((a, b) => b.card.handed - a.card.handed || b.card.opened - a.card.opened || a.order - b.order)
+    .map(({ card }) => card);
 }

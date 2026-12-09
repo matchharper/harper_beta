@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, ArrowUp, RefreshCw, Reply, Trash2, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, RefreshCw, Reply, Trash2, X } from "lucide-react";
 import { Button, CardButton, MuteButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Typography } from "@/components/ui/typography";
@@ -64,6 +64,15 @@ const sendAction = (item: CareerActionItem): CareerHighlightedAction => ({
 /** The card's button: its saved step at once (or what it opens), or a reply when the card has neither a label nor a target. */
 const mainAction = (item: CareerActionItem): CareerHighlightedAction =>
   item.buttonText.trim() || item.action.open ? { ...item, kind: "action_item" } : replyAction(item);
+/** What the card's button does, so its icon can say it: open a form or page, send its request, or open a reply. */
+const ButtonIcon = ({ item, className }: { item: CareerActionItem; className?: string }) => {
+  const Icon = item.action.open
+    ? ArrowUpRight
+    : item.buttonText.trim() && item.action.type === "send_message"
+      ? ArrowUp
+      : Reply;
+  return <Icon aria-hidden="true" className={className} />;
+};
 /** Reply always attaches the card above the composer; nothing is sent until they write. */
 const replyAction = (item: CareerActionItem): CareerHighlightedAction => ({
   ...item,
@@ -157,11 +166,7 @@ function CareerActionItemMenu({
               disabled={disabled}
               onClick={() => choose(() => onSelect(mainAction(item)))}
             >
-              {buttonText ? (
-                <ArrowRight aria-hidden="true" className="size-5 shrink-0" />
-              ) : (
-                <Reply aria-hidden="true" className="size-5 shrink-0" />
-              )}
+              <ButtonIcon item={item} className="size-5 shrink-0" />
               <span className="line-clamp-2 break-words">
                 {buttonText || t("career.followup.reply", "답장")}
               </span>
@@ -237,7 +242,7 @@ export function CareerActionItemList({
           positive={{
             label: item.buttonText.trim()
               || (item.action.open ? t("career.followup.open", "열기") : t("career.followup.reply", "답장")),
-            icon: <ArrowRight aria-hidden />,
+            icon: <ButtonIcon item={item} />,
             onSelect: () => {
               logClick(item);
               onSelect(mainAction(item));
@@ -272,6 +277,7 @@ export function CareerActionItemList({
                   className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere py-1.5"
                 >
                   <span>
+                    <ButtonIcon item={item} />
                     {item.buttonText.trim() || t("career.followup.reply", "답장")}
                   </span>
                 </Button>

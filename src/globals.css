@@ -12,6 +12,22 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme static {
+  /* 공개 페이지(/, /company, /jobs, /about, /career_login, 공용 앱 바·바닥글)의 색.
+     값은 운영 메인 랜딩(components/landing/temporal/tw.ts)이 쓰는 색 그대로다. 공개 페이지는 이 이름만 쓴다. */
+  --color-pub-ink: #1d1d1f;
+  --color-pub-ink-hover: #2c2c30;
+  --color-pub-ink-2: #6e6e73;
+  --color-pub-ink-3: #8a8a90;
+  --color-pub-ink-4: #aeaeb2;
+  --color-pub-line: rgb(0 0 0 / 0.07);
+  --color-pub-line-strong: rgb(0 0 0 / 0.12);
+  --color-pub-hover: rgb(29 29 31 / 0.045);
+  --color-pub-page: #f3f5f7;
+  --color-pub-subtle: #e9ecf0;
+  --color-pub-canvas: #ffffff;
+}
+
+@theme static {
   --background-image-gradblack: linear-gradient(
     180deg,
     #111111 0%,

@@ -98,13 +98,11 @@ export async function prepareOfficialJobsOneScreenEntry(args: {
 }
 
 /**
- * The person's own entry message in Career. For a role it is also the consent
- * record the introduction is sent from (agent contact source), so it says what
- * was agreed in their words.
+ * The person's own entry message in Career, as the screen sends it for them. For a role it is also the consent
+ * record the introduction is sent from (agent contact source), so it says what was agreed in their words.
  */
 export function buildOfficialJobsOneScreenReceipt(args: {
   entry: OfficialJobsOneScreenEntry;
-  materialsReceipt: string;
   /** False when only a LinkedIn address was given: the line then says profile only. */
   hasResume: boolean;
   locale: "ko" | "en";
@@ -114,26 +112,22 @@ export function buildOfficialJobsOneScreenReceipt(args: {
     args.locale === "en"
       ? args.hasResume ? "my profile and CV" : "my profile"
       : args.hasResume ? "제 프로필과 이력서를" : "제 프로필을";
-  const target = [entry.companyName, entry.roleTitle].filter(Boolean).join(" · ");
+  const role = entry.roleTitle || entry.companyName;
   const lines =
     args.locale === "en"
       ? entry.kind === "role"
         ? [
-            `I asked Harper to introduce me for ${target} and agreed to send ${sent} to ${entry.companyName}.`,
+            `Hi. Please introduce me to ${entry.companyName} for the ${role} role. I agree to send ${sent} to ${entry.companyName}.`,
             entry.note ? `My note to the company: ${entry.note}` : "",
           ]
-        : [
-            `I saw "${target}" and asked Harper to introduce me to companies that fit. Please ask me before sending anything to a company.`,
-          ]
+        : [`Hi. I came from the ${role} posting.`]
       : entry.kind === "role"
         ? [
-            `${target} 자리에 소개를 요청했어요. ${sent} ${entry.companyName}에 보내는 데 동의했어요.`,
+            `안녕하세요. ${[entry.companyName, entry.roleTitle].filter(Boolean).join(" ")} 자리에 저를 소개해 주세요. ${sent} ${entry.companyName}에 보내는 데 동의해요.`,
             entry.note ? `회사에 전할 한마디: ${entry.note}` : "",
           ]
-        : [
-            `"${target}" 공고를 보고 맞는 회사에 소개해 달라고 요청했어요. 회사에 보내기 전에 꼭 물어봐 주세요.`,
-          ];
-  return [args.materialsReceipt, ...lines].filter(Boolean).join("\n");
+        : [`안녕하세요. ${role} 공고 보고 왔어요.`];
+  return lines.filter(Boolean).join("\n");
 }
 
 export type OfficialJobsOneScreenIntroduction =

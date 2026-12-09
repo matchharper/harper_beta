@@ -69,6 +69,7 @@ import { CareerApplicationBrowserDock, CareerApplicationProgressPanel } from "./
 import {
   toCareerPendingActionReference,
   type CareerComposerPendingAction,
+  type CareerExploreReplyAction,
   type CareerPendingAction,
   type CareerPendingCompanyRequestAction,
   type CareerPendingFitQuestionAction,
@@ -84,9 +85,6 @@ import {
 import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments";
 import { showToast } from "@/components/toast/toast";
 import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/documentUploadLimits";
-import CareerInitialOpportunitySearchStatus, {
-  useInitialOpportunitySearchStatus,
-} from "@/components/career/CareerInitialOpportunitySearchStatus";
 import { OpportunityLearnMoreButton } from "@/components/career/history/OpportunityAskActions";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { shouldShowCareerComposerRoleActions } from "@/lib/career/composerRoleActions";
@@ -119,6 +117,7 @@ type CareerComposerSubmission = {
     | CareerPendingCompanyRequestAction
     | CareerPendingFitQuestionAction
     | import("@/lib/career/actionItems").CareerHighlightedAction
+    | CareerExploreReplyAction
     | null;
   viewedRoleId?: string;
   /** The form open beside the chat (CareerFormPanel) when it was written. */
@@ -174,7 +173,6 @@ const selectComposerChat = (chat: CareerChatPanelCoreContextValue) => ({
   onStartConversationStarter: chat.onStartConversationStarter,
   onOpenHistoryOpportunity: chat.onOpenHistoryOpportunity,
   onForceCompleteOnboarding: chat.onForceCompleteOnboarding,
-  opportunityRun: chat.opportunityRun,
 });
 
 type CareerComposerContentProps = CareerComposerSectionProps & {
@@ -259,7 +257,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     onStartConversationStarter,
     onOpenHistoryOpportunity,
     onForceCompleteOnboarding,
-    opportunityRun,
   } = chat;
   const t = useCareerT();
   const router = useRouter();
@@ -305,6 +302,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     | CareerPendingCompanyRequestAction
     | CareerPendingFitQuestionAction
     | import("@/lib/career/actionItems").CareerHighlightedAction
+    | CareerExploreReplyAction
     | null
   >(null);
   const [pendingQuestionExpanded, setPendingQuestionExpanded] = useState(false);
@@ -395,8 +393,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const isStartingCall =
     (onboardingBeginPending && !callWrapUpPending) || callStartPending;
   const isWorkflowPending = isStartingCall || callWrapUpPending;
-  const initialOpportunitySearchStatus =
-    useInitialOpportunitySearchStatus(opportunityRun);
 
   const isTextInputLocked =
     !user ||
@@ -997,8 +993,18 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
               revision: submittedPendingAction.revision,
             }
           : undefined,
+      exploreCard:
+        submittedPendingAction?.kind === "explore_card"
+          ? {
+              id: submittedPendingAction.id,
+              surface: submittedPendingAction.surface,
+              title: submittedPendingAction.title,
+            }
+          : undefined,
       pendingAction:
-        submittedPendingAction && submittedPendingAction.kind !== "action_item"
+        submittedPendingAction &&
+        submittedPendingAction.kind !== "action_item" &&
+        submittedPendingAction.kind !== "explore_card"
           ? toCareerPendingActionReference(submittedPendingAction)
           : undefined,
       onError: () => {
@@ -1316,66 +1322,73 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
         <CareerApplicationBrowserDock conversationId={conversationId} />
         <CareerDailyExternalStatus />
         <InternalCallAnswersSlot>
-          {initialOpportunitySearchStatus ? (
-            <CareerInitialOpportunitySearchStatus
-              status={initialOpportunitySearchStatus}
-              variant="composer"
-            />
-          ) : null}
           <React.Fragment>
-            {/* A button and the application progress share one row; the progress keeps small at its right end. */}
-            <div data-career-composer-actions="" className="relative flex flex-wrap items-center gap-x-2">
-              {composerButton ? (
-                // Hidden, not only invisible, while the person types: an empty row would leave a gap above the input.
-                <div
-                  className={cn(
-                    "mb-2 shrink-0",
-                    roleActionOpportunity && "hidden md:block",
-                    composerActionsHidden && "!hidden"
-                  )}
-                >
-                  {composerButton}
-                </div>
-              ) : null}
-              {/* Opened, the progress lifts out of the row; the row keeps its closed height so nothing below moves. */}
-              <div className="@container mb-2 min-w-0 flex-1 empty:hidden has-[[data-progress-expanded]]:min-h-7 md:has-[[data-progress-expanded]]:min-h-9">
-                <CareerApplicationProgressPanel
-                  compact={Boolean(composerButton)}
-                  conversationId={conversationId}
-                />
-              </div>
-            </div>
-            <CareerAnimatedRegion open={Boolean(selectedPendingAction)}>
-              {selectedPendingAction ? (
-                <div className="career-reply-slot">
-                  <CareerPendingActionContextCard
-                    key={selectedPendingAction.id}
-                    action={selectedPendingAction}
-                    expanded={pendingQuestionExpanded}
-                    onDismiss={() => {
-                      setSelectedPendingAction(null);
-                      setPendingQuestionExpanded(false);
-                      window.requestAnimationFrame(() =>
-                        textareaRef.current?.focus()
-                      );
-                    }}
-                    onUploadResume={
-                      selectedPendingAction.kind === "company_request" &&
-                      selectedPendingAction.requestMode === "resume" &&
-                      selectedPendingAction.resumeRequestToken
-                        ? () => openPendingResumePicker(selectedPendingAction)
-                        : undefined
-                    }
-                    onToggleExpanded={() =>
-                      setPendingQuestionExpanded((current) => !current)
-                    }
-                    resumeUploadPending={
-                      fileUploadPending || profileSavePending
-                    }
+            {/* A card being answered covers the row of buttons above the input, in its place, instead of lifting it. */}
+            <div className="grid [&>*]:[grid-area:1/1]">
+              {/* A button and the application progress share one row; the progress keeps small at its right end.
+                  Covered, the row is not measured as the composer's row, so the chat fades out before the card. */}
+              <div
+                data-career-composer-actions={
+                  selectedPendingAction ? undefined : ""
+                }
+                className={cn(
+                  "relative flex flex-wrap items-center gap-x-2",
+                  selectedPendingAction && "invisible"
+                )}
+              >
+                {composerButton ? (
+                  // Hidden, not only invisible, while the person types: an empty row would leave a gap above the input.
+                  <div
+                    className={cn(
+                      "mb-2 shrink-0",
+                      roleActionOpportunity && "hidden md:block",
+                      composerActionsHidden && "!hidden"
+                    )}
+                  >
+                    {composerButton}
+                  </div>
+                ) : null}
+                {/* Opened, the progress lifts out of the row; the row keeps its closed height so nothing below moves. */}
+                <div className="@container mb-2 min-w-0 flex-1 empty:hidden has-[[data-progress-expanded]]:min-h-7 md:has-[[data-progress-expanded]]:min-h-9">
+                  <CareerApplicationProgressPanel
+                    compact={Boolean(composerButton)}
+                    conversationId={conversationId}
                   />
                 </div>
-              ) : null}
-            </CareerAnimatedRegion>
+              </div>
+              {/* Appears and goes at once, with no height or fade transition. */}
+              <div className="self-end">
+                {selectedPendingAction ? (
+                  <div className="career-reply-slot">
+                    <CareerPendingActionContextCard
+                      key={selectedPendingAction.id}
+                      action={selectedPendingAction}
+                      expanded={pendingQuestionExpanded}
+                      onDismiss={() => {
+                        setSelectedPendingAction(null);
+                        setPendingQuestionExpanded(false);
+                        window.requestAnimationFrame(() =>
+                          textareaRef.current?.focus()
+                        );
+                      }}
+                      onUploadResume={
+                        selectedPendingAction.kind === "company_request" &&
+                        selectedPendingAction.requestMode === "resume" &&
+                        selectedPendingAction.resumeRequestToken
+                          ? () => openPendingResumePicker(selectedPendingAction)
+                          : undefined
+                      }
+                      onToggleExpanded={() =>
+                        setPendingQuestionExpanded((current) => !current)
+                      }
+                      resumeUploadPending={
+                        fileUploadPending || profileSavePending
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
             <CareerAnimatedRegion
               open={conversationQueuedSubmissions.length > 0}
             >

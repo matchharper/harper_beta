@@ -41,7 +41,7 @@ export function AppNotFoundPage() {
 
   return (
     <MessagesProvider>
-      <NotFoundPage careerStartHref={user ? "/career" : "/career_login"} />
+      <NotFoundPage careerStartHref={user ? "/career" : "/career/join"} />
       <CustomCrispWidget showLauncher={false} />
     </MessagesProvider>
   );

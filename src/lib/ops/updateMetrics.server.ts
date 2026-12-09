@@ -16,9 +16,14 @@ import {
   type OpsUpdateMetricsResponse,
   type UpdateMetricsApplicationRow,
   type UpdateMetricsApplyRequestRow,
+  type UpdateMetricsAshleyClickRow,
+  type UpdateMetricsCompanyContactRow,
   type UpdateMetricsEmailRow,
   type UpdateMetricsEventRow,
+  type UpdateMetricsExploreCardRow,
+  type UpdateMetricsExploreRow,
   type UpdateMetricsJobRoleRow,
+  type UpdateMetricsJobsLoginRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
   type UpdateMetricsRecommendationTurnRow,
@@ -29,9 +34,15 @@ import {
 import {
   UPDATE_METRICS_APPLICATIONS_SQL,
   UPDATE_METRICS_APPLY_REQUESTS_SQL,
+  UPDATE_METRICS_ASHLEY_CLICKS_SQL,
+  UPDATE_METRICS_COMPANY_CONTACT_SQL,
   UPDATE_METRICS_CONNECTIONS_SQL,
   UPDATE_METRICS_EMAILS_SQL,
   UPDATE_METRICS_EVENTS_SQL,
+  UPDATE_METRICS_EXPLORE_CARD_LIST_SQL,
+  UPDATE_METRICS_EXPLORE_CARDS_SQL,
+  UPDATE_METRICS_EXPLORE_SQL,
+  UPDATE_METRICS_JOBS_LOGIN_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
@@ -86,8 +97,12 @@ export async function fetchOpsUpdateMetrics(args: {
     const jobsBySlug = new Map(jobs.map((job) => [job.slug, job]));
     const jobsWithoutRoleUserIds = new Set<string>();
     const jobsUserIds = new Set<string>();
+    // The signup paths of the Userflow rows: /jobs (a posting), and the landing for those from neither a posting nor
+    // Ashley (에이전트 소싱).
+    const landingUserIds = new Set<string>();
     const linkedSignups: Array<{ roleId: string; userId: string }> = [];
     for (const [userId, item] of attribution) {
+      if (item.channel !== "agent_sourcing" && !item.jobSlug) landingUserIds.add(userId);
       if (!item.jobSlug) continue;
       // Any /jobs posting counts for the jobsUnfinished rows; the Role cohorts use current, non-test linkage only.
       jobsUserIds.add(userId);
@@ -99,11 +114,11 @@ export async function fetchOpsUpdateMetrics(args: {
     const jobsWithRole = linkedSignups.length
       ? await readOnly<UpdateMetricsJobRoleRow>(UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL, [linkedSignups])
       : [];
-    return { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups };
+    return { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, landingUserIds, signups };
   });
 
   const [
-    { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, signups },
+    { jobsUserIds, jobsWithoutRoleUserIds, jobsWithRole, landingUserIds, signups },
     recommendations,
     landing,
     emails,
@@ -132,27 +147,40 @@ export async function fetchOpsUpdateMetrics(args: {
     ]),
     readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
-  // The 추천·지원 소요시간 rows run after the rest, so the two batches do not load the database at once.
-  const [recommendationTurns, applyRequests] = await Promise.all([
+  // The 추천·지원 소요시간 and Userflow rows run after the rest, so the two batches do not load the database at once.
+  const [recommendationTurns, applyRequests, jobsLogins, ashleyClicks, explore, exploreCardRows, exploreCardList, companyContacts] = await Promise.all([
     readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
     readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
       ...withPeople,
       SUBMITTED_SENTENCE,
       NOT_SUBMITTED_SENTENCE,
     ]),
+    readOnly<UpdateMetricsJobsLoginRow>(UPDATE_METRICS_JOBS_LOGIN_SQL, withPeople),
+    readOnly<UpdateMetricsAshleyClickRow>(UPDATE_METRICS_ASHLEY_CLICKS_SQL, withPeople),
+    readOnly<UpdateMetricsExploreRow>(UPDATE_METRICS_EXPLORE_SQL, withPeople),
+    readOnly<UpdateMetricsExploreCardRow>(UPDATE_METRICS_EXPLORE_CARDS_SQL, withPeople),
+    readOnly<{ id: string; status: string; title: string }>(UPDATE_METRICS_EXPLORE_CARD_LIST_SQL, []),
+    readOnly<UpdateMetricsCompanyContactRow>(UPDATE_METRICS_COMPANY_CONTACT_SQL, withPeople),
   ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   return buildOpsUpdateMetrics({
     applications,
     applyRequests,
+    ashleyClicks,
+    companyContacts,
     emails,
     events,
+    explore,
+    exploreCardList,
+    exploreCardRows,
     from: range.from,
+    jobsLogins,
     jobsUserIds,
     jobsWithoutRoleUserIds,
     jobsWithRole,
     landing,
+    landingUserIds,
     nowMs,
     recommendations,
     recommendationTurns,

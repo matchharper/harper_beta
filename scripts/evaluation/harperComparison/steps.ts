@@ -187,7 +187,7 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       if (!company) throw new Error(`No company ${step.company}`);
       const { appendCareerOpportunityMentionMetadata } = await import("@/lib/career/opportunityMentionText");
       return chatTurn(ctx, addUserMessage(ctx, appendCareerOpportunityMentionMetadata(
-        `${company.company_name}에 합류하기 위해 지금 할 수 있는 가장 좋은 방법을 찾아서 준비해줘.`,
+        `${company.company_name}에 연락하고 싶어요.`,
         [{ label: company.company_name, roleId: company.company_workspace_id, targetKind: "company" }])));
     }
     // 소개 요청 on a Harper-connected card: the decision is saved and admit_career_request queues the request.
@@ -299,7 +299,9 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       if (!schedule) throw new Error("A periodic step needs the default reservation");
       return backgroundRun(ctx, { trigger: "career_schedule_due", run_mode: "career_agent", trigger_payload: { contactScope: "career_periodic",
         sourceEvents: [{ sourceKind: "schedule", scheduleKey: "career_check_in", sourceId: schedule.id, revision: schedule.revision ?? 1,
-          intervalDays: schedule.interval_days ?? 3, instruction: schedule.instruction }] } });
+          intervalDays: schedule.interval_days ?? 3, instruction: schedule.instruction,
+          // An unfinished signup's default runs carry which of the two they are (enqueue_career_processing).
+          ...(step.signupContact ? { signupContact: step.signupContact } : {}) }] } });
     }
     // Sources collected for today's batch (collect_career_daily_sources → enqueue_career_processing).
     case "daily": {

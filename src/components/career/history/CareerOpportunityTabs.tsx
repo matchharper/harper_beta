@@ -6,6 +6,7 @@ import { TabBoxes } from "@/components/ui/tab-boxes";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { cn } from "@/lib/utils";
+import { OpportunitySearchSpinner } from "../CareerInitialOpportunitySearchStatus";
 import { getMyOpportunityTabs } from "./savedOpportunityStatus";
 
 type OpportunityTab = "new" | "applied" | "saved" | "hidden" | "archived";
@@ -17,12 +18,14 @@ export default function CareerOpportunityTabs({
   onChange,
   actions,
   className,
+  searching = false,
 }: {
   activeTab: string;
   counts?: { new?: number; saved?: number; applied: number; hidden: number };
   onChange: (tab: OpportunityTab) => void;
   actions?: ReactNode;
   className?: string;
+  searching?: boolean;
 }) {
   const t = useCareerT();
   const { locale } = useMessages();
@@ -44,6 +47,7 @@ export default function CareerOpportunityTabs({
       <header className="career-panel-heading flex-wrap">
         <div className="flex items-center gap-2">
           <h1>{title}</h1>
+          {searching && <OpportunitySearchSpinner />}
           {group !== "mine" && actions}
         </div>
         <TabBoxes<Group>

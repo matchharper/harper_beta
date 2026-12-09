@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "./types";
 import {
-  NO_MATERIAL_FACT, SEARCH_FOLLOWS_FACT, firstDayFollowupFact, firstMessageInput, queueFirstRecommendations,
+  NO_MATERIAL_FACT, SEARCH_FOLLOWS_FACT, firstDayFollowupFact, firstMessageInput, isFirstSearchInProgress, queueFirstRecommendations,
   readFirstDayFollowup, readFirstRecommendationsPending, recordFirstMessagePlan, signupMessageInput, type FirstMessagePlan,
 } from "./runStart";
 
 type Result = { data: unknown; error: null; count?: number };
 /** A query builder that answers by table and selected columns, and records each filter. */
-function fakeAdmin(answer: (table: string, columns: string, filters: string[]) => unknown) {
+function fakeAdmin(answer: (table: string, columns: string, filters: string[]) => unknown, rpc?: (name: string, args: unknown) => unknown) {
   return {
+    rpc: async (name: string, values: unknown) => ({ data: rpc ? rpc(name, values) : null, error: null }),
     from(table: string) {
       let columns = "";
       const filters: string[] = [];
@@ -38,19 +39,45 @@ function periodicRun(createdAt: string, extra: Partial<CareerBackgroundRun> = {}
     created_at: createdAt, ...extra,
   } as CareerBackgroundRun;
 }
-function world(args: { earlierRun?: boolean; ownMessage?: boolean; seen?: string[][] } = {}) {
+function world(args: {
+  earlierRun?: boolean; ownMessage?: boolean; seen?: string[][];
+  /** After they wrote: Harper's latest message (id 50) and what they have seen, earlier recommendations, closed pages. */
+  results?: { seenId: number; earlierRecommendation?: boolean; closed?: boolean };
+} = {}) {
   return fakeAdmin((table, columns, filters) => {
     args.seen?.push([table, columns, ...filters]);
+    const assistant = filters.includes('eq:["role","assistant"]');
+    if (table === "talent_messages" && assistant) return columns === "id" ? { id: 50 } : { created_at: "2026-12-01T00:10:00Z" };
     if (table === "talent_messages" && columns === "created_at") return { created_at: SIGNUP };
     if (table === "opportunity_discovery_run") return args.earlierRun ? [{ id: "run-1" }] : [];
     if (table === "talent_messages" && columns === "id") return args.ownMessage ? [{ id: 7 }] : [];
+    if (table === "career_conversation_seen" && args.results) return { message_id: args.results.seenId };
+    if (table === "talent_opportunity_recommendation" && args.results) return args.results.earlierRecommendation ? [{ id: "r-0" }] : [];
     throw new Error(`unexpected read ${table} ${columns}`);
+  }, (name) => {
+    assert.equal(name, "career_pages_closed_v1");
+    return args.results?.closed ?? false;
   });
 }
 
 test("the first default run within two days of signup is the follow-up, and knows whether they answered", async () => {
-  assert.deepEqual(await readFirstDayFollowup(world(), periodicRun("2026-12-02T00:05:00Z")), { firstDay: true, answered: false, signupAt: SIGNUP });
-  assert.deepEqual(await readFirstDayFollowup(world({ ownMessage: true }), periodicRun("2026-12-02T00:05:00Z")), { firstDay: true, answered: true, signupAt: SIGNUP });
+  assert.deepEqual(await readFirstDayFollowup(world(), periodicRun("2026-12-02T00:05:00Z")), { firstDay: true, answered: false, signupAt: SIGNUP, resultsUnseen: false });
+  const seenResults = { seenId: 50, closed: true };
+  assert.deepEqual(await readFirstDayFollowup(world({ ownMessage: true, results: seenResults }), periodicRun("2026-12-02T00:05:00Z")),
+    { firstDay: true, answered: true, signupAt: SIGNUP, resultsUnseen: false });
+});
+
+test("someone who wrote, then left before the first recommendations and never saw them, still gets the follow-up", async () => {
+  const read = (results: { seenId: number; earlierRecommendation?: boolean; closed?: boolean }) =>
+    readFirstDayFollowup(world({ ownMessage: true, results }), periodicRun("2026-12-02T00:05:00Z"));
+  assert.equal((await read({ seenId: 40, closed: true }) as { resultsUnseen?: boolean }).resultsUnseen, true);
+  // Still open on a page, recommended to before signup, or seen: they don't.
+  assert.equal((await read({ seenId: 40, closed: false }) as { resultsUnseen?: boolean }).resultsUnseen, false);
+  assert.equal((await read({ seenId: 40, closed: true, earlierRecommendation: true }) as { resultsUnseen?: boolean }).resultsUnseen, false);
+  assert.equal((await read({ seenId: 50, closed: true }) as { resultsUnseen?: boolean }).resultsUnseen, false);
+  const fact = await firstDayFollowupFact(world(), periodicRun("2026-12-02T00:05:00Z"),
+    { firstDay: true, answered: true, signupAt: SIGNUP, resultsUnseen: true });
+  assert.match(fact, /closed Harper before its message with their first recommendations and have not seen it/);
 });
 
 test("any of their own actions counts as an answer, apart from the receipt and stopping a reply; the receipt read uses its index", async () => {
@@ -287,4 +314,19 @@ test("a reply while the results message is on its way knows the search is runnin
   assert.ok(query.filters.includes(`eq:["trigger","${CAREER_FIRST_RECOMMENDATIONS_TRIGGER}"]`));
   assert.ok(query.filters.includes('eq:["status","handed_off"]'));
   assert.ok(query.filters.some(filter => filter.startsWith('gt:["created_at"')));
+});
+
+test("the first search shows as in progress from the message that promises it until its results are out", async () => {
+  const now = new Date().toISOString();
+  const status = async (results: unknown, first: unknown) => isFirstSearchInProgress(fakeAdmin((_table, _columns, filters) =>
+    filters.some(filter => filter.includes(CAREER_FIRST_RECOMMENDATIONS_TRIGGER)) ? results : first), "talent-1");
+  const promised = { status: "handed_off", coverage: { firstMessage: { plan: "search_follows" } } };
+  assert.equal(await status(null, promised), true);
+  assert.equal(await status(null, { ...promised, status: "completed" }), true);
+  assert.equal(await status(null, { status: "handed_off", coverage: { firstMessage: { plan: "no_material" } } }), false);
+  assert.equal(await status(null, { status: "completed", coverage: null }), false);
+  assert.equal(await status(null, null), false);
+  assert.equal(await status({ status: "handed_off", created_at: now }, null), true);
+  assert.equal(await status({ status: "completed", created_at: now }, promised), false);
+  assert.equal(await status({ status: "handed_off", created_at: "2026-01-01T00:00:00Z" }, null), false);
 });

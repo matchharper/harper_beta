@@ -57,6 +57,22 @@ export const careerSessionKey = (
     opportunityLimit ?? null,
   ] as const;
 
+export const careerBootstrapKey = (
+  userId: string | null,
+  locale?: string | null,
+  inviteToken?: string | null,
+  mail?: string | null,
+  emailOnboardingToken?: string | null
+) =>
+  [
+    "career-bootstrap",
+    userId,
+    inviteToken?.trim() || null,
+    mail?.trim() || null,
+    emailOnboardingToken?.trim() || null,
+    locale ?? null,
+  ] as const;
+
 export const useCareerSession = ({
   emailOnboardingToken,
   enabled,
@@ -101,14 +117,13 @@ export const useCareerSession = ({
 
   const fetchSession = useCallback(async () => {
     await queryClient.ensureQueryData({
-      queryKey: [
-        "career-bootstrap",
+      queryKey: careerBootstrapKey(
         userId,
+        requestLocale,
         normalizedInviteToken,
         normalizedMail,
-        normalizedEmailOnboardingToken,
-        requestLocale,
-      ],
+        normalizedEmailOnboardingToken
+      ),
       staleTime: Infinity,
       gcTime: CAREER_SESSION_GC_TIME,
       queryFn: async () => {

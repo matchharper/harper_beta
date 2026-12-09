@@ -27,12 +27,12 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-function report(mailId: string) {
+function report(mailId: string, step: "open" | "cta" = "open") {
   void authHeaders().then((headers) =>
     fetch("/api/gtm/opened", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
-      body: JSON.stringify({ mailId }),
+      body: JSON.stringify({ mailId, step }),
       keepalive: true,
     }).catch(() => undefined)
   );
@@ -82,5 +82,30 @@ export function useGtmMailOpened(mailId?: string | null) {
       stop();
       document.removeEventListener("visibilitychange", watch);
     };
+  }, [mailId]);
+}
+
+/**
+ * The page a GTM mail's button opens tells the mail its start button was pressed: the first click on any link to
+ * /career/join (본문 버튼, 위 막대의 시작하기·로그인, 푸터) in this page view. The mail keeps only the first press.
+ */
+export function useGtmMailCta(mailId: string | null) {
+  useEffect(() => {
+    if (!mailId || !UUID.test(mailId)) return;
+    let done = false;
+    const onClick = (event: MouseEvent) => {
+      if (done) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link) return;
+      try {
+        if (new URL(link.getAttribute("href") ?? "", window.location.href).pathname !== "/career/join") return;
+      } catch {
+        return;
+      }
+      done = true;
+      report(mailId, "cta");
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
   }, [mailId]);
 }

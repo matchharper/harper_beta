@@ -33,22 +33,26 @@ export const getExternalOpportunityLabel = (
       ? getHiringPostLabel(t)
       : t("career.history.new_opportunity_list.open_positions", "직접 지원");
 
+// A company recommended on its own reads 연락하기 when Harper already found someone there to write to (a CEO or CTO
+// whose mailbox takes mail), else 지원하기; either button asks Harper for the way in (getCompanyJoinRequestText).
 export const getExternalOpportunityApplyLabel = (
-  item: Pick<CareerHistoryOpportunity, "hiringPost" | "isInternal" | "sourceType" | "targetKind">,
+  item: Pick<CareerHistoryOpportunity, "companyContactReady" | "hiringPost" | "isInternal" | "sourceType" | "targetKind">,
   t: CareerTHelper
 ) =>
   isCompanyOpportunity(item)
-    ? t("career.history.hiring_post.0q0a4bv", "합류 방법 찾기")
+    ? item.companyContactReady
+      ? t("career.history.hiring_post.0q0a4bv", "연락하기")
+      : t("career.history.external_application.apply", "지원하기")
     : isHiringPostOpportunity(item)
       ? getHiringPostApplyLabel(t)
       : t("career.history.external_application.apply", "지원하기");
 
-// A company opportunity goes straight to Harper: the way in (an open role,
-// a talent pool, a person to contact, waiting for an opening) is Harper's call.
+// A company opportunity goes straight to Harper: the person asks for a way to
+// join the company, and whom to write to or which posting to apply to is Harper's call.
 export const getCompanyJoinRequestText = (opportunity: string, t: CareerTHelper) =>
   t(
     "career.history.external_opportunity_apply_modal.05q2dvh",
-    "{opportunity}에 합류하기 위해 지금 할 수 있는 가장 좋은 방법을 찾아서 준비해줘.",
+    "{opportunity}에 합류할 방법 찾아줘",
     { values: { opportunity } }
   );
 

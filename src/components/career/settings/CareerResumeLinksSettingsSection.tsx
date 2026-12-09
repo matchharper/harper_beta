@@ -26,6 +26,8 @@ import type { CareerTalentDocument } from "@/components/career/types";
 import { pickLinkedinProfileLink } from "@/hooks/career/careerHelpers";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
+import CareerDotsLibrary from "@/components/career/dots/CareerDotsLibrary";
 
 const findDocumentById = (
   documents: CareerTalentDocument[],
@@ -40,6 +42,8 @@ const CareerResumeLinksSettingsSection = ({
   onOpenDocument?: (document: CareerTalentDocument) => void;
 }) => {
   const t = useCareerT();
+  // Theme B (dev controls): one library for the profile, files, links and connected accounts.
+  const dots = useCareerDotsSkin();
   const [resumeRecovery, setResumeRecovery] = useState(false);
   const [pastedText, setPastedText] = useState("");
   const logCareerEvent = useCareerLogEvent();
@@ -214,40 +218,64 @@ const CareerResumeLinksSettingsSection = ({
   }
 
   return (
-    <div className="pb-24">
-      <CareerProfileLinksSettingsSection
-        hasUnsavedChanges={hasUnsavedLinkChanges}
-        onLinkedinRefresh={handleLinkedinRefresh}
-        onSave={handleSaveLinks}
-      />
-
-      <div className="mt-9">
-        <CareerDocumentsSettingsSection
-          documents={talentDocuments}
+    <div className={dots ? undefined : "pb-24"}>
+      {dots ? (
+        <CareerDotsLibrary
+          connections={
+            <>
+              <CareerGmailSettingsRow />
+              <CareerCalendarSettingsRow />
+            </>
+          }
+          hasUnsavedLinkChanges={hasUnsavedLinkChanges}
           onAddDocument={(initialKind) => setAddDocumentDialog({ open: true, initialKind })}
+          onDeleteDocument={setDocumentPendingDeleteId}
+          onEditDocument={(document) => setDocumentPendingEditId(document.id)}
+          onLinkedinRefresh={handleLinkedinRefresh}
           onOpenCallNote={handleOpenCallNote}
           onOpenDocument={onOpenDocument ?? setInlineDocument}
-          onEditDocument={(document) => setDocumentPendingEditId(document.id)}
           onRenameDocument={openDocumentRename}
-          onDeleteDocument={setDocumentPendingDeleteId}
-          onUploadComplete={handleResumeUploadComplete}
           onResumeReadFailure={() => setResumeRecovery(true)}
+          onSaveLinks={handleSaveLinks}
+          onUploadComplete={handleResumeUploadComplete}
         />
-      </div>
+      ) : (
+        <>
+          <CareerProfileLinksSettingsSection
+            hasUnsavedChanges={hasUnsavedLinkChanges}
+            onLinkedinRefresh={handleLinkedinRefresh}
+            onSave={handleSaveLinks}
+          />
 
-      <section className="mt-9">
-        <FieldLabel
-          icon={<Plug className="h-4 w-4" />}
-          label={t(
-            "career.profile.sources.connected_services",
-            "연결된 서비스"
-          )}
-        />
-        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
-          <CareerGmailSettingsRow />
-          <CareerCalendarSettingsRow />
-        </div>
-      </section>
+          <div className="mt-9">
+            <CareerDocumentsSettingsSection
+              documents={talentDocuments}
+              onAddDocument={(initialKind) => setAddDocumentDialog({ open: true, initialKind })}
+              onOpenCallNote={handleOpenCallNote}
+              onOpenDocument={onOpenDocument ?? setInlineDocument}
+              onEditDocument={(document) => setDocumentPendingEditId(document.id)}
+              onRenameDocument={openDocumentRename}
+              onDeleteDocument={setDocumentPendingDeleteId}
+              onUploadComplete={handleResumeUploadComplete}
+              onResumeReadFailure={() => setResumeRecovery(true)}
+            />
+          </div>
+
+          <section className="mt-9">
+            <FieldLabel
+              icon={<Plug className="h-4 w-4" />}
+              label={t(
+                "career.profile.sources.connected_services",
+                "연결된 서비스"
+              )}
+            />
+            <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+              <CareerGmailSettingsRow />
+              <CareerCalendarSettingsRow />
+            </div>
+          </section>
+        </>
+      )}
 
       <TalentCareerModal
         open={resumeRecovery}

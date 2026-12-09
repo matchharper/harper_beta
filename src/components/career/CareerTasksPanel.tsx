@@ -12,6 +12,9 @@ import {
   useOptionalCareerChatPanelContext,
 } from "./CareerChatPanelContext";
 import CareerHomePanel from "./CareerHomePanel";
+import CareerInitialOpportunitySearchStatus, {
+  useInitialOpportunitySearchStatus,
+} from "./CareerInitialOpportunitySearchStatus";
 import CareerHomeDevControls from "./CareerHomeDevControls";
 import CareerPersonaReport from "./CareerPersonaReport";
 import { CareerActionItemsPanel } from "./CareerActionItemsPanel";
@@ -86,8 +89,9 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
 }: CareerTasksPanelProps) {
   const t = useCareerT();
   const { locale } = useMessages();
-  const { isOnboardingDone, stage, workspaceDataLoading } =
+  const { isOnboardingDone, opportunityRun, stage, workspaceDataLoading } =
     useCareerSidebarContext();
+  const searchStatus = useInitialOpportunitySearchStatus(opportunityRun);
   const actions = useCareerActionItems();
   const { tasksOverride } = useCareerChatActivityContext();
   const chat = useOptionalCareerChatPanelContext();
@@ -121,7 +125,7 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
           )}
         </div>
         <h1>
-          {t("career.sky.followups", "지금 팔로업")}
+          {t("career.sky.followups", "지금 할 일")}
           {!actions.isPending && !actions.isError && (
             <> {actions.data?.length ?? 0}</>
           )}
@@ -142,15 +146,18 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
             />
           </div>
           <CareerContentSuggestionsPanel />
-          {/* 둘러보기 experiment: only the /career/preview workspace (tasksOverride) shows it for now. */}
-          {tasksOverride !== undefined && <CareerExploreSection onOpenChat={onOpenChat} />}
         </>
       ) : !workspaceDataLoading ? (
         <CareerHomePanel variant="onboarding" onOpenChat={onOpenChat} />
       ) : null}
       {/* 할 일을 알려주세요 버튼은 잠시 감춰 둔다. */}
       {/* <CareerNextStepsButton onOpenChat={onOpenChat} /> */}
+      {completed && searchStatus && (
+        <CareerInitialOpportunitySearchStatus status={searchStatus} variant="home" />
+      )}
       {completed && <CareerOpportunitySummary />}
+      {/* 둘러보기 reads its cards in the screen's language (career_explore_cards and their translations). */}
+      {completed && <CareerExploreSection onOpenChat={onOpenChat} />}
       {tasksOverride === undefined && (
         <CareerHomeDevControls onOpenChat={onOpenChat} />
       )}

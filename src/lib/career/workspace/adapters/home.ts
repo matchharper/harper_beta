@@ -36,10 +36,10 @@ const searchFile = (file: WorkspaceFile, query: { query: string }, dated: boolea
  */
 const ACTION_PREAMBLE = [
   "# action_items.md",
-  "The person's to-do list on Career home, the first thing they see there: what they could do now, so they never have to work out what comes next. A card's button does its step in one tap; tapping the rest of the card offers send, reply and close.",
+  "The person's to-do list on Career home, the first thing they see there: the steps waiting on them. A card's button does its step in one tap; tapping the rest of the card offers send, reply and close.",
 ];
 const ACTION_SECTION = { key: "items", heading: "## Open" };
-const ACTION_NOTE = "Cards show exactly as written, so write them in the language you use with the person. A row is a title line, then optional indented detail (why now, what happens), button (the short label on the card's button), send (what the button sends as their message; without it the button opens a reply with the card attached), open (form <id> or role <id>: the button opens that form beside the chat, or that opportunity's page, and sends nothing) and urgency (soon or urgent, only for a real time reason). The top row shows first. Removing a row closes the card; the work behind it stays.";
+const ACTION_NOTE = "Cards show exactly as written, so write them in the language you use with the person. A row is a title line, then optional indented detail (what is waiting, what happens next), button (the short label on the card's button), send (what the button sends as their message; without it the button opens a reply with the card attached), open (form <id> or role <id>: the button opens that form beside the chat, or that opportunity's page, and sends nothing) and urgency (soon or urgent, only for a real time reason). The [id · dates] before a row is the server's name for it and is not shown; a new row has none. The top row shows first. Removing a row closes the card; the work behind it stays.";
 const ACTION_FIELDS = ["detail", "button", "send", "open", "urgency"] as const;
 const OPEN_TARGET = /^(form)\s+#?(\d+)$|^(role)\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const URGENCIES = new Set(["normal", "soon", "urgent"]);
@@ -89,6 +89,7 @@ function actionContent(text: string, old: CareerActionItem | null, priority: num
   const send = (fields.send ?? "").trim();
   const urgency = (fields.urgency ?? "normal").trim().toLowerCase() || "normal";
   if (!title) throw new WorkspaceError("Nothing was saved: every row needs a title line.");
+  if (/^\[[^\]]*\]/.test(title)) throw new WorkspaceError(`Nothing was saved: "${title}" starts with a [..] marker, which is the server's name for a row already in the file. Write a new card's title without one, and keep an existing row's marker exactly as read.`);
   if (!URGENCIES.has(urgency)) throw new WorkspaceError(`Nothing was saved: "${title}" has urgency "${urgency}"; use soon or urgent, or leave it out.`);
   const openText = (fields.open ?? "").trim();
   const target = openText ? OPEN_TARGET.exec(openText) : null;
@@ -120,7 +121,7 @@ function displayPriorities(stored: Array<number | undefined>, renderedIds: strin
 
 export const actionItemsAdapter: WorkspaceAdapter = {
   prefix: "action_items.md",
-  description: "The person's to-do list on Career home: what they could do now. Written row by row: add a row for a step, remove one to close it, reorder to change what shows first.",
+  description: "The person's to-do list on Career home: the steps waiting on them. Written row by row: add a row for a step, remove one to close it, reorder to change what shows first.",
   async read(scope, path) {
     if (path !== "action_items.md") throw notFound(path);
     return readActionItemsFile(scope);
@@ -128,12 +129,12 @@ export const actionItemsAdapter: WorkspaceAdapter = {
   async write(scope, path, content, revision, options) {
     if (path !== "action_items.md") throw notFound(path);
     const { model, items } = await actionModel(scope);
-    return actionItemsAdapter.edit!(scope, path, rowWriteEdits(model, items, content, revision, path, { idPattern: /^a[0-9a-f]{8}$/ }), options);
+    return actionItemsAdapter.edit!(scope, path, rowWriteEdits(model, items, content, revision, path, { idPattern: /^a[0-9a-f]{8}$/, fields: ACTION_FIELDS }), options);
   },
   async edit(scope, path, edits, options) {
     const { model, items } = await actionModel(scope);
     const text = applyTextEdits(renderRowFile(model).text, edits, path);
-    const parsed = parseRowText(text, { preamble: model.preamble, sections: model.sections, idPattern: /^a[0-9a-f]{8}$/ });
+    const parsed = parseRowText(text, { preamble: model.preamble, sections: model.sections, idPattern: /^a[0-9a-f]{8}$/, fields: ACTION_FIELDS });
     if (parsed.problems.length) throw new WorkspaceError(`Nothing was saved: in ${path}, ${parsed.problems.join("; ")}.`);
     const diff = diffRows(items, parsed.rows, path);
     const removed = new Set(diff.deleted.map(row => row.id));

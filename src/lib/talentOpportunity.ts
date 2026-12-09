@@ -1,3 +1,4 @@
+import type { CompanyContact } from "@/lib/career/companies/contacts";
 import { getLocalizedRoleSummaryContent, getLocalizedRoleSummarySections, type RoleSummarySection } from "./companyRoles/summary";
 import { executeSql } from "./externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "./sqlLiteral";
@@ -506,6 +507,8 @@ export type TalentOpportunityHistoryItem = {
   companyLogoUrl: string | null;
   companyName: string;
   companyRequestIntroProgress: TalentCompanyRequestIntroProgressFacts | null;
+  /** A company opportunity whose CEO or CTO Harper found with a mailbox that takes mail (company_contacts): its button reads 연락하기, else 지원하기. */
+  companyContactReady?: boolean;
   confirmedMeetings?: TalentOpportunityMeeting[];
   description: string | null;
   employmentTypes: string[];
@@ -2538,6 +2541,18 @@ export function resolveHistorySavedStage(
   return item.savedStage;
 }
 
+/** Company opportunities with someone found to write to whose mailbox takes mail; a failed read shows 지원하기 everywhere. */
+async function readContactReadyCompanies(args: { admin: AdminClient; items: TalentOpportunityHistoryItem[] }) {
+  const ids = [...new Set(args.items.filter((item) => item.targetKind === "company").map((item) => item.roleId))];
+  if (!ids.length) return new Set<string>();
+  const { contactEmailUsable, readCompanyContacts } = await import("@/lib/career/companies/contacts");
+  const contacts = await readCompanyContacts(args.admin as any, ids).catch((error) => {
+    console.warn("[career/history] company contacts unavailable", error instanceof Error ? error.message : String(error));
+    return new Map<string, CompanyContact[]>();
+  });
+  return new Set(ids.filter((id) => (contacts.get(id) ?? []).some(contactEmailUsable)));
+}
+
 async function enrichTalentOpportunityHistoryItems(args: {
   admin: AdminClient;
   includeActivityTimeline?: boolean;
@@ -2599,6 +2614,7 @@ async function enrichTalentOpportunityHistoryItems(args: {
     fetchLatestTalentRoleMemos(args),
     fetchCompanyRequestIntroProgressForHistoryItems(args),
   ]);
+  const contactReadyCompanies = await readContactReadyCompanies(args);
 
   return args.items.map((item) => ({
     ...item,
@@ -2613,6 +2629,9 @@ async function enrichTalentOpportunityHistoryItems(args: {
     confirmedMeetings: confirmedMeetingsByRecommendationId.get(item.id) ?? [],
     companyRequestIntroProgress:
       companyRequestIntroProgressByRecommendationId.get(item.id) ?? null,
+    ...(item.targetKind === "company"
+      ? { companyContactReady: contactReadyCompanies.has(item.roleId) }
+      : {}),
     internalProgress:
       item.opportunityType === OpportunityType.IntroRequest
         ? null

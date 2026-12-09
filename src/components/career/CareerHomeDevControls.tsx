@@ -206,7 +206,17 @@ export default function CareerHomeDevControls({
   const setReplyNoticePreview = useCareerWorkspaceUiStore(
     (state) => state.setReplyNoticePreview
   );
+  const firstSearchPreview = useCareerWorkspaceUiStore(
+    (state) => state.firstSearchPreview
+  );
+  const setFirstSearchPreview = useCareerWorkspaceUiStore(
+    (state) => state.setFirstSearchPreview
+  );
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
+  const designTheme = useCareerWorkspaceUiStore((state) => state.designTheme);
+  const setDesignTheme = useCareerWorkspaceUiStore((state) => state.setDesignTheme);
+  const setDotsPanelWidth = useCareerWorkspaceUiStore((state) => state.setDotsPanelWidth);
+  const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
   const setDecisionsModel = useCareerWorkspaceUiStore((state) => state.setDecisionsModel);
   const setRecommendationPace = useCareerWorkspaceUiStore(
     (state) => state.setRecommendationPace
@@ -799,6 +809,39 @@ export default function CareerHomeDevControls({
       </fieldset>
       <fieldset className="mt-4 min-w-0 space-y-2">
         <legend className="text-[13px] font-medium text-neutral-primary">
+          디자인 테마
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          <MuteButton
+            aria-pressed={designTheme === "current"}
+            variant={designTheme === "current" ? "dark" : "default"}
+            onClick={() => setDesignTheme("current")}
+          >
+            A. 지금 (Floating Sky)
+          </MuteButton>
+          <MuteButton
+            aria-pressed={designTheme === "dots"}
+            variant={designTheme === "dots" ? "dark" : "default"}
+            onClick={() => setDesignTheme("dots")}
+          >
+            B. Dots 기반
+          </MuteButton>
+          <MuteButton
+            onClick={() => {
+              if (designTheme === "dots") return setDotsPanelWidth(null);
+              setPanelWidth("small", null);
+              setPanelWidth("large", null);
+            }}
+          >
+            패널 너비 처음대로
+          </MuteButton>
+        </div>
+        <p className="text-[12px] leading-5 text-neutral-muted">
+          이 브라우저에서만 바뀌어요. B는 왼쪽 레일 구조와 Dots 화면에서 잰 색·간격·말풍선을 씁니다. 오른쪽 패널 가장자리를 끌면 너비가 바뀌어요.
+        </p>
+      </fieldset>
+      <fieldset className="mt-4 min-w-0 space-y-2">
+        <legend className="text-[13px] font-medium text-neutral-primary">
           추천 방식
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -1055,6 +1098,22 @@ export default function CareerHomeDevControls({
         </MuteButton>
         <Text as="span" type="subtle">
           채팅 밖에서 Harper 답장이 끝난 상태를 모든 페이지에 고정
+        </Text>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Text as="span" type="subtle">
+          가입 직후 첫 검색 중
+        </Text>
+        <MuteButton
+          aria-pressed={firstSearchPreview}
+          variant={firstSearchPreview ? "dark" : "default"}
+          onClick={() => setFirstSearchPreview(!firstSearchPreview)}
+        >
+          <Search className="size-3.5" />
+          {firstSearchPreview ? "On" : "Off"}
+        </MuteButton>
+        <Text as="span" type="subtle">
+          홈·채팅 입력창·기회 탭에 찾는 중 표시를 고정
         </Text>
       </div>
       {webPushOpen ? (

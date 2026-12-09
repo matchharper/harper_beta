@@ -13,6 +13,7 @@ import type {
 } from "@/components/career/types";
 import type { FetchWithAuth } from "@/hooks/career/useCareerApi";
 import { extractOpportunityRunMarkers } from "@/lib/opportunityDiscovery/messageMarker";
+import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 
 const isRunActive = (run: CareerOpportunityRun) =>
   run.active || run.status === "queued" || run.status === "running";
@@ -277,11 +278,15 @@ export const useCareerOpportunityRunSync = ({
         );
         const payload = (await response.json().catch(() => ({}))) as {
           run?: CareerOpportunityRun | null;
+          firstSearchInProgress?: boolean;
         };
         if (!response.ok || cancelled) return;
 
         const nextRun = payload.run ?? null;
         setOpportunityRun(nextRun);
+        useCareerWorkspaceUiStore
+          .getState()
+          .setFirstSearchInProgress(payload.firstSearchInProgress === true);
 
         const sessionPayload =
           await loadSessionForCompletedOpportunityRun(nextRun);

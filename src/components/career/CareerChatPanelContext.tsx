@@ -116,6 +116,8 @@ export type CareerChatPanelContextValue = {
     opportunityMentions?: CareerOpportunityMention[];
     /** Sent by the Apply with Harper button of the mentioned opportunity. */
     applyRequest?: boolean;
+    /** 시작하기 on a 둘러보기 card: the card, where it was pressed and the title on screen. */
+    exploreCard?: { id: string; surface: "home" | "all"; title: string };
     viewedRoleId?: string;
     viewedFormId?: number;
     selectedMatchingId?: string;

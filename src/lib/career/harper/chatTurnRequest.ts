@@ -19,6 +19,7 @@ import { CAREER_CONVERSATION_STARTER_IDS, type CareerConversationStarterId } fro
 import { parseCareerFormResponses } from "@/lib/career/forms/schema";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 import { extractCareerOpportunityMentions } from "@/lib/career/opportunityMentionText";
+import { exploreCardSnapshotSchema } from "@/lib/career/explore/types";
 import {
   buildBackgroundRunEvent,
   buildButtonEvent,
@@ -69,6 +70,10 @@ export type HarperChatTurnFacts = {
     intentSummary?: string | null;
     opportunityContext?: CareerPostOnboardingContext | null;
     fromMail?: boolean;
+    /** Cards they picked for Harper on the signup screen (first message after signup only). */
+    handedOver?: string | null;
+    /** Harper's 둘러보기 cards, one line each (first message after signup). */
+    exploreCards?: string | null;
   };
   signupFinished: boolean;
   onboardingActive: boolean;
@@ -144,7 +149,11 @@ function chatMessageInput(row: TalentMessageRow, timeZone: string, arrivedWhileW
     // Postings they named in the message (the /jobs draft, the composer's @-mention) are what the message is about.
     mentionedOpportunities: extractCareerOpportunityMentions(String(row.content ?? ""))
       .flatMap(mention => mention.roleId && !mention.targetKind ? [{ roleId: mention.roleId, label: mention.label || mention.roleId }] : []),
+    // Companies recommended without a posting that they named (the company card's 지원하기 / 연락하기 button).
+    mentionedCompanies: extractCareerOpportunityMentions(String(row.content ?? ""))
+      .flatMap(mention => mention.roleId && mention.targetKind === "company" ? [{ companyWorkspaceId: mention.roleId, label: mention.label || mention.roleId }] : []),
     applyRequest: action.applyRequest === true,
+    exploreCard: action.exploreCard ? exploreCardSnapshotSchema.safeParse(action.exploreCard).data ?? null : null,
     selectedMatchingId: typeof payload.selectedMatchingId === "string" ? payload.selectedMatchingId : null,
     actionItem: actionItem && typeof actionItem.id === "string"
       ? { id: actionItem.id, revision: Number(actionItem.revision ?? 0), title: typeof actionItem.title === "string" ? actionItem.title : null }
@@ -189,8 +198,8 @@ function chatInputEvent(facts: HarperChatTurnFacts, rows: readonly TalentMessage
   const first = events[0];
   return {
     ...first,
-    // An application asked for in any of them is the work this reply does, whatever came first.
-    scenario: events.find(event => event.scenario === "application_draft")?.scenario ?? first.scenario,
+    // An application or a way into a company asked for with a card's button is the work this reply does, whatever came first.
+    scenario: events.find(event => event.scenario === "application_draft" || event.scenario === "join_company")?.scenario ?? first.scenario,
     summary: `The person sent ${events.length} messages before this reply; they are the latest messages in the conversation.`,
     facts: events.flatMap(event => event.facts),
     refs: [...new Set(events.flatMap(event => event.refs ?? []))],
@@ -227,6 +236,8 @@ function eventForTurn(facts: HarperChatTurnFacts, channel: HarperChannel): Harpe
           intentSummary: facts.entry.intentSummary,
           fromMail: facts.entry.fromMail,
         },
+        handedOver: facts.entry.handedOver,
+        exploreCards: facts.entry.exploreCards,
       } : null,
     };
     return buildBackgroundRunEvent(facts.backgroundRun, extra);

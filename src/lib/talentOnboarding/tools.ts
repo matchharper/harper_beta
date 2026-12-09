@@ -3627,7 +3627,7 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
       const [cards, beside] = await Promise.all([
         // Each employer's card: what it does, the facts on record and this person's history with it.
         readCompanyCards(admin as TalentAdminClient, [...projections.values()].map(company => company.companyRef.id),
-          { userId, locale: context.responseLocale, signal: context?.abortSignal }),
+          { userId, locale: context.responseLocale, signal: context?.abortSignal, contacts: true }),
         readReactedStanding(admin as TalentAdminClient, userId, refs.map(ref => ref.id)).catch(error => {
           console.warn("[career] reacted companies unavailable", error instanceof Error ? error.message : String(error));
           return "";

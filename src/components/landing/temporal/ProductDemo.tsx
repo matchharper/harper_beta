@@ -4,16 +4,16 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
-  BookmarkCheck,
+  Check,
   ChevronRight,
-  Home,
+  FileText,
   Plus,
   Settings,
 } from "lucide-react";
 import Image from "next/image";
+import { FluentEmoji } from "@lobehub/fluent-emoji";
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -21,23 +21,23 @@ import {
 } from "react";
 import { cn } from "@/lib/cn";
 import {
-  CompanyMark,
   EASE,
   RichText,
   WorkingDots,
   useSceneTimeline,
   useTypewriter,
   useC,
-  SectionReveal,
-  WaveTitle,
 } from "./primitives";
 import { tw } from "./tw";
 import type { CarouselBlock } from "./types";
 
 /**
- * 랜딩의 제품 목업. 실제 /career(Floating Sky)와 같은 배치·표면을 고정 크기로 그리고 화면 너비에 맞춰 줄인다.
- * 대화와 화면 구성은 첨부 HTML의 "일하는 동안에도" 목업을 따르고, 채팅 안의 첫 기회만 공고 카드와 버튼으로 보여 준다.
- * 장면: 입력 → 전송 → 살펴보는 중 → 공고 카드 → 저장하기 → 나머지 답변 → 기회 탭으로 이동.
+ * 랜딩 첫 화면의 제품 목업. 실제 /career(Floating Sky)와 같은 배치·표면을 고정 크기로 그리고 화면 너비에 맞춰 줄인다.
+ * 히어로 문구를 한 번의 흐름으로 보여 준다.
+ * 지금 할 일을 물으면 → Harper가 공고·회사 소식·공고 없는 팀까지 찾아 답하고 → 오른쪽 "지금 할 일"에
+ * 대표에게 보낼 메일과 이력서를 고쳐 둔 지원이 올라오면 → 사용자가 메일을 확인하고 보내기를 눌러 진행 중이 하나 는다.
+ * 사용자가 누르기 전에는 아무것도 나가지 않는다는 점도 함께 보인다.
+ * 영어 화면은 해외 사용자가 보므로 한국 회사·서울 대신 해외 회사·도시를 쓴다.
  */
 
 type DemoCopy = ReturnType<typeof useDemoCopy>;
@@ -48,15 +48,16 @@ const SIZE: Record<Viewport, { width: number; height: number }> = {
   mobile: { width: 390, height: 760 },
 };
 
-// 0 대기 · 1 입력 · 2 전송 · 3 살펴보는 중 · 4 공고 카드 · 5 저장으로 이동 · 6 저장
-// 7 나머지 답변 · 8 탭으로 이동 · 9 기회 탭 · 10 정리
+// 0 대기 · 1 입력 · 2 전송 · 3~5 일하는 중(공고 → 회사 소식 → 대표 찾기) · 6 답변
+// 7 할 일 도착 · 8 메일 확인으로 이동 · 9 누름 · 10 초안 · 11 보내기로 이동 · 12 누름 · 13 보냄 · 14 정리
 const STEPS = [
-  700, 2400, 600, 1300, 1300, 800, 1000, 1900, 900, 3800, 600,
+  800, 2000, 600, 1000, 1000, 1000, 2600, 1400, 900, 450, 2800, 800, 450, 3600,
+  600,
 ] as const;
-const STATIC_STEP = 9;
-const FADE_STEP = 10;
+const STATIC_STEP = 10;
+const FADE_STEP = 14;
 
-/** 목업 대화·화면 문구. 첨부 HTML의 "일하는 동안에도" 목업을 따른다. 한국어·영어를 `c("한글", "English")`로 나란히 적는다. */
+/** 목업 대화·화면 문구. 한국어·영어를 `c("한글", "English")`로 나란히 적는다. */
 function useDemoCopy() {
   const c = useC();
   return {
@@ -64,12 +65,11 @@ function useDemoCopy() {
       chat: c("채팅", "Chat"),
       opportunities: c("기회", "Opportunities"),
       settings: c("설정", "Settings"),
-      home: c("홈", "Home"),
     },
     time: c("오늘 오후 2:37", "Today 2:37 PM"),
     prompt: c(
-      "결제 백엔드 4년 했어요. 에이전트 만드는 팀 위주로 찾아 주고, 공고 없는 곳은 대표한테 직접 연락해 줘도 돼요.",
-      "4 years in payments backend. Find teams building agents, and if there’s no opening, reach out to the founder directly."
+      "이직을 하려고 하는데 지금 할 일 알려줘.",
+      "I’m thinking about changing jobs. What should I do now?"
     ),
     placeholder: c(
       "원하는 방향을 편하게 말해주세요. @로 기회를 골라 물어볼 수 있어요.",
@@ -79,21 +79,22 @@ function useDemoCopy() {
       c("기회 더 찾아줘", "Find more opportunities"),
       c("커리어 상담", "Career coaching"),
     ],
-    working: c("살펴보는 중", "Working"),
+    working: [
+      c("채용 공고 214개 살펴보는 중", "Reading 214 job posts"),
+      c("회사 투자·채용 소식 읽는 중", "Reading funding and hiring news"),
+      c("공고 없는 팀의 대표 찾는 중", "Finding founders at teams without openings"),
+    ],
     worked: c("3분 41초 동안 작업", "Worked for 3m 41s"),
     posting: {
       heading: c(
         "1. Cognition — AI 코딩 에이전트 Devin",
-        "1. Cognition — Devin, the AI coding agent"
+        "1. Mistral AI — open-weight frontier models"
       ),
       role: "Forward Deployed Engineer",
-      meta: c(
-        "서울 · 풀타임 · 직접 지원",
-        "Seoul · Full-time · Apply directly"
-      ),
+      meta: c("서울 · 풀타임 · 직접 지원", "London · Full-time · Apply directly"),
       body: c(
         "5월에 **10억 달러 넘게** 투자받았고, 기업가치는 **260억 달러**예요. 고객사에 Devin을 붙이는 일이라 결제 백엔드 경험이 바로 쓰여요. {{투자 기사}}",
-        "Raised **over $1B** in May at a **$26B** valuation. You’d roll Devin out inside customers’ systems, so your payments backend work applies directly. {{Funding news}}"
+        "Raised **€1.7B** at an **€11.7B** valuation. You’d deploy Mistral’s models inside customers’ systems, so your payments backend work applies directly. {{Funding news}}"
       ),
       applyVia: c(
         "**지원 경로:** {{공식 채용 페이지}}",
@@ -101,19 +102,15 @@ function useDemoCopy() {
       ),
       archive: c("보관하기", "Archive"),
       save: c("저장하기", "Save"),
-      saved: c("저장됨", "Saved"),
       apply: c("지원하기", "Apply"),
     },
     rest: [
-      {
-        kind: "h",
-        text: "2. Anthropic — Claude",
-      },
+      { kind: "h", text: "2. Anthropic — Claude" },
       {
         kind: "p",
         text: c(
           "6월에 **서울 오피스**를 열었고, 서울에서 **Applied AI Architect**를 뽑고 있어요. 파트너사와 Claude 기반 시스템을 설계하는 일이라 백엔드 설계 경험과 맞닿아요. {{서울 오피스 소식}}",
-          "Opened its **Seoul office** in June and is hiring an **Applied AI Architect** in Seoul, designing Claude-based systems with partners. Your backend design experience fits. {{Seoul office news}}"
+          "Is hiring an **Applied AI Architect** in London, designing Claude-based systems with partners. Your backend design experience fits. {{Careers page}}"
         ),
       },
       {
@@ -127,150 +124,127 @@ function useDemoCopy() {
         kind: "p",
         text: c(
           "정산·환불 문의를 처리하는 에이전트를 만드는 **시드 단계 6명 팀**이에요. 채용 페이지엔 없지만, 한서준 대표가 10월에 첫 백엔드 엔지니어를 찾는다고 올렸어요.",
-          "A **6-person seed-stage team** building agents that handle settlement and refund requests. No opening on their careers page, but CEO Seojun Han wrote in October that he’s looking for a first backend engineer."
+          "A **6-person seed-stage team** building agents that handle settlement and refund requests. No opening on their careers page, but CEO Maya Collins wrote in October that she’s looking for a first backend engineer."
         ),
       },
       {
         kind: "p",
         text: c(
-          "Brindle 메일은 써 뒀어요. **보내기 전에 확인해 주세요.**",
-          "I drafted the Brindle email. **Please review it before it goes out.**"
+          "Brindle 대표에게 보낼 메일을 써 뒀어요. **보내기 전에 확인해 주세요.**",
+          "I drafted an email to Brindle’s CEO. **Please review it before it goes out.**"
         ),
       },
     ] satisfies CarouselBlock[],
     followups: {
       date: c("11월 10일 화요일 · 오후 2:41", "Tuesday, November 10 · 2:41 PM"),
-      heading: c("지금 팔로업 2", "Follow-ups · 2"),
-      items: [
-        {
-          title: c(
-            "Brindle 대표에게 보낼 메일 확인",
-            "Review your email to Brindle’s CEO"
-          ),
-          body: c(
-            "채용 페이지에 없는 기회라 한서준 대표에게 보낼 메일을 써 뒀어요. 이력서가 첨부돼 있고, 아직 보내지 않았어요.",
-            "There’s no opening on their careers page, so I drafted a note to CEO Seojun Han with your resume attached. Nothing has been sent."
-          ),
-          action: c("메일 확인하기", "Review email"),
-        },
-        {
-          title: c("Cognition 지원 여부 정하기", "Decide on Cognition"),
-          body: c(
-            "서울 Forward Deployed Engineer예요. 지원할지 알려 주세요. 아직 아무것도 보내지 않았어요.",
-            "The Seoul Forward Deployed Engineer role. Should I apply? Nothing has been sent."
-          ),
-          action: c("지원 여부 알려주기", "Answer"),
-        },
-      ],
+      heading: c("지금 할 일", "To do"),
+      empty: c(
+        "Harper가 찾아 둔 일 중 확인할 것이 여기에 올라와요.",
+        "Anything Harper needs you to check shows up here."
+      ),
       close: c("닫기", "Close"),
-      next: c("이어서 해볼 것", "Next up"),
-      summary: c("지원 현황", "Application overview"),
+      brindle: {
+        title: c(
+          "Brindle 대표에게 보낼 메일 확인",
+          "Review your email to Brindle’s CEO"
+        ),
+        body: c(
+          "채용 페이지에 없는 기회라 한서준 대표에게 보낼 메일을 써 뒀어요. 아직 보내지 않았어요.",
+          "There’s no opening on their careers page, so I drafted a note to CEO Maya Collins. Nothing has been sent."
+        ),
+        action: c("메일 확인하기", "Review email"),
+        doneTitle: c("Brindle 대표에게 보냈어요", "Sent to Brindle’s CEO"),
+        doneBody: c(
+          "오후 2:43에 보냈어요. 답장이 오면 바로 알려 드릴게요.",
+          "Sent at 2:43 PM. I’ll let you know as soon as they reply."
+        ),
+      },
+      draft: {
+        to: c("받는 사람", "To"),
+        toValue: c("한서준 · Brindle 대표", "Maya Collins · CEO, Brindle"),
+        subject: c(
+          "정산 시스템 4년, Brindle 첫 백엔드 자리 이야기 나누고 싶어요",
+          "4 years on settlement systems — interested in Brindle’s first backend role"
+        ),
+        body: c(
+          "서준님, 10월에 첫 백엔드 엔지니어를 찾는다고 올리신 글 보고 연락드려요. 결제 회사에서 4년 동안 정산·환불 시스템을 만들었고, Brindle이 푸는 문제와 가까워서 한번 이야기 나눠 보고 싶어요.",
+          "Hi Maya — I saw your October post about hiring a first backend engineer. I spent 4 years building settlement and refund systems at a payments company, which is close to what Brindle is solving. Would love to chat."
+        ),
+        attachment: c("이력서.pdf", "resume.pdf"),
+        edit: c("고치기", "Edit"),
+        send: c("보내기", "Send"),
+      },
+      ready: {
+        company: c("Naver Labs", "Notion"),
+        // Naver Labs 로고는 naverlabs.com의 정사각형 공유 이미지를 줄인 것이라 칸을 꽉 채운다. Notion 로고는 여백을 둔다.
+        logo: c("/images/logos/naverlabs.png", "/images/logos/notion.svg"),
+        logoClassName: c("object-cover", "object-contain p-[3px]"),
+        title: c("Naver Labs 지원 준비 마쳤어요", "Your Notion application is ready"),
+        body: c(
+          "ML Engineer에 맞게 호진님의 경험에 기반해서 이력서를 조금 수정했어요. 확인해 주시면 바로 대신 지원하고 알려 드릴게요.",
+          "I tailored your resume to the ML Engineer role based on your experience. Once you confirm, I’ll apply for you and let you know."
+        ),
+        attachment: c("이력서_NaverLabs.pdf", "Resume_Notion.pdf"),
+        action: c("지원하기", "Apply"),
+      },
+      summary: c("지원 현황", "Applications"),
       counts: [
-        {
-          key: "interested",
-          label: c("관심", "Interested"),
-          value: 6,
-        },
-        {
-          key: "applied",
-          label: c("지원함", "Applied"),
-          value: 2,
-        },
-        {
-          key: "connecting",
-          label: c("연결 중", "Connecting"),
-          value: 1,
-        },
+        { key: "recommended", label: c("추천", "Recommended"), value: 24 },
+        { key: "saved", label: c("저장함", "Saved"), value: 5 },
+        { key: "inProgress", label: c("진행중", "In progress"), value: 2 },
       ],
     },
-    opportunities: {
-      heading: c("기회", "Opportunities"),
-      tabs: {
-        fresh: c("새 기회", "New"),
-        saved: c("관심", "Interested"),
-        connecting: c("연결 중", "Connecting"),
-        archived: c("보관", "Archived"),
-      },
-      justSaved: c("방금 저장", "Just saved"),
-      rows: [
+    // 둘러보기 카드 문구는 운영 career_explore_cards에서 가져왔다(12/8).
+    explore: {
+      heading: c("둘러보기", "Explore"),
+      all: c("전체 보기", "View all"),
+      start: c("시작", "Start"),
+      cards: [
         {
-          company: "Cognition",
-          role: "Forward Deployed Engineer",
-          meta: c("서울 · 풀타임", "Seoul · Full-time"),
-          type: c("직접 지원", "Apply directly"),
-          logo: undefined as string | undefined,
+          icon: "🔔",
+          title: c(
+            "당근·토스 등 원하는 회사의 새 공고를 매일 확인해 알려 드릴게요",
+            "I’ll check Stripe, Figma, or any company you like for new roles every day"
+          ),
+          description: c(
+            "관심 회사에 맞는 자리가 열리면 그날 알려 드려요. 맞지 않는 공고로는 연락하지 않아요.",
+            "When a role that fits opens, you hear the same day. No pings for roles that don’t fit."
+          ),
+          category: c("지켜보기", "Watch"),
         },
         {
-          company: "Wonderful",
-          role: "Forward Deployed Engineer (FDE)",
-          meta: c("서울 · 풀타임", "Seoul · Full-time"),
-          type: c("Harper 연결", "Harper intro"),
-          logo: "/images/logos/wonderful.jpg",
+          icon: "📮",
+          title: c(
+            "지원하려는 곳을 알려 주세요. 맞춤 이력서까지 준비할게요",
+            "Tell me where you want to apply. I’ll tailor your resume too"
+          ),
+          description: c(
+            "원티드, 링크드인, 회사 채용 페이지 어디서 본 공고든 링크만 주시면 돼요.",
+            "Wherever you saw the posting, just send me the link."
+          ),
+          category: c("지원", "Apply"),
         },
         {
-          company: "Anthropic",
-          role: "Applied AI Architect",
-          meta: c("서울 · 풀타임", "Seoul · Full-time"),
-          type: c("직접 지원", "Apply directly"),
-          logo: "/svgs/anthropic.svg",
-        },
-        {
-          company: "SBVA",
-          role: c("AI 투자 Associate", "Associate, AI Investments"),
-          meta: c("서울 · 풀타임", "Seoul · Full-time"),
-          type: c("Harper 연결", "Harper intro"),
-          logo: "/images/logos/sbva.png",
-        },
-        {
-          company: "Brindle",
-          role: "Founding Backend Engineer",
-          meta: c("서울 · 대면 · 풀타임", "Seoul · On-site · Full-time"),
-          type: c("대표에게 연락", "Founder outreach"),
-          logo: undefined as string | undefined,
+          icon: "🛤️",
+          title: c(
+            "원하는 회사를 알려주세요. 이직 가능한 경로를 전부 찾아볼게요.",
+            "Name a company. I’ll find every way in."
+          ),
+          description: c(
+            "열린 공고만 보지 않아요. 다른 팀의 자리, 소개해 줄 사람, 채용을 정하는 사람에게 직접 연락하는 길까지 모두 찾아요.",
+            "Not just open postings: other teams, people who can introduce you, and the person who makes the hiring call."
+          ),
+          category: c("기회 찾기", "Find opportunities"),
         },
       ],
     },
   };
 }
 
-export function ProductDemoSection() {
+/** 랜딩 첫 화면에 넣는 제품 목업 창. 너비는 부모가 정한다. */
+export function ProductDemoWindow() {
   const copy = useDemoCopy();
-  const c = useC();
-  const firstLine = c("일하는 동안에도,", "While you’re at work,");
-  const secondLine = c("Harper는 쉬지 않아요.", "Harper keeps going.");
-  return (
-    // 푸터의 `/#workflow` 링크가 이 섹션을 가리킨다.
-    <section
-      id="workflow"
-      className="relative scroll-mt-20 px-3 pb-24 md:px-6 md:pb-36"
-    >
-      <SectionReveal className="mx-auto mb-10 max-w-[760px] px-2 text-center md:mb-14">
-        <WaveTitle lines={[firstLine, secondLine]} />
-        {/* <p className={cn(tw.lede, "mx-auto mt-5 max-w-[560px] md:mt-6")}>
-          {c(
-            "대화 하나에 다 맡기면, 확인할 것과 지원 현황은 알아서 정리돼요.",
-            "Hand everything off in one chat. What needs your OK and your applications stay organized."
-          )}
-        </p> */}
-      </SectionReveal>
-      <div className="relative mx-auto w-full max-w-[1400px] overflow-hidden rounded-[22px] md:rounded-[32px]">
-        <Image
-          src="/images/bluebluesky.png"
-          alt=""
-          fill
-          sizes="(min-width: 1400px) 1400px, 100vw"
-          className="object-cover"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-[linear-gradient(180deg,rgb(235_240_246/0.25),rgb(235_240_246/0.05)_40%,rgb(20_40_70/0.12))]"
-        />
-        <div className="relative px-4 pb-0 pt-10 md:px-[6%] md:pt-[7%]">
-          <DemoWindow copy={copy} />
-        </div>
-      </div>
-    </section>
-  );
+  return <DemoWindow copy={copy} />;
 }
 
 function DemoWindow({ copy }: { copy: DemoCopy }) {
@@ -292,7 +266,7 @@ function DemoWindow({ copy }: { copy: DemoCopy }) {
   const size = SIZE[viewport];
   const scale = frameWidth ? frameWidth / size.width : 1;
 
-  const radius = viewport === "mobile" ? 34 : 14;
+  const radius = viewport === "mobile" ? 34 : 22;
 
   return (
     <div
@@ -300,13 +274,13 @@ function DemoWindow({ copy }: { copy: DemoCopy }) {
         "relative mx-auto shadow-[0_40px_80px_-30px_rgb(10_30_60/0.45)]",
         viewport === "mobile" && "max-w-[390px]"
       )}
-      style={{ borderRadius: `${radius}px ${radius}px 0 0` }}
+      style={{ borderRadius: radius }}
     >
       <div
         className="relative overflow-hidden bg-[#f3f5f8]"
         style={{
-          borderRadius: `${radius}px ${radius}px 0 0`,
-          clipPath: `inset(0 round ${radius}px ${radius}px 0 0)`,
+          borderRadius: radius,
+          clipPath: `inset(0 round ${radius}px)`,
         }}
       >
         {viewport === "desktop" ? (
@@ -343,11 +317,13 @@ function DemoWindow({ copy }: { copy: DemoCopy }) {
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.55)]"
-        style={{ borderRadius: `${radius}px ${radius}px 0 0` }}
+        style={{ borderRadius: radius }}
       />
     </div>
   );
 }
+
+type TodoState = "pending" | "draft" | "done";
 
 function DemoScene({ copy, viewport }: { copy: DemoCopy; viewport: Viewport }) {
   const sceneRef = useRef<HTMLDivElement | null>(null);
@@ -357,19 +333,54 @@ function DemoScene({ copy, viewport }: { copy: DemoCopy; viewport: Viewport }) {
   const compact = viewport === "mobile";
 
   const typed = useTypewriter(copy.prompt, step === 1, { speed: 36 });
-  const saved = step >= 6;
-  const tab: "chat" | "opps" = step >= 9 ? "opps" : "chat";
-  const pressing = step === 6 || step === 9;
+  const todosShown = step >= 7;
+  const brindleState: TodoState =
+    step >= 13 ? "done" : step >= 10 ? "draft" : "pending";
+  const pressing = step === 9 || step === 12;
 
-  const saveRef = useRef<HTMLSpanElement | null>(null);
-  const tabRef = useRef<HTMLSpanElement | null>(null);
+  const reviewRef = useRef<HTMLSpanElement | null>(null);
+  const sendRef = useRef<HTMLSpanElement | null>(null);
   const cursorTarget: RefObject<HTMLElement | null> | null =
-    step === 5 || step === 6
-      ? saveRef
-      : step === 8 || step === 9
-        ? tabRef
+    step === 8 || step === 9
+      ? reviewRef
+      : step === 11 || step === 12
+        ? sendRef
         : null;
   const cursor = useCursorPosition(sceneRef, cursorTarget, step);
+
+  const brindle = copy.followups.brindle;
+  const brindleCard = (
+    <TodoCard
+      title={brindleState === "done" ? brindle.doneTitle : brindle.title}
+      body={brindleState === "done" ? brindle.doneBody : brindle.body}
+      action={brindle.action}
+      actionStyle="link"
+      close={copy.followups.close}
+      state={brindleState}
+      draft={copy.followups.draft}
+      actionRef={reviewRef}
+      sendRef={sendRef}
+      compact={compact}
+    />
+  );
+  const ready = copy.followups.ready;
+  const readyCard = (
+    <TodoCard
+      company={{
+        name: ready.company,
+        logo: ready.logo,
+        logoClassName: ready.logoClassName,
+      }}
+      title={ready.title}
+      body={ready.body}
+      attachment={ready.attachment}
+      action={ready.action}
+      actionStyle="button"
+      close={copy.followups.close}
+      state="pending"
+      compact={compact}
+    />
+  );
 
   return (
     <div
@@ -385,74 +396,91 @@ function DemoScene({ copy, viewport }: { copy: DemoCopy; viewport: Viewport }) {
       >
         <TopBar
           copy={copy}
-          tab={tab}
           compact={compact}
-          tabRef={tabRef}
-          attention={saved && tab === "chat"}
+          newCount={step >= 6 ? 15 : 12}
         />
 
         {compact ? (
           <div className="absolute inset-0 pt-16">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {tab === "chat" ? (
+            <ChatColumn copy={copy} compact step={step} typed={typed} />
+            <AnimatePresence>
+              {todosShown ? (
                 <motion.div
-                  key="chat"
-                  className="h-full"
-                  exit={{ opacity: 0, x: -24, filter: "blur(4px)" }}
-                  transition={{ duration: 0.35, ease: EASE }}
+                  key="sheet"
+                  className="absolute inset-x-0 bottom-0 z-30 bg-linear-to-b from-transparent via-[#eef2f7]/80 to-[#eef2f7] px-3 pb-4 pt-16"
+                  initial={{ opacity: 0, y: 40 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 24 }}
+                  transition={{ duration: 0.5, ease: EASE }}
                 >
-                  <ChatColumn
-                    copy={copy}
-                    compact
-                    step={step}
-                    typed={typed}
-                    saved={saved}
-                    saveRef={saveRef}
-                  />
+                  {brindleCard}
                 </motion.div>
-              ) : (
-                <motion.div
-                  key="opps"
-                  className="h-full px-4 pt-4"
-                  initial={{ opacity: 0, x: 24, filter: "blur(4px)" }}
-                  animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-                  transition={{ duration: 0.45, ease: EASE }}
-                >
-                  <OpportunitiesPanel copy={copy.opportunities} />
-                </motion.div>
-              )}
+              ) : null}
             </AnimatePresence>
           </div>
         ) : (
           <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)_440px] grid-rows-[minmax(0,1fr)] gap-12 pl-7 pr-10">
-            <ChatColumn
-              copy={copy}
-              step={step}
-              typed={typed}
-              saved={saved}
-              saveRef={saveRef}
-            />
-            <aside className="relative pt-[84px]">
-              <AnimatePresence mode="popLayout" initial={false}>
-                {tab === "chat" ? (
-                  <motion.div
-                    key="followups"
-                    exit={{ opacity: 0, y: -8, filter: "blur(6px)" }}
-                    transition={{ duration: 0.3, ease: EASE }}
-                  >
-                    <FollowupsPanel copy={copy.followups} saved={saved} />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="opps"
-                    initial={{ opacity: 0, y: 10, filter: "blur(6px)" }}
-                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                    transition={{ duration: 0.5, ease: EASE }}
-                  >
-                    <OpportunitiesPanel copy={copy.opportunities} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+            <ChatColumn copy={copy} step={step} typed={typed} />
+            <aside className="relative flex min-h-0 flex-col pb-0 pt-[84px]">
+              <div className="text-[12.5px] text-(--tl-ink-3)">
+                {copy.followups.date}
+              </div>
+              <div className="mt-1 flex items-baseline gap-2 text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
+                {copy.followups.heading}
+                <RollingNumber
+                  value={todosShown ? (brindleState === "done" ? 1 : 2) : 0}
+                />
+              </div>
+              {/* 실제 /career처럼 지금 할 일 → 지원 현황 → 둘러보기 순서로 쌓고, 창 아래로 넘치는 부분은 흐리게 잘린다. */}
+              <div
+                className="-mx-2 min-h-0 flex-1 overflow-hidden px-2"
+                style={{
+                  WebkitMaskImage:
+                    "linear-gradient(180deg, #000 calc(100% - 64px), transparent)",
+                  maskImage:
+                    "linear-gradient(180deg, #000 calc(100% - 64px), transparent)",
+                }}
+              >
+              <div className="mt-5 flex flex-col gap-3">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {todosShown ? (
+                      [
+                        <motion.div
+                          key="brindle"
+                          initial={{ opacity: 0, y: 16 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.5, ease: EASE }}
+                        >
+                          {brindleCard}
+                        </motion.div>,
+                        <motion.div
+                          key="ready"
+                          initial={{ opacity: 0, y: 16 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.5, delay: 0.15, ease: EASE }}
+                        >
+                          {readyCard}
+                        </motion.div>,
+                      ]
+                    ) : (
+                      <motion.p
+                        key="empty"
+                        className="rounded-(--career-radius-card) border border-dashed border-black/10 px-[18px] py-6 text-[14px] text-(--tl-ink-3)"
+                        exit={{ opacity: 0, transition: { duration: 0.2 } }}
+                      >
+                        {copy.followups.empty}
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
+                </div>
+                <SummaryCard
+                  copy={copy.followups}
+                  inProgress={brindleState === "done" ? 3 : 2}
+                />
+                <ExploreSection copy={copy.explore} />
+              </div>
             </aside>
           </div>
         )}
@@ -467,82 +495,28 @@ function DemoScene({ copy, viewport }: { copy: DemoCopy; viewport: Viewport }) {
 
 function TopBar({
   copy,
-  tab,
   compact,
-  tabRef,
-  attention,
+  newCount,
 }: {
   copy: DemoCopy;
-  tab: "chat" | "opps";
   compact: boolean;
-  tabRef: RefObject<HTMLSpanElement | null>;
-  attention: boolean;
+  newCount: number;
 }) {
-  const chatRef = useRef<HTMLSpanElement | null>(null);
-  const [indicator, setIndicator] = useState({ left: 3, width: 0 });
-
-  useLayoutEffect(() => {
-    const node = tab === "chat" ? chatRef.current : tabRef.current;
-    if (!node) return;
-    setIndicator({ left: node.offsetLeft, width: node.offsetWidth });
-  }, [tab, tabRef]);
-
   return (
     <header className="absolute inset-x-0 top-0 z-20 grid h-16 grid-cols-[1fr_auto_1fr] items-center px-7">
-      <span className="flex size-9 items-center justify-center rounded-full text-(--tl-ink)">
-        {compact ? (
-          <Settings className="size-[18px]" strokeWidth={1.6} />
-        ) : (
-          <Home className="size-[18px]" strokeWidth={1.6} />
-        )}
+      {/* 오른쪽 프로필 사진과 같은 원 안에 Harper 얼굴을 둔다. */}
+      <span className="flex size-9 items-center justify-center rounded-full bg-white/70 shadow-[0_1px_0_rgb(255_255_255/0.9)_inset,0_0_0_1px_rgb(255_255_255/0.55),0_6px_16px_-6px_rgb(30_25_20/0.25)]">
+        <Image src="/svgs/face.svg" alt="" width={20} height={21} />
       </span>
       <div className={cn(tw.glass, "relative flex rounded-full p-[3px]")}>
-        <motion.span
-          aria-hidden="true"
-          className="absolute top-[3px] h-10 rounded-full bg-[#1d1d1f] shadow-[0_6px_14px_-8px_rgb(0_0_0/0.6)]"
-          initial={false}
-          animate={{ left: indicator.left, width: indicator.width }}
-          transition={{ type: "spring", stiffness: 420, damping: 38 }}
-        />
-        <span
-          ref={chatRef}
-          className={cn(
-            "relative z-10 flex h-10 items-center px-4 text-[14px] transition-colors duration-300",
-            tab === "chat" ? "text-white" : "text-(--tl-ink)"
-          )}
-        >
+        <span className="flex h-10 items-center rounded-full bg-[#1d1d1f] px-4 text-[14px] text-white shadow-[0_6px_14px_-8px_rgb(0_0_0/0.6)]">
           {copy.nav.chat}
         </span>
-        <span
-          ref={tabRef}
-          className={cn(
-            "relative z-10 flex h-10 items-center gap-1.5 px-4 text-[14px] transition-colors duration-300",
-            tab === "opps" ? "text-white" : "text-(--tl-ink)"
-          )}
-        >
+        <span className="flex h-10 items-center gap-1.5 px-4 text-[14px] text-(--tl-ink)">
           {copy.nav.opportunities}
-          <span
-            className={cn(
-              "flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-medium tabular-nums transition-colors duration-300",
-              tab === "opps"
-                ? "bg-white/20 text-white"
-                : "bg-[#1d1d1f] text-white"
-            )}
-          >
-            12
+          <span className="flex h-[18px] min-w-[18px] items-center justify-center overflow-hidden rounded-full bg-[#1d1d1f] px-1 text-[11px] font-medium tabular-nums text-white">
+            <RollingNumber value={newCount} />
           </span>
-          <AnimatePresence>
-            {attention ? (
-              <motion.span
-                aria-hidden="true"
-                className="absolute inset-0 rounded-full ring-2 ring-[#1d1d1f]/30"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: [0, 1, 0], scale: [0.9, 1.08, 1.18] }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 1, ease: EASE }}
-              />
-            ) : null}
-          </AnimatePresence>
         </span>
       </div>
       <div className="flex items-center justify-end gap-3.5">
@@ -566,6 +540,26 @@ function TopBar({
   );
 }
 
+/** 숫자가 바뀌면 아래에서 위로 굴러 올라온다. */
+function RollingNumber({ value }: { value: number }) {
+  return (
+    <span className="relative inline-flex overflow-hidden">
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={value}
+          className="inline-block"
+          initial={{ y: "100%", opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: "-100%", opacity: 0 }}
+          transition={{ duration: 0.45, ease: EASE }}
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
+
 /* ---------------- Chat ---------------- */
 
 function ChatColumn({
@@ -573,21 +567,17 @@ function ChatColumn({
   compact = false,
   step,
   typed,
-  saved,
-  saveRef,
 }: {
   copy: DemoCopy;
   compact?: boolean;
   step: number;
   typed: string;
-  saved: boolean;
-  saveRef: RefObject<HTMLSpanElement | null>;
 }) {
   const sent = step >= 2;
-  const working = step === 3;
-  const answered = step >= 4;
-  const restShown = step >= 7;
+  const working = step >= 3 && step <= 5;
+  const answered = step >= 6;
   const composerText = step === 1 ? typed : "";
+  const workingText = copy.working[Math.min(Math.max(step - 3, 0), 2)];
 
   return (
     <section
@@ -643,7 +633,18 @@ function ChatColumn({
                   {working ? (
                     <>
                       <WorkingDots />
-                      <span className={tw.shimmerText}>{copy.working}</span>
+                      <AnimatePresence mode="popLayout" initial={false}>
+                        <motion.span
+                          key={workingText}
+                          className={tw.shimmerText}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.3, ease: EASE }}
+                        >
+                          {workingText}
+                        </motion.span>
+                      </AnimatePresence>
                     </>
                   ) : (
                     <>
@@ -653,31 +654,24 @@ function ChatColumn({
                   )}
                 </div>
                 {answered ? (
-                  <motion.div
-                    className="flex flex-col gap-3"
-                    initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
-                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                    transition={{ duration: 0.55, ease: EASE }}
-                  >
-                    <h4>{copy.posting.heading}</h4>
-                    <PostingCard
-                      copy={copy.posting}
-                      saved={saved}
-                      saveRef={saveRef}
-                      compact={compact}
-                    />
-                  </motion.div>
-                ) : null}
-                {restShown
-                  ? copy.rest.map((block, index) => (
+                  <>
+                    <motion.div
+                      className="flex flex-col gap-3"
+                      initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
+                      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                      transition={{ duration: 0.55, ease: EASE }}
+                    >
+                      <h4>{copy.posting.heading}</h4>
+                      <PostingCard copy={copy.posting} compact={compact} />
+                    </motion.div>
+                    {copy.rest.map((block, index) => (
                       <motion.div
                         key={index}
-                        layout="position"
                         initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
                         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                         transition={{
                           duration: 0.45,
-                          delay: index * 0.22,
+                          delay: 0.5 + index * 0.25,
                           ease: EASE,
                         }}
                       >
@@ -689,8 +683,9 @@ function ChatColumn({
                           </p>
                         ) : null}
                       </motion.div>
-                    ))
-                  : null}
+                    ))}
+                  </>
+                ) : null}
               </motion.div>
             ) : null}
           </AnimatePresence>
@@ -767,28 +762,22 @@ function Composer({
 
 function PostingCard({
   copy,
-  saved,
-  saveRef,
   compact,
 }: {
   copy: DemoCopy["posting"];
-  saved: boolean;
-  saveRef: RefObject<HTMLSpanElement | null>;
   compact: boolean;
 }) {
   return (
     <article className={cn(tw.glassStrong, "overflow-hidden")}>
       <div className={cn(compact ? "p-4" : "px-5 pb-4 pt-[18px]")}>
-        <div className="flex items-baseline justify-between gap-3">
-          <h5
-            className={cn(
-              "font-medium tracking-[-0.02em] text-(--tl-ink)",
-              compact ? "text-[16.5px]" : "text-[18px]"
-            )}
-          >
-            {copy.role}
-          </h5>
-        </div>
+        <h5
+          className={cn(
+            "font-medium tracking-[-0.02em] text-(--tl-ink)",
+            compact ? "text-[16.5px]" : "text-[18px]"
+          )}
+        >
+          {copy.role}
+        </h5>
         <div className="mt-0.5 text-[12.5px] text-(--tl-ink-2)">
           {copy.meta}
         </div>
@@ -805,39 +794,9 @@ function PostingCard({
           {copy.archive}
         </span>
         <div className="flex items-center gap-2">
-          <span
-            ref={saveRef}
-            className={cn(
-              tw.pill,
-              "h-9 gap-1.5 px-3.5 transition-[background,color,box-shadow] duration-300",
-              saved &&
-                "bg-[#1d1d1f]/[0.06] bg-none shadow-[inset_0_0_0_1px_rgb(29_29_31/0.1)]"
-            )}
-          >
-            <AnimatePresence mode="popLayout" initial={false}>
-              {saved ? (
-                <motion.span
-                  key="saved"
-                  className="inline-flex items-center gap-1.5"
-                  initial={{ opacity: 0, scale: 0.6, filter: "blur(2px)" }}
-                  animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                  transition={{ type: "spring", stiffness: 520, damping: 26 }}
-                >
-                  <BookmarkCheck className="size-3.5" strokeWidth={2} />
-                  {copy.saved}
-                </motion.span>
-              ) : (
-                <motion.span
-                  key="save"
-                  className="inline-flex items-center gap-1.5"
-                  exit={{ opacity: 0, scale: 0.8 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  <Bookmark className="size-3.5" strokeWidth={1.8} />
-                  {copy.save}
-                </motion.span>
-              )}
-            </AnimatePresence>
+          <span className={cn(tw.pill, "h-9 gap-1.5 px-3.5")}>
+            <Bookmark className="size-3.5" strokeWidth={1.8} />
+            {copy.save}
           </span>
           <span
             className={cn(tw.pill, tw.pillDark, "h-9 gap-1.5 px-4 font-medium")}
@@ -851,181 +810,269 @@ function PostingCard({
   );
 }
 
-/* ---------------- Right panels ---------------- */
+/* ---------------- Follow-ups ---------------- */
 
-function FollowupsPanel({
-  copy,
-  saved,
-}: {
-  copy: DemoCopy["followups"];
-  saved: boolean;
-}) {
+/**
+ * 높이를 접고 펼친다. 목업은 `scale()`로 줄여 그리므로 크기를 재서 움직이는 motion `layout`·`height: auto`는
+ * 축소 전후 크기가 어긋나 끊긴다. 재지 않고 CSS grid 행 높이(0fr↔1fr)만 바꿔 브라우저가 매 프레임 그리게 한다.
+ * 한 카드에서 여러 칸이 함께 접히고 펼쳐지므로 높이는 같은 시간에 움직여 카드 높이가 한 방향으로만 변하게 하고,
+ * 글자는 접히는 칸에서 먼저 사라지고 펼치는 칸에서 높이가 거의 열린 뒤 나타나게 해 잘린 글자가 겹쳐 보이지 않게 한다.
+ */
+const COLLAPSE_EASE = "cubic-bezier(0.22,1,0.36,1)";
+
+function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
   return (
-    <div>
-      <div className="text-[12.5px] text-(--tl-ink-3)">{copy.date}</div>
-      <div className="mt-1 text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
-        {copy.heading}
-      </div>
-      <div className="mt-5 flex flex-col gap-3">
-        {copy.items.map((item) => (
-          <div key={item.title} className={cn(tw.glass, "p-[18px]")}>
-            <div className="text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
-              {item.title}
-            </div>
-            <div className="mt-2 text-[14px] text-(--tl-ink-2)">
-              {item.body}
-            </div>
-            <div className="mt-3 flex items-center justify-between text-[14px]">
-              <span className="inline-flex items-center gap-1 font-medium text-(--tl-ink)">
-                {item.action}
-                <ArrowRight className="size-4 text-(--tl-ink-3)" />
-              </span>
-              <span className="text-[13px] text-(--tl-ink-3)">
-                {copy.close}
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-6 text-center text-[15px] text-(--tl-ink-2)">
-        {copy.next}
-      </div>
-      <div className={cn(tw.glass, "mt-4 p-[18px]")}>
-        <div className="text-[12.5px] text-(--tl-ink-3)">{copy.summary}</div>
-        <dl className="mt-2.5 grid grid-cols-3">
-          {copy.counts.map((count) => {
-            const value =
-              count.key === "interested" && saved
-                ? count.value + 1
-                : count.value;
-            return (
-              <div key={count.key} className="flex flex-col">
-                <dt className="order-2 mt-1 text-[13px] text-(--tl-ink-2)">
-                  {count.label}
-                </dt>
-                <dd className="order-1 h-[37px] overflow-hidden text-[34px] font-light leading-[1.1] tracking-[-1px] text-(--tl-ink)">
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.span
-                      key={value}
-                      className="inline-block"
-                      initial={{ y: 24, opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      exit={{ y: -24, opacity: 0 }}
-                      transition={{ duration: 0.45, ease: EASE }}
-                    >
-                      {value}
-                    </motion.span>
-                  </AnimatePresence>
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
-      </div>
+    <div
+      className={cn(
+        "grid",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+      )}
+      style={{
+        transition: open
+          ? `grid-template-rows 500ms ${COLLAPSE_EASE}, opacity 300ms ${COLLAPSE_EASE} 80ms`
+          : `grid-template-rows 500ms ${COLLAPSE_EASE}, opacity 120ms ${COLLAPSE_EASE}`,
+      }}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
   );
 }
 
-function OpportunitiesPanel({ copy }: { copy: DemoCopy["opportunities"] }) {
-  const tabs = [
-    { key: "fresh", label: copy.tabs.fresh, count: 12 },
-    { key: "saved", label: copy.tabs.saved, count: 7 },
-    { key: "connecting", label: copy.tabs.connecting, count: 1 },
-    { key: "archived", label: copy.tabs.archived },
-  ];
+/** 회사 로고. */
+function CompanyMark({
+  logo,
+  logoClassName,
+  company,
+}: {
+  logo: string;
+  logoClassName: string;
+  company: string;
+}) {
   return (
-    <div>
-      <div className="text-[15px] font-semibold text-(--tl-ink)">
-        {copy.heading}
+    <span className="relative size-7 shrink-0 overflow-hidden rounded-[8px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.06)]">
+      <Image src={logo} alt={company} fill sizes="56px" className={logoClassName} />
+    </span>
+  );
+}
+
+type TodoCompany = {
+  name: string;
+  logo: string;
+  logoClassName: string;
+};
+
+function TodoCard({
+  company,
+  title,
+  body,
+  attachment,
+  action,
+  actionStyle,
+  close,
+  state,
+  draft,
+  actionRef,
+  sendRef,
+  compact,
+}: {
+  company?: TodoCompany;
+  title: string;
+  body: string;
+  attachment?: string;
+  action: string;
+  actionStyle: "link" | "button";
+  close: string;
+  state: TodoState;
+  draft?: DemoCopy["followups"]["draft"];
+  actionRef?: RefObject<HTMLSpanElement | null>;
+  sendRef?: RefObject<HTMLSpanElement | null>;
+  compact: boolean;
+}) {
+  const done = state === "done";
+  return (
+    <div className={cn(tw.glass, "overflow-hidden p-[18px]")}>
+      <div className="flex items-center gap-2.5">
+        {company ? (
+          <CompanyMark
+            logo={company.logo}
+            logoClassName={company.logoClassName}
+            company={company.name}
+          />
+        ) : null}
+        <AnimatePresence initial={false}>
+          {done ? (
+            <motion.span
+              key="check"
+              className="flex size-6 shrink-0 items-center justify-center rounded-full bg-action text-white"
+              initial={{ scale: 0.4, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 520, damping: 24 }}
+            >
+              <Check className="size-3.5" strokeWidth={2.6} />
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
+        <span
+          className={cn(
+            "font-light tracking-[-0.3px] text-(--tl-ink)",
+            compact ? "text-[19px]" : "text-[21px]"
+          )}
+        >
+          {title}
+        </span>
       </div>
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {tabs.map((tab) => (
-          <span
-            key={tab.key}
-            className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[13px]",
-              tab.key === "saved"
-                ? "bg-white text-(--tl-ink) shadow-[0_1px_3px_rgb(0_0_0/0.08)]"
-                : "bg-white/25 text-(--tl-ink-2)"
-            )}
-          >
-            {tab.label}
-            {tab.count !== undefined ? (
-              <span className="text-[12px] tabular-nums text-(--tl-ink-3)">
-                {tab.count}
-              </span>
-            ) : null}
-          </span>
-        ))}
-      </div>
-      <div className="mt-4 flex flex-col gap-1">
-        {copy.rows.map((row, index) => (
-          <motion.div
-            key={row.company + row.role}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{
-              duration: 0.45,
-              delay: 0.12 + index * 0.06,
-              ease: EASE,
-            }}
-            className="relative rounded-[18px] px-3.5 py-3"
-          >
-            {index === 0 ? (
-              <motion.span
-                aria-hidden="true"
-                className="absolute inset-0 rounded-[18px]"
-                style={{
-                  background: "var(--career-glass-image)",
-                  boxShadow: "var(--career-glass-shadow)",
-                }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.6, delay: 0.3 }}
-              />
-            ) : null}
-            <div className="relative">
-              <div className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-[7px] text-[14.5px] font-medium text-(--tl-ink)">
-                  <CompanyMark
-                    name={row.company}
-                    logo={row.logo}
-                    size={20}
-                    className="rounded-[5px]"
-                  />
-                  <span className="truncate">{row.company}</span>
-                  {index === 0 ? (
-                    <motion.span
-                      className="ml-1 inline-flex h-5 items-center rounded-full bg-[#1d1d1f] px-2 text-[11px] font-medium text-white"
-                      initial={{ opacity: 0, scale: 0.7 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 500,
-                        damping: 24,
-                        delay: 0.55,
-                      }}
-                    >
-                      {copy.justSaved}
-                    </motion.span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 text-[12px] text-(--tl-ink-3)">
-                  {row.type}
-                </span>
-              </div>
-              <div className="mt-0.5 flex items-center justify-between">
-                <span className="text-[14.5px] text-(--tl-ink)">
-                  {row.role}
-                </span>
-                <ChevronRight className="size-4 text-(--tl-ink-3)" />
-              </div>
-              <div className="text-[13px] text-(--tl-ink-2)">{row.meta}</div>
+      {/* 초안을 펼친 동안에는 초안이 설명을 대신하므로 본문을 접어 아래 카드와 겹치지 않게 한다. */}
+      <Collapse open={state !== "draft"}>
+        <div className="pt-2 text-[14px] leading-[1.55] text-(--tl-ink-2)">
+          {body}
+        </div>
+        {attachment ? (
+          <div className="pt-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-1 text-[12px] text-(--tl-ink-2)">
+              <FileText className="size-3.5" strokeWidth={1.8} />
+              {attachment}
+            </span>
+          </div>
+        ) : null}
+      </Collapse>
+
+      {draft ? (
+        <Collapse open={state === "draft"}>
+          <div className="mt-4 rounded-[14px] bg-white/70 p-3.5 text-[13px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.05)]">
+            <div className="flex gap-2 text-(--tl-ink-3)">
+              <span className="shrink-0">{draft.to}</span>
+              <span className="text-(--tl-ink)">{draft.toValue}</span>
             </div>
-          </motion.div>
-        ))}
-      </div>
+            <div className="mt-2 font-medium text-(--tl-ink)">
+              {draft.subject}
+            </div>
+            <p className="mt-1.5 leading-[1.6] text-(--tl-ink-2)">
+              {draft.body}
+            </p>
+            <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/[0.04] px-2.5 py-1 text-[12px] text-(--tl-ink-2)">
+              <FileText className="size-3.5" strokeWidth={1.8} />
+              {draft.attachment}
+            </div>
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <span className={cn(tw.pill, "h-9 px-3.5")}>{draft.edit}</span>
+            <span
+              ref={sendRef}
+              className={cn(tw.pill, tw.pillDark, "h-9 gap-1.5 px-4 font-medium")}
+            >
+              {draft.send}
+              <ArrowUp className="size-3.5" strokeWidth={2} />
+            </span>
+          </div>
+        </Collapse>
+      ) : null}
+
+      <Collapse open={state === "pending"}>
+        <div className="flex items-center justify-between pt-3 text-[14px]">
+          {actionStyle === "button" ? (
+            <span
+              ref={actionRef}
+              className={cn(tw.pill, tw.pillDark, "h-9 gap-1.5 px-4 font-medium")}
+            >
+              {action}
+              <ArrowRight className="size-3.5" strokeWidth={2} />
+            </span>
+          ) : (
+            <span
+              ref={actionRef}
+              className="inline-flex items-center gap-1 font-medium text-(--tl-ink)"
+            >
+              {action}
+              <ArrowRight className="size-4 text-(--tl-ink-3)" />
+            </span>
+          )}
+          <span className="text-[13px] text-(--tl-ink-3)">{close}</span>
+        </div>
+      </Collapse>
     </div>
+  );
+}
+
+function SummaryCard({
+  copy,
+  inProgress,
+}: {
+  copy: DemoCopy["followups"];
+  inProgress: number;
+}) {
+  return (
+    <div className={cn(tw.glass, "mt-4 p-[18px]")}>
+      <div className="text-[12.5px] text-(--tl-ink-3)">{copy.summary}</div>
+      <dl className="mt-2.5 grid grid-cols-3">
+        {copy.counts.map((count) => {
+          const value = count.key === "inProgress" ? inProgress : count.value;
+          const changed = count.key === "inProgress" && inProgress > count.value;
+          return (
+            <div key={count.key} className="flex flex-col">
+              <dt className="order-2 mt-1 text-[13px] text-(--tl-ink-2)">
+                {count.label}
+              </dt>
+              <dd
+                className={cn(
+                  "order-1 h-[37px] text-[34px] font-light leading-[1.1] tracking-[-1px] transition-colors duration-500",
+                  changed ? "text-action" : "text-(--tl-ink)"
+                )}
+              >
+                <RollingNumber value={value} />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </div>
+  );
+}
+
+function ExploreSection({ copy }: { copy: DemoCopy["explore"] }) {
+  return (
+    <section className="mt-8">
+      <div className="flex items-end justify-between gap-3">
+        <div className="text-[22px] font-light tracking-[-0.3px] text-(--tl-ink)">
+          {copy.heading}
+        </div>
+        <span className="inline-flex items-center gap-0.5 text-[14px] text-action">
+          {copy.all}
+          <ChevronRight className="size-4" />
+        </span>
+      </div>
+      <ul className="mt-2">
+        {copy.cards.map((card) => (
+          <li
+            key={card.title}
+            className="border-b border-black/[0.05] py-4 last:border-b-0"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex size-7 shrink-0 items-center justify-center">
+                <FluentEmoji emoji={card.icon} size={28} type="3d" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold leading-snug tracking-[-0.3px] text-(--tl-ink)">
+                  {card.title}
+                </span>
+                <span className="mt-1 line-clamp-2 text-[14px] leading-[1.5] text-(--tl-ink-2)">
+                  {card.description}
+                </span>
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3 ps-10">
+              <span className="text-[13px] text-(--tl-ink-3)">
+                {card.category}
+              </span>
+              <span
+                className={cn(tw.pill, tw.pillDark, "h-8 px-3.5 text-[13px]")}
+              >
+                {copy.start}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -1047,7 +1094,8 @@ function useCursorPosition(
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    const frame = window.requestAnimationFrame(() => {
+    // 초안이 펼쳐지는 동안 보내기 버튼 위치가 바뀌므로 잠깐 기다린 뒤 위치를 잰다.
+    const timeoutId = window.setTimeout(() => {
       const target = targetRef?.current;
       if (!target) {
         setPosition((current) => ({ ...current, visible: false }));
@@ -1061,8 +1109,8 @@ function useCursorPosition(
         y: (rect.top - sceneRect.top + rect.height * 0.6) / scale,
         visible: true,
       });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    }, 60);
+    return () => window.clearTimeout(timeoutId);
   }, [sceneRef, step, targetRef]);
 
   return position;
@@ -1095,7 +1143,7 @@ function Cursor({
     >
       <motion.div
         animate={{ scale: pressing ? [1, 0.82, 1] : 1 }}
-        transition={{ duration: 0.35, delay: pressing ? 0.35 : 0, ease: EASE }}
+        transition={{ duration: 0.3, delay: pressing ? 0.05 : 0, ease: EASE }}
         style={{ transformOrigin: "4px 4px" }}
       >
         <AnimatePresence>
@@ -1105,7 +1153,7 @@ function Cursor({
               className="absolute -left-4 -top-4 size-9 rounded-full bg-[#1d1d1f]/15"
               initial={{ opacity: 0, scale: 0.2 }}
               animate={{ opacity: [0, 1, 0], scale: [0.2, 1, 1.4] }}
-              transition={{ duration: 0.6, delay: 0.35, ease: EASE }}
+              transition={{ duration: 0.5, delay: 0.05, ease: EASE }}
             />
           ) : null}
         </AnimatePresence>

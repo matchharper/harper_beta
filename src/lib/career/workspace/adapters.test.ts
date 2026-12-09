@@ -111,6 +111,14 @@ test("action_items.md adds, changes, reorders and closes cards through the to-do
   // A write by path adds its lines as cards.
   assert.match(await session.write({ path: "action_items.md", content: "- 포트폴리오 링크 보내기\n" }), /added "포트폴리오 링크 보내기"/);
   assert.equal(calls[3].changes.filter((change: Row) => change.operation === "create").length, 1);
+  // A field line belongs to the row above it even when it isn't indented.
+  await session.write({ path: "action_items.md", content: "Spotify 지원서 확인하기\ndetail: 회사가 기다려요\nbutton: 지원서 열기\n" });
+  const created = calls[4].changes.filter((change: Row) => change.operation === "create");
+  assert.equal(created.length, 1);
+  assert.deepEqual([created[0].item.title, created[0].item.description, created[0].item.buttonText], ["Spotify 지원서 확인하기", "회사가 기다려요", "지원서 열기"]);
+  // A new card's title doesn't carry a marker copied from the file.
+  assert.match(await session.write({ path: "action_items.md", content: "[new · added 2026-12-09] Spotify 지원서 확인하기\n" }), /starts with a \[\.\.\] marker/);
+  assert.equal(calls.length, 5);
 });
 
 test("an action item can open a form or an opportunity instead of sending, and keeps it until the row drops it", async () => {
@@ -333,34 +341,4 @@ test("the starting input reads documents while resolving the search whose goal i
   const continued = await input;
   assert.match(continued.blocks.find(block => block.key === "workspace")!.text, /goals\/llm-연구-이직--cccc0000\/GOAL\.md/);
   assert.match(continued.blocks.find(block => block.key === "work_bundle")!.text, /Matching work already done/);
-});
-
-test("a web-chat reply after signup asks before searching, as the last block, while the person has written one to four messages", async () => {
-  const [{ prepareHarperInput }, { buildChatMessageEvent }] = await Promise.all([
-    import("../harper/input"), import("../events/builders"),
-  ]);
-  const admin = new FakeAdmin({});
-  const { deps, userId, conversationId, locale, timeZone } = scopeFor(admin);
-  assert.ok(conversationId);
-  const inputFor = (overrides: { userChatTurnCount: number; channel?: "web_chat" | "email"; signupFinished?: boolean }) => prepareHarperInput({
-    admin: admin.asClient(), userId, conversationId, channel: overrides.channel ?? "web_chat", runKind: "chat", locale, timeZone,
-    event: buildChatMessageEvent({ messageId: 1, timeZone }), requestTime: NOW,
-    onboardingActive: false, userChatTurnCount: overrides.userChatTurnCount, signupFinished: overrides.signupFinished,
-    workspaceDeps: deps,
-  });
-  for (const count of [1, 2, 4]) {
-    const { blocks } = await inputFor({ userChatTurnCount: count });
-    const last = blocks.at(-1)!;
-    assert.equal(last.key, "first_questions", `count ${count}`);
-    assert.equal(last.placement, "after_conversation");
-    assert.equal(last.cacheable, false);
-    assert.match(last.text, /^## Ask before you search for them/);
-  }
-  for (const overrides of [
-    { userChatTurnCount: 0 }, { userChatTurnCount: 5 },
-    { userChatTurnCount: 2, channel: "email" as const }, { userChatTurnCount: 2, signupFinished: false },
-  ]) {
-    const { blocks } = await inputFor(overrides);
-    assert.ok(!blocks.some(block => block.key === "first_questions"), JSON.stringify(overrides));
-  }
 });

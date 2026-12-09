@@ -684,6 +684,59 @@ function Launcher({
   );
 }
 
+/**
+ * 공개 페이지의 주요 버튼(`publicButton` primary의 `pub-cta`, 직접 단 `data-public-cta`).
+ * 상담 버튼이 이 위에 겹치는 동안은 숨긴다.
+ */
+const PUBLIC_CTA_SELECTOR = ".pub-cta, [data-public-cta]";
+const LAUNCHER_CLEARANCE_PX = 8;
+
+function useCoversPublicCta(enabled: boolean) {
+  const launcherRef = useRef<HTMLDivElement | null>(null);
+  const [covers, setCovers] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const launcher = launcherRef.current?.getBoundingClientRect();
+      if (!launcher || launcher.width === 0) return;
+      const pad = LAUNCHER_CLEARANCE_PX;
+      const next = Array.from(
+        document.querySelectorAll<HTMLElement>(PUBLIC_CTA_SELECTOR)
+      ).some((element) => {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return false;
+        return (
+          rect.left < launcher.right + pad &&
+          rect.right > launcher.left - pad &&
+          rect.top < launcher.bottom + pad &&
+          rect.bottom > launcher.top - pad
+        );
+      });
+      setCovers(next);
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(measure);
+    };
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    // 페이지가 바뀌거나 내용이 늘어나도 다시 잰다.
+    const observer = new ResizeObserver(schedule);
+    observer.observe(document.body);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      observer.disconnect();
+    };
+  }, [enabled]);
+
+  return { launcherRef, covers: enabled && covers };
+}
+
 export default function CustomCrispWidget({
   showLauncher = true,
   showLauncherWhenOpen = false,
@@ -1068,6 +1121,9 @@ export default function CustomCrispWidget({
   const replyEmail =
     thread?.requesterEmail ?? storedIdentity?.email ?? authenticatedEmail;
   const shouldRenderLauncher = showLauncher || (showLauncherWhenOpen && open);
+  const { launcherRef, covers: launcherCoversCta } =
+    useCoversPublicCta(shouldRenderLauncher);
+  const hideLauncherForCta = launcherCoversCta && !open;
 
   return (
     <>
@@ -1207,7 +1263,14 @@ export default function CustomCrispWidget({
       </AnimatePresence>
 
       {shouldRenderLauncher ? (
-        <div className="fixed bottom-3 right-3 z-[81] sm:bottom-5 sm:right-5">
+        <div
+          ref={launcherRef}
+          inert={hideLauncherForCta}
+          className={cn(
+            "fixed bottom-3 right-3 z-[81] transition-opacity duration-200 sm:bottom-5 sm:right-5",
+            hideLauncherForCta && "pointer-events-none opacity-0"
+          )}
+        >
           <Launcher
             copy={copy}
             hasAdminReply={hasAdminReply}

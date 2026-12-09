@@ -192,12 +192,14 @@ test("the chat receipt says profile only when no resume was given, in both langu
     note: null,
   };
   const receipt = (hasResume: boolean, locale: "ko" | "en") =>
-    buildOfficialJobsOneScreenReceipt({ entry, materialsReceipt: "자료", hasResume, locale });
-  assert.match(receipt(true, "ko"), /제 프로필과 이력서를 예시회사에 보내는 데 동의했어요/);
-  assert.match(receipt(false, "ko"), /제 프로필을 예시회사에 보내는 데 동의했어요/);
+    buildOfficialJobsOneScreenReceipt({ entry, hasResume, locale });
+  assert.match(receipt(true, "ko"), /^안녕하세요\. 예시회사 Engineer 자리에 저를 소개해 주세요\. 제 프로필과 이력서를 예시회사에 보내는 데 동의해요\.$/);
+  assert.match(receipt(false, "ko"), /제 프로필을 예시회사에 보내는 데 동의해요/);
   assert.doesNotMatch(receipt(false, "ko"), /이력서를 예시회사/);
-  assert.match(receipt(true, "en"), /agreed to send my profile and CV to 예시회사/);
-  assert.match(receipt(false, "en"), /agreed to send my profile to 예시회사/);
+  assert.match(receipt(true, "en"), /^Hi\. Please introduce me to 예시회사 for the Engineer role\. I agree to send my profile and CV to 예시회사\.$/);
+  assert.match(receipt(false, "en"), /I agree to send my profile to 예시회사/);
+  const bundle = { ...entry, kind: "bundle" as const, companyName: "", roleTitle: "백엔드" };
+  assert.equal(buildOfficialJobsOneScreenReceipt({ entry: bundle, hasResume: true, locale: "ko" }), "안녕하세요. 백엔드 공고 보고 왔어요.");
 });
 
 test("a failed material says which part failed, in both languages", async () => {

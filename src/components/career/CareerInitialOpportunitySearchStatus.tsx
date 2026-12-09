@@ -4,14 +4,17 @@ import React from "react";
 import type { CareerOpportunityRun } from "@/components/career/types";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
+import { canUseCareerDevControls } from "@/lib/internalAccess";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/store/useAuthStore";
+import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 
 export type ActiveInitialOpportunitySearchStatus = "queued" | "running";
 
 type CareerInitialOpportunitySearchStatusProps = {
   className?: string;
   status: ActiveInitialOpportunitySearchStatus;
-  variant: "composer" | "home";
+  variant: "list" | "home";
 };
 
 const SEARCH_LIST_ROW_INDEXES = [0, 1, 2] as const;
@@ -29,13 +32,25 @@ export function resolveInitialOpportunitySearchStatus(
   return run.status;
 }
 
+/** A search Harper started on its own: the first one after signup, or a legacy initial run. */
 export function useInitialOpportunitySearchStatus(
   run: CareerOpportunityRun | null
-) {
-  return resolveInitialOpportunitySearchStatus(run);
+): ActiveInitialOpportunitySearchStatus | null {
+  const firstSearchInProgress = useCareerWorkspaceUiStore(
+    (state) => state.firstSearchInProgress
+  );
+  const previewOn = useCareerWorkspaceUiStore(
+    (state) => state.firstSearchPreview
+  );
+  const email = useAuthStore((state) => state.user?.email);
+  const preview = previewOn && canUseCareerDevControls(email);
+  return (
+    resolveInitialOpportunitySearchStatus(run) ??
+    (firstSearchInProgress || preview ? "running" : null)
+  );
 }
 
-function ComposerSearchFace() {
+function SearchFace() {
   return (
     <span
       aria-hidden="true"
@@ -67,6 +82,18 @@ function HomeSearchIllustration() {
   );
 }
 
+export function OpportunitySearchSpinner({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-block size-3.5 shrink-0 animate-spin rounded-full border-2 border-action/20 border-t-action",
+        className
+      )}
+    />
+  );
+}
+
 export default function CareerInitialOpportunitySearchStatus({
   className,
   status,
@@ -74,19 +101,15 @@ export default function CareerInitialOpportunitySearchStatus({
 }: CareerInitialOpportunitySearchStatusProps) {
   const t = useCareerT();
   const title = t(
-    "career.common.career_initial_opportunity_search_status.searching_title",
-    "기회를 찾고 있어요"
-  );
-  const composerDetail = t(
-    "career.common.career_initial_opportunity_search_status.searching_tooltip",
-    "Harper가 프로필과 대화 내용을 바탕으로 잘 맞는 기회를 백그라운드에서 찾고 있어요. 탐색 중에도 계속 대화할 수 있습니다."
+    "career.common.career_initial_opportunity_search_status.searching_list_title",
+    "추천드릴 기회를 찾고 있어요"
   );
   const homeDetail = t(
     "career.common.career_initial_opportunity_search_status.searching_home_detail",
-    "프로필과 방금 나눈 대화를 바탕으로 잘 맞는 기회를 살펴보고 있어요. 화면을 닫아도 탐색은 계속됩니다."
+    "좋은 기회가 보이는 대로 알려드릴게요. 5분 이하로 걸릴 것 같아요. 화면을 닫아도 괜찮아요."
   );
 
-  if (variant === "composer") {
+  if (variant === "list") {
     return (
       <section
         aria-live="polite"
@@ -94,13 +117,13 @@ export default function CareerInitialOpportunitySearchStatus({
         data-search-status={status}
         role="status"
       >
-        <Tooltips side="top" text={composerDetail}>
+        <Tooltips side="top" text={homeDetail}>
           <button
-            aria-label={`${title}. ${composerDetail}`}
+            aria-label={`${title}. ${homeDetail}`}
             className="inline-flex max-w-full items-center gap-1.5 border-0 bg-transparent p-0 text-left text-neutral-primary"
             type="button"
           >
-            <ComposerSearchFace />
+            <SearchFace />
             <span className="career-thinking-shimmer-slow text-[13px] font-normal leading-5">
               {title}
             </span>
@@ -120,13 +143,13 @@ export default function CareerInitialOpportunitySearchStatus({
       data-search-status={status}
       role="status"
     >
-      <div className="flex flex-col items-center gap-4 text-center md:flex-row md:text-left">
+      <div className="flex items-center gap-4 text-left">
         <HomeSearchIllustration />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 break-keep">
           <p className="text-[15px] font-semibold leading-6 md:text-base">
             {t(
               "career.common.career_initial_opportunity_search_status.searching_home_title",
-              "Harper가 잘 맞는 기회를 찾고 있어요"
+              "추천해드릴 기회를 찾고 있어요"
             )}
           </p>
           <p className="mt-1 text-[13px] leading-5 text-neutral-muted">

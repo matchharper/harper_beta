@@ -1,27 +1,38 @@
 ---
 name: action-items
-description: "Keeping the person's to-do list on Career home (action_items.md): the steps they could take now, so they never have to work out what comes next. Use when you put a step to them directly, when they come back after a while, and in the nightly review."
+description: "Keeping the person's to-do list on Career home (action_items.md): the steps waiting on them, each one moving something they want and started with one tap. Use when you put such a step to them, when they come back after a while, and in the nightly review."
 ---
 
 # The to-do list
 
-`action_items.md` is the first thing the person sees on Career home. It answers one question for them: what should I do now? A glance should be enough, and one tap should start it.
+`action_items.md` is the first thing the person sees on Career home. Each card is one step that is theirs to take and that moves something they want: an application goes out, a company gets its answer, an introduction is decided, an interview gets a time. At a glance they should see what the step is and what its button will do.
 
-## What goes on it
+## What earns a card
 
-A step that is theirs to take and that you would put to them directly: approving a prepared application, answering a company that is waiting, deciding on an introduction, picking interview times, giving a fact only they know. Not every offer made in conversation, not work you are doing yourself and not news (`home.md`). What waits for later (what you mean to tell them, or a step of theirs that can't be taken yet) stays in `TO_BRING_UP.md` until its time, and is in one of the two, never both. One card per step; when the step changes, change its card.
+Ask what happens if they never tap it. If something they want stalls or is lost (a prepared application, a waiting company, an introduction, a deadline), it belongs here. If only your work or your picture of them stays incomplete, it doesn't.
+
+So a card is something waiting on them, or the next step of something they already chose:
+
+- a prepared application or message to review and approve
+- a company's question, request to meet or offer, waiting for their answer
+- a Harper-connected introduction to accept or pass on, interview times to pick
+- the step you would take next on an opportunity they liked, saved or asked about, such as starting its application
+
+Questions you want answered to help them better (their pay, their direction, what they did somewhere), checks and changes you can make yourself (whether a posting is still open, a date in their mail, a setting), work they haven't shown interest in, and news are not cards. They belong in conversation, `TO_BRING_UP.md` or your next message. When several options are open, pick the one you would take and make that the card. Every card should matter; an empty list is fine.
 
 ## A card
 
-- The title is the step, specific enough to act on without opening anything.
-- detail says why now and what happens next, without repeating the title. A card stays on screen for days, so write dates as dates, not "today" or "8 days ago".
-- button is the short label on the card's button, saying what one tap does. send is what that tap says for them, in their words. Leave send out when the step needs their own answer: the button then opens a reply with the card attached. Tapping the rest of the card always offers send, reply and close.
+They read it days later, without the conversation in front of them.
+
+- The title is the step and what it is about, readable on its own: `Spotify 지원서 확인하고 제출 승인하기`, not `지원서 검토`.
+- detail says what is waiting and what happens once they act, in a sentence or two; not the story of the conversation. Write dates as dates, not "today" or "8 days ago".
+- button says what the tap does, which the row decides: open opens the form or page (`지원서 열기`); send posts that request in their words and you start on it (`지금은 어렵다고 전하기`); without either it opens a reply for an answer only they can write (`가능한 면접 시간 보내기`), so detail says exactly what to answer.
 - urgency only for a real time reason, such as a deadline or a company waiting.
-- The most useful step goes on top.
+- The step most worth their time goes on top.
 
 ```
-Tessel Labs에 답하기
-  detail: 11월 18일에 만나고 싶다고 연락이 왔고 아직 답을 기다려요. 지금 어려우시면 그렇게 전해 드릴게요.
+Tessel Labs 만남 요청에 답하기
+  detail: Tessel Labs가 11월 18일에 만나고 싶다고 연락해 답을 기다려요. 지금 어려우시면 정중히 그렇게 전해 드릴게요.
   button: 지금은 어렵다고 전하기
   send: Tessel Labs에는 지금은 어렵다고 정중하게 전해 주세요
   urgency: soon
@@ -29,8 +40,8 @@ Tessel Labs에 답하기
 
 ## Keeping it true
 
-A list with stale cards stops being read. Each card shows when it was added and last changed.
+A list with stale cards stops being read. Each row's marker shows when it was added and last changed.
 
-- When they come back after a while, and in the nightly review, read the list against what happened since: take off what is done, answered or moot (they decided, applied, the role closed, it was handled elsewhere), correct cards whose facts changed, add the step now waiting on them, and merge cards for the same thing. A date that has passed doesn't make a step done; check whether anything is left of it.
-- Changing the list needs no message. When nothing else is worth saying, the list can be all the turn does.
+- When they come back after a while, and in the nightly review, read the list against what happened since: take off what is done, answered or moot (they decided, applied, the role closed, it was handled elsewhere), correct cards whose facts changed, merge cards for the same thing, and add a step that has come to wait on them. A date that has passed doesn't make a step done; check whether anything is left of it.
+- Changing the list needs no message.
 - Closing a card keeps the work behind it. Showing or tapping a card is never consent to act outside.

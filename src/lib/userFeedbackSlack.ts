@@ -17,6 +17,14 @@ type UserFeedbackSlackMessage = {
 export async function postUserFeedbackSlackMessage(
   message: UserFeedbackSlackMessage
 ) {
+  return postHarperBotSlackMessage(USER_FEEDBACK_SLACK_CHANNEL_ID, message);
+}
+
+/** Harper 워크스페이스 봇으로 보낸다. channel에 사용자 ID를 넣으면 그 사람에게 DM으로 간다. */
+export async function postHarperBotSlackMessage(
+  channel: string,
+  message: UserFeedbackSlackMessage
+) {
   const token = process.env.SLACK_BOT_TOKEN?.trim();
   if (!token) {
     throw new Error("SLACK_BOT_TOKEN is required");
@@ -24,7 +32,7 @@ export async function postUserFeedbackSlackMessage(
 
   const response = await fetch("https://slack.com/api/chat.postMessage", {
     body: JSON.stringify({
-      channel: USER_FEEDBACK_SLACK_CHANNEL_ID,
+      channel,
       ...message,
     }),
     headers: {
@@ -45,5 +53,5 @@ export async function postUserFeedbackSlackMessage(
       `Slack chat.postMessage failed: ${result?.error ?? response.status}`
     );
   }
-  return { channel: result.channel ?? USER_FEEDBACK_SLACK_CHANNEL_ID, timestamp: result.ts ?? null };
+  return { channel: result.channel ?? channel, timestamp: result.ts ?? null };
 }

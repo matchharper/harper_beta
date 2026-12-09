@@ -117,20 +117,82 @@ export const SIGNUP_FUNNEL_STEPS: SignupFunnelStep[] = [
   },
 ];
 
-/** One signup: when they signed up, whether they came through /jobs, and hours after signup each step first happened. */
+export type SignupFunnelEntry = "jobsSingle" | "jobsBundle" | "ashley" | "landing" | "other";
+
+/**
+ * Where a signup came from, checked in this order: a /jobs posting (the /ops/metrics 가입 경로 rule, jobSlug), split by
+ * whether the posting is tied to one company's Role; Ashley (에이전트 소싱); the candidate landing (/); everything else.
+ */
+export const SIGNUP_FUNNEL_ENTRIES: Array<{ detail: string; jobs: boolean; key: SignupFunnelEntry; label: string }> = [
+  {
+    detail: "회사 1곳의 Role과 연결된 /jobs 공고를 보고 가입한 사람입니다.",
+    jobs: true,
+    key: "jobsSingle",
+    label: "/jobs 1:1 공고",
+  },
+  {
+    detail: "정해진 회사 없이 Harper가 여러 회사를 추천하는 /jobs 공고(Role 연결 없음)를 보고 가입한 사람입니다.",
+    jobs: true,
+    key: "jobsBundle",
+    label: "/jobs 1:N 공고",
+  },
+  {
+    detail: "Ashley 메일을 받고 가입한 사람입니다. /ops/metrics의 에이전트 소싱과 같은 규칙입니다.",
+    jobs: false,
+    key: "ashley",
+    label: "애슐리",
+  },
+  {
+    detail: "후보자 랜딩(/)을 본 브라우저로 가입한 사람입니다.",
+    jobs: false,
+    key: "landing",
+    label: "랜딩페이지",
+  },
+  {
+    detail: "위 어디에도 해당하지 않는 가입입니다(추천인, /career 직접 방문 등).",
+    jobs: false,
+    key: "other",
+    label: "기타",
+  },
+];
+
+/** One signup: when they signed up, where they came from, and hours after signup each step first happened. */
 export type SignupFunnelRow = {
+  /** Entry path. */
+  e: SignupFunnelEntry;
   /** Hours after signup per SIGNUP_FUNNEL_STEPS entry, null when not reached. */
   h: Array<number | null>;
-  /** 1 when the signup is attributed to a /jobs posting. */
-  j: 0 | 1;
   /** Signup time, epoch ms. */
   t: number;
 };
 
+/**
+ * Before the signup, per entry path: browsers (Ashley: addresses) that first visited in the period, members left out,
+ * and how many of them pressed the page's start button. null: not recorded for that path.
+ */
+export type SignupFunnelPreSignup = Record<SignupFunnelEntry, { cta: number | null; visits: number | null }>;
+
 export type SignupFunnelResponse = {
   filters: { from: string; to: string };
+  pre: SignupFunnelPreSignup;
   rows: SignupFunnelRow[];
 };
+
+/** The two columns a chart can put before 회원가입. */
+export const SIGNUP_FUNNEL_PRE_STEPS: Array<{ detail: string; key: "visits" | "cta"; label: string }> = [
+  {
+    detail:
+      "기간 안에 처음 방문한 사람입니다(기존 회원 제외, 계정 전이라 브라우저 단위). /jobs는 공고 페이지를 연 브라우저(처음 연 공고로 1:1·1:N을 나눔), 랜딩은 후보자 랜딩(/)을 본 브라우저, 애슐리는 메일 링크를 누른 주소입니다. 기타는 기록이 없습니다.",
+    key: "visits",
+    label: "페이지 방문",
+  },
+  {
+    detail:
+      "방문한 뒤 시작 버튼을 누른 사람입니다. /jobs는 'Harper와 이야기하기', 랜딩은 시작 버튼(본문·헤더·푸터·/about)입니다. 애슐리 링크는 가입 화면으로 바로 가서 이 단계가 없습니다.",
+    key: "cta",
+    label: "CTA 클릭",
+  },
+];
 
 /** 12 weeks of signups (3.8k, 11/30) took 80s to read against the 90s statement timeout. */
 export const SIGNUP_FUNNEL_MAX_DAYS = 91;

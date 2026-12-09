@@ -85,7 +85,7 @@ export type ParsedRow = { id: string | null; section: string; text: string; line
  * Reads edited text back into rows. Lines before the first heading and the headings themselves
  * belong to the file; changing them is refused.
  */
-export function parseRowText(text: string, layout: { preamble: string[]; sections: RowSection[]; idPattern: RegExp }) {
+export function parseRowText(text: string, layout: { preamble: string[]; sections: RowSection[]; idPattern: RegExp; fields?: readonly string[] }) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const headings = new Map(layout.sections.map(section => [section.heading.trim(), section.key]));
   const seenHeadings = new Map<string, number>();
@@ -117,7 +117,7 @@ export function parseRowText(text: string, layout: { preamble: string[]; section
       rows.push(current);
       return;
     }
-    if (/^\s/.test(raw) && current) {
+    if ((/^\s/.test(raw) || isFieldLine(line, layout.fields)) && current) {
       const row: ParsedRow = current;
       row.text = row.text ? `${row.text}\n${line.trim()}` : line.trim();
       return;
@@ -167,6 +167,10 @@ export function diffRows<Old extends RowItem>(oldRows: readonly Old[], parsed: r
   return changes;
 }
 
+/** A `key: value` line naming one of the file's fields belongs to the row above it, indented or not. */
+const isFieldLine = (line: string, fields?: readonly string[]) =>
+  Boolean(fields?.includes(/^([a-z][a-z ]*?):/i.exec(line.trim())?.[1].toLowerCase() ?? ""));
+
 /** `key: value` fields of a row's continuation lines; other lines stay as free text. */
 export function rowFields(text: string, names: readonly string[]) {
   const [first = "", ...rest] = text.split("\n");
@@ -191,6 +195,7 @@ export function rowFields(text: string, names: readonly string[]) {
  */
 export function writtenRowText(model: RowFileModel, items: readonly RowItem[], content: string, options: {
   idPattern: RegExp;
+  fields?: readonly string[];
   replace: boolean;
   defaultSection?: string;
 }) {
@@ -210,7 +215,7 @@ export function writtenRowText(model: RowFileModel, items: readonly RowItem[], c
       continue;
     }
     if (header.has(line.trim()) || /^>/.test(line)) continue;
-    if (/^\s/.test(raw) && current) {
+    if ((/^\s/.test(raw) || isFieldLine(line, options.fields)) && current) {
       current.lines.push(line.trim());
       continue;
     }
@@ -251,6 +256,7 @@ export function writtenRowText(model: RowFileModel, items: readonly RowItem[], c
 /** A write of a row file as the one edit that turns the file as it is into the written text. */
 export function rowWriteEdits(model: RowFileModel, items: readonly RowItem[], content: string, revision: string | null, path: string, options: {
   idPattern: RegExp;
+  fields?: readonly string[];
   defaultSection?: string;
 }) {
   const current = renderRowFile(model).text;

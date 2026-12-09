@@ -16,7 +16,6 @@ import {
   useOpsTalentMetricsOverview,
 } from "@/hooks/ops/useOpsTalentMetrics";
 import type {
-  OpsTalentMetricConversionSummary,
   OpsTalentMetricInterval,
   OpsTalentMetricWeeklyRetentionCohort,
 } from "@/lib/ops/talentMetrics";
@@ -118,15 +117,6 @@ function connectionTotal(summary: {
 function formatSummaryDate(value: string | null | undefined) {
   const match = value ? /^\d{4}-(\d{2})-(\d{2})$/.exec(value) : null;
   return match ? `${match[1]}.${match[2]}` : null;
-}
-
-function formatRatio(summary: OpsTalentMetricConversionSummary) {
-  if (summary.recommendationRejectedCount === 0) {
-    return summary.recommendationAcceptedCount > 0
-      ? `${summary.recommendationAcceptedCount} : 0`
-      : "-";
-  }
-  return `${formatNumber(summary.recommendationAcceptRejectRatio, 2)} : 1`;
 }
 
 function Delta({
@@ -486,58 +476,6 @@ function OpsTalentMetricsWorkspace() {
 
       {conversion ? (
         <>
-          <section className="grid grid-cols-2 divide-x divide-neutral-1000-a05 border-b border-neutral-1000-a05 py-5">
-            <div className="pr-4">
-              <MetricInfoLabel
-                detail="현재 internal 추천을 받을 수 있고 프로필 공유가 허용되어 있으며, 선택 기간 종료 전 온보딩을 완료한 고유 talent입니다."
-                label="서비스 가능"
-              />
-              <div className="mt-2 text-2xl font-semibold tabular-nums text-neutral-primary">
-                {conversion.summary.serviceReadyTalentCount.toLocaleString("ko-KR")}
-              </div>
-            </div>
-            <div className="pl-4">
-              <MetricInfoLabel
-                detail="선택 기간에 수락 또는 거절을 하나 이상 남긴 고유 인원입니다. 여러 공고에 응답해도 한 명으로 집계합니다."
-                label="피드백 참여자"
-              />
-              <div className="mt-2 text-2xl font-semibold tabular-nums text-neutral-primary">
-                {formatNumber(conversion.summary.recommendationFeedbackTalentCount, 0)}
-              </div>
-            </div>
-          </section>
-
-          <section aria-label="Talent 전환 지표">
-            <MetricRow columns={3}>
-              <MetricCell
-                current={conversion.summary.recommendationAcceptRejectRatio}
-                detail={`선택 기간의 최신 명시적 결정 기준으로 ${conversion.summary.recommendationAcceptedCount.toLocaleString("ko-KR")}건 수락 / ${conversion.summary.recommendationRejectedCount.toLocaleString("ko-KR")}건 거절입니다. 표시값은 거절 1건당 수락 건수입니다.`}
-                label="추천 수락 : 거절"
-                previous={conversion.comparison.recommendationAcceptRejectRatio}
-              >
-                {formatRatio(conversion.summary)}
-              </MetricCell>
-              <MetricCell
-                current={conversion.summary.internalAcceptanceRate}
-                detail={`이 기간 internal 추천 ${formatNumber(conversion.summary.internalRecommendationPairCount, 0)}쌍 중 추천 후 14일 안에 수락 ${formatNumber(conversion.summary.internalAcceptedCount, 0)}쌍`}
-                label="Internal 매칭 수락률"
-                percentDelta
-                previous={conversion.comparison.internalAcceptanceRate}
-              >
-                {formatPercent(conversion.summary.internalAcceptanceRate)}
-              </MetricCell>
-              <MetricCell
-                current={conversion.summary.pendingConnectionTalentCount}
-                detail="후보자 수락과 Harper 확인을 거쳐 연결 대기에 처음 진입한 고유 talent"
-                label="연결 대기 진입"
-                previous={conversion.comparison.pendingConnectionTalentCount}
-              >
-                {conversion.summary.pendingConnectionTalentCount.toLocaleString(
-                  "ko-KR"
-                )}
-              </MetricCell>
-            </MetricRow>
-          </section>
           <ConversionCharts trend={conversion.trend} />
         </>
       ) : (

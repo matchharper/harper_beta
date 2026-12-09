@@ -784,6 +784,79 @@
     grid-template-columns: minmax(0, 1fr) var(--career-panel-width-compact);
   }
 }
+/* The /career chat in both themes: Dots' 48rem thread less its two 16px gutters. */
+.career-workspace[data-career-theme="sky"] {
+  --career-chat-width: 736px;
+}
+/* /career's right panel in theme A (theme B, data-career-skin, sizes its own in career-dots.css). It keeps two
+   widths, small beside the chat and the opportunity list, large on detail pages, 작업 and 내 정보; dragging its
+   edge (CareerPanelResizer) sets the size that --career-panel-size names. Widths run to the window edge like
+   theme B's panel, so the column is the width less the body's right inset, and the small default matches B's. */
+@media (min-width: 768px) {
+  .career-workspace[data-career-theme="sky"]:not([data-career-skin]) {
+    --career-panel-small-width: var(--career-panel-width);
+    --career-panel-large-width: clamp(var(--career-panel-width), 50%, 680px);
+  }
+  .career-workspace[data-career-theme="sky"]:not([data-career-skin])
+    .career-workspace-body:not([data-call="true"]) {
+    grid-template-columns: minmax(0, 1fr) calc(
+        var(--career-panel-small-width) - var(--career-panel-inset)
+      );
+  }
+  .career-workspace[data-career-theme="sky"]:not([data-career-skin])
+    .career-workspace-body:not([data-call="true"]):is(
+      [data-panel="detail"],
+      [data-panel="history"]:has(
+          :is([data-opportunity-detail], [data-career-wide-page])
+        )
+    ) {
+    --career-panel-size: large;
+    grid-template-columns: minmax(0, 1fr) calc(
+        var(--career-panel-large-width) - var(--career-panel-inset)
+      );
+  }
+}
+@media (max-width: 1023px) and (min-width: 768px) {
+  .career-workspace[data-career-theme="sky"]:not([data-career-skin]) {
+    --career-panel-inset: 16px;
+    --career-panel-small-width: var(--career-panel-width-compact);
+    --career-panel-large-width: var(--career-panel-width-compact);
+  }
+}
+.career-panel-resizer {
+  /* The line sits 12px left of the panel's edge, with a 16px grab area around it. */
+  position: absolute;
+  inset: 0 auto 0 -20px;
+  z-index: 5;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.career-panel-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 7px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--career-duration-state) var(--career-ease);
+}
+.career-workspace[data-career-panel-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+.career-workspace[data-career-panel-resizing] .career-workspace-body {
+  transition: none !important;
+}
+@media (hover: hover) {
+  .career-panel-resizer:hover::after {
+    background: #cdcdcd;
+  }
+}
+.career-panel-resizer:focus-visible::after,
+.career-workspace[data-career-panel-resizing] .career-panel-resizer::after {
+  background: #afafaf;
+}
 @media (max-width: 767px) {
   .career-workspace {
     --career-mobile-header-height: calc(
@@ -1190,21 +1263,31 @@
   max-height: min(340px, 40dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: career-surface-enter var(--career-duration-enter)
-    var(--career-ease);
+}
+/* A card being answered: the reply arrow at the left of one passage, its title in ink and the rest in secondary ink. */
+.career-reply-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 .career-reply-marker {
+  flex: none;
   width: 18px;
   height: 18px;
+  /* Centred on the passage's first line (--career-body-size × 1.6). */
+  margin-top: 2px;
   color: var(--career-ink-soft);
-  margin-bottom: 10px;
 }
-.career-reply-title {
-  font-size: 18px;
+.career-reply-text {
+  min-width: 0;
+  color: var(--career-ink-secondary);
+  font-size: var(--career-body-size);
   font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: -0.3px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
+}
+.career-reply-text-title {
+  color: var(--career-ink);
 }
 .career-reply-description {
   margin-top: 8px;
@@ -1214,11 +1297,6 @@
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.career-reply-card > .career-reply-description {
-  max-height: min(240px, 28dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .career-reply-dismiss {
   position: absolute;

@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import RichText from "@/components/ui/rich-text";
+import { useCareerCompanyContacts } from "@/hooks/career/useCareerCompanyContacts";
 import { useCareerCompanyProfile } from "@/hooks/career/useCareerCompanyProfile";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
@@ -88,6 +89,11 @@ export default function OpportunityDetailPage({
     : stripSentenceSourceLinks(summaryQuery.data?.markdown ?? "").trim();
   const company = detailQuery.data ?? null;
   const companyOpportunity = isCompanyOpportunity(item);
+  // Who Harper found to write to at a recommended company; 연락하기 writes to them.
+  const contactsQuery = useCareerCompanyContacts(
+    companyOpportunity ? item.roleId : null
+  );
+  const contacts = contactsQuery.data ?? [];
   const isInternal = item.isInternal || item.sourceType === "internal";
 
   useEffect(() => {
@@ -230,6 +236,41 @@ export default function OpportunityDetailPage({
                 </ul>
               ) : null}
             </div>
+          </Row>
+        ) : null}
+        {contacts.length > 0 ? (
+          <Row label={t("career.history.detail.contact_person", "연락할 사람")}>
+            <ul className="space-y-2">
+              {contacts.map((contact) => (
+                <li key={contact.name} className="flex min-w-0 items-center gap-3">
+                  <span
+                    aria-hidden
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-[12px] font-medium text-neutral-muted"
+                  >
+                    {contact.name
+                      .split(/[\s()]+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase())
+                      .join("")}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate">
+                      {contact.name}
+                      {contact.title ? (
+                        <span className="text-neutral-muted"> · {contact.title}</span>
+                      ) : null}
+                    </p>
+                    {contact.emailChecked ? (
+                      <p className="flex items-center gap-1.5 text-[13px] text-neutral-muted">
+                        <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
+                        {t("career.history.detail.contact_email_checked", "확인된 이메일")}
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
           </Row>
         ) : null}
         {/* A summary written in labeled sections takes one row per section, beside Harper's read. */}

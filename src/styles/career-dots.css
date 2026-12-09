@@ -1,0 +1,1555 @@
+/* Career theme B (dev controls): Dots-based structure and tokens over Floating Sky.
+   Values are read from the installed Dots app (ChatGPT.app, Resources/webview.asar, build 26.1201.41126): its
+   stylesheets were loaded in Chromium and each token resolved with getComputedStyle, so colors, radii, control
+   sizes, shadows and easing are the app's own. Text, borders and fills are the Dots ink #1a1c1f at fixed alphas:
+   65% secondary, 50% tertiary and placeholder, 8% border, 5% fill and hover, 10% pressed.
+   Three values Dots sets at runtime were measured on a Dots screenshot taken at 1.318 image px per CSS px:
+   14px/20px chat text, the #3667f0 outgoing bubble (each Dot has its own color) and the 52px rail with 36px tiles
+   (8px corners) on a 45px pitch and a 24px avatar.
+   The same selector weight as Floating Sky and a later import (src/pages/_app.tsx, after globals.css) let these
+   values win only while B is on. */
+:root:has([data-career-skin="dots"]) {
+  --career-dots-ink: #1a1c1f;
+  --career-dots-fill: rgb(26 28 31 / 0.05);
+  --career-dots-fill-strong: rgb(26 28 31 / 0.1);
+  --career-dots-border: rgb(26 28 31 / 0.08);
+  --career-dots-border-heavy: rgb(26 28 31 / 0.12);
+  --career-dots-tertiary: rgb(26 28 31 / 0.5);
+  --career-dots-ease: ease;
+  --career-dots-duration: 150ms;
+
+  --career-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --career-sky-background: #fff;
+  --career-glass-image: none;
+  --career-work-image: none;
+  --career-glass-shadow: none;
+  --career-glass-blur: 0px;
+  --career-glass-saturation: 1;
+  --career-ink: var(--career-dots-ink);
+  --career-ink-secondary: rgb(26 28 31 / 0.65);
+  --career-ink-soft: var(--career-dots-tertiary);
+  --career-ink-placeholder: var(--career-dots-tertiary);
+  --career-radius-card: 16px;
+  --career-radius-composer: 24px;
+  --career-radius-control: 10px;
+  --career-radius-item: 10px;
+  --career-radius-dialog: 24px;
+  --career-radius-mobile-dialog: 24px;
+  --career-radius-pill: 9999px;
+  --career-surface-clear: #f9f9f9;
+  --career-surface-raised: #fff;
+  --career-surface-inset: var(--career-dots-fill);
+  --career-surface-hover: var(--career-dots-fill);
+  --career-surface-pressed: var(--career-dots-fill-strong);
+  --career-surface-selected: var(--career-dots-fill);
+  --career-stroke: var(--career-dots-border);
+  --career-stroke-subtle: rgb(26 28 31 / 0.05);
+  --career-focus: #0169cc;
+  --career-selected-shadow: none;
+  --career-duration-press: var(--career-dots-duration);
+  --career-duration-state: var(--career-dots-duration);
+  --career-ease: var(--career-dots-ease);
+  --career-followup-title-size: 16px;
+  --career-body-size: 14px;
+  --career-dots-rail-width: 52px;
+  --career-dots-elevation:
+    0 0 0 0.5px var(--career-dots-border), 0 8px 16px -4px rgb(0 0 0 / 0.12);
+
+  --color-neutral-100: #f9f9f9;
+  --color-neutral-200: #f3f3f3;
+  --color-neutral-300: #ededed;
+  --color-neutral-400: #cdcdcd;
+  --color-neutral-500: #afafaf;
+  --color-neutral-600: #8f8f8f;
+  --color-neutral-800: #414141;
+  --color-neutral-900: #212121;
+  --color-neutral-1000-a05: var(--career-dots-fill);
+  --color-neutral-1000-a10: var(--career-dots-fill-strong);
+  --color-neutral-1000-a50: var(--career-dots-tertiary);
+  --color-bg-floating: #fff;
+  --color-bg-weak: #f3f3f3;
+  --color-surface-tint: #f9f9f9;
+  --color-overlay: rgb(0 0 0 / 0.3);
+  --blur-overlay: 0px;
+
+  --color-message-user: #3667f0;
+  --color-message-user-foreground: #fff;
+  --color-message-assistant: var(--career-dots-fill);
+  --color-message-assistant-foreground: var(--career-ink);
+  --color-message-lifted: #fff;
+  --radius-message: 22px;
+  --radius-message-tail: 22px;
+  --shadow-message: none;
+
+  --color-tab-list: #ededed;
+  --color-tab-neutral: transparent;
+  --color-tab-selected-bg: #fff;
+  --color-tab-selected: var(--career-ink);
+  --shadow-tab-selected: 0 1px 4px -1px rgb(0 0 0 / 0.2);
+  --color-button-hover: var(--career-dots-fill);
+  --color-control-focus: #fff;
+
+  --color-surface: #fff;
+  --color-surface-border: var(--career-dots-border);
+  --surface-border-width: 1px;
+  --shadow-surface: none;
+  --color-card: var(--career-dots-fill);
+  --shadow-card: none;
+  --color-opportunity: var(--career-dots-fill);
+  --shadow-opportunity: none;
+  --color-opportunity-expanded: var(--career-dots-fill);
+  --color-modal: #fff;
+  --shadow-modal: var(--career-dots-elevation);
+  --color-menu: #fff;
+  --color-menu-hover: var(--career-dots-fill);
+  --shadow-menu: var(--career-dots-elevation);
+  --color-popover: #fff;
+  --shadow-popover: var(--career-dots-elevation);
+  --color-control: #fff;
+  --color-control-border: var(--career-dots-border);
+  --control-border-width: 1px;
+  --shadow-control: none;
+  --color-button: var(--career-dots-fill);
+  --color-button-border: transparent;
+  --button-border-width: 1px;
+  --shadow-button: none;
+  --color-composer: #fff;
+  --color-composer-border: transparent;
+  --composer-border-width: 0px;
+  --shadow-composer:
+    0 0 0 1px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.04),
+    0 4px 80px 8px rgb(0 0 0 / 0.024);
+  --color-toast: #fff;
+  --color-toast-border: var(--career-dots-border);
+  --toast-border-width: 1px;
+  --shadow-toast: 0 1px 2px -1px rgb(0 0 0 / 0.08);
+}
+:root:has([data-career-skin="dots"]) body {
+  background: #fff;
+  font-weight: 430;
+}
+
+/* Chat text as Dots draws it: 14px on a 20px line at weight 400, in 22px-corner bubbles padded 8px 16px. */
+[data-career-skin="dots"]
+  [style*="--career-timeline-message-font-size"] {
+  --career-timeline-message-font-size: 14px !important;
+  --career-timeline-message-line-height: 20px !important;
+  --career-timeline-message-font-size-md: 14px !important;
+  --career-timeline-message-line-height-md: 20px !important;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+[data-career-skin="dots"] [data-chat-message-bubble].bg-message-assistant,
+[data-career-skin="dots"] [data-chat-message-bubble].bg-message-user {
+  min-height: 36px;
+  max-width: 88%;
+  padding: 8px 16px;
+  backdrop-filter: none;
+}
+/* Dots rows sit 4px apart; a change of speaker adds the 12px the timeline already gives it (mt-3). */
+[data-career-skin="dots"] [data-career-timeline] > div,
+[data-career-skin="dots"] [data-career-message-container] {
+  row-gap: 4px;
+}
+/* Dots shows a message's actions beside its last bubble, bottom-aligned 9px out, and only on hover, so they
+   hold no row of their own. Without anchor positioning the row stays below the bubble as in theme A. */
+@supports (anchor-name: --a) and (anchor-scope: --a) {
+  [data-career-skin="dots"] [data-career-message-container] {
+    anchor-scope: --career-dots-bubble;
+  }
+  [data-career-skin="dots"] [data-career-message-container] > [data-chat-message-bubble] {
+    anchor-name: --career-dots-bubble;
+  }
+  [data-career-skin="dots"]
+    [data-career-message-container]:has(> [data-chat-message-bubble])
+    > [data-career-message-actions] {
+    position: absolute;
+    position-anchor: --career-dots-bubble;
+    bottom: anchor(bottom);
+    left: calc(anchor(right) + 9px);
+  }
+  [data-career-skin="dots"]
+    [data-career-message-container][data-career-message-role="user"]:has(> [data-chat-message-bubble])
+    > [data-career-message-actions] {
+    left: auto;
+    right: calc(anchor(left) + 9px);
+  }
+  [data-career-skin="dots"]
+    [data-career-message-container]:has(> [data-chat-message-bubble])
+    > div[aria-hidden="true"]:empty {
+    display: none;
+  }
+}
+[data-career-skin="dots"] .career-followup-title {
+  font-weight: 600;
+}
+[data-career-skin="dots"] [data-document-editor-panel] {
+  border: 1px solid var(--career-stroke);
+}
+/* Dots fills its tiles (the "Open" cards) in a flat 5% gray instead of outlining them. */
+[data-career-skin="dots"] .career-glass {
+  background: var(--career-dots-fill);
+}
+
+/* Structure: no floating top bar or sky; a left rail, the chat, and a flat panel behind a hairline. */
+.career-workspace[data-career-skin="dots"]::after,
+.career-workspace[data-career-skin="dots"] .career-right-column::before {
+  display: none;
+}
+.career-dots-rail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: var(--career-dots-rail-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 20px 0 16px;
+  background: #fff;
+  border-right: 1px solid var(--career-dots-border);
+}
+.career-dots-rail-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--career-dots-tertiary);
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-rail-item > svg.lucide {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+.career-dots-rail-item[aria-current="page"] {
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+}
+.career-dots-rail-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--career-dots-ink);
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.career-dots-rail-item[aria-current="page"] .career-dots-rail-dot {
+  box-shadow: 0 0 0 1.5px #f3f3f3;
+}
+.career-dots-rail-profile > button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+}
+.career-dots-rail-profile > button > span:first-child {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 0;
+  background: #ededed;
+  color: rgb(26 28 31 / 0.65);
+}
+@media (hover: hover) {
+  .career-dots-rail-item:not([aria-current="page"]):hover {
+    background: var(--career-dots-fill);
+    color: var(--career-dots-ink);
+  }
+}
+@media (min-width: 768px) {
+  .career-workspace[data-career-rail] {
+    --career-content-inset-top: 24px;
+    --career-chat-inset-top: 24px;
+  }
+  .career-workspace[data-career-rail] .career-workspace-body {
+    --career-column-gap: 0px;
+    gap: 0;
+    padding: 0 0 0 var(--career-dots-rail-width);
+  }
+  .career-workspace[data-career-rail] .career-chat-column {
+    --career-chat-bleed: 0px;
+  }
+  .career-workspace[data-career-rail] .career-right-column {
+    --career-panel-shadow-gutter: 0px;
+    background: #fff;
+    border-left: 1px solid var(--career-dots-border);
+  }
+  .career-workspace[data-career-rail] .career-right-scroll {
+    padding: var(--career-content-inset-top) 24px 32px;
+    margin-inline: 0;
+  }
+  .career-workspace[data-career-rail] .career-right-column [data-career-wide-page] {
+    padding-left: 0;
+  }
+  /* One dragged width for every page; the shared CareerPanelResizer marks the drag with data-career-panel-resizing. */
+  .career-workspace[data-career-rail]:is([data-career-panel-resized], [data-career-panel-resizing])
+    .career-workspace-body:not([data-call="true"]) {
+    grid-template-columns: minmax(0, 1fr) var(--career-dots-panel-width) !important;
+  }
+}
+
+/* Opportunities in theme B: Dots' segmented control for 추천 · 진행 상황 · 전체 (#ededed track, 2px gutter,
+   white thumb), filter chips, and the new-tab search pill (48px, white, hairline, soft shadow, icon inside). */
+.career-dots-opportunity-nav {
+  margin-bottom: 16px;
+}
+.career-dots-opportunity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.career-dots-opportunity-head h1 {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 600;
+}
+.career-dots-segment {
+  display: inline-flex;
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 10px;
+  background: #ededed;
+}
+.career-dots-segment-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-segment-item[aria-selected="true"] {
+  background: #fff;
+  color: var(--career-dots-ink);
+  box-shadow: 0 1px 4px -1px rgb(0 0 0 / 0.2);
+}
+.career-dots-count {
+  margin-left: 6px;
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.career-dots-segment-item .career-dots-count {
+  margin-left: 0;
+}
+.career-dots-icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-icon-button > svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+.career-dots-icon-button[aria-pressed="true"] {
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+}
+.career-dots-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.career-dots-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 9999px;
+  background: #fff;
+  color: var(--career-dots-ink);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-chip[aria-pressed="true"] {
+  border-color: var(--career-dots-ink);
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+.career-dots-chip-count {
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.career-dots-chip[aria-pressed="true"] .career-dots-chip-count {
+  color: rgb(255 255 255 / 0.65);
+}
+.career-dots-chip-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--career-dots-border);
+}
+.career-dots-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px 0 16px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.05);
+  transition: border-color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-search:focus-within {
+  border-color: var(--career-dots-border-heavy);
+}
+.career-dots-search > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+}
+.career-dots-search input::placeholder {
+  color: var(--career-dots-tertiary);
+}
+.career-dots-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.career-dots-search-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-search-clear > svg {
+  width: 14px;
+  height: 14px;
+}
+.career-dots-harper-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 8px 16px;
+  border-radius: 22px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.career-dots-harper-note > :first-child {
+  flex: none;
+  margin-top: 0;
+}
+.career-dots-older {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--career-dots-border);
+}
+.career-dots-older-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+.career-dots-older-toggle > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--career-dots-tertiary);
+  transition: rotate var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-older-toggle > svg[data-open] {
+  rotate: 180deg;
+}
+@media (hover: hover) {
+  .career-dots-segment-item:not([aria-selected="true"]):hover,
+  .career-dots-icon-button:hover {
+    color: var(--career-dots-ink);
+  }
+  .career-dots-icon-button:hover,
+  .career-dots-older-toggle:hover,
+  .career-dots-chip:not([aria-pressed="true"]):hover {
+    background: var(--career-dots-fill);
+  }
+}
+
+/* Buttons in theme B: the one action color, black, as a pill (Dots' "New"); the quiet one on the 5% fill. */
+.career-dots-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    opacity var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-button[data-variant="primary"] {
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+.career-dots-button[data-variant="ghost"] {
+  background: transparent;
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.75;
+}
+.career-dots-button > svg[data-trailing] {
+  width: 14px;
+  height: 14px;
+  margin-left: -2px;
+  opacity: 0.65;
+}
+.career-dots-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Dots' library tabs: plain labels, the selected one on a 5% pill (36px). */
+.career-dots-pill-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.career-dots-pill-tabs::-webkit-scrollbar {
+  display: none;
+}
+.career-dots-pill-tab {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 14px;
+  font-weight: 500;
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-pill-tab[aria-selected="true"] {
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+}
+.career-dots-search[data-compact] {
+  height: 32px;
+  padding: 0 8px 0 12px;
+  gap: 6px;
+  box-shadow: none;
+}
+.career-dots-search[data-compact] > svg {
+  width: 16px;
+  height: 16px;
+}
+.career-dots-search[data-compact] input {
+  font-size: 13px;
+}
+.career-dots-search[data-compact] .career-dots-search-clear {
+  width: 20px;
+  height: 20px;
+}
+
+/* 자료: Dots' library inside a max width. Header (title, sort, view, search, 추가), kind tabs, then the cards. */
+.career-dots-library {
+  container-type: inline-size;
+  max-width: 960px;
+  margin-inline: auto;
+  padding-bottom: 96px;
+}
+.career-dots-library-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 32px;
+}
+.career-dots-library-head h1 {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 600;
+}
+.career-dots-library-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.career-dots-library-search {
+  width: 200px;
+  min-width: 0;
+  margin-left: 4px;
+}
+.career-dots-library-search input {
+  min-width: 0;
+}
+.career-dots-view-toggle {
+  display: flex;
+  gap: 2px;
+}
+.career-dots-library-kinds {
+  margin-top: 16px;
+}
+.career-dots-library-request {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--career-dots-fill);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-library-request > p {
+  font-weight: 500;
+}
+.career-dots-library-request > span {
+  color: rgb(26 28 31 / 0.65);
+  font-size: 13px;
+}
+.career-dots-library-request > .career-dots-button {
+  justify-self: start;
+  margin-top: 8px;
+}
+.career-dots-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.career-dots-library-empty {
+  margin-top: 24px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 14px;
+}
+
+/* A card: icon and name on a 44px bar, then a large preview with the date and state at its foot. */
+.career-dots-file {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 16px;
+  background: #fff;
+  overflow: hidden;
+  transition: border-color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-file[data-dashed] {
+  border-style: dashed;
+  border-color: var(--career-dots-border-heavy);
+}
+.career-dots-file-open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  text-align: left;
+  outline: none;
+}
+.career-dots-file-open:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--career-focus);
+  border-radius: 16px;
+}
+.career-dots-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 40px 0 14px;
+  border-bottom: 1px solid var(--career-dots-border);
+}
+.career-dots-file[data-dashed] .career-dots-file-head {
+  border-bottom-style: dashed;
+  border-bottom-color: var(--career-dots-border-heavy);
+}
+.career-dots-file-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--career-dots-ink);
+  stroke-width: 1.75;
+}
+.career-dots-file-icon[data-tone="pdf"] {
+  color: var(--color-critical);
+}
+.career-dots-file-icon[data-tone="document"] {
+  color: var(--color-action);
+}
+.career-dots-file-icon[data-tone="spreadsheet"] {
+  color: var(--color-positive-strong);
+}
+.career-dots-file-icon[data-tone="presentation"] {
+  color: var(--color-info-strong);
+}
+.career-dots-file-icon[data-tone="image"],
+.career-dots-file-icon[data-tone="unknown"] {
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-file-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-file-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 152px;
+  padding: 16px 14px 34px;
+}
+.career-dots-file-glyph {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-file-glyph > svg {
+  width: 44px;
+  height: 44px;
+}
+.career-dots-file-glyph > span {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.career-dots-file-glyph[data-tone="pdf"] {
+  color: var(--color-critical);
+}
+.career-dots-file-glyph[data-tone="document"] {
+  color: var(--color-action);
+}
+.career-dots-file-glyph[data-tone="spreadsheet"] {
+  color: var(--color-positive-strong);
+}
+.career-dots-file-glyph[data-tone="presentation"] {
+  color: var(--color-info-strong);
+}
+.career-dots-file-glyph[data-tone="ink"] {
+  color: var(--career-dots-ink);
+}
+.career-dots-file-foot {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.career-dots-file-foot > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.career-dots-file-badge {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: rgb(26 28 31 / 0.65);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.career-dots-file-badge[data-highlight] {
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+.career-dots-file-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 180px;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  word-break: keep-all;
+}
+.career-dots-file-empty > svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.5;
+}
+.career-dots-file-link {
+  align-self: start;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+}
+.career-dots-file-link-logo {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--career-dots-fill);
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-file-link-logo > img,
+.career-dots-file-link-logo > svg {
+  width: 28px;
+  height: 28px;
+}
+.career-dots-file-link-host,
+.career-dots-file-link-path {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-file-link-host {
+  color: var(--career-dots-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.career-dots-file-link-path {
+  margin-top: -6px;
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+}
+/* The profile previews as a first page: name, headline, latest roles. */
+.career-dots-file-text {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  justify-self: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.career-dots-file-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-file-text-title {
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.career-dots-file-text-lead {
+  margin-bottom: 6px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: normal !important;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.career-dots-file-text-line {
+  padding-left: 8px;
+  border-left: 2px solid var(--career-dots-border);
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.career-dots-file-menu-slot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.career-dots-file-menu {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: rgb(26 28 31 / 0.65);
+  transition: background-color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-file-menu > svg {
+  width: 16px;
+  height: 16px;
+}
+.career-dots-file-menu[data-state="open"] {
+  background: var(--career-dots-fill);
+}
+
+/* The list view: one row per item, 52px, hairlines between. */
+.career-dots-library-list {
+  margin-top: 12px;
+}
+.career-dots-file-row {
+  position: relative;
+  border-bottom: 1px solid var(--career-dots-border);
+}
+.career-dots-file-row .career-dots-file-open {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 44px 0 8px;
+  border-radius: 12px;
+}
+.career-dots-file-row .career-dots-file-name {
+  flex: 1 1 auto;
+}
+.career-dots-file-row-kind {
+  flex: none;
+  width: 96px;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.career-dots-file-row-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 196px;
+  overflow: hidden;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.career-dots-file-row .career-dots-file-menu-slot {
+  top: 50%;
+  right: 4px;
+  translate: 0 -50%;
+}
+
+/* Connected accounts: theme A's cards, laid flat as rows under the library. */
+.career-dots-library-services {
+  margin-top: 32px;
+}
+.career-dots-library-services[hidden] {
+  display: none;
+}
+.career-dots-library-kinds ~ .career-dots-library-services:first-of-type,
+.career-dots-library-services:has(> .career-dots-library-services-grid:first-child) {
+  margin-top: 20px;
+}
+.career-dots-library-services > h2 {
+  margin-bottom: 12px;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.career-dots-library-services-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.career-dots-library-services-grid .career-source-card {
+  width: auto;
+  height: 64px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 16px;
+  background: #fff;
+}
+.career-dots-library-services-grid .career-source-card > button,
+.career-dots-library-services-grid .career-source-card > div:first-child {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 0 44px 0 14px;
+  border-radius: 16px;
+}
+.career-dots-library-services-grid .career-source-card > button > span:first-child,
+.career-dots-library-services-grid .career-source-card > div:first-child > span:first-child {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--career-dots-fill);
+}
+.career-dots-library-services-grid .career-source-card > button > span:last-child,
+.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 0;
+}
+.career-dots-library-services-grid .career-source-card > button > span:last-child > span:first-child,
+.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child > span:first-child {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.career-dots-library-services-grid .career-source-card > button > span:last-child > span:last-child,
+.career-dots-library-services-grid .career-source-card > div:first-child > span:last-child > span:last-child {
+  margin-top: 0;
+}
+.career-dots-library-services-grid .career-source-card .bg-primary {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--career-dots-ink);
+  line-height: 24px;
+}
+.career-dots-library-services-grid .career-source-card > .absolute {
+  top: 50%;
+  right: 10px;
+  translate: 0 -50%;
+}
+@container (max-width: 560px) {
+  .career-dots-library-tools {
+    flex: 1 1 100%;
+    order: 2;
+  }
+  .career-dots-library-search {
+    flex: 1;
+    order: -1;
+    width: auto;
+    margin-left: 0;
+    margin-right: 4px;
+  }
+  .career-dots-pill-tab {
+    padding: 0 12px;
+  }
+  .career-dots-library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .career-dots-file-preview {
+    height: 128px;
+  }
+  .career-dots-file-row-kind {
+    display: none;
+  }
+  .career-dots-file-row-meta {
+    width: auto;
+    max-width: 50%;
+  }
+}
+@media (hover: hover) {
+  .career-dots-file:hover {
+    border-color: var(--career-dots-border-heavy);
+  }
+  .career-dots-file-menu:hover,
+  .career-dots-file-row:hover .career-dots-file-open,
+  .career-dots-button:not([data-variant="primary"]):not(:disabled):hover,
+  .career-dots-pill-tab:not([aria-selected="true"]):hover {
+    background: var(--career-dots-fill);
+  }
+  .career-dots-pill-tab:not([aria-selected="true"]):hover {
+    color: var(--career-dots-ink);
+  }
+  .career-dots-button[data-variant="primary"]:not(:disabled):hover {
+    opacity: 0.85;
+  }
+}
+
+/* 추천 cards: who and what, the facts that rule it in or out, Harper's reason, and the answers on the card. */
+.career-dots-recommended {
+  container-type: inline-size;
+  padding-bottom: 24px;
+}
+.career-dots-opp-list {
+  display: grid;
+  gap: 12px;
+}
+.career-dots-older .career-dots-opp-list {
+  margin-top: 8px;
+}
+.career-dots-recommended-quiet {
+  margin-bottom: 12px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 14px;
+}
+.career-dots-opp {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 16px;
+  background: #fff;
+  transition: border-color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-opp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.career-dots-opp-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-tertiary);
+}
+.career-dots-opp-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.career-dots-opp-logo > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+.career-dots-opp-heading {
+  min-width: 0;
+  flex: 1;
+}
+.career-dots-opp-company {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 13px;
+  line-height: 18px;
+}
+.career-dots-opp-company > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-opp-company-link {
+  position: relative;
+  z-index: 1;
+  text-align: left;
+}
+.career-dots-opp-type {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: rgb(26 28 31 / 0.65);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.career-dots-opp-type[data-internal] {
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+.career-dots-opp-open {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  text-align: left;
+  outline: none;
+}
+/* The title's hit area covers the whole card; buttons on the card sit above it. */
+.career-dots-opp-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+.career-dots-opp-open:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--career-focus);
+}
+.career-dots-opp-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  word-break: keep-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.career-dots-opp-time {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.career-dots-opp-unread {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-action);
+}
+.career-dots-opp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 48px;
+}
+.career-dots-opp-facts > li {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: rgb(26 28 31 / 0.65);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.career-dots-opp-facts > li[data-tone="warning"] {
+  color: var(--color-info-strong);
+}
+.career-dots-opp-facts > li[data-tone="critical"] {
+  color: var(--color-critical);
+}
+/* The posting's own conditions: years of experience and other hard requirements, where and how, pay. */
+.career-dots-opp-conditions {
+  display: grid;
+  gap: 6px;
+  margin-left: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--career-dots-border);
+}
+.career-dots-opp-conditions > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-dots-opp-conditions dt {
+  color: var(--career-dots-tertiary);
+  word-break: keep-all;
+}
+.career-dots-opp-conditions dd {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--career-dots-ink);
+  word-break: keep-all;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.career-dots-opp-why {
+  display: flex;
+  gap: 8px;
+  margin-left: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-dots-opp-face {
+  flex: none;
+}
+.career-dots-opp-why-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  word-break: keep-all;
+}
+.career-dots-opp-why-body > p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.career-dots-opp-why-body ul {
+  display: grid;
+  gap: 2px;
+}
+.career-dots-opp-why-body li {
+  position: relative;
+  padding-left: 12px;
+}
+.career-dots-opp-why-body li::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 2px;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.career-dots-opp-concerns {
+  display: grid;
+  gap: 2px;
+  color: rgb(26 28 31 / 0.65);
+}
+.career-dots-opp-concerns > span {
+  color: var(--color-info-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.career-dots-opp-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: 48px;
+  pointer-events: none;
+}
+.career-dots-opp-actions > * {
+  pointer-events: auto;
+}
+.career-dots-opp-primary {
+  margin-left: auto;
+}
+.career-dots-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}
+@container (max-width: 520px) {
+  .career-dots-opp {
+    padding: 14px;
+  }
+  .career-dots-opp-facts,
+  .career-dots-opp-conditions,
+  .career-dots-opp-why,
+  .career-dots-opp-actions {
+    margin-left: 0;
+  }
+}
+@container (max-width: 360px) {
+  .career-dots-opp-primary {
+    flex: 1 1 100%;
+    order: -1;
+    margin-left: 0;
+  }
+}
+
+/* Nothing to answer: what Harper is doing, and what to ask it for. */
+.career-dots-opp-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--career-dots-ink);
+  text-align: center;
+  word-break: keep-all;
+}
+.career-dots-opp-empty > :first-child {
+  margin-bottom: 8px;
+}
+.career-dots-opp-empty > h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.career-dots-opp-empty > p {
+  max-width: 360px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-opp-empty > .career-dots-button,
+.career-dots-opp-suggestions {
+  margin-top: 12px;
+}
+.career-dots-opp-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 진행 상황: 내 차례 first, then three tiles on the segmented track that pick the list. */
+.career-dots-progress {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.career-dots-turns > h2 {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.career-dots-turns > ul {
+  border: 1px solid var(--career-dots-border);
+  border-radius: 16px;
+  background: #fff;
+}
+.career-dots-turn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px 8px 14px;
+}
+.career-dots-turn + .career-dots-turn {
+  border-top: 1px solid var(--career-dots-border);
+}
+.career-dots-turn-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+}
+.career-dots-turn-icon > svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+.career-dots-turn-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.career-dots-turn-title,
+.career-dots-turn-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-turn-title {
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.career-dots-turn-detail {
+  color: rgb(26 28 31 / 0.65);
+  font-size: 12px;
+  line-height: 18px;
+}
+.career-dots-turn-detail[data-critical] {
+  color: var(--color-critical);
+}
+.career-dots-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  background: #ededed;
+}
+.career-dots-board-tile {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: rgb(26 28 31 / 0.65);
+  text-align: left;
+  transition:
+    background-color var(--career-dots-duration) var(--career-dots-ease),
+    color var(--career-dots-duration) var(--career-dots-ease);
+}
+.career-dots-board-tile[aria-selected="true"] {
+  background: #fff;
+  color: var(--career-dots-ink);
+  box-shadow: 0 1px 4px -1px rgb(0 0 0 / 0.2);
+}
+.career-dots-board-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.career-dots-board-count {
+  color: var(--career-dots-ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.career-dots-board-note {
+  min-height: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-info-strong);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-board-empty {
+  padding: 24px 4px;
+  color: rgb(26 28 31 / 0.65);
+  font-size: 14px;
+  line-height: 20px;
+  word-break: keep-all;
+}
+@media (hover: hover) {
+  .career-dots-opp:hover {
+    border-color: var(--career-dots-border-heavy);
+  }
+  .career-dots-opp-company-link:hover {
+    color: var(--career-dots-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .career-dots-board-tile:not([aria-selected="true"]):hover {
+    color: var(--career-dots-ink);
+  }
+  .career-dots-turn-text:hover .career-dots-turn-title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

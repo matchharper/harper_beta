@@ -15,7 +15,6 @@ import type { CareerRecommendationPace } from "@/lib/career/recommendationPace";
 import type { CareerDevSkill } from "@/lib/career/devSkill";
 import type { CareerPromptExperiment } from "@/lib/career/prompts/promptExperiment";
 import { buildHarperPrompt } from "@/lib/career/prompts/mainPrompts";
-import FIRST_QUESTIONS from "@/lib/career/prompts/first-questions.md";
 import { EARLY_USER_MESSAGE_COUNT } from "@/lib/career/prompts/conversationPlan";
 import { getCareerPromptLanguageName, normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
 import { renderChannelRules, renderReplyCheck, renderEvent } from "@/lib/career/events";
@@ -111,25 +110,7 @@ export type HarperInput = {
 /** Skills whose bodies every web-chat input carries (see prepareHarperInput). */
 export const WEB_CHAT_CORE_SKILLS = ["opportunity-search", "recommendation-writing"] as const satisfies readonly SkillName[];
 
-const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle", "resumed_work", "reply_check", "first_questions"];
-
-/**
- * The person's messages (chat, call, mail; the one this reply answers included) up to which a web-chat reply after
- * signup asks before searching. The user asked for this rule as the last thing the model reads (2026-12-01): the
- * first-conversation skill already says it, but the rest of the input pulled the model into searching first.
- */
-export const FIRST_QUESTIONS_USER_MESSAGE_LIMIT = 4;
-
-/**
- * A web-chat reply to someone who finished signup and has written to Harper at least once and at most the limit.
- * Not on an event that expects no reply (a return to Career, a reaction): "this reply asks them a question" read
- * there as a request to write one, and the model said so in the chat (2026-12-03).
- */
-export function asksBeforeFirstSearch(args: Pick<PrepareHarperInputArgs, "channel" | "runKind" | "onboardingActive" | "signupFinished" | "delegated" | "userChatTurnCount"> & { event?: Pick<HarperEvent, "replyExpected"> }): boolean {
-  return args.channel === "web_chat" && args.runKind === "chat" && !args.onboardingActive &&
-    args.signupFinished !== false && !args.delegated && args.event?.replyExpected !== false &&
-    args.userChatTurnCount >= 1 && args.userChatTurnCount <= FIRST_QUESTIONS_USER_MESSAGE_LIMIT;
-}
+const ORDER: HarperBlock["key"][] = ["harper", "skills_index", "event_channel", "workspace", "event", "work_bundle", "resumed_work", "reply_check"];
 
 /** harper, skills_index, event_channel ‖ workspace ‖ event, work_bundle (‖ = cache breakpoint). */
 export function orderHarperBlocks(blocks: HarperBlock[]): HarperBlock[] {
@@ -219,6 +200,9 @@ export async function prepareHarperInput(
     (work ?? Promise.resolve(undefined)).then(context => buildWorkBundle({
       scope, targets: args.event.targets ?? [], skills, sections: context?.sections ?? args.workBundle,
       pace: args.recommendationPace,
+      // Who to contact at a company comes with it when the person themselves asked about it (the company card's button,
+      // a role they named); scheduled and background runs read companies without it.
+      contacts: args.event.kind === "user_message" || args.event.kind === "voice_turn",
     })),
   ]);
   const candidates: HarperBlock[] = [
@@ -262,8 +246,6 @@ export async function prepareHarperInput(
     // The memory review and a delegated run send nothing to the person (their final text is a record or a report),
     // and both must keep what is still unknown, so the check on an outgoing reply doesn't belong in them.
     { key: "reply_check", text: args.event.kind === "memory_review" || args.delegated ? "" : renderReplyCheck(args.channel, args.recommendationPace), cacheable: false, placement: "turn_start" },
-    // The very last thing read, as the user asked (2026-12-01); outside the cached prefix, so it breaks no cache.
-    { key: "first_questions", text: asksBeforeFirstSearch(args) ? FIRST_QUESTIONS : "", cacheable: false, placement: "after_conversation" },
   ];
   const blocks = orderHarperBlocks(candidates.filter(block => block.text.trim()));
   const resolved = resolveHarperTools({ channel: args.channel, delegated: Boolean(args.delegated) });
@@ -296,13 +278,16 @@ export function harperLegacyNames(name: string): readonly string[] {
 }
 
 /** Skill bodies the work needs, then the facts the runtime already holds for it: the roles the event names
- * (with their employers' cards) when no caller already brought them, and the caller's sections. */
+ * (with their employers' cards) and, in a message from the person, the companies it names, when no caller already
+ * brought them, and the caller's sections. */
 export async function buildWorkBundle(args: {
   scope: WorkspaceScope;
   targets: HarperWorkTarget[];
   skills: SkillName[];
   sections?: readonly string[];
   pace?: CareerRecommendationPace;
+  /** Include the people found to contact at these companies. */
+  contacts?: boolean;
 }): Promise<string> {
   const sections = (args.sections ?? []).map(section => section.trim()).filter(Boolean);
   const skills = args.skills.length ? renderSkillBodies(args.skills, args.pace) : "";
@@ -310,11 +295,12 @@ export async function buildWorkBundle(args: {
   // can be prepared right here is known before the first step (design 10), and from their resume, so whether it needs
   // reworking for this posting is too (design 10.7: the reply that didn't read it never asked).
   const application = args.skills.includes("application");
-  const [roleFacts, resume] = await Promise.all([
-    targetRoleFacts(args.scope, args.targets, sections, { applicationForm: application }).catch(() => ""),
+  const [roleFacts, companyFacts, resume] = await Promise.all([
+    targetRoleFacts(args.scope, args.targets, sections, { applicationForm: application, contacts: args.contacts }).catch(() => ""),
+    args.contacts ? targetCompanyFacts(args.scope, args.targets, sections).catch(() => "") : "",
     application ? primaryResumeText(args.scope, args.targets).catch(() => "") : "",
   ]);
-  return [skills, roleFacts, resume, ...sections].filter(Boolean).join("\n\n");
+  return [skills, roleFacts, companyFacts, resume, ...sections].filter(Boolean).join("\n\n");
 }
 
 /** Their primary resume as `read` shows it, for application work on a role the turn is about. */
@@ -329,7 +315,7 @@ async function primaryResumeText(scope: WorkspaceScope, targets: HarperWorkTarge
 }
 
 async function targetRoleFacts(
-  scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[], options: { applicationForm?: boolean },
+  scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[], options: { applicationForm?: boolean; contacts?: boolean },
 ) {
   if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
   const { readRoleContextBundle, targetRoleIds } = await import("./roleBundle");
@@ -337,4 +323,35 @@ async function targetRoleFacts(
     // A caller that already put a role's context in (a daily run's sources) isn't repeated.
     .filter(id => !sections.some(section => section.includes(`roleId: ${id}`)));
   return ids.length ? readRoleContextBundle(scope.admin, scope.userId, ids, options) : "";
+}
+
+/**
+ * The companies the person's message is about (a company opportunity's 지원하기 / 연락하기 button), each with the card
+ * read_companies shows, the people found to contact there and its open postings with their role IDs, so the turn
+ * starts from the company instead of reading it.
+ */
+async function targetCompanyFacts(scope: WorkspaceScope, targets: HarperWorkTarget[], sections: readonly string[]) {
+  const ids = [...new Set(targets.filter(target => target.kind === "company").map(target => target.id))]
+    .filter(id => !sections.some(section => section.includes(`company ${id}`)));
+  if (!ids.length) return "";
+  const [{ readCompanyCards, formatCompanyCard, indentLines }, { readCompanyOpenRoles, formatCompanyOpenRoles }] = await Promise.all([
+    import("@/lib/career/companies/card"), import("@/lib/career/companies/openRoles"),
+  ]);
+  const [cards, open] = await Promise.all([
+    readCompanyCards(scope.admin, ids, { userId: scope.userId, contacts: true }),
+    readCompanyOpenRoles(scope.admin, ids, { userId: scope.userId }).catch((error: unknown) => {
+      console.warn("[harper-input] open postings unavailable", error instanceof Error ? error.message : String(error));
+      return undefined;
+    }),
+  ]);
+  return ids.flatMap(id => {
+    const card = cards.get(id);
+    return card ? [[
+      `${card.name || id} · company ${id}`,
+      indentLines(formatCompanyCard(card)),
+      card.contacts ? "" : "  People to contact: none found yet.",
+      card.site && `  Site: ${card.site}`,
+      open ? indentLines(formatCompanyOpenRoles(open.get(id))) : "",
+    ].filter(Boolean).join("\n")] : [];
+  }).join("\n\n");
 }

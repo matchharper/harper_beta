@@ -1,5 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
-import { ensureStoredTalentProfilePhoto, resolveTalentProfilePhoto } from "@/lib/talentOnboarding/profilePhoto";
+import { after, NextRequest, NextResponse } from "next/server";
+import {
+  ensureStoredTalentProfilePhoto,
+  resolveTalentProfilePhoto,
+} from "@/lib/talentOnboarding/profilePhoto";
 import {
   getSlackActivityDeviceLabel,
   notifySlackActivity,
@@ -17,7 +20,11 @@ import { parseCareerEmailOnboardingToken } from "@/lib/careerEmailOnboarding/tok
 import { normalizeCareerUtmSource } from "@/lib/career/utm";
 import { OFFICIAL_JOBS_LANDING_SOURCE } from "@/lib/officialJobs/landingLogs";
 import { enqueueSignupNoProfileSubmit } from "@/lib/contactQueue";
-import { gtmMailIdFromPath, parseSignupNext, signupNextFromPath } from "@/lib/gtmPlays/agent/signupMove";
+import {
+  gtmMailIdFromPath,
+  parseSignupNext,
+  signupNextFromPath,
+} from "@/lib/gtmPlays/agent/signupMove";
 import { gtmMailIdFromOnboarding } from "@/lib/gtmPlays/onboardingClaim";
 import { runGtmSignupMove } from "@/lib/gtmPlays/agent/signupMove.server";
 import type { Json } from "@/types/database.types";
@@ -296,12 +303,24 @@ export async function POST(req: NextRequest) {
       }
 
       const { data: photoLead, error: photoLeadError } = await admin
-        .from("career_email_onboarding_leads").select("talent_id")
-        .eq("id", parsed.leadId).eq("email", authEmail).maybeSingle();
+        .from("career_email_onboarding_leads")
+        .select("talent_id")
+        .eq("id", parsed.leadId)
+        .eq("email", authEmail)
+        .maybeSingle();
       if (photoLeadError) throw new Error(photoLeadError.message);
-      if (photoLead?.talent_id) await ensureStoredTalentProfilePhoto({ admin, userId: photoLead.talent_id });
-      if (existingTalentUser) await ensureStoredTalentProfilePhoto({ admin, userId: user.id });
-      const picture = await resolveTalentProfilePhoto({ admin, userId: user.id, url: user.user_metadata?.avatar_url });
+      if (photoLead?.talent_id)
+        await ensureStoredTalentProfilePhoto({
+          admin,
+          userId: photoLead.talent_id,
+        });
+      if (existingTalentUser)
+        await ensureStoredTalentProfilePhoto({ admin, userId: user.id });
+      const picture = await resolveTalentProfilePhoto({
+        admin,
+        userId: user.id,
+        url: user.user_metadata?.avatar_url,
+      });
       const { data, error } = await (admin as any).rpc(
         "claim_career_email_onboarding_lead",
         {
@@ -422,21 +441,17 @@ export async function POST(req: NextRequest) {
     const signupMailId = bodyMailId ?? gtmMailIdFromPath(landingPath);
     if (signupMailId) {
       await runGtmSignupMove({
-        admin, userId: user.id, mailId: signupMailId,
-        next: bodyMailId ? parseSignupNext(body) : { ...signupNextFromPath(landingPath), question: null },
+        admin,
+        userId: user.id,
+        mailId: signupMailId,
+        next: bodyMailId
+          ? parseSignupNext(body)
+          : { ...signupNextFromPath(landingPath), question: null },
         locale: preferredLocale === "en" ? "en" : "ko",
       });
     }
 
     if (!existingTalentUser) {
-      const signupSourceDetail = await resolveSignupSourceDetail({
-        admin,
-        localId: landingLocalId,
-        path: landingPath,
-        source: landingSource,
-      });
-      let slackSignupSourceDetail = signupSourceDetail;
-
       const { error: logInsertError } = await admin.from("logs").insert({
         type: CAREER_SIGNUP_EVENT_TYPE,
         user_id: user.id,
@@ -449,75 +464,87 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (!emailOnboardingClaim) {
-        await enqueueSignupNoProfileSubmit({
+      // Nothing the next screen reads waits on these: the contact queue, the referral and the Slack note.
+      after(async () => {
+        const signupSourceDetail = await resolveSignupSourceDetail({
           admin,
-          payload: {
-            landingLocalId,
-            landingPath,
-            landingSource,
-            sourceDetail: signupSourceDetail,
-          },
-          userId: user.id,
-        }).catch((queueError) => {
-          console.error(
-            "[talent/auth/bootstrap] contact queue enqueue error:",
-            queueError
-          );
+          localId: landingLocalId,
+          path: landingPath,
+          source: landingSource,
         });
-      }
+        let slackSignupSourceDetail = signupSourceDetail;
 
-      if (referralToken) {
-        const referralAttribution = await attributeTalentNetworkReferralSignup({
-          admin,
-          referredUser: user,
-          token: referralToken,
-        }).catch((referralError) => {
-          console.error(
-            "[talent/auth/bootstrap] referral attribution error:",
-            referralError
-          );
-          return null;
-        });
-
-        if (
-          referralAttribution?.attributed ||
-          referralAttribution?.reason === "already_attributed"
-        ) {
-          slackSignupSourceDetail = REFERRAL_SIGNUP_SOURCE_LABEL;
+        if (!emailOnboardingClaim) {
+          await enqueueSignupNoProfileSubmit({
+            admin,
+            payload: {
+              landingLocalId,
+              landingPath,
+              landingSource,
+              sourceDetail: signupSourceDetail,
+            },
+            userId: user.id,
+          }).catch((queueError) => {
+            console.error(
+              "[talent/auth/bootstrap] contact queue enqueue error:",
+              queueError
+            );
+          });
         }
-      }
 
-      try {
-        await notifySlackActivity({
-          action: "회원가입 완료",
-          details: [
-            { label: "Device", value: getSlackActivityDeviceLabel(req) },
-            ...(slackSignupSourceDetail
-              ? [{ label: "Source", value: slackSignupSourceDetail }]
-              : []),
-            ...(inviteToken ? [{ label: "Invite", value: "yes" }] : []),
-            ...(emailOnboardingClaim?.claimed
-              ? [
-                  {
-                    label: "Email onboarding",
-                    value: emailOnboardingClaim.leadId,
-                  },
-                ]
-              : []),
-            ...(mail ? [{ label: "Mail alias", value: mail }] : []),
-          ],
-          nameUrl: `${OPS_CAREER_USER_URL_BASE}?userId=${encodeURIComponent(
-            user.id
-          )}`,
-          user,
-        });
-      } catch (slackError) {
-        console.error(
-          "[talent/auth/bootstrap] signup slack notify error:",
-          slackError
-        );
-      }
+        if (referralToken) {
+          const referralAttribution =
+            await attributeTalentNetworkReferralSignup({
+              admin,
+              referredUser: user,
+              token: referralToken,
+            }).catch((referralError) => {
+              console.error(
+                "[talent/auth/bootstrap] referral attribution error:",
+                referralError
+              );
+              return null;
+            });
+
+          if (
+            referralAttribution?.attributed ||
+            referralAttribution?.reason === "already_attributed"
+          ) {
+            slackSignupSourceDetail = REFERRAL_SIGNUP_SOURCE_LABEL;
+          }
+        }
+
+        try {
+          await notifySlackActivity({
+            action: "회원가입 완료",
+            details: [
+              { label: "Device", value: getSlackActivityDeviceLabel(req) },
+              ...(slackSignupSourceDetail
+                ? [{ label: "Source", value: slackSignupSourceDetail }]
+                : []),
+              ...(inviteToken ? [{ label: "Invite", value: "yes" }] : []),
+              ...(emailOnboardingClaim?.claimed
+                ? [
+                    {
+                      label: "Email onboarding",
+                      value: emailOnboardingClaim.leadId,
+                    },
+                  ]
+                : []),
+              ...(mail ? [{ label: "Mail alias", value: mail }] : []),
+            ],
+            nameUrl: `${OPS_CAREER_USER_URL_BASE}?userId=${encodeURIComponent(
+              user.id
+            )}`,
+            user,
+          });
+        } catch (slackError) {
+          console.error(
+            "[talent/auth/bootstrap] signup slack notify error:",
+            slackError
+          );
+        }
+      });
     }
 
     return NextResponse.json({

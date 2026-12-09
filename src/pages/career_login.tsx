@@ -35,6 +35,9 @@ import { BareButton } from "@/components/ui/button";
 import { FaceLoading } from "@/components/ui/face-loading";
 import { Input as UiInput } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
+import { pub, publicButton } from "@/components/landing/public/ui";
+import { PublicLogo, PublicNavFrame } from "@/components/landing/public/PublicNav";
+import { cn } from "@/lib/cn";
 import ConfirmModal from "@/components/Modal/ConfirmModal";
 import { isOverseasCountryLang } from "@/i18n/localeResolution";
 import { useMessages, type Locale } from "@/i18n/useMessage";
@@ -74,38 +77,34 @@ import {
 } from "@/lib/talentNetworkReferral";
 import { buildPrivacyPolicyAcknowledgement } from "@/lib/legal/legalDocumentAcceptance";
 
+/** 로고 칸 크기는 메인 로고 줄(SocialProofSection)과 같은 규칙: 보이는 면적을 비슷하게 맞춘다. */
 type PartnerLogo = {
   src: string;
   name: string;
   width: number;
-  height?: number;
+  height: number;
 };
 
 const partnerLogos: PartnerLogo[] = [
-  { src: "/images/logos/sn.png", name: "snu", width: 78 },
-  { src: "/images/logos/kai.png", name: "kaist", width: 82 },
-  { src: "/images/logos/stan.png", name: "stanford", width: 52, height: 40 },
-  { src: "/svgs/cohere.svg", name: "cohere", width: 98, height: 32 },
-  { src: "/svgs/yc.svg", name: "ycombinator", width: 100 },
-  { src: "/images/logos/amazon.svg", name: "amazon", width: 68, height: 23 },
-  { src: "/images/logos/naver.svg", name: "naver", width: 64 },
-  { src: "/images/logos/moloco.png", name: "moloco", width: 78 },
+  { src: "/images/logos/sn.png", name: "snu", width: 33, height: 34 },
+  { src: "/images/logos/kai.png", name: "kaist", width: 34, height: 34 },
+  { src: "/images/logos/stan.png", name: "stanford", width: 40, height: 40 },
+  { src: "/svgs/cohere.svg", name: "cohere", width: 114, height: 19 },
+  { src: "/svgs/yc.svg", name: "ycombinator", width: 104, height: 21 },
+  { src: "/images/logos/amazon.svg", name: "amazon", width: 85, height: 26 },
+  { src: "/images/logos/naver.svg", name: "naver", width: 96, height: 19 },
+  { src: "/images/logos/moloco.png", name: "moloco", width: 115, height: 48 },
 ];
 
 const overseasPartnerLogos: PartnerLogo[] = [
-  { src: "/images/logos/stan.png", name: "stanford", width: 52, height: 40 },
-  { src: "/images/logos/harvard.svg", name: "harvard", width: 108, height: 32 },
-  { src: "/svgs/cohere.svg", name: "cohere", width: 98, height: 32 },
-  { src: "/svgs/yc.svg", name: "ycombinator", width: 100 },
-  { src: "/images/logos/nvidia.svg", name: "nvidia", width: 92 },
-  {
-    src: "/images/logos/microsoft.svg",
-    name: "microsoft",
-    width: 88,
-    height: 24,
-  },
-  { src: "/images/logos/amazon.svg", name: "amazon", width: 68, height: 23 },
-  { src: "/images/logos/bcg.svg", name: "bcg", width: 58, height: 23 },
+  { src: "/images/logos/stan.png", name: "stanford", width: 40, height: 40 },
+  { src: "/images/logos/harvard.svg", name: "harvard", width: 89, height: 25 },
+  { src: "/svgs/cohere.svg", name: "cohere", width: 114, height: 19 },
+  { src: "/svgs/yc.svg", name: "ycombinator", width: 104, height: 21 },
+  { src: "/images/logos/nvidia.svg", name: "nvidia", width: 110, height: 20 },
+  { src: "/images/logos/microsoft.svg", name: "microsoft", width: 102, height: 22 },
+  { src: "/images/logos/amazon.svg", name: "amazon", width: 85, height: 26 },
+  { src: "/images/logos/bcg.svg", name: "bcg", width: 72, height: 30 },
 ];
 
 const CAREER_LOGIN_COPY: Record<
@@ -373,8 +372,16 @@ const isLikelyInAppBrowser = (userAgent: string) => {
 };
 
 // The Google button, and on iPhone LinkedIn the Safari button in its place.
-const GOOGLE_BUTTON_CLASS =
-  "flex h-11 w-full items-center justify-center gap-2 rounded-md border border-neutral-1000-a10 bg-bg-floating px-4 text-[14px] font-medium tracking-[-0.015em] text-neutral-primary outline-none transition hover:border-neutral-400 hover:bg-bg-weak focus-visible:ring-2 focus-visible:ring-neutral-1000-a10 disabled:cursor-not-allowed disabled:opacity-60";
+const GOOGLE_BUTTON_CLASS = publicButton({
+  variant: "secondary",
+  size: "md",
+  className: "w-full",
+});
+const PRIMARY_BUTTON_CLASS = publicButton({ size: "md", className: "w-full" });
+const TEXT_ACTION_CLASS = cn(
+  "rounded-[4px] text-[13px] font-medium text-pub-ink-2 underline decoration-pub-line-strong underline-offset-4 transition-colors hover:text-pub-ink hover:decoration-pub-ink disabled:cursor-not-allowed disabled:opacity-60",
+  pub.focus
+);
 
 // The phone brings an outside browser up well within this. A prompt from the
 // app or the OS can keep the page showing longer, so a later leave still counts.
@@ -502,7 +509,8 @@ const CareerLoginContent = () => {
     ? [copy.officialJobProgressHelp(officialJobsRoleTitle)]
     : fromGtmMail
       ? [copy.gtmInviteHelp(gtmPostingLabel, gtmPosting?.count)]
-      : [copy.heroDescription];
+      : // 기본 설명은 문장마다 줄을 나눠 구절 중간에서 끊기지 않게 한다.
+        copy.heroDescription.replace(/([.!?])\s+/g, "$1\n").split("\n");
   const emailOnboardingTokenParam =
     typeof router.query[CAREER_EMAIL_ONBOARDING_TOKEN_PARAM] === "string"
       ? router.query[CAREER_EMAIL_ONBOARDING_TOKEN_PARAM]
@@ -800,7 +808,7 @@ const CareerLoginContent = () => {
         <BareButton
           type="button"
           onClick={() => void handleCopyBrowserLink()}
-          className="text-[12px] font-medium text-neutral-muted underline underline-offset-4 transition hover:text-neutral-primary"
+          className={TEXT_ACTION_CLASS}
         >
           {copy.copyLink}
         </BareButton>
@@ -949,7 +957,7 @@ const CareerLoginContent = () => {
           void sendPasswordResetEmail(resetConfirmEmail);
         }}
       />
-      <main className="relative flex min-h-svh w-full flex-col overflow-hidden bg-bg-basement text-neutral-primary">
+      <main className={cn(pub.site, "relative flex min-h-svh w-full flex-col overflow-hidden")}>
         {/* <div
           className="pointer-events-none absolute inset-x-0 top-[60px] h-[62svh] min-h-[420px] opacity-70"
           aria-hidden="true"
@@ -964,56 +972,34 @@ const CareerLoginContent = () => {
           }}
         /> */}
 
-        <header className="relative z-10 flex h-16 w-full items-center px-5 sm:px-8 lg:px-12">
-          <div className="mx-auto flex w-full max-w-[1760px] items-center">
-            <div
-              className="flex items-center gap-2 text-neutral-primary"
-              onClick={() => void router.push("/")}
-            >
-              <Image
-                src="/svgs/harper-h-mark.svg"
-                alt=""
-                width={20}
-                height={20}
-                aria-hidden="true"
-                className="h-5 w-5"
-              />
-            </div>
-          </div>
-        </header>
+        <PublicNavFrame
+          position="static"
+          scrolled={false}
+          logo={<PublicLogo href="/" priority />}
+        />
 
-        <section className="relative z-10 mx-auto flex w-full max-w-[520px] flex-1 flex-col items-center px-4 pt-8 text-center sm:pt-8 md:pt-8">
-          <Text
-            as="h1"
-            variant="display"
-            tone="primary"
-            className="text-balance text-[26px] font-medium leading-[1.24] tracking-[-0.035em] sm:text-[34px] md:text-[38px]"
-          >
+        <section className="relative z-10 mx-auto flex w-full max-w-[560px] flex-1 flex-col items-center px-5 pt-8 text-center md:pt-14">
+          <h1 className={pub.h1}>
             <span className="block sm:inline">{copy.heroLineOne}</span>
             <br className="hidden sm:block" />
             <span className="inline">{copy.heroLineTwo}</span>{" "}
             <span className="inline">{copy.heroLineThree}</span>
-          </Text>
-          <Text
-            as="p"
-            variant="body"
-            tone="muted"
-            className="mt-4 max-w-[480px] text-sm font-normal leading-5 sm:text-base"
-          >
+          </h1>
+          <p className={cn(pub.lede, "mt-4 max-w-[480px]")}>
             {heroDescriptionLines.map((line) => (
               <span key={line} className="block text-balance break-keep">
                 {line}
               </span>
             ))}
-          </Text>
-          <div className="mt-7 w-full max-w-[420px] rounded-3xl border border-neutral-1000-a05 bg-bg-floating/90 p-4 shadow-(--shadow-lg) backdrop-blur-sm sm:p-6">
+          </p>
+          <div className={cn(pub.card, "mt-8 w-full max-w-[420px] p-5 text-left sm:p-7")}>
             {emailConfirmationSent ? (
               <div
                 className="px-1 py-2 text-center"
                 role="status"
                 aria-live="polite"
               >
-                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-neutral-1000-a05 bg-bg-floating text-neutral-primary">
+                <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-pub-line bg-pub-canvas text-pub-ink">
                   <MailCheck className="h-4 w-4" />
                 </div>
                 <Text
@@ -1066,7 +1052,7 @@ const CareerLoginContent = () => {
                     {renderCopyLinkFallback(copy.safariMissingHelp, "center")}
                   </div>
                 ) : showInAppBrowserNotice && linkedInLayoutOs === "android" ? (
-                  <div className="rounded-md border border-neutral-1000-a05 bg-bg-basement px-4 py-3 text-left">
+                  <div className="rounded-[12px] border border-pub-line bg-pub-subtle px-4 py-3 text-left">
                     <div className="flex items-center gap-2">
                       <Image
                         src="/images/logos/google.png"
@@ -1130,7 +1116,7 @@ const CareerLoginContent = () => {
                       <BareButton
                         type="button"
                         onClick={() => void openBrowserLoginUrl()}
-                        className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-surface-inverse px-3 text-[13px] font-normal text-neutral-00 outline-none transition hover:bg-neutral-primary focus-visible:ring-2 focus-visible:ring-neutral-800"
+                        className={PRIMARY_BUTTON_CLASS}
                       >
                         <ExternalLink className="h-4 w-4" />
                         <span>{copy.openInBrowser}</span>
@@ -1138,7 +1124,7 @@ const CareerLoginContent = () => {
                       <BareButton
                         type="button"
                         onClick={() => void handleCopyBrowserLink()}
-                        className="flex h-10 w-full items-center justify-center gap-2 rounded-md border border-neutral-1000-a10 bg-bg-floating px-3 text-[13px] font-normal text-neutral-primary outline-none transition hover:border-neutral-400 hover:bg-bg-basement focus-visible:ring-2 focus-visible:ring-neutral-1000-a10"
+                        className={GOOGLE_BUTTON_CLASS}
                       >
                         <Copy className="h-4 w-4" />
                         <span>{copy.copyBrowserLink}</span>
@@ -1180,7 +1166,7 @@ const CareerLoginContent = () => {
                   </BareButton>
                 )}
 
-                <div className="flex h-10 items-center justify-center text-[12px] font-medium text-neutral-soft">
+                <div className="flex h-11 items-center gap-3 text-[13px] font-medium text-pub-ink-3 before:h-px before:flex-1 before:bg-pub-line before:content-[''] after:h-px after:flex-1 after:bg-pub-line after:content-['']">
                   {copy.divider}
                 </div>
 
@@ -1200,7 +1186,7 @@ const CareerLoginContent = () => {
                     }}
                     autoComplete="email"
                     disabled={authActionPending}
-                    className="h-11 w-full rounded-md border border-neutral-1000-a05 bg-bg-floating px-4 text-[13px] font-medium text-neutral-primary outline-none transition placeholder:text-neutral-placeholder focus:border-neutral-400 focus:bg-bg-floating focus:ring-2 focus:ring-neutral-1000-a05 disabled:cursor-not-allowed disabled:opacity-60"
+                    className={pub.input}
                     required
                   />
 
@@ -1221,7 +1207,7 @@ const CareerLoginContent = () => {
                             : "new-password"
                         }
                         disabled={authActionPending}
-                        className="h-10 w-full rounded-md border border-neutral-1000-a05 bg-bg-floating px-4 text-[13px] font-medium text-neutral-primary outline-none transition placeholder:text-neutral-placeholder focus:border-neutral-400 focus:bg-bg-floating focus:ring-2 focus:ring-neutral-1000-a05 disabled:cursor-not-allowed disabled:opacity-60"
+                        className={pub.input}
                         required
                       />
                       {emailMode === "signup" ? (
@@ -1236,7 +1222,7 @@ const CareerLoginContent = () => {
                           }}
                           autoComplete="new-password"
                           disabled={authActionPending}
-                          className="h-10 w-full rounded-md border border-neutral-1000-a05 bg-bg-floating px-4 text-[13px] font-medium text-neutral-primary outline-none transition placeholder:text-neutral-placeholder focus:border-neutral-400 focus:bg-bg-floating focus:ring-2 focus:ring-neutral-1000-a05 disabled:cursor-not-allowed disabled:opacity-60"
+                          className={pub.input}
                           required
                         />
                       ) : null}
@@ -1246,7 +1232,7 @@ const CareerLoginContent = () => {
                   <BareButton
                     type="submit"
                     disabled={authActionPending}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-surface-inverse px-4 text-[14px] font-medium tracking-[-0.015em] text-neutral-00 outline-none transition hover:bg-neutral-primary focus-visible:ring-2 focus-visible:ring-neutral-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    className={PRIMARY_BUTTON_CLASS}
                   >
                     {authPending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1274,7 +1260,7 @@ const CareerLoginContent = () => {
                             current === "signin" ? "signup" : "signin"
                           );
                         }}
-                        className="text-left text-[12px] font-medium text-neutral-muted underline underline-offset-4 transition hover:text-neutral-primary"
+                        className={cn(TEXT_ACTION_CLASS, "text-left")}
                       >
                         {emailMode === "signin"
                           ? copy.switchToSignUp
@@ -1285,7 +1271,7 @@ const CareerLoginContent = () => {
                           type="button"
                           onClick={() => void handleResetPassword()}
                           disabled={authActionPending}
-                          className="shrink-0 text-right text-[12px] font-medium text-neutral-muted underline underline-offset-4 transition hover:text-neutral-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          className={cn(TEXT_ACTION_CLASS, "shrink-0 text-right")}
                         >
                           {resetPending ? copy.pending : copy.resetPassword}
                         </BareButton>
@@ -1299,7 +1285,7 @@ const CareerLoginContent = () => {
                     as="p"
                     variant="caption"
                     tone="primary"
-                    className="mt-3 rounded-md border border-critical/30 bg-critical-faded px-3 py-2 text-left text-[12px] font-medium leading-5 text-critical"
+                    className="mt-3 rounded-[12px] border border-critical/30 bg-critical-faded px-3 py-2 text-left text-[13px] font-medium leading-5 text-critical"
                   >
                     {formError || authError}
                   </Text>
@@ -1309,7 +1295,7 @@ const CareerLoginContent = () => {
                   <Text
                     as="p"
                     variant="caption"
-                    className="mt-3 rounded-md border border-positive/30 bg-positive-faded px-3 py-2 text-left text-[12px] font-medium leading-5 text-positive"
+                    className="mt-3 rounded-[12px] border border-positive/30 bg-positive-faded px-3 py-2 text-left text-[13px] font-medium leading-5 text-positive"
                     role="status"
                     aria-live="polite"
                   >
@@ -1324,14 +1310,14 @@ const CareerLoginContent = () => {
               as="p"
               variant="caption"
               tone="subtle"
-              className="mt-4 max-w-[370px] break-keep text-center text-[12px] font-normal leading-5"
+              className="mt-4 max-w-[380px] break-keep text-center text-[13px] font-normal leading-5 text-pub-ink-3"
             >
               {copy.privacyNoticePrefix}
               <Link
                 href={`/privacy?lang=${locale}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-neutral-primary underline underline-offset-2"
+                className="text-pub-ink-2 underline underline-offset-2"
               >
                 {copy.privacyPolicyLabel}
               </Link>
@@ -1341,12 +1327,12 @@ const CareerLoginContent = () => {
         </section>
 
         {!emailConfirmationSent ? (
-          <section className="relative z-10 mx-auto w-full max-w-[1280px] px-6 pb-7 pt-[20svh] text-center sm:pt-[12svh] md:pb-9">
+          <section className={cn(pub.container, "relative z-10 pb-10 pt-[16svh] text-center sm:pt-[12svh] md:pb-12")}>
             <Text
               as="h2"
               variant="label"
               tone="muted"
-              className="font-sans text-[13px] font-medium tracking-[-0.02em] sm:text-[14px]"
+              className="text-[14px] font-medium text-pub-ink-2"
             >
               {copy.trustedBy}
             </Text>
@@ -1354,8 +1340,8 @@ const CareerLoginContent = () => {
               {trustedLogos.map((logo) => (
                 <span
                   key={logo.name}
-                  className="relative mx-auto block opacity-90 transition hover:opacity-100"
-                  style={{ width: logo.width, height: logo.height ?? 28 }}
+                  className="relative mx-auto block opacity-60 grayscale"
+                  style={{ width: logo.width, height: logo.height }}
                 >
                   <Image
                     src={logo.src}

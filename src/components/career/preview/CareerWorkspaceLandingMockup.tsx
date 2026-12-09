@@ -46,8 +46,8 @@ type StaticCopy = {
     };
     followups: string;
     summary: string;
+    recommended: string;
     saved: string;
-    applied: string;
     connected: string;
     add: string;
     send: string;
@@ -95,10 +95,10 @@ const COPY: Record<Locale, StaticCopy> = {
         opportunities: "기회",
         settings: "설정",
       },
-      followups: "지금 팔로업",
+      followups: "지금 할 일",
       summary: "지원 현황",
+      recommended: "추천",
       saved: "저장함",
-      applied: "지원함",
       connected: "진행중",
       add: "추가 메뉴",
       send: "메시지 보내기",
@@ -145,10 +145,10 @@ const COPY: Record<Locale, StaticCopy> = {
         opportunities: "Opportunities",
         settings: "Settings",
       },
-      followups: "Follow-ups",
+      followups: "To do now",
       summary: "Your opportunities",
+      recommended: "Recommended",
       saved: "Saved",
-      applied: "Applied",
       connected: "In progress",
       add: "Add attachment",
       send: "Send message",
@@ -439,8 +439,8 @@ const StaticFollowups = ({ copy }: { copy: StaticCopy }) => (
       </Typography>
       <dl>
         {[
+          { label: copy.desktop.recommended, count: 3 },
           { label: copy.desktop.saved, count: 2 },
-          { label: copy.desktop.applied, count: 1 },
           { label: copy.desktop.connected, count: 1 },
         ].map(({ label, count }) => (
           <div className="flex flex-col" key={label}>
