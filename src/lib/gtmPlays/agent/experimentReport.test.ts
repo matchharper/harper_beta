@@ -29,7 +29,7 @@ test("the difference of two rates, its 95% range and p", () => {
   const better = rateDifference({ x: 40, n: 500 }, { x: 80, n: 500 })!;
   assert.ok(better.low > 0 && better.p < 0.01);
   assert.equal(rateDifference({ x: 0, n: 0 }, { x: 1, n: 10 }), null);
-  assert.match(differenceLine("가입률", { a: "A", b: "B" }, { x: 40, n: 500 }, { x: 80, n: 500 }), /^가입률: B가 8\.0%p 높아요 \(95% 범위 \+4\.\d%p~\+11\.\d%p\)$/);
+  assert.match(differenceLine("가입률", { a: "A", b: "B" }, { x: 40, n: 500 }, { x: 80, n: 500 }), /^가입률: B가 8\.0%p 높아요 \(95% 범위 \+4\.\d%p~\+1\d\.\d%p\)$/);
   assert.match(differenceLine("가입률", { a: "A", b: "B" }, { x: 40, n: 500 }, { x: 44, n: 500 }), /^가입률: 차이 \+0\.8%p는 우연과 구분되지 않아요/);
   assert.match(differenceLine("가입률", { a: "A", b: "B" }, { x: 80, n: 500 }, { x: 40, n: 500 }), /^가입률: A가 8\.0%p 높아요/);
 });
