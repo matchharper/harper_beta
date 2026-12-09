@@ -915,7 +915,7 @@ const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
 
 /**
- * Userflow 개선안 (2026-12-08, not deployed): the signup paths and the first conversation, drawn screen by screen on the
+ * Userflow 개선안 (2026-12-08, deployed 2026-12-10 except the in-app browser row): the signup paths and the first conversation, drawn screen by screen on the
  * board with each step's tracking metric. One row per improvement; put the KST date in deployedOn when it ships.
  */
 const USERFLOW_LINKS = [
@@ -942,10 +942,22 @@ const GMAIL_OFFER_FIX_DEPLOYED_ON: string | null = "2026-12-07";
  */
 export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   {
-    // 회사 CTA 기획 (2026-12-08, not deployed): the funnel per company recommendation, chat and run apart because run
+    bars: ["inAppNotices"],
+    deployedOn: null,
+    detail:
+      "공고 링크가 LinkedIn·Instagram 같은 앱 안 브라우저로 열리면 iOS는 Safari, Android는 Chrome으로 바로 넘기고, 넘기지 못하면 지금 안내 화면을 보여 줍니다.",
+    key: "userflow-in-app-browser",
+    links: USERFLOW_LINKS,
+    lines: ["inAppOutsideRate"],
+    primary: "inAppOutsideRate",
+    talentCharts: ["signups"],
+    title: "Userflow 개선 · 앱 안 브라우저",
+  },
+  {
+    // 회사 CTA 기획 (2026-12-08, deployed 2026-12-10): the funnel per company recommendation, chat and run apart because run
     // recommendations are about three in four and are pressed far less. Replies are not read yet (UPDATE_METRICS_COMPANY_CONTACT_SQL).
     bars: ["companyRecommendationsChat", "companyRecommendationsRun"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail:
       "회사 카드의 '합류 방법 찾기'를 '연락하기'로 바꾸고, 누르면 Harper가 그 회사의 CEO·CTO와 확인된 메일 주소를 보고 연락을 준비합니다.",
     key: "company-contact",
@@ -964,7 +976,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     bars: ["signups"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail:
       "/career에 들어오면 가입 화면이 대신 보낸 첫말로 대화가 시작되고, Harper는 상황을 묻지 않고 이 사람에게 맞는 일 둘을 제안해 하나를 맡게 합니다. 온보딩에서 고른 일과 Ashley 메일의 회사는 첫 대화에서 바로 시작합니다.",
     key: "userflow-first-conversation",
@@ -976,7 +988,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     bars: ["landingVisitors"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail: "랜딩·회사·채용 공고 페이지의 앱바, 푸터, 버튼을 하나로 맞추고 랜딩 첫 화면(히어로)을 바꿉니다.",
     key: "userflow-landing",
     links: USERFLOW_LINKS,
@@ -987,7 +999,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     bars: ["loginScreens"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail:
       "로그인 화면을 온보딩과 같은 틀로 바꾸고 이메일 인증번호와 Google만 둡니다. 비밀번호 없이 처음 보는 메일이면 가입, 있던 메일이면 로그인입니다.",
     key: "userflow-login",
@@ -999,7 +1011,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     bars: ["signups"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail:
       "온보딩을 이름·공유·자료 세 단계로 줄이고, 프로필을 읽는 동안 Harper에게 맡길 일을 고르게 합니다. Ashley 메일로 온 사람에게는 맡길 일 대신 메일의 회사를 보여 줍니다.",
     key: "userflow-onboarding",
@@ -1011,7 +1023,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
   },
   {
     bars: ["ashleyClickers"],
-    deployedOn: null,
+    deployedOn: "2026-12-10",
     detail:
       "Ashley 메일 링크가 메일의 공고를 보여 주는 페이지로 열리고, 시작하기를 누르면 메일을 받은 주소로 바로 인증번호를 보냅니다. 로그인 뒤 메일 공고를 다시 보여 주던 화면은 뺍니다.",
     key: "userflow-ashley",
@@ -1020,18 +1032,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "ashleyClickSignupRate",
     talentCharts: ["signups"],
     title: "Userflow 개선 · Ashley 메일 진입",
-  },
-  {
-    bars: ["inAppNotices"],
-    deployedOn: null,
-    detail:
-      "공고 링크가 LinkedIn·Instagram 같은 앱 안 브라우저로 열리면 iOS는 Safari, Android는 Chrome으로 바로 넘기고, 넘기지 못하면 지금 안내 화면을 보여 줍니다.",
-    key: "userflow-in-app-browser",
-    links: USERFLOW_LINKS,
-    lines: ["inAppOutsideRate"],
-    primary: "inAppOutsideRate",
-    talentCharts: ["signups"],
-    title: "Userflow 개선 · 앱 안 브라우저",
   },
   {
     deployedOn: "2026-11-20",

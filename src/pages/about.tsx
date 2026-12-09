@@ -198,8 +198,8 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
                         <OfficialJobsCtaLink
                           job={job}
                           locale={aboutLocale}
-                          variant="bare"
-                          className={cn(pub.link, "inline-flex text-left")}
+                          variant="transparent"
+                          className={cn("min-h-0 justify-start border-0 bg-transparent p-0 shadow-none backdrop-blur-none hover:bg-transparent", pub.link, "inline-flex text-left")}
                         >
                           <span className="inline-flex items-center gap-1.5">
                             <span>{job.roleTitle}</span>

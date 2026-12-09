@@ -633,7 +633,7 @@ export function buildFirstContactEvent(args: FirstContactEventInput): HarperEven
         ? `Harper has written to them ${args.unansweredContacts.count === 1 ? "once" : `${args.unansweredContacts.count} times`} without an answer${args.unansweredContacts.lastAt ? `, last on ${formatEventTime(args.unansweredContacts.lastAt, zone)}` : ""}.`
         : "",
       ...entryFacts(args.entry),
-      clean(args.handedOver) ? `While their profile was being read at signup, they picked these for Harper to help with:\n${clean(args.handedOver)}` : "",
+      clean(args.handedOver) ? `While their profile was being read at signup, they picked these 둘러보기 cards for Harper to help with. Each line is the card's own copy, written by Harper and the same for everyone, not their words:\n${clean(args.handedOver)}` : "",
       !clean(args.handedOver) && !args.entry?.opportunity && !args.entry?.fromMail && clean(args.exploreCards)
         ? `Harper's 둘러보기 cards, the work Harper offers on Career (they are not shown in this conversation):\n${clean(args.exploreCards)}`
         : "",

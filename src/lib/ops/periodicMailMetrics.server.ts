@@ -62,7 +62,7 @@ mailed_runs as materialized (
   select distinct on (runs.id) runs.id, runs.talent_id, runs.day, m.occurred_at as sent_at,
     (m.metadata ->> 'resendFirstOpenedAt')::timestamptz as opened_at
   from runs
-  join public.career_email_messages m on (m.metadata ->> 'discoveryRunId')::uuid = runs.id
+  join public.career_email_messages m on m.metadata ->> 'discoveryRunId' = runs.id::text
   where m.direction = 'outbound' and m.mail_type = 'career_agent' and m.status = 'sent'
     and m.created_at >= $1::timestamptz
   order by runs.id, m.occurred_at

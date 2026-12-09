@@ -126,7 +126,7 @@ test("landing visits convert to signup and to finished onboarding within a day o
     ...empty,
     from: "2026-11-20",
     landing: [
-      { at: at(0.1), ctaAt: at(0.15), onboardedAt: at(0.3), signedUpAt: at(0.2) },
+      { at: at(0.1), onboardedAt: at(0.3), signedUpAt: at(0.2), startedAt: at(0.15) },
       // Signed up the same day, never finished onboarding.
       { at: at(0.2), onboardedAt: null, signedUpAt: at(0.25) },
       // Signed up within the day, finished onboarding two days later.
@@ -653,7 +653,8 @@ test("Userflow rows: start clicks, login screens from both paths, the in-app hop
   assert.deepEqual(metrics.applyRequest3d?.[0], { denominator: 4, kind: "rate", numerator: 2 });
   const userflow = OPS_TRACKED_CHANGES.filter((change) => change.key.startsWith("userflow-"));
   assert.equal(userflow.length, 6);
-  assert.ok(userflow.every((change) => change.deployedOn === null), "not deployed yet: the rows show the last 28 days");
+  // Shipped on 12/10 except the in-app browser hop, which still shows the last 28 days.
+  assert.deepEqual(userflow.filter((change) => change.deployedOn === null).map((change) => change.key), ["userflow-in-app-browser"]);
 });
 
 test("둘러보기 steps count among the people who saw it that day, so each numerator is a part of its denominator", () => {

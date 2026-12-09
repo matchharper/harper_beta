@@ -37,6 +37,15 @@ export async function POST(req: NextRequest) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     return NextResponse.json({ error: "invalid_email" }, { status: 400 });
   if (!body) return NextResponse.json({ error: "empty_body" }, { status: 400 });
+  // The page is public: one request is a message, not a document, and a script can't flood the DM.
+  if (body.length > 5000 || subject.length > 300 || pagePath.length > 500)
+    return NextResponse.json({ error: "too_long" }, { status: 413 });
+  const { count: recent } = await supabaseServer
+    .from("feedback")
+    .select("id", { count: "exact", head: true })
+    .eq("from", FEEDBACK_SOURCE)
+    .gte("created_at", new Date(Date.now() - 10 * 60_000).toISOString());
+  if ((recent ?? 0) >= 20) return NextResponse.json({ error: "too_many_requests" }, { status: 429 });
 
   const record = [
     "[Network Request]",
