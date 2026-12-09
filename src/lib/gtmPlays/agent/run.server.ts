@@ -1394,14 +1394,15 @@ async function expireDrafts(tick: Tick) {
 
 /**
  * A mail written more than DRAFT_MAX_AGE_DAYS ago, or one whose postings and events all closed before it went out: the
- * first time, the person goes back to the start (postings picked and the mail written afresh on their run, the run
- * picked up again; Shaun 11/23: nobody is lost to waiting); the second time, skipped. Returns whether it changed the
- * person.
+ * person goes back to the start (postings picked and the mail written afresh on their run, the run picked up again;
+ * Shaun 11/23: nobody is lost to waiting), up to DRAFT_REDO_MAX times for a dated person (tickRules.ts
+ * redoExpiredDraft: their signal's age then decides, by the exclusion rules), once for anyone else; after that,
+ * skipped. Returns whether it changed the person.
  */
 async function expireDraft(
   person: AgentPerson, tick: Tick, why: { skip: string; redo: string } = { skip: DRAFT_EXPIRED_REASON, redo: DRAFT_REDO_NOTE },
 ): Promise<boolean> {
-  if (!redoExpiredDraft(person.events)) {
+  if (!redoExpiredDraft(person.events, Number.isFinite(Date.parse(String(person.signalAt ?? ""))))) {
     return Boolean(await updateAgentPerson(person.id, { status: "skipped", skipReason: why.skip.slice(0, 300) },
       { kind: "expired", by: AGENT, note: why.skip.slice(0, 300) }, ["approved"]));
   }

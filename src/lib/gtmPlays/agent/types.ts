@@ -319,6 +319,8 @@ export type AgentVendorLookup = {
     reason: AgentVendorReason | null;
     /** treg turned the ask away (401 a bad key, 402 no balance, 403 …): reason is then "failed". */
     httpStatus?: number;
+    /** Used without the person's name in it, as the trial (vendorEmail.ts NAMELESS_TRIAL_DAILY). */
+    nameless?: boolean;
   }>;
   used: boolean;
   kind: "personal" | "work" | null;
