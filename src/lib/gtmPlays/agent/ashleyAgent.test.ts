@@ -455,6 +455,8 @@ test("parse: an identity or address question is answered rather than left unansw
   assert.equal(parseCandidateDecision(decide("no_reply", "address_source"), ["P1"])?.action, "reply");
   // "Are you a bot? And delete my data": the model's hand-off stands (12/9 review).
   assert.equal(parseCandidateDecision(decide("hand_to_human", "identity_question"), ["P1"])?.action, "hand_to_human");
+  // "Are you a bot? Is it remote?": the posting's question stays with the decision.
+  assert.equal(parseCandidateDecision(decide("reply", "identity_question", { signals: [{ posting: "P1", question: "Remote?", summary_consent: "unknown" }] }), ["P1"])?.signals.length, 1);
   assert.equal(parseCandidateDecision(decide("stop", "identity_question"), ["P1"])?.action, "stop");
   assert.equal(parseCandidateDecision({ action: "maybe", type: "question" }, ["P1"]), null);
   const signals = parseCandidateDecision(decide("reply", "question", {

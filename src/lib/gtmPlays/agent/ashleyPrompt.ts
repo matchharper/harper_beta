@@ -110,8 +110,10 @@ export function parseCandidateDecision(input: unknown, postingLabels: readonly s
     .flatMap((fact) => pick(fact, SUMMARY_FACTS) ?? []);
   return {
     action, type, reason: text(raw.reason, 400) || DECISION_LABEL[type],
-    // Only interest and questions carry signals (a decline about a posting is not interest in it).
-    signals: action === "reply" && (type === "interested" || type === "question" || type === "later") ? dedupeBy(signals, (s) => s.posting) : [],
+    // Only interest and questions carry signals (a decline about a posting is not interest in it); an identity or address
+    // question keeps the ones its mail also has, so they are not lost (12/9 review; ashleyAgent.ts draftCandidateReply).
+    signals: action === "reply" && ["interested", "question", "later", "identity_question", "address_source"].includes(type)
+      ? dedupeBy(signals, (s) => s.posting) : [],
     missingFacts: [...new Set(missingFacts)],
   };
 }
