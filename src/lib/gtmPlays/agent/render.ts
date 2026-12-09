@@ -8,7 +8,8 @@ import { gtmOptOutMarkdown } from "../shared";
 import { mailPersonName, mailPlainText, withoutLinks } from "./mailRules";
 import type { AgentOffer } from "./channels";
 import { eventDay } from "./events";
-import { postingBulletMarkdown } from "./postingFrame";
+import type { AgentCopyArm, AgentFormArm } from "./experiments";
+import { postingBulletMarkdown, postingHeadMarkdown } from "./postingFrame";
 import type { AgentOfferEvent, AgentPosting } from "./types";
 
 export type AgentMailLanguage = "ko" | "en";
@@ -121,6 +122,40 @@ const OFFER_COPY = {
     online: "Online",
   },
 } as const;
+
+/**
+ * 첫 메일 문구 B (Shaun 12/9, the A/B of agent/experiments.ts FIRST_MAIL_COPY_TEST), for an external posting's mail:
+ * two lines differ from Chris's copy. The intro says Ashley matches people with teams instead of helping companies
+ * hire, which made people wait for an introduction to the company that Harper does not make for an external posting;
+ * and before the link, what joining gets them (the general mail's join line: roles keep coming, Harper applies for
+ * them). Everything else (subject, lead, why, postings, ask, sign-off) is A's.
+ */
+const COPY_B = {
+  ko: {
+    intro: (sender: string) => `Harper에서 인재 매칭을 맡고 있는 ${sender}입니다.`,
+    join: OFFER_COPY.ko.general.join,
+  },
+  en: {
+    intro: (sender: string) => `I'm ${firstName(sender) ?? sender} from Harper, where I match people with teams that are hiring.`,
+    join: OFFER_COPY.en.general.join,
+  },
+} as const;
+
+/**
+ * 공고 보여 주는 모양 B (Shaun 12/9, POSTING_FORM_TEST): the first posting as now (its head and what the company and
+ * the role do), then the others on one line each under a line that counts them. The first is the pick's best fit.
+ */
+const FORM_B = {
+  ko: { others: (count: number) => `함께 보시면 좋을 ${KO_COUNT[count] ?? count} 곳도 더 있어요.` },
+  en: { others: (count: number) => `And ${count > 1 ? `${EN_COUNT[count] ?? count} more` : "one more"} worth a look:` },
+} as const;
+
+/** The postings as the mail lists them: all alike (A), or the first with its summary and the rest on one line (B). */
+function postingsMarkdown(postings: readonly AgentPosting[], language: AgentMailLanguage, form: AgentFormArm | undefined): string {
+  if (form !== "b" || postings.length < 2) return postings.map(postingBulletMarkdown).join("\n\n");
+  const [first, ...rest] = postings;
+  return [postingBulletMarkdown(first), escapeMarkdown(FORM_B[language].others(rest.length)), rest.map(postingHeadMarkdown).join("\n")].join("\n\n");
+}
 
 /**
  * A job-page request's mail (agent/request.ts; decided 11/24): someone asked on Harper's job page for postings like the
@@ -361,6 +396,8 @@ export function renderAgentMail(input: {
   offer?: AgentOffer; events?: readonly AgentOfferEvent[]; eventsFirst?: boolean;
   /** A job-page request's mail (method 'request'): the request copy around the same postings. */
   request?: AgentRequestMail | null;
+  /** An external posting's mail in a test's arm (agent/experiments.ts postingMailArms): its copy and how it lists. */
+  copy?: AgentCopyArm; form?: AgentFormArm;
 }): { subject: string; html: string; text: string } {
   const copy = COPY[input.language];
   const sender = input.senderName.trim();
@@ -429,11 +466,14 @@ export function renderAgentMail(input: {
     return { subject, ...agentMailHtml(markdown) };
   }
   const opening = [written, copy.why(name, count, Boolean(written))].filter(Boolean).join(" ");
+  const b = input.copy === "b";
+  const intro = b ? COPY_B[input.language].intro(sender) : copy.intro(sender);
   const markdown = [
-    paragraph(escapeMarkdown(copy.greeting(name)), sender ? escapeMarkdown(copy.intro(sender)) : ""),
+    paragraph(escapeMarkdown(copy.greeting(name)), sender ? escapeMarkdown(intro) : ""),
     opening,
     // A loose list (a blank line between items), so each item's two lines show as two lines with space between items.
-    postings.map(postingBulletMarkdown).join("\n\n"),
+    postingsMarkdown(postings, input.language, input.form),
+    b ? escapeMarkdown(COPY_B[input.language].join) : "",
     paragraph(escapeMarkdown(copy.gathered(count)), `[${escapeMarkdown(copy.open(count))}](${input.harperUrl})`),
     paragraph(...copy.ask.map(escapeMarkdown)),
     escapeMarkdown(copy.thanks),

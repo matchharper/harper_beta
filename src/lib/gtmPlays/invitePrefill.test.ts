@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canSeeGtmInvitePrefill, linkedinProfileUrl, type GtmInvitePrefillMail } from "./invitePrefill";
+import { canSeeGtmInvitePrefill, linkedinLinkIn, linkedinProfileUrl, type GtmInvitePrefillMail } from "./invitePrefill";
 
 test("only linkedin.com/in/ member profiles are accepted", () => {
   assert.equal(linkedinProfileUrl("https://www.linkedin.com/in/hajun-kim-12ab/"), "https://www.linkedin.com/in/hajun-kim-12ab");
@@ -34,4 +34,12 @@ test("never signed out, for someone else's claim, or for other mails", () => {
   assert.equal(canSeeGtmInvitePrefill({ viewerId: "me", mail: mail({ status: "blocked" }), now, validMs }), false);
   assert.equal(canSeeGtmInvitePrefill({ viewerId: "me", mail: mail({ created_at: "2026-01-01T00:00:00Z" }), now, validMs }), false);
   assert.equal(canSeeGtmInvitePrefill({ viewerId: "me", mail: null, now, validMs }), false);
+});
+
+test("a LinkedIn profile written in a reply (12/9): the first member profile in the text, cleaned", () => {
+  assert.equal(linkedinLinkIn("Sure, here is my profile: https://www.linkedin.com/in/jane-doe-123/."), "https://www.linkedin.com/in/jane-doe-123");
+  assert.equal(linkedinLinkIn("제 프로필이에요 kr.linkedin.com/in/jimin-park (이력서는 첨부했어요)"), "https://www.linkedin.com/in/jimin-park");
+  assert.equal(linkedinLinkIn("Our company: https://www.linkedin.com/company/acme and me: linkedin.com/in/sam-lee"), "https://www.linkedin.com/in/sam-lee");
+  assert.equal(linkedinLinkIn("No link here, just my CV attached."), null);
+  assert.equal(linkedinLinkIn(null), null);
 });

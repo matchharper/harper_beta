@@ -5,6 +5,9 @@ import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 /** #gtm-talent (Shaun 11/18): the #5 daily numbers and every candidate reply go there. */
 export const GTM_TALENT_CHANNEL_ID = "C0A795ULXGF";
 
+/** Who a test's result tags (Shaun 12/9: "결과는 슬랙알림으로 (나 태그해서)"; agent/experimentReport.server.ts). */
+export const GTM_REPORT_MENTION = "<@U0C8E9KPMSA>";
+
 export type SlackPost = { ok: true; ts: string | null } | { ok: false; status: number; error: string };
 
 /**

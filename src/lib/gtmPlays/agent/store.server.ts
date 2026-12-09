@@ -626,7 +626,10 @@ const COLUMNS: Record<Exclude<keyof AgentPersonPatch, "addCostUsd">, string> = {
 export async function updateAgentPerson(
   id: string,
   patch: AgentPersonPatch,
-  event: { kind: AgentEventKind; by: string; note?: string | null; postings?: readonly string[] } | null,
+  event: {
+    kind: AgentEventKind; by: string; note?: string | null; postings?: readonly string[];
+    ab?: Readonly<Record<string, string>>; tz?: string | null;
+  } | null,
   expect?: readonly AgentStatus[],
   guard?: { lookupRunId?: string | null },
 ): Promise<AgentPerson | null> {
@@ -637,6 +640,8 @@ export async function updateAgentPerson(
   const line = event ? [{
     at: new Date().toISOString(), kind: event.kind, by: event.by, ...(event.note ? { note: event.note } : {}),
     ...(event.postings?.length ? { postings: [...event.postings] } : {}),
+    ...(event.ab && Object.keys(event.ab).length ? { ab: { ...event.ab } } : {}),
+    ...(event.tz ? { tz: event.tz } : {}),
   }] : [];
   const [row] = await gtmWrite(async (sql) => {
     const sets = Object.entries(values).map(([column, value]) =>
@@ -682,15 +687,28 @@ export async function listAgentPeopleByStatus(status: AgentStatus, limit: number
  * The approved people waiting to go out, newest signal first (no signal last), then the one waiting longest: only
  * what deciding this tick's mails needs (agent/sendTiming.ts planSends); the chosen ones are read in full.
  */
-export async function listAgentSendQueue(limit: number): Promise<Array<{ id: string; channel: AgentQueueKey; signalAt: string | null; updatedAt: string }>> {
-  const rows = await gtmRead((sql) => sql<Array<{ id: string; channel: AgentQueueKey; signal_at: string | Date | null; updated_at: string | Date }>>`
-    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at from public.gtm_agent_people p
+export async function listAgentSendQueue(limit: number): Promise<Array<{
+  id: string; channel: AgentQueueKey; signalAt: string | null; updatedAt: string;
+  /** Where they are and the mail's language: their own send window (agent/sendZones.ts). */
+  location: string | null; language: "ko" | "en" | null;
+  /** How they were found (agent/channels.ts queueRank). */
+  method: string | null;
+}>> {
+  const rows = await gtmRead((sql) => sql<Array<{
+    id: string; channel: AgentQueueKey; signal_at: string | Date | null; updated_at: string | Date; location: string | null; language: "ko" | "en" | null;
+    method: string | null;
+  }>>`
+    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at, p.location, p.language, p.method
+    from public.gtm_agent_people p
     -- A job-page request's mail goes right away (agent/request.server.ts), never through the paced queue.
     where p.status = 'approved' and p.method <> 'request'
     -- The customer Roles' people go first (agent/channels.ts queueRank): they are never past the lookahead.
     order by (p.search_group = ${CUSTOMER_ROLE_GROUP}) is true desc, p.signal_at desc nulls last, p.updated_at limit ${limit}::int
   `);
-  return rows.map((row) => ({ id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "" }));
+  return rows.map((row) => ({
+    id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "",
+    location: row.location ?? null, language: row.language ?? null, method: row.method ?? null,
+  }));
 }
 
 /**
@@ -728,7 +746,8 @@ export async function listAgentPeopleToHandle(runId: string, limit: number, room
     -- The queue's order (agent/channels.ts queueRank), but the customer Roles' people after the dated ones (1.5): their
     -- mails go first, yet they are written days ahead, while a dated person's 24 hours run.
     order by (case when p.queue_channel = ${CUSTOMER_LANE} then 1.5
-        else (case when p.signal_at is null then 2 else 0 end) + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) then 1 else 0 end) end),
+        else (case when p.signal_at is null then 2 else 0 end)
+          + (case when p.queue_channel = any(${[...FILL_CHANNELS]}::text[]) or p.method = 'open_to_work_profile' then 1 else 0 end) end),
       p.signal_at desc nulls last, p.created_at
     limit ${limit}::int
   `);

@@ -124,6 +124,49 @@ export function planSends<T extends Waiting>(people: readonly T[], args: {
   ];
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Each recipient's own window (Shaun 12/9, agent/sendZones.ts): a person waits for theirs, and today's cap is shared
+// over the windows still ahead today.
+
+/** One waiting person with their window: open now, its ticks left in the Korea-time day, the next chance after now. */
+export type WindowedWaiting<T> = { person: T; openNow: boolean; ticksLeft: number; nextOpen: Date | null };
+
+/**
+ * How many mails this tick may send when everyone has their own window. `planned`: who today's cap goes to, in the
+ * queue's order (at most the cap; only people whose window is still ahead today). Each planned person whose window is
+ * open now counts 1 ÷ their ticks left, scaled by cap ÷ planned, so each window gets its people spread over it and a
+ * short queue still goes out as fast as the cap allows. With one window for all this is paceForTick: cap ÷ ticks left,
+ * rounded up from 1, else one by that chance.
+ */
+export function windowPace(args: { quota: number; planned: ReadonlyArray<{ openNow: boolean; ticksLeft: number }>; random?: () => number }): number {
+  const quota = Math.max(0, Math.floor(args.quota));
+  if (!quota || !args.planned.length) return 0;
+  const share = args.planned.reduce((sum, item) => sum + (item.openNow && item.ticksLeft > 0 ? 1 / item.ticksLeft : 0), 0);
+  const rate = (quota * share) / args.planned.length;
+  if (rate <= 0) return 0;
+  if (rate >= 1) return Math.ceil(rate - 1e-9);
+  return (args.random ?? Math.random)() < rate ? 1 : 0;
+}
+
+/**
+ * This tick's mails with everyone's own window, in the queue's order: everyone whose window is open and whose 24 hours
+ * after the signal would end before their next chance (at most `dueMax`, over the pace), then the planned people whose
+ * window is open until the pace is used (the due ones count toward it; at most `max` in all unless more are due).
+ */
+export function planWindowSends<T extends { signalAt: string | null }>(
+  planned: ReadonlyArray<WindowedWaiting<T>>, openNow: ReadonlyArray<WindowedWaiting<T>>,
+  args: { now: Date; pace: number; max: number; dueMax: number },
+): Array<{ person: T; due: boolean }> {
+  const due = openNow.filter((item) => item.openNow && dueBeforeNextChance(item.person.signalAt, args.now, item.nextOpen))
+    .slice(0, Math.max(0, args.dueMax));
+  const taken = new Set(due.map((item) => item.person));
+  const paced = Math.max(0, Math.min(args.pace, args.max) - due.length);
+  return [
+    ...due.map((item) => ({ person: item.person, due: true })),
+    ...planned.filter((item) => item.openNow && !taken.has(item.person)).slice(0, paced).map((item) => ({ person: item.person, due: false })),
+  ];
+}
+
 /** "5시간" / "3일": how long after the signal a mail went out, for the timeline. */
 export function signalDelayLabel(hours: number): string {
   return hours < 48 ? `${Math.round(hours)}시간` : `${Math.round(hours / 24)}일`;

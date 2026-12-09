@@ -67,7 +67,7 @@ export const EXCLUDE_LABEL: Record<AgentExcludeReason, string> = {
   member: "이미 하퍼 회원",
   recent_contact: "30일 안에 연락함",
   quiet_after_end: "끝난 뒤 쉬는 기간",
-  suppressed: "수신 거부·반송",
+  suppressed: "수신 거부·반송·탈퇴",
   internal: "하퍼 직원·테스트 주소",
   duplicate: "같은 사람 중복",
   stale_signal: "30일 지난 글",
