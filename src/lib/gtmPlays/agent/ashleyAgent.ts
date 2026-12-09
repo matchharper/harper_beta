@@ -74,6 +74,12 @@ export type AshleySettings = {
   senderEmail: string;
   /** The sending hours (Korea time) are open at this moment. */
   windowOpen: (at: Date) => boolean;
+  /**
+   * When a company mail can go next (Korea's sending hours): `at` inside them, else their next opening. A candidate's
+   * mail is answered at any hour while fresh (agent/replyTiming.ts, so windowOpen reads open then), but an agreement to
+   * ask a company read outside the hours starts its wait (COMPANY_ASK_ALERT_MS, COMPANY_ASK_WAIT_MS) from here.
+   */
+  companyHoursFrom?: (at: Date) => Date;
   /** Links in mails and in Slack (gtmMailLinkOrigin). */
   origin: string;
   /** Ashley's Gmail, for the "open the thread" link. */
@@ -846,7 +852,8 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const open = openAsks(agreements, postings);
     if (open.some((signal) => !waitedOut(signal.heldAt ?? null, now))) {
       return {
-        kind: "wait", type: decision.type, reason, signals: holdingSignals(signals, held, now.toISOString(), since),
+        kind: "wait", type: decision.type, reason,
+        signals: holdingSignals(signals, held, (io.settings.companyHoursFrom?.(now) ?? now).toISOString(), since),
         asks: [...new Set(open.map((signal) => signal.postingUrl))],
       };
     }

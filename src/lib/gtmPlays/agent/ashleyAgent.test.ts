@@ -1189,6 +1189,16 @@ test("12/1 review: an agreement waiting while its address is checked and then fo
   assert.deepEqual(h.notes.filter((text) => text === ASHLEY_NOTE.waiting), [ASHLEY_NOTE.waiting]);
 });
 
+test("they agree outside Korea's sending hours: the wait for the company mail starts when it can first go", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  const h = harness({ messages: [message], people: [askedPerson()], canAsk: true, script: { decide: agreed(), text: "never written" } });
+  const opens = new Date(NOW.getTime() + 9 * 3_600_000);
+  h.io.settings.companyHoursFrom = () => opens;
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  // Not timed from the night (no "two hours" alert before the hours, no shorter day of tries after them).
+  assert.equal(h.held[0].signals[0].heldAt, opens.toISOString());
+});
+
 test("they agree: the reply waits for the company mail (no writer call), the signals are held for the company-mail worker", async () => {
   const message = inbound({ newText: "Sure, please ask them." });
   const h = harness({ messages: [message], people: [askedPerson()], canAsk: true, script: { decide: agreed(), text: "never written" } });
