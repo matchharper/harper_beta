@@ -15,8 +15,6 @@ import { GTM_SENDER_DOMAIN } from "../shared";
 import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
-import { domainIsCompany } from "./mailRules";
-import { isPersonalMailAddress } from "../personalMail";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
@@ -693,14 +691,14 @@ export async function listAgentSendQueue(limit: number): Promise<Array<{
   id: string; channel: AgentQueueKey; signalAt: string | null; updatedAt: string;
   /** Where they are and the mail's language: their own send window (agent/sendZones.ts). */
   location: string | null; language: "ko" | "en" | null;
-  /** How they were found, and whether their address is their current employer's (agent/channels.ts queueRank). */
-  method: string | null; workAddress: boolean;
+  /** How they were found (agent/channels.ts queueRank). */
+  method: string | null;
 }>> {
   const rows = await gtmRead((sql) => sql<Array<{
     id: string; channel: AgentQueueKey; signal_at: string | Date | null; updated_at: string | Date; location: string | null; language: "ko" | "en" | null;
-    method: string | null; email: string | null; current_company: string | null;
+    method: string | null;
   }>>`
-    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at, p.location, p.language, p.method, p.email, p.current_company
+    select p.id, ${laneSql(sql, "p")} as channel, p.signal_at, p.updated_at, p.location, p.language, p.method
     from public.gtm_agent_people p
     -- A job-page request's mail goes right away (agent/request.server.ts), never through the paced queue.
     where p.status = 'approved' and p.method <> 'request'
@@ -710,9 +708,6 @@ export async function listAgentSendQueue(limit: number): Promise<Array<{
   return rows.map((row) => ({
     id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "",
     location: row.location ?? null, language: row.language ?? null, method: row.method ?? null,
-    // A personal mailbox is never a work address, even at the company that runs it (a naver.com address of someone at
-    // NAVER: 12/9 review).
-    workAddress: !isPersonalMailAddress(row.email) && domainIsCompany(row.email, row.current_company),
   }));
 }
 

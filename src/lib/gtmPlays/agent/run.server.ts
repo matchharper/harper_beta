@@ -29,8 +29,8 @@ import { customerProfilesPutInToday, pullCustomerRolePeople, pullCustomerRolePro
 import { agentCodeVersion } from "./config";
 import { ensureAgentConfig } from "./config.server";
 import { exclusionFacts } from "./exclusion.server";
-import { agentMailableAddress, agentSenderProblem, domainIsCompany, personMailable, profileHandles, workAddressRule } from "./mailRules";
-import { isPersonalMailAddress, mailboxCanExist } from "../personalMail";
+import { agentMailableAddress, agentSenderProblem, personMailable, profileHandles, workAddressRule } from "./mailRules";
+import { mailboxCanExist } from "../personalMail";
 import { MAX_FITS, MIN_FITS, detectLanguage } from "./match";
 import { matchAgentPostings } from "./match.server";
 import { exclusionReason, kstClock, sumCounts } from "./people";
@@ -1409,8 +1409,7 @@ async function expireDrafts(tick: Tick) {
 async function expireDraft(
   person: AgentPerson, tick: Tick, why: { skip: string; redo: string } = { skip: DRAFT_EXPIRED_REASON, redo: DRAFT_REDO_NOTE },
 ): Promise<boolean> {
-  const workAddress = !isPersonalMailAddress(person.email) && domainIsCompany(person.email, person.currentCompany);
-  const front = queueRank({ channel: laneOf(person), signalAt: person.signalAt ?? null, method: person.method, workAddress }) <= 0;
+  const front = queueRank({ channel: laneOf(person), signalAt: person.signalAt ?? null, method: person.method }) <= 0;
   if (!redoExpiredDraft(person.events, front && Number.isFinite(Date.parse(String(person.signalAt ?? ""))))) {
     return Boolean(await updateAgentPerson(person.id, { status: "skipped", skipReason: why.skip.slice(0, 300) },
       { kind: "expired", by: AGENT, note: why.skip.slice(0, 300) }, ["approved"]));
