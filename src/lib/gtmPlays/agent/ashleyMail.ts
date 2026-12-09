@@ -141,10 +141,6 @@ export const ASHLEY_COPY = {
     // The last line of every Ashley mail to a Harper account holder (Shaun 11/25: the conversation is copied into Harper).
     harperCopied: "이 메일 대화는 Harper에도 옮겨 두었어요. Harper에서 이어서 이야기하셔도 돼요.",
     harperCopiedLabel: "Harper에서 이어서 보기",
-    // Asked how Harper got their address, when a lookup found it (treg from their LinkedIn profile; the web lookup
-    // from a public page it checked): what happened, and that a reply stops it.
-    foundByVendor: ["공개된 LinkedIn 프로필을 보고 연락드렸고, 메일 주소는 연락처를 찾아 주는 서비스로 찾았어요.", "더 연락받고 싶지 않으시면 이 메일에 답장으로 알려 주세요. 바로 멈출게요."],
-    foundByLookup: ["공개된 프로필을 보고 연락드렸고, 메일 주소는 공개된 웹 페이지에서 찾았어요.", "더 연락받고 싶지 않으시면 이 메일에 답장으로 알려 주세요. 바로 멈출게요."],
   },
   en: {
     greeting: (name: string | null) => (name ? `Hi ${name},` : "Hi there,"),
@@ -160,8 +156,6 @@ export const ASHLEY_COPY = {
     companyLinkLabel: "See the candidates",
     harperCopied: "I've also copied this email conversation into Harper, so you can pick it up there too.",
     harperCopiedLabel: "Continue on Harper",
-    foundByVendor: ["I came across your public LinkedIn profile, and found your email address through an email-finding service.", "If you'd rather not hear from me again, just reply and I'll stop."],
-    foundByLookup: ["I came across your public profile, and found your email address on a public web page.", "If you'd rather not hear from me again, just reply and I'll stop."],
   },
 } as const;
 

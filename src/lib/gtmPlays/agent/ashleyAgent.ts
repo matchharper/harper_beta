@@ -713,21 +713,15 @@ export function publicFinding(person: Pick<AshleyPerson, "source"> & Partial<Pic
 }
 
 /**
- * The fixed reply to a question about how Harper got their address (ASHLEY_COPY), "person" when only a person may answer
- * it, or null for the writer: any other mail, and how Harper found someone whose own public page has their address
- * ("Found publicly": the writer says where). An applicant file's person or the purchased database's is a person's to
- * explain whoever found the address (12/9 review: they did not come from a public profile). Who she is never gets an
- * answer of hers (Shaun 12/9: a person answers it, and she never says she is an AI).
+ * Whether a question about how Harper got their address is a person's to answer (Shaun 12/1, kept 12/9): Ashley answers
+ * only when the person's own public page has their address ("Found publicly": the writer says where); an address a
+ * lookup found, an applicant file's or the purchased database's is explained by a person, as before. Who she is never
+ * gets an answer of hers either (Shaun 12/9: a person answers it, and she never says she is an AI).
  */
-export function fixedAnswer(
-  type: string, person: Pick<AshleyPerson, "source"> & Partial<Pick<AgentPerson, "method" | "emailSource" | "signalUrl">>, language: AshleyLanguage,
-): readonly string[] | "person" | null {
-  const copy = ASHLEY_COPY[language];
-  if (type !== "address_source" || publicFinding(person)) return null;
-  if (person.method === "applicant" || person.method === "db") return "person";
-  if (person.emailSource === "vendor") return copy.foundByVendor;
-  if (person.emailSource === "lookup") return copy.foundByLookup;
-  return "person";
+export function addressQuestionForPerson(
+  type: string, person: Pick<AshleyPerson, "source"> & Partial<Pick<AgentPerson, "method" | "emailSource" | "signalUrl">>,
+): boolean {
+  return type === "address_source" && !publicFinding(person);
 }
 
 const contextPerson = (person: AshleyPerson): ContextPerson => ({
@@ -812,22 +806,10 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const theirText = mails.map(mailText).join("\n");
     const language: AshleyLanguage = languageOf(theirText) === "ko" || (!/[a-z]{3,}/i.test(theirText) && person.language === "ko") ? "ko" : "en";
 
-    // How Harper got an address a lookup found: a fixed reply, never the writer's words (Shaun 12/9: answered at once
-    // instead of waiting for a person); an address from a list or the database is a person's to explain, and so is one
-    // asked about in a mail that also asks about a posting (12/9 review: the fixed reply would drop that question).
-    const fixed = fixedAnswer(decision.type, person, language);
-    // Any posting the decision names (a customer Role's too, which has no link and so no interest signal).
-    const aboutPostings = decision.signals.length > 0;
-    if (fixed === "person" || (fixed && aboutPostings)) {
+    // How Harper got their address: a person explains it unless the address was on their own public page (12/1 rule);
+    // a posting question in the same mail goes to that person too.
+    if (addressQuestionForPerson(decision.type, person)) {
       return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
-    }
-    if (fixed) {
-      const body = [ASHLEY_COPY[language].greeting(person.name), ...fixed].join("\n\n");
-      const check = checkBeforeSend({
-        draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),
-        windowOpen: io.settings.windowOpen(now), personAnswered: await io.store.personAnswered(root.id, message.occurredAt),
-      });
-      return { kind: "reply", type: decision.type, reason, signals: [], body, link: null, check, language, asks: [], searched: false, found: [], fixedCopy: true };
     }
 
     // After a relay: one fixed answer, then nothing (design 5장 "메일 중계는 한 쌍에 한 번").

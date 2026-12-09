@@ -85,9 +85,9 @@ export function namelessQuestion(value: unknown, names: readonly (string | null 
 /**
  * What `decide` was called with, cleaned and made safe by code: an identity question always goes to a person (Shaun
  * 12/9: kept, and Ashley never says she is an AI), an unsubscribe or a firm refusal always stops, a question about how
- * Harper got their address is answered rather than left unanswered (ashleyAgent.ts: a fixed reply, the writer from a
- * "Found publicly" line, or a person), and a mail that should get no words (abuse, tricks, sales, automatic mail) never
- * gets a reply whatever the action said. null when the call is unusable.
+ * Harper got their address is answered rather than left unanswered (ashleyAgent.ts addressQuestionForPerson: the writer
+ * from a "Found publicly" line, else a person, Shaun 12/1), and a mail that should get no words (abuse, tricks, sales,
+ * automatic mail) never gets a reply whatever the action said. null when the call is unusable.
  */
 export function parseCandidateDecision(input: unknown, postingLabels: readonly string[]): CandidateDecision | null {
   const raw = (input ?? {}) as Record<string, unknown>;

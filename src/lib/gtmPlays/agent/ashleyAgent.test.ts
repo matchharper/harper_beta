@@ -401,26 +401,26 @@ test("12/9 review: an address question that also asks about a posting goes to a 
   assert.equal(h.sent.length, 0);
 });
 
-test("12/9: how Harper got their address: a fixed answer for a looked-up address, the writer for one they published, a person for a list", async () => {
-  const cases: Array<[AshleyPerson["emailSource"], string, RegExp | null]> = [
-    ["vendor", "sent", /email-finding service/],
-    ["lookup", "sent", /on a public web page/],
-    ["post", "sent", null],
-    ["import", "hand_to_human", null],
+test("12/1 rule, kept 12/9: how Harper got their address: the writer for one they published, a person for any other", async () => {
+  const cases: Array<[AshleyPerson["emailSource"], string]> = [
+    ["vendor", "hand_to_human"],
+    ["lookup", "hand_to_human"],
+    ["post", "sent"],
+    ["import", "hand_to_human"],
   ];
-  for (const [emailSource, outcome, fixedText] of cases) {
+  for (const [emailSource, outcome] of cases) {
     const message = inbound({ newText: "How did you get my email?" });
     const h = harness({
       messages: [message], people: [person({ source: emailSource === "post" ? "hn" : "linkedin", method: "signal_post", emailSource })],
       script: { decide: decide("reply", "address_source"), writerCalls: [], text: "Hi Sam,\n\nI came across your post in the Hacker News thread." },
     });
     assert.equal(await processAshleyMessage(h.io, message, NOW), outcome, String(emailSource));
-    if (fixedText) {
-      assert.match(h.sent[0].text, fixedText, String(emailSource));
-      assert.match(h.sent[0].text, /If you'd rather not hear from me again, just reply and I'll stop\./);
-      assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+    assert.equal(h.sent.length, outcome === "sent" ? 1 : 0, String(emailSource));
+    assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, outcome === "sent" ? 1 : 0, String(emailSource));
+    if (outcome === "hand_to_human") {
+      assert.match(h.decisions[0].reason, /^주소 출처 질문 · /, String(emailSource));
+      assert.ok(h.slack.some((line) => line.startsWith("<@U0HANDOFF>")), String(emailSource));
     }
-    if (emailSource === "post") assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 1);
   }
   // An applicant file's or the database's person: a person explains, whoever found the address (12/9 review).
   for (const method of ["applicant", "db"] as const) {
