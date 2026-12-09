@@ -124,6 +124,8 @@ const MEMORY_REVIEW_REFUSAL =
   "Not done: the memory review reads and updates Harper's files and can set a one-time run; it doesn't contact anyone, act outside or start searches.";
 /** Why the memory review may not make this call, or null when it may. */
 function memoryReviewRefusal(name: string, args: Record<string, unknown>): string | null {
+  // Looking up a company's people is a paid search done for a person who wants to reach that company.
+  if (name === "read_companies" && args.find_contacts === true) return MEMORY_REVIEW_REFUSAL;
   if (MEMORY_REVIEW_TOOLS.has(name)) return null;
   if (name !== "schedule") return MEMORY_REVIEW_REFUSAL;
   if (args.id || (args.status && args.status !== "active"))

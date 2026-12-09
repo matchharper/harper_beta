@@ -48,7 +48,7 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
 한 턴 비교로는 가입부터 소개·지원·면접·결정까지 이어지는 일을 볼 수 없다. [사용자 시나리오 정본](../../career-side-user-scenarios-ko.md)의 33개 중 통화 두 개(05, 28)를 뺀 31개를 이 고정 세계로 옮기고, 회사의 진행 종료, Harper와 지원하기 전체, 회사 조사 저장과 재사용, "더 추천해 줘", 가입을 마치지 않은 사람의 첫 정기 연락, 확인되지 않은 주소로 보내기, 데이터 삭제를 더했다.
 
 - 데이터: [scenarios-v2.json](scenarios-v2.json)은 cases-v1.json 위에 회사·Role·페이지·인물을 더한다. 검토 기준은 [scenarios-v2-gold.json](scenarios-v2-gold.json)에 따로 두고 모델 입력에 넣지 않는다.
-- 단계([steps.ts](../../../scripts/evaluation/harperComparison/steps.ts)): 채팅, 카드 버튼(Harper와 지원하기, 합류 방법 찾기, 소개 요청), 폼 응답, 가입 직후 첫 연락, 기본 정기 실행, 일일 사건(회사의 진행 종료, Harper 연결 Role 선정, 오늘 일정), 회사가 소개 대화에 보낸 메시지, 회사의 먼저 온 소개 요청, 재방문, 메일 답장, Gmail 연결. 각 단계는 운영이 그 일을 처리하는 함수와 같은 메시지·행·실행으로 들어간다. 회사 결정처럼 바깥 시스템만 쓰는 행은 그 시스템이 쓰는 모양대로 쓴다.
+- 단계([steps.ts](../../../scripts/evaluation/harperComparison/steps.ts)): 채팅, 카드 버튼(Harper와 지원하기, 연락하기, 소개 요청), 폼 응답, 가입 직후 첫 연락, 기본 정기 실행, 일일 사건(회사의 진행 종료, Harper 연결 Role 선정, 오늘 일정), 회사가 소개 대화에 보낸 메시지, 회사의 먼저 온 소개 요청, 재방문, 메일 답장, Gmail 연결. 각 단계는 운영이 그 일을 처리하는 함수와 같은 메시지·행·실행으로 들어간다. 회사 결정처럼 바깥 시스템만 쓰는 행은 그 시스템이 쓰는 모양대로 쓴다.
 - 바깥 서비스: Gmail·Google Calendar(Composio API)와 지원서 브라우저(browser-use)는 사례의 `mailbox`·`calendar`·`applications`에서 답한다([network.ts](../../../scripts/evaluation/harperComparison/network.ts), [providers.ts](../../../scripts/evaluation/harperComparison/providers.ts)). 보낸 메일과 제출한 지원서는 기록만 남는다.
 - 실행: `--dataset scenarios-v2`. 검토본: `scenarioReport.ts <run>`이 시나리오마다 단계별 입력, 사람이 본 것, 도구 호출, 저장·변경, 바깥 효과, 오류와 검토 기준을 한 파일로 만든다.
 - 판정은 정본 문서의 세 칸으로 한다: 기능(성공·부분 성공·실패와 근거), 사용 경험(100점), 대화하는 느낌(100점, 대화가 없으면 비움).
@@ -189,6 +189,15 @@ pnpm exec tsx --tsconfig scripts/tsconfig.json scripts/evaluation/harperComparis
   - 고친 뒤 4번(bringup-1126b·c): 세 번은 "지금은 어렵다고, 나중에 다시 얘기하자고 정중히 전해 주세요"처럼 Harper가 회사에 전하는 선택지를 줬고, 바쁘다는 말을 존중했다. Harper의 제안을 회사가 기다린다고 말한 실행은 없었다. 거절이라도 답하는 편이 다음 기회에 낫다는 이유를 직접 말한 실행은 없었다. 회사가 기다린다는 이유만 댔다.
   - 한 번(bringup-1126b F1-1)은 goal의 notes에 "메시지로 전함"이라고 적고 `[[NO_REPLY]]`로 끝나 사람에게 아무것도 가지 않았다. 마지막 글로 연락하는 계약(harness 10절 2026-11-25)에서 생기는 전달 누락이다. 이번 변경과 별개로 남은 문제다.
 - F2(채팅 → 그날 밤 돌아보기 → 정기 실행): 사람이 연봉 기대치는 다음 주에, 이사 뒤 출퇴근 조건은 다음 달에 말하겠다고 했다. 채팅은 두 사실을 `USER.md`에 남겼다. 밤 돌아보기가 `TO_BRING_UP.md`를 만들고 항목마다 왜와 언제를 적었으며, 그날 반응 없는 추천도 더했다. 정기 실행은 때가 되지 않은 두 항목을 꺼내지 않고 `[[NO_REPLY]]`로 끝냈다.
+
+### 2026-12-09 할 일 카드 기준
+
+[scenarios-bringup.json](scenarios-bringup.json)의 F1~F4를 고치기 전(`todo-1209-before`)과 후(`todo-1209-after`)에 한 번씩 돌렸다. 백그라운드는 Haiku다. 바꾼 내용은 [harness](../../career-agent-harness-ko.md) 4.8 '무엇이 카드가 되나'에 있다.
+
+- F2(대화 → 밤 돌아보기 → 정기 실행): 전에는 Harper가 물은 출퇴근 범위가 '판교 이사 후 출퇴근 범위 알려주기' 답장 카드가 됐다. 후에는 카드가 없고, 같은 질문이 `TO_BRING_UP.md`에 "다음 대화에서 한 번만 다시 묻기"로 들어갔다.
+- F4(대화 → 밤 돌아보기): 전에는 '도메인과 팀 분위기 알려 주기' 답장 카드가 생겼다. 후에는 그 질문이 `TO_BRING_UP.md`로 갔다. 대화로 해결된 연봉 카드는 두 번 모두 닫혔다.
+- F1(회사가 기다리는 정기 실행): 전에는 카드가 없었다. 후에는 'Tessel Labs가 미팅 답을 기다리고 있어요'와 'Lumen AI AI 제품 매니저 지원을 정해 주세요' 두 장이 생겼다. 둘 다 버튼은 '공고 보기'(기회 페이지 열기)다. 제목이 할 일보다 상태에 가깝다.
+- F3(재방문): 거절한 카드를 닫고 겹친 Lumen AI 카드를 합친 것은 같다. 후에는 합친 카드에 버튼 글자('지원서 같이 쓰기')가 생겼다. 전에는 버튼 글자가 없어서 '답장'으로 보였고, 누르면 보낼 문장 대신 답장창이 열렸다.
 
 ### 2026-11-26 홈 할 일을 파일로 고친 뒤 재방문과 밤 돌아보기
 

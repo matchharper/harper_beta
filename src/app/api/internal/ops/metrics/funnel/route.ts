@@ -55,7 +55,8 @@ export async function GET(req: NextRequest) {
       await readOpsMetricSnapshotForRoute({
         compute: () => fetchSignupFunnel({ excludedEmails, ...resolve() }),
         force: params.get("refresh") === "1",
-        key: `signup-funnel:${rangeKey}:${opsMetricExclusionKey(excludedEmails)}`,
+        // v3: rows carry the entry path (e) and the response the visits before signup (pre).
+        key: `signup-funnel-v3:${rangeKey}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

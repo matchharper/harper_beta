@@ -12,6 +12,7 @@ import {
 import type { CareerHistoryOpportunity } from "../types";
 
 import { Tooltips } from "@/components/ui/tooltip";
+import CareerInitialOpportunitySearchStatus from "../CareerInitialOpportunitySearchStatus";
 
 type OpportunityAction = (item: CareerHistoryOpportunity) => void;
 
@@ -31,6 +32,8 @@ type NewOpportunityListProps = {
   onPositive: OpportunityAction;
   onToggleOpportunity: OpportunityAction;
   pendingOpportunityIds?: ReadonlySet<string>;
+  /** Harper is finding opportunities: shown where the ones it finds will land. */
+  searching?: boolean;
   totalCount?: number;
 };
 
@@ -49,6 +52,7 @@ export default function NewOpportunityList({
   onPositive,
   onToggleOpportunity,
   pendingOpportunityIds,
+  searching = false,
   totalCount,
 }: NewOpportunityListProps) {
   const t = useCareerT();
@@ -115,12 +119,18 @@ export default function NewOpportunityList({
         .filter(
           (section) =>
             section.items.length > 0 ||
-            (showLocalMatchings && section.kind === "external")
+            (section.kind === "external" && (showLocalMatchings || searching))
         )
         .map((section) => {
           const cards = (
             <div className="space-y-1">
-              {section.items.length === 0 ? (
+              {searching && section.kind === "external" ? (
+                <CareerInitialOpportunitySearchStatus
+                  className="mb-0 py-3 md:px-2"
+                  status="running"
+                  variant="list"
+                />
+              ) : section.items.length === 0 ? (
                 <Typography variant="description" className="py-5">
                   {t(
                     "career.history.new_opportunity_list.no_open_positions",

@@ -100,6 +100,14 @@ import { getHistoryOpportunityBucket, isSavedHistoryOpportunity } from "@/hooks/
 import CareerJobLinkImportButton from "./history/CareerJobLinkImportButton";
 import OpportunitySearch from "./history/OpportunitySearch";
 import EvaluatedOptionsButton, { EvaluatedOptionsPage, type EvaluatedTab } from "./history/EvaluatedOptions";
+import { useCareerDotsSkin } from "./dots/CareerDotsSkin";
+import CareerInitialOpportunitySearchStatus, {
+  useInitialOpportunitySearchStatus,
+} from "./CareerInitialOpportunitySearchStatus";
+import CareerDotsOpportunityTabs from "./dots/CareerDotsOpportunityTabs";
+import CareerDotsRecommendedList, {
+  CareerDotsRecommendedEmpty,
+} from "./dots/CareerDotsRecommendedList";
 import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
 type HistoryTabId = "new" | "saved" | "archived";
 type HistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
@@ -332,73 +340,12 @@ const HistoryEmptyStatePanel = ({
   variant,
 }: {
   onOpenChat: () => void;
-  variant: HistoryEmptyStateVariant;
+  variant: Exclude<HistoryEmptyStateVariant, "searching">;
 }) => {
   const t = useCareerT();
 
   const config =
-    variant === "searching"
-      ? {
-          actionLabel: null,
-          details: [
-            {
-              body: t(
-                "career.common.career_history_panel.0rwgnws",
-                "프로필과 대화에서 강한 경력 신호를 정리합니다."
-              ),
-              icon: <FileCheck2 className="h-3.5 w-3.5" />,
-              title: t(
-                "career.common.career_history_panel.0cxzeie",
-                "신호 정리"
-              ),
-            },
-            {
-              body: t(
-                "career.common.career_history_panel.0fw7sr6",
-                "네트워크와 공개 포지션을 같은 기준으로 비교합니다."
-              ),
-              icon: <Search className="h-3.5 w-3.5" />,
-              title: t(
-                "career.common.career_history_panel.06l333i",
-                "포지션 탐색"
-              ),
-            },
-            {
-              body: t(
-                "career.common.career_history_panel.12v6hq4",
-                "조건에 맞는 포지션만 새 목록에 남깁니다."
-              ),
-              icon: <Target className="h-3.5 w-3.5" />,
-              title: t(
-                "career.common.career_history_panel.0xu63p6",
-                "적합도 정렬"
-              ),
-            },
-          ],
-          eyebrow: t(
-            "career.common.career_history_panel.0s6myeq",
-            "탐색 진행 중"
-          ),
-          icon: <Loader2 className="h-5 w-5 animate-spin" />,
-          title: t(
-            "career.common.career_history_panel.00rerkr",
-            "좋은 기회를 찾고 있습니다."
-          ),
-          toneClassName: "bg-surface-inverse text-neutral-00",
-          nextStep: t(
-            "career.common.career_history_panel.1p6gpzi",
-            "검토가 끝난 포지션은 새 포지션 탭에 바로 표시됩니다."
-          ),
-          body: (
-            <>
-              {t(
-                "career.common.career_history_panel.1ijllph",
-                "기준에 맞는 포지션만 남기고 있습니다. 준비되면 새 포지션에 표시됩니다."
-              )}
-            </>
-          ),
-        }
-      : variant === "onboarding"
+    variant === "onboarding"
         ? {
             actionLabel: t(
               "career.common.career_history_panel.11oeye3",
@@ -570,6 +517,8 @@ const CareerHistoryPanel = ({
   mobileBackTarget?: HTMLElement | null;
 }) => {
   const t = useCareerT();
+  // Theme B (dev controls): 추천 · 진행 상황 · 전체 tabs and a shortlist-shaped 추천 list.
+  const dots = useCareerDotsSkin();
   const logCareerEvent = useCareerLogEvent();
   const router = useRouter();
   const {
@@ -582,6 +531,7 @@ const CareerHistoryPanel = ({
     onStartCallMode,
     onUseChatOnly,
   } = useCareerSidebarContext();
+  const initialSearchStatus = useInitialOpportunitySearchStatus(opportunityRun);
   const {
     historyOpportunityCounts,
     historyOpportunities,
@@ -1572,7 +1522,9 @@ const CareerHistoryPanel = ({
 
   const isConversationCompleted = stage === "completed";
   const isOpportunitySearchActive =
-    opportunityRunTriggerPending || Boolean(opportunityRun?.inputLocked);
+    opportunityRunTriggerPending ||
+    Boolean(opportunityRun?.inputLocked) ||
+    Boolean(initialSearchStatus);
   const emptyStateVariant: HistoryEmptyStateVariant = isOpportunitySearchActive
     ? "searching"
     : isConversationCompleted
@@ -1585,8 +1537,46 @@ const CareerHistoryPanel = ({
   const historyCountsReady =
     historyOpportunityCounts.total > 0 ||
     (!historyLoading && !historyUpdateError);
-  const historyNavigation = (
+  const historyCounts = historyCountsReady
+    ? {
+        new: historyOpportunityCounts.new,
+        applied: getJobsTabTotal("applied", historyOpportunityCounts),
+        saved: getJobsTabTotal("saved", historyOpportunityCounts),
+        hidden: getJobsTabTotal("hidden", historyOpportunityCounts),
+      }
+    : undefined;
+  const historyNavigation = dots ? (
+    <CareerDotsOpportunityTabs
+      searching={isOpportunitySearchActive}
+      activeTab={activeDisplayTab}
+      allOpen={activeTab === "new" && requestedReviewedTab !== null}
+      counts={historyCounts}
+      onApply={(item) =>
+        item.isInternal ? handlePositiveAction(item) : handleApplyOpportunity(item)
+      }
+      onOpenDetail={openModalForItem}
+      onSelectRecommended={() => {
+        logCareerEvent("click_history_tab_new");
+        updateHistoryLocation("new", activeSavedStatus, {
+          mode: "replace",
+          reviewed: null,
+          roleId: null,
+        });
+      }}
+      onSelectMine={(tab) => handleDisplayTabChange(tab)}
+      onSelectAll={() => {
+        logCareerEvent("click_reviewed_open");
+        updateHistoryLocation("new", activeSavedStatus, {
+          mode: "replace",
+          reviewed: "roles",
+          roleId: null,
+        });
+      }}
+      onSelectArchived={() => handleDisplayTabChange("archived")}
+    />
+  ) : (
     <CareerOpportunityTabs
+      searching={isOpportunitySearchActive}
       activeTab={activeDisplayTab}
       counts={
         // Every opportunity, a Role or a company, is one recommendation row.
@@ -1705,7 +1695,17 @@ const CareerHistoryPanel = ({
     return (
       <div className="flex min-h-full flex-col">
         {historyNavigation}
-        <HistoryEmptyStatePanel onOpenChat={openChatTab} variant={emptyStateVariant} />
+        {dots ? (
+          <CareerDotsRecommendedEmpty
+            lastSearchAt={opportunityRun?.completedAt ?? null}
+            notStarted={emptyStateVariant === "onboarding"}
+            searching={isOpportunitySearchActive}
+          />
+        ) : emptyStateVariant === "searching" ? (
+          <CareerInitialOpportunitySearchStatus status="running" variant="home" />
+        ) : (
+          <HistoryEmptyStatePanel onOpenChat={openChatTab} variant={emptyStateVariant} />
+        )}
         <div className="my-4 flex justify-end">
           <CareerJobLinkImportButton />
         </div>
@@ -1742,7 +1742,7 @@ const CareerHistoryPanel = ({
 
   return (
     <div ref={listRoot} className="flex min-h-full flex-col">
-      {!showInlineOpportunityPage && (
+      {(!showInlineOpportunityPage || (dots && showReviewedPage)) && (
         historyNavigation
       )}
 
@@ -1755,7 +1755,26 @@ const CareerHistoryPanel = ({
             </div>
           )}
 
-          {activeTab === "new" && !showInlineOpportunityPage && (
+          {activeTab === "new" && !showInlineOpportunityPage && dots ? (
+            <CareerDotsRecommendedList
+              hasMore={hasMoreNewOpportunities}
+              items={newItems}
+              lastSearchAt={opportunityRun?.completedAt ?? null}
+              loadingMore={historyLoadingMore}
+              notStarted={emptyStateVariant === "onboarding"}
+              onApply={handleApplyOpportunity}
+              onLoadMore={isActive ? loadMoreNewOpportunities : undefined}
+              onNegative={handleNegativeAction}
+              onKeep={handleKeepOpportunity}
+              onOpenCompanyInfo={openHistoryCompanyInfo}
+              onPositive={handlePositiveAction}
+              onToggleOpportunity={openModalForItem}
+              pendingOpportunityIds={pendingOpportunityIds}
+              searching={isOpportunitySearchActive}
+              totalCount={historyOpportunityCounts.new}
+            />
+          ) : null}
+          {activeTab === "new" && !showInlineOpportunityPage && !dots && (
             <NewOpportunityList
               expandedOpportunityId={null}
               hasMore={hasMoreNewOpportunities}
@@ -1770,6 +1789,7 @@ const CareerHistoryPanel = ({
               onPositive={handlePositiveAction}
               onToggleOpportunity={openModalForItem}
               pendingOpportunityIds={pendingOpportunityIds}
+              searching={isOpportunitySearchActive}
               totalCount={historyOpportunityCounts.new}
               footer={
                 <EvaluatedOptionsButton
@@ -1791,6 +1811,7 @@ const CareerHistoryPanel = ({
             <EvaluatedOptionsPage
               userId={user?.id}
               tab={requestedReviewedTab}
+              embedded={dots}
               backLabel={t("career.workspace.new_opportunities", "새 기회")}
               onBack={() => {
                 if (reviewedPagePushedRef.current) {
@@ -1968,6 +1989,14 @@ const CareerHistoryPanel = ({
                     />
                   ))}
                 </div>
+              ) : !listInitialLoading && !historyUpdateError && dots ? (
+                <p className="career-dots-board-empty">
+                  {activeDisplayTab === "saved"
+                    ? t("career.dots.progress.saved_empty", "저장한 기회가 없어요. 추천에서 마음에 드는 기회를 저장해 두세요.")
+                    : activeDisplayTab === "archived"
+                      ? t("career.dots.progress.archived_empty", "숨긴 기회가 없어요.")
+                      : t("career.dots.progress.closed_empty", "끝났거나 보관한 기회가 없어요.")}
+                </p>
               ) : !listInitialLoading && !historyUpdateError ? (
                 <InlinePanel className="px-5 py-5">
                   <div className="text-[14px] leading-6 text-neutral-muted">

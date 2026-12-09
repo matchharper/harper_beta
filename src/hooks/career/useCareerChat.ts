@@ -62,6 +62,8 @@ type SendChatArgs = {
   opportunityMentions?: CareerOpportunityMention[];
   /** Sent by the Apply with Harper button of the mentioned opportunity. */
   applyRequest?: boolean;
+  /** A 둘러보기 card the message came from (its request, or a reply to it): where it was started and the title on screen. */
+  exploreCard?: { id: string; surface: "home" | "all"; title: string };
   viewedRoleId?: string;
   /** The form open beside the chat when this was sent. */
   viewedFormId?: number;
@@ -745,7 +747,7 @@ export const useCareerChat = ({
         // Exact failed transport envelopes retain identity on an explicit retry.
         // This does not deduplicate new successful messages by their wording.
         const draftKey = JSON.stringify([user.id, conversationId, args.text, args.link, args.messageType,
-          args.opportunityMentions, args.applyRequest, args.viewedRoleId, args.viewedFormId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
+          args.opportunityMentions, args.applyRequest, args.exploreCard, args.viewedRoleId, args.viewedFormId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
         const admission = failedAdmissions.current.get(draftKey) ?? { requestId: queued?.clientRequestId ?? crypto.randomUUID(), body: undefined };
         const clientRequestId = admission.requestId;
         const pendingAdmission = { conversationId, stopped: false };
@@ -771,7 +773,7 @@ export const useCareerChat = ({
             uploadedDocumentIds.push(uploaded.document.id);
           }
           const body = admission.body ?? JSON.stringify({ durable: true, conversationId, clientRequestId, message: args.text,
-            link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions, applyRequest: args.applyRequest,
+            link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions, applyRequest: args.applyRequest, exploreCard: args.exploreCard,
             viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
             devSkill: args.devSkill,

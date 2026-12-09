@@ -6,7 +6,9 @@
  * leaders' backgrounds, open roles, founding year, location), its dated hiring signals, the company's
  * standing (one headcount with its 12-month change, average pay, researched funding;
  * companies/standing.ts) and this person's history with the company. Search results show the facts
- * on their option lines without the hiring signals (2026-12-02), so their cards leave both out.
+ * on their option lines without the hiring signals (2026-12-02), so their cards leave both out. A read about acting
+ * on the company (read_companies, get_role_context, a turn about it) also carries the people found to contact there
+ * (contacts.ts); lists, searches and scheduled runs do not.
  *
  * Everything is read in batches from what is saved. Nothing is researched here, and a company with
  * nothing saved gets no card.
@@ -37,6 +39,8 @@ export type CompanyCardOptions = {
   /** false leaves out the facts on record and hiring signals, or this person's history, for a caller that already shows them. */
   facts?: boolean;
   personal?: boolean;
+  /** true adds the people found to contact at the company with their addresses, for a read about acting on it. */
+  contacts?: boolean;
   /** Hiring signals a caller has just checked and is still saving, by requested workspace; they stand in for the saved ones. */
   signals?: ReadonlyMap<string, CompanySignals>;
   /** What the caller already read of these companies; only the rest is read. */
@@ -89,6 +93,8 @@ export type CompanyCard = {
   schools?: string;
   /** One line of this person's history with the company. */
   personal: string;
+  /** One line of the people found to contact there, when the read asked for them. */
+  contacts?: string;
   site: string;
   /** Labels of the research saved for the company. */
   topics: string[];
@@ -125,8 +131,8 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
   const cards = new Map<string, CompanyCard>();
   if (!ids.length) return cards;
   const [{ formatCompanyFacts, readCompanyFacts }, { formatCompanyPersonalContext, readCompanyPersonalContext }, { readCompanyBundles },
-    { formatCompanySignals, readCompanySignals }] =
-    await Promise.all([import("./discovery"), import("./personalContext"), import("../resources/companyData"), import("./signals")]);
+    { formatCompanySignals, readCompanySignals }, { formatCompanyContacts, readCompanyContacts }] =
+    await Promise.all([import("./discovery"), import("./personalContext"), import("../resources/companyData"), import("./signals"), import("./contacts")]);
   const settle = <T,>(work: () => Promise<T>, empty: T, part: string) => work().catch((error: unknown) => {
     options.signal?.throwIfAborted();
     console.warn(`[career/company-card] ${part} unavailable`, error instanceof Error ? error.message : String(error));
@@ -146,7 +152,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
   // The standing takes the enrollment table from that read; its other parts are read meanwhile.
   const standingRead = withKnown(ids, known?.standing, rest => settle(() =>
     readCompanyStanding(admin, rest, { saved: bundleRead.then(bundles => [...bundles.values()]), signal: options.signal }), new Map(), "standing"));
-  const [workspaces, bundleOf, facts, signalsOf, personal, standingOf] = await Promise.all([
+  const [workspaces, bundleOf, facts, signalsOf, personal, standingOf, contactsOf] = await Promise.all([
     workspaceRead,
     bundleRead,
     options.facts === false ? new Map<string, CompanyFacts>()
@@ -156,6 +162,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
     options.personal === false ? new Map<string, CompanyPersonalContext>()
       : withKnown(ids, known?.personal, rest => settle(() => readCompanyPersonalContext(admin, options.userId, rest, { recommended: true }), new Map<string, CompanyPersonalContext>(), "personal context")),
     standingRead,
+    options.contacts ? settle(() => readCompanyContacts(admin, ids), new Map(), "contacts") : new Map(),
   ]);
   const workspaceOf = new Map(workspaces.map(row => [String(row.company_workspace_id), row]));
   const now = options.now ?? new Date();
@@ -175,6 +182,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
       standing: formatCompanyStanding(standingOf.get(id)),
       schools: formatSchoolMix(standingOf.get(id)?.schools),
       personal: personalLine,
+      contacts: formatCompanyContacts(contactsOf.get(id)),
       site: String(row?.homepage_url || bundle?.website || "").trim(),
       topics: (bundle?.labels ?? []).map(label => label.label),
     });
@@ -183,7 +191,7 @@ export async function readCompanyCards(admin: TalentAdminClient, companyWorkspac
 }
 
 /**
- * The card as lines: what the company does, the facts on record, its hiring signals, its standing and this person's history. savedOverview=false leaves out the overview paragraph, for a caller that
+ * The card as lines: what the company does, the facts on record, its hiring signals, its standing, this person's history and the people to contact. savedOverview=false leaves out the overview paragraph, for a caller that
  * shows the whole overview with its sources.
  */
 export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: boolean; sources?: boolean } = {}) {
@@ -191,7 +199,7 @@ export function formatCompanyCard(card: CompanyCard, options: { savedOverview?: 
   const about = options.savedOverview === false ? (card.overview ? "" : card.description) : card.overview || card.description;
   // A reader that may cite the overview gets its sources once; lists and receipts leave them out.
   const sources = shownOverview && options.sources !== false && card.sources.length ? `Sources: ${card.sources.join(" · ")}` : "";
-  return [about, sources, card.facts, card.signals, card.standing, card.schools, card.personal].filter(Boolean).join("\n");
+  return [about, sources, card.facts, card.signals, card.standing, card.schools, card.personal, card.contacts].filter(Boolean).join("\n");
 }
 
 /** Lines indented under the item they belong to. */

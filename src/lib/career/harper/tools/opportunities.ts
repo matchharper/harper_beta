@@ -2,7 +2,7 @@ import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, classifyOpportunityId, combine, harperToolDeps, int, isOptionNumber, isUrl,
-  legacy, list, modelText, objectItems, oneOf, owner, params, printedRef, readRows, record, resolveGoal, rolesForPostingUrl,
+  legacy, list, modelText, objectItems, oneOf, owner, params, printedRef, readRows, record, resolveGoal, roleRef, rolesForPostingUrl,
   str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 import { runDetached } from "@/lib/server/runDetached";
@@ -10,7 +10,7 @@ import { throwIfToolControlError } from "@/lib/llm/toolError";
 
 // --- get_role_context ----------------------------------------------------------
 export async function executeRoleContext(input: Record<string, unknown>, context: HarperToolContext) {
-  const values = strings(input.roles);
+  const values = strings(input.roles).map(roleRef);
   if (!values.length) throw new HarperToolInputError("roles is needed.");
   const ids: Array<string | number> = [];
   const notes: string[] = [];

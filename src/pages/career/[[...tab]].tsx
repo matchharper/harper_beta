@@ -21,6 +21,7 @@ const CAREER_TAB_PATHS = [
   "/career/watchlist",
   "/career/work",
   "/career/background",
+  "/career/explore",
   "/career/profile",
   "/career/brief",
   "/career/documents",

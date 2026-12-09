@@ -142,6 +142,8 @@ function evalPostgres() {
   const Module = require("node:module") as { _load: (request: string, ...rest: unknown[]) => any };
   const load = Module._load;
   Module._load = function (request: string, ...rest: unknown[]) {
+    // Next resolves this marker itself; outside Next it only has to load.
+    if (request === "server-only") return {};
     const loaded = load.call(this, request, ...rest);
     if (request === "postgres" && typeof loaded === "function") {
       const factory: any = () => evalPostgres();

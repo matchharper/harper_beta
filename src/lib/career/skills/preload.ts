@@ -35,6 +35,7 @@ export const SCENARIO_SKILLS: Readonly<Record<string, readonly SkillName[]>> = {
   company_research: ["company-research"],
   resume_suggestions: ["resume"],
   application_draft: ["application"],
+  join_company: ["opportunity-access", "application", "outreach"],
   application_browser: ["application"],
   delivery_retry: ["proactive-contact"],
   memory_review: ["memory-review", "action-items"],

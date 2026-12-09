@@ -5,6 +5,14 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
 
+export type CareerDesignTheme = "current" | "dots";
+/** The right panel is small beside the chat and the opportunity list, large on detail pages, 작업 and 내 정보. */
+export type CareerPanelSize = "small" | "large";
+export type CareerPanelWidths = Record<CareerPanelSize, number | null>;
+
+const readPanelWidth = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
 export const CAREER_CHAT_PANEL_MIN_WIDTH_PCT = 34;
 export const CAREER_CHAT_PANEL_MAX_WIDTH_PCT = 62;
 export const CAREER_CHAT_PANEL_DEFAULT_WIDTH_PCT = 52;
@@ -40,6 +48,21 @@ type CareerWorkspaceUiStoreState = {
   /** Dev only: keep the mobile "Harper replied" notice on every non-chat page. */
   replyNoticePreview: boolean;
   setReplyNoticePreview: (on: boolean) => void;
+  /** Their first search after signup is still on its way (from /api/talent/opportunity-runs/latest). */
+  firstSearchInProgress: boolean;
+  setFirstSearchInProgress: (inProgress: boolean) => void;
+  /** Dev only: show the first search as in progress. */
+  firstSearchPreview: boolean;
+  setFirstSearchPreview: (on: boolean) => void;
+  /** Dev only: A is the current Floating Sky; B is the Dots-based structure and tokens. */
+  designTheme: CareerDesignTheme;
+  setDesignTheme: (theme: CareerDesignTheme) => void;
+  /** Width the person dragged the right panel to in theme B; null keeps the default width. */
+  dotsPanelWidth: number | null;
+  setDotsPanelWidth: (width: number | null) => void;
+  /** Widths the person dragged theme A's right panel to, one per size; null keeps that size's default. */
+  panelWidths: CareerPanelWidths;
+  setPanelWidth: (size: CareerPanelSize, width: number | null) => void;
   companyJobsOpportunity: CareerHistoryOpportunity | null;
   companyJobsOnOpenChat: (() => void) | null;
   setCompanyJobsOpportunity: (
@@ -74,6 +97,17 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
       setDevControlsHidden: (devControlsHidden) => set({ devControlsHidden }),
       replyNoticePreview: false,
       setReplyNoticePreview: (replyNoticePreview) => set({ replyNoticePreview }),
+      firstSearchInProgress: false,
+      setFirstSearchInProgress: (firstSearchInProgress) => set({ firstSearchInProgress }),
+      firstSearchPreview: false,
+      setFirstSearchPreview: (firstSearchPreview) => set({ firstSearchPreview }),
+      designTheme: "current",
+      setDesignTheme: (designTheme) => set({ designTheme }),
+      dotsPanelWidth: null,
+      setDotsPanelWidth: (dotsPanelWidth) => set({ dotsPanelWidth }),
+      panelWidths: { small: null, large: null },
+      setPanelWidth: (size, width) =>
+        set((state) => ({ panelWidths: { ...state.panelWidths, [size]: width } })),
       companyJobsOpportunity: null,
       companyJobsOnOpenChat: null,
       setCompanyJobsOpportunity: (item, onOpenChat) =>
@@ -105,6 +139,10 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
         desktopSidebarCollapsed: state.desktopSidebarCollapsed,
         devControlsHidden: state.devControlsHidden,
         replyNoticePreview: state.replyNoticePreview,
+        firstSearchPreview: state.firstSearchPreview,
+        designTheme: state.designTheme,
+        dotsPanelWidth: state.dotsPanelWidth,
+        panelWidths: state.panelWidths,
       }),
       merge: (persistedState, currentState) => {
         const state =
@@ -129,6 +167,13 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
           desktopSidebarCollapsed: state?.desktopSidebarCollapsed === true,
           devControlsHidden: state?.devControlsHidden === true,
           replyNoticePreview: state?.replyNoticePreview === true,
+          firstSearchPreview: state?.firstSearchPreview === true,
+          designTheme: state?.designTheme === "dots" ? "dots" : "current",
+          dotsPanelWidth: readPanelWidth(state?.dotsPanelWidth),
+          panelWidths: {
+            small: readPanelWidth(state?.panelWidths?.small),
+            large: readPanelWidth(state?.panelWidths?.large),
+          },
         };
       },
     }

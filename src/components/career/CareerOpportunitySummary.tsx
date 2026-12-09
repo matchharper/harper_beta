@@ -13,8 +13,14 @@ export function CareerOpportunitySummary() {
   const navigation = useCareerWorkspaceNavigation();
   const { historyOpportunityCounts, historyLoading } =
     useCareerHistoryContext();
-  const { saved, applied, connected } = historyOpportunityCounts.savedStages;
+  const { saved, connected } = historyOpportunityCounts.savedStages;
   const stats = [
+    {
+      key: "new",
+      label: t("career.tasks.opportunity_summary.recommended", "추천"),
+      count: historyOpportunityCounts.new,
+      target: { historyTab: "new" },
+    },
     {
       key: "saved",
       label: t(
@@ -22,16 +28,13 @@ export function CareerOpportunitySummary() {
         "저장함"
       ),
       count: saved,
-    },
-    {
-      key: "applied",
-      label: t("career.history.saved_opportunity_status.applied", "지원함"),
-      count: applied,
+      target: { historyTab: "saved", savedStage: "saved" },
     },
     {
       key: "connected",
       label: t("career.history.saved_opportunity_status.connected", "진행중"),
       count: connected,
+      target: { historyTab: "saved", savedStage: "connected" },
     },
   ] as const;
 
@@ -44,15 +47,13 @@ export function CareerOpportunitySummary() {
         {t("career.tasks.opportunity_summary.title", "지원 현황")}
       </Typography>
       <dl className="grid grid-cols-3 gap-4" aria-busy={historyLoading}>
-        {stats.map(({ key, label, count }) => (
+        {stats.map(({ key, label, count, target }) => (
           <ClickablePanel
             key={key}
             className="flex min-w-0 rounded-md flex-col cursor-pointer transition-colors hover:bg-interaction-hover"
             disabled={!navigation}
             onActivate={() =>
-              navigation?.navigate("history", {
-                historyTarget: { historyTab: "saved", savedStage: key },
-              })
+              navigation?.navigate("history", { historyTarget: target })
             }
           >
             <Typography asChild variant="description" className="order-2 mt-1">

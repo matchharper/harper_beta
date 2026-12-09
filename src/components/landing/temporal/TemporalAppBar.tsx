@@ -32,7 +32,7 @@ export const CONTACT_MAILTO = "mailto:chris@matchharper.com";
 
 type MenuKey = "features" | "resources";
 
-type MenuItem = {
+export type MenuItem = {
   href: string;
   label: string;
   external?: boolean;
@@ -45,6 +45,7 @@ function useNavCopy() {
     features: c("기능", "Features"),
     resources: c("리소스", "Resources"),
     companies: "For companies",
+    candidates: "For candidates",
     signIn: c("로그인", "Sign in"),
     continue: c("계속하기", "Continue"),
     start: c("시작하기", "Get started"),
@@ -66,18 +67,30 @@ function useNavCopy() {
 }
 
 export function TemporalAppBar({
-  companiesHref,
+  audienceHref,
   startHref,
   onStartClick,
+  signInHref,
+  onSignInClick,
   signedIn,
   sectionHrefPrefix = "",
+  companyLinks,
+  hideNav = false,
 }: {
-  companiesHref: string;
+  /** 다른 쪽 랜딩 주소. 인재 랜딩에서는 회사 랜딩, 회사 랜딩에서는 인재 랜딩이다. */
+  audienceHref: string;
   startHref: string;
   onStartClick?: MouseEventHandler<HTMLAnchorElement>;
+  /** 로그인 링크 주소. 없으면 시작 버튼과 같은 곳으로 간다. */
+  signInHref?: string;
+  onSignInClick?: MouseEventHandler<HTMLAnchorElement>;
   signedIn: boolean;
   /** 랜딩 밖 페이지에서는 "/"를 넘겨 로고·기능 링크가 랜딩의 해당 위치로 가게 한다. */
   sectionHrefPrefix?: string;
+  /** 회사 랜딩에서 넘긴다. 기능 메뉴 자리에 이 링크들을 두고, 반대편 링크는 "For candidates"가 된다. */
+  companyLinks?: MenuItem[];
+  /** 가운데 메뉴와 휴대폰 메뉴 버튼을 뺀다. 로고·로그인·시작 버튼만 남는다(Ashley 메일 공고 페이지). */
+  hideNav?: boolean;
 }) {
   const copy = useNavCopy();
   const [scrolled, setScrolled] = useState(false);
@@ -227,6 +240,7 @@ export function TemporalAppBar({
   };
 
   const primaryLabel = signedIn ? copy.continue : copy.start;
+  const audienceLabel = companyLinks ? copy.candidates : copy.companies;
 
   return (
     <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -251,22 +265,37 @@ export function TemporalAppBar({
             />
           </a>
 
-          <nav
-            aria-label="Main"
-            className="absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-1 md:flex"
-          >
-            {renderMenu("features", copy.features, featureItems)}
-            {renderMenu("resources", copy.resources, resourceItems)}
-            <Link href={companiesHref} className={cn(tw.navLink, tw.focusRing)}>
-              {copy.companies}
-            </Link>
-          </nav>
+          {hideNav ? null : (
+            <nav
+              aria-label="Main"
+              className="absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 items-center gap-1 md:flex"
+            >
+              {companyLinks
+                ? companyLinks.map((item) => (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      className={cn(tw.navLink, tw.focusRing)}
+                    >
+                      {item.label}
+                    </a>
+                  ))
+                : renderMenu("features", copy.features, featureItems)}
+              {renderMenu("resources", copy.resources, resourceItems)}
+              <Link
+                href={audienceHref}
+                className={cn(tw.navLink, tw.focusRing)}
+              >
+                {audienceLabel}
+              </Link>
+            </nav>
+          )}
 
           <div className="flex items-center gap-2">
             {!signedIn ? (
               <Link
-                href={startHref}
-                onClick={onStartClick}
+                href={signInHref ?? startHref}
+                onClick={signInHref ? onSignInClick : onStartClick}
                 className={cn(
                   tw.navLink,
                   tw.focusRing,
@@ -283,23 +312,26 @@ export function TemporalAppBar({
                 tw.pill,
                 tw.pillDark,
                 tw.focusRing,
-                "h-9 px-4 text-[13.5px] font-medium"
+                // aside.com 앱 바 버튼과 같은 크기(34px, 14px).
+                "h-[34px] px-4 text-[14px] font-medium"
               )}
             >
               {primaryLabel}
             </Link>
-            <DialogTrigger asChild>
-              <button
-                type="button"
-                aria-label={copy.openMenu}
-                className={cn(
-                  "-mr-1 flex size-10 items-center justify-center rounded-full text-(--tl-ink) md:hidden",
-                  tw.focusRing
-                )}
-              >
-                <Menu className="size-5" strokeWidth={1.6} />
-              </button>
-            </DialogTrigger>
+            {hideNav ? null : (
+              <DialogTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={copy.openMenu}
+                  className={cn(
+                    "-mr-1 flex size-10 items-center justify-center rounded-full text-(--tl-ink) md:hidden",
+                    tw.focusRing
+                  )}
+                >
+                  <Menu className="size-5" strokeWidth={1.6} />
+                </button>
+              </DialogTrigger>
+            )}
           </div>
         </div>
       </header>
@@ -335,8 +367,10 @@ export function TemporalAppBar({
               },
             }}
           >
-            <MobileGroup title={copy.features}>
-              {featureItems.map((item) => (
+            <MobileGroup
+              title={companyLinks ? copy.companies : copy.features}
+            >
+              {(companyLinks ?? featureItems).map((item) => (
                 <MobileLink
                   key={item.href}
                   item={item}
@@ -355,11 +389,11 @@ export function TemporalAppBar({
             </MobileGroup>
             <motion.div className="mt-6" variants={MOBILE_ITEM}>
               <Link
-                href={companiesHref}
+                href={audienceHref}
                 className="flex py-2.5 text-[16px] font-medium"
                 onClick={() => setMobileOpen(false)}
               >
-                {copy.companies}
+                {audienceLabel}
               </Link>
             </motion.div>
             <motion.div className="mt-auto pt-8" variants={MOBILE_ITEM}>

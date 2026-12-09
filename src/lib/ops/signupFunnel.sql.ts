@@ -51,6 +51,142 @@ select signups.user_id::text as "userId", signups.created_at as "signedUpAt"
 from signups
 `;
 
+/**
+ * Signups in [$1, $2) whose signup browser saw the candidate landing (/ logs landing_stats_exposure) before signing up:
+ * career_signup_completed carries that browser's landing id (the /ops/update-metrics 랜딩 rule). Takes $1-$3.
+ */
+export const SIGNUP_FUNNEL_LANDING_SQL = String.raw`
+with ${PEOPLE_CTES}
+select distinct signups.user_id::text as "userId"
+from signups
+join public.logs log
+  on log.user_id = signups.user_id
+  and log.type = 'career_signup_completed'
+  and log.created_at >= $1::timestamptz
+  and nullif(log.meta_data ->> 'landingLocalId', '') is not null
+where exists (
+  select 1
+  from public.landing_logs landing
+  where landing.local_id = log.meta_data ->> 'landingLocalId'
+    and landing.type = 'landing_stats_exposure'
+    and landing.created_at <= log.created_at
+)
+`;
+
+/**
+ * Browsers that opened a /jobs posting page (job_detail_view) for the first time in [$1, $2), by whether that first
+ * posting is tied to one company's Role, and how many of them then pressed Talk to Harper (job_apply_click on a
+ * posting, jobs_cta_click on the list). Crawlers are left out by the /ops/jobs user-agent rule, and so are members: a
+ * browser tied to an account (the user on its /jobs rows, or an address it signed in with) made before its first
+ * view, or to a staff or excluded account. Takes $1-$3.
+ */
+export const SIGNUP_FUNNEL_JOBS_VISITS_SQL = String.raw`
+with exclusion_terms as materialized (
+  select distinct lower(btrim(term.value)) as value
+  from unnest(coalesce($3::text[], '{}'::text[])) term(value)
+  where nullif(btrim(term.value), '') is not null
+),
+jobs_rows as materialized (
+  select event.anonymous_id, event.event_type, event.created_at, event.job_slug, event.user_id
+  from public.official_job_events event
+  where event.created_at < $2::timestamptz
+    and event.anonymous_id is not null
+    and event.event_type in ('job_detail_view', 'job_apply_click', 'jobs_cta_click')
+    and coalesce(event.user_agent, '') !~* '(bot/|bot;|spider|crawl|headless|externalhit|slurp|adsbot|inspectiontool)'
+),
+browsers as materialized (
+  select *
+  from (
+    select distinct on (anonymous_id) anonymous_id, created_at as at, job_slug
+    from jobs_rows
+    where event_type = 'job_detail_view' and job_slug is not null
+    order by anonymous_id, created_at
+  ) first_view
+  where at >= $1::timestamptz
+),
+accounts as materialized (
+  select browsers.anonymous_id, users.created_at, lower(coalesce(users.email, '')) as email
+  from browsers
+  join jobs_rows row on row.anonymous_id = browsers.anonymous_id and pg_input_is_valid(row.user_id, 'uuid')
+  join public.talent_users users on users.user_id = row.user_id::uuid
+  union
+  select browsers.anonymous_id, users.created_at, lower(coalesce(users.email, '')) as email
+  from browsers
+  join public.landing_logs log on log.local_id = browsers.anonymous_id and log.type like 'login_email:%'
+  join public.talent_users users on lower(btrim(users.email)) = lower(btrim(split_part(log.type, ':', 2)))
+),
+left_out as materialized (
+  select distinct accounts.anonymous_id
+  from accounts
+  join browsers using (anonymous_id)
+  where accounts.created_at < browsers.at
+    or split_part(accounts.email, '@', 2) = 'matchharper.com'
+    or exists (select 1 from exclusion_terms term where position(term.value in accounts.email) > 0)
+),
+clicks as materialized (
+  select browsers.anonymous_id
+  from browsers
+  join jobs_rows click
+    on click.anonymous_id = browsers.anonymous_id
+    and click.event_type in ('job_apply_click', 'jobs_cta_click')
+    and click.created_at >= browsers.at
+  group by browsers.anonymous_id
+)
+select
+  job.role_id is not null as "single",
+  count(*)::int as "visits",
+  count(clicks.anonymous_id)::int as "cta"
+from browsers
+left join clicks using (anonymous_id)
+left join public.official_jobs job on job.slug = browsers.job_slug
+where not exists (select 1 from left_out where left_out.anonymous_id = browsers.anonymous_id)
+group by 1
+`;
+
+/**
+ * Browsers that saw the candidate landing (/ logs landing_stats_exposure) in [$1, $2), at their first exposure, with
+ * whether they then pressed a start button (click_start*) and the addresses they signed in with (login_email:…). The
+ * caller leaves out members (fetchPreSignup): matching the addresses to talent_users here ran 35s, because the
+ * landing_logs estimates made the planner rescan talent_users for every browser (12/9). Takes $1-$2.
+ */
+export const SIGNUP_FUNNEL_LANDING_VISITS_SQL = String.raw`
+with visits as materialized (
+  select local_id, min(created_at) as at
+  from public.landing_logs
+  where type = 'landing_stats_exposure'
+    and local_id is not null
+    and created_at >= $1::timestamptz
+    and created_at < $2::timestamptz
+  group by local_id
+)
+select
+  visits.at,
+  coalesce(bool_or(log.type like 'click_start%' and log.created_at >= visits.at), false) as "started",
+  coalesce(
+    array_agg(distinct lower(btrim(split_part(log.type, ':', 2)))) filter (where log.type like 'login_email:%'),
+    '{}'::text[]
+  ) as "emails"
+from visits
+left join public.landing_logs log
+  on log.local_id = visits.local_id
+  and (log.type like 'login_email:%' or log.type like 'click_start%')
+group by visits.local_id, visits.at
+`;
+
+/** When the accounts with these addresses ($1, lowercased) were made. */
+export const SIGNUP_FUNNEL_ACCOUNTS_BY_EMAIL_SQL = String.raw`
+select lower(btrim(users.email)) as "email", users.created_at as "createdAt"
+from public.talent_users users
+where lower(btrim(users.email)) = any($1::text[])
+`;
+
+/** Which /jobs postings (official_jobs.slug, $1) are tied to one company's Role; the rest recommend several. */
+export const SIGNUP_FUNNEL_JOB_ROLES_SQL = String.raw`
+select job.slug, job.role_id::text as "roleId"
+from public.official_jobs job
+where job.slug = any($1::text[])
+`;
+
 /*
  * The steps each signup in [$1, $2) reached, as three reads that run side by side: one statement runs its CTEs one
  * after another, and on cold pages each part takes seconds for a quarter of signups (12/1: 15.6s as one statement).

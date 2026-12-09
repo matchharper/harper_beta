@@ -4,11 +4,12 @@ import { TEST_ACCOUNT_REFUSAL, attachmentRefs, postingForRole } from "./browser"
 import { needsTheirDecision, personBehindTurn } from "./authority";
 import {
   ALL_CHANNELS, HarperToolInputError, UUID, bool, combine, harperToolDeps, integerRevision, legacy, list, oneOf, owner, params,
-  readRows, record, resolveDocument, splitRevision, str, strings, table, text, type Row,
+  readRows, record, resolveDocument, roleRef, splitRevision, str, strings, table, text, type Row,
 } from "./shared";
 
 /** What a contact_company `to` names: a legacy connection, an introduction, an agent message, or the person's opportunity. */
-export async function contactTarget(context: HarperToolContext, to: string) {
+export async function contactTarget(context: HarperToolContext, ref: string) {
+  const to = roleRef(ref);
   if (/^(recommendation|ops-contact):/i.test(to)) return { connectionId: to };
   if (!UUID.test(to)) throw new HarperToolInputError(`to: "${to}" is not an opportunity, role, introduction or message ID.`);
   const { userId } = owner(context);

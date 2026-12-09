@@ -23,6 +23,7 @@ import {
   TimerReset,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { pub, publicButton } from "@/components/landing/public/ui";
 import { showToast } from "@/components/toast/toast";
 import CareerAppBar from "@/components/landing/career/CareerAppBarNew";
 import CareerLandingFooter from "@/components/landing/CareerLandingFooter";
@@ -499,7 +500,7 @@ async function copyTextToClipboard(text: string) {
   }
 }
 
-const labelClass = "block text-[13px] font-normal text-neutral-primary";
+const labelClass = "block text-[14px] font-medium text-pub-ink";
 
 const darkBtnClass =
   "bg-linear-to-b shadow-(--shadow-xs) from-surface-inverse to-surface-inverse text-neutral-00 transition-colors hover:bg-surface-inverse border border-stroke-strong/40";
@@ -718,7 +719,7 @@ function CandidateProfileMockup({
       <div
         className={
           standalone
-            ? "rounded-2xl border border-neutral-1000-a10 bg-bg-floating p-5 shadow-(--shadow-lg) md:p-8"
+            ? cn(pub.card, "p-5 md:p-8")
             : "absolute right-0 top-0 flex h-full w-[92%] -mt-4 flex-col justify-end overflow-hidden rounded-bl-xl bg-bg-floating px-4 pb-4 shadow-(--shadow-sm) md:w-[86%] xl:px-5 xl:pb-4"
         }
       >
@@ -1112,8 +1113,8 @@ function ContactSalesSection({
       className={cn(
         "self-start scroll-mt-24",
         compact
-          ? "rounded-3xl bg-bg-weak p-6 md:p-8"
-          : "rounded-lg border border-neutral-1000-a10 bg-bg-floating p-5"
+          ? "rounded-[24px] bg-pub-subtle p-6 md:p-8"
+          : cn(pub.card, "p-5")
       )}
     >
       {isSubmitted ? (
@@ -1158,16 +1159,12 @@ function ContactSalesSection({
         </div>
       ) : (
         <>
-          <div className="text-[22px] font-medium tracking-tight">
-            {copy.formTitle}
-          </div>
+          <div className={pub.h3}>{copy.formTitle}</div>
 
           {compact && (
-            <p className="mt-2 text-[13px] leading-6 text-neutral-muted">
-              {copy.description}
-            </p>
+            <p className={cn(pub.small, "mt-2")}>{copy.description}</p>
           )}
-          <form onSubmit={submitForm} className="mt-7 space-y-4">
+          <form onSubmit={submitForm} className="mt-6 space-y-4">
             <label className={labelClass}>
               {copy.email}
               <Input
@@ -1175,7 +1172,8 @@ function ContactSalesSection({
                 ref={emailInputRef}
                 value={form.email}
                 onChange={(event) => updateForm("email", event.target.value)}
-                className="mt-2"
+                unstyled
+                className={cn(pub.input, "mt-2")}
                 placeholder="jane@matchharper.com"
                 type="email"
                 autoComplete="email"
@@ -1190,7 +1188,8 @@ function ContactSalesSection({
                 <Input
                   value={form.name}
                   onChange={(event) => updateForm("name", event.target.value)}
-                  className="mt-2"
+                  unstyled
+                  className={cn(pub.input, "mt-2")}
                   autoComplete="name"
                   required
                 />
@@ -1203,7 +1202,8 @@ function ContactSalesSection({
                   onChange={(event) =>
                     updateForm("organization", event.target.value)
                   }
-                  className="mt-2"
+                  unstyled
+                  className={cn(pub.input, "mt-2")}
                   placeholder={copy.organizationPlaceholder}
                   autoComplete="organization"
                   required
@@ -1216,23 +1216,25 @@ function ContactSalesSection({
               <Textarea
                 value={purposeValue}
                 onChange={(event) => updateForm("purpose", event.target.value)}
-                className="mt-2 min-h-28"
+                unstyled
+                className={cn(
+                  pub.input,
+                  "mt-2 block h-auto min-h-28 resize-y py-3 leading-[1.6]"
+                )}
                 placeholder={copy.purposePlaceholder}
                 required
               />
             </label>
 
             <div className="flex items-center gap-3 pt-1">
-              <MuteButton
+              <button
                 type="submit"
-                variant="dark"
-                size="lg"
-                className="w-full"
+                className={publicButton({ size: "md", className: "w-full" })}
                 disabled={isSubmitting}
               >
                 {isSubmitting ? copy.submitting : copy.submit}
                 {!isSubmitting && <ArrowRight className="h-4 w-4" />}
-              </MuteButton>
+              </button>
             </div>
           </form>
         </>

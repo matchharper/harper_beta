@@ -80,6 +80,7 @@ export const CAREER_COMPANY_TOOLS: Record<string, TalentToolDefinition> = {
           description: "Option numbers from this matching, company IDs, names, official websites or LinkedIn company pages." },
         topics: { type: "array", items: { type: "string" }, description: "Saved research topics to read in full, with their sources." },
         check: { type: "boolean", description: "Bring the public overview and hiring signals up to date where their last check is old; a recent check is reused." },
+        find_contacts: { type: "boolean", description: "Look up the CEO and CTO and their work addresses where no one on record has an address whose mailbox takes mail." },
         matchingId: { type: "string", description: "Matching whose option numbers are used. Defaults to the matching this request works on." },
       },
       required: ["companies"],
@@ -90,7 +91,7 @@ export const CAREER_COMPANY_TOOLS: Record<string, TalentToolDefinition> = {
       const { readCompanies } = await import("./readCompanies");
       return readCompanies(context.admin as any, {
         userId: context.userId, companies: input.companies as unknown[], topics: input.topics as string[] | undefined,
-        check: input.check === true, matchingId: (input.matchingId as string | undefined) ?? context.researchMatchingId,
+        check: input.check === true, findContacts: input.find_contacts === true, matchingId: (input.matchingId as string | undefined) ?? context.researchMatchingId,
         signal: context.abortSignal,
       });
     },

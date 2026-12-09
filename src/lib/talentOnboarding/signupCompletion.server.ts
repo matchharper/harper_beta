@@ -51,7 +51,8 @@ export function buildSignupReceipt(material: RecommendableMaterial, locale: stri
 }
 
 export type SignupCompletion =
-  | { status: "completed"; conversationId: string; receipt: string; material: RecommendableMaterial; entryRoleSaved: boolean }
+  /** material is null when a reply finished it without any (withoutMaterial). */
+  | { status: "completed"; conversationId: string; receipt: string; material: RecommendableMaterial | null; entryRoleSaved: boolean }
   /** Finished already, or an older account that submitted a profile before (not an unfinished signup). */
   | { status: "already_done" }
   | { status: "missing_material" };
@@ -86,6 +87,11 @@ export async function completeSignupFromMaterial(args: {
   /** The reply that finishes it and is their first message. */
   channel: "email" | "chat";
   conversationId?: string | null;
+  /**
+   * Finish it even when their profile holds nothing Harper recommends from, as the form's "later" choice does: any
+   * reply to Harper's email finishes an unfinished signup (Shaun 12/09).
+   */
+  withoutMaterial?: boolean;
 }): Promise<SignupCompletion> {
   const db = args.admin as any;
   if (!(await isSignupUnfinished(args.admin, args.userId))) return { status: "already_done" };
@@ -94,11 +100,14 @@ export async function completeSignupFromMaterial(args: {
     readRecommendableMaterialFor(args.admin, args.userId),
   ]);
   if (settingError) throw new Error(settingError.message);
-  if (!material || !hasRecommendableMaterial(material)) return { status: "missing_material" };
+  const usable = material && hasRecommendableMaterial(material) ? material : null;
+  if (!usable && !args.withoutMaterial) return { status: "missing_material" };
 
   const conversationId = await onboardingConversation(args.admin, args.userId, args.conversationId);
   const locale = setting?.preferred_locale ?? null;
-  const receipt = buildSignupReceipt(material, locale);
+  const receipt = usable
+    ? buildSignupReceipt(usable, locale)
+    : careerT(locale, "career.onboarding.submitted.without_materials", "자료 없이 Harper와 시작할게요.");
   const landing = await readSignupLandingJobSlug(args.admin, args.userId);
   const { data: finalized, error: finalizeError } = await db.rpc("finalize_career_entry", {
     p_user_id: args.userId,
@@ -134,17 +143,19 @@ export async function completeSignupFromMaterial(args: {
     meta_data: { completedBy: args.channel },
   });
   if (logError) console.error("[signup-completion] log insert failed", { userId: args.userId, error: logError.message });
-  return { status: "completed", conversationId, receipt, material, entryRoleSaved };
+  return { status: "completed", conversationId, receipt, material: usable, entryRoleSaved };
 }
 
 /** The facts Harper's reply starts from when this contact finished the signup. */
 export function signupCompletedFacts(completion: Extract<SignupCompletion, { status: "completed" }>, careerUrl: string) {
   const what = [
-    completion.material.resume ? "a resume Harper read" : "",
-    completion.material.description ? "a description of their work" : "",
+    completion.material?.resume ? "a resume Harper read" : "",
+    completion.material?.description ? "a description of their work" : "",
   ].filter(Boolean).join(" and ");
   return [
-    `Their signup is finished now: their profile holds ${what}, which is all Harper needs to recommend, so Harper finished the signup with it, as the signup form would. Signup receipt: "${completion.receipt}"`,
+    completion.material
+      ? `Their signup is finished now: their profile holds ${what}, which is all Harper needs to recommend, so Harper finished the signup with it, as the signup form would. Signup receipt: "${completion.receipt}"`
+      : `Their signup is finished now, by this reply, as the signup form's "add materials later" choice finishes it. Their profile holds nothing Harper recommends from yet (no resume, LinkedIn profile or description of their work), so no search has run. Signup receipt: "${completion.receipt}"`,
     `Career now opens on their opportunities (${careerUrl}), and Harper-connected opportunities are open to them.`,
     completion.entryRoleSaved ? "The Harper-connected posting they signed up from was saved to their opportunities; nothing was shared with or sent to the company." : "",
   ].filter(Boolean);

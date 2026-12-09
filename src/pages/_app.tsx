@@ -1,6 +1,8 @@
 // src/pages/_app.tsx
 import ToastProvider from "@/components/toast/ToastProvider";
 import "@/globals.css";
+// Career theme B (dev controls); after globals.css so its tokens win while B is on.
+import "@/styles/career-dots.css";
 import type { AppProps } from "next/app";
 import ReactQueryProvider from "@/components/Provider";
 import AppErrorBoundary from "@/components/AppErrorBoundary";
@@ -19,7 +21,6 @@ import {
   getCurrentCareerTranslationPath,
   isCareerTranslationRoute,
 } from "@/i18n/careerTranslationRoutes";
-import { DEFAULT_LOCALE } from "@/i18n/localeResolution";
 import { RouteHistoryProvider } from "@/hooks/useRouteHistory";
 import { useCareerPagePresence } from "@/hooks/career/useCareerPagePresence";
 import {
@@ -57,7 +58,9 @@ const useIsomorphicLayoutEffect =
 export default function App({ Component, pageProps }: AppProps) {
   const init = useAuthStore((s) => s.init);
   const router = useRouter();
-  const [careerLocale, setCareerLocale] = useState<Locale>(DEFAULT_LOCALE);
+  // null until the saved or browser language is read: the provider reads it itself until then, so a career page does
+  // not render in the default language first.
+  const [careerLocale, setCareerLocale] = useState<Locale | null>(null);
   const currentPath = getCurrentCareerTranslationPath(
     router.asPath || router.pathname
   );
@@ -82,6 +85,7 @@ export default function App({ Component, pageProps }: AppProps) {
     "/company",
     "/ko/company",
     "/en/company",
+    "/network",
   ].includes(router.pathname);
   const shouldHideCustomCrispLauncher =
     isCompanyLandingPage ||
@@ -152,7 +156,7 @@ export default function App({ Component, pageProps }: AppProps) {
 
   return (
     <MessagesProvider
-      locale={isCareerLocalePage ? careerLocale : undefined}
+      locale={isCareerLocalePage ? careerLocale ?? undefined : undefined}
       manageDocumentLanguage={!isOrgPage}
       onLocaleChange={isCareerLocalePage ? setCareerLocale : undefined}
     >

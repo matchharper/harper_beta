@@ -33,8 +33,10 @@ export async function GET(req: NextRequest) {
         compute: () =>
           fetchOpsUpdateMetrics({ excludedEmails, ...range.resolve(Date.now()) }),
         force: req.nextUrl.searchParams.get("refresh") === "1",
-        // v6 adds the Google 채용 검색 노출 rows (Google job search visits and signups); old snapshots lack them.
-        key: `update-metrics:v6:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // v5 adds the 추천·지원 소요시간 rows (recommendation replies, apply requests); v6 the Userflow rows (signup
+        // paths, login screens, Ashley mail clicks) and leaves members out of the landing rows, and the Google 채용 검색
+        // 노출 rows; v7 the 둘러보기 rows and its 카드별 table. Old snapshots lack them.
+        key: `update-metrics:v8:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

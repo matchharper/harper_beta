@@ -740,12 +740,12 @@ type OverviewSeries = {
   format: (value: number) => string;
   key: OverviewValueKey;
   label: string;
+  /** The tooltip adds this value's share of `of`, the step before it. */
+  of?: OverviewValueKey;
 };
 
-type NestedOverviewPoint = OpsTalentMetricOverviewTrendPoint & {
-  nestedInner: number | null;
-  nestedRest: number | null;
-};
+/** A bar layer drawn as its value minus the next inner layer's. */
+type LayeredOverviewPoint = OpsTalentMetricOverviewTrendPoint & Record<`layer${number}`, number | null>;
 
 function SeriesLegend({ items }: { items: OverviewSeries[] }) {
   return (
@@ -786,11 +786,16 @@ function OverviewSeriesTooltip({
       point={point}
       rows={series.map((item) => {
         const value = point[item.key];
+        const base = item.of ? point[item.of] : null;
+        const share =
+          typeof value === "number" && typeof base === "number" && base > 0
+            ? ` · ${formatPercent(value / base)}`
+            : "";
         return {
           color: item.color,
           key: item.key,
           label: item.label,
-          value: typeof value === "number" ? item.format(value) : "-",
+          value: typeof value === "number" ? `${item.format(value)}${share}` : "-",
         };
       })}
       title={point.fullLabel}
@@ -799,36 +804,45 @@ function OverviewSeriesTooltip({
 }
 
 /**
- * Per bucket, a bar for `nested.outer` with `nested.inner` filling it from the bottom in its own color (as the WAU
- * chart stacks weekdays), and `lines` over it. The bar is drawn as inner + (outer − inner); the tooltip shows the
- * values themselves.
+ * Per bucket, a bar for the outermost of `layers` with each inner layer filling it from the bottom in its own color
+ * (as the WAU chart stacks weekdays), and `lines` over it. `nested` is two layers. Each layer is drawn as its value
+ * minus the next inner one's; the tooltip shows the values themselves.
  */
 function OverviewTrendChart({
   changeChart,
+  layers: layerList,
   lines = [],
   nested,
   tooltipOnly = [],
   trend,
 }: {
   changeChart: OpsTalentChartKey;
+  /** Outermost first; each value is at most the one before it. */
+  layers?: OverviewSeries[];
   lines?: OverviewSeries[];
   nested?: { inner: OverviewSeries; outer: OverviewSeries };
   /** Values the tooltip lists under the drawn series without drawing them. */
   tooltipOnly?: OverviewSeries[];
   trend: OpsTalentMetricOverviewTrendPoint[];
 }) {
-  const data: NestedOverviewPoint[] = trend.map((point) => {
-    const outer = nested ? point[nested.outer.key] : null;
-    const inner = nested ? point[nested.inner.key] : null;
-    const innerValue = typeof inner === "number" ? inner : null;
+  const layers = layerList ?? (nested ? [nested.outer, nested.inner] : []);
+  const data: LayeredOverviewPoint[] = trend.map((point) => {
+    const values = layers.map((layer) => {
+      const value = point[layer.key];
+      return typeof value === "number" ? value : null;
+    });
     return {
       ...point,
-      nestedInner: innerValue,
-      nestedRest: typeof outer === "number" ? Math.max(0, outer - (innerValue ?? 0)) : null,
+      ...Object.fromEntries(
+        values.map((value, index) => [
+          `layer${index}`,
+          value === null ? null : Math.max(0, value - (values[index + 1] ?? 0)),
+        ])
+      ),
     };
   });
-  const series = [...(nested ? [nested.outer, nested.inner] : []), ...lines, ...tooltipOnly];
-  const left = nested?.outer ?? lines.find((line) => line.axis !== "right");
+  const series = [...layers, ...lines, ...tooltipOnly];
+  const left = layers[0] ?? lines.find((line) => line.axis !== "right");
   const right = lines.find((line) => line.axis === "right");
   const marks = useOpsChangeMarks(changeChart, trend);
   const openChanges = useOpenChanges();
@@ -874,28 +888,21 @@ function OverviewTrendChart({
         ) : null}
         {changeMarkLines(marks, openChanges, { yAxisId: "left" })}
         <Tooltip content={<OverviewSeriesTooltip chart={changeChart} series={series} />} />
-        {/* recharts 2 finds Bar children by type, so they cannot sit inside a fragment. */}
-        {nested ? (
-          <Bar
-            dataKey="nestedInner"
-            fill={nested.inner.color}
-            isAnimationActive={false}
-            maxBarSize={32}
-            stackId="nested"
-            yAxisId="left"
-          />
-        ) : null}
-        {nested ? (
-          <Bar
-            dataKey="nestedRest"
-            fill={nested.outer.color}
-            isAnimationActive={false}
-            maxBarSize={32}
-            radius={[2, 2, 0, 0]}
-            stackId="nested"
-            yAxisId="left"
-          />
-        ) : null}
+        {/* recharts 2 finds Bar children by type, so they cannot sit inside a fragment. Innermost first: the bottom. */}
+        {layers
+          .map((layer, index) => (
+            <Bar
+              dataKey={`layer${index}`}
+              fill={layer.color}
+              isAnimationActive={false}
+              key={layer.key}
+              maxBarSize={32}
+              radius={index === 0 ? [2, 2, 0, 0] : undefined}
+              stackId="layers"
+              yAxisId="left"
+            />
+          ))
+          .reverse()}
         {lines.map((line) => (
           <Line
             activeDot={{ fill: line.color, r: 4, strokeWidth: 0 }}
@@ -915,56 +922,83 @@ function OverviewTrendChart({
   );
 }
 
-const APPLY_CONFIRMED: OverviewSeries = {
-  color: "var(--color-action)",
-  format: formatCount("건"),
-  key: "applyConfirmed",
-  label: "최종 컨펌",
-};
-const APPLY_SUBMITTED: OverviewSeries = {
-  color: "var(--color-positive)",
-  format: formatCount("건"),
-  key: "applySubmitted",
-  label: "제출 완료",
-};
-const APPLY_SUCCESS_RATE: OverviewSeries = {
-  axis: "right",
-  color: "var(--color-primary)",
-  format: formatPercent,
-  key: "applySuccessRate",
-  label: "성공률",
-};
-const APPLY_IN_PROGRESS: OverviewSeries = {
-  color: "var(--color-neutral-600)",
-  format: formatCount("건"),
-  key: "applyInProgress",
-  label: "실행 중",
-};
-const APPLY_ATTEMPTS: OverviewSeries = {
-  color: "var(--color-neutral-600)",
-  format: formatCount("회"),
-  key: "applyAttempts",
-  label: "실행 시도",
-};
+const APPLY_FUNNEL_STEPS: OverviewSeries[] = [
+  {
+    color: "var(--color-blue-100)",
+    format: formatCount("건"),
+    key: "applyFunnelStarted",
+    label: "Harper와 지원하기 시작",
+  },
+  {
+    color: "var(--color-blue-300)",
+    format: formatCount("건"),
+    key: "applyFunnelReplied",
+    label: "Harper 응답",
+    of: "applyFunnelStarted",
+  },
+  {
+    color: "var(--color-blue-500)",
+    format: formatCount("건"),
+    key: "applyFunnelFormReady",
+    label: "제출 승인 폼 받음",
+    of: "applyFunnelReplied",
+  },
+  {
+    color: "var(--color-blue-800)",
+    format: formatCount("건"),
+    key: "applyFunnelConfirmed",
+    label: "승인해서 제출 요청",
+    of: "applyFunnelFormReady",
+  },
+  {
+    color: "var(--color-positive)",
+    format: formatCount("건"),
+    key: "applyFunnelSubmitted",
+    label: "제출 완료",
+    of: "applyFunnelConfirmed",
+  },
+];
+
+/** The whole period's steps: each with its share of the step before, the last also of the start. */
+function ApplyFunnelTotals({ trend }: { trend: OpsTalentMetricOverviewTrendPoint[] }) {
+  const totals = APPLY_FUNNEL_STEPS.map((step) =>
+    trend.reduce((sum, point) => sum + (point[step.key] ?? 0), 0)
+  );
+  if (!totals[0]) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-neutral-muted">
+      {APPLY_FUNNEL_STEPS.map((step, index) => (
+        <span className="inline-flex items-baseline gap-1" key={step.key}>
+          {index > 0 ? <span aria-hidden>→</span> : null}
+          <span>{step.label}</span>
+          <span className="font-semibold tabular-nums text-neutral-primary">
+            {totals[index].toLocaleString("ko-KR")}
+          </span>
+          {index > 0 && totals[index - 1] > 0 ? (
+            <span className="tabular-nums">({formatPercent(totals[index] / totals[index - 1])})</span>
+          ) : null}
+        </span>
+      ))}
+      <span className="tabular-nums">
+        · 시작 대비 제출 {formatPercent(totals[totals.length - 1] / totals[0])}
+      </span>
+    </div>
+  );
+}
 
 function ApplySuccessChart({ trend }: { trend: OpsTalentMetricOverviewTrendPoint[] }) {
   return (
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="최종 컨펌은 talent가 Harper에게 실행을 승인한 지원입니다. 같은 공고는 인증 코드·빠진 답 때문에 다시 실행해도 지원 하나로 세고, 처음 실행한 기간에 둡니다. 회사 메일은 문서나 후보 요약 링크가 든 지원 메일만 셉니다. 제출 완료는 그중 한 번이라도 Gmail 발송이 성공했거나 회사 사이트 제출이 확인된 지원입니다(그 공고의 브라우저 실행 중 하나라도 사이트의 접수를 확인한 것, 11/19 전 실행은 보고 첫 문장). 공고를 적지 않고 같은 브라우저에서 이어 간 실행(인증 코드 입력 등)은 그 브라우저의 공고로 봅니다. 성공률은 제출 완료 ÷ (최종 컨펌 − 실행 중)입니다. 기록이 시작되기 전 기간은 비워 둡니다."
+          description="시작: 공고에서 'Harper와 지원하기'를 눌러 Harper에게 지원 요청 메시지가 간 것을 사람과 공고 하나당 한 건으로, 처음 누른 기간에 셉니다(직접 지원, 테스트용 공고, 채용 글의 'Harper와 연락 준비하기', 채팅으로만 맡긴 지원은 빼요). Harper 응답: 그 요청 뒤 Harper가 무엇이든 답장을 끝낸 경우입니다. 제출 승인 폼: 누른 뒤 그 공고를 가리키는 폼 중 승인 버튼(없으면 제목)이 제출·지원을 승인하는 폼입니다. 준비만·로그인 요청·답변 저장·문의 메일 폼은 빼며, 이 구분은 버튼 문구로 가르는 규칙입니다. 승인해서 제출 요청: 그 폼을 거절이 아닌 버튼으로 답했거나, 채팅 승인으로 Harper가 제출 실행을 시작한 경우입니다. 제출 완료: 그 뒤 회사 사이트 제출이 확인됐거나, 그 폼 답에서 보낸 지원 메일이 발송된 경우입니다. 각 단계는 앞 단계에 도달한 것만 세므로 아래로 갈수록 줄고, 최근 기간 값은 시간이 지나며 오를 수 있습니다."
           title="대신지원 성공률"
         />
-        <SeriesLegend items={[APPLY_CONFIRMED, APPLY_SUBMITTED, APPLY_SUCCESS_RATE]} />
+        <SeriesLegend items={APPLY_FUNNEL_STEPS} />
       </div>
+      <ApplyFunnelTotals trend={trend} />
       <div className="mt-3 h-[260px] w-full">
-        <OverviewTrendChart
-          changeChart="applySuccess"
-          lines={[APPLY_SUCCESS_RATE]}
-          nested={{ inner: APPLY_SUBMITTED, outer: APPLY_CONFIRMED }}
-          tooltipOnly={[APPLY_IN_PROGRESS, APPLY_ATTEMPTS]}
-          trend={trend}
-        />
+        <OverviewTrendChart changeChart="applySuccess" layers={APPLY_FUNNEL_STEPS} trend={trend} />
       </div>
     </section>
   );
@@ -977,16 +1011,16 @@ const APPLY_CLICK_24H: OverviewSeries = {
   label: "24시간 안 지원하기",
 };
 const APPLY_HARPER_24H: OverviewSeries = {
-  color: "var(--color-primary)",
+  color: "var(--color-blue-700)",
   format: formatPercent,
   key: "applyHarperRate24h",
   label: "24시간 안 Harper와 지원하기",
 };
 const APPLY_HARPER_96H_RATE: OverviewSeries = {
-  color: "var(--color-blue-700)",
+  color: "var(--color-blue-300)",
   format: formatPercent,
   key: "applyHarperRate96h",
-  label: "96시간 안 Harper와 지원하기 비율",
+  label: "96시간 안 Harper와 지원하기",
 };
 const APPLY_HARPER_96H_TALENTS: OverviewSeries = {
   axis: "right",
@@ -1001,18 +1035,18 @@ function ApplyDelegationChart({ trend }: { trend: OpsTalentMetricOverviewTrendPo
     <section className="min-w-0 border-t border-neutral-1000-a05 py-5 lg:px-5 lg:first:pl-0 lg:last:pr-0">
       <div className="flex min-h-8 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ChartTitle
-          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 기회 카드의 '지원하기'를 누른 사람과, 그 창에서 'Harper와 지원하기'를 한 번이라도 누른 사람의 비율입니다. 버튼 없이 채팅 등으로 맡겨 Harper가 대신 지원을 시작한 사람도 'Harper와 지원하기'(와 '지원하기')에 셉니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 버튼 기록이 시작되기 전에 가입한 사람은 분모에서 빼고, 그 전 기간은 비워 둡니다."
+          description="그 기간 가입자 전원 중 가입부터 24시간·96시간 안에 'Harper와 지원하기'를 한 번이라도 누른 사람(막대)과, 24시간 안에 기회 카드의 '지원하기'를 누른 사람(선)의 비율입니다. 버튼 없이 채팅 등으로 맡겨 Harper가 대신 지원을 시작한 사람도 'Harper와 지원하기'(와 '지원하기')에 셉니다. 채팅 카드에서 연 지원 창은 '지원하기' 기록이 없어 'Harper와 지원하기'를 누른 경우만 셉니다. 가입한 지 24시간·96시간이 안 된 사람은 지금까지 누른 것만 세므로, 최근 기간의 값은 시간이 지나며 오를 수 있습니다. 버튼 기록이 시작되기 전에 가입한 사람은 분모에서 빼고, 그 전 기간은 비워 둡니다."
           title="대신 지원을 맡기는 비율"
         />
         <SeriesLegend
-          items={[APPLY_CLICK_24H, APPLY_HARPER_24H, APPLY_HARPER_96H_RATE, APPLY_HARPER_96H_TALENTS]}
+          items={[APPLY_HARPER_24H, APPLY_HARPER_96H_RATE, APPLY_CLICK_24H, APPLY_HARPER_96H_TALENTS]}
         />
       </div>
       <div className="mt-3 h-[260px] w-full">
         <OverviewTrendChart
           changeChart="applyDelegation"
-          lines={[APPLY_HARPER_96H_RATE, APPLY_HARPER_96H_TALENTS]}
-          nested={{ inner: APPLY_HARPER_24H, outer: APPLY_CLICK_24H }}
+          lines={[APPLY_CLICK_24H, APPLY_HARPER_96H_TALENTS]}
+          nested={{ inner: APPLY_HARPER_24H, outer: APPLY_HARPER_96H_RATE }}
           trend={trend}
         />
       </div>

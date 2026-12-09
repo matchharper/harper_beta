@@ -98,7 +98,7 @@ export function useGmailIntegration(
       capability?: "write" | "read";
       conversationId?: string | null;
       /** Where the person pressed connect, for the connection logs. */
-      source?: "chat_card" | "settings";
+      source?: "chat_card" | "settings" | "explore";
     }) => {
       setPendingAction("connect");
       try {

@@ -45,7 +45,7 @@ import type {
   CompanySummary,
   CompanyWatchlistItem,
 } from "../watchlist/watchlistTypes";
-import CompanyFactsGrid from "./CompanyFactsGrid";
+import CompanyFactsGrid, { formatSignedPercent } from "./CompanyFactsGrid";
 import {
   FundingRoundLane,
   HeadcountChart,
@@ -271,7 +271,7 @@ function Section({
   children: ReactNode;
   id?: string;
   sub?: ReactNode;
-  title: string;
+  title: ReactNode;
 }) {
   return (
     <section id={id} className="scroll-mt-16 pt-10">
@@ -476,7 +476,16 @@ function GrowthSection({ profile }: { profile: CompanyProfile }) {
   return (
     <Section
       id="company-growth"
-      title={t("career.company.page.headcount_chart", "월별 인원")}
+      title={
+        <>
+          {t("career.company.page.headcount_chart", "월별 인원")}
+          {headcount.changeRate !== null ? (
+            <span className="ml-1 font-normal text-neutral-muted">
+              ({formatSignedPercent(headcount.changeRate)})
+            </span>
+          ) : null}
+        </>
+      }
       aside={t("career.company.page.months_range", "{from} ~ {to}", {
         values: {
           from: formatMonthLabel(headcount.firstMonth, locale),

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestUser } from "@/lib/supabaseServer";
+import { isFirstSearchInProgress } from "@/lib/career/background/runStart";
 import {
   createOpportunityDiscoveryRun,
   fetchOpportunityRunsByIds,
@@ -80,8 +81,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, runs });
     }
 
-    const run = await fetchLatestOpportunityRun({ admin, userId: user.id });
-    return NextResponse.json({ ok: true, run: serializeOpportunityRun(run) });
+    const [run, firstSearchInProgress] = await Promise.all([
+      fetchLatestOpportunityRun({ admin, userId: user.id }),
+      isFirstSearchInProgress(admin as any, user.id).catch(() => false),
+    ]);
+    return NextResponse.json({ ok: true, run: serializeOpportunityRun(run), firstSearchInProgress });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to load opportunity run";

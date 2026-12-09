@@ -58,6 +58,8 @@ export async function finishSignupAfterProfileSave(result: Row, context: HarperT
     console.error("[harper:update_profile] signup not finished after saving material", { userId, error: String(error) });
     return null;
   });
+  if (completion?.status === "already_done" && context.harperChannel === "email")
+    return withFirstSearchAfterLaterSignup(result, admin, userId);
   if (completion?.status !== "completed") return result;
   const { firstRecommendationsInput } = await import("@/lib/career/background/firstSearch");
   const { getConfiguredPublicSiteUrl } = await import("@/lib/siteUrl");
@@ -66,6 +68,26 @@ export async function finishSignupAfterProfileSave(result: Row, context: HarperT
     modelOutput: [
       typeof result.modelOutput === "string" ? result.modelOutput : formatToolResultText(result),
       ...signupCompletedFacts(completion, new URL("/career", getConfiguredPublicSiteUrl()).href),
+      ...(await firstRecommendationsInput({ admin, userId })),
+    ].filter(Boolean).join("\n\n"),
+  };
+}
+
+/**
+ * An email reply finishes a signup even without material (signupCompletion.server.ts withoutMaterial); when Harper
+ * then saves what they told it in that thread, their first search runs, as it would have if the material had finished
+ * the signup.
+ */
+async function withFirstSearchAfterLaterSignup(result: Row, admin: ReturnType<typeof owner>["admin"], userId: string): Promise<Row> {
+  const [{ needsFirstSearch, firstRecommendationsInput }, { hasRecommendableMaterial, readRecommendableMaterialFor }] = await Promise.all([
+    import("@/lib/career/background/firstSearch"), import("@/lib/talentOnboarding/recommendableMaterial"),
+  ]);
+  const material = await readRecommendableMaterialFor(admin, userId).catch(() => null);
+  if (!material || !hasRecommendableMaterial(material) || !(await needsFirstSearch(admin, userId).catch(() => false))) return result;
+  return {
+    ...result,
+    modelOutput: [
+      typeof result.modelOutput === "string" ? result.modelOutput : formatToolResultText(result),
       ...(await firstRecommendationsInput({ admin, userId })),
     ].filter(Boolean).join("\n\n"),
   };

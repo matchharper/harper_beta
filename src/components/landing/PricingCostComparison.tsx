@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { PageContainer } from "@/components/layout/PageContainer";
+import { pub } from "@/components/landing/public/ui";
 import { cn } from "@/lib/utils";
 import {
   Select,
@@ -196,8 +197,8 @@ function CostBar({
             "relative h-[var(--bar-height)] w-full max-w-[67px] border border-b-0 transition-colors duration-200 motion-reduce:transition-none",
             highlight
               ? isLight
-                ? "border-orange-700 bg-orange-600"
-                : "border-orange-600 bg-orange-600/80"
+                ? "border-action bg-action"
+                : "border-action bg-action/80"
               : isLight
                 ? "border-neutral-1000/20 bg-neutral-1000/12"
                 : "border-bg-floating/29 bg-bg-floating/16"
@@ -208,8 +209,8 @@ function CostBar({
             className={cn(
               "absolute bottom-[calc(100%+11px)] left-1/2 -translate-x-1/2 text-[10px] leading-none tracking-[-0.03em] whitespace-nowrap tabular-nums md:text-[12px]",
               isLight
-                ? "text-neutral-primary group-data-[highlight]/bar:text-orange-700"
-                : "text-on-inverse/85 group-data-[highlight]/bar:text-orange-600"
+                ? "text-pub-ink group-data-[highlight]/bar:text-action"
+                : "text-on-inverse/85 group-data-[highlight]/bar:text-action"
             )}
           >
             <AnimatedNumber
@@ -224,8 +225,8 @@ function CostBar({
           className={cn(
             "max-w-[100px]",
             isLight
-              ? "group-data-[highlight]/bar:text-orange-700"
-              : "group-data-[highlight]/bar:text-orange-600"
+              ? "group-data-[highlight]/bar:text-action"
+              : "group-data-[highlight]/bar:text-action"
           )}
         >
           {label}
@@ -233,7 +234,7 @@ function CostBar({
         <span
           className={cn(
             "text-[10px] md:text-[11px]",
-            isLight ? "text-neutral-muted" : "text-on-inverse/60"
+            isLight ? "text-pub-ink-2" : "text-on-inverse/60"
           )}
         >
           {caption}
@@ -261,7 +262,7 @@ function AxisLabel({
     <span
       className={cn(
         "absolute -top-1.5 right-[calc(100%+10px)] font-mono text-[9px] leading-none tabular-nums",
-        isLight ? "text-neutral-muted" : "text-on-inverse/56"
+        isLight ? "text-pub-ink-2" : "text-on-inverse/56"
       )}
     >
       <AnimatedNumber
@@ -400,10 +401,10 @@ export function PricingCostComparison({
         className={cn(
           "scroll-mt-[128px] font-normal transition-colors duration-200 motion-reduce:transition-none",
           embedded
-            ? "mt-7 overflow-hidden rounded-2xl border"
+            ? "mt-7 overflow-hidden rounded-[16px] border"
             : "mt-16 md:mt-[100px] border-y",
           isLight
-            ? "border-neutral-1000-a10 bg-bg-basement text-neutral-primary"
+            ? "border-pub-line bg-pub-canvas text-pub-ink"
             : "border-bg-floating/8 bg-[color-mix(in_srgb,var(--color-black)_97%,var(--color-white))] text-on-inverse"
         )}
       >
@@ -415,19 +416,19 @@ export function PricingCostComparison({
           <div
             className={cn(
               !embedded && "border-x",
-              isLight ? "border-neutral-1000-a10" : "border-bg-floating/8"
+              isLight ? "border-pub-line" : "border-bg-floating/8"
             )}
           >
             <header
               className={cn(
-                "border-b md:flex md:items-end md:justify-between md:gap-8 p-4 pb-8 md:p-6 md:pb-20",
-                isLight ? "border-neutral-1000-a10" : "border-bg-floating/8"
+                "border-b px-6 py-5 md:flex md:items-end md:justify-between md:gap-8 md:px-8 md:py-6",
+                isLight ? "border-pub-line" : "border-bg-floating/8"
               )}
             >
               <div>
                 <h2
                   id={`${id}-title`}
-                  className="md:text-2xl text-xl leading-[1.48] font-normal tracking-[-0.045em] break-keep"
+                  className={pub.h3}
                 >
                   {c(
                     "예상 비용을 계산해보세요.",
@@ -443,7 +444,7 @@ export function PricingCostComparison({
               <div
                 className={cn(
                   "min-w-0 border-b px-6 pt-7 pb-[18px] md:border-r md:border-b-0 md:px-8 md:py-8",
-                  isLight ? "border-neutral-1000-a10" : "border-bg-floating/8"
+                  isLight ? "border-pub-line" : "border-bg-floating/8"
                 )}
               >
                 <div>
@@ -452,7 +453,7 @@ export function PricingCostComparison({
                       htmlFor={`${id}-salary`}
                       className={cn(
                         "shrink-0",
-                        isLight ? "text-neutral-primary" : "text-on-inverse/80"
+                        isLight ? "text-pub-ink" : "text-on-inverse/80"
                       )}
                     >
                       {c("채용 연봉", "Annual salary")}
@@ -474,7 +475,7 @@ export function PricingCostComparison({
                       className={cn(
                         salarySliderClassName,
                         isLight
-                          ? "[--slider-fill:var(--color-neutral-900)] [--slider-track:var(--color-neutral-1000-a10)] [--slider-focus:var(--color-orange-700)] [--thumb-shadow:0_0_0_0.5px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_2px_4px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_4px_10px_color-mix(in_srgb,var(--color-black)_12%,transparent)] active:[--thumb-shadow:0_0_0_0.5px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_3px_6px_color-mix(in_srgb,var(--color-black)_12%,transparent),0_6px_16px_color-mix(in_srgb,var(--color-black)_16%,transparent)]"
+                          ? "[--slider-fill:var(--color-neutral-900)] [--slider-track:var(--color-neutral-1000-a10)] [--slider-focus:var(--color-action)] [--thumb-shadow:0_0_0_0.5px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_2px_4px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_4px_10px_color-mix(in_srgb,var(--color-black)_12%,transparent)] active:[--thumb-shadow:0_0_0_0.5px_color-mix(in_srgb,var(--color-black)_10%,transparent),0_3px_6px_color-mix(in_srgb,var(--color-black)_12%,transparent),0_6px_16px_color-mix(in_srgb,var(--color-black)_16%,transparent)]"
                           : "[--slider-fill:color-mix(in_srgb,var(--color-white)_92%,transparent)] [--slider-track:color-mix(in_srgb,var(--color-white)_19%,transparent)] [--slider-focus:color-mix(in_srgb,var(--color-white)_65%,transparent)]"
                       )}
                       style={
@@ -507,7 +508,7 @@ export function PricingCostComparison({
                     id={`${id}-hire-count-label`}
                     htmlFor={`${id}-hire-count`}
                     className={
-                      isLight ? "text-neutral-primary" : "text-on-inverse/80"
+                      isLight ? "text-pub-ink" : "text-on-inverse/80"
                     }
                   >
                     {c("채용 인원", "Number of hires")}
@@ -543,7 +544,7 @@ export function PricingCostComparison({
                 <dl
                   className={cn(
                     "mt-7 rounded-xl px-5 py-1 text-[14px] leading-[1.6] tracking-[-0.015em] transition-colors duration-200 motion-reduce:transition-none md:mt-8",
-                    isLight ? "bg-bg-weak" : "bg-bg-floating/5"
+                    isLight ? "bg-pub-subtle" : "bg-bg-floating/5"
                   )}
                 >
                   {/* 헤드헌터 */}
@@ -551,7 +552,7 @@ export function PricingCostComparison({
                     <dt
                       className={cn(
                         "max-w-[46%] break-keep",
-                        isLight ? "text-neutral-muted" : "text-on-inverse/82"
+                        isLight ? "text-pub-ink-2" : "text-on-inverse/82"
                       )}
                     >
                       {c("헤드헌터 수수료", "Recruiter placement fee")}
@@ -602,13 +603,13 @@ export function PricingCostComparison({
                   <div
                     className={cn(
                       "flex items-start justify-between gap-3 py-4 border-t",
-                      isLight ? "border-neutral-1000-a05" : "border-bg-floating/5"
+                      isLight ? "border-pub-line" : "border-bg-floating/5"
                     )}
                   >
                     <dt
                       className={cn(
                         "max-w-[46%] break-keep",
-                        isLight ? "text-neutral-muted" : "text-on-inverse/82"
+                        isLight ? "text-pub-ink-2" : "text-on-inverse/82"
                       )}
                     >
                       {c("채용 공고 광고비", "Job ads")}
@@ -617,7 +618,7 @@ export function PricingCostComparison({
                       {formatKrw(AD_MONTHLY_KRW)}
                       <span
                         className={
-                          isLight ? "text-neutral-muted" : "text-on-inverse/50"
+                          isLight ? "text-pub-ink-2" : "text-on-inverse/50"
                         }
                       >
                         {c(" / 월", " / mo")}
@@ -634,13 +635,13 @@ export function PricingCostComparison({
                   <div
                     className={cn(
                       "flex items-center justify-between gap-3 py-4 border-t",
-                      isLight ? "border-neutral-1000-a05" : "border-bg-floating/5"
+                      isLight ? "border-pub-line" : "border-bg-floating/5"
                     )}
                   >
                     <dt
                       className={cn(
                         "max-w-[46%] break-keep",
-                        isLight ? "text-neutral-muted" : "text-on-inverse/82"
+                        isLight ? "text-pub-ink-2" : "text-on-inverse/82"
                       )}
                     >
                       {c("채용 사이트 수수료", "Job board placement fee")}
@@ -655,13 +656,13 @@ export function PricingCostComparison({
                   <div
                     className={cn(
                       "flex items-start justify-between gap-3 py-4 border-t",
-                      isLight ? "border-neutral-1000-a05" : "border-bg-floating/5"
+                      isLight ? "border-pub-line" : "border-bg-floating/5"
                     )}
                   >
                     <dt
                       className={cn(
                         "max-w-[46%] break-keep",
-                        isLight ? "text-orange-700" : "text-orange-600"
+                        "text-action"
                       )}
                     >
                       {c("Harper", "Harper subscription")}
@@ -670,7 +671,7 @@ export function PricingCostComparison({
                       {formatKrw(harperMonthlyKrw)}
                       <span
                         className={
-                          isLight ? "text-neutral-muted" : "text-on-inverse/50"
+                          isLight ? "text-pub-ink-2" : "text-on-inverse/50"
                         }
                       >
                         {c(" / 월", " / mo")}
@@ -680,7 +681,7 @@ export function PricingCostComparison({
                           × {hireCount}
                         </span>
                       )}
-                      <span className="block text-neutral-muted">
+                      <span className="block text-pub-ink-2">
                         {c("수수료 없음", "No placement fee")}
                       </span>
                     </dd>
@@ -693,7 +694,7 @@ export function PricingCostComparison({
                   className={cn(
                     "-mx-1 my-0 bg-size-[12px_12px] px-2.5 pt-5 pb-3 transition-colors duration-200 motion-reduce:transition-none md:mx-0 md:px-5 md:pt-6",
                     isLight
-                      ? "bg-bg-weak/60 bg-[radial-gradient(color-mix(in_srgb,var(--color-neutral-1000)_8%,transparent)_0.8px,transparent_0.8px)]"
+                      ? "rounded-[12px] bg-pub-subtle"
                       : "bg-bg-floating/3 bg-[radial-gradient(color-mix(in_srgb,var(--color-white)_8%,transparent)_0.8px,transparent_0.8px)]"
                   )}
                   aria-labelledby={`${id}-chart-title`}
@@ -704,7 +705,7 @@ export function PricingCostComparison({
                   >
                     <span
                       className={
-                        isLight ? "text-neutral-muted" : "text-on-inverse/76"
+                        isLight ? "text-pub-ink-2" : "text-on-inverse/76"
                       }
                     >
                       {c(

@@ -206,6 +206,13 @@ export function fixtureRpcs(): Record<string, Rpc> {
 export const FIXTURE_VIEWS: Record<string, (tables: Record<string, Row[]>) => Row[]> = {
   talent_effective_opportunity_recommendations_v1: tables =>
     (tables.talent_opportunity_recommendation ?? []).map(row => ({ ...row, list_position: "current", list_explanation: null })),
+  // The conversation the model reads (20261130072855): without it every turn saw only the message that woke it.
+  career_model_messages: tables => (tables.talent_messages ?? []).map(row => {
+    const payload = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+      ? Object.fromEntries(Object.entries(row.payload as Row).filter(([key]) => !["agentTurn", "careerCapabilityTurn", "workEvents", "workFinalEvent"].includes(key)))
+      : row.payload;
+    return { ...row, payload };
+  }),
 };
 
 export type SeededCase = ReturnType<typeof seedTables> & { admin: EvalAdmin };

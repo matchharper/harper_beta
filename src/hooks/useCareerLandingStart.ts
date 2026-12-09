@@ -38,18 +38,20 @@ type UseCareerLandingStartOptions = {
   trackingEnabled?: boolean;
 };
 
-const buildCareerLoginHref = (
+// Logged-out visitors sign up on /career/join; mode=login opens its Welcome back screen.
+const buildCareerJoinHref = (
   source: string,
   landingId: string,
-  abtestType: string
+  abtestType: string,
+  mode?: "login"
 ) => {
   const params = new URLSearchParams({
     ab: abtestType,
-    next: CAREER_START_HREF,
     source: resolveCareerUtmSource(source),
   });
   if (landingId) params.set("lid", landingId);
-  return `/career_login?${params.toString()}`;
+  if (mode) params.set("mode", mode);
+  return `/career/join?${params.toString()}`;
 };
 
 const createCareerLandingId = () => {
@@ -66,13 +68,14 @@ const createCareerLandingId = () => {
 const useCareerStartHref = (
   source: string,
   landingId: string,
-  abtestType: string
+  abtestType: string,
+  mode?: "login"
 ) => {
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.loading);
 
   if (authLoading || !user) {
-    return buildCareerLoginHref(source, landingId, abtestType);
+    return buildCareerJoinHref(source, landingId, abtestType, mode);
   }
 
   return CAREER_START_HREF;
@@ -107,6 +110,12 @@ export function useCareerLandingStart({
     marketingSource,
     effectiveLandingId,
     abtestType
+  );
+  const careerSignInHref = useCareerStartHref(
+    marketingSource,
+    effectiveLandingId,
+    abtestType,
+    "login"
   );
 
   const addLandingLog = useCallback(
@@ -342,10 +351,21 @@ export function useCareerLandingStart({
     [addLandingLog, careerStartHref, router]
   );
 
+  const handleCareerSignInClick = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      void addLandingLog("click_sign_in");
+      void router.push(careerSignInHref);
+    },
+    [addLandingLog, careerSignInHref, router]
+  );
+
   return {
     addLandingLog,
+    careerSignInHref,
     careerStartHref,
     countryLang,
+    handleCareerSignInClick,
     handleCareerStartClick,
     isMobile,
     landingId: effectiveLandingId,

@@ -46,6 +46,11 @@ test_only_roles as materialized (
  * 자료: a resume file or a LinkedIn URL on the profile now. 좋아요/싫어요: feedback given in the first 3 days
  * on a recommendation made in the first 3 days. An exclusion because the person already applied counts as 좋아요:
  * it is a good opportunity they had already applied to, and until 2026-11-21 it was stored as a like.
+ * 온보딩 완료 (onboardedAt): the earlier of career_onboarding_submitted and the profile_submit turn, the
+ * /ops/metrics/funnel rule (SIGNUP_FUNNEL_LOG_STEPS_SQL). 반복 작업 (recurringTaskAt): the first thing the person left
+ * Harper to keep doing: a repeating schedule they asked for (Harper's own periodic run, career_check_in, is not one),
+ * a company follow or a Gmail connection. 지원·연결 요청 (applyRequestAt): the first 'Harper와 지원하기', 연결 수락 or
+ * introduction request, or the first application form Harper showed for a Role (what a request made in chat ends in).
  */
 export const UPDATE_METRICS_SIGNUPS_SQL = String.raw`
 with ${BASE_CTES},
@@ -105,7 +110,10 @@ gmail_proposals as materialized (
 -- The first chat turn after signing up, read from the window's user turns once
 -- (talent_messages_user_created_idx leads with created_at, so a per-signup lookup walks it from the start).
 first_chats as materialized (
-  select message.user_id, min(message.created_at) as first_chat_at
+  select
+    message.user_id,
+    min(message.created_at) as first_chat_at,
+    count(*) filter (where message.created_at < signups.created_at + interval '3 days') as chats_3d
   from public.talent_messages message
   join signups on signups.user_id = message.user_id
   where message.role = 'user'
@@ -120,17 +128,63 @@ select
   signups.created_at as "signedUpAt",
   signups.has_materials as "hasMaterials",
   first_chats.first_chat_at as "firstChatAt",
-  (
-    select min(log.created_at)
-    from public.logs log
-    where log.type = 'career_onboarding_submitted' and log.user_id = signups.user_id
-  ) as "onboardingSubmittedAt",
-  (
-    select min(integration.created_at)
-    from public.talent_integrations integration
-    where integration.talent_id = signups.user_id and integration.provider = 'gmail'
-  ) as "gmailAt",
+  coalesce(first_chats.chats_3d, 0)::int as "chats3d",
+  submitted.at as "onboardingSubmittedAt",
+  least(
+    submitted.at,
+    (
+      select min(message.created_at)
+      from public.talent_messages message
+      where message.user_id = signups.user_id and message.role = 'user' and message.message_type = 'profile_submit'
+    )
+  ) as "onboardedAt",
+  gmail.at as "gmailAt",
   gmail_proposals.proposed_at as "gmailProposedAt",
+  least(
+    gmail.at,
+    (
+      select min(schedule.created_at)
+      from public.talent_agent_schedules schedule
+      where schedule.talent_id = signups.user_id
+        and schedule.schedule_key is distinct from 'career_check_in'
+        and (schedule.recurrence is not null or schedule.interval_days is not null)
+    ),
+    (select min(follow.created_at) from public.talent_company_follow follow where follow.talent_id = signups.user_id)
+  ) as "recurringTaskAt",
+  least(
+    (
+      select min(log.created_at)
+      from public.logs log
+      where log.type in (
+          'career_click_apply_with_harper',
+          'career_click_history_external_apply_with_harper',
+          'career_click_history_submit_internal_connection_acceptance'
+        )
+        and log.user_id = signups.user_id
+    ),
+    (
+      select min(message.created_at)
+      from public.talent_messages message
+      where message.user_id = signups.user_id
+        and message.message_type in ('agent_introduction_action', 'career_form')
+        and (
+          message.message_type = 'agent_introduction_action'
+          or exists (
+            select 1
+            from jsonb_array_elements(
+              case when jsonb_typeof(message.payload -> 'relatedRefs') = 'array' then message.payload -> 'relatedRefs' else '[]'::jsonb end
+            ) ref
+            where ref ->> 'type' = 'role'
+          )
+        )
+    ),
+    (
+      select min(progress.created_at)
+      from public.talent_progress progress
+      where progress.talent_id = signups.user_id
+        and progress.kind in ('candidate_role_recommendation_accepted', 'candidate_requested_connection')
+    )
+  ) as "applyRequestAt",
   (
     select min(log.created_at)
     from public.logs log
@@ -144,12 +198,22 @@ from signups
 left join recommendations on recommendations.talent_id = signups.user_id
 left join gmail_proposals on gmail_proposals.user_id = signups.user_id
 left join first_chats on first_chats.user_id = signups.user_id
+left join lateral (
+  select min(log.created_at) as at
+  from public.logs log
+  where log.type = 'career_onboarding_submitted' and log.user_id = signups.user_id
+) submitted on true
+left join lateral (
+  select min(integration.created_at) as at
+  from public.talent_integrations integration
+  where integration.talent_id = signups.user_id and integration.provider = 'gmail'
+) gmail on true
 order by signups.created_at
 `;
 
 /**
  * Clicks on an opportunity's main button, each carrying the recommendation in meta_data.opportunityId: 지원하기 on a
- * posting, 합류 방법 찾기 on a company. The list and detail log career_click_history_external_apply; the chat card logs
+ * posting, 연락하기 (합류 방법 찾기 before 2026-12-08) on a company. The list and detail log career_click_history_external_apply; the chat card logs
  * career_click_chat_opportunity_apply (added 2026-12-01) and, for a company, career_click_apply_with_harper. Before that
  * chat log, a posting clicked in chat shows only through the choice made in the window it opens.
  * career_click_posting_apply carries no recommendation and always comes with career_click_history_external_apply.
@@ -215,14 +279,147 @@ group by 1
 order by 1
 `;
 
+/** The registrable domain of `${host}`: "team.alwayz.co" → "alwayz.co", "m.x.co.kr" → "x.co.kr". */
+const REGISTRABLE_DOMAIN = (host: string) => String.raw`coalesce(
+  substring(${host} from '([^.]+\.(?:co|or|ac|go|ne|re|com|net|org)\.[a-z]{2})$'),
+  substring(${host} from '([^.]+\.[^.]+)$')
+)`;
+
+/**
+ * Homepages on these hosts are not the company's own mail domain: hiring and link platforms, and personal mail
+ * services (a blog.naver.com homepage would match anyone's mail to a naver.com address).
+ */
+const SHARED_SITE_HOSTS = String.raw`'(^|\.)(wanted\.co\.kr|ninehire\.site|linkedin\.com|squarespace\.com|notion\.site|github\.io|greetinghr\.com|jumpit\.co\.kr|rocketpunch\.com|jobkorea\.co\.kr|saramin\.co\.kr|bit\.ly|linktr\.ee|instagram\.com|naver\.com|gmail\.com|daum\.net|hanmail\.net)$'`;
+
+/**
+ * 회사 연락하기 (2026-12-08): companies Harper recommended per KST day (the companies of
+ * UPDATE_METRICS_RECOMMENDATIONS_SQL) and what came of each so far, every count a part of the recommendations it is
+ * read against.
+ * - chat / run: a recommendation saved while a run without the person was going (opportunity_discovery_run: 3-day runs,
+ *   schedules, reviews) is a run's; the rest answered the person in chat. The rule of UPDATE_METRICS_RECOMMENDATION_TURNS_SQL.
+ * - clicked: its main button (연락하기, 합류 방법 찾기 before 2026-12-08) was pressed, at the first press.
+ * - mailed: the person's Gmail sent mail (email_send succeeded, not a development run) to or cc an address at the
+ *   company's homepage domain after the recommendation; clickedMailed: after the first press. Homepages on shared hosts
+ *   match nothing.
+ * - clickedGmail: of the pressed ones, the person had connected Gmail by a day after the first press.
+ * Replies are not counted: the thread waits that would record them (mailWait.ts) are closed right after each send.
+ */
+export const UPDATE_METRICS_COMPANY_CONTACT_SQL = String.raw`
+with ${BASE_CTES},
+recommendations as materialized (
+  select recommendation.id, recommendation.talent_id, recommendation.recommended_at, recommendation.company_workspace_id
+  from public.talent_opportunity_recommendation recommendation
+  join included_users users on users.user_id = recommendation.talent_id
+  where recommendation.recommended_at >= $1::timestamptz
+    and recommendation.recommended_at < $2::timestamptz
+    and coalesce(recommendation.kind, '') not in ('worker', 'user_link_import')
+    and recommendation.role_id is null
+    and recommendation.company_workspace_id is not null
+),
+background_runs as materialized (
+  select
+    run.talent_id,
+    coalesce(run.started_at, run.created_at) as started_at,
+    coalesce(run.completed_at, run.updated_at) as ended_at
+  from public.opportunity_discovery_run run
+  where run.talent_id in (select talent_id from recommendations)
+    and run.created_at >= $1::timestamptz - interval '1 day'
+    and run.created_at < $2::timestamptz
+),
+-- A press can come any time after the recommendation, so read presses up to now.
+clicks as materialized (
+  select log.meta_data ->> 'opportunityId' as id, min(log.created_at) as clicked_at
+  from public.logs log
+  where log.type in ${OPPORTUNITY_APPLY_CLICKS}
+    and log.created_at >= $1::timestamptz
+  group by 1
+),
+company_domains as materialized (
+  select site.company_workspace_id, ${REGISTRABLE_DOMAIN("site.host")} as domain
+  from (
+    select
+      workspace.company_workspace_id,
+      substring(lower(workspace.homepage_url) from '^(?:[a-z][a-z0-9+.-]*://)?(?:www\.)?([^/:?#[:space:]]+)') as host
+    from public.company_workspace workspace
+    where workspace.company_workspace_id in (select company_workspace_id from recommendations)
+  ) site
+  where site.host !~ ${SHARED_SITE_HOSTS}
+),
+sent as materialized (
+  select operation.user_id, operation.created_at as sent_at, ${REGISTRABLE_DOMAIN("address.host")} as domain
+  from public.talent_external_operations operation
+  cross join lateral jsonb_array_elements_text(
+    coalesce(operation.request -> 'snapshot' -> 'to', '[]'::jsonb) || coalesce(operation.request -> 'snapshot' -> 'cc', '[]'::jsonb)
+  ) recipient(value)
+  cross join lateral (select substring(lower(recipient.value) from '@([^>[:space:]]+)') as host) address
+  where operation.kind = 'email_send'
+    and operation.status = 'succeeded'
+    and operation.user_id in (select talent_id from recommendations)
+    and operation.created_at >= $1::timestamptz
+    and coalesce(operation.request ->> 'execution_environment', 'production') not like 'development%'
+),
+outcomes as (
+  select
+    recommendation.recommended_at,
+    exists (
+      select 1
+      from background_runs run
+      where run.talent_id = recommendation.talent_id
+        and recommendation.recommended_at >= run.started_at
+        and recommendation.recommended_at <= run.ended_at
+    ) as in_run,
+    clicks.clicked_at,
+    exists (
+      select 1
+      from sent
+      join company_domains company on company.domain = sent.domain
+      where company.company_workspace_id = recommendation.company_workspace_id
+        and sent.user_id = recommendation.talent_id
+        and sent.sent_at >= recommendation.recommended_at
+    ) as mailed,
+    exists (
+      select 1
+      from sent
+      join company_domains company on company.domain = sent.domain
+      where company.company_workspace_id = recommendation.company_workspace_id
+        and sent.user_id = recommendation.talent_id
+        and sent.sent_at >= clicks.clicked_at
+    ) as mailed_after_click,
+    exists (
+      select 1
+      from public.talent_integrations gmail
+      where gmail.talent_id = recommendation.talent_id
+        and gmail.provider = 'gmail'
+        and gmail.created_at < clicks.clicked_at + interval '1 day'
+    ) as gmail_by_click
+  from recommendations recommendation
+  left join clicks on clicks.id = recommendation.id::text
+)
+select
+  to_char(recommended_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  count(*) filter (where not in_run)::int as "chat",
+  count(clicked_at) filter (where not in_run)::int as "chatClicked",
+  count(*) filter (where in_run)::int as "run",
+  count(clicked_at) filter (where in_run)::int as "runClicked",
+  count(*) filter (where mailed)::int as "mailed",
+  count(clicked_at) filter (where mailed_after_click)::int as "clickedMailed",
+  count(clicked_at) filter (where gmail_by_click)::int as "clickedGmail"
+from outcomes
+group by 1
+order by 1
+`;
+
 /**
  * Browsers that saw the candidate landing (/ logs landing_stats_exposure; other pages do not) in [$1, $2), at their
- * first exposure in the window, when that browser signed up (career_signup_completed carries the landing id), and when
- * that signup finished onboarding: the earlier of career_onboarding_submitted and the profile_submit turn, the
- * /ops/metrics/funnel '온보딩 완료' rule (SIGNUP_FUNNEL_LOG_STEPS_SQL).
+ * first exposure in the window, when they first pressed a start button there (click_start*: the body, header, footer
+ * and /about buttons, which all go to the login screen), when that browser signed up (career_signup_completed carries
+ * the landing id), and when that signup finished onboarding: the earlier of career_onboarding_submitted and the
+ * profile_submit turn, the /ops/metrics/funnel '온보딩 완료' rule (SIGNUP_FUNNEL_LOG_STEPS_SQL).
+ * Members are left out (2026-12-08, "재로그인은 빼야지"): a browser that signed in with the address of an account made
+ * before the visit (login_email:<address>:…), or that had signed up before it.
  */
 export const UPDATE_METRICS_LANDING_SQL = String.raw`
-with visits as (
+with visits as materialized (
   select local_id, min(created_at) as first_seen_at
   from public.landing_logs
   where type = 'landing_stats_exposure'
@@ -235,8 +432,31 @@ signups as materialized (
   select log.meta_data ->> 'landingLocalId' as local_id, log.user_id, log.created_at
   from public.logs log
   where log.type = 'career_signup_completed'
-    and log.created_at >= $1::timestamptz
     and nullif(log.meta_data ->> 'landingLocalId', '') is not null
+),
+member_since as materialized (
+  select lower(btrim(users.email)) as email, min(users.created_at) as created_at
+  from public.talent_users users
+  where nullif(btrim(users.email), '') is not null
+  group by 1
+),
+members as materialized (
+  select visits.local_id
+  from visits
+  join public.landing_logs log on log.local_id = visits.local_id and log.type like 'login_email:%'
+  join member_since on member_since.email = lower(btrim(split_part(log.type, ':', 2)))
+  where member_since.created_at < visits.first_seen_at
+  union
+  select visits.local_id
+  from visits
+  join signups on signups.local_id = visits.local_id and signups.created_at < visits.first_seen_at
+),
+starts as (
+  select visits.local_id, min(log.created_at) as at
+  from visits
+  join public.landing_logs log
+    on log.local_id = visits.local_id and log.type like 'click_start%' and log.created_at >= visits.first_seen_at
+  group by visits.local_id
 ),
 onboarded as (
   select
@@ -253,17 +473,242 @@ onboarded as (
         where message.user_id = people.user_id and message.role = 'user' and message.message_type = 'profile_submit'
       )
     ) as onboarded_at
-  from (select distinct user_id from signups where user_id is not null) people
+  from (
+    select distinct signups.user_id
+    from signups
+    join visits on visits.local_id = signups.local_id
+    where signups.user_id is not null
+  ) people
 )
 select
   visits.first_seen_at as "at",
+  starts.at as "startedAt",
   min(signups.created_at) as "signedUpAt",
   min(onboarded.onboarded_at) as "onboardedAt"
 from visits
+left join starts on starts.local_id = visits.local_id
 left join signups on signups.local_id = visits.local_id and signups.created_at >= visits.first_seen_at
 left join onboarded on onboarded.user_id = signups.user_id
-group by visits.local_id, visits.first_seen_at
+where not exists (select 1 from members where members.local_id = visits.local_id)
+group by visits.local_id, visits.first_seen_at, starts.at
 order by visits.first_seen_at
+`;
+
+/**
+ * Browsers that reached the /jobs login screen (official_job_events jobs_login_step, step 'view'; crawlers left out by
+ * the /ops/jobs user-agent rule) for the first time in [$1, $2), with whether that first screen was the in-app browser
+ * notice (inApp), when the same login reached Safari·Chrome from there (a login screen outside the app that carried
+ * this browser's login id), and when a new account was made from it.
+ * The browser and its login ids (lid), and the browsers whose rows carried those ids, are one person. Their accounts:
+ * the user on their /jobs rows, a signup carrying one of them as its landing id, an address they signed in with
+ * (landing_logs login_email:<address>:…). Members are left out: a browser tied to an account made before its first
+ * login screen, or one that signed in before it. A browser tied to a left-out account (staff, excluded terms) is
+ * left out too.
+ */
+export const UPDATE_METRICS_JOBS_LOGIN_SQL = String.raw`
+with ${BASE_CTES},
+jobs_rows as materialized (
+  select event.anonymous_id, event.event_type, event.created_at, event.metadata, event.user_id
+  from public.official_job_events event
+  where event.created_at < $2::timestamptz
+    and coalesce(event.user_agent, '') !~* '(bot/|bot;|spider|crawl|headless|externalhit|slurp|adsbot|inspectiontool)'
+),
+login_views as materialized (
+  select
+    anonymous_id,
+    created_at,
+    coalesce(metadata ->> 'inApp', 'false') = 'true' as in_app,
+    nullif(metadata ->> 'lid', '') as lid
+  from jobs_rows
+  where event_type = 'jobs_login_step' and metadata ->> 'step' = 'view'
+),
+-- A login screen opened outside the app from the notice keeps the login id but may have no browser id of its own.
+browsers as materialized (
+  select *
+  from (
+    select distinct on (anonymous_id) anonymous_id, created_at as at, in_app
+    from login_views
+    where anonymous_id is not null
+    order by anonymous_id, created_at
+  ) first_view
+  where at >= $1::timestamptz
+),
+lid_rows as materialized (
+  select distinct anonymous_id, metadata ->> 'lid' as lid
+  from jobs_rows
+  where anonymous_id is not null and nullif(metadata ->> 'lid', '') is not null
+),
+own_keys as materialized (
+  select anonymous_id, anonymous_id as key from browsers
+  union
+  select lid_rows.anonymous_id, lid_rows.lid from lid_rows join browsers using (anonymous_id)
+),
+keys as materialized (
+  select * from own_keys
+  union
+  select own_keys.anonymous_id, other.anonymous_id from own_keys join lid_rows other on other.lid = own_keys.key
+),
+sign_ins as materialized (
+  select keys.anonymous_id, lower(btrim(split_part(log.type, ':', 2))) as email, log.created_at
+  from keys
+  join public.landing_logs log on log.local_id = keys.key and log.type like 'login_email:%'
+),
+signup_ids as materialized (
+  select log.meta_data ->> 'landingLocalId' as key, log.user_id
+  from public.logs log
+  where log.type = 'career_signup_completed'
+    and nullif(log.meta_data ->> 'landingLocalId', '') is not null
+    and log.user_id is not null
+),
+accounts as materialized (
+  select keys.anonymous_id, row.user_id::uuid as user_id
+  from keys
+  join jobs_rows row on row.anonymous_id = keys.key
+  where pg_input_is_valid(row.user_id, 'uuid')
+  union
+  select keys.anonymous_id, signup_ids.user_id
+  from keys
+  join signup_ids on signup_ids.key = keys.key
+  union
+  select sign_ins.anonymous_id, users.user_id
+  from sign_ins
+  join public.talent_users users on lower(btrim(users.email)) = sign_ins.email
+),
+-- The planner reads the jsonb filters as one browser; materialized, linked and outside are not redone per browser.
+linked as materialized (
+  select
+    browsers.anonymous_id,
+    bool_or(users.created_at < browsers.at or included.user_id is null) as left_out,
+    min(users.created_at) filter (where users.created_at >= browsers.at and included.user_id is not null) as signed_up_at
+  from browsers
+  join accounts using (anonymous_id)
+  join public.talent_users users on users.user_id = accounts.user_id
+  left join included_users included on included.user_id = accounts.user_id
+  group by browsers.anonymous_id
+),
+outside as materialized (
+  select browsers.anonymous_id, min(view.created_at) as at
+  from browsers
+  join own_keys using (anonymous_id)
+  join login_views view
+    on view.lid = own_keys.key
+    and not view.in_app
+    and view.anonymous_id is distinct from browsers.anonymous_id
+    and view.created_at >= browsers.at
+  where browsers.in_app
+  group by browsers.anonymous_id
+)
+select
+  browsers.at as "at",
+  browsers.in_app as "inApp",
+  outside.at as "outsideAt",
+  linked.signed_up_at as "signedUpAt"
+from browsers
+left join linked using (anonymous_id)
+left join outside using (anonymous_id)
+where not coalesce(linked.left_out, false)
+  and not exists (
+    select 1 from sign_ins
+    where sign_ins.anonymous_id = browsers.anonymous_id and sign_ins.created_at < browsers.at
+  )
+order by browsers.at
+`;
+
+/**
+ * Addresses that clicked an Ashley mail's link (gtm_mails.first_opened_at of the first mail or its follow-up, the
+ * agent funnel's clicked_at) for the first time in [$1, $2), and when a new account was made from it: one made from the
+ * mail's link (career_signup_completed with gtm=<mail id>), one that claimed the mail, or one with that address, made
+ * after the mail went out, when the mail page's start button was first pressed (gtm_mails.first_cta_at), and when such
+ * an account finished onboarding (the /ops/metrics/funnel '온보딩 완료' rule:
+ * the earlier of career_onboarding_submitted and the profile_submit turn). The agent funnel's rules: test people and requests people sent themselves (method
+ * 'request') are left out, and so are members (an account tied to the address made before the mail) and addresses
+ * tied to a left-out account.
+ */
+export const UPDATE_METRICS_ASHLEY_CLICKS_SQL = String.raw`
+with ${BASE_CTES},
+mails as materialized (
+  select
+    lower(btrim(mail.to_email)) as email,
+    mail.created_at as sent_at,
+    least(mail.first_opened_at, followup.first_opened_at) as clicked_at,
+    -- Read through to_jsonb so this works before 20261209150000_gtm_mails_cta adds the column (then nothing counts).
+    least((to_jsonb(mail) ->> 'first_cta_at')::timestamptz, (to_jsonb(followup) ->> 'first_cta_at')::timestamptz) as cta_at,
+    mail.id::text as mail_id,
+    followup.id::text as followup_id,
+    mail.claimed_talent_id,
+    followup.claimed_talent_id as followup_claimed_talent_id
+  from public.gtm_agent_people person
+  join public.gtm_mails mail
+    on mail.id = person.mail_id and mail.status in ('sent', 'sending') and mail.audience = 'candidate'
+  left join public.gtm_mails followup
+    on followup.id = person.followup_mail_id and followup.status in ('sent', 'sending')
+  where not coalesce(person.is_test, false)
+    and coalesce(person.method, '') <> 'request'
+    and nullif(btrim(mail.to_email), '') is not null
+),
+clicks as materialized (
+  select *
+  from (select distinct on (email) * from mails where clicked_at is not null order by email, clicked_at) first_click
+  where clicked_at >= $1::timestamptz and clicked_at < $2::timestamptz
+),
+mail_signups as materialized (
+  select lower(substring(log.meta_data ->> 'landingPath' from 'gtm=([0-9a-fA-F-]{36})')) as mail_id, log.user_id
+  from public.logs log
+  where log.type = 'career_signup_completed'
+    and log.meta_data ->> 'landingPath' like '%gtm=%'
+    and log.created_at >= $1::timestamptz
+    and log.user_id is not null
+),
+accounts as (
+  select clicks.email, mail_signups.user_id
+  from clicks
+  join mail_signups on mail_signups.mail_id in (clicks.mail_id, clicks.followup_id)
+  union
+  select clicks.email, claimed.user_id
+  from clicks
+  cross join lateral unnest(array[clicks.claimed_talent_id, clicks.followup_claimed_talent_id]) claimed(user_id)
+  where claimed.user_id is not null
+  union
+  select clicks.email, users.user_id
+  from clicks
+  join public.talent_users users on lower(btrim(users.email)) = clicks.email
+),
+linked as (
+  select
+    clicks.email,
+    bool_or(users.created_at < clicks.sent_at or included.user_id is null) as left_out,
+    min(users.created_at) filter (where users.created_at >= clicks.sent_at and included.user_id is not null) as signed_up_at,
+    min(onboarded.at) filter (where users.created_at >= clicks.sent_at and included.user_id is not null) as onboarded_at
+  from clicks
+  join accounts using (email)
+  join public.talent_users users on users.user_id = accounts.user_id
+  left join included_users included on included.user_id = accounts.user_id
+  cross join lateral (
+    select least(
+      (
+        select min(log.created_at)
+        from public.logs log
+        where log.type = 'career_onboarding_submitted' and log.user_id = accounts.user_id
+      ),
+      (
+        select min(message.created_at)
+        from public.talent_messages message
+        where message.user_id = accounts.user_id and message.role = 'user' and message.message_type = 'profile_submit'
+      )
+    ) as at
+  ) onboarded
+  group by clicks.email
+)
+select
+  clicks.clicked_at as "at",
+  clicks.cta_at as "ctaAt",
+  linked.signed_up_at as "signedUpAt",
+  linked.onboarded_at as "onboardedAt"
+from clicks
+left join linked using (email)
+where not coalesce(linked.left_out, false)
+  and split_part(clicks.email, '@', 2) <> 'matchharper.com'
+order by clicks.clicked_at
 `;
 
 /**
@@ -646,6 +1091,137 @@ order by 1, 2
 `;
 
 /**
+ * 둘러보기, one row per (KST day, person) who did anything there that day (career_explore_events):
+ * - viewed: 둘러보기 was on screen (view: the home's section came into view, or 전체 보기 opened). The screen records it
+ *   once a day per surface, and again before any card press, so a person who pressed a card that day has a view.
+ * - opened: pressed a card to read it (open).
+ * - handed: handed Harper a card, the rule of career_explore_card_stats.handed_over and the home's 'N명이 맡겼어요': a
+ *   chat card (message, reply) once its message reached the chat (sent), a screen card (call, Gmail, 검토한 기회) once
+ *   시작하기 was pressed (start).
+ * - hid: hid a card.
+ * - sent: a card's message reached the chat. followedUp: the person sent another chat turn within 24 hours of one of
+ *   those messages; a turn that is itself a card's message does not count. Read up to now, so recent days can rise.
+ * The 24-hour lookup walks talent_messages_user_created_all_idx (user_id, created_at) for the few people who sent one.
+ */
+export const UPDATE_METRICS_EXPLORE_SQL = String.raw`
+with ${BASE_CTES},
+events as materialized (
+  select
+    event.talent_id,
+    event.event,
+    event.message_id,
+    card.action,
+    to_char(event.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day
+  from public.career_explore_events event
+  join included_users users on users.user_id = event.talent_id
+  left join public.career_explore_cards card on card.id = event.card_id
+  where event.event in ('view', 'open', 'start', 'sent', 'hide')
+    and event.created_at >= $1::timestamptz
+    and event.created_at < $2::timestamptz
+),
+card_messages as materialized (
+  select event.message_id
+  from public.career_explore_events event
+  where event.event = 'sent'
+    and event.message_id is not null
+    and event.created_at >= $1::timestamptz
+),
+followed as materialized (
+  select distinct events.talent_id, events.day
+  from events
+  join public.talent_messages sent on sent.id = events.message_id
+  where events.event = 'sent'
+    and exists (
+      select 1
+      from public.talent_messages turn
+      where turn.user_id = sent.user_id
+        and turn.role = 'user'
+        and coalesce(turn.message_type, 'chat') in ${CHAT_MESSAGE_TYPES}
+        and turn.created_at > sent.created_at
+        and turn.created_at <= sent.created_at + interval '24 hours'
+        and turn.id not in (select card_messages.message_id from card_messages)
+    )
+)
+select
+  events.day as "day",
+  events.talent_id::text as "userId",
+  bool_or(events.event = 'view') as "viewed",
+  bool_or(events.event = 'open') as "opened",
+  coalesce(bool_or(
+    (events.action = 'screen' and events.event = 'start') or (events.action <> 'screen' and events.event = 'sent')
+  ), false) as "handed",
+  bool_or(events.event = 'hide') as "hid",
+  bool_or(events.event = 'sent') as "sent",
+  bool_or(followed.talent_id is not null) as "followedUp"
+from events
+left join followed on followed.talent_id = events.talent_id and followed.day = events.day
+group by 1, 2
+order by 1, 2
+`;
+
+/**
+ * 둘러보기 per card, one row per (KST day, card, person) for the 카드별 table:
+ * - shownHome: the card was on the home that day: a home view listed it (detail.cards), or the person opened, started,
+ *   hid or sent it from the home. 전체 보기 shows every card, so only the home says which card a person saw.
+ * - openedHome: opened it from the home. opened: opened it anywhere. handed: handed it over (the rule of
+ *   UPDATE_METRICS_EXPLORE_SQL). hid: hid it.
+ */
+export const UPDATE_METRICS_EXPLORE_CARDS_SQL = String.raw`
+with ${BASE_CTES},
+events as materialized (
+  select
+    event.talent_id,
+    event.card_id,
+    event.event,
+    event.surface,
+    event.detail,
+    card.action,
+    to_char(event.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day
+  from public.career_explore_events event
+  join included_users users on users.user_id = event.talent_id
+  left join public.career_explore_cards card on card.id = event.card_id
+  where event.event in ('view', 'open', 'start', 'sent', 'hide')
+    and event.created_at >= $1::timestamptz
+    and event.created_at < $2::timestamptz
+),
+card_events as (
+  select events.talent_id, events.day, shown.card_id, 'view' as event, events.surface, null::text as action
+  from events
+  cross join lateral jsonb_array_elements_text(
+    case when jsonb_typeof(events.detail -> 'cards') = 'array' then events.detail -> 'cards' else '[]'::jsonb end
+  ) shown(card_id)
+  where events.event = 'view'
+  union all
+  select events.talent_id, events.day, events.card_id, events.event, events.surface, events.action
+  from events
+  where events.card_id is not null
+)
+select
+  card_events.day as "day",
+  card_events.card_id as "cardId",
+  card_events.talent_id::text as "userId",
+  bool_or(card_events.surface = 'home') as "shownHome",
+  bool_or(card_events.event = 'open' and card_events.surface = 'home') as "openedHome",
+  bool_or(card_events.event = 'open') as "opened",
+  coalesce(bool_or(
+    (card_events.action = 'screen' and card_events.event = 'start')
+      or (card_events.action <> 'screen' and card_events.event = 'sent')
+  ), false) as "handed",
+  bool_or(card_events.event = 'hide') as "hid"
+from card_events
+group by 1, 2, 3
+order by 1, 2, 3
+`;
+
+/** The 둘러보기 cards for the 카드별 table: title and status now, in the list's order. */
+export const UPDATE_METRICS_EXPLORE_CARD_LIST_SQL = String.raw`
+select card.id as "id", card.title as "title", card.status as "status"
+from public.career_explore_cards card
+left join public.career_explore_categories category on category.id = card.category_id
+order by category.sort_order nulls last, card.sort_order nulls last, card.id
+`;
+
+/**
  * 대신 지원 the talent confirmed in [$1, $2), per KST day of the confirmation, and how many were submitted. The
  * application rules are /ops/metrics' own (confirmedApplicationCtes), so the days of a week add up to that week's
  * '대신지원 성공률' bars. $4 / $5: SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE (talentMetricsOverview.server.ts).
@@ -904,7 +1480,7 @@ order by turns.asked_at
 export const APPLY_FORM_WINDOW_MINUTES = 60;
 
 /**
- * 'Harper와 지원하기' on a posting (career_click_apply_with_harper with a Role; the company card's 합류 방법 찾기 logs
+ * 'Harper와 지원하기' on a posting (career_click_apply_with_harper with a Role; the company card's 연락하기 logs
  * the same event without one), one row per person and posting at its first click in [$1, $2), on that KST day. The
  * form for it is the first career_form after the click that names the Role (payload.relatedRefs); it shows with the
  * reply it was made in (presentationDeferred), so it shows when the first final reply after it was saved. Only a

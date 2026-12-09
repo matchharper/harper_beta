@@ -50,6 +50,8 @@ const nextConfig = {
     HARPER_PDFJS_CMAP_DIRECTORY: pdfJsAsset("cmaps"),
     HARPER_PDFJS_FONT_DIRECTORY: pdfJsAsset("standard_fonts"),
   },
+  // 둘러보기 icons (Fluent Emoji 3D); the package ships ESM only.
+  transpilePackages: ["@lobehub/fluent-emoji"],
   serverExternalPackages: [
     "playwright-core",
     "pdf-parse-fork",

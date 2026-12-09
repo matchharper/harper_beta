@@ -545,11 +545,10 @@ function profileLinks(body: string) {
 
 /**
  * A reply from someone with an unfinished signup (Harper runtime, Shaun 12/01; the caller checks isSignupUnfinished).
- * A LinkedIn profile or a resume in it is read into their profile. When that worked, their signup is finished the way
- * the form finishes it and their first search runs, so this reply is their first message after signup and brings
- * recommendations. Material that couldn't be read finishes nothing, and neither does a reply without material (the
- * facts of where they stopped come with the turn; a few lines about their work, saved by Harper, finish it there).
- * Run before Harper's mail turn. On a retry of the same job the material is not read again, and a reply that already
+ * A LinkedIn profile or a resume in it is read into their profile. Any reply finishes their signup the way the form
+ * finishes it (Shaun 12/09): with what was read, and their first search runs, so this reply brings recommendations;
+ * without it, as the form's "add materials later" choice does. This reply is their first message after signup and
+ * carries the welcome the form's finish would have emailed. Run before Harper's mail turn. On a retry of the same job the material is not read again, and a reply that already
  * finished the signup keeps its facts (job metadata signupCompletion).
  */
 export async function startCareerFromEmailReply(ctx: EmailJobContext): Promise<{
@@ -562,7 +561,7 @@ export async function startCareerFromEmailReply(ctx: EmailJobContext): Promise<{
   if (Array.isArray(finished.facts))
     return {
       facts: finished.facts.map(String),
-      workBundle: await firstRecommendationsInput({ admin: ctx.admin as never, userId: ctx.talentId }),
+      workBundle: finished.material === false ? [] : await firstRecommendationsInput({ admin: ctx.admin as never, userId: ctx.talentId }),
       completed: true,
     };
   const links = profileLinks(ctx.body);
@@ -596,32 +595,45 @@ export async function startCareerFromEmailReply(ctx: EmailJobContext): Promise<{
       ? "The LinkedIn profile or resume in this email was read into their profile."
       : `Nothing usable could be read into their profile from the LinkedIn profile or resume in this email${ingestion.error ? ` (${String(ingestion.error)})` : ""}; ask for a link or a text version.`
     : "";
-  // Only material this reply brought, and only once something was read from it, finishes the signup.
-  if (!readIn) return { facts: read ? [read] : [], workBundle: [], completed: false };
+  // Any reply finishes the signup, as the form's "later" choice does (Shaun 12/09); material this reply brought and
+  // Harper read is what it finishes with.
   const { completeSignupFromMaterial, signupCompletedFacts } = await import("@/lib/talentOnboarding/signupCompletion.server");
   const completion = await completeSignupFromMaterial({
     admin: ctx.admin as never,
     userId: ctx.talentId,
     channel: "email",
     conversationId: ctx.conversationId,
+    withoutMaterial: true,
   });
   if (completion.status !== "completed") return { facts: read ? [read] : [], workBundle: [], completed: false };
   const facts = [
     read,
     ...signupCompletedFacts(completion, new URL("/career", getConfiguredPublicSiteUrl()).href),
-    "This reply is the first message they get from Harper since their signup finished: it brings recommendations first, from the search below, and at most one question after them.",
+    await welcomeFact(ctx),
+    completion.material
+      ? "This reply is the first message they get from Harper since their signup finished: it brings recommendations first, from the search below, and at most one question after them."
+      : "This reply is the first message they get from Harper since their signup finished. A search needs what they do now and want next, a LinkedIn link or a resume; saving what they tell Harper about their work to their profile starts their first search, and its candidates come back with that tool's result.",
   ].filter(Boolean);
   // A retry of this job finds the signup finished; it still answers as the reply that finished it.
   const current = await readRow(ctx.admin, "email_reply_jobs", ctx.job.id);
   await updateEmailJob(ctx.admin, "reply", ctx.job.id, ctx.owner, {
-    metadata: { ...asObject(current?.metadata), signupCompletion: { facts } },
+    metadata: { ...asObject(current?.metadata), signupCompletion: { facts, material: Boolean(completion.material) } },
   });
-  ctx.job.metadata = { ...asObject(ctx.job.metadata), signupCompletion: { facts } };
+  ctx.job.metadata = { ...asObject(ctx.job.metadata), signupCompletion: { facts, material: Boolean(completion.material) } };
   return {
     facts,
-    workBundle: await firstRecommendationsInput({ admin: ctx.admin as never, userId: ctx.talentId }),
+    workBundle: completion.material ? await firstRecommendationsInput({ admin: ctx.admin as never, userId: ctx.talentId }) : [],
     completed: true,
   };
+}
+
+/** The welcome email the form's finish sends; a signup finished by an email reply gets it in Harper's reply instead. */
+async function welcomeFact(ctx: EmailJobContext) {
+  const { readFixedMailRecipient, welcomeMail } = await import("@/lib/career/signupMails.server");
+  const recipient = await readFixedMailRecipient(ctx.admin as never, ctx.talentId, { respectUnsubscribe: false }).catch(() => null);
+  if (!recipient || "unavailable" in recipient) return "";
+  const welcome = welcomeMail(recipient.locale, recipient.name);
+  return `Finishing signup on the web sends the welcome email below. Their signup finished by this reply, so no welcome email went out: this reply is where they hear it, in Harper's own words within the reply.\n<welcome>\n${welcome.body}\n</welcome>`;
 }
 
 /** What is true about a reply to the signup follow-up, for Harper's own mail turn. */

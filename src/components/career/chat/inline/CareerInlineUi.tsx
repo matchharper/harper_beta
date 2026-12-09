@@ -742,7 +742,7 @@ function ConnectedInlineUi({
     onSave: save,
     onApply: (item) => {
       if (item.isInternal || item.sourceType === "internal") return open(item);
-      // 지원하기 / 합류 방법 찾기 from a chat card; /ops/update-metrics reads it per recommendation.
+      // 지원하기 / 연락하기 from a chat card; /ops/update-metrics reads it per recommendation.
       logCareerEvent("click_chat_opportunity_apply", {
         opportunityId: item.id,
         roleId: item.roleId,

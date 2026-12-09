@@ -179,6 +179,9 @@ import {
 } from "@/lib/career/careerCoachingActivity";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 import type { TalentMessageResponse } from "@/lib/talentOnboarding/models";
+import { logExploreEvent, readExploreCard } from "@/lib/career/explore/server";
+import { normalizeLocale } from "@/i18n/localeResolution";
+import { EXPLORE_SURFACES, type ExploreCardSnapshot } from "@/lib/career/explore/types";
 
 // Includes the bounded 7-minute analysis and its final chat response.
 export const maxDuration = 1200;
@@ -201,6 +204,8 @@ type Body = {
   opportunityMentions?: unknown;
   /** Sent by the Apply with Harper button of the mentioned opportunity. */
   applyRequest?: unknown;
+  /** Sent by 시작하기 on a 둘러보기 card: { id, surface, title as shown }. */
+  exploreCard?: unknown;
   viewedRoleId?: unknown;
   /** The form open beside the chat (desktop panel, mobile sheet) when the message was sent. */
   viewedFormId?: unknown;
@@ -816,6 +821,18 @@ export async function POST(req: NextRequest) {
       : await readOwnedMatchingId({ admin, userId: user.id }, body.selectedMatchingId);
     if (body.selectedMatchingId !== undefined && !selectedMatchingId)
       return NextResponse.json({ error: "Matching unavailable." }, { status: 404 });
+    // A 둘러보기 card started from Career home: its words as shown, so Harper reads the promise the card made.
+    // The title is the one on screen: a 맞춤 card shows it with the person's own names.
+    const exploreRequest = body.exploreCard && typeof body.exploreCard === "object" ? body.exploreCard as { id?: unknown; surface?: unknown; title?: unknown } : null;
+    const exploreCardRow = typeof exploreRequest?.id === "string" && exploreRequest.id
+      ? await readExploreCard(admin, exploreRequest.id, normalizeLocale(responseLocale) ?? "ko").catch(() => null) : null;
+    const exploreCard: ExploreCardSnapshot | null = exploreCardRow ? {
+      id: exploreCardRow.id,
+      title: typeof exploreRequest?.title === "string" && exploreRequest.title.trim() ? exploreRequest.title.trim() : exploreCardRow.title,
+      description: exploreCardRow.description, steps: exploreCardRow.steps,
+      action: exploreCardRow.action,
+      surface: (EXPLORE_SURFACES as readonly unknown[]).includes(exploreRequest?.surface) ? exploreRequest!.surface as ExploreCardSnapshot["surface"] : null,
+    } : null;
     const viewedRoleId = typeof body.viewedRoleId === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.viewedRoleId)
       ? body.viewedRoleId : null;
@@ -880,7 +897,8 @@ export async function POST(req: NextRequest) {
         p_payload: { ...initialCareerCapabilityPayload(capabilityMode), careerTextChatModel: textChatModel.model,
           careerBrowserServiceTier: browserServiceTier,
           careerInputAction: { coachingActivityAction, conversationStarterId, companyRequestId: selectedCompanyTalentRequest?.id, documentIds: uploadedDocuments.map(document => document.id),
-            ...(body.applyRequest === true && opportunityMentions.length ? { applyRequest: true } : {}) },
+            ...(body.applyRequest === true && opportunityMentions.length ? { applyRequest: true } : {}),
+            ...(exploreCard ? { exploreCard } : {}) },
           ...(selectedActionItem ? { careerActionItem: selectedActionItem } : {}),
           careerConversationVersion: conversationVersion, careerRecommendationPace: recommendationPace,
           ...(decisionsModel ? { careerDecisionsModel: decisionsModel } : {}),
@@ -908,6 +926,10 @@ export async function POST(req: NextRequest) {
         initialInvocation: admitted?.invocation };
       if (selectedActionItem) {
         after(logActionItemSent({ actionItemId: selectedActionItem.id, admin, messageId: data.id, userId: user.id }));
+      }
+      if (exploreCard) {
+        after(logExploreEvent(admin, { talentId: user.id, cardId: exploreCard.id, event: "sent", surface: exploreCard.surface, messageId: Number(data.id) })
+          .catch(error => console.error("[career/explore] sent event failed", error instanceof Error ? error.message : String(error))));
       }
       if (streamResponse) return streamCareerReply(scope, data as TalentMessageRow, after, prepared);
       void startCareerReply(scope, data as TalentMessageRow, after, prepared);
@@ -1437,7 +1459,9 @@ export async function POST(req: NextRequest) {
           viewedOpportunity: viewedOpportunity ? { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } : null,
           viewedForm,
           selectedMatchingId,
-          mentionedOpportunities: effectiveOpportunityMentions,
+          mentionedOpportunities: effectiveOpportunityMentions.filter((mention) => mention.targetKind !== "company"),
+          mentionedCompanies: effectiveOpportunityMentions.flatMap((mention) =>
+            mention.targetKind === "company" ? [{ companyWorkspaceId: mention.roleId, label: mention.label }] : []),
           actionItem: selectedActionItem ? { id: selectedActionItem.id, revision: selectedActionItem.revision, title: selectedActionItem.title ?? null } : null,
           companyRequest: selectedCompanyTalentRequest ? { id: selectedCompanyTalentRequest.id } : null,
           internalOpportunity: selectedInternalOpportunity ? {

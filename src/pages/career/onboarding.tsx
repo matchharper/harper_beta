@@ -1179,7 +1179,7 @@ const CareerNetworkOnboardingContent = () => {
   useHtmlClass("noneoverscroll");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, authLoading } = useCareerAuth();
+  const { user, authLoading, handleLogout } = useCareerAuth();
   const userId = user?.id ?? null;
   // Came from a Harper GTM mail: the short onboarding (Shaun 11/17): 프로필 연결 only (LinkedIn, filled from the mail
   // when known, or a resume), then straight to 내 기회 with the mail's postings; the 5-minute conversation waits there
@@ -2202,6 +2202,12 @@ const CareerNetworkOnboardingContent = () => {
   }, [savedProgress, setStep, stepOrder, submitState]);
   const currentStepKind = stepOrder[step] ?? "basic";
 
+  const handleOnboardingLogout = useCallback(async () => {
+    logCareerEvent("click_onboarding_logout");
+    await handleLogout();
+    await router.replace("/");
+  }, [handleLogout, logCareerEvent, router]);
+
   const handleLoggedNext = useCallback(() => {
     logCareerEvent(
       currentStepKind === "profile"
@@ -2674,6 +2680,15 @@ const CareerNetworkOnboardingContent = () => {
             </OnboardingTransition>
           </OnboardingFrame>
         )}
+        {user ? (
+          <BareButton
+            type="button"
+            onClick={() => void handleOnboardingLogout()}
+            className="fixed bottom-4 right-5 hidden text-[12px] text-critical opacity-25 transition-opacity duration-150 hover:opacity-60 focus-visible:opacity-60 md:block"
+          >
+            {t("career.profile.career_profile_menu.1k7ppv0", "로그아웃")}
+          </BareButton>
+        ) : null}
       </main>
     </>
   );

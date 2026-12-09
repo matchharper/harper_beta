@@ -405,6 +405,8 @@ export type CareerHistoryOpportunity = {
   companyLogoUrl: string | null;
   companyName: string;
   companyRequestIntroProgress?: CareerCompanyRequestIntroProgress | null;
+  /** A company opportunity whose CEO or CTO Harper found with a mailbox that takes mail: its button reads 연락하기, else 지원하기. */
+  companyContactReady?: boolean;
   confirmedMeetings?: CareerOpportunityMeeting[];
   description: string | null;
   employmentTypes: string[];

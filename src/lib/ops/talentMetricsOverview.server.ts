@@ -9,6 +9,7 @@ import {
   buildOpsTalentMetricsOverview,
   type OpsTalentMetricsOverviewResponse,
   type OverviewApplicationRow,
+  type OverviewApplyFunnelRow,
   type OverviewJobRow,
   type OverviewPendingRow,
   type OverviewSignupRow,
@@ -19,6 +20,7 @@ import {
 import {
   OVERVIEW_ACCOUNT_SIGN_INS_SQL,
   OVERVIEW_APPLICATIONS_SQL,
+  OVERVIEW_APPLY_FUNNEL_SQL,
   OVERVIEW_OFFICIAL_JOBS_SQL,
   OVERVIEW_PENDING_CONNECTIONS_SQL,
   OVERVIEW_SIGNUPS_SQL,
@@ -32,6 +34,12 @@ import { parseOpsTalentMetricsRange } from "@/lib/ops/talentMetricsServer";
 // "Stopped before submission."). These read that sentence.
 export const SUBMITTED_SENTENCE = String.raw`(^\s*(application )?submitted\M|submitted [^.]{0,160}\monce\M|successfully submitted|submitted successfully|was submitted|has been submitted|application submitted|application (has been|was) (received|accepted)|confirmed (the )?(successful )?submission|submission confirmation|application-submitted|thank you for (applying|your application)|successfully applied|제출(했|완료|되었|됐)|지원(이|을)? ?완료)`;
 export const NOT_SUBMITTED_SENTENCE = String.raw`(not (yet )?submitted|unsubmitted|without submitting|before (submission|submitting)|no application|nothing was submitted|did not submit|didn't submit|was not submitted|already (been )?submitted|no new application|rejected|no longer accepting|not accepting|could not submit|unable to submit|failed to submit|submission failed|no (prior )?(submission )?confirmation|제출하지|제출 전|제출 안|제출되지)`;
+
+// Whether a form asks the talent to approve submitting an application. Forms record no such field, so the label of
+// their approve button (or, without one, their title) decides. The second matches forms that only prepare, ask to
+// sign in, save answers or send an inquiry, whatever else their label says. Tuned on the forms of 11/9~12/9.
+export const APPROVAL_FORM_LABEL = String.raw`(submit|apply|application|submission|제출|지원|提交|申請)`;
+export const NOT_APPROVAL_FORM_LABEL = String.raw`(do not|don['’]t|not submit|제출 ?(아님|안 ?함|하지)|prepar|준비|draft|초안|완성|보완|inquir|문의|sign.?in|log.?in|로그인|save|저장|feedback|continue|계속|이어|later|나중|여부|인재풀)`;
 
 let client: ReturnType<typeof postgres> | null = null;
 
@@ -118,11 +126,16 @@ export async function fetchOpsTalentMetricsOverview(args: {
     }),
     signups,
   }));
-  const [{ attribution, signups }, trendRows, applications, pending, jobs, tracking] =
+  const [{ attribution, signups }, trendRows, applications, applyFunnel, pending, jobs, tracking] =
     await Promise.all([
       signupsWithAttribution,
       readOnly<OverviewTrendRow>(OVERVIEW_TREND_SQL, period),
       readOnly<OverviewApplicationRow>(OVERVIEW_APPLICATIONS_SQL, period),
+      readOnly<OverviewApplyFunnelRow>(OVERVIEW_APPLY_FUNNEL_SQL, [
+        ...period,
+        APPROVAL_FORM_LABEL,
+        NOT_APPROVAL_FORM_LABEL,
+      ]),
       readOnly<OverviewPendingRow>(OVERVIEW_PENDING_CONNECTIONS_SQL, [
         excludedEmails,
       ]),
@@ -131,6 +144,7 @@ export async function fetchOpsTalentMetricsOverview(args: {
     ]);
   return buildOpsTalentMetricsOverview({
     applications,
+    applyFunnel,
     attribution,
     filters: { from: range.from, interval, to: range.to },
     generatedAt,

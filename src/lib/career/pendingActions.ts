@@ -74,10 +74,19 @@ export type CareerPendingAction =
   | CareerPendingFitQuestionAction
   | CareerPendingInternalOpportunityAction;
 
+/** A 둘러보기 reply card: the composer answers it, and the message carries the card to Harper. */
+export type CareerExploreReplyAction = {
+  description: string;
+  id: string;
+  kind: "explore_card";
+  surface: "home" | "all";
+  title: string;
+};
+
 export type CareerComposerPendingAction = Exclude<
   CareerPendingAction,
   CareerPendingCallAction | CareerPendingCheckInCallAction
-> | import("./actionItems").CareerHighlightedAction;
+> | import("./actionItems").CareerHighlightedAction | CareerExploreReplyAction;
 
 export type CareerPendingActionOpenTarget =
   | {
@@ -193,7 +202,7 @@ export function normalizeCareerPendingActionReference(
 }
 
 export function toCareerPendingActionReference(
-  action: Exclude<CareerComposerPendingAction, { kind: "action_item" }>
+  action: Exclude<CareerComposerPendingAction, { kind: "action_item" | "explore_card" }>
 ): CareerPendingActionReference {
   return { id: action.id, kind: action.kind };
 }

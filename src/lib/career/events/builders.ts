@@ -19,6 +19,7 @@ import { formatCareerCoachingSnapshot } from "@/lib/career/prompts/cases/coachin
 import type { CareerOpportunityFeedbackFollowUpTrigger, CareerPostOnboardingContext, CareerTranscriptEntry } from "@/lib/career/prompts/types";
 import type { CareerReengagementPendingAction } from "@/lib/career/pendingActions";
 import type { CareerFormResponse } from "@/lib/career/forms/schema";
+import type { ExploreCardSnapshot } from "@/lib/career/explore/types";
 import type { ExternalOperation } from "@/lib/career/externalOperations/store";
 import type { CareerDeferredWork } from "@/lib/career/capabilities/runtime";
 import type { TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
@@ -44,7 +45,7 @@ export const HARPER_EVENT_SCENARIOS = [
   "company_contact", "company_reply", "company_intro", "talent_selection", "daily", "closures", "appointment",
   "introduction_waiting", "first_recommendations",
   "prepared_follow", "checkin", "search_engine", "schedule_once", "schedule_repeat",
-  "delegate", "resume_work", "memory_review", "application_draft",
+  "delegate", "resume_work", "memory_review", "application_draft", "join_company",
 ] as const;
 export type HarperEventScenario = (typeof HARPER_EVENT_SCENARIOS)[number];
 
@@ -129,7 +130,10 @@ export type ChatMessageEventInput = TimeOption & {
   selectedMatchingId?: string | null;
   /** Opportunities picked into the message. */
   mentionedOpportunities?: Array<{ roleId: string; label: string }>;
-  /** Sent by the Apply with Harper button of the opportunity it names: the work is an application. */
+  /** Companies recommended without a posting that were picked into the message. */
+  mentionedCompanies?: Array<{ companyWorkspaceId: string; label: string }>;
+  /** Sent by the button of the opportunity it names: for a posting the work is an application; for a company
+   * recommended on its own (지원하기 / 연락하기 on its card) it is finding the way in. */
   applyRequest?: boolean;
   actionItem?: { id: string; revision: number; title?: string | null } | null;
   companyRequest?: { id: string; companyName?: string | null; roleName?: string | null } | null;
@@ -150,16 +154,28 @@ export type ChatMessageEventInput = TimeOption & {
   coachingActivity?: CareerCoachingActivity | null;
   /** The message arrived while Harper was still working on the previous reply. */
   arrivedWhileWorking?: boolean;
+  /** A 둘러보기 card the message came from, as the card read on screen: its request, or their reply to it. */
+  exploreCard?: ExploreCardSnapshot | null;
 };
+
+function exploreCardFacts(card: ExploreCardSnapshot) {
+  const steps = card.steps.length ? ` Under "이렇게 할게요" it promises: ${card.steps.map((step, index) => `${index + 1}. ${step}`).join(" ")}` : "";
+  return [`The card: "${card.title}"${card.description ? ` — ${card.description}` : "."}${steps}`];
+}
 
 export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent {
   const uploads = args.uploads ?? [];
   const mentions = args.mentionedOpportunities ?? [];
+  const companies = args.mentionedCompanies ?? [];
+  // The button on a company recommended without a posting asks how to join it; no posting is chosen yet.
+  const joinCompany = Boolean(args.applyRequest && companies.length && !mentions.length);
   // A message about one opportunity (a Harper-connected proposal they selected, a posting they were viewing or named)
   // is work on that opportunity: its facts and the recommendation skill come up front.
   const aboutOpportunity = Boolean(args.internalOpportunity || args.viewedOpportunity || mentions.some(mention => mention.roleId));
   const scenario: HarperEventScenario = args.applyRequest && mentions.length
     ? "application_draft"
+    : joinCompany
+    ? "join_company"
     : args.arrivedWhileWorking
     ? "busy"
     : args.selectedMatchingId
@@ -174,8 +190,15 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
     channel: "web_chat",
     summary: args.arrivedWhileWorking
       ? "The person sent a message while you were still working on your previous reply."
-      : "The person sent a message in chat.",
+      : args.exploreCard
+        ? args.exploreCard.action === "reply"
+          ? "The person replied to a 둘러보기 card in Career; the card is not shown in their message."
+          : args.exploreCard.action === "screen"
+            ? "The person sent what they entered on a 둘러보기 card's screen in Career; the card is not shown in their message."
+            : "The person started a 둘러보기 card in Career; the card sent its request as their message."
+        : "The person sent a message in chat.",
     facts: [
+      ...(args.exploreCard ? exploreCardFacts(args.exploreCard) : []),
       ...uploads.map(upload => {
         const meta = [clean(upload.contentType), formatBytes(upload.sizeBytes)].filter(Boolean).join(", ");
         return `Attached ${upload.fileName}${meta ? ` (${meta})` : ""} as document ${upload.documentId}.`;
@@ -194,6 +217,9 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
       args.selectedMatchingId ? `They wrote from the results card of matching ${args.selectedMatchingId}.` : "",
       mentions.length
         ? `Opportunities they picked into the message: ${mentions.map(item => `${item.label} (role ${item.roleId})`).join("; ")}.`
+        : "",
+      companies.length
+        ? `${joinCompany ? "Sent by the button on the card of a company you recommended without a posting; no posting is chosen. Companies" : "Companies"} they picked into the message: ${companies.map(item => `${item.label} (company ${item.companyWorkspaceId})`).join("; ")}.`
         : "",
       args.actionItem
         ? `They are answering the open item${args.actionItem.title ? ` "${args.actionItem.title}"` : ""} (action item ${args.actionItem.id}, revision ${args.actionItem.revision}).`
@@ -225,6 +251,7 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
       ...uploads.map(upload => `document ${upload.documentId}`),
       args.pastedDocument ? `document ${args.pastedDocument.documentId}` : "",
       args.selectedMatchingId ? `matching ${args.selectedMatchingId}` : "",
+      args.exploreCard ? `explore card ${args.exploreCard.id}` : "",
       args.internalOpportunity?.recommendationId ? `recommendation ${args.internalOpportunity.recommendationId}` : "",
     ],
     targets: [
@@ -233,6 +260,7 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
       ...(args.internalOpportunity?.recommendationId ? [{ kind: "recommendation" as const, id: args.internalOpportunity.recommendationId }] : []),
       ...(args.viewedOpportunity ? [{ kind: "role" as const, id: args.viewedOpportunity.roleId }] : []),
       ...mentions.filter(mention => mention.roleId).map(mention => ({ kind: "role" as const, id: mention.roleId })),
+      ...(args.mentionedCompanies ?? []).map(company => ({ kind: "company" as const, id: company.companyWorkspaceId })),
     ],
     replyExpected: true,
   });
@@ -538,8 +566,10 @@ export type FirstContactEventInput = TimeOption & {
   materials?: { resume?: boolean; links?: number; selfIntro?: boolean } | null;
   /** Topics the signup did not cover yet. */
   notYetKnown?: string[];
-  /** What they asked Harper to do next while signing up, in their words. */
+  /** What they picked for Harper to help with on the signup screen (둘러보기 cards, one line each). */
   handedOver?: string | null;
+  /** Harper's 둘러보기 cards, one line each: offered to someone who came without a posting, a Harper email or a pick. */
+  exploreCards?: string | null;
 };
 
 function entryFacts(entry: FirstContactEventInput["entry"]) {
@@ -595,7 +625,7 @@ export function buildFirstContactEvent(args: FirstContactEventInput): HarperEven
       : "Harper is writing to someone who created an account but has not finished the signup form.",
     facts: [
       args.signupFinished
-        ? "The signup receipt in the conversation shows what they submitted."
+        ? ""
         : `Their signup form is not finished, so Harper knows only what their profile shows. Signup form: ${careerLink("/career/onboarding")}`,
       args.hasWrittenBefore ? "They have written to Harper before." : "",
       submitted ? (submitted.length ? `Signup materials: ${submitted.join(", ")}.` : "They signed up without a resume, links or a self-introduction.") : "",
@@ -603,7 +633,10 @@ export function buildFirstContactEvent(args: FirstContactEventInput): HarperEven
         ? `Harper has written to them ${args.unansweredContacts.count === 1 ? "once" : `${args.unansweredContacts.count} times`} without an answer${args.unansweredContacts.lastAt ? `, last on ${formatEventTime(args.unansweredContacts.lastAt, zone)}` : ""}.`
         : "",
       ...entryFacts(args.entry),
-      sourceText("What they asked Harper to do next while signing up, in their words", args.handedOver),
+      clean(args.handedOver) ? `While their profile was being read at signup, they picked these 둘러보기 cards for Harper to help with. Each line is the card's own copy, written by Harper and the same for everyone, not their words:\n${clean(args.handedOver)}` : "",
+      !clean(args.handedOver) && !args.entry?.opportunity && !args.entry?.fromMail && clean(args.exploreCards)
+        ? `Harper's 둘러보기 cards, the work Harper offers on Career (they are not shown in this conversation):\n${clean(args.exploreCards)}`
+        : "",
       args.notYetKnown?.length ? `Not yet known from signup: ${args.notYetKnown.join("; ")}.` : "",
       args.channel === "email" ? `Career: ${careerLink()}` : "",
     ],
