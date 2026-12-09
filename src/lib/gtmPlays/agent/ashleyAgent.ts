@@ -714,8 +714,9 @@ export function publicFinding(person: Pick<AshleyPerson, "source"> & Partial<Pic
 
 /**
  * The fixed reply to a question about who she is or how Harper got their address (ASHLEY_COPY), "person" when only a
- * person may answer it (an address from the applicant list or the database), or null for the writer: any other mail,
- * and how Harper found someone whose own public page has their address ("Found publicly": the writer says where).
+ * person may answer it, or null for the writer: any other mail, and how Harper found someone whose own public page has
+ * their address ("Found publicly": the writer says where). An applicant file's person or the purchased database's is a
+ * person's to explain whoever found the address (12/9 review: they did not come from a public profile).
  */
 export function fixedAnswer(
   type: string, person: Pick<AshleyPerson, "source"> & Partial<Pick<AgentPerson, "method" | "emailSource" | "signalUrl">>, language: AshleyLanguage,
@@ -723,6 +724,7 @@ export function fixedAnswer(
   const copy = ASHLEY_COPY[language];
   if (type === "identity_question") return [...copy.aiAnswer, copy.askAnything];
   if (type !== "address_source" || publicFinding(person)) return null;
+  if (person.method === "applicant" || person.method === "db") return "person";
   if (person.emailSource === "vendor") return copy.foundByVendor;
   if (person.emailSource === "lookup") return copy.foundByLookup;
   return "person";
@@ -812,9 +814,13 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
 
     // Who she is, or how Harper got an address a lookup found: a fixed reply, never the writer's words (Shaun 12/9:
     // answered at once instead of waiting for a person); an address from a list or the database is a person's to explain.
+    // A mail that also asks about a posting or agrees to something (signals) is the writer's, so nothing in it is lost
+    // (12/9 review): she says who she is herself (the prompt's "Who you are"); a source she cannot say goes to a person.
     const fixed = fixedAnswer(decision.type, person, language);
-    if (fixed === "person") return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
-    if (fixed) {
+    if (fixed === "person" || (fixed && signals.length && decision.type === "address_source")) {
+      return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
+    }
+    if (fixed && !signals.length) {
       const body = [ASHLEY_COPY[language].greeting(person.name), ...fixed].join("\n\n");
       const check = checkBeforeSend({
         draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),

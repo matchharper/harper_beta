@@ -9,7 +9,7 @@
  *   when the range holds 0. Arms are compared on the mails that took them, nothing else.
  */
 import type { AgentExperiment } from "./experiments";
-import { UNKNOWN_ABROAD_HOURS, sendZoneOf } from "./sendZones";
+import { sendZoneOf } from "./sendZones";
 
 export type ExperimentMail = {
   personId: string;
@@ -193,7 +193,7 @@ export function sendTimeMessage(args: {
   }
   const intro = [
     `${args.mention} ${spanLabel(test)}부터 해외 수신자는 현지 시간에 맞춰 보냈어요. 이전 4주(모두 한국 시간 9~21시)와 비교했어요 (각 메일 ${args.hours}시간 안의 반응, 가입/보냄).`,
-    `장소를 모르는 영어 메일은 나누지 않고 한국 시간 ${UNKNOWN_ABROAD_HOURS.start}~${UNKNOWN_ABROAD_HOURS.end}시에 보냈어요 (첫 칸에 적었어요).`,
+    "장소를 모르는 영어 메일은 나누지 않고 지금처럼 한국 보내는 시간에 보냈어요 (첫 칸에 적었어요).",
   ].join("\n");
   const fallback = test.arms.find((arm) => arm.arm === test.fallback)?.label ?? test.fallback;
   return {

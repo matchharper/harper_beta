@@ -22,6 +22,18 @@ export function isInviteStep(value: unknown): value is InviteStep {
   return typeof value === "string" && (INVITE_STEPS as readonly string[]).includes(value);
 }
 
+/** A posting's own link only when it is a web address (http or https), else null. */
+export function webLink(url: string | null | undefined): string | null {
+  const text = String(url ?? "").trim();
+  if (!text) return null;
+  try {
+    const parsed = new URL(text);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The posting number asked for on the page (?item=<n>, 1 = the first), or null. */
 export function inviteItemOf(value: unknown): number | null {
   const text = Array.isArray(value) ? value[0] : value;
@@ -38,7 +50,8 @@ export function inviteItemOf(value: unknown): number | null {
 export function detailSignupQuery(
   posting: { kind: "customer" | "external"; url: string | null }, linkNext: SignupNext,
 ): string {
-  if (posting.kind === "external" && posting.url) {
+  const url = webLink(posting.url);
+  if (posting.kind === "external" && url) {
     return signupNextQuery({ step: "apply_on_behalf", posting: posting.url, question: null });
   }
   return signupNextQuery(linkNext);

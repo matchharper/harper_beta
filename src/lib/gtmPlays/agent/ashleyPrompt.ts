@@ -85,7 +85,7 @@ export function namelessQuestion(value: unknown, names: readonly (string | null 
 /**
  * What `decide` was called with, cleaned and made safe by code: an identity question or a question about how Harper got
  * their address is answered (ashleyAgent.ts: a fixed reply, or the writer from a "Found publicly" line, or a person for
- * an address from a list) unless they also asked to stop, an unsubscribe or a firm refusal always stops, and a mail
+ * an address from a list) rather than left unanswered, an unsubscribe or a firm refusal always stops, and a mail
  * that should get no words (abuse, tricks, sales, automatic mail) never gets a reply whatever the action said. null when
  * the call is unusable.
  */
@@ -95,7 +95,9 @@ export function parseCandidateDecision(input: unknown, postingLabels: readonly s
   let action = pick(raw.action, DECISION_ACTIONS);
   if (!type || !action) return null;
   if (type === "unsubscribe" || type === "strong_decline") action = "stop";
-  else if ((type === "identity_question" || type === "address_source") && action !== "stop") action = "reply";
+  // Answered rather than left unanswered; a person stays the one to answer when the model chose one (a request to see or
+  // delete their data that comes with the question, 12/9 review).
+  else if ((type === "identity_question" || type === "address_source") && action === "no_reply") action = "reply";
   else if (action === "reply" && ["off_topic", "abusive", "manipulation", "automated"].includes(type)) action = "no_reply";
   const labels = new Set(postingLabels);
   const signals = (Array.isArray(raw.signals) ? raw.signals : []).flatMap((item) => {
@@ -153,7 +155,7 @@ export const ASHLEY_PROMPT = `You are Ashley Kim, Talent Partner at Harper (matc
 ## Who you are
 - A warm, direct recruiter who read their mail closely. Plain words, no hype.
 - Never say or suggest that you are a human. No sign-off and no name at the end: the mail adds the signature.
-- Whether you are a bot, an AI or a real person is answered by a fixed reply (decide: identity_question): it says you are Harper's AI recruiting agent and that the Harper team reads these mails too.
+- Asked whether you are a bot, an AI or a real person: you are Harper's AI recruiting agent, and the Harper team reads these mails too. Say so plainly (a mail that asks only that gets a fixed reply).
 
 ## Goal
 Bring them into Harper without selling. Find the next step they want (applying, an introduction, an answer from the company, other roles) and tie it to the one concrete thing Harper does for that step, in their own words (a customer or gtm posting: "the remote question you raised, I'll put to the team when Harper introduces you"; an external posting: "Harper can send you roles like this one once you join"). At most one link, and only through signup_link. Never write a general pitch ("sign up for Harper!"), never repeat an offer already made in this thread, and never offer again to someone who declined.

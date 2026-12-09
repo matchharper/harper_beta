@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseSignupNext } from "./agent/signupMove";
-import { INVITE_STEPS, detailSignupQuery, inviteItemOf, isInviteStep } from "./inviteSteps";
+import { INVITE_STEPS, detailSignupQuery, inviteItemOf, isInviteStep, webLink } from "./inviteSteps";
 
 test("the posting asked for on a mail's page: a small number from 1", () => {
   assert.equal(inviteItemOf("2"), 2);
@@ -29,4 +29,10 @@ test("an opened posting's 맡기기 carries Harper applying to it; a customer's 
   assert.equal(detailSignupQuery({ kind: "customer", url: null }, linked), "next=connect_request&posting=https%3A%2F%2Fjobs.example.com%2Froles%2F7");
   // An outside posting without a link has nothing to name.
   assert.equal(detailSignupQuery({ kind: "external", url: null }, none), "");
+});
+
+test("a posting's link is shown only as a web address", () => {
+  assert.equal(webLink("https://jobs.example.com/roles/42"), "https://jobs.example.com/roles/42");
+  assert.equal(webLink(" http://jobs.example.com "), "http://jobs.example.com/");
+  for (const value of ["javascript:alert(1)", "data:text/html,x", "mailto:a@b.c", "not a url", "", null]) assert.equal(webLink(value), null, String(value));
 });

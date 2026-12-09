@@ -28,9 +28,12 @@ export function replyDelayMs(messageId: string): number {
   return REPLY_DELAY_MS.min + Math.floor(stableUnit(`reply:${messageId}`) * (REPLY_DELAY_MS.max - REPLY_DELAY_MS.min));
 }
 
-/** The hour (0-23) where they are: Korea time in Korea, their zone abroad, UTC with no place and an English mail. */
+/**
+ * The hour (0-23) where they are: their zone abroad, else Korea time (also with no place: such a person is often in
+ * Korea, so a late answer keeps Korea's daytime).
+ */
 export function localHourOf(zone: SendZone, at: Date): number {
-  const offsetMinutes = zone.kind === "abroad" ? zoneOffsetMinutes(zone.zone, at) : zone.kind === "korea" ? 9 * 60 : 0;
+  const offsetMinutes = zone.kind === "abroad" ? zoneOffsetMinutes(zone.zone, at) : 9 * 60;
   const local = at.getTime() + offsetMinutes * 60_000;
   return Math.floor((((local % DAY_MS) + DAY_MS) % DAY_MS) / HOUR_MS);
 }

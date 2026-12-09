@@ -27,8 +27,11 @@ export type SendZone =
 
 /** The window a mail to someone abroad goes in, by their SEND_TIME_TEST arm: their own morning or late afternoon. */
 export const ABROAD_HOURS = { primary: { start: 8, end: 11 }, comparison: { start: 15, end: 19 } } as const;
-/** Korea-time hours of a mail to someone with no place and an English mail. */
-export const UNKNOWN_ABROAD_HOURS = { start: 21, end: 23 } as const;
+/**
+ * Hours where they are that a follow-up sent at the hour they opened the first mail may still use: their daytime (12/9
+ * review: a page opened at 2 a.m. must not set a 2 a.m. follow-up).
+ */
+export const LOCAL_DAY_HOURS = { start: 8, end: 21 } as const;
 /** A follow-up to someone who opened the first mail's page goes in the two hours from the hour they opened it. */
 export const OPENED_HOURS_SPAN = 2;
 
@@ -109,11 +112,28 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bbrisbane\b|\bqueensland\b/i, "Australia/Brisbane"],
   [/\badelaide\b|\bsouth australia\b/i, "Australia/Adelaide"],
   [/\baustralia\b|\bsydney\b|\bmelbourne\b|\bcanberra\b|\bnsw\b|\(au\)/i, "Australia/Sydney"],
+  [/\bvancouver\b|\bcalgary\b|\bedmonton\b|\bwinnipeg\b|\btoronto\b|\bottawa\b|\bmontr[eé]al\b/i, "canada"],
+];
+
+/**
+ * Canada (12/9 review: "London, Ontario" read as London, "Paris, Ontario" as Paris): a place that names Canada or one of
+ * its provinces is read here, before the world's cities; the east coast's hours when it names no province.
+ */
+const CANADA_NAME = /\bcanada\b|\(ca\)|\bontario\b|\bqu[eé]bec\b|\bbritish columbia\b|\balberta\b|\bmanitoba\b|\bsaskatchewan\b|\bnova scotia\b|\bnew brunswick\b|\bnewfoundland\b|\bprince edward island\b/i;
+/**
+ * A province's code after a comma, in capitals ("Waterloo, ON"); not SK, NL or PE, which are also Slovakia's, the
+ * Netherlands' and Peru's codes ("Amsterdam, NL").
+ */
+const CANADA_CODE = /,\s*(?:ON|QC|BC|AB|MB|NS|NB)\b/;
+const CANADA_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bvancouver\b|\bbritish columbia\b|\bvictoria, bc\b|,\s*bc\b/i, "America/Vancouver"],
   [/\bcalgary\b|\bedmonton\b|\balberta\b/i, "America/Edmonton"],
   [/\bwinnipeg\b|\bmanitoba\b/i, "America/Winnipeg"],
-  [/\bcanada\b|\btoronto\b|\bontario\b|\bottawa\b|\bwaterloo, on\b|\bmontr[eé]al\b|\bquebec\b|\bqu[eé]bec\b|\(ca\)/i, "America/Toronto"],
+  [/\bsaskatchewan\b|\bregina\b|\bsaskatoon\b|,\s*sk\b/i, "America/Regina"],
+  [/\bnova scotia\b|\bhalifax\b|\bnew brunswick\b|\bprince edward island\b|,\s*(?:ns|nb|pe)\b/i, "America/Halifax"],
+  [/\bnewfoundland\b|,\s*nl\b/i, "America/St_Johns"],
 ];
+const CANADA_DEFAULT = "America/Toronto";
 
 /**
  * The United States by city and state names, after the two-letter state codes (so "Portland, ME" is Maine): the east
@@ -170,16 +190,32 @@ function zoneOfOffset(minutes: number): string | null {
   return hours === 0 ? "Etc/UTC" : `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`;
 }
 
+/** A US place's zone by its state's code ("Seattle, WA") or a city or state name; null when it names none. */
+function usZone(text: string): string | null {
+  const state = /,\s*([A-Z]{2})(?=\s*(?:,|$|\(|\s+\d|\s+USA?\b))/.exec(text)?.[1];
+  if (state && US_STATES[state]) return US_STATES[state];
+  for (const [pattern, zone] of US_RULES) if (pattern.test(text)) return zone;
+  return null;
+}
+
+/** A Canadian city named without its province or country ("Toronto"). */
+function canadaZone(text: string): string {
+  for (const [pattern, zone] of CANADA_RULES) if (pattern.test(text)) return zone;
+  return CANADA_DEFAULT;
+}
+
 /** The time zone a written place reads as (IANA), "korea", or null when it does not say. */
 export function zoneOfPlace(place: string | null | undefined): string | "korea" | null {
   const text = String(place ?? "").replace(/\s+/g, " ").trim();
   if (!text || /^(?:remote|anywhere|worldwide|global|n\/a|none|-)$/i.test(text)) return null;
   if (KOREA.test(text)) return "korea";
-  for (const [pattern, zone] of RULES) if (pattern.test(text)) return zone;
-  const state = /,\s*([A-Z]{2})(?=\s*(?:,|$|\(|\s+\d|\s+USA?\b))/.exec(text)?.[1];
-  if (state && US_STATES[state]) return US_STATES[state];
-  for (const [pattern, zone] of US_RULES) if (pattern.test(text)) return zone;
-  if (US_NAME.test(text) || US_CODE.test(text)) return US_DEFAULT;
+  // A place that says it is in the United States or Canada is read there first (12/9 review: "Alexandria, Virginia,
+  // United States" read as Egypt, "Dublin, California" as Ireland, "United States (moved there from India)" as India).
+  if (US_NAME.test(text) || US_CODE.test(text)) return usZone(text) ?? US_DEFAULT;
+  if (CANADA_NAME.test(text) || CANADA_CODE.test(text)) return canadaZone(text);
+  for (const [pattern, zone] of RULES) if (pattern.test(text)) return zone === "canada" ? canadaZone(text) : zone;
+  const byUs = usZone(text);
+  if (byUs) return byUs;
   const offset = writtenOffset(text);
   if (offset !== null) {
     const zone = zoneOfOffset(offset);
@@ -298,17 +334,12 @@ export function koreaWindow(settings: { startHour: number; endHour: number; week
 export type AbroadArm = keyof typeof ABROAD_HOURS;
 
 /**
- * The window a person's first mail goes in: Korea's from the settings; their own weekdays (the chosen ones, as their
- * weekdays) and hours by their arm abroad; Korea time 21~23 on the chosen weekdays with no place and an English mail.
+ * The window a person's first mail goes in: Korea's from the settings, also with no place (12/9 review: an English mail
+ * with no place is often someone in Korea, an applicant to a Seoul role); abroad, their own weekdays (the chosen ones,
+ * as their weekdays) and hours by their arm.
  */
 export function firstMailWindow(zone: SendZone, arm: AbroadArm, settings: { startHour: number; endHour: number; weekdays: readonly number[] }, now: Date): SendWindowSpec {
-  if (zone.kind === "korea") return koreaWindow(settings);
-  if (zone.kind === "unknown_abroad") {
-    return {
-      key: `unknown:${settings.weekdays.join("")}`, offsetMinutes: KST_OFFSET_MINUTES, weekdays: settings.weekdays,
-      startMinute: UNKNOWN_ABROAD_HOURS.start * 60, endMinute: UNKNOWN_ABROAD_HOURS.end * 60,
-    };
-  }
+  if (zone.kind !== "abroad") return koreaWindow(settings);
   const hours = ABROAD_HOURS[arm];
   const offsetMinutes = zoneOffsetMinutes(zone.zone, now);
   return {
@@ -319,8 +350,8 @@ export function firstMailWindow(zone: SendZone, arm: AbroadArm, settings: { star
 
 /**
  * The window a follow-up goes in: the two hours from the hour (where they are) they opened the first mail's page, on
- * the chosen weekdays; the first mail's window when they did not open it, or when in Korea those hours fall outside
- * Korea's window (Korea's hours and SEND_HOURS_LIMIT still hold).
+ * the chosen weekdays, kept inside Korea's window in Korea (and with no place) and inside their daytime abroad
+ * (LOCAL_DAY_HOURS); the first mail's window when they did not open it or nothing of those hours is left.
  */
 export function followupWindow(
   zone: SendZone, arm: AbroadArm, settings: { startHour: number; endHour: number; weekdays: readonly number[] }, now: Date,
@@ -331,14 +362,14 @@ export function followupWindow(
   if (!Number.isFinite(opened)) return first;
   const local = opened + first.offsetMinutes * MINUTE_MS;
   const hour = Math.floor((((local % DAY_MS) + DAY_MS) % DAY_MS) / 3_600_000);
-  let start = hour * 60;
-  let end = Math.min(24 * 60, (hour + OPENED_HOURS_SPAN) * 60);
-  if (zone.kind === "korea") {
-    // Korea: only the part of those hours inside Korea's window (a window that wraps is left as it is).
-    if (first.startMinute > first.endMinute) return first;
-    start = Math.max(start, first.startMinute);
-    end = Math.min(end, first.endMinute);
-    if (start >= end) return first;
-  }
+  // Only the part of those hours inside Korea's window (Korea, no place) or their daytime (abroad); a Korea window that
+  // wraps is left as it is.
+  const bounds = zone.kind === "abroad"
+    ? { start: LOCAL_DAY_HOURS.start * 60, end: LOCAL_DAY_HOURS.end * 60 }
+    : first.startMinute > first.endMinute ? null : { start: first.startMinute, end: first.endMinute };
+  if (!bounds) return first;
+  const start = Math.max(hour * 60, bounds.start);
+  const end = Math.min(24 * 60, (hour + OPENED_HOURS_SPAN) * 60, bounds.end);
+  if (start >= end) return first;
   return { ...first, key: `${first.key}:opened${start}-${end}`, startMinute: start, endMinute: end };
 }

@@ -34,6 +34,19 @@ test("places as people write them read as their time zone (12/9: the prod sample
   for (const [place, zone] of cases) assert.equal(zoneOfPlace(place), zone, place);
 });
 
+test("a place that says it is in the United States or Canada is read there before the world's city names", () => {
+  // 12/9 review: real places that read as another country before.
+  const cases: Array<[string, string]> = [
+    ["Alexandria, Virginia, United States (US)", "America/New_York"], ["Dublin, California, United States (US)", "America/Los_Angeles"],
+    ["London, Ontario, Canada", "America/Toronto"], ["Paris, Ontario", "America/Toronto"], ["United States (moved there from India)", "America/Chicago"],
+    ["Waterloo, ON", "America/Toronto"], ["Halifax, Nova Scotia", "America/Halifax"], ["Toronto", "America/Toronto"], ["Vancouver", "America/Vancouver"],
+    // Without the United States or Canada named, the world's names still come first.
+    ["London, UK", "Europe/London"], ["Tbilisi, Georgia (UTC+4)", "Asia/Tbilisi"], ["Mumbai, India (IN)", "Asia/Kolkata"],
+    ["Amsterdam, NL", "Europe/Amsterdam"],
+  ];
+  for (const [place, zone] of cases) assert.equal(zoneOfPlace(place), zone, place);
+});
+
 test("no place: a Korean mail is Korea, an English one is unknown abroad", () => {
   assert.deepEqual(sendZoneOf({ location: null, language: "ko" }), { kind: "korea" });
   assert.deepEqual(sendZoneOf({ location: "Remote", language: "en" }), { kind: "unknown_abroad" });
@@ -76,10 +89,8 @@ test("abroad: their own weekdays and hours by arm; no place and English: Korea t
   const india = firstMailWindow({ kind: "abroad", zone: "Asia/Kolkata" }, "primary", korea, now);
   assert.equal(windowOpenAt(india, kst("2026-12-10", "11:30")), true); // 08:00 IST
   assert.equal(windowOpenAt(india, kst("2026-12-10", "14:30")), false); // 11:00 IST
-  const unknown = firstMailWindow({ kind: "unknown_abroad" }, "primary", korea, now);
-  assert.equal(windowOpenAt(unknown, kst("2026-12-10", "21:00")), true);
-  assert.equal(windowOpenAt(unknown, kst("2026-12-10", "23:00")), false);
-  assert.equal(windowOpenAt(unknown, kst("2026-12-12", "21:30")), false); // Saturday in Korea
+  // No place, an English mail: Korea's window (often someone in Korea; 12/9 review).
+  assert.equal(firstMailWindow({ kind: "unknown_abroad" }, "primary", korea, now).key, koreaWindow(korea).key);
   assert.deepEqual(ABROAD_HOURS.primary, { start: 8, end: 11 });
 });
 
@@ -114,4 +125,13 @@ test("a follow-up goes in the two hours from when they opened the first mail's p
   const eastern = followupWindow({ kind: "abroad", zone: "America/New_York" }, "primary", korea, now, "2026-12-10T18:10:00Z");
   assert.equal(windowOpenAt(eastern, new Date("2026-12-14T18:30:00Z")), true);
   assert.equal(windowOpenAt(eastern, new Date("2026-12-14T20:00:00Z")), false);
+  // Opened in their night (02:10 Eastern): their first mail's window, not 2 a.m.; opened at 20:10, only 20:00-21:00.
+  const late = followupWindow({ kind: "abroad", zone: "America/New_York" }, "primary", korea, now, "2026-12-10T07:10:00Z");
+  assert.equal(late.key, firstMailWindow({ kind: "abroad", zone: "America/New_York" }, "primary", korea, now).key);
+  const evening = followupWindow({ kind: "abroad", zone: "America/New_York" }, "primary", korea, now, "2026-12-11T01:10:00Z");
+  assert.equal(evening.startMinute, 20 * 60);
+  assert.equal(evening.endMinute, 21 * 60);
+  // No place: inside Korea's window like Korea.
+  const unknown = followupWindow({ kind: "unknown_abroad" }, "primary", korea, now, kst("2026-12-10", "22:30").toISOString());
+  assert.equal(unknown.key, koreaWindow(korea).key);
 });

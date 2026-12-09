@@ -13,7 +13,7 @@ import { GTM_OPEN_PARAM, useGtmMailOpened } from "@/hooks/gtmPlays/useGtmMailOpe
 import { eventDay } from "@/lib/gtmPlays/agent/events";
 import { parseSignupNext, signupNextQuery } from "@/lib/gtmPlays/agent/signupMove";
 import type { AgentOfferEvent } from "@/lib/gtmPlays/agent/types";
-import { detailSignupQuery, inviteItemOf } from "@/lib/gtmPlays/inviteSteps";
+import { detailSignupQuery, inviteItemOf, webLink } from "@/lib/gtmPlays/inviteSteps";
 import type { GtmInvitePage, GtmInvitePosting } from "@/lib/gtmPlays/invitePage.server";
 
 /** signupQuery: an Ashley link's next step (?next=&posting=&question=), carried on to /career (#5). */
@@ -132,6 +132,7 @@ function PostingDetail({ invite, posting, item, count, description, signupQuery 
   useGtmInviteStepOnOpen(invite.mailId, "detail_open", { item });
   const href = continueLink(invite, detailSignupQuery(posting, parseSignupNext(Object.fromEntries(new URLSearchParams(signupQuery)))));
   const text = description ?? [posting.summary || posting.why, ...posting.fit.map((line) => `- ${line}`)].filter(Boolean).join("\n\n");
+  const original = webLink(posting.url);
   return (
     <PageContainer as="article" size="default" padding="default" className="py-8 md:py-12">
       <Link href={itemLink(invite, null, signupQuery)} className="inline-flex items-center gap-1 text-[13px] text-neutral-primary/60 hover:text-neutral-primary">
@@ -159,9 +160,9 @@ function PostingDetail({ invite, posting, item, count, description, signupQuery 
           <OfficialJobMarkdown content={text} />
         </div>
       ) : null}
-      {posting.url ? (
+      {original ? (
         <a
-          href={posting.url}
+          href={original}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item })}
@@ -191,9 +192,9 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
   useRememberGtmInvite({
     mailId: invite.mailId, title: posting?.title ?? "", companyName: posting?.companyName ?? null, count: invite.postings?.length ?? 1,
   });
-  // Counted on the mail as a click (Ops #4 숫자 표) once the page has been on screen for a second; a posting opened
-  // from the list is the same click, not another.
-  useGtmMailOpened(detail ? null : invite.mailId);
+  // Counted on the mail as a click (Ops #4 숫자 표) once the page has been on screen for a second, the opened posting's
+  // page too (someone who picks a posting within that second is still counted; repeats within 30 s count once).
+  useGtmMailOpened(invite.mailId);
   const continueHref = continueLink(invite, signupQuery);
 
   if (detail) {
@@ -254,9 +255,9 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
                       ) : (
                         <div className="p-5 md:p-6">
                           <PostingCardBody item={item} />
-                          {item.url ? (
+                          {webLink(item.url) ? (
                             <a
-                              href={item.url}
+                              href={webLink(item.url) ?? undefined}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item: index + 1 })}
@@ -310,9 +311,9 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
               <MuteButton asChild size="lg" variant="primary">
                 <Link href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "cta")}>{copy.cta}</Link>
               </MuteButton>
-              {posting.url ? (
+              {webLink(posting.url) ? (
                 <MuteButton asChild size="lg" variant="default">
-                  <a href={posting.url} target="_blank" rel="noopener noreferrer" onClick={() => reportGtmInviteStep(invite.mailId, "original_click")}>
+                  <a href={webLink(posting.url) ?? undefined} target="_blank" rel="noopener noreferrer" onClick={() => reportGtmInviteStep(invite.mailId, "original_click")}>
                     {copy.original}
                     <ExternalLink className="ml-1 h-3.5 w-3.5" />
                   </a>

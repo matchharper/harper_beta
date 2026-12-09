@@ -16,6 +16,7 @@ import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
 import { domainIsCompany } from "./mailRules";
+import { isPersonalMailAddress } from "../personalMail";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
@@ -709,7 +710,9 @@ export async function listAgentSendQueue(limit: number): Promise<Array<{
   return rows.map((row) => ({
     id: row.id, channel: row.channel, signalAt: iso(row.signal_at), updatedAt: iso(row.updated_at) ?? "",
     location: row.location ?? null, language: row.language ?? null, method: row.method ?? null,
-    workAddress: domainIsCompany(row.email, row.current_company),
+    // A personal mailbox is never a work address, even at the company that runs it (a naver.com address of someone at
+    // NAVER: 12/9 review).
+    workAddress: !isPersonalMailAddress(row.email) && domainIsCompany(row.email, row.current_company),
   }));
 }
 

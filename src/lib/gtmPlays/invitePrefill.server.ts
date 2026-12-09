@@ -8,7 +8,13 @@ import { canSeeGtmInvitePrefill, linkedinLinkIn, linkedinProfileUrl, type GtmInv
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["42P01", "PGRST205", "42703"]);
 
-type MailRow = GtmInvitePrefillMail & { agent_person_id: string | null };
+type MailRow = GtmInvitePrefillMail & { agent_person_id: string | null; to_email?: string | null };
+
+/** The viewer signed in with the address the mail went to, and that address is verified. */
+function viewerIsRecipient(viewer: User, toEmail: string | null | undefined): boolean {
+  const to = String(toEmail ?? "").trim().toLowerCase();
+  return Boolean(to && viewer.email_confirmed_at && String(viewer.email ?? "").trim().toLowerCase() === to);
+}
 
 /**
  * The LinkedIn profile an agent mail (#5) was sent from, for the signed-in person's onboarding (프로필 연결): the
@@ -21,7 +27,7 @@ export async function readGtmInvitePrefill(args: { mailId: string; viewer: User 
   const admin = getSupabaseAdmin();
   // gtm_mails is new and not in the generated Database types yet.
   const { data, error } = await (admin as unknown as { from: (name: string) => any }).from("gtm_mails")
-    .select("audience,status,provider_message_id,created_at,claimed_talent_id,agent_person_id").eq("id", args.mailId).maybeSingle();
+    .select("audience,status,provider_message_id,created_at,claimed_talent_id,agent_person_id,to_email").eq("id", args.mailId).maybeSingle();
   if (error) {
     if (MISSING.has(String(error.code))) return none;
     throw error;
@@ -38,7 +44,9 @@ export async function readGtmInvitePrefill(args: { mailId: string; viewer: User 
     const row = person as { profile_url: string | null; contact_url: string | null } | null;
     const known = linkedinProfileUrl(row?.profile_url) ?? linkedinProfileUrl(row?.contact_url);
     if (known) return { linkedinUrl: known };
-    // Or the LinkedIn profile they sent in a reply to Ashley (Shaun 12/9: what they gave by mail is used when they join).
+    // Or the LinkedIn profile they sent in a reply to Ashley (Shaun 12/9: what they gave by mail is used when they join),
+    // only for the mail's own recipient (12/9 review: a forwarded link must not show what they wrote in a reply).
+    if (!viewerIsRecipient(args.viewer, mail.to_email)) return none;
     return { linkedinUrl: await linkedinFromReplies(mail.agent_person_id).catch((caught) => {
       console.error("[gtm/invite-prefill] replies not read", caught);
       return null;

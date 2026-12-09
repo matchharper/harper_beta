@@ -14,10 +14,10 @@ test("her answer waits a few minutes, the same for one mail every time", () => {
   assert.ok(new Set(Array.from({ length: 20 }, (_, i) => replyDelayMs(`m-${i}`))).size > 5);
 });
 
-test("the hour where they are: Korea time, their zone, UTC with no place", () => {
+test("the hour where they are: Korea time (also with no place), their zone abroad", () => {
   const at = new Date("2026-12-09T23:30:00.000Z");
   assert.equal(localHourOf({ kind: "korea" }, at), 8);
-  assert.equal(localHourOf({ kind: "unknown_abroad" }, at), 23);
+  assert.equal(localHourOf({ kind: "unknown_abroad" }, at), 8);
   assert.equal(localHourOf({ kind: "abroad", zone: "America/New_York" }, at), 18);
   assert.equal(localHourOf({ kind: "abroad", zone: "Asia/Kolkata" }, at), 5);
 });

@@ -20,7 +20,7 @@ import {
 } from "./emailLookup";
 import { cancelEmailLookup, checkEmailLookup, startEmailLookup } from "./emailLookup.server";
 import {
-  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, searchedIntents, searchedPerson,
+  AGENT_CHANNELS, CANDIDATE_CHANNELS, CHANNEL_LABELS, CUSTOMER_LANE, channelOf, channelRoomLeft, laneOf, offerOf, queueRank, searchedIntents, searchedPerson,
   storedOffer,
   type AgentChannelKey, type AgentOffer, type AgentQueueKey,
 } from "./channels";
@@ -29,8 +29,8 @@ import { customerProfilesPutInToday, pullCustomerRolePeople, pullCustomerRolePro
 import { agentCodeVersion } from "./config";
 import { ensureAgentConfig } from "./config.server";
 import { exclusionFacts } from "./exclusion.server";
-import { agentMailableAddress, agentSenderProblem, personMailable, profileHandles, workAddressRule } from "./mailRules";
-import { mailboxCanExist } from "../personalMail";
+import { agentMailableAddress, agentSenderProblem, domainIsCompany, personMailable, profileHandles, workAddressRule } from "./mailRules";
+import { isPersonalMailAddress, mailboxCanExist } from "../personalMail";
 import { MAX_FITS, MIN_FITS, detectLanguage } from "./match";
 import { matchAgentPostings } from "./match.server";
 import { exclusionReason, kstClock, sumCounts } from "./people";
@@ -136,7 +136,7 @@ const BATCH = 6;
  * Due follow-ups a tick reads to find the ones whose person's window is open (agent/sendZones.ts): Korea's people wait
  * through Korea's night while the Americas' windows are open.
  */
-const FOLLOWUP_LOOKAHEAD = 300;
+const FOLLOWUP_LOOKAHEAD = 1_500;
 /**
  * New people one tick handles, PEOPLE_AT_ONCE side by side: picking postings reads full JDs (about 30-90 s a person,
  * mostly waiting on the model). Three a tick one after another until 12/2.
@@ -1189,8 +1189,14 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
       const followupDueAt = new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString();
       if (first) {
         sent += 1;
+        // The tests' arms and the zone as the mail was written (its arms are in its text), so the reports count it.
+        const writtenAt = new Date(mail.createdAt);
+        const zone = sentZoneFacts(person, writtenAt);
         await updateAgentPerson(person.id, { status: "sent", mailId: result.mailId, sentAt: result.sentAt, followupDueAt },
-          { kind: "sent", by: AGENT, note: `메일 보냄 · ${mail.subject} (멈췄던 보내기를 이어서)` }, ["approved"]);
+          {
+            kind: "sent", by: AGENT, note: `메일 보냄 · ${mail.subject} (멈췄던 보내기를 이어서)`,
+            ab: { ...postingMailArms(person, writtenAt).kept, ...zone.ab }, tz: zone.tz,
+          }, ["approved"]);
       } else {
         await updateAgentPerson(person.id, { followupMailId: result.mailId, followupDueAt },
           { kind: "followup_sent", by: AGENT, note: `후속 메일 보냄 · ${mail.subject} (멈췄던 보내기를 이어서)` }, ["sent"]);
@@ -1395,14 +1401,17 @@ async function expireDrafts(tick: Tick) {
 /**
  * A mail written more than DRAFT_MAX_AGE_DAYS ago, or one whose postings and events all closed before it went out: the
  * person goes back to the start (postings picked and the mail written afresh on their run, the run picked up again;
- * Shaun 11/23: nobody is lost to waiting), up to DRAFT_REDO_MAX times for a dated person (tickRules.ts
- * redoExpiredDraft: their signal's age then decides, by the exclusion rules), once for anyone else; after that,
- * skipped. Returns whether it changed the person.
+ * Shaun 11/23: nobody is lost to waiting), up to DRAFT_REDO_MAX times for a dated person at the front of the queue
+ * (tickRules.ts redoExpiredDraft: their signal's age then decides, by the exclusion rules; 12/9 review: one further back
+ * mostly waits again, so only the main channels' and the customer Roles'), once for anyone else; after that, skipped.
+ * Returns whether it changed the person.
  */
 async function expireDraft(
   person: AgentPerson, tick: Tick, why: { skip: string; redo: string } = { skip: DRAFT_EXPIRED_REASON, redo: DRAFT_REDO_NOTE },
 ): Promise<boolean> {
-  if (!redoExpiredDraft(person.events, Number.isFinite(Date.parse(String(person.signalAt ?? ""))))) {
+  const workAddress = !isPersonalMailAddress(person.email) && domainIsCompany(person.email, person.currentCompany);
+  const front = queueRank({ channel: laneOf(person), signalAt: person.signalAt ?? null, method: person.method, workAddress }) <= 0;
+  if (!redoExpiredDraft(person.events, front && Number.isFinite(Date.parse(String(person.signalAt ?? ""))))) {
     return Boolean(await updateAgentPerson(person.id, { status: "skipped", skipReason: why.skip.slice(0, 300) },
       { kind: "expired", by: AGENT, note: why.skip.slice(0, 300) }, ["approved"]));
   }
@@ -1442,10 +1451,12 @@ async function followUps(
   const customerOn = settings.channels.db.enabled;
   const rows = (await gtmRead((sql) => sql<Array<{
     id: string; location: string | null; language: "ko" | "en" | null; followed_up: boolean; opened_at: string | Date | null;
-    followup_due_at: string | Date | null;
+    followup_due_at: string | Date | null; request_held: boolean;
   }>>`
     select p.id, p.location, p.language, (p.events @> '[{"kind":"followup_sent"}]'::jsonb) as followed_up, p.followup_due_at,
-      (select m.first_opened_at from public.gtm_mails m where m.id = p.mail_id) as opened_at
+      (select m.first_opened_at from public.gtm_mails m where m.id = p.mail_id) as opened_at,
+      -- A job-page request gets its follow-up only after a click or a reply (request.ts REQUEST_FOLLOWUP_RULE).
+      (p.method = 'request' and p.replied_at is null and not (p.events @> '[{"kind":"clicked"}]'::jsonb)) as request_held
     from public.gtm_agent_people p where p.status = 'sent' and p.followup_due_at <= now()
       and (case when ${laneSql(sql, "p")} = ${CUSTOMER_LANE} then ${customerOn}::boolean
         else ${channelSql(sql, "p")} <> all(${full}::text[]) end)
@@ -1461,12 +1472,15 @@ async function followUps(
   const windowOf = new Map(rows.map((row) => [row.id, followupSendWindow(row, settings, now)]));
   // The mailbox each thread started from: its follow-up goes from it (agent/senders.ts).
   const firsts = await firstMailSenders(rows.map((row) => row.id));
-  const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now);
-  // Planned (and so kept room for in today's cap) only while its mailbox can send it today, at most that mailbox's room:
-  // a follow-up held by its mailbox (off, braked, at its daily max, replies unread) must not keep first mails from the
-  // other mailboxes' room all day (Shaun 12/9: never fewer mails a day).
+  // The ones that end without a mail go first, whatever the hour (no follow-up after a follow-up, one too late, a request
+  // that was never clicked): they never take a place in today's cap.
+  const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now) || row.request_held;
+  // Planned (and so kept room for in today's cap) only while its mailbox can send it today, at most that mailbox's room,
+  // and while today's cost cap leaves room for its posting search: a follow-up that cannot go must not keep first mails
+  // from the cap all day (Shaun 12/9: never fewer mails a day).
+  const canSpend = await mayAgentSpend(settings.dailyCostUsd);
   const mailboxRoom = new Map<string, number>();
-  const sendable = rows.filter((row) => {
+  const sendable = !canSpend ? [] : rows.filter((row) => {
     if (ending(row) || pending.has(row.id)) return false;
     const firstFrom = firsts.get(row.id)?.fromEmail ?? "";
     if (holds.mailboxes.has(firstFrom)) return false;

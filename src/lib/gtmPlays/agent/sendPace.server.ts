@@ -25,8 +25,11 @@ import type { AgentPerson, AgentSettings } from "./types";
 const DUE_MAX = 20;
 /** At most this many paced first mails in one tick, however short the windows are. */
 const PACED_MAX = 30;
-/** How many waiting people one tick looks at (ids and signal times only). */
-const QUEUE_LOOKAHEAD = 1_000;
+/**
+ * How many waiting people one tick looks at (ids, places and signal times only): enough that the people whose window is
+ * still ahead today are found when the cap nears 1000 a day (12/9 review: windows are read after the query's limit).
+ */
+const QUEUE_LOOKAHEAD = 4_000;
 
 export const sendWindowOf = (settings: AgentSettings): SendWindow => ({
   startHour: settings.sendStartHour, endHour: settings.sendEndHour, weekdays: settings.sendWeekdays,
@@ -192,17 +195,20 @@ export async function mailsToSendNow(settings: AgentSettings, now: Date, max: nu
   if (quota <= 0) return [];
   const room = await channelRoomToday(settings, now);
   const queue = (await listAgentSendQueue(QUEUE_LOOKAHEAD)).sort(byQueueOrder);
-  // At most each channel's room left today is planned (the plan never takes more than these, in this order).
-  const planned = new Map<AgentQueueKey, number>();
-  const open = queue.filter((person) => {
-    const taken = planned.get(person.channel) ?? 0;
-    if (taken >= room.left(person.channel)) return false;
-    planned.set(person.channel, taken + 1);
-    return true;
-  });
   const timer = windowTimer(now);
-  const timed: Array<WindowedWaiting<(typeof open)[number]>> = open.map((person) => ({ person, ...timer(personSendWindow(person, settings, now)) }));
-  const today = timed.filter((item) => item.ticksLeft > 0).slice(0, quota);
+  // At most each channel's room left today is planned (the plan never takes more than these, in this order), counted
+  // over the people whose window is still ahead today (12/9 review: one whose window is over must not take the room of
+  // a later one who can still go today).
+  const planned = new Map<AgentQueueKey, number>();
+  const timed: Array<WindowedWaiting<(typeof queue)[number]>> = queue.flatMap((person) => {
+    const timing = timer(personSendWindow(person, settings, now));
+    if (timing.ticksLeft <= 0) return [];
+    const taken = planned.get(person.channel) ?? 0;
+    if (taken >= room.left(person.channel)) return [];
+    planned.set(person.channel, taken + 1);
+    return [{ person, ...timing }];
+  });
+  const today = timed.slice(0, quota);
   const pace = windowPace({ quota, planned: today });
   // `max` bounds a tick's paced mails, unless the windows need more to send today's planned people (windows shorter
   // than Korea's, a cap raised toward 1000 a day): never fewer mails a day because of the windows. The tick's time
