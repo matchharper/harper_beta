@@ -113,6 +113,19 @@ export function replyBlockReason(
 }
 
 /**
+ * A decided mail's signals: no longer held (heldAt marks a reply still waiting for its company mail, which puts the
+ * posting first in the company mails' pass: companyMail.ts runCompanyMailsWith).
+ */
+export function settledSignals(signals: readonly InterestSignal[]): InterestSignal[] {
+  return signals.map((signal) => {
+    if (!signal.heldAt) return signal;
+    const settled = { ...signal };
+    delete settled.heldAt;
+    return settled;
+  });
+}
+
+/**
  * The interest signals stored on inbound rows, newest first: each one's messageId and at are its row's (the row is
  * the source of truth), filtered by posting URL and time when asked.
  */

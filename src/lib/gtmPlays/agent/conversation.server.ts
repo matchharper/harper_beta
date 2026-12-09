@@ -6,7 +6,7 @@ import type {
   AshleyDecisionKind, ConversationMessage, ConversationStore, CounterpartKind, HistoryEntry, InterestSignal, MessageAuthor,
 } from "./conversation";
 import {
-  flattenSignals, historyPostings, HUMAN_ANSWERED_REASON, mergeHistory, replyBlockReason, type HistoryMail,
+  flattenSignals, historyPostings, HUMAN_ANSWERED_REASON, mergeHistory, replyBlockReason, settledSignals, type HistoryMail,
 } from "./conversationRules";
 import { normalizeMessageId, type ThreadMessage } from "./replies";
 
@@ -199,7 +199,7 @@ export async function listUndecidedInbound(
 export async function recordDecision(messageId: string, decision: AshleyDecisionKind, reason: string, signals: InterestSignal[]): Promise<void> {
   await gtmWrite((sql) => sql`
     update public.gtm_agent_messages
-    set decision = ${decision}, decision_reason = ${reason.slice(0, 2_000)}, decided_at = now(), signals = ${sql.json(signals as never)}::jsonb
+    set decision = ${decision}, decision_reason = ${reason.slice(0, 2_000)}, decided_at = now(), signals = ${sql.json(settledSignals(signals) as never)}::jsonb
     where id = ${messageId}::uuid and direction = 'inbound' and decision is null
   `);
 }

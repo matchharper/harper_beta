@@ -195,6 +195,7 @@ export async function POST(req: NextRequest) {
       to: email,
       ...mail,
       idempotencyKey: `official-jobs-onescreen-code-${emailHash.slice(0, 24)}-${Date.now()}`,
+      mailKind: "auth-code",
     });
     // Whether the address already had an account is not returned: the code
     // checks the same way for both (verifyOtp type "email").

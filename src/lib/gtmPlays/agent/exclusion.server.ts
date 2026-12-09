@@ -85,6 +85,8 @@ export function linkedinHandles(urls: ReadonlyArray<string | null | undefined>):
  * Everything the exclusion rules need about one person, read in one go (item 11 of the 11/17 review):
  * - member: a Harper account with this email, or with this LinkedIn profile among its links (talent_users.resume_links,
  *   where the member's LinkedIn URL is kept), so a member known to #5 by another address is still a member;
+ * - withdrawn: the same match on an account they deleted (talent_users.deleted_at): someone who left Harper is not
+ *   mailed again (Shaun 12/9; the run counts it with the opt-outs);
  * - last_mailed: the latest #4 / #5 mail to the address, or Harper's company intro mail to it
  *   (external_intro_requests.recipient_email; the run applies the same 30 days, RECENT_CONTACT_DAYS);
  * - last_ended / active_elsewhere / opted_out: by every key the person may be known by (email and profile) and by the
@@ -113,17 +115,22 @@ export async function exclusionFacts(person: AgentPerson, blockedDomains: readon
     const samePerson = handles.length
       ? sql`(${byKey} or (p.method = 'request' and substring(lower(p.profile_url) from 'linkedin\\.com/in/([^/?#[:space:]]+)') = any(${handles}::text[])))`
       : byKey;
+    // A Harper account of theirs, by address or LinkedIn profile: a live one (member) or one they deleted (withdrawn).
+    const account = (deleted: boolean) => {
+      const state = deleted ? sql`t.deleted_at is not null` : sql`t.deleted_at is null`;
+      return sql`(${email ? sql`exists (select 1 from public.talent_users t where lower(t.email) = ${email} and ${state})` : sql`false`}
+        or ${handles.length ? sql`exists (select 1 from public.talent_users t
+          where ${state} and array_to_string(t.resume_links, ' ') ilike any(${likePatterns}::text[])
+            and exists (select 1 from unnest(t.resume_links) link
+              where substring(lower(link) from 'linkedin\\.com/in/([^/?#[:space:]]+)') = any(${handles}::text[])))` : sql`false`})`;
+    };
     return sql<Array<{
-      member: boolean; suppressed: boolean; last_mailed: string | Date | null; last_ended: string | Date | null; active_elsewhere: boolean;
-      opted_out: boolean; blocked_company: boolean;
+      member: boolean; withdrawn: boolean; suppressed: boolean; last_mailed: string | Date | null; last_ended: string | Date | null;
+      active_elsewhere: boolean; opted_out: boolean; blocked_company: boolean;
     }>>`
     select
-      (${email ? sql`exists (select 1 from public.talent_users t where lower(t.email) = ${email} and t.deleted_at is null)` : sql`false`}
-        or ${handles.length ? sql`exists (select 1 from public.talent_users t
-          where t.deleted_at is null and array_to_string(t.resume_links, ' ') ilike any(${likePatterns}::text[])
-            and exists (select 1 from unnest(t.resume_links) link
-              where substring(lower(link) from 'linkedin\\.com/in/([^/?#[:space:]]+)') = any(${handles}::text[])))` : sql`false`}
-      ) as member,
+      ${account(false)} as member,
+      ${account(true)} as withdrawn,
       ${email ? sql`exists (select 1 from public.external_contact_suppressions s where s.email_hash = ${externalEmailHash(email)})` : sql`false`} as suppressed,
       greatest(${email ? sql`greatest(
         (select max(m.created_at) from public.gtm_mails m where m.audience = 'candidate' and m.to_email = ${email}
@@ -149,5 +156,5 @@ export async function exclusionFacts(person: AgentPerson, blockedDomains: readon
       )`} as blocked_company
   `;
   });
-  return { ...facts, blocked_company: Boolean(facts?.blocked_company) || onBlockedDomain(email, blocked) };
+  return { ...facts, withdrawn: Boolean(facts?.withdrawn), blocked_company: Boolean(facts?.blocked_company) || onBlockedDomain(email, blocked) };
 }

@@ -25,6 +25,15 @@ export function linkedinProfileUrl(value: string | null | undefined): string | n
   return `https://www.linkedin.com/in/${id}`;
 }
 
+/** The first LinkedIn member profile written in a text (a mail: "my profile: linkedin.com/in/jane-doe"), or null. */
+export function linkedinLinkIn(text: string | null | undefined): string | null {
+  for (const match of String(text ?? "").matchAll(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s<>()"'“”,;]+/gi)) {
+    const url = linkedinProfileUrl(match[0].replace(/[.,!?)\]]+$/, ""));
+    if (url) return url;
+  }
+  return null;
+}
+
 export type GtmInvitePrefillMail = {
   audience: string;
   status: string;

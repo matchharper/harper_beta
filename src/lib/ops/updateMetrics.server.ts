@@ -43,6 +43,7 @@ import {
   UPDATE_METRICS_EXPLORE_CARDS_SQL,
   UPDATE_METRICS_EXPLORE_SQL,
   UPDATE_METRICS_JOBS_LOGIN_SQL,
+  UPDATE_METRICS_GOOGLE_JOBS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_LANDING_SQL,
@@ -147,8 +148,8 @@ export async function fetchOpsUpdateMetrics(args: {
     ]),
     readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
-  // The 추천·지원 소요시간 and Userflow rows run after the rest, so the two batches do not load the database at once.
-  const [recommendationTurns, applyRequests, jobsLogins, ashleyClicks, explore, exploreCardRows, exploreCardList, companyContacts] = await Promise.all([
+  // The 추천·지원 소요시간, Userflow and Google 채용 rows run after the rest, so the two batches do not load the database at once.
+  const [recommendationTurns, applyRequests, jobsLogins, ashleyClicks, explore, exploreCardRows, exploreCardList, companyContacts, googleJobs] = await Promise.all([
     readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
     readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
       ...withPeople,
@@ -161,6 +162,7 @@ export async function fetchOpsUpdateMetrics(args: {
     readOnly<UpdateMetricsExploreCardRow>(UPDATE_METRICS_EXPLORE_CARDS_SQL, withPeople),
     readOnly<{ id: string; status: string; title: string }>(UPDATE_METRICS_EXPLORE_CARD_LIST_SQL, []),
     readOnly<UpdateMetricsCompanyContactRow>(UPDATE_METRICS_COMPANY_CONTACT_SQL, withPeople),
+    readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_GOOGLE_JOBS_SQL, window),
   ]);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
@@ -176,6 +178,7 @@ export async function fetchOpsUpdateMetrics(args: {
     exploreCardRows,
     from: range.from,
     jobsLogins,
+    googleJobs,
     jobsUserIds,
     jobsWithoutRoleUserIds,
     jobsWithRole,

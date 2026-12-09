@@ -84,3 +84,18 @@ test("searched people: found by a search, not handed in by a list", async () => 
   for (const method of ["signal_post", "open_to_work_profile", "layoff_company", "github", "hn"]) assert.equal(searchedPerson({ method }), true, method);
   for (const method of ["applicant", "db", "request"]) assert.equal(searchedPerson({ method }), false, method);
 });
+
+test("12/9: open-to-work profiles go with the new channels; a work address keeps its place; nobody is left out", async () => {
+  const { byQueueOrder, queueRank } = await import("./channels");
+  const at = "2026-12-09T00:00:00.000Z";
+  assert.equal(queueRank({ channel: "job", signalAt: at }), 0);
+  assert.equal(queueRank({ channel: "job", signalAt: at, method: "open_to_work_profile" }), 1);
+  assert.equal(queueRank({ channel: "db", signalAt: null }), 3);
+  assert.equal(queueRank({ channel: "customer_role", signalAt: null }), -1);
+  const people = [
+    { id: "otw", channel: "job" as const, signalAt: at, updatedAt: at, method: "open_to_work_profile" },
+    { id: "post", channel: "job" as const, signalAt: "2026-12-08T00:00:00.000Z", updatedAt: at },
+    { id: "db", channel: "db" as const, signalAt: null, updatedAt: at },
+  ];
+  assert.deepEqual([...people].sort(byQueueOrder).map((person) => person.id), ["post", "otw", "db"]);
+});

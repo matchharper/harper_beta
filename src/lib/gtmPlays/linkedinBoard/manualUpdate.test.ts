@@ -190,16 +190,35 @@ test("a full read closes a project that left the list on the day its report says
   assert.deepEqual([p3.closedOn, p3.closeChecked], ["2026-12-04", undefined]);
 });
 
-test("the extension reads open projects and recent list-only closes", () => {
+test("the extension reads open projects, recent list-only closes, and closes whose last days may still change", () => {
   const now = new Date("2026-12-06T03:00:00.000Z");
   const board = doc([
     project("1", "2026-11-01"),
     closeProject(project("2", "2026-11-02"), "2026-12-05T00:00:00.000Z"),
     closeProject(project("3", "2026-11-03"), "2026-11-10T00:00:00.000Z"), // closed too long ago to check
-    { ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04", closeChecked: true }, // already from its report
+    // Closed on its report's day 12/4: LinkedIn may still lower 12/1–12/4, so it is read until 12/8.
+    { ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04", closeChecked: true },
+    { ...project("5", "2026-11-05"), status: "closed", closedOn: "2026-12-01", closeChecked: true }, // settled
     { ...project("6", "2026-11-06"), status: "closed", closedOn: "2026-12-06" }, // closed before this fix, on the read's day
   ]);
-  assert.deepEqual(projectsToRead(board, now).map((p) => p.id), ["6", "2", "1"]);
+  assert.deepEqual(projectsToRead(board, now).map((p) => p.id), ["6", "4", "2", "1"]);
+});
+
+test("a settling close's report updates its last days and keeps it closed on the same day", () => {
+  const closed: BoardProject = {
+    ...project("4", "2026-11-04"), status: "closed", closedOn: "2026-12-04", closeChecked: true,
+    periods: [["2026-11-04", "2026-12-04"]], li: { "2026-12-03": [40, 4], "2026-12-04": [20, 2] },
+  };
+  const list: ListRead = { rows: [{ id: "1", project: "P1", title: "SWE at A1", posted: "2026-11-01", expDays: 20, listViews: 10 }], slots: null, total: 1 };
+  const board = doc([project("1", "2026-11-01"), closed]);
+  const read: ReportRead = { id: "4", days: { "2026-12-03": [31, 3], "2026-12-04": [18, 2] }, periods: [["2026-11-04", "2026-12-04"]] };
+  const plan = planManualSync(board, [read, { id: "1", days: { "2026-12-05": [5, 0] }, periods: [["2026-11-01", null]] }], [], "2026-12-06T03:00:00.000Z", list);
+  assert.deepEqual(plan.closing, []);
+  const fold = foldRead(board.projects, plan.calls.flatMap((call) => call.projects), plan.calls[plan.calls.length - 1], () => facts);
+  const after = fold.board.find((p) => p.id === "4")!;
+  assert.deepEqual([after.status, after.closedOn, after.closeChecked], ["closed", "2026-12-04", true]);
+  assert.deepEqual(after.li["2026-12-03"], [31, 3]);
+  assert.deepEqual(fold.closed, []);
 });
 
 test("too many reports with every job closed at once close nothing", () => {
@@ -209,4 +228,21 @@ test("too many reports with every job closed at once close nothing", () => {
   assert.equal(plan.looksClosed.length, 8);
   assert.deepEqual(plan.closing, []);
   assert.deepEqual(plan.calls, []);
+});
+
+test("a post the extension could not read keeps its stored text and is named, while its numbers update", () => {
+  const stored = project("1", "2026-11-01");
+  const list: ListRead = { rows: [{ id: "1", project: "P1", title: "SWE at A1", posted: "2026-11-01", expDays: 20, listViews: 30 }], slots: null, total: 1 };
+  const plan = planManualSync(
+    doc([stored]), [{ id: "1", days: { "2026-11-02": [7, 0] }, periods: [["2026-11-01", null]] }], [], AT, list, [],
+    missesFromExtension([{ id: "1", reason: "공고 본문을 읽지 못했어요" }]),
+  );
+  assert.deepEqual(plan.postMissed, [{ name: "P1", reason: "공고 본문을 읽지 못했어요" }]);
+  const [input] = plan.calls[0].projects;
+  assert.equal(input.body, undefined);
+  assert.equal(input.title, stored.title);
+  const merged = mergeProject(stored, input, AT, null);
+  assert.equal(merged.content["2026-11-01"].body, "Build agents.");
+  assert.deepEqual(merged.events, []);
+  assert.deepEqual(merged.li["2026-11-02"], [7, 0]);
 });

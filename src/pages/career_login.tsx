@@ -1,6 +1,8 @@
 import { getCurrentOfficialJobsAbtestType } from "@/lib/officialJobs/experiment";
 import { useGtmInvitePosting } from "@/hooks/career/useGtmInviteClaim";
+import { reportGtmInviteStep, useGtmInviteStepOnOpen } from "@/hooks/gtmPlays/useGtmInviteStep";
 import { gtmMailOpenedFromNext, useGtmMailOpened } from "@/hooks/gtmPlays/useGtmMailOpened";
+import { gtmMailIdFromPath } from "@/lib/gtmPlays/agent/signupMove";
 import {
   useCallback,
   useEffect,
@@ -501,6 +503,9 @@ const CareerLoginContent = () => {
   const fromGtmMail = /[?&]gtm=[0-9a-f-]{36}(?:&|$)/i.test(nextPath);
   // A coaching mail's button lands here with no page before it: this page counts its click (Ops 클릭).
   useGtmMailOpened(useMemo(() => gtmMailOpenedFromNext(nextPath), [nextPath]));
+  // The mail's steps (lib/gtmPlays/inviteSteps.ts): this page reached, then a Google sign-in started from it.
+  const gtmMailId = useMemo(() => gtmMailIdFromPath(nextPath), [nextPath]);
+  useGtmInviteStepOnOpen(router.isReady && !authLoading && !user ? gtmMailId : null, "login_reached");
   const gtmPosting = useGtmInvitePosting();
   const gtmPostingLabel = gtmPosting
     ? [gtmPosting.companyName, gtmPosting.title].filter(Boolean).join(" · ")
@@ -861,6 +866,7 @@ const CareerLoginContent = () => {
   const handleGoogleAuth = () => {
     setFormError("");
     setResetInfo("");
+    reportGtmInviteStep(gtmMailId, "google_start");
     void handleGoogleLogin(privacyPolicyAcknowledgement);
   };
 

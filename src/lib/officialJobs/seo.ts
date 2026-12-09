@@ -1,4 +1,5 @@
 import type { OfficialJob, OfficialJobListItem } from "@/lib/officialJobs";
+import type { OfficialJobPostingDecision } from "@/lib/officialJobs/jobPosting";
 import {
   formatOfficialJobsCopy,
   getOfficialJobsCopy,
@@ -106,22 +107,6 @@ function toSchemaEmploymentType(value: string | null) {
   return employmentTypeByValue[normalized];
 }
 
-function buildJobLocation(location: string) {
-  const locationText = toText(location);
-  if (!locationText) return undefined;
-
-  return {
-    "@type": "Place",
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: locationText,
-      addressCountry: locationText.toLowerCase().includes("korea")
-        ? "KR"
-        : undefined,
-    },
-  };
-}
-
 export function buildOfficialJobsCollectionStructuredData(
   jobs: OfficialJobListItem[],
   locale: OfficialJobsLocale = "ko"
@@ -146,52 +131,27 @@ export function buildOfficialJobsCollectionStructuredData(
   };
 }
 
+/**
+ * What a posting's JobPosting markup needs beyond the posting itself (jobPosting.ts): whether and how it is marked up,
+ * and its description in HTML (jobPostingHtml.server.tsx).
+ */
+export type OfficialJobPostingMarkup = OfficialJobPostingDecision & {
+  descriptionHtml: string;
+};
+
+/** Google's name for an employer that hires without being named. */
+export const OFFICIAL_JOB_CONFIDENTIAL_EMPLOYER = "confidential";
+
+/**
+ * Structured data for a posting page: breadcrumbs always, and JobPosting when `posting` is given. JSON-safe (no
+ * undefined values), so getServerSideProps can return it.
+ */
 export function buildOfficialJobStructuredData(
   job: OfficialJob,
-  locale: OfficialJobsLocale = "ko"
+  locale: OfficialJobsLocale = "ko",
+  posting: OfficialJobPostingMarkup | null = null
 ) {
   const canonicalUrl = buildOfficialJobCanonicalUrl(job.slug);
-  const copy = getOfficialJobsCopy(locale);
-  const description = [
-    buildOfficialJobDescription(job, locale),
-    toText(job.roleDescriptionMarkdown),
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const datePosted =
-    toIsoDateTime(job.publishedAt) ?? toIsoDateTime(job.updatedAt);
-  const dateModified = toIsoDateTime(job.updatedAt) ?? datePosted;
-  const logoUrl = toAbsoluteUrl(job.companyLogoUrl);
-
-  const jobPosting = cleanUndefined({
-    "@type": "JobPosting",
-    "@id": `${canonicalUrl}#jobposting`,
-    title: job.roleTitle,
-    description,
-    url: canonicalUrl,
-    datePosted,
-    dateModified,
-    employmentType: toSchemaEmploymentType(job.employmentType),
-    industry: toText(job.vertical) || undefined,
-    occupationalCategory: toText(job.vertical) || undefined,
-    identifier: {
-      "@type": "PropertyValue",
-      name: copy.seo.structuredDataName,
-      value: job.ashbyJobPostingId ?? job.id,
-    },
-    hiringOrganization: cleanUndefined({
-      "@type": "Organization",
-      name: job.companyName,
-      sameAs: toAbsoluteUrl(job.companyWebsiteUrl),
-      logo: logoUrl,
-    }),
-    jobLocation: buildJobLocation(job.location),
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": canonicalUrl,
-    },
-  });
-
   const breadcrumbs = {
     "@type": "BreadcrumbList",
     itemListElement: [
@@ -212,6 +172,63 @@ export function buildOfficialJobStructuredData(
 
   return {
     "@context": "https://schema.org",
-    "@graph": [jobPosting, breadcrumbs],
+    "@graph": posting
+      ? [buildOfficialJobPosting(job, locale, posting), breadcrumbs]
+      : [breadcrumbs],
   };
+}
+
+function buildOfficialJobPosting(
+  job: OfficialJob,
+  locale: OfficialJobsLocale,
+  posting: OfficialJobPostingMarkup
+) {
+  const canonicalUrl = buildOfficialJobCanonicalUrl(job.slug);
+  const copy = getOfficialJobsCopy(locale);
+  const datePosted =
+    toIsoDateTime(job.publishedAt) ?? toIsoDateTime(job.updatedAt);
+  const dateModified = toIsoDateTime(job.updatedAt) ?? datePosted;
+
+  return cleanUndefined({
+    "@type": "JobPosting",
+    "@id": `${canonicalUrl}#jobposting`,
+    title: job.roleTitle,
+    description: posting.descriptionHtml,
+    url: canonicalUrl,
+    datePosted,
+    dateModified,
+    employmentType: toSchemaEmploymentType(job.employmentType),
+    industry: toText(job.vertical) || undefined,
+    occupationalCategory: toText(job.vertical) || undefined,
+    identifier: {
+      "@type": "PropertyValue",
+      name: copy.seo.structuredDataName,
+      value: job.ashbyJobPostingId ?? job.id,
+    },
+    hiringOrganization: posting.confidential
+      ? { "@type": "Organization", name: OFFICIAL_JOB_CONFIDENTIAL_EMPLOYER }
+      : cleanUndefined({
+          "@type": "Organization",
+          name: job.companyName,
+          sameAs: toAbsoluteUrl(job.companyWebsiteUrl),
+          logo: toAbsoluteUrl(job.companyLogoUrl),
+        }),
+    jobLocation: {
+      "@type": "Place",
+      address: cleanUndefined({
+        "@type": "PostalAddress",
+        addressLocality: posting.location.locality ?? undefined,
+        addressCountry: posting.location.country,
+      }),
+    },
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": canonicalUrl,
+    },
+  });
+}
+
+/** JSON for a <script type="application/ld+json">: `<` is escaped so HTML in the description cannot end the script. */
+export function serializeStructuredData(data: unknown) {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
 }

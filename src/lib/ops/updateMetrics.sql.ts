@@ -712,6 +712,37 @@ order by clicks.clicked_at
 `;
 
 /**
+ * Browsers that first came to a /jobs posting from Google job search in [$1, $2), and when the same browser signed up
+ * (the landing rule above: career_signup_completed carries the browser's landingLocalId). Google tags the links in its
+ * job search with utm_source=google_jobs_apply; that tag is the only sign of the path.
+ */
+export const UPDATE_METRICS_GOOGLE_JOBS_SQL = String.raw`
+with visits as materialized (
+  select event.anonymous_id as local_id, min(event.created_at) as first_seen_at
+  from public.official_job_events event
+  where event.anonymous_id is not null
+    and event.created_at >= $1::timestamptz
+    and event.created_at < $2::timestamptz
+    and event.path ~* '[?&]utm_source=google_jobs_apply([&#]|$)'
+  group by event.anonymous_id
+),
+signups as (
+  select log.meta_data ->> 'landingLocalId' as local_id, log.created_at
+  from public.logs log
+  join visits on visits.local_id = log.meta_data ->> 'landingLocalId'
+  where log.type = 'career_signup_completed'
+    and log.created_at >= $1::timestamptz
+)
+select
+  visits.first_seen_at as "at",
+  min(signups.created_at) as "signedUpAt"
+from visits
+left join signups on signups.local_id = visits.local_id and signups.created_at >= visits.first_seen_at
+group by visits.local_id, visits.first_seen_at
+order by visits.first_seen_at
+`;
+
+/**
  * For each talent who signed up in [$1, $2): when they were first connected (the /ops/metrics rule: a 대신 지원 that
  * was really submitted, or an introduction delivered to the company) and when they first applied (connected, a
  * 맡김 by the /ops/metrics rule, or their own '직접 지원했어요'). $4 / $5 are SUBMITTED_SENTENCE /

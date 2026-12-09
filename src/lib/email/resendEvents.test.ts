@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isRecordedResendEventType, recipientDomain, resendListedEmailRows, resendWebhookEventRow } from "./resendEvents";
+import { isRecordedResendEventType, mailKindTag, recipientDomain, resendListedEmailRows, resendWebhookEventRow } from "./resendEvents";
 
 const now = new Date("2026-12-04T03:00:00.000Z");
 
@@ -11,8 +11,19 @@ test("a sent event keeps the sender's address and only the recipient's domain", 
     data: { email_id: "e1", created_at: "2026-12-04T01:00:00.000Z", from: "Harper <Hello@MatchHarper.com>", to: ["Someone@Gmail.com"] },
   }, now), {
     email_id: "e1", type: "sent", from_email: "hello@matchharper.com", to_domain: "gmail.com",
-    occurred_at: "2026-12-04T01:00:00.000Z", detail: null, source: "webhook",
+    occurred_at: "2026-12-04T01:00:00.000Z", detail: null, source: "webhook", mail_kind: null,
   });
+});
+
+test("the mail_kind tag a send carried is kept (Resend sends tags as an object; a list is read too)", () => {
+  const row = resendWebhookEventRow({
+    type: "email.sent",
+    data: { email_id: "e7", from: "hello@matchharper.com", to: ["a@gmail.com"], tags: { mail_kind: "career-periodic", mail_stream: "career" } },
+  }, now);
+  assert.equal(row?.mail_kind, "career-periodic");
+  assert.equal(mailKindTag([{ name: "mail_kind", value: "gtm-first" }]), "gtm-first");
+  assert.equal(mailKindTag({ mail_kind: "not a kind!" }), null);
+  assert.equal(mailKindTag(undefined), null);
 });
 
 test("a bounce keeps its kind and reason, short", () => {

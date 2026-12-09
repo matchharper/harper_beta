@@ -142,6 +142,7 @@ export async function POST(req: NextRequest) {
       to: email,
       ...buildOrgLoginCodeEmail({ code, locale }),
       idempotencyKey: `org-login-code-${emailHash.slice(0, 24)}-${marker.id}`,
+      mailKind: "auth-code",
     });
     // Whether the address already had an account is not returned.
     return NextResponse.json({ ok: true });

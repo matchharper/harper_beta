@@ -9,6 +9,8 @@
 // Shared parameters of SERIES / ACTIVITY: $1 from (KST date), $2 to (KST date), $3 unit (day|week|month),
 // $4 excluded email terms.
 
+import { ROLE_RUN_CTES } from "@/lib/ops/talentMetricsOverview.sql";
+
 const SCOPE_CTES = String.raw`
 params as (
   select
@@ -349,7 +351,11 @@ left join cohort_active active
 
 /**
  * 대신 지원 of the last 7 days, one row per application (a talent and a Role Harper submitted on the company site
- * for them): whether any attempt submitted, and the latest attempt's state and what it needed. $1 excluded terms.
+ * for them, ROLE_RUN_CTES: a run that names no Role serves its browser's): whether any of its runs saw the site
+ * confirm it, and the latest attempt's state and what it needed. A code is needed only when the run left a
+ * verification screen open (verificationCode email, email_link or phone); every run reports the field, "none" when no
+ * screen waits, which counted 43 of the 48 unsubmitted applications in the 7 days to 12/04 as needing one (20 did).
+ * $1 excluded terms.
  */
 export const TALENT_HEALTH_APPLICATIONS_SQL = String.raw`
 with excluded_terms as (
@@ -366,37 +372,24 @@ included_users as materialized (
       select 1 from excluded_terms where position(excluded_terms.term in lower(coalesce(users.email, ''))) > 0
     )
 ),
-attempts as (
-  select
-    run.user_id,
-    run.request -> 'role_refs' ->> 0 as role_key,
-    run.created_at,
-    run.status,
-    lower(btrim(coalesce(run.result ->> 'submitted', ''))) as submitted,
-    nullif(btrim(coalesce(run.result ->> 'verificationCode', '')), '') is not null as needs_code,
-    coalesce(run.result ->> 'needsUser', '') = 'true' as needs_user
-  from public.talent_external_operations run
-  join included_users users on users.user_id = run.user_id
-  where run.kind = 'browser_run'
-    and run.request ->> 'mode' = 'execute'
-    and jsonb_typeof(run.request -> 'role_refs') = 'array'
-    and jsonb_array_length(run.request -> 'role_refs') > 0
-    and not exists (
-      select 1
-      from public.company_roles role
-      where role.role_id::text = run.request -> 'role_refs' ->> 0
-        and lower(coalesce(role.information ->> 'testOnly', 'false')) = 'true'
-    )
-)
+${ROLE_RUN_CTES}
 select
-  bool_or(attempt.status = 'completed' and attempt.submitted = 'yes') as "submitted",
-  (array_agg(attempt.status order by attempt.created_at desc))[1] as "latestStatus",
-  (array_agg(attempt.submitted order by attempt.created_at desc))[1] as "latestSubmitted",
-  (array_agg(attempt.needs_code order by attempt.created_at desc))[1] as "latestNeedsCode",
-  (array_agg(attempt.needs_user order by attempt.created_at desc))[1] as "latestNeedsUser"
-from attempts attempt
-group by attempt.user_id, attempt.role_key
-having min(attempt.created_at) >= now() - interval '7 days'
+  bool_or(run.status = 'completed' and run.receipt = 'yes') as "submitted",
+  (array_agg(run.status order by run.created_at desc) filter (where run.mode = 'execute'))[1] as "latestStatus",
+  (array_agg(run.receipt order by run.created_at desc) filter (where run.mode = 'execute'))[1] as "latestSubmitted",
+  (array_agg(run.verification in ('email', 'email_link', 'phone') order by run.created_at desc)
+    filter (where run.mode = 'execute'))[1] as "latestNeedsCode",
+  (array_agg(run.needs_user order by run.created_at desc) filter (where run.mode = 'execute'))[1] as "latestNeedsUser"
+from role_runs run
+where run.role_key is not null
+  and not exists (
+    select 1
+    from public.company_roles role
+    where role.role_id::text = run.role_key
+      and lower(coalesce(role.information ->> 'testOnly', 'false')) = 'true'
+  )
+group by run.user_id, run.role_key
+having min(run.created_at) filter (where run.mode = 'execute') >= now() - interval '7 days'
 `;
 
 /**

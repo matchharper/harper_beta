@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { InterestSignal } from "./conversation";
 import {
-  COMPANY_MAILS_STOPPED, canAskCompanyFrom, checkedLines, companyAddressStep, companyLinePrompt, companyLineSchema, companyContactProblem, companyMailStep, hiringEmailFromText,
+  agreedNow, COMPANY_MAIL_WONT_GO, COMPANY_MAILS_STOPPED, canAskCompanyFrom, checkedLines, companyAddressStep, companyLinePrompt, companyLineSchema, companyContactProblem, companyMailStep, hiringEmailFromText,
   interestByPosting, mailTokens, matchesCustomer, meetsCompanySendRule, parseCompanyLines, personFactsText, plainTitle, postingKey, runCompanyMailsWith, safeLineParts,
   textLeaks, type CompanyAddress, type CompanyMailIo, type CompanyMailRecord, type CompanyPostingFacts, type InterestedPerson,
   type LineRequest, type OutgoingCompanyMail, type StrongMember, type WrittenLine, companyContactQuery, lookupCanConfirm, usablePostAddress,
@@ -433,10 +433,55 @@ test("lines that leak are written once more, then dropped: never a name, employe
 });
 
 test("a question that names someone holds the mail for a human", async () => {
-  const { io, sent, notes } = fake({ signals: [signal({ question: "Does Northwind Pay experience count?" })] });
-  await runCompanyMailsWith(io);
+  const { io, sent, notes, calls } = fake({ signals: [signal({ question: "Does Northwind Pay experience count?" })] });
+  const result = await runCompanyMailsWith(io);
   assert.equal(sent.length, 0);
   assert.ok(notes.some((note) => note.text.includes("질문에 이름·회사·학교·링크")));
+  // Known from the candidate alone: no paid lookup, no member search for a mail that cannot go (12/7).
+  assert.deepEqual([calls.address, calls.members], [0, 0]);
+  assert.equal(result.byPosting[postingKey(URL_A)], "question_leak");
+  assert.ok(COMPANY_MAIL_WONT_GO.has("question_leak"));
+});
+
+test("12/7 review: an agreement Ashley told could not go (askClosedAt, on a later mail) starts no company mail, even with an earlier held yes", () => {
+  const held = signal({ at: "2026-11-21T01:00:00.000Z", heldAt: "2026-11-21T01:05:00.000Z", question: "Outside Korea?" });
+  const closed = signal({ at: "2026-11-22T01:00:00.000Z", messageId: "msg-2", askClosedAt: "2026-11-22T01:10:00.000Z", question: null });
+  const [group] = [...interestByPosting([closed, held], "2026-11-01T00:00:00.000Z").values()];
+  assert.equal(agreedNow(group[0]), false);
+  return (async () => {
+    const { io, sent, calls } = fake({ signals: [held, closed] });
+    const result = await runCompanyMailsWith(io);
+    assert.equal(sent.length, 0);
+    assert.equal(result.byPosting[postingKey(URL_A)], "not_agreed");
+    assert.equal(calls.address, 0);
+  })();
+});
+
+test("12/7: a posting whose candidate waits for Ashley's reply goes first, and postings that cannot go never take the member search", async () => {
+  const URL_E = "https://jobs.example.com/company-e/backend";
+  const { io, sent, calls } = fake({
+    signals: [
+      // The oldest: no address (12/2-12/7 such postings came first every tick and took the member searches).
+      signal({ personId: "p1", at: "2026-11-20T01:00:00.000Z" }),
+      signal({ personId: "p2", postingUrl: URL_E, companyName: "Company E", at: "2026-11-21T01:00:00.000Z", messageId: "msg-2" }),
+      // The newest, its reply waiting (heldAt).
+      signal({ personId: "p3", postingUrl: URL_C, companyName: "Company C", at: "2026-11-23T01:00:00.000Z", messageId: "msg-3", heldAt: "2026-11-23T01:05:00.000Z" }),
+    ],
+    postings: {
+      [URL_E]: posting({ postingUrl: URL_E, companyName: "Company E", companyDomain: "company-e.example" }),
+      [URL_C]: posting({ postingUrl: URL_C, companyName: "Company C", companyDomain: "company-c.example" }),
+    },
+    address: {
+      [URL_A]: { none: "채용 담당자 주소를 찾지 못했어요" },
+      [URL_E]: { email: "jobs@company-e.example", source: "posting" },
+      [URL_C]: { email: "jobs@company-c.example", source: "posting" },
+    },
+  });
+  const result = await runCompanyMailsWith(io);
+  assert.deepEqual(sent.map((mail) => mail.posting.postingUrl), [URL_C, URL_E]);
+  // Members were searched only for the two that went.
+  assert.equal(calls.members, 2);
+  assert.deepEqual(result.byPosting, { [postingKey(URL_C)]: "sent", [postingKey(URL_A)]: "no_address", [postingKey(URL_E)]: "sent" });
 });
 
 test("agreed candidates first, then at most 2 members; only the members shown are stored and counted", async () => {
@@ -924,4 +969,55 @@ test("sourcing: the poster's own address first in the lookup, and only addresses
   assert.equal(lookupCanConfirm({ companyName: "컴퍼니비", companyDomain: null }), false);
   assert.equal(lookupCanConfirm({ companyName: "컴퍼니비", companyDomain: "company-b.example" }), true);
   assert.equal(lookupCanConfirm({ companyName: "Company B", companyDomain: null }), true);
+});
+
+test("12/7 after deploy: postings nobody agreed for are not read at all, so older interest never uses the step's time before an agreed posting", async () => {
+  const older = [
+    signal({ personId: "p2", postingUrl: URL_B, summaryConsent: false, at: "2026-11-20T01:00:00.000Z", messageId: "msg-b" }),
+    signal({ personId: "p3", postingUrl: URL_C, summaryConsent: false, companyName: "Company C", at: "2026-11-21T01:00:00.000Z", messageId: "msg-c" }),
+  ];
+  const agreed = signal({ at: "2026-11-22T01:00:00.000Z" });
+  const { io, sent } = fake({ signals: [...older, agreed] });
+  const read: string[] = [];
+  const reading = io.posting;
+  io.posting = async (group) => {
+    read.push(group[0].postingUrl);
+    return reading(group);
+  };
+  // The step has time for one posting only: before, the oldest (unagreed) one took it.
+  let left = 1;
+  io.timeLeft = () => left-- > 0;
+  const result = await runCompanyMailsWith(io);
+  assert.deepEqual(read, [URL_A]);
+  assert.equal(sent.length, 1);
+  assert.equal(result.byPosting[postingKey(URL_B)], "not_agreed");
+  assert.equal(result.byPosting[postingKey(URL_C)], "not_agreed");
+  assert.equal(result.waiting.not_agreed, 2);
+});
+
+test("12/7 review: the members' wait is timed from the oldest new agreement (heldAt, else when it came); sourcing passes no agreement and keeps waiting", async () => {
+  const held = signal({ personId: "p1", at: "2026-11-22T14:10:00.000Z", heldAt: "2026-11-23T00:00:00.000Z" });
+  const later = signal({ personId: "p2", at: "2026-11-22T20:00:00.000Z", messageId: "msg-2" });
+  // An unagreed newer signal on the posting does not move the agreement's clock.
+  const newer = signal({ personId: "p3", at: "2026-11-23T00:50:00.000Z", messageId: "msg-3", summaryConsent: false });
+  const { io } = fake({ signals: [held, later, newer] });
+  const seen: Array<[string, string | undefined]> = [];
+  const counting = io.members;
+  io.members = async (item, newestSignalAt, agreedSince) => {
+    seen.push([newestSignalAt, agreedSince]);
+    return counting(item, newestSignalAt, agreedSince);
+  };
+  await runCompanyMailsWith(io);
+  assert.deepEqual(seen, [["2026-11-23T00:50:00.000Z", "2026-11-22T20:00:00.000Z"]]);
+
+  const base = fake({ signals: [], members: { [POST_A]: [member("m1"), member("m2")] } });
+  withSourcing(base, { leads: [lead()] });
+  const sourced: Array<string | undefined> = [];
+  const sourceMembers = base.io.members;
+  base.io.members = async (item, newestSignalAt, agreedSince) => {
+    sourced.push(agreedSince);
+    return sourceMembers(item, newestSignalAt, agreedSince);
+  };
+  await runCompanyMailsWith(base.io);
+  assert.deepEqual(sourced, [undefined]);
 });

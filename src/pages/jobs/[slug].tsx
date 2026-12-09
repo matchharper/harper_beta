@@ -34,15 +34,23 @@ import {
   buildOfficialJobDescription,
   buildOfficialJobStructuredData,
   buildOfficialJobTitle,
+  serializeStructuredData,
   toIsoDateTime,
 } from "@/lib/officialJobs/seo";
+import {
+  decideOfficialJobPosting,
+  isOpenActiveRole,
+} from "@/lib/officialJobs/jobPosting";
 import {
   formatOfficialJobEmploymentType,
   getOfficialJobsCopy,
   resolveOfficialJobsLocaleFromRequest,
   type OfficialJobsLocale,
 } from "@/lib/officialJobs/copy";
-import { getOfficialJobPage } from "@/lib/officialJobs/server";
+import {
+  getOfficialJobPage,
+  getRepresentativeOfficialJobId,
+} from "@/lib/officialJobs/server";
 import {
   OFFICIAL_JOBS_ONESCREEN_ROLLOUT,
   decideOfficialJobsOneScreenScope,
@@ -90,6 +98,8 @@ type OfficialJobDetailPageProps = {
   layoutVariant: OfficialJobsLayoutVariant;
   /** Null for a posting outside the one screen (it never gets the arm cookie). */
   oneScreen: OfficialJobOneScreenState | null;
+  /** Breadcrumbs, plus JobPosting for an open Role with one country (jobPosting.ts). Built on the server. */
+  structuredData: ReturnType<typeof buildOfficialJobStructuredData>;
 };
 
 function JobFact({
@@ -167,6 +177,7 @@ export default function OfficialJobDetailPage({
   locale,
   layoutVariant,
   oneScreen,
+  structuredData,
 }: OfficialJobDetailPageProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -178,7 +189,6 @@ export default function OfficialJobDetailPage({
   const jobLoginHref = buildOfficialJobsLoginHref(null, jobCareerHref);
   const publishedIsoDate = toIsoDateTime(job.publishedAt);
   const updatedIsoDate = toIsoDateTime(job.updatedAt);
-  const structuredData = buildOfficialJobStructuredData(job, locale);
   const jobPath = `/jobs/${encodeURIComponent(job.slug)}`;
   const shown: ShownOneScreen | null = oneScreen?.show
     ? {
@@ -278,7 +288,7 @@ export default function OfficialJobDetailPage({
           key={`ld-official-job-${job.slug}`}
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(structuredData),
+            __html: serializeStructuredData(structuredData),
           }}
         />
       )}
@@ -558,16 +568,64 @@ export const getServerSideProps: GetServerSideProps<
     : null;
   const show = Boolean(scope) && (!scope?.abTest || arm === "B");
   const similarOpen = show ? await readSimilarRequestOpen() : false;
+  const locale = resolveOfficialJobsLocaleFromRequest(context.req);
 
   return {
     props: {
       job,
       layoutVariant,
-      locale: resolveOfficialJobsLocaleFromRequest(context.req),
+      locale,
       oneScreen: scope ? { kind: scope.kind, arm, show, similarOpen } : null,
+      structuredData: await buildJobPageStructuredData({ job, linkedRole, locale }).catch((error) => {
+        // The markup never fails the page: without it the posting keeps its breadcrumbs.
+        console.warn("official_jobs structured data failed:", error);
+        return buildOfficialJobStructuredData(job, locale, null);
+      }),
     },
   };
 };
+
+/**
+ * JobPosting markup only for postings Google job search allows (jobPosting.ts); the description HTML is rendered
+ * here so the client bundle never loads the markdown renderer.
+ */
+async function buildJobPageStructuredData(args: {
+  job: OfficialJob;
+  linkedRole: { isAnonymous?: boolean; open: boolean; status?: string | null } | null;
+  locale: OfficialJobsLocale;
+}) {
+  const { job, linkedRole, locale } = args;
+  const role =
+    job.roleId && linkedRole
+      ? { open: linkedRole.open, status: linkedRole.status ?? null }
+      : null;
+  // Only an open, active Role needs its representative posting looked up.
+  const representativeJobId =
+    job.roleId && role && isOpenActiveRole(role)
+      ? await getRepresentativeOfficialJobId(job.roleId)
+      : null;
+  const decision = decideOfficialJobPosting({
+    job,
+    role: role
+      ? {
+          ...role,
+          isAnonymous: linkedRole?.isAnonymous === true,
+          representativeJobId,
+        }
+      : null,
+  });
+  if (!decision) return buildOfficialJobStructuredData(job, locale, null);
+  const { buildOfficialJobPostingDescriptionHtml } = await import(
+    "@/lib/officialJobs/jobPostingHtml.server"
+  );
+  return buildOfficialJobStructuredData(job, locale, {
+    ...decision,
+    descriptionHtml: buildOfficialJobPostingDescriptionHtml({
+      roleDescriptionMarkdown: job.roleDescriptionMarkdown,
+      summary: buildOfficialJobDescription(job, locale),
+    }),
+  });
+}
 
 /** A failing check hides the similar-postings button instead of failing the page. */
 async function readSimilarRequestOpen() {

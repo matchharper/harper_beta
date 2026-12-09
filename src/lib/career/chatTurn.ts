@@ -1097,13 +1097,14 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   // Gmail's state for a reply in their first conversations, where the first-conversation skill says when asking them to
   // connect it fits (Shaun 12/02; gmailOffer.ts); read alongside the facts below. A connected mailbox needs no fact: its
   // tools are there. Replies to them only: a run's own message (the first message, the one with its results, the inbox
-  // review after a connection) has the run as its event and gets none.
+  // review after a connection) has the run as its event and gets none. Harper turns skip the legacy profile read above,
+  // so the sign-in address comes from the same cached profile read that profile.md uses.
   const gmailOfferFactsRead: Promise<string[]> = harperMode && !preview && harperChannel === "web_chat" && !args.harper?.backgroundRun && !args.workId
     && !activeGmailIntegration && capabilityPromptArgs.signupFinished !== false
     && (capabilityPromptArgs.userChatTurnCount ?? 0) <= EARLY_USER_MESSAGE_COUNT
-    ? readGmailOfferFacts({
-      admin, userId, conversationId, email: profile?.email, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
-    }).catch((error) => {
+    ? Promise.resolve(profile ?? fetchTalentUserProfile({ admin, userId })).then(signIn => readGmailOfferFacts({
+      admin, userId, conversationId, email: signIn?.email, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+    })).catch((error) => {
       console.warn("[career] Gmail offer state unavailable", { userId, error: String(error) });
       return [] as string[];
     })
@@ -1113,6 +1114,15 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   const openApplicationRead: Promise<boolean> = harperMode && !args.workId
     ? import("./forms/server").then(({ hasOpenApplicationForm }) => hasOpenApplicationForm({ admin, userId, conversationId })).catch((error) => {
       console.warn("[career] open application forms unavailable", { userId, error: String(error) });
+      return false;
+    })
+    : Promise.resolve(false);
+  // An application stopped at a site's verification screen: the person's next message (the code, a question about
+  // it) is application work. The 4 replies of 11/30-12/04 that told the person to enter an emailed code in the
+  // browser themselves all ran without the application skill, which says the code is Harper's to enter.
+  const verificationRead: Promise<boolean> = harperMode && !args.workId
+    ? import("./browser/submissionReceipt").then(({ conversationAwaitsVerification }) => conversationAwaitsVerification({ admin, userId }, conversationId)).catch((error) => {
+      console.warn("[career] verification screens unavailable", { userId, error: String(error) });
       return false;
     })
     : Promise.resolve(false);
@@ -1172,7 +1182,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     workBundle: args.harper?.workBundle,
     skillExtras: [
       ...(args.harper?.skillExtras ?? []),
-      ...(await openApplicationRead ? ["application"] : []),
+      ...((await openApplicationRead) || (await verificationRead) ? ["application"] : []),
       ...(Array.isArray(delegatedSkills) ? delegatedSkills.filter((name): name is string => typeof name === "string") : []),
     ],
     externalSources: args.harper?.externalSources,

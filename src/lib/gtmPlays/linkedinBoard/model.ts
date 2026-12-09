@@ -97,13 +97,27 @@ export function boardDefinitions(gapDays: string[]) {
   const gapList = gapDays.map(md).join(", ");
   return [
     { name: "마감일", calc: "링크드인이 공고를 자동으로 닫는 날", src: "Recruiter Jobs 목록의 남은 기간", note: "공고마다 기간이 다릅니다(지금 30일 또는 90일). 다시 올리면(Copy job) 새 공고가 되어 날짜도 바뀝니다. 남은 날은 업데이트 시각이 아니라 오늘 날짜로 셉니다. 마지막으로 목록을 읽은 뒤 마감일이 지난 공고는 '지남'으로 보이고, 다음 업데이트가 닫힌 공고로 옮깁니다." },
-    { name: "조회", calc: "그날 링크드인에서 공고가 보인 횟수", src: "Recruiter 프로젝트 리포트의 날짜별 Total views", note: `사람 수가 아니라 횟수입니다. 한 줄은 Recruiter 프로젝트 하나입니다. 그 프로젝트에서 생긴 일을 세 가지로 표시합니다: 다시 올림(같은 공고를 내용 그대로 새로 올림), 표현 수정(같은 공고의 직함·본문 표현을 고침, 새로 올리며 고쳤든 편집했든), 다른 공고로 바뀜(연결된 Harper 페이지가 바뀜, 그 앞뒤는 선을 잇지 않음). 12/2까지의 게시는 매일 저장한 직함만 비교하고, 직함 기록도 없는 게시는 회색 점선입니다. 리포트가 프로젝트 단위라 새로 올린 날에는 이전 공고의 그날 조회도 함께 들어갑니다.${gapList ? ` 리포트에 하루가 통째로 빠진 날(${gapList})은 동기화 때마다 저장한 누적 조회와 그때 리포트가 보인 그날 조회로 빠진 날의 조회를 채우고, 못 채운 날은 선을 끊습니다. 그날의 지원 클릭한 횟수는 알 수 없어 빠진 날이 든 숫자에 *를 붙입니다.` : ""} 공고마다 마지막으로 읽은 날의 값은 아직 집계 중이라 하루 평균에서 뺍니다. 다른 공고보다 먼저 읽힌 채 남은 공고는 'M/D HH:MM 기준'으로 표시합니다.` },
+    { name: "조회", calc: "그날 링크드인에서 공고가 보인 횟수", src: "Recruiter 프로젝트 리포트의 날짜별 Total views", note: `사람 수가 아니라 횟수입니다. 한 줄은 Recruiter 프로젝트 하나입니다. 그 프로젝트에서 생긴 일을 세 가지로 표시합니다: 다시 올림(같은 공고를 내용 그대로 새로 올림), 표현 수정(같은 공고의 직함·본문 표현을 고침, 새로 올리며 고쳤든 편집했든), 다른 공고로 바뀜(연결된 Harper 페이지가 바뀜, 그 앞뒤는 선을 잇지 않음). 12/2까지의 게시는 매일 저장한 직함만 비교하고, 직함 기록도 없는 게시는 회색 점선입니다. 리포트가 프로젝트 단위라 새로 올린 날에는 이전 공고의 그날 조회도 함께 들어갑니다.${gapList ? ` 리포트에 하루가 통째로 빠진 날(${gapList})은 동기화 때마다 저장한 누적 조회와 그때 리포트가 보인 그날 조회로 빠진 날의 조회를 채우고, 못 채운 날은 선을 끊습니다. 그날의 지원 클릭한 횟수는 알 수 없어 빠진 날이 든 숫자에 *를 붙입니다.` : ""} 공고마다 마지막으로 읽은 날의 값은 아직 집계 중이라 하루 평균에서 뺍니다. 링크드인은 그 전 사흘 정도의 숫자를 며칠 동안 줄여 고칩니다(12/4~12/6에 잰 값: 하루 전 −12%, 이틀 전 −18%, 사흘 전 −4%, 그보다 오래된 날은 그대로). 업데이트할 때마다 지난 30일을 다시 읽어 고친 숫자로 바꾸고, 그때까지는 그래프에 '줄여 고칠 수 있음'으로 보입니다. 다른 공고보다 먼저 읽힌 채 남은 공고는 'M/D HH:MM 기준'으로 표시합니다.` },
     { name: "지원 클릭한 횟수", calc: "그날 지원 버튼을 누른 횟수. 비율 = 지원 클릭한 횟수 ÷ 조회(지원 클릭한 횟수를 아는 날만)", src: "같은 리포트의 날짜별 Total apply clicks", note: "Jobs 목록의 Apply starters와는 다른 숫자라 섞어 쓰지 않습니다. 같은 사람이 여러 번 누르면 여러 번 셉니다. 리포트가 빠져 조회만 채운 날은 비율의 분모에서도 뺍니다." },
     { name: "도착", calc: "링크드인에서 와서 Harper 페이지를 처음 연 브라우저 수", src: "Harper 기록 (official_job_events, 링크드인 출처·앱 표시)", note: "브라우저 기준이라 같은 사람도 기기가 다르면 따로 셉니다. 봇과 내부·테스트 계정은 뺍니다. 링크드인 출처가 확인된 방문만 세므로, 출처가 안 남은 방문은 링크드인에서 왔어도 빠질 수 있습니다. 공고 여러 개가 한 페이지를 쓰면 공고별로 나눌 수 없어 합쳐 보여 줍니다(공고 N개 합산). 공고 줄은 그 페이지를 연 브라우저를 모두 세고, 묶음·합계 줄은 여러 페이지를 연 브라우저를 한 번만 셉니다." },
     { name: "가입", calc: "도착한 브라우저와 이어진 새 Career 계정. 비율 = 가입 ÷ 도착", src: "/ops/jobs '새로 가입'과 같은 연결 규칙", note: "Safari·Chrome으로 옮겨 가입해도 로그인 링크로 이어서 셉니다. 공고 줄은 그 페이지를 거쳐 가입한 사람을 모두 세고(여러 페이지를 봤으면 각 페이지에 셈), 묶음·합계 줄은 한 사람을 한 번만 셉니다. 맡김도 같은 방식입니다." },
     { name: "맡김", calc: "이 기간 가입자 중 지금까지 맡긴 사람. 비율 = 가입 3일이 지난 사람 중 맡긴 사람 ÷ 가입 3일이 지난 사람", src: "/ops/metrics의 '맡김' 규칙 (공고별 가입 표와 같음)", note: "맡김은 'Harper와 지원하기', 내부 연결 요청, 대신 지원 확정, 회사 소개 중 하나입니다. 숫자는 가입 3일이 안 지난 사람이 벌써 맡긴 것까지 세지만, 비율은 판단할 시간이 지난 사람만으로 냅니다(분자와 분모가 같은 사람들). 기간 제한 없이 지금까지 센 값이라 오래전 가입자일수록 맡길 시간이 깁니다." },
     { name: "비율을 내지 않는 곳", calc: "도착 ÷ 지원 클릭한 횟수", src: "링크드인과 Harper", note: "링크드인은 누른 횟수, Harper는 브라우저 수라 단위가 달라 비율로 나누지 않습니다. 상세에서 두 숫자를 나란히만 보여 줍니다. 날짜도 링크드인 리포트는 UTC 날짜, Harper는 한국시간입니다." },
   ];
+}
+
+// ---------- days LinkedIn may still change ----------
+/**
+ * LinkedIn lowers a report's last finished days for a few days after (invalid views taken out). Measured over 31
+ * projects read on 12/4–12/5 and again on 12/6: the day before a read −12%, two days before −18%, three days before
+ * −4%, older days unchanged (all 831 values). Every update reads the last 30 days again, so these days settle at the
+ * next updates; until then the screen says they may still change.
+ */
+export const PROVISIONAL_DAYS = 3;
+/** A finished report day LinkedIn may still lower: one of the PROVISIONAL_DAYS before the day being counted at the read. */
+export function provisionalDay(p: Pick<BoardProject, "li" | "readAt">, d: string) {
+  const from = countingFrom(p);
+  return from !== null && d < from && d >= addDays(from, -PROVISIONAL_DAYS);
 }
 
 // ---------- skipped report days ----------
@@ -261,7 +275,8 @@ function modelFill(li: BoardProject["li"], gap: string, s1: Observation, s2: Obs
 }
 
 // ---------- the board ----------
-type Prepared = BoardProject & {
+/** A project as the screen works with it (also read by adviceFacts.ts, so the TL;DR's numbers are the screen's). */
+export type Prepared = BoardProject & {
   firstPost: string;
   posts: string[];
   ev: BoardEvent[];
@@ -271,7 +286,7 @@ type Prepared = BoardProject & {
   /** "12/4 11:10" when the last update did not read this open project, so its numbers are as of then. */
   behindSince: string | null;
 };
-type LiAt = { v: number; c: number; kind: "report" | "filled" | "gap" } | undefined;
+export type LiAt = { v: number; c: number; kind: "report" | "filled" | "gap" } | undefined;
 /** v: views, c: apply clicks, vc: views of the days whose clicks are known (the click rate's base). */
 type Sum = { v: number; c: number; vc: number; gaps: string[]; filled: string[] };
 type HSum = { a: number; s: number; m: number; q: number; qm: number };
@@ -334,7 +349,8 @@ export function prepareBoard(doc: BoardDocument, now = new Date()): BoardContext
   };
 }
 
-function liAt(p: Prepared, d: string): LiAt {
+/** A report day of a project: read, filled from cumulative views, skipped, or (undefined) not read. */
+export function liAt(p: Prepared, d: string): LiAt {
   if (!Object.prototype.hasOwnProperty.call(p.li, d)) return undefined;
   const r = p.li[d];
   if (r) return { v: r[0], c: r[1], kind: "report" };
@@ -457,7 +473,11 @@ function seriesTip(ctx: BoardContext, p: Prepared, s: Series, unit: BoardUnit, w
     unit === "week" && s.filled ? `채운 날 ${s.filled}일` : "",
     s.gap ? `빠진 날 ${s.gap}일` : "",
   ].filter(Boolean);
-  return `${label} · ${views}${clicks}${notes.length ? ` (${notes.join(", ")} 포함)` : ""}${evText(s.ev, unit)}`;
+  const span = unit === "day" ? [s.from] : dayRange(s.from, addDays(weekStart(s.from), 6));
+  const settling = span.some((d) => provisionalDay(p, d))
+    ? (unit === "day" ? " · 링크드인이 며칠 안에 줄여 고칠 수 있음" : " · 링크드인이 며칠 안에 줄여 고칠 수 있는 날 포함")
+    : "";
+  return `${label} · ${views}${clicks}${notes.length ? ` (${notes.join(", ")} 포함)` : ""}${settling}${evText(s.ev, unit)}`;
 }
 const valuesOf = (S: Series[], i: number) => S.map((s) => (s.x === null ? null : s.x === undefined ? undefined : s.x[i]));
 
@@ -551,6 +571,11 @@ export type HistoryView = {
 };
 
 export type DetailView = ReturnType<typeof detail>;
+/** The detail of one project, as the screen shows it for these controls (the TL;DR's facts read it too). */
+export function detailOf(ctx: BoardContext, id: string, state: BoardState = { ...INITIAL_BOARD_STATE, sel: id }) {
+  const p = ctx.projects.find((x) => x.id === id);
+  return p ? detail(ctx, p, state) : null;
+}
 function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
   const { unit, period } = state;
   const today = ctx.today;
@@ -833,10 +858,12 @@ export function buildBoard(
     deleg: n(tot.m),
     delegRate: totDeleg.r || "–",
   };
+  // The TL;DR is written by a press, from that update's numbers; an automatic update later leaves it behind them.
+  const adviceFrom = doc.advice?.asOf ?? doc.advice?.generatedAt ?? null;
   const advice = doc.advice
     ? {
       generatedAt: kstStamp(doc.advice.generatedAt),
-      stale: Boolean(doc.updatedAt && doc.advice.generatedAt < doc.updatedAt),
+      stale: Boolean(doc.updatedAt && adviceFrom && Date.parse(adviceFrom) < Date.parse(doc.updatedAt)),
       items: doc.advice.items.map((it) => ({
         lead: it.lead,
         body: it.body,

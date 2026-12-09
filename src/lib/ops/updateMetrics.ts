@@ -282,6 +282,27 @@ export const UPDATE_METRICS = {
     label: "랜딩→온보딩 완료",
     unit: "percent",
   },
+  googleJobsVisitors: {
+    better: "up",
+    detail:
+      "Google 채용 검색에서 /jobs 공고로 들어온 브라우저 수입니다. Google이 채용 검색의 링크에 붙이는 utm_source=google_jobs_apply로 세고, 처음 들어온 날로 셉니다. 한국은 Google 채용 검색 지역이 아니라 해외 공고 유입만 생깁니다.",
+    label: "Google 채용 유입",
+    unit: "count",
+  },
+  googleJobsSignups: {
+    better: "up",
+    detail:
+      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 수입니다. 들어온 날로 셉니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+    label: "Google 채용 가입",
+    unit: "count",
+  },
+  googleJobsSignupRate: {
+    better: "up",
+    detail:
+      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+    label: "Google 채용→가입",
+    unit: "percent",
+  },
   jobsWithoutRoleSignups: {
     better: null,
     detail:
@@ -769,6 +790,8 @@ export type OpsTrackedChange = UpdateMetricChart & {
   title: string;
 };
 
+const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
+const PR_617 = { label: "PR #617", url: "https://github.com/matchharper/harper_beta/pull/617" };
 const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
 const PR_523 = { label: "PR #523", url: "https://github.com/matchharper/harper_beta/pull/523" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
@@ -901,6 +924,19 @@ const USERFLOW_LINKS = [
 ];
 
 /**
+ * Google 채용 검색 노출 (deployed 2026-12-06): /jobs JobPosting markup follows Google job search rules
+ * (src/lib/officialJobs/jobPosting.ts). The KST date it reached production.
+ */
+const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = "2026-12-06";
+
+/**
+ * Gmail 카드 되살리기 (deployed 2026-12-07): Harper replies read the signup address again (the Gmail offer fact lost it
+ * with 8057d38, deployed 12/3), and the first-conversation wording has Sonnet show the card once like GPT did. Read on
+ * the 'Gmail 연결' row as a later deploy. The KST date it reached production.
+ */
+const GMAIL_OFFER_FIX_DEPLOYED_ON: string | null = "2026-12-07";
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
@@ -998,6 +1034,46 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "Userflow 개선 · 앱 안 브라우저",
   },
   {
+    deployedOn: "2026-11-20",
+    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
+    key: "2026-11-20-gmail",
+    later: [
+      {
+        deployedOn: "2026-12-02",
+        detail:
+          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
+        links: [PR_523],
+      },
+      ...(GMAIL_OFFER_FIX_DEPLOYED_ON
+        ? [
+            {
+              deployedOn: GMAIL_OFFER_FIX_DEPLOYED_ON,
+              detail:
+                "Harper 답장이 가입 메일 주소를 다시 읽어, 12/3 배포 뒤 모두를 'Google 메일이 아닌 사람'으로 보고 카드를 빼던 문제를 고칩니다. 채팅 모델이 Sonnet이어도 말을 건 사람의 공고 없는 첫 답장에 질문과 함께 Gmail 읽기 연결 카드를 한 번 넣고, Google 메일이 아닌 사람에게는 Gmail 이야기를 먼저 꺼내지 않습니다('Gmail 제안 (말 건 사람)' 선).",
+              links: [PR_617, PR_618],
+            },
+          ]
+        : []),
+    ],
+    links: [PR_400],
+    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
+    primary: "gmailRate",
+    talentCharts: ["gmail"],
+    title: "Gmail 연결",
+  },
+  {
+    bars: ["googleJobsVisitors", "googleJobsSignups"],
+    deployedOn: GOOGLE_JOBS_MARKUP_DEPLOYED_ON,
+    detail:
+      "공고 페이지의 구조화 데이터를 Google 채용 검색 규칙에 맞췄습니다. 진행 중인 Role에 연결되고 나라를 하나로 알 수 있는 공고만 채용 정보로 표시하고, 익명 회사는 confidential로 적습니다. 화면은 바뀌지 않습니다.",
+    key: "google-jobs-markup",
+    links: [],
+    lines: ["googleJobsSignupRate"],
+    primary: "googleJobsVisitors",
+    talentCharts: [],
+    title: "Google 채용 검색 노출",
+  },
+  {
     bars: ["recommendationTurns"],
     deployedOn: RECOMMENDATION_SPEED_DEPLOYED_ON,
     detail: RECOMMENDATION_SPEED_DETAIL,
@@ -1040,24 +1116,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "applyRequestSubmitRate",
     talentCharts: ["applySuccess"],
     title: "지원 소요시간 줄이기 · 제출",
-  },
-  {
-    deployedOn: "2026-11-20",
-    detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
-    key: "2026-11-20-gmail",
-    later: [
-      {
-        deployedOn: "2026-12-02",
-        detail:
-          "Harper가 Gmail을 연결했는지와 연결할 수 있는 Google 메일인지를 알고, 말을 건 사람에게 공고가 없는 첫 답장에서 한 번 Gmail 읽기 연결을 제안합니다. 첫 메시지와 추천 메시지에는 넣지 않고, Google 메일이 아닌 주소에는 카드를 보여 주지 않습니다('Gmail 제안 (말 건 사람)'·'카드 본 뒤 24시간 안 연결' 선).",
-        links: [PR_523],
-      },
-    ],
-    links: [PR_400],
-    lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
-    primary: "gmailRate",
-    talentCharts: ["gmail"],
-    title: "Gmail 연결",
   },
   {
     // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first
@@ -1678,6 +1736,8 @@ export function buildOpsUpdateMetrics(args: {
   landing: UpdateMetricsLandingRow[];
   /** Signups attributed to neither a /jobs posting nor Ashley. */
   landingUserIds?: Set<string>;
+  /** Browsers that came to a /jobs posting from Google job search (UPDATE_METRICS_GOOGLE_JOBS_SQL). */
+  googleJobs?: UpdateMetricsLandingRow[];
   nowMs: number;
   recommendations: UpdateMetricsRecommendationRow[];
   recommendationTurns?: UpdateMetricsRecommendationTurnRow[];
@@ -1731,6 +1791,10 @@ export function buildOpsUpdateMetrics(args: {
     converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
     onboarded: rows.filter((row) => landedWithin(row, row.onboardedAt)).length,
     started: rows.filter((row) => landedWithin(row, row.startedAt)).length,
+    visitors: rows.length,
+  }));
+  const googleJobs = byDay(args.googleJobs ?? [], (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => ({
+    converted: rows.filter((row) => landedWithin(row, row.signedUpAt)).length,
     visitors: rows.length,
   }));
 
@@ -1970,6 +2034,9 @@ export function buildOpsUpdateMetrics(args: {
     landingVisitors: count(landing.map((item) => item.visitors)),
     landingConversion: landing.map((item) => rate(item.converted, item.visitors)),
     landingOnboardedConversion: landing.map((item) => rate(item.onboarded, item.visitors)),
+    googleJobsVisitors: count(googleJobs.map((item) => item.visitors)),
+    googleJobsSignups: count(googleJobs.map((item) => item.converted)),
+    googleJobsSignupRate: googleJobs.map((item) => rate(item.converted, item.visitors)),
     jobsWithoutRoleSignups: count(jobsSignups.map((rows) => rows.length)),
     jobsWithoutRoleRecommended: jobsSignups.map((rows) => share(rows, (row) => row.recommendations3d > 0)),
     jobsWithRoleSignups: count(linkedJobsSignups.map((rows) => rows.length)),

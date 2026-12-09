@@ -89,6 +89,10 @@ test("an address treg gives is used only when its mailbox takes mail, it holds t
   // No piece of their name of 4 letters or more: maybe not theirs (no page to check it on).
   assert.equal(vendorAddressProblem(answer("jd1987@gmail.com"), person, true), "no_name");
   assert.equal(vendorAddressProblem(answer("doe@gmail.com"), person, true), "no_name");
+  // The trial of addresses without the name (12/9): the name rule aside, every other rule still holds.
+  assert.equal(vendorAddressProblem(answer("jd1987@gmail.com"), person, true, false), null);
+  assert.equal(vendorAddressProblem(answer("jd1987@gmail.com", "accept_all"), person, true, false), "not_verified");
+  assert.equal(vendorAddressProblem(answer("info@oldjob.example"), person, true, false), "not_mailable");
   // Their current company's address, only with 회사 주소 쓰기 on; another company's or a team's address never.
   assert.equal(vendorAddressProblem(answer("jane.doe@acmelabs.com"), person, true), null);
   assert.equal(vendorAddressProblem(answer("jane.doe@acmelabs.com"), person, false), "not_mailable");
@@ -103,6 +107,8 @@ test("the person's treg record and timeline line", () => {
   const ask = (patch: Partial<VendorAskResult>): VendorAskResult => ({
     ask: "personal", verdict: "valid", servedBy: "vendor-a", costUsd: 0.04, reason: null, ...patch,
   });
+  // An address used as the trial of addresses without the name says so on the timeline.
+  assert.equal(settleVendorLookup(at, [ask({ nameless: true })]).note, "treg로 개인 메일을 찾았어요 · vendor-a · 이름 없는 주소 시험 · $0.040");
   const used = settleVendorLookup(at, [ask({})]);
   assert.deepEqual(used.record, { at: "2026-11-26T07:00:00.000Z", asks: [ask({})], used: true, kind: "personal", costUsd: 0.04 });
   assert.equal(used.note, "treg로 개인 메일을 찾았어요 · vendor-a · $0.040");

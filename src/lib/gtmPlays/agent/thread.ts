@@ -230,6 +230,7 @@ function signalWords(signal: InterestSignal): string {
     `관심: ${[signal.companyName, signal.postingTitle].filter(Boolean).join(" · ")}`,
     signal.question ? `질문: ${signal.question}` : null,
     signal.summaryConsent ? "회사에 요약 보내도 된다고 함" : null,
+    signal.summaryConsent && signal.askClosedAt ? "회사 메일이 나가지 못해 물어볼 수 없었다고 답함" : null,
   ].filter(Boolean).join(" · ");
 }
 

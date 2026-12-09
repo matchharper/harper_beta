@@ -39,17 +39,77 @@ test_only_roles as materialized (
   where lower(coalesce(role.information ->> 'testOnly', 'false')) = 'true'
 )`;
 
+/**
+ * Every browser run of an included talent with the Role it serves (role_key): the Role it names, else the one the
+ * latest earlier run of its browser named, else the one its browser opened with. A run that goes on in the same
+ * browser (entering a code, adding an answer, looking at the page) often names none: 30 submits in the 30 days to
+ * 12/06 named none, and the 10 the site confirmed counted for no application (9 of them serve a Role this way).
+ * role_key is null for a run of a browser that never named a Role (a page edit, an upload). Each run's request (its
+ * task and approval, often stored out of line) is read once here. Needs included_users before it.
+ */
+export const ROLE_RUN_CTES = String.raw`
+browser_runs as materialized (
+  select
+    run.id,
+    run.user_id,
+    run.parent_id,
+    coalesce(run.parent_id, run.id) as browser,
+    run.created_at,
+    coalesce(run.updated_at, run.created_at) as finished_at,
+    run.status,
+    run.request ->> 'mode' as mode,
+    run.request -> 'role_refs' as role_refs,
+    btrim(run.request ->> 'url') as start_url,
+    btrim(run.result ->> 'url') as end_url,
+    lower(btrim(coalesce(run.result ->> 'submitted', ''))) as receipt,
+    lower(btrim(coalesce(run.result ->> 'verificationCode', ''))) as verification,
+    coalesce(run.result ->> 'needsUser', '') = 'true' as needs_user,
+    nullif(btrim(substring(coalesce(run.result ->> 'summary', '') from '^[^.!?。]*[.!?。]?')), '') as sentence
+  from public.talent_external_operations run
+  join included_users users on users.user_id = run.user_id
+  where run.kind = 'browser_run'
+),
+browser_run_turns as (
+  -- role_turn counts the runs of the browser that named a Role so far, so a run shares it with the latest one before it.
+  select run.*, own.role as own_role, count(own.role) over (partition by run.browser order by run.created_at, run.id) as role_turn
+  from browser_runs run
+  cross join lateral (
+    select case
+      when jsonb_typeof(run.role_refs) = 'array' and jsonb_array_length(run.role_refs) > 0 then run.role_refs ->> 0
+    end as role
+  ) own
+),
+role_runs as materialized (
+  select
+    run.*,
+    coalesce(
+      first_value(run.own_role) over (partition by run.browser, run.role_turn order by run.created_at, run.id),
+      session.role
+    ) as role_key
+  from browser_run_turns run
+  left join lateral (
+    select session.request -> 'role_refs' ->> 0 as role
+    from public.talent_external_operations session
+    where session.id = run.parent_id
+      and session.kind = 'browser_session'
+      and jsonb_typeof(session.request -> 'role_refs') = 'array'
+      and jsonb_array_length(session.request -> 'role_refs') > 0
+  ) session on true
+)`;
+
 // 대신 지원: an application Harper carried out for the talent, the unit /ops/gtm-plays #1 counts (applyFunnel.server.ts).
 // - 회사 사이트로: one talent and one Role is one application. Its attempts are the browser runs Harper ran to submit
-//   for that Role: runs record their mode since 11/18, and earlier ones are the runs a work_effect points to. Since
-//   11/23 a run that stopped before submitting releases its work_effect and the retry takes it over, so counting
-//   work_effects would drop every attempt before the last. A run not for a Role (a page edit, an upload, a note) is
-//   not an application.
+//   for that Role (ROLE_RUN_CTES: a run that names no Role serves its browser's): runs record their mode since 11/18,
+//   and earlier ones are the runs a work_effect points to. Since 11/23 a run that stopped before submitting releases
+//   its work_effect and the retry takes it over, so counting work_effects would drop every attempt before the last. A
+//   run not for a Role (a page edit, an upload, a note) is not an application.
 // - 회사 메일로: a Gmail send the talent confirmed (a work_effect points to it) that carries a document or the
 //   candidate link: an application mail. Inquiries, outreach and test mails have neither.
 // A run submitted when its receipt (result.submitted) says yes; runs from before that field (11/19) state the outcome
-// in their report's first sentence. A mail submitted when Gmail accepted it.
-// An application is confirmed when its first attempt started, submitted when any attempt submitted (finished at the
+// in their report's first sentence. Another run of the application whose receipt says yes counts too: a look at the
+// page that saw the site's confirmation, after the person finished a step there (12/06: 4 of the 7 days' 48 unsubmitted
+// applications). The person's word alone does not. A mail submitted when Gmail accepted it.
+// An application is confirmed when its first attempt started, submitted when any of its runs submitted (finished at the
 // first one that did), and in progress while its latest attempt has not ended.
 // Needs the included_users and test_only_roles CTEs before it. /ops/update-metrics reuses this so its daily 대신 지원
 // counts stay the same as here; each caller passes where its SUBMITTED_SENTENCE / NOT_SUBMITTED_SENTENCE parameters sit.
@@ -61,39 +121,38 @@ bound_operations as materialized (
   where effect.kind = 'work_effect'
     and effect.result ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 ),
-application_attempts as materialized (
+${ROLE_RUN_CTES},
+application_runs as materialized (
   select
     run.user_id,
-    run.request -> 'role_refs' ->> 0 as application_key,
+    run.role_key as application_key,
     run.created_at as started_at,
-    coalesce(run.updated_at, run.created_at) as finished_at,
+    run.finished_at,
     run.status,
     -- A run that continues where the browser is has no starting URL; the page it ended on is the site. A closed
     -- browser reopens on about:blank, which is no site.
     (
       select page.url
-      from (values (1, btrim(run.request ->> 'url')), (2, btrim(run.result ->> 'url'))) page(rank, url)
+      from (values (1, run.start_url), (2, run.end_url)) page(rank, url)
       where page.url ~* '^https?://'
       order by page.rank
       limit 1
     ) as url,
-    lead.sentence,
+    run.sentence,
     run.status = 'completed' and case
-      when lower(btrim(coalesce(run.result ->> 'submitted', ''))) in ('yes', 'no', 'unclear')
-        then lower(btrim(run.result ->> 'submitted')) = 'yes'
-      else coalesce(lead.sentence, '') ~* ${sentence.submitted} and coalesce(lead.sentence, '') !~* ${sentence.notSubmitted}
-    end as submitted
-  from public.talent_external_operations run
-  join included_users users on users.user_id = run.user_id
+      when run.receipt in ('yes', 'no', 'unclear') then run.receipt = 'yes'
+      else coalesce(run.sentence, '') ~* ${sentence.submitted} and coalesce(run.sentence, '') !~* ${sentence.notSubmitted}
+    end as submitted,
+    attempt.is_attempt as attempt
+  from role_runs run
   cross join lateral (
-    select nullif(btrim(substring(coalesce(run.result ->> 'summary', '') from '^[^.!?。]*[.!?。]?')), '') as sentence
-  ) lead
-  where run.kind = 'browser_run'
-    and jsonb_typeof(run.request -> 'role_refs') = 'array'
-    and jsonb_array_length(run.request -> 'role_refs') > 0
-    and (run.request ->> 'mode' = 'execute' or run.id in (select id from bound_operations))
+    select run.mode = 'execute' or run.id in (select id from bound_operations) as is_attempt
+  ) attempt
+  where run.role_key is not null
+    -- A run that is not an attempt counts only for a receipt that says the site received the application.
+    and (attempt.is_attempt or (run.status = 'completed' and run.receipt = 'yes'))
     and not exists (
-      select 1 from test_only_roles role where role.role_id::text = run.request -> 'role_refs' ->> 0
+      select 1 from test_only_roles role where role.role_id::text = run.role_key
     )
 
   union all
@@ -106,7 +165,8 @@ application_attempts as materialized (
     mail.status,
     null,
     null,
-    mail.status = 'succeeded'
+    mail.status = 'succeeded',
+    true
   from public.talent_external_operations mail
   join included_users users on users.user_id = mail.user_id
   where mail.kind = 'email_send'
@@ -126,20 +186,21 @@ application_attempts as materialized (
 ),
 applications as materialized (
   select
-    attempt.user_id,
-    attempt.application_key,
-    min(attempt.started_at) as confirmed_at,
+    run.user_id,
+    run.application_key,
+    min(run.started_at) filter (where run.attempt) as confirmed_at,
     coalesce(
-      min(attempt.finished_at) filter (where attempt.submitted),
-      max(attempt.finished_at)
+      min(run.finished_at) filter (where run.submitted),
+      max(run.finished_at) filter (where run.attempt)
     ) as finished_at,
-    bool_or(attempt.submitted) as submitted,
-    count(*)::int as attempts,
-    (array_agg(attempt.status order by attempt.started_at desc))[1] as latest_status,
-    (array_agg(attempt.sentence order by attempt.started_at desc))[1] as latest_sentence,
-    (array_agg(attempt.url order by attempt.started_at) filter (where attempt.url is not null))[1] as url
-  from application_attempts attempt
-  group by attempt.user_id, attempt.application_key
+    bool_or(run.submitted) as submitted,
+    (count(*) filter (where run.attempt))::int as attempts,
+    (array_agg(run.status order by run.started_at desc) filter (where run.attempt))[1] as latest_status,
+    (array_agg(run.sentence order by run.started_at desc) filter (where run.attempt))[1] as latest_sentence,
+    (array_agg(run.url order by run.started_at) filter (where run.attempt and run.url is not null))[1] as url
+  from application_runs run
+  group by run.user_id, run.application_key
+  having bool_or(run.attempt)
 )`;
 }
 

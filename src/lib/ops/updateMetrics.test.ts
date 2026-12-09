@@ -140,6 +140,32 @@ test("landing visits convert to signup and to finished onboarding within a day o
   assert.deepEqual(result.metrics.landingOnboardedConversion?.[0], { denominator: 4, kind: "rate", numerator: 1 });
 });
 
+test("Google job search visits count browsers and those that signed up within a day of the visit", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    googleJobs: [
+      { at: at(0.1), signedUpAt: at(0.2) },
+      // Signed up two days later: not within the day.
+      { at: at(0.2), signedUpAt: at(2.3) },
+      { at: at(0.3), signedUpAt: null },
+      { at: at(1.1), signedUpAt: at(1.15) },
+    ],
+    nowMs,
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.googleJobsVisitors?.slice(0, 2), [
+    { days: 1, kind: "count", value: 3 },
+    { days: 1, kind: "count", value: 1 },
+  ]);
+  assert.deepEqual(result.metrics.googleJobsSignups?.[0], { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(result.metrics.googleJobsSignupRate?.[0], { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.googleJobsSignupRate?.[1], { denominator: 1, kind: "rate", numerator: 1 });
+  // Without the rows (older callers) every day is zero.
+  const none = buildOpsUpdateMetrics({ ...empty, from: "2026-11-20", nowMs, to: "2026-11-23" });
+  assert.deepEqual(none.metrics.googleJobsVisitors?.[0], { days: 1, kind: "count", value: 0 });
+});
+
 test("linked job rates use all attributed signups, stay on signup day, and pool people across days", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
@@ -546,16 +572,17 @@ test("this deploy is read on the rows that were already there, with one new row 
   assert.equal(byKey.get("2026-12-01-introduction-waiting")?.primary, "waitingUpdateActionRate");
 });
 
-test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02)", () => {
+test("a later deploy merged into a row marks its own day with its own words, and the row compares around it (2026-12-02, 2026-12-07)", () => {
   const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
   const gmail = byKey.get("2026-11-20-gmail")!;
   const deploys = trackedChangeDeploys(gmail);
-  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02"]);
+  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02", "2026-12-07"]);
   assert.ok(deploys.every((deploy) => deploy.key === gmail.key && deploy.later === undefined), "each mark opens the row");
   assert.doesNotMatch(deploys[0].detail, /12\/2|12-02|2026-12/, "the first deploy's words don't carry the later one");
   assert.deepEqual(deploys[1].links.map((link) => link.label), ["PR #523"]);
+  assert.deepEqual(deploys[2].links.map((link) => link.label), ["PR #617", "PR #618"]);
   assert.deepEqual(deploys[1].talentCharts, ["gmail"], "a later deploy marks the row's charts unless it says otherwise");
-  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-02", primary: "gmailRate" });
+  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-07", primary: "gmailRate" });
   const greeting = byKey.get("2026-11-24-first-greeting")!;
   assert.deepEqual(latestTrackedDeploy(greeting), { deployedOn: "2026-12-01", primary: "recommendedRate24h" });
   for (const change of OPS_TRACKED_CHANGES) {

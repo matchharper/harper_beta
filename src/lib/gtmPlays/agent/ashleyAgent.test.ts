@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  askedBefore, asksFor, ASHLEY_NOTE, COMPANY_ASK_WAIT_MS, CONTACT_CHECK_WAIT_MS, HANDOFF_REMIND_AFTER_MS, historyBefore, historyForMails, MEMBER_INTRO_WAIT_MS, processAshleyMessage, publicFinding, remindHandoffs,
+  askedBefore, asksFor, ASHLEY_NOTE, COMPANY_ASK_ALERT_MS, COMPANY_ASK_MEMBERS_WAIT_MS, COMPANY_ASK_WAIT_MS, HANDOFF_REMIND_AFTER_MS, historyBefore, historyForMails, MEMBER_INTRO_WAIT_MS, processAshleyMessage, publicFinding, remindHandoffs,
   finishIntroEnds, JOINED_GAVE_UP, JOINED_HANDED_OFF, JOINED_MEMBER, JOINED_NOT_SENT, JOINED_PENDING, joinedFailures, MEMBER_INTRO_TRIES,
   parseStoredReply, processAshleyReplies, SUPERSEDED_REASON, UNREACHABLE_NOTICE_TRIES, withHarperLine,
   tellCompanyIntroAsks, tellJoinedCompanies, type AshleyIO, type AshleyLlmCall, type AshleyMail, type AshleyPerson, type CompanyIntroAsk,
@@ -9,7 +9,7 @@ import {
 } from "./ashleyAgent";
 import { ASHLEY_COPY, harperChatLink } from "./ashleyMail";
 import { CODE_REASON, historyText, parseCandidateDecision } from "./ashleyPrompt";
-import type { CompanyAsk } from "./companyMail";
+import { agreedNow, type CompanyAsk } from "./companyMail";
 import type { ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import type { AgentPosting } from "./types";
 import { kstDayWindow } from "../sendLimit";
@@ -89,6 +89,8 @@ function harness(opts: {
   /** A company mail went to the company today (companyMailedToday); company mails stopped (a spam complaint). */
   companyMailedToday?: boolean;
   companyMailsStopped?: boolean;
+  /** AshleyIO.sendCompanyAsks: what becomes of each posting's company mail (not wired when left out). */
+  sendAsks?: (urls: readonly string[], opts?: { withoutMembers?: boolean }) => Map<string, string> | Promise<Map<string, string>>;
 } = {}) {
   const messages = [...(opts.messages ?? [])];
   const queued: ConversationMessage[] = [];
@@ -103,6 +105,9 @@ function harness(opts: {
   const notePostings: string[][] = [];
   const similarCalls: Array<{ conditions: string; sent: string[]; workLocation: string | null }> = [];
   const held: Array<{ id: string; signals: InterestSignal[] }> = [];
+  // The postings each sendCompanyAsks call was given, and its options.
+  const askCalls: string[][] = [];
+  const askOpts: Array<{ withoutMembers?: boolean } | undefined> = [];
   const llmCalls: AshleyLlmCall[] = [];
   const relayRows = new Map<string, RelayRow & { companyMailId: string }>((opts.relays ?? []).map((row) => [`${row.companyEmail}|${row.personId}`, { ...row }]));
   // A row whose joined step happened (relays.joinedDone): any address of the same company mail and candidate.
@@ -246,8 +251,8 @@ function harness(opts: {
     notePerson: async (id, note, postings) => {
       notes.push(note);
       if (postings?.length) notePostings.push([...postings]);
-      // The timeline lines the joined mail's tries are counted from.
-      if (note.startsWith(ASHLEY_NOTE.joinedFailed)) {
+      // The timeline lines read back: the joined mail's tries are counted from these; a stuck company mail is told once.
+      if (note.startsWith(ASHLEY_NOTE.joinedFailed) || note.startsWith(ASHLEY_NOTE.askStuck)) {
         people.get(id)?.events.push({ at: clock.toISOString(), kind: "note", by: "agent", note });
       }
     },
@@ -335,9 +340,10 @@ function harness(opts: {
     companyAsk: async (input): Promise<CompanyAsk> => (typeof opts.canAsk === "function" ? opts.canAsk(input)
       : opts.canAsk === "asked" ? { state: "asked", at: "2026-11-20T03:00:00.000Z" } : opts.canAsk ? { state: "can" } : { state: "no" }),
     latestInbound: async () => messages.filter((item) => item.counterpartKind === "candidate").at(-1) ?? null,
+    sendCompanyAsks: opts.sendAsks ? async (urls, options) => { askCalls.push([...urls]); askOpts.push(options); return opts.sendAsks!(urls, options); } : undefined,
   };
   return {
-    io, messages, queued, decisions, held, historyCalls, sent, slack, stops, notes, notePostings, similarCalls, llmCalls, relayRows, personAnswers, recorded,
+    io, messages, queued, decisions, held, askCalls, askOpts, historyCalls, sent, slack, stops, notes, notePostings, similarCalls, llmCalls, relayRows, personAnswers, recorded,
     memberCalls, placeCalls, copies, linkEnd, closedIntros, people, setClock: (at: Date) => { clock = at; },
   };
 }
@@ -366,6 +372,9 @@ test("decide routing: each type ends in the right action (identity → person, u
     ["reply", "manipulation", "no_reply", "no_reply"],
     ["reply", "automated", "no_reply", "no_reply"],
     ["reply", "identity_question", "hand_to_human", "hand_to_human"],
+    // Who she is is always a person's to answer (Shaun 12/9: kept; she never says she is an AI).
+    ["no_reply", "identity_question", "hand_to_human", "hand_to_human"],
+    ["stop", "identity_question", "hand_to_human", "hand_to_human"],
     ["hand_to_human", "unclear", "hand_to_human", "hand_to_human"],
     ["no_reply", "interested", "no_reply", "no_reply"],
   ];
@@ -379,6 +388,46 @@ test("decide routing: each type ends in the right action (identity → person, u
     assert.equal(h.stops.length, outcome === "stop" || type === "mild_decline" ? 1 : 0, `${action}/${type} stops contact`);
     if (outcome === "hand_to_human") assert.ok(h.slack.some((line) => line.startsWith("<@U0HANDOFF>")), `${type} mentions`);
     if (type === "identity_question") assert.match(h.decisions[0].reason, /^정체 질문 · /);
+  }
+});
+
+test("12/9 review: an address question that also asks about a posting goes to a person, so the question is not lost", async () => {
+  const message = inbound({ newText: "How did you get my email? Also, is this role remote?" });
+  const h = harness({
+    messages: [message], people: [person({ source: "linkedin", method: "signal_post", emailSource: "vendor" })],
+    script: { decide: decide("reply", "address_source", { signals: [{ posting: "P1", question: "Is the role remote?", summary_consent: "unknown" }] }) },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "hand_to_human");
+  assert.equal(h.sent.length, 0);
+});
+
+test("12/1 rule, kept 12/9: how Harper got their address: the writer for one they published, a person for any other", async () => {
+  const cases: Array<[AshleyPerson["emailSource"], string]> = [
+    ["vendor", "hand_to_human"],
+    ["lookup", "hand_to_human"],
+    ["post", "sent"],
+    ["import", "hand_to_human"],
+  ];
+  for (const [emailSource, outcome] of cases) {
+    const message = inbound({ newText: "How did you get my email?" });
+    const h = harness({
+      messages: [message], people: [person({ source: emailSource === "post" ? "hn" : "linkedin", method: "signal_post", emailSource })],
+      script: { decide: decide("reply", "address_source"), writerCalls: [], text: "Hi Sam,\n\nI came across your post in the Hacker News thread." },
+    });
+    assert.equal(await processAshleyMessage(h.io, message, NOW), outcome, String(emailSource));
+    assert.equal(h.sent.length, outcome === "sent" ? 1 : 0, String(emailSource));
+    assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, outcome === "sent" ? 1 : 0, String(emailSource));
+    if (outcome === "hand_to_human") {
+      assert.match(h.decisions[0].reason, /^주소 출처 질문 · /, String(emailSource));
+      assert.ok(h.slack.some((line) => line.startsWith("<@U0HANDOFF>")), String(emailSource));
+    }
+  }
+  // An applicant file's or the database's person: a person explains, whoever found the address (12/9 review).
+  for (const method of ["applicant", "db"] as const) {
+    const message = inbound({ newText: "How did you get my email?" });
+    const h = harness({ messages: [message], people: [person({ source: "linkedin", method, emailSource: "vendor" })], script: { decide: decide("reply", "address_source") } });
+    assert.equal(await processAshleyMessage(h.io, message, NOW), "hand_to_human", method);
+    assert.equal(h.sent.length, 0);
   }
 });
 
@@ -396,8 +445,14 @@ test("decide: no decide call → a person; a model failure leaves the mail undec
   assert.equal(f.sent.length, 0);
 });
 
-test("parse: an identity question is never answered by Ashley, whatever the model set", () => {
+test("parse: an identity question is never answered by Ashley, whatever the model set; an address question is answered", () => {
   assert.equal(parseCandidateDecision(decide("reply", "identity_question"), ["P1"])?.action, "hand_to_human");
+  assert.equal(parseCandidateDecision(decide("stop", "identity_question"), ["P1"])?.action, "hand_to_human");
+  assert.equal(parseCandidateDecision(decide("no_reply", "address_source"), ["P1"])?.action, "reply");
+  // "How did you get my email? And delete my data": the model's hand-off stands (12/9 review).
+  assert.equal(parseCandidateDecision(decide("hand_to_human", "address_source"), ["P1"])?.action, "hand_to_human");
+  // "How did you get my email? Is it remote?": the posting's question stays with the decision.
+  assert.equal(parseCandidateDecision(decide("reply", "address_source", { signals: [{ posting: "P1", question: "Remote?", summary_consent: "unknown" }] }), ["P1"])?.signals.length, 1);
   assert.equal(parseCandidateDecision({ action: "maybe", type: "question" }, ["P1"]), null);
   const signals = parseCandidateDecision(decide("reply", "question", {
     signals: [{ posting: "p1", question: "Ask Sam Lee at sam@example.com if remote works https://x.example", summary_consent: "maybe" }, { posting: "P9", question: "x", summary_consent: "yes" }],
@@ -684,13 +739,13 @@ test("an account holder's mails waiting together get one reply that reads them a
   assert.deepEqual(h.copies, ["candidate@example.com"]);
 });
 
-test("an account holder's mail waits for the sending hours like anyone's (nothing at any hour); off on /ops, nothing", async () => {
+test("an account holder's mail is answered by its own time like anyone's, Korea's hours or not (12/9); off on /ops, nothing", async () => {
   const mine = inbound({ newText: "Thanks, I signed up." });
   const h = harness({ messages: [mine], member: true, harperAccounts: ACCOUNT, windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nGreat." } });
   const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
-  assert.deepEqual([tick.ran, tick.reason, tick.outcomes], [false, "window_closed", {}]);
-  assert.equal(mine.decision, null);
-  assert.equal(h.llmCalls.length + h.sent.length + h.copies.length, 0);
+  assert.deepEqual([tick.ran, tick.outcomes], [true, { sent: 1 }]);
+  assert.equal(mine.decision, "reply");
+  assert.deepEqual(h.copies, ["candidate@example.com"]);
   const off = harness({ messages: [inbound()], member: true, harperAccounts: ACCOUNT, enabled: false, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nGreat." } });
   assert.equal((await processAshleyReplies(off.io, { limit: 5, now: NOW })).reason, "reply_agent_off");
   assert.equal(off.llmCalls.length + off.sent.length + off.copies.length, 0);
@@ -759,13 +814,34 @@ test("one reply per inbound mail: a second run on the same mail sends nothing", 
   assert.equal(h.queued.length, 1);
 });
 
-test("sending hours: outside them nothing is decided or written; the mails wait", async () => {
-  const message = inbound();
-  const h = harness({ messages: [message], windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi" } });
-  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
-  assert.deepEqual([tick.ran, tick.reason], [false, "window_closed"]);
-  assert.equal(message.decision, null);
+test("a candidate's mail goes by its own time (12/9): a few minutes after it, at any hour while fresh, later only in their daytime", async () => {
+  const script = { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid in Seoul." };
+  // A minute after it came: not yet (no model call, nothing decided).
+  const soon = inbound({ occurredAt: new Date(NOW.getTime() - 60_000).toISOString() });
+  const early = harness({ messages: [soon], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(early.io, { limit: 5, now: NOW })).outcomes, { reply_soon: 1 });
+  assert.equal(early.llmCalls.length + early.sent.length, 0);
+  assert.equal(soon.decision, null);
+  // Fresh, outside Korea's sending hours (Saturday 01:00 KST, 20 minutes after it came): answered now.
+  const night = new Date("2026-11-20T16:00:00.000Z");
+  const fresh = inbound({ occurredAt: new Date(night.getTime() - 20 * 60_000).toISOString() });
+  const awake = harness({ messages: [fresh], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(awake.io, { limit: 5, now: night })).outcomes, { sent: 1 });
+  // Late (from yesterday) at their night (Seoul, 01:00): waits for their daytime, then goes (08:30 KST, a Saturday).
+  const late = inbound({ occurredAt: "2026-11-19T10:00:00.000Z" });
+  const h = harness({ messages: [late], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: night })).outcomes, { reply_daytime: 1 });
   assert.equal(h.llmCalls.length, 0);
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: new Date("2026-11-20T23:30:00.000Z") })).outcomes, { sent: 1 });
+});
+
+test("outside Korea's sending hours a company's mail and the companies' steps wait, as before", async () => {
+  const company = inbound({ counterpartKind: "company", counterpartEmail: "jobs@company-a.example", rootMailId: COMPANY_MAIL_ID });
+  const h = harness({ messages: [company], mails: [rootMail(), COMPANY_MAIL], windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi" } });
+  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
+  assert.deepEqual([tick.ran, tick.outcomes, tick.flushed], [true, {}, undefined]);
+  assert.equal(company.decision, null);
+  assert.equal(h.llmCalls.length + h.sent.length, 0);
 });
 
 test("reply agent off on /ops: nothing runs (no model call, nothing decided or queued)", async () => {
@@ -970,7 +1046,7 @@ test("a question with no agreement yet: the reply goes now and asks to agree (a 
   assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
   assert.equal(h.held.length, 0);
   const writer = h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!;
-  assert.match(contextOf(writer), /## Ask in this reply\nmay Harper put their question \(or their interest\) to the company together with a short summary of them with no name/);
+  assert.match(contextOf(writer), /## Ask in this reply\nif Harper can reach the company's hiring team, may it put their question \(or their interest\) to the company together with a short summary of them with no name/);
 });
 
 test("\"introduce me\" before Ashley asked about the summary: not an agreement; the reply goes now and asks it", async () => {
@@ -980,74 +1056,76 @@ test("\"introduce me\" before Ashley asked about the summary: not an agreement; 
   assert.equal(h.held.length, 0);
   assert.equal(h.decisions[0].signals[0].summaryConsent, false);
   const writer = h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!;
-  assert.match(contextOf(writer), /## Ask in this reply\nmay Harper put their question/);
+  assert.match(contextOf(writer), /## Ask in this reply\nif Harper can reach the company's hiring team, may it put their question/);
 });
 
-test("12/1: a question about a posting whose hiring address is unknown waits for the address check, then offers to ask only once it is known", async () => {
+test("12/7: a question about a posting whose hiring address is unknown is answered right away, offering to see whether Harper can reach the company", async () => {
   const message = inbound();
-  let state: CompanyAsk = { state: "checking", since: NOW.toISOString() };
   const question = decide("reply", "question", { signals: [{ posting: "P1", question: "Hire outside Korea?", summary_consent: "unknown" }] });
-  const h = harness({ messages: [message], canAsk: () => state, script: { decide: question, text: "Hi Sam,\n\nThe posting doesn't say. I can ask them without your name. Is that all right?" } });
-  // The check runs: no reply written, no offer made; the signals are held and the timeline says why.
-  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
-  assert.deepEqual(h.llmCalls.map((call) => call.label), ["gtm-agent:ashley-decide"]);
-  assert.equal(h.sent.length, 0);
-  assert.ok(h.notes.includes(ASHLEY_NOTE.checking));
-  // Next tick, still checking: no model call.
-  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "waiting_company");
-  assert.equal(h.llmCalls.length, 1);
-  // The address is found: the reply is written and may offer to ask.
-  state = { state: "can" };
-  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 10 * 60_000)), "sent");
-  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: yes, once they agree/);
+  const h = harness({
+    messages: [message], canAsk: () => ({ state: "checking", since: null }), sendAsks: () => new Map(),
+    script: { decide: question, text: "Hi Sam,\n\nThe posting doesn't say. I'll see whether I can reach their hiring team, and if I can, ask without your name. Is that all right?" },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
+  const writer = h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!;
+  assert.match(contextOf(writer), /P1 · Company A .* · ask the company: yes, once they agree/);
+  assert.match(contextOf(writer), /## Ask in this reply\nif Harper can reach the company's hiring team, may it put their question/);
+  // Nothing goes to the company and no address is looked up before they agree.
+  assert.deepEqual(h.askCalls, []);
 });
 
-test("12/1: the address check finds none, or runs past its wait: the reply goes and never offers to ask that company", async () => {
-  for (const outcome of ["no", "still_checking"] as const) {
-    const message = inbound();
-    let state: CompanyAsk = { state: "checking", since: NOW.toISOString() };
-    const question = decide("reply", "question", { signals: [{ posting: "P1", question: "Hire outside Korea?", summary_consent: "unknown" }] });
-    const h = harness({ messages: [message], canAsk: () => state, script: { decide: question, text: "Hi Sam,\n\nThe posting doesn't say, and I can't ask the company for you." } });
-    assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
-    if (outcome === "no") state = { state: "no" };
-    const at = outcome === "no" ? new Date(NOW.getTime() + 10 * 60_000) : new Date(NOW.getTime() + CONTACT_CHECK_WAIT_MS + 60_000);
-    assert.equal(await processAshleyMessage(h.io, message, at), "sent", outcome);
-    const context = contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!);
-    assert.match(context, /P1 · Company A .* · ask the company: no/, outcome);
-    assert.doesNotMatch(context, /## Ask in this reply\nmay Harper put their question/, outcome);
-  }
+test("12/7: they agree on a posting still to be looked up: the reply waits while the address is checked, then says it could not reach the company when none is found", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let state: CompanyAsk = { state: "checking", since: null };
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: () => state,
+    sendAsks: (urls) => new Map(urls.map((url) => [url, "address_waiting"])),
+    script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't find a way to reach their hiring team, so I couldn't ask." },
+  });
+  // The agreement is held and its company mail is tried now (the address lookup starts there).
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  assert.deepEqual(h.askCalls, [[EXTERNAL.url]]);
+  // The lookup runs: no model call while it does.
+  state = { state: "checking", since: NOW.toISOString() };
+  const calls = h.llmCalls.length;
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "waiting_company");
+  assert.equal(h.llmCalls.length, calls);
+  // No address: the reply goes, and says it could not be done.
+  state = { state: "no" };
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 20 * 60_000)), "sent");
+  const context = contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!);
+  assert.match(context, /ask the company: no \(they agreed, but the mail to the company could not go\)/);
+  assert.ok(h.notes.some((text) => text.startsWith(ASHLEY_NOTE.askWithdrawn)));
+});
+
+test("12/7: they agree, but no address lookup can run today: the next tick's reply says it could not reach the company, once, without offering again", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: () => ({ state: "checking", since: null }),
+    sendAsks: (urls) => new Map(urls.map((url) => [url, "address_waiting"])),
+    script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't find a way to reach their hiring team, so I couldn't ask." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  // The read-only state still says "checking"; moving the lookup on finds that none can start (today's money): "no".
+  h.io.prepareCompanyAsk = async () => ({ state: "no" });
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "sent");
+  const context = contextOf(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").at(-1)!);
+  assert.match(context, /ask the company: no \(they agreed, but the mail to the company could not go\)/);
+  assert.doesNotMatch(context, /## Ask in this reply/);
+  assert.ok(h.notes.some((text) => text.startsWith(ASHLEY_NOTE.askWithdrawn)));
 });
 
 test("12/1: a mail with no question or interest about a checking posting does not wait", async () => {
   const message = inbound({ newText: "Thanks, I'll take a look." });
   const h = harness({ messages: [message], canAsk: () => ({ state: "checking", since: NOW.toISOString() }), script: { decide: decide("reply", "later", { signals: [] }), text: "Hi Sam,\n\nSounds good." } });
   assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
-  assert.ok(!h.notes.includes(ASHLEY_NOTE.checking));
 });
 
-test("12/1 review: a reply already waiting on another posting does not cut a new posting's address check short", async () => {
-  const other = "https://jobs.example.com/company-c/data";
-  // A signal held an hour ago for another posting, whose company mail has gone since.
-  const message = inbound({ signals: [{
-    personId: PERSON_ID, postingUrl: other, companyName: "Company C", postingTitle: "Data Engineer", question: "Remote?",
-    summaryConsent: true, at: "2026-11-20T01:55:00.000Z", messageId: "x", heldAt: new Date(NOW.getTime() - 60 * 60_000).toISOString(),
-  }] });
-  const question = decide("reply", "question", { signals: [{ posting: "P1", question: "Hire outside Korea?", summary_consent: "unknown" }] });
-  const h = harness({
-    messages: [message],
-    canAsk: (input) => (input.postingUrl === other ? { state: "asked", at: "2026-11-20T02:30:00.000Z" } : { state: "checking", since: NOW.toISOString() }),
-    script: { decide: question, text: "never written" },
-  });
-  // P1's lookup began just now: its own wait runs, whatever the hour-old hold says.
-  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
-  assert.equal(h.sent.length, 0);
-});
-
-test("12/1 review: signals held twice for one posting move its address check once, not twice at the same time", async () => {
+test("12/1 review: agreements held twice for one posting move its address check once, not twice at the same time", async () => {
   const heldAt = new Date(NOW.getTime() - 5 * 60_000).toISOString();
   const signal = {
     personId: PERSON_ID, postingUrl: EXTERNAL.url!, companyName: "Company A", postingTitle: "Backend Engineer", question: "Remote?",
-    summaryConsent: false, at: "2026-11-20T02:50:00.000Z", messageId: "x", heldAt,
+    summaryConsent: true, at: "2026-11-20T02:50:00.000Z", messageId: "x", heldAt,
   };
   const message = inbound({ signals: [signal, { ...signal, question: "Visa?" }] });
   let calls = 0;
@@ -1063,7 +1141,57 @@ test("12/1 review: signals held twice for one posting move its address check onc
   assert.equal(calls, 1);
 });
 
-test("12/1 review: an address check that finds the address and turns into waiting for the company mail notes that wait too", async () => {
+test("12/7 review: a question held with an agreement on another posting starts no address lookup and holds nothing", async () => {
+  const heldAt = new Date(NOW.getTime() - 5 * 60_000).toISOString();
+  const other = "https://jobs.example.com/company-c/data";
+  const message = inbound({ signals: [
+    { personId: PERSON_ID, postingUrl: other, companyName: "Company C", postingTitle: "Data Engineer", question: "Remote?", summaryConsent: true, at: "2026-11-20T02:50:00.000Z", messageId: "x", heldAt },
+    { personId: PERSON_ID, postingUrl: EXTERNAL.url!, companyName: "Company A", postingTitle: "Backend Engineer", question: "Visa?", summaryConsent: false, at: "2026-11-20T02:50:00.000Z", messageId: "x", heldAt },
+  ] });
+  const prepared: string[] = [];
+  const h = harness({
+    messages: [message], canAsk: (input) => (input.postingUrl === other ? { state: "asked", at: "2026-11-20T03:00:00.000Z" } : { state: "checking", since: null }),
+    script: { decide: decide("reply", "question", { signals: [{ posting: "P1", question: "Visa?", summary_consent: "unknown" }] }), text: "Hi Sam,\n\nI asked Company C. On Company A, the posting doesn't say; I'll see whether I can reach them." },
+  });
+  h.io.prepareCompanyAsk = async (input) => { prepared.push(input.postingUrl); return h.io.companyAsk!(input); };
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
+  assert.deepEqual(prepared, [other]);
+});
+
+test("12/7 review: a failed read of an agreement's state keeps the reply waiting; it is never told \"could not\" for it", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  const h = harness({ messages: [message], people: [askedPerson()], canAsk: () => ({ state: "can" }), sendAsks: (urls) => new Map(urls.map((url) => [url, "daily_cap"])), script: { decide: agreed(), text: "never written" } });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  h.io.prepareCompanyAsk = async () => { throw new Error("statement timeout"); };
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "waiting_company");
+  assert.ok(!h.notes.some((text) => text.startsWith(ASHLEY_NOTE.askWithdrawn)));
+  assert.equal(h.sent.length, 0);
+});
+
+test("12/7: they agree on a posting still to be looked up, the address is found: the company mail goes and the reply says it was asked", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let state: CompanyAsk = { state: "checking", since: null };
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: () => state,
+    sendAsks: (urls) => {
+      if (state.state !== "can") return new Map(urls.map((url) => [url, "address_waiting"]));
+      state = { state: "asked", at: new Date(NOW.getTime() + 20 * 60_000).toISOString() };
+      return new Map(urls.map((url) => [url, "sent"]));
+    },
+    script: { decide: agreed(), text: "Hi Sam,\n\nI reached their hiring team and asked, without your name." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  // The lookup runs past CONTACT_CHECK_WAIT_MS: still waiting, still no model call.
+  state = { state: "checking", since: NOW.toISOString() };
+  const calls = h.llmCalls.length;
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 30 * 60_000)), "waiting_company");
+  assert.equal(h.llmCalls.length, calls);
+  state = { state: "can" };
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 35 * 60_000)), "sent");
+  assert.match(contextOf(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").at(-1)!), /ask the company: asked /);
+});
+
+test("12/1 review: an agreement waiting while its address is checked and then for the company mail notes the wait once", async () => {
   const message = inbound({ newText: "Sure, please ask them." });
   let state: CompanyAsk = { state: "checking", since: NOW.toISOString() };
   const h = harness({ messages: [message], people: [askedPerson()], canAsk: () => state, script: { decide: agreed(), text: "never written" } });
@@ -1075,7 +1203,17 @@ test("12/1 review: an address check that finds the address and turns into waitin
   assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
   state = { state: "can" };
   for (const minutes of [10, 15]) assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + minutes * 60_000)), "waiting_company");
-  assert.deepEqual(h.notes.filter((text) => text === ASHLEY_NOTE.checking || text === ASHLEY_NOTE.waiting), [ASHLEY_NOTE.checking, ASHLEY_NOTE.waiting]);
+  assert.deepEqual(h.notes.filter((text) => text === ASHLEY_NOTE.waiting), [ASHLEY_NOTE.waiting]);
+});
+
+test("they agree outside Korea's sending hours: the wait for the company mail starts when it can first go", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  const h = harness({ messages: [message], people: [askedPerson()], canAsk: true, script: { decide: agreed(), text: "never written" } });
+  const opens = new Date(NOW.getTime() + 9 * 3_600_000);
+  h.io.settings.companyHoursFrom = () => opens;
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  // Not timed from the night (no "two hours" alert before the hours, no shorter day of tries after them).
+  assert.equal(h.held[0].signals[0].heldAt, opens.toISOString());
 });
 
 test("they agree: the reply waits for the company mail (no writer call), the signals are held for the company-mail worker", async () => {
@@ -1118,13 +1256,180 @@ test("the company mail cannot go after all: the reply is written at once and tol
   assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: no/);
 });
 
-test("the wait is over and the mail has not gone: the reply goes and says it is on its way", async () => {
+test("the wait is over and the mail has not gone: the reply says she could not ask, and the agreement starts no mail later (12/7)", async () => {
   const message = inbound({ newText: "Sure, please ask them." });
-  const h = harness({ messages: [message], people: [askedPerson()], canAsk: true, script: { decide: agreed(), text: "Hi Sam,\n\nI'm passing your question to them without your name." } });
+  const h = harness({ messages: [message], people: [askedPerson()], canAsk: true, script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't ask them for this posting after all." } });
   await processAshleyMessage(h.io, message, NOW);
   const after = new Date(NOW.getTime() + COMPANY_ASK_WAIT_MS + 60_000);
   assert.equal(await processAshleyMessage(h.io, message, after), "sent");
-  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: they agreed; the mail to the company has not gone yet/);
+  const context = contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!);
+  assert.match(context, /ask the company: no/);
+  assert.doesNotMatch(context, /has not gone yet/);
+  assert.match(context, /ask the company: no \(they agreed, but the mail to the company could not go\)/);
+  // The agreement is closed, not erased: the company mail reads the latest signal, so nothing goes later.
+  const recorded = h.decisions.find((item) => item.id === message.id)!;
+  assert.deepEqual(recorded.signals.map((signal) => [signal.postingUrl, signal.summaryConsent, agreedNow(signal)]), [[EXTERNAL.url, true, false]]);
+  assert.ok(h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askWithdrawn)));
+  assert.ok(h.slack.some((text) => text.includes("물어볼 수 없었다고 답했어요")));
+});
+
+test("12/7: they agree, and the company mail is sent from that tick; the next tick tells them it went", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let state: CompanyAsk = { state: "can" };
+  const asked = new Date(NOW.getTime() + 60_000).toISOString();
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: () => state,
+    sendAsks: (urls) => { state = { state: "asked", at: asked }; return new Map(urls.map((url) => [url, "sent"])); },
+    script: { decide: agreed(), text: "Hi Sam,\n\nI asked them without your name. I can't promise they answer, or when." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  assert.deepEqual(h.askCalls, [[EXTERNAL.url]]);
+  assert.deepEqual(h.llmCalls.map((call) => call.label), ["gtm-agent:ashley-decide"]);
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "sent");
+  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: asked .*their question and the short summary went, no name/);
+  // Asked: nothing more is sent, the agreement stays, nothing withdrawn.
+  assert.equal(h.askCalls.length, 1);
+  assert.equal(h.decisions.find((item) => item.id === message.id)!.signals[0].summaryConsent, true);
+  assert.ok(!h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askWithdrawn)));
+});
+
+test("12/7: a company mail that can never go (a question that names someone): the next tick says she could not ask, without waiting out the day", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: true,
+    sendAsks: (urls) => new Map(urls.map((url) => [url, "question_leak"])),
+    script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't ask them for this posting." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "sent");
+  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: no/);
+  assert.equal(agreedNow(h.decisions.find((item) => item.id === message.id)!.signals[0]), false);
+  assert.ok(h.slack.some((text) => text.includes("물어볼 수 없었다고 답했어요")));
+});
+
+test("12/7: a wait that clears by itself (one mail per company a day): tried every tick, Slack told once after COMPANY_ASK_ALERT_MS, sent on the next send day", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let state: CompanyAsk = { state: "can" };
+  let tomorrow = false;
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: () => state,
+    sendAsks: (urls) => {
+      if (!tomorrow) return new Map(urls.map((url) => [url, "company_mailed_today"]));
+      state = { state: "asked", at: new Date().toISOString() };
+      return new Map(urls.map((url) => [url, "sent"]));
+    },
+    script: { decide: agreed(), text: "Hi Sam,\n\nI asked them without your name." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  for (const minutes of [5, COMPANY_ASK_ALERT_MS / 60_000 + 5, COMPANY_ASK_ALERT_MS / 60_000 + 10]) {
+    assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + minutes * 60_000)), "waiting_company");
+  }
+  assert.equal(h.askCalls.length, 4);
+  assert.equal(h.slack.filter((text) => text.includes("나가지 못했어요")).length, 1);
+  assert.ok(h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askStuck) && note.includes("하루 한 통")));
+  // Past the wait, the next send day's first tick tries before it gives up: the mail goes and the reply says so.
+  tomorrow = true;
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + COMPANY_ASK_WAIT_MS + 3_600_000)), "sent");
+  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: asked/);
+});
+
+const EXTERNAL_2: AgentPosting = {
+  kind: "external", roleId: "66666666-6666-4666-8666-666666666666", url: "https://jobs.example.com/company-c/data",
+  companyName: "Company C", title: "Data Engineer", location: "Seoul", why: "Data platform work.",
+};
+/** A person sent EXTERNAL (P1) and EXTERNAL_2 (P2), whose earlier reply asked the summary question. */
+const twoPostingPerson = () => person({ postings: [EXTERNAL, EXTERNAL_2, CUSTOMER], events: askedPerson().events });
+const heldConsent = (posting: AgentPosting, heldAt: string): InterestSignal => ({
+  personId: PERSON_ID, postingUrl: posting.url!, companyName: posting.companyName, postingTitle: posting.title, question: "Outside Korea?",
+  summaryConsent: true, at: heldAt, messageId: "x", heldAt,
+});
+
+test("12/7 review: a new agreement after an older one waited out its day is held and tried, never given up unsent", async () => {
+  const old = new Date(NOW.getTime() - COMPANY_ASK_WAIT_MS - 3_600_000).toISOString();
+  const first = inbound({ occurredAt: old, signals: [heldConsent(EXTERNAL, old)] });
+  const second = inbound({ occurredAt: new Date(NOW.getTime() - 60_000).toISOString(), newText: "Also, please ask about the data role." });
+  const h = harness({
+    messages: [first, second], people: [twoPostingPerson()], canAsk: true,
+    sendAsks: (urls) => new Map(urls.map((url) => [url, "company_mailed_today"])),
+    script: { decide: decide("reply", "question", { signals: [
+      { posting: "P1", question: "Outside Korea?", summary_consent: "yes" },
+      { posting: "P2", question: "Is it hybrid?", summary_consent: "yes" },
+    ] }), text: "never written" },
+  });
+  assert.equal(await processAshleyMessage(h.io, second, NOW, [first]), "waiting_company");
+  assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+  // P2 is tried at once; both agreements stay held, each with its own start.
+  assert.ok(h.askCalls.at(-1)!.includes(EXTERNAL_2.url!));
+  const heldNow = h.held.at(-1)!.signals;
+  assert.equal(heldNow.find((signal) => signal.postingUrl === EXTERNAL_2.url)!.heldAt, NOW.toISOString());
+  assert.equal(heldNow.find((signal) => signal.postingUrl === EXTERNAL.url)!.heldAt, old);
+  assert.ok(!h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askWithdrawn)));
+});
+
+test("12/7 review: re-holding a mail keeps its earlier agreement the decision left out; the reply then says which went and which could not", async () => {
+  const message = inbound({ newText: "Sure, ask them. And the data role too, please." });
+  message.signals = [heldConsent(EXTERNAL, NOW.toISOString())];
+  const states = new Map<string, CompanyAsk>([[EXTERNAL.url!, { state: "can" }], [EXTERNAL_2.url!, { state: "can" }]]);
+  const h = harness({
+    messages: [message], people: [twoPostingPerson()], canAsk: (input) => states.get(input.postingUrl) ?? { state: "no" },
+    sendAsks: (urls) => new Map(urls.map((url) => {
+      if (url === EXTERNAL.url) return [url, "question_leak"];
+      states.set(url, { state: "asked", at: new Date(NOW.getTime() + 6 * 60_000).toISOString() });
+      return [url, "sent"];
+    })),
+    // The decision on this tick says nothing about P1.
+    script: { decide: decide("reply", "question", { signals: [{ posting: "P2", question: "Is it hybrid?", summary_consent: "yes" }] }), text: "Hi Sam,\n\nI asked Company C; for Company A I couldn't." },
+  });
+  const later = new Date(NOW.getTime() + 5 * 60_000);
+  assert.equal(await processAshleyMessage(h.io, message, later), "waiting_company");
+  const kept = h.held.at(-1)!.signals.find((signal) => signal.postingUrl === EXTERNAL.url)!;
+  assert.equal(kept.summaryConsent, true);
+  assert.equal(kept.heldAt, NOW.toISOString());
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 10 * 60_000)), "sent");
+  const context = contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!);
+  assert.match(context, /Company A[\s\S]*ask the company: no \(they agreed/);
+  assert.match(context, /Company C[\s\S]*ask the company: asked/);
+  const recorded = h.decisions.find((item) => item.id === message.id)!.signals;
+  assert.equal(agreedNow(recorded.find((signal) => signal.postingUrl === EXTERNAL.url)!), false);
+  assert.equal(agreedNow(recorded.find((signal) => signal.postingUrl === EXTERNAL_2.url)!), true);
+  assert.ok(h.notes.some((note) => note.startsWith(ASHLEY_NOTE.askWithdrawn) && note.includes("Company A")));
+});
+
+test("12/7 review 2: past its day, an agreement whose mail was not even tried this tick (no time left) still waits; tried and blocked, it is told", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let outcome = "no_time";
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: true,
+    sendAsks: (urls) => new Map(urls.map((url) => [url, outcome])),
+    script: { decide: agreed(), text: "Hi Sam,\n\nI couldn't ask them for this posting." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  const pastDay = new Date(NOW.getTime() + COMPANY_ASK_WAIT_MS + 3_600_000);
+  assert.equal(await processAshleyMessage(h.io, message, pastDay), "waiting_company");
+  assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
+  outcome = "company_mailed_today";
+  assert.equal(await processAshleyMessage(h.io, message, new Date(pastDay.getTime() + 5 * 60_000)), "sent");
+  assert.match(contextOf(h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!), /ask the company: no \(they agreed/);
+});
+
+test("12/7 review: the mail waits for its members' search at first, and after COMPANY_ASK_MEMBERS_WAIT_MS goes without them; a sender that throws is a wait", async () => {
+  const message = inbound({ newText: "Sure, please ask them." });
+  let throws = false;
+  const h = harness({
+    messages: [message], people: [askedPerson()], canAsk: true,
+    sendAsks: (urls) => {
+      if (throws) throw new Error("database is down");
+      return new Map(urls.map((url) => [url, "members_not_counted"]));
+    },
+    script: { decide: agreed(), text: "never written" },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "waiting_company");
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + 5 * 60_000)), "waiting_company");
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + COMPANY_ASK_MEMBERS_WAIT_MS + 60_000)), "waiting_company");
+  assert.deepEqual(h.askOpts.map((options) => options?.withoutMembers), [false, false, true]);
+  throws = true;
+  assert.equal(await processAshleyMessage(h.io, message, new Date(NOW.getTime() + COMPANY_ASK_MEMBERS_WAIT_MS + 120_000)), "waiting_company");
+  assert.equal(h.sent.length, 0);
 });
 
 test("a waiting mail superseded by a newer one keeps its signals (the agreement still starts the company mail)", async () => {
@@ -1195,7 +1500,7 @@ test("ask once: consent and missing facts asked in the reply, recorded, never as
   const h = harness({ messages: [message], people: [person({ location: null })], canAsk: true, script: { decide: decision, text: "Hi Sam,\n\nGreat. May I send the company a nameless summary? How many years have you worked in backend, and where are you based?" } });
   assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
   const writer = h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write")!;
-  assert.ok(contextOf(writer).includes("## Ask in this reply\nmay Harper put their question (or their interest) to the company together with a short summary of them with no name"));
+  assert.ok(contextOf(writer).includes("## Ask in this reply\nif Harper can reach the company's hiring team, may it put their question (or their interest) to the company together with a short summary of them with no name"));
   assert.deepEqual(h.notes, [`${ASHLEY_NOTE.asked}summary_consent, years, location`]);
 
   const events = [{ at: NOW.toISOString(), kind: "note" as const, by: "agent", note: h.notes[0] }];

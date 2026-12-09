@@ -17,7 +17,8 @@ import { GTM_SENDER_DOMAIN, companyDomain, gtmFromHeader, gtmMailLinkOrigin } fr
 import { agentAlert } from "./alerts.server";
 import { channelRoomLeft, type AgentChannelKey } from "./channels";
 import {
-  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, SOURCING_LEADS_PER_TICK, askedPersonIds,
+  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, LOOKUP_NOT_TODAY, SOURCING_LEADS_PER_TICK,
+  askedPersonIds,
   canAskCompanyFrom, type CompanyAsk, comparableHost,
   companyAddressStep, companyLinePrompt, companyLineSchema, hiringEmailFromText, matchesCustomer, parseCompanyLines, postingKey, runCompanyMailsWith,
   type CompanyAddress, type CompanyContactLookup, type CompanyContactPoster, type CompanyHistoryWriter, type CompanyMailFacts,
@@ -46,8 +47,9 @@ import { isBlockedCompany } from "./exclusion.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
 import { mayAgentSpend, recordAgentSpend } from "./spend.server";
 import { mapAgentPerson, readAgentPerson, readAgentSettings, readChannelBrakes, updateAgentPerson } from "./store.server";
-import { maySendNow, sendCallTimeoutMs } from "./tickRules";
+import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRules";
 import type { AgentPerson, AgentSettings } from "./types";
+import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 
 /**
  * #5 non-customer company mail against the real tables, the provider, Exa and the model (the rules and the tick are
@@ -656,6 +658,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
         ...threadHeadersOf(mail.threadHeaders),
         "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...gmailFeedbackIdHeaders("gtm-company"),
       },
     }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
   }
@@ -673,6 +676,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
+      mailKind: "gtm-company",
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
     });
     return { providerId: sent.id ?? null };
@@ -990,6 +994,14 @@ export type RunCompanyMailsInput = {
    * mails stuck mid-send and company sourcing still run.
    */
   interest?: boolean;
+  /**
+   * Only these postings' interest mails (their URLs), now: Ashley sends the company mail a candidate just agreed to
+   * from her reply (ashleyAgent.ts sendCompanyAsks), instead of leaving it to the next pass over every posting. Their
+   * members are counted if they are not yet; mails stuck mid-send and company sourcing are left to the send tick.
+   */
+  focus?: readonly string[];
+  /** With focus: a posting whose members are not counted goes without them (else it waits for their search). */
+  withoutMembers?: boolean;
 };
 
 /**
@@ -999,8 +1011,10 @@ export type RunCompanyMailsInput = {
  * stop's red line), a provider pause, and why postings wait.
  */
 export async function runCompanyMails(input: RunCompanyMailsInput): Promise<CompanyMailTickResult> {
-  const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {} };
+  const empty: CompanyMailTickResult = { sent: 0, problems: [], paused: null, waiting: {}, byPosting: {} };
   if (!gtmWritesEnabled()) return empty;
+  const focus = input.focus ? new Set(input.focus.map((url) => postingKey(url)).filter(Boolean)) : null;
+  if (focus && !focus.size) return empty;
   const stop = await companyMailsStopped();
   if (stop.stopped) {
     if (stop.newStop) await agentAlert("complaint", COMPANY_MAILS_STOPPED);
@@ -1012,7 +1026,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     lookupsStarted: 0, memberSearches: 0, senders: await tickSenderPlan(settings, now),
   };
   const windowOpen = sendWindowNow(settings, now) && !agentSenderProblem(settings);
-  if (windowOpen) {
+  if (windowOpen && !focus) {
     const paused = await settleStuckMails(ctx);
     if (paused) return { ...empty, paused };
   }
@@ -1033,7 +1047,11 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     timeLeft: () => maySendNow(input.startedAt, Date.now()),
     quotaLeft: async () => quota,
     stopped: async () => false,
-    signals: (since) => input.interest === false ? Promise.resolve([]) : input.store.interestSignals({ since }),
+    signals: async (since) => {
+      if (input.interest === false) return [];
+      const signals = await input.store.interestSignals({ since });
+      return focus ? signals.filter((signal) => focus.has(postingKey(signal.postingUrl))) : signals;
+    },
     posting: readCompanyPosting,
     previousMails: readPreviousMails,
     mailedToday: () => readMailedToday(now),
@@ -1044,7 +1062,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
       return (await input.store.history(toEmail)).some((entry) => entry.author === "counterpart" && Date.parse(entry.at) >= after);
     },
     person: interestedPerson,
-    members: async (posting, newestSignalAt) => {
+    members: async (posting, newestSignalAt, agreedSince) => {
       const key = postingKey(posting.postingUrl);
       const row = await readPostingRow(key);
       const countedAt = row?.members_counted_at ? new Date(row.members_counted_at).getTime() : Number.NaN;
@@ -1056,14 +1074,26 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
         const visible = kept.length ? new Set(await visibleMembers(await postingCompanyNames(posting), kept)) : new Set<string>();
         return memberFacts(kept.filter((id) => visible.has(id)));
       }
-      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK) return null;
+      // Not counted this tick: the mail waits for the search (a thread's members are fixed by its first mail), unless
+      // its agreement has waited long enough (Ashley's reply says so; the sweep reads agreedSince): then it goes with
+      // the members counted before, still visible, or none. Sourcing passes no agreedSince and always waits.
+      const waitedOut = (focus && input.withoutMembers)
+        || (agreedSince !== undefined && now.getTime() - Date.parse(agreedSince) >= COMPANY_MEMBERS_WAIT_MS);
+      const notCounted = async () => {
+        if (!waitedOut) return null;
+        const kept = row?.member_ids ?? [];
+        if (!kept.length) return [];
+        const visible = new Set(await visibleMembers(await postingCompanyNames(posting), kept));
+        return memberFacts(kept.filter((id) => visible.has(id)));
+      };
+      if (ctx.memberSearches >= MEMBER_SEARCHES_PER_TICK || Date.now() - input.startedAt >= MEMBER_SEARCH_UNTIL_MS) return notCounted();
       ctx.memberSearches += 1;
       let ids: string[];
       try {
         ids = await searchStrongMembers(posting);
       } catch (error) {
         console.error("[gtm-agent] company mail member search", posting.postingUrl, errorText(error));
-        return null;
+        return notCounted();
       }
       await saveMembers(key, posting.companyName, ids);
       return memberFacts(ids);
@@ -1087,7 +1117,7 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     },
     note: noteOnce,
     writeWithHistory: input.writeWithHistory,
-    sourcing: sourcingIo(ctx, sourcedToday),
+    sourcing: focus ? undefined : sourcingIo(ctx, sourcedToday),
   };
   return runCompanyMailsWith(io);
 }
@@ -1097,8 +1127,8 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
  * company mail of the posting carried them (their agreement, line and question; when it went), else, when a company
  * mail could go at all (agent/companyMail.ts canAskCompanyFrom: an open outside posting of a non-customer, company
  * mails not stopped, not opted out, not a thread a human took over, not a test candidate), "can" with the hiring
- * address known and "checking" while it is not (no lookup yet, or one running), else "no". Ashley offers to ask only
- * on "can" (readyCompanyAsk). Read only. `asIfWritesOn`: the replay asks what production would answer (it never
+ * address known and "checking" while it is not (no lookup yet, or one running), else "no". Ashley offers on "can" and
+ * "checking" to see whether Harper can reach the company and, if it can, to ask (Shaun 12/7). Read only. `asIfWritesOn`: the replay asks what production would answer (it never
  * writes).
  */
 export async function companyAsk(
@@ -1137,11 +1167,11 @@ export async function companyAsk(
 /**
  * companyAsk, and for a posting whose hiring address is not known yet ("checking") its one paid lookup moved on:
  * settled when it ran, started when none did (within the day's money: postingAddress; when none can start, "no").
- * Ashley calls it for a candidate's question or interest about such a posting, and her reply waits (ashleyAgent.ts
- * CONTACT_CHECK_WAIT_MS from that lookup's start) until it says "can" or "no": she offers to ask a company only when a
- * mail to it can go. Before 12/1 the offer came on a lookup still to run, which found no address for about half the
- * postings, and 4 candidates who had agreed and written their summary were then told it could not be done
- * (harper_incidents#152).
+ * Ashley calls it for an agreement her reply holds, and the reply waits (ashleyAgent.ts CONTACT_CHECK_WAIT_MS from
+ * that lookup's start) until the company mail went or the address was not found. The lookup runs only once they
+ * agreed: she offers to see whether Harper can reach the company and, if it can, to ask (Shaun 12/7), so a "could
+ * not reach them" is never a promise taken back (12/1 instead waited for the address before offering, after 4
+ * candidates were told an unconditional offer could not be done, harper_incidents#152).
  */
 export async function readyCompanyAsk(
   input: { postingUrl: string; personId: string },
@@ -1159,8 +1189,10 @@ export async function readyCompanyAsk(
     now: deps.now ?? new Date(), startedAt: Date.now(), settings: deps.settings, runId: null, configId: null,
     lookupsStarted: 0, memberSearches: 0,
   };
-  await postingAddress(posting, ctx, input.personId);
+  const address = await postingAddress(posting, ctx, input.personId);
   const after = await companyAsk(input, deps);
-  // No lookup runs (today's money is spent): nothing to wait for, and nothing to offer.
-  return after.state === "checking" && !after.since ? { state: "no" } : after;
+  // No lookup can run (today's money is spent): nothing to wait for. One that failed to start (the provider) stays
+  // "checking" and is started again on the next tick.
+  return after.state === "checking" && !after.since && "waiting" in address && address.waiting === LOOKUP_NOT_TODAY
+    ? { state: "no" } : after;
 }

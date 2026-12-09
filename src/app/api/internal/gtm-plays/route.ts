@@ -8,6 +8,7 @@ import { listApplyFunnel, listCompanyApplications, loadCandidatePagePreview } fr
 import {
   readLinkedinJobBoard, saveLinkedinJobBoardAdvice, syncLinkedinJobBoard,
 } from "@/lib/gtmPlays/linkedinBoard/store.server";
+import { writeLinkedinJobBoardAdvice } from "@/lib/gtmPlays/linkedinBoard/advice.server";
 import { backfillResendEmailEvents } from "@/lib/gtmPlays/mailStatus/backfill.server";
 import { readMailStatus } from "@/lib/gtmPlays/mailStatus/store.server";
 import { APPLICANT_FILE_MAX_BYTES } from "@/lib/gtmPlays/agent/applicantSheet";
@@ -142,6 +143,7 @@ const linkedinBoardSync = z.object({
 });
 const linkedinBoardAdvice = z.object({
   generatedAt: boardInstant.optional().transform((value) => value ?? new Date().toISOString()),
+  asOf: boardInstant.optional(),
   basis: z.string().optional(),
   items: z.array(z.object({
     lead: z.string().trim().min(1),
@@ -165,10 +167,15 @@ const handlers: Record<string, Handler> = {
     assertAgentWrites();
     return syncLinkedinJobBoard(linkedinBoardSync.parse(data));
   },
-  /** A new TL;DR, saved only when there is something new to say. */
+  /** A TL;DR written elsewhere, saved as given (kept for a hand-written one; a press writes its own below). */
   "linkedinBoard.advice": async (data) => {
     assertAgentWrites();
     return saveLinkedinJobBoardAdvice(linkedinBoardAdvice.parse(data));
+  },
+  /** 업데이트 하기, after its numbers are saved: a new TL;DR from the saved board (the automatic update does not call it). */
+  "linkedinBoard.writeAdvice": async () => {
+    assertAgentWrites();
+    return writeLinkedinJobBoardAdvice();
   },
 
   /** 메일 현황: every sending domain and GTM mailbox against the limits that stop it, for the period; read only. */

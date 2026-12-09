@@ -18,7 +18,8 @@ const INSTALL_GUIDE = "https://github.com/matchharper/harper_beta/tree/main/tool
 const MIN_EXTENSION = "1.1.1";
 /** The first extension that can press the button by itself twice a day. */
 const AUTO_EXTENSION = "1.2.0";
-const AUTO_HINT = "켜 두면 이 Chrome이 켜져 있을 때 확장이 아침·저녁 9시 무렵 이 페이지를 뒤에서 열어 업데이트 하기를 스스로 누르고, 끝나면 닫아요. "
+const AUTO_HINT = "켜 두면 이 Chrome이 켜져 있을 때 확장이 아침·저녁 9시 무렵 이 페이지를 뒤에서 열어 업데이트 하기와 같은 업데이트를 하고, 끝나면 닫아요. "
+  + "숫자는 버튼과 똑같이 모두 업데이트하고, TL;DR은 쓰지 않아요(버튼을 누르면 써요). "
   + "그 시간에 Chrome이 꺼져 있었으면 다음에 켤 때 한 번 업데이트해요. LinkedIn Recruiter와 Ops에 로그인되어 있어야 하고, "
   + "읽는 동안 LinkedIn 창이 잠깐 떠요. 켠 Chrome에서만 돌아요(한 대만 켜 두세요).";
 /** Why an automatic run did not happen, as the background records it. */
@@ -71,21 +72,33 @@ const REASONS: Record<string, string> = {
 };
 const reasonText = (reason: unknown) => (typeof reason === "string" && REASONS[reason]) || "LinkedIn 리포트를 읽지 못했어요.";
 
-const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 공고 목록과 열린 공고의 리포트를 읽어, 새로 올린 공고·닫힌 공고·칸 수·마감일, "
-  + "링크드인 조회·지원 클릭한 횟수와 Harper 숫자를 바로 업데이트해요. 새 공고와 다시 올리거나 직함이 바뀐 공고는 공고 내용도 읽어요. "
-  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. TL;DR은 클라우드 예약 작업이 저장된 숫자를 보고 써요.";
+const BUTTON_HINT = "이 Chrome에 로그인된 LinkedIn Recruiter에서 공고 목록, 모든 공고의 리포트와 본문을 읽어, 새로 올린 공고·닫힌 공고·칸 수·마감일, "
+  + "링크드인 조회·지원 클릭한 횟수, 공고 직함·본문과 Harper 숫자를 모두 업데이트해요. 저장한 뒤 그 숫자로 TL;DR을 새로 써요(2~3분). "
+  + "LinkedIn 창이 잠깐 열렸다가 닫히고, LinkedIn에서는 읽기만 해요. 공고가 많아 몇 분 걸려요.";
 
 type Extension = "checking" | "missing" | "ready";
+/** How the TL;DR went after a press (an automatic run does not write one). */
+type AdviceRun = { ok: true } | { ok: false; message: string };
 type Run =
   | { kind: "idle" }
   | { kind: "reading"; done: number; total: number; name: string | null }
   | { kind: "saving"; done: number; total: number }
-  | { kind: "done"; plan: ManualUpdatePlan; note: string | null }
+  | { kind: "advice" }
+  | { kind: "done"; plan: ManualUpdatePlan; note: string | null; advice: AdviceRun | null }
   | { kind: "failed"; message: string };
 
 /** Tells the extension how an automatic run ended, so it records it and closes the tab it opened. */
 function reportAuto(ok: boolean, note: string) {
   window.postMessage({ source: FROM_PAGE, type: "auto-done", ok, note }, window.location.origin);
+}
+
+async function writeAdvice(): Promise<AdviceRun> {
+  try {
+    await gtmCall("linkedinBoard.writeAdvice");
+    return { ok: true };
+  } catch (caught) {
+    return { ok: false, message: caught instanceof Error ? caught.message : "TL;DR을 쓰지 못했어요." };
+  }
 }
 
 function names(list: string[]) {
@@ -114,13 +127,14 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
     const reads = readsFromExtension(raw.reads);
     const plan = planManualSync(
       current.doc, reads, missesFromExtension(raw.misses), current.observedAt, listFromExtension(raw.list), postsFromExtension(raw.posts),
+      missesFromExtension(raw.postMisses),
     );
     const note = raw.stopped ? reasonText(raw.stopped) : null;
     const summary = `공고 ${plan.updated}개${plan.missed.length ? ` · 못 읽은 공고 ${plan.missed.length}개` : ""}${note ? ` · ${note}` : ""}`;
     if (!plan.calls.length) {
       request.current = null;
       const failed = Boolean(note && !reads.length);
-      setRun(failed ? { kind: "failed", message: note! } : { kind: "done", plan, note });
+      setRun(failed ? { kind: "failed", message: note! } : { kind: "done", plan, note, advice: null });
       if (current.auto) reportAuto(!failed, failed ? note! : summary);
       return;
     }
@@ -129,17 +143,36 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
         setRun({ kind: "saving", done: i, total: plan.calls.length });
         await gtmCall("linkedinBoard.sync", plan.calls[i]);
       }
-      setRun({ kind: "done", plan, note });
-      if (current.auto) reportAuto(true, summary);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "저장하지 못했어요.";
+      request.current = null;
       setRun({ kind: "failed", message });
       if (current.auto) reportAuto(false, message);
-    } finally {
-      request.current = null;
       onSaved();
+      return;
     }
+    onSaved();
+    if (current.auto) {
+      request.current = null;
+      setRun({ kind: "done", plan, note, advice: null });
+      reportAuto(true, summary);
+      return;
+    }
+    // A press also writes the TL;DR from the numbers just saved; the numbers stay saved if it fails.
+    setRun({ kind: "advice" });
+    const advice = await writeAdvice();
+    request.current = null;
+    setRun({ kind: "done", plan, note, advice });
+    onSaved();
   }, [onSaved]);
+
+  /** The TL;DR alone again, after a press whose TL;DR failed (its numbers are saved already). */
+  const retryAdvice = async (plan: ManualUpdatePlan, note: string | null) => {
+    setRun({ kind: "advice" });
+    const advice = await writeAdvice();
+    setRun({ kind: "done", plan, note, advice });
+    onSaved();
+  };
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -177,7 +210,7 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
     };
   }, [save]);
 
-  const busy = run.kind === "reading" || run.kind === "saving";
+  const busy = run.kind === "reading" || run.kind === "saving" || run.kind === "advice";
   const outdated = extension === "ready" && olderThan(version, MIN_EXTENSION);
   const start = useCallback((automatic: boolean) => {
     if (extension !== "ready") {
@@ -202,9 +235,8 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
     request.current = { id, doc, observedAt: new Date().toISOString(), auto: automatic };
     setGuideOpen(false);
     setRun({ kind: "reading", done: 0, total: projects.length, name: null });
-    // The morning automatic run reads every post too (an edit of the text alone, which the list does not show).
-    const allPosts = automatic && new Date(Date.now() + 9 * 3600e3).getUTCHours() < 12;
-    window.postMessage({ source: FROM_PAGE, type: "read", requestId: id, projects, allPosts }, window.location.origin);
+    // Every update reads every post too, so an edit of the text alone (which the list does not show) is seen at the next one.
+    window.postMessage({ source: FROM_PAGE, type: "read", requestId: id, projects, allPosts: true }, window.location.origin);
   }, [doc, extension, outdated, version]);
 
   // An automatic run: press once, as soon as the extension has answered and the board is here.
@@ -237,13 +269,14 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
         >
           {run.kind === "reading" ? `읽는 중 ${Math.min(run.done + 1, run.total)}/${run.total}`
             : run.kind === "saving" ? "저장 중"
+            : run.kind === "advice" ? "TL;DR 쓰는 중"
             : "업데이트 하기"}
         </Button>
         {run.kind === "reading" ? (
           <button type="button" onClick={stop} className="text-[12px] text-neutral-primary underline underline-offset-2">중단</button>
         ) : null}
         {busy ? null : <Hint label="업데이트 하기" text={BUTTON_HINT} />}
-        <RunStatus run={run} />
+        <RunStatus run={run} onRetryAdvice={retryAdvice} />
       </div>
       {autoReady && auto ? (
         <div className="flex flex-wrap items-center gap-2 text-[12px] text-neutral-primary">
@@ -274,10 +307,10 @@ export function LinkedinBoardUpdate({ doc, writes, onSaved }: { doc: BoardDocume
   );
 }
 
-function RunStatus({ run }: { run: Run }) {
+function RunStatus({ run, onRetryAdvice }: { run: Run; onRetryAdvice: (plan: ManualUpdatePlan, note: string | null) => void }) {
   if (run.kind === "failed") return <span role="alert" className="text-[12px] text-critical">{run.message}</span>;
   if (run.kind !== "done") return null;
-  const { plan, note } = run;
+  const { plan, note, advice } = run;
   const later = [
     plan.reposted.length ? `다시 올린 공고(숫자는 업데이트함): ${names(plan.reposted)}` : "",
     plan.looksClosed.length ? `닫힌 것 같은 공고: ${names(plan.looksClosed)}` : "",
@@ -299,11 +332,26 @@ function RunStatus({ run }: { run: Run }) {
           {" "}· 못 읽은 공고 {plan.missed.length}개
         </span>
       ) : null}
+      {plan.postMissed.length ? (
+        <span className="text-info" title={`숫자는 업데이트했고, 본문은 전에 읽은 것을 그대로 둬요.\n${plan.postMissed.map((miss) => miss.name).join("\n")}`}>
+          {" "}· 본문 못 읽은 공고 {plan.postMissed.length}개
+        </span>
+      ) : null}
       {later.length ? (
         <span title={`공고 목록까지 읽는 업데이트가 반영해요.\n${later.join("\n")}`}> · 다음 업데이트에서 반영 {plan.reposted.length + plan.looksClosed.length}개</span>
       ) : null}
       {plan.listNote ? <span className="text-info"> · {plan.listNote}</span> : null}
       {note ? <span> · {note}</span> : null}
+      {advice ? (
+        advice.ok
+          ? <span> · TL;DR도 새로 썼어요</span>
+          : (
+            <span className="text-critical" title={advice.message}>
+              {" "}· TL;DR은 쓰지 못했어요(숫자는 저장됨): {advice.message.replace(/^TL;DR을 쓰지 못했어요:\s*/, "").slice(0, 160)}{" "}
+              <button type="button" onClick={() => onRetryAdvice(plan, note)} className="underline underline-offset-2">TL;DR만 다시 쓰기</button>
+            </span>
+          )
+      ) : null}
     </span>
   );
 }

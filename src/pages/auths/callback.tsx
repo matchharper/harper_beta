@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { FaceLoading } from "@/components/ui/face-loading";
 import { useAuthStore } from "@/store/useAuthStore";
 import { trackSignUp } from "@/lib/ga";
+import { reportGtmInviteStep } from "@/hooks/gtmPlays/useGtmInviteStep";
+import { gtmMailIdFromPath } from "@/lib/gtmPlays/agent/signupMove";
 import { useCompanyUserStore } from "@/store/useCompanyUserStore";
 import { finalizePendingTalentCapture } from "@/lib/talentCapture/client";
 import { buildLandingLoginEmailType } from "@/lib/landingLogTypes";
@@ -203,6 +205,10 @@ export default function AuthCallback() {
         data: { session },
       } = await supabase.auth.getSession();
       if (!session?.user) {
+        // A sign-in started from a GTM mail came back without an account (lib/gtmPlays/inviteSteps.ts google_fail).
+        if (isTalentDestination && flow !== "career_email_change") {
+          reportGtmInviteStep(gtmMailIdFromPath(nextPath), "google_fail", { reason: (callbackError || "no_user").slice(0, 80) });
+        }
         router.replace(
           flow === "career_email_change"
             ? withEmailChangeResult(nextPath, "error")
