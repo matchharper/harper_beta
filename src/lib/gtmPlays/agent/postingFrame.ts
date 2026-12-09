@@ -155,6 +155,12 @@ export function postingBulletMarkdown(posting: Named & Pick<AgentPosting, "locat
   return summary ? `${head}\n  ${md(summary)}` : head;
 }
 
+/** The bullet's head alone ("- Company · Title · Place"): a posting the mail names on one line (render.ts form B). */
+export function postingHeadMarkdown(posting: Named & Pick<AgentPosting, "location">): string {
+  const md = (value: string) => value.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+  return `- ${bulletHead(posting).map(md).join(DOT)}`;
+}
+
 /** The same in plain text: "• Company · Title · Place" and the summary indented under it. */
 export function postingBulletText(posting: Named & Pick<AgentPosting, "location" | "summary">): string {
   const summary = plainFrameText(posting.summary, MAX_SUMMARY);

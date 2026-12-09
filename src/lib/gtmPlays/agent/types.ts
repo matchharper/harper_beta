@@ -221,7 +221,14 @@ export type AgentEventKind =
 
 /** One line of a person's timeline (gtm_agent_people.events). by: "agent", or the Ops user id. */
 /** postings: the posting URLs a line is about (Ashley's similar roles; sign-up puts them in 내 기회, signupMove.ts). */
-export type AgentEvent = { at: string; kind: AgentEventKind; by: string; note?: string | null; postings?: string[] };
+export type AgentEvent = {
+  at: string; kind: AgentEventKind; by: string; note?: string | null; postings?: string[];
+  /**
+   * A first mail's "sent" line: the A/B arms it took (agent/experiments.ts, test key → arm; only while a test runs) and
+   * the time zone it was timed for (agent/sendZones.ts zoneLabel).
+   */
+  ab?: Record<string, string>; tz?: string;
+};
 
 /**
  * Why a lookup gave no address the agent may use (agent/emailLookup.ts), null when it did: not_found (no source ties
