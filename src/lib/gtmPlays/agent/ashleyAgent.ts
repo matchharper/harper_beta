@@ -713,16 +713,16 @@ export function publicFinding(person: Pick<AshleyPerson, "source"> & Partial<Pic
 }
 
 /**
- * The fixed reply to a question about who she is or how Harper got their address (ASHLEY_COPY), "person" when only a
- * person may answer it, or null for the writer: any other mail, and how Harper found someone whose own public page has
- * their address ("Found publicly": the writer says where). An applicant file's person or the purchased database's is a
- * person's to explain whoever found the address (12/9 review: they did not come from a public profile).
+ * The fixed reply to a question about how Harper got their address (ASHLEY_COPY), "person" when only a person may answer
+ * it, or null for the writer: any other mail, and how Harper found someone whose own public page has their address
+ * ("Found publicly": the writer says where). An applicant file's person or the purchased database's is a person's to
+ * explain whoever found the address (12/9 review: they did not come from a public profile). Who she is never gets an
+ * answer of hers (Shaun 12/9: a person answers it, and she never says she is an AI).
  */
 export function fixedAnswer(
   type: string, person: Pick<AshleyPerson, "source"> & Partial<Pick<AgentPerson, "method" | "emailSource" | "signalUrl">>, language: AshleyLanguage,
 ): readonly string[] | "person" | null {
   const copy = ASHLEY_COPY[language];
-  if (type === "identity_question") return [...copy.aiAnswer, copy.askAnything];
   if (type !== "address_source" || publicFinding(person)) return null;
   if (person.method === "applicant" || person.method === "db") return "person";
   if (person.emailSource === "vendor") return copy.foundByVendor;
@@ -812,17 +812,16 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const theirText = mails.map(mailText).join("\n");
     const language: AshleyLanguage = languageOf(theirText) === "ko" || (!/[a-z]{3,}/i.test(theirText) && person.language === "ko") ? "ko" : "en";
 
-    // Who she is, or how Harper got an address a lookup found: a fixed reply, never the writer's words (Shaun 12/9:
-    // answered at once instead of waiting for a person); an address from a list or the database is a person's to explain.
-    // A mail that also asks about a posting or agrees to something (signals) is the writer's, so nothing in it is lost
-    // (12/9 review): she says who she is herself (the prompt's "Who you are"); a source she cannot say goes to a person.
+    // How Harper got an address a lookup found: a fixed reply, never the writer's words (Shaun 12/9: answered at once
+    // instead of waiting for a person); an address from a list or the database is a person's to explain, and so is one
+    // asked about in a mail that also asks about a posting (12/9 review: the fixed reply would drop that question).
     const fixed = fixedAnswer(decision.type, person, language);
     // Any posting the decision names (a customer Role's too, which has no link and so no interest signal).
     const aboutPostings = decision.signals.length > 0;
-    if (fixed === "person" || (fixed && aboutPostings && decision.type === "address_source")) {
+    if (fixed === "person" || (fixed && aboutPostings)) {
       return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
     }
-    if (fixed && !aboutPostings) {
+    if (fixed) {
       const body = [ASHLEY_COPY[language].greeting(person.name), ...fixed].join("\n\n");
       const check = checkBeforeSend({
         draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),

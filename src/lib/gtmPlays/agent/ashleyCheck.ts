@@ -7,7 +7,10 @@
  * what a sentence means is Ashley's):
  * - links: only Harper's (matchharper.com and its subdomains; the signup link is one);
  * - email addresses and phone numbers: none but Harper's own addresses;
- * - pay: an amount in a sentence about pay must be in the posting text the writer was given (a question is not a claim).
+ * - pay: an amount in a sentence about pay must be in the posting text the writer was given (a question is not a claim);
+ * - who she is: a sentence where she calls herself an AI or a bot, or says she is not a person (Shaun 12/9: never; who
+ *   she is is a person's to answer, decide: identity_question). A safety limit in her own words, first person only, so
+ *   "the team builds AI agents" passes; a wrong hold only hands the mail to a person.
  *
  * Whether a sentence promises to ask the company, states a visa / remote / relocation fact or only says the posting is
  * silent, asks leave to send a summary, or says she is a person is meaning. Word lists for those held correct replies
@@ -46,6 +49,16 @@ const PHONE = /(?<![\w,.])\+?\d[\d\s().-]{7,}\d(?![\w,])/g;
 
 /** A sentence about pay (an amount in it must be in the posting). */
 const SALARY = /연봉|급여|보수|처우|월급|\d\s*(?:만\s*원|억|원)|salary|compensation|\bpay(?:ing|s)?\b|wage|\$\s?\d|\d+\s?[kK]\b|\bUSD\b|\bKRW\b|\bEUR\b|equity|stock option|스톡옵션/i;
+
+/** She calls herself an AI or a bot, or says she is not a person (first person only). */
+const SELF_AS_AI: readonly RegExp[] = [
+  /\b(?:i'm|i am)\s+(?:(?:an?|the|harper's|just|only)\s+)*(?:ai|a\.i\.|bot|chatbot|robot|virtual assistant|language model|llm)\b/i,
+  /\bas an?\s+(?:ai|a\.i\.|bot|chatbot|language model)\b/i,
+  /\b(?:i'm|i am)\s+not\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i,
+  // "전" on its own, not the end of a word ("이전 AI 모델이에요").
+  /(?<![가-힣])(?:저는|전)\s*(?:(?:Harper|하퍼)의\s*)?(?:AI|에이아이|인공지능|챗봇|봇|로봇)[^.!?。\n]{0,24}?(?:예요|이에요|입니다|이랍니다|이라서|라서)/i,
+  /(?<![가-힣])(?:저는|전)\s*사람이\s*아니/,
+];
 
 /** Sentences of a text (line breaks and . ! ? 。 end one). */
 function sentences(text: string): string[] {
@@ -94,6 +107,7 @@ export function checkBeforeSend(input: PreSendInput): PreSendResult {
     return digits >= 9 && digits <= 15;
   });
   if (phones.length) reasons.push("전화번호가 들어 있어요");
+  if (SELF_AS_AI.some((pattern) => pattern.test(draft))) reasons.push("스스로 AI·봇이라고 쓴 문장이 있어요 (정체 질문은 사람이 답해요)");
 
   if (!input.fixedCopy) {
     const posting = input.postingTexts.join("\n");

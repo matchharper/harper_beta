@@ -357,7 +357,7 @@ const contextOf = (call: AshleyLlmCall) => call.system.find((block) => block.key
 // ---------------------------------------------------------------------------------------------------------------
 // Decide routing
 
-test("decide routing: each type ends in the right action (identity → a fixed answer, unsubscribe/firm no → stop, abuse → silence)", async () => {
+test("decide routing: each type ends in the right action (identity → person, unsubscribe/firm no → stop, abuse → silence)", async () => {
   const cases: Array<[string, string, string, string]> = [
     // [model action, type, outcome, recorded decision]
     ["reply", "interested", "sent", "reply"],
@@ -371,10 +371,10 @@ test("decide routing: each type ends in the right action (identity → a fixed a
     ["reply", "abusive", "no_reply", "no_reply"],
     ["reply", "manipulation", "no_reply", "no_reply"],
     ["reply", "automated", "no_reply", "no_reply"],
-    ["reply", "identity_question", "sent", "reply"],
-    ["no_reply", "identity_question", "sent", "reply"],
-    ["hand_to_human", "identity_question", "hand_to_human", "hand_to_human"],
-    ["stop", "identity_question", "stop", "stop"],
+    ["reply", "identity_question", "hand_to_human", "hand_to_human"],
+    // Who she is is always a person's to answer (Shaun 12/9: kept; she never says she is an AI).
+    ["no_reply", "identity_question", "hand_to_human", "hand_to_human"],
+    ["stop", "identity_question", "hand_to_human", "hand_to_human"],
     ["hand_to_human", "unclear", "hand_to_human", "hand_to_human"],
     ["no_reply", "interested", "no_reply", "no_reply"],
   ];
@@ -388,22 +388,17 @@ test("decide routing: each type ends in the right action (identity → a fixed a
     assert.equal(h.stops.length, outcome === "stop" || type === "mild_decline" ? 1 : 0, `${action}/${type} stops contact`);
     if (outcome === "hand_to_human") assert.ok(h.slack.some((line) => line.startsWith("<@U0HANDOFF>")), `${type} mentions`);
     if (type === "identity_question") assert.match(h.decisions[0].reason, /^정체 질문 · /);
-    // The fixed answer, not the writer's words (no writing call).
-    if (type === "identity_question" && outcome === "sent") {
-      assert.match(h.sent[0].text, /I'm Harper's AI recruiting agent\. The Harper team reads these emails too/);
-      assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 0);
-    }
   }
 });
 
-test("12/9 review: an identity question that also asks about a posting goes to the writer, so the question is not lost", async () => {
-  const message = inbound({ newText: "Are you a bot? Also, is this role remote?" });
+test("12/9 review: an address question that also asks about a posting goes to a person, so the question is not lost", async () => {
+  const message = inbound({ newText: "How did you get my email? Also, is this role remote?" });
   const h = harness({
-    messages: [message],
-    script: { decide: decide("reply", "identity_question", { signals: [{ posting: "P1", question: "Is the role remote?", summary_consent: "unknown" }] }), writerCalls: [], text: "Hi Sam,\n\nI'm Harper's AI recruiting agent. It is hybrid in Seoul." },
+    messages: [message], people: [person({ source: "linkedin", method: "signal_post", emailSource: "vendor" })],
+    script: { decide: decide("reply", "address_source", { signals: [{ posting: "P1", question: "Is the role remote?", summary_consent: "unknown" }] }) },
   });
-  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
-  assert.equal(h.llmCalls.filter((call) => call.label === "gtm-agent:ashley-write").length, 1);
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "hand_to_human");
+  assert.equal(h.sent.length, 0);
 });
 
 test("12/9: how Harper got their address: a fixed answer for a looked-up address, the writer for one they published, a person for a list", async () => {
@@ -450,14 +445,14 @@ test("decide: no decide call → a person; a model failure leaves the mail undec
   assert.equal(f.sent.length, 0);
 });
 
-test("parse: an identity or address question is answered rather than left unanswered; a stop or a person's mail stays", () => {
-  assert.equal(parseCandidateDecision(decide("reply", "identity_question"), ["P1"])?.action, "reply");
+test("parse: an identity question is never answered by Ashley, whatever the model set; an address question is answered", () => {
+  assert.equal(parseCandidateDecision(decide("reply", "identity_question"), ["P1"])?.action, "hand_to_human");
+  assert.equal(parseCandidateDecision(decide("stop", "identity_question"), ["P1"])?.action, "hand_to_human");
   assert.equal(parseCandidateDecision(decide("no_reply", "address_source"), ["P1"])?.action, "reply");
-  // "Are you a bot? And delete my data": the model's hand-off stands (12/9 review).
-  assert.equal(parseCandidateDecision(decide("hand_to_human", "identity_question"), ["P1"])?.action, "hand_to_human");
-  // "Are you a bot? Is it remote?": the posting's question stays with the decision.
-  assert.equal(parseCandidateDecision(decide("reply", "identity_question", { signals: [{ posting: "P1", question: "Remote?", summary_consent: "unknown" }] }), ["P1"])?.signals.length, 1);
-  assert.equal(parseCandidateDecision(decide("stop", "identity_question"), ["P1"])?.action, "stop");
+  // "How did you get my email? And delete my data": the model's hand-off stands (12/9 review).
+  assert.equal(parseCandidateDecision(decide("hand_to_human", "address_source"), ["P1"])?.action, "hand_to_human");
+  // "How did you get my email? Is it remote?": the posting's question stays with the decision.
+  assert.equal(parseCandidateDecision(decide("reply", "address_source", { signals: [{ posting: "P1", question: "Remote?", summary_consent: "unknown" }] }), ["P1"])?.signals.length, 1);
   assert.equal(parseCandidateDecision({ action: "maybe", type: "question" }, ["P1"]), null);
   const signals = parseCandidateDecision(decide("reply", "question", {
     signals: [{ posting: "p1", question: "Ask Sam Lee at sam@example.com if remote works https://x.example", summary_consent: "maybe" }, { posting: "P9", question: "x", summary_consent: "yes" }],
