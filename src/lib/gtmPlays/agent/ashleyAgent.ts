@@ -817,10 +817,12 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     // A mail that also asks about a posting or agrees to something (signals) is the writer's, so nothing in it is lost
     // (12/9 review): she says who she is herself (the prompt's "Who you are"); a source she cannot say goes to a person.
     const fixed = fixedAnswer(decision.type, person, language);
-    if (fixed === "person" || (fixed && signals.length && decision.type === "address_source")) {
+    // Any posting the decision names (a customer Role's too, which has no link and so no interest signal).
+    const aboutPostings = decision.signals.length > 0;
+    if (fixed === "person" || (fixed && aboutPostings && decision.type === "address_source")) {
       return { kind: "decided", action: "hand_to_human", type: decision.type, reason };
     }
-    if (fixed && !signals.length) {
+    if (fixed && !aboutPostings) {
       const body = [ASHLEY_COPY[language].greeting(person.name), ...fixed].join("\n\n");
       const check = checkBeforeSend({
         draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),
