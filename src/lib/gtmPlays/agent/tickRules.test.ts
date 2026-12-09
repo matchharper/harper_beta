@@ -279,3 +279,16 @@ test("people side by side: a stop, the time and a turned-off agent end new start
   }), /boom/);
   assert.deepEqual(finished.sort(), [1, 2]);
 });
+
+test("an expired mail: a dated person is written afresh up to three times (12/9), anyone else once", async () => {
+  const { DRAFT_REDO_MAX, redoExpiredDraft } = await import("./tickRules");
+  const expired = (times: number) => Array.from({ length: times }, () => ({ kind: "expired" as const }));
+  assert.equal(DRAFT_REDO_MAX, 3);
+  assert.equal(redoExpiredDraft([], true), true);
+  assert.equal(redoExpiredDraft(expired(1), true), true);
+  assert.equal(redoExpiredDraft(expired(2), true), true);
+  assert.equal(redoExpiredDraft(expired(3), true), false);
+  assert.equal(redoExpiredDraft([], false), true);
+  assert.equal(redoExpiredDraft(expired(1), false), false);
+  assert.equal(redoExpiredDraft(expired(1)), false);
+});

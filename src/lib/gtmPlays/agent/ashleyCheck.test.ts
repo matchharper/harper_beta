@@ -23,6 +23,15 @@ test("links: Harper's only; email addresses and phone numbers: none", () => {
   assert.equal(checkBeforeSend(input("It pays 60,000,000–80,000,000 KRW a year.")).status, "ok");
 });
 
+test("a company whose name ends like a domain is a name when the postings write it (12/9), never a link otherwise", () => {
+  const named = input("Acme3.ai's role is hybrid in Seoul.", { postingTexts: ["Acme3.ai — Security Engineer (Seoul)\nWork mode: hybrid"] });
+  assert.deepEqual(checkBeforeSend(named), { status: "ok" });
+  // The same name the postings do not write, a path after it, or a full address: still a link.
+  assert.equal(checkBeforeSend(input("Acme3.ai's role is hybrid in Seoul.")).status, "fail");
+  assert.equal(checkBeforeSend({ ...named, draft: "Apply at acme3.ai/careers." }).status, "fail");
+  assert.equal(checkBeforeSend({ ...named, draft: "See https://acme3.ai for more." }).status, "fail");
+});
+
 test("pay: an amount must be in the posting (a question is not a claim)", () => {
   assert.equal(checkBeforeSend(input("The salary is 60,000,000 to 80,000,000 KRW.")).status, "ok");
   const amount = checkBeforeSend(input("The salary is around 95,000,000 KRW."));

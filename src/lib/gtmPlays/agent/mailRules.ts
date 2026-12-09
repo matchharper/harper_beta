@@ -508,13 +508,25 @@ function ownMailboxHoldsName(page: string, email: string, names: readonly string
  * to read it on), are taken as theirs only then. Accents are dropped (jose for José) and a hyphenated or apostrophe
  * name is read joined (seunghyun for Seung-hyun, obrien for O'Brien), never as its single syllables (hyun would be in
  * many other people's addresses).
+ * Also (12/9: 288 people's paid treg addresses, $20, went unused for want of a piece): the first and last parts joined,
+ * either way, or one of them as an initial ("liwei", "wei.li" for Li Wei, "jdoe" for Jane Doe; 4 letters at least, read
+ * without the address's dots and digits). One short part alone ("doe1987@") still does not count.
  */
 export function addressHoldsNamePiece(email: string, names: ReadonlyArray<string | null | undefined>): boolean {
   const value = email.trim().toLowerCase();
   const local = value.slice(0, Math.max(0, value.indexOf("@")));
-  return Boolean(local) && names.some((name) => pageForm(name).normalize("NFD").replace(/\p{M}/gu, "").split(/[\s,.]+/)
-    .map((part) => part.replace(/['’-]/g, ""))
-    .some((part) => part.length >= 4 && /^[a-z]+$/.test(part) && local.includes(part)));
+  if (!local) return false;
+  return names.some((name) => {
+    const parts = pageForm(name).normalize("NFD").replace(/\p{M}/gu, "").split(/[\s,.]+/)
+      .map((part) => part.replace(/['’-]/g, "")).filter((part) => /^[a-z]+$/.test(part));
+    if (parts.some((part) => part.length >= 4 && local.includes(part))) return true;
+    const first = parts[0];
+    const last = parts.length > 1 ? parts[parts.length - 1] : null;
+    if (!first || !last) return false;
+    const letters = local.replace(/[^a-z]/g, "");
+    const joined = [first + last, last + first, first[0] + last, last + first[0]].filter((piece) => piece.length >= 4);
+    return joined.some((piece) => letters.includes(piece));
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -149,6 +149,14 @@ test("a piece of the person's name in an address: 4 letters or more, Latin lette
   assert.equal(addressHoldsNamePiece("seunghyun.lee@gmail.com", ["Seung-hyun Lee"]), true);
   assert.equal(addressHoldsNamePiece("minsu.kim@gmail.com", ["Min-su Kim"]), true);
   assert.equal(addressHoldsNamePiece("hyunwoo.park@gmail.com", ["Seung-hyun Lee"]), false);
+  // Short names (12/9): the first and last parts joined, either way or as an initial; one short part alone still not.
+  assert.equal(addressHoldsNamePiece("liwei88@gmail.com", ["Li Wei"]), true);
+  assert.equal(addressHoldsNamePiece("wei.li@gmail.com", ["Li Wei"]), true);
+  assert.equal(addressHoldsNamePiece("jdoe@gmail.com", ["Jane Doe"]), true);
+  assert.equal(addressHoldsNamePiece("raj.k.dev@gmail.com", ["Raj Kumar"]), false);
+  assert.equal(addressHoldsNamePiece("r.kumar@gmail.com", ["Raj Kumar"]), true);
+  assert.equal(addressHoldsNamePiece("li88@gmail.com", ["Li Wei"]), false);
+  assert.equal(addressHoldsNamePiece("wang.li@gmail.com", ["Li Wei"]), false);
   assert.equal(addressHoldsNamePiece("jose.garcia@gmail.com", ["José García"]), true);
   assert.equal(addressHoldsNamePiece("pat.obrien@gmail.com", ["Pat O'Brien"]), true);
 });

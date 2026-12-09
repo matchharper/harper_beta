@@ -143,15 +143,23 @@ export function readVendorAnswer(
   return { email, verdict, servedBy, costUsd: Math.max(0, charged) / 1_000_000 };
 }
 
-/** Why an address treg gave is not used (null: use it). */
+/**
+ * A few addresses a day without the person's name in them, but checked by treg as a mailbox that takes mail, go out as
+ * a trial (12/9: 288 people's paid personal addresses, $20, had gone unused for "no_name", about 25 a day); each such
+ * ask is marked `nameless` so the trial's bounces and sign-ups can be read against named ones. A personal mailbox only.
+ */
+export const NAMELESS_TRIAL_DAILY = 10;
+
+/** Why an address treg gave is not used (null: use it). `nameRule` false: the trial of an address without the name. */
 export function vendorAddressProblem(
   answer: Pick<VendorAnswer, "email" | "verdict">,
   person: Pick<AgentPerson, "name" | "profileUrl" | "contactUrl" | "currentCompany" | "method">,
   workAddresses: boolean,
+  nameRule = true,
 ): AgentVendorReason | null {
   if (!answer.email) return "not_found";
   if (!answer.verdict || !TAKES_MAIL.has(answer.verdict)) return "not_verified";
-  if (!addressHoldsNamePiece(answer.email, personNames(person))) return "no_name";
+  if (nameRule && !addressHoldsNamePiece(answer.email, personNames(person))) return "no_name";
   const handles = profileHandles([person.profileUrl, person.contactUrl]);
   // An applicant's address is personal-only (11/26), whatever 회사 주소 쓰기 says.
   const work = workAddressRule(person, workAddresses && person.method !== "applicant");
@@ -181,7 +189,10 @@ export function settleVendorLookup(at: Date, asks: readonly VendorAskResult[]): 
   const costUsd = Math.round(asks.reduce((sum, ask) => sum + ask.costUsd, 0) * 1_000_000) / 1_000_000;
   const record: AgentVendorLookup = { at: at.toISOString(), asks: [...asks], used: Boolean(used), kind: used?.ask ?? null, costUsd };
   const cost = costUsd > 0 ? ` · $${costUsd.toFixed(3)}` : "";
-  if (used) return { record, note: `treg로 ${ASK_LABEL[used.ask]}을 찾았어요${used.servedBy ? ` · ${used.servedBy}` : ""}${cost}` };
+  if (used) {
+    const trial = used.nameless ? " · 이름 없는 주소 시험" : "";
+    return { record, note: `treg로 ${ASK_LABEL[used.ask]}을 찾았어요${used.servedBy ? ` · ${used.servedBy}` : ""}${trial}${cost}` };
+  }
   const why = (ask: VendorAskResult) => {
     const detail = ask.httpStatus ? ` (${ask.httpStatus})` : ask.verdict ? ` (확인 결과 ${ask.verdict})` : "";
     return `${VENDOR_REASON_LABEL[ask.reason ?? "not_found"]}${detail}`;

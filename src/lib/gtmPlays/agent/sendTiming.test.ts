@@ -130,3 +130,27 @@ test("hours from the signal to the mail", () => {
   assert.equal(signalDelayLabel(5.5), "6시간");
   assert.equal(signalDelayLabel(72), "3일");
 });
+
+test("per-person windows: the pace shares today's cap over the windows still ahead", async () => {
+  const { planWindowSends, windowPace } = await import("./sendTiming");
+  // One window for all: the same as paceForTick.
+  const all = Array.from({ length: 150 }, () => ({ openNow: true, ticksLeft: 144 }));
+  assert.equal(windowPace({ quota: 150, planned: all }), paceForTick({ quotaLeft: 150, ticksLeft: 144 }));
+  assert.equal(windowPace({ quota: 10, planned: all.slice(0, 10), random: () => 0.05 }), 1);
+  assert.equal(windowPace({ quota: 10, planned: all.slice(0, 10), random: () => 0.9 }), 0);
+  // 100 in Korea's window now (100 ticks left) and 100 whose window opens tonight: Korea sends its own 100 over its
+  // window, not the whole cap.
+  const mixed = [...Array.from({ length: 100 }, () => ({ openNow: true, ticksLeft: 100 })), ...Array.from({ length: 100 }, () => ({ openNow: false, ticksLeft: 24 }))];
+  assert.equal(windowPace({ quota: 200, planned: mixed }), 1);
+  // A short queue still goes as fast as the cap allows (cap 200, 20 waiting, 100 ticks: 2 a tick).
+  assert.equal(windowPace({ quota: 200, planned: Array.from({ length: 20 }, () => ({ openNow: true, ticksLeft: 100 })) }), 2);
+  assert.equal(windowPace({ quota: 0, planned: all }), 0);
+  assert.equal(windowPace({ quota: 10, planned: [] }), 0);
+
+  const now = new Date("2026-12-10T03:00:00Z");
+  const item = (id: string, openNow: boolean, signalAt: string | null, nextOpen: Date | null = null) => ({ person: { id, signalAt }, openNow, ticksLeft: openNow ? 10 : 5, nextOpen });
+  const fresh = new Date(now.getTime() - 23 * 3_600_000).toISOString(); // 24 hours end in an hour
+  const planned = [item("a", false, null), item("b", true, null), item("c", true, null), item("d", true, fresh, new Date(now.getTime() + 2 * 3_600_000))];
+  const plan = planWindowSends(planned, planned.filter((entry) => entry.openNow), { now, pace: 2, max: 6, dueMax: 20 });
+  assert.deepEqual(plan.map((entry) => [entry.person.id, entry.due]), [["d", true], ["b", false]]);
+});

@@ -78,7 +78,12 @@ export function checkBeforeSend(input: PreSendInput): PreSendResult {
   if (input.suppressed) reasons.push("연락 받지 않기 목록에 있어요");
   if (input.personAnswered) reasons.push("사람이 이 메일에 이미 답했어요");
 
-  const links = [...(draft.match(URL_IN_TEXT) ?? []), ...(draft.replace(URL_IN_TEXT, " ").replace(EMAIL_IN_TEXT, " ").match(BARE_DOMAIN) ?? [])];
+  // A bare name with a domain's ending and no path ("Acme3.ai") that the postings themselves write is the company's
+  // name, not a link (12/9: three replies naming such a company were held).
+  const postingText = input.postingTexts.join("\n").toLowerCase();
+  const namedInPostings = (domain: string) => !domain.includes("/") && postingText.includes(domain.toLowerCase());
+  const bare = (draft.replace(URL_IN_TEXT, " ").replace(EMAIL_IN_TEXT, " ").match(BARE_DOMAIN) ?? []).filter((domain) => !namedInPostings(domain));
+  const links = [...(draft.match(URL_IN_TEXT) ?? []), ...bare];
   const foreign = links.filter((link) => !isHarperLink(link.replace(/[.,!?)]+$/, "")));
   if (foreign.length) reasons.push(`하퍼 밖 링크가 있어요 (${foreign.slice(0, 2).join(", ")})`);
 
