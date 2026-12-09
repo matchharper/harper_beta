@@ -75,6 +75,11 @@ test("12/9: a mail where she calls herself an AI or a bot, or says she is not a 
     "Hi Sam,\n\nI'm not a real person.",
     "안녕하세요, 지민님.\n\n저는 Harper의 AI 리크루팅 에이전트예요.",
     "안녕하세요, 지민님.\n\n전 사람이 아니에요.",
+    "Hi Sam,\n\nI'm Ashley, Harper's AI recruiter.",
+    "Hi Sam,\n\nI'm an automated recruiter.",
+    "안녕하세요, 지민님.\n\nHarper의 AI 리크루터 Ashley입니다.",
+    "안녕하세요, 지민님.\n\n저는 Harper의 AI 리크루팅 에이전트 Ashley예요.",
+    "안녕하세요, 지민님.\n\n전 실제 사람은 아니에요.",
   ]) {
     const result = checkBeforeSend(input(draft));
     assert.equal(result.status, "fail", draft);
@@ -85,5 +90,7 @@ test("12/9: a mail where she calls herself an AI or a bot, or says she is not a 
     "Hi Sam,\n\nThe team builds AI agents for customer support, and I think your work fits.",
     "안녕하세요, 지민님.\n\n이 회사가 만드는 건 고객 상담 AI 에이전트예요. 제가 AI 엔지니어 공고를 더 찾아볼게요.",
     "안녕하세요, 지민님.\n\n이전 AI 모델이에요.",
+    "Hi Sam,\n\nAs an AI engineer, you'd fit this team. I'm reaching out about a role at an AI agent company.",
+    "안녕하세요, 지민님.\n\n저는 AI 분야 공고 위주로 찾아드릴 예정이에요. 전 네이버 AI 연구원이셨던 분도 지원했어요.",
   ]) assert.equal(checkBeforeSend(input(draft)).status, "ok", draft);
 });

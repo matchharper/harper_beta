@@ -50,14 +50,19 @@ const PHONE = /(?<![\w,.])\+?\d[\d\s().-]{7,}\d(?![\w,])/g;
 /** A sentence about pay (an amount in it must be in the posting). */
 const SALARY = /연봉|급여|보수|처우|월급|\d\s*(?:만\s*원|억|원)|salary|compensation|\bpay(?:ing|s)?\b|wage|\$\s?\d|\d+\s?[kK]\b|\bUSD\b|\bKRW\b|\bEUR\b|equity|stock option|스톡옵션/i;
 
-/** She calls herself an AI or a bot, or says she is not a person (first person only). */
+/**
+ * She calls herself an AI or a bot, or says she is not a person. First person, or "Harper's AI recruiter/agent" (that is
+ * her), so a mail about an AI agent company or "As an AI engineer, you…" passes.
+ */
 const SELF_AS_AI: readonly RegExp[] = [
-  /\b(?:i'm|i am)\s+(?:(?:an?|the|harper's|just|only)\s+)*(?:ai|a\.i\.|bot|chatbot|robot|virtual assistant|language model|llm)\b/i,
-  /\bas an?\s+(?:ai|a\.i\.|bot|chatbot|language model)\b/i,
+  /\b(?:i'm|i am)\s+(?:(?:an?|the|harper's|just|only)\s+)*(?:ai|a\.i\.|bot|chatbot|robot|virtual assistant|language model|llm|automated (?:system|assistant|agent|recruiter|program))\b/i,
+  /\bas an?\s+(?:ai|a\.i\.|bot|chatbot|language model)\s*,?\s*(?:i|my)\b/i,
   /\b(?:i'm|i am)\s+not\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i,
-  // "전" on its own, not the end of a word ("이전 AI 모델이에요").
-  /(?<![가-힣])(?:저는|전)\s*(?:(?:Harper|하퍼)의\s*)?(?:AI|에이아이|인공지능|챗봇|봇|로봇)[^.!?。\n]{0,24}?(?:예요|이에요|입니다|이랍니다|이라서|라서)/i,
-  /(?<![가-힣])(?:저는|전)\s*사람이\s*아니/,
+  /\bharper's\s+(?:ai|a\.i\.)\s+(?:recruit\w*|agent|assistant|talent partner)\b/i,
+  // 저는/전 + AI… + 이에요/입니다, the copula right after a few words ("저는 AI 분야 공고를 찾아드릴 예정이에요" passes).
+  /(?<![가-힣])(?:저는|전)\s*(?:(?:Harper|하퍼)의\s*)?(?:AI|에이아이|인공지능|챗봇|봇|로봇)(?:\s*[가-힣A-Za-z]+){0,3}?\s*(?:이에요|예요|입니다|이랍니다|이라서|라서)/i,
+  /(?:Harper|하퍼)의\s*(?:AI|에이아이|인공지능)\s*(?:리크루터|리크루팅\s*에이전트|채용\s*에이전트|에이전트|어시스턴트|비서|채용\s*담당)/i,
+  /(?<![가-힣])(?:저는|전)\s*(?:실제\s*|진짜\s*)?사람(?:이|은)\s*아니/,
 ];
 
 /** Sentences of a text (line breaks and . ! ? 。 end one). */
