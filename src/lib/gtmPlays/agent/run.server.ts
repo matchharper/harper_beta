@@ -47,7 +47,7 @@ import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
-import { agentDayCap } from "./senders";
+import { agentDayCap, senderRoomLeft } from "./senders";
 import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import {
@@ -1459,10 +1459,26 @@ async function followUps(
   // else their first mail's), spread over it with today's cap (planFollowups). The ones to end go first whatever the
   // hour; a follow-up whose window is not open now waits for it.
   const windowOf = new Map(rows.map((row) => [row.id, followupSendWindow(row, settings, now)]));
-  const tryNow = await planFollowups(settings, now, rows.filter((row) => !row.followed_up), (row) => windowOf.get(row.id)!);
-  const due = [...rows.filter((row) => row.followed_up).slice(0, limit), ...tryNow];
   // The mailbox each thread started from: its follow-up goes from it (agent/senders.ts).
-  const firsts = await firstMailSenders(due.map((row) => row.id));
+  const firsts = await firstMailSenders(rows.map((row) => row.id));
+  const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now);
+  // Planned (and so kept room for in today's cap) only while its mailbox can send it today, at most that mailbox's room:
+  // a follow-up held by its mailbox (off, braked, at its daily max, replies unread) must not keep first mails from the
+  // other mailboxes' room all day (Shaun 12/9: never fewer mails a day).
+  const mailboxRoom = new Map<string, number>();
+  const sendable = rows.filter((row) => {
+    if (ending(row) || pending.has(row.id)) return false;
+    const firstFrom = firsts.get(row.id)?.fromEmail ?? "";
+    if (holds.mailboxes.has(firstFrom)) return false;
+    const { sender } = senders.thread(firstFrom);
+    if (!sender) return false;
+    const left = mailboxRoom.get(sender.email) ?? senderRoomLeft(sender, senders.used.get(sender.email) ?? 0);
+    if (left <= 0) return false;
+    mailboxRoom.set(sender.email, left - 1);
+    return true;
+  });
+  const tryNow = await planFollowups(settings, now, sendable, (row) => windowOf.get(row.id)!);
+  const due = [...rows.filter(ending).slice(0, limit), ...tryNow];
   for (const { id } of due) {
     if (pending.has(id)) continue;
     const firstFrom = firsts.get(id)?.fromEmail ?? "";
