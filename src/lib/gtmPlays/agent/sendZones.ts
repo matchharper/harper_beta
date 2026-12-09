@@ -198,6 +198,24 @@ function usZone(text: string): string | null {
   return null;
 }
 
+/** Where in the text the first of these patterns matches, or -1. */
+function firstMatchAt(text: string, patterns: readonly RegExp[]): number {
+  const found = patterns.flatMap((pattern) => {
+    const match = pattern.exec(text);
+    return match ? [match.index] : [];
+  });
+  return found.length ? Math.min(...found) : -1;
+}
+
+/** The first world rule that matches (in RULES' order), and where in the text. */
+function worldZone(text: string): { zone: string; at: number } | null {
+  for (const [pattern, zone] of RULES) {
+    const match = pattern.exec(text);
+    if (match) return { zone, at: match.index };
+  }
+  return null;
+}
+
 /** A Canadian city named without its province or country ("Toronto"). */
 function canadaZone(text: string): string {
   for (const [pattern, zone] of CANADA_RULES) if (pattern.test(text)) return zone;
@@ -210,8 +228,17 @@ export function zoneOfPlace(place: string | null | undefined): string | "korea" 
   if (!text || /^(?:remote|anywhere|worldwide|global|n\/a|none|-)$/i.test(text)) return null;
   if (KOREA.test(text)) return "korea";
   // A place that says it is in the United States or Canada is read there first (12/9 review: "Alexandria, Virginia,
-  // United States" read as Egypt, "Dublin, California" as Ireland, "United States (moved there from India)" as India).
-  if (US_NAME.test(text) || US_CODE.test(text)) return usZone(text) ?? US_DEFAULT;
+  // United States" read as Egypt, "Dublin, California" as Ireland, "United States (moved there from India)" as India),
+  // unless it names no US city or state and another country comes first ("Singapore or US", "India (IST, overlap with
+  // US/EU)": second review).
+  const usAt = firstMatchAt(text, [US_NAME, US_CODE]);
+  if (usAt >= 0) {
+    const us = usZone(text);
+    if (us) return us;
+    const world = worldZone(text);
+    if (world && world.at < usAt) return world.zone === "canada" ? canadaZone(text) : world.zone;
+    return US_DEFAULT;
+  }
   if (CANADA_NAME.test(text) || CANADA_CODE.test(text)) return canadaZone(text);
   for (const [pattern, zone] of RULES) if (pattern.test(text)) return zone === "canada" ? canadaZone(text) : zone;
   const byUs = usZone(text);
@@ -224,9 +251,21 @@ export function zoneOfPlace(place: string | null | undefined): string | "korea" 
   return null;
 }
 
+// A tick reads the same places many times (thousands of waiting people and follow-ups): each place once.
+const places = new Map<string, string | "korea" | null>();
+
+function cachedZoneOfPlace(place: string | null | undefined): string | "korea" | null {
+  const key = String(place ?? "");
+  if (places.has(key)) return places.get(key) ?? null;
+  const zone = zoneOfPlace(key);
+  if (places.size > 20_000) places.clear();
+  places.set(key, zone);
+  return zone;
+}
+
 /** Where a recipient's day is: their place, else the mail's language (a Korean mail: Korea). */
 export function sendZoneOf(person: { location?: string | null; language?: "ko" | "en" | null }): SendZone {
-  const zone = zoneOfPlace(person.location);
+  const zone = cachedZoneOfPlace(person.location);
   if (zone === "korea") return { kind: "korea" };
   if (zone) return { kind: "abroad", zone };
   return person.language === "en" ? { kind: "unknown_abroad" } : { kind: "korea" };

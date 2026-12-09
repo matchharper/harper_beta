@@ -1479,19 +1479,13 @@ async function followUps(
   // and while today's cost cap leaves room for its posting search: a follow-up that cannot go must not keep first mails
   // from the cap all day (Shaun 12/9: never fewer mails a day).
   const canSpend = await mayAgentSpend(settings.dailyCostUsd);
-  const mailboxRoom = new Map<string, number>();
-  const sendable = !canSpend ? [] : rows.filter((row) => {
-    if (ending(row) || pending.has(row.id)) return false;
+  const sendable = !canSpend ? [] : rows.filter((row) => !ending(row) && !pending.has(row.id));
+  const tryNow = await planFollowups(settings, now, sendable, (row) => windowOf.get(row.id)!, (row) => {
     const firstFrom = firsts.get(row.id)?.fromEmail ?? "";
-    if (holds.mailboxes.has(firstFrom)) return false;
+    if (holds.mailboxes.has(firstFrom)) return null;
     const { sender } = senders.thread(firstFrom);
-    if (!sender) return false;
-    const left = mailboxRoom.get(sender.email) ?? senderRoomLeft(sender, senders.used.get(sender.email) ?? 0);
-    if (left <= 0) return false;
-    mailboxRoom.set(sender.email, left - 1);
-    return true;
+    return sender ? { email: sender.email, room: senderRoomLeft(sender, senders.used.get(sender.email) ?? 0) } : null;
   });
-  const tryNow = await planFollowups(settings, now, sendable, (row) => windowOf.get(row.id)!);
   const due = [...rows.filter(ending).slice(0, limit), ...tryNow];
   for (const { id } of due) {
     if (pending.has(id)) continue;

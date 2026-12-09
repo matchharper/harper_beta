@@ -141,11 +141,23 @@ const followupReserves = new WeakMap<Date, number>();
  */
 export async function planFollowups<T extends { id: string }>(
   settings: AgentSettings, now: Date, rows: readonly T[], windowOf: (row: T) => SendWindowSpec,
+  mailboxOf: (row: T) => { email: string; room: number } | null = () => ({ email: "", room: Number.POSITIVE_INFINITY }),
 ): Promise<T[]> {
   const budget = await tickMailBudget(settings, now);
   const timer = windowTimer(now);
-  const timed = rows.map((row) => ({ person: row, ...timer(windowOf(row)) }));
-  const planned = timed.filter((item) => item.ticksLeft > 0).slice(0, budget.quota);
+  // Only a follow-up whose window is still ahead today takes its mailbox's room (`mailboxOf`: null when that mailbox
+  // cannot send it today), so one whose window is over never holds back one that can still go (12/9 review).
+  const room = new Map<string, number>();
+  const planned = rows.flatMap((row) => {
+    const timing = timer(windowOf(row));
+    if (timing.ticksLeft <= 0) return [];
+    const mailbox = mailboxOf(row);
+    if (!mailbox) return [];
+    const left = room.get(mailbox.email) ?? mailbox.room;
+    if (left <= 0) return [];
+    room.set(mailbox.email, left - 1);
+    return [{ person: row, ...timing }];
+  }).slice(0, budget.quota);
   const pace = windowPace({ quota: planned.length, planned });
   const tryNow = planned.filter((item) => item.openNow).slice(0, pace).map((item) => item.person);
   followupReserves.set(now, Math.max(0, planned.length - tryNow.length));

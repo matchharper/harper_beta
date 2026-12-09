@@ -43,6 +43,9 @@ test("a place that says it is in the United States or Canada is read there befor
     // Without the United States or Canada named, the world's names still come first.
     ["London, UK", "Europe/London"], ["Tbilisi, Georgia (UTC+4)", "Asia/Tbilisi"], ["Mumbai, India (IN)", "Asia/Kolkata"],
     ["Amsterdam, NL", "Europe/Amsterdam"],
+    // The United States named only as a preference after another country (second review).
+    ["Singapore or US", "Asia/Singapore"], ["India (IST, flexible overlap with US/EU)", "Asia/Kolkata"], ["Pakistan and the US", "Asia/Karachi"],
+    ["Melbourne, Florida, United States", "America/New_York"],
   ];
   for (const [place, zone] of cases) assert.equal(zoneOfPlace(place), zone, place);
 });
