@@ -32,7 +32,7 @@ export type AgentExperiment = {
 
 /**
  * 첫 메일 문구 A/B (Shaun 12/9: "50:50으로 2주"): A is Chris's copy as it is; B says what Harper does (matches people
- * with teams; joining keeps roles coming and Harper applies for them) in two lines (render.ts AGENT_COPY_B). Only the
+ * with teams; joining keeps roles coming and Harper applies for them) in two lines (render.ts COPY_B). Only the
  * posting mail of an external posting (no customer Role, no job-page request, no coaching or general mail).
  */
 export const FIRST_MAIL_COPY_TEST: AgentExperiment = {
