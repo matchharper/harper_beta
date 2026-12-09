@@ -3,9 +3,11 @@ import "server-only";
 import { agentAlert } from "./alerts.server";
 import type { AgentPerson } from "./types";
 import {
-  VENDOR_MAX_USD, VENDOR_TOOLS, VERIFY_MAX_USD, VERIFY_TOOL, readVendorAnswer, readVerifyAnswer, vendorAddressProblem, vendorAsks,
-  vendorProfileUrl, type AddressVerdict, type VendorAnswer, type VendorAsk, type VendorAskResult,
+  NAMELESS_TRIAL_DAILY, VENDOR_MAX_USD, VENDOR_TOOLS, VERIFY_MAX_USD, VERIFY_TOOL, readVendorAnswer, readVerifyAnswer, vendorAddressProblem,
+  vendorAsks, vendorProfileUrl, type AddressVerdict, type VendorAnswer, type VendorAsk, type VendorAskResult,
 } from "./vendorEmail";
+import { gtmRead } from "../db.server";
+import { kstDayWindow } from "../sendLimit";
 
 /**
  * treg on the server (rules in agent/vendorEmail.ts): the key, the calls and today's count. The key is the team's
@@ -98,6 +100,25 @@ async function askTreg(ask: VendorAsk, linkedinUrl: string, token: string, perso
   };
 }
 
+/**
+ * Whether today's trial of addresses without the person's name (vendorEmail.ts NAMELESS_TRIAL_DAILY) has room: the
+ * people whose treg record today used one. A failed count gives no room (the rule as before).
+ */
+async function namelessTrialRoom(now = new Date()): Promise<boolean> {
+  try {
+    const start = new Date(kstDayWindow(now).start).toISOString();
+    const [row] = await gtmRead((sql) => sql<Array<{ used: number }>>`
+      select count(*)::int as used from public.gtm_agent_people p
+      where p.email_lookup->'vendor'->>'at' >= ${start}
+        and p.email_lookup->'vendor'->'asks' @> '[{"nameless": true}]'::jsonb
+    `);
+    return (row?.used ?? 0) < NAMELESS_TRIAL_DAILY;
+  } catch (error) {
+    console.error("[gtm-agent] nameless trial count", errorText(error));
+    return false;
+  }
+}
+
 /** What asking treg about one person came to (askVendor). */
 export type VendorAsked =
   /** Every ask was answered (or treg refused them all): the address used, if any. */
@@ -127,10 +148,17 @@ export async function askVendor(
       throw error;
     }
     // A 404 reads as nothing found (a vendor's own "no such person"); any other status without an answer is a failed ask.
-    const reason = answer.httpStatus && answer.httpStatus !== 404 ? "failed" : vendorAddressProblem(answer, person, workAddresses);
+    let reason = answer.httpStatus && answer.httpStatus !== 404 ? "failed" : vendorAddressProblem(answer, person, workAddresses);
+    // Its name part does not show their name, but treg found the mailbox takes mail: a few a day go as a trial (marked).
+    let nameless = false;
+    if (reason === "no_name" && ask === "personal" && await namelessTrialRoom()) {
+      reason = vendorAddressProblem(answer, person, workAddresses, false);
+      nameless = reason === null;
+    }
     asks.push({
       ask, verdict: answer.verdict, servedBy: answer.servedBy, costUsd: answer.costUsd, reason,
       ...(answer.httpStatus ? { httpStatus: answer.httpStatus } : {}),
+      ...(nameless ? { nameless: true } : {}),
     });
     if (answer.keyProblem) {
       // Every ask fails until someone fixes it, so Ops hears of it (alerts.ts: twice a day at most).

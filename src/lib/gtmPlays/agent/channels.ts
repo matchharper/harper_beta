@@ -150,16 +150,18 @@ export function laneOf(person: ChannelFacts & { searchGroup?: string | null }): 
 
 /**
  * Where a waiting person stands: -1 the customer Roles' people (agent/customerRoles.ts), 0 an existing channel's dated
- * person, 1 a new channel's dated person, 2 an existing channel without a date (the applicant file), 3 a new channel
- * without one (the DB). Lower goes first.
+ * person, 1 a new channel's dated person or an open-to-work profile (12/9: 0 sign-ups of 89 mails, behind the posts that
+ * sign up 8-12%), 2 an existing channel without a date (the applicant file), 3 a new channel without one (the DB). Lower
+ * goes first. Ranks only order the mails: nobody is left out, and a lower rank still goes when the higher ones leave room.
+ * A work address keeps its place (Shaun 12/9: 회사 주소 쓰기 is on, so the order does not undo it).
  */
-export function queueRank(person: { channel: AgentQueueKey; signalAt: string | null }): number {
+export function queueRank(person: { channel: AgentQueueKey; signalAt: string | null; method?: string | null }): number {
   if (person.channel === CUSTOMER_LANE) return -1;
   const dated = Number.isFinite(Date.parse(String(person.signalAt ?? "")));
-  return (dated ? 0 : 2) + (isFillChannel(person.channel) ? 1 : 0);
+  return (dated ? 0 : 2) + (isFillChannel(person.channel) || person.method === "open_to_work_profile" ? 1 : 0);
 }
 
-export type QueuedPerson = { channel: AgentQueueKey; signalAt: string | null; updatedAt: string };
+export type QueuedPerson = { channel: AgentQueueKey; signalAt: string | null; updatedAt: string; method?: string | null };
 
 /** The policy's order: by rank, then the newest signal, then the one waiting longest. */
 export function byQueueOrder(a: QueuedPerson, b: QueuedPerson): number {

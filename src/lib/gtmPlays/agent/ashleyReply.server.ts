@@ -37,7 +37,7 @@ import { requestContentCleared } from "./request";
 import { senderProvider } from "./senders";
 import { sendThroughGmail } from "./senderSend.server";
 import { sendWindowOf } from "./sendPace.server";
-import { sendWindowOpen } from "./sendTiming";
+import { nextOpenTick, sendWindowOpen } from "./sendTiming";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
 import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
@@ -587,6 +587,7 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
       senderName: settings.senderName?.trim() || "Ashley Kim",
       senderEmail: settings.senderEmail?.trim() || "ashley@matchharper.com",
       windowOpen: (at) => sendWindowOpen(at, window),
+      companyHoursFrom: (at) => (sendWindowOpen(at, window) ? at : nextOpenTick(at, window) ?? at),
       origin: gtmMailLinkOrigin(),
       mailbox: replyMailboxes(process.env.GTM_AGENT_REPLY_MAILBOXES, settings.senderEmail)[0] ?? null,
     },

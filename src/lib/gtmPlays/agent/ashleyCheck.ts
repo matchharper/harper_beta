@@ -7,7 +7,10 @@
  * what a sentence means is Ashley's):
  * - links: only Harper's (matchharper.com and its subdomains; the signup link is one);
  * - email addresses and phone numbers: none but Harper's own addresses;
- * - pay: an amount in a sentence about pay must be in the posting text the writer was given (a question is not a claim).
+ * - pay: an amount in a sentence about pay must be in the posting text the writer was given (a question is not a claim);
+ * - who she is: a sentence where she calls herself an AI or a bot, or says she is not a person (Shaun 12/9: never; who
+ *   she is is a person's to answer, decide: identity_question). A safety limit in her own words, first person only, so
+ *   "the team builds AI agents" passes; a wrong hold only hands the mail to a person.
  *
  * Whether a sentence promises to ask the company, states a visa / remote / relocation fact or only says the posting is
  * silent, asks leave to send a summary, or says she is a person is meaning. Word lists for those held correct replies
@@ -47,6 +50,21 @@ const PHONE = /(?<![\w,.])\+?\d[\d\s().-]{7,}\d(?![\w,])/g;
 /** A sentence about pay (an amount in it must be in the posting). */
 const SALARY = /연봉|급여|보수|처우|월급|\d\s*(?:만\s*원|억|원)|salary|compensation|\bpay(?:ing|s)?\b|wage|\$\s?\d|\d+\s?[kK]\b|\bUSD\b|\bKRW\b|\bEUR\b|equity|stock option|스톡옵션/i;
 
+/**
+ * She calls herself an AI or a bot, or says she is not a person. First person, or "Harper's AI recruiter/agent" (that is
+ * her), so a mail about an AI agent company or "As an AI engineer, you…" passes.
+ */
+const SELF_AS_AI: readonly RegExp[] = [
+  /\b(?:i'm|i am)\s+(?:(?:an?|the|harper's|just|only)\s+)*(?:ai|a\.i\.|bot|chatbot|robot|virtual assistant|language model|llm|automated (?:system|assistant|agent|recruiter|program))\b/i,
+  /\bas an?\s+(?:ai|a\.i\.|bot|chatbot|language model)\s*,?\s*(?:i|my)\b/i,
+  /\b(?:i'm|i am)\s+not\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i,
+  /\bharper's\s+(?:ai|a\.i\.)\s+(?:recruit\w*|agent|assistant|talent partner)\b/i,
+  // 저는/전 + AI… + 이에요/입니다, the copula right after a few words ("저는 AI 분야 공고를 찾아드릴 예정이에요" passes).
+  /(?<![가-힣])(?:저는|전)\s*(?:(?:Harper|하퍼)의\s*)?(?:AI|에이아이|인공지능|챗봇|봇|로봇)(?:\s*[가-힣A-Za-z]+){0,3}?\s*(?:이에요|예요|입니다|이랍니다|이라서|라서)/i,
+  /(?:Harper|하퍼)의\s*(?:AI|에이아이|인공지능)\s*(?:리크루터|리크루팅\s*에이전트|채용\s*에이전트|에이전트|어시스턴트|비서|채용\s*담당)/i,
+  /(?<![가-힣])(?:저는|전)\s*(?:실제\s*|진짜\s*)?사람(?:이|은)\s*아니/,
+];
+
 /** Sentences of a text (line breaks and . ! ? 。 end one). */
 function sentences(text: string): string[] {
   return text.split(/(?<=[.!?。？！])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
@@ -78,7 +96,12 @@ export function checkBeforeSend(input: PreSendInput): PreSendResult {
   if (input.suppressed) reasons.push("연락 받지 않기 목록에 있어요");
   if (input.personAnswered) reasons.push("사람이 이 메일에 이미 답했어요");
 
-  const links = [...(draft.match(URL_IN_TEXT) ?? []), ...(draft.replace(URL_IN_TEXT, " ").replace(EMAIL_IN_TEXT, " ").match(BARE_DOMAIN) ?? [])];
+  // A bare name with a domain's ending and no path ("Acme3.ai") that the postings themselves write is the company's
+  // name, not a link (12/9: three replies naming such a company were held).
+  const postingText = input.postingTexts.join("\n").toLowerCase();
+  const namedInPostings = (domain: string) => !domain.includes("/") && postingText.includes(domain.toLowerCase());
+  const bare = (draft.replace(URL_IN_TEXT, " ").replace(EMAIL_IN_TEXT, " ").match(BARE_DOMAIN) ?? []).filter((domain) => !namedInPostings(domain));
+  const links = [...(draft.match(URL_IN_TEXT) ?? []), ...bare];
   const foreign = links.filter((link) => !isHarperLink(link.replace(/[.,!?)]+$/, "")));
   if (foreign.length) reasons.push(`하퍼 밖 링크가 있어요 (${foreign.slice(0, 2).join(", ")})`);
 
@@ -89,6 +112,7 @@ export function checkBeforeSend(input: PreSendInput): PreSendResult {
     return digits >= 9 && digits <= 15;
   });
   if (phones.length) reasons.push("전화번호가 들어 있어요");
+  if (SELF_AS_AI.some((pattern) => pattern.test(draft))) reasons.push("스스로 AI·봇이라고 쓴 문장이 있어요 (정체 질문은 사람이 답해요)");
 
   if (!input.fixedCopy) {
     const posting = input.postingTexts.join("\n");

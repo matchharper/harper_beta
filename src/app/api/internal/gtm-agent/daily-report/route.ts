@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { dailyReportMessage, reportLink, reportPeriod } from "@/lib/gtmPlays/agent/dailyReport";
+import { AGENT_EXPERIMENTS } from "@/lib/gtmPlays/agent/experiments";
+import { experimentReportMessage, postDueExperimentReports } from "@/lib/gtmPlays/agent/experimentReport.server";
 import { kstClock } from "@/lib/gtmPlays/agent/people";
 import { postToGtmTalent, rememberDailyReport } from "@/lib/gtmPlays/agent/slack.server";
 import { agentDaily } from "@/lib/gtmPlays/agent/views.server";
@@ -19,11 +21,18 @@ function authorized(req: NextRequest) {
 
 /**
  * Cron (daily, 09:00 KST): the #5 agent's numbers for the last 7 days as a table in #gtm-talent, with a link that opens
- * /ops 하루별 성능 on the same days (agent/dailyReport.ts). Candidates' replies are posted under it as comments.
- * ?dryRun=1 returns the message without posting.
+ * /ops 하루별 성능 on the same days (agent/dailyReport.ts). Candidates' replies are posted under it as comments. Then
+ * any A/B result due today (agent/experimentReport.server.ts), once each.
+ * ?dryRun=1 returns the message without posting; ?experiment=<key>&dryRun=1 returns that test's result as it is now.
  */
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const experimentKey = req.nextUrl.searchParams.get("experiment");
+  if (experimentKey) {
+    const test = AGENT_EXPERIMENTS.find((item) => item.key === experimentKey);
+    if (!test) return NextResponse.json({ error: "Unknown experiment" }, { status: 404 });
+    return NextResponse.json({ ok: true, posted: false, ...(await experimentReportMessage(test)) });
+  }
   const period = reportPeriod(kstClock(new Date()).day);
   const daily = await agentDaily({ ...period, includeTest: false });
   if (!daily.available) return NextResponse.json({ ok: true, posted: false, reason: "not_migrated" });
@@ -37,5 +46,6 @@ export async function GET(req: NextRequest) {
   }
   // Replies go under this post (agent/replies.server.ts); if it is not kept, they go under the previous one.
   if (posted.ts) await rememberDailyReport(posted.ts, period).catch((error) => console.error("[gtm-agent] daily report not kept", error));
-  return NextResponse.json({ ok: true, posted: true });
+  const experiments = await postDueExperimentReports(new Date());
+  return NextResponse.json({ ok: true, posted: true, experiments });
 }

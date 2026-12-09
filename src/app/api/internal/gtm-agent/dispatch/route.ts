@@ -26,8 +26,9 @@ export async function GET(req: NextRequest) {
   const replies = await syncAgentReplies();
   // The mails it left unopened (not threaded to an agent mail), a count per day for /ops 로그 · 메일.
   await recordUnmatchedSkipped(replies.mailboxes ?? []);
-  // Ashley answers the mails just read (agent/ashleyReply.server.ts): only while on (/ops), inside the sending hours,
-  // at most ~60 s; it never throws, so it can never fail the tick.
+  // Ashley answers the mails just read (agent/ashleyReply.server.ts): only while on (/ops); a candidate's mail when
+  // agent/replyTiming.ts says (any hour while fresh), everything else inside the sending hours; at most ~60 s, so the
+  // sending below keeps the rest of the tick; it never throws, so it can never fail the tick.
   const ashley = await runAshleyReplies({ budgetMs: 60_000, startedAt });
   try {
     return NextResponse.json({ ok: true, replies, ashley, ...(await runAgentSendTick({ startedAt, sendLeaseKilled: ashley.sendLeaseKilled })) });

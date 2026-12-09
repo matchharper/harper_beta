@@ -2,6 +2,18 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-07 Gmail 카드 되살리기: Harper 채팅의 Gmail 안내가 로그인 주소를 읽고, Sonnet도 첫 대화에서 카드를 한 번 보임 (웹, release #619)
+
+사용자가 Gmail 카드 스레드에서 PR 계획 카드의 "계획대로 올리기"를 고르고 "배포까지 너가 모두 진행해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 이 배포로 운영 DB를 바꾸지 않았다.
+
+- **웹**: #617, #618을 `dev`에 머지하고 release PR #619(dev → main)를 머지해 운영이 `543f4b58`에서 `cd129382`로 바뀌었다(#614~#616 문서 커밋 포함). Vercel 운영 배포(GitHub deployment `8346533395`)는 20:36 KST에 시작해 20:42 KST에 Ready가 됐고, 20:47 KST에 운영 `gtm_agent_runs.code_version`이 `cd1293825ab0`이었다.
+- **원인**: (1) 12/3 release #557(8057d38)부터 Harper 채팅 턴은 옛 런타임용 프로필을 읽지 않는데, Gmail 안내 사실은 그 프로필의 이메일을 읽었다. 주소가 비어 `gmailOffer.ts`가 모두를 "Google 메일 아님"으로 판단했고, gmail.com 가입자도 "연결할 수 없다"는 답을 받았다(12/3 뒤 7명, 그 전 9일 1명). (2) 같은 배포의 첫 질문 블록(`first-questions.md`, "한 답장에 질문 하나, 무엇보다 먼저")을 Sonnet이 Gmail 카드까지 미루라는 뜻으로 읽었다. 버그를 고친 복사본에서 같은 첫 대화 3종 × 4번: GPT 12/12, Sonnet 5/12.
+- **바뀐 것**: (#617) Gmail 안내 사실이 옛 프로필이 없으면 캐시된 `fetchTalentUserProfile`로 로그인 주소를 읽는다. (#618) 첫 대화 skill의 Gmail 단락: 카드는 가입 직후 첫 메시지와 추천을 담은 메시지가 아닌 첫 맞는 답장에 질문이 있어도 한 번 넣는다, 카드는 질문이 아니다, 채용 메일이 아직 없는 사람에게도 보인다(지원한 회사의 답장이 그 메일함으로 온다), 이미 보였으면 다시 꺼내지 않는다, 연결할 수 없는 메일함이면 묻기 전에는 Gmail 이야기를 하지 않는다. 첫 질문 블록에 "카드는 이 답장에도 간다, 질문이 아니다" 한 줄.
+- **추적**: `/ops/update-metrics` 'Gmail 연결' 줄에 12/07 later 배포(#617·#618)를 더했다. 줄은 최근 배포 순이라 맨 위로 왔고, 그 줄과 `/ops/metrics` Gmail 연동률 그래프에 그날 점선과 설명이 생긴다.
+- **확인한 것**: 비교 실험(`scripts/evalHarperRedesign.ts`, 모델만 실제로 부름, 운영 DB 없음, 버그를 고친 코드, 앞 대화 포함, 사례마다 4번): 문구를 맞춘 사례 Sonnet 5/12 → 12/12, 처음 보는 사례 6/12 → 12/12(GPT 12/12), Google 메일이 아닌 사람 카드 0/8·묻지 않은 Gmail 언급 0/8, 가입 직후 첫 메시지 카드 0. 테스트 50개 중 49개(나머지 1개 `adapters` home.md 테스트는 base에서도 같은 날짜 문제로 실패), `tsc`, 바꾼 파일 eslint, PR·release 미리보기 빌드. 배포 뒤 첫 사례: 배포 13분 전에 가입한 gmail.com 가입자 1명이 배포 뒤 20:45 KST 지원서 검토 답장에서 질문과 함께 Gmail 읽기 카드를 한 번 받았다("지원한 회사의 답장이 메일로 오니 연결하면 챙길 수 있다, 읽기만 한다, 선택이다"). 배포 전 같은 대화의 답장 2개에는 카드가 없었다. 배포 뒤 "Google 메일이 아니라 연결할 수 없다"는 답장은 0.
+- **확인하지 않은 것**: 운영에서 카드를 보이는 비율. 배포 뒤 사흘 동안 'Gmail 제안 (말 건 사람)'을 GPT 때(11/24~12/1 가입, 73%)와 비교한다. 실험 대화는 만든 것이다.
+- **되돌리기**: Vercel에서 `543f4b58`로 되돌린다. 남는 데이터는 없다(바뀐 것은 판단과 문구뿐).
+
 ## 2026-12-07 Ashley 조건부 회사 질문 제안, 메일 종류 표시 웹 (웹, release #613)
 
 사용자가 GTM #5 스레드와 스팸률 스레드에서 각각 "배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 이 배포로 운영 DB를 바꾸지 않았다. #610의 migration 2개는 바로 아래 항목대로 먼저 적용됐고, 배포 전 읽기 전용으로 `resend_email_events.mail_kind`, `gmail_postmaster_syncs`, `gmail_daily_by_kind`가 있는 것을 확인했다.
@@ -23,7 +35,8 @@
 - **헤더 확인 메일(18:51 KST)**: 승현님이 자기 맥에서 `scripts/email/feedbackIdCheck.ts`로 자기 Gmail에 한 통 보냈다(이 작업 환경은 api.resend.com 연결이 막혀 있다). 원본에는 Amazon SES의 `Feedback-ID` 하나만 있었고(우리 값은 SES가 바꿈), matchharper.com 서명(`s=resend`)은 Feedback-ID를 덮지 않았다. dkim·spf·dmarc는 pass였다. 그래서 Resend 경로의 헤더는 켜지 않는다. 승현님이 그 전에 Vercel Production에 넣은 `EMAIL_FEEDBACK_ID_HEADER`는 지우도록 안내했다(배포 전이라 영향 없음). 배포할 때 지워졌는지 먼저 확인한다.
 - **배포(19:22 KST, release #613, `543f4b58`)**: 위 항목. 19:27 KST에 운영 `gtm_agent_runs.code_version`이 `543f4b583f9e`였다. 배포 뒤 Resend로 나간 5통(정기 추천 3, 맡긴 일 1, GTM 후속 1)은 모두 웹후크가 `mail_kind`를 적었고(빈 칸 0), 그 시간 `career_email_messages`·`gtm_mails` 발송은 모두 `sent`였다. 배포 전에 승현님이 Vercel Production의 `EMAIL_FEEDBACK_ID_HEADER`를 지웠다(18:56 KST, 승현님 확인). Notion: GTM 플레이 문서 #7 '숫자는 어디서 오나'·'현재 제한'과 변경 이력.
 - **첫 동기화(19:34 KST, 승현님이 Vercel 크론을 손으로 Run)**: 두 도메인 모두 `ok`, 8/9~12/6(120일)을 읽었다. matchharper.com은 2,160줄(스팸률 120, 전달 오류 1,680, 인증 360)이고 120일 모두 스팸률 숫자가 있었다. 12/3은 1.15%(12/7 /ops에서 읽은 약 1.14%와 같은 값), 11/28 0.99%, 12/2 0.95%이고, 기간 최고는 3.85%다. 전달 오류율은 최고 0.37%, 인증 성공률은 spf·dkim·dmarc 모두 1이다. talentharper.com은 120줄 모두 숫자 없음(양이 적음)이다. Feedback-ID 값은 없다(헤더를 켜지 않음).
-- **남은 것**: 12/8 04:40 KST backfill 한 번(배포 뒤이므로 한 번으로 충분하다), 05:17 KST 정기 크론이 스스로 도는지 확인.
+- **backfill(12/8 04:40 KST, 운영 DB 쓰기)**: `scripts/email/backfill-resend-mail-kind.sql`을 한 transaction에서 한 번 돌려 빈 `mail_kind` 19,324줄을 모두 채웠다(sent 19,264, bounced 59, complained 1, 남은 빈 칸 0). sent 상위는 career-periodic 14,096, career-delegated 1,302, gtm-first 1,149, crm-broadcast 1,000, reply-auto 960이다. 시작 전 10초 넘게 도는 쿼리는 없었다.
+- **정기 크론(12/8 05:17 KST)**: Vercel 크론이 스스로 돌았다. 두 도메인 `ok`, 최근 14일(11/23~12/6)을 다시 읽어 matchharper.com 252줄을 저장했다. Google이 12/4 스팸률을 0.00%에서 0.46%로 고쳤고, 고치기 전 값은 `history`에 남았다(12/3이 0%로 읽혔다가 1.14%로 바뀐 것과 같은 일). 남은 확인은 없다.
 - **되돌리기**: `drop function public.gmail_daily_by_kind(date, date)`, `drop table public.gmail_postmaster_syncs, public.gmail_postmaster_stats`, `alter table public.resend_email_events drop column mail_kind`, 그리고 `schema_migrations`의 두 줄을 지운다. 새 웹을 배포하기 전이면 쓰는 곳이 없다. 배포한 뒤에 지우면 웹후크는 칸 없이 다시 저장하고, 크론은 `not_migrated`로 끝난다.
 
 ## 2026-12-07 GTM #5: 후보가 동의한 회사 질문을 그 자리에서 보내고, 못 보내면 그대로 말하기 (웹, 두 번)
@@ -49,6 +62,8 @@
 - **확인한 것**: `jobPosting`·`seo`·`updateMetrics`(PGlite 포함) 테스트 40개, `tsc`, PR·release 미리보기 빌드. 배포 뒤 운영 페이지 5개의 JSON-LD: 도쿄·방콕 익명 공고는 `confidential`과 JP·TH, 실명 공고는 회사명·`sameAs`와 US, 서울 공고는 KR, Remote 공고는 BreadcrumbList만.
 - **확인하지 않은 것**: Google 리치 결과 테스트(Google 로그인이 필요해 하지 않음)와 Google이 다시 크롤링해 채용 검색에 실제로 띄우는 시점. `/ops/update-metrics`의 새 줄은 화면을 열어 보지 않았다.
 - **Notion**: `/jobs` 공개 페이지나 `/ops/update-metrics`를 다루는 관리 문서가 없고, 팀이 운영할 상태·판단 규칙이 바뀐 것이 아니라 쓰지 않았다.
+- **배포 뒤 확인 (12/7~12/8)**: Search Console에 도메인 속성 `matchharper.com`을 만들고(GoDaddy에 인증 TXT 추가) 리치 결과 테스트로 새 JobPosting이 유효한 것을 확인했다. 해외 대상 공고 16개를 URL 검사의 색인 요청으로 다시 읽게 했고(하루 요청 한도는 약 11건에서 걸렸다), 16개 모두 요청이 들어간 것을 `official_job_events`의 `Google-InspectionTool` 방문으로 확인했다. 그중 13개는 배포 뒤 Googlebot 크롤링을 확인했다. Googlebot이 렌더링 없이 가져가면 이 기록에 남지 않으므로(홍콩 FDE는 기록 없이 Last crawl 12/7 12:24) 크롤링 여부는 URL 검사의 Last crawl로 본다. sitemap 처리 상태는 Success다.
+- **정정 (12/7)**: PR #599에 적은 "이전 마크업은 노출 대상이 0건"은 틀렸다. 배포 전 마크업으로도 Job Postings Valid가 7개였고(12/2 크롤링된 해외 공고 포함), 9/5~12/5 Job listing 노출은 2회·클릭 0회, `utm_source=google_jobs_apply` 유입은 전체 기간 0건이다. 병목은 형식이 아니라 Google이 거의 띄우지 않은 것이며, 이번 변경은 그 병목을 직접 풀지 않는다. 12/28쯤 Search Console 실적 → Search appearance → Job listing 노출이 두 자릿수가 안 되면 이 채널에 더 투자하지 않는다(Indexing API 자동화 보류).
 - **되돌리기**: Vercel에서 `880933a8` 배포로 되돌린다. 남는 데이터는 없다.
 
 ## 2026-12-06 링크드인 공고 현황: TL;DR 답 잘림 수정 (웹)

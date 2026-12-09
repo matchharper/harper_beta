@@ -276,3 +276,28 @@ test("일반: postings then events (events first for someone who asked for event
   assert.equal(agentSubject({ language: "ko", name: "유나", count: 0, offer: "general" }), "유나님께 맞을 만한 기회를 모아 봤어요");
   assert.equal(eventDay("2026-12-03", "en"), "Thu, Dec 3");
 });
+
+test("copy B (12/9 A/B): the intro says what Ashley does and the join line comes before the link; the rest is A's", () => {
+  const a = firstMail().text.split("\n\n");
+  const b = firstMail({ copy: "b" }).text.split("\n\n");
+  assert.equal(b[0], "안녕하세요, 유나님.\nHarper에서 인재 매칭을 맡고 있는 Ashly입니다.");
+  assert.equal(b[3], "Harper에 가입하시면 맞는 공고를 계속 받아 보실 수 있고, 원하시면 지원도 대신 해 드려요.");
+  assert.deepEqual([b[1], b[2], ...b.slice(4)], a.slice(1));
+  const english = firstMail({ copy: "b", language: "en", name: "Yuna Kim", focus: "design systems" }).text.split("\n\n");
+  assert.equal(english[0], "Hi Yuna,\nI'm Ashly from Harper, where I match people with teams that are hiring.");
+  assert.equal(english[3], "If you join Harper, you'll keep getting roles that fit you, and we can apply on your behalf whenever you want.");
+  // A's English intro as it was.
+  assert.match(firstMail({ language: "en", name: "Yuna Kim" }).text, /^Hi Yuna,\nI'm Ashly from Harper, where I help companies with their hiring\./);
+});
+
+test("form B (12/9 A/B): the first posting with what it does, the others on one line under a line that counts them", () => {
+  const mail = firstMail({ form: "b" }).text.split("\n\n");
+  assert.equal(mail[2], "• 예시데이터웍스 · 시니어 프론트엔드 엔지니어 (디자인 시스템) · 서울\n기업용 데이터 분석 화면을 만드는 곳이에요. 화면의 기반을 다지고 디자인 시스템을 이끄는 자리입니다.");
+  assert.equal(mail[3], "함께 보시면 좋을 두 곳도 더 있어요.");
+  assert.equal(mail[4], "• 데모핀테크랩 · 시니어 프론트엔드 엔지니어 (디자인 시스템) · 서울\n• 테스트러닝 · 프론트엔드 엔지니어 · 서울");
+  assert.equal(mail[5], "세 곳 내용은 여기에 모아뒀어요.\n3곳 자세히 보기 (https://matchharper.com/jobs/invite/abc)");
+  const english = firstMail({ form: "b", language: "en", name: "Yuna Kim", postings: postings.slice(0, 2) }).text;
+  assert.match(english, /And one more worth a look:\n\n• 데모핀테크랩/);
+  // One posting: nothing to tell apart.
+  assert.equal(firstMail({ form: "b", postings: postings.slice(0, 1) }).text, firstMail({ postings: postings.slice(0, 1) }).text);
+});

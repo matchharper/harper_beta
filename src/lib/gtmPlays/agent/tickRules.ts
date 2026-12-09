@@ -140,16 +140,20 @@ export function workPaused(queue: { all: number; dated: number }, dailyMailCap: 
 
 /**
  * A written mail not sent within this many days is not sent as written (the postings are old by then): the person is
- * worked on again from the start once (postings picked and the mail written afresh, Shaun 11/23: nobody is lost to
- * waiting), and skipped the second time.
+ * worked on again from the start (postings picked and the mail written afresh, Shaun 11/23: nobody is lost to waiting).
+ * A dated person (a post, a layoff) is written afresh up to DRAFT_REDO_MAX times, for as long as their signal is fresh
+ * (Shaun 12/9: "너무 아깝다"; a stale one is excluded when they are worked on again); someone without a date (the
+ * applicant file, the DB) once, and skipped the second time, as before.
  */
 export const DRAFT_MAX_AGE_DAYS = 5;
+export const DRAFT_REDO_MAX = 3;
 export const DRAFT_EXPIRED_REASON = `보낼 때를 놓쳐 만료됐어요 (쓴 지 ${DRAFT_MAX_AGE_DAYS}일 넘음)`;
 export const DRAFT_REDO_NOTE = `쓴 지 ${DRAFT_MAX_AGE_DAYS}일이 넘어 공고를 다시 고르고 메일을 다시 써요`;
 
-/** Whether an expired mail is written again (the first time) or the person is skipped (it expired before). */
-export function redoExpiredDraft(events: readonly Pick<AgentEvent, "kind">[]): boolean {
-  return !events.some((event) => event.kind === "expired");
+/** Whether an expired mail is written again or the person is skipped (by how often it expired, and whether they are dated). */
+export function redoExpiredDraft(events: readonly Pick<AgentEvent, "kind">[], dated = false): boolean {
+  const expiries = events.filter((event) => event.kind === "expired").length;
+  return expiries === 0 || (dated && expiries < DRAFT_REDO_MAX);
 }
 
 /** When the person's mail was written (the drafted line), else `fallback` (the row's last change). */
