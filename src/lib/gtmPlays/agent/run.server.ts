@@ -51,8 +51,8 @@ import { agentDayCap } from "./senders";
 import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import {
-  channelRoomToday, followupGoesNow, mailsToSendNow, personSendWindow, sendWindowOf, sentTimingNote, sentZoneFacts, spendTickMail,
-  tickMailBudget,
+  channelRoomToday, followupSendWindow, mailsToSendNow, personSendWindow, planFollowups, sendWindowOf, sentTimingNote, sentZoneFacts,
+  spendTickMail, tickMailBudget,
 } from "./sendPace.server";
 import { windowOpenAt } from "./sendZones";
 import { postingMailArms } from "./experiments";
@@ -100,7 +100,7 @@ import {
 } from "./store.server";
 import { pullDbPeople } from "./dbSource.server";
 import { EVENTS_PER_MAIL, findAgentEvents } from "./events.server";
-import type { AgentEmailLookup, AgentEvent, AgentExcludeReason, AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
+import type { AgentEmailLookup, AgentExcludeReason, AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
 
 /**
  * #5 ticks: two web crons, each every 5 minutes (vercel.json), so sending and the paid work never share one 300 s
@@ -1118,11 +1118,6 @@ async function readyToSend(person: AgentPerson, tick: Tick): Promise<{
   return updated ? { subject, body: rebuilt.trim(), postings: kept, events } : null;
 }
 
-/** When the person opened the first mail's page (the timeline's first "clicked" line): their follow-up's hours. */
-function openedAt(events: readonly AgentEvent[]): string | null {
-  return events.find((event) => event.kind === "clicked")?.at ?? null;
-}
-
 /** The events still ahead at `now` (an event without a readable start is dropped). */
 function upcomingEvents(events: readonly AgentOfferEvent[], now: Date): AgentOfferEvent[] {
   return events.filter((event) => Date.parse(event.startsAt) > now.getTime());
@@ -1183,9 +1178,9 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
     }
     pending.add(person.id);
     // A job-page request's mail goes at any hour and outside the cold pace (agent/request.ts REQUEST_SEND_HOURS); any
-    // other in the person's own window (agent/sendZones.ts: the first mail's, or the follow-up's).
+    // other in the person's own window (agent/sendZones.ts firstMailWindow).
     const requested = person.method === "request";
-    const window = personSendWindow(person, settings, now, first ? undefined : { openedAt: openedAt(person.events) });
+    const window = personSendWindow(person, settings, now);
     if (held || (!requested && !windowOpenAt(window, now)) || agentSenderProblem(settings) || !maySendNow(tick.startedAt, Date.now())) continue;
     try {
       const result = await resendAgentMail(mail, sendCallTimeoutMs(tick.startedAt, Date.now()));
@@ -1444,28 +1439,27 @@ async function followUps(
   // channel they were found in is off (as that channel's follow-ups wait); switching 고객사 공고 아웃리치 off stops new
   // first mails, not the follow-ups of the people it already mailed.
   const customerOn = settings.channels.db.enabled;
-  const rows = await gtmRead((sql) => sql<Array<{
+  const rows = (await gtmRead((sql) => sql<Array<{
     id: string; location: string | null; language: "ko" | "en" | null; followed_up: boolean; opened_at: string | Date | null;
+    followup_due_at: string | Date | null;
   }>>`
-    select p.id, p.location, p.language, (p.events @> '[{"kind":"followup_sent"}]'::jsonb) as followed_up,
+    select p.id, p.location, p.language, (p.events @> '[{"kind":"followup_sent"}]'::jsonb) as followed_up, p.followup_due_at,
       (select m.first_opened_at from public.gtm_mails m where m.id = p.mail_id) as opened_at
     from public.gtm_agent_people p where p.status = 'sent' and p.followup_due_at <= now()
       and (case when ${laneSql(sql, "p")} = ${CUSTOMER_LANE} then ${customerOn}::boolean
         else ${channelSql(sql, "p")} <> all(${full}::text[]) end)
     order by (p.events @> '[{"kind":"followup_sent"}]'::jsonb) desc, p.signal_at desc nulls last, p.followup_due_at
     limit ${FOLLOWUP_LOOKAHEAD}::int
-  `);
-  // Each follow-up goes in its person's own window (agent/sendZones.ts: the hours they opened the first mail's page, else
-  // their first mail's), spread over it (followupGoesNow). The ones to end go first whatever the hour, then the ones
-  // whose window is open now, so a window open now is never hidden behind people who wait for theirs.
-  const windowOf = new Map(rows.map((row) => [row.id, personSendWindow(row, settings, now, {
-    openedAt: row.opened_at ? new Date(row.opened_at).toISOString() : null,
-  })]));
-  const due = [
-    ...rows.filter((row) => row.followed_up),
-    ...rows.filter((row) => !row.followed_up && windowOpenAt(windowOf.get(row.id)!, now)),
-    ...rows.filter((row) => !row.followed_up && !windowOpenAt(windowOf.get(row.id)!, now)),
-  ].slice(0, limit);
+  `)).map((row) => ({
+    ...row, openedAt: row.opened_at ? new Date(row.opened_at).toISOString() : null,
+    dueAt: row.followup_due_at ? new Date(row.followup_due_at).toISOString() : null,
+  }));
+  // Each follow-up goes in its person's own window (agent/sendZones.ts: the hours they opened the first mail's page,
+  // else their first mail's), spread over it with today's cap (planFollowups). The ones to end go first whatever the
+  // hour; a follow-up whose window is not open now waits for it.
+  const windowOf = new Map(rows.map((row) => [row.id, followupSendWindow(row, settings, now)]));
+  const tryNow = await planFollowups(settings, now, rows.filter((row) => !row.followed_up), (row) => windowOf.get(row.id)!);
+  const due = [...rows.filter((row) => row.followed_up).slice(0, limit), ...tryNow];
   // The mailbox each thread started from: its follow-up goes from it (agent/senders.ts).
   const firsts = await firstMailSenders(due.map((row) => row.id));
   for (const { id } of due) {
@@ -1492,7 +1486,8 @@ async function followUps(
       continue;
     }
     if (person.channel === "email") {
-      if (!followupGoesNow(windowOf.get(id)!, now) || agentSenderProblem(settings)) continue;
+      // Only the ones planFollowups chose get here (their window is open now): the sender may still be held.
+      if (agentSenderProblem(settings)) continue;
       if (!maySendNow(tick.startedAt, Date.now())) { tick.bump("stopped_send_time"); break; }
       const budget = await tickMailBudget(settings, now);
       if (budget.quota <= 0) continue;

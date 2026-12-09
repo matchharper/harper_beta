@@ -690,13 +690,13 @@ test("an account holder's mails waiting together get one reply that reads them a
   assert.deepEqual(h.copies, ["candidate@example.com"]);
 });
 
-test("an account holder's mail waits for the sending hours like anyone's (nothing at any hour); off on /ops, nothing", async () => {
+test("an account holder's mail is answered by its own time like anyone's, Korea's hours or not (12/9); off on /ops, nothing", async () => {
   const mine = inbound({ newText: "Thanks, I signed up." });
   const h = harness({ messages: [mine], member: true, harperAccounts: ACCOUNT, windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nGreat." } });
   const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
-  assert.deepEqual([tick.ran, tick.reason, tick.outcomes], [false, "window_closed", {}]);
-  assert.equal(mine.decision, null);
-  assert.equal(h.llmCalls.length + h.sent.length + h.copies.length, 0);
+  assert.deepEqual([tick.ran, tick.outcomes], [true, { sent: 1 }]);
+  assert.equal(mine.decision, "reply");
+  assert.deepEqual(h.copies, ["candidate@example.com"]);
   const off = harness({ messages: [inbound()], member: true, harperAccounts: ACCOUNT, enabled: false, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nGreat." } });
   assert.equal((await processAshleyReplies(off.io, { limit: 5, now: NOW })).reason, "reply_agent_off");
   assert.equal(off.llmCalls.length + off.sent.length + off.copies.length, 0);
@@ -765,13 +765,34 @@ test("one reply per inbound mail: a second run on the same mail sends nothing", 
   assert.equal(h.queued.length, 1);
 });
 
-test("sending hours: outside them nothing is decided or written; the mails wait", async () => {
-  const message = inbound();
-  const h = harness({ messages: [message], windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi" } });
-  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
-  assert.deepEqual([tick.ran, tick.reason], [false, "window_closed"]);
-  assert.equal(message.decision, null);
+test("a candidate's mail goes by its own time (12/9): a few minutes after it, at any hour while fresh, later only in their daytime", async () => {
+  const script = { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid in Seoul." };
+  // A minute after it came: not yet (no model call, nothing decided).
+  const soon = inbound({ occurredAt: new Date(NOW.getTime() - 60_000).toISOString() });
+  const early = harness({ messages: [soon], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(early.io, { limit: 5, now: NOW })).outcomes, { reply_soon: 1 });
+  assert.equal(early.llmCalls.length + early.sent.length, 0);
+  assert.equal(soon.decision, null);
+  // Fresh, outside Korea's sending hours (Saturday 01:00 KST, 20 minutes after it came): answered now.
+  const night = new Date("2026-11-20T16:00:00.000Z");
+  const fresh = inbound({ occurredAt: new Date(night.getTime() - 20 * 60_000).toISOString() });
+  const awake = harness({ messages: [fresh], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(awake.io, { limit: 5, now: night })).outcomes, { sent: 1 });
+  // Late (from yesterday) at their night (Seoul, 01:00): waits for their daytime, then goes (08:30 KST, a Saturday).
+  const late = inbound({ occurredAt: "2026-11-19T10:00:00.000Z" });
+  const h = harness({ messages: [late], windowOpen: false, script });
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: night })).outcomes, { reply_daytime: 1 });
   assert.equal(h.llmCalls.length, 0);
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: new Date("2026-11-20T23:30:00.000Z") })).outcomes, { sent: 1 });
+});
+
+test("outside Korea's sending hours a company's mail and the companies' steps wait, as before", async () => {
+  const company = inbound({ counterpartKind: "company", counterpartEmail: "jobs@company-a.example", rootMailId: COMPANY_MAIL_ID });
+  const h = harness({ messages: [company], mails: [rootMail(), COMPANY_MAIL], windowOpen: false, script: { decide: decide("reply", "question"), text: "Hi" } });
+  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
+  assert.deepEqual([tick.ran, tick.outcomes, tick.flushed], [true, {}, undefined]);
+  assert.equal(company.decision, null);
+  assert.equal(h.llmCalls.length + h.sent.length, 0);
 });
 
 test("reply agent off on /ops: nothing runs (no model call, nothing decided or queued)", async () => {

@@ -23,6 +23,8 @@ import type { AgentPerson, AgentSettings } from "./types";
 
 /** At most this many in one tick by the 24-hour rule (the pace still counts them). */
 const DUE_MAX = 20;
+/** At most this many paced first mails in one tick, however short the windows are. */
+const PACED_MAX = 30;
 /** How many waiting people one tick looks at (ids and signal times only). */
 const QUEUE_LOOKAHEAD = 1_000;
 
@@ -92,26 +94,59 @@ export function sentZoneFacts(person: { id: string; location?: string | null; la
   return { tz: zoneLabel(zone), ab: assigned ? { [SEND_TIME_TEST.key]: arm } : {} };
 }
 
-/**
- * Whether a follow-up goes in this tick: its window is open, and by the chance 1 ÷ the window's ticks left today, so
- * the day's follow-ups spread over each window (the last tick of a window sends what is left).
- */
-export function followupGoesNow(window: SendWindowSpec, now: Date, random: () => number = Math.random): boolean {
-  if (!windowOpenAt(window, now)) return false;
-  const ticks = windowTicksLeftToday(window, now);
-  return ticks > 0 && random() < 1 / ticks;
-}
+type WindowTiming = { ticksLeft: number; nextOpen: Date | null; openNow: boolean };
+const timers = new WeakMap<Date, Map<string, WindowTiming>>();
 
 /** A window's ticks left today and next chance, once per window a tick (many people share one). */
 function windowTimer(now: Date) {
-  const known = new Map<string, { ticksLeft: number; nextOpen: Date | null; openNow: boolean }>();
-  return (window: SendWindowSpec) => {
-    const hit = known.get(window.key);
+  let known = timers.get(now);
+  if (!known) timers.set(now, (known = new Map()));
+  const cache = known;
+  return (window: SendWindowSpec): WindowTiming => {
+    const hit = cache.get(window.key);
     if (hit) return hit;
     const timing = { ticksLeft: windowTicksLeftToday(window, now), nextOpen: windowNextOpen(window, now), openNow: windowOpenAt(window, now) };
-    known.set(window.key, timing);
+    cache.set(window.key, timing);
     return timing;
   };
+}
+
+/**
+ * A follow-up's window: the hours they opened the first mail's page (sendZones.ts followupWindow) while it has been due
+ * less than FOLLOWUP_OPENED_HOURS_MS, then their first mail's window, so a follow-up that missed those hours goes the
+ * next day like a first mail (never held back for days by a two-hour window).
+ */
+export const FOLLOWUP_OPENED_HOURS_MS = 24 * 3_600_000;
+
+export function followupSendWindow(
+  row: { id: string; location?: string | null; language?: "ko" | "en" | null; openedAt: string | null; dueAt: string | null },
+  settings: AgentSettings, now: Date,
+): SendWindowSpec {
+  const due = Date.parse(String(row.dueAt ?? ""));
+  const fresh = Number.isFinite(due) && now.getTime() - due < FOLLOWUP_OPENED_HOURS_MS;
+  return personSendWindow(row, settings, now, { openedAt: fresh ? row.openedAt : null });
+}
+
+/** The follow-ups planned today but not sent this tick: the first mails leave today's cap for them. */
+const followupReserves = new WeakMap<Date, number>();
+
+/**
+ * The due follow-ups to try in this tick, in their order (followUps: newest signal first). They come before the first
+ * mails (Shaun 11/23) and share today's cap with them: the ones whose window is still ahead today are planned (at most
+ * the cap), each spread over its window (sendTiming.ts windowPace), and the first mails leave room for the ones not sent
+ * now (mailsToSendNow).
+ */
+export async function planFollowups<T extends { id: string }>(
+  settings: AgentSettings, now: Date, rows: readonly T[], windowOf: (row: T) => SendWindowSpec,
+): Promise<T[]> {
+  const budget = await tickMailBudget(settings, now);
+  const timer = windowTimer(now);
+  const timed = rows.map((row) => ({ person: row, ...timer(windowOf(row)) }));
+  const planned = timed.filter((item) => item.ticksLeft > 0).slice(0, budget.quota);
+  const pace = windowPace({ quota: planned.length, planned });
+  const tryNow = planned.filter((item) => item.openNow).slice(0, pace).map((item) => item.person);
+  followupReserves.set(now, Math.max(0, planned.length - tryNow.length));
+  return tryNow;
 }
 
 /**
@@ -152,7 +187,9 @@ export const personChannel = (person: Pick<AgentPerson, "source" | "method" | "i
  */
 export async function mailsToSendNow(settings: AgentSettings, now: Date, max: number): Promise<Array<{ person: AgentPerson; due: boolean }>> {
   const budget = await tickMailBudget(settings, now);
-  if (budget.quota <= 0) return [];
+  // Today's cap less the follow-ups still planned today (planFollowups): they go first, whenever their window comes.
+  const quota = Math.max(0, budget.quota - (followupReserves.get(now) ?? 0));
+  if (quota <= 0) return [];
   const room = await channelRoomToday(settings, now);
   const queue = (await listAgentSendQueue(QUEUE_LOOKAHEAD)).sort(byQueueOrder);
   // At most each channel's room left today is planned (the plan never takes more than these, in this order).
@@ -165,9 +202,13 @@ export async function mailsToSendNow(settings: AgentSettings, now: Date, max: nu
   });
   const timer = windowTimer(now);
   const timed: Array<WindowedWaiting<(typeof open)[number]>> = open.map((person) => ({ person, ...timer(personSendWindow(person, settings, now)) }));
-  const today = timed.filter((item) => item.ticksLeft > 0).slice(0, budget.quota);
+  const today = timed.filter((item) => item.ticksLeft > 0).slice(0, quota);
+  const pace = windowPace({ quota, planned: today });
+  // `max` bounds a tick's paced mails, unless the windows need more to send today's planned people (windows shorter
+  // than Korea's, a cap raised toward 1000 a day): never fewer mails a day because of the windows. The tick's time
+  // (maySendNow) still bounds what goes.
   const plan = planWindowSends(today, timed.filter((item) => item.openNow), {
-    now, pace: windowPace({ quota: budget.quota, planned: today }), max, dueMax: Math.min(DUE_MAX, budget.quota),
+    now, pace, max: Math.max(max, Math.min(PACED_MAX, pace)), dueMax: Math.min(DUE_MAX, quota),
   });
   const people: Array<{ person: AgentPerson; due: boolean }> = [];
   for (const item of plan) {

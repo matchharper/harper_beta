@@ -58,6 +58,8 @@ import { agentPersonLink } from "./replies";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
 import { kstDayWindow } from "../sendLimit";
+import { candidateReplyTiming } from "./replyTiming";
+import { sendZoneOf, type SendZone } from "./sendZones";
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the agent is given
@@ -1992,14 +1994,22 @@ export type AshleyTick = {
   introEnds?: Awaited<ReturnType<typeof finishIntroEnds>>;
   /** Hand-offs still unanswered after a day: Slack reminded once each (remindHandoffs). */
   handoffsReminded?: number;
-  outcomes: Partial<Record<MessageOutcome | "error", number>>;
+  /** reply_soon: a candidate's mail inside its few minutes; reply_daytime: a late one waiting for their daytime. */
+  outcomes: Partial<Record<MessageOutcome | "error" | "reply_soon" | "reply_daytime", number>>;
   errors: string[];
 };
 
+/** Where a candidate is, for when to answer them (agent/replyTiming.ts): their person's place and mail language. */
+async function replyZone(io: AshleyIO, message: ConversationMessage): Promise<SendZone> {
+  const person = message.personId ? await io.readPerson(message.personId).catch(() => null) : null;
+  return sendZoneOf({ location: person?.location ?? null, language: person?.language ?? null });
+}
+
 /**
- * Off on /ops: nothing. Inside the sending hours only (outside them nothing is decided: the mails wait for the next
- * open tick, design 4장): first the replies queued in an earlier tick, then the undecided inbound mails, oldest first,
- * one at a time. A model or provider failure on one mail leaves it
+ * Off on /ops: nothing. A candidate's mail is answered when agent/replyTiming.ts says (a few minutes after it, at any
+ * hour while fresh, else in their daytime; Shaun 12/9); everything else only inside Korea's sending hours (outside them
+ * it waits for the next open tick, design 4장): first the replies queued in an earlier tick, then the undecided inbound
+ * mails, oldest first, one at a time. A model or provider failure on one mail leaves it
  * undecided (tried again next tick) and the tick goes on; the day's cost cap ends the tick.
  */
 /** How long a handed-off mail may wait for a person before Slack is reminded once, and how far back that looks. */
@@ -2036,35 +2046,39 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
   // Off on /ops: no mail is decided (they stay undecided; switched on, the backlog is decided and answered), and the
   // companies' connection requests and joined mails wait too (Shaun 11/22: they wait, no hand-off).
   if (!io.settings.replyAgentEnabled) return { ...tick, ran: false, reason: "reply_agent_off" };
-  if (!io.settings.windowOpen(opts.now)) return { ...tick, ran: false, reason: "window_closed" };
-  try {
-    tick.flushed = await flushQueuedReplies(io, opts.limit, opts.now);
-  } catch (error) {
-    tick.errors.push(`queued: ${errorText(error)}`);
-  }
-  try {
-    const ends = await finishIntroEnds(io, opts.limit, opts.deadline);
-    if (Object.values(ends).some(Boolean)) tick.introEnds = ends;
-  } catch (error) {
-    tick.errors.push(`intro ends: ${errorText(error)}`);
-  }
-  try {
-    const told = await tellCompanyIntroAsks(io, opts.now, opts.limit, opts.deadline);
-    if (Object.keys(told).length) tick.companyIntros = told;
-  } catch (error) {
-    tick.errors.push(`company intros: ${errorText(error)}`);
-  }
-  try {
-    const joined = await tellJoinedCompanies(io, opts.now, opts.limit, opts.deadline);
-    if (Object.keys(joined).length) tick.joined = joined;
-  } catch (error) {
-    tick.errors.push(`joined: ${errorText(error)}`);
-  }
-  try {
-    const reminded = await remindHandoffs(io, opts.now, opts.limit);
-    if (reminded) tick.handoffsReminded = reminded;
-  } catch (error) {
-    tick.errors.push(`hand-off reminders: ${errorText(error)}`);
+  // Korea's sending hours hold everything but a candidate's own mail (Shaun 12/9: answered while it is fresh, at any
+  // hour, agent/replyTiming.ts): the queued replies, the companies' requests and mails, the hand-off reminders.
+  const windowOpen = io.settings.windowOpen(opts.now);
+  if (windowOpen) {
+    try {
+      tick.flushed = await flushQueuedReplies(io, opts.limit, opts.now);
+    } catch (error) {
+      tick.errors.push(`queued: ${errorText(error)}`);
+    }
+    try {
+      const ends = await finishIntroEnds(io, opts.limit, opts.deadline);
+      if (Object.values(ends).some(Boolean)) tick.introEnds = ends;
+    } catch (error) {
+      tick.errors.push(`intro ends: ${errorText(error)}`);
+    }
+    try {
+      const told = await tellCompanyIntroAsks(io, opts.now, opts.limit, opts.deadline);
+      if (Object.keys(told).length) tick.companyIntros = told;
+    } catch (error) {
+      tick.errors.push(`company intros: ${errorText(error)}`);
+    }
+    try {
+      const joined = await tellJoinedCompanies(io, opts.now, opts.limit, opts.deadline);
+      if (Object.keys(joined).length) tick.joined = joined;
+    } catch (error) {
+      tick.errors.push(`joined: ${errorText(error)}`);
+    }
+    try {
+      const reminded = await remindHandoffs(io, opts.now, opts.limit);
+      if (reminded) tick.handoffsReminded = reminded;
+    } catch (error) {
+      tick.errors.push(`hand-off reminders: ${errorText(error)}`);
+    }
   }
   // Mails still waiting (for their company mail, or for the next send day) need no model call of Ashley's and do not
   // take the tick's places: up to `limit` other addresses are handled after them (review 11/21: five waits blocked the
@@ -2083,11 +2097,27 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
     const address = addressOf(message);
     if (seen.has(address)) continue;
     seen.add(address);
+    // A company's mail waits for Korea's sending hours, as before.
+    if (message.counterpartKind !== "candidate" && !windowOpen) continue;
     let outcome: MessageOutcome | "error";
     let mails: ConversationMessage[] = [];
     try {
       mails = await undecidedMailsOf(io, message, messages);
-      outcome = await processAshleyMessage(io, mails[mails.length - 1], opts.now, mails.slice(0, -1));
+      const newest = mails[mails.length - 1];
+      let messageIo = io;
+      if (newest.counterpartKind === "candidate") {
+        // Their newest mail sets the time (agent/replyTiming.ts): a few minutes after it, at any hour while it is fresh,
+        // else in their daytime. Not yet: nothing is read or decided (no model call), and it takes no place.
+        const timing = candidateReplyTiming({ messageId: newest.id, occurredAt: newest.occurredAt, now: opts.now, zone: await replyZone(io, newest) });
+        if (!timing.due) {
+          const key = timing.reason === "delay" ? "reply_soon" : "reply_daytime";
+          tick.outcomes[key] = (tick.outcomes[key] ?? 0) + 1;
+          continue;
+        }
+        // Inside its time the reply is not held for Korea's hours (its checks read the window as open).
+        if (!windowOpen) messageIo = { ...io, settings: { ...io.settings, windowOpen: () => true } };
+      }
+      outcome = await processAshleyMessage(messageIo, newest, opts.now, mails.slice(0, -1));
     } catch (error) {
       outcome = "error";
       tick.errors.push(`${message.id}: ${errorText(error)}`);
