@@ -16,8 +16,10 @@ export const GTM_INVITE_VALID_MS = 90 * 86_400_000;
 
 /** One of the postings a #5 agent mail proposes (gtm_mails.postings), as its page shows it. */
 /** summary/fit: the reason in the 후보자 링크 frame (company need → their experience → fit), when the mail has it. */
+/** logoUrl: the company's logo through the posting's Role (company_workspace.logo_url), null when there is none. */
 export type GtmInvitePosting = {
   companyName: string; title: string; location: string | null; url: string | null; why: string; summary: string | null; fit: string[];
+  logoUrl: string | null;
   /** A customer's own Role (its page in Harper, no outside link) or an outside posting. */
   kind: "customer" | "external";
 };
@@ -34,6 +36,8 @@ export type GtmInvitePage = {
   senderName: string | null;
   /** The mail's main posting; null for an agent's general mail that proposed events only. */
   posting: GtmPostingSnapshot | null;
+  /** The main posting's company logo, as for each of postings. */
+  postingLogoUrl: string | null;
   /** #5 agent mails: the 2-3 postings the mail proposed (null for a #4 mail about one posting). */
   postings: GtmInvitePosting[] | null;
   /** An agent's general mail: its events still to come (agent/events.ts), shown under its postings; [] otherwise. */
@@ -66,6 +70,40 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const COLUMNS = "id,campaign,audience,status,provider_message_id,created_at,language,from_name,posting,postings,posting_url,role_id";
 
+type AnyTable = { from: (name: string) => any };
+
+/**
+ * Each Role's company logo (company_roles → company_workspace.logo_url). Only decoration: a failed read shows the
+ * postings without logos rather than no page.
+ */
+async function readRoleLogos(roleIds: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const logos = new Map<string, string>();
+  const ids = [...new Set(roleIds.filter((id): id is string => typeof id === "string" && UUID.test(id)))];
+  if (!ids.length) return logos;
+  try {
+    const db = getSupabaseAdmin() as unknown as AnyTable;
+    const { data: roles, error } = await db.from("company_roles").select("role_id,company_workspace_id").in("role_id", ids);
+    if (error) throw error;
+    const rows = (roles ?? []) as Array<{ role_id: string; company_workspace_id: string | null }>;
+    const workspaceIds = [...new Set(rows.map((row) => row.company_workspace_id).filter((id): id is string => Boolean(id)))];
+    if (!workspaceIds.length) return logos;
+    const { data: workspaces, error: workspaceError } = await db.from("company_workspace")
+      .select("company_workspace_id,logo_url").in("company_workspace_id", workspaceIds);
+    if (workspaceError) throw workspaceError;
+    const byWorkspace = new Map<string, string>(
+      ((workspaces ?? []) as Array<{ company_workspace_id: string; logo_url: string | null }>)
+        .map((row) => [row.company_workspace_id, row.logo_url?.trim() ?? ""]),
+    );
+    for (const row of rows) {
+      const logo = row.company_workspace_id ? byWorkspace.get(row.company_workspace_id) : "";
+      if (logo && /^https?:\/\//i.test(logo)) logos.set(row.role_id, logo);
+    }
+  } catch (error) {
+    console.warn("[jobs/invite] company logos not read", error instanceof Error ? error.message : String(error));
+  }
+  return logos;
+}
+
 /**
  * The page a candidate mail's button opens (/jobs/invite/<id>): the posting the mail was about, readable
  * before sign-up. Only sent candidate mails within the link's validity that carry a posting or (an agent's
@@ -94,6 +132,8 @@ export async function readGtmInvitePage(mailId: string, opts: { item?: number | 
   const stored = row.campaign === "agent" && Array.isArray(row.postings) ? row.postings : [];
   // An English agent mail's page shows each posting as the mail did (the main one is among the stored postings).
   const snapshotNames = row.posting ? stored.find((item) => item.companyName === row.posting?.companyName && item.title === row.posting?.title) : null;
+  const mainRoleId = row.role_id ?? snapshotNames?.roleId ?? null;
+  const logos = await readRoleLogos([mainRoleId, ...stored.map((item) => item.roleId)]);
   // Each shown posting with its Role (kept here: only the opened one's text is read, on the server).
   const shown = stored.flatMap((raw) => {
     const item = shownAsMailed(raw, raw, language);
@@ -104,6 +144,7 @@ export async function readGtmInvitePage(mailId: string, opts: { item?: number | 
       summary: typeof item.summary === "string" && item.summary.trim() ? item.summary.trim() : null,
       fit: Array.isArray(item.fit) ? item.fit.filter((line): line is string => typeof line === "string" && Boolean(line.trim())).slice(0, 3) : [],
       kind: raw.kind === "customer" ? "customer" : "external",
+      logoUrl: (typeof raw.roleId === "string" && logos.get(raw.roleId)) || null,
     };
     return [{ posting, roleId: typeof raw.roleId === "string" ? raw.roleId : null }];
   });
@@ -113,6 +154,7 @@ export async function readGtmInvitePage(mailId: string, opts: { item?: number | 
     language,
     senderName: row.from_name,
     posting: row.posting?.title ? shownAsMailed(row.posting, snapshotNames, language) : null,
+    postingLogoUrl: (mainRoleId && logos.get(mainRoleId)) || null,
     postings: shown.length ? shown.map((item) => item.posting) : null,
     detail: opened && opts.item ? { item: opts.item, description: await postingDescription(opened.roleId) } : null,
     events,

@@ -450,3 +450,30 @@ test("Apply with Harper is an application from its first turn, even behind anoth
   // Without a named opportunity there is nothing to apply to; it reads as the message it is.
   assert.equal(buildChatMessageEvent({ applyRequest: true }).scenario, "chat");
 });
+
+test("the button on a company recommended without a posting asks for the way in, with access, application and outreach up front", async () => {
+  const { skillsForEvent } = await import("@/lib/career/skills");
+  const none = { firstContact: false, earlyConversation: false };
+  const company = [{ companyWorkspaceId: "ws-1", label: "Lumen" }];
+  const event = buildChatMessageEvent({ applyRequest: true, mentionedCompanies: company });
+  assert.equal(event.scenario, "join_company");
+  assert.deepEqual(skillsForEvent(event, none), ["opportunity-access", "application", "outreach"]);
+  assert.ok(event.facts.some(fact => fact.includes("no posting is chosen") && fact.includes("Lumen (company ws-1)")));
+  assert.deepEqual(event.targets, [{ kind: "company", id: "ws-1" }]);
+  // Named in a message they wrote, the company is what the message is about, not a request from its button.
+  const written = buildChatMessageEvent({ mentionedCompanies: company });
+  assert.equal(written.scenario, "chat");
+  assert.ok(written.facts.some(fact => fact === "Companies they picked into the message: Lumen (company ws-1)."));
+  // A posting named with it is an application.
+  assert.equal(buildChatMessageEvent({ applyRequest: true, mentionedCompanies: company, mentionedOpportunities: [{ roleId: "role-2", label: "Lumen · Data" }] }).scenario, "application_draft");
+});
+
+test("a 둘러보기 card tells Harper what the card promised and whose words the message is", () => {
+  const card = { id: "apply_link", title: "지원하려는 곳 준비", description: "공고 링크만 주세요.", steps: ["공고를 열어요", "맞는 점을 정리해요"], surface: "home" as const };
+  const reply = buildChatMessageEvent({ messageId: 7, exploreCard: { ...card, action: "reply" } });
+  assert.match(reply.summary, /replied to a 둘러보기 card/);
+  assert.ok(reply.facts.some(fact => fact.includes("지원하려는 곳 준비") && fact.includes("2. 맞는 점을 정리해요")));
+  assert.ok(reply.refs?.includes("explore card apply_link"));
+  const message = buildChatMessageEvent({ exploreCard: { ...card, action: "message" } });
+  assert.match(message.summary, /sent its request as their message/);
+});

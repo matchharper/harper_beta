@@ -27,13 +27,25 @@ import { useCareerChatActivityContext } from "./CareerChatPanelContext";
 import CareerResourcePanel from "./resources/CareerResourcePanel";
 import CareerHistoryPanel from "./CareerHistoryPanel";
 import CareerTasksPanel from "./CareerTasksPanel";
+import { CareerExplorePage } from "./explore/CareerExplorePage";
 import CareerProfileWorkspace from "./profile/CareerProfileWorkspace";
 import CareerCompanyWatchlistPanel from "./watchlist/CareerCompanyWatchlistPanel";
 import { CareerWorkSection } from "./CareerWorkSection";
 import CareerWorkspaceNav, {
   type CareerWorkspaceTab,
 } from "./CareerWorkspaceNav";
-import { useCareerHistoryContext, useCareerSidebarContext } from "./CareerSidebarContext";
+import {
+  useCareerHistoryContext,
+  useCareerProfileContext,
+  useCareerSidebarContext,
+} from "./CareerSidebarContext";
+import {
+  CareerDotsSkinContext,
+  useResolveCareerDotsSkin,
+} from "./dots/CareerDotsSkin";
+import CareerDotsRail from "./dots/CareerDotsRail";
+import { CareerPanelResizer } from "./CareerPanelResizer";
+import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { useCareerContentSuggestions } from "@/hooks/career/useCareerContentSuggestions";
 import {
   CareerWorkspaceNavigationContext,
@@ -114,6 +126,14 @@ function CareerWorkspaceLayout({
   const { inputMode } = useCareerChatActivityContext();
   const { isOnboardingDone } = useCareerSidebarContext();
   const { historyOpportunityCounts } = useCareerHistoryContext();
+  const { user } = useCareerProfileContext();
+  // Theme B (dev controls): Dots-based structure and tokens. Desktop swaps the top tabs for a left rail.
+  const dots = useResolveCareerDotsSkin(user?.email);
+  const dotsPanelWidth = useCareerWorkspaceUiStore((state) => state.dotsPanelWidth);
+  const setDotsPanelWidth = useCareerWorkspaceUiStore((state) => state.setDotsPanelWidth);
+  const panelWidths = useCareerWorkspaceUiStore((state) => state.panelWidths);
+  const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
+  const dotsRail = dots && !mobile;
   const formPanel = useCareerFormPanel();
   const contentSuggestions = useCareerContentSuggestions();
   const [localTab, setLocalTab] = useState<CareerWorkspaceTab>(
@@ -244,8 +264,11 @@ function CareerWorkspaceLayout({
   const showMobileHome = pageVisible("home");
   const showMobileHistory = pageVisible("history");
   const showPanelBack = isDetail && activeTab !== "me";
+  // Theme B's 자료 draws its own header (title, sort, view, search, 추가) the way Dots' library does.
+  const dotsLibrary =
+    dots && activeTab === "documents" && !router.query.documentId && !router.query.callNoteId;
   const showWorkspaceHeading =
-    showPanelBack ||
+    (showPanelBack && !dotsLibrary) ||
     (activeTab === "history" &&
       Boolean(historyContent || isResourceRoute) &&
       !router.query.id);
@@ -263,7 +286,11 @@ function CareerWorkspaceLayout({
             ? t("career.work.title", "작업")
             : activeTab === "background"
               ? t("career.background.title", "백그라운드 작업")
-              : t("career.workspace.my_information", "내 정보");
+              : activeTab === "explore"
+                ? t("career.explore.title", "둘러보기")
+                : dots
+                ? t("career.dots.library.profile", "프로필")
+                : t("career.workspace.my_information", "내 정보");
   // On a phone the profile menu is a page of its own: no top tabs, closed with its own button.
   const meSheet = mobile && activeTab === "me";
   // Pages outside the pager scroll with the document, so iOS Safari draws them under its floating toolbar. The pager
@@ -271,14 +298,32 @@ function CareerWorkspaceLayout({
   const documentScroll =
     mobile && !fillParent && !isConversation && mobilePage === null && inputMode !== "call";
   const BackButton = mobile ? CareerMobileBackButton : CareerBackButton;
+  // In theme B the profile is a card inside 자료, so its back button returns there.
+  const backToLibrary = dots && activeTab === "profile";
+  // Dragged panel widths: one in theme B, one per size in theme A (career-floating-sky.css has the defaults).
+  const panelWidthStyle = (
+    dots
+      ? dotsRail && dotsPanelWidth
+        ? { "--career-dots-panel-width": `${dotsPanelWidth}px` }
+        : {}
+      : {
+          ...(panelWidths.small && { "--career-panel-small-width": `${panelWidths.small}px` }),
+          ...(panelWidths.large && { "--career-panel-large-width": `${panelWidths.large}px` }),
+        }
+  ) as React.CSSProperties;
   const panelBackButton = showPanelBack ? (
     <BackButton
-      aria-label={t("career.sky.back_to_chat", "채팅으로 돌아가기")}
-      onClick={() => navigate("chat")}
+      aria-label={
+        backToLibrary
+          ? t("career.dots.library.back", "자료로 돌아가기")
+          : t("career.sky.back_to_chat", "채팅으로 돌아가기")
+      }
+      onClick={() => navigate(backToLibrary ? "documents" : activeTab === "explore" ? "home" : "chat")}
     />
   ) : null;
 
   return (
+    <CareerDotsSkinContext.Provider value={dots}>
     <CareerWorkspaceNavigationContext.Provider value={navContext}>
       <div
         className={cn(
@@ -286,6 +331,12 @@ function CareerWorkspaceLayout({
           fillParent && "!h-full"
         )}
         data-career-theme="sky"
+        data-career-skin={dots ? "dots" : undefined}
+        data-career-rail={dotsRail || undefined}
+        data-career-panel-resized={
+          dotsRail && dotsPanelWidth ? "true" : undefined
+        }
+        style={panelWidthStyle}
         data-career-sheet={meSheet || undefined}
         data-career-document-scroll={documentScroll || undefined}
       >
@@ -302,7 +353,13 @@ function CareerWorkspaceLayout({
             onOpenChat={() => navigate("chat")}
           />
         )}
-        {!meSheet && (
+        {dotsRail ? (
+          <CareerDotsRail
+            activeTab={activeTab}
+            opportunityCount={historyOpportunityCounts.new}
+            onChangeTab={(tab) => navigate(tab)}
+          />
+        ) : !meSheet ? (
           <CareerWorkspaceNav
             activeTab={activeTab}
             isMobile={mobile}
@@ -310,7 +367,7 @@ function CareerWorkspaceLayout({
             homeCount={contentSuggestions.newCount}
             onChangeTab={(tab) => navigate(tab)}
           />
-        )}
+        ) : null}
         <motion.div
           ref={viewportRef}
           className="career-workspace-body"
@@ -319,7 +376,8 @@ function CareerWorkspaceLayout({
           data-panel={
             activeTab === "history"
               ? "history"
-              : isDetail || formOpenBeside
+              : // 둘러보기 전체 보기 keeps the home's narrow panel.
+                (isDetail && activeTab !== "explore") || formOpenBeside
                 ? "detail"
                 : "followups"
           }
@@ -351,12 +409,24 @@ function CareerWorkspaceLayout({
               formOpenBeside
                 ? t("career.forms.panel.label", "열어 둔 질문")
                 : isConversation
-                ? t("career.sky.followups", "지금 팔로업")
+                ? t("career.sky.followups", "지금 할 일")
                 : activeTab === "history"
                   ? t("career.workspace.opportunities", "기회")
                   : detailTitle
             }
           >
+            {!mobile &&
+              (dots ? (
+                <CareerPanelResizer
+                  variable={() => "--career-dots-panel-width"}
+                  onResize={(_, width) => setDotsPanelWidth(width)}
+                />
+              ) : (
+                <CareerPanelResizer
+                  variable={(size) => `--career-panel-${size}-width`}
+                  onResize={setPanelWidth}
+                />
+              ))}
             <DocumentEditorPanelProvider onOpenDocument={scrollToTop}>
               <div ref={scrollRef} className="career-right-scroll no-scrollbar">
                 {showWorkspaceHeading && (
@@ -385,6 +455,8 @@ function CareerWorkspaceLayout({
                   !mobile && (formOpenBeside ? <CareerFormPanelView /> : followups)
                 ) : activeTab === "background" ? (
                   <CareerBackgroundWorkScreen />
+                ) : activeTab === "explore" ? (
+                  <CareerExplorePage onOpenChat={openChat} />
                 ) : activeTab === "watchlist" ? (
                   <CareerCompanyWatchlistPanel />
                 ) : activeTab === "work" ? (
@@ -430,6 +502,7 @@ function CareerWorkspaceLayout({
         </motion.div>
       </div>
     </CareerWorkspaceNavigationContext.Provider>
+    </CareerDotsSkinContext.Provider>
   );
 }
 

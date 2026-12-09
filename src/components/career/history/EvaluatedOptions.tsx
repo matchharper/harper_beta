@@ -4,6 +4,7 @@ import { ArrowLeft, Check, ChevronRight, Loader2, ThumbsUp } from "lucide-react"
 import { showToast } from "@/components/toast/toast";
 import { MuteButton } from "@/components/ui/button";
 import { TabBoxes } from "@/components/ui/tab-boxes";
+import { DotsChip, DotsSearchField } from "../dots/CareerDotsControls";
 import {
   Table,
   TableBody,
@@ -443,6 +444,7 @@ export function EvaluatedOptionsPage({
   onOpenPosting,
   onOpenCompany,
   onOpenSaved,
+  embedded = false,
 }: {
   userId: string | null | undefined;
   tab: EvaluatedTab;
@@ -453,6 +455,8 @@ export function EvaluatedOptionsPage({
   onOpenCompany: (companyDbId: number) => void;
   /** 저장함, where a liked posting is kept. */
   onOpenSaved: () => void;
+  /** Theme B: the page is the 전체 tab, under the tabs, with a search field instead of a back button. */
+  embedded?: boolean;
 }) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
@@ -460,15 +464,49 @@ export function EvaluatedOptionsPage({
   const like = useLikeWithUndo(userId, onOpenSaved);
   const [hideRecommended, setHideRecommended] = useState(true);
   const [shown, setShown] = useState(PAGE_ROWS);
+  const [search, setSearch] = useState("");
   const { roles, companies } = useMemo(() => {
+    const needle = search.trim().toLocaleLowerCase();
+    const matches = (...values: (string | null)[]) =>
+      !needle || values.some((value) => value?.toLocaleLowerCase().includes(needle));
     const keep = <T extends { recommended: boolean }>(rows: readonly T[] = []) =>
       hideRecommended ? rows.filter((row) => !row.recommended) : [...rows];
-    return { roles: keep(query.data?.roles), companies: keep(query.data?.companies) };
-  }, [hideRecommended, query.data]);
+    return {
+      roles: keep(query.data?.roles).filter((row) => matches(row.title, row.companyName, row.location)),
+      companies: keep(query.data?.companies).filter((row) => matches(row.name, row.hq)),
+    };
+  }, [hideRecommended, query.data, search]);
   const rows = tab === "roles" ? roles : companies;
 
   return (
     <section data-career-wide-page="" className="min-w-0 pb-10 text-neutral-primary">
+      {embedded ? (
+        <div className="mb-4 space-y-3">
+          <DotsSearchField
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setShown(PAGE_ROWS);
+            }}
+            label={t("career.dots.opportunities.search_label", "Harper가 검토한 기회에서 찾기")}
+            placeholder={t("career.dots.opportunities.search_placeholder", "회사, 포지션, 지역으로 찾기")}
+            clearLabel={t("career.dots.opportunities.search_clear", "검색어 지우기")}
+          />
+          <div className="career-dots-chip-row">
+            <DotsChip selected={tab === "roles"} count={roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
+              {t("career.history.evaluated.roles_tab", "기회")}
+            </DotsChip>
+            <DotsChip selected={tab === "companies"} count={companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
+              {t("career.history.evaluated.companies_tab", "회사")}
+            </DotsChip>
+            <span className="career-dots-chip-divider" aria-hidden />
+            <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
+              {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
+            </DotsChip>
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="mb-2 flex items-center">
         <MuteButton variant="transparent" onClick={onBack}>
           <ArrowLeft aria-hidden className="size-4" />
@@ -512,6 +550,8 @@ export function EvaluatedOptionsPage({
           {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
         </MuteButton>
       </div>
+      </>
+      )}
       {query.isPending ? (
         <div className="flex justify-center py-10" role="status">
           <Loader2 aria-hidden className="size-5 animate-spin" />

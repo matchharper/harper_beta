@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { recordGtmMailOpen } from "@/lib/gtmPlays/mailOpen.server";
+import { recordGtmMailCta, recordGtmMailOpen } from "@/lib/gtmPlays/mailOpen.server";
 import { getRequestUser } from "@/lib/supabaseServer";
 
 export const runtime = "nodejs";
@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
-const body = z.object({ mailId: z.string().uuid() });
+// step "cta": the page's start button was pressed (useGtmMailCta), not just shown.
+const body = z.object({ mailId: z.string().uuid(), step: z.enum(["open", "cta"]).optional() });
 
 // Mail security scanners and link previews fetch the page; only a browser runs the page's script, and these
 // still identify themselves (same rule as /api/share-links/event).
@@ -24,7 +25,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Bad request" }, { status: 400, headers: NO_STORE });
   try {
     const viewer = await getRequestUser(request).catch(() => null);
-    const ok = await recordGtmMailOpen({ mailId: parsed.data.mailId, viewer });
+    const record = parsed.data.step === "cta" ? recordGtmMailCta : recordGtmMailOpen;
+    const ok = await record({ mailId: parsed.data.mailId, viewer });
     return NextResponse.json({ ok }, { headers: NO_STORE });
   } catch (error) {
     console.error("[gtm/opened]", error);

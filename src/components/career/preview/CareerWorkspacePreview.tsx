@@ -34,6 +34,7 @@ import {
   CareerOpportunityType,
   type CareerHistoryOpportunity,
   type CareerMessage,
+  type CareerTalentDocument,
   type CareerTalentInsights,
   type CareerTalentPreferences,
   type CareerTalentProfile,
@@ -861,6 +862,71 @@ const ScaledPreviewViewport = ({
   );
 };
 
+
+const PREVIEW_EXTRA_DOCUMENTS: CareerTalentDocument[] = [
+  {
+    id: "preview-call-note",
+    kind: "call_note",
+    fileName: "Harper call note",
+    storagePath: null,
+    contentType: "application/json",
+    sizeBytes: null,
+    isPublic: false,
+    isPrimary: false,
+    createdAt: previewDaysAgo(3),
+    updatedAt: previewDaysAgo(3),
+    originType: "call",
+    originId: "preview-call",
+    downloadUrl: null,
+  },
+  {
+    id: "preview-portfolio",
+    kind: "document",
+    fileName: "agent_eval_case_study.pdf",
+    storagePath: "talent/documents/agent_eval_case_study.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 820000,
+    isPublic: true,
+    isPrimary: false,
+    createdAt: previewDaysAgo(9),
+    updatedAt: previewDaysAgo(9),
+    originType: null,
+    originId: null,
+    downloadUrl: "#",
+  },
+  {
+    id: "preview-old-resume",
+    kind: "resume",
+    fileName: "resume_2025_ko.docx",
+    storagePath: "talent/resume/resume_2025_ko.docx",
+    contentType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    sizeBytes: 64000,
+    isPublic: false,
+    isPrimary: false,
+    createdAt: previewDaysAgo(400),
+    updatedAt: previewDaysAgo(400),
+    originType: null,
+    originId: null,
+    downloadUrl: "#",
+  },
+  {
+    id: "preview-notes",
+    kind: "document",
+    fileName: "projects_notes.md",
+    storagePath: "talent/documents/projects_notes.md",
+    contentType: "text/markdown",
+    sizeBytes: 9000,
+    isPublic: false,
+    isPrimary: false,
+    createdAt: previewDaysAgo(20),
+    updatedAt: previewDaysAgo(20),
+    originType: null,
+    originId: null,
+    downloadUrl: "#",
+  },
+];
+
 const CareerWorkspacePreview = ({
   autoPlayConversation = true,
   className,
@@ -895,7 +961,41 @@ const CareerWorkspacePreview = ({
   );
   const initialHistoryOpportunities = useMemo(() => {
     if (initialOpportunities) return initialOpportunities;
+    // ?opportunities=0: a person with nothing recommended yet.
+    if (router.query.opportunities === "0") return [];
     const items = getInitialHistoryOpportunities(t);
+    // ?opportunityFacts=1: summaries with their sections (conditions such as required years, place, pay) and
+    // concerns, as recommendations written since 2026-12-01 carry them. Browser-only fixtures.
+    if (router.query.opportunityFacts === "1") {
+      const facts: Record<string, Partial<CareerHistoryOpportunity>> = {
+        "preview-history-3": {
+          expiresAt: previewDate(5 * 86_400_000),
+          recommendationSummary:
+            "평가 시스템을 처음부터 만든 경험이 이 팀의 지금 과제와 바로 겹쳐요. 연구와 제품 사이의 역할을 원하신 것과도 맞아요.",
+          recommendationConcerns: [
+            "도쿄 사무실 근무라 이주가 필요해요.",
+          ],
+          roleSummarySections: [
+            { label: "회사", content: "로봇 파운데이션 모델을 연구하고 제품으로 옮기는 연구 조직이에요." },
+            { label: "역할", content: "멀티모달 모델 평가 파이프라인과 배포 시스템을 만들고 운영해요." },
+            { label: "지원 조건", content: "관련 경력 5년 이상. 일본 취업 비자를 지원하고, 일본어는 필수가 아니에요." },
+            { label: "근무", content: "도쿄 사무실에서 주 5일 근무해요." },
+            { label: "연봉", content: "연 1,200만~1,800만 엔" },
+          ],
+        },
+        "preview-history-hiring-post": {
+          recommendationSummary:
+            "초기 팀에서 제품과 고객 사이를 직접 잇는 역할이에요. 작은 팀에서 결정 권한이 큰 자리를 원하신 것과 맞아요.",
+          roleSummarySections: [
+            { label: "회사", content: "B2B 분석 도구를 만드는 시드 단계 스타트업이에요." },
+            { label: "역할", content: "첫 GTM 담당자로 영업과 고객 온보딩을 맡아요." },
+            { label: "지원 조건", content: "경력 무관. 영어로 고객 미팅을 할 수 있어야 해요." },
+            { label: "근무", content: "서울 사무실 주 3일, 나머지는 원격이에요." },
+          ],
+        },
+      };
+      return items.map((item) => (facts[item.id] ? { ...item, ...facts[item.id] } : item));
+    }
     if (router.query.opportunityViews === "1") {
       const base = items.find((item) => item.sourceType === "external")!;
       const now = previewNow;
@@ -1030,6 +1130,8 @@ const CareerWorkspacePreview = ({
     t,
     taskFeedbackExamples,
     router.query.opportunityViews,
+    router.query.opportunities,
+    router.query.opportunityFacts,
     previewNow,
   ]);
   const initialTalentInsights = useMemo(() => getInitialTalentInsights(t), [t]);
@@ -1485,7 +1587,7 @@ const CareerWorkspacePreview = ({
       onLogout: () => undefined,
       activeCompanyRoleCount: 1284,
       opportunityRun: null,
-      opportunityRunTriggerPending: false,
+      opportunityRunTriggerPending: router.query.searching === "1",
       onboardingCompletionTestPending: false,
       sessionReengagementTestPending: false,
       currentDataJobPostingRecommendationTestPending: false,
@@ -1623,26 +1725,37 @@ const CareerWorkspacePreview = ({
       },
       onUpdateCompanyFollow: async () => null,
       resumeFile,
-      savedResumeFileName,
-      savedResumeStoragePath: "talent/resume/preview_resume.pdf",
+      savedResumeFileName:
+        router.query.documents === "none" ? null : savedResumeFileName,
+      savedResumeStoragePath:
+        router.query.documents === "none"
+          ? null
+          : "talent/resume/preview_resume.pdf",
       savedResumeDownloadUrl: "#",
-      talentDocuments: [
-        {
-          id: "preview-resume",
-          kind: "resume",
-          fileName: savedResumeFileName,
-          storagePath: "talent/resume/preview_resume.pdf",
-          contentType: "application/pdf",
-          sizeBytes: null,
-          isPublic: true,
-          isPrimary: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          originType: null,
-          originId: null,
-          downloadUrl: "#",
-        },
-      ],
+      // ?documents=none shows a person with no files yet, ?documents=many one with every kind.
+      talentDocuments:
+        router.query.documents === "none"
+          ? []
+          : [
+              {
+                id: "preview-resume",
+                kind: "resume",
+                fileName: savedResumeFileName,
+                storagePath: "talent/resume/preview_resume.pdf",
+                contentType: "application/pdf",
+                sizeBytes: null,
+                isPublic: true,
+                isPrimary: true,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                originType: null,
+                originId: null,
+                downloadUrl: "#",
+              },
+              ...(router.query.documents === "many"
+                ? PREVIEW_EXTRA_DOCUMENTS
+                : []),
+            ],
       profileLinks,
       savedProfileLinks,
       profileSavePending: false,
@@ -1870,6 +1983,8 @@ const CareerWorkspacePreview = ({
       engagementTypes,
       profileLinks,
       profileSaveInfo,
+      router.query.documents,
+      router.query.searching,
       profileVisibility,
       resumeFile,
       savedBlockedCompanies,

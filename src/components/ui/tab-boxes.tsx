@@ -76,7 +76,8 @@ export function TabBoxes<T extends string>({
   const animated = animateSelection && !isText && !isMultiple;
 
   return (
-    <div className={cn("w-full overflow-x-auto", className)} {...props}>
+    // Long rows scroll sideways without showing a scrollbar.
+    <div className={cn("no-scrollbar w-full overflow-x-auto", className)} {...props}>
       <div
         role={isMultiple ? "group" : "tablist"}
         aria-label={ariaLabel}

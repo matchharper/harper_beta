@@ -82,6 +82,7 @@ import { extractCareerChoiceButtons } from "@/lib/career/choiceButtons";
 import CareerInlineUi, {
   CareerInlineUiUnavailable,
 } from "./inline/CareerInlineUi";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 const HIGHLIGHT_PATTERN = /<<([\s\S]+?)>>/g;
 const CALL_ACTION_MARKER = "[[CALL]]";
@@ -336,7 +337,9 @@ const CareerMessageBubbleContent = ({
   const friendly = useCareerWorkspaceUiStore(
     (state) => state.conversationVersion === "friendly"
   );
-  const useAssistantBubble = !isUser && friendly;
+  // Theme B draws Harper's replies in gray bubbles, as Dots does; the conversation version itself stays as chosen.
+  const dotsSkin = useCareerDotsSkin();
+  const useAssistantBubble = !isUser && (friendly || dotsSkin);
   const callActionOpeningText = t(
     "career.chat.career_message_bubble.0jnmgxp",
     "좋아요. 최근 업데이트나 요즘 재밌게 하고 계신 일부터 편하게 들려주세요."
@@ -457,8 +460,8 @@ const CareerMessageBubbleContent = ({
             "career-bubble-enter ml-0 my-0 self-start rounded-message bg-message-assistant text-message-assistant-foreground shadow-(--shadow-message) backdrop-blur-message px-4 py-3",
           ],
           isUser || useAssistantBubble
-            ? "max-w-[min(700px,92%)]"
-            : "max-w-[min(700px,100%)] md:max-w-[min(700px,94%)]",
+            ? "max-w-[min(700px,92%)] md:max-w-[min(670px,87%)]"
+            : "max-w-[min(700px,100%)] md:max-w-[min(670px,87%)]",
           friendly && "md:max-w-[min(640px,92%)]",
           // !isUser && !useAssistantBubble && !isOpportunityFeedbackNote &&
           !isUser && (message.browserSession || message.careerForm) && "w-full",
@@ -791,7 +794,7 @@ const CareerMessagePresentation = (props: Props) => {
     !message.typing && message.careerForm ? (
       <div
         className={cn(
-          "w-full max-w-[min(700px,100%)] md:max-w-[min(700px,94%)]",
+          "w-full max-w-[min(700px,100%)] md:max-w-[min(670px,87%)]",
           careerTimelineMessageTextClassName
         )}
       >
@@ -885,7 +888,7 @@ const CareerMessageBubble = (props: Props) => {
         ) : webChat ? (
           <div
             key={part.key}
-            className="w-full max-w-[700px] md:max-w-[min(700px,94%)]"
+            className="w-full max-w-[700px] md:max-w-[min(670px,87%)]"
           >
             {part.kind === "ui" ? (
               <CareerInlineUi

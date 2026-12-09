@@ -1,6 +1,6 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRight, Info, LoaderCircle, RefreshCw } from "lucide-react";
 import { OpsDateRangeFilter } from "@/components/ops/OpsDateRangeFilter";
 import { OpsChangeMarksProvider } from "@/components/ops/metrics/OpsChartTooltip";
@@ -21,7 +21,10 @@ import { useOpsTrackedChanges, useOpsUpdateMetrics } from "@/hooks/ops/useOpsUpd
 import { isInternalEmail } from "@/lib/internalAccess";
 import { OPS_TALENT_METRICS_QUICK_RANGE_DAYS } from "@/lib/ops/talentMetrics";
 import {
+  exploreCardTotals,
   latestTrackedDeploy,
+  OPS_EXPLORE_CHARTS,
+  OPS_EXPLORE_ROW,
   OPS_HEADLINE_CHART,
   OPS_JOBS_WITH_ROLE_CHART,
   OPS_RECOMMENDATION_CHARTS,
@@ -38,6 +41,7 @@ import {
   type OpsUpdateMetricsResponse,
   type UpdateMetricChart,
   type UpdateMetricKey,
+  type UpdateMetricValue,
 } from "@/lib/ops/updateMetrics";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useOpsInternalDataExclusionStore } from "@/store/useOpsInternalDataExclusionStore";
@@ -46,7 +50,7 @@ import {
   type OpsUpdateMetricsInterval,
 } from "@/store/useOpsUpdateMetricsFilterStore";
 
-// 배포 후 실험중인 지표. 화면 원칙(맨 위 화면별 반응 접히는 줄과 회사·공고 추천 그래프, 대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
+// 배포 후 실험중인 지표. 화면 원칙(맨 위 화면별 반응·둘러보기 접히는 줄과 회사·공고 추천 그래프, 대표 지표 하나 + 작업 단위별 접히는 줄, 화면에서 추적 종료, 일·주 단위, 최소 글씨,
 // 그래프에는 영향을 주는 중요한 변화만 표시)은 src/lib/ops/updateMetrics.ts 맨 위 주석에 있다. 이 화면을 고치기 전에 그
 // 주석을 먼저 읽는다. /ops 그래프의 변화 표시를 누르면 ?change=<key,...>로 이 화면에 와서 그 줄이 열린다.
 
@@ -243,35 +247,131 @@ function ChartGrid({
   );
 }
 
-/** 화면별 반응: its four charts behind one folded row. */
-function SurfacesRow({
+/** The pooled value of a rate over the chosen range, with its numerator and denominator. */
+function RangeValue({ data, from, metric, to }: { data: OpsUpdateMetricsResponse; from: string; metric: UpdateMetricKey; to: string }) {
+  const value = updateMetricBetween(data, metric, from, to);
+  const sample = formatUpdateMetricSample(value, updateMetricPer(metric));
+  return (
+    <span className="inline-flex items-baseline gap-1.5 text-[13px] tabular-nums">
+      <span className="text-neutral-muted">{UPDATE_METRICS[metric].label}</span>
+      <span className="font-medium text-neutral-primary">
+        {formatUpdateMetricValue(UPDATE_METRICS[metric].unit, value, "chart")}
+      </span>
+      {sample ? <span className="text-neutral-muted">({sample})</span> : null}
+    </span>
+  );
+}
+
+const EXPLORE_CARD_DETAIL = [
+  "고른 기간에 카드마다 몇 명이 무엇을 했는지 셉니다. 한 사람은 기간 안에서 한 번만 셉니다.",
+  "홈에 보인 사람: 홈의 둘러보기에 그 카드가 보인 사람입니다. 둘러보기가 화면에 들어올 때 홈의 카드 셋을 남기고, 홈에서 그 카드를 누른 사람도 보인 것으로 셉니다. 전체 보기는 모든 카드를 보여 줘서 어느 카드를 봤는지 알 수 없으므로 세지 않습니다.",
+  "홈에서 엶: 홈에 보인 사람 중 그 카드가 보인 날 홈에서 카드를 연 사람의 비율입니다.",
+  "연 사람: 홈이나 전체 보기에서 카드를 눌러 펼친 사람입니다. 맡긴 사람: 그 카드로 일을 맡긴 사람입니다(채팅 카드는 메시지가 채팅에 들어간 것, 화면 카드는 시작하기를 누른 것).",
+  "연 사람 중 맡김: 카드를 연 사람 중 연 날 그 카드를 맡긴 사람의 비율입니다.",
+  "목록에서 내린 카드와 보류한 카드는 기간 안에 기록이 있을 때만 보입니다. 맡긴 사람이 많은 순서입니다.",
+].join("\n\n");
+
+function RateCell({ value }: { value: UpdateMetricValue }) {
+  const sample = formatUpdateMetricSample(value);
+  return (
+    <>
+      {formatUpdateMetricValue("percent", value, "chart")}
+      {sample ? <span className="ml-1 text-neutral-muted">({sample})</span> : null}
+    </>
+  );
+}
+
+/** 둘러보기 카드별: each card's people over the chosen range. */
+function ExploreCardTable({ data, from, to }: { data: OpsUpdateMetricsResponse; from: string; to: string }) {
+  const cards = exploreCardTotals(data, from, to);
+  if (!cards.length) return null;
+  const head = "px-2 py-2 text-right font-medium";
+  const cell = "px-2 py-1.5 text-right";
+  return (
+    <div className="mt-6">
+      <div className="flex items-center gap-1">
+        <h2 className="text-sm font-semibold text-neutral-primary">카드별</h2>
+        <InfoHint label="카드별" text={EXPLORE_CARD_DETAIL} />
+      </div>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[880px] border-collapse text-left text-[12px] tabular-nums">
+          <thead className="text-neutral-muted">
+            <tr className="border-b border-neutral-1000-a05">
+              <th className="px-2 py-2 font-medium">카드</th>
+              <th className={head}>홈에 보인 사람</th>
+              <th className={head}>홈에서 엶</th>
+              <th className={head}>연 사람</th>
+              <th className={head}>맡긴 사람</th>
+              <th className={head}>연 사람 중 맡김</th>
+              <th className={head}>숨긴 사람</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-1000-a05 text-neutral-primary">
+            {cards.map((card) => (
+              <tr key={card.id}>
+                <td className="max-w-[360px] px-2 py-1.5">
+                  <span className="line-clamp-1">{card.title}</span>
+                  {card.status !== "active" ? (
+                    <span className="text-[11px] text-neutral-muted">{card.status === "held" ? "보류" : "내림"}</span>
+                  ) : null}
+                </td>
+                <td className={cell}>{card.shownHome.toLocaleString("ko-KR")}</td>
+                <td className={cell}><RateCell value={card.homeOpenRate} /></td>
+                <td className={cell}>{card.opened.toLocaleString("ko-KR")}</td>
+                <td className={cell}>{card.handed.toLocaleString("ko-KR")}</td>
+                <td className={cell}><RateCell value={card.openHandRate} /></td>
+                <td className={cell}>{card.hid.toLocaleString("ko-KR")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** 화면별 반응 and 둘러보기: charts behind one folded row, with a value over the chosen range when the row has one. */
+function ChartsRow({
+  charts,
+  children,
   onToggleOpen,
   open,
   points,
+  row,
+  summary,
 }: {
+  charts: Array<UpdateMetricChart & { key: string; title: string }>;
   onToggleOpen: () => void;
   open: boolean;
   points: UpdateMetricPoint[];
+  row: { key: string; title: string };
+  summary?: ReactNode;
+  /** Shown under the charts when the row is open. */
+  children?: ReactNode;
 }) {
   return (
-    <section className="scroll-mt-20 border-b border-neutral-1000-a05" id={`change-${OPS_SURFACE_ROW.key}`}>
-      <button
-        aria-controls="surface-charts"
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 py-3 text-left"
-        onClick={onToggleOpen}
-        type="button"
-      >
-        <ChevronRight
-          aria-hidden
-          className={cx("h-4 w-4 shrink-0 text-neutral-soft transition-transform", open && "rotate-90")}
-        />
-        <span className="text-sm font-medium text-neutral-primary">{OPS_SURFACE_ROW.title}</span>
-      </button>
-      <div hidden={!open} id="surface-charts">
+    <section className="scroll-mt-20 border-b border-neutral-1000-a05" id={`change-${row.key}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+        <button
+          aria-controls={`${row.key}-charts`}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          onClick={onToggleOpen}
+          type="button"
+        >
+          <ChevronRight
+            aria-hidden
+            className={cx("h-4 w-4 shrink-0 text-neutral-soft transition-transform", open && "rotate-90")}
+          />
+          <span className="text-sm font-medium text-neutral-primary">{row.title}</span>
+        </button>
+        {summary}
+      </div>
+      <div hidden={!open} id={`${row.key}-charts`}>
         {open ? (
           <div className="pb-5 pl-6">
-            <ChartGrid charts={OPS_SURFACE_CHARTS} points={points} />
+            <ChartGrid charts={charts} points={points} />
+            {children}
           </div>
         ) : null}
       </div>
@@ -312,20 +412,10 @@ function JobsWithRoleRow({
           <span className="text-sm font-medium text-neutral-primary">{chart.title}</span>
         </button>
         <InfoHint label={chart.title} text={chartDetail(chart)} />
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] tabular-nums">
-          {chart.lines.map((key) => {
-            const value = updateMetricBetween(data, key, from, to);
-            const sample = formatUpdateMetricSample(value, updateMetricPer(key));
-            return (
-              <span className="inline-flex items-baseline gap-1.5" key={key}>
-                <span className="text-neutral-muted">{UPDATE_METRICS[key].label}</span>
-                <span className="font-medium text-neutral-primary">
-                  {formatUpdateMetricValue("percent", value, "chart")}
-                </span>
-                {sample ? <span className="text-neutral-muted">({sample})</span> : null}
-              </span>
-            );
-          })}
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {chart.lines.map((key) => (
+            <RangeValue data={data} from={from} key={key} metric={key} to={to} />
+          ))}
         </div>
       </div>
       <div hidden={!open} id="jobs-with-role-chart">
@@ -445,11 +535,24 @@ export default function OpsUpdateMetricsWorkspace() {
 
       {data?.days ? (
         <>
-          <SurfacesRow
+          <ChartsRow
+            charts={OPS_SURFACE_CHARTS}
             onToggleOpen={() => toggleOpen(OPS_SURFACE_ROW.key)}
             open={isOpen(OPS_SURFACE_ROW.key)}
             points={points}
+            row={OPS_SURFACE_ROW}
           />
+
+          <ChartsRow
+            charts={OPS_EXPLORE_CHARTS}
+            onToggleOpen={() => toggleOpen(OPS_EXPLORE_ROW.key)}
+            open={isOpen(OPS_EXPLORE_ROW.key)}
+            points={points}
+            row={OPS_EXPLORE_ROW}
+            summary={<RangeValue data={data} from={from} metric={OPS_EXPLORE_ROW.primary} to={to} />}
+          >
+            <ExploreCardTable data={data} from={from} to={to} />
+          </ChartsRow>
 
           <section className="border-b border-neutral-1000-a05 py-5">
             <ChartGrid charts={OPS_RECOMMENDATION_CHARTS} points={points} />

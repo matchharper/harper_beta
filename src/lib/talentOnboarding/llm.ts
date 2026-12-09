@@ -501,6 +501,20 @@ export async function runTalentAssistantCompletion(args: {
 export const KEPT_REPLY_FACT = "Your text above was shown to the person as this reply's message. Nothing you write from here is shown to them.";
 /** Words written beside calls reach the person as they are (progress); the next step reads that, as it reads a kept reply. */
 export const SHOWN_PROGRESS_FACT = "Your text above was shown to the person as it is. What you write next is shown after it.";
+/** An email reply sends one email, the text the reply ends with; words written beside calls stay with Harper (events/channels.ts). */
+export const HELD_TEXT_FACT = "Your text above was not sent. The person receives only the text you end this reply with.";
+
+/**
+ * What became of words a step wrote beside its calls, from the channel's onAssistantMessage: false, not shown (an event
+ * that expects no reply); "held", kept back because only the reply's final text is delivered (an email reply); else shown.
+ */
+export type CareerProgressDelivery = "shown" | "held" | undefined;
+export function careerProgressDelivery(result: unknown): CareerProgressDelivery {
+  return result === "held" ? "held" : result === false ? undefined : "shown";
+}
+export function careerProgressFact(delivery: CareerProgressDelivery) {
+  return delivery === "held" ? HELD_TEXT_FACT : delivery === "shown" ? SHOWN_PROGRESS_FACT : "";
+}
 
 export async function runTalentAssistantToolLoop(args: {
   abortSignal?: AbortSignal;
@@ -545,7 +559,7 @@ export async function runTalentAssistantToolLoop(args: {
   offloads?: OffloadStore;
   messages: TalentChatMessage[];
   /** Commit visible prose before executing this completion's tool batch. */
-  onAssistantMessage?: (text: string) => void | boolean | Promise<void | boolean>;
+  onAssistantMessage?: (text: string) => void | boolean | "held" | Promise<void | boolean | "held">;
   onToolStart?: (args: {
     id: string;
     input: Record<string, unknown>;
@@ -703,7 +717,7 @@ export async function runTalentAssistantToolLoop(args: {
       return { name: String(toolCall.function?.name ?? "").trim(), input: input && typeof input === "object" ? input as Record<string, unknown> : {} };
     })));
     // false: the words were not shown (an event that expects no reply shows only the final text).
-    let shownProgress = Boolean(assistantContent) && !closing && (await args.onAssistantMessage?.(assistantContent)) !== false;
+    let progress: CareerProgressDelivery = Boolean(assistantContent) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(assistantContent)) : undefined;
     // Reply calls whose text already reached the person as it streamed. Words committed above as progress took the
     // streamed text with them, so the call shows it again.
     const streamedReplies = new Set<string>(assistantContent && !closing ? [] : (message?._streamed_call_ids ?? []));
@@ -931,12 +945,14 @@ export async function runTalentAssistantToolLoop(args: {
         lastResult.content = `${lastResult.content}\n\n${KEPT_REPLY_FACT}`;
       } else {
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        shownProgress = (await args.onAssistantMessage?.(assistantContent)) !== false;
+        progress = careerProgressDelivery(await args.onAssistantMessage?.(assistantContent));
       }
     }
-    // Words shown as progress: the next step reads that they reached the person, so it goes on from them.
+    // Words shown as progress: the next step reads that they reached the person, so it goes on from them. Words held
+    // back (an email reply): the next step reads that only the text it ends with goes out.
     const lastToolResult = workingMessages.at(-1);
-    if (shownProgress && lastToolResult?.role === "tool") lastToolResult.content = `${lastToolResult.content}\n\n${SHOWN_PROGRESS_FACT}`;
+    const progressFact = careerProgressFact(progress);
+    if (progressFact && lastToolResult?.role === "tool") lastToolResult.content = `${lastToolResult.content}\n\n${progressFact}`;
     pendingToolResultAttribution = attemptedToolNames;
   }
 

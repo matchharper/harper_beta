@@ -468,6 +468,156 @@ order by application.confirmed_at
 `;
 
 /**
+ * 'Harper와 지원하기' from start to submission, one row per person and posting at its first click in the period or
+ * the comparison period. A start is a click whose request reached Harper: the user chat it sends (applyRequest)
+ * naming the Role within minutes of the click. The company card's 연락하기 logs the same event without a Role, and a
+ * hiring post's 'Harper와 연락 준비하기' asks for a message to its author, not an application: neither is one.
+ * - replied: Harper finished a reply in that conversation after the request (payload.workCompletedAt), whatever it was.
+ * - formReady: a career_form after the click that names the Role (payload.relatedRefs) and asks to approve the
+ *   submission. A form records no such field, so its approve button's label (or, without one, its title) decides:
+ *   $7 matches a submission, $8 a form that only prepares, asks to sign in, saves answers or sends an inquiry
+ *   (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL in talentMetricsOverview.server.ts).
+ * - confirmed: after such a form, the talent answered it with anything but its negative action, or Harper started a
+ *   submitting run for the Role (a confirmation in chat leaves only the run).
+ * - submitted: after such a form, a run for the Role submitted, or an application mail Gmail accepted was sent from
+ *   the answer to such a form. A mail names no Role; the form it came from does.
+ * Each step counts only when the one before it does.
+ */
+export const OVERVIEW_APPLY_FUNNEL_SQL = String.raw`
+with ${PERIOD_CTES},
+${APPLICATION_CTES},
+clicks as materialized (
+  select distinct on (log.user_id, role.role_id)
+    log.user_id,
+    role.role_id,
+    log.created_at as clicked_at
+  from public.logs log
+  join included_users users on users.user_id = log.user_id
+  join public.company_roles role on role.role_id = case
+    when pg_input_is_valid(log.meta_data ->> 'roleId', 'uuid') then (log.meta_data ->> 'roleId')::uuid
+  end
+  where log.type = 'career_click_apply_with_harper'
+    and log.created_at >= (select comparison_start_at from params)
+    and log.created_at < (select end_at from params)
+    and not (coalesce(role.information, '{}'::jsonb) ? 'hiringPost')
+    and not exists (select 1 from test_only_roles test where test.role_id = role.role_id)
+  order by log.user_id, role.role_id, log.created_at
+),
+-- The request is saved right after the click is logged; its mention carries the Role id.
+starts as materialized (
+  select clicks.user_id, clicks.role_id, request.created_at as started_at, request.conversation_id
+  from clicks
+  cross join lateral (
+    select message.created_at, message.conversation_id
+    from public.talent_messages message
+    where message.user_id = clicks.user_id
+      and message.role = 'user'
+      and message.message_type = 'chat'
+      and message.created_at >= clicks.clicked_at - interval '1 minute'
+      and message.created_at < clicks.clicked_at + interval '5 minutes'
+      and strpos(message.content, clicks.role_id::text) > 0
+    order by message.created_at
+    limit 1
+  ) request
+),
+ready_forms as materialized (
+  select starts.user_id, starts.role_id, form.id, form.created_at, form.payload -> 'negative' ->> 'id' as negative_id
+  from starts
+  join public.talent_messages form
+    on form.user_id = starts.user_id
+    and form.message_type = 'career_form'
+    and form.created_at >= starts.started_at
+  cross join lateral (
+    select coalesce(nullif(btrim(form.payload -> 'positive' ->> 'label'), ''), form.payload ->> 'title', '') as label
+  ) action
+  where exists (
+      select 1
+      from jsonb_array_elements(
+        case when jsonb_typeof(form.payload -> 'relatedRefs') = 'array' then form.payload -> 'relatedRefs' else '[]'::jsonb end
+      ) ref
+      where ref ->> 'type' = 'role' and ref ->> 'id' = starts.role_id::text
+    )
+    and action.label ~* $7
+    and action.label !~* $8
+),
+-- A form answered on its own carries formId; forms answered together list theirs under responses.
+answers as materialized (
+  select ready.user_id, ready.role_id, answer.id, answer.created_at
+  from ready_forms ready
+  join public.talent_messages answer
+    on answer.user_id = ready.user_id
+    and answer.message_type = 'career_form_response'
+    and answer.created_at >= ready.created_at
+  where (
+      answer.payload ->> 'formId' = ready.id::text
+      and answer.payload ->> 'actionId' is distinct from ready.negative_id
+    )
+    or exists (
+      select 1
+      from jsonb_array_elements(
+        case when jsonb_typeof(answer.payload -> 'responses') = 'array' then answer.payload -> 'responses' else '[]'::jsonb end
+      ) item
+      where item ->> 'formId' = ready.id::text
+        and item ->> 'actionId' is distinct from ready.negative_id
+    )
+),
+ready_since as (
+  select user_id, role_id, min(created_at) as ready_at
+  from ready_forms
+  group by 1, 2
+)
+select
+  date_trunc((select unit from params), starts.started_at at time zone 'Asia/Seoul')::date::text as "bucketStart",
+  starts.started_at >= (select start_at from params) as "isCurrent",
+  reply.replied as "replied",
+  reply.replied and ready.ready_at is not null as "formReady",
+  reply.replied and ready.ready_at is not null and (answered.ok or run.started) as "confirmed",
+  reply.replied and ready.ready_at is not null and (answered.ok or run.started) and (run.submitted or mail.submitted)
+    as "submitted"
+from starts
+cross join lateral (
+  select exists (
+    select 1
+    from public.talent_messages reply
+    where reply.conversation_id = starts.conversation_id
+      and reply.role = 'assistant'
+      and reply.message_type = 'chat'
+      and reply.created_at > starts.started_at
+      and reply.payload ? 'workCompletedAt'
+  ) as replied
+) reply
+left join ready_since ready on ready.user_id = starts.user_id and ready.role_id = starts.role_id
+cross join lateral (
+  select exists (
+    select 1 from answers answer where answer.user_id = starts.user_id and answer.role_id = starts.role_id
+  ) as ok
+) answered
+cross join lateral (
+  select
+    count(*) > 0 as started,
+    coalesce(bool_or(attempt.submitted), false) as submitted
+  from application_attempts attempt
+  where attempt.user_id = starts.user_id
+    and attempt.application_key = starts.role_id::text
+    and attempt.started_at >= ready.ready_at
+) run
+cross join lateral (
+  select exists (
+    select 1
+    from answers answer
+    join public.talent_external_operations sent
+      on sent.request ->> 'source_message_id' = answer.id::text
+      and sent.kind = 'email_send'
+    join application_attempts attempt
+      on attempt.application_key = 'mail:' || sent.id::text
+      and attempt.submitted
+    where answer.user_id = starts.user_id and answer.role_id = starts.role_id
+  ) as submitted
+) mail
+order by starts.started_at
+`;
+
+/**
  * When each source the overview counts recorded its first row. Before that a count is not zero but unmeasured:
  * 대신 지원 and introductions began with the 11/04 Career inbox, the apply buttons' clicks in October, Gmail
  * connections in September.

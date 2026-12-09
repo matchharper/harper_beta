@@ -18,6 +18,7 @@ import CareerCallNoteDetail from "./CareerCallNoteDetail";
 import CareerResumeLinksSettingsSection from "../settings/CareerResumeLinksSettingsSection";
 import React from "react";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 const CareerProfileWorkspace = ({
   onDetailOpen,
@@ -30,6 +31,8 @@ const CareerProfileWorkspace = ({
 }) => {
   const t = useCareerT();
   const router = useRouter();
+  // Theme B names one page 자료 and opens the profile from its first card, so there is no 프로필 · 내 자료 switch.
+  const dots = useCareerDotsSkin();
   const { workspaceDataLoading } = useCareerSidebarContext();
   const {
     loadTalentMemories,
@@ -317,8 +320,8 @@ const CareerProfileWorkspace = ({
   }
 
   return (
-    <div className="my-4 flex flex-col gap-4">
-      {view !== "brief" ? (
+    <div className={dots && view === "documents" ? "flex flex-col gap-4" : "my-4 flex flex-col gap-4"}>
+      {view !== "brief" && !dots ? (
         <TabBoxes
           activeValue={view}
           onValueChange={onChangeView}

@@ -1,4 +1,4 @@
-import { Home, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import React, { useState } from "react";
 import Image from "next/image";
 import {
@@ -35,6 +35,7 @@ export type CareerWorkspaceTab =
   | "watchlist"
   | "work"
   | "background"
+  | "explore"
   | "me";
 
 export const isCareerWorkspaceTab = (
@@ -50,6 +51,7 @@ export const isCareerWorkspaceTab = (
   value === "watchlist" ||
   value === "work" ||
   value === "background" ||
+  value === "explore" ||
   value === "me";
 
 export const getCareerWorkspaceHref = (tab: CareerWorkspaceTab) =>
@@ -206,20 +208,7 @@ const CareerWorkspaceNav = ({
   return (
     <>
       <header className="career-topbar">
-        <div className="career-topbar-home">
-          {isMobile ? null : (
-            <Tooltips text={t("career.sky.home", "홈")}>
-              <MuteButton
-                className="size-(--career-topbar-control-height)"
-                variant="glass"
-                aria-label={t("career.sky.home", "홈")}
-                onClick={() => onChangeTab("home")}
-              >
-                <Home className="size-[18px]" strokeWidth={1.6} />
-              </MuteButton>
-            </Tooltips>
-          )}
-        </div>
+        <div className="career-topbar-home" />
         <TabBoxes<TopTab>
           animateSelection
           aria-label="Career"

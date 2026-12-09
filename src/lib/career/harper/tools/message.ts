@@ -194,7 +194,11 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
     // The run's conclusion records that it reached them (chatTurn.ts); a refused or cancelled email did not.
     if (EMAIL_ON_ITS_WAY.has(String(sent.status)) && context.backgroundInvocation) context.backgroundInvocation.messageSent = true;
   } else if (body) {
-    const note = "body was not sent: in this live conversation your reply reaches the person.";
+    // An email reply turn is not a run without the person: its reply text is the email (chatTurn.ts). Read as
+    // "already delivered", the old note ("in this live conversation your reply reaches the person") left 5 email
+    // replies with no text, so nothing was sent (2026-12-05..09).
+    const reply = context.harperChannel === "email" ? "the email reply in their thread" : "your reply";
+    const note = `body was not sent. This turn answers the person's message, so only the text you write as ${reply} reaches them.`;
     if (!parts.length) return { ok: false, status: "not_sent", modelOutput: note };
     parts.push({ result: { modelOutput: note } });
   }

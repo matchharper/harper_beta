@@ -192,6 +192,7 @@
     "company_research": {"event": "회사 조사가 필요함", "skills": ["company-research"]},
     "resume_suggestions": {"event": "공고에 맞춘 이력서 수정을 맡김", "skills": ["resume"]},
     "application_draft": {"event": "지원 준비를 맡김", "skills": ["application"]},
+    "join_company": {"event": "공고 없이 추천한 회사 카드의 지원하기·연락하기를 누름(\"{회사}에 합류할 방법 찾아줘\")", "bundle": "회사 카드(인원수 포함)와 찾아 둔 연락할 사람, 이 사람 방향에 가까운 순서의 열린 공고 목록(role ID)", "skills": ["opportunity-access", "application", "outreach"], "note": "인원 200명 이하면 CEO·CTO에게 직접 쓰는 메일을 먼저 준비하고(주소가 없으면 read_companies find_contacts로 찾는다), 회사가 크거나 주소를 못 찾으면 맞는 열린 공고로 대신 지원할지 묻는다(사용자 12/9). 판단은 Harper가 한다."},
     "browser": {"event": "웹에서 대신 할 일을 맡김"},
     "application_browser": {"event": "지원 페이지 확인·제출", "skills": ["application"]},
     "summary": {"event": "대화가 길어짐"},

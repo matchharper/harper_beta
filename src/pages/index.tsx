@@ -9,15 +9,12 @@ import { ClosingSection } from "@/components/landing/temporal/ClosingSection";
 import { FeatureSections } from "@/components/landing/temporal/FeatureSections";
 import { GoogleStartAction } from "@/components/landing/temporal/GoogleStart";
 import { HeroSection } from "@/components/landing/temporal/HeroSection";
-import { ProductDemoSection } from "@/components/landing/temporal/ProductDemo";
 import { SocialProofSection } from "@/components/landing/temporal/SocialProofSection";
+import { ExploreMarquee } from "@/components/landing/temporal/ExploreMarquee";
 import { TemporalAppBar } from "@/components/landing/temporal/TemporalAppBar";
 import { TrustSection } from "@/components/landing/temporal/TrustSection";
 import { VoicesSection } from "@/components/landing/temporal/VoicesSection";
 import { TEMPORAL_KEYFRAMES, tw } from "@/components/landing/temporal/tw";
-import { useLandingStatsExperiment } from "@/hooks/useLandingStatsExperiment";
-import { assignLandingStatsVariant } from "@/lib/landingStatsExperiment.server";
-import type { LandingStatsVariant } from "@/lib/landingStatsExperiment";
 import { useCareerLandingStart } from "@/hooks/useCareerLandingStart";
 import {
   isCareerEmailFirstVariant,
@@ -38,6 +35,7 @@ import { TALENT_NETWORK_REFERRAL_SOURCE_LANDING_PAGE } from "@/lib/talentNetwork
 import { useAuthStore } from "@/store/useAuthStore";
 import { useTalentNetworkReferralCapture } from "@/hooks/useTalentNetworkReferralCapture";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
+import { LANDING_META } from "@/components/landing/landingMeta";
 
 /*
  * 후보자 랜딩. 화면은 `src/components/landing/temporal/`의 섹션을 쓰고(시안: /temporal_index),
@@ -71,19 +69,6 @@ function getLandingOgLocale(locale: Locale) {
   return locale === "ko" ? "ko_KR" : "en_US";
 }
 
-/** 검색 결과·공유 카드에 쓰는 제목과 설명. 화면 문구는 각 섹션 컴포넌트에 있다. */
-const LANDING_META = {
-  ko: {
-    title: "Harper(하퍼) - 나만의 AI 커리어 에이전트",
-    description:
-      "Harper(하퍼)는 AI 커리어 에이전트입니다. 원하는 방향을 한 번 말하면 맞는 기회를 찾아 대신 지원하고, 채용 공고가 없는 회사는 대표에게 메일을 보냅니다. 회원님이 승인하기 전에는 아무것도 보내지 않습니다.",
-  },
-  en: {
-    title: "Harper - Your AI Career Agent",
-    description:
-      "Harper is an AI career agent. Say what you want once: it finds roles, applies for you, and emails founders when there’s no posting. Nothing is sent without your approval.",
-  },
-} satisfies Record<Locale, { title: string; description: string }>;
 
 /** 메인 문구 실험(`heroCopyAbtestType`) B의 본문. A는 메인 섹션의 기본 문구를 쓴다. */
 const HERO_BODY_VARIANT_B: Record<Locale, readonly string[]> = {
@@ -99,7 +84,6 @@ const HERO_BODY_VARIANT_B: Record<Locale, readonly string[]> = {
 
 export type LandingKoVfPageProps = {
   heroCopyAbtestType: CareerLandingHeroCopyAbtestType;
-  landingStatsVariant: LandingStatsVariant;
   locale: Locale;
   routeLocale: Locale | null;
 };
@@ -149,17 +133,15 @@ function buildHeroCopyAbtestCookie(value: CareerLandingHeroCopyAbtestType) {
 export function getLandingPageServerSideProps(
   routeLocale: Locale | null = null
 ): GetServerSideProps<LandingKoVfPageProps> {
-  return async ({ req, res, query }) => {
+  return async ({ req, res }) => {
     const heroCopyAbtestType = resolveCareerLandingHeroCopyAbtestType(
       req.cookies[CAREER_LANDING_HERO_COPY_ABTEST_COOKIE]
     );
     res.setHeader("Set-Cookie", buildHeroCopyAbtestCookie(heroCopyAbtestType));
-    const landingStatsVariant = assignLandingStatsVariant({ req, res, query });
 
     return {
       props: {
         heroCopyAbtestType,
-        landingStatsVariant,
         locale: routeLocale ?? resolveLandingLocale(req.headers, req.cookies),
         routeLocale,
       },
@@ -241,7 +223,6 @@ function buildLandingStructuredData(args: {
 
 export default function LandingKoVfPage({
   heroCopyAbtestType,
-  landingStatsVariant,
   locale,
   routeLocale,
 }: LandingKoVfPageProps) {
@@ -273,8 +254,10 @@ export default function LandingKoVfPage({
     isCareerEmailFirstVariant(signupFlowExperiment.variant);
   const {
     addLandingLog,
+    careerSignInHref,
     careerStartHref,
     countryLang,
+    handleCareerSignInClick,
     handleCareerStartClick,
     isMobile,
     landingId,
@@ -283,13 +266,6 @@ export default function LandingKoVfPage({
     abtestType: signupFlowExperiment.abtestType,
     landingIdOverride: signupFlowExperiment.localId,
     trackingEnabled: signupFlowExperiment.ready,
-  });
-  useLandingStatsExperiment({
-    variant: landingStatsVariant,
-    localId: landingId,
-    enabled: signupFlowExperiment.ready && !authLoading && !user,
-    isMobile,
-    countryLang,
   });
   const emailCaptureRef = useRef<HTMLDivElement | null>(null);
   useTalentNetworkReferralCapture(TALENT_NETWORK_REFERRAL_SOURCE_LANDING_PAGE);
@@ -429,9 +405,11 @@ export default function LandingKoVfPage({
 
       <div className={cn("career-landing-preview", tw.page)}>
         <TemporalAppBar
-          companiesHref={getCompanyLocalePath(landingLocale)}
+          audienceHref={getCompanyLocalePath(landingLocale)}
           startHref={careerStartHref}
           onStartClick={handleCareerStartClick}
+          signInHref={careerSignInHref}
+          onSignInClick={handleCareerSignInClick}
           signedIn={Boolean(user)}
         />
 
@@ -467,11 +445,11 @@ export default function LandingKoVfPage({
               </div>
             }
           />
-          <SocialProofSection
-            locale={landingLocale}
-            showStats={landingStatsVariant === "B"}
+          <SocialProofSection />
+          <ExploreMarquee
+            startHref={careerStartHref}
+            onStartClick={handleCareerStartClick}
           />
-          <ProductDemoSection />
           <FeatureSections />
           <TrustSection />
           <VoicesSection />

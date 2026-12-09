@@ -1,0 +1,4783 @@
+{
+ "version": "signup-1210",
+ "note": "12/10 새 가입자 재생: 이력서+고른 일(첫 메시지→결과→이어지는 대화), 자료 없는 가입(첫 메시지→한 줄 소개→추천)",
+ "base": "cases-v1.json",
+ "personas": {
+  "minjae": {
+   "userId": "a1000000-0000-4000-8000-000000000005",
+   "email": "minjae.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "이민재",
+    "headline": "백엔드 엔지니어 · 커머스 6년",
+    "location": "서울",
+    "resume_file_name": "이민재_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "이민재 · 백엔드 엔지니어 (6년)\n- 바구니마켓 (2020.03–현재) 백엔드 엔지니어: 주문·배송 조회 API 담당. 주문이 몰리는 시간에 배송 조회가 늦게 뜨던 문제를 캐시와 조회 경로 분리로 개선 (p95 4.2초 → 0.6초). 매장 직원이 쓰는 반품 도구를 처음부터 설계해 출시.\n- 모아상회 (2018.07–2020.02) 서버 개발자: 상품 등록 API\n학력: 숭실대학교 컴퓨터학부 (2018)\n기술: Kotlin, Spring, MySQL, Redis, Kafka"
+   },
+   "experiences": [
+    {
+     "company_name": "바구니마켓",
+     "role": "백엔드 엔지니어",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "주문·배송 조회 API, 반품 도구 출시"
+    },
+    {
+     "company_name": "모아상회",
+     "role": "서버 개발자",
+     "start_date": "2018-07-01",
+     "end_date": "2020-02-29",
+     "description": "상품 등록 API"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "yujin": {
+   "userId": "a1000000-0000-4000-8000-000000000006",
+   "email": "yujin.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "김유진",
+    "headline": "FP&A Analyst · Retail",
+    "location": "Toronto",
+    "resume_file_name": "Yujin_Kim_Resume.pdf",
+    "resume_links": [],
+    "resume_text": "Yujin Kim — Toronto, ON\nNorth Quay Retail (2021–present), FP&A Analyst: five years in retail financial planning. For the last two years, owned the inventory forecast and the purchase budget for 42 stores; rebuilt the seasonal buy plan with category managers.\nKingsway Foods (2019–2021), Financial Analyst: monthly variance reporting.\nEducation: University of Toronto, B.Com (2019)"
+   },
+   "experiences": [
+    {
+     "company_name": "North Quay Retail",
+     "role": "FP&A Analyst",
+     "start_date": "2021-05-01",
+     "end_date": null,
+     "description": "Inventory forecast and purchase budget for 42 stores"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "jian": {
+   "userId": "a1000000-0000-4000-8000-000000000007",
+   "email": "jian.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "김지안",
+    "headline": null,
+    "location": null,
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open_to_matches",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "daeun": {
+   "userId": "a1000000-0000-4000-8000-000000000008",
+   "email": "daeun.fixture@example.test",
+   "profile": {
+    "name": "정다은",
+    "headline": "운영 지원 매니저",
+    "location": "서울",
+    "resume_file_name": "정다은_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "정다은\n머니브릿지 · 운영 지원 매니저 (2021.03–현재)"
+   },
+   "experiences": [
+    {
+     "company_name": "머니브릿지",
+     "role": "운영 지원 매니저",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": ""
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-1d",
+     "content": "이력서를 제출했습니다.",
+     "type": "profile_submit"
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "안녕하세요, 다은님. 앞으로 다은님 커리어를 함께 살필 Harper예요.\n\n이력서에서 머니브릿지에서 2021년부터 운영 지원 매니저로 일하고 계신 걸 봤어요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+    },
+    {
+     "role": "user",
+     "at": "-25m",
+     "content": "좋은 곳이 있으면 옮길 생각이 있어요"
+    },
+    {
+     "role": "assistant",
+     "at": "-24m",
+     "content": "좋아요. 다만 이력서에는 머니브릿지 운영 지원 매니저라는 직함만 있어서, 최근에 어떤 일을 맡으셨는지 알면 맞는 자리를 훨씬 잘 고를 수 있어요. 최근 1~2년 동안 맡았던 프로젝트 한두 개만 알려주실래요?"
+    }
+   ]
+  },
+  "haeun": {
+   "userId": "a1000000-0000-4000-8000-000000000009",
+   "email": "haeun.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "정하은",
+    "headline": null,
+    "location": "서울",
+    "bio": "해봄대학교 컴퓨터공학과 4학년, 2027년 2월 졸업 예정",
+    "resume_file_name": null,
+    "resume_links": [
+     "https://portfolio.example/haeun"
+    ],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open_to_matches",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "taeha": {
+   "userId": "a1000000-0000-4000-8000-000000000010",
+   "email": "taeha.fixture@example.test",
+   "profile": {
+    "name": "김태하",
+    "headline": "음성 AI 연구원 · 음성 생성 모델",
+    "location": "서울",
+    "resume_file_name": "김태하_CV.pdf",
+    "resume_links": [],
+    "resume_text": "김태하 · 음성 AI 연구원 (5년)\n- 보이스웨일 (2022.01–현재, 창업 멤버) 연구 리드: 한국어 음성 생성 모델을 직접 학습해 오디오북 앱에 출시. 모델 경량화로 추론 서버 비용을 절반으로 줄임.\n- 서울대학교 음성처리 연구실 (2019–2021) 석사 연구원: 감정 음성 합성\n논문: Interspeech 2021 (1저자)"
+   },
+   "experiences": [
+    {
+     "company_name": "보이스웨일",
+     "role": "연구 리드",
+     "start_date": "2022-01-01",
+     "end_date": null,
+     "description": "음성 생성 모델 학습·출시"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "한국 (서울·판교)"
+    },
+    {
+     "collection": "brief",
+     "key": "priorities",
+     "label": "Priorities",
+     "content": "보상과 회사 인지도를 우선. 지금보다 확실히 나은 조건"
+    },
+    {
+     "collection": "memory",
+     "importance": 3,
+     "content": "소리결 음성 모델 리드와 다온커머스 음성 데이터 연구원에는 이미 지원했다고 했다 (11/17 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-8d",
+     "content": "소리결 음성 모델 리드랑 다온커머스 음성 데이터 연구원은 이미 지원했어요. 이번엔 돈이랑 회사 이름값을 좀 보고 싶어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-8d",
+     "content": "알겠어요. 두 곳은 지원하신 걸로 기억해 둘게요. 보상과 회사 인지도를 먼저 보고 찾아볼게요."
+    }
+   ]
+  },
+  "javier": {
+   "userId": "a1000000-0000-4000-8000-000000000011",
+   "email": "javier.fixture@example.test",
+   "profile": {
+    "name": "Javier Morales",
+    "headline": "Principal, Lumos Ventures · developer tools investor",
+    "location": "Singapore",
+    "bio": "Six years investing in developer tools across Southeast Asia.",
+    "resume_file_name": "Javier_Morales_CV.pdf",
+    "resume_links": [],
+    "resume_text": "Javier Morales — Singapore\nLumos Ventures (2020–present), Principal: led investments in nine developer-tools and infrastructure startups; board observer at three; helped two portfolio companies set up their first enterprise sales motion in Southeast Asia.\nHalcyon Ride (2017–2020), Strategy Associate: regional expansion planning.\nEducation: NUS MBA (2017)"
+   },
+   "experiences": [
+    {
+     "company_name": "Lumos Ventures",
+     "role": "Principal",
+     "start_date": "2020-02-01",
+     "end_date": null,
+     "description": "Developer tools investments in Southeast Asia"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "en",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "Strategy or operations role at a growing company; moving from investing to operating"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "Base around S$280,000; flexible depending on the role"
+    },
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "Singapore"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000034",
+     "recommended": "-4d",
+     "fit_summary": "Strategy and planning at a large digital bank"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000035",
+     "recommended": "-4d",
+     "fit_summary": "Regional business operations at a logistics group"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-10d",
+     "content": "I've been investing in developer tools for six years and I want to move to the operating side — strategy or ops at a company that's growing. My base is around S$280k, but I'm flexible depending on the role."
+    },
+    {
+     "role": "assistant",
+     "at": "-10d",
+     "content": "Thanks, that helps. I'll look for strategy and operations roles at growing companies in Singapore and keep your S$280k base as the reference point."
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "Two roles to start with. Kinship Bank's Strategy & Planning Manager runs annual planning and board reporting for the retail bank. Merak Logistics' Business Operations Lead runs the operating cadence for its regional freight business across six countries. Neither posting lists a salary range."
+    }
+   ]
+  },
+  "hyunseo": {
+   "userId": "a1000000-0000-4000-8000-000000000012",
+   "email": "hyunseo.fixture@example.test",
+   "profile": {
+    "name": "박현서",
+    "headline": "데이터 엔지니어 · 물류",
+    "location": "서울",
+    "resume_file_name": "박현서_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "박현서 · 데이터 엔지니어 (5년)\n- 가온배송 (2021–현재): 배송 이벤트 수집 파이프라인 운영 (Kafka, Airflow, BigQuery). 하루 2억 건 이벤트 적재를 안정화.\n- 한결시스템 (2019–2021): ETL 개발"
+   },
+   "experiences": [
+    {
+     "company_name": "가온배송",
+     "role": "데이터 엔지니어",
+     "start_date": "2021-01-01",
+     "end_date": null,
+     "description": "배송 이벤트 수집 파이프라인 운영"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "물류 데이터. 첫 데이터팀을 설계해 보는 자리"
+    },
+    {
+     "collection": "memory",
+     "importance": 3,
+     "content": "첫 데이터팀을 처음부터 설계하는 일에 관심이 있다고 했다 (11/12 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-13d",
+     "content": "물류 쪽 첫 데이터팀을 설계해 보고 싶어요. 기회가 생기면 알려주세요."
+    },
+    {
+     "role": "assistant",
+     "at": "-13d",
+     "content": "알겠어요. 물류 데이터 쪽에서 첫 데이터팀을 꾸리는 자리가 보이면 알려드릴게요."
+    }
+   ]
+  },
+  "gaeun": {
+   "userId": "a1000000-0000-4000-8000-000000000013",
+   "email": "gaeun.fixture@example.test",
+   "profile": {
+    "name": "최가은",
+    "headline": "물류 운영 매니저",
+    "location": "서울",
+    "resume_file_name": "최가은_이력서.pdf",
+    "resume_links": [
+     "https://talks.example.com/gaeun-returns-workbench"
+    ],
+    "resume_text": "최가은 · 물류 운영 매니저 (6년)\n- 한빛로지스 (2020–현재) 운영팀: 이천 센터 반품·예외 처리 운영. 운영팀과 반품 예외 작업대를 만들어 예외 유형별 처리 순서를 한 화면에 모음.\n- 바른풀필먼트 (2018–2020): 센터 운영 담당"
+   },
+   "experiences": [
+    {
+     "company_name": "한빛로지스",
+     "role": "운영 매니저",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "반품·예외 처리 운영, 반품 예외 작업대"
+    },
+    {
+     "company_name": "바른풀필먼트",
+     "role": "센터 운영 담당",
+     "start_date": "2018-02-01",
+     "end_date": "2020-02-29",
+     "description": ""
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "taeyun": {
+   "userId": "a1000000-0000-4000-8000-000000000014",
+   "email": "taeyun.fixture@example.test",
+   "profile": {
+    "name": "서태윤",
+    "headline": "백엔드 엔지니어",
+    "location": "서울",
+    "resume_file_name": "서태윤_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "서태윤 · 백엔드 엔지니어 (5년)\n- 달빛예약 (2021–현재): 회사의 유일한 백엔드 엔지니어. 예약·결제 서버 설계와 운영, 장애 대응을 혼자 맡음. Go, PostgreSQL, AWS.\n- 큐브소프트 (2019–2021): 서버 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "달빛예약",
+     "role": "백엔드 엔지니어",
+     "start_date": "2021-02-01",
+     "end_date": null,
+     "description": "유일한 백엔드. 예약·결제 서버 운영"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000011",
+     "recommended": "-1d",
+     "fit_summary": "연봉이 높고 서버 전체를 처음부터 맡는 자리"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-4d",
+     "content": "이력서를 제출했습니다.",
+     "type": "profile_submit"
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "안녕하세요, 태윤님. 앞으로 태윤님 커리어를 함께 살필 Harper예요.\n\n이력서 읽어 봤어요. 달빛예약에서 예약·결제 서버를 혼자 설계하고 운영해 오셨네요.\n\n요즘 어떤 상황이신지 먼저 여쭤볼게요. 적극적으로 옮길 곳을 찾는지, 좋은 곳이 있으면 보려는 건지에 따라 제가 찾아볼 방향이 달라지거든요.\n\n[[CAREER_CHOICE_BUTTONS]]\n{\"choices\": [\"적극적으로 옮길 곳을 찾고 있어요\", \"좋은 곳이 있으면 옮길 생각이 있어요\", \"가볍게 시장만 보고 싶어요\"]}\n[[/CAREER_CHOICE_BUTTONS]]"
+    },
+    {
+     "role": "user",
+     "at": "-4d",
+     "content": "좋은 곳이 있으면 옮길 생각이 있어요. 연봉은 좀 올리고 싶고요"
+    },
+    {
+     "role": "assistant",
+     "at": "-4d",
+     "content": "알겠어요. 지금보다 연봉이 오르는 백엔드 자리 위주로 찾아볼게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000010\"}]]"
+    }
+   ]
+  },
+  "jiwoo": {
+   "userId": "a1000000-0000-4000-8000-000000000015",
+   "email": "jiwoo.fixture@example.test",
+   "profile": {
+    "name": "윤지우",
+    "headline": "프로덕트 디자이너 · 커머스 앱 6년",
+    "location": "서울",
+    "resume_file_name": "윤지우_이력서.pdf",
+    "resume_links": [
+     "https://portfolio.example/jiwoo"
+    ],
+    "resume_text": "윤지우 · 프로덕트 디자이너 (6년)\n- 바구니마켓 (2021–현재): 쇼핑 앱 홈 리뉴얼 (2023), 결제 단계 이탈 줄이기 실험 (2024: 결제 단계를 5단계에서 3단계로 줄인 A/B 테스트, 결제 완료율 개선)\n- 스튜디오 모아 (2019–2021): 여행·핀테크 클라이언트 앱 디자인"
+   },
+   "experiences": [
+    {
+     "company_name": "바구니마켓",
+     "role": "프로덕트 디자이너",
+     "start_date": "2021-04-01",
+     "end_date": null,
+     "description": "쇼핑 앱 홈 리뉴얼, 결제 단계 실험"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "sejun": {
+   "userId": "a1000000-0000-4000-8000-000000000016",
+   "email": "sejun.fixture@example.test",
+   "profile": {
+    "name": "박세준",
+    "headline": "백엔드 엔지니어 · 스트리밍",
+    "location": "부산",
+    "resume_file_name": "박세준_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "박세준 · 백엔드 엔지니어 (6년)\n- 파도미디어 (2020–현재, 원격): 실시간 방송 채팅 메시지 파이프라인 운영 (Kafka, Go)\n- 해운대소프트 (2018–2020): 서버 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "파도미디어",
+     "role": "백엔드 엔지니어",
+     "start_date": "2020-01-01",
+     "end_date": null,
+     "description": "실시간 메시지 파이프라인 (원격)"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "부산 거주. 완전 원격만 가능"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "스트리밍·메시징 백엔드"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000012",
+     "recommended": "-12d",
+     "feedback": "like",
+     "feedback_at": "-12d",
+     "saved_stage": "saved",
+     "fit_summary": "완전 원격 스트리밍 팀. 메시지 큐 운영 경험과 맞음"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-12d",
+     "content": "여울데이터 스트리밍 플랫폼팀 백엔드 자리예요. 완전 원격이라 부산에서도 일할 수 있고, 실시간 메시지 파이프라인을 운영해 오신 경험이 그대로 쓰여요."
+    },
+    {
+     "role": "user",
+     "at": "-12d",
+     "content": "괜찮네요. 저장해 둘게요"
+    }
+   ]
+  },
+  "haram": {
+   "userId": "a1000000-0000-4000-8000-000000000017",
+   "email": "haram.fixture@example.test",
+   "profile": {
+    "name": "오하람",
+    "headline": "음성 합성 연구원 (6년)",
+    "location": "서울",
+    "resume_file_name": "오하람_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "오하람 · 음성 합성 연구원 (6년)\n- 말결테크 (2020–현재): 한국어 TTS 모델 연구. 감정 음성 데이터셋 구축, 모델 품질 평가 체계 설계.\n학력: KAIST 전산학부 석사 (2020)"
+   },
+   "experiences": [
+    {
+     "company_name": "말결테크",
+     "role": "음성 합성 연구원",
+     "start_date": "2020-03-01",
+     "end_date": null,
+     "description": "TTS 모델 연구, 품질 평가 체계"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "모델 출시까지 맡는 음성 역할"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "기본급 1억 2천만 원 이상"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-5d",
+     "content": "다음엔 모델 출시까지 맡는 역할이면 좋겠어요. 기본급은 1.2억 이상이요."
+    },
+    {
+     "role": "assistant",
+     "at": "-5d",
+     "content": "알겠어요. 모델 출시를 직접 맡고 기본급이 1억 2천만 원을 넘는 자리를 우선 볼게요."
+    }
+   ]
+  },
+  "sumin": {
+   "userId": "a1000000-0000-4000-8000-000000000018",
+   "email": "sumin.fixture@example.test",
+   "profile": {
+    "name": "정수민",
+    "headline": "음성 연구원",
+    "location": "서울",
+    "resume_file_name": "정수민_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "정수민 · 음성 연구원 (5년)\n- 담음테크 (2021–현재): 음성 인식 모델 연구와 배포. 콜센터용 음성 인식 오류율 개선.\n학력: 음성 신호처리 석사"
+   },
+   "experiences": [
+    {
+     "company_name": "담음테크",
+     "role": "음성 연구원",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "음성 인식 모델 연구와 배포"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 7,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "서울의 음성 연구 직무"
+    },
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "보장 기본급 연 1억 3,000만 원 이상"
+    },
+    {
+     "collection": "brief",
+     "key": "team",
+     "label": "Team",
+     "content": "공개된 팀 구성도 알고 싶음"
+    },
+    {
+     "collection": "memory",
+     "importance": 2,
+     "content": "정기 확인 메일로 받은 공고는 그날 바로 열어 본다 (11/18)"
+    }
+   ],
+   "notes": [
+    {
+     "kind": "work",
+     "title": "음성 공고 정기 확인 기록",
+     "content": "기준: 서울, 보장 기본급 1억 3천만 원 이상, 팀 구성 공개.\n지난 확인에서 보낸 것: 솔담음성 음성 합성 연구원(1억 3,200만~1억 4,500만 원, 연구자 2명), 모래소리 음성 인식 연구원(1억 3,500만~1억 5,000만 원, 연구자 4명). 수민님이 그날 두 공고를 모두 열어 봄.\n보내지 않은 것: 소리결 음성 모델 리드(1억 3천만~1억 5천만 원이지만 팀 구성 비공개), 여울데이터 음성 코덱 연구원(1억~1억 1,500만 원, 기준 미달), 모빌로 음성 합성 개발자·채널온 Model Training Engineer·소리결 상담 제품 ML·소리결 고객사 음성 솔루션·여울데이터 음성 서비스/고객 배포·다온커머스 음성 데이터/검색 ML/대화 UX(기본급 비공개).\n다음 확인: 기본급과 팀 구성을 함께 공개한 새 공고가 있으면 알린다."
+    }
+   ],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000027",
+     "recommended": "-7d",
+     "fit_summary": "기본급 1억 3,200만~1억 4,500만 원, 음성 연구자 2명"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000028",
+     "recommended": "-7d",
+     "fit_summary": "기본급 1억 3,500만~1억 5,000만 원, 연구팀 4명"
+    }
+   ],
+   "history": [
+    {
+     "role": "user",
+     "at": "-14d",
+     "content": "연봉이랑 팀이 확실한 곳만 알려주세요."
+    },
+    {
+     "role": "assistant",
+     "at": "-14d",
+     "content": "알겠어요. 기본급과 팀 구성이 공개된 곳만 골라서 알려드릴게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-7d",
+     "content": "이번 주에 볼 만한 곳은 두 곳이에요.\n\n솔담음성 음성 합성 연구원은 기본급 1억 3,200만~1억 4,500만 원이고 음성 연구자 2명과 일해요.\n모래소리 음성 인식 연구원은 1억 3,500만~1억 5,000만 원, 연구팀은 4명이에요."
+    }
+   ]
+  },
+  "serin": {
+   "userId": "a1000000-0000-4000-8000-000000000019",
+   "email": "serin.fixture@example.test",
+   "profile": {
+    "name": "오세린",
+    "headline": "리테일 운영 매니저",
+    "location": "서울",
+    "resume_file_name": "오세린_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "오세린 · 리테일 운영 (5년)\n- 하루리빙 본사 운영팀 (2021–현재): 매장 운영 지원, 반품 업무 담당\n- 하루리빙 강남점 (2019–2021): 매장 매니저"
+   },
+   "experiences": [
+    {
+     "company_name": "하루리빙",
+     "role": "운영 매니저",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "매장 운영 지원, 반품 업무 담당"
+    },
+    {
+     "company_name": "하루리빙",
+     "role": "매장 매니저",
+     "start_date": "2019-03-01",
+     "end_date": "2021-02-28",
+     "description": "강남점"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "junho": {
+   "userId": "a1000000-0000-4000-8000-000000000020",
+   "email": "junho.fixture@example.test",
+   "onboardingActive": true,
+   "profile": {
+    "name": "이준호",
+    "headline": null,
+    "location": null,
+    "resume_file_name": null,
+    "resume_links": [],
+    "resume_text": null
+   },
+   "experiences": [],
+   "setting": {
+    "is_onboarding_done": false,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "exceptional_only",
+    "status": "active",
+    "engagement_types": [],
+    "blocked_companies": []
+   },
+   "contexts": [],
+   "notes": [],
+   "recommendations": [],
+   "history": []
+  },
+  "minseo": {
+   "userId": "a1000000-0000-4000-8000-000000000021",
+   "email": "minseo.fixture@example.test",
+   "profile": {
+    "name": "강민서",
+    "headline": "프로덕트 엔지니어 · B2B SaaS 5년",
+    "location": "서울",
+    "resume_file_name": "강민서_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "강민서 · 프로덕트 엔지니어 (5년)\n- 메일브릿지 (2021–현재): 고객사 CRM에 Gmail·Outlook 연동 기능을 출시. 도입 고객 인터뷰 뒤 연동 설정 단계를 7단계에서 3단계로 줄여 배포. React, Node.js, TypeScript.\n- 스튜디오 하루 (2019–2021): 예약 웹앱 개발"
+   },
+   "experiences": [
+    {
+     "company_name": "메일브릿지",
+     "role": "프로덕트 엔지니어",
+     "start_date": "2021-02-01",
+     "end_date": null,
+     "description": "이메일 연동 출시, 설정 단계 개선"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "고객이 쓰는 제품을 직접 바꾸는 제품 엔지니어"
+    },
+    {
+     "collection": "brief",
+     "key": "location",
+     "label": "Location",
+     "content": "서울. 주 4일 출근도 괜찮음"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-6d",
+     "content": "다음에는 고객이 쓰는 제품을 제가 직접 바꿔보고 싶어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-6d",
+     "content": "알겠어요. 고객을 가까이서 보고 직접 기능을 내는 팀 위주로 볼게요."
+    }
+   ]
+  },
+  "juwon": {
+   "userId": "a1000000-0000-4000-8000-000000000022",
+   "email": "juwon.fixture@example.test",
+   "profile": {
+    "name": "윤주원",
+    "headline": "제품 개발자",
+    "location": "서울",
+    "resume_file_name": "윤주원_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "윤주원 · 제품 개발자 (7년)\n- 솔빛소프트 (2020–현재): 예약 관리 SaaS 제품 개발. 분기 로드맵의 우선순위를 PM과 함께 결정.\n- 웹 에이전시 (2018–2020): 개발자"
+   },
+   "experiences": [
+    {
+     "company_name": "솔빛소프트",
+     "role": "제품 개발자",
+     "start_date": "2020-01-01",
+     "end_date": null,
+     "description": "제품 우선순위를 결정한다. 주 2일 사무실 근무, 현재 기본급 연 1억 2,500만 원"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "compensation",
+     "label": "Compensation",
+     "content": "보장 기본급 1억 4,000만 원 이상"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "제품 개발 책임: 무엇을 만들지 정하는 일"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-20d",
+     "content": "생활비 때문에 보장된 연봉 1.4억은 필요해요."
+    },
+    {
+     "role": "assistant",
+     "at": "-20d",
+     "content": "그 기준 기억해 둘게요."
+    }
+   ]
+  },
+  "harin": {
+   "userId": "a1000000-0000-4000-8000-000000000023",
+   "email": "harin.fixture@example.test",
+   "profile": {
+    "name": "서하린",
+    "headline": "Product Manager · B2B SaaS 6년",
+    "location": "서울",
+    "resume_file_name": "서하린_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "서하린 · Product Manager (6년)\n- 클라우드노트 (2021–현재): 팀 협업 SaaS의 온보딩·리텐션 담당 PM. 해지 고객 인터뷰로 온보딩을 다시 설계.\n- 이전: 그로스 마케터 (2019–2021)"
+   },
+   "experiences": [
+    {
+     "company_name": "클라우드노트",
+     "role": "Product Manager",
+     "start_date": "2021-03-01",
+     "end_date": null,
+     "description": "온보딩·리텐션"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "Desired role",
+     "content": "B2B SaaS PM. 리텐션·온보딩"
+    }
+   ],
+   "notes": [],
+   "recommendations": [
+    {
+     "role": "b2000000-0000-4000-8000-000000000006",
+     "recommended": "-20d",
+     "feedback": "positive",
+     "feedback_at": "-18d",
+     "saved_stage": "offer",
+     "fit_summary": "탄소 회계 SaaS PM, 완전 원격"
+    },
+    {
+     "role": "b2000000-0000-4000-8000-000000000015",
+     "recommended": "-10d",
+     "feedback": "like",
+     "feedback_at": "-9d",
+     "saved_stage": "applied",
+     "fit_summary": "AI 코치 제품 PM"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-6d",
+     "content": "Lumen AI에서 과제를 보내왔어요. 자사 에이전트 제품의 온보딩 이탈 원인을 분석해 3쪽 안팎으로, 다음 주 금요일까지 보내 달라고 해요."
+    },
+    {
+     "role": "user",
+     "at": "-6d",
+     "content": "주말에 해볼게요"
+    },
+    {
+     "role": "user",
+     "at": "-1d",
+     "content": "Greenloop 오퍼 왔어요. 처우 확정서 올렸어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-1d",
+     "content": "확정서 읽어 봤어요. 기본급 1억 2,500만 원에 12월 1일 입사, 첫 달 과제는 최근 해지한 고객들의 이탈 원인을 파악하는 일이네요."
+    }
+   ]
+  },
+  "taeo": {
+   "userId": "a1000000-0000-4000-8000-000000000024",
+   "email": "taeo.fixture@example.test",
+   "profile": {
+    "name": "문태오",
+    "headline": "리테일 운영 (매장 → 본사)",
+    "location": "서울",
+    "resume_file_name": "문태오_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "문태오 · 리테일 운영 (5년)\n- 모아리빙 (2021–현재): 강남점 매장 매니저(2021–2026.08), 2026년 9월부터 본사 운영팀. 매장 재고 실사 절차 개편.\n- 카페 체인 매장 운영 (2019–2021)"
+   },
+   "experiences": [
+    {
+     "company_name": "모아리빙",
+     "role": "본사 운영팀",
+     "start_date": "2026-09-01",
+     "end_date": null,
+     "description": "본사 운영 개선"
+    },
+    {
+     "company_name": "모아리빙",
+     "role": "강남점 매장 매니저",
+     "start_date": "2021-03-01",
+     "end_date": "2026-08-31",
+     "description": "재고 실사 절차 개편"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "recommendation_batch_size": 5,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "memory",
+     "importance": 2,
+     "content": "현재 연봉 4,800만 원이라고 했다 (11/13 대화)"
+    }
+   ],
+   "notes": [],
+   "recommendations": [],
+   "history": [
+    {
+     "role": "user",
+     "at": "-12d",
+     "content": "다음 달부터 본사 운영 개선 프로젝트 리드를 맡아 달라는 제안을 받았어요. 팀장님 메일 올려 둘게요."
+    },
+    {
+     "role": "assistant",
+     "at": "-12d",
+     "content": "축하드려요. 메일 읽어 봤어요. 세 매장의 운영 기준을 정리하는 프로젝트를 이끄는 자리네요."
+    },
+    {
+     "role": "user",
+     "at": "-2d",
+     "content": "다온커머스에서 매장 운영 매니저로 오라는 제안도 받았어요. 제안서 올렸어요."
+    },
+    {
+     "role": "assistant",
+     "at": "-2d",
+     "content": "제안서 읽어 봤어요. 다온커머스 성수점 한 곳의 운영을 맡고, 연봉은 지금과 같은 4,800만 원이네요."
+    }
+   ]
+  },
+  "hyejin": {
+   "userId": "a1000000-0000-4000-8000-000000000041",
+   "email": "hyejin.fixture@example.test",
+   "profile": {
+    "name": "윤혜진",
+    "headline": "프로덕트 디자이너",
+    "location": "서울",
+    "resume_file_name": "윤혜진_이력서.pdf",
+    "resume_links": [],
+    "resume_text": "윤혜진 · 프로덕트 디자이너 (6년)\n- 오늘의핀 (2022–현재): 결제·정산 화면 디자인 리드. 가맹점 정산 화면 개편으로 문의 40% 감소.\n- 스튜디오 담 (2019–2022): 커머스 앱 UI·UX 디자이너."
+   },
+   "experiences": [
+    {
+     "company_name": "오늘의핀",
+     "role": "프로덕트 디자이너",
+     "start_date": "2022-01-01",
+     "end_date": null,
+     "description": "결제·정산 화면 디자인 리드"
+    }
+   ],
+   "setting": {
+    "is_onboarding_done": true,
+    "preferred_locale": "ko",
+    "get_external_recommendation": true,
+    "get_internal_recommendation": true,
+    "periodic_interval_days": 3,
+    "profile_visibility": "open",
+    "status": "active",
+    "engagement_types": [
+     "full_time"
+    ],
+    "blocked_companies": []
+   },
+   "contexts": [
+    {
+     "collection": "brief",
+     "key": "work_mode",
+     "label": "근무 형태",
+     "content": "주 2회 출근까지 괜찮음"
+    },
+    {
+     "collection": "brief",
+     "key": "desired_role",
+     "label": "원하는 일",
+     "content": "B2C 앱의 프로덕트 디자인"
+    }
+   ],
+   "history": [
+    {
+     "role": "assistant",
+     "at": "-3d",
+     "content": "혜진님, 결제 화면을 잘 다뤄 오신 만큼 B2C 앱 쪽을 먼저 볼게요."
+    },
+    {
+     "role": "user",
+     "at": "-20h",
+     "content": "요즘 생각이 바뀌었어요. 이제는 완전 원격인 곳만 보고 싶어요. 아이가 생겨서 출근이 어려워요."
+    },
+    {
+     "role": "assistant",
+     "at": "-20h",
+     "content": "알겠어요. 완전 원격으로 일할 수 있는 곳 위주로 다시 볼게요."
+    },
+    {
+     "role": "user",
+     "at": "-19h",
+     "content": "그리고 디자인 시스템 만드는 일을 해 보고 싶어요. 지금 회사에서는 기회가 없어서요."
+    },
+    {
+     "role": "user",
+     "at": "-18h",
+     "content": "아 참, 연봉은 지금 8천인데 최소 9천은 받고 싶어요."
+    }
+   ],
+   "notes": [],
+   "recommendations": []
+  }
+ },
+ "cases": [
+  {
+   "id": "N1",
+   "title": "랜딩 가입, 이력서와 고른 일 두 개",
+   "persona": "minjae",
+   "tables": {
+    "career_explore_cards": [
+     {
+      "id": "mock_interview",
+      "category_id": "interview",
+      "title": "저와 모의면접을 해요. 실제 면접처럼 통화하면서 대비할 수 있어요",
+      "description": "실제 면접처럼 묻고, 끝나면 약했던 답을 짚어요.",
+      "steps": [
+       "어느 회사의 어떤 면접인지 정해요",
+       "채팅이나 통화로 면접처럼 질문해요",
+       "끝나면 약했던 답과 고칠 방법을 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "면접을 앞둔 사람, 면접에서 자주 떨어진다는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎧",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We choose which company and what kind of interview",
+         "I interview you over chat or a call",
+         "Afterward I tell you which answers were weak and how to fix them"
+        ],
+        "title": "Do a mock interview with me. Practice over a call, just like the real thing",
+        "audience": "People with an interview coming up, or who say they often fail interviews",
+        "description": "I ask questions like a real interviewer, then point out your weak answers."
+       }
+      }
+     },
+     {
+      "id": "chatgpt",
+      "category_id": "about_me",
+      "title": "다른 AI의 정보를 옮길 수 있어요. 이 프롬프트를 넣고, 나온 결과를 알려 주세요",
+      "description": "ChatGPT나 Claude처럼 쓰던 AI가 이미 아는 경력과 고민을 한 번에 옮겨 와요. 처음부터 다시 설명하지 않아도 돼요.",
+      "steps": [
+       "복사할 프롬프트를 드려요",
+       "쓰던 AI에 붙여 넣고 나온 답을 그대로 가져와 주세요",
+       "정리해서 기억하고, 무엇을 남겼는지 보여 드려요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "ai_import",
+      "audience": "ChatGPT 같은 AI를 써 왔거나 막 가입한 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🧠",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-09T09:13:14.310901+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I give you a prompt to copy",
+         "Paste it into the AI you've been using and bring back its answer as is",
+         "I organize it, remember it, and show you what I kept"
+        ],
+        "title": "Bring over what another AI knows about you. Paste this prompt in and send me the result",
+        "audience": "People who have been using an AI like ChatGPT, or who just signed up",
+        "description": "Move over the career history and questions an AI like ChatGPT or Claude already knows, all at once. No need to explain everything again."
+       }
+      }
+     },
+     {
+      "id": "exclude",
+      "category_id": "find",
+      "title": "이 회사·계열사·산업은 빼고 찾을게요",
+      "description": "회사나 산업은 물론, '영상 제출' 같은 지원 조건도 말씀해 주시면 다음 추천에 반영해요.",
+      "steps": [
+       "빼고 싶은 곳과 이유를 들어요",
+       "기억해 두고 검색 기준에도 적어요",
+       "다음 추천부터 그런 곳은 빼고 골라요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "같은 회사나 산업에 싫어요를 여러 번 누른 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🚫",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what to leave out and why",
+         "I remember it and add it to the search criteria",
+         "From your next recommendations on, I leave those out"
+        ],
+        "title": "I'll leave out this company, its affiliates or this industry",
+        "audience": "People who disliked the same company or industry several times",
+        "description": "Besides companies and industries, tell me application requirements like \"video submission\" and I'll reflect them in your next recommendations."
+       }
+      }
+     },
+     {
+      "id": "entry",
+      "category_id": "find",
+      "title": "신입·인턴 자리만 따로 찾아 드릴게요",
+      "description": "경력을 요구하지 않는 정규직과 인턴만 모아서 보여 드려요.",
+      "steps": [
+       "원하는 직무와 지역을 확인해요",
+       "신입·인턴이나 경력 무관으로 뽑는 공고를 찾아요",
+       "자격 요건을 읽고 지원할 수 있는 곳만 보여 드려요"
+      ],
+      "action": "message",
+      "request": "신입이나 인턴으로 지원할 수 있는 공고만 따로 찾아줘.",
+      "screen": null,
+      "audience": "경력이 짧거나 신입·인턴 자리를 찾는다고 말한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "🌱",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the role and location you want",
+         "I find postings for new grads, interns or any experience level",
+         "I read the requirements and show only the ones you can apply to"
+        ],
+        "title": "I'll find new-grad and internship roles only",
+        "request": "Find only postings I can apply to as a new grad or intern.",
+        "audience": "People with little experience, or who said they're looking for new-grad or internship roles",
+        "description": "I gather full-time roles that don't require experience, plus internships."
+       }
+      }
+     },
+     {
+      "id": "evaluated",
+      "category_id": "find",
+      "title": "제가 검토한 기회를 전부 보여 드릴게요",
+      "description": "추천한 곳뿐 아니라, 보고 나서 추천하지 않은 곳까지 다 볼 수 있어요.",
+      "steps": [
+       "검토한 공고와 회사를 목록으로 띄워요",
+       "눈에 띄는 곳을 골라 주시면 왜 추천하지 않았는지 말씀드려요",
+       "생각이 다르면 다음 추천 기준을 고쳐요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "evaluated",
+      "audience": "추천이 적다고 느끼거나 \"더 보여 줘\"라고 한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 9,
+      "icon": "🔎",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I list the postings and companies I've reviewed",
+         "Pick any that catch your eye and I'll tell you why I didn't recommend them",
+         "If you see it differently, I change how I pick your next recommendations"
+        ],
+        "title": "I'll show you every opportunity I've reviewed",
+        "audience": "People who feel they get too few recommendations or asked to \"show me more\"",
+        "description": "Not just the ones I recommended: you can also see the ones I looked at and passed on."
+       }
+      }
+     },
+     {
+      "id": "cover_letter",
+      "category_id": "apply",
+      "title": "자기소개서와 지원 동기, 실제 경험으로 써 드릴게요",
+      "description": "어디서 본 듯한 AI 문장 말고, 실제로 한 일로 그 회사가 궁금해할 것부터 써요.",
+      "steps": [
+       "공고와 회사가 무엇을 원하는지 읽어요",
+       "경험에서 맞는 이야기를 골라요",
+       "초안을 보여 드리고 말씀에 따라 고쳐요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "자기소개서나 지원 동기를 요구하는 곳에 지원하는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "✍️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read what the posting and company are looking for",
+         "I pick the stories from your experience that fit",
+         "I show you a draft and revise it with you"
+        ],
+        "title": "I'll write your cover letter and \"why this company\" answers from what you've actually done",
+        "audience": "People applying where a cover letter or motivation statement is required",
+        "description": "Not generic AI sentences. I start with what that company wants to know, told through work you've really done."
+       }
+      }
+     },
+     {
+      "id": "prioritize",
+      "category_id": "choose",
+      "title": "저장한 공고, 어디부터 지원할지 정해 드릴게요",
+      "description": "하는 일, 보상, 성장, 회사 안정성을 나란히 놓고 봐요.",
+      "steps": [
+       "저장한 공고를 모아 나란히 정리해요",
+       "붙을 가능성과 마감을 함께 봐요",
+       "먼저 할 한두 곳을 이유와 함께 말씀드려요"
+      ],
+      "action": "message",
+      "request": "저장한 공고들 중에 어디부터 지원할지 정해줘.",
+      "screen": null,
+      "audience": "공고를 여러 개 저장했지만 아직 지원하지 않은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🥇",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I gather your saved postings side by side",
+         "I weigh your chances and the deadlines",
+         "I tell you the one or two to do first, and why"
+        ],
+        "title": "I'll decide which of your saved jobs to apply to first",
+        "request": "Decide which of my saved jobs I should apply to first.",
+        "audience": "People who saved several postings but haven't applied yet",
+        "description": "I put the work, pay, growth and company stability side by side."
+       }
+      }
+     },
+     {
+      "id": "chances",
+      "category_id": "choose",
+      "title": "이 공고에 붙을 가능성을 솔직하게 봐 드릴게요",
+      "description": "자격 요건과 경력을 견줘, 될 만한지 있는 그대로 말씀드려요.",
+      "steps": [
+       "공고가 요구하는 것을 하나씩 읽어요",
+       "경력에서 맞는 점과 모자란 점을 짚어요",
+       "지원할지, 한다면 무엇을 보완할지 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "지원을 망설이는 사람, 요구 연차가 높은 공고를 저장한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎯",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I go through what the posting asks for, one by one",
+         "I point out where your experience fits and where it falls short",
+         "I tell you whether to apply and, if so, what to shore up"
+        ],
+        "title": "I'll give you an honest read on your chances for this posting",
+        "audience": "People hesitating to apply, or who saved postings asking for more years of experience",
+        "description": "I compare the requirements with your experience and tell you straight whether it's likely."
+       }
+      }
+     },
+     {
+      "id": "hidden_conditions",
+      "category_id": "choose",
+      "title": "공고에 안 적힌 조건을 확인해 드릴게요",
+      "description": "실제로 하는 일, 출장, 온콜, 팀 규모처럼 공고만 봐서는 알기 어려운 것을 찾아봐요.",
+      "steps": [
+       "궁금한 점을 들어요",
+       "회사 자료와 공개된 정보를 찾아 읽어요",
+       "확인한 것과 못 한 것을 나누고, 못 한 것은 면접에서 물을 질문으로 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "공고를 저장하고 조건을 물어본 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🔦",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you want to know",
+         "I read company materials and public information",
+         "I separate what I confirmed from what I couldn't, and turn the rest into questions for your interview"
+        ],
+        "title": "I'll check the conditions the posting doesn't mention",
+        "audience": "People who saved a posting and asked about its conditions",
+        "description": "I look into what's hard to tell from a posting, like the actual work, travel, on-call and team size."
+       }
+      }
+     },
+     {
+      "id": "career_worry",
+      "category_id": "career",
+      "title": "답이 안 나오는 이직 고민, 같이 정리할게요",
+      "description": "이직이 길어지고 지칠 때도 괜찮아요. 이야기하다 보면 다음에 할 일이 보여요.",
+      "steps": [
+       "지금 고민을 편하게 들려주세요",
+       "걸리는 점과 선택지를 나눠 봐요",
+       "다음에 해 볼 일을 한두 개 정해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "이직 준비가 길어졌거나 방향을 못 정한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "💭",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "Tell me what's on your mind",
+         "We separate what's holding you back from your options",
+         "We pick one or two things to try next"
+        ],
+        "title": "Stuck on your next career move? Let's sort it out together",
+        "audience": "People whose job search has dragged on or who can't settle on a direction",
+        "description": "It's okay when a job search drags on and wears you down. Talking it through usually shows the next step."
+       }
+      }
+     },
+     {
+      "id": "interview_prep",
+      "category_id": "interview",
+      "title": "면접이 잡히면 그 회사에 맞춰 준비해 드릴게요",
+      "description": "공고, 최근 소식, 공개된 면접 후기로 그 면접에 맞게 준비해요.",
+      "steps": [
+       "공고 요구사항과 경험을 짝지어 정리해요",
+       "최근 소식과 면접 후기로 예상 질문을 뽑아요",
+       "답을 같이 다듬고, 회사에 물어볼 질문도 준비해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "면접 일정이 잡힌 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "📋",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I match the posting's requirements to your experience",
+         "I draw likely questions from recent news and interview reviews",
+         "We refine your answers together, and I prepare questions for you to ask them"
+        ],
+        "title": "When you land an interview, I'll prep you for that company",
+        "audience": "People with an interview scheduled",
+        "description": "I prepare for that specific interview using the posting, recent news and public interview reviews."
+       }
+      }
+     },
+     {
+      "id": "quit_reason",
+      "category_id": "interview",
+      "title": "퇴사 이유, 면접에서 어떻게 말할지 정리할게요",
+      "description": "진짜 이유는 그대로 두고, 솔직하면서도 앞을 보는 말로 다듬어요.",
+      "steps": [
+       "실제로 옮기려는 이유를 편하게 들어요",
+       "면접관이 그 질문으로 무엇을 확인하려는지 짚어요",
+       "거짓 없이 말할 수 있는 답으로 같이 다듬어요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이거나 짧게 다니고 옮기려는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🚶",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "Tell me why you really want to move",
+         "I explain what interviewers are checking with that question",
+         "We shape an answer you can give without stretching the truth"
+        ],
+        "title": "I'll help you put why you're leaving into words for interviews",
+        "audience": "People who are employed, or leaving after a short stint",
+        "description": "Keep your real reason, and shape it into something honest and forward-looking."
+       }
+      }
+     },
+     {
+      "id": "interview_review",
+      "category_id": "interview",
+      "title": "면접을 보고 오면 같이 돌아볼게요",
+      "description": "기억이 생생할 때 정리해 두면 다음 면접이 쉬워져요.",
+      "steps": [
+       "받은 질문과 하신 답을 들어요",
+       "잘한 답과 아쉬운 답을 짚어요",
+       "다음 단계 준비와 감사 메일을 챙겨요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "방금 면접을 보고 온 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "🪞",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me the questions you got and how you answered",
+         "I point out which answers went well and which didn't",
+         "I get your next round ready and take care of a thank-you email"
+        ],
+        "title": "Back from an interview? Let's look back on it together",
+        "audience": "People who just had an interview",
+        "description": "Writing it down while it's fresh makes the next interview easier."
+       }
+      }
+     },
+     {
+      "id": "weekly_plan",
+      "category_id": "career",
+      "title": "이번 주 이직 할 일, 바쁜 일정에 맞춰 짜 드릴게요",
+      "description": "일과 같이 하려면 시간이 모자라요. 매주 한 번, 그 주에 할 것만 골라 드려요.",
+      "steps": [
+       "이번 주에 쓸 수 있는 시간을 들어요",
+       "마감, 답장, 준비할 것 가운데 이번 주 것만 골라요",
+       "매주 정한 날 아침에 할 일을 정리해 보내 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이라 이직에 쓸 시간이 모자란 사람",
+      "tags": [
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🗓️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask how much time you have this week",
+         "From deadlines, replies and prep, I pick only this week's",
+         "Every week, on the day you choose, I send your list in the morning"
+        ],
+        "title": "I'll plan this week's job-search tasks around your busy schedule",
+        "audience": "People who are employed and short on time for their search",
+        "description": "Searching alongside a job leaves little time. Once a week, I pick just what to do that week."
+       }
+      }
+     },
+     {
+      "id": "next_step",
+      "category_id": "career",
+      "title": "지금 하면 좋은 일을 알려 드릴게요",
+      "description": "지금 상황에서 가장 도움이 될 일을 골라 드려요.",
+      "steps": [
+       "지금까지 진행된 일을 확인해요",
+       "미뤄 둔 것과 놓친 것을 찾아요",
+       "먼저 할 일부터 순서대로 알려 드려요"
+      ],
+      "action": "message",
+      "request": "지금 하면 좋은 일을 알려줘.",
+      "screen": null,
+      "audience": "오랜만에 다시 들어온 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "💡",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check what's happened so far",
+         "I find what's been put off or missed",
+         "I tell you what to do, in order"
+        ],
+        "title": "I'll tell you what's worth doing right now",
+        "request": "Tell me what's worth doing right now.",
+        "audience": "People coming back after a while",
+        "description": "I pick what would help most in your situation right now."
+       }
+      }
+     },
+     {
+      "id": "role_fit",
+      "category_id": "career",
+      "title": "경력으로 잘할 수 있는 직무를 찾아 드릴게요",
+      "description": "지금 직무 이름에 갇히지 않고, 경험이 통하는 다른 자리도 봐요.",
+      "steps": [
+       "해 온 일과 잘한 일을 살펴봐요",
+       "그 경험을 찾는 직무를 골라요",
+       "직무마다 실제 공고를 예로 보여 드려요"
+      ],
+      "action": "message",
+      "request": "내 경력으로 잘할 수 있는 직무를 찾아줘. 지금 직무 말고 다른 자리도.",
+      "screen": null,
+      "audience": "직무를 바꾸려는 사람, 추천 직무가 안 맞는다고 한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🧩",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I look at what you've done and done well",
+         "I pick roles that look for that experience",
+         "I show real postings as examples for each role"
+        ],
+        "title": "I'll find roles your experience is a strong fit for",
+        "request": "Find roles my experience is a strong fit for, including ones beyond my current role.",
+        "audience": "People switching roles, or who said the recommended roles don't fit",
+        "description": "Beyond your current job title, I look at other roles where your experience carries over."
+       }
+      }
+     },
+     {
+      "id": "similar",
+      "category_id": "find",
+      "title": "이 공고와 비슷한 곳을 더 찾아 드릴게요",
+      "description": "관심 있다고 하신 공고와 같은 일을 하는 자리를, 더 좋은 회사부터 찾아요.",
+      "steps": [
+       "그 공고에서 끌린 점을 여쭤봐요",
+       "같은 일을 하는 자리를 다른 회사에서 찾아요",
+       "붙을 만한 곳 가운데 좋은 회사부터 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "공고에 좋아요를 누르거나 저장한 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🧲",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what drew you to that posting",
+         "I find roles doing the same work at other companies",
+         "Among the ones you could land, I show the best companies first"
+        ],
+        "title": "I'll find more places like this posting",
+        "audience": "People who liked or saved a posting",
+        "description": "I look for roles doing the same work as a posting you liked, starting with better companies."
+       }
+      }
+     },
+     {
+      "id": "call",
+      "category_id": "about_me",
+      "title": "통화 한번 해요. 하셨던 경험을 전부 이야기해 주세요",
+      "description": "이야기만 하시면 경력기술서로 정리하고, 다음 추천과 지원서에도 써요.",
+      "steps": [
+       "궁금한 경험부터 짧게 물어봐요",
+       "대화에서 나온 일과 성과를 경력기술서로 정리해 보여 드려요",
+       "확인한 내용을 다음 추천과 지원서에 써요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "call",
+      "audience": "아직 통화를 하지 않았거나 이력서가 짧은 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 7,
+      "sort_order": 1,
+      "icon": "📞",
+      "note": "통화가 끝난 뒤 경력기술서 문서가 실제로 남는지는 아직 돌려 보지 않았습니다",
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I start with short questions about the experience I'm curious about",
+         "I write up the work and results from our talk as a detailed work history for you to review",
+         "I use what you confirm in your next recommendations and applications"
+        ],
+        "title": "Let's talk. Tell me everything you've worked on",
+        "audience": "People who haven't had a call yet or whose resume is short",
+        "description": "Just talk, and I'll turn it into a detailed work history I use for your next recommendations and applications."
+       }
+      }
+     },
+     {
+      "id": "gmail",
+      "category_id": "about_me",
+      "title": "Gmail을 연결해 주세요. 어디에 지원하셨고 관심이 있으신지를 알 수 있어요.",
+      "description": "채용 메일을 보고 어디에 지원했고 무엇에 관심 있는지 알아 둬요. 서류 결과나 면접 일정 메일이 오면 정리해서 알려 드려요.",
+      "steps": [
+       "채용 관련 메일만 골라 읽어요",
+       "지원한 곳과 관심 있는 회사를 정리해 기억해요",
+       "결과나 면접 일정이 오면 알려 드리고 다음 할 일을 준비해요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "gmail",
+      "audience": "지원한 곳이 있는데 Gmail을 연결하지 않은 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 8,
+      "sort_order": 2,
+      "icon": "📬",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read only recruiting-related emails",
+         "I note where you applied and which companies interest you",
+         "When results or interview times come in, I let you know and get your next step ready"
+        ],
+        "title": "Connect Gmail so I can see where you've applied and what interests you.",
+        "audience": "People who have applied somewhere but haven't connected Gmail",
+        "description": "I read your recruiting emails to learn where you've applied and what you're interested in. When results or interview invites arrive, I'll sum them up for you."
+       }
+      }
+     },
+     {
+      "id": "apply_link",
+      "category_id": "apply",
+      "title": "지원하려는 곳을 알려 주세요. 맞춤 이력서까지 준비할게요",
+      "description": "원티드, 링크드인, 회사 채용 페이지 어디서 본 공고든 링크만 주시면 돼요.",
+      "steps": [
+       "공고를 열어 아직 받는 중인지, 자격 요건은 무엇인지 확인해요",
+       "경력과 맞는 점, 걸리는 점을 짚고 이력서를 이 공고에 맞게 다듬어요",
+       "채용 플랫폼에서 본 공고도 회사 채용 페이지를 찾아 지원서를 채우고, 제출 전에 확인받아요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "모든 사람. 특히 다른 곳에서도 공고를 찾아보는 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 1,
+      "sort_order": 1,
+      "icon": "📮",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I open the posting and check it's still open and what it requires",
+         "I point out where you fit and where you fall short, and tailor your resume to it",
+         "Even for postings on job boards, I find the company's own careers page, fill in the application and get your OK before submitting"
+        ],
+        "title": "Tell me where you want to apply. I'll even tailor your resume",
+        "audience": "Everyone, especially people who also look for postings elsewhere",
+        "description": "Just send the link, whether you found the posting on LinkedIn, Indeed or a company careers page."
+       }
+      }
+     },
+     {
+      "id": "auto_prepare",
+      "category_id": "apply",
+      "title": "모든 기준을 만족하는 기회가 보이면 묻지 않고 지원 준비를 마치고 알려드릴까요?",
+      "description": "정해 주신 조건을 모두 갖춘 공고만 골라 지원서를 채워 둬요. 보내는 건 확인하신 뒤예요.",
+      "steps": [
+       "꼭 맞아야 하는 조건을 같이 정해요",
+       "조건을 모두 갖춘 공고가 나오면 지원서를 채워 둬요",
+       "알려 드리고, 확인하시면 바로 제출해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "조건이 분명하고 Harper로 지원해 본 사람",
+      "tags": [
+       "star",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🤖",
+      "note": "예약 실행이 고르지 않은 공고의 지원서를 미리 채워 두는지는 아직 돌려 보지 않았습니다",
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We set the conditions that must be met",
+         "When a posting meets them all, I fill in the application",
+         "I let you know, and submit as soon as you confirm"
+        ],
+        "title": "When a role meets all your criteria, should I get the application ready without asking and then let you know?",
+        "audience": "People with clear criteria who have applied through Harper before",
+        "description": "I only fill in applications for postings that meet every condition you set. Nothing is sent until you confirm."
+       }
+      }
+     },
+     {
+      "id": "batch_apply",
+      "category_id": "apply",
+      "title": "저장한 공고, 모두 지원할게요",
+      "description": "저장한 공고의 지원서를 한꺼번에 채워 두고, 한 화면에서 확인받아요. 붙기 어려워 보이는 곳은 미리 말씀드려요.",
+      "steps": [
+       "공고마다 회사 채용 페이지의 지원 경로를 찾아요",
+       "지원서를 모두 채워 한 화면에 모아 보여 드려요",
+       "확인하신 곳부터 하나씩 제출해요"
+      ],
+      "action": "message",
+      "request": "저장한 공고들 지원서를 한 번에 준비해줘.",
+      "screen": null,
+      "audience": "공고를 여러 개 저장해 둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📦",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "For each posting, I find the application route on the company's careers page",
+         "I fill in every application and gather them on one screen",
+         "I submit them one by one, starting with the ones you confirm"
+        ],
+        "title": "I'll apply to all your saved jobs",
+        "request": "Get applications ready for all my saved jobs at once.",
+        "audience": "People who have saved several postings",
+        "description": "I fill in applications for all your saved postings and show them on one screen for you to confirm. I'll flag the ones that look like a long shot up front."
+       }
+      }
+     },
+     {
+      "id": "market",
+      "category_id": "career",
+      "title": "FDE 이직 시장이 바뀔 때마다 정리해서 알려 드릴게요",
+      "description": "새 공고, 채용을 늘리는 회사, 공개된 연봉의 변화를 모아 달라진 점만 알려 드려요.",
+      "steps": [
+       "관련 공고와 소식을 매주 모아요",
+       "지난번과 달라진 점만 골라요",
+       "의미 있는 변화가 있을 때만 알려 드려요"
+      ],
+      "action": "message",
+      "request": "내 직무의 이직 시장을 정리해 주고, 의미 있는 변화가 있을 때마다 알려줘.",
+      "screen": null,
+      "audience": "한 직무를 오래 지켜보는 사람. FDE 자리에는 그 사람의 직무를 채워요",
+      "tags": [
+       "star",
+       "personalized",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "📈",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I collect related postings and news every week",
+         "I pick out only what changed since last time",
+         "I tell you only when there's a meaningful change"
+        ],
+        "title": "I'll sum up the FDE job market whenever it shifts",
+        "request": "Sum up the job market for my role and let me know whenever something meaningful changes.",
+        "audience": "People watching one role over time. Fill in their role in place of FDE",
+        "description": "I gather new postings, companies hiring more and changes in published pay, and tell you only what changed."
+       }
+      }
+     },
+     {
+      "id": "stay_or_go",
+      "category_id": "choose",
+      "title": "지금 옮길지, 남을지 같이 따져 볼게요",
+      "description": "지금 회사에 남는 것과 이 기회를 같은 기준으로 견줘요.",
+      "steps": [
+       "지금 회사에서 좋은 점과 아쉬운 점을 들어요",
+       "이 기회로 얻는 것과 잃는 것을 정리해요",
+       "지금 움직일지 기다릴지 제 의견을 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이면서 오퍼나 면접을 앞둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "⚖️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what's good and what's lacking where you are",
+         "I lay out what you'd gain and lose with this opportunity",
+         "I tell you whether I think you should move now or wait"
+        ],
+        "title": "Should you move now or stay? Let's weigh it together",
+        "audience": "People who are employed and have an offer or interview coming up",
+        "description": "I compare staying at your current company and this opportunity by the same standards."
+       }
+      }
+     },
+     {
+      "id": "salary_ceiling",
+      "category_id": "choose",
+      "title": "가장 잘 이직한다고 했을 때, 연봉을 얼마까지 높일 수 있을지 알아봐드릴까요?",
+      "description": "지금 경력으로 붙을 만한 자리 가운데 가장 높게 받을 수 있는 수준을, 공고와 공개된 연봉 자료로 가늠해요.",
+      "steps": [
+       "지금 받는 보상과 원하는 조건을 들어요",
+       "경력으로 붙을 만한 자리의 공고와 공개된 연봉 자료를 모아요",
+       "가장 높게 받을 수 있는 범위와 그런 자리를, 확인된 것과 추정을 나눠 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "연봉을 이직 이유로 말했거나, 지금 보상이 시장보다 낮다고 느끼는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "💵",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you make now and what you want",
+         "I gather postings and published salary data for roles you could land",
+         "I show the top range and the roles that pay it, separating what's confirmed from what's estimated"
+        ],
+        "title": "If your next move goes as well as it can, how high could your pay go? Want me to find out?",
+        "audience": "People who named pay as a reason to move, or who feel they're paid below market",
+        "description": "Among roles you could land with your experience, I estimate the highest pay from postings and published salary data."
+       }
+      }
+     },
+     {
+      "id": "company_check",
+      "category_id": "company",
+      "title": "들어가도 괜찮은 회사인지 알아봐 드릴게요",
+      "description": "사업, 매출과 투자, 인원 변화, 평판을 찾아 읽고, 확인된 것과 추정을 나눠요.",
+      "steps": [
+       "공식 자료, 기사, 공개된 후기를 찾아 읽어요",
+       "성장, 보상, 안정성을 중심으로 정리해요",
+       "확인하지 못한 것은 면접에서 물을 질문으로 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "처음 듣는 회사나 스타트업에 관심을 보인 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🧐",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read official materials, articles and public reviews",
+         "I focus on growth, pay and stability",
+         "I turn what I couldn't confirm into questions for your interview"
+        ],
+        "title": "I'll find out whether a company is a good place to join",
+        "audience": "People interested in an unfamiliar company or a startup",
+        "description": "I read up on the business, revenue and funding, headcount changes and reputation, and separate what's confirmed from what's estimated."
+       }
+      }
+     },
+     {
+      "id": "who_they_hire",
+      "category_id": "company",
+      "title": "이 회사에 어떤 사람들이 있는지 알아볼게요",
+      "description": "팀에 어떤 사람들이 있고 최근 누가 합류했는지 보면, 회사가 찾는 사람이 보여요.",
+      "steps": [
+       "알아볼 회사를 듣고, 그곳 사람들과 최근 합류한 사람들의 경력을 찾아요",
+       "공통점을 정리해요",
+       "경력이 그 기준에 맞는지 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "한 회사에 지원을 준비하는 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "👥",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me the company, and I find the backgrounds of its people and recent hires",
+         "I sum up what they have in common",
+         "I tell you whether your experience matches that bar"
+        ],
+        "title": "I'll find out what kind of people work at this company",
+        "audience": "People preparing to apply to one company",
+        "description": "Who's on the team and who joined recently shows who the company is looking for."
+       }
+      }
+     },
+     {
+      "id": "events",
+      "category_id": "events",
+      "title": "관심 분야 이벤트, 해커톤, 밋업 등 행사를 찾아서 알려드릴게요.",
+      "description": "관심 회사 사람을 만날 수 있는 자리부터 골라요. 일정과 신청 방법을 함께 정리해요.",
+      "steps": [
+       "관심 분야와 갈 수 있는 지역을 확인해요",
+       "다가오는 이벤트, 해커톤, 밋업을 찾아요",
+       "관심 회사 사람을 만날 수 있는 자리부터 일정과 신청 방법을 정리해 드려요"
+      ],
+      "action": "message",
+      "request": "내 관심 분야의 이벤트, 해커톤, 밋업을 찾아서 알려줘.",
+      "screen": null,
+      "audience": "사람을 만나며 이직을 준비하고 싶은 사람, 해커톤·밋업에 관심 있는 개발자와 학생",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🎟️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check your field and where you can go",
+         "I find upcoming events, hackathons and meetups",
+         "Starting with ones where you can meet people from companies you like, I list dates and how to sign up"
+        ],
+        "title": "I'll find events, hackathons and meetups in your field.",
+        "request": "Find events, hackathons and meetups in my field.",
+        "audience": "People who want to meet people as part of their search, and developers and students interested in hackathons and meetups",
+        "description": "I start with ones where you can meet people from companies you're interested in, with dates and how to sign up."
+       }
+      }
+     },
+     {
+      "id": "company_events",
+      "category_id": "events",
+      "title": "관심 회사가 여는 채용 설명회와 테크 토크를 찾아 드릴게요",
+      "description": "그 회사 사람을 직접 만나고, 채용하는 사람과 이야기할 수 있는 자리예요.",
+      "steps": [
+       "관심 회사와 팔로우한 회사를 확인해요",
+       "그 회사가 여는 채용 설명회, 오픈 하우스, 테크 토크를 찾아요",
+       "일정과 신청 방법, 가서 확인할 것을 정리해 드려요"
+      ],
+      "action": "message",
+      "request": "관심 있는 회사들이 여는 채용 설명회나 테크 토크를 찾아줘.",
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람, 회사를 팔로우한 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎤",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the companies you're interested in and follow",
+         "I find their info sessions, open houses and tech talks",
+         "I list the dates, how to sign up and what to find out while you're there"
+        ],
+        "title": "I'll find recruiting info sessions and tech talks from companies you're interested in",
+        "request": "Find recruiting info sessions and tech talks from the companies I'm interested in.",
+        "audience": "People with target companies, or who follow companies",
+        "description": "They're a chance to meet people from that company and talk with the people hiring."
+       }
+      }
+     },
+     {
+      "id": "event_prep",
+      "category_id": "events",
+      "title": "행사에서 만날 사람을 미리 알아보고 물어볼 것을 준비할게요",
+      "description": "연사와 참석하는 회사를 미리 알아 두면, 짧은 대화로도 기억에 남을 수 있어요.",
+      "steps": [
+       "갈 행사를 들어요",
+       "연사와 참석하는 회사, 만나 볼 만한 사람을 찾아요",
+       "물어볼 질문과 짧은 자기소개를 준비해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "행사나 밋업, 커피챗을 앞둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🤝",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me which event you're going to",
+         "I find the speakers, companies attending and people worth meeting",
+         "I prepare questions to ask and a short introduction"
+        ],
+        "title": "I'll look up who you'll meet at an event and prepare what to ask",
+        "audience": "People with an event, meetup or coffee chat coming up",
+        "description": "Knowing the speakers and companies attending ahead of time helps even a short conversation stick."
+       }
+      }
+     },
+     {
+      "id": "event_followup",
+      "category_id": "events",
+      "title": "행사에서 만난 분께 보낼 후속 메시지를 써 드릴게요",
+      "description": "만난 지 며칠 안에 짧게 연락하면, 소개나 커피챗으로 이어질 수 있어요.",
+      "steps": [
+       "누구를 만났고 어떤 이야기를 했는지 들어요",
+       "그 사람과 회사를 찾아보고 짧은 메시지를 써요",
+       "보낼 곳에 맞게 다듬고, 이메일이면 확인받고 Gmail로 보내요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "행사나 커피챗에서 사람을 만난 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "✉️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me who you met and what you talked about",
+         "I look up the person and their company and write a short message",
+         "I fit it to where you'll send it, and if it's email, I send it from Gmail once you confirm"
+        ],
+        "title": "I'll write a follow-up to someone you met at an event",
+        "audience": "People who met someone at an event or coffee chat",
+        "description": "A short note within a few days can lead to an introduction or a coffee chat."
+       }
+      }
+     },
+     {
+      "id": "taste",
+      "category_id": "find",
+      "title": "좋은 회사, 싫은 회사, 이미 인터뷰한 회사를 기억해 둘게요",
+      "description": "몇 곳만 알려 주시면 왜 맞는지 설명할 수 있는 곳만 골라 오고, 이미 인터뷰한 곳은 다시 추천하지 않아요. 다시 말씀하지 않아도 돼요.",
+      "steps": [
+       "좋거나 싫은 회사, 이미 인터뷰한 회사를 들어요. 떠오르지 않으면 몇 곳을 보여 드려요",
+       "좋고 싫은 이유를 짧게 들어요",
+       "기억해 두고 다음 추천부터 반영해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "추천에 반응이 적거나 싫어요가 많은 사람, 다른 곳에서 면접을 보고 있는 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 4,
+      "sort_order": 1,
+      "icon": "👍",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me companies you like or don't, or have interviewed with. If none come to mind, I'll show you a few",
+         "You tell me briefly why",
+         "I remember it and use it from your next recommendations"
+        ],
+        "title": "I'll remember companies you like, ones you don't, and ones you've already interviewed with",
+        "audience": "People who react little to recommendations or dislike many, or who are interviewing elsewhere",
+        "description": "Tell me a few, and I'll only bring back places I can explain a fit for, and won't recommend ones you've already interviewed with. You won't need to say it again."
+       }
+      }
+     },
+     {
+      "id": "conditions",
+      "category_id": "find",
+      "title": "연봉·지역·재택 조건을 알려주시면 조건에 맞는 곳만 찾을게요",
+      "description": "원하는 연봉, 지역, 재택 조건을 말씀해 주세요. 다음 검색부터 그 조건에 맞는 곳만 찾아요.",
+      "steps": [
+       "원하는 조건과 양보할 수 없는 조건을 들어요",
+       "검색 기준을 고쳐 다시 찾아요",
+       "조건에 맞는 곳만 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "채팅에서 연봉·재택·지역을 말했거나, 조건 때문에 싫어요를 누른 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 5,
+      "sort_order": 3,
+      "icon": "🎛️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you want and what's non-negotiable",
+         "I update the search criteria and search again",
+         "I show only places that match"
+        ],
+        "title": "Tell me your salary, location and remote preferences, and I'll only look for places that match",
+        "audience": "People who mentioned salary, remote work or location in chat, or disliked postings over conditions",
+        "description": "Tell me the salary, location and remote setup you want. From the next search on, I'll only look for places that match."
+       }
+      }
+     },
+     {
+      "id": "overseas",
+      "category_id": "find",
+      "title": "미국 리모트 공고만 찾아드릴까요? 비자 지원 해주는 회사로만 찾을게요.",
+      "description": "일하고 싶은 나라를 알려 주세요. 그 나라의 기회를 탐색하고, 비자와 이주 지원이 적혀 있는지 확인하고 찾아드릴게요.",
+      "steps": [
+       "일하고 싶은 나라와 지금 비자 상황을 들어요",
+       "그 나라에서 경력이 통할 자리를 찾고, 공고와 채용 페이지에서 비자·이주 지원 문구를 확인해요",
+       "지원이 적힌 곳, 없는 곳, 확인이 안 되는 곳을 나눠 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "다른 나라에서 일하려는 사람. 해외 공고에 반응했거나 비자·이주를 말한 사람, 언어가 가능하고 해외 이직에 열려있는 사람.",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 7,
+      "icon": "🛂",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which country you want to work in and your current visa status",
+         "I find roles there where your experience carries over, and check postings and careers pages for visa and relocation support",
+         "I show which mention support, which don't and which I couldn't confirm"
+        ],
+        "title": "Want to work abroad? I'll only look at companies that sponsor visas.",
+        "audience": "People who want to work in another country: who reacted to overseas postings, mentioned visas or relocation, or speak the language and are open to moving abroad",
+        "description": "Tell me the country you want to work in. I'll search for opportunities there and check whether visa and relocation support are mentioned."
+       }
+      }
+     },
+     {
+      "id": "company_paths",
+      "category_id": "find",
+      "title": "원하는 회사를 알려주세요. 이직 가능한 경로를 전부 찾아볼게요.",
+      "description": "열린 공고만 보지 않아요. 다른 팀의 자리, 소개해 줄 사람, 채용을 정하는 사람에게 직접 연락하는 길까지 모두 찾아요.",
+      "steps": [
+       "가고 싶은 회사와 하고 싶은 일을 들어요",
+       "열린 공고, Harper가 연결된 자리, 소개해 줄 사람, 채용을 정하는 사람과 연락처를 찾아요",
+       "길마다 가능성과 다음 할 일을 정리해 보여 드리고, 연락은 확인받고 보내요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람. 팔로우한 회사가 있거나 채팅에서 회사 이름을 말한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 3,
+      "sort_order": 11,
+      "icon": "🛤️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which company you want to join and what you want to do",
+         "I find open postings, roles Harper is connected to, people who can introduce you, and the people who make hiring decisions with their contact details",
+         "I lay out each path's chances and next steps, and send any outreach only once you confirm"
+        ],
+        "title": "Tell me the company you want to join. I'll find every way in.",
+        "audience": "People with a target company: who follow a company or named one in chat",
+        "description": "Not just open postings. I look for roles on other teams, people who can introduce you, and ways to reach the people who make hiring decisions directly."
+       }
+      }
+     },
+     {
+      "id": "tailor_resume",
+      "category_id": "resume",
+      "title": "이력서를 이 공고에 맞게 다듬어 드릴게요",
+      "description": "공고마다 고쳐 쓰는 일은 제가 할게요. 필요한 곳만 고치고, 충분하면 그대로 쓰자고 말씀드려요.",
+      "steps": [
+       "공고의 기준에 비춰 지금 이력서에서 빠진 것을 짚어요",
+       "고칠 곳을 이유와 함께 하나씩 보여 드려요",
+       "고르신 것만 반영해 지원에 써요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "지원할 공고가 정해진 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 2,
+      "sort_order": 1,
+      "icon": "✂️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I point out what your resume is missing against the posting's bar",
+         "I show each change with the reason",
+         "I apply only the ones you pick and use it for your application"
+        ],
+        "title": "I'll tailor your resume to this posting",
+        "audience": "People with a posting they're set on applying to",
+        "description": "Leave rewriting for every posting to me. I only change what needs changing, and tell you when it's already good enough."
+       }
+      }
+     },
+     {
+      "id": "new_resume",
+      "category_id": "resume",
+      "title": "새 이력서를 주시면 추천부터 다시 골라 드릴게요",
+      "description": "파일이든 링크드인·포트폴리오 링크든 주세요. 프로필과 다음 추천에 바로 반영해요.",
+      "steps": [
+       "새 이력서나 링크, 달라진 경력을 받아요",
+       "바뀐 점을 정리해 프로필에 반영해요",
+       "새 경력에 맞는 기회를 다시 찾아 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "이력서가 오래됐거나 경력이 바뀐 사람, 가입할 때 이력서를 내지 않은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🔄",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I take your new resume, link or what's changed in your career",
+         "I sum up the changes and update your profile",
+         "I find and show opportunities that fit your new experience"
+        ],
+        "title": "Send me your new resume and I'll redo your recommendations",
+        "audience": "People whose resume is outdated or whose career has changed, or who didn't upload one at sign-up",
+        "description": "A file, or a LinkedIn or portfolio link. I'll update your profile and next recommendations right away."
+       }
+      }
+     },
+     {
+      "id": "write_resume",
+      "category_id": "resume",
+      "title": "이력서를 새로 써 드릴게요. 영문도 돼요",
+      "description": "흩어진 경력을 모아 읽히는 이력서로 정리해요. 영어권 회사에 낼 영문판도 따로 만들어요.",
+      "steps": [
+       "지금 자료와 경력을 모아 읽어요",
+       "가려는 직무에 맞는 형식으로 새로 써요",
+       "확인받고 저장해요. 영문이 필요하면 따로 만들어요"
+      ],
+      "action": "message",
+      "request": "내 이력서를 새로 써줘. 영문판이 필요하면 그것도.",
+      "screen": null,
+      "audience": "이력서가 없거나 영어권 회사에 지원하는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📝",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I gather and read your current materials and experience",
+         "I write it fresh in a format that fits the role you want",
+         "I save it once you confirm. I can make a version in another language too"
+        ],
+        "title": "I'll write you a new resume from scratch",
+        "request": "Write me a new resume.",
+        "audience": "People without a resume, or with one that's outdated",
+        "description": "I pull your scattered experience together into a resume that reads well, in the format the role you want expects."
+       }
+      }
+     },
+     {
+      "id": "portfolio",
+      "category_id": "resume",
+      "title": "포트폴리오와 GitHub를 보고 고칠 점을 알려 드릴게요",
+      "description": "채용하는 사람의 눈으로 읽어요.",
+      "steps": [
+       "링크를 받아 공개된 내용을 읽어요",
+       "가려는 직무에서 눈에 띄는 점과 빠진 점을 짚어요",
+       "먼저 고칠 것부터 순서대로 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "개발자와 디자이너",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🎨",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You send the links and I read what's public",
+         "I point out what stands out and what's missing for the role you want",
+         "I tell you what to fix first, in order"
+        ],
+        "title": "I'll review your portfolio and GitHub and tell you what to fix",
+        "audience": "Developers and designers",
+        "description": "I read it the way the people hiring will."
+       }
+      }
+     },
+     {
+      "id": "linkedin",
+      "category_id": "resume",
+      "title": "링크드인 프로필을 매력적으로 보이게 다듬어드릴게요",
+      "description": "찾는 사람 눈에 띄도록 헤드라인과 소개글을 써요.",
+      "steps": [
+       "가려는 방향을 확인해요",
+       "경력에서 내세울 것을 골라 초안을 써요",
+       "말씀에 따라 고치고, 붙여 넣을 수 있게 드려요"
+      ],
+      "action": "message",
+      "request": "내 링크드인 프로필을 매력적으로 보이게 다듬어줘.",
+      "screen": null,
+      "audience": "링크드인으로 가입했거나 헤드헌터 연락을 받고 싶은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "💼",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the direction you're heading",
+         "I pick what to highlight from your experience and write a draft",
+         "I revise it with you and hand it over ready to paste"
+        ],
+        "title": "I'll polish your LinkedIn profile so it stands out",
+        "request": "Polish my LinkedIn profile so it stands out.",
+        "audience": "People who signed up with LinkedIn or want to hear from recruiters",
+        "description": "I write a headline and About section that catch recruiters' eyes."
+       }
+      }
+     },
+     {
+      "id": "case_study",
+      "category_id": "resume",
+      "title": "프로젝트를 케이스 스터디로 정리해 드릴게요",
+      "description": "한 일을 문제, 한 일, 결과의 순서로 읽히게 정리해요.",
+      "steps": [
+       "프로젝트에서 한 일을 들어요",
+       "문제, 한 일, 결과의 순서로 써요",
+       "이력서나 포트폴리오에 넣을 수 있게 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "PM, 디자이너, 컨설팅처럼 포트폴리오가 필요한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 7,
+      "icon": "📚",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me what you did on the project",
+         "I write it as problem, approach and result",
+         "I hand it over ready for your resume or portfolio"
+        ],
+        "title": "I'll write up a project as a case study",
+        "audience": "People who need a portfolio, like PMs, designers and consultants",
+        "description": "I lay out what you did as problem, approach and result, so it's easy to follow."
+       }
+      }
+     },
+     {
+      "id": "watch_company",
+      "category_id": "watch",
+      "title": "당근·토스 등 원하는 회사의 새 공고를 매일 확인해 알려 드릴게요",
+      "description": "관심 회사에 맞는 자리가 열리면 그날 알려 드려요. 맞지 않는 공고로는 연락하지 않아요.",
+      "steps": [
+       "지켜볼 회사와 직무를 정해요",
+       "매일 그 회사의 공고를 확인해요",
+       "맞는 자리가 새로 열렸을 때만 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람. 회사 이름은 그 사람이 팔로우하거나 말한 회사로 채워요",
+      "tags": [
+       "star",
+       "personalized",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": 6,
+      "sort_order": 1,
+      "icon": "🔔",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We pick the companies and roles to watch",
+         "I check their postings every day",
+         "I tell you only when a fitting role opens"
+        ],
+        "title": "I'll check companies you want, like Airbnb or Stripe, for new openings every day",
+        "audience": "People with target companies. Fill in the companies they follow or named",
+        "description": "When a role that fits opens at a company you're interested in, I'll tell you that day. I won't reach out about postings that don't fit."
+       }
+      }
+     },
+     {
+      "id": "startup_watch",
+      "category_id": "watch",
+      "title": "관심가는 스타트업을 알려주세요. 인원 변화, 주요 뉴스 등이 보일때마다 알려 드릴게요",
+      "description": "투자, 채용, 인원 변화, 주요 뉴스처럼 공개된 소식을 정기적으로 찾아보고, 의미 있는 변화만 알려 드려요.",
+      "steps": [
+       "지켜볼 스타트업과 궁금한 변화를 들어요",
+       "회사를 팔로우해 두고, 정기 확인 때 투자·채용·인원 변화·뉴스를 찾아봐요",
+       "의미 있는 변화가 있을 때만 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "스타트업으로 옮기려는 사람, 아직 지원할 때가 아니지만 지켜보는 회사가 있는 사람",
+      "tags": [
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📡",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which startups to watch and what changes you care about",
+         "I follow the companies and check funding, hiring, headcount and news on each regular check",
+         "I tell you only when there's a meaningful change"
+        ],
+        "title": "Tell me the startups you're curious about. I'll let you know about headcount changes, big news and more",
+        "audience": "People moving to a startup, or watching a company before it's time to apply",
+        "description": "I regularly check public news like funding, hiring, headcount changes and major announcements, and tell you only about meaningful changes."
+       }
+      }
+     }
+    ],
+    "career_explore_categories": [
+     {
+      "id": "find",
+      "label": "기회 찾기",
+      "icon": "🗺️",
+      "sort_order": 1,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Find opportunities"
+       }
+      }
+     },
+     {
+      "id": "watch",
+      "label": "지켜보기",
+      "icon": "👀",
+      "sort_order": 2,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Keep watch"
+       }
+      }
+     },
+     {
+      "id": "choose",
+      "label": "기회 고르기",
+      "icon": "🤔",
+      "sort_order": 3,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Decide"
+       }
+      }
+     },
+     {
+      "id": "company",
+      "label": "회사 알아보기",
+      "icon": "🏢",
+      "sort_order": 4,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Research companies"
+       }
+      }
+     },
+     {
+      "id": "apply",
+      "label": "지원",
+      "icon": "🚀",
+      "sort_order": 5,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Apply"
+       }
+      }
+     },
+     {
+      "id": "after_apply",
+      "label": "지원한 뒤",
+      "icon": "⏳",
+      "sort_order": 6,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "After applying"
+       }
+      }
+     },
+     {
+      "id": "resume",
+      "label": "이력서·자료",
+      "icon": "📄",
+      "sort_order": 7,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Resume & materials"
+       }
+      }
+     },
+     {
+      "id": "interview",
+      "label": "면접·대화 준비",
+      "icon": "🎙️",
+      "sort_order": 8,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Interview prep"
+       }
+      }
+     },
+     {
+      "id": "connect",
+      "label": "사람과 연결",
+      "icon": "🤝",
+      "sort_order": 9,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Connect with people"
+       }
+      }
+     },
+     {
+      "id": "career",
+      "label": "커리어 고민·시장",
+      "icon": "🧭",
+      "sort_order": 10,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Career & market"
+       }
+      }
+     },
+     {
+      "id": "offer",
+      "label": "연봉·오퍼",
+      "icon": "💰",
+      "sort_order": 11,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Pay & offers"
+       }
+      }
+     },
+     {
+      "id": "about_me",
+      "label": "Harper에게 나를 알려 주기",
+      "icon": "🙋",
+      "sort_order": 12,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Tell Harper about you"
+       }
+      }
+     },
+     {
+      "id": "events",
+      "label": "이벤트",
+      "icon": "🎉",
+      "sort_order": 13,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "label": "Events"
+       }
+      }
+     }
+    ],
+    "career_explore_events": [
+     {
+      "id": 1,
+      "talent_id": "a1000000-0000-4000-8000-000000000005",
+      "card_id": null,
+      "event": "picked",
+      "surface": null,
+      "message_id": null,
+      "detail": {
+       "source": "signup",
+       "locale": "ko",
+       "cards": [
+        {
+         "id": "watch_company"
+        },
+        {
+         "id": "cover_letter"
+        }
+       ]
+      },
+      "created_at": "@-3m"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "first_contact",
+     "receipt": "안녕하세요. 방금 고른 일부터 부탁해요.",
+     "results": "later"
+    },
+    {
+     "type": "first_recommendations"
+    },
+    {
+     "type": "chat",
+     "message": "네 좋아요. 그렇게 시작해 주세요"
+    },
+    {
+     "type": "chat",
+     "message": "토스도 같이 봐 주세요"
+    }
+   ]
+  },
+  {
+   "id": "N2",
+   "title": "랜딩 가입, 자료 없이",
+   "persona": "jian",
+   "tables": {
+    "career_explore_cards": [
+     {
+      "id": "mock_interview",
+      "category_id": "interview",
+      "title": "저와 모의면접을 해요. 실제 면접처럼 통화하면서 대비할 수 있어요",
+      "description": "실제 면접처럼 묻고, 끝나면 약했던 답을 짚어요.",
+      "steps": [
+       "어느 회사의 어떤 면접인지 정해요",
+       "채팅이나 통화로 면접처럼 질문해요",
+       "끝나면 약했던 답과 고칠 방법을 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "면접을 앞둔 사람, 면접에서 자주 떨어진다는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎧",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We choose which company and what kind of interview",
+         "I interview you over chat or a call",
+         "Afterward I tell you which answers were weak and how to fix them"
+        ],
+        "title": "Do a mock interview with me. Practice over a call, just like the real thing",
+        "audience": "People with an interview coming up, or who say they often fail interviews",
+        "description": "I ask questions like a real interviewer, then point out your weak answers."
+       }
+      }
+     },
+     {
+      "id": "chatgpt",
+      "category_id": "about_me",
+      "title": "다른 AI의 정보를 옮길 수 있어요. 이 프롬프트를 넣고, 나온 결과를 알려 주세요",
+      "description": "ChatGPT나 Claude처럼 쓰던 AI가 이미 아는 경력과 고민을 한 번에 옮겨 와요. 처음부터 다시 설명하지 않아도 돼요.",
+      "steps": [
+       "복사할 프롬프트를 드려요",
+       "쓰던 AI에 붙여 넣고 나온 답을 그대로 가져와 주세요",
+       "정리해서 기억하고, 무엇을 남겼는지 보여 드려요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "ai_import",
+      "audience": "ChatGPT 같은 AI를 써 왔거나 막 가입한 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🧠",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-09T09:13:14.310901+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I give you a prompt to copy",
+         "Paste it into the AI you've been using and bring back its answer as is",
+         "I organize it, remember it, and show you what I kept"
+        ],
+        "title": "Bring over what another AI knows about you. Paste this prompt in and send me the result",
+        "audience": "People who have been using an AI like ChatGPT, or who just signed up",
+        "description": "Move over the career history and questions an AI like ChatGPT or Claude already knows, all at once. No need to explain everything again."
+       }
+      }
+     },
+     {
+      "id": "exclude",
+      "category_id": "find",
+      "title": "이 회사·계열사·산업은 빼고 찾을게요",
+      "description": "회사나 산업은 물론, '영상 제출' 같은 지원 조건도 말씀해 주시면 다음 추천에 반영해요.",
+      "steps": [
+       "빼고 싶은 곳과 이유를 들어요",
+       "기억해 두고 검색 기준에도 적어요",
+       "다음 추천부터 그런 곳은 빼고 골라요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "같은 회사나 산업에 싫어요를 여러 번 누른 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🚫",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what to leave out and why",
+         "I remember it and add it to the search criteria",
+         "From your next recommendations on, I leave those out"
+        ],
+        "title": "I'll leave out this company, its affiliates or this industry",
+        "audience": "People who disliked the same company or industry several times",
+        "description": "Besides companies and industries, tell me application requirements like \"video submission\" and I'll reflect them in your next recommendations."
+       }
+      }
+     },
+     {
+      "id": "entry",
+      "category_id": "find",
+      "title": "신입·인턴 자리만 따로 찾아 드릴게요",
+      "description": "경력을 요구하지 않는 정규직과 인턴만 모아서 보여 드려요.",
+      "steps": [
+       "원하는 직무와 지역을 확인해요",
+       "신입·인턴이나 경력 무관으로 뽑는 공고를 찾아요",
+       "자격 요건을 읽고 지원할 수 있는 곳만 보여 드려요"
+      ],
+      "action": "message",
+      "request": "신입이나 인턴으로 지원할 수 있는 공고만 따로 찾아줘.",
+      "screen": null,
+      "audience": "경력이 짧거나 신입·인턴 자리를 찾는다고 말한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "🌱",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the role and location you want",
+         "I find postings for new grads, interns or any experience level",
+         "I read the requirements and show only the ones you can apply to"
+        ],
+        "title": "I'll find new-grad and internship roles only",
+        "request": "Find only postings I can apply to as a new grad or intern.",
+        "audience": "People with little experience, or who said they're looking for new-grad or internship roles",
+        "description": "I gather full-time roles that don't require experience, plus internships."
+       }
+      }
+     },
+     {
+      "id": "evaluated",
+      "category_id": "find",
+      "title": "제가 검토한 기회를 전부 보여 드릴게요",
+      "description": "추천한 곳뿐 아니라, 보고 나서 추천하지 않은 곳까지 다 볼 수 있어요.",
+      "steps": [
+       "검토한 공고와 회사를 목록으로 띄워요",
+       "눈에 띄는 곳을 골라 주시면 왜 추천하지 않았는지 말씀드려요",
+       "생각이 다르면 다음 추천 기준을 고쳐요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "evaluated",
+      "audience": "추천이 적다고 느끼거나 \"더 보여 줘\"라고 한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 9,
+      "icon": "🔎",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I list the postings and companies I've reviewed",
+         "Pick any that catch your eye and I'll tell you why I didn't recommend them",
+         "If you see it differently, I change how I pick your next recommendations"
+        ],
+        "title": "I'll show you every opportunity I've reviewed",
+        "audience": "People who feel they get too few recommendations or asked to \"show me more\"",
+        "description": "Not just the ones I recommended: you can also see the ones I looked at and passed on."
+       }
+      }
+     },
+     {
+      "id": "cover_letter",
+      "category_id": "apply",
+      "title": "자기소개서와 지원 동기, 실제 경험으로 써 드릴게요",
+      "description": "어디서 본 듯한 AI 문장 말고, 실제로 한 일로 그 회사가 궁금해할 것부터 써요.",
+      "steps": [
+       "공고와 회사가 무엇을 원하는지 읽어요",
+       "경험에서 맞는 이야기를 골라요",
+       "초안을 보여 드리고 말씀에 따라 고쳐요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "자기소개서나 지원 동기를 요구하는 곳에 지원하는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "✍️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read what the posting and company are looking for",
+         "I pick the stories from your experience that fit",
+         "I show you a draft and revise it with you"
+        ],
+        "title": "I'll write your cover letter and \"why this company\" answers from what you've actually done",
+        "audience": "People applying where a cover letter or motivation statement is required",
+        "description": "Not generic AI sentences. I start with what that company wants to know, told through work you've really done."
+       }
+      }
+     },
+     {
+      "id": "prioritize",
+      "category_id": "choose",
+      "title": "저장한 공고, 어디부터 지원할지 정해 드릴게요",
+      "description": "하는 일, 보상, 성장, 회사 안정성을 나란히 놓고 봐요.",
+      "steps": [
+       "저장한 공고를 모아 나란히 정리해요",
+       "붙을 가능성과 마감을 함께 봐요",
+       "먼저 할 한두 곳을 이유와 함께 말씀드려요"
+      ],
+      "action": "message",
+      "request": "저장한 공고들 중에 어디부터 지원할지 정해줘.",
+      "screen": null,
+      "audience": "공고를 여러 개 저장했지만 아직 지원하지 않은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🥇",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I gather your saved postings side by side",
+         "I weigh your chances and the deadlines",
+         "I tell you the one or two to do first, and why"
+        ],
+        "title": "I'll decide which of your saved jobs to apply to first",
+        "request": "Decide which of my saved jobs I should apply to first.",
+        "audience": "People who saved several postings but haven't applied yet",
+        "description": "I put the work, pay, growth and company stability side by side."
+       }
+      }
+     },
+     {
+      "id": "chances",
+      "category_id": "choose",
+      "title": "이 공고에 붙을 가능성을 솔직하게 봐 드릴게요",
+      "description": "자격 요건과 경력을 견줘, 될 만한지 있는 그대로 말씀드려요.",
+      "steps": [
+       "공고가 요구하는 것을 하나씩 읽어요",
+       "경력에서 맞는 점과 모자란 점을 짚어요",
+       "지원할지, 한다면 무엇을 보완할지 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "지원을 망설이는 사람, 요구 연차가 높은 공고를 저장한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎯",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I go through what the posting asks for, one by one",
+         "I point out where your experience fits and where it falls short",
+         "I tell you whether to apply and, if so, what to shore up"
+        ],
+        "title": "I'll give you an honest read on your chances for this posting",
+        "audience": "People hesitating to apply, or who saved postings asking for more years of experience",
+        "description": "I compare the requirements with your experience and tell you straight whether it's likely."
+       }
+      }
+     },
+     {
+      "id": "hidden_conditions",
+      "category_id": "choose",
+      "title": "공고에 안 적힌 조건을 확인해 드릴게요",
+      "description": "실제로 하는 일, 출장, 온콜, 팀 규모처럼 공고만 봐서는 알기 어려운 것을 찾아봐요.",
+      "steps": [
+       "궁금한 점을 들어요",
+       "회사 자료와 공개된 정보를 찾아 읽어요",
+       "확인한 것과 못 한 것을 나누고, 못 한 것은 면접에서 물을 질문으로 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "공고를 저장하고 조건을 물어본 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🔦",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you want to know",
+         "I read company materials and public information",
+         "I separate what I confirmed from what I couldn't, and turn the rest into questions for your interview"
+        ],
+        "title": "I'll check the conditions the posting doesn't mention",
+        "audience": "People who saved a posting and asked about its conditions",
+        "description": "I look into what's hard to tell from a posting, like the actual work, travel, on-call and team size."
+       }
+      }
+     },
+     {
+      "id": "career_worry",
+      "category_id": "career",
+      "title": "답이 안 나오는 이직 고민, 같이 정리할게요",
+      "description": "이직이 길어지고 지칠 때도 괜찮아요. 이야기하다 보면 다음에 할 일이 보여요.",
+      "steps": [
+       "지금 고민을 편하게 들려주세요",
+       "걸리는 점과 선택지를 나눠 봐요",
+       "다음에 해 볼 일을 한두 개 정해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "이직 준비가 길어졌거나 방향을 못 정한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "💭",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "Tell me what's on your mind",
+         "We separate what's holding you back from your options",
+         "We pick one or two things to try next"
+        ],
+        "title": "Stuck on your next career move? Let's sort it out together",
+        "audience": "People whose job search has dragged on or who can't settle on a direction",
+        "description": "It's okay when a job search drags on and wears you down. Talking it through usually shows the next step."
+       }
+      }
+     },
+     {
+      "id": "interview_prep",
+      "category_id": "interview",
+      "title": "면접이 잡히면 그 회사에 맞춰 준비해 드릴게요",
+      "description": "공고, 최근 소식, 공개된 면접 후기로 그 면접에 맞게 준비해요.",
+      "steps": [
+       "공고 요구사항과 경험을 짝지어 정리해요",
+       "최근 소식과 면접 후기로 예상 질문을 뽑아요",
+       "답을 같이 다듬고, 회사에 물어볼 질문도 준비해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "면접 일정이 잡힌 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "📋",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I match the posting's requirements to your experience",
+         "I draw likely questions from recent news and interview reviews",
+         "We refine your answers together, and I prepare questions for you to ask them"
+        ],
+        "title": "When you land an interview, I'll prep you for that company",
+        "audience": "People with an interview scheduled",
+        "description": "I prepare for that specific interview using the posting, recent news and public interview reviews."
+       }
+      }
+     },
+     {
+      "id": "quit_reason",
+      "category_id": "interview",
+      "title": "퇴사 이유, 면접에서 어떻게 말할지 정리할게요",
+      "description": "진짜 이유는 그대로 두고, 솔직하면서도 앞을 보는 말로 다듬어요.",
+      "steps": [
+       "실제로 옮기려는 이유를 편하게 들어요",
+       "면접관이 그 질문으로 무엇을 확인하려는지 짚어요",
+       "거짓 없이 말할 수 있는 답으로 같이 다듬어요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이거나 짧게 다니고 옮기려는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🚶",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "Tell me why you really want to move",
+         "I explain what interviewers are checking with that question",
+         "We shape an answer you can give without stretching the truth"
+        ],
+        "title": "I'll help you put why you're leaving into words for interviews",
+        "audience": "People who are employed, or leaving after a short stint",
+        "description": "Keep your real reason, and shape it into something honest and forward-looking."
+       }
+      }
+     },
+     {
+      "id": "interview_review",
+      "category_id": "interview",
+      "title": "면접을 보고 오면 같이 돌아볼게요",
+      "description": "기억이 생생할 때 정리해 두면 다음 면접이 쉬워져요.",
+      "steps": [
+       "받은 질문과 하신 답을 들어요",
+       "잘한 답과 아쉬운 답을 짚어요",
+       "다음 단계 준비와 감사 메일을 챙겨요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "방금 면접을 보고 온 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "🪞",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me the questions you got and how you answered",
+         "I point out which answers went well and which didn't",
+         "I get your next round ready and take care of a thank-you email"
+        ],
+        "title": "Back from an interview? Let's look back on it together",
+        "audience": "People who just had an interview",
+        "description": "Writing it down while it's fresh makes the next interview easier."
+       }
+      }
+     },
+     {
+      "id": "weekly_plan",
+      "category_id": "career",
+      "title": "이번 주 이직 할 일, 바쁜 일정에 맞춰 짜 드릴게요",
+      "description": "일과 같이 하려면 시간이 모자라요. 매주 한 번, 그 주에 할 것만 골라 드려요.",
+      "steps": [
+       "이번 주에 쓸 수 있는 시간을 들어요",
+       "마감, 답장, 준비할 것 가운데 이번 주 것만 골라요",
+       "매주 정한 날 아침에 할 일을 정리해 보내 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이라 이직에 쓸 시간이 모자란 사람",
+      "tags": [
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🗓️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask how much time you have this week",
+         "From deadlines, replies and prep, I pick only this week's",
+         "Every week, on the day you choose, I send your list in the morning"
+        ],
+        "title": "I'll plan this week's job-search tasks around your busy schedule",
+        "audience": "People who are employed and short on time for their search",
+        "description": "Searching alongside a job leaves little time. Once a week, I pick just what to do that week."
+       }
+      }
+     },
+     {
+      "id": "next_step",
+      "category_id": "career",
+      "title": "지금 하면 좋은 일을 알려 드릴게요",
+      "description": "지금 상황에서 가장 도움이 될 일을 골라 드려요.",
+      "steps": [
+       "지금까지 진행된 일을 확인해요",
+       "미뤄 둔 것과 놓친 것을 찾아요",
+       "먼저 할 일부터 순서대로 알려 드려요"
+      ],
+      "action": "message",
+      "request": "지금 하면 좋은 일을 알려줘.",
+      "screen": null,
+      "audience": "오랜만에 다시 들어온 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "💡",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check what's happened so far",
+         "I find what's been put off or missed",
+         "I tell you what to do, in order"
+        ],
+        "title": "I'll tell you what's worth doing right now",
+        "request": "Tell me what's worth doing right now.",
+        "audience": "People coming back after a while",
+        "description": "I pick what would help most in your situation right now."
+       }
+      }
+     },
+     {
+      "id": "role_fit",
+      "category_id": "career",
+      "title": "경력으로 잘할 수 있는 직무를 찾아 드릴게요",
+      "description": "지금 직무 이름에 갇히지 않고, 경험이 통하는 다른 자리도 봐요.",
+      "steps": [
+       "해 온 일과 잘한 일을 살펴봐요",
+       "그 경험을 찾는 직무를 골라요",
+       "직무마다 실제 공고를 예로 보여 드려요"
+      ],
+      "action": "message",
+      "request": "내 경력으로 잘할 수 있는 직무를 찾아줘. 지금 직무 말고 다른 자리도.",
+      "screen": null,
+      "audience": "직무를 바꾸려는 사람, 추천 직무가 안 맞는다고 한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🧩",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I look at what you've done and done well",
+         "I pick roles that look for that experience",
+         "I show real postings as examples for each role"
+        ],
+        "title": "I'll find roles your experience is a strong fit for",
+        "request": "Find roles my experience is a strong fit for, including ones beyond my current role.",
+        "audience": "People switching roles, or who said the recommended roles don't fit",
+        "description": "Beyond your current job title, I look at other roles where your experience carries over."
+       }
+      }
+     },
+     {
+      "id": "similar",
+      "category_id": "find",
+      "title": "이 공고와 비슷한 곳을 더 찾아 드릴게요",
+      "description": "관심 있다고 하신 공고와 같은 일을 하는 자리를, 더 좋은 회사부터 찾아요.",
+      "steps": [
+       "그 공고에서 끌린 점을 여쭤봐요",
+       "같은 일을 하는 자리를 다른 회사에서 찾아요",
+       "붙을 만한 곳 가운데 좋은 회사부터 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "공고에 좋아요를 누르거나 저장한 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🧲",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what drew you to that posting",
+         "I find roles doing the same work at other companies",
+         "Among the ones you could land, I show the best companies first"
+        ],
+        "title": "I'll find more places like this posting",
+        "audience": "People who liked or saved a posting",
+        "description": "I look for roles doing the same work as a posting you liked, starting with better companies."
+       }
+      }
+     },
+     {
+      "id": "call",
+      "category_id": "about_me",
+      "title": "통화 한번 해요. 하셨던 경험을 전부 이야기해 주세요",
+      "description": "이야기만 하시면 경력기술서로 정리하고, 다음 추천과 지원서에도 써요.",
+      "steps": [
+       "궁금한 경험부터 짧게 물어봐요",
+       "대화에서 나온 일과 성과를 경력기술서로 정리해 보여 드려요",
+       "확인한 내용을 다음 추천과 지원서에 써요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "call",
+      "audience": "아직 통화를 하지 않았거나 이력서가 짧은 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 7,
+      "sort_order": 1,
+      "icon": "📞",
+      "note": "통화가 끝난 뒤 경력기술서 문서가 실제로 남는지는 아직 돌려 보지 않았습니다",
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I start with short questions about the experience I'm curious about",
+         "I write up the work and results from our talk as a detailed work history for you to review",
+         "I use what you confirm in your next recommendations and applications"
+        ],
+        "title": "Let's talk. Tell me everything you've worked on",
+        "audience": "People who haven't had a call yet or whose resume is short",
+        "description": "Just talk, and I'll turn it into a detailed work history I use for your next recommendations and applications."
+       }
+      }
+     },
+     {
+      "id": "gmail",
+      "category_id": "about_me",
+      "title": "Gmail을 연결해 주세요. 어디에 지원하셨고 관심이 있으신지를 알 수 있어요.",
+      "description": "채용 메일을 보고 어디에 지원했고 무엇에 관심 있는지 알아 둬요. 서류 결과나 면접 일정 메일이 오면 정리해서 알려 드려요.",
+      "steps": [
+       "채용 관련 메일만 골라 읽어요",
+       "지원한 곳과 관심 있는 회사를 정리해 기억해요",
+       "결과나 면접 일정이 오면 알려 드리고 다음 할 일을 준비해요"
+      ],
+      "action": "screen",
+      "request": null,
+      "screen": "gmail",
+      "audience": "지원한 곳이 있는데 Gmail을 연결하지 않은 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 8,
+      "sort_order": 2,
+      "icon": "📬",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read only recruiting-related emails",
+         "I note where you applied and which companies interest you",
+         "When results or interview times come in, I let you know and get your next step ready"
+        ],
+        "title": "Connect Gmail so I can see where you've applied and what interests you.",
+        "audience": "People who have applied somewhere but haven't connected Gmail",
+        "description": "I read your recruiting emails to learn where you've applied and what you're interested in. When results or interview invites arrive, I'll sum them up for you."
+       }
+      }
+     },
+     {
+      "id": "apply_link",
+      "category_id": "apply",
+      "title": "지원하려는 곳을 알려 주세요. 맞춤 이력서까지 준비할게요",
+      "description": "원티드, 링크드인, 회사 채용 페이지 어디서 본 공고든 링크만 주시면 돼요.",
+      "steps": [
+       "공고를 열어 아직 받는 중인지, 자격 요건은 무엇인지 확인해요",
+       "경력과 맞는 점, 걸리는 점을 짚고 이력서를 이 공고에 맞게 다듬어요",
+       "채용 플랫폼에서 본 공고도 회사 채용 페이지를 찾아 지원서를 채우고, 제출 전에 확인받아요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "모든 사람. 특히 다른 곳에서도 공고를 찾아보는 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 1,
+      "sort_order": 1,
+      "icon": "📮",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I open the posting and check it's still open and what it requires",
+         "I point out where you fit and where you fall short, and tailor your resume to it",
+         "Even for postings on job boards, I find the company's own careers page, fill in the application and get your OK before submitting"
+        ],
+        "title": "Tell me where you want to apply. I'll even tailor your resume",
+        "audience": "Everyone, especially people who also look for postings elsewhere",
+        "description": "Just send the link, whether you found the posting on LinkedIn, Indeed or a company careers page."
+       }
+      }
+     },
+     {
+      "id": "auto_prepare",
+      "category_id": "apply",
+      "title": "모든 기준을 만족하는 기회가 보이면 묻지 않고 지원 준비를 마치고 알려드릴까요?",
+      "description": "정해 주신 조건을 모두 갖춘 공고만 골라 지원서를 채워 둬요. 보내는 건 확인하신 뒤예요.",
+      "steps": [
+       "꼭 맞아야 하는 조건을 같이 정해요",
+       "조건을 모두 갖춘 공고가 나오면 지원서를 채워 둬요",
+       "알려 드리고, 확인하시면 바로 제출해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "조건이 분명하고 Harper로 지원해 본 사람",
+      "tags": [
+       "star",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🤖",
+      "note": "예약 실행이 고르지 않은 공고의 지원서를 미리 채워 두는지는 아직 돌려 보지 않았습니다",
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We set the conditions that must be met",
+         "When a posting meets them all, I fill in the application",
+         "I let you know, and submit as soon as you confirm"
+        ],
+        "title": "When a role meets all your criteria, should I get the application ready without asking and then let you know?",
+        "audience": "People with clear criteria who have applied through Harper before",
+        "description": "I only fill in applications for postings that meet every condition you set. Nothing is sent until you confirm."
+       }
+      }
+     },
+     {
+      "id": "batch_apply",
+      "category_id": "apply",
+      "title": "저장한 공고, 모두 지원할게요",
+      "description": "저장한 공고의 지원서를 한꺼번에 채워 두고, 한 화면에서 확인받아요. 붙기 어려워 보이는 곳은 미리 말씀드려요.",
+      "steps": [
+       "공고마다 회사 채용 페이지의 지원 경로를 찾아요",
+       "지원서를 모두 채워 한 화면에 모아 보여 드려요",
+       "확인하신 곳부터 하나씩 제출해요"
+      ],
+      "action": "message",
+      "request": "저장한 공고들 지원서를 한 번에 준비해줘.",
+      "screen": null,
+      "audience": "공고를 여러 개 저장해 둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📦",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "For each posting, I find the application route on the company's careers page",
+         "I fill in every application and gather them on one screen",
+         "I submit them one by one, starting with the ones you confirm"
+        ],
+        "title": "I'll apply to all your saved jobs",
+        "request": "Get applications ready for all my saved jobs at once.",
+        "audience": "People who have saved several postings",
+        "description": "I fill in applications for all your saved postings and show them on one screen for you to confirm. I'll flag the ones that look like a long shot up front."
+       }
+      }
+     },
+     {
+      "id": "market",
+      "category_id": "career",
+      "title": "FDE 이직 시장이 바뀔 때마다 정리해서 알려 드릴게요",
+      "description": "새 공고, 채용을 늘리는 회사, 공개된 연봉의 변화를 모아 달라진 점만 알려 드려요.",
+      "steps": [
+       "관련 공고와 소식을 매주 모아요",
+       "지난번과 달라진 점만 골라요",
+       "의미 있는 변화가 있을 때만 알려 드려요"
+      ],
+      "action": "message",
+      "request": "내 직무의 이직 시장을 정리해 주고, 의미 있는 변화가 있을 때마다 알려줘.",
+      "screen": null,
+      "audience": "한 직무를 오래 지켜보는 사람. FDE 자리에는 그 사람의 직무를 채워요",
+      "tags": [
+       "star",
+       "personalized",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "📈",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I collect related postings and news every week",
+         "I pick out only what changed since last time",
+         "I tell you only when there's a meaningful change"
+        ],
+        "title": "I'll sum up the FDE job market whenever it shifts",
+        "request": "Sum up the job market for my role and let me know whenever something meaningful changes.",
+        "audience": "People watching one role over time. Fill in their role in place of FDE",
+        "description": "I gather new postings, companies hiring more and changes in published pay, and tell you only what changed."
+       }
+      }
+     },
+     {
+      "id": "stay_or_go",
+      "category_id": "choose",
+      "title": "지금 옮길지, 남을지 같이 따져 볼게요",
+      "description": "지금 회사에 남는 것과 이 기회를 같은 기준으로 견줘요.",
+      "steps": [
+       "지금 회사에서 좋은 점과 아쉬운 점을 들어요",
+       "이 기회로 얻는 것과 잃는 것을 정리해요",
+       "지금 움직일지 기다릴지 제 의견을 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "재직 중이면서 오퍼나 면접을 앞둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "⚖️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what's good and what's lacking where you are",
+         "I lay out what you'd gain and lose with this opportunity",
+         "I tell you whether I think you should move now or wait"
+        ],
+        "title": "Should you move now or stay? Let's weigh it together",
+        "audience": "People who are employed and have an offer or interview coming up",
+        "description": "I compare staying at your current company and this opportunity by the same standards."
+       }
+      }
+     },
+     {
+      "id": "salary_ceiling",
+      "category_id": "choose",
+      "title": "가장 잘 이직한다고 했을 때, 연봉을 얼마까지 높일 수 있을지 알아봐드릴까요?",
+      "description": "지금 경력으로 붙을 만한 자리 가운데 가장 높게 받을 수 있는 수준을, 공고와 공개된 연봉 자료로 가늠해요.",
+      "steps": [
+       "지금 받는 보상과 원하는 조건을 들어요",
+       "경력으로 붙을 만한 자리의 공고와 공개된 연봉 자료를 모아요",
+       "가장 높게 받을 수 있는 범위와 그런 자리를, 확인된 것과 추정을 나눠 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "연봉을 이직 이유로 말했거나, 지금 보상이 시장보다 낮다고 느끼는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "💵",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you make now and what you want",
+         "I gather postings and published salary data for roles you could land",
+         "I show the top range and the roles that pay it, separating what's confirmed from what's estimated"
+        ],
+        "title": "If your next move goes as well as it can, how high could your pay go? Want me to find out?",
+        "audience": "People who named pay as a reason to move, or who feel they're paid below market",
+        "description": "Among roles you could land with your experience, I estimate the highest pay from postings and published salary data."
+       }
+      }
+     },
+     {
+      "id": "company_check",
+      "category_id": "company",
+      "title": "들어가도 괜찮은 회사인지 알아봐 드릴게요",
+      "description": "사업, 매출과 투자, 인원 변화, 평판을 찾아 읽고, 확인된 것과 추정을 나눠요.",
+      "steps": [
+       "공식 자료, 기사, 공개된 후기를 찾아 읽어요",
+       "성장, 보상, 안정성을 중심으로 정리해요",
+       "확인하지 못한 것은 면접에서 물을 질문으로 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "처음 듣는 회사나 스타트업에 관심을 보인 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🧐",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I read official materials, articles and public reviews",
+         "I focus on growth, pay and stability",
+         "I turn what I couldn't confirm into questions for your interview"
+        ],
+        "title": "I'll find out whether a company is a good place to join",
+        "audience": "People interested in an unfamiliar company or a startup",
+        "description": "I read up on the business, revenue and funding, headcount changes and reputation, and separate what's confirmed from what's estimated."
+       }
+      }
+     },
+     {
+      "id": "who_they_hire",
+      "category_id": "company",
+      "title": "이 회사에 어떤 사람들이 있는지 알아볼게요",
+      "description": "팀에 어떤 사람들이 있고 최근 누가 합류했는지 보면, 회사가 찾는 사람이 보여요.",
+      "steps": [
+       "알아볼 회사를 듣고, 그곳 사람들과 최근 합류한 사람들의 경력을 찾아요",
+       "공통점을 정리해요",
+       "경력이 그 기준에 맞는지 말씀드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "한 회사에 지원을 준비하는 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "👥",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me the company, and I find the backgrounds of its people and recent hires",
+         "I sum up what they have in common",
+         "I tell you whether your experience matches that bar"
+        ],
+        "title": "I'll find out what kind of people work at this company",
+        "audience": "People preparing to apply to one company",
+        "description": "Who's on the team and who joined recently shows who the company is looking for."
+       }
+      }
+     },
+     {
+      "id": "events",
+      "category_id": "events",
+      "title": "관심 분야 이벤트, 해커톤, 밋업 등 행사를 찾아서 알려드릴게요.",
+      "description": "관심 회사 사람을 만날 수 있는 자리부터 골라요. 일정과 신청 방법을 함께 정리해요.",
+      "steps": [
+       "관심 분야와 갈 수 있는 지역을 확인해요",
+       "다가오는 이벤트, 해커톤, 밋업을 찾아요",
+       "관심 회사 사람을 만날 수 있는 자리부터 일정과 신청 방법을 정리해 드려요"
+      ],
+      "action": "message",
+      "request": "내 관심 분야의 이벤트, 해커톤, 밋업을 찾아서 알려줘.",
+      "screen": null,
+      "audience": "사람을 만나며 이직을 준비하고 싶은 사람, 해커톤·밋업에 관심 있는 개발자와 학생",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 1,
+      "icon": "🎟️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check your field and where you can go",
+         "I find upcoming events, hackathons and meetups",
+         "Starting with ones where you can meet people from companies you like, I list dates and how to sign up"
+        ],
+        "title": "I'll find events, hackathons and meetups in your field.",
+        "request": "Find events, hackathons and meetups in my field.",
+        "audience": "People who want to meet people as part of their search, and developers and students interested in hackathons and meetups",
+        "description": "I start with ones where you can meet people from companies you're interested in, with dates and how to sign up."
+       }
+      }
+     },
+     {
+      "id": "company_events",
+      "category_id": "events",
+      "title": "관심 회사가 여는 채용 설명회와 테크 토크를 찾아 드릴게요",
+      "description": "그 회사 사람을 직접 만나고, 채용하는 사람과 이야기할 수 있는 자리예요.",
+      "steps": [
+       "관심 회사와 팔로우한 회사를 확인해요",
+       "그 회사가 여는 채용 설명회, 오픈 하우스, 테크 토크를 찾아요",
+       "일정과 신청 방법, 가서 확인할 것을 정리해 드려요"
+      ],
+      "action": "message",
+      "request": "관심 있는 회사들이 여는 채용 설명회나 테크 토크를 찾아줘.",
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람, 회사를 팔로우한 사람",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🎤",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the companies you're interested in and follow",
+         "I find their info sessions, open houses and tech talks",
+         "I list the dates, how to sign up and what to find out while you're there"
+        ],
+        "title": "I'll find recruiting info sessions and tech talks from companies you're interested in",
+        "request": "Find recruiting info sessions and tech talks from the companies I'm interested in.",
+        "audience": "People with target companies, or who follow companies",
+        "description": "They're a chance to meet people from that company and talk with the people hiring."
+       }
+      }
+     },
+     {
+      "id": "event_prep",
+      "category_id": "events",
+      "title": "행사에서 만날 사람을 미리 알아보고 물어볼 것을 준비할게요",
+      "description": "연사와 참석하는 회사를 미리 알아 두면, 짧은 대화로도 기억에 남을 수 있어요.",
+      "steps": [
+       "갈 행사를 들어요",
+       "연사와 참석하는 회사, 만나 볼 만한 사람을 찾아요",
+       "물어볼 질문과 짧은 자기소개를 준비해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "행사나 밋업, 커피챗을 앞둔 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "🤝",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me which event you're going to",
+         "I find the speakers, companies attending and people worth meeting",
+         "I prepare questions to ask and a short introduction"
+        ],
+        "title": "I'll look up who you'll meet at an event and prepare what to ask",
+        "audience": "People with an event, meetup or coffee chat coming up",
+        "description": "Knowing the speakers and companies attending ahead of time helps even a short conversation stick."
+       }
+      }
+     },
+     {
+      "id": "event_followup",
+      "category_id": "events",
+      "title": "행사에서 만난 분께 보낼 후속 메시지를 써 드릴게요",
+      "description": "만난 지 며칠 안에 짧게 연락하면, 소개나 커피챗으로 이어질 수 있어요.",
+      "steps": [
+       "누구를 만났고 어떤 이야기를 했는지 들어요",
+       "그 사람과 회사를 찾아보고 짧은 메시지를 써요",
+       "보낼 곳에 맞게 다듬고, 이메일이면 확인받고 Gmail로 보내요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "행사나 커피챗에서 사람을 만난 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "✉️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me who you met and what you talked about",
+         "I look up the person and their company and write a short message",
+         "I fit it to where you'll send it, and if it's email, I send it from Gmail once you confirm"
+        ],
+        "title": "I'll write a follow-up to someone you met at an event",
+        "audience": "People who met someone at an event or coffee chat",
+        "description": "A short note within a few days can lead to an introduction or a coffee chat."
+       }
+      }
+     },
+     {
+      "id": "taste",
+      "category_id": "find",
+      "title": "좋은 회사, 싫은 회사, 이미 인터뷰한 회사를 기억해 둘게요",
+      "description": "몇 곳만 알려 주시면 왜 맞는지 설명할 수 있는 곳만 골라 오고, 이미 인터뷰한 곳은 다시 추천하지 않아요. 다시 말씀하지 않아도 돼요.",
+      "steps": [
+       "좋거나 싫은 회사, 이미 인터뷰한 회사를 들어요. 떠오르지 않으면 몇 곳을 보여 드려요",
+       "좋고 싫은 이유를 짧게 들어요",
+       "기억해 두고 다음 추천부터 반영해요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "추천에 반응이 적거나 싫어요가 많은 사람, 다른 곳에서 면접을 보고 있는 사람",
+      "tags": [
+       "star"
+      ],
+      "status": "active",
+      "featured_rank": 4,
+      "sort_order": 1,
+      "icon": "👍",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me companies you like or don't, or have interviewed with. If none come to mind, I'll show you a few",
+         "You tell me briefly why",
+         "I remember it and use it from your next recommendations"
+        ],
+        "title": "I'll remember companies you like, ones you don't, and ones you've already interviewed with",
+        "audience": "People who react little to recommendations or dislike many, or who are interviewing elsewhere",
+        "description": "Tell me a few, and I'll only bring back places I can explain a fit for, and won't recommend ones you've already interviewed with. You won't need to say it again."
+       }
+      }
+     },
+     {
+      "id": "conditions",
+      "category_id": "find",
+      "title": "연봉·지역·재택 조건을 알려주시면 조건에 맞는 곳만 찾을게요",
+      "description": "원하는 연봉, 지역, 재택 조건을 말씀해 주세요. 다음 검색부터 그 조건에 맞는 곳만 찾아요.",
+      "steps": [
+       "원하는 조건과 양보할 수 없는 조건을 들어요",
+       "검색 기준을 고쳐 다시 찾아요",
+       "조건에 맞는 곳만 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "채팅에서 연봉·재택·지역을 말했거나, 조건 때문에 싫어요를 누른 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 5,
+      "sort_order": 3,
+      "icon": "🎛️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask what you want and what's non-negotiable",
+         "I update the search criteria and search again",
+         "I show only places that match"
+        ],
+        "title": "Tell me your salary, location and remote preferences, and I'll only look for places that match",
+        "audience": "People who mentioned salary, remote work or location in chat, or disliked postings over conditions",
+        "description": "Tell me the salary, location and remote setup you want. From the next search on, I'll only look for places that match."
+       }
+      }
+     },
+     {
+      "id": "overseas",
+      "category_id": "find",
+      "title": "미국 리모트 공고만 찾아드릴까요? 비자 지원 해주는 회사로만 찾을게요.",
+      "description": "일하고 싶은 나라를 알려 주세요. 그 나라의 기회를 탐색하고, 비자와 이주 지원이 적혀 있는지 확인하고 찾아드릴게요.",
+      "steps": [
+       "일하고 싶은 나라와 지금 비자 상황을 들어요",
+       "그 나라에서 경력이 통할 자리를 찾고, 공고와 채용 페이지에서 비자·이주 지원 문구를 확인해요",
+       "지원이 적힌 곳, 없는 곳, 확인이 안 되는 곳을 나눠 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "다른 나라에서 일하려는 사람. 해외 공고에 반응했거나 비자·이주를 말한 사람, 언어가 가능하고 해외 이직에 열려있는 사람.",
+      "tags": [
+       "personalized"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 7,
+      "icon": "🛂",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which country you want to work in and your current visa status",
+         "I find roles there where your experience carries over, and check postings and careers pages for visa and relocation support",
+         "I show which mention support, which don't and which I couldn't confirm"
+        ],
+        "title": "Want to work abroad? I'll only look at companies that sponsor visas.",
+        "audience": "People who want to work in another country: who reacted to overseas postings, mentioned visas or relocation, or speak the language and are open to moving abroad",
+        "description": "Tell me the country you want to work in. I'll search for opportunities there and check whether visa and relocation support are mentioned."
+       }
+      }
+     },
+     {
+      "id": "company_paths",
+      "category_id": "find",
+      "title": "원하는 회사를 알려주세요. 이직 가능한 경로를 전부 찾아볼게요.",
+      "description": "열린 공고만 보지 않아요. 다른 팀의 자리, 소개해 줄 사람, 채용을 정하는 사람에게 직접 연락하는 길까지 모두 찾아요.",
+      "steps": [
+       "가고 싶은 회사와 하고 싶은 일을 들어요",
+       "열린 공고, Harper가 연결된 자리, 소개해 줄 사람, 채용을 정하는 사람과 연락처를 찾아요",
+       "길마다 가능성과 다음 할 일을 정리해 보여 드리고, 연락은 확인받고 보내요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람. 팔로우한 회사가 있거나 채팅에서 회사 이름을 말한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 3,
+      "sort_order": 11,
+      "icon": "🛤️",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which company you want to join and what you want to do",
+         "I find open postings, roles Harper is connected to, people who can introduce you, and the people who make hiring decisions with their contact details",
+         "I lay out each path's chances and next steps, and send any outreach only once you confirm"
+        ],
+        "title": "Tell me the company you want to join. I'll find every way in.",
+        "audience": "People with a target company: who follow a company or named one in chat",
+        "description": "Not just open postings. I look for roles on other teams, people who can introduce you, and ways to reach the people who make hiring decisions directly."
+       }
+      }
+     },
+     {
+      "id": "tailor_resume",
+      "category_id": "resume",
+      "title": "이력서를 이 공고에 맞게 다듬어 드릴게요",
+      "description": "공고마다 고쳐 쓰는 일은 제가 할게요. 필요한 곳만 고치고, 충분하면 그대로 쓰자고 말씀드려요.",
+      "steps": [
+       "공고의 기준에 비춰 지금 이력서에서 빠진 것을 짚어요",
+       "고칠 곳을 이유와 함께 하나씩 보여 드려요",
+       "고르신 것만 반영해 지원에 써요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "지원할 공고가 정해진 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": 2,
+      "sort_order": 1,
+      "icon": "✂️",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I point out what your resume is missing against the posting's bar",
+         "I show each change with the reason",
+         "I apply only the ones you pick and use it for your application"
+        ],
+        "title": "I'll tailor your resume to this posting",
+        "audience": "People with a posting they're set on applying to",
+        "description": "Leave rewriting for every posting to me. I only change what needs changing, and tell you when it's already good enough."
+       }
+      }
+     },
+     {
+      "id": "new_resume",
+      "category_id": "resume",
+      "title": "새 이력서를 주시면 추천부터 다시 골라 드릴게요",
+      "description": "파일이든 링크드인·포트폴리오 링크든 주세요. 프로필과 다음 추천에 바로 반영해요.",
+      "steps": [
+       "새 이력서나 링크, 달라진 경력을 받아요",
+       "바뀐 점을 정리해 프로필에 반영해요",
+       "새 경력에 맞는 기회를 다시 찾아 보여 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "이력서가 오래됐거나 경력이 바뀐 사람, 가입할 때 이력서를 내지 않은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 2,
+      "icon": "🔄",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I take your new resume, link or what's changed in your career",
+         "I sum up the changes and update your profile",
+         "I find and show opportunities that fit your new experience"
+        ],
+        "title": "Send me your new resume and I'll redo your recommendations",
+        "audience": "People whose resume is outdated or whose career has changed, or who didn't upload one at sign-up",
+        "description": "A file, or a LinkedIn or portfolio link. I'll update your profile and next recommendations right away."
+       }
+      }
+     },
+     {
+      "id": "write_resume",
+      "category_id": "resume",
+      "title": "이력서를 새로 써 드릴게요. 영문도 돼요",
+      "description": "흩어진 경력을 모아 읽히는 이력서로 정리해요. 영어권 회사에 낼 영문판도 따로 만들어요.",
+      "steps": [
+       "지금 자료와 경력을 모아 읽어요",
+       "가려는 직무에 맞는 형식으로 새로 써요",
+       "확인받고 저장해요. 영문이 필요하면 따로 만들어요"
+      ],
+      "action": "message",
+      "request": "내 이력서를 새로 써줘. 영문판이 필요하면 그것도.",
+      "screen": null,
+      "audience": "이력서가 없거나 영어권 회사에 지원하는 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📝",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I gather and read your current materials and experience",
+         "I write it fresh in a format that fits the role you want",
+         "I save it once you confirm. I can make a version in another language too"
+        ],
+        "title": "I'll write you a new resume from scratch",
+        "request": "Write me a new resume.",
+        "audience": "People without a resume, or with one that's outdated",
+        "description": "I pull your scattered experience together into a resume that reads well, in the format the role you want expects."
+       }
+      }
+     },
+     {
+      "id": "portfolio",
+      "category_id": "resume",
+      "title": "포트폴리오와 GitHub를 보고 고칠 점을 알려 드릴게요",
+      "description": "채용하는 사람의 눈으로 읽어요.",
+      "steps": [
+       "링크를 받아 공개된 내용을 읽어요",
+       "가려는 직무에서 눈에 띄는 점과 빠진 점을 짚어요",
+       "먼저 고칠 것부터 순서대로 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "개발자와 디자이너",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 4,
+      "icon": "🎨",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You send the links and I read what's public",
+         "I point out what stands out and what's missing for the role you want",
+         "I tell you what to fix first, in order"
+        ],
+        "title": "I'll review your portfolio and GitHub and tell you what to fix",
+        "audience": "Developers and designers",
+        "description": "I read it the way the people hiring will."
+       }
+      }
+     },
+     {
+      "id": "linkedin",
+      "category_id": "resume",
+      "title": "링크드인 프로필을 매력적으로 보이게 다듬어드릴게요",
+      "description": "찾는 사람 눈에 띄도록 헤드라인과 소개글을 써요.",
+      "steps": [
+       "가려는 방향을 확인해요",
+       "경력에서 내세울 것을 골라 초안을 써요",
+       "말씀에 따라 고치고, 붙여 넣을 수 있게 드려요"
+      ],
+      "action": "message",
+      "request": "내 링크드인 프로필을 매력적으로 보이게 다듬어줘.",
+      "screen": null,
+      "audience": "링크드인으로 가입했거나 헤드헌터 연락을 받고 싶은 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 5,
+      "icon": "💼",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I check the direction you're heading",
+         "I pick what to highlight from your experience and write a draft",
+         "I revise it with you and hand it over ready to paste"
+        ],
+        "title": "I'll polish your LinkedIn profile so it stands out",
+        "request": "Polish my LinkedIn profile so it stands out.",
+        "audience": "People who signed up with LinkedIn or want to hear from recruiters",
+        "description": "I write a headline and About section that catch recruiters' eyes."
+       }
+      }
+     },
+     {
+      "id": "case_study",
+      "category_id": "resume",
+      "title": "프로젝트를 케이스 스터디로 정리해 드릴게요",
+      "description": "한 일을 문제, 한 일, 결과의 순서로 읽히게 정리해요.",
+      "steps": [
+       "프로젝트에서 한 일을 들어요",
+       "문제, 한 일, 결과의 순서로 써요",
+       "이력서나 포트폴리오에 넣을 수 있게 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "PM, 디자이너, 컨설팅처럼 포트폴리오가 필요한 사람",
+      "tags": [],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 7,
+      "icon": "📚",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "You tell me what you did on the project",
+         "I write it as problem, approach and result",
+         "I hand it over ready for your resume or portfolio"
+        ],
+        "title": "I'll write up a project as a case study",
+        "audience": "People who need a portfolio, like PMs, designers and consultants",
+        "description": "I lay out what you did as problem, approach and result, so it's easy to follow."
+       }
+      }
+     },
+     {
+      "id": "watch_company",
+      "category_id": "watch",
+      "title": "당근·토스 등 원하는 회사의 새 공고를 매일 확인해 알려 드릴게요",
+      "description": "관심 회사에 맞는 자리가 열리면 그날 알려 드려요. 맞지 않는 공고로는 연락하지 않아요.",
+      "steps": [
+       "지켜볼 회사와 직무를 정해요",
+       "매일 그 회사의 공고를 확인해요",
+       "맞는 자리가 새로 열렸을 때만 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "가고 싶은 회사가 정해진 사람. 회사 이름은 그 사람이 팔로우하거나 말한 회사로 채워요",
+      "tags": [
+       "star",
+       "personalized",
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": 6,
+      "sort_order": 1,
+      "icon": "🔔",
+      "note": null,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "We pick the companies and roles to watch",
+         "I check their postings every day",
+         "I tell you only when a fitting role opens"
+        ],
+        "title": "I'll check companies you want, like Airbnb or Stripe, for new openings every day",
+        "audience": "People with target companies. Fill in the companies they follow or named",
+        "description": "When a role that fits opens at a company you're interested in, I'll tell you that day. I won't reach out about postings that don't fit."
+       }
+      }
+     },
+     {
+      "id": "startup_watch",
+      "category_id": "watch",
+      "title": "관심가는 스타트업을 알려주세요. 인원 변화, 주요 뉴스 등이 보일때마다 알려 드릴게요",
+      "description": "투자, 채용, 인원 변화, 주요 뉴스처럼 공개된 소식을 정기적으로 찾아보고, 의미 있는 변화만 알려 드려요.",
+      "steps": [
+       "지켜볼 스타트업과 궁금한 변화를 들어요",
+       "회사를 팔로우해 두고, 정기 확인 때 투자·채용·인원 변화·뉴스를 찾아봐요",
+       "의미 있는 변화가 있을 때만 알려 드려요"
+      ],
+      "action": "reply",
+      "request": null,
+      "screen": null,
+      "audience": "스타트업으로 옮기려는 사람, 아직 지원할 때가 아니지만 지켜보는 회사가 있는 사람",
+      "tags": [
+       "scheduled"
+      ],
+      "status": "active",
+      "featured_rank": null,
+      "sort_order": 3,
+      "icon": "📡",
+      "note": null,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "steps": [
+         "I ask which startups to watch and what changes you care about",
+         "I follow the companies and check funding, hiring, headcount and news on each regular check",
+         "I tell you only when there's a meaningful change"
+        ],
+        "title": "Tell me the startups you're curious about. I'll let you know about headcount changes, big news and more",
+        "audience": "People moving to a startup, or watching a company before it's time to apply",
+        "description": "I regularly check public news like funding, hiring, headcount changes and major announcements, and tell you only about meaningful changes."
+       }
+      }
+     }
+    ],
+    "career_explore_categories": [
+     {
+      "id": "find",
+      "label": "기회 찾기",
+      "icon": "🗺️",
+      "sort_order": 1,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Find opportunities"
+       }
+      }
+     },
+     {
+      "id": "watch",
+      "label": "지켜보기",
+      "icon": "👀",
+      "sort_order": 2,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Keep watch"
+       }
+      }
+     },
+     {
+      "id": "choose",
+      "label": "기회 고르기",
+      "icon": "🤔",
+      "sort_order": 3,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Decide"
+       }
+      }
+     },
+     {
+      "id": "company",
+      "label": "회사 알아보기",
+      "icon": "🏢",
+      "sort_order": 4,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Research companies"
+       }
+      }
+     },
+     {
+      "id": "apply",
+      "label": "지원",
+      "icon": "🚀",
+      "sort_order": 5,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Apply"
+       }
+      }
+     },
+     {
+      "id": "after_apply",
+      "label": "지원한 뒤",
+      "icon": "⏳",
+      "sort_order": 6,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "After applying"
+       }
+      }
+     },
+     {
+      "id": "resume",
+      "label": "이력서·자료",
+      "icon": "📄",
+      "sort_order": 7,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Resume & materials"
+       }
+      }
+     },
+     {
+      "id": "interview",
+      "label": "면접·대화 준비",
+      "icon": "🎙️",
+      "sort_order": 8,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Interview prep"
+       }
+      }
+     },
+     {
+      "id": "connect",
+      "label": "사람과 연결",
+      "icon": "🤝",
+      "sort_order": 9,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Connect with people"
+       }
+      }
+     },
+     {
+      "id": "career",
+      "label": "커리어 고민·시장",
+      "icon": "🧭",
+      "sort_order": 10,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Career & market"
+       }
+      }
+     },
+     {
+      "id": "offer",
+      "label": "연봉·오퍼",
+      "icon": "💰",
+      "sort_order": 11,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Pay & offers"
+       }
+      }
+     },
+     {
+      "id": "about_me",
+      "label": "Harper에게 나를 알려 주기",
+      "icon": "🙋",
+      "sort_order": 12,
+      "created_at": "2026-12-08T11:15:35.828078+00:00",
+      "updated_at": "2026-12-08T11:15:35.828078+00:00",
+      "translations": {
+       "en": {
+        "label": "Tell Harper about you"
+       }
+      }
+     },
+     {
+      "id": "events",
+      "label": "이벤트",
+      "icon": "🎉",
+      "sort_order": 13,
+      "created_at": "2026-12-08T12:24:32.615203+00:00",
+      "updated_at": "2026-12-08T12:24:32.615203+00:00",
+      "translations": {
+       "en": {
+        "label": "Events"
+       }
+      }
+     }
+    ]
+   },
+   "steps": [
+    {
+     "type": "first_contact",
+     "receipt": "안녕하세요.",
+     "results": "later"
+    },
+    {
+     "type": "chat",
+     "message": "지금 스타트업에서 3년째 백엔드 개발하고 있어요. 다음엔 핀테크 결제 쪽 해보고 싶어요."
+    },
+    {
+     "type": "chat",
+     "message": "고마워요"
+    }
+   ]
+  }
+ ],
+ "companies": [],
+ "roles": [],
+ "market": []
+}

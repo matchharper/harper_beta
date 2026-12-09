@@ -1,483 +1,81 @@
+import { useQueries } from "@tanstack/react-query";
 import { useMemo, useRef, useState, type MouseEvent } from "react";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { OpsDateRangeFilter } from "@/components/ops/OpsDateRangeFilter";
 import OpsMetricSnapshotStamp from "@/components/ops/metrics/OpsMetricSnapshotStamp";
 import { cx } from "@/components/ops/theme";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltips } from "@/components/ui/tooltip";
-import { useOpsMetricSnapshotQuery } from "@/hooks/ops/useOpsMetricSnapshotQuery";
 import { isInternalEmail } from "@/lib/internalAccess";
+import { fetchWithInternalAuth } from "@/lib/internalApiClient";
+import { opsMetricSnapshotPollInterval, type WithOpsMetricSnapshot } from "@/lib/ops/metricSnapshots";
 import {
-  kstDate,
-  kstWeekStart,
+  SIGNUP_FUNNEL_ENTRIES,
   SIGNUP_FUNNEL_MAX_DAYS,
+  SIGNUP_FUNNEL_PRE_STEPS,
   SIGNUP_FUNNEL_PRESET_WEEKS,
   SIGNUP_FUNNEL_STEPS,
   SIGNUP_FUNNEL_WINDOWS,
-  type SignupFunnelGroup,
+  signupFunnelPresetRange,
+  type SignupFunnelEntry,
   type SignupFunnelResponse,
   type SignupFunnelRow,
 } from "@/lib/ops/signupFunnel";
 import { useAuthStore } from "@/store/useAuthStore";
-import { type SignupFunnelTrendUnit, useOpsSignupFunnelFilterStore } from "@/store/useOpsSignupFunnelFilterStore";
 import { useOpsInternalDataExclusionStore } from "@/store/useOpsInternalDataExclusionStore";
+import {
+  type SignupFunnelChart,
+  type SignupFunnelChartKind,
+  type SignupFunnelPeriod,
+  type SignupFunnelSeries,
+  useOpsSignupFunnelChartsStore,
+} from "@/store/useOpsSignupFunnelChartsStore";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const KST_OFFSET_MS = 9 * 60 * 60 * 1_000;
+const API_PATH = "/api/internal/ops/metrics/funnel";
 
-const HEADER_CONTROL =
-  "relative inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-[7px] border border-[#ECEAE6] bg-white px-3 py-1.5 text-xs tabular-nums text-neutral-primary";
+const CONTROL =
+  "relative inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ECEAE6] bg-white px-2.5 py-1.5 text-xs tabular-nums text-neutral-primary hover:border-[#DAD6CF]";
 
-/** One hue per stage of the journey (categorical slots 1-6 in order); steps inside a stage differ by dash. */
-const GROUP_COLORS: Record<SignupFunnelGroup, string> = {
-  apply: "#e87ba4",
-  chat: "#eb6834",
-  confirm: "#008300",
-  entry: "#2a78d6",
-  external: "#eda100",
-  internal: "#1baf7a",
+/** One color per line of a chart, in the order the lines were added. */
+const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#e87ba4", "#eda100", "#7c5cd6"];
+
+const ENTRY_SHORT: Record<SignupFunnelEntry, string> = {
+  ashley: "애슐리",
+  jobsBundle: "/jobs 1:N",
+  jobsSingle: "/jobs 1:1",
+  landing: "랜딩",
+  other: "기타",
 };
-const DASHES = [undefined, "7 4", "2 3"];
+const ALL_ENTRIES = SIGNUP_FUNNEL_ENTRIES.map((entry) => entry.key);
+const JOBS_ENTRIES = new Set(SIGNUP_FUNNEL_ENTRIES.filter((entry) => entry.jobs).map((entry) => entry.key));
 
-type Cohort = "jobs" | "general";
-
-const COHORTS: Array<{ detail: string; key: Cohort; title: string }> = [
-  {
-    detail:
-      "/jobs 공고를 보고 들어와 가입한 사람입니다. 가입 경로는 /ops/metrics의 가입 경로와 같은 규칙으로 정합니다(Harper 자리 연결 여부와 상관없이). 이 사람들에게는 가입 직후 그 공고의 내부 기회부터 보여 줍니다.",
-    key: "jobs",
-    title: "/jobs로 진입",
-  },
-  {
-    detail: "/jobs 공고가 아닌 경로(랜딩, 추천인, 광고, 직접 방문 등)로 가입한 사람입니다.",
-    key: "general",
-    title: "일반 진입",
-  },
-];
-
-/** The steps a cohort's charts show, with the step number from the full list (1 is the signup itself). */
-function cohortSteps(cohort: Cohort) {
-  return SIGNUP_FUNNEL_STEPS.map((step, index) => ({ ...step, index, number: index + 2 })).filter(
-    (step) => cohort === "jobs" || !step.jobsOnly
-  );
-}
-
-type CohortStep = ReturnType<typeof cohortSteps>[number];
-
-const COHORT_STEPS: Record<Cohort, CohortStep[]> = { general: cohortSteps("general"), jobs: cohortSteps("jobs") };
-
-function stepStyle(step: CohortStep) {
-  const sameGroup = SIGNUP_FUNNEL_STEPS.filter((item) => item.group === step.group);
-  const position = sameGroup.findIndex((item) => item.key === step.key);
-  return { color: GROUP_COLORS[step.group], dash: DASHES[position] ?? DASHES[0] };
-}
-
-function reached(row: SignupFunnelRow, index: number, days: number | null) {
-  const hours = row.h[index];
-  return hours !== null && hours !== undefined && (days === null || hours <= days * 24);
-}
-
-function formatRate(value: number | null) {
-  if (value === null) return "";
-  return `${(value * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`;
+function entriesLabel(entries: SignupFunnelEntry[]) {
+  if (entries.length === ALL_ENTRIES.length) return "전체 진입";
+  const jobs = entries.filter((key) => JOBS_ENTRIES.has(key));
+  const rest = entries.filter((key) => !JOBS_ENTRIES.has(key));
+  if (jobs.length === JOBS_ENTRIES.size && !rest.length) return "/jobs 전체";
+  if (!jobs.length && rest.length === ALL_ENTRIES.length - JOBS_ENTRIES.size) return "/jobs 외 전체";
+  return entries.map((key) => ENTRY_SHORT[key]).join(" + ");
 }
 
 function shortDate(date: string) {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
-/** `children`: a control at the right end of the title row. */
-function SectionTitle({
-  aside,
-  children,
-  detail,
-  title,
-}: {
-  aside?: string;
-  children?: React.ReactNode;
-  detail: string;
-  title: string;
-}) {
-  return (
-    <div className="mb-3 flex items-baseline gap-2">
-      <Tooltips side="top" text={detail}>
-        <h2 className="cursor-help text-base font-semibold text-neutral-primary">{title}</h2>
-      </Tooltips>
-      {aside ? <span className="text-xs tabular-nums text-neutral-muted">{aside}</span> : null}
-      {children ? <div className="ml-auto self-center">{children}</div> : null}
-    </div>
-  );
+function periodLabel(period: SignupFunnelPeriod) {
+  return period.type === "preset" ? `최근 ${period.weeks}주` : `${shortDate(period.from)}~${shortDate(period.to)}`;
 }
 
-const TREND_UNITS: Array<{ label: string; value: SignupFunnelTrendUnit }> = [
-  { label: "주별", value: "week" },
-  { label: "일별", value: "day" },
-];
-
-function TrendUnitToggle({
-  onChange,
-  unit,
-}: {
-  onChange: (unit: SignupFunnelTrendUnit) => void;
-  unit: SignupFunnelTrendUnit;
-}) {
-  return (
-    <div
-      aria-label="묶는 단위"
-      className="inline-flex overflow-hidden rounded-[7px] border border-[#ECEAE6] bg-white"
-      role="group"
-    >
-      {TREND_UNITS.map((option) => {
-        const active = unit === option.value;
-        return (
-          <button
-            aria-pressed={active}
-            className={cx(
-              "px-3 py-1.5 text-xs",
-              active ? "bg-[#1A1A1A] text-white" : "text-neutral-muted hover:text-neutral-primary"
-            )}
-            key={option.value}
-            onClick={() => onChange(option.value)}
-            type="button"
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
+function daysLabel(days: number | null) {
+  return SIGNUP_FUNNEL_WINDOWS.find((option) => option.days === days)?.label ?? "";
 }
 
-type Hover = { index: number; x: number; y: number; width: number };
-
-function useHover() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<Hover | null>(null);
-  const track = (event: MouseEvent, index: number) => {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    setHover({ index, width: box.width, x: event.clientX - box.left, y: event.clientY - box.top });
-  };
-  return { hover, ref, setHover, track };
+function seriesLabel(series: SignupFunnelSeries) {
+  return `${entriesLabel(series.entries)} · ${periodLabel(series.period)} · ${daysLabel(series.days)}`;
 }
 
-/** `pinned`: stays at the top of the chart (a long list would run off the bottom if it followed the pointer). */
-function TooltipBox({ children, hover, pinned }: { children: React.ReactNode; hover: Hover; pinned?: boolean }) {
-  const left = hover.x > hover.width / 2;
-  return (
-    <div
-      className="pointer-events-none absolute z-10 w-64 rounded-md bg-[#1A1A1A] px-3 py-2 text-xs leading-5 text-white shadow-lg"
-      style={{
-        left: left ? undefined : hover.x + 14,
-        right: left ? hover.width - hover.x + 14 : undefined,
-        top: pinned ? 0 : Math.max(0, hover.y - 20),
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** Left to right: the share of the cohort's signups that reached each step. */
-function FunnelChart({ days, rows, steps }: { days: number | null; rows: SignupFunnelRow[]; steps: CohortStep[] }) {
-  const { hover, ref, setHover, track } = useHover();
-  const total = rows.length;
-  const bars = [
-    { color: "#1A1A1A", count: total, detail: "기간 안에 가입한 사람입니다.", label: "회원가입", number: 1 },
-    ...steps.map((step) => ({
-      color: stepStyle(step).color,
-      count: rows.filter((row) => reached(row, step.index, days)).length,
-      detail: step.detail,
-      label: step.label,
-      number: step.number,
-    })),
-  ];
-  const active = hover ? bars[hover.index] : null;
-  const previous = hover && hover.index > 0 ? bars[hover.index - 1] : null;
-
-  return (
-    <div className="relative" onMouseLeave={() => setHover(null)} ref={ref}>
-      <div className="flex items-end gap-1.5">
-        {bars.map((bar, index) => {
-          const rate = total ? bar.count / total : 0;
-          return (
-            <div
-              className="flex min-w-0 flex-1 flex-col items-stretch"
-              key={bar.number}
-              onMouseMove={(event) => track(event, index)}
-            >
-              <div className="mb-1 text-center text-xs font-semibold tabular-nums text-neutral-primary">
-                {total ? formatRate(rate) : ""}
-              </div>
-              <div className="mb-1 text-center text-[11px] tabular-nums text-neutral-muted">
-                {bar.count.toLocaleString("ko-KR")}
-              </div>
-              <div className="flex h-56 items-end">
-                <div
-                  className={cx(
-                    "w-full rounded-t-[4px] transition-opacity",
-                    hover && hover.index !== index && "opacity-55"
-                  )}
-                  style={{ backgroundColor: bar.color, height: `${Math.max(rate * 100, bar.count ? 0.8 : 0)}%` }}
-                />
-              </div>
-              <div className="mt-2 h-14 border-t border-[#ECEAE6] pt-1.5 text-center text-[11px] leading-4 text-neutral-primary [overflow-wrap:anywhere]">
-                <span className="tabular-nums text-neutral-muted">{bar.number}. </span>
-                {bar.label}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {hover && active ? (
-        <TooltipBox hover={hover}>
-          <div className="font-semibold">
-            {active.number}. {active.label}
-          </div>
-          <div className="tabular-nums">
-            {active.count.toLocaleString("ko-KR")}명 / 가입 {total.toLocaleString("ko-KR")}명 ·{" "}
-            {formatRate(total ? active.count / total : null)}
-          </div>
-          {previous && previous.count ? (
-            <div className="tabular-nums text-white/70">
-              바로 앞 단계({previous.number}) 대비 {formatRate(active.count / previous.count)}
-            </div>
-          ) : null}
-          <div className="mt-1 text-white/70">{active.detail}</div>
-        </TooltipBox>
-      ) : null}
-    </div>
-  );
-}
-
-const WIDTH = 1000;
-const HEIGHT = 300;
-const PAD = { bottom: 28, left: 44, right: 16, top: 16 };
-
-function niceTop(max: number) {
-  const raw = Math.max(max, 0.05) * 1.1;
-  const step = raw <= 0.2 ? 0.05 : raw <= 0.5 ? 0.1 : 0.2;
-  return Math.min(1, Math.ceil(raw / step) * step);
-}
-
-/** At most this many dates under the x axis, so 91 days of labels do not run into each other. */
-const MAX_X_LABELS = 16;
-
-/**
- * Per signup week (Monday, KST) or day (KST): the share of that week's or day's signups that reached each step, one
- * line per step. A week or day with no signups between the first and the last keeps its place on the axis, without a
- * point.
- */
-function TrendChart({
-  days,
-  nowMs,
-  rows,
-  steps,
-  unit,
-}: {
-  days: number | null;
-  nowMs: number;
-  rows: SignupFunnelRow[];
-  steps: CohortStep[];
-  unit: SignupFunnelTrendUnit;
-}) {
-  const { hover, ref, setHover, track } = useHover();
-  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
-  const [focus, setFocus] = useState<string | null>(null);
-
-  const weeks = useMemo(() => {
-    const bucketMs = (unit === "week" ? 7 : 1) * DAY_MS;
-    const byStart = new Map<string, SignupFunnelRow[]>();
-    for (const row of rows) {
-      const key = unit === "week" ? kstWeekStart(row.t) : kstDate(row.t);
-      byStart.set(key, [...(byStart.get(key) ?? []), row]);
-    }
-    const keys = [...byStart.keys()].sort();
-    if (!keys.length) return [];
-    const starts: string[] = [];
-    const lastMs = Date.parse(`${keys[keys.length - 1]}T00:00:00Z`);
-    for (let ms = Date.parse(`${keys[0]}T00:00:00Z`); ms <= lastMs; ms += bucketMs) {
-      starts.push(new Date(ms).toISOString().slice(0, 10));
-    }
-    return starts.map((start) => {
-      const list = byStart.get(start) ?? [];
-      const endMs = Date.parse(`${start}T00:00:00Z`) - KST_OFFSET_MS + bucketMs;
-      return {
-        counts: steps.map((step) => list.filter((row) => reached(row, step.index, days)).length),
-        // Still filling: signups are still coming in, or the window after the last signup has not passed.
-        partial: endMs + (days ?? 0) * DAY_MS > nowMs,
-        signups: list.length,
-        start,
-      };
-    });
-  }, [days, nowMs, rows, steps, unit]);
-  const labelEvery = Math.ceil(weeks.length / MAX_X_LABELS);
-
-  const visible = steps.filter((step) => !hidden.has(step.key));
-  const rate = (week: (typeof weeks)[number], position: number) =>
-    week.signups ? week.counts[position] / week.signups : null;
-  const max = Math.max(
-    0,
-    ...weeks.flatMap((week) =>
-      steps.map((step, position) => (hidden.has(step.key) ? 0 : (rate(week, position) ?? 0)))
-    )
-  );
-  const top = niceTop(max);
-  const ticks = Array.from({ length: Math.round(top / (top <= 0.2 ? 0.05 : top <= 0.5 ? 0.1 : 0.2)) + 1 }, (_, i) =>
-    i * (top <= 0.2 ? 0.05 : top <= 0.5 ? 0.1 : 0.2)
-  );
-  const innerWidth = WIDTH - PAD.left - PAD.right;
-  const slot = innerWidth / Math.max(weeks.length, 1);
-  const x = (index: number) => PAD.left + slot * (index + 0.5);
-  const y = (value: number) => HEIGHT - PAD.bottom - (value / top) * (HEIGHT - PAD.top - PAD.bottom);
-  const week = hover ? weeks[hover.index] : null;
-
-  if (!weeks.length) return <div className="py-10 text-center text-xs text-neutral-muted">가입한 사람이 없습니다.</div>;
-
-  return (
-    <div>
-      <div className="relative" onMouseLeave={() => setHover(null)} ref={ref}>
-        <svg className="h-auto w-full" role="img" viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
-          {ticks.map((tick) => (
-            <g key={tick}>
-              <line stroke="#EFEDE9" x1={PAD.left} x2={WIDTH - PAD.right} y1={y(tick)} y2={y(tick)} />
-              <text fill="#A3A3A3" fontSize={11} textAnchor="end" x={PAD.left - 8} y={y(tick) + 4}>
-                {Math.round(tick * 100)}%
-              </text>
-            </g>
-          ))}
-          {weeks.map((item, index) =>
-            index % labelEvery ? null : (
-              <text fill="#A3A3A3" fontSize={11} key={item.start} textAnchor="middle" x={x(index)} y={HEIGHT - 8}>
-                {shortDate(item.start)}
-                {unit === "week" ? "~" : ""}
-              </text>
-            )
-          )}
-          {hover ? (
-            <line stroke="#DAD6CF" x1={x(hover.index)} x2={x(hover.index)} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
-          ) : null}
-          {visible.map((step) => {
-            const position = steps.indexOf(step);
-            const { color, dash } = stepStyle(step);
-            const points = weeks.map((item, index) => ({ index, value: rate(item, position) }));
-            const path = points
-              .filter((point) => point.value !== null)
-              .map((point, order) => `${order ? "L" : "M"}${x(point.index)},${y(point.value as number)}`)
-              .join(" ");
-            const faded = focus !== null && focus !== step.key;
-            return (
-              <g key={step.key} opacity={faded ? 0.15 : 1}>
-                <path d={path} fill="none" stroke={color} strokeDasharray={dash} strokeLinejoin="round" strokeWidth={2} />
-                {points.map((point) =>
-                  point.value === null ? null : (
-                    <circle
-                      cx={x(point.index)}
-                      cy={y(point.value)}
-                      fill={weeks[point.index].partial ? "#FFFFFF" : color}
-                      key={point.index}
-                      r={hover?.index === point.index ? 4.5 : weeks.length > 40 ? 2 : 3}
-                      stroke={weeks[point.index].partial ? color : "#FFFFFF"}
-                      strokeWidth={weeks[point.index].partial ? 1.5 : 1}
-                    />
-                  )
-                )}
-              </g>
-            );
-          })}
-          {weeks.map((item, index) => (
-            <rect
-              fill="transparent"
-              height={HEIGHT - PAD.top - PAD.bottom}
-              key={item.start}
-              onMouseMove={(event) => track(event, index)}
-              width={slot}
-              x={PAD.left + slot * index}
-              y={PAD.top}
-            />
-          ))}
-        </svg>
-        {hover && week ? (
-          <TooltipBox hover={hover} pinned>
-            <div className="font-semibold">
-              {shortDate(week.start)}
-              {unit === "week" ? " 주" : ""} 가입 {week.signups.toLocaleString("ko-KR")}명
-              {week.partial ? " (진행 중)" : ""}
-            </div>
-            {visible.map((step) => {
-              const position = steps.indexOf(step);
-              const { color } = stepStyle(step);
-              return (
-                <div className="flex items-center gap-1.5 tabular-nums" key={step.key}>
-                  <span className="inline-block h-0.5 w-3 shrink-0" style={{ backgroundColor: color }} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {step.number}. {step.label}
-                  </span>
-                  <span>{formatRate(rate(week, position))}</span>
-                  <span className="w-9 text-right text-white/60">{week.counts[position]}</span>
-                </div>
-              );
-            })}
-          </TooltipBox>
-        ) : null}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5" role="group" aria-label="보일 단계">
-        {steps.map((step) => {
-          const { color, dash } = stepStyle(step);
-          const off = hidden.has(step.key);
-          return (
-            <button
-              aria-pressed={!off}
-              className={cx(
-                "inline-flex items-center gap-1.5 text-xs text-neutral-primary",
-                off && "text-neutral-muted line-through opacity-55"
-              )}
-              key={step.key}
-              onClick={() => {
-                const next = new Set(hidden);
-                if (off) next.delete(step.key);
-                else next.add(step.key);
-                setHidden(next);
-              }}
-              onMouseEnter={() => !off && setFocus(step.key)}
-              onMouseLeave={() => setFocus(null)}
-              type="button"
-            >
-              <svg aria-hidden height={8} width={20}>
-                <line stroke={color} strokeDasharray={dash} strokeWidth={2} x1={0} x2={20} y1={4} y2={4} />
-              </svg>
-              <span className="tabular-nums">{step.number}.</span>
-              {step.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/**
- * /ops/metrics/funnel: of the people who signed up in the period, how many reached each step, split by entry
- * (/jobs posting or not). The top charts take the whole period; the trend charts split it by signup week or day.
- */
-export default function OpsSignupFunnelWorkspace() {
-  const authLoading = useAuthStore((state) => state.loading);
-  const userEmail = useAuthStore((state) => state.user?.email);
-  const excludedEmails = useOpsInternalDataExclusionStore((state) => state.emailExclusionTerms);
-  const period = useOpsSignupFunnelFilterStore((state) => state.period);
-  const days = useOpsSignupFunnelFilterStore((state) => state.days);
-  const hasHydrated = useOpsSignupFunnelFilterStore((state) => state.hasHydrated);
-  const setPeriod = useOpsSignupFunnelFilterStore((state) => state.setPeriod);
-  const setDays = useOpsSignupFunnelFilterStore((state) => state.setDays);
-  const unit = useOpsSignupFunnelFilterStore((state) => state.unit);
-  const setUnit = useOpsSignupFunnelFilterStore((state) => state.setUnit);
-  // Waits for the stored filters, so a visit never first computes the default period it is about to leave.
-  const canFetch =
-    !authLoading &&
-    hasHydrated &&
-    (period.type === "preset" || Boolean(period.from && period.to)) &&
-    isInternalEmail(userEmail);
-  const [rangeError, setRangeError] = useState<string | null>(null);
-
+function periodParams(period: SignupFunnelPeriod, excludedEmails: string[]) {
   const params = new URLSearchParams();
   if (period.type === "preset") params.set("weeks", String(period.weeks));
   else {
@@ -485,169 +83,681 @@ export default function OpsSignupFunnelWorkspace() {
     params.set("to", period.to);
   }
   for (const value of excludedEmails) params.append("excludedEmail", value);
-  const query = useOpsMetricSnapshotQuery<SignupFunnelResponse>({
-    enabled: canFetch,
-    params,
-    path: "/api/internal/ops/metrics/funnel",
-    queryKey: ["ops-signup-funnel", params.toString()],
-  });
-  const data = query.data;
-  // Charts render only with data, so the fallback is never drawn.
-  const nowMs = data?.snapshot ? Date.parse(data.snapshot.computedAt) : 0;
-  const cohorts = useMemo(() => {
-    const rows = data?.rows ?? [];
-    return {
-      general: rows.filter((row) => !row.j),
-      jobs: rows.filter((row) => row.j),
-    };
-  }, [data?.rows]);
-  const windowLabel = SIGNUP_FUNNEL_WINDOWS.find((option) => option.days === days)?.label ?? "";
+  return params;
+}
+
+function formatRate(value: number | null) {
+  if (value === null) return "–";
+  return `${(value * 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`;
+}
+
+function reached(row: SignupFunnelRow, index: number, days: number | null) {
+  const hours = row.h[index];
+  return hours !== null && hours !== undefined && (days === null || hours <= days * 24);
+}
+
+/**
+ * x axis: optionally the visit and the start button, then the signup and each step after it; /jobs-only steps show
+ * when a line of the chart includes /jobs. `index`: the step's place in SIGNUP_FUNNEL_STEPS.
+ */
+type Column = {
+  detail: string;
+  index: number | null;
+  jobsOnly: boolean;
+  label: string;
+  number: number;
+  pre: "visits" | "cta" | null;
+};
+
+const PRE_COLUMNS: Column[] = SIGNUP_FUNNEL_PRE_STEPS.map((step) => ({
+  detail: step.detail,
+  index: null,
+  jobsOnly: false,
+  label: step.label,
+  number: 0,
+  pre: step.key,
+}));
+const SIGNUP_COLUMN: Column = {
+  detail: "기간 안에 가입한 사람입니다(계정 단위). 가입 전 단계가 보이면 비율의 분모는 맨 앞 단계입니다.",
+  index: null,
+  jobsOnly: false,
+  label: "회원가입",
+  number: 0,
+  pre: null,
+};
+const STEP_COLUMNS: Column[] = SIGNUP_FUNNEL_STEPS.map((step, index) => ({
+  detail: step.detail,
+  index,
+  jobsOnly: Boolean(step.jobsOnly),
+  label: step.label,
+  number: 0,
+  pre: null,
+}));
+
+/**
+ * A drawn line: per column, how many reached it (null: not recorded for it), and the count rates are read against
+ * (its first recorded column).
+ */
+type Line = { base: number; color: string; counts: Array<number | null>; id: string; label: string; loading: boolean };
+
+type Hover = { index: number; width: number; x: number };
+
+function FunnelChart({ columns, kind, lines }: { columns: Column[]; kind: SignupFunnelChartKind; lines: Line[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<Hover | null>(null);
+  const n = columns.length;
+  const single = lines.length === 1;
+  const rate = (line: Line, index: number) => {
+    const count = line.counts[index];
+    return count === null || !line.base ? null : count / line.base;
+  };
+  const track = (event: MouseEvent, index: number) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (box) setHover({ index, width: box.width, x: event.clientX - box.left });
+  };
+  const active = hover ? columns[hover.index] : null;
 
   return (
-    <div>
-      <header className="flex flex-col gap-4 border-b-2 border-neutral-1000-a05 pb-3.5 pt-2 xl:flex-row xl:items-center xl:justify-between">
-        <h1 className="font-hedvig text-[2rem] leading-none tracking-[-0.06em] text-neutral-primary">가입 퍼널</h1>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-muted">
+    <div className="relative" onMouseLeave={() => setHover(null)} ref={ref}>
+      <div className="flex">
+        <div className="relative h-60 w-10 shrink-0">
+          <div className="absolute inset-x-0 bottom-0 top-8">
+            {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
+              <span
+                className="absolute right-2 translate-y-1/2 text-[11px] tabular-nums text-neutral-muted"
+                key={tick}
+                style={{ bottom: `${tick * 100}%` }}
+              >
+                {tick * 100}%
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="relative h-60 min-w-0 flex-1">
+          <div className="absolute inset-x-0 bottom-0 top-8">
+            {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
+              <div
+                className={cx("absolute inset-x-0 h-px", tick ? "bg-[#EFEDE9]" : "bg-[#DAD6CF]")}
+                key={tick}
+                style={{ bottom: `${tick * 100}%` }}
+              />
+            ))}
+            {hover ? (
+              <div
+                className="absolute inset-y-0 bg-[#F6F5F2]"
+                style={{ left: `${(hover.index / n) * 100}%`, width: `${100 / n}%` }}
+              />
+            ) : null}
+            {kind === "bar" ? (
+              <div className="absolute inset-0 flex">
+                {columns.map((column, index) => (
+                  <div className="flex min-w-0 flex-1 justify-center" key={column.number}>
+                    {/* Width in %, not padding: padding % is taken from the whole chart's width, not the column's. */}
+                    <div className="flex h-full w-4/5 items-end gap-[2px]">
+                    {lines.map((line) => {
+                      const value = rate(line, index);
+                      return (
+                        <div className="relative h-full min-w-0 flex-1" key={line.id}>
+                          {value === null ? null : (
+                            <div
+                              className="absolute inset-x-0 bottom-0 rounded-t-[3px]"
+                              style={{
+                                backgroundColor: line.color,
+                                height: `${Math.max(value * 100, line.counts[index] ? 0.8 : 0)}%`,
+                              }}
+                            >
+                              {single ? (
+                                <div className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap text-center text-[11px] font-semibold leading-tight tabular-nums text-neutral-primary">
+                                  {formatRate(value)}
+                                  <div className="font-normal text-neutral-muted">{line.counts[index]}</div>
+                                </div>
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <svg
+                  aria-hidden
+                  className="absolute inset-0 h-full w-full overflow-visible"
+                  preserveAspectRatio="none"
+                  viewBox={`0 0 ${n} 100`}
+                >
+                  {lines.map((line) => {
+                    let open = false;
+                    let path = "";
+                    columns.forEach((_, index) => {
+                      const value = rate(line, index);
+                      if (value === null) {
+                        open = false;
+                        return;
+                      }
+                      path += `${open ? "L" : "M"}${index + 0.5},${100 - value * 100}`;
+                      open = true;
+                    });
+                    return (
+                      <path
+                        d={path}
+                        fill="none"
+                        key={line.id}
+                        stroke={line.color}
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    );
+                  })}
+                </svg>
+                {lines.map((line) =>
+                  columns.map((column, index) => {
+                    const value = rate(line, index);
+                    if (value === null) return null;
+                    return (
+                      <div
+                        className="absolute"
+                        key={`${line.id}-${column.number}`}
+                        style={{ bottom: `${value * 100}%`, left: `${((index + 0.5) / n) * 100}%` }}
+                      >
+                        <span
+                          className={cx(
+                            "block -translate-x-1/2 translate-y-1/2 rounded-full border border-white",
+                            hover?.index === index ? "h-2.5 w-2.5" : "h-2 w-2"
+                          )}
+                          style={{ backgroundColor: line.color }}
+                        />
+                        {single ? (
+                          <span className="absolute bottom-2.5 left-0 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold tabular-nums text-neutral-primary">
+                            {formatRate(value)}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </>
+            )}
+            <div className="absolute inset-0 flex">
+              {columns.map((column, index) => (
+                <div className="flex-1" key={column.number} onMouseMove={(event) => track(event, index)} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="ml-10 flex">
+        {columns.map((column) => (
           <div
-            aria-label="가입 기간"
+            className="min-w-0 flex-1 px-0.5 pt-1.5 text-center text-[11px] leading-4 text-neutral-primary [overflow-wrap:anywhere]"
+            key={column.number}
+          >
+            <span className="tabular-nums text-neutral-muted">{column.number}. </span>
+            {column.label}
+          </div>
+        ))}
+      </div>
+      {hover && active ? (
+        <div
+          className="pointer-events-none absolute top-0 z-10 w-72 rounded-md bg-[#1A1A1A] px-3 py-2 text-xs leading-5 text-white shadow-lg"
+          style={
+            hover.x > hover.width / 2 ? { right: hover.width - hover.x + 14 } : { left: hover.x + 14 }
+          }
+        >
+          <div className="font-semibold">
+            {active.number}. {active.label}
+          </div>
+          {lines.map((line) => {
+            const value = rate(line, hover.index);
+            const count = line.counts[hover.index];
+            const previous = hover.index > 0 ? line.counts[hover.index - 1] : null;
+            return (
+              <div className="mt-1" key={line.id}>
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: line.color }} />
+                  <span className="min-w-0 flex-1 truncate text-white/80">{line.label}</span>
+                </div>
+                <div className="pl-3.5 tabular-nums">
+                  {count === null ? (
+                    "해당 없음"
+                  ) : (
+                    <>
+                      {formatRate(value)} · {count.toLocaleString("ko-KR")}/{line.base.toLocaleString("ko-KR")}명
+                      {previous ? (
+                        <span className="text-white/60"> · 앞 단계 대비 {formatRate(count / previous)}</span>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <div className="mt-1.5 text-white/60">{active.detail}</div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EntryPicker({
+  entries,
+  onChange,
+}: {
+  entries: SignupFunnelEntry[];
+  onChange: (entries: SignupFunnelEntry[]) => void;
+}) {
+  const all = entries.length === ALL_ENTRIES.length;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button className={CONTROL} type="button">
+          {entriesLabel(entries)}
+          <ChevronDown aria-hidden className="h-3.5 w-3.5 text-neutral-muted" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 p-1.5">
+        <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs font-semibold hover:bg-black/5">
+          <input checked={all} onChange={() => onChange(all ? [ALL_ENTRIES[0]] : ALL_ENTRIES)} type="checkbox" />
+          전부
+        </label>
+        <div className="my-1 h-px bg-black/10" />
+        {SIGNUP_FUNNEL_ENTRIES.map((entry) => {
+          const checked = entries.includes(entry.key);
+          const last = checked && entries.length === 1;
+          return (
+            <label
+              className={cx(
+                "flex items-start gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-black/5",
+                last ? "cursor-default" : "cursor-pointer"
+              )}
+              key={entry.key}
+            >
+              <input
+                checked={checked}
+                className="mt-0.5"
+                disabled={last}
+                onChange={() =>
+                  onChange(checked ? entries.filter((key) => key !== entry.key) : [...entries, entry.key])
+                }
+                type="checkbox"
+              />
+              <span>
+                <span className="block">{entry.label}</span>
+                <span className="block text-[11px] leading-4 text-neutral-muted">{entry.detail}</span>
+              </span>
+            </label>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function PeriodPicker({
+  fetchedRange,
+  onChange,
+  period,
+}: {
+  fetchedRange: { from: string; to: string } | undefined;
+  onChange: (period: SignupFunnelPeriod) => void;
+  period: SignupFunnelPeriod;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <label className={CONTROL}>
+        {period.type === "preset" ? periodLabel(period) : "직접 고르기"}
+        <ChevronDown aria-hidden className="h-3.5 w-3.5 text-neutral-muted" />
+        <select
+          aria-label="가입 기간"
+          className="absolute inset-0 cursor-pointer opacity-0"
+          onChange={(event) => {
+            setError(null);
+            if (event.target.value === "custom") {
+              const range = fetchedRange ?? signupFunnelPresetRange(SIGNUP_FUNNEL_PRESET_WEEKS[0]);
+              onChange({ from: range.from, to: range.to, type: "custom" });
+            } else onChange({ type: "preset", weeks: Number(event.target.value) });
+          }}
+          value={period.type === "preset" ? String(period.weeks) : "custom"}
+        >
+          {SIGNUP_FUNNEL_PRESET_WEEKS.map((weeks) => (
+            <option key={weeks} value={weeks}>
+              최근 {weeks}주
+            </option>
+          ))}
+          <option value="custom">직접 고르기</option>
+        </select>
+      </label>
+      {period.type === "custom" ? (
+        <OpsDateRangeFilter
+          activeButtonClassName="border-[#ECEAE6] bg-white text-neutral-primary"
+          buttonSize="compact"
+          emptyLabel="기간 선택"
+          from={period.from}
+          inactiveButtonClassName="border-[#ECEAE6] bg-white text-neutral-muted hover:text-neutral-primary"
+          onChange={(from, to) => {
+            if (!from || !to) return;
+            const length = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+            if (length > SIGNUP_FUNNEL_MAX_DAYS) {
+              setError(`최대 ${SIGNUP_FUNNEL_MAX_DAYS}일`);
+              return;
+            }
+            setError(null);
+            onChange({ from, to, type: "custom" });
+          }}
+          to={period.to}
+        />
+      ) : period.type === "preset" && fetchedRange ? (
+        <span className="text-[11px] tabular-nums text-neutral-muted">
+          {shortDate(fetchedRange.from)}~{shortDate(fetchedRange.to)}
+        </span>
+      ) : null}
+      {error ? <span className="text-[11px] text-critical">{error}</span> : null}
+    </>
+  );
+}
+
+function DaysPicker({ days, onChange }: { days: number | null; onChange: (days: number | null) => void }) {
+  return (
+    <Tooltips
+      side="top"
+      text="가입한 뒤 이 기간 안에 처음 도달한 사람만 셉니다. 분모는 기간 안의 가입자 전원이라, 가입한 지 얼마 안 된 사람이 많으면 값이 낮게 보일 수 있습니다."
+    >
+      <label className={CONTROL}>
+        {daysLabel(days)} 안
+        <ChevronDown aria-hidden className="h-3.5 w-3.5 text-neutral-muted" />
+        <select
+          aria-label="가입 후 기간"
+          className="absolute inset-0 cursor-pointer opacity-0"
+          onChange={(event) => onChange(event.target.value === "all" ? null : Number(event.target.value))}
+          value={days === null ? "all" : String(days)}
+        >
+          {SIGNUP_FUNNEL_WINDOWS.map((option) => (
+            <option key={option.label} value={option.days ?? "all"}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </Tooltips>
+  );
+}
+
+const KINDS: Array<{ label: string; value: SignupFunnelChartKind }> = [
+  { label: "막대", value: "bar" },
+  { label: "선", value: "line" },
+];
+
+function ChartCard({
+  chart,
+  dataByPeriod,
+  errorByPeriod,
+}: {
+  chart: SignupFunnelChart;
+  dataByPeriod: Map<string, SignupFunnelResponse | undefined>;
+  errorByPeriod: Map<string, string | undefined>;
+}) {
+  const addSeries = useOpsSignupFunnelChartsStore((state) => state.addSeries);
+  const removeChart = useOpsSignupFunnelChartsStore((state) => state.removeChart);
+  const removeSeries = useOpsSignupFunnelChartsStore((state) => state.removeSeries);
+  const setKind = useOpsSignupFunnelChartsStore((state) => state.setKind);
+  const setPre = useOpsSignupFunnelChartsStore((state) => state.setPre);
+  const updateSeries = useOpsSignupFunnelChartsStore((state) => state.updateSeries);
+
+  const withJobs = chart.series.some((series) => series.entries.some((key) => JOBS_ENTRIES.has(key)));
+  const columns = useMemo(
+    () =>
+      [
+        ...(chart.pre ? PRE_COLUMNS : []),
+        SIGNUP_COLUMN,
+        ...STEP_COLUMNS.filter((column) => withJobs || !column.jobsOnly),
+      ].map((column, position) => ({ ...column, number: position + 1 })),
+    [chart.pre, withJobs]
+  );
+  const lines: Array<Line & { signups: number }> = chart.series.map((series, position) => {
+    const data = dataByPeriod.get(periodKey(series.period));
+    const entries = new Set(series.entries);
+    const rows = (data?.rows ?? []).filter((row) => entries.has(row.e));
+    const seriesHasJobs = series.entries.some((key) => JOBS_ENTRIES.has(key));
+    const counts = columns.map((column) => {
+      // Before the signup: the sum over the line's entry paths, when every one of them records the step.
+      if (column.pre) {
+        const step = column.pre;
+        const values = series.entries.map((key) => data?.pre?.[key]?.[step] ?? null);
+        return values.some((value) => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+      }
+      if (column.index === null) return rows.length;
+        if (column.jobsOnly && !seriesHasJobs) return null;
+      const index = column.index;
+      return rows.filter((row) => reached(row, index, series.days)).length;
+    });
+    return {
+      base: counts.find((count) => count !== null) ?? 0,
+      color: SERIES_COLORS[position % SERIES_COLORS.length],
+      counts,
+      id: series.id,
+      label: seriesLabel(series),
+      loading: !data,
+      signups: rows.length,
+    };
+  });
+  const drawn = lines.filter((line) => !line.loading);
+
+  return (
+    <section className="rounded-[10px] border border-[#ECEAE6] bg-white p-4">
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          {chart.series.map((series, position) => {
+            const key = periodKey(series.period);
+            const data = dataByPeriod.get(key);
+            const error = errorByPeriod.get(key);
+            const line = lines[position];
+            return (
+              <div className="flex flex-wrap items-center gap-2" key={series.id}>
+                <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: line.color }} />
+                <EntryPicker
+                  entries={series.entries}
+                  onChange={(entries) => updateSeries(chart.id, series.id, { entries })}
+                />
+                <PeriodPicker
+                  fetchedRange={data?.filters}
+                  onChange={(period) => updateSeries(chart.id, series.id, { period })}
+                  period={series.period}
+                />
+                <DaysPicker days={series.days} onChange={(days) => updateSeries(chart.id, series.id, { days })} />
+                <span className="text-xs tabular-nums text-neutral-muted">
+                  {error ? (
+                    <span className="text-critical">{error}</span>
+                  ) : data ? (
+                    `가입 ${line.signups.toLocaleString("ko-KR")}명`
+                  ) : (
+                    "집계 중…"
+                  )}
+                </span>
+                {chart.series.length > 1 ? (
+                  <button
+                    aria-label="이 선 빼기"
+                    className="text-neutral-muted hover:text-neutral-primary"
+                    onClick={() => removeSeries(chart.id, series.id)}
+                    type="button"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+          <div>
+            <button
+              className="inline-flex items-center gap-1 text-xs text-neutral-muted hover:text-neutral-primary"
+              onClick={() => addSeries(chart.id)}
+              type="button"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              겹쳐 그리기
+            </button>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Tooltips side="top" text="회원가입 앞에 페이지 방문과 CTA 클릭을 넣습니다. 기록이 없는 진입 경로(기타, 애슐리의 CTA)가 섞인 선은 그 칸이 비고, 기록된 맨 앞 칸이 분모가 됩니다.">
+            <button
+              aria-pressed={chart.pre}
+              className={cx(
+                "rounded-[7px] border px-2.5 py-1.5 text-xs",
+                chart.pre
+                  ? "border-[#1A1A1A] bg-[#1A1A1A] text-white"
+                  : "border-[#ECEAE6] bg-white text-neutral-muted hover:text-neutral-primary"
+              )}
+              onClick={() => setPre(chart.id, !chart.pre)}
+              type="button"
+            >
+              가입 전 단계
+            </button>
+          </Tooltips>
+          <div
+            aria-label="그래프 모양"
             className="inline-flex overflow-hidden rounded-[7px] border border-[#ECEAE6] bg-white"
             role="group"
           >
-            {SIGNUP_FUNNEL_PRESET_WEEKS.map((weeks) => {
-              const active = period.type === "preset" && period.weeks === weeks;
+            {KINDS.map((option) => {
+              const active = chart.kind === option.value;
               return (
                 <button
                   aria-pressed={active}
                   className={cx(
-                    "px-3 py-1.5 text-xs tabular-nums",
+                    "px-2.5 py-1.5 text-xs",
                     active ? "bg-[#1A1A1A] text-white" : "text-neutral-muted hover:text-neutral-primary"
                   )}
-                  key={weeks}
-                  onClick={() => {
-                    setRangeError(null);
-                    setPeriod({ type: "preset", weeks });
-                  }}
+                  key={option.value}
+                  onClick={() => setKind(chart.id, option.value)}
                   type="button"
                 >
-                  최근 {weeks}주
+                  {option.label}
                 </button>
               );
             })}
-            <button
-              aria-pressed={period.type === "custom"}
-              className={cx(
-                "px-3 py-1.5 text-xs",
-                period.type === "custom" ? "bg-[#1A1A1A] text-white" : "text-neutral-muted hover:text-neutral-primary"
-              )}
-              onClick={() => {
-                if (period.type === "custom") return;
-                const range = data?.filters ?? { from: "", to: "" };
-                setPeriod({ from: range.from, to: range.to, type: "custom" });
-              }}
-              type="button"
-            >
-              직접 고르기
-            </button>
           </div>
-          {period.type === "preset" && data?.filters ? (
-            <span className="tabular-nums text-neutral-primary">
-              {shortDate(data.filters.from)} ~ {shortDate(data.filters.to)}
-            </span>
-          ) : null}
-          {period.type === "custom" ? (
-            <OpsDateRangeFilter
-              activeButtonClassName="border-[#ECEAE6] bg-white text-neutral-primary"
-              emptyLabel="기간 선택"
-              from={period.from}
-              inactiveButtonClassName="border-[#ECEAE6] bg-white text-neutral-muted hover:text-neutral-primary"
-              onChange={(from, to) => {
-                if (!from || !to) return;
-                const length = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
-                if (length > SIGNUP_FUNNEL_MAX_DAYS) {
-                  setRangeError(`최대 ${SIGNUP_FUNNEL_MAX_DAYS}일까지 볼 수 있습니다.`);
-                  return;
-                }
-                setRangeError(null);
-                setPeriod({ from, to, type: "custom" });
-              }}
-              to={period.to}
-            />
-          ) : null}
-          <Tooltips
-            side="bottom"
-            text="가입한 뒤 이 기간 안에 처음 도달한 사람만 셉니다. 분모는 기간 안의 가입자 전원이라, 가입한 지 얼마 안 된 사람이 많은 최근 주나 날은 기간이 차면서 값이 오를 수 있습니다(선그래프의 빈 점)."
+          <button
+            aria-label="그래프 삭제"
+            className="p-1 text-neutral-muted hover:text-critical"
+            onClick={() => removeChart(chart.id)}
+            type="button"
           >
-            <label className={HEADER_CONTROL}>
-              <span>{windowLabel} 안</span>
-              <ChevronDown aria-hidden className="h-3.5 w-3.5 text-neutral-muted" />
-              <select
-                aria-label="가입 후 기간"
-                className="absolute inset-0 cursor-pointer opacity-0"
-                onChange={(event) => setDays(event.target.value === "all" ? null : Number(event.target.value))}
-                value={days === null ? "all" : String(days)}
-              >
-                {SIGNUP_FUNNEL_WINDOWS.map((option) => (
-                  <option key={option.label} value={option.days ?? "all"}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </Tooltips>
-          <span className="inline-flex items-center gap-1.5">
-            <OpsMetricSnapshotStamp snapshots={[data?.snapshot]} />
-            <button
-              aria-label="지표 다시 집계"
-              className="text-neutral-muted hover:text-neutral-primary disabled:opacity-50"
-              disabled={!canFetch || query.isFetching}
-              onClick={() => void query.refresh()}
-              type="button"
-            >
-              <RefreshCw
-                className={cx("h-3.5 w-3.5", (query.isFetching || data?.snapshot.refreshing) && "animate-spin")}
-              />
-            </button>
-          </span>
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
         </div>
+      </div>
+      <div className="mt-4">
+        {drawn.length ? (
+          <FunnelChart columns={columns} kind={chart.kind} lines={drawn} />
+        ) : (
+          <div className="flex h-60 items-center justify-center text-xs text-neutral-muted">
+            집계 중입니다. 처음 여는 기간은 10~20초쯤 걸립니다.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function periodKey(period: SignupFunnelPeriod) {
+  return period.type === "preset" ? `weeks:${period.weeks}` : `range:${period.from}~${period.to}`;
+}
+
+/**
+ * /ops/metrics/funnel: of the people who signed up in a period, how many reached each step. Each chart draws one or
+ * more lines, each with its own signup period, entry paths and "가입 후 N일" window; charts live in local storage.
+ */
+export default function OpsSignupFunnelWorkspace() {
+  const authLoading = useAuthStore((state) => state.loading);
+  const userEmail = useAuthStore((state) => state.user?.email);
+  const excludedEmails = useOpsInternalDataExclusionStore((state) => state.emailExclusionTerms);
+  const charts = useOpsSignupFunnelChartsStore((state) => state.charts);
+  const hasHydrated = useOpsSignupFunnelChartsStore((state) => state.hasHydrated);
+  const addChart = useOpsSignupFunnelChartsStore((state) => state.addChart);
+  // Waits for the stored charts, so a visit never first computes the default period it is about to leave.
+  const canFetch = !authLoading && hasHydrated && isInternalEmail(userEmail);
+
+  const periods = useMemo(() => {
+    const byKey = new Map<string, SignupFunnelPeriod>();
+    for (const chart of charts) for (const series of chart.series) byKey.set(periodKey(series.period), series.period);
+    return [...byKey.entries()];
+  }, [charts]);
+
+  const forced = useRef(new Set<string>());
+  const queries = useQueries({
+    queries: periods.map(([key, period]) => {
+      const params = periodParams(period, excludedEmails);
+      return {
+        enabled: canFetch,
+        gcTime: 15 * 60 * 1_000,
+        queryFn: ({ signal }: { signal: AbortSignal }) => {
+          const search = new URLSearchParams(params);
+          if (forced.current.delete(key)) search.set("refresh", "1");
+          return fetchWithInternalAuth<WithOpsMetricSnapshot<SignupFunnelResponse>>(`${API_PATH}?${search}`, {
+            signal,
+          });
+        },
+        queryKey: ["ops-signup-funnel", params.toString()],
+        refetchInterval: (query: { state: { data: WithOpsMetricSnapshot<SignupFunnelResponse> | undefined } }) =>
+          opsMetricSnapshotPollInterval(query.state.data),
+        retry: false,
+        staleTime: 2 * 60 * 1_000,
+      };
+    }),
+  });
+
+  const dataByPeriod = new Map<string, SignupFunnelResponse | undefined>();
+  const errorByPeriod = new Map<string, string | undefined>();
+  periods.forEach(([key], index) => {
+    const query = queries[index];
+    dataByPeriod.set(key, query?.data);
+    errorByPeriod.set(key, query?.error instanceof Error ? query.error.message : undefined);
+  });
+  const fetching = queries.some((query) => query.isFetching);
+  const refreshing = queries.some((query) => query.data?.snapshot.refreshing);
+  const refresh = () => {
+    periods.forEach(([key], index) => {
+      forced.current.add(key);
+      void queries[index]?.refetch();
+    });
+  };
+
+  return (
+    <div>
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-neutral-1000-a05 pb-3.5 pt-2">
+        <h1 className="font-hedvig text-[2rem] leading-none tracking-[-0.06em] text-neutral-primary">가입 퍼널</h1>
+        <span className="inline-flex items-center gap-1.5">
+          <OpsMetricSnapshotStamp snapshots={queries.map((query) => query.data?.snapshot)} />
+          <button
+            aria-label="지표 다시 집계"
+            className="text-neutral-muted hover:text-neutral-primary disabled:opacity-50"
+            disabled={!canFetch || fetching}
+            onClick={refresh}
+            type="button"
+          >
+            <RefreshCw className={cx("h-3.5 w-3.5", (fetching || refreshing) && "animate-spin")} />
+          </button>
+        </span>
       </header>
 
-      {rangeError ? <p className="mt-3 text-xs text-critical">{rangeError}</p> : null}
-      {query.error instanceof Error ? <p className="mt-3 text-xs text-critical">{query.error.message}</p> : null}
-      {!data && query.isLoading ? (
-        <p className="mt-6 text-xs text-neutral-muted">집계 중입니다. 처음 여는 기간은 10~20초쯤 걸립니다.</p>
-      ) : null}
-
-      {data ? (
-        <div className="mt-5 flex flex-col gap-8">
-          {COHORTS.map((cohort) => (
-            <section key={cohort.key}>
-              <SectionTitle
-                aside={`가입 ${cohorts[cohort.key].length.toLocaleString("ko-KR")}명`}
-                detail={cohort.detail}
-                title={cohort.title}
-              />
-              <FunnelChart days={days} rows={cohorts[cohort.key]} steps={COHORT_STEPS[cohort.key]} />
-            </section>
+      {hasHydrated ? (
+        <div className="mt-5 flex flex-col gap-4">
+          {charts.map((chart) => (
+            <ChartCard chart={chart} dataByPeriod={dataByPeriod} errorByPeriod={errorByPeriod} key={chart.id} />
           ))}
-          {COHORTS.map((cohort) => (
-            <section key={`${cohort.key}-trend`}>
-              <SectionTitle
-                detail={`${cohort.detail} ${
-                  unit === "week" ? "가입한 주(월요일 시작, KST)별로 그 주 가입자 중" : "가입한 날(KST)별로 그날 가입자 중"
-                } 각 단계에 도달한 비율입니다. 범례를 누르면 선을 숨기고, 올리면 그 선만 진하게 보입니다.`}
-                title={`${cohort.title} · ${unit === "week" ? "주별" : "일별"}`}
-              >
-                <TrendUnitToggle onChange={setUnit} unit={unit} />
-              </SectionTitle>
-              <TrendChart
-                days={days}
-                nowMs={nowMs}
-                rows={cohorts[cohort.key]}
-                steps={COHORT_STEPS[cohort.key]}
-                unit={unit}
-              />
-            </section>
-          ))}
+          <button
+            className="inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[#DAD6CF] py-3 text-xs text-neutral-muted hover:border-[#BDB8AF] hover:text-neutral-primary"
+            onClick={addChart}
+            type="button"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            그래프 추가
+          </button>
         </div>
       ) : null}
     </div>

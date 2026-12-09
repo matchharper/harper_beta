@@ -65,7 +65,7 @@ export default function DocumentPageShell({
 
       {sky ? (
         <TemporalAppBar
-          companiesHref={getCompanyLocalePath(locale)}
+          audienceHref={getCompanyLocalePath(locale)}
           startHref={careerStartHref}
           onStartClick={handleCareerStartClick}
           signedIn={Boolean(user)}

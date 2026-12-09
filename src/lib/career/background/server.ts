@@ -87,6 +87,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
   let run = await readCareerBackgroundRun(args.admin, args.runId);
   if (run.talent_id !== args.userId || run.conversation_id !== args.conversationId) throw new Error("Background invocation owner mismatch");
   if (run.status === "completed") {
+    await (await import("./signupMailRun")).resumeSignupMail(args.admin, run);
     await finishCompletedCareerRun(args.admin, run);
     return;
   }
@@ -109,6 +110,11 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     }
     throw error;
   }
+  // An unfinished signup's default run is a fixed email unless they came through a Harper email (signupMailRun.ts).
+  if (isHarperRuntime() && await (await import("./signupMailRun")).runSignupMail(args.admin, run)) {
+    await finishCareerSourceEvents({ admin: args.admin, run });
+    return;
+  }
   // The first default run after signup is the follow-up to Harper's first messages, a day later; someone who answered
   // doesn't need it, and the cadence goes on (Shaun 12/01; runStart.ts).
   const firstDayFollowup = isHarperRuntime()
@@ -117,7 +123,8 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       return { firstDay: false as const };
     })
     : { firstDay: false as const };
-  if (firstDayFollowup.firstDay && firstDayFollowup.answered && (run.trigger_payload.sourceEvents ?? []).length === 1) {
+  if (firstDayFollowup.firstDay && firstDayFollowup.answered && !firstDayFollowup.resultsUnseen
+    && (run.trigger_payload.sourceEvents ?? []).length === 1) {
     const result = await (args.admin.rpc as any)("cancel_career_background_run", {
       p_run_id: run.id, p_reason: "first_day_followup_not_needed: they are already talking with Harper",
     });
@@ -259,7 +266,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
       ...(memoryReview && reviewDayStart ? { historyBefore: reviewDayStart } : {}),
       workBundle: [
         ...firstMessage,
-        firstDayFollowup.firstDay && !firstDayFollowup.answered && runStart
+        firstDayFollowup.firstDay && (!firstDayFollowup.answered || firstDayFollowup.resultsUnseen) && runStart
           ? await runStart.firstDayFollowupFact(args.admin, run, firstDayFollowup) : "",
         firstSearch, reviewReactions,
         ...(periodic && periodicInput ? periodicInput.periodicWorkBundle(periodic) : [previousConclusions]),
@@ -317,7 +324,12 @@ export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
     // A run started from a developer's machine on the shared database is that machine's to finish; production
     // took such runs and answered them with its own code (2026-11-27). Runs without the mark are production's.
     if (!ownsCareerExecution(run.trigger_payload?.agentInvocation?.executionEnvironment)) return;
-    if (run.status === "completed") { await finishCompletedCareerRun(admin, run); return; }
+    if (run.status === "completed") {
+      // A fixed signup email not confirmed sent goes out before the run leaves the scan (signupMailRun.ts).
+      await (await import("./signupMailRun")).resumeSignupMail(admin, run);
+      await finishCompletedCareerRun(admin, run);
+      return;
+    }
     const replyId = run.trigger_payload.agentInvocation?.replyId;
     if (!replyId || !run.conversation_id) return;
     const state = await (admin.from as any)("talent_agent_runtime").select("state").eq("user_id", run.talent_id).eq("conversation_id", run.conversation_id).maybeSingle();

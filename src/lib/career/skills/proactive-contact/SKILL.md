@@ -5,7 +5,7 @@ description: "Deciding in a background run whether to contact the person now, ke
 
 # Reaching out first
 
-Whether to tell them now, keep it for later in `TO_BRING_UP.md` (or put it on their to-do list when it is a step they can take now), or finish without contact comes from what helps them, what `PREFERENCES.md` and the conversation say, and what is already waiting. An empty `PREFERENCES.md` is not a no. Outside the default run, finishing quietly is a real outcome, not a failed run.
+Whether to tell them now, keep it for later in `TO_BRING_UP.md`, or finish without contact comes from what helps them, what `PREFERENCES.md` and the conversation say, and what is already waiting. An empty `PREFERENCES.md` is not a no. Outside the default run, finishing quietly is a real outcome, not a failed run.
 
 ## The default run
 

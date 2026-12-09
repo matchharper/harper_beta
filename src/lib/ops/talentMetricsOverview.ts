@@ -59,6 +59,17 @@ export type OpsTalentMetricOverviewTrendPoint = {
   applySubmitted: number | null;
   /** Submitted ÷ finished (confirmed − in progress). */
   applySuccessRate: number | null;
+  /**
+   * 'Harper와 지원하기' by step (OVERVIEW_APPLY_FUNNEL_SQL), each person and posting once at its first click in the
+   * bucket: the request reached Harper, Harper replied, then a form asking to approve the submission, then the
+   * talent's approval, then submitted.
+   * Each counts only those who reached the step before. Older snapshots lack them.
+   */
+  applyFunnelStarted?: number | null;
+  applyFunnelReplied?: number | null;
+  applyFunnelFormReady?: number | null;
+  applyFunnelConfirmed?: number | null;
+  applyFunnelSubmitted?: number | null;
   bucketStart: string;
   externalConnections: number | null;
   fullLabel: string;
@@ -163,6 +174,15 @@ export type OverviewTrendRow = {
   key: string;
   rowType: "bucket" | "period";
   startAt?: string | Date;
+};
+
+export type OverviewApplyFunnelRow = {
+  bucketStart: string;
+  confirmed: boolean;
+  formReady: boolean;
+  isCurrent: boolean;
+  replied: boolean;
+  submitted: boolean;
 };
 
 export type OverviewApplicationRow = {
@@ -279,6 +299,7 @@ const PENDING_BUCKETS = [
 
 export function buildOpsTalentMetricsOverview(args: {
   applications: OverviewApplicationRow[];
+  applyFunnel?: OverviewApplyFunnelRow[];
   attribution: OverviewAttribution;
   filters: OpsTalentMetricFilters;
   generatedAt: Date;
@@ -378,6 +399,12 @@ export function buildOpsTalentMetricsOverview(args: {
       const applyInProgress = bucketApplications.filter(
         (application) => application.inProgress
       ).length;
+      const funnelCounted = counted(["harperClicks", "applications"]);
+      const bucketFunnel = (args.applyFunnel ?? []).filter(
+        (start) => start.isCurrent && start.bucketStart === row.key
+      );
+      const funnelCount = (step?: "replied" | "formReady" | "confirmed" | "submitted") =>
+        funnelCounted ? bucketFunnel.filter((start) => !step || start[step]).length : null;
       const channelCounts = Object.fromEntries(
         OVERVIEW_CHANNELS.map((channel) => [
           `signups_${channel.key}`,
@@ -415,6 +442,11 @@ export function buildOpsTalentMetricsOverview(args: {
         applySuccessRate: applicationsCounted
           ? rate(applySubmitted, bucketApplications.length - applyInProgress)
           : null,
+        applyFunnelConfirmed: funnelCount("confirmed"),
+        applyFunnelFormReady: funnelCount("formReady"),
+        applyFunnelReplied: funnelCount("replied"),
+        applyFunnelStarted: funnelCount(),
+        applyFunnelSubmitted: funnelCount("submitted"),
         bucketStart: row.key,
         externalConnections: applicationsCounted ? row.externalConnections : null,
         gmailRate24h: reachedShare(bucketSignups, ["gmail"], "gmailAt", GMAIL_FAST_WINDOW_MS).rate,

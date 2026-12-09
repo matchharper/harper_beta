@@ -179,9 +179,39 @@ export async function readFirstRecommendationsPending(admin: TalentAdminClient, 
     : [];
 }
 
+const UNFINISHED_RUN_STATUSES = ["queued", "running", "handed_off"];
+
+/**
+ * Whether their first search is on its way, for the workspace to show it: from the first message that said it would
+ * follow (its kept plan) until the message with its results has gone out.
+ */
+export async function isFirstSearchInProgress(admin: TalentAdminClient, userId: string, deps: RunStartDependencies = dependencies): Promise<boolean> {
+  const db = admin as any;
+  const sinceMs = Date.now() - FIRST_RECOMMENDATIONS_PENDING_MS;
+  const since = new Date(sinceMs).toISOString();
+  const { data: results, error } = await db.from("opportunity_discovery_run").select("status, created_at")
+    .eq("talent_id", userId).eq("trigger", CAREER_FIRST_RECOMMENDATIONS_TRIGGER)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (results) return UNFINISHED_RUN_STATUSES.includes(results.status) && Date.parse(String(results.created_at)) > sinceMs;
+  // Not queued yet: the first message that promises it is being written, or has just gone out.
+  const { data: first, error: firstError } = await db.from("opportunity_discovery_run").select("status, coverage")
+    .eq("talent_id", userId).eq("trigger", "conversation_completed")
+    .in("status", [...UNFINISHED_RUN_STATUSES, "completed"]).gt("created_at", since)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (firstError) throw new Error(firstError.message);
+  if (!first) return false;
+  const plan = first.coverage?.firstMessage?.plan;
+  if (plan) return plan === "search_follows";
+  // Its plan is kept a few seconds into the run (firstMessageInput); until then, decided from what it is decided by.
+  return UNFINISHED_RUN_STATUSES.includes(first.status)
+    && await hasMaterial(admin, userId) && await deps.needsFirstSearch(admin, userId);
+}
+
 export type FirstDayFollowup =
   | { firstDay: false }
-  | { firstDay: true; answered: boolean; signupAt: string };
+  /** resultsUnseen: someone new to Harper left before the message with their first recommendations and hasn't seen it. */
+  | { firstDay: true; answered: boolean; signupAt: string; resultsUnseen?: boolean };
 
 /** Whether this default run is the day-after follow-up to Harper's first messages, and whether they answered. */
 export async function readFirstDayFollowup(admin: TalentAdminClient, run: CareerBackgroundRun): Promise<FirstDayFollowup> {
@@ -207,7 +237,34 @@ export async function readFirstDayFollowup(admin: TalentAdminClient, run: Career
     .or(`message_type.is.null,message_type.not.in.(${NOT_AN_ANSWER.join(",")})`)
     .gt("created_at", signupAt).limit(1);
   if (ownError) throw new Error(ownError.message);
-  return { firstDay: true, answered: Boolean(own?.length), signupAt };
+  const answered = Boolean(own?.length);
+  // Someone who wrote and then left before their first recommendations arrived still gets them by email, unless
+  // Harper had recommended to them before this signup.
+  const resultsUnseen = answered ? await firstResultsUnseen(admin, run, signupAt).catch((error) => {
+    console.warn("[career] first-day follow-up: unseen results not read", { runId: run.id, error: String(error) });
+    return false;
+  }) : false;
+  return { firstDay: true, answered, signupAt, resultsUnseen };
+}
+
+/**
+ * Harper's latest chat message since signup (the first recommendations, when they came) is unseen, every Harper page
+ * of theirs closed after it, and no opportunity was recommended to them before signup.
+ */
+async function firstResultsUnseen(admin: TalentAdminClient, run: CareerBackgroundRun, signupAt: string) {
+  if (!(await latestChatUnseen(admin, run, signupAt))) return false;
+  const db = admin as any;
+  const [{ data: latest, error }, { data: earlier, error: earlierError }] = await Promise.all([
+    db.from("talent_messages").select("created_at").eq("user_id", run.talent_id).eq("conversation_id", run.conversation_id)
+      .eq("role", "assistant").gt("created_at", signupAt).order("id", { ascending: false }).limit(1).maybeSingle(),
+    db.from("talent_opportunity_recommendation").select("id").eq("talent_id", run.talent_id).lt("recommended_at", signupAt).limit(1),
+  ]);
+  if (error) throw new Error(error.message);
+  if (earlierError) throw new Error(earlierError.message);
+  if (!latest || earlier?.length) return false;
+  const { data: closed, error: closedError } = await db.rpc("career_pages_closed_v1", { p_user: run.talent_id, p_since: latest.created_at });
+  if (closedError) throw new Error(closedError.message);
+  return closed === true;
 }
 
 /** Whether Harper's latest chat message since signup is past what they have seen of the conversation. */
@@ -227,7 +284,10 @@ async function latestChatUnseen(admin: TalentAdminClient, run: CareerBackgroundR
 
 /** The fact the follow-up run starts from. */
 export async function firstDayFollowupFact(admin: TalentAdminClient, run: CareerBackgroundRun, followup: Extract<FirstDayFollowup, { firstDay: true }>) {
-  const opening = `This is the first default run since they finished signing up (${formatLlmDateTime(followup.signupAt)} Asia/Seoul), about a day after Harper first wrote to them. They have not answered, written to Harper or reacted to anything it sent since. This email is the follow-up to what Harper sent them:`;
+  const since = `This is the first default run since they finished signing up (${formatLlmDateTime(followup.signupAt)} Asia/Seoul), about a day after Harper first wrote to them.`;
+  if (followup.answered)
+    return `${since} They wrote to Harper, then closed Harper before its message with their first recommendations and have not seen it; Harper had recommended nothing to them before. This email brings those recommendations: what it recommended there is in their opportunities, unseen.`;
+  const opening = `${since} They have not answered, written to Harper or reacted to anything it sent since. This email is the follow-up to what Harper sent them:`;
   if (!(await hasMaterial(admin, run.talent_id)))
     return `${opening} Harper still has nothing about their work to search from, so it asks again, in a line, the one thing that lets it recommend.`;
   // The results of their first search come a few minutes after the first message; someone who left before then

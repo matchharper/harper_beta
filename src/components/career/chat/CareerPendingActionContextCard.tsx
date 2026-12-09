@@ -12,17 +12,18 @@ import {
 import { useId } from "react";
 import { CompanyLogo } from "@/components/career/watchlist/CompanyLogo";
 import { CardButton, MuteButton } from "@/components/ui/button";
-import { Typography } from "@/components/ui/typography";
 import type { CareerHighlightedAction } from "@/lib/career/actionItems";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getDisplayableCompanyLogoUrl } from "@/lib/imageUrl";
 import { cn } from "@/lib/utils";
 import type {
+  CareerExploreReplyAction,
   CareerPendingCompanyRequestAction,
   CareerPendingFitQuestionAction,
 } from "@/lib/career/pendingActions";
 
 type PendingQuestionAction =
+  | CareerExploreReplyAction
   | CareerHighlightedAction
   | CareerPendingCompanyRequestAction
   | CareerPendingFitQuestionAction;
@@ -45,19 +46,18 @@ export function CareerPendingActionContextCard({
   const t = useCareerT();
   const titleId = useId();
   const promptId = useId();
-  if (action.kind === "action_item") {
+  // A 팔로업 or 둘러보기 card being answered: one passage, its title running into its description, cut at three lines.
+  if (action.kind === "action_item" || action.kind === "explore_card") {
     return (
       <section
-        className="career-reply-card career-glass career-work-surface"
+        className="career-reply-card career-reply-inline career-glass career-work-surface"
         aria-labelledby={titleId}
       >
         <CornerDownRight className="career-reply-marker" aria-hidden="true" />
-        <Typography id={titleId} variant="body" className="career-reply-title">
-          {action.title}
-        </Typography>
-        <Typography variant="description" className="career-reply-description">
-          {action.description}
-        </Typography>
+        <p id={titleId} className="career-reply-text line-clamp-3">
+          <span className="career-reply-text-title">{action.title}</span>
+          {action.description ? ` ${action.description}` : null}
+        </p>
         <MuteButton
           aria-label={t(
             "career.chat.pending_action_context.dismiss_aria",

@@ -16,15 +16,24 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { MuteButton } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { LandingStats } from "@/components/landing/LandingStats";
 import Face from "@/components/common/Face";
-import CareerAppBar from "@/components/landing/career/CareerAppBarNew";
+import { TemporalAppBar } from "@/components/landing/temporal/TemporalAppBar";
 import DemoVideo from "@/components/landing/DemoVideo";
 import { PricingCostComparison } from "@/components/landing/PricingCostComparison";
 import type { Locale } from "@/i18n/useMessage";
 import { cn } from "@/lib/utils";
+import { pub, publicButton } from "@/components/landing/public/ui";
+
+/** 회사 랜딩의 구역 여백. 공개 페이지 공통 리듬(pub.section)에 앵커 여백만 더한다. */
+const SECTION = cn(pub.section, "scroll-mt-16");
+/** 예시 칩. 고른 것은 잉크 선으로 표시한다. */
+const EXAMPLE_CHIP = cn(
+  "inline-flex h-9 items-center rounded-full border border-pub-line bg-pub-canvas px-3.5 text-[14px] font-medium text-pub-ink-2 transition-colors hover:border-pub-line-strong hover:text-pub-ink",
+  "aria-pressed:border-pub-ink aria-pressed:text-pub-ink",
+  pub.focus
+);
 
 const examples = {
   ko: [
@@ -95,15 +104,11 @@ function SectionHeading({
   className?: string;
 }) {
   return (
-    <header className={cn("mx-auto text-left md:text-center", className)}>
-      <p className="mb-2.5 text-[13px] leading-normal font-medium text-primary md:mb-3">
-        {eyebrow}
-      </p>
-      <h2 className="text-[27px] leading-[1.42] font-medium break-keep md:text-[38px] md:leading-[1.5]">
-        {children}
-      </h2>
+    <header className={cn("text-left", className)}>
+      <p className={cn(pub.eyebrow, "mb-3")}>{eyebrow}</p>
+      <h2 className={pub.h2}>{children}</h2>
       {description && (
-        <p className="mx-auto mt-3.5 max-w-[620px] text-[15px] leading-[1.6] break-keep text-neutral-muted md:mt-[18px] md:text-base">
+        <p className={cn(pub.lede, "mt-4 max-w-[640px] md:mt-5")}>
           {description}
         </p>
       )}
@@ -151,8 +156,8 @@ function HiringPrompt({
     reducedMotion,
   ]);
   return (
-    <div className="mx-auto mt-12 max-w-[720px] md:mt-12">
-      <div className="rounded-xl border border-neutral-800 bg-bg-floating p-4 text-left shadow-(--shadow-lg) shadow-neutral-1000/5 md:rounded-3xl md:p-5 md:pb-4">
+    <div className="mx-auto mt-10 max-w-[720px] md:mt-12">
+      <div className="rounded-[16px] border border-pub-line-strong bg-pub-canvas p-4 text-left transition-colors focus-within:border-pub-ink md:p-5 md:pb-4">
         <label htmlFor="company-hiring-prompt" className="sr-only">
           {c("어떤 동료를 찾고 있나요?", "Who are you hiring for?")}
         </label>
@@ -160,7 +165,7 @@ function HiringPrompt({
           id="company-hiring-prompt"
           unstyled
           rows={2}
-          className="block min-h-16 w-full resize-none border-0 text-[15px] leading-[1.65] shadow-none outline-none placeholder:text-neutral-primary placeholder:opacity-100 focus:ring-0 focus-visible:ring-0 focus-visible:outline-none md:min-h-[52px] md:text-base"
+          className="block min-h-16 w-full resize-none border-0 text-[16px] leading-[1.65] text-pub-ink shadow-none outline-none placeholder:text-pub-ink placeholder:opacity-100 focus:ring-0 focus-visible:ring-0 focus-visible:outline-none md:min-h-[52px]"
           value={purpose}
           onFocus={() => setPaused(true)}
           onChange={(event) => onChange(event.target.value)}
@@ -173,7 +178,7 @@ function HiringPrompt({
         <div className="mt-2 flex items-center justify-start gap-3 md:mt-12 md:justify-between">
           <div
             key={`${locale}-${example}`}
-            className="mt-2.5 flex min-h-8 items-center gap-2 text-xs leading-[1.6] text-neutral-muted opacity-0 transition-opacity duration-250 data-[visible=true]:opacity-100 motion-reduce:transition-none md:min-h-6 md:items-center md:text-[13px]"
+            className="mt-2.5 flex min-h-8 items-center gap-2 text-[13px] leading-[1.6] text-pub-ink-2 opacity-0 transition-opacity duration-250 data-[visible=true]:opacity-100 motion-reduce:transition-none md:min-h-6 md:items-center md:text-[13px]"
             data-visible={
               !purpose &&
               (reducedMotion || characters >= current.request.length)
@@ -186,34 +191,31 @@ function HiringPrompt({
             <span>{current.reply}</span>
           </div>
           <div className="hidden md:block">
-            <MuteButton
-              variant="dark"
-              size="lg"
-              className="rounded-pill px-6"
+            <button
+              type="button"
+              className={publicButton({ size: "md" })}
               onClick={onStart}
             >
               {c("무료로 시작하기", "Start for free")}
-            </MuteButton>
+            </button>
           </div>
         </div>
       </div>
       <div className="mt-3 md:hidden">
-        {" "}
-        <MuteButton
-          variant="dark"
-          size="lg"
+        <button
+          type="button"
           onClick={onStart}
-          className="w-full"
+          className={publicButton({ size: "lg", className: "w-full" })}
         >
           {c("무료로 시작하기", "Start for free")}
-        </MuteButton>
+        </button>
       </div>
-      <div className="mt-3 flex flex-wrap justify-start gap-1.5 md:mt-4 md:justify-center md:gap-2">
+      <div className="mt-4 flex flex-wrap justify-start gap-2 md:justify-center">
         {examples[locale].map((item, index) => (
-          <MuteButton
+          <button
+            type="button"
             key={item.label}
-            size="md"
-            variant={index === example ? "neutral" : "default"}
+            className={EXAMPLE_CHIP}
             aria-pressed={index === example}
             onClick={() => {
               setExample(index);
@@ -222,7 +224,7 @@ function HiringPrompt({
             }}
           >
             {item.label}
-          </MuteButton>
+          </button>
         ))}
       </div>
     </div>
@@ -317,45 +319,31 @@ export function CompanyWaitlistLanding({
     <main
       id="top"
       lang={locale}
-      className="bg-bg-basement pt-[60px] text-neutral-primary md:pb-[76px]"
+      className={cn(pub.site, "pt-[60px]")}
     >
-      <CareerAppBar
-        careerStartHref={signupHref}
-        primaryActionLabel={cta}
-        showPrimaryAction={false}
-        onCareerStartClick={(event) => {
-          event.preventDefault();
-          start();
-        }}
-        showSectionLinks={false}
+      <TemporalAppBar
         audienceHref="/"
-        locale={locale}
-        navigationLinks={[
+        startHref={signupHref}
+        signedIn={false}
+        companyLinks={[
           { href: `/pricing?lang=${locale}`, label: c("가격", "Pricing") },
-          {
-            href: "#company-demo",
-            label: c("데모 영상", "Demo"),
-          },
+          { href: "#company-demo", label: c("데모 영상", "Demo") },
           { href: "#company-faq", label: c("자주 묻는 질문", "FAQ") },
         ]}
-        secondaryAction={{
-          href: `/org?lang=${locale}`,
-          label: c("로그인", "Sign in"),
-          mobileLabel: c("사용하러 가기", "Open Harper"),
-        }}
       />
-      <div className="mx-auto w-[calc(100%_-_48px)] max-w-[1040px] md:w-[calc(100%_-_64px)]">
+      {/* 바 아래부터 바닥글 위까지가 틀이다. 구역 사이마다 컨테이너 폭 가로 선 하나. */}
+      <div className={pub.container}>
         <section
           id="company-hero"
-          className="pt-[30px] pb-9 text-left md:pt-[60px] md:pb-12 md:text-center"
+          className="pt-12 pb-6 text-left md:pt-[88px] md:pb-10 md:text-center"
         >
-          <span className="inline-flex items-center gap-2 rounded-full bg-bg-weak px-[13px] py-[7px] text-[12px] leading-normal text-neutral-800 md:text-[13px]">
+          <span className={pub.chip}>
             {c(
               "AI 채용 에이전트 Harper",
               "Your AI recruiting partner"
             )}
           </span>
-          <h1 className="mt-[18px] text-[clamp(29px,8vw,32px)] leading-[1.3] font-medium break-keep md:mt-[22px] md:text-[52px] md:leading-[1.4]">
+          <h1 className={cn(pub.display, "mt-5 md:mt-6")}>
             <span className="hidden md:inline">
               {c("채용을 함께할 동료가", "Meet your new")}
               <br />
@@ -369,7 +357,7 @@ export function CompanyWaitlistLanding({
               {c("생겼어요.", "partner.")}
             </span>
           </h1>
-          <p className="flex flex-col mx-auto mt-4 max-w-[550px] text-[15px] leading-[1.7] break-keep text-neutral-muted md:mt-5 md:text-[17px] md:leading-[1.75]">
+          <p className={cn(pub.lede, "mx-auto mt-4 flex max-w-[560px] flex-col md:mt-5")}>
             <span>
               {c(
                 "이름은 Harper예요. 후보를 찾고, 먼저 이야기해보고,",
@@ -391,7 +379,7 @@ export function CompanyWaitlistLanding({
           />
         </section>
         <section
-          className="md:grid md:grid-cols-[1.25fr_1fr] md:items-center md:gap-9 md:border-y md:border-neutral-1000-a10 md:py-8 mt-12"
+          className="py-8 md:grid md:grid-cols-[1.25fr_1fr] md:items-center md:gap-10"
           aria-label={c(
             "Harper와 함께하는 인재와 회사",
             "Candidates and companies using Harper"
@@ -399,7 +387,7 @@ export function CompanyWaitlistLanding({
         >
           <LandingStats locale={locale} />
           <div>
-            <p className="mt-7 mb-3 text-left text-xs leading-normal text-neutral-muted md:mt-0 md:text-right md:text-[13px]">
+            <p className="mt-8 mb-3 text-left text-[13px] font-medium text-pub-ink-2 md:mt-0 md:text-right">
               {c("Harper와 함께 채용하는 팀", "Teams hiring with Harper")}
             </p>
             <div className="grid grid-cols-2 items-center gap-2 md:grid-cols-4 md:gap-2.5">
@@ -427,7 +415,7 @@ export function CompanyWaitlistLanding({
               ].map((logo) => (
                 <div
                   key={logo.name}
-                  className="flex h-[52px] min-w-0 items-center justify-center rounded-md bg-bg-weak px-6 py-[13px] md:h-11 md:p-2"
+                  className="flex h-[52px] min-w-0 items-center justify-center rounded-[12px] bg-pub-subtle px-6 py-[13px] md:h-12 md:p-2"
                 >
                   <Image
                     src={logo.src}
@@ -460,7 +448,7 @@ export function CompanyWaitlistLanding({
         />
         <section
           id="company-recommendation"
-          className="scroll-mt-[84px] pt-[72px] md:scroll-mt-[104px] md:pt-[132px]"
+          className={SECTION}
         >
           <SectionHeading
             eyebrow={c("추천 카드", "Your shortlist, explained")}
@@ -473,8 +461,11 @@ export function CompanyWaitlistLanding({
             <br />
             {c("이런 카드를 받아요.", "A reason to meet.")}
           </SectionHeading>
-          <div className="mt-7 grid grid-cols-1 items-center gap-6 md:mt-12 md:grid-cols-[1.1fr_0.9fr] md:gap-16">
-            {candidateCard}
+          <div className="mt-8 grid grid-cols-1 items-center gap-6 md:mt-12 md:grid-cols-[1.1fr_0.9fr] md:gap-16">
+            {/* 제품 그림은 홈과 같이 회색 판에 얹는다. */}
+            <div className={cn(pub.panel, "p-4 sm:p-6 lg:p-10")}>
+              {candidateCard}
+            </div>
             <dl>
               {[
                 {
@@ -524,16 +515,16 @@ export function CompanyWaitlistLanding({
               ].map(({ icon: Icon, title, body }) => (
                 <div
                   key={title}
-                  className="border-b border-neutral-1000-a10 py-[18px] last:border-b-0 md:py-6"
+                  className="border-b border-pub-line py-5 last:border-b-0 md:py-6"
                 >
-                  <dt className="flex items-center gap-2.5 text-sm leading-normal font-medium md:text-base">
+                  <dt className={cn(pub.title, "flex items-center gap-2.5 text-[16px] md:text-[17px]")}>
                     <Icon
                       className="size-[16px] stroke-[1.5]"
                       aria-hidden="true"
                     />
                     {title}
                   </dt>
-                  <dd className="mt-[7px] ml-7 text-[13px] leading-[1.6] break-keep text-neutral-muted md:text-sm">
+                  <dd className={cn(pub.small, "mt-1.5 ml-7")}>
                     {body}
                   </dd>
                 </div>
@@ -541,14 +532,14 @@ export function CompanyWaitlistLanding({
             </dl>
           </div>
         </section>
-        <section className="scroll-mt-[84px] pt-[72px] md:scroll-mt-[104px] md:pt-[132px]">
+        <section className={SECTION}>
           <SectionHeading eyebrow={c("누가 쓰나요", "Built for your team")}>
-            <div className="flex flex-col md:flex-row md:gap-x-2 items-center justify-center">
+            <div className="flex flex-col md:flex-row md:gap-x-2">
               <span>{c("채용팀도,", "For everyone")}</span>
               <span>{c("현업 리더도 함께 써요.", "building a team.")}</span>
             </div>
           </SectionHeading>
-          <div className="mt-6 grid grid-cols-1 gap-3 md:mt-11 md:grid-cols-3 md:gap-5">
+          <div className="mt-8 grid grid-cols-1 gap-3 md:mt-12 md:grid-cols-3 md:gap-5">
             {[
               {
                 icon: Users,
@@ -577,16 +568,16 @@ export function CompanyWaitlistLanding({
             ].map(({ icon: Icon, title, body }) => (
               <article
                 key={title}
-                className="rounded-xl border border-neutral-1000-a10 bg-bg-floating p-[22px] md:rounded-3xl md:px-[26px] md:py-[30px]"
+                className={cn(pub.panel, "p-6 md:p-7")}
               >
                 <Icon
-                  className="size-6 stroke-[1.4] text-neutral-muted"
+                  className="size-6 stroke-[1.4] text-pub-ink-2"
                   aria-hidden="true"
                 />
-                <h3 className="mt-3.5 text-base font-medium md:mt-6 md:text-[17px]">
+                <h3 className={cn(pub.title, "mt-4 md:mt-6")}>
                   {title}
                 </h3>
-                <p className="mt-2 text-[13px] leading-[1.6] break-keep text-neutral-muted md:mt-2.5 md:text-sm">
+                <p className={cn(pub.small, "mt-2")}>
                   {body}
                 </p>
               </article>
@@ -595,12 +586,12 @@ export function CompanyWaitlistLanding({
         </section>
         <section
           id="company-process"
-          className="scroll-mt-[84px] pt-[72px] md:scroll-mt-[104px] md:pt-[132px]"
+          className={SECTION}
         >
           <SectionHeading eyebrow={c("진행 방식", "How it works")}>
             {c("세 단계면 충분해요.", "From hiring brief to introduction.")}
           </SectionHeading>
-          <ol className="mt-6 grid grid-cols-1 md:mt-11 md:grid-cols-3 md:gap-5">
+          <ol className="mt-8 grid grid-cols-1 md:mt-12 md:grid-cols-3 md:gap-5">
             {[
               [
                 c("필요한 사람을 알려주세요", "Tell Harper who you need"),
@@ -629,16 +620,16 @@ export function CompanyWaitlistLanding({
             ].map(([title, body], i) => (
               <li
                 key={title}
-                className="flex gap-4 border-b border-neutral-1000-a10 py-5 md:block md:rounded-3xl md:border md:bg-bg-floating md:px-[26px] md:py-[30px]"
+                className="flex gap-4 border-b border-pub-line py-5 md:block md:rounded-[16px] md:border-0 md:bg-pub-subtle md:p-7"
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-1000 text-[13px] text-neutral-00 md:size-[30px]">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-pub-ink text-[13px] font-medium text-white tabular-nums">
                   {i + 1}
                 </span>
                 <div>
-                  <p className="mt-0.5 text-base font-normal md:mt-[22px]">
+                  <p className={cn(pub.title, "mt-0.5 md:mt-6")}>
                     {title}
                   </p>
-                  <p className="text-sm break-keep text-neutral-muted mt-0.5 md:text-[15px]">
+                  <p className={cn(pub.small, "mt-1")}>
                     {body}
                   </p>
                 </div>
@@ -647,15 +638,15 @@ export function CompanyWaitlistLanding({
           </ol>
           <div
             id="company-demo"
-            className="relative mt-6 scroll-mt-20 overflow-hidden rounded-xl"
+            className="relative mt-5 scroll-mt-20 overflow-hidden rounded-[16px] md:rounded-[24px]"
           >
             <DemoVideo playerName="Harper company page" />
-            <div className="absolute bottom-5 left-6 text-on-inverse/60 text-center text-sm">
+            <div className="absolute bottom-5 left-6 text-center text-[13px] text-white/70">
               {c("소리를 켜고 보시면 좋습니다.", "Best watched with sound on.")}
             </div>
           </div>
-          <figure className="relative mt-5 rounded-xl bg-neutral-1000 px-6 py-[30px] text-center text-neutral-00 md:mt-6 md:rounded-3xl md:px-10 md:py-14 md:pb-16">
-            <blockquote className="mt-3 text-[19px] leading-[1.6] font-light break-keep md:text-[25px]">
+          <figure className="relative mt-5 rounded-[16px] bg-pub-ink px-6 py-10 text-center text-white md:rounded-[24px] md:px-10 md:py-16">
+            <blockquote className="text-[20px] leading-[1.5] font-medium tracking-[-0.02em] text-balance md:text-[28px]">
               {'"'}
               {c(
                 "한 달 만에 20명을 연결받았고,",
@@ -665,38 +656,35 @@ export function CompanyWaitlistLanding({
               {c("채용까지 바로 이어졌습니다.", "and made a hire.")}
               {'"'}
             </blockquote>
-            <figcaption className="mt-5 font-extralight text-sm text-neutral-500 max-md:leading-[1.6] md:text-base md:leading-normal">
+            <figcaption className="mt-5 text-[14px] text-white/60 md:mt-6 md:text-[15px]">
               General Manager · $5B AI Company
             </figcaption>
           </figure>
         </section>
         <section
           className={cn(
-            "scroll-mt-[84px] pt-[72px] md:scroll-mt-[104px] md:pt-[132px]",
-            "grid grid-cols-1 items-start gap-8 pb-16 md:grid-cols-[minmax(0,1fr)_420px] md:gap-[72px] md:pb-[120px]"
+            SECTION,
+            "grid grid-cols-1 items-start gap-10 md:grid-cols-[minmax(0,1fr)_420px] md:gap-[72px]"
           )}
         >
           <div id="company-faq" className="scroll-mt-24">
-            <SectionHeading
-              eyebrow={c("자주 묻는 질문", "FAQ")}
-              className="md:text-left"
-            >
+            <SectionHeading eyebrow={c("자주 묻는 질문", "FAQ")}>
               {c("궁금한 점", "What would you like to know?")}
             </SectionHeading>
-            <div className="mt-[22px] md:mt-7">
+            <div className="mt-6 md:mt-8">
               {faqs.map(([question, answer]) => (
                 <details
                   key={question}
-                  className="group/faq border-b border-neutral-1000-a10 py-[19px] first:border-t md:py-[22px]"
+                  className="group/faq border-b border-pub-line py-5 first:border-t md:py-6"
                 >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-[4px] text-[16px] font-medium text-pub-ink [&::-webkit-details-marker]:hidden">
                     {question}
                     <Plus
-                      className="size-4 shrink-0 text-neutral-muted transition-transform duration-200 group-open/faq:rotate-45 motion-reduce:transition-none"
+                      className="size-4 shrink-0 text-pub-ink-3 transition-transform duration-200 group-open/faq:rotate-45 motion-reduce:transition-none"
                       aria-hidden="true"
                     />
                   </summary>
-                  <p className="mt-3.5 text-sm leading-[1.8] break-keep text-neutral-muted">
+                  <p className={cn(pub.small, "mt-3 leading-[1.75]")}>
                     {answer}
                   </p>
                 </details>
@@ -709,6 +697,12 @@ export function CompanyWaitlistLanding({
     </main>
   );
 }
+
+const BILLING_TOGGLE = cn(
+  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-[14px] font-medium text-pub-ink-2 transition-colors hover:text-pub-ink",
+  "aria-pressed:bg-pub-canvas aria-pressed:text-pub-ink aria-pressed:shadow-[0_0_0_1px_rgb(27_27_26/0.09)]",
+  pub.focus
+);
 
 export function CompanyPricingSection({
   locale,
@@ -723,7 +717,7 @@ export function CompanyPricingSection({
   return (
     <section
       id="company-pricing"
-      className="scroll-mt-[84px] pt-[72px] md:scroll-mt-[104px] md:pt-[132px]"
+      className={SECTION}
     >
       <SectionHeading
         eyebrow={c("가격", "Pricing")}
@@ -750,31 +744,31 @@ export function CompanyPricingSection({
         <br />
         {c("한 명 더 두세요.", "per month.")}
       </SectionHeading>
-      <div className="text-center">
+      <div>
         <div
-          className="mt-12 flex gap-1 rounded-lg bg-bg-weak p-1 md:mt-16 md:inline-flex"
+          className="mt-8 flex gap-1 rounded-full bg-pub-subtle p-1 md:mt-12 md:inline-flex"
           aria-label={c("결제 주기", "Billing cycle")}
         >
-          <MuteButton
-            variant={annual ? "default" : "transparent"}
-            className="max-md:flex-1"
+          <button
+            type="button"
+            className={cn(BILLING_TOGGLE, "max-md:flex-1")}
             aria-pressed={annual}
             onClick={() => setAnnual(true)}
           >
             {c("연 결제", "Annual")}
-            <span className="text-primary">{c("20% 할인", "Save 20%")}</span>
-          </MuteButton>
-          <MuteButton
-            variant={!annual ? "default" : "transparent"}
-            className="max-md:flex-1"
+            <span className="text-action">{c("20% 할인", "Save 20%")}</span>
+          </button>
+          <button
+            type="button"
+            className={cn(BILLING_TOGGLE, "max-md:flex-1")}
             aria-pressed={!annual}
             onClick={() => setAnnual(false)}
           >
             {c("월 결제", "Monthly")}
-          </MuteButton>
+          </button>
         </div>
       </div>
-      <div className="mt-[26px] grid grid-cols-1 gap-[26px] md:mt-11 md:grid-cols-3 md:gap-5">
+      <div className="mt-8 grid grid-cols-1 gap-6 md:mt-10 md:grid-cols-3 md:gap-5">
         {[
           {
             name: "Free",
@@ -831,49 +825,53 @@ export function CompanyPricingSection({
           <article
             key={plan.name}
             className={cn(
-              "relative flex flex-col rounded-2xl border border-neutral-1000-a10 bg-bg-floating px-6 py-[26px] md:rounded-3xl md:px-[26px] md:pt-[30px]",
-              i === 1 &&
-                "border-neutral-800 shadow-(--shadow-lg) shadow-neutral-1000/4"
+              pub.card,
+              "relative flex flex-col p-6 md:p-7",
+              i === 1 && "border-pub-ink"
             )}
           >
             {i === 1 && (
-              <span className="absolute -top-3 left-6 rounded-full bg-neutral-1000 px-3 py-1 text-[11px] font-normal text-neutral-00">
+              <span className="absolute -top-3 left-6 rounded-full bg-pub-ink px-3 py-1 text-[12px] font-medium text-white md:left-7">
                 {c(
                   "포지션마다 Harper가 전담",
                   "Dedicated sourcing for each role"
                 )}
               </span>
             )}
-            <h3 className="text-[17px] font-medium">{plan.name}</h3>
-            <p className="mt-1.5 text-[13px] leading-[1.6] text-neutral-muted">
+            <h3 className={pub.title}>{plan.name}</h3>
+            <p className={cn(pub.small, "mt-1")}>
               {plan.note}
             </p>
-            <p className="mt-5 flex items-baseline gap-[9px] text-[34px] leading-[1.2] font-medium tracking-[-0.04em] md:mt-6 md:text-[40px]">
+            <p className={cn(pub.figure, "mt-6 flex items-baseline gap-2")}>
               {plan.price}
               {i === 1 && annual && (
-                <del className="text-base font-normal text-neutral-soft">
+                <del className="text-[16px] font-normal tracking-normal text-pub-ink-3">
                   $249
                 </del>
               )}
             </p>
-            <p className="mt-[9px] text-[12px] leading-[1.6] text-neutral-muted md:min-h-9">
+            <p className="mt-2 text-[13px] leading-[1.55] text-pub-ink-2 md:min-h-10">
               {plan.unit}
             </p>
-            <ul className="my-10 grid flex-1 content-start gap-[11px] text-sm leading-[1.6] md:mb-24 md:gap-3 md:text-sm">
+            <ul className="my-8 grid flex-1 content-start gap-3 border-t border-pub-line pt-6 text-[14px] leading-[1.6] text-pub-ink md:mb-16">
               {plan.features.map((feature) => (
                 <li key={feature} className="flex items-start gap-2">
                   <Check
-                    className="mt-[3px] size-[15px] shrink-0 text-positive"
+                    className="mt-[3px] size-[15px] shrink-0 text-pub-ink"
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   {feature}
                 </li>
               ))}
             </ul>
-            <MuteButton
-              variant={i === 2 ? "default" : "dark"}
-              size="lg"
-              className="w-full"
+            <button
+              type="button"
+              className={publicButton({
+                variant: i === 2 ? "secondary" : "primary",
+                size: "md",
+                className: "w-full",
+              })}
               onClick={() => onStart(i === 2)}
             >
               {i === 2
@@ -881,11 +879,11 @@ export function CompanyPricingSection({
                 : i === 0
                   ? c("무료로 시작하기", "Start for free")
                   : c("시작하기", "Get started")}
-            </MuteButton>
+            </button>
           </article>
         ))}
       </div>
-      <p className="mt-5 text-sm leading-[1.7] text-neutral-muted">
+      <p className={cn(pub.small, "mt-5")}>
         {c(
           "후보자에게 기회 제안을 요청하거나 연결을 수락할 때 Intro 1개를 사용해요. 유료 슬롯을 추가해도 공용 월 3 Intro는 별도로 유지돼요. Intro는 매달 갱신되며 남은 수량은 이월되지 않아요.",
           "Use 1 Intro to request outreach to a candidate or accept an introduction. Your workspace keeps its 3 shared monthly Intros when you add paid slots. Intros renew monthly, and unused Intros don't roll over."

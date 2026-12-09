@@ -563,6 +563,13 @@ export const CareerFlowProvider = ({
   const showSameCompanyRoles = useCareerWorkspaceUiStore(
     (state) => state.setCompanyJobsOpportunity
   );
+  const setFirstSearchInProgress = useCareerWorkspaceUiStore(
+    (state) => state.setFirstSearchInProgress
+  );
+  // The flag lives in a shared store: another account in this tab starts without it.
+  useEffect(() => {
+    setFirstSearchInProgress(false);
+  }, [setFirstSearchInProgress, userId]);
 
   const requestCompanyFollowUp = useCallback(
     async (companyDbId: number) => {
@@ -897,6 +904,7 @@ export const CareerFlowProvider = ({
       messageType?: TalentUserChatMessageType;
       opportunityMentions?: CareerOpportunityMention[];
       applyRequest?: boolean;
+      exploreCard?: { id: string; surface: "home" | "all"; title: string };
       viewedRoleId?: string;
       viewedFormId?: number;
       onError?: () => void;
@@ -1534,8 +1542,11 @@ export const CareerFlowProvider = ({
               .then(async (response) => {
                 const payload = (await response.json().catch(() => ({}))) as {
                   run?: CareerOpportunityRun | null;
+                  firstSearchInProgress?: boolean;
                 };
-                if (response.ok) setOpportunityRun(payload.run ?? null);
+                if (!response.ok) return;
+                setOpportunityRun(payload.run ?? null);
+                setFirstSearchInProgress(payload.firstSearchInProgress === true);
               })
               .catch(() => undefined)
           : Promise.resolve(),
@@ -1545,6 +1556,7 @@ export const CareerFlowProvider = ({
       fetchWithAuth,
       invalidateMessageHistory,
       refreshLatestHistoryOpportunities,
+      setFirstSearchInProgress,
       setOpportunityRun,
     ]
   );

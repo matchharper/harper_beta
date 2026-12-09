@@ -61,8 +61,7 @@ export type HarperBlockKey =
   | "event"
   | "work_bundle"
   | "resumed_work"
-  | "reply_check"
-  | "first_questions";
+  | "reply_check";
 
 export type HarperBlock = {
   key: HarperBlockKey;

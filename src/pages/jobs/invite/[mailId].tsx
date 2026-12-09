@@ -1,75 +1,165 @@
 import { ArrowLeft, CalendarDays, ChevronRight, ExternalLink, MapPin } from "lucide-react";
 import type { GetServerSideProps } from "next";
 import Head from "next/head";
-import Image from "next/image";
 import Link from "next/link";
+import { CompanyLogo } from "@/components/career/watchlist/CompanyLogo";
 import OfficialJobMarkdown from "@/components/jobs/OfficialJobMarkdown";
+import CareerLandingFooter from "@/components/landing/CareerLandingFooter";
+import { LANDING_META } from "@/components/landing/landingMeta";
+import { TemporalAppBar } from "@/components/landing/temporal/TemporalAppBar";
 import { Page } from "@/components/layout/Page";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { MuteButton } from "@/components/ui/button";
 import { useRememberGtmInvite } from "@/hooks/career/useGtmInviteClaim";
+import { MessagesProvider } from "@/i18n/useMessage";
+import { getCompanyLocalePath } from "@/lib/companyLandingSeo";
 import { reportGtmInviteStep, useGtmInviteStepOnOpen } from "@/hooks/gtmPlays/useGtmInviteStep";
-import { GTM_OPEN_PARAM, useGtmMailOpened } from "@/hooks/gtmPlays/useGtmMailOpened";
+import { GTM_OPEN_PARAM, useGtmMailCta, useGtmMailOpened } from "@/hooks/gtmPlays/useGtmMailOpened";
 import { eventDay } from "@/lib/gtmPlays/agent/events";
 import { parseSignupNext, signupNextQuery } from "@/lib/gtmPlays/agent/signupMove";
 import type { AgentOfferEvent } from "@/lib/gtmPlays/agent/types";
 import { detailSignupQuery, inviteItemOf, webLink } from "@/lib/gtmPlays/inviteSteps";
 import type { GtmInvitePage, GtmInvitePosting } from "@/lib/gtmPlays/invitePage.server";
+import { useAuthStore } from "@/store/useAuthStore";
 
 /** signupQuery: an Ashley link's next step (?next=&posting=&question=), carried on to /career (#5). */
 type Props = { invite: GtmInvitePage; signupQuery: string };
 
+/** 이/가 after the sender's name: a Hangul name by its last syllable, a Latin one by how it usually ends (Kim → 이, Ashley → 가). */
+function subjectParticle(name: string): "이" | "가" {
+  const last = name.trim().slice(-1);
+  const code = last.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 ? "이" : "가";
+  return /[bcgklmnpt]$/i.test(last) ? "이" : "가";
+}
+
 const COPY = {
   ko: {
-    from: (name: string | null) => (name ? `${name}님이 Harper에서 보낸 공고예요` : "Harper에서 보낸 공고예요"),
-    cta: "Harper로 계속하기",
+    from: (name: string | null) => (name ? `${name}님이 Harper를 통해 공유한 공고예요.` : "Harper를 통해 공유한 공고예요."),
+    // Harper introduces itself above the postings, in words, with no face; the sender is named in the line about them.
+    greet: ["안녕하세요, 커리어의 모든 단계를 돕는", "개인 AI 비서 Harper입니다."],
+    one: (sender: string | null) =>
+      sender ? `아래는 ${sender}${subjectParticle(sender)} 저를 통해서 추천드리는 회사예요.` : "아래는 제가 추천드리는 회사예요.",
+    many: (sender: string | null, count: number) =>
+      sender ? `아래는 ${sender}${subjectParticle(sender)} 저를 통해서 추천드리는 회사 ${count}곳이에요.` : `아래는 제가 추천드리는 회사 ${count}곳이에요.`,
+    oneNext: "원하신다면 제가 이 회사에 대해서 더 자세히 설명하고, 대신 지원까지 해드릴게요.",
+    manyNext: "원하신다면 제가 각 회사에 대해서 더 자세히 설명하고, 대신 지원까지 해드릴게요.",
+    apply: "지원하기",
+    applyNote: "최종 지원 전에 한번 더 여쭤볼게요.",
     original: "공고 원문 보기",
-    inbox: "가입하거나 로그인하면 이 공고가 내 기회에 담기고, Harper가 지원까지 도와드려요.",
-    signup: "가입하면 Harper가 이 공고와 맞는 공고를 계속 찾아 드려요.",
-    many: (count: number) => `맞을 것 같은 회사 ${count}곳이에요`,
-    manyInbox: "가입하거나 로그인하면 이 공고들이 내 기회에 담기고, Harper가 지원까지 도와드려요.",
-    // A general mail (agent/channels.ts): its postings and events, in the mail's words.
-    general: "맞을 만한 기회를 모아 봤어요",
-    postings: "지금 사람을 찾는 팀",
-    events: "다가오는 행사",
-    online: "온라인",
-    eventPage: "행사 페이지 보기",
-    generalInbox: "가입하면 맞는 공고를 계속 보내 드리고, 원하시면 지원도 대신 해 드려요.",
     // One posting opened from the list (12/9).
     detailCta: "이 공고 Harper에 맡기기",
     detailInbox: "가입하거나 로그인하면 이 공고가 내 기회에 담기고, Harper가 지원까지 도와드려요. 메일의 다른 공고도 함께 담겨요.",
     back: (count: number) => `이 메일의 공고 ${count}곳 모두 보기`,
     more: "자세히 보기",
+    // A general mail (agent/channels.ts): its postings and events, in the mail's words, and a plain start.
+    general: "맞을 만한 기회를 모아 봤어요.",
+    generalNext: "간단한 정보만 알려주시면 제가 더 자세히 설명하고, 맞는 기회를 계속 찾아 드릴게요.",
+    cta: "시작하기",
+    free: "무료입니다.",
+    postings: "지금 사람을 찾는 팀",
+    events: "다가오는 행사",
+    online: "온라인",
+    eventPage: "행사 페이지 보기",
   },
   en: {
-    from: (name: string | null) => (name ? `${name} sent you this role through Harper` : "A role sent to you through Harper"),
-    cta: "Continue with Harper",
+    from: (name: string | null) => (name ? `${name} shared this role with you through Harper.` : "A role shared with you through Harper."),
+    greet: ["Hi, I'm Harper, your personal AI assistant", "for every step of your career."],
+    one: (sender: string | null) => (sender ? `Below is a company ${sender} recommends through me.` : "Below is a company I'd recommend."),
+    many: (sender: string | null, count: number) =>
+      sender ? `Below are ${count} companies ${sender} recommends through me.` : `Below are ${count} companies I'd recommend.`,
+    oneNext: "If you'd like, I'll tell you more about this company and apply for you.",
+    manyNext: "If you'd like, I'll tell you more about each company and apply for you.",
+    apply: "Apply",
+    applyNote: "I'll check with you once more before the final application.",
     original: "Original posting",
-    inbox: "Sign up or log in and this role will be in your opportunities, with Harper helping you apply.",
-    signup: "Sign up and Harper will keep finding roles like this one for you.",
-    many: (count: number) => `${count} companies that may fit you`,
-    manyInbox: "Sign up or log in and these roles will be in your opportunities, with Harper helping you apply.",
-    general: "Opportunities that might fit you",
-    postings: "Teams hiring now",
-    events: "Upcoming events",
-    online: "Online",
-    eventPage: "Event page",
-    generalInbox: "Join and Harper keeps sending roles that fit you, and can apply on your behalf whenever you want.",
     detailCta: "Let Harper handle this role",
     detailInbox: "Sign up or log in and this role will be in your opportunities, with Harper helping you apply. The mail's other roles come along too.",
     back: (count: number) => `All ${count} roles from this mail`,
     more: "Read more",
+    general: "Opportunities that might fit you.",
+    generalNext: "Tell me a little about yourself, and I'll tell you more and keep finding opportunities that fit you.",
+    cta: "Get started",
+    free: "It's free.",
+    postings: "Teams hiring now",
+    events: "Upcoming events",
+    online: "Online",
+    eventPage: "Event page",
   },
 } as const;
 
 type Copy = (typeof COPY)[keyof typeof COPY];
 
+/** Harper's introduction at the top of the page: who it is, then what the mail carries and what it does next. */
+function Intro({ copy, lines, className = "" }: { copy: Copy; lines: readonly string[]; className?: string }) {
+  return (
+    <>
+      <h1 className={`${className} break-keep text-[24px] font-normal leading-[1.4] text-neutral-primary md:text-[32px] md:font-medium`}>
+        {/* Two lines from md up; one flowing sentence on a phone, where the first line does not fit. */}
+        {copy.greet.map((line, index) => (
+          <span key={line}>
+            {index ? " " : null}
+            <span className="md:block">{line}</span>
+          </span>
+        ))}
+      </h1>
+      <p className="mt-4 break-keep text-[15px] leading-7 text-neutral-primary/70">
+        {lines.map((line) => (
+          <span key={line} className="block">{line}</span>
+        ))}
+      </p>
+    </>
+  );
+}
+
+/** One full-width button, with one line under it. */
+function Start({ label, note, href, onClick }: { label: string; note: string; href: string; onClick?: () => void }) {
+  return (
+    <>
+      <MuteButton asChild size="lg" variant="primary" className="mt-12 w-full rounded-full">
+        <Link href={href} onClick={onClick}>{label}</Link>
+      </MuteButton>
+      <p className="mt-3 text-center text-[13px] leading-6 text-neutral-primary/60">{note}</p>
+    </>
+  );
+}
+
+/**
+ * The landing's bar without its middle menu. 시작하기 and 로그인 keep the mail (/career/join?gtm=…). The mail's language
+ * is kept as the visitor's language, as the landing keeps its own, so the sign-up screens and the code mail follow it.
+ */
+function InviteAppBar({ language, href }: { language: "ko" | "en"; href: string }) {
+  const signedIn = useAuthStore((state) => Boolean(state.user));
+  return (
+    <MessagesProvider locale={language} manageDocumentLanguage={false}>
+      <TemporalAppBar
+        hideNav
+        audienceHref={getCompanyLocalePath(language)}
+        startHref={href}
+        signInHref={`${href}&mode=login`}
+        signedIn={signedIn}
+        sectionHrefPrefix="/"
+      />
+    </MessagesProvider>
+  );
+}
+
+/** A company's name with its logo in front, when there is one. */
+function CompanyName({ name, logoUrl, className = "" }: { name: string; logoUrl: string | null; className?: string }) {
+  return (
+    <div className={`${className} flex items-center gap-2.5`}>
+      <CompanyLogo logoUrl={logoUrl} name={name} size="xm" hideWhenMissing />
+      <p className="min-w-0 text-[15px] font-medium text-neutral-primary">{name}</p>
+    </div>
+  );
+}
+
 /** A general mail's events as cards like the postings': who runs it, its name, day and place, why, its own page. */
 function EventList({ events, copy, language }: { events: readonly AgentOfferEvent[]; copy: Copy; language: "ko" | "en" }) {
   return (
-    <ul className="mt-3 max-w-[760px] space-y-3">
+    <ul className="mt-3 space-y-3">
       {events.map((event) => (
-        <li key={event.url} className="rounded-sm border border-beige900/10 bg-bg-floating/35 p-5 md:p-6">
+        <li key={event.url} className="rounded-lg border border-beige900/10 bg-bg-floating/35 p-5 md:p-6">
           {event.organizer ? <p className="text-[15px] font-medium text-neutral-primary">{event.organizer}</p> : null}
           <p className={`${event.organizer ? "mt-1 " : ""}text-[17px] leading-[1.5] text-neutral-primary wrap-break-word`}>{event.title}</p>
           <p className="mt-2 inline-flex items-center gap-2 text-[13px] text-neutral-primary/70">
@@ -87,32 +177,9 @@ function EventList({ events, copy, language }: { events: readonly AgentOfferEven
   );
 }
 
-/** The page's top bar: Harper's logo. */
-function InviteHeader() {
-  return (
-    <header className="border-b border-neutral-1000-a05 bg-bg-default">
-      <div className="mx-auto flex h-14 max-w-[1160px] items-center px-4 md:px-6 lg:px-8">
-        <Link href="/" className="flex items-center">
-          <Image src="/svgs/logov2.svg" alt="Harper" width={64} height={29} priority />
-        </Link>
-      </div>
-    </header>
-  );
-}
-
-function InviteHead({ title }: { title: string }) {
-  return (
-    <Head>
-      <title>{`${title} | Harper`}</title>
-      <meta key="robots" name="robots" content="noindex,nofollow" />
-      <link rel="icon" href="/images/logo.ico" />
-    </Head>
-  );
-}
-
-/** The continue link to Harper (/career?gtm=…), carrying a next step's query when there is one. */
+/** The continue link to Harper (/career/join?gtm=…: the code goes to the mail's address), with a next step's query. */
 function continueLink(invite: GtmInvitePage, query: string) {
-  return `/career?gtm=${encodeURIComponent(invite.mailId)}&utm_source=harper_gtm&utm_medium=email&utm_campaign=${invite.campaign}${query ? `&${query}` : ""}`;
+  return `/career/join?gtm=${encodeURIComponent(invite.mailId)}&utm_source=harper_gtm&utm_medium=email&utm_campaign=${invite.campaign}${query ? `&${query}` : ""}`;
 }
 
 /** This page with one of the mail's postings opened (?item=<n>), the link's own next step kept. */
@@ -139,7 +206,7 @@ function PostingDetail({ invite, posting, item, count, description, signupQuery 
         <ArrowLeft className="h-3.5 w-3.5" />
         {copy.back(count)}
       </Link>
-      <p className="mt-6 text-[15px] font-medium text-neutral-primary">{posting.companyName}</p>
+      <CompanyName className="mt-6" name={posting.companyName} logoUrl={posting.logoUrl} />
       <h1 className="mt-2 max-w-[680px] text-[24px] font-normal leading-[1.4] text-neutral-primary wrap-break-word md:text-[32px] md:font-medium">
         {posting.title}
       </h1>
@@ -178,177 +245,170 @@ function PostingDetail({ invite, posting, item, count, description, signupQuery 
 
 /**
  * Where a #4 후보 메일's button lands (/jobs/invite/<mail id>): the posting the mail was about, readable before
- * signing up, then "Harper로 계속하기" (/career?gtm=…, which keeps the mail through sign-up and onboarding and
+ * signing up, then "시작하기" (/career/join?gtm=…, which keeps the mail through sign-up and onboarding and
  * then puts the posting in the inbox). Not indexed. A general agent mail's events show under its postings (or alone
- * when it proposed none), with the same button. A #5 mail's postings are a list with the button at the top; each
- * opens in Harper (?item=<n>) before its original (12/9). The steps people take here are kept per mail (inviteSteps.ts).
+ * when it proposed none), with the same button.
  */
 export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
   const copy = COPY[invite.language];
   const { posting, events } = invite;
-  const postings = invite.postings ?? [];
-  const detail = invite.detail && postings[invite.detail.item - 1] ? invite.detail : null;
   // An events-only mail keeps the mail alone (no posting name for the sign-up screens).
   useRememberGtmInvite({
     mailId: invite.mailId, title: posting?.title ?? "", companyName: posting?.companyName ?? null, count: invite.postings?.length ?? 1,
   });
-  // Counted on the mail as a click (Ops #4 숫자 표) once the page has been on screen for a second, the opened posting's
-  // page too (someone who picks a posting within that second is still counted; repeats within 30 s count once).
+  // Counted on the mail as a click (Ops #4 숫자 표) once the page has been on screen for a second.
   useGtmMailOpened(invite.mailId);
+  // And as a CTA click (/ops/update-metrics) when a link to /career/join is pressed.
+  useGtmMailCta(invite.mailId);
+  // /career/join sends the code to the mail's address, and goes on to /career for anyone already signed in.
   const continueHref = continueLink(invite, signupQuery);
-
+  // #5 agent mails propose 2-3 postings: the page lists them all, and signing up puts all of them in the inbox. A
+  // general mail lists its events too (signing up saves them in the person's 볼 만한 것 as well).
+  const postings = invite.postings ?? [];
+  const general = events.length > 0;
+  // One posting of a #5 mail opened from its list (?item=<n>, 12/9).
+  const detail = invite.detail && postings[invite.detail.item - 1] ? invite.detail : null;
   if (detail) {
     const opened = postings[detail.item - 1];
     return (
       <>
-        <InviteHead title={[opened.companyName, opened.title].filter(Boolean).join(" · ")} />
+        <Head>
+          <title>{`${[opened.companyName, opened.title].filter(Boolean).join(" · ")} | Harper`}</title>
+          <meta key="robots" name="robots" content="noindex,nofollow" />
+          <link rel="icon" href="/images/logo.ico" />
+        </Head>
         <Page as="div" background="beige" minHeight="svh" safeArea="bottom">
-          <InviteHeader />
-          <main>
+          <InviteAppBar language={invite.language} href={continueHref} />
+          <main className="flex-1 pt-[60px]">
             <PostingDetail
               invite={invite} posting={opened} item={detail.item} count={postings.length} description={detail.description} signupQuery={signupQuery}
             />
           </main>
+          <CareerLandingFooter careerStartHref={continueHref} locale={invite.language} showLocaleSwitcher={false} />
         </Page>
       </>
     );
   }
-
-  // #5 agent mails propose 2-3 postings: the page lists them all, and signing up puts all of them in the inbox. A
-  // general mail lists its events too (signing up saves them in the person's 볼 만한 것 as well).
-  const general = events.length > 0;
   if (!posting || postings.length > 1 || general) {
-    const title = general ? copy.general : copy.many(postings.length);
-    // Each posting opens in Harper when there is more than one to choose from (a lone one keeps its original link).
-    const opens = postings.length > 1;
+    const lead = general ? copy.general : postings.length > 1 ? copy.many(invite.senderName, postings.length) : copy.one(invite.senderName);
     return (
       <>
-        <InviteHead title={title} />
+        <Head>
+          <title>{LANDING_META[invite.language].title}</title>
+          <meta key="robots" name="robots" content="noindex,nofollow" />
+          <link rel="icon" href="/images/logo.ico" />
+        </Head>
         <Page as="div" background="beige" minHeight="svh" safeArea="bottom">
-          <InviteHeader />
-          <main>
-            <PageContainer as="article" size="default" padding="default" className="py-8 md:py-12">
-              <p className="text-[13px] text-neutral-primary/60">{copy.from(invite.senderName)}</p>
-              <h1 className="mt-6 max-w-[680px] text-[24px] font-normal leading-[1.4] text-neutral-primary md:text-[32px] md:font-medium">
-                {title}
-              </h1>
-              {/* The button first (12/9: below the list it was out of sight on a phone). */}
-              <div className="mt-8 flex w-full md:w-fit">
-                <MuteButton asChild size="lg" variant="primary" className="w-full">
-                  <Link href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")}>{copy.cta}</Link>
-                </MuteButton>
-              </div>
-              <p className="mt-3 max-w-[560px] break-keep text-[13px] leading-6 text-neutral-primary/60">{general ? copy.generalInbox : copy.manyInbox}</p>
-              {general && postings.length ? <p className="mt-10 text-[13px] text-neutral-primary/60">{copy.postings}</p> : null}
-              {postings.length ? (
-                <ul className={`${general ? "mt-3" : "mt-10"} max-w-[760px] space-y-3`}>
-                  {postings.map((item, index) => (
-                    <li key={`${item.companyName}|${item.title}`} className="rounded-sm border border-beige900/10 bg-bg-floating/35">
-                      {opens ? (
-                        <Link href={itemLink(invite, index + 1, signupQuery)} className="block p-5 transition hover:bg-bg-floating/60 md:p-6">
-                          <PostingCardBody item={item} />
-                          <span className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70">
+          <InviteAppBar language={invite.language} href={continueHref} />
+          <main className="flex-1 pt-[60px]">
+            <PageContainer as="article" size="default" padding="default" className="pt-10 pb-30 md:pt-16 md:pb-48">
+              <div className="mx-auto w-full max-w-[680px]">
+                {/* A general mail keeps its sender line; a postings mail names the sender in the intro. */}
+                {general ? <p className="text-[13px] text-neutral-primary/60">{copy.from(invite.senderName)}</p> : null}
+                <Intro
+                  copy={copy}
+                  className={general ? "mt-6" : ""}
+                  lines={[lead, general ? copy.generalNext : postings.length > 1 ? copy.manyNext : copy.oneNext]}
+                />
+                {general && postings.length ? <p className="mt-8 text-[13px] text-neutral-primary/60">{copy.postings}</p> : null}
+                {postings.length ? (
+                  <ul className={`${general ? "mt-3" : "mt-8"} space-y-3`}>
+                    {postings.map((item, index) => (
+                      <li key={`${item.companyName}|${item.title}`} className="rounded-lg border border-beige900/10 bg-bg-floating/35 p-5 md:p-6">
+                        <CompanyName name={item.companyName} logoUrl={item.logoUrl} />
+                        <p className="mt-2 text-[17px] leading-[1.5] text-neutral-primary wrap-break-word">{item.title}</p>
+                        {item.location ? (
+                          <p className="mt-2 inline-flex items-center gap-2 text-[13px] text-neutral-primary/70">
+                            <MapPin className="h-3.5 w-3.5 shrink-0" />
+                            {item.location}
+                          </p>
+                        ) : null}
+                        {item.summary || item.why ? (
+                          <p className="mt-3 break-keep text-[14px] leading-6 text-neutral-primary/80">{item.summary || item.why}</p>
+                        ) : null}
+                        {/* Each posting opens in Harper when there is more than one to choose from (12/9). */}
+                        {postings.length > 1 ? (
+                          <Link href={itemLink(invite, index + 1, signupQuery)} className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline">
                             {copy.more}
                             <ChevronRight className="ml-0.5 h-3.5 w-3.5" />
-                          </span>
-                        </Link>
-                      ) : (
-                        <div className="p-5 md:p-6">
-                          <PostingCardBody item={item} />
-                          {webLink(item.url) ? (
-                            <a
-                              href={webLink(item.url) ?? undefined}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item: index + 1 })}
-                              className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline"
-                            >
-                              {copy.original}
-                              <ExternalLink className="ml-1 h-3.5 w-3.5" />
-                            </a>
-                          ) : null}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {general ? (
-                <>
-                  <p className="mt-8 text-[13px] text-neutral-primary/60">{copy.events}</p>
-                  <EventList events={events} copy={copy} language={invite.language} />
-                </>
-              ) : null}
+                          </Link>
+                        ) : webLink(item.url) ? (
+                          <a
+                            href={webLink(item.url) ?? undefined}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item: index + 1 })}
+                            className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline"
+                          >
+                            {copy.original}
+                            <ExternalLink className="ml-1 h-3.5 w-3.5" />
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {general ? (
+                  <>
+                    <p className="mt-8 text-[13px] text-neutral-primary/60">{copy.events}</p>
+                    <EventList events={events} copy={copy} language={invite.language} />
+                  </>
+                ) : null}
+                {general ? (
+                  <Start label={copy.cta} note={copy.free} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")} />
+                ) : (
+                  <Start label={copy.apply} note={copy.applyNote} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")} />
+                )}
+              </div>
             </PageContainer>
           </main>
+          {/* Its start link keeps the mail too; the page's language is the mail's, so no language switch. */}
+          <CareerLandingFooter careerStartHref={continueHref} locale={invite.language} showLocaleSwitcher={false} />
         </Page>
       </>
     );
   }
 
-  const heading = [posting.companyName, posting.title].filter(Boolean).join(" · ");
   return (
     <>
-      <InviteHead title={heading} />
+      <Head>
+        <title>{LANDING_META[invite.language].title}</title>
+        <meta key="robots" name="robots" content="noindex,nofollow" />
+        <link rel="icon" href="/images/logo.ico" />
+      </Head>
       <Page as="div" background="beige" minHeight="svh" safeArea="bottom">
-        <InviteHeader />
-        <main>
-          <PageContainer as="article" size="default" padding="default" className="py-8 md:py-12">
-            <p className="text-[13px] text-neutral-primary/60">{copy.from(invite.senderName)}</p>
-            {posting.companyName ? (
-              <p className="mt-6 text-[15px] font-medium text-neutral-primary">{posting.companyName}</p>
-            ) : null}
-            <h1 className="mt-2 max-w-[680px] text-[24px] font-normal leading-[1.4] text-neutral-primary wrap-break-word md:text-[32px] md:font-medium">
-              {posting.title}
-            </h1>
-            {posting.location ? (
-              <p className="mt-4 inline-flex items-center gap-2 text-[13px] text-neutral-primary md:text-[15px]">
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                {posting.location}
-              </p>
-            ) : null}
-            <div className="mt-8 flex w-full flex-col gap-2 md:w-fit md:flex-row">
-              <MuteButton asChild size="lg" variant="primary">
-                <Link href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "cta")}>{copy.cta}</Link>
-              </MuteButton>
-              {webLink(posting.url) ? (
-                <MuteButton asChild size="lg" variant="default">
-                  <a href={webLink(posting.url) ?? undefined} target="_blank" rel="noopener noreferrer" onClick={() => reportGtmInviteStep(invite.mailId, "original_click")}>
-                    {copy.original}
-                    <ExternalLink className="ml-1 h-3.5 w-3.5" />
-                  </a>
-                </MuteButton>
+        <InviteAppBar language={invite.language} href={continueHref} />
+        <main className="flex-1 pt-[60px]">
+          <PageContainer as="article" size="default" padding="default" className="pt-10 pb-30 md:pt-16 md:pb-48">
+            <div className="mx-auto w-full max-w-[680px]">
+              <Intro copy={copy} lines={[copy.one(invite.senderName), copy.oneNext]} />
+              {posting.companyName ? <CompanyName className="mt-10" name={posting.companyName} logoUrl={invite.postingLogoUrl} /> : null}
+              <h2 className={`${posting.companyName ? "mt-2" : "mt-10"} text-[20px] font-normal leading-[1.45] text-neutral-primary wrap-break-word md:text-[24px] md:font-medium`}>
+                {posting.title}
+              </h2>
+              {posting.location ? (
+                <p className="mt-4 inline-flex items-center gap-2 text-[13px] text-neutral-primary md:text-[15px]">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" />
+                  {posting.location}
+                </p>
               ) : null}
-            </div>
-            <p className="mt-3 max-w-[560px] break-keep text-[13px] leading-6 text-neutral-primary/60">
-              {invite.importable ? copy.inbox : copy.signup}
-            </p>
-            {/* One button, at the top (Shaun 11/23: a second one under the box read as a different step). */}
-            <div className="mt-12 max-w-[760px] rounded-sm border border-bg-floating/0 bg-bg-floating/0 p-0 md:border-beige900/10 md:bg-bg-floating/35 md:p-8">
-              <OfficialJobMarkdown content={posting.description} />
+              {posting.url ? (
+                <a href={posting.url} target="_blank" rel="noopener noreferrer" onClick={() => reportGtmInviteStep(invite.mailId, "original_click")} className="mt-3 flex w-fit items-center text-[13px] text-neutral-primary/70 underline">
+                  {copy.original}
+                  <ExternalLink className="ml-1 h-3.5 w-3.5" />
+                </a>
+              ) : null}
+              <Start label={copy.apply} note={copy.applyNote} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "cta")} />
+              {/* One button, at the top (Shaun 11/23: a second one under the box read as a different step). */}
+              <div className="mt-12 rounded-lg border border-bg-floating/0 bg-bg-floating/0 p-0 md:border-beige900/10 md:bg-bg-floating/35 md:p-8">
+                <OfficialJobMarkdown content={posting.description} />
+              </div>
             </div>
           </PageContainer>
         </main>
+        {/* Its start link keeps the mail too; the page's language is the mail's, so no language switch. */}
+        <CareerLandingFooter careerStartHref={continueHref} locale={invite.language} showLocaleSwitcher={false} />
       </Page>
-    </>
-  );
-}
-
-/** A posting card's text: company, title, place, and the reason it was proposed. */
-function PostingCardBody({ item }: { item: GtmInvitePosting }) {
-  return (
-    <>
-      <p className="text-[15px] font-medium text-neutral-primary">{item.companyName}</p>
-      <p className="mt-1 text-[17px] leading-[1.5] text-neutral-primary wrap-break-word">{item.title}</p>
-      {item.location ? (
-        <p className="mt-2 inline-flex items-center gap-2 text-[13px] text-neutral-primary/70">
-          <MapPin className="h-3.5 w-3.5 shrink-0" />
-          {item.location}
-        </p>
-      ) : null}
-      {item.summary || item.why ? (
-        <p className="mt-3 break-keep text-[14px] leading-6 text-neutral-primary/80">{item.summary || item.why}</p>
-      ) : null}
     </>
   );
 }

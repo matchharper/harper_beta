@@ -24,7 +24,7 @@ function describeStep(step: Row) {
   switch (step.type) {
     case "chat": return `사용자 메시지: "${visible(step.message)}"`;
     case "apply_with_harper": return `카드 버튼 "Harper와 지원하기" (role ${step.role})`;
-    case "join_company": return `회사 카드 버튼 "합류 방법 찾기" (company ${step.company})`;
+    case "join_company": return `회사 카드 버튼 "연락하기" (company ${step.company})`;
     case "request_intro": return `Harper 연결 카드 버튼 "소개 요청" (role ${step.role})`;
     case "form": return `폼 응답: ${step.action === "decline" ? "거절 버튼" : "승인 버튼"}${step.values ? ` · 입력 ${JSON.stringify(step.values)}` : ""}`;
     case "first_contact": return step.results === "later" ? "가입 양식 제출 직후 (첫 연락; 첫 검색 결과 메시지는 다음 단계 뒤)" : "가입 양식 제출 직후 (첫 연락과, 이어서 첫 검색 결과 메시지)";

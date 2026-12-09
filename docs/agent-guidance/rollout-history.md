@@ -1460,3 +1460,11 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-11-26 끝나지 못한 답의 작업 보존 (운영 DB 선반영·웹 미배포)
 
 사용자 승인으로 운영 migration `career_keep_unfinished_reply_work`를 적용했다. 로컬 정본은 `supabase/migrations/20261126230000_career_keep_unfinished_reply_work.sql`이다. `stop_career_conversation`과 `record_career_invocation_failure`가 체크포인트를 지우기 전에 `keep_career_unfinished_work`로 끝난 도구 결과를 그 답이 맡은 요청 메시지의 `payload.careerUnfinishedWork`에 남긴다. 남기다 실패해도 중단·실패 처리는 그대로 진행된다. 이 필드를 읽어 모델 입력에 보여 주는 코드(`turnCancellation.ts`, `opportunityFeedbackNote.ts`, `conversationDays.ts`)는 아직 배포 전이라, 운영 웹은 이 필드를 읽지 않는다. 같은 날 엉뚱한 회사(`company_workspace:<id>`라는 이름의 회사 8개)에 붙어 있던 회사 자료 10건을 원래 회사로 옮기고 그 회사 기록을 지웠다.
+
+## 2026-12-09 회사 연락할 사람 표 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("표 만들고 넣기")으로 운영 migration `20261209050617`(`company_contacts`)을 적용했다. 로컬 정본은 `supabase/migrations/20261208150000_company_contacts.sql`이다. 회사마다 CEO·CTO의 이름·직함·LinkedIn·업무 메일과 메일함 확인 결과를 두는 표이고, RLS가 켜져 있어 서버 역할만 읽고 쓴다. 같은 날 사람이 먼저 확인한 수집 결과 세 번(30곳·100곳·200곳, `scripts/companyContacts/findContacts.ts --from <label>`)을 확인한 시각 그대로 넣었다. 315개 회사의 438명이고, 메일함 확인을 통과한 회사 도메인 메일은 195개 회사의 253개(CEO 190, CTO 63)다. 이 표를 읽는 웹 코드(`contacts.ts`, 회사 카드의 '연락하기'/'지원하기', `read_companies`의 `find_contacts`)는 아직 배포하지 않아 운영 웹은 이 표를 읽지 않는다. 배포하면 지난 30일 회사 추천 2,689건 중 366건(96개 회사)의 버튼이 '연락하기'로 보인다.
+
+## 2026-12-09 Ashley 메일 페이지 시작하기 기록 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("적용해")으로 로컬 정본 `supabase/migrations/20261209150000_gtm_mails_cta.sql`을 운영 DB에 적용했다(psql 한 transaction, `lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 version `20261209150000`으로 기록). `gtm_mails.first_cta_at` 칼럼과 `record_gtm_mail_cta_v1`(실행 권한 `service_role`만)을 더했고 기존 객체는 바꾸지 않았다. 적용 뒤 칼럼·권한·이력을 읽기 전용으로 확인했다. 기록을 남기는 웹 코드(`/jobs/invite`의 `useGtmMailCta`, `/api/gtm/opened`의 `step: "cta"`)와 `/ops/update-metrics`의 '메일 링크 클릭→CTA 클릭'은 아직 배포하지 않아 지금은 쌓이는 기록이 없다.

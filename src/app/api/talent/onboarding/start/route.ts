@@ -48,7 +48,6 @@ import {
   cancelSignupNoProfileSubmit,
   cancelCareerOnboardingContactQueue,
 } from "@/lib/contactQueue";
-import { careerT } from "@/lib/career/translatedCareerMessage";
 import {
   sanitizeMultilineDbText,
   sanitizeSingleLineDbText,
@@ -142,110 +141,43 @@ const isLinkedinLink = (value: string) => {
   }
 };
 
-const getSubmittedLinkLabel = (
-  value: string,
-  preferredLocale?: string | null
-) => {
-  const normalized = normalizeLink(value);
-  if (!normalized) return null;
-
-  try {
-    const url = new URL(normalized);
-    const host = url.hostname.toLowerCase();
-
-    if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
-      return careerT(
-        preferredLocale,
-        "career.onboarding.link.linkedin",
-        "링크드인"
-      );
-    }
-    if (host === "github.com" || host.endsWith(".github.com")) {
-      return careerT(preferredLocale, "career.onboarding.link.github", "깃헙");
-    }
-    if (host === "huggingface.co" || host.endsWith(".huggingface.co")) {
-      return "Hugging Face";
-    }
-    if (host.includes("scholar.google.")) {
-      return "Scholar";
-    }
-    if (
-      host === "x.com" ||
-      host.endsWith(".x.com") ||
-      host === "twitter.com" ||
-      host.endsWith(".twitter.com")
-    ) {
-      return "X";
-    }
-
-    return careerT(
-      preferredLocale,
-      "career.onboarding.link.personal_website",
-      "개인 웹사이트"
-    );
-  } catch {
-    return careerT(preferredLocale, "career.onboarding.link.other", "기타");
+/**
+ * What the signup screen sends for them as their first message in Career: a greeting, and why they came when the
+ * screen knows it (the /jobs posting they signed up from, the companies in the Harper email they came from, the
+ * 둘러보기 cards they picked while it read their profile). What they submitted is on their profile, not in this line.
+ */
+async function buildEntryGreeting(args: {
+  admin: ReturnType<typeof getTalentSupabaseAdmin>;
+  locale: "ko" | "en";
+  officialJobSlug: string | null;
+  gtmMailId: string | null;
+  userId: string;
+}) {
+  const en = args.locale === "en";
+  if (args.gtmMailId) {
+    const { data } = await (args.admin as unknown as SupabaseClient).from("gtm_mails").select("postings")
+      .eq("id", args.gtmMailId).maybeSingle();
+    const postings = Array.isArray(data?.postings)
+      ? (data.postings as Array<{ companyName?: string | null; mailCompany?: string | null }>)
+      : [];
+    const companies = [...new Set(postings.map(posting => String((en && posting.mailCompany) || posting.companyName || "").trim())
+      .filter(Boolean))];
+    if (companies.length)
+      return en ? `Hi. Please tell me more about ${companies.join(", ")}.` : `안녕하세요. ${companies.join(", ")}에 대해 더 자세히 알려주세요.`;
+    return en ? "Hi. Please tell me more about the opportunities in your email." : "안녕하세요. 메일로 보내 주신 기회에 대해 더 자세히 알려주세요.";
   }
-};
-
-const buildProfileSubmitMessage = (args: {
-  hasResume: boolean;
-  links: string[];
-  preferredLocale?: string | null;
-}) => {
-  const linkLabels = args.links.reduce<string[]>((acc, link) => {
-    const label = getSubmittedLinkLabel(link, args.preferredLocale);
-    if (label && !acc.includes(label)) {
-      acc.push(label);
-    }
-    return acc;
-  }, []);
-  const linkPart =
-    linkLabels.length === 1
-      ? careerT(
-          args.preferredLocale,
-          "career.onboarding.submitted.link_part_one",
-          "{labels} 링크",
-          { values: { labels: linkLabels.join("/") } }
-        )
-      : linkLabels.length > 1
-        ? careerT(
-            args.preferredLocale,
-            "career.onboarding.submitted.link_part_many",
-            "{labels} 링크",
-            { values: { labels: linkLabels.join("/") } }
-          )
-        : "";
-
-  if (args.hasResume && linkPart) {
-    return careerT(
-      args.preferredLocale,
-      "career.onboarding.submitted.resume_and_links",
-      "이력서와 {linkPart}를 제출했습니다.",
-      { values: { linkPart } }
-    );
+  if (args.officialJobSlug) {
+    const { data } = await (args.admin as unknown as SupabaseClient).from("official_jobs").select("role_title")
+      .eq("slug", args.officialJobSlug).maybeSingle();
+    const title = String(data?.role_title ?? "").trim();
+    if (title) return en ? `Hi. I came from the ${title} posting.` : `안녕하세요. ${title} 공고 보고 왔어요.`;
   }
-  if (args.hasResume) {
-    return careerT(
-      args.preferredLocale,
-      "career.onboarding.submitted.resume_only",
-      "이력서를 제출했습니다."
-    );
-  }
-  if (linkPart) {
-    return careerT(
-      args.preferredLocale,
-      "career.onboarding.submitted.links_only",
-      "{linkPart}를 제출했습니다.",
-      { values: { linkPart } }
-    );
-  }
-  return careerT(
-    args.preferredLocale,
-    "career.onboarding.submitted.without_materials",
-    "자료 없이 Harper와 시작할게요."
-  );
-};
+  // Cards picked on the loading screen while their profile was read: Harper's first message starts them.
+  const { readExploreSignupPicks } = await import("@/lib/career/explore/server");
+  if (await readExploreSignupPicks(args.admin, args.userId))
+    return en ? "Hi. Please start with what I just picked." : "안녕하세요. 방금 고른 일부터 부탁해요.";
+  return en ? "Hi." : "안녕하세요.";
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -631,25 +563,25 @@ export async function POST(req: NextRequest) {
         locale: body.locale === "en" ? "en" : "ko", conversationId,
       });
     }
-    const materialsReceipt = buildProfileSubmitMessage({
-      hasResume,
-      links,
-      preferredLocale,
-    });
-    const profileSubmitContent = oneScreenEntry
-      ? buildOfficialJobsOneScreenReceipt({
-          entry: oneScreenEntry,
-          materialsReceipt,
-          hasResume,
-          locale: body.locale === "en" ? "en" : "ko",
-        })
-      : materialsReceipt;
     // The posting they signed up from, when the form comes back without it (a mail link or a later visit to
     // /career/onboarding drops the job params): their sign-up log keeps where they landed, as a reply that finishes
     // signup reads it (signupCompletion.server.ts; Shaun 12/02).
     const entryJobSlug = oneScreenEntry
       ? oneScreenEntry.slug
       : officialJobSlug || (await readSignupLandingJobSlug(admin, user.id))?.slug || null;
+    const profileSubmitContent = oneScreenEntry
+      ? buildOfficialJobsOneScreenReceipt({
+          entry: oneScreenEntry,
+          hasResume,
+          locale: body.locale === "en" ? "en" : "ko",
+        })
+      : await buildEntryGreeting({
+          admin,
+          locale: preferredLocale === "en" ? "en" : "ko",
+          officialJobSlug: entryJobSlug,
+          gtmMailId: signupMailId,
+          userId: user.id,
+        }).catch(() => (preferredLocale === "en" ? "Hi." : "안녕하세요."));
     const { data: atomicData, error: atomicError } = await (
       admin as SupabaseClient
     ).rpc("finalize_career_entry", {
@@ -846,6 +778,29 @@ export async function POST(req: NextRequest) {
         after(claimGtmMail);
       } catch {
         void claimGtmMail();
+      }
+    }
+
+    // The welcome email, once, when the form finishes their signup (signupMails.server.ts).
+    if (atomicResult.inserted !== false) {
+      const sendWelcome = async () => {
+        try {
+          const { readFixedMailRecipient, sendFixedCareerMail, welcomeMail, fixedMailAuditId } = await import("@/lib/career/signupMails.server");
+          const recipient = await readFixedMailRecipient(admin, user.id, { respectUnsubscribe: true });
+          if ("unavailable" in recipient) return;
+          await sendFixedCareerMail({
+            admin, userId: user.id, conversationId: updatedConversation.id, recipient,
+            mail: welcomeMail(recipient.locale, recipient.name), mailType: "career_welcome",
+            key: `career-welcome/${user.id}`, auditId: fixedMailAuditId(`career-welcome/${user.id}`),
+          });
+        } catch (welcomeError) {
+          console.error("[TalentOnboardingStart] welcome email failed:", welcomeError);
+        }
+      };
+      try {
+        after(sendWelcome);
+      } catch {
+        void sendWelcome();
       }
     }
 

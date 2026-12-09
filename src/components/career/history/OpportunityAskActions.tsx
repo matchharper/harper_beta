@@ -10,7 +10,7 @@ import { isCompanyOpportunity } from "./hiringPost";
  * Asking Harper about one opportunity: send "tell me more" now, or open the chat with it @-mentioned. On a company's
  * page, or for a company recommended itself, it is about the company.
  */
-function useOpportunityAsk(item: CareerHistoryOpportunity, aboutCompany = false) {
+export function useOpportunityAsk(item: CareerHistoryOpportunity, aboutCompany = false) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
   const { onPrepareChatDraft, onSendChatMessage } = useCareerChatPanelContext();

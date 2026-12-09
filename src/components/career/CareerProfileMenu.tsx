@@ -37,6 +37,7 @@ import { useCareerT } from "@/i18n/useCareerT";
 import Image from "next/image";
 
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
+import { useCareerDotsSkin } from "./dots/CareerDotsSkin";
 
 type CareerProfileMenuVariant = "desktop" | "mobile" | "sidebar";
 
@@ -69,6 +70,8 @@ const CareerProfileMenu = ({
   onOpenProfile?: () => void;
 }) => {
   const t = useCareerT();
+  // Theme B calls the person's profile 프로필 everywhere: its card in 자료, its page title and this menu.
+  const dots = useCareerDotsSkin();
 
   const logCareerEvent = useCareerLogEvent();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -336,7 +339,13 @@ const CareerProfileMenu = ({
           <GroupedList className="px-1 py-0.5">
             {(
               [
-                { tab: "profile", icon: User, label: t("career.workspace.my_information", "내 정보") },
+                {
+                  tab: "profile",
+                  icon: User,
+                  label: dots
+                    ? t("career.dots.library.profile", "프로필")
+                    : t("career.workspace.my_information", "내 정보"),
+                },
                 { tab: "documents", icon: FileText, label: t("career.sky.documents", "자료") },
                 { tab: "brief", icon: TextSelect, label: t("career.profile.career_profile_workspace.search_brief_tab", "원하는 조건") },
               ] as const

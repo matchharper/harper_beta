@@ -117,7 +117,7 @@ function remaining(expiresAt: string | undefined, now: number, t: T) {
   };
 }
 
-function applicationName(app: CareerApplicationProgress, t: T) {
+export function applicationName(app: CareerApplicationProgress, t: T) {
   const parts = [app.companyName, app.title].map(part => part?.trim()).filter(Boolean);
   return parts.length ? parts.join(" · ") : t("career.applicationProgress.untitled", "이름 없는 공고");
 }
@@ -209,7 +209,7 @@ const stoppedLine = (app: CareerApplicationProgress, t: T) =>
 const waitingLine = (t: T) => t("career.applicationProgress.waiting", "Harper가 다음 단계를 준비하는 중");
 
 /** The one status line under a row's name. */
-function statusLine(app: CareerApplicationProgress, now: number, t: T, locale: Locale): { text: string; critical?: boolean } {
+export function statusLine(app: CareerApplicationProgress, now: number, t: T, locale: Locale): { text: string; critical?: boolean } {
   const step = currentStep(app);
   const sub = activeSub(app);
   switch (app.status) {

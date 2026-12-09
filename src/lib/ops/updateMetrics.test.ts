@@ -3,8 +3,11 @@ import test from "node:test";
 import {
   buildOpsUpdateMetrics,
   changeMovesChart,
+  exploreCardTotals,
   kstMidnightMs,
   latestTrackedDeploy,
+  OPS_EXPLORE_CHARTS,
+  OPS_EXPLORE_ROW,
   OPS_HEADLINE_CHART,
   OPS_RECOMMENDATION_CHARTS,
   OPS_JOBS_WITH_ROLE_CHART,
@@ -18,6 +21,8 @@ import {
   updateMetricChartValue,
   updateMetricPeriodValue,
   updateMetricsWindow,
+  type UpdateMetricsExploreCardRow,
+  type UpdateMetricsExploreRow,
   type UpdateMetricsSignupRow,
 } from "@/lib/ops/updateMetrics";
 import { updateMetricPoints, updateMetricSeriesColors } from "@/components/ops/metrics/updateMetricPoints";
@@ -121,7 +126,7 @@ test("landing visits convert to signup and to finished onboarding within a day o
     ...empty,
     from: "2026-11-20",
     landing: [
-      { at: at(0.1), onboardedAt: at(0.3), signedUpAt: at(0.2) },
+      { at: at(0.1), onboardedAt: at(0.3), signedUpAt: at(0.2), startedAt: at(0.15) },
       // Signed up the same day, never finished onboarding.
       { at: at(0.2), onboardedAt: null, signedUpAt: at(0.25) },
       // Signed up within the day, finished onboarding two days later.
@@ -322,6 +327,32 @@ test("company and posting recommendations become like and click rates per recomm
   assert.equal(updateMetricChartValue(result.metrics.companyLikeRate?.[2]), null);
   const [week] = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-21" }, "week");
   assert.equal(week?.postingApplyClickRate, 9 / 150);
+});
+
+test("회사 연락하기: presses per chat and run recommendations, mail and Gmail among the pressed, mail among all", () => {
+  const row = { chat: 0, chatClicked: 0, clickedGmail: 0, clickedMailed: 0, mailed: 0, run: 0, runClicked: 0 };
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    companyContacts: [
+      { ...row, chat: 20, chatClicked: 3, clickedGmail: 2, clickedMailed: 1, day: "2026-11-20", mailed: 2, run: 60, runClicked: 1 },
+      { ...row, day: "2026-11-21", run: 40, runClicked: 2 },
+    ],
+    from: "2026-11-20",
+    nowMs,
+    to: "2026-11-23",
+  });
+  assert.deepEqual(result.metrics.companyRecommendationsChat?.[0], { days: 1, kind: "count", value: 20 });
+  assert.deepEqual(result.metrics.companyChatContactRate?.[0], { denominator: 20, kind: "rate", numerator: 3 });
+  assert.deepEqual(result.metrics.companyRunContactRate?.[0], { denominator: 60, kind: "rate", numerator: 1 });
+  // Mail and Gmail after a press read against every pressed recommendation, chat and run.
+  assert.deepEqual(result.metrics.companyContactMailRate?.[0], { denominator: 4, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.companyContactGmailRate?.[0], { denominator: 4, kind: "rate", numerator: 2 });
+  // Mail to a recommended company, pressed or asked in chat, reads against every company recommended that day.
+  assert.deepEqual(result.metrics.companyMailRate?.[0], { denominator: 80, kind: "rate", numerator: 2 });
+  // A day with run recommendations only has no chat press rate.
+  assert.equal(updateMetricChartValue(result.metrics.companyChatContactRate?.[1]), null);
+  const [week] = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-21" }, "week");
+  assert.equal(week?.companyRunContactRate, 3 / 100);
 });
 
 test("대신 지원 rows become confirmed and submitted counts and a success rate per confirmation day", () => {
@@ -566,9 +597,170 @@ test("a later deploy merged into a row marks its own day with its own words, and
 });
 
 test("every series in a chart has its own color", () => {
-  for (const chart of [OPS_HEADLINE_CHART, OPS_JOBS_WITH_ROLE_CHART, ...OPS_SURFACE_CHARTS, ...OPS_RECOMMENDATION_CHARTS, ...OPS_TRACKED_CHANGES]) {
+  for (const chart of [OPS_HEADLINE_CHART, OPS_JOBS_WITH_ROLE_CHART, ...OPS_SURFACE_CHARTS, ...OPS_EXPLORE_CHARTS, ...OPS_RECOMMENDATION_CHARTS, ...OPS_TRACKED_CHANGES]) {
     const colors = updateMetricSeriesColors(chart);
     const series = [...(chart.bars ?? []), ...(chart.lines ?? [])];
     assert.equal(new Set(series.map((key) => colors.get(key))).size, series.length, series.join(","));
   }
+});
+
+test("Userflow rows: start clicks, login screens from both paths, the in-app hop, Ashley clicks and per-path signups", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    ashleyClicks: [
+      { at: at(0.1), ctaAt: at(0.15), onboardedAt: at(0.3), signedUpAt: at(0.2) },
+      // Signed up four days after the click: too late.
+      { at: at(0.2), onboardedAt: at(4.4), signedUpAt: at(4.3) },
+    ],
+    from: "2026-11-20",
+    jobsLogins: [
+      { at: at(0.3), inApp: true, outsideAt: at(0.31), signedUpAt: at(0.4) },
+      { at: at(0.4), inApp: true, outsideAt: null, signedUpAt: null },
+      { at: at(1.1), inApp: false, outsideAt: null, signedUpAt: at(3) },
+    ],
+    jobsUserIds: new Set(["jobs"]),
+    landing: [
+      { at: at(0.1), signedUpAt: at(0.2), startedAt: at(0.15) },
+      { at: at(0.2), signedUpAt: null, startedAt: null },
+    ],
+    landingUserIds: new Set(["landing", "quiet"]),
+    nowMs,
+    signups: [
+      signup("landing", 0.1, { applyRequestAt: at(2), chats3d: 3, onboardedAt: at(0.2), recurringTaskAt: at(5) }),
+      signup("quiet", 0.2, { chats3d: 2, onboardingSubmittedAt: at(0.3) }),
+      signup("jobs", 0.3, { onboardedAt: null, recurringTaskAt: at(1) }),
+      signup("ashley", 0.4, { applyRequestAt: at(0.5), onboardedAt: at(0.45) }),
+    ],
+    to: "2026-11-23",
+  });
+  const metrics = result.metrics;
+  assert.deepEqual(metrics.landingStartRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  // The landing start click and the two /jobs screens on 11/20; the third /jobs screen sits on 11/21.
+  assert.deepEqual(metrics.loginScreens?.[0], { days: 1, kind: "count", value: 3 });
+  assert.deepEqual(metrics.loginSignupRate?.[0], { denominator: 3, kind: "rate", numerator: 2 });
+  assert.deepEqual(metrics.loginSignupRate?.[1], { denominator: 1, kind: "rate", numerator: 0 });
+  assert.deepEqual(metrics.inAppNotices?.[0], { days: 1, kind: "count", value: 2 });
+  assert.deepEqual(metrics.inAppOutsideRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.ashleyClickers?.[0], { days: 1, kind: "count", value: 2 });
+  assert.deepEqual(metrics.ashleyClickSignupRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.ashleyClickCtaRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.ashleyClickOnboardedRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  // The submission log stands in when the earlier onboarding time is missing.
+  assert.deepEqual(metrics.landingSignupOnboardedRate?.[0], { denominator: 2, kind: "rate", numerator: 2 });
+  assert.deepEqual(metrics.jobsSignupOnboardedRate?.[0], { denominator: 1, kind: "rate", numerator: 0 });
+  assert.deepEqual(metrics.landingChatThrice3d?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.recurringTask3d?.[0], { denominator: 4, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.applyRequest3d?.[0], { denominator: 4, kind: "rate", numerator: 2 });
+  const userflow = OPS_TRACKED_CHANGES.filter((change) => change.key.startsWith("userflow-"));
+  assert.equal(userflow.length, 6);
+  // Shipped on 12/10 except the in-app browser hop, which still shows the last 28 days.
+  assert.deepEqual(userflow.filter((change) => change.deployedOn === null).map((change) => change.key), ["userflow-in-app-browser"]);
+});
+
+test("둘러보기 steps count among the people who saw it that day, so each numerator is a part of its denominator", () => {
+  const row = (day: string, userId: string, did: Partial<UpdateMetricsExploreRow>): UpdateMetricsExploreRow => ({
+    day,
+    followedUp: false,
+    handed: false,
+    hid: false,
+    opened: false,
+    sent: false,
+    userId,
+    viewed: false,
+    ...did,
+  });
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    explore: [
+      // a saw it, opened a chat card, handed it over and answered Harper within a day.
+      row("2026-11-20", "a", { followedUp: true, handed: true, opened: true, sent: true, viewed: true }),
+      // b saw it, opened a card and hid one, without handing anything over.
+      row("2026-11-20", "b", { hid: true, opened: true, viewed: true }),
+      row("2026-11-20", "c", { viewed: true }),
+      // d's message reached the chat with no view that day: outside the step rates, inside the follow-up.
+      row("2026-11-20", "d", { handed: true, opened: true, sent: true }),
+      // a came back the next day and only looked.
+      row("2026-11-21", "a", { viewed: true }),
+    ],
+    from: "2026-11-20",
+    nowMs,
+    to: "2026-11-23",
+  });
+  const first = (key: keyof typeof result.metrics) => result.metrics[key]?.[0];
+  assert.equal(updateMetricChartValue(first("exploreViewers")), 3);
+  assert.equal(updateMetricChartValue(first("exploreOpeners")), 2);
+  assert.equal(updateMetricChartValue(first("exploreHanders")), 1);
+  assert.deepEqual(first("exploreHandRate"), { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(first("exploreOpenRate"), { denominator: 3, kind: "rate", numerator: 2 });
+  assert.deepEqual(first("exploreOpenHandRate"), { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(first("exploreHideRate"), { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(first("exploreFollowUpRate"), { denominator: 2, kind: "rate", numerator: 1 });
+
+  // Two days pooled: 3 people saw it, and the rate adds each day's people (a twice).
+  const twoDays = (key: keyof typeof result.metrics) => sumValues(result.metrics[key]?.slice(0, 2) ?? []);
+  assert.equal(updateMetricChartValue(twoDays("exploreViewers")), 3);
+  assert.deepEqual(twoDays("exploreHandRate"), { denominator: 4, kind: "rate", numerator: 1 });
+
+  for (const chart of OPS_EXPLORE_CHARTS) {
+    for (const key of [...(chart.bars ?? []), ...(chart.lines ?? [])]) assert.ok(UPDATE_METRICS[key], key);
+  }
+  assert.ok(UPDATE_METRICS[OPS_EXPLORE_ROW.primary]);
+});
+
+test("둘러보기 카드별 counts each person once over the range, with each rate's numerator within its denominator", () => {
+  const row = (day: string, cardId: string, userId: string, did: Partial<UpdateMetricsExploreCardRow>): UpdateMetricsExploreCardRow => ({
+    cardId,
+    day,
+    handed: false,
+    hid: false,
+    opened: false,
+    openedHome: false,
+    shownHome: false,
+    userId,
+    ...did,
+  });
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    exploreCardList: [
+      { id: "taste", status: "active", title: "좋은 회사" },
+      { id: "call", status: "active", title: "통화" },
+      { id: "linkedin", status: "active", title: "링크드인" },
+      { id: "cold_outreach", status: "archived", title: "공고 없는 회사" },
+      { id: "deadline", status: "archived", title: "마감" },
+    ],
+    exploreCardRows: [
+      // taste: a saw it on the home two days and opened it there on the second; b saw it and did nothing.
+      row("2026-11-20", "taste", "a", { shownHome: true }),
+      row("2026-11-21", "taste", "a", { handed: true, opened: true, openedHome: true, shownHome: true }),
+      row("2026-11-20", "taste", "b", { shownHome: true }),
+      // c opened it in 전체 보기 and handed it over another day: opened, not handed on the day opened.
+      row("2026-11-20", "taste", "c", { opened: true }),
+      row("2026-11-21", "taste", "c", { handed: true }),
+      // call: opened and started from 전체 보기 by d.
+      row("2026-11-21", "call", "d", { handed: true, opened: true }),
+      // An archived card someone hid; outside the range for another.
+      row("2026-11-21", "cold_outreach", "b", { hid: true }),
+      row("2026-11-30", "deadline", "e", { opened: true }),
+    ],
+    from: "2026-11-20",
+    nowMs,
+    to: "2026-11-23",
+  });
+  const cards = exploreCardTotals(result, "2026-11-20", "2026-11-23");
+  assert.deepEqual(cards.map((card) => card.id), ["taste", "call", "linkedin", "cold_outreach"]);
+  const [taste, call] = cards;
+  assert.equal(taste?.shownHome, 2);
+  assert.deepEqual(taste?.homeOpenRate, { denominator: 2, kind: "rate", numerator: 1 });
+  assert.equal(taste?.opened, 2);
+  assert.equal(taste?.handed, 2);
+  assert.deepEqual(taste?.openHandRate, { denominator: 2, kind: "rate", numerator: 1 });
+  assert.equal(call?.shownHome, 0);
+  assert.deepEqual(call?.openHandRate, { denominator: 1, kind: "rate", numerator: 1 });
+  assert.equal(cards[3]?.hid, 1);
+  // One day only: a had not opened it yet.
+  assert.deepEqual(exploreCardTotals(result, "2026-11-20", "2026-11-20")[0]?.homeOpenRate, {
+    denominator: 2,
+    kind: "rate",
+    numerator: 0,
+  });
 });

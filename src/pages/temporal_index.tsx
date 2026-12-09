@@ -10,7 +10,6 @@ import {
 import { FeatureSections } from "@/components/landing/temporal/FeatureSections";
 import { HeroSection } from "@/components/landing/temporal/HeroSection";
 import { IntroStatement } from "@/components/landing/temporal/IntroStatement";
-import { ProductDemoSection } from "@/components/landing/temporal/ProductDemo";
 import { SocialProofSection } from "@/components/landing/temporal/SocialProofSection";
 import { TemporalAppBar } from "@/components/landing/temporal/TemporalAppBar";
 import { TrustSection } from "@/components/landing/temporal/TrustSection";
@@ -115,7 +114,7 @@ export default function TemporalLandingPage({
 
       <div className={cn("career-landing-preview", tw.page)}>
         <TemporalAppBar
-          companiesHref={getCompanyLocalePath(locale)}
+          audienceHref={getCompanyLocalePath(locale)}
           startHref={careerStartHref}
           onStartClick={handleCareerStartClick}
           signedIn={Boolean(user)}
@@ -125,8 +124,7 @@ export default function TemporalLandingPage({
             startHref={careerStartHref}
             onStartClick={handleCareerStartClick}
           />
-          <SocialProofSection locale={locale} />
-          <ProductDemoSection />
+          <SocialProofSection />
           {/* <IntroStatement /> */}
           <FeatureSections />
           <TrustSection />

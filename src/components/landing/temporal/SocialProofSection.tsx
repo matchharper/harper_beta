@@ -1,40 +1,60 @@
-import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
-import { CountUpNumber } from "@/components/common/TextAnimations";
-import type { Locale } from "@/i18n/useMessage";
-import {
-  COMPANY_LANDING_STATS_CACHE_SECONDS,
-  type CompanyLandingStats,
-} from "@/lib/companyLandingStats";
 import { cn } from "@/lib/cn";
+import { useMessages } from "@/i18n/useMessage";
 import { SectionReveal, useC } from "./primitives";
 import { tw } from "./tw";
 
-type Logo = { src: string; name: string; width: number };
+/** scale은 파일 안 여백 때문에 작아 보이는 로고만 키운다. */
+type Logo = { src: string; name: string; width: number; scale?: string };
 
-const KO_LOGOS: Logo[] = [
-  { src: "/images/logos/sn.png", name: "SNU", width: 32 },
-  { src: "/images/logos/kai.png", name: "KAIST", width: 40 },
-  { src: "/images/logos/cmu.png", name: "CMU", width: 54 },
-  { src: "/images/logos/stan.png", name: "Stanford", width: 46 },
+/**
+ * 한 줄에 다섯 개씩 두 줄. Harper 가입자 경력에 많은 회사다(운영 DB talent_experiences, 2026-12-08:
+ * 삼성 396명 · 아마존 220 · 마이크로소프트 175 · 네이버 159 · 카카오 103 · 쿠팡 75 · 토스 64 · 당근 49 · NCSOFT 30 · 몰로코 4).
+ * width는 높이 28px 안에서 로고마다 눈에 보이는 크기를 맞춘 값이다. 파일 안 여백이 큰 로고는 scale로 키운다.
+ */
+export const KO_LOGOS: Logo[] = [
+  {
+    src: "/images/logos/samsung.svg",
+    name: "Samsung",
+    width: 96,
+    scale: "scale-125",
+  },
+  { src: "/images/logos/amazon.svg", name: "Amazon", width: 72 },
+  { src: "/images/logos/microsoft.svg", name: "Microsoft", width: 96 },
+  { src: "/images/logos/naver.svg", name: "NAVER", width: 76 },
+  { src: "/images/logos/kakao.svg", name: "Kakao", width: 66 },
+  { src: "/images/logos/coupang.svg", name: "Coupang", width: 92 },
   { src: "/images/logos/toss.png", name: "Toss", width: 70 },
-  { src: "/svgs/cohere.svg", name: "Cohere", width: 80 },
-  { src: "/images/logos/amazon.svg", name: "Amazon", width: 70 },
-  { src: "/images/logos/naver.svg", name: "Naver", width: 66 },
-  { src: "/images/logos/moloco.png", name: "Moloco", width: 86 },
+  { src: "/images/logos/daangn.svg", name: "Daangn", width: 52 },
+  { src: "/images/logos/ncsoft.svg", name: "NCSOFT", width: 44 },
+  {
+    src: "/images/logos/moloco.png",
+    name: "Moloco",
+    width: 86,
+    scale: "scale-[1.7]",
+  },
 ];
 
+/**
+ * 영어 화면은 해외 사용자가 보므로 해외 회사만 둔다. 가입자 경력에 많은 해외 기술 회사 열 곳이다
+ * (운영 DB talent_experiences, 2026-12-09, 회사명별 사람 수: Amazon·AWS 190 · Microsoft 140 · IBM 125 · Google 90 ·
+ * Cisco 84 · Oracle 78 · TikTok·ByteDance 59 · Apple 31 · Meta 24 · NVIDIA 10). 컨설팅·은행은 뺐다.
+ * Salesforce(37)는 구름 안 흰 글자가 회색 처리에서 읽히지 않아 NVIDIA로 바꿨다.
+ */
 const EN_LOGOS: Logo[] = [
-  { src: "/images/logos/cmu.png", name: "CMU", width: 54 },
-  { src: "/images/logos/stan.png", name: "Stanford", width: 44 },
-  { src: "/images/logos/harvard.svg", name: "Harvard", width: 70 },
-  { src: "/svgs/cohere.svg", name: "Cohere", width: 80 },
-  { src: "/images/logos/nvidia.svg", name: "NVIDIA", width: 80 },
-  { src: "/images/logos/microsoft.svg", name: "Microsoft", width: 76 },
-  { src: "/images/logos/amazon.svg", name: "Amazon", width: 64 },
+  { src: "/images/logos/google.svg", name: "Google", width: 78 },
+  { src: "/images/logos/amazon.svg", name: "Amazon", width: 72 },
+  { src: "/images/logos/microsoft.svg", name: "Microsoft", width: 96 },
+  { src: "/images/logos/apple.svg", name: "Apple", width: 24 },
+  { src: "/images/logos/meta.svg", name: "Meta", width: 84 },
+  { src: "/images/logos/ibm.svg", name: "IBM", width: 56 },
+  { src: "/images/logos/oracle.svg", name: "Oracle", width: 96 },
+  { src: "/images/logos/cisco.svg", name: "Cisco", width: 58 },
+  { src: "/images/logos/nvidia.svg", name: "NVIDIA", width: 100 },
+  { src: "/images/logos/tiktok.svg", name: "TikTok", width: 86 },
 ];
 
-/** 신뢰 지표 문구. 한국어·영어를 `c("한글", "English")`로 나란히 적는다. */
+/** 로고 줄 문구. 한국어·영어를 `c("한글", "English")`로 나란히 적는다. */
 function useProofCopy() {
   const c = useC();
   return {
@@ -42,113 +62,43 @@ function useProofCopy() {
       "이런 곳에서 일한 분들이 Harper와 다음 커리어를 준비하고 있어요",
       "Trusted by people from"
     ),
-    stats: [
-      {
-        key: "talent",
-        label: c("Harper와 함께하는 인재", "People working with Harper"),
-        unit: c("명", ""),
-      },
-      {
-        key: "messages",
-        label: c("한 명과 주고받은 평균 메시지", "Average messages per person"),
-        unit: c("개", ""),
-      },
-      {
-        key: "assessed",
-        label: c("검토한 기회의 수", "Opportunities assessed"),
-        unit: c("건", ""),
-      },
-    ],
   };
 }
 
-export function SocialProofSection({
-  locale,
-  showStats = true,
-}: {
-  locale: Locale;
-  /** 지표 노출 실험(`landingStatsVariant`)의 B에서만 지표를 보여 준다. */
-  showStats?: boolean;
-}) {
+export function SocialProofSection() {
   const copy = useProofCopy();
-  const { data: stats } = useQuery<CompanyLandingStats>({
-    queryKey: ["company-landing-stats", "daily-snapshot-v1"],
-    queryFn: async ({ signal }) => {
-      const response = await fetch("/api/company/landing-stats", { signal });
-      if (!response.ok) throw new Error("Could not load statistics");
-      return response.json();
-    },
-    staleTime: COMPANY_LANDING_STATS_CACHE_SECONDS * 1000,
-    retry: 1,
-  });
-  const values: Record<string, number | null | undefined> = {
-    talent: stats?.talentCount,
-    messages: stats?.averageConversationMessages,
-    assessed: stats?.assessedPairCount,
-  };
-  const logos = locale === "ko" ? KO_LOGOS : EN_LOGOS;
+  const { locale } = useMessages();
+  const logos = locale === "en" ? EN_LOGOS : KO_LOGOS;
 
   return (
-    <section className="relative pb-24 pt-16 md:pb-32 md:pt-20">
+    <section className="relative pb-16 pt-16 md:pb-20 md:pt-20">
       <div className={tw.shell}>
         <SectionReveal>
-          <h2 className="text-center text-[13.5px] font-medium text-(--tl-ink-2)">
+          <h2 className="text-center text-[15px] font-medium text-(--tl-ink-2) md:text-base">
             {copy.title}
           </h2>
-          <ul className="mx-auto mt-7 flex max-w-[1100px] flex-wrap items-center justify-center gap-x-10 gap-y-6 md:gap-x-12">
+          <ul className="mx-auto mt-8 grid max-w-[880px] grid-cols-5 items-center gap-x-4 gap-y-8 md:mt-10 md:gap-x-10 md:gap-y-10">
             {logos.map((logo) => (
-              <li
-                key={logo.name}
-                className="relative h-7 opacity-50 grayscale"
-                style={{ width: logo.width }}
-              >
-                <Image
-                  src={logo.src}
-                  alt={logo.name}
-                  fill
-                  sizes={`${logo.width * 2}px`}
-                  className="object-contain"
-                />
+              <li key={logo.name} className="flex justify-center">
+                <span
+                  className={cn(
+                    "relative h-5 w-full opacity-75 grayscale brightness-[0.55] md:h-7",
+                    logo.scale
+                  )}
+                  style={{ maxWidth: logo.width }}
+                >
+                  <Image
+                    src={logo.src}
+                    alt={logo.name}
+                    fill
+                    sizes={`${logo.width * 2}px`}
+                    className="object-contain"
+                  />
+                </span>
               </li>
             ))}
           </ul>
         </SectionReveal>
-
-        {showStats ? (
-          <SectionReveal className="mt-16 md:mt-20">
-            <dl className="mx-auto grid max-w-[980px] grid-cols-1 sm:grid-cols-3">
-              {copy.stats.map((stat, index) => {
-                const value = values[stat.key];
-                return (
-                  <div
-                    key={stat.key}
-                    className={cn(
-                      "flex flex-col items-center px-6 py-6 text-center sm:py-2",
-                      index > 0 &&
-                        "border-t border-(--tl-hair) sm:border-l sm:border-t-0"
-                    )}
-                  >
-                    <dt className="order-2 mt-3 text-[13.5px] text-(--tl-ink-2)">
-                      {stat.label}
-                    </dt>
-                    <dd className={cn(tw.statValue, "order-1")}>
-                      {value == null ? (
-                        <span className="text-(--tl-ink-3)">—</span>
-                      ) : (
-                        <>
-                          <CountUpNumber value={value} locale={locale} />
-                          {stat.unit ? (
-                            <span className={tw.statUnit}>{stat.unit}</span>
-                          ) : null}
-                        </>
-                      )}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </SectionReveal>
-        ) : null}
       </div>
     </section>
   );

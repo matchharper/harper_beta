@@ -1,14 +1,27 @@
 import { Building2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
+/** hideWhenMissing: nothing at all, instead of the building placeholder, when there is no logo or it fails to load. */
 export const CompanyLogo = ({
   logoUrl,
   name,
   size = "md",
+  hideWhenMissing = false,
 }: {
   logoUrl: string | null;
   name: string;
   size?: "xs" | "xm" | "sm" | "md" | "lg" | "xl";
+  hideWhenMissing?: boolean;
 }) => {
+  const [failed, setFailed] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+  // A server-rendered image can fail before React listens for its error.
+  useEffect(() => {
+    const image = imageRef.current;
+    if (hideWhenMissing && image?.complete && image.naturalWidth === 0) setFailed(true);
+  }, [hideWhenMissing, logoUrl]);
+  if (hideWhenMissing && (!logoUrl || failed)) return null;
+
   const className =
     size === "xs"
       ? "h-4 w-4 rounded-sm"
@@ -26,8 +39,10 @@ export const CompanyLogo = ({
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
+        ref={imageRef}
         src={logoUrl}
         alt={name}
+        onError={hideWhenMissing ? () => setFailed(true) : undefined}
         className={`${className} shrink-0 border border-neutral-1000-a05 bg-bg-default object-contain ${size === "xs" ? "p-0.5" : size === "xm" ? "p-0.5" : "p-1"}`}
       />
     );

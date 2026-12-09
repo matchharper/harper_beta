@@ -12,6 +12,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
   const harperRequests: any[] = [];
   const finished: Record<string, unknown>[] = [];
   const providerMessages: any[][] = [];
+  const progressResults: unknown[] = [];
   let profileReads = 0;
   const source = { id: 1, user_id: "owner", conversation_id: "conversation", role: "user", content: "hi", message_type: "chat", payload: {} };
   const setting = { is_onboarding_done: true, preferred_locale: "ko" };
@@ -53,7 +54,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     buildCareerConversationPromptPlan: () => ({ isOnboardingActive: false, promptBlocks: [] }),
     prepareCareerAgentTurn: async (input: any) => (input.harperTurn && events.push("harper-turn-passed"), { claimId: "claim", replyId: "message:1",
       runtime: { abortSignal: undefined, options: readMessageIds ? { inputInbox: { messageIds: () => readMessageIds, eventIds: () => [] } } : {}, resolveStep: () => undefined,
-        shownText: [] as string[], showText(text: string) { this.shownText.push(text); } },
+      },
       getCompletionPayload: () => ({ replyId: "message:1" }),
       complete: async () => { events.push("completed"); }, release: async () => { events.push("released"); },
     }),
@@ -66,7 +67,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     runCareerChatAssistantStream: async () => reply,
     runCareerChatAssistant: async (input: any) => {
       providerMessages.push(input.messages);
-      for (const text of options.progress ?? []) await input.onAssistantMessage?.(text);
+      for (const text of options.progress ?? []) progressResults.push(await input.onAssistantMessage?.(text));
       return reply;
     },
     readCareerDelegatedEvents: async () => [], normalizeNoMessageContent: (text: string) => text,
@@ -114,7 +115,7 @@ function fixture(reply = "Hello", options: { harper?: boolean; readMessageIds?: 
     initialConversation: { id: "conversation" }, initialSetting: setting, onLiveMessage() {},
     onArtifactMessage: () => events.push("delivered"), scheduleAfter() {},
   };
-  return { ...compiledModule.exports, args, events, finished, harperRequests, providerMessages, source, profileReads: () => profileReads };
+  return { ...compiledModule.exports, args, events, finished, harperRequests, providerMessages, progressResults, source, profileReads: () => profileReads };
 }
 
 test("execution-only turn persists and delivers the original reply without hydrating an unused response", async () => {
@@ -167,7 +168,7 @@ test("images that arrived with an email are shown with that email only", async (
     JSON.stringify([["hi", [image]]]));
 });
 
-test("an email reply sends the words written alongside its tool calls, then its last words", async () => {
+test("an email reply sends the text it ends with; words written beside its tool calls are held back", async () => {
   const emailReply = async (reply: string, progress: string[]) => {
     const f = fixture(reply, { progress });
     const persisted: string[] = [];
@@ -175,12 +176,14 @@ test("an email reply sends the words written alongside its tool calls, then its 
       sourceMessage: f.source, adaptPromptBlocks: (blocks: unknown) => blocks, adaptTools: (selection: unknown) => selection,
       executeTool: async () => ({}), persistAssistant: async ({ content }: any) => { persisted.push(content); return { id: 2, content }; },
     } });
-    return persisted;
+    return { persisted, held: f.progressResults };
   };
-  // 2026-12-03: the reply was written with a failing edit, and the step after the results wrote nothing.
-  assert.deepEqual(await emailReply("", ["Sierra에도 같은 내용으로 지원서를 더했어요."]), ["Sierra에도 같은 내용으로 지원서를 더했어요."]);
-  assert.deepEqual(await emailReply("제출 전에 확인해 주세요.", ["지원서를 더했어요."]), ["지원서를 더했어요.\n\n제출 전에 확인해 주세요."]);
-  assert.deepEqual(await emailReply("Hello", []), ["Hello"]);
+  // 2026-12-09: a note to itself and a chat-style progress line written beside calls went out at the top of emails.
+  const held = await emailReply("제출 전에 확인해 주세요.", ["Key facts to keep before context clears: …"]);
+  assert.deepEqual(held.persisted, ["제출 전에 확인해 주세요."]);
+  // The loop tells the next step that those words were not sent (talentOnboarding/llm.ts HELD_TEXT_FACT).
+  assert.deepEqual(held.held, ["held"]);
+  assert.deepEqual((await emailReply("Hello", [])).persisted, ["Hello"]);
 });
 
 test("Harper runtime: the turn hands its request to the claimed reply and keeps the same persistence", async () => {

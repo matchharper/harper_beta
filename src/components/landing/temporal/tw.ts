@@ -11,7 +11,7 @@
  *   크기만 다른 제목은 `cn("text-[...]", tw.heading)`으로 크기를 앞에 둔다.
  * - 움직임: cubic-bezier(.22,1,.36,1) 하나. 동작 줄이기 설정에서는 반복 애니메이션을 멈춘다.
  *
- * 반복 애니메이션의 `@keyframes`(tl-live-breath·tl-working-dot·tl-shimmer·tl-caret)만
+ * 반복 애니메이션의 `@keyframes`(tl-live-breath·tl-working-dot·tl-shimmer·tl-caret·tl-marquee)만
  * 클래스로 선언할 수 없어 `pages/temporal_index.tsx`의 전역 스타일에 둔다.
  * 호출부에서 `cn(tw.x, "...")`로 덮어쓰면 tailwind-merge가 같은 속성의 앞 클래스를 지운다.
  */
@@ -19,7 +19,7 @@
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
 const HEADING_LEADING = "leading-[1.3]";
 // 글자 크기는 빼고 둔다. `cn`에서 글자 크기 클래스가 뒤에 오면 tailwind-merge가 앞의 leading을 지우기 때문이다.
-const HEADING = `font-semibold ${HEADING_LEADING} text-[#1d1d1f] [&_em]:not-italic [&_em]:text-[#8a8a90]`;
+const HEADING = `font-semibold ${HEADING_LEADING} text-pub-ink [&_em]:not-italic [&_em]:text-pub-ink-3`;
 const GLASS_FILTER =
   "backdrop-blur-(--career-glass-blur) backdrop-saturate-(--career-glass-saturation)";
 const FOCUS =
@@ -30,23 +30,28 @@ export const tw = {
   page: [
     "relative min-h-screen overflow-x-clip break-keep leading-[1.6] antialiased [text-rendering:optimizeLegibility]",
     "bg-(--tl-base) font-(family-name:--career-font-family) text-(--tl-ink)",
-    "[--tl-ink:var(--career-ink,#1d1d1f)] [--tl-ink-2:var(--career-ink-secondary,#6e6e73)]",
-    "[--tl-ink-3:var(--career-ink-soft,#aeaeb2)] [--tl-hair:rgb(0_0_0/0.07)] [--tl-base:#f3f5f7]",
+    "[--tl-ink:var(--color-pub-ink)] [--tl-ink-2:var(--color-pub-ink-2)]",
+    "[--tl-ink-3:var(--color-pub-ink-4)] [--tl-hair:var(--color-pub-line)] [--tl-base:var(--color-pub-page)]",
   ].join(" "),
   shell: "mx-auto w-full max-w-[1160px] px-5 md:px-10",
 
   /* ---------- Type ---------- */
   display: `text-[clamp(34px,5.4vw,64px)] tracking-[-0.035em] ${HEADING}`,
   h2: `text-[clamp(28px,3.5vw,44px)] tracking-[-0.03em] ${HEADING}`,
+  // 랜딩 첫 화면 제목·본문. md 이상은 aside.com 첫 화면 제목과 같은 크기·굵기(48px, 470)이고, 모바일은 32px로 줄였다(12/8).
+  // 행간은 한글 두 줄이 붙어 보여 aside.com의 1.08보다 넓은 1.2로 둔다(12/9).
+  heroTitle:
+    "text-[32px] leading-[1.2] tracking-[-0.04em] font-[470] text-pub-ink text-balance md:text-[48px]",
+  heroLede: "text-[16.5px] leading-[1.6] text-pub-ink/75 md:text-lg",
   /** 크기만 다른 제목. `cn("text-[...]", tw.heading)`처럼 크기를 앞에 둔다. */
   heading: HEADING,
   /** 호출부가 글자 크기를 바꿀 수 있는 제목 컴포넌트가 마지막에 붙여 제목 행간을 지킨다. */
   headingLeading: HEADING_LEADING,
-  lede: "text-[15.5px] tracking-[-0.005em] text-[#6e6e73] md:text-[17px]",
+  lede: "text-[15.5px] tracking-[-0.005em] text-pub-ink-2 md:text-[17px]",
   statement:
     "text-[clamp(20px,2.1vw,27px)] font-medium tracking-[-0.025em]",
-  statValue: `text-[clamp(34px,4.2vw,52px)] font-light ${HEADING_LEADING} tracking-[-0.04em] tabular-nums text-[#1d1d1f]`,
-  statUnit: "ml-0.5 text-[0.5em] font-normal tracking-normal text-[#6e6e73]",
+  statValue: `text-[clamp(34px,4.2vw,52px)] font-light ${HEADING_LEADING} tracking-[-0.04em] tabular-nums text-pub-ink`,
+  statUnit: "ml-0.5 text-[0.5em] font-normal tracking-normal text-pub-ink-2",
 
   /* ---------- Surfaces ---------- */
   sky: "bg-(image:--career-sky-background)",
@@ -58,20 +63,19 @@ export const tw = {
 
   /* ---------- Pills & buttons ---------- */
   pill: [
-    "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] text-[#1d1d1f]",
+    "inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] text-pub-ink",
     "bg-[linear-gradient(180deg,rgb(255_255_255/0.62),rgb(255_255_255/0.4))]",
     "shadow-[inset_0_1px_0_rgb(255_255_255/0.85),0_0_0_0.5px_rgb(0_0_0/0.08),0_6px_14px_-10px_rgb(30_25_20/0.35)]",
   ].join(" "),
   pillDark:
-    "bg-[#1d1d1f] bg-none text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_8px_18px_-10px_rgb(20_20_30/0.6)]",
-  pillGhost: "bg-transparent bg-none text-[#6e6e73] shadow-none",
+    "bg-pub-ink bg-none text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_8px_18px_-10px_rgb(20_20_30/0.6)]",
+  pillGhost: "bg-transparent bg-none text-pub-ink-2 shadow-none",
+  // aside.com 주 버튼과 같은 크기: 높이 44px(선 포함), 좌우 20px, 16px/500, 알약, 그림자 없음.
   cta: [
-    "group relative inline-flex h-[54px] items-center justify-center gap-2.5 rounded-full bg-[#1d1d1f] px-7",
-    "text-base font-medium tracking-[-0.01em] text-white",
-    "shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.2),0_18px_36px_-18px_rgb(20_22_30/0.7)]",
-    `transition-[transform,box-shadow,background-color] duration-180 ${EASE}`,
-    "hover:bg-[#2c2c30] hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_2px_rgb(0_0_0/0.2),0_22px_40px_-18px_rgb(20_22_30/0.75)]",
-    "active:translate-y-px active:scale-[0.99]",
+    "group relative inline-flex h-11 items-center justify-center gap-2 rounded-full border border-black/15 bg-pub-ink px-5",
+    "text-base font-medium text-white",
+    `transition-[transform,background-color] duration-180 ${EASE}`,
+    "hover:bg-pub-ink-hover active:scale-[0.99]",
     FOCUS,
   ].join(" "),
   ctaArrow: `transition-transform duration-220 ${EASE} group-hover:translate-x-[3px]`,
@@ -89,23 +93,23 @@ export const tw = {
   shimmerText:
     "bg-[linear-gradient(90deg,#aeaeb2_0%,#aeaeb2_40%,#1d1d1f_50%,#aeaeb2_60%,#aeaeb2_100%)] bg-size-[200%_100%] bg-clip-text text-transparent animate-[tl-shimmer_1.6s_linear_infinite] motion-reduce:animate-none",
   statusLine:
-    "inline-flex items-center gap-1.5 text-[13px] text-[#aeaeb2]",
+    "inline-flex items-center gap-1.5 text-[13px] text-pub-ink-4",
   caret:
-    "ml-px inline-block h-[1.05em] w-[1.5px] align-[-0.15em] bg-[#1d1d1f] animate-[tl-caret_1s_steps(1)_infinite] motion-reduce:animate-none",
+    "ml-px inline-block h-[1.05em] w-[1.5px] align-[-0.15em] bg-pub-ink animate-[tl-caret_1s_steps(1)_infinite] motion-reduce:animate-none",
 
   /* ---------- Rich answer content ---------- */
   answer: [
     "[&>*+*]:mt-3 [&_strong]:font-semibold",
     "[&_h4]:text-[14.5px] [&_h4]:font-semibold [&_h4]:tracking-[-0.01em]",
-    "[&_ul]:list-disc [&_ul]:pl-[18px] [&_li+li]:mt-1 [&_li]:marker:text-[#aeaeb2]",
+    "[&_ul]:list-disc [&_ul]:pl-[18px] [&_li+li]:mt-1 [&_li]:marker:text-pub-ink-4",
   ].join(" "),
   sourceChip:
-    "ml-0.5 inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full bg-[#1d1d1f]/5 px-2 align-[1px] text-[11.5px] font-medium text-[#6e6e73]",
+    "ml-0.5 inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full bg-pub-ink/5 px-2 align-[1px] text-[11.5px] font-medium text-pub-ink-2",
 
   /* ---------- Fields ---------- */
-  fieldLabel: "text-[12.5px] text-[#6e6e73]",
+  fieldLabel: "text-[12.5px] text-pub-ink-2",
   field: [
-    "mt-1.5 min-h-9 rounded-xl px-3 py-2 text-[13.5px] text-[#1d1d1f]",
+    "mt-1.5 min-h-9 rounded-xl px-3 py-2 text-[13.5px] text-pub-ink",
     "bg-[linear-gradient(180deg,rgb(255_255_255/0.6),rgb(255_255_255/0.42))]",
     "shadow-[inset_0_1px_0_rgb(255_255_255/0.8),0_0_0_0.5px_rgb(0_0_0/0.07)]",
   ].join(" "),
@@ -117,16 +121,16 @@ export const tw = {
     "data-[scrolled=true]:backdrop-blur-[24px] data-[scrolled=true]:backdrop-saturate-[1.6]",
   ].join(" "),
   navLink: [
-    `inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-[#1d1d1f]/62 transition-colors duration-180 ${EASE}`,
-    "hover:bg-[#1d1d1f]/[0.045] hover:text-[#1d1d1f]",
-    "data-[open=true]:bg-[#1d1d1f]/[0.045] data-[open=true]:text-[#1d1d1f]",
+    `inline-flex h-9 items-center gap-1 rounded-full px-3 text-sm font-medium text-pub-ink/75 transition-colors duration-180 ${EASE}`,
+    "hover:bg-pub-ink/[0.045] hover:text-pub-ink",
+    "data-[open=true]:bg-pub-ink/[0.045] data-[open=true]:text-pub-ink",
   ].join(" "),
   // 상단 바가 스크롤 뒤 자체 blur를 갖기 때문에 그 안의 메뉴는 뒤를 흐리게 할 수 없다. 불투명한 흰 바탕을 쓴다.
   navMenu: [
     "absolute left-1/2 top-[calc(100%+8px)] min-w-[184px] rounded-[14px] bg-white p-1.5",
     "shadow-[0_0_0_0.5px_rgb(0_0_0/0.1),0_12px_32px_-12px_rgb(20_30_45/0.3),0_2px_4px_rgb(20_30_45/0.04)]",
   ].join(" "),
-  navMenuItem: `flex items-center gap-1 whitespace-nowrap rounded-[9px] px-3 py-2 text-[14px] text-[#1d1d1f] transition-colors duration-160 ${EASE} hover:bg-[#1d1d1f]/[0.05] focus-visible:bg-[#1d1d1f]/[0.05] focus-visible:outline-none`,
+  navMenuItem: `flex items-center gap-1 whitespace-nowrap rounded-[9px] px-3 py-2 text-[14px] text-pub-ink transition-colors duration-160 ${EASE} hover:bg-pub-ink/[0.05] focus-visible:bg-pub-ink/[0.05] focus-visible:outline-none`,
 } as const;
 
 /** 위 클래스가 참조하는 반복 애니메이션. 페이지 전역 스타일에 한 번 넣는다. */
@@ -145,5 +149,8 @@ export const TEMPORAL_KEYFRAMES = `
 }
 @keyframes tl-caret {
   50% { opacity: 0; }
+}
+@keyframes tl-marquee {
+  to { transform: translateX(-50%); }
 }
 `;
