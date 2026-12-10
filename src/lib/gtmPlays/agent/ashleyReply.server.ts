@@ -22,8 +22,9 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { COMPANY_MAILS_STOPPED, postingKey } from "./companyMail";
-import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
+import { askFollowupIo } from "./askFollowup.server";
+import { COMPANY_MAILS_STOPPED, companyMailPostings, postingKey } from "./companyMail";
+import { askFollowupDeps, companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
 import { measured } from "./compose.server";
 import { keyedGmailMessageId } from "./gmailMime";
 import type { ConversationStore } from "./conversation";
@@ -38,6 +39,7 @@ import { senderProvider } from "./senders";
 import { sendThroughGmail } from "./senderSend.server";
 import { sendWindowOf } from "./sendPace.server";
 import { nextOpenTick, sendWindowOpen } from "./sendTiming";
+import { askNoticeWindow, windowOpenAt } from "./sendZones";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
 import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
@@ -74,6 +76,9 @@ type MailJson = {
   id: string; audience?: string | null; to_email?: string | null; from_name?: string | null; from_email?: string | null;
   subject?: string | null; postings?: unknown; agent_person_id?: string | null; rfc_message_id?: string | null;
   created_at?: string | null; company_mail?: { interestedPersonIds?: unknown } | null;
+  /** A company mail's posting (its snapshot; postings is null on company mails). */
+  posting?: { title?: string | null; companyName?: string | null; location?: string | null; url?: string | null } | null;
+  posting_url?: string | null; company_name?: string | null;
 };
 
 export async function readMail(id: string): Promise<AshleyMail | null> {
@@ -85,7 +90,9 @@ export async function readMail(id: string): Promise<AshleyMail | null> {
   return {
     id: mail.id, audience: mail.audience === "company" ? "company" : "candidate", toEmail: String(mail.to_email ?? "").toLowerCase(),
     fromName: mail.from_name ?? null, fromEmail: mail.from_email ?? null, subject: mail.subject ?? "",
-    language: null, postings: Array.isArray(mail.postings) ? (mail.postings as AgentPosting[]) : [],
+    // A company mail's posting is its snapshot (companyMail.ts companyMailPostings): the company is named by it, its
+    // candidates' questions are read by its URL, and a relay's link carries it.
+    language: null, postings: Array.isArray(mail.postings) ? (mail.postings as AgentPosting[]) : companyMailPostings(mail),
     personId: mail.agent_person_id ?? null, rfcMessageId: mail.rfc_message_id ?? null, createdAt: iso(mail.created_at),
     interestedPersonIds: Array.isArray(interested) ? interested.filter((value): value is string => typeof value === "string" && UUID.test(value)) : [],
   };
@@ -176,12 +183,12 @@ async function queuedReplies(limit: number): Promise<QueuedReply[]> {
     id: string; counterpart_email: string; counterpart_kind: "candidate" | "company"; person_id: string | null; root_mail_id: string | null;
     subject: string; body_text: string; in_reply_to: string | null; references_header: string | null;
     inbound_id: string; inbound_email: string; inbound_body: string; inbound_at: Date | string; inbound_reason: string | null;
-    inbound_rfc: string | null; inbound_person: string | null; inbound_from: string | null;
+    inbound_rfc: string | null; inbound_person: string | null; inbound_from: string | null; inbound_kind: "candidate" | "company";
   }>>`
     select o.id, o.counterpart_email, o.counterpart_kind, o.person_id, o.root_mail_id, o.subject, o.body_text, o.in_reply_to,
       o.references_header, i.id as inbound_id, i.counterpart_email as inbound_email, i.body_text as inbound_body,
       i.occurred_at as inbound_at, i.decision_reason as inbound_reason, i.rfc_message_id as inbound_rfc, i.person_id as inbound_person,
-      to_jsonb(i) ->> 'from_email' as inbound_from
+      to_jsonb(i) ->> 'from_email' as inbound_from, i.counterpart_kind as inbound_kind
     from public.gtm_agent_messages o
     join public.gtm_agent_messages i on i.id = o.answers_message_id
     where o.author = 'ashley' and o.send_status = 'queued' and o.created_at < ${new Date(Date.now() - QUEUED_GRACE_MS)}
@@ -193,6 +200,7 @@ async function queuedReplies(limit: number): Promise<QueuedReply[]> {
     inbound: {
       id: row.inbound_id, counterpartEmail: row.inbound_email, bodyText: row.inbound_body, occurredAt: iso(row.inbound_at),
       decisionReason: row.inbound_reason, rfcMessageId: row.inbound_rfc, personId: row.inbound_person, fromEmail: row.inbound_from,
+      counterpartKind: row.inbound_kind,
     },
   }));
 }
@@ -678,6 +686,14 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     unreachableNotices,
     sendUnreachableNotice: notifyUnreachable,
     giveUpUnreachableNotice,
+    // The asks a company did not answer (askFollowup.ts): the candidates told in their own weekday daytime. A test's
+    // companyAsk stands in for the company side: none then.
+    ...(deps.companyAsk ? {} : {
+      askFollowups: askFollowupIo({
+        enabled: settings.signals.askFollowup, deps: askFollowupDeps(settings),
+        windowOpen: (zone, at) => windowOpenAt(askNoticeWindow(zone, window, at), at),
+      }),
+    }),
   };
 }
 

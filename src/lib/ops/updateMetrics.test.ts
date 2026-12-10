@@ -21,11 +21,19 @@ import {
   updateMetricChartValue,
   updateMetricPeriodValue,
   updateMetricsWindow,
+  type OpsUpdateMetricsResponse,
+  type UpdateMetricsJobsVisitRow,
   type UpdateMetricsExploreCardRow,
   type UpdateMetricsExploreRow,
   type UpdateMetricsSignupRow,
 } from "@/lib/ops/updateMetrics";
-import { updateMetricPoints, updateMetricSeriesColors } from "@/components/ops/metrics/updateMetricPoints";
+import {
+  formatUpdateMetricDelta,
+  formatUpdateMetricSample,
+  formatUpdateMetricValue,
+  updateMetricPoints,
+  updateMetricSeriesColors,
+} from "@/components/ops/metrics/updateMetricPoints";
 import { confirmedApplicationCtes, OVERVIEW_APPLICATIONS_SQL } from "@/lib/ops/talentMetricsOverview.sql";
 import { UPDATE_METRICS_APPLICATIONS_SQL } from "@/lib/ops/updateMetrics.sql";
 
@@ -606,7 +614,7 @@ test("every series in a chart has its own color", () => {
   }
 });
 
-test("Userflow rows: start clicks, login screens from both paths, the in-app hop, Ashley clicks and per-path signups", () => {
+test("Userflow rows: start clicks, the landing's login screen, the in-app hop, Ashley clicks and per-path signups", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
     ashleyClicks: [
@@ -615,10 +623,12 @@ test("Userflow rows: start clicks, login screens from both paths, the in-app hop
       { at: at(0.2), onboardedAt: at(4.4), signedUpAt: at(4.3) },
     ],
     from: "2026-11-20",
-    jobsLogins: [
-      { at: at(0.3), inApp: true, outsideAt: at(0.31), signedUpAt: at(0.4) },
-      { at: at(0.4), inApp: true, outsideAt: null, signedUpAt: null },
-      { at: at(1.1), inApp: false, outsideAt: null, signedUpAt: at(3) },
+    // A /jobs sign-up screen (the login page or the posting card) first opened in an in-app browser.
+    jobsInApp: [
+      { at: at(0.3), outsideAt: at(0.31) },
+      { at: at(0.4), outsideAt: null },
+      // Opened in Safari·Chrome two days later: outside the day.
+      { at: at(1.1), outsideAt: at(3.2) },
     ],
     jobsUserIds: new Set(["jobs"]),
     landing: [
@@ -637,12 +647,14 @@ test("Userflow rows: start clicks, login screens from both paths, the in-app hop
   });
   const metrics = result.metrics;
   assert.deepEqual(metrics.landingStartRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
-  // The landing start click and the two /jobs screens on 11/20; the third /jobs screen sits on 11/21.
-  assert.deepEqual(metrics.loginScreens?.[0], { days: 1, kind: "count", value: 3 });
-  assert.deepEqual(metrics.loginSignupRate?.[0], { denominator: 3, kind: "rate", numerator: 2 });
-  assert.deepEqual(metrics.loginSignupRate?.[1], { denominator: 1, kind: "rate", numerator: 0 });
+  // Only the landing's start click: /jobs never used this login screen, so its in-app screens stay out (2026-12-10).
+  assert.deepEqual(metrics.loginScreens?.[0], { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(metrics.loginSignupRate?.[0], { denominator: 1, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.loginScreens?.[1], { days: 1, kind: "count", value: 0 });
   assert.deepEqual(metrics.inAppNotices?.[0], { days: 1, kind: "count", value: 2 });
   assert.deepEqual(metrics.inAppOutsideRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.inAppOutsideRate?.[1], { denominator: 1, kind: "rate", numerator: 0 });
+  assert.deepEqual(metrics.landingSignups?.[0], { days: 1, kind: "count", value: 2 });
   assert.deepEqual(metrics.ashleyClickers?.[0], { days: 1, kind: "count", value: 2 });
   assert.deepEqual(metrics.ashleyClickSignupRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
   assert.deepEqual(metrics.ashleyClickCtaRate?.[0], { denominator: 2, kind: "rate", numerator: 1 });
@@ -657,6 +669,193 @@ test("Userflow rows: start clicks, login screens from both paths, the in-app hop
   assert.equal(userflow.length, 6);
   // Shipped on 12/10 except the in-app browser hop, which still shows the last 28 days.
   assert.deepEqual(userflow.filter((change) => change.deployedOn === null).map((change) => change.key), ["userflow-in-app-browser"]);
+});
+
+test("/jobs 공고 카드 가입: the /jobs path is read from the posting visit, on one row (2026-12-10)", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    jobsVisits: [
+      // Finished signing up (the card's 가입하기, or the login page and the form before it) within a day of the view.
+      { at: at(0.1), finishedAt: at(0.5) },
+      // Finished two days after the view: outside the day.
+      { at: at(0.2), finishedAt: at(2.3) },
+      { at: at(0.3), finishedAt: null },
+      { at: at(1.2), finishedAt: at(1.4) },
+    ],
+    nowMs,
+    to: "2026-11-23",
+  });
+  const metrics = result.metrics;
+  assert.deepEqual(metrics.jobsVisitors?.[0], { days: 1, kind: "count", value: 3 });
+  assert.deepEqual(metrics.jobsVisitFinished?.[0], { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(metrics.jobsVisitFinishRate?.[0], { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(metrics.jobsVisitFinishRate?.[1], { denominator: 1, kind: "rate", numerator: 1 });
+
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  const card = byKey.get("jobs-signup-card")!;
+  assert.equal(card.primary, "jobsVisitFinishRate");
+  // The card's steps as one funnel of bars, from the visit to 온보딩 완료 (12/10), and its drop-off as the second line.
+  assert.deepEqual(card.bars, [
+    "jobsVisitors",
+    "jobsCardStarters",
+    "jobsCardVerified",
+    "jobsCardNamed",
+    "jobsCardMaterials",
+    "jobsVisitFinished",
+  ]);
+  // The board's /jobs onboarding rate stays as the third line, for its history before the card (not the primary).
+  assert.deepEqual(card.lines, ["jobsVisitFinishRate", "jobsCardFinishRate", "jobsSignupOnboardedRate"]);
+  assert.match(UPDATE_METRICS.jobsSignupOnboardedRate.detail, /100%/);
+  assert.equal(card.stepBars, true);
+  assert.equal(card.later, undefined, "a row of its own: no other row's comparison moves to the card's day");
+  // One place for the /jobs path: the landing rows no longer draw it.
+  const jobsPath = new Set([...(card.bars ?? []), ...(card.lines ?? [])]);
+  for (const change of OPS_TRACKED_CHANGES.filter((item) => item.key !== card.key)) {
+    assert.ok(![...(change.bars ?? []), ...(change.lines ?? [])].some((key) => jobsPath.has(key)), change.key);
+  }
+  assert.deepEqual(byKey.get("userflow-onboarding")?.lines, ["landingSignupOnboardedRate"]);
+  assert.deepEqual(byKey.get("userflow-onboarding")?.bars, ["landingSignups"]);
+  // Not deployed rows sit at the top, above the 12/10 rows.
+  assert.deepEqual(OPS_TRACKED_CHANGES.slice(0, 2).map((change) => change.key), ["userflow-in-app-browser", card.key]);
+});
+
+test("/jobs 공고 카드 가입: the card's steps count each visitor once on the visit day, from the card's deploy day", () => {
+  const visit = (offset: number, steps: Partial<UpdateMetricsJobsVisitRow>): UpdateMetricsJobsVisitRow => ({
+    at: at(offset),
+    finishedAt: null,
+    ...steps,
+  });
+  const jobsVisits = [
+    // The email way: name and résumé first, then the code on 가입하기, then the sign-up.
+    visit(0.1, { cardStartedAt: at(0.11), finishedAt: at(0.2), materialAt: at(0.13), namedAt: at(0.12), verifiedAt: at(0.15) }),
+    // Google: back with the account's name, then LinkedIn, and left before 가입하기.
+    visit(0.2, { cardStartedAt: at(0.21), materialAt: at(0.24), verifiedAt: at(0.22) }),
+    // Opened the card on a phone and left.
+    visit(0.3, { cardStartedAt: at(0.31) }),
+    // Only read the posting.
+    visit(0.4, {}),
+    // Came back two days after the visit: outside the day.
+    visit(0.5, { cardStartedAt: at(2.6), finishedAt: at(2.7), verifiedAt: at(2.65) }),
+    // The next day's visitor started there.
+    visit(1.2, { cardStartedAt: at(1.25), verifiedAt: at(1.3) }),
+  ];
+  const result = buildOpsUpdateMetrics({ ...empty, from: "2026-11-20", jobsCardSince: "2026-11-20", jobsVisits, nowMs, to: "2026-11-23" });
+  const first = (key: keyof typeof result.metrics) => result.metrics[key]?.[0];
+  assert.deepEqual(first("jobsVisitors"), { days: 1, kind: "count", value: 5 });
+  assert.deepEqual(first("jobsCardStarters"), { days: 1, kind: "count", value: 3 });
+  assert.deepEqual(first("jobsCardVerified"), { days: 1, kind: "count", value: 2 });
+  assert.deepEqual(first("jobsCardNamed"), { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(first("jobsCardMaterials"), { days: 1, kind: "count", value: 2 });
+  assert.deepEqual(first("jobsVisitFinished"), { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(first("jobsCardFinishRate"), { denominator: 3, kind: "rate", numerator: 1 });
+  assert.deepEqual(result.metrics.jobsCardStarters?.[1], { days: 1, kind: "count", value: 1 });
+
+  // A week pools its days without counting a visitor twice: each is on their visit day only.
+  const week = updateMetricPoints(result, { from: "2026-11-20", to: "2026-11-23" }, "week");
+  assert.equal(updateMetricChartValue(week[0].values.jobsCardStarters), 4);
+
+  // From the deploy day only: the days before stay blank (the A/B card was another card on some postings).
+  const fromDeploy = buildOpsUpdateMetrics({ ...empty, from: "2026-11-20", jobsCardSince: "2026-11-21", jobsVisits, nowMs, to: "2026-11-23" });
+  assert.equal(fromDeploy.metrics.jobsCardStarters?.[0], undefined);
+  assert.deepEqual(fromDeploy.metrics.jobsCardStarters?.[1], { days: 1, kind: "count", value: 1 });
+  assert.deepEqual(fromDeploy.metrics.jobsVisitors?.[0], { days: 1, kind: "count", value: 5 }, "the visit and its finish are on every day");
+  const days = updateMetricPoints(fromDeploy, { from: "2026-11-20", to: "2026-11-23" }, "day");
+  assert.equal(days[0].values.jobsCardStarters, null);
+  // Not deployed yet: no step is counted at all.
+  const beforeDeploy = buildOpsUpdateMetrics({ ...empty, from: "2026-11-20", jobsCardSince: null, jobsVisits, nowMs, to: "2026-11-23" });
+  assert.deepEqual(beforeDeploy.metrics.jobsCardStarters, []);
+  assert.deepEqual(beforeDeploy.metrics.jobsCardFinishRate, []);
+  // A JSON round trip (the saved result) keeps the blanks blank.
+  const saved = JSON.parse(JSON.stringify(fromDeploy)) as OpsUpdateMetricsResponse;
+  assert.equal(updateMetricPoints(saved, { from: "2026-11-20", to: "2026-11-23" }, "day")[0].values.jobsCardStarters, null);
+  assert.equal(updateMetricBetween(saved, "jobsCardStarters", "2026-11-20", "2026-11-23")?.kind, "count");
+
+  // The funnel's six bars each get their own shade of one color.
+  const card = OPS_TRACKED_CHANGES.find((change) => change.key === "jobs-signup-card")!;
+  const colors = updateMetricSeriesColors(card);
+  assert.equal(new Set((card.bars ?? []).map((key) => colors.get(key))).size, 6);
+});
+
+test("a result saved by the build before the /jobs card row still draws every chart and folded row (2026-12-10)", () => {
+  const current = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    jobsInApp: [{ at: at(0.3), outsideAt: null }],
+    jobsVisits: [{ at: at(0.1), finishedAt: at(0.5) }],
+    landing: [{ at: at(0.1), signedUpAt: at(0.2), startedAt: at(0.15) }],
+    landingUserIds: new Set(["landing"]),
+    nowMs,
+    signups: [signup("landing", 0.1, { onboardedAt: at(0.2) })],
+    to: "2026-11-23",
+  });
+  // ops_metric_snapshots keeps the response as JSON. The previous build had none of the metrics this row added, and its
+  // builder took jobsLogins (never part of the response); an extra key from an older build is kept here too.
+  const added = [
+    "landingSignups",
+    "jobsVisitors",
+    "jobsVisitFinished",
+    "jobsVisitFinishRate",
+    "jobsCardStarters",
+    "jobsCardVerified",
+    "jobsCardNamed",
+    "jobsCardMaterials",
+    "jobsCardFinishRate",
+  ] as const;
+  const old = JSON.parse(JSON.stringify(current)) as OpsUpdateMetricsResponse;
+  for (const key of added) delete old.metrics[key];
+  Object.assign(old.metrics, { jobsLogins: [{ days: 1, kind: "count", value: 3 }] });
+  Object.assign(old, { jobsLogins: [] });
+
+  const charts = [
+    OPS_HEADLINE_CHART,
+    OPS_JOBS_WITH_ROLE_CHART,
+    ...OPS_SURFACE_CHARTS,
+    ...OPS_EXPLORE_CHARTS,
+    ...OPS_RECOMMENDATION_CHARTS,
+    ...OPS_TRACKED_CHANGES,
+  ];
+  let cells = 0;
+  for (const interval of ["day", "week"] as const) {
+    const points = updateMetricPoints(old, { from: "2026-11-20", to: "2026-11-23" }, interval);
+    assert.ok(points.length > 0);
+    for (const point of points) for (const key of added) assert.equal(point.values[key], null, key);
+    // What each chart's tooltip writes per point (OpsUpdateMetricChart PointTooltip): blank, not a throw.
+    for (const chart of charts) {
+      for (const point of points) {
+        for (const key of [...(chart.lines ?? []), ...(chart.bars ?? [])]) {
+          formatUpdateMetricValue(UPDATE_METRICS[key].unit, point.values[key], "chart");
+          formatUpdateMetricSample(point.values[key]);
+          cells += 1;
+        }
+      }
+    }
+  }
+  // Each folded row's before → after (ChangeRow → Comparison) and the ranged values (RangeValue).
+  for (const change of OPS_TRACKED_CHANGES) {
+    const deploy = latestTrackedDeploy(change);
+    const { after, before } = trackedChangeComparison(old, deploy);
+    formatUpdateMetricDelta(deploy.primary, before, after);
+    formatUpdateMetricValue(UPDATE_METRICS[deploy.primary].unit, before, "period");
+    formatUpdateMetricValue(UPDATE_METRICS[deploy.primary].unit, after, "period");
+  }
+  for (const key of [...OPS_JOBS_WITH_ROLE_CHART.lines, OPS_EXPLORE_ROW.primary]) {
+    formatUpdateMetricSample(updateMetricBetween(old, key, "2026-11-20", "2026-11-23"));
+  }
+  exploreCardTotals(old, "2026-11-20", "2026-11-23");
+
+  const card = OPS_TRACKED_CHANGES.find((change) => change.key === "jobs-signup-card")!;
+  assert.deepEqual(trackedChangeComparison(old, latestTrackedDeploy(card)), { after: null, before: null });
+  assert.equal(formatUpdateMetricValue("percent", null, "period"), "–");
+  assert.deepEqual(formatUpdateMetricDelta(card.primary, null, null), { better: null, text: "" });
+  // The rows that kept their metrics still read them from the old result, the board's /jobs onboarding rate included.
+  assert.ok(cells > 0);
+  assert.ok(old.metrics.jobsSignupOnboardedRate, "the previous build had it");
+  assert.notEqual(
+    updateMetricPoints(old, { from: "2026-11-20", to: "2026-11-23" }, "day")[0].values.jobsSignupOnboardedRate,
+    undefined
+  );
+  assert.equal(updateMetricChartValue(updateMetricPoints(old, { from: "2026-11-20", to: "2026-11-23" }, "day")[0].values.loginScreens), 1);
 });
 
 test("둘러보기 steps count among the people who saw it that day, so each numerator is a part of its denominator", () => {

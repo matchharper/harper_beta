@@ -5,6 +5,7 @@
 
 import { OPERATIONAL_OPPORTUNITY_FEEDBACK_REASON } from "@/lib/career/opportunityFeedbackSignals";
 import { CAREER_REPLY_UNSEEN_TRIGGER } from "@/lib/career/background/unseenReply";
+import { BOT_USER_AGENT_PATTERN, ONESCREEN_START_STEPS_SQL } from "@/lib/ops/officialJobsConversion";
 import { applicationCtes, confirmedApplicationCtes } from "@/lib/ops/talentMetricsOverview.sql";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 
@@ -495,63 +496,72 @@ order by visits.first_seen_at
 `;
 
 /**
- * Browsers that reached the /jobs login screen (official_job_events jobs_login_step, step 'view'; crawlers left out by
- * the /ops/jobs user-agent rule) for the first time in [$1, $2), with whether that first screen was the in-app browser
- * notice (inApp), when the same login reached Safari·Chrome from there (a login screen outside the app that carried
- * this browser's login id), and when a new account was made from it.
- * The browser and its login ids (lid), and the browsers whose rows carried those ids, are one person. Their accounts:
- * the user on their /jobs rows, a signup carrying one of them as its landing id, an address they signed in with
- * (landing_logs login_email:<address>:…). Members are left out: a browser tied to an account made before its first
- * login screen, or one that signed in before it. A browser tied to a left-out account (staff, excluded terms) is
- * left out too.
+ * /jobs rows (official_job_events) for the /jobs queries below, crawlers left out by the /ops/jobs user-agent rule, and
+ * the browsers the posting card opened from another (its Safari button out of an in-app browser, a copied link): such a
+ * browser logs its card steps with fromVisitor = the first browser, so it is that person, never one of its own.
  */
-export const UPDATE_METRICS_JOBS_LOGIN_SQL = String.raw`
-with ${BASE_CTES},
+const JOBS_ROWS_CTES = String.raw`
 jobs_rows as materialized (
-  select event.anonymous_id, event.event_type, event.created_at, event.metadata, event.user_id
-  from public.official_job_events event
-  where event.created_at < $2::timestamptz
-    and coalesce(event.user_agent, '') !~* '(bot/|bot;|spider|crawl|headless|externalhit|slurp|adsbot|inspectiontool)'
-),
-login_views as materialized (
   select
-    anonymous_id,
-    created_at,
-    coalesce(metadata ->> 'inApp', 'false') = 'true' as in_app,
-    nullif(metadata ->> 'lid', '') as lid
-  from jobs_rows
-  where event_type = 'jobs_login_step' and metadata ->> 'step' = 'view'
+    event.anonymous_id,
+    event.event_type,
+    event.created_at,
+    event.user_id,
+    event.metadata ->> 'step' as step,
+    coalesce(event.metadata ->> 'inApp', 'false') = 'true' as in_app,
+    nullif(event.metadata ->> 'lid', '') as lid,
+    nullif(event.metadata ->> 'fromVisitor', '') as from_visitor,
+    event.metadata ->> 'source' as source
+  from public.official_job_events event
+  where coalesce(event.user_agent, '') !~* '${BOT_USER_AGENT_PATTERN}'
 ),
--- A login screen opened outside the app from the notice keeps the login id but may have no browser id of its own.
-browsers as materialized (
-  select *
-  from (
-    select distinct on (anonymous_id) anonymous_id, created_at as at, in_app
-    from login_views
-    where anonymous_id is not null
-    order by anonymous_id, created_at
-  ) first_view
-  where at >= $1::timestamptz
-),
-lid_rows as materialized (
-  select distinct anonymous_id, metadata ->> 'lid' as lid
+hops as materialized (
+  select distinct anonymous_id as alias, from_visitor as origin
   from jobs_rows
-  where anonymous_id is not null and nullif(metadata ->> 'lid', '') is not null
+  where event_type = 'job_onescreen_step'
+    and anonymous_id is not null
+    and from_visitor is not null
+    and from_visitor <> anonymous_id
+)`;
+
+/**
+ * The accounts of the /jobs browsers in the CTE `browsers` (anonymous_id, at). A browser, the browsers the card opened
+ * from it (hops) and the login ids (lid) their login page and card steps recorded (a UTM visit keeps its own landing
+ * id), plus the browsers whose rows carried one of those ids (a login page opened outside an in-app browser), are one
+ * person. Their accounts: the user on their /jobs rows, a signup carrying one of their ids as its landing id
+ * (career_signup_completed), an address they signed in with (landing_logs login_email:<address>:…). Needs
+ * JOBS_ROWS_CTES. Each id's sign-ins are read through the local_id index, one id at a time.
+ */
+const jobsAccountCtes = (browsers: string) => String.raw`
+members as materialized (
+  select anonymous_id, anonymous_id as browser from ${browsers}
+  union
+  select hops.origin, hops.alias from hops join ${browsers} on ${browsers}.anonymous_id = hops.origin
 ),
 own_keys as materialized (
-  select anonymous_id, anonymous_id as key from browsers
+  select anonymous_id, browser as key from members
   union
-  select lid_rows.anonymous_id, lid_rows.lid from lid_rows join browsers using (anonymous_id)
+  select members.anonymous_id, jobs_rows.lid
+  from members
+  join jobs_rows on jobs_rows.anonymous_id = members.browser
+  where jobs_rows.lid is not null
 ),
 keys as materialized (
-  select * from own_keys
+  select anonymous_id, key from own_keys
   union
-  select own_keys.anonymous_id, other.anonymous_id from own_keys join lid_rows other on other.lid = own_keys.key
+  select own_keys.anonymous_id, other.anonymous_id
+  from own_keys
+  join jobs_rows other on other.lid = own_keys.key
+  where other.anonymous_id is not null
 ),
 sign_ins as materialized (
-  select keys.anonymous_id, lower(btrim(split_part(log.type, ':', 2))) as email, log.created_at
+  select keys.anonymous_id, sign_in.email, sign_in.created_at
   from keys
-  join public.landing_logs log on log.local_id = keys.key and log.type like 'login_email:%'
+  cross join lateral (
+    select lower(btrim(split_part(log.type, ':', 2))) as email, log.created_at
+    from public.landing_logs log
+    where log.local_id = keys.key and log.type like 'login_email:%'
+  ) sign_in
 ),
 signup_ids as materialized (
   select log.meta_data ->> 'landingLocalId' as key, log.user_id
@@ -573,45 +583,181 @@ accounts as materialized (
   select sign_ins.anonymous_id, users.user_id
   from sign_ins
   join public.talent_users users on lower(btrim(users.email)) = sign_ins.email
+)`;
+
+/**
+ * The /jobs path (/jobs 공고 카드 가입): browsers that opened a /jobs posting (job_detail_view) for the first time in
+ * [$1, $2), and when an account made from that visit finished signing up: the earlier of career_onboarding_submitted
+ * and the profile_submit turn (the /ops/metrics/funnel '온보딩 완료' rule), on the login page and the 5-step form before
+ * the posting card, on the card's sign-up after it. The visit is the step both paths share: the card makes the
+ * account (verifies the address) late, often just before its sign-up, so an account alone is not the same step before
+ * and after it. Linking follows jobsAccountCtes. Members are left out: a browser tied to an account made before its
+ * first view, or one that signed in before it. A browser tied to a left-out account (staff, excluded terms) is left
+ * out too.
+ * The card's steps on the way, each the person's first one after the view, from any of their browsers (the card's
+ * Safari hop included), by the card's own step names (job_onescreen_step metadata.step):
+ * - cardStartedAt: the phone's card page opened (open), or a start on the card (ONESCREEN_START_STEPS, the /ops/jobs
+ *   rule); the PC card's view only shows it.
+ * - verifiedAt: the account confirmed on the card: the email code (email_verified), or back from Google with the
+ *   account's name taken (name_done from google); the card logs no step of its own for a Google sign-in. For someone who
+ *   started on the card, a new account made from the visit counts too, when the card's step was not logged (4 of the
+ *   62 A/B card sign-ups, 11/25–12/10, had neither step): the card makes the account right after the code or Google.
+ *   Without a start on the card (the /jobs list's login page) an account is no card step.
+ * - namedAt: a name the card asked for (name_done typed, or kept from an earlier unfinished sign-up): it asks only on
+ *   the email way.
+ * - materialAt: a résumé or a LinkedIn address given (material_done).
+ */
+export const UPDATE_METRICS_JOBS_PATH_SQL = String.raw`
+with ${BASE_CTES},
+${JOBS_ROWS_CTES},
+visitors as materialized (
+  select first_view.anonymous_id, first_view.at
+  from (
+    select anonymous_id, min(created_at) as at
+    from jobs_rows
+    where event_type = 'job_detail_view' and anonymous_id is not null
+    group by anonymous_id
+  ) first_view
+  where first_view.at >= $1::timestamptz
+    and first_view.at < $2::timestamptz
+    and not exists (select 1 from hops where hops.alias = first_view.anonymous_id)
 ),
--- The planner reads the jsonb filters as one browser; materialized, linked and outside are not redone per browser.
+${jobsAccountCtes("visitors")},
+finishes as materialized (
+  select
+    people.user_id,
+    least(
+      (
+        select min(log.created_at)
+        from public.logs log
+        where log.type = 'career_onboarding_submitted' and log.user_id = people.user_id
+      ),
+      (
+        select min(message.created_at)
+        from public.talent_messages message
+        where message.user_id = people.user_id and message.role = 'user' and message.message_type = 'profile_submit'
+      )
+    ) as at
+  from (select distinct user_id from accounts) people
+),
 linked as materialized (
   select
-    browsers.anonymous_id,
-    bool_or(users.created_at < browsers.at or included.user_id is null) as left_out,
-    min(users.created_at) filter (where users.created_at >= browsers.at and included.user_id is not null) as signed_up_at
-  from browsers
+    visitors.anonymous_id,
+    bool_or(users.created_at < visitors.at or included.user_id is null) as left_out,
+    min(users.created_at) filter (where users.created_at >= visitors.at and included.user_id is not null) as account_at,
+    min(finishes.at) filter (where users.created_at >= visitors.at and included.user_id is not null) as finished_at
+  from visitors
   join accounts using (anonymous_id)
   join public.talent_users users on users.user_id = accounts.user_id
   left join included_users included on included.user_id = accounts.user_id
-  group by browsers.anonymous_id
+  left join finishes on finishes.user_id = accounts.user_id
+  group by visitors.anonymous_id
 ),
-outside as materialized (
-  select browsers.anonymous_id, min(view.created_at) as at
-  from browsers
-  join own_keys using (anonymous_id)
-  join login_views view
-    on view.lid = own_keys.key
-    and not view.in_app
-    and view.anonymous_id is distinct from browsers.anonymous_id
-    and view.created_at >= browsers.at
-  where browsers.in_app
-  group by browsers.anonymous_id
+card_steps as materialized (
+  select
+    members.anonymous_id,
+    min(row.created_at) filter (where row.step = 'open' or row.step in ${ONESCREEN_START_STEPS_SQL}) as started_at,
+    min(row.created_at) filter (
+      where row.step = 'email_verified' or (row.step = 'name_done' and row.source = 'google')
+    ) as verified_at,
+    min(row.created_at) filter (where row.step = 'name_done' and row.source in ('typed', 'earlier')) as named_at,
+    min(row.created_at) filter (where row.step = 'material_done') as material_at
+  from members
+  join visitors using (anonymous_id)
+  join jobs_rows row on row.anonymous_id = members.browser
+  where row.event_type = 'job_onescreen_step'
+    and row.created_at >= visitors.at
+  group by members.anonymous_id
 )
 select
-  browsers.at as "at",
-  browsers.in_app as "inApp",
-  outside.at as "outsideAt",
-  linked.signed_up_at as "signedUpAt"
-from browsers
+  visitors.at as "at",
+  linked.finished_at as "finishedAt",
+  card_steps.started_at as "cardStartedAt",
+  least(
+    card_steps.verified_at,
+    case when card_steps.started_at is not null then linked.account_at end
+  ) as "verifiedAt",
+  card_steps.named_at as "namedAt",
+  card_steps.material_at as "materialAt"
+from visitors
 left join linked using (anonymous_id)
-left join outside using (anonymous_id)
+left join card_steps using (anonymous_id)
 where not coalesce(linked.left_out, false)
   and not exists (
     select 1 from sign_ins
-    where sign_ins.anonymous_id = browsers.anonymous_id and sign_ins.created_at < browsers.at
+    where sign_ins.anonymous_id = visitors.anonymous_id and sign_ins.created_at < visitors.at
   )
-order by browsers.at
+order by visitors.at
+`;
+
+/**
+ * Browsers whose first /jobs sign-up screen opened in an in-app browser (LinkedIn, Instagram…) in [$1, $2), and when
+ * the same person opened a sign-up screen in Safari·Chrome from there. The sign-up screen is the /jobs login page
+ * (jobs_login_step, step 'view'; before the posting card, and still for the /jobs list) or the posting's card
+ * (job_onescreen_step, step 'open' or 'view'); both log inApp. Safari·Chrome from there: a login page outside the app
+ * that carried one of the browser's ids as lid, or a card the card opened from it (fromVisitor), in another browser.
+ * Linking and members follow UPDATE_METRICS_JOBS_PATH_SQL, from the first sign-up screen.
+ */
+export const UPDATE_METRICS_JOBS_IN_APP_SQL = String.raw`
+with ${BASE_CTES},
+${JOBS_ROWS_CTES},
+screens as materialized (
+  select anonymous_id, event_type, created_at, in_app, lid, from_visitor
+  from jobs_rows
+  where (event_type = 'jobs_login_step' and step = 'view')
+    or (event_type = 'job_onescreen_step' and step in ('open', 'view'))
+),
+first_screens as materialized (
+  select first_screen.anonymous_id, first_screen.at
+  from (
+    select distinct on (anonymous_id) anonymous_id, created_at as at, in_app
+    from screens
+    where anonymous_id is not null
+    order by anonymous_id, created_at
+  ) first_screen
+  where first_screen.in_app
+    and first_screen.at >= $1::timestamptz
+    and first_screen.at < $2::timestamptz
+    and not exists (select 1 from hops where hops.alias = first_screen.anonymous_id)
+),
+${jobsAccountCtes("first_screens")},
+left_out as materialized (
+  select distinct first_screens.anonymous_id
+  from first_screens
+  join accounts using (anonymous_id)
+  join public.talent_users users on users.user_id = accounts.user_id
+  left join included_users included on included.user_id = accounts.user_id
+  where users.created_at < first_screens.at or included.user_id is null
+),
+-- Two equality joins instead of one OR, so both can hash.
+outside_rows as materialized (
+  select own_keys.anonymous_id, screen.anonymous_id as browser, screen.created_at
+  from own_keys
+  join screens screen on screen.lid = own_keys.key
+  where screen.event_type = 'jobs_login_step' and not screen.in_app
+  union all
+  select own_keys.anonymous_id, screen.anonymous_id, screen.created_at
+  from own_keys
+  join screens screen on screen.from_visitor = own_keys.key
+  where screen.event_type = 'job_onescreen_step' and not screen.in_app
+),
+outside as materialized (
+  select first_screens.anonymous_id, min(outside_rows.created_at) as at
+  from first_screens
+  join outside_rows using (anonymous_id)
+  where outside_rows.browser is distinct from first_screens.anonymous_id
+    and outside_rows.created_at >= first_screens.at
+  group by first_screens.anonymous_id
+)
+select first_screens.at as "at", outside.at as "outsideAt"
+from first_screens
+left join outside using (anonymous_id)
+where not exists (select 1 from left_out where left_out.anonymous_id = first_screens.anonymous_id)
+  and not exists (
+    select 1 from sign_ins
+    where sign_ins.anonymous_id = first_screens.anonymous_id and sign_ins.created_at < first_screens.at
+  )
+order by first_screens.at
 `;
 
 /**

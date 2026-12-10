@@ -161,6 +161,21 @@ export function isOneScreenEmail(value: string) {
 }
 
 /** ③ is done with a picked CV, or with a valid LinkedIn URL while the LinkedIn tile is on. */
+/**
+ * Whether the LinkedIn tile stays selected when a CV is added or removed (12/10). It starts selected (12/8 design), and
+ * a CV alone is enough: selected with nothing typed next to a CV it would look required too, so it goes; removing the
+ * CV brings it back as at the start. An address typed there keeps the tile as they set it. Back from Google the draft
+ * follows the same rule (a CV chosen before, nothing typed: not selected).
+ */
+export function oneScreenLinkedinOnWithResume(args: {
+  linkedinOn: boolean;
+  linkedinUrl: string;
+  hasResume: boolean;
+}) {
+  if (args.linkedinUrl.trim()) return args.linkedinOn;
+  return !args.hasResume;
+}
+
 export function isOneScreenMaterialReady(args: {
   resumeFile: unknown;
   linkedinOn: boolean;

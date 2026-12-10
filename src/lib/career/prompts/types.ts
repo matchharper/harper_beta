@@ -34,17 +34,24 @@ export type CareerPostOnboardingContext = {
     verifiedActiveRoleId: string | null;
     /** Whether the posting is linked to a Harper internal Role. Undefined when the posting row is unavailable. */
     hasLinkedRole?: boolean;
+    /**
+     * The linked Role takes no new candidates: the company paused hiring, or it closed or expired (verifiedActiveRoleId
+     * stays null). Undefined when the Role is open, or could not be read.
+     */
+    linkedRoleState?: "paused" | "closed";
+    /** The /jobs posting they came from is no longer published. Undefined when the posting row is unavailable. */
+    postingClosed?: boolean;
     postingPath?: string;
     postingDetails?: string;
     postingUpdatedAt?: string | null;
     /**
-     * Entered from the job page's sign-up card (the one screen): its entry record,
-     * which says what the candidate agreed to there and what Harper already sent.
+     * Entered from the job page's sign-up card (the one screen): its entry record, which says what the candidate did
+     * there and what Harper saved to their opportunities. Since 12/10 nothing is sent from the card.
      */
     oneScreenRecord?: string;
     /**
-     * For a posting with no Harper Role behind it: the Harper-connected Roles close to it and public postings like
-     * it, prepared once a day and still open (officialJobs/preparedRoles.ts).
+     * For a posting with no open Harper Role behind it (none, or one paused or closed): the Harper-connected Roles close
+     * to it and public postings like it, prepared once a day and still open (officialJobs/preparedRoles.ts).
      */
     preparedForPosting?: PreparedForPosting;
   } | null;

@@ -273,3 +273,20 @@ test("누가 in words, and the links' and the list's Korea-time dates", () => {
   assert.equal(kstMonthDay("2026-11-08T00:00:00.000Z"), "11.8");
   assert.equal(kstMonthDay(null), "");
 });
+
+test("a company thread's nudge (askFollowup.ts) reads as asking once more, for the candidate it raised", () => {
+  const NUDGE = "00000000-0000-4000-8000-0000000000c2";
+  const thread = buildPersonThread(facts({
+    companyMails: [
+      companyMail(),
+      companyMail({
+        id: NUDGE, subject: "Re: 관심 보인 후보가 있어요", sentAt: "2026-11-22T01:00:00.000Z",
+        facts: { variant: "nudge", interestedPersonIds: [PERSON], newPersonIds: [], askedPersonIds: [], threadRootId: COMPANY_MAIL, lines: [], nudgedPersonIds: [PERSON] },
+      }),
+    ],
+  }));
+  const nudge = byKey(thread.rows, `company-mail:${NUDGE}`);
+  assert.equal(nudge.what, "회사 메일 · 다시 물어봄");
+  assert.equal(nudge.note, "회사 답이 없어 이 후보의 질문으로 한 번 더 물어봤어요");
+  assert.equal(byKey(thread.rows, `company-mail:${COMPANY_MAIL}`).what, "회사 메일");
+});

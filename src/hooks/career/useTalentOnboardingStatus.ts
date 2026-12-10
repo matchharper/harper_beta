@@ -1,21 +1,17 @@
 import { useEffect } from "react";
-import { EMAIL_CHOICE_DRAFT_PARAM, EMAIL_CHOICE_SIGNATURE_PARAM } from "@/lib/career/emailChoiceDraft";
 import { useRouter } from "next/router";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
-import { CAREER_EMAIL_ONBOARDING_TOKEN_PARAM } from "@/lib/careerEmailOnboarding/constants";
-import { normalizeCareerUtmSource } from "@/lib/career/utm";
-import {
-  OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
-} from "@/lib/officialJobs";
+import { SIGNUP_KEPT_QUERY, signupDestination } from "@/lib/career/signupDestination";
 
 type OnboardingStatus = {
   needsOnboarding: boolean;
   /** The saved onboarding flag, so workspace reads can start before the session arrives. */
   isOnboardingDone?: boolean;
+  /** Their first signup came from /jobs: they finish signup on the /jobs side, not /career/join. */
+  signedUpFromJobs?: boolean;
+  /** The /jobs posting their first signup came from, when known. */
+  signupJobSlug?: string | null;
 };
 
 const getSingleQueryParam = (value: string | string[] | undefined) =>
@@ -39,10 +35,14 @@ export function talentOnboardingStatusQueryOptions(
       const payload = (await response.json().catch(() => ({}))) as {
         isOnboardingDone?: boolean;
         needsOnboarding?: boolean;
+        signedUpFromJobs?: boolean;
+        signupJobSlug?: string | null;
       };
       return {
         isOnboardingDone: payload.isOnboardingDone === true,
         needsOnboarding: payload.needsOnboarding === true,
+        signedUpFromJobs: payload.signedUpFromJobs === true,
+        signupJobSlug: typeof payload.signupJobSlug === "string" && payload.signupJobSlug.trim() ? payload.signupJobSlug.trim() : null,
       };
     },
     enabled,
@@ -62,10 +62,7 @@ export function useTalentOnboardingStatus(
 }
 
 export function useTalentOnboardingRedirect({
-  emailOnboardingToken,
   enabled,
-  inviteToken,
-  mail,
   userId,
 }: {
   emailOnboardingToken?: string | null;
@@ -80,83 +77,30 @@ export function useTalentOnboardingRedirect({
     statusQuery.isSuccess &&
     statusQuery.isFetchedAfterMount &&
     statusQuery.data?.needsOnboarding === true;
-  const officialJobTitle =
-    getSingleQueryParam(
-      router.query[OFFICIAL_JOBS_ONBOARDING_JOB_PARAM]
-    )?.trim() || "";
-  const officialJobCompanyName =
-    getSingleQueryParam(
-      router.query[OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM]
-    )?.trim() || "";
-  const officialJobSlug =
-    getSingleQueryParam(
-      router.query[OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM]
-    )?.trim() || "";
-  const officialJobRoleId =
-    getSingleQueryParam(
-      router.query[OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM]
-    )?.trim() || "";
-  const startQuery = getSingleQueryParam(router.query.start);
-  const emailChoiceDraft =
-    getSingleQueryParam(router.query[EMAIL_CHOICE_DRAFT_PARAM])?.trim() || "";
-  const emailChoiceSignature =
-    getSingleQueryParam(router.query[EMAIL_CHOICE_SIGNATURE_PARAM])?.trim() || "";
-  const localId = getSingleQueryParam(router.query.lid)?.trim() || "";
-  const source = normalizeCareerUtmSource(
-    getSingleQueryParam(router.query.source)
+  const signedUpFromJobs = statusQuery.data?.signedUpFromJobs === true;
+  const signupJobSlug = statusQuery.data?.signupJobSlug ?? null;
+  // The address, as one value for the effect (the destination reads only what signup carries on).
+  const addressQuery = JSON.stringify(
+    Object.fromEntries(
+      SIGNUP_KEPT_QUERY.map((key) => [key, getSingleQueryParam(router.query[key])?.trim() || ""] as const)
+        .filter(([, value]) => value)
+    )
   );
 
   useEffect(() => {
     if (!needsOnboarding) return;
-
-    const query: Record<string, string> = {};
-    if (inviteToken) query.invite = inviteToken;
-    if (mail) query.mail = mail;
-    if (emailOnboardingToken) {
-      query[CAREER_EMAIL_ONBOARDING_TOKEN_PARAM] = emailOnboardingToken;
-    }
-    if (startQuery === "call" || startQuery === "chat") {
-      query.start = startQuery;
-    }
-    if (localId) {
-      query.lid = localId;
-    }
-    if (source) query.source = source;
-    if (officialJobCompanyName) {
-      query[OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM] = officialJobCompanyName;
-    }
-    if (officialJobTitle) {
-      query[OFFICIAL_JOBS_ONBOARDING_JOB_PARAM] = officialJobTitle;
-    }
-    if (officialJobSlug) {
-      query[OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM] = officialJobSlug;
-    }
-    if (officialJobRoleId) {
-      query[OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM] = officialJobRoleId;
-    }
-    if (emailChoiceDraft) query[EMAIL_CHOICE_DRAFT_PARAM] = emailChoiceDraft;
-    if (emailChoiceSignature) query[EMAIL_CHOICE_SIGNATURE_PARAM] = emailChoiceSignature;
-
-    void router.replace({
-      pathname: "/career/onboarding",
-      query: Object.keys(query).length > 0 ? query : undefined,
+    // Someone who left sign-up finishes it where everyone signs up now (12/10: the 5-step form is gone): the posting's
+    // card for /jobs, /career/join for the rest (signupDestination.ts).
+    const destination = signupDestination({
+      query: JSON.parse(addressQuery) as Record<string, string>,
+      signedUpFromJobs,
+      signupJobSlug,
     });
-  }, [
-    emailChoiceDraft,
-    emailChoiceSignature,
-    emailOnboardingToken,
-    inviteToken,
-    localId,
-    mail,
-    needsOnboarding,
-    officialJobCompanyName,
-    officialJobRoleId,
-    officialJobSlug,
-    officialJobTitle,
-    router,
-    source,
-    startQuery,
-  ]);
+    void router.replace({
+      pathname: destination.pathname,
+      query: Object.keys(destination.query).length > 0 ? destination.query : undefined,
+    });
+  }, [addressQuery, needsOnboarding, router, signedUpFromJobs, signupJobSlug]);
 
   return {
     // A cached "done" status is enough to open the workspace; a cached "needs onboarding" waits for this mount's

@@ -24,9 +24,9 @@ export function reportGtmInviteStep(mailId: string | null | undefined, step: Inv
 }
 
 /** The step reported once when a page with it opens (detail_open, login_reached). */
-export function useGtmInviteStepOnOpen(mailId: string | null | undefined, step: InviteStep, extra: { item?: number } = {}) {
-  const item = extra.item;
+export function useGtmInviteStepOnOpen(mailId: string | null | undefined, step: InviteStep, extra: { item?: number; reason?: string } = {}) {
+  const { item, reason } = extra;
   useEffect(() => {
-    reportGtmInviteStep(mailId, step, item ? { item } : {});
-  }, [mailId, step, item]);
+    reportGtmInviteStep(mailId, step, { ...(item ? { item } : {}), ...(reason ? { reason } : {}) });
+  }, [mailId, step, item, reason]);
 }

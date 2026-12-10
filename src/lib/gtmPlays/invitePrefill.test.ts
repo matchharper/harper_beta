@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canSeeGtmInvitePrefill, linkedinLinkIn, linkedinProfileUrl, type GtmInvitePrefillMail } from "./invitePrefill";
+import { canSeeGtmInvitePrefill, joinNameFromMail, linkedinLinkIn, linkedinProfileUrl, type GtmInvitePrefillMail } from "./invitePrefill";
 
 test("only linkedin.com/in/ member profiles are accepted", () => {
   assert.equal(linkedinProfileUrl("https://www.linkedin.com/in/hajun-kim-12ab/"), "https://www.linkedin.com/in/hajun-kim-12ab");
@@ -42,4 +42,16 @@ test("a LinkedIn profile written in a reply (12/9): the first member profile in 
   assert.equal(linkedinLinkIn("Our company: https://www.linkedin.com/company/acme and me: linkedin.com/in/sam-lee"), "https://www.linkedin.com/in/sam-lee");
   assert.equal(linkedinLinkIn("No link here, just my CV attached."), null);
   assert.equal(linkedinLinkIn(null), null);
+});
+
+test("the 이름 step starts from Ashley's name for them, cleaned (12/10)", () => {
+  assert.equal(joinNameFromMail("Jane Doe", "en"), "Jane Doe");
+  assert.equal(joinNameFromMail("  Jane   Doe, PhD ", "en"), "Jane Doe");
+  assert.equal(joinNameFromMail("Minji (김민지) Kim", "ko"), "김민지");
+  assert.equal(joinNameFromMail("Minji (김민지) Kim", "en"), "Minji Kim");
+  assert.equal(joinNameFromMail("Sam Lee (Sammy)", "en"), "Sam Lee");
+  assert.equal(joinNameFromMail("Alex Park 🦘", "en"), "Alex Park");
+  assert.equal(joinNameFromMail("김민지", "ko"), "김민지");
+  assert.equal(joinNameFromMail("O'Neil", "en"), "O'Neil");
+  for (const value of ["@sam-lee", "", "   ", null, undefined, "🦘"]) assert.equal(joinNameFromMail(value, "en"), null, String(value));
 });

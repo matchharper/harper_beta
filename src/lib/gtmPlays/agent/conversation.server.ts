@@ -172,22 +172,25 @@ export async function saveInbound(input: SaveInboundInput): Promise<Conversation
 }
 
 export async function listUndecidedInbound(
-  limit: number, opts: { counterpartEmail?: string; firstPerAddress?: boolean; notMailedOn?: Date } = {},
+  limit: number, opts: { counterpartEmail?: string; firstPerAddress?: boolean; notMailedOn?: Date; candidateMailsADay?: number } = {},
 ): Promise<ConversationMessage[]> {
   const email = opts.counterpartEmail?.trim().toLowerCase();
   const day = opts.notMailedOn ? kstDayWindow(opts.notMailedOn) : null;
+  // A candidate's address waits once it got this many Ashley mails that day (Shaun 12/10: up to three replies); a
+  // company's after one (Shaun 11/22). Without candidateMailsADay, one for everyone as before.
+  const candidateCap = Math.max(1, Math.floor(opts.candidateMailsADay ?? 1));
   const rows = await gtmRead((sql) => sql<MessageRow[]>`
     select * from (
       select ${opts.firstPerAddress ? sql`distinct on (lower(m.counterpart_email))` : sql``} m.*
       from public.gtm_agent_messages m
       where m.decision is null and m.direction = 'inbound' and m.author = 'counterpart'
         ${email ? sql`and lower(m.counterpart_email) = ${email}` : sql``}
-        ${day ? sql`and not exists (
-          select 1 from public.gtm_agent_messages o
+        ${day ? sql`and (
+          select count(*) from public.gtm_agent_messages o
           where o.author = 'ashley' and o.direction = 'outbound' and o.send_status = 'sent'
             and lower(o.counterpart_email) = lower(m.counterpart_email)
             and o.occurred_at >= ${new Date(day.start)} and o.occurred_at < ${new Date(day.end)}
-        )` : sql``}
+        ) < (case when m.counterpart_kind = 'candidate' then ${candidateCap}::int else 1 end)` : sql``}
       order by ${opts.firstPerAddress ? sql`lower(m.counterpart_email),` : sql``} m.occurred_at, m.created_at
     ) undecided
     order by occurred_at, created_at limit ${Math.max(1, Math.floor(limit))}::int
@@ -289,6 +292,19 @@ export async function ashleyMailedToday(counterpartEmail: string, now: Date): Pr
   return Boolean(row?.mailed);
 }
 
+/** How many Ashley mails to this address went out on now's Korea-time day (sent rows only, as ashleyMailedToday). */
+export async function ashleyMailsToday(counterpartEmail: string, now: Date): Promise<number> {
+  const email = counterpartEmail.trim().toLowerCase();
+  if (!email) return 0;
+  const day = kstDayWindow(now);
+  const [row] = await gtmRead((sql) => sql<Array<{ mails: number }>>`
+    select count(*)::int as mails from public.gtm_agent_messages
+    where author = 'ashley' and send_status = 'sent' and lower(counterpart_email) = ${email}
+      and occurred_at >= ${new Date(day.start)} and occurred_at < ${new Date(day.end)}
+  `);
+  return Number(row?.mails ?? 0);
+}
+
 /** Every mail with this address (conversationRules.ts mergeHistory): our mails that went out + the conversation rows. */
 export async function history(counterpartEmail: string, opts: { limit?: number; threadKey?: string } = {}): Promise<HistoryEntry[]> {
   const email = counterpartEmail.trim().toLowerCase();
@@ -363,8 +379,8 @@ export async function unansweredHandoffs(
 }
 
 export const conversationStore: ConversationStore = {
-  saveInbound, listUndecidedInbound, recordDecision, holdSignals, queueReply, markSent, markFailed, recordSent, ashleyMailedToday, history,
-  personAnswered, interestSignals, unansweredHandoffs,
+  saveInbound, listUndecidedInbound, recordDecision, holdSignals, queueReply, markSent, markFailed, recordSent, ashleyMailedToday,
+  ashleyMailsToday, history, personAnswered, interestSignals, unansweredHandoffs,
 };
 
 /**

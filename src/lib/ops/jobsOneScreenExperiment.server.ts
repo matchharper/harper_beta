@@ -1,8 +1,8 @@
 import "server-only";
 
-import { OFFICIAL_JOBS_ONESCREEN_ROLLOUT } from "@/lib/officialJobs/oneScreen";
 import { readOnly } from "./officialJobsConversion.server";
 import {
+  OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS,
   buildJobsOneScreenExperiment,
   type JobsOneScreenBrowserRow,
   type JobsOneScreenPendingAccount,
@@ -42,12 +42,15 @@ async function readPendingAccounts(rows: JobsOneScreenBrowserRow[]) {
   return accounts;
 }
 
-/** The /ops A/B card of the job page's one screen, for browsers whose first view is at or after `startIso`. */
+/**
+ * The /ops A/B card of the job page's one screen (ended 12/10), for browsers whose first view is at or after
+ * `startIso`.
+ */
 export async function fetchJobsOneScreenExperiment(args: {
   startIso: string;
   excludeEmail: (email: string) => boolean;
 }) {
-  const workspaceIds = OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.join(",");
+  const workspaceIds = OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS.join(",");
   const [rows, companies] = await Promise.all([
     readOnly<JobsOneScreenBrowserRow>(JOBS_ONESCREEN_AB_SQL, [workspaceIds, args.startIso]),
     readOnly<{ company_name: string | null }>(JOBS_ONESCREEN_COMPANY_SQL, [workspaceIds]),

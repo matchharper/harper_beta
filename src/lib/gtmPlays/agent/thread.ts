@@ -62,7 +62,7 @@ export type ThreadMessage = Pick<
 export type ThreadCompanyMail = {
   id: string; toEmail: string; subject: string; sentAt: string; status: string; deliveryStatus: string | null;
   companyName: string; postingTitle: string | null; postingUrl: string | null; rfcMessageId: string | null;
-  facts: Partial<Pick<CompanyMailFacts, "interestedPersonIds" | "newPersonIds" | "askedPersonIds" | "lines" | "threadRootId">> | null;
+  facts: Partial<Pick<CompanyMailFacts, "interestedPersonIds" | "newPersonIds" | "askedPersonIds" | "lines" | "threadRootId" | "variant" | "nudgedPersonIds">> | null;
   /** The company signed up from this mail (gtm_mails.claimed_at), and the workspace it made. */
   claimedAt: string | null; workspaceName: string | null;
 };
@@ -435,12 +435,17 @@ export function buildPersonThread(facts: ThreadFacts, now: Date = new Date()): P
     const asked = Boolean(mail.facts?.askedPersonIds?.includes(person.id));
     const fresh = Boolean(mail.facts?.newPersonIds?.includes(person.id));
     const problem = Boolean(mail.deliveryStatus) || mail.status === "failed" || mail.status === "blocked";
+    // The thread's nudge (askFollowup.ts): the company did not answer, it was asked once more.
+    const nudge = mail.facts?.variant === "nudge";
+    const kindWord = nudge ? "회사 메일 · 다시 물어봄" : "회사 메일";
     rows.push(row({
       key: `company-mail:${mail.id}`, at: mail.sentAt, who: { kind: "ashleyToCompany", name: mail.companyName || companyOf(null, mail.toEmail) },
-      kind: "company_mail", what: mail.status === "sent" && !mail.deliveryStatus ? "회사 메일" : `회사 메일 · ${mailStatusLabel(mail.status, mail.deliveryStatus)}`,
+      kind: "company_mail", what: mail.status === "sent" && !mail.deliveryStatus ? kindWord : `${kindWord} · ${mailStatusLabel(mail.status, mail.deliveryStatus)}`,
       detail: joined(mail.postingTitle, mail.toEmail, mail.subject),
       text: [line?.line1, line?.line2, question ? `질문: ${question}` : null].filter(Boolean).join("\n") || null,
-      note: asked ? "이 후보의 요약과 질문을 담았어요" : fresh ? "이 메일에서 이 후보를 처음 담았어요" : "앞 메일에 이어 이 후보를 담았어요",
+      note: nudge
+        ? (mail.facts?.nudgedPersonIds?.includes(person.id) ? "회사 답이 없어 이 후보의 질문으로 한 번 더 물어봤어요" : "같은 회사 스레드에 한 번 더 물어봤어요")
+        : asked ? "이 후보의 요약과 질문을 담았어요" : fresh ? "이 메일에서 이 후보를 처음 담았어요" : "앞 메일에 이어 이 후보를 담았어요",
       trouble: problem,
     }));
     if (mail.claimedAt) {

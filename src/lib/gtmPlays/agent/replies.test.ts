@@ -368,3 +368,11 @@ test("a reply from the same mailbox under a plain address is the recipient's own
   assert.equal(matchInboundReply({ ...inbound, inReplyTo: null, references: null } as never, mails, [])?.mail.mailId, "m1");
   assert.equal(matchInboundReply({ ...inbound, fromEmail: "colleague@example.com" } as never, mails, [])?.otherSender, true);
 });
+
+test("a reply to a company thread's nudge belongs to the mail the nudge followed (askFollowup.ts: one Role per company mail)", () => {
+  const followed = "dddddddd-dddd-4ddd-8ddd-ddddddddddd1";
+  assert.equal(replies.threadMailIdOf({ mailId: "nudge-1", audience: "company", variant: "nudge", nudgedMailId: followed }), followed);
+  assert.equal(replies.threadMailIdOf({ mailId: "s1-1", audience: "company", variant: "S1", nudgedMailId: null }), "s1-1");
+  assert.equal(replies.threadMailIdOf({ mailId: "nudge-1", audience: "company", variant: "nudge", nudgedMailId: "not-an-id" }), "nudge-1");
+  assert.equal(replies.threadMailIdOf({ mailId: "first-1", audience: "candidate", variant: "nudge", nudgedMailId: followed }), "first-1");
+});

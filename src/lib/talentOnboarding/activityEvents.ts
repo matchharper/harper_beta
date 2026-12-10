@@ -209,6 +209,29 @@ export function compactActivityChanges(
   );
 }
 
+/**
+ * The source of a profile visibility that sign-up set by default (12/10, Shaun): the posting card and /career/join no
+ * longer ask, and someone who chose nothing before starts with "Harper가 먼저 공유해요" (open_to_matches). It is recorded
+ * as set at sign-up, not as the person's change.
+ */
+export const PROFILE_VISIBILITY_SIGNUP_DEFAULT_SOURCE = "signup_default";
+
+/**
+ * The profile_visibility_changed line (POST /api/talent/settings). A value sign-up set by default says so; a choice the
+ * person made (in settings, or an earlier sign-up choice applied at sign-up) reads "User changed …", as every row
+ * written before this did. Every reader shows the stored summary as it is, so older rows read as they always have.
+ */
+export function buildProfileVisibilityActivity(args: { requestedSource: unknown; from: string; to: string }) {
+  const requested = String(args.requestedSource ?? "").trim();
+  const source =
+    requested === "onboarding" || requested === PROFILE_VISIBILITY_SIGNUP_DEFAULT_SOURCE ? requested : "profile_settings";
+  const summary =
+    source === PROFILE_VISIBILITY_SIGNUP_DEFAULT_SOURCE
+      ? `Profile visibility set to "${args.to}" by default at sign-up (not chosen by the user).`
+      : `User changed profile visibility from "${args.from}" to "${args.to}".`;
+  return { source, summary };
+}
+
 export function buildPreferenceActivitySummary(
   changes: readonly TalentActivityChange[]
 ) {

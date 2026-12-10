@@ -116,9 +116,11 @@ export type ConversationStore = {
   /**
    * Inbound counterpart messages with no decision yet, oldest first. counterpartEmail: only that address's.
    * firstPerAddress: only each address's oldest (the tick reads the rest with it). notMailedOn: not the addresses
-   * Ashley already sent a mail to on that time's KST day (they wait for the next send day).
+   * Ashley already sent a mail to on that time's KST day (they wait for the next send day); with candidateMailsADay, a
+   * candidate's mail is left out only once Ashley sent that address that many mails that day (Shaun 12/10: up to three
+   * replies), a company's still after one.
    */
-  listUndecidedInbound(limit: number, opts?: { counterpartEmail?: string; firstPerAddress?: boolean; notMailedOn?: Date }): Promise<ConversationMessage[]>;
+  listUndecidedInbound(limit: number, opts?: { counterpartEmail?: string; firstPerAddress?: boolean; notMailedOn?: Date; candidateMailsADay?: number }): Promise<ConversationMessage[]>;
   recordDecision(messageId: string, decision: AshleyDecisionKind, reason: string, signals: InterestSignal[]): Promise<void>;
   /** Stores an undecided mail's signals (the company-mail worker reads them) while its reply waits for that mail. */
   holdSignals(messageId: string, signals: InterestSignal[]): Promise<void>;
@@ -136,6 +138,8 @@ export type ConversationStore = {
   }): Promise<void>;
   /** True when an Ashley mail to this address went out on this Korea-time day (one Ashley mail per address a day, Shaun 11/22). */
   ashleyMailedToday?(counterpartEmail: string, now: Date): Promise<boolean>;
+  /** How many Ashley mails to this address went out on this Korea-time day (a candidate's replies go up to three, Shaun 12/10). */
+  ashleyMailsToday?(counterpartEmail: string, now: Date): Promise<number>;
   /** Every mail with this address, time order (gtm_mails + conversation rows). Never other addresses. */
   history(counterpartEmail: string, opts?: { limit?: number; threadKey?: string }): Promise<HistoryEntry[]>;
   /**

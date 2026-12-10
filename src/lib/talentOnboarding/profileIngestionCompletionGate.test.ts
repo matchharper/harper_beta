@@ -3,14 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-const onboardingPage = readFileSync(
-  path.resolve(process.cwd(), "src/pages/career/onboarding.tsx"),
-  "utf8"
-);
+// The 5-step form (/career/onboarding) is gone since 12/10; /career/join is where signup finishes.
+const joinPage = readFileSync(path.resolve(process.cwd(), "src/pages/career/join.tsx"), "utf8");
 
-test("the onboarding page waits for ingestion before completing submission", () => {
-  assert.match(
-    onboardingPage,
-    /await waitForProfileIngestion\(conversationId\);[\s\S]*completeOnboardingSubmission\(payload\)/
-  );
+test("signup waits for the profile read before it finishes", () => {
+  assert.match(joinPage, /await waitForProfile\(conversationId\);\s*finishOnboarding\(\);/);
 });

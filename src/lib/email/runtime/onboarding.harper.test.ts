@@ -101,7 +101,7 @@ test("Harper runtime: a reply to the signup follow-up is answered by Harper's ow
   assert.match(facts, /answers Harper's signup follow-up, which is sent once/);
   assert.match(facts, /were read into the profile/);
   assert.match(facts, /Saved profile material: links https:\/\/www\.linkedin\.com\/in\/jisoo/);
-  assert.match(facts, /Signup continues at .*\/career\/onboarding/);
+  assert.match(facts, /Signup continues at .*\/career\/join/);
   assert.doesNotMatch(facts, /Never|Ask for|Use the shared/);
 });
 

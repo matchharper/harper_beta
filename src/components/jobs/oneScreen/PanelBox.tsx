@@ -24,7 +24,8 @@ export default function OneScreenPanelBox({
   id: string;
   layout: OneScreenLayout;
   title: string;
-  sub: string;
+  /** None for a member's card, or while the account is being checked (oneScreenPanelSub). */
+  sub?: string | null;
   open: boolean;
   disabled?: boolean;
   onToggle: () => void;
@@ -46,10 +47,12 @@ export default function OneScreenPanelBox({
             <span className="block break-keep text-[16px] font-medium leading-6 tracking-[-0.01em] text-neutral-primary">
               {title}
             </span>
-            {/* 부제: "Harper가 이 자리에 소개해 드려요." */}
-            <span className="mt-0.5 block break-keep text-[13px] leading-5 text-neutral-primary/55">
-              {sub}
-            </span>
+            {/* 부제: 가입하면 무엇을 하는지. 회원 카드와 회원 확인 중에는 없다. */}
+            {sub ? (
+              <span className="mt-0.5 block break-keep text-[13px] leading-5 text-neutral-primary/55">
+                {sub}
+              </span>
+            ) : null}
           </span>
         </button>
       </h2>

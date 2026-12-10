@@ -506,7 +506,7 @@ async function profileFollowupCopy(ctx: Context): Promise<ContactCopy | null> {
     systemBlocks: adaptEmailPromptBlocks(
       prompt.promptBlocks,
       { subject: "Onboarding follow-up", thread: "", attachments: [] },
-      `Write the existing scheduled profile follow-up email. Explain that Harper has the submitted profile and offer continuing the 5-minute call/chat at ${new URL("/career/onboarding", getConfiguredPublicSiteUrl())}. Ask only these remaining questions when useful: ${JSON.stringify(missing.map((i) => i.promptHint))}. Do not invent profile details or changes, declare onboarding complete, or promise a staff review.`
+      `Write the existing scheduled profile follow-up email. Explain that Harper has the submitted profile and offer continuing the 5-minute call/chat at ${new URL("/career", getConfiguredPublicSiteUrl())}. Ask only these remaining questions when useful: ${JSON.stringify(missing.map((i) => i.promptHint))}. Do not invent profile details or changes, declare onboarding complete, or promise a staff review.`
     ),
     messages: [
       {

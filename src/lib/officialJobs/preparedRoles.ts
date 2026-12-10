@@ -65,6 +65,7 @@ export type PreparedRoleRead = {
   prepared_at: string;
   role: {
     name: string | null;
+    external_jd_url?: string | null;
     status: string | null;
     is_expired: boolean | null;
     expires_at: string | null;
@@ -77,8 +78,9 @@ export type PreparedRoleRead = {
 
 export type PreparedForPosting = {
   preparedAt: string;
-  harperRoles: Array<{ roleId: string; companyName: string; roleTitle: string; reason: string | null }>;
-  publicPostings: Array<{ roleId: string; companyName: string; roleTitle: string; location: string | null }>;
+  /** paused: the company paused hiring for it (still offered in chat, not saved by a card sign-up). */
+  harperRoles: Array<{ roleId: string; companyName: string; roleTitle: string; reason: string | null; paused?: true }>;
+  publicPostings: Array<{ roleId: string; companyName: string; roleTitle: string; location: string | null; url?: string | null }>;
 };
 
 function isTestOnly(information: unknown) {
@@ -93,8 +95,10 @@ function isTestOnly(information: unknown) {
  */
 export function livePreparedRoles(
   rows: readonly PreparedRoleRead[],
-  args: { nowMs?: number } = {}
+  /** publicLimit: how many public postings to keep (Harper's prompt shows 10; a card sign-up picks from all of them). */
+  args: { nowMs?: number; publicLimit?: number } = {}
 ): PreparedForPosting | null {
+  const publicLimit = args.publicLimit ?? PREPARED_PUBLIC_POSTINGS_SHOWN;
   const nowMs = args.nowMs ?? Date.now();
   const ordered = [...rows].sort((a, b) => a.rank - b.rank);
   const harperRoles: PreparedForPosting["harperRoles"] = [];
@@ -110,19 +114,93 @@ export function livePreparedRoles(
       if (!isOfficialJobFollowUpRoleAvailable({
         expiresAt: role.expires_at, isExpired: Boolean(role.is_expired), status: String(role.status ?? ""), nowMs,
       })) continue;
-      harperRoles.push({ roleId: row.role_id, companyName, roleTitle, reason: oneLine(row.reason, REASON_CHARS) || null });
+      harperRoles.push({
+        roleId: row.role_id, companyName, roleTitle, reason: oneLine(row.reason, REASON_CHARS) || null,
+        ...(String(role.status ?? "").trim().toLowerCase() === "paused" ? { paused: true as const } : {}),
+      });
     } else if (row.kind === "public") {
-      if (sourceType !== "external" || publicPostings.length >= PREPARED_PUBLIC_POSTINGS_SHOWN) continue;
+      if (sourceType !== "external" || publicPostings.length >= publicLimit) continue;
       const expiresMs = role.expires_at ? Date.parse(role.expires_at) : NaN;
       if (role.is_expired || (Number.isFinite(expiresMs) && expiresMs <= nowMs)
         || CLOSED_PUBLIC_STATUSES.has(String(role.status ?? "").trim().toLowerCase())) continue;
       publicPostings.push({
         roleId: row.role_id, companyName, roleTitle,
         location: oneLine(role.location_text, 120) || null,
+        url: role.external_jd_url?.trim() || null,
       });
     }
   }
   if (!harperRoles.length && !publicPostings.length) return null;
   const preparedAt = ordered.map((row) => row.prepared_at).sort().at(-1) ?? new Date(nowMs).toISOString();
   return { preparedAt, harperRoles, publicPostings };
+}
+
+/** How many similar roles a card sign-up saves to the person's opportunities (12/8 design: 3). */
+export const ENTRY_SIMILAR_PLACES = 3;
+
+/**
+ * Job boards that take an application only from the applicant's own account (career/handbooks/application.ts: Harper
+ * never applies with it). A public posting there is not one Harper can apply to, so a card sign-up does not save it.
+ */
+const LOGIN_JOB_BOARDS = [
+  "wanted.co.kr", "remember.co.kr", "rememberapp.co.kr", "jobkorea.co.kr", "saramin.co.kr", "jumpit.co.kr",
+  "linkedin.com", "jobstreet.com", "rocketpunch.com", "catch.co.kr", "linkareer.com", "groupby.kr",
+];
+
+function hostOf(url: string | null | undefined) {
+  try {
+    return new URL(String(url ?? "")).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** A public posting Harper can apply to for the person: it has a page, and not on a job board's own account. */
+export function isPreparedPostingApplicable(url: string | null | undefined) {
+  const host = hostOf(url);
+  return Boolean(host) && !LOGIN_JOB_BOARDS.some((board) => host === board || host.endsWith(`.${board}`));
+}
+
+export type EntrySimilarPlace = {
+  roleId: string;
+  companyName: string;
+  roleTitle: string;
+  /** A Harper-connected Role (introduced once approved); otherwise a public posting Harper applies to. */
+  harper: boolean;
+  /** Why it is close to the posting (Harper-connected Roles only). */
+  reason: string | null;
+};
+
+/**
+ * The similar roles a card sign-up saves (12/8 design ⑧): Harper-connected Roles first, then public postings Harper
+ * can apply to, best first, three in all. A Harper Role whose hiring the company paused is not saved: the card treats a
+ * paused Role as one that takes no application (Shaun 12/10). Nothing when nothing is prepared.
+ */
+export function pickEntrySimilarPlaces(
+  prepared: PreparedForPosting | null,
+  limit = ENTRY_SIMILAR_PLACES,
+  /** Roles left out for this person (ones they turned down or hid before). */
+  exclude: ReadonlySet<string> = new Set()
+): EntrySimilarPlace[] {
+  if (!prepared) return [];
+  const harper = prepared.harperRoles.filter((role) => !role.paused).map((role) => ({
+    roleId: role.roleId, companyName: role.companyName, roleTitle: role.roleTitle, harper: true, reason: role.reason,
+  }));
+  const publicPlaces = prepared.publicPostings
+    .filter((posting) => isPreparedPostingApplicable(posting.url))
+    .map((posting) => ({
+      roleId: posting.roleId, companyName: posting.companyName, roleTitle: posting.roleTitle, harper: false, reason: null,
+    }));
+  const seenCompanies = new Set<string>();
+  const places: EntrySimilarPlace[] = [];
+  // One place per company: three roles of one company read as one choice.
+  for (const place of [...harper, ...publicPlaces]) {
+    if (exclude.has(place.roleId)) continue;
+    const company = place.companyName.trim().toLowerCase();
+    if (seenCompanies.has(company)) continue;
+    seenCompanies.add(company);
+    places.push(place);
+    if (places.length >= limit) break;
+  }
+  return places;
 }

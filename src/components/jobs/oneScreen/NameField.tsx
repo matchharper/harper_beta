@@ -9,12 +9,11 @@ import {
 } from "@/components/jobs/oneScreen/fields";
 import { INPUT_CLASS } from "@/components/jobs/oneScreen/styles";
 
-/** 이름: 이름 입력란 하나. Google로 로그인하면 Google 이름이 미리 들어간다. */
+/** 이름: 이름 입력란 하나. 이메일 코드로 가입할 때만 보인다(Google 계정은 그 이름을 쓴다, 12/8 시안). */
 export default function OneScreenNameField({
   copy,
   id,
   value,
-  fromGoogle,
   disabled,
   error,
   inputRef,
@@ -24,8 +23,6 @@ export default function OneScreenNameField({
   copy: OneScreenCopy;
   id: string;
   value: string;
-  /** The value is the Google account's name, untouched. */
-  fromGoogle: boolean;
   disabled?: boolean;
   error?: string;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -34,9 +31,7 @@ export default function OneScreenNameField({
 }) {
   return (
     <div>
-      <OneScreenFieldLabel htmlFor={id}>
-        {fromGoogle ? copy.nameFromGoogle : copy.nameLabel}
-      </OneScreenFieldLabel>
+      <OneScreenFieldLabel htmlFor={id}>{copy.nameLabel}</OneScreenFieldLabel>
       <Input
         ref={inputRef}
         id={id}

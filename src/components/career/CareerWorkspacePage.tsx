@@ -52,6 +52,10 @@ import {
   OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
 } from "@/lib/officialJobs";
 import { OFFICIAL_JOBS_LANDING_SOURCE } from "@/lib/officialJobs/landingLogs";
+import {
+  takeOneScreenChatRequest,
+  type OneScreenChatRequest,
+} from "@/lib/officialJobs/oneScreenClient";
 import { showToast } from "@/components/toast/toast";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useQuery } from "@tanstack/react-query";
@@ -593,6 +597,12 @@ const CareerWorkspacePage = ({
     router,
   ]);
   const chatDraftSeed = officialJobsChatDraftSeed ?? emailChoiceDraftSeed;
+  // A member's request from a /jobs posting's card, sent once Career's chat is ready (taken once per tab).
+  const [oneScreenChatSend, setOneScreenChatSend] = useState<OneScreenChatRequest | null>(null);
+  useEffect(() => {
+    const request = takeOneScreenChatRequest();
+    if (request) setOneScreenChatSend(request);
+  }, []);
 
   useEffect(() => {
     if (!isRouterReady || authLoading || !user) return;
@@ -794,6 +804,7 @@ const CareerWorkspacePage = ({
         initialChatOpportunityMention={
           officialJobsChatDraftSeed?.opportunityMention
         }
+        initialChatSend={oneScreenChatSend}
         inviteToken={inviteToken}
         mail={mail}
         onOpenSettings={handleOpenSettings}
@@ -818,7 +829,7 @@ const CareerWorkspacePage = ({
           >
             <CareerWorkspaceScreen
               activeTab={currentActiveTab}
-              initialMobileChatOpen={Boolean(chatDraftSeed || emailChoiceDraftParam || browserSessionFromQuery(router.query.browserSession))}
+              initialMobileChatOpen={Boolean(chatDraftSeed || oneScreenChatSend || emailChoiceDraftParam || browserSessionFromQuery(router.query.browserSession))}
               onChangeTab={handleChangeTab}
             />
             <CareerSettingsModal

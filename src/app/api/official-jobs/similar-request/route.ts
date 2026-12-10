@@ -6,10 +6,8 @@ import {
 } from "@/lib/gtmPlays/agent/request";
 import { acceptJobPageRequest, requestMailDomainOk, runJobPageRequest } from "@/lib/gtmPlays/agent/request.server";
 import {
-  OFFICIAL_JOBS_ONESCREEN_COOKIE,
   OFFICIAL_JOBS_ONESCREEN_ROLLOUT,
   decideOfficialJobsOneScreenScope,
-  parseOfficialJobsOneScreenArm,
 } from "@/lib/officialJobs/oneScreen";
 import { getOfficialJobPage } from "@/lib/officialJobs/server";
 import { OFFICIAL_JOBS_SIMILAR_RESUME_MAX_BYTES } from "@/lib/officialJobs/similarRequest";
@@ -77,12 +75,11 @@ export async function POST(req: NextRequest) {
     // With a LinkedIn address a file the form does not take is left out below, as a CV without text is.
     if (!resumeFileOk && !linkedinUrl) return fail("FILE_INVALID", locale, 400);
 
-    // The posting as the server loads it, in the one screen's scope (an A/B posting only for arm B).
+    // The posting as the server loads it, in the one screen's scope.
     const slug = text(form.get("slug")).trim();
     const page = slug ? await getOfficialJobPage(slug, { includeClosedRole: OFFICIAL_JOBS_ONESCREEN_ROLLOUT.closedRoleCard }) : null;
     const scope = page ? decideOfficialJobsOneScreenScope({ roleId: page.job.roleId, linkedRole: page.linkedRole }) : null;
-    const arm = parseOfficialJobsOneScreenArm(req.cookies.get(OFFICIAL_JOBS_ONESCREEN_COOKIE)?.value);
-    if (!page || !scope || (scope.abTest && arm !== "B")) return fail("UNAVAILABLE", locale, 409);
+    if (!page || !scope) return fail("UNAVAILABLE", locale, 409);
     if (!(await isOfficialJobsSimilarRequestOpen())) return fail("UNAVAILABLE", locale, 409);
     if (!(await requestMailDomainOk(email.email))) return fail("EMAIL_INVALID", locale, 400);
 
@@ -111,7 +108,8 @@ export async function POST(req: NextRequest) {
       ipHash: ip ? createHash("sha256").update(`gtm-job-page-request:${ip}`).digest("hex") : null,
       lid: text(form.get("lid")) || null, now: new Date(),
       seed: {
-        officialJobId: job.id, slug: job.slug, roleId: job.roleId, kind: scope.kind, companyName: job.companyName,
+        // A paused Role takes no application, as a closed one (the agent's seed has no paused kind).
+        officialJobId: job.id, slug: job.slug, roleId: job.roleId, kind: scope.kind === "paused" ? "closed" : scope.kind, companyName: job.companyName,
         roleTitle: job.roleTitle, seniority: job.seniority, location: job.location || null,
         description: job.roleDescriptionMarkdown || job.shortDescription || "",
       },

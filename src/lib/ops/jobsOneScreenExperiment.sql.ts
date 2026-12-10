@@ -5,8 +5,13 @@ import { BOT_USER_AGENT_PATTERN } from "./officialJobsConversion";
  * browser that viewed a posting in the A/B, with what that browser and the accounts linked to it did from that first
  * view until now. Plain text with numbered parameters, so the exact query can be printed and run by hand.
  *
- * $1: comma-separated company workspace ids whose role postings run the A/B (OFFICIAL_JOBS_ONESCREEN_ROLLOUT).
+ * $1: comma-separated company workspace ids whose role postings ran the A/B (OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS).
  * $2: period start: a browser counts only when its first view of those postings is at or after it.
+ *
+ * - The A/B ended 12/10: since that deploy no posting splits its visitors and no /jobs event carries an arm. Its end
+ *   (ended_at) is the last view an arm was recorded on, and nothing after it counts: no sign-up, submit, introduction,
+ *   request or card step, so an arm-A browser that comes back later and signs up on the card is not counted as A.
+ *   Linking a browser to its accounts and addresses (who it is, and who is left out) still reads every row.
  *
  * - Step 5 (an introduction) counts only an introduction to a company whose A/B posting this browser (or a browser it
  *   hopped to) opened: with several companies in the A/B, a sign-up from one company's posting that Harper later
@@ -46,6 +51,10 @@ views as (
     and e.metadata->>'oneScreenArm' in ('A', 'B')
     and coalesce(e.user_agent, '') !~* '${BOT_USER_AGENT_PATTERN}'
 ),
+ended as (
+  select max(v.created_at) as at
+  from views v
+),
 hops as (
   select distinct e.anonymous_id as alias, e.metadata->>'fromVisitor' as origin
   from public.official_job_events e
@@ -76,10 +85,12 @@ viewed as materialized (
 ),
 own as (
   select m.anonymous_id, e.event_type, e.user_id, lower(btrim(e.user_email)) as user_email,
-    e.metadata->>'step' as step, e.metadata->>'lid' as lid, e.created_at >= b.first_at as after_view
+    e.metadata->>'step' as step, e.metadata->>'lid' as lid, e.created_at >= b.first_at as after_view,
+    e.created_at <= x.at as before_end
   from members m
   join browsers b on b.anonymous_id = m.anonymous_id
   join public.official_job_events e on e.anonymous_id = m.member
+  cross join ended x
 ),
 keys as (
   select m.anonymous_id, m.member as key
@@ -118,6 +129,8 @@ accounts as (
   select l.anonymous_id, l.user_id, l.email, l.account_at >= b.first_at as is_new, b.first_at
   from links l
   join browsers b on b.anonymous_id = l.anonymous_id
+  cross join ended x
+  where l.account_at <= x.at
 ),
 account_facts as (
   select a.anonymous_id, bool_or(a.is_new) as signed_up, bool_or(not a.is_new) as had_account
@@ -133,16 +146,20 @@ pending as (
 submitted as (
   select distinct a.anonymous_id
   from accounts a
+  cross join ended x
   join public.talent_messages m
     on m.user_id = a.user_id and m.role = 'user' and m.message_type = 'profile_submit' and m.created_at >= a.first_at
+    and m.created_at <= x.at
   where a.is_new
 ),
 intros as (
   select a.anonymous_id, bool_or(a.is_new) as intro_new
   from accounts a
+  cross join ended x
   join public.agent_contact_messages c on c.talent_id = a.user_id
   join viewed w on w.anonymous_id = a.anonymous_id and w.company_workspace_id = c.company_workspace_id
   where c.direction = 'to_company' and c.id = c.root_id and c.cancelled_at is null and c.created_at >= a.first_at
+    and c.created_at <= x.at
   group by a.anonymous_id
 ),
 requests as materialized (
@@ -152,14 +169,15 @@ requests as materialized (
   where p.method = 'request'
 ),
 asked as (
-  select distinct k.anonymous_id, r.email, r.is_test
+  select distinct k.anonymous_id, r.email, r.is_test, r.created_at <= x.at as before_end
   from keys k
   join requests r on r.lid = k.key
   join browsers b on b.anonymous_id = k.anonymous_id
+  cross join ended x
   where r.created_at >= b.first_at
 ),
 asked_facts as (
-  select q.anonymous_id, bool_or(not q.is_test) as similar_requested
+  select q.anonymous_id, bool_or(not q.is_test and q.before_end) as similar_requested
   from asked q
   group by q.anonymous_id
 ),
@@ -174,21 +192,21 @@ steps as (
     bool_or(o.event_type = 'job_onescreen_step' and o.step = 'submit_click') as card_submit_click,
     bool_or(o.event_type = 'job_onescreen_step' and o.step = 'similar_open') as similar_open
   from own o
-  where o.after_view
+  where o.after_view and o.before_end
   group by o.anonymous_id
 ),
 emails as (
   select x.anonymous_id, array_agg(distinct x.email) as emails
   from (
     select o.anonymous_id, o.user_email as email from own o
-    union all select a.anonymous_id, a.email from accounts a
+    union all select l.anonymous_id, l.email from links l
     union all select l.anonymous_id, l.email from logins l
     union all select q.anonymous_id, q.email from asked q
   ) x
   where coalesce(x.email, '') <> ''
   group by x.anonymous_id
 )
-select b.anonymous_id, b.arm, b.first_at,
+select b.anonymous_id, b.arm, b.first_at, x.at as ended_at,
   coalesce(s.talk_click, false) as talk_click,
   coalesce(s.card_account, false) as card_account,
   coalesce(s.card_name, false) as card_name,
@@ -205,6 +223,7 @@ select b.anonymous_id, b.arm, b.first_at,
   coalesce(p.user_ids, '{}'::text[]) as pending_user_ids,
   coalesce(em.emails, '{}'::text[]) as emails
 from browsers b
+cross join ended x
 left join steps s on s.anonymous_id = b.anonymous_id
 left join account_facts af on af.anonymous_id = b.anonymous_id
 left join submitted sub on sub.anonymous_id = b.anonymous_id

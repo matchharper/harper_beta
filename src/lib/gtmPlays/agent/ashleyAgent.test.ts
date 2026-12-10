@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  askedBefore, asksFor, ASHLEY_NOTE, COMPANY_ASK_ALERT_MS, COMPANY_ASK_MEMBERS_WAIT_MS, COMPANY_ASK_WAIT_MS, HANDOFF_REMIND_AFTER_MS, historyBefore, historyForMails, MEMBER_INTRO_WAIT_MS, processAshleyMessage, publicFinding, remindHandoffs,
+  askedBefore, asksFor, ASHLEY_NOTE, CANDIDATE_REPLIES_A_DAY, COMPANY_ASK_ALERT_MS, COMPANY_ASK_MEMBERS_WAIT_MS, COMPANY_ASK_WAIT_MS, HANDOFF_REMIND_AFTER_MS, historyBefore, historyForMails, MEMBER_INTRO_WAIT_MS, processAshleyMessage, publicFinding, remindHandoffs,
   finishIntroEnds, JOINED_GAVE_UP, JOINED_HANDED_OFF, JOINED_MEMBER, JOINED_NOT_SENT, JOINED_PENDING, joinedFailures, MEMBER_INTRO_TRIES,
-  parseStoredReply, processAshleyReplies, SUPERSEDED_REASON, UNREACHABLE_NOTICE_TRIES, withHarperLine,
-  tellCompanyIntroAsks, tellJoinedCompanies, type AshleyIO, type AshleyLlmCall, type AshleyMail, type AshleyPerson, type CompanyIntroAsk,
+  parseStoredReply, pickedPosting, processAshleyReplies, SUPERSEDED_REASON, UNREACHABLE_NOTICE_TRIES, withHarperLine,
+  tellAskFollowups, tellCompanyIntroAsks, tellJoinedCompanies, type AshleyIO, type AshleyLlmCall, type AshleyMail, type AshleyPerson, type CompanyIntroAsk,
   type CompanyIntroEnd, type JoinedPair, type MemberIntro, type OutgoingMail, type RelayRow,
 } from "./ashleyAgent";
 import { ASHLEY_COPY, harperChatLink } from "./ashleyMail";
-import { CODE_REASON, historyText, parseCandidateDecision } from "./ashleyPrompt";
+import { CODE_REASON, historyText, parseCandidateDecision, postingLine } from "./ashleyPrompt";
+import type { AskDoneMark, AskEnd, AskNotice, AskNoticeKey } from "./askFollowup";
+import { askNoticeWindow, windowOpenAt } from "./sendZones";
 import { agreedNow, type CompanyAsk } from "./companyMail";
 import type { ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import type { AgentPosting } from "./types";
@@ -76,8 +78,10 @@ function harness(opts: {
   people?: AshleyPerson[]; mails?: AshleyMail[]; signals?: InterestSignal[]; sendFails?: boolean;
   /** Sends to these addresses fail (the others go). */
   sendFailsTo?: string[];
-  /** Addresses Ashley already wrote to today (besides what the run itself sends). */
+  /** Addresses Ashley already wrote to today, one mail each (besides what the run itself sends). */
   mailedToday?: string[];
+  /** Address → how many Ashley mails it already got today (besides what the run itself sends). */
+  mailsToday?: Record<string, number>;
   /** gtm_agent_relays rows there before the run. */
   relays?: RelayRow[];
   /** person id → the company's connection request on Harper their pair came from (open until closed for the link mail). */
@@ -130,7 +134,8 @@ function harness(opts: {
   const dayOf = (at: Date) => kstDayWindow(at).start;
   let clock = NOW;
   const sentOn: Array<{ email: string; day: string }> = [];
-  const mailedOn = (email: string, now: Date) => (opts.mailedToday ?? []).includes(email) || sentOn.some((row) => row.email === email && row.day === dayOf(now));
+  const mailsOn = (email: string, now: Date) => (opts.mailsToday?.[email] ?? ((opts.mailedToday ?? []).includes(email) ? 1 : 0))
+    + sentOn.filter((row) => row.email === email && row.day === dayOf(now)).length;
   const people = new Map((opts.people ?? [person()]).map((item) => [item.id, item]));
   const mails = new Map((opts.mails ?? [rootMail()]).map((item) => [item.id, item]));
   const store: ConversationStore = {
@@ -140,7 +145,8 @@ function harness(opts: {
       return messages.filter((message) => !message.decision && message.direction === "inbound" && message.author === "counterpart")
         .sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt))
         .filter((message) => !filter?.counterpartEmail || message.counterpartEmail === filter.counterpartEmail)
-        .filter((message) => !filter?.notMailedOn || !mailedOn(message.counterpartEmail, filter.notMailedOn))
+        .filter((message) => !filter?.notMailedOn
+          || mailsOn(message.counterpartEmail, filter.notMailedOn) < (message.counterpartKind === "candidate" ? (filter.candidateMailsADay ?? 1) : 1))
         .filter((message) => {
           if (!filter?.firstPerAddress) return true;
           if (seen.has(message.counterpartEmail)) return false;
@@ -187,7 +193,11 @@ function harness(opts: {
     recordSent: async (mail) => { recorded.push(mail); sentOn.push({ email: mail.counterpartEmail, day: dayOf(clock) }); },
     ashleyMailedToday: async (email, now) => {
       clock = now;
-      return mailedOn(email, now);
+      return mailsOn(email, now) > 0;
+    },
+    ashleyMailsToday: async (email, now) => {
+      clock = now;
+      return mailsOn(email, now);
     },
     history: async (email) => {
       historyCalls.push(email);
@@ -551,9 +561,9 @@ test("mails of two addresses are never answered together (histories are never mi
   assert.deepEqual(h.sent.map((mail) => mail.to).sort(), ["candidate@example.com", "other@example.com"]);
 });
 
-test("one Ashley mail per address a day: someone she already wrote to today waits, unread, for the next send day", async () => {
+test("a candidate's replies a day: after three Ashley mails today their mail waits, unread, for the next send day", async () => {
   const message = inbound({ newText: "One more question: is it hybrid?" });
-  const h = harness({ messages: [message], mailedToday: ["candidate@example.com"], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
+  const h = harness({ messages: [message], mailsToday: { "candidate@example.com": CANDIDATE_REPLIES_A_DAY }, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
   const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
   assert.deepEqual(tick.outcomes, {}); // not even taken by the tick
   assert.equal(await processAshleyMessage(h.io, message, NOW), "deferred"); // and refused if it were
@@ -566,17 +576,33 @@ test("one Ashley mail per address a day: someone she already wrote to today wait
   assert.deepEqual((await processAshleyReplies(next.io, { limit: 5, now: new Date(NOW.getTime() + 3 * 86_400_000) })).outcomes, { sent: 1 });
 });
 
-test("one Ashley mail per address a day: a second mail the same day waits after her reply went", async () => {
-  const first = inbound({ occurredAt: "2026-11-20T01:00:00.000Z", newText: "Is it remote?" });
-  const h = harness({ messages: [first], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
-  assert.equal(await processAshleyMessage(h.io, first, NOW), "sent");
-  const second = inbound({ occurredAt: "2026-11-20T03:30:00.000Z", newText: "Thanks. And the pay?" });
-  h.messages.push(second);
-  const calls = h.llmCalls.length;
-  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: new Date(NOW.getTime() + 60 * 60_000) })).outcomes, {});
-  assert.equal(h.llmCalls.length, calls);
-  assert.equal(second.decision, null);
-  assert.equal(h.sent.length, 1);
+test("a candidate's replies a day: one Ashley mail today (a reply or a company's words) does not hold their new mail (Shaun 12/10)", async () => {
+  const message = inbound({ newText: "One more question: is it hybrid?" });
+  const h = harness({ messages: [message], mailedToday: ["candidate@example.com"], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: NOW })).outcomes, { sent: 1 });
+  assert.equal(message.decision, "reply");
+});
+
+test("a candidate's replies a day: they write again after each reply → answered up to three times; the fourth waits after her third", async () => {
+  const h = harness({ messages: [], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
+  const texts = ["Is it remote?", "Thanks. And the pay?", "And the team size?", "Last one: the start date?"];
+  const mails = texts.map((newText, index) => inbound({ occurredAt: new Date(NOW.getTime() + index * 60 * 60_000).toISOString(), newText }));
+  for (const [index, mail] of mails.entries()) {
+    h.messages.push(mail);
+    const calls = h.llmCalls.length;
+    const tick = await processAshleyReplies(h.io, { limit: 5, now: new Date(Date.parse(mail.occurredAt) + 20 * 60_000) });
+    if (index < CANDIDATE_REPLIES_A_DAY) {
+      assert.deepEqual(tick.outcomes, { sent: 1 }, `mail ${index + 1}`);
+      assert.equal(mail.decision, "reply");
+    } else {
+      assert.deepEqual(tick.outcomes, {}, "the fourth is not even taken");
+      assert.equal(h.llmCalls.length, calls);
+      assert.equal(mail.decision, null);
+    }
+  }
+  assert.equal(h.sent.length, CANDIDATE_REPLIES_A_DAY);
+  // The next send day it is read and answered.
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: new Date(NOW.getTime() + 3 * 86_400_000) })).outcomes, { sent: 1 });
 });
 
 test("deferred mails take no place in the tick: other addresses are still answered", async () => {
@@ -585,20 +611,20 @@ test("deferred mails take no place in the tick: other addresses are still answer
   const otherRoot = rootMail({ id: other.mailId!, toEmail: "other@example.com", personId: other.id });
   const fresh = inbound({ occurredAt: "2026-11-20T01:30:00.000Z", counterpartEmail: "other@example.com", personId: other.id, rootMailId: otherRoot.id });
   const h = harness({
-    messages: [waiting, fresh], people: [person(), other], mails: [rootMail(), otherRoot], mailedToday: ["candidate@example.com"],
+    messages: [waiting, fresh], people: [person(), other], mails: [rootMail(), otherRoot], mailsToday: { "candidate@example.com": CANDIDATE_REPLIES_A_DAY },
     script: { decide: decide("reply", "question"), text: "Hi,\n\nIt is hybrid." },
   });
   assert.deepEqual((await processAshleyReplies(h.io, { limit: 1, now: NOW })).outcomes, { sent: 1 });
   assert.equal(waiting.decision, null);
 });
 
-test("many mails of an address Ashley wrote to today do not hide another address's mail (review 11/22)", async () => {
+test("many mails of an address Ashley wrote to as much as she may today do not hide another address's mail (review 11/22)", async () => {
   const many = Array.from({ length: 60 }, (_, index) => inbound({ occurredAt: new Date(Date.parse("2026-11-20T00:00:00.000Z") + index * 60_000).toISOString() }));
   const other = person({ id: "66666666-6666-4666-8666-666666666666", email: "other@example.com", mailId: "77777777-7777-4777-8777-777777777777" });
   const otherRoot = rootMail({ id: other.mailId!, toEmail: "other@example.com", personId: other.id });
   const fresh = inbound({ occurredAt: "2026-11-20T02:00:00.000Z", counterpartEmail: "other@example.com", personId: other.id, rootMailId: otherRoot.id });
   const h = harness({
-    messages: [...many, fresh], people: [person(), other], mails: [rootMail(), otherRoot], mailedToday: ["candidate@example.com"],
+    messages: [...many, fresh], people: [person(), other], mails: [rootMail(), otherRoot], mailsToday: { "candidate@example.com": CANDIDATE_REPLIES_A_DAY },
     script: { decide: decide("reply", "question"), text: "Hi,\n\nIt is hybrid." },
   });
   assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: NOW })).outcomes, { sent: 1 });
@@ -752,8 +778,8 @@ test("an account holder's mail is answered by its own time like anyone's, Korea'
 });
 
 test("a mail left open is not copied into Harper (deferred, waiting for its company mail); the next decision of that address copies it", async () => {
-  // Ashley already wrote to them today: not even taken by the tick.
-  const today = harness({ messages: [inbound()], harperAccounts: ACCOUNT, mailedToday: ["candidate@example.com"], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
+  // Ashley already wrote to them as much as she may today: not even taken by the tick.
+  const today = harness({ messages: [inbound()], harperAccounts: ACCOUNT, mailsToday: { "candidate@example.com": CANDIDATE_REPLIES_A_DAY }, script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid." } });
   assert.deepEqual((await processAshleyReplies(today.io, { limit: 5, now: NOW })).outcomes, {});
   assert.deepEqual(today.copies, []);
 
@@ -807,8 +833,10 @@ test("one reply per inbound mail: a second run on the same mail sends nothing", 
   const h = harness({ messages: [message], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nThe posting says hybrid in Seoul." } });
   assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
   message.decision = null; // as if the decision write were lost
-  // The same day it waits (Ashley already wrote to this address today); the next send day the reply is already there.
-  assert.equal(await processAshleyMessage(h.io, message, NOW), "deferred");
+  // The same day (a candidate may get more than one reply a day, Shaun 12/10) and the next send day alike, the reply
+  // for this mail is already there.
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "already");
+  message.decision = null;
   assert.equal(await processAshleyMessage(h.io, message, NEXT_SEND_DAY), "already");
   assert.equal(h.sent.length, 1);
   assert.equal(h.queued.length, 1);
@@ -900,7 +928,7 @@ test("a reply whose sending was cut off (left queued) is sent again with the sam
   h.queued[0].sendStatus = "queued";
   h.io.send = send;
   h.io.queuedReplies = async () => h.queued.filter((row) => row.sendStatus === "queued").map((row) => ({
-    ...row, inbound: { id: message.id, counterpartEmail: message.counterpartEmail, fromEmail: null, bodyText: message.bodyText, occurredAt: message.occurredAt, decisionReason: message.decisionReason, rfcMessageId: message.rfcMessageId, personId: message.personId },
+    ...row, inbound: { id: message.id, counterpartEmail: message.counterpartEmail, counterpartKind: message.counterpartKind, fromEmail: null, bodyText: message.bodyText, occurredAt: message.occurredAt, decisionReason: message.decisionReason, rfcMessageId: message.rfcMessageId, personId: message.personId },
   }));
   const calls = h.llmCalls.length;
   const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
@@ -914,6 +942,22 @@ test("a reply whose sending was cut off (left queued) is sent again with the sam
   assert.ok(!h.queued[0].bodyText.includes(ASHLEY_COPY.en.harperCopied));
   // The first try was cut off (no copy); the flush that sent it asks for the copy.
   assert.deepEqual(h.copies, ["candidate@example.com"]);
+});
+
+test("a reply left queued goes again below three mails to them today when it answers their own mail; one answering a company's mail waits after one", async () => {
+  for (const [kind, expected] of [["candidate", { sent: 1 }], ["company", { queued: 1 }]] as const) {
+    const message = inbound();
+    const h = harness({ messages: [message], mailedToday: ["candidate@example.com"], script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nIt is hybrid in Seoul." } });
+    const send = h.io.send!;
+    h.io.send = async () => { throw new Error("killed"); };
+    await processAshleyMessage(h.io, message, NOW);
+    h.queued[0].sendStatus = "queued";
+    h.io.send = send;
+    h.io.queuedReplies = async () => h.queued.filter((row) => row.sendStatus === "queued").map((row) => ({
+      ...row, inbound: { id: message.id, counterpartEmail: message.counterpartEmail, counterpartKind: kind, fromEmail: null, bodyText: message.bodyText, occurredAt: message.occurredAt, decisionReason: message.decisionReason, rfcMessageId: message.rfcMessageId, personId: message.personId },
+    }));
+    assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: NOW })).flushed, expected, kind);
+  }
 });
 
 test("pre-send check failure: held, the reason recorded, a person @mentioned with the draft", async () => {
@@ -1570,10 +1614,11 @@ test("company answer: relayed to the candidate once, word for word, with the con
   assert.equal(await processAshleyMessage(h.io, after, tuesday), "sent");
   assert.ok(h.sent[2].text.includes("join Harper and I'll connect you"));
   assert.ok(!h.sent[2].text.includes("SHOULD NOT BE USED"));
+  // Written again the same day: no longer held for the next send day (Shaun 12/10), and after the one fixed answer
+  // nothing more goes.
   const again = inbound({ occurredAt: "2026-11-20T03:40:00.000Z" });
   h.messages.push(again);
-  assert.equal(await processAshleyMessage(h.io, again, tuesday), "deferred");
-  assert.equal(await processAshleyMessage(h.io, again, new Date(tuesday.getTime() + DAY)), "no_reply");
+  assert.equal(await processAshleyMessage(h.io, again, tuesday), "no_reply");
   assert.equal(h.sent.length, 3);
 });
 
@@ -2174,7 +2219,7 @@ test("after a relay, an account holder's one fixed answer says to ask on Harper 
   assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: NOW })).outcomes, { sent: 1 });
   const en = ASHLEY_COPY.en;
   const stored = parseStoredReply(h.queued[0].bodyText, h.io.settings.origin);
-  assert.equal(stored.body, ["Hi Sam Lee,", ...en.relayAfterMember].join("\n\n"));
+  assert.equal(stored.body, ["Hi Sam,", ...en.relayAfterMember].join("\n\n"));
   assert.match(stored.link?.url ?? "", /next=connect_request/);
   assert.ok(h.sent[0].text.includes([...en.relayAfterMember, en.harperCopied].join("\n\n")), h.sent[0].text);
   assert.ok(!h.sent[0].text.includes("SHOULD NOT BE USED"));
@@ -2188,7 +2233,7 @@ test("after a relay, an account holder's one fixed answer says to ask on Harper 
     script: { decide: decide("reply", "question"), text: "SHOULD NOT BE USED" },
   });
   assert.deepEqual((await processAshleyReplies(o.io, { limit: 5, now: NOW })).outcomes, { sent: 1 });
-  assert.equal(parseStoredReply(o.queued[0].bodyText, o.io.settings.origin).body, ["Hi Sam Lee,", ...en.relayAfter].join("\n\n"));
+  assert.equal(parseStoredReply(o.queued[0].bodyText, o.io.settings.origin).body, ["Hi Sam,", ...en.relayAfter].join("\n\n"));
 });
 
 test("company wants more after the candidate joined: no reply of its own; the tick's joined mail is the one; nothing to the candidate, no person", async () => {
@@ -2376,3 +2421,219 @@ test("12/1: a hand-off unanswered for a day is reminded once on Slack; a person'
   assert.equal(answered.slack.length, 0);
 });
 
+test("12/10: the posting they picked goes into the signup link when Ashley's call named none; two picked, none", async () => {
+  const signal = (posting: string) => ({ posting, question: null, summary_consent: "unknown" });
+  const linkOf = async (signals: Array<ReturnType<typeof signal>>, call: Record<string, unknown>) => {
+    const mail = inbound({ newText: "The platform role looks great. What's next?" });
+    const h = harness({
+      messages: [mail],
+      script: { decide: decide("reply", "interested", { signals }), writerCalls: [["signup_link", call]], text: "Hi Sam,\n\nGlad it fits." },
+    });
+    assert.deepEqual((await processAshleyReplies(h.io, { limit: 5, now: NOW })).outcomes, { sent: 1 });
+    return new URL(parseStoredReply(h.queued[0].bodyText, h.io.settings.origin).link?.url ?? "");
+  };
+  // A customer's Role (no outside link) is named by its Role.
+  const customer = await linkOf([signal("P2")], { next_step: "connect_request", posting: null });
+  assert.equal(customer.searchParams.get("posting"), "role:55555555-5555-4555-8555-555555555555");
+  assert.equal(customer.searchParams.get("next"), "connect_request");
+  const outside = await linkOf([signal("P1")], { next_step: "apply_on_behalf" });
+  assert.equal(outside.searchParams.get("posting"), EXTERNAL.url);
+  // Two picked: the link names none (the mail page opens the list).
+  assert.equal((await linkOf([signal("P1"), signal("P2")], { next_step: "opportunities_first", posting: null })).searchParams.get("posting"), null);
+  // Ashley's own choice stays.
+  assert.equal((await linkOf([signal("P2")], { next_step: "apply_on_behalf", posting: "P1" })).searchParams.get("posting"), EXTERNAL.url);
+});
+
+test("12/10: pickedPosting names one posting the thread carries, else null", () => {
+  const labels = new Map([["P1", 1], ["P2", 2]]);
+  assert.equal(pickedPosting([{ posting: "p2" }], labels), "P2");
+  assert.equal(pickedPosting([{ posting: "P1" }, { posting: "P1" }], labels), "P1");
+  assert.equal(pickedPosting([{ posting: "P1" }, { posting: "P2" }], labels), null);
+  assert.equal(pickedPosting([{ posting: "P9" }], labels), null);
+  assert.equal(pickedPosting([], labels), null);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The follow-up of an ask the company did not answer (askFollowup.ts, Shaun 12/10)
+
+const ASK_KEY = (step: "told" | "closed"): AskNoticeKey => ({ threadRootId: COMPANY_MAIL_ID, personId: PERSON_ID, step });
+const askNotice = (patch: Partial<AskNotice> = {}): AskNotice => ({
+  personId: PERSON_ID, step: "told", keys: [ASK_KEY("told")], items: [{ companyName: "Company A", question: true, kind: "followed", later: true }],
+  since: "2026-11-17T03:00:00.000Z", claimId: null, claimedAt: null, tries: 0, ...patch,
+});
+const closedNotice = (patch: Partial<AskNotice> = {}) => askNotice({ step: "closed", keys: [ASK_KEY("closed")], ...patch });
+const SEND_HOURS = { startHour: 9, endHour: 21, weekdays: [1, 2, 3, 4, 5] };
+
+function withFollowups(h: ReturnType<typeof harness>, plan: { notices: AskNotice[]; ends?: AskEnd[] }, opts: { enabled?: boolean; claim?: boolean; mailedSince?: boolean } = {}) {
+  const calls = {
+    plans: 0,
+    claims: [] as Array<{ keys: AskNoticeKey[]; claimId: string }>,
+    ends: [] as Array<{ keys: AskNoticeKey[]; mark: AskDoneMark }>,
+    releases: [] as Array<{ keys: AskNoticeKey[]; claimId: string; error: string }>,
+  };
+  h.io.askFollowups = {
+    enabled: opts.enabled ?? true,
+    plan: async () => { calls.plans += 1; return { notices: plan.notices, ends: plan.ends ?? [] }; },
+    claim: async (keys, claimId) => { calls.claims.push({ keys: [...keys], claimId }); return opts.claim ?? true; },
+    end: async (keys, mark) => { calls.ends.push({ keys: [...keys], mark }); },
+    release: async (keys, claimId, error) => { calls.releases.push({ keys: [...keys], claimId, error }); },
+    newClaimId: () => "claim-1",
+    windowOpen: (zone, at) => windowOpenAt(askNoticeWindow(zone, SEND_HOURS, at), at),
+    mailedSince: async () => opts.mailedSince ?? false,
+  };
+  return calls;
+}
+
+test("ask follow-up: the told notice goes in their thread, in fixed words, claimed and marked once", async () => {
+  const latest = inbound({ decision: "reply", rfcMessageId: "<latest@example.com>", references: "<first@matchharper.com>" });
+  const h = harness({ messages: [latest] });
+  const calls = withFollowups(h, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(h.io, NOW, 5), { sent: 1 });
+  const [mail] = h.sent;
+  assert.equal(mail.to, "candidate@example.com");
+  assert.equal(mail.subject, "Re: Two roles for you");
+  assert.equal(mail.headers["In-Reply-To"], "<latest@example.com>");
+  assert.equal(mail.idempotencyKey, "gtm-agent-ask-followup:claim-1");
+  // The same greeting as the relays' fixed words.
+  assert.match(mail.text, /^Hi Sam,/);
+  assert.match(mail.text, /I haven't heard back from Company A about your question yet, so I followed up with them once more\. If they answer, I'll pass it on, though I can't promise they will\./);
+  assert.match(mail.text, /If you join Harper in the meantime, it picks up from what you've told me here and looks for similar roles that fit what you're after\./);
+  assert.match(mail.html, new RegExp(`jobs/invite/${ROOT_ID}\\?next=onboarding`));
+  assert.doesNotMatch(mail.text, /\bAI\b|\bbot\b/);
+  assert.deepEqual(calls.claims, [{ keys: [ASK_KEY("told")], claimId: "claim-1" }]);
+  assert.deepEqual(calls.ends, [{ keys: [ASK_KEY("told")], mark: { how: "mail", providerId: "re_1", claimId: "claim-1" } }]);
+  assert.equal(h.recorded.length, 1);
+  assert.equal(h.recorded[0].rootMailId, ROOT_ID);
+  assert.ok(h.notes.includes(`${ASHLEY_NOTE.askFollowedUp}Company A`));
+  assert.equal(h.slack.length, 1);
+});
+
+test("ask follow-up: one mail Ashley starts a day, and only in their weekday daytime (a weekend close moves to their Monday)", async () => {
+  // Ashley wrote to them today: the notice waits, though a reply to a mail of theirs could still go (CANDIDATE_REPLIES_A_DAY).
+  assert.ok(CANDIDATE_REPLIES_A_DAY > 1);
+  const today = harness({ mailsToday: { "candidate@example.com": 1 } });
+  const todayCalls = withFollowups(today, { notices: [closedNotice()] });
+  assert.deepEqual(await tellAskFollowups(today.io, NOW, 5), { later: 1 });
+  assert.deepEqual([today.sent.length, todayCalls.claims.length], [0, 0]);
+  // Someone in New York: their Saturday waits (Sunday in Korea or not), their Monday goes.
+  const weekend = harness({ people: [person({ location: "New York, NY" })] });
+  withFollowups(weekend, { notices: [closedNotice()] });
+  assert.deepEqual(await tellAskFollowups(weekend.io, new Date("2026-11-21T15:00:00.000Z"), 5), { later: 1 });
+  assert.deepEqual(await tellAskFollowups(weekend.io, new Date("2026-11-23T15:00:00.000Z"), 5), { sent: 1 });
+  assert.match(weekend.sent[0].text, /I followed up with Company A about your question, but they haven't answered, so I'll leave it there for now\. If they reply later, I'll pass it on\./);
+  // Korea's evening (or the agent off): later.
+  const night = harness();
+  withFollowups(night, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(night.io, new Date("2026-11-20T13:00:00.000Z"), 5), { later: 1 });
+  const off = harness({ enabled: false });
+  withFollowups(off, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(off.io, NOW, 5), { later: 1 });
+});
+
+test("ask follow-up: a Harper account holder gets the member line, the Harper line and the conversation copied in", async () => {
+  const h = harness({ harperAccounts: ["candidate@example.com"] });
+  withFollowups(h, { notices: [askNotice()] });
+  await tellAskFollowups(h.io, NOW, 5);
+  assert.match(h.sent[0].text, /You can also look for similar roles in Harper right away\./);
+  assert.ok(h.sent[0].text.includes(ASHLEY_COPY.en.harperCopied));
+  assert.ok(h.sent[0].html.includes(harperChatLink("https://matchharper.com")));
+  assert.doesNotMatch(h.sent[0].html, /next=onboarding/);
+  assert.deepEqual(h.copies, ["candidate@example.com"]);
+  // What is recorded is the notice itself (the Harper line goes with the mail only, as a reply's).
+  assert.ok(!h.recorded[0].bodyText.includes(ASHLEY_COPY.en.harperCopied));
+});
+
+test("ask follow-up: a failed send is released for a later tick, and a person takes the last try", async () => {
+  const first = harness({ sendFails: true });
+  const firstCalls = withFollowups(first, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(first.io, NOW, 5), { failed: 1 });
+  assert.deepEqual(firstCalls.releases.map((row) => row.claimId), ["claim-1"]);
+  assert.deepEqual(first.slack, []);
+  const last = harness({ sendFails: true });
+  const lastCalls = withFollowups(last, { notices: [askNotice({ claimId: "claim-9", tries: 1 })] });
+  assert.deepEqual(await tellAskFollowups(last.io, NOW, 5), { failed: 1 });
+  assert.deepEqual(lastCalls.claims.map((row) => row.claimId), ["claim-9"], "the same claim id: the provider key");
+  assert.ok(last.slack.some((text) => text.includes("회사 답 없음 알림을 2번 보내지 못했어요")));
+});
+
+test("ask follow-up: taken by another tick, a person in the conversation, a claim that may have gone: nothing is sent", async () => {
+  const taken = harness();
+  withFollowups(taken, { notices: [askNotice()] }, { claim: false });
+  assert.deepEqual(await tellAskFollowups(taken.io, NOW, 5), { taken: 1 });
+  assert.equal(taken.sent.length, 0);
+
+  const answered = harness({ personAnswers: { [ROOT_ID]: "2026-11-19T00:00:00.000Z" } });
+  const answeredCalls = withFollowups(answered, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(answered.io, NOW, 5), { skipped: 1 });
+  assert.deepEqual(answeredCalls.ends.map((row) => row.mark), [{ how: "skipped", why: "person" }]);
+  assert.ok(answered.slack.some((text) => text.includes("사람이 후보와 이야기하고 있어")));
+  assert.equal(answered.sent.length, 0);
+
+  const recovered = harness();
+  const recoveredCalls = withFollowups(recovered, { notices: [askNotice({ claimId: "claim-0", claimedAt: "2026-11-20T02:00:00.000Z" })] }, { mailedSince: true });
+  assert.deepEqual(await tellAskFollowups(recovered.io, NOW, 5), { sent: 1 });
+  assert.equal(recovered.sent.length, 0);
+  assert.deepEqual(recoveredCalls.ends.map((row) => row.mark), [{ how: "mail", why: "claim_recovered", claimId: "claim-0" }]);
+
+  const stopped = harness({ suppressed: ["candidate@example.com"] });
+  withFollowups(stopped, { notices: [askNotice()] });
+  assert.deepEqual(await tellAskFollowups(stopped.io, NOW, 5), { skipped: 1 });
+  assert.ok(stopped.notes.some((note) => note.startsWith(ASHLEY_NOTE.askNoticeSkipped)));
+});
+
+test("ask follow-up: a company named like a domain is not read as a link; the plan's ends are marked; the switch off does nothing", async () => {
+  const h = harness();
+  withFollowups(h, { notices: [askNotice({ items: [{ companyName: "Acme3.ai", question: true, kind: "followed", later: true }] })] });
+  assert.deepEqual(await tellAskFollowups(h.io, NOW, 5), { sent: 1 });
+  assert.match(h.sent[0].text, /I haven't heard back from Acme3\.ai about your question yet/);
+
+  const ends = harness();
+  const endCalls = withFollowups(ends, {
+    notices: [], ends: [{ key: ASK_KEY("told"), how: "reply", why: "ashley_mailed_after_nudge" }, { key: ASK_KEY("closed"), how: "skipped", why: "withdrawn" }],
+  });
+  assert.deepEqual(await tellAskFollowups(ends.io, NOW, 5), { covered: 1, skipped: 1 });
+  assert.equal(endCalls.ends.length, 2);
+  assert.ok(ends.notes.some((note) => note.startsWith(ASHLEY_NOTE.askNoticeSkipped)));
+
+  const off = harness();
+  const offCalls = withFollowups(off, { notices: [askNotice()] }, { enabled: false });
+  assert.deepEqual(await tellAskFollowups(off.io, NOW, 5), {});
+  assert.equal(offCalls.plans, 0);
+});
+
+test("ask follow-up: Ashley's tick looks at the notices each half hour, after the replies", async () => {
+  const h = harness();
+  withFollowups(h, { notices: [askNotice()] });
+  const quiet = await processAshleyReplies(h.io, { limit: 5, now: new Date(NOW.getTime() + 10 * 60_000) });
+  assert.equal(quiet.askFollowups, undefined);
+  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW });
+  assert.deepEqual(tick.askFollowups, { sent: 1 });
+});
+
+test("ask follow-up: Ashley's later replies know the company was asked once more, or that it was left there", async () => {
+  const base = {
+    label: "P1", posting: EXTERNAL, open: true, harperCanApply: false, askCompanyNow: false, askedAt: "2026-11-16T03:00:00.000Z",
+  };
+  assert.match(postingLine({ ...base, askFollowedUpAt: "2026-11-19T03:00:00.000Z" }), /ask the company: asked .*no answer yet, so you followed up with the company once more/);
+  assert.match(postingLine({ ...base, askFollowedUpAt: "2026-11-19T03:00:00.000Z", askEndedAt: "2026-11-23T03:00:00.000Z" }),
+    /ask the company: asked .*no answer came after you followed up .*, and you told them .* that you are leaving it there/);
+  assert.doesNotMatch(postingLine(base), /followed up|leaving it there/);
+  // Read from where asking stands for them (companyAsk: the thread's nudge), into the reply's context.
+  const message = inbound({ newText: "Any news from them?" });
+  const h = harness({
+    messages: [message], canAsk: () => ({ state: "asked", at: "2026-11-16T03:00:00.000Z", followedUpAt: "2026-11-19T03:00:00.000Z" }),
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nNo answer yet. I asked them once more; I'll pass on what they say." },
+  });
+  await processAshleyMessage(h.io, message, NOW);
+  const writer = h.llmCalls.find((call) => call.label === "gtm-agent:ashley-write");
+  assert.ok(writer);
+  assert.match(contextOf(writer), /followed up with the company once more/);
+});
+
+test("ask follow-up: a closing note where no answer can come any more does not say a late one will be passed on", async () => {
+  const h = harness();
+  withFollowups(h, { notices: [closedNotice({ items: [{ companyName: "Company A", question: true, kind: "followed", later: false }] })] });
+  assert.deepEqual(await tellAskFollowups(h.io, NOW, 5), { sent: 1 });
+  assert.match(h.sent[0].text, /I followed up with Company A about your question, but they haven't answered, so I'll leave it there\./);
+  assert.doesNotMatch(h.sent[0].text, /If they reply later|for now/);
+});

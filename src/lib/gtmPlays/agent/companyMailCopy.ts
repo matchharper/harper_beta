@@ -140,6 +140,13 @@ const COPY = {
     followupQuestion: (question: string) => `이분이 궁금해하시는 점이에요. ${quoted(question)} 답장 주시면 전해드릴게요.`,
     // "지난번 분들까지" was untrue once an earlier candidate dropped out (stopped, or no longer a fit).
     gathered: (n: number, grew: boolean) => (grew ? `지금까지 맞는 분 ${n}명을 여기에 모아뒀어요.` : `${n}명을 여기에 모아뒀어요.`),
+    // The nudge (askFollowup.ts): the company did not answer the questions (or the interest) the thread carried.
+    nudgeLead: (title: string, k: number, q: number) => (q > 0
+      ? `지난번 ${title} 포지션에 관심을 보인 ${q > 1 ? "분들의 질문을" : "분의 질문을"} 전해드렸는데, 혹시 놓치셨을까 해서 한 번 더 연락드려요.`
+      : `지난번 ${title} 포지션에 직접 관심을 보인 ${k > 1 ? "분들을" : "분을"} 소개드렸는데, 혹시 놓치셨을까 해서 한 번 더 연락드려요.`),
+    nudgeAgain: (_q: number) => "다시 적어 드리면 이래요.",
+    nudgeInterestReply: (k: number) => `이야기를 나눠 보고 싶으시면 이 메일에 답장 주세요. 제가 ${k > 1 ? "그분들께" : "그분께"} 전해드릴게요.`,
+    nudgeShort: "짧게 답해 주셔도 괜찮아요.",
     thanks: "감사합니다.",
     signOff: (sender: string) => [sender ? `${sender} 드림` : "", "Talent Partner, Harper · matchharper.com"],
   },
@@ -175,6 +182,15 @@ const COPY = {
     gathered: (n: number, grew: boolean) => (grew
       ? `I've put all ${n} candidates so far in one place.`
       : `I've put all ${n} candidates in one place.`),
+    // Fits a thread of any age (the nudge can go up to askFollowup.ts NUDGE_MAX_AGE_DAYS after the ask).
+    nudgeLead: (title: string, k: number, q: number) => (q > 0
+      ? `Following up on my earlier email about your ${title} role, in case it got buried.`
+      : `Following up on my earlier email about your ${title} role, in case it got buried. ${k > 1 ? "Some people are" : "Someone is"} still interested in the role.`),
+    nudgeAgain: (q: number) => (q > 1
+      ? "People interested in the role had questions, so here they are again:"
+      : "Someone interested in the role had a question, so here it is again:"),
+    nudgeInterestReply: (_k: number) => "If you'd like to talk with them, just reply to this email and I'll pass it on.",
+    nudgeShort: "A short reply is perfectly fine.",
     thanks: "Thanks,",
     signOff: (sender: string) => [sender, "Talent Partner, Harper · matchharper.com"],
   },
@@ -197,7 +213,7 @@ function candidateList(input: CompanyMailCopyInput, copy: (typeof COPY)[CompanyM
 }
 
 /** The first line: the person by name when known, else the company's hiring team. */
-function greetingLine(input: CompanyMailCopyInput, copy: (typeof COPY)[CompanyMailLanguage]): string {
+function greetingLine(input: Pick<CompanyMailCopyInput, "recipientName" | "companyName">, copy: (typeof COPY)[CompanyMailLanguage]): string {
   const name = oneLine(input.recipientName, 40);
   return escapeMarkdown(name ? copy.greetingByName(name) : copy.greeting(oneLine(input.companyName, 120)));
 }
@@ -256,6 +272,56 @@ function layout(markdown: string): { html: string; text: string } {
 /** The fixed company mail, ready to send. */
 export function renderCompanyMail(input: CompanyMailCopyInput): { subject: string; html: string; text: string } {
   return { subject: companyMailSubject(input), ...layout(companyMailMarkdown(input)) };
+}
+
+/**
+ * The thread's one nudge (askFollowup.ts, Shaun 12/10): the company did not answer the questions (or the interest) the
+ * thread carried, so it asks once more, in the thread ("Re: …"). The questions as they went, in quotes; no new candidate,
+ * no sign-up sentence (AGENTS 12/7: not in a thread the company already got), the link line to the landing of the mail it
+ * follows (never one of its own: one Role per company mail), thanks, the sign-off and the opt-out line. No "바로" (as
+ * passOn: a person may take the thread).
+ */
+export function renderCompanyNudge(input: {
+  language: CompanyMailLanguage;
+  companyName: string;
+  postingTitle: string;
+  /** The questions it raises again (nameless, as they went); none: interest only. */
+  questions: readonly string[];
+  /** The candidates whose asks it raises again. */
+  interested: number;
+  /** {N} of the mail it follows (its link line). */
+  visible: number;
+  recipientName?: string | null;
+  previousSubject: string;
+  senderName: string;
+  /** The landing of the mail it follows (/org?gtm=<that mail's id>). */
+  landingUrl: string;
+  unsubscribeUrl: string | null;
+}): { subject: string; html: string; text: string } {
+  const copy = COPY[input.language];
+  const title = oneLine(input.postingTitle, 120);
+  const questions = input.questions.map((question) => question.trim()).filter(Boolean);
+  const q = questions.length;
+  const k = Math.max(1, Math.floor(input.interested));
+  const n = Math.max(0, Math.floor(input.visible));
+  const greeting = greetingLine({ recipientName: input.recipientName ?? null, companyName: input.companyName }, copy);
+  const sender = input.senderName.trim();
+  const middle = q
+    ? [
+      escapeMarkdown(`${copy.nudgeLead(title, k, q)} ${copy.nudgeAgain(q)}`),
+      ...questions.map((question) => escapeMarkdown(quoted(question))),
+      escapeMarkdown(`${copy.passOn(q)} ${copy.nudgeShort}`),
+    ]
+    : [escapeMarkdown(copy.nudgeLead(title, k, 0)), escapeMarkdown(copy.nudgeInterestReply(k))];
+  const markdown = [
+    greeting,
+    ...middle,
+    n > 0 ? `[${escapeMarkdown(copy.open(n))}](${input.landingUrl})` : "",
+    escapeMarkdown(copy.thanks),
+    paragraph(...copy.signOff(sender).map(escapeMarkdown)),
+    gtmOptOutMarkdown(input.language, input.unsubscribeUrl),
+  ].filter(Boolean).join("\n\n");
+  return { subject: replySubject(input.previousSubject), ...layout(markdown) };
 }
 
 /**

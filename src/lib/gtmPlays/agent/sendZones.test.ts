@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ABROAD_HOURS, firstMailWindow, followupWindow, koreaWindow, sendZoneOf, windowNextOpen, windowOpenAt, windowTicksLeftToday,
+  ABROAD_HOURS, askNoticeWindow, firstMailWindow, followupWindow, koreaWindow, sendZoneOf, windowNextOpen, windowOpenAt, windowTicksLeftToday,
   zoneOffsetMinutes, zoneOfPlace,
 } from "./sendZones";
 import { sendWindowOpen } from "./sendTiming";
@@ -137,4 +137,27 @@ test("a follow-up goes in the two hours from when they opened the first mail's p
   // No place: inside Korea's window like Korea.
   const unknown = followupWindow({ kind: "unknown_abroad" }, "primary", korea, now, kst("2026-12-10", "22:30").toISOString());
   assert.equal(unknown.key, koreaWindow(korea).key);
+});
+
+test("a follow-up notice reaches someone in their weekday daytime: a weekend close moves to their Monday (Shaun 12/10)", () => {
+  const newYork = sendZoneOf({ location: "New York, NY", language: "en" });
+  const open = (at: Date) => windowOpenAt(askNoticeWindow(newYork, korea, at), at);
+  // Saturday 10:00 in New York (EST): their weekend, whatever day it is in Korea.
+  const saturday = new Date("2026-12-12T15:00:00Z");
+  assert.equal(open(saturday), false);
+  assert.equal(open(new Date("2026-12-13T15:00:00Z")), false, "Sunday");
+  // The next open moment is their Monday 08:00.
+  assert.equal(windowNextOpen(askNoticeWindow(newYork, korea, saturday), saturday)?.toISOString(), "2026-12-14T13:00:00.000Z");
+  assert.equal(open(new Date("2026-12-14T15:00:00Z")), true, "Monday 10:00 there");
+  assert.equal(open(new Date("2026-12-15T03:00:00Z")), false, "22:00 on Monday there");
+  // Friday evening in New York is Saturday in Korea: still their weekday daytime.
+  assert.equal(open(new Date("2026-12-11T23:00:00Z")), true);
+  // In Korea (or with no place): Korea's window, weekdays only even when the settings add a weekend day.
+  const seoul = sendZoneOf({ location: "Seoul", language: "ko" });
+  const withSaturday = { ...korea, weekdays: [1, 2, 3, 4, 5, 6] };
+  assert.equal(windowOpenAt(askNoticeWindow(seoul, withSaturday, kst("2026-12-12", "11:00")), kst("2026-12-12", "11:00")), false);
+  assert.equal(windowOpenAt(askNoticeWindow(seoul, withSaturday, kst("2026-12-14", "11:00")), kst("2026-12-14", "11:00")), true);
+  assert.equal(windowOpenAt(askNoticeWindow(seoul, korea, kst("2026-12-14", "21:30")), kst("2026-12-14", "21:30")), false);
+  const unknown = sendZoneOf({ location: null, language: "en" });
+  assert.equal(windowOpenAt(askNoticeWindow(unknown, korea, kst("2026-12-14", "10:00")), kst("2026-12-14", "10:00")), true);
 });

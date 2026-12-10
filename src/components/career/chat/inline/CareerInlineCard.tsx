@@ -83,7 +83,7 @@ function Items({ items }: { items: CareerInlineCardReference["items"] }) {
             <RichText
               variant="career"
               content={item.content}
-              className="text-[14px] leading-6 text-neutral-primary [overflow-wrap:anywhere]"
+              className="break-keep text-[14px] leading-6 text-neutral-primary [overflow-wrap:anywhere]"
             />
           </dd>
         </div>
@@ -174,7 +174,7 @@ function Topic({
                     : entry.content
                 }
                 referenceLinks
-                className="max-w-full text-[14px] leading-6 text-neutral-primary/85 [overflow-wrap:anywhere] [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto"
+                className="max-w-full break-keep text-[14px] leading-6 text-neutral-primary/85 [overflow-wrap:anywhere] [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto"
               />
             </div>
           );
@@ -374,7 +374,7 @@ export default function CareerInlineCard({
           ) : null}
           <div className="min-w-0 flex-1">
             {title ? (
-              <h3 className="text-[15px] font-medium leading-6 text-neutral-primary [overflow-wrap:anywhere]">
+              <h3 className="break-keep text-[15px] font-medium leading-6 text-neutral-primary [overflow-wrap:anywhere]">
                 {title}
               </h3>
             ) : (

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { InterestSignal } from "./conversation";
 import {
-  agreedNow, COMPANY_MAIL_WONT_GO, COMPANY_MAILS_STOPPED, canAskCompanyFrom, checkedLines, companyAddressStep, companyLinePrompt, companyLineSchema, companyContactProblem, companyMailStep, hiringEmailFromText,
+  agreedNow, companyMailPostings, DUPLICATE_MAIL, NUDGE_NOTE, COMPANY_MAIL_WONT_GO, COMPANY_MAILS_STOPPED, canAskCompanyFrom, checkedLines, companyAddressStep, companyLinePrompt, companyLineSchema, companyContactProblem, companyMailStep, hiringEmailFromText,
   interestByPosting, mailTokens, matchesCustomer, meetsCompanySendRule, parseCompanyLines, personFactsText, plainTitle, postingKey, runCompanyMailsWith, safeLineParts,
   textLeaks, type CompanyAddress, type CompanyMailIo, type CompanyMailRecord, type CompanyPostingFacts, type InterestedPerson,
   type LineRequest, type OutgoingCompanyMail, type StrongMember, type WrittenLine, companyContactQuery, lookupCanConfirm, usablePostAddress,
@@ -1020,4 +1020,150 @@ test("12/7 review: the members' wait is timed from the oldest new agreement (hel
   };
   await runCompanyMailsWith(base.io);
   assert.deepEqual(sourced, [undefined]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The nudge of an ask the company did not answer (askFollowup.ts, Shaun 12/10)
+
+/** The thread's first mail: an S1 that carried p1's question on 11/20. */
+const carriedS1 = (patch: Partial<CompanyMailRecord> = {}) => earlier({
+  subject: "Candidates for your Backend Engineer role",
+  facts: {
+    variant: "S1", visible: 2, previousVisible: null, interestedPersonIds: ["p1"], newPersonIds: ["p1"], askedPersonIds: ["p1"],
+    memberIds: ["m1"], lines: [], interestedCards: [{ personId: "p1", line1: "Backend Engineer · Mexico City", line2: "Built payment APIs" }],
+    threadRootId: null, headers: null, contactSource: "posting",
+  },
+  ...patch,
+});
+const askedSignal = signal({ personId: "p1", question: "Is the role open to remote work from Mexico?", at: "2026-11-20T02:00:00.000Z" });
+
+function withNudges(base: Fake, options: { due?: Array<{ threadRootId: string; postingUrl: string; personIds: string[] }>; madeToday?: number } = {}) {
+  base.io.nudges = {
+    due: async () => (options.due ?? [{ threadRootId: "mail-0", postingUrl: URL_A, personIds: ["p1"] }]).map((nudge) => ({ ...nudge, dueAt: NOW.toISOString() })),
+    madeToday: async () => options.madeToday ?? 0,
+    mailId: (threadRootId) => `nudge-${threadRootId}`,
+  };
+  return base;
+}
+
+test("a thread the company did not answer gets one nudge in the thread: the question as it went, the earlier mail's landing", async () => {
+  const f = withNudges(fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] } }));
+  const result = await runCompanyMailsWith(f.io);
+  assert.equal(result.sent, 1);
+  assert.equal(result.nudged, 1);
+  const [mail] = f.sent;
+  assert.equal(mail.id, "nudge-mail-0");
+  assert.equal(mail.to, "jobs@company-a.example");
+  assert.equal(mail.subject, "Re: Candidates for your Backend Engineer role");
+  assert.deepEqual(mail.headers, { "In-Reply-To": "<first@resend.example>", References: "<first@resend.example>" });
+  assert.equal(mail.personId, "p1");
+  assert.equal(mail.facts.variant, "nudge");
+  assert.deepEqual(mail.facts.askedPersonIds, [], "it carries no agreement: a later S3 still sees who was asked");
+  assert.deepEqual([mail.facts.interestedCards, mail.facts.memberIds, mail.facts.newPersonIds], [[], [], []]);
+  assert.deepEqual([mail.facts.nudgedMailId, mail.facts.nudgedPersonIds, mail.facts.threadRootId, mail.facts.visible], ["mail-0", ["p1"], "mail-0", 2]);
+  assert.match(mail.text, /Following up on my earlier email about your Backend Engineer role, in case it got buried\. Someone interested in the role had a question, so here it is again:/);
+  assert.match(mail.text, /“Is the role open to remote work from Mexico\?”/);
+  assert.match(mail.text, /A short reply is perfectly fine\./);
+  assert.match(mail.text, /org\?gtm=mail-0/, "the landing of the mail it follows, never its own");
+  assert.doesNotMatch(mail.text, /org\?gtm=nudge-mail-0/);
+  assert.match(mail.text, /u\/nudge-mail-0/, "its own opt-out link");
+  assert.deepEqual(f.notes, [{ personId: "p1", text: `${NUDGE_NOTE}Company A · Backend Engineer` }]);
+});
+
+test("a nudge quotes only what went with the agreement, never a later question", async () => {
+  const later = signal({ personId: "p1", question: "Also, what is the salary range?", at: "2026-11-22T02:00:00.000Z", messageId: "msg-9" });
+  const f = withNudges(fake({ signals: [askedSignal, later], previous: { [URL_A]: [carriedS1()] } }));
+  await runCompanyMailsWith(f.io);
+  assert.match(f.sent[0].text, /remote work from Mexico/);
+  assert.doesNotMatch(f.sent[0].text, /salary/);
+});
+
+test("a nudge waits under every company mail rule", async () => {
+  const cases: Array<[string, () => Fake]> = [
+    ["company_mailed_today", () => {
+      const f = fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] } });
+      f.io.mailedToday = async () => [{ companyName: "Company A", toEmail: "ceo@company-a.example" }];
+      return f;
+    }],
+    ["human_owned", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, humanOwned: ["mail-0"] })],
+    ["company_replied", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, companyReplied: true })],
+    ["suppressed", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, suppressed: ["jobs@company-a.example"] })],
+    ["blocked_company", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, blocked: ["Company A"] })],
+    ["thread_id_pending", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1({ rfcMessageId: null })] } })],
+    ["posting_closed", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, postings: { [URL_A]: posting({ open: false }) } })],
+    ["stopped_only", () => fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] }, people: { p1: person("p1", { stopped: true }) } })],
+    ["already", () => fake({
+      signals: [askedSignal],
+      previous: { [URL_A]: [carriedS1(), earlier({ id: "nudge-mail-0", facts: { ...carriedS1().facts!, variant: "nudge", askedPersonIds: [], threadRootId: "mail-0" } })] },
+    })],
+  ];
+  for (const [reason, make] of cases) {
+    const f = withNudges(make());
+    const result = await runCompanyMailsWith(f.io);
+    assert.equal(result.nudged ?? 0, 0, reason);
+    assert.equal(f.sent.length, 0, reason);
+    assert.equal(result.nudgeWaits?.[reason], 1, reason);
+  }
+});
+
+test("NUDGES_A_DAY, the day's cap and the tick's places hold; the interest mails go first", async () => {
+  const full = withNudges(fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] } }), { madeToday: 10 });
+  assert.equal((await runCompanyMailsWith(full.io)).nudgeWaits?.nudges_a_day, 1);
+  assert.equal(full.sent.length, 0);
+
+  // A new agreement elsewhere takes the day's last place; the nudge waits for the cap.
+  const agreed = signal({ personId: "p2", postingUrl: URL_C, companyName: "Company C", at: "2026-11-23T01:00:00.000Z", messageId: "msg-2" });
+  const capped = withNudges(fake({
+    signals: [askedSignal, agreed], previous: { [URL_A]: [carriedS1()] }, quota: 1,
+    address: { [URL_C]: { email: "hiring@company-c.example", source: "posting" } },
+  }));
+  const result = await runCompanyMailsWith(capped.io);
+  assert.deepEqual(capped.sent.map((mail) => mail.to), ["hiring@company-c.example"]);
+  assert.equal(result.nudgeWaits?.daily_cap, 1);
+});
+
+test("a nudge id taken before (the thread's nudge exists) is no mail and no note", async () => {
+  const f = withNudges(fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] } }));
+  f.io.send = async () => ({ status: "blocked", reason: DUPLICATE_MAIL });
+  const result = await runCompanyMailsWith(f.io);
+  assert.equal(result.nudgeWaits?.already, 1);
+  assert.deepEqual(f.notes, []);
+});
+
+test("a question that names someone is not raised again", async () => {
+  const leaky = signal({ personId: "p1", question: "Taylor Quill here, is it remote?", at: "2026-11-20T02:00:00.000Z" });
+  const f = withNudges(fake({ signals: [leaky], previous: { [URL_A]: [carriedS1()] } }));
+  const result = await runCompanyMailsWith(f.io);
+  assert.equal(f.sent.length, 0);
+  assert.equal(result.nudgeWaits?.question_leak, 1);
+});
+
+test("a later S3 in a nudged thread keeps the thread's asks, cards and members as they were", async () => {
+  const nudge = earlier({
+    id: "nudge-mail-0", subject: "Re: Candidates for your Backend Engineer role", rfcMessageId: "nudge@resend.example", createdAt: "2026-11-21T03:00:00.000Z",
+    facts: {
+      variant: "nudge", visible: 2, previousVisible: 2, interestedPersonIds: ["p1"], newPersonIds: [], askedPersonIds: [], memberIds: [], lines: [],
+      interestedCards: [], threadRootId: "mail-0", headers: null, contactSource: "thread", nudgedMailId: "mail-0", nudgedPersonIds: ["p1"],
+    },
+  });
+  const newcomer = signal({ personId: "p2", at: "2026-11-23T01:00:00.000Z", messageId: "msg-2", question: "Is there an on-call rotation?" });
+  const f = fake({ signals: [askedSignal, newcomer], previous: { [URL_A]: [carriedS1(), nudge] } });
+  await runCompanyMailsWith(f.io);
+  const [s3] = f.sent;
+  assert.equal(s3.facts.variant, "S3");
+  assert.deepEqual(s3.facts.askedPersonIds, ["p1", "p2"]);
+  assert.deepEqual(s3.facts.interestedCards.map((card) => card.personId), ["p1", "p2"]);
+  assert.deepEqual(s3.facts.memberIds, ["m1"]);
+  assert.equal(s3.facts.previousVisible, 2);
+  assert.equal(s3.subject, "Re: Candidates for your Backend Engineer role");
+  assert.deepEqual(s3.headers, { "In-Reply-To": "<nudge@resend.example>", References: "<first@resend.example> <nudge@resend.example>" });
+});
+
+test("a company mail's posting is its snapshot (12/10: Ashley named the company by its domain)", () => {
+  assert.deepEqual(companyMailPostings({
+    audience: "company", posting_url: URL_A, company_name: "Company A",
+    posting: { title: "Backend Engineer", companyName: "Company A", location: "Seoul", url: URL_A },
+  }), [{ kind: "external", roleId: null, url: URL_A, companyName: "Company A", title: "Backend Engineer", location: "Seoul", why: "" }]);
+  assert.deepEqual(companyMailPostings({ audience: "candidate", posting: { title: "Backend Engineer" } }), []);
+  assert.deepEqual(companyMailPostings({ audience: "company", posting: null }), []);
 });

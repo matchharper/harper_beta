@@ -27,6 +27,16 @@ const BAR_COLORS = [
   "var(--color-neutral-1000-a10)",
   "color-mix(in srgb, var(--color-positive) 45%, transparent)",
 ];
+// The steps of one funnel (stepBars, /jobs 공고 카드 가입): one color, lighter step by step, so the order reads at a
+// glance and six steps never repeat a color.
+const STEP_BAR_COLORS = [
+  "color-mix(in srgb, var(--color-action) 72%, transparent)",
+  "color-mix(in srgb, var(--color-action) 58%, transparent)",
+  "color-mix(in srgb, var(--color-action) 46%, transparent)",
+  "color-mix(in srgb, var(--color-action) 36%, transparent)",
+  "color-mix(in srgb, var(--color-action) 27%, transparent)",
+  "color-mix(in srgb, var(--color-action) 19%, transparent)",
+];
 // A row can draw four lines (Gmail 연결, 메일 선택지 버튼): with three colors the fourth repeated the first.
 const LINE_COLORS = [
   "var(--color-primary)",
@@ -39,7 +49,8 @@ const LINE_COLORS = [
 /** Each series' color in a chart: bars light, lines strong, in the order the chart lists them. */
 export function updateMetricSeriesColors(chart: UpdateMetricChart) {
   const colors = new Map<UpdateMetricKey, string>();
-  (chart.bars ?? []).forEach((key, index) => colors.set(key, BAR_COLORS[index % BAR_COLORS.length]));
+  const barColors = chart.stepBars ? STEP_BAR_COLORS : BAR_COLORS;
+  (chart.bars ?? []).forEach((key, index) => colors.set(key, barColors[index % barColors.length]));
   (chart.lines ?? []).forEach((key, index) => colors.set(key, LINE_COLORS[index % LINE_COLORS.length]));
   return colors;
 }
