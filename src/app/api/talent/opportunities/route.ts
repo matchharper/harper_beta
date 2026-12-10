@@ -104,6 +104,10 @@ const parseSavedStageParam = (
   return undefined;
 };
 
+// 싫어요 under the trash icon: the archived list narrowed to dislikes. Other values are ignored.
+const parseFeedbackParam = (value: string | null) =>
+  value === "dislike" ? value : undefined;
+
 const parseSavedStagesParam = (
   value: string | null
 ): TalentOpportunitySavedStage[] => {
@@ -454,6 +458,9 @@ export async function GET(req: NextRequest) {
     const savedStages = parseSavedStagesParam(
       req.nextUrl.searchParams.get("savedStages")
     );
+    const feedback = parseFeedbackParam(
+      req.nextUrl.searchParams.get("feedback")
+    );
     const latestFirst =
       req.nextUrl.searchParams.get("sort") === "recommended_at_desc";
     const locale =
@@ -537,6 +544,7 @@ export async function GET(req: NextRequest) {
       offset,
       savedStage,
       userId: user.id,
+      ...(feedback ? { feedback } : {}),
     });
 
     return NextResponse.json({

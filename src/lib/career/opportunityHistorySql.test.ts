@@ -262,3 +262,29 @@ test("role closure and the deployed archive RPC share one notice per recommendat
     await db.close();
   }
 });
+
+test("싫어요 under the trash icon lists and counts only removed roles the person disliked", async () => {
+  const db = await fixture();
+  try {
+    await db.exec(`update talent_opportunity_recommendation set feedback='dislike' where id in ('${id(10)}','${id(11)}');
+      update talent_opportunity_memberships set archived_at='2026-11-02' where recommendation_id in ('${id(10)}','${id(12)}');`);
+    // 10: disliked and removed. 11: disliked, still in the list. 12: removed by Harper with no reaction.
+    assert.deepEqual(
+      (await page(db, { historyTab: "archived", feedback: "dislike" })).map((r) => r.id),
+      [id(10)]
+    );
+    assert.deepEqual(
+      (await page(db, { historyTab: "archived" })).map((r) => r.id).sort(),
+      [id(10), id(12)]
+    );
+    const [{ counts }] = (
+      await db.query<any>(
+        `${careerOpportunityIndexSql(id(1))} ${historyCountsSql}`
+      )
+    ).rows;
+    assert.equal(counts.archived, 2);
+    assert.equal(counts.disliked, 1);
+  } finally {
+    await db.close();
+  }
+});

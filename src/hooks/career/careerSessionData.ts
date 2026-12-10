@@ -43,6 +43,7 @@ const SAVED_STAGES: CareerOpportunitySavedStage[] = [
 export const createEmptyHistoryOpportunityCounts =
   (): CareerHistoryOpportunityCounts => ({
     archived: 0,
+    disliked: 0,
     new: 0,
     newInternal: 0,
     newExternalUnread: 0,
@@ -81,6 +82,7 @@ export const normalizeHistoryOpportunityCounts = (
   counts.newExternalUnread = normalizeCount(record.newExternalUnread);
   counts.saved = normalizeCount(record.saved);
   counts.archived = normalizeCount(record.archived);
+  counts.disliked = normalizeCount(record.disliked);
   counts.total = normalizeCount(record.total);
 
   for (const stage of SAVED_STAGES) {
@@ -114,6 +116,7 @@ export const deriveHistoryOpportunityCounts = (
 
     if (bucket === "archived") {
       counts.archived += 1;
+      if (item.feedback === "negative") counts.disliked += 1;
       continue;
     }
 
