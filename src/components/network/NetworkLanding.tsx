@@ -8,7 +8,6 @@ import {
   useTransform,
 } from "motion/react";
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import type { NetworkRequestDraft } from "@/lib/network/drafts";
@@ -21,6 +20,7 @@ import {
   SectionReveal,
   TwoLineTitle,
 } from "@/components/landing/temporal/primitives";
+import CareerLandingFooter from "@/components/landing/CareerLandingFooter";
 import { KO_LOGOS } from "@/components/landing/temporal/SocialProofSection";
 import { tw } from "@/components/landing/temporal/tw";
 import { HarperFace } from "./HarperFace";
@@ -547,26 +547,6 @@ function Closing({ onCta }: { onCta: () => void }) {
   );
 }
 
-function Footer() {
-  return (
-    <footer className="mx-auto flex max-w-[1240px] flex-col items-center gap-4 px-5 pb-10 pt-6 text-[12.5px] text-pub-ink-3 md:flex-row md:px-8">
-      <Image src="/svgs/logov2.svg" alt="Harper" width={56} height={26} />
-      <span className="md:flex-1">© 2026 Harper</span>
-      <nav aria-label="정책" className="flex items-center gap-5">
-        <Link href="/privacy" className="hover:text-pub-ink">
-          개인정보처리방침
-        </Link>
-        <Link href="/" className="hover:text-pub-ink">
-          Harper 홈
-        </Link>
-        <a href="mailto:hello@matchharper.com" className="hover:text-pub-ink">
-          hello@matchharper.com
-        </a>
-      </nav>
-    </footer>
-  );
-}
-
 /** Harper가 보낸 메일의 링크로 들어온 사람에게 미리 써 둔 요청이 있다는 것을 알린다. */
 function DraftNotice({
   draft,
@@ -637,7 +617,12 @@ export function NetworkLanding({
         <Faq />
         <Closing onCta={openCta} />
       </main>
-      <Footer />
+      <CareerLandingFooter
+        audience="company"
+        careerStartHref="/career?lang=ko"
+        locale="ko"
+        showLocaleSwitcher={false}
+      />
       {draft && !open ? <DraftNotice draft={draft} onOpen={openCta} /> : null}
       <NetworkRequestDialog open={open} start={start} onOpenChange={setOpen} />
     </div>

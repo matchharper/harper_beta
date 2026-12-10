@@ -45,10 +45,26 @@ const MEMO_WHEN = [
   "어제",
 ];
 
+/**
+ * 이 구역만 바탕을 어둡게 뒤집는다. 바탕은 paraform.com 가운데 어두운 구역과 같은 #1A1A1A다(12/10).
+ * 글자·선 색은 공용 pub-ink 변수를 이 구역 안에서만 밝은 값으로 바꿔 따라오게 한다.
+ */
+const DARK_SECTION = [
+  "bg-[#1A1A1A]",
+  "[--color-pub-ink:#ffffff]",
+  "[--color-pub-ink-2:rgb(255_255_255/0.72)]",
+  "[--color-pub-ink-3:rgb(255_255_255/0.5)]",
+  "[--color-pub-ink-4:rgb(255_255_255/0.38)]",
+  "[--color-pub-line:rgb(255_255_255/0.1)]",
+].join(" ");
+
 /** 누구를 소개할지 어떻게 아는지. Boardy의 같은 질문 구역을 참고해, 말로 설명하고 옆에서 실제 기록이 쌓이게 한다. */
 export function NetworkSource() {
   return (
-    <section id="source" className="scroll-mt-16 py-14 md:py-24">
+    <section
+      id="source"
+      className={cn("scroll-mt-16 py-16 md:py-28", DARK_SECTION)}
+    >
       <div className={tw.shell}>
         <div className="mx-auto flex max-w-[680px] flex-col items-center text-center">
           <SectionReveal>
@@ -57,7 +73,7 @@ export function NetworkSource() {
               className="text-[28px] text-balance lg:text-[40px]"
             />
           </SectionReveal>
-          <SectionReveal className="mt-6 flex flex-col gap-4 text-[17px] leading-[1.7] text-pub-ink/85 text-balance">
+          <SectionReveal className="mt-6 flex flex-col gap-4 text-[17px] leading-[1.7] text-pub-ink/80 text-balance">
             <p>
               뛰어난 사람들은 지금 <Key>자기 일에 집중</Key>하고 있어요. 공고를
               찾아보지도, 구직 사이트에 프로필을 올려 두지도 않아요.
@@ -78,7 +94,7 @@ export function NetworkSource() {
               href="/"
               className={cn(
                 tw.pill,
-                "group h-11 gap-2 px-5 text-[15px] font-medium"
+                "group h-11 gap-2 bg-white/10 bg-none px-5 text-[15px] font-medium shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.16)] transition-colors hover:bg-white/15"
               )}
             >
               <HarperFace size={22} />
@@ -93,10 +109,7 @@ export function NetworkSource() {
 
         <SectionReveal className="mt-12 md:mt-16">
           <div
-            className={cn(
-              tw.glass,
-              "grid grid-cols-1 overflow-hidden md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
-            )}
+            className="grid grid-cols-1 overflow-hidden rounded-(--career-radius-card) bg-white/5 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.08)] md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
           >
             <MemoFeed />
             <ExternalNetwork />
@@ -109,7 +122,7 @@ export function NetworkSource() {
 
 /** 설명 속 중요한 말. */
 function Key({ children }: { children: ReactNode }) {
-  return <span className="font-medium text-action">{children}</span>;
+  return <span className="font-medium text-[#5cb5ff]">{children}</span>;
 }
 
 /** 대화가 끝날 때마다 메모가 위에 하나씩 쌓인다. */
@@ -149,7 +162,7 @@ function MemoFeed() {
             }
             animate={{ opacity: 1 - i * 0.14, y: 0, filter: "blur(0px)" }}
             transition={{ duration: 0.6, ease: EASE }}
-            className="flex items-start gap-3 rounded-[14px] bg-white/60 px-3.5 py-3 shadow-[inset_0_0_0_0.5px_rgb(0_0_0/0.06)]"
+            className="flex items-start gap-3 rounded-[14px] bg-white/[0.06] px-3.5 py-3 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.06)]"
           >
             <HarperFace size={26} />
             <span className="min-w-0 flex-1">
@@ -167,7 +180,7 @@ function MemoFeed() {
             </span>
           </motion.li>
         ))}
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-[linear-gradient(180deg,rgb(255_255_255/0),rgb(248_250_252/0.9))]" />
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-[linear-gradient(180deg,rgb(37_37_37/0),rgb(37_37_37/0.95))]" />
       </ul>
     </div>
   );
@@ -193,7 +206,7 @@ function ExternalNetwork() {
   return (
     <div
       ref={ref}
-      className="flex flex-col justify-between gap-10 bg-white/35 p-5 shadow-[inset_0_0.5px_0_rgb(0_0_0/0.06)] md:p-7 md:shadow-[inset_0.5px_0_0_rgb(0_0_0/0.06)]"
+      className="flex flex-col justify-between gap-10 bg-white/[0.03] p-5 shadow-[inset_0_0.5px_0_rgb(255_255_255/0.08)] md:p-7 md:shadow-[inset_0.5px_0_0_rgb(255_255_255/0.08)]"
     >
       <div className="text-[13px] text-pub-ink-3">맞는 분이 없을 때</div>
       <div>
@@ -216,7 +229,7 @@ function ExternalNetwork() {
           {["경력과 이번 일에 맞는 경험", "일정과 조건", "하겠다는 의향"].map(
             (item, i) => (
               <li key={item} className="flex items-center gap-3">
-                <span className="flex size-6 flex-none items-center justify-center rounded-full bg-pub-ink/[0.06] text-[12px] tabular-nums text-pub-ink-2">
+                <span className="flex size-6 flex-none items-center justify-center rounded-full bg-pub-ink/[0.1] text-[12px] tabular-nums text-pub-ink-2">
                   {i + 1}
                 </span>
                 {item}
