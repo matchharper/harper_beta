@@ -45,7 +45,7 @@ export type BoardProject = {
   company: string | null;
   /** The company name the LinkedIn job shows. */
   shownAs: string | null;
-  /** The Harper page runs the one-screen A/B. */
+  /** The Harper page was in the one-screen A/B (ended 12/10; the board still marks it). */
   ab: boolean;
   /** The current job's title on LinkedIn. */
   title: string;

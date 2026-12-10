@@ -1,7 +1,7 @@
 import "server-only";
 
 import postgres from "postgres";
-import { OFFICIAL_JOBS_ONESCREEN_ROLLOUT } from "@/lib/officialJobs/oneScreen";
+import { OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS } from "@/lib/ops/jobsOneScreenExperiment";
 import { excludedEmailParam } from "@/lib/ops/officialJobsConversion.sql";
 import { transactionDatabaseUrl } from "@/lib/server/transactionDatabaseUrl";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
@@ -85,7 +85,7 @@ export async function readLinkedinJobBoard(): Promise<BoardDocument> {
   };
 }
 
-/** Which kind of posting each page is, the company behind it, and whether it runs the one-screen A/B. */
+/** Which kind of posting each page is, the company behind it, and whether it was in the one-screen A/B (ended 12/10). */
 async function readPageFacts(slugs: string[]): Promise<Map<string, PageFacts>> {
   const out = new Map<string, PageFacts>();
   if (!slugs.length) return out;
@@ -108,7 +108,7 @@ async function readPageFacts(slugs: string[]): Promise<Map<string, PageFacts>> {
       company: row.company,
       shownAs: row.shown,
       anonymous: row.anonymous,
-      ab: Boolean(row.workspace_id && OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds.includes(row.workspace_id) && row.role_status === "active"),
+      ab: Boolean(row.workspace_id && OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS.includes(row.workspace_id) && row.role_status === "active"),
     });
   }
   return out;

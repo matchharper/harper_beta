@@ -17,9 +17,10 @@ import {
   prepareOfficialJobsOneScreenEntry,
   type OfficialJobsOneScreenEntry,
   type OfficialJobsOneScreenEntryInput,
-  type OfficialJobsOneScreenIntroduction,
 } from "@/lib/officialJobs/oneScreenEntry.server";
+import { isOfficialJobsOneScreenSimilarKind } from "@/lib/officialJobs/oneScreen";
 import { saveOfficialJobsEntryRole } from "@/lib/officialJobs/entryRole.server";
+import { saveOfficialJobsEntrySimilar } from "@/lib/officialJobs/entrySimilar.server";
 import { readSignupLandingJobSlug } from "@/lib/career/postOnboardingContext";
 import { isInternalDomainEmail } from "@/lib/internalAccess";
 import {
@@ -329,7 +330,7 @@ export async function POST(req: NextRequest) {
 
     let oneScreenEntry: OfficialJobsOneScreenEntry | null = null;
     if (body.oneScreen) {
-      // Already in Career (a member, or a retry after this entry was admitted): no second entry or introduction.
+      // Already in Career (a member, or a retry after this entry was admitted): no second entry.
       if (conversation.stage === "completed") {
         return NextResponse.json(
           { code: "already_entered", error: "Already entered Career" },
@@ -337,7 +338,6 @@ export async function POST(req: NextRequest) {
         );
       }
       const prepared = await prepareOfficialJobsOneScreenEntry({
-        req,
         input: body.oneScreen,
       });
       if (!prepared.ok) {
@@ -589,7 +589,7 @@ export async function POST(req: NextRequest) {
       p_conversation_id: conversationId,
       p_receipt: profileSubmitContent,
       // The one screen's entry is recorded here too, in the same transaction;
-      // completeOfficialJobsOneScreenEntry then adds what was agreed and sent.
+      // completeOfficialJobsOneScreenEntry then adds what the card saved (nothing goes to a company from it).
       p_official_job_slug: entryJobSlug,
       p_is_mobile: isMobile,
     });
@@ -618,25 +618,50 @@ export async function POST(req: NextRequest) {
     }
 
     pendingAdmission = null;
-    // Before Harper's first turn starts, so that turn already knows the introduction went out.
-    let oneScreenIntroduction: OfficialJobsOneScreenIntroduction | null = null;
-    if (oneScreenEntry && atomicResult.inserted !== false) {
-      oneScreenIntroduction = await completeOfficialJobsOneScreenEntry({
-        admin,
-        userId: user.id,
-        conversationId: updatedConversation.id,
-        userMessageId: Number(insertedUserMessage.id),
-        entry: oneScreenEntry,
-        hasResume,
-      });
-    } else if (atomicResult.inserted !== false) {
-      // Also before the first turn: the Harper posting they came from is already in their opportunities.
-      await saveOfficialJobsEntryRole({
-        admin,
-        userId: user.id,
-        conversationId: updatedConversation.id,
-        userMessageId: Number(insertedUserMessage.id),
-      });
+    // Before Harper's first turn starts, so that turn already knows what is in their opportunities: the Harper posting
+    // they came from, or for a card on a posting with no open Role the similar roles saved for them (12/10). Nothing
+    // goes to a company here; the first message asks them to approve.
+    if (atomicResult.inserted !== false) {
+      const userMessageId = Number(insertedUserMessage.id);
+      if (oneScreenEntry && isOfficialJobsOneScreenSimilarKind(oneScreenEntry.kind)) {
+        const similar = await saveOfficialJobsEntrySimilar({
+          admin,
+          userId: user.id,
+          operation: `official_jobs_entry_similar:${userMessageId}`,
+          source: {
+            conversationId: updatedConversation.id,
+            userMessageId,
+            officialJobSlug: oneScreenEntry.slug,
+            via: "official_jobs_entry_similar",
+          },
+          slug: oneScreenEntry.slug,
+          postingTitle: oneScreenEntry.roleTitle,
+          locale: preferredLocale === "en" ? "en" : "ko",
+        });
+        await completeOfficialJobsOneScreenEntry({
+          admin,
+          userId: user.id,
+          conversationId: updatedConversation.id,
+          entry: oneScreenEntry,
+          similar: similar.filter((place) => place.saved),
+        });
+      } else {
+        const saved = await saveOfficialJobsEntryRole({
+          admin,
+          userId: user.id,
+          conversationId: updatedConversation.id,
+          userMessageId,
+        });
+        if (oneScreenEntry) {
+          await completeOfficialJobsOneScreenEntry({
+            admin,
+            userId: user.id,
+            conversationId: updatedConversation.id,
+            entry: oneScreenEntry,
+            roleSaved: saved.status === "saved",
+          });
+        }
+      }
     }
     scheduleCareerConversationContinuation(atomicResult.run);
     await cancelCareerOnboardingContactQueue({ admin, userId: user.id });
@@ -822,9 +847,6 @@ export async function POST(req: NextRequest) {
       profileSubmitMessage: insertedUserMessage.content,
       kickoff: null,
       assistantMessages: [],
-      ...(oneScreenIntroduction
-        ? { oneScreen: { introduction: oneScreenIntroduction.status } }
-        : {}),
       profileIngestion: {
         ok: true,
         status: "completed",

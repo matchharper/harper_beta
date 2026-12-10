@@ -3,13 +3,15 @@
  * sign-in report for the mail (logs 'gtm_invite_step', /api/gtm/invite-step), so where people stop between the mail's
  * button and an account can be read per mail. Pure: the page, the sign-in pages and the route share it.
  */
-import { signupNextQuery, type SignupNext } from "./agent/signupMove";
+import { signupNextQuery, signupRoleRef, type SignupNext } from "./agent/signupMove";
+
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const INVITE_STEP_LOG = "gtm_invite_step";
 
 /**
- * list_cta: the list's "Harper로 계속하기"; detail_open: one posting opened from the list; detail_cta: its "이 공고
- * Harper에 맡기기"; original_click: a posting's original link; cta: the one-posting page's button; login_reached: the
+ * list_cta: the list's one button ("가입하고 공고 보기" since 12/10); detail_open: one posting opened from the list;
+ * detail_cta: its "지원하기" ("이 공고 Harper에 맡기기" until 12/10); original_click: a posting's original link; cta: the one-posting page's button; login_reached: the
  * sign-in page reached from the mail; google_start / google_fail: Google sign-in started from it, or it came back
  * without an account.
  */
@@ -43,16 +45,20 @@ export function inviteItemOf(value: unknown): number | null {
 }
 
 /**
- * The next step a posting's "이 공고 Harper에 맡기기" carries on to sign-up (agent/signupMove.ts): an outside posting
- * is one Harper applies to for them (apply_on_behalf, named by its link, as Ashley's links do); a customer's own Role
- * has no outside link and goes in 내 기회 with the mail's other postings, so the link's own step (if any) stays.
+ * The next step a posting's "지원하기" (its page opened from a mail's list) carries on to sign-up (agent/signupMove.ts),
+ * so Harper asks them to approve applying to that posting: an outside posting is one Harper applies to for them
+ * (apply_on_behalf, named by its link, as Ashley's links do); a customer's own Role has no outside link, so it is named
+ * by its id (connect_request, role:<id>; 12/10). Without either, the link's own step (if any) stays.
  */
 export function detailSignupQuery(
-  posting: { kind: "customer" | "external"; url: string | null }, linkNext: SignupNext,
+  posting: { kind: "customer" | "external"; url: string | null; roleId?: string | null }, linkNext: SignupNext,
 ): string {
   const url = webLink(posting.url);
   if (posting.kind === "external" && url) {
     return signupNextQuery({ step: "apply_on_behalf", posting: posting.url, question: null });
+  }
+  if (posting.kind === "customer" && posting.roleId && UUID_TEXT.test(posting.roleId)) {
+    return signupNextQuery({ step: "connect_request", posting: signupRoleRef(posting.roleId), question: null });
   }
   return signupNextQuery(linkNext);
 }

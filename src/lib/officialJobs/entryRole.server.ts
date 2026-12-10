@@ -46,23 +46,18 @@ export async function saveOfficialJobsEntryRole(args: {
     const roleId = entry?.entryOpportunity?.verifiedActiveRoleId;
     if (!roleId) return { status: "none" };
 
-    const { data: opportunity, error } = await (args.admin.rpc as any)(
-      "ensure_requested_internal_role_v1",
-      {
-        p_talent: args.userId,
-        p_role: roleId,
-        p_operation: `official_jobs_entry:${args.userMessageId}`,
-        p_source: {
-          conversationId: args.conversationId,
-          userMessageId: args.userMessageId,
-          officialJobSlug: slug,
-          via: "official_jobs_entry",
-        },
-      }
-    );
-    if (error) throw new Error(error.message);
-    const recommendationId = String(opportunity?.recommendationId ?? "");
-    if (!recommendationId) throw new Error("opportunity_unavailable");
+    const recommendationId = await saveOfficialJobRole({
+      admin: args.admin,
+      userId: args.userId,
+      roleId,
+      operation: `official_jobs_entry:${args.userMessageId}`,
+      source: {
+        conversationId: args.conversationId,
+        userMessageId: args.userMessageId,
+        officialJobSlug: slug,
+        via: "official_jobs_entry",
+      },
+    });
 
     if (!String(intent.summary ?? "").includes(OFFICIAL_JOBS_ENTRY_ROLE_SAVED_RECORD)) {
       const { error: recordError } = await (args.admin.from("talent_activity_events" as any) as any)
@@ -80,4 +75,33 @@ export async function saveOfficialJobsEntryRole(args: {
     console.error("[official-jobs-entry] saving the entry role failed", reason);
     return { status: "failed", reason: reason.slice(0, 300) };
   }
+}
+
+/**
+ * Saves a Harper-connected Role the person picked from a /jobs posting to their Career opportunities, as their pick
+ * (not a Harper recommendation): it shares nothing, and an introduction still waits for their approval. Returns the
+ * recommendation's id.
+ */
+export async function saveOfficialJobRole(args: {
+  admin: TalentAdminClient;
+  userId: string;
+  roleId: string;
+  /** Idempotency key of this save. */
+  operation: string;
+  /** Where the pick came from, kept with the recommendation. */
+  source: Record<string, unknown>;
+}): Promise<string> {
+  const { data: opportunity, error } = await (args.admin.rpc as any)(
+    "ensure_requested_internal_role_v1",
+    {
+      p_talent: args.userId,
+      p_role: args.roleId,
+      p_operation: args.operation,
+      p_source: args.source,
+    }
+  );
+  if (error) throw new Error(error.message);
+  const recommendationId = String(opportunity?.recommendationId ?? "");
+  if (!recommendationId) throw new Error("opportunity_unavailable");
+  return recommendationId;
 }

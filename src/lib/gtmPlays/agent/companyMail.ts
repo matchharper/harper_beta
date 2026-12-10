@@ -18,7 +18,9 @@
  *   - one mail per company per Korea-time day (signals of one day go in one mail); no other per-company limit;
  *   - after the first mail, again only when a new candidate agreed (S3, same thread; members only in the first);
  *     a thread a human answered gets nothing; a thread the company answered gets an Ashley-written mail
- *     (writeWithHistory) instead of the fixed S3, or goes to a human.
+ *     (writeWithHistory) instead of the fixed S3, or goes to a human;
+ *   - a thread whose company did not answer its asks gets one nudge, once ever, under the same rules
+ *     (runCompanyNudges, Shaun 12/10; agent/askFollowup.ts has when, and the candidates' notices).
  * The members the mail shows are the only ones stored (gtm_mails.talent_ids): if the company signs up, those go into
  * its "연결을 요청할 후보" (companyInvite.server.ts).
  * Company sourcing (Shaun 11/23 17:13, runSourcedMails, after the interest mails): a hiring post of someone at the
@@ -35,9 +37,11 @@ import { LOOKUP_REASON_LABEL, lookupSourceProblem, type EmailLookupFound } from 
 import { companyKey, detectLanguage } from "./match";
 import { onPage, pageForm } from "./mailRules";
 import {
-  candidateLine1, renderCompanyMail, renderWrittenCompanyMail, type CompanyCandidateLine, type CompanyMailLanguage,
+  candidateLine1, renderCompanyMail, renderCompanyNudge, renderWrittenCompanyMail, type CompanyCandidateLine, type CompanyMailLanguage,
   type CompanyMailVariant,
 } from "./companyMailCopy";
+import { NUDGES_A_DAY, NUDGES_PER_TICK, type ThreadNudge } from "./askFollowup";
+import type { AgentPosting } from "./types";
 import {
   SOURCING_SKIP, greetingName, mailedWithin, sourcedPostingText, titleFromSearchGroup, websiteDomain,
   type RecentCompanyMail, type SourcedOpening, type SourcingLead, type SourcingSkipReason,
@@ -338,7 +342,8 @@ export type CompanyMailRecord = {
 
 /** What a company mail showed and counted (gtm_mails.company_mail). */
 export type CompanyMailFacts = {
-  variant: CompanyMailVariant | "written";
+  /** "nudge": the thread's one follow-up when the company did not answer (askFollowup.ts, runCompanyNudges). */
+  variant: CompanyMailVariant | "written" | "nudge";
   /** {N}: interested external + Harper members counted. */
   visible: number;
   previousVisible: number | null;
@@ -369,7 +374,35 @@ export type CompanyMailFacts = {
   sourcedPersonId?: string | null;
   /** The name the thread greets (the poster's, agent/companySourcing.ts greetingName); none: the hiring team. */
   recipientName?: string | null;
+  /**
+   * A nudge: the thread's last other mail, the one it followed. A reply to the nudge is that mail's (replies.ts
+   * threadMailIdOf), so the landing, the relays and the joined step stay that mail's (one Role per company mail).
+   */
+  nudgedMailId?: string;
+  /** A nudge: the candidates whose ask it raised again (each is told so, askFollowup.ts). */
+  nudgedPersonIds?: string[];
+  /** On a thread's first mail: its asks' follow-up notices (askFollowup.ts AskMarks, by "<personId>:<step>"). */
+  askFollowup?: Record<string, unknown>;
 };
+
+/**
+ * A company mail's posting as the one posting its thread is about: gtm_mails.posting is the snapshot the mail went with
+ * (companyMail.server.ts sendCompanyMail), and gtm_mails.postings, the candidate mails' list, is null on company mails.
+ */
+export function companyMailPostings(row: {
+  audience?: string | null;
+  posting?: { title?: string | null; companyName?: string | null; location?: string | null; url?: string | null } | null;
+  posting_url?: string | null;
+  company_name?: string | null;
+}): AgentPosting[] {
+  const title = row.posting?.title?.trim();
+  if (row.audience !== "company" || !title) return [];
+  return [{
+    kind: "external", roleId: null, url: row.posting_url?.trim() || row.posting?.url?.trim() || null,
+    companyName: row.posting?.companyName?.trim() || row.company_name?.trim() || "", title,
+    location: row.posting?.location?.trim() || null, why: "",
+  }];
+}
 
 export type CompanyMailStep =
   | { action: "skip"; reason: string; note: boolean }
@@ -402,7 +435,14 @@ export function companyMailStep(args: {
  * none runs), or none can.
  */
 export type CompanyAsk =
-  | { state: "asked"; at: string } | { state: "can" } | { state: "checking"; since: string | null } | { state: "no" };
+  | {
+    state: "asked"; at: string;
+    /** The company did not answer and the thread's nudge raised this ask again (askFollowup.ts): when it went. */
+    followedUpAt?: string | null;
+    /** Still no answer: the candidate was told it is left there (the closing note went): when. */
+    endedAt?: string | null;
+  }
+  | { state: "can" } | { state: "checking"; since: string | null } | { state: "no" };
 
 /**
  * Whether Ashley may offer a candidate "I can ask the company" (agent/companyMail.server.ts companyAsk): a mail for
@@ -796,8 +836,23 @@ export type CompanyMailIo = {
   /** A line on the candidate's timeline (once per text). */
   note: (personId: string, text: string) => Promise<void>;
   writeWithHistory?: CompanyHistoryWriter;
+  /**
+   * The nudges of threads whose company did not answer an ask (askFollowup.ts), after the interest mails and before
+   * sourcing; none: no nudge this tick (Ashley's focus, a tick without the interest mails, the /ops switch off).
+   */
+  nudges?: CompanyNudgeIo;
   /** Company sourcing (Shaun 11/23): the hiring posts' mails, after the interest mails; none: no sourcing. */
   sourcing?: CompanySourcingIo;
+};
+
+/** What the nudge part of the tick reads (agent/askFollowup.server.ts). */
+export type CompanyNudgeIo = {
+  /** Threads whose nudge is due now, oldest due first (askFollowup.ts planAskFollowups). */
+  due: () => Promise<ThreadNudge[]>;
+  /** Nudges made on now's Korea-time day (any status): at most NUDGES_A_DAY. */
+  madeToday: () => Promise<number>;
+  /** The thread's nudge id, derived from the thread (one nudge per thread, ever: a second insert conflicts). */
+  mailId: (threadRootId: string) => string;
 };
 
 /** What the sourcing part of the tick reads and writes (agent/companyMail.server.ts). */
@@ -834,7 +889,16 @@ export type CompanySourcingIo = {
  */
 export type CompanyMailTickResult = {
   sent: number; problems: string[]; paused: string | null; waiting: Record<string, number>; byPosting: Record<string, string>;
+  /** Nudges sent (also in `sent`), and why due nudges wait (apart from byPosting, which Ashley's focus reads). */
+  nudged?: number;
+  nudgeWaits?: Record<string, number>;
 };
+
+/** A line on the timeline of each candidate a nudge raised again (askFollowup.ts). */
+export const NUDGE_NOTE = "회사 답이 없어 회사에 한 번 더 물어봄 · ";
+
+/** sendCompanyMail's "blocked" reason for a mail whose id is taken (a thread's nudge made before): nothing to do. */
+export const DUPLICATE_MAIL = "duplicate_mail_id";
 
 /**
  * Why a posting's company mail can never go as things are (the rest of runCompanyMailsWith's reasons clear by
@@ -875,6 +939,11 @@ export function companyWaitLabel(reason: string | null | undefined): string {
     blocked: "메일 서비스가 이 주소로 보내기를 거절했어요",
     skipped: "공고가 닫혔거나 회사 메일을 보내지 않는 공고예요",
     posting_unknown: "공고를 찾지 못했어요",
+    // A thread's nudge (askFollowup.ts) waits.
+    posting_closed: "공고가 닫혀 회사에 다시 묻지 않아요",
+    thread_gone: "회사 스레드를 찾지 못했어요",
+    already: "이 스레드에는 이미 다시 묻는 메일이 있어요",
+    nudges_a_day: "오늘 다시 묻는 메일 수를 다 썼어요",
   };
   return reason ? labels[reason] ?? reason : "이번 실행에서 회사 메일 차례가 오지 않았어요";
 }
@@ -922,7 +991,8 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
   // being read. On 12/7 77 of the 97 postings with interest in 30 days had no agreement, and reading each of them
   // (posting, earlier mails, people), oldest first, used the step's time before it reached the agreed postings of
   // 12/2-12/7.
-  const all = [...interestByPosting(await io.signals(since), since).values()];
+  const raw = await io.signals(since);
+  const all = [...interestByPosting(raw, since).values()];
   for (const group of all) {
     if (group.some(agreedNow)) continue;
     current = postingKey(group[0].postingUrl);
@@ -1164,8 +1234,146 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
     }
   }
   current = null;
+  if (!halted && io.nudges) {
+    halted = await runCompanyNudges(io, io.nudges, result, { raw, mailedCompanies, mailedAddresses, readToday: groups.length > 0 });
+  }
   if (!halted && io.sourcing) await runSourcedMails(io, io.sourcing, result, wait);
   return result;
+}
+
+/** The question a candidate's agreement carried in a thread: their latest one for the posting up to that mail. */
+function carriedQuestion(raw: readonly InterestSignal[], personId: string, postingUrl: string, carriedAt: string): string | null {
+  const key = postingKey(postingUrl);
+  const asked = raw.filter((signal) => signal.personId === personId && postingKey(signal.postingUrl) === key && signal.at <= carriedAt)
+    .sort((a, b) => a.at.localeCompare(b.at));
+  for (let index = asked.length - 1; index >= 0; index -= 1) {
+    const question = asked[index].question?.trim();
+    if (question) return question;
+  }
+  return null;
+}
+
+/**
+ * The nudges (askFollowup.ts: the company did not answer an ask NUDGE_AFTER_HOURS after the thread's last mail): one
+ * mail in the thread that raises its open asks again, under every rule a company mail has (the tick's window and
+ * places, the day's cap and the thread mailbox's, one mail per company a day, a person's thread, the company's reply,
+ * Ashley's mail of the day, the opt-out list, a blocked company, the company_post channel), at most NUDGES_PER_TICK a
+ * tick and NUDGES_A_DAY a day. It quotes the questions as they went (checked again for names) and links the landing of
+ * the mail it follows (never its own: one Role per company mail). Its id comes from the thread, so a thread gets one
+ * nudge ever. Returns whether the tick stopped (no time or places left, the cap, the provider).
+ */
+async function runCompanyNudges(
+  io: CompanyMailIo, nudges: CompanyNudgeIo, result: CompanyMailTickResult,
+  day: { raw: readonly InterestSignal[]; mailedCompanies: Set<string>; mailedAddresses: Set<string>; readToday: boolean },
+): Promise<boolean> {
+  const waits: Record<string, number> = result.nudgeWaits ?? {};
+  result.nudgeWaits = waits;
+  const wait = (reason: string) => { waits[reason] = (waits[reason] ?? 0) + 1; };
+  const due = await nudges.due();
+  if (!due.length) return false;
+  let left = Math.max(0, NUDGES_A_DAY - await nudges.madeToday());
+  // The interest mails read today's company mails only when some posting had an agreement.
+  if (!day.readToday) {
+    for (const mail of await io.mailedToday()) {
+      const key = companyKey(mail.companyName);
+      if (key) day.mailedCompanies.add(key);
+      day.mailedAddresses.add(mail.toEmail.toLowerCase());
+    }
+  }
+  let sentThisTick = 0;
+  for (const nudge of due) {
+    if (result.sent >= COMPANY_MAILS_PER_TICK || sentThisTick >= NUDGES_PER_TICK || !io.timeLeft()) return true;
+    if (left <= 0) { wait("nudges_a_day"); return false; }
+    if (await io.quotaLeft() <= 0) { wait("daily_cap"); return true; }
+    const signals = day.raw.filter((signal) => postingKey(signal.postingUrl) === postingKey(nudge.postingUrl));
+    const posting = signals.length ? await io.posting(signals) : null;
+    if (!posting) { wait("posting_unknown"); continue; }
+    if (!posting.open || !posting.outside || posting.customer) { wait("posting_closed"); continue; }
+    const thread = (await io.previousMails(posting.postingUrl)).filter((mail) => (mail.facts?.threadRootId ?? mail.id) === nudge.threadRootId);
+    const earlier = thread.filter((mail) => mail.facts?.variant !== "nudge");
+    const last = earlier[earlier.length - 1];
+    if (!last) { wait("thread_gone"); continue; }
+    if (earlier.length !== thread.length) { wait("already"); continue; }
+    // Its Message-ID is read back from the provider within minutes: the nudge waits to thread under it.
+    if (last.rfcMessageId === null) { wait("thread_id_pending"); continue; }
+    const address = last.toEmail.trim().toLowerCase();
+    const key = companyKey(posting.companyName);
+    if ((key && day.mailedCompanies.has(key)) || day.mailedAddresses.has(address)) { wait("company_mailed_today"); continue; }
+    let owned = false;
+    for (const mail of thread) owned ||= await io.isHumanOwned(mail.id);
+    if (owned) { wait("human_owned"); continue; }
+    if (await io.companyReplied(address, thread[0].createdAt)) { wait("company_replied"); continue; }
+    if (await io.ashleyMailedToday?.(address)) { wait("ashley_mailed_today"); continue; }
+    if (await io.suppressed(address)) { wait("suppressed"); continue; }
+    if (await io.blockedCompany?.({ names: [posting.companyName], email: address })) { wait("blocked_company"); continue; }
+    const sourced = thread.find((mail) => mail.facts?.channel === "company_post")?.facts ?? null;
+    if (sourced && (await io.sourcing?.roomLeft() ?? 0) <= 0) { wait("channel_full"); continue; }
+
+    // The asks it raises again: the planner's, as long as their candidate can still be reached (not stopped, not a test).
+    const people = (await Promise.all(nudge.personIds.map((id) => io.person(id))))
+      .filter((person): person is InterestedPerson => Boolean(person) && !person!.isTest && !person!.stopped);
+    if (!people.length) { wait("stopped_only"); continue; }
+    const covered = people.map((person) => person.personId);
+    const questions = covered.flatMap((personId) => {
+      const carrier = earlier.find((mail) => askedPersonIds([mail]).has(personId));
+      const question = carrier ? carriedQuestion(day.raw, personId, posting.postingUrl, carrier.createdAt) : null;
+      return question ? [question] : [];
+    });
+    const tokens = mailTokens(people, []);
+    if (questions.some((question) => textLeaks(question, tokens).length)) {
+      for (const personId of covered) await io.note(personId, "질문에 이름·회사·학교·링크가 들어 있어 회사에 다시 묻지 않았어요");
+      wait("question_leak");
+      continue;
+    }
+
+    const mailId = nudges.mailId(nudge.threadRootId);
+    const visible = last.facts?.visible ?? 0;
+    const facts: CompanyMailFacts = {
+      variant: "nudge",
+      visible,
+      previousVisible: visible,
+      // Counted by the earlier mails already: a later S3's union of the thread is the same with it.
+      interestedPersonIds: covered,
+      newPersonIds: [],
+      // Explicit: askedPersonIds() reads interestedPersonIds where this is missing, and the nudge carries no agreement.
+      askedPersonIds: [],
+      // The landing stays the earlier mail's (memberIds, interestedCards): a later S3 never doubles them.
+      memberIds: [],
+      lines: [],
+      interestedCards: [],
+      threadRootId: nudge.threadRootId,
+      headers: headersFor(thread),
+      contactSource: "thread",
+      nudgedMailId: last.id,
+      nudgedPersonIds: covered,
+      ...(sourced ? { channel: "company_post" as const, sourcedPersonId: sourced.sourcedPersonId ?? null, recipientName: sourced.recipientName ?? null } : {}),
+    };
+    const rendered = renderCompanyNudge({
+      language: posting.language, companyName: posting.companyName, postingTitle: posting.title, questions,
+      interested: covered.length, visible, recipientName: facts.recipientName ?? null, previousSubject: last.subject,
+      senderName: io.senderName, landingUrl: io.links(last.id).landingUrl, unsubscribeUrl: io.links(mailId).unsubscribeUrl,
+    });
+    const sent = await io.send({
+      id: mailId, to: address, subject: rendered.subject, html: rendered.html, text: rendered.text, headers: facts.headers ?? {},
+      language: posting.language, posting, personId: covered[0], facts,
+    });
+    if (sent.status === "paused") { result.paused = sent.reason; return true; }
+    if (sent.status === "later") { wait(sent.reason); return true; }
+    if (sent.status === "blocked") {
+      if (sent.reason === DUPLICATE_MAIL) { wait("already"); continue; }
+      for (const personId of covered) await io.note(personId, `회사에 다시 묻는 메일을 보내지 못했어요 · ${sent.reason}`);
+      wait("blocked");
+      continue;
+    }
+    result.sent += 1;
+    result.nudged = (result.nudged ?? 0) + 1;
+    sentThisTick += 1;
+    left -= 1;
+    if (key) day.mailedCompanies.add(key);
+    day.mailedAddresses.add(address);
+    for (const personId of covered) await io.note(personId, `${NUDGE_NOTE}${posting.companyName} · ${posting.title}`);
+  }
+  return false;
 }
 
 /** Leads one tick looks at, at most (the rest wait for the next tick, newest post first). */

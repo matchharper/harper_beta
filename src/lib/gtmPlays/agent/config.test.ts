@@ -126,6 +126,8 @@ test("what it contained, in words and in the screen's order", () => {
   assert.equal(value("settings.workAddresses"), "켜짐");
   // 정보 부족 '애매'도 보내기 (12/2): a switch now, on by default.
   assert.equal(value("settings.mailFactsUnsure"), "켜짐");
+  // 회사가 답하지 않은 질문 다시 묻기 (12/10): a switch, on by default.
+  assert.equal(value("settings.askFollowup"), "켜짐");
   const before = snapshotOf(settingsWith());
   const { vendorLookup: _vendor, workAddresses: _work, ...olderSettings } = before.settings;
   assert.equal(agentConfigEntries({ ...before, settings: olderSettings }).find((entry) => entry.key === "settings.vendorLookup")?.value, "—");

@@ -6,7 +6,10 @@ import CareerLandingClosingSection, {
   CAREER_LANDING_CLOSING_COPY,
 } from "@/components/landing/CareerLandingClosingSection";
 import OfficialJobsCtaLink from "./OfficialJobsCtaLink";
-import OfficialJobsOneScreenCtaLink from "./OfficialJobsOneScreenCta";
+import {
+  OfficialJobsOneScreenButton,
+  type OfficialJobsOneScreenButtonState,
+} from "./OfficialJobsOneScreenCta";
 import type { OfficialJobsCareerJob } from "@/lib/officialJobs";
 import type { OfficialJobsLocale } from "@/lib/officialJobs/copy";
 import { getOfficialJobsExperienceCopy } from "@/lib/officialJobs/experienceCopy";
@@ -42,13 +45,16 @@ export default function OfficialJobsExperience({
   locale,
   job,
   showAbout = false,
-  oneScreenHref,
+  oneScreenButton,
 }: {
   locale: OfficialJobsLocale;
   job?: OfficialJobsCareerJob;
   showAbout?: boolean;
-  /** Set when this posting shows the one screen: the closing button opens it instead of sign-in. */
-  oneScreenHref?: string;
+  /**
+   * Set when this posting shows the one screen: the closing button says what the card's main button says and goes
+   * where it goes (the card, or an applied member's progress) instead of sign-in (12/10).
+   */
+  oneScreenButton?: OfficialJobsOneScreenButtonState;
 }) {
   const copy = getOfficialJobsExperienceCopy(locale);
   const closing = CAREER_LANDING_CLOSING_COPY[locale];
@@ -125,15 +131,13 @@ export default function OfficialJobsExperience({
       <CareerLandingClosingSection
         copy={closing}
         action={
-          oneScreenHref ? (
-            <OfficialJobsOneScreenCtaLink
-              href={oneScreenHref}
+          oneScreenButton ? (
+            <OfficialJobsOneScreenButton
+              button={oneScreenButton}
               size="lg"
               className={closingButtonClassName}
               onClick={trackClosingClick}
-            >
-              {closing.button}
-            </OfficialJobsOneScreenCtaLink>
+            />
           ) : (
             <OfficialJobsCtaLink
               job={job}

@@ -23,11 +23,42 @@ export type GmailAccess = {
 
 type GmailHeader = { name?: string; value?: string };
 type GmailPart = {
-  body?: { data?: string };
+  body?: { data?: string; attachmentId?: string; size?: number };
+  filename?: string;
   headers?: GmailHeader[];
   mimeType?: string;
   parts?: GmailPart[];
 };
+
+/** A file attached to a Gmail message (a part with a file name and an attachment id). */
+export type GmailAttachmentPart = { attachmentId: string; fileName: string; mimeType: string; size: number };
+
+/** The files attached to a message, in the order the message has them. */
+export function gmailAttachmentParts(message: GmailMessage): GmailAttachmentPart[] {
+  const found: GmailAttachmentPart[] = [];
+  const walk = (part: GmailPart | undefined) => {
+    if (!part) return;
+    const attachmentId = part.body?.attachmentId?.trim();
+    const fileName = part.filename?.trim();
+    if (attachmentId && fileName) {
+      found.push({ attachmentId, fileName, mimeType: part.mimeType?.trim() || "application/octet-stream", size: Number(part.body?.size) || 0 });
+    }
+    for (const child of part.parts ?? []) walk(child);
+  };
+  walk(message.payload);
+  return found;
+}
+
+/** One attachment's bytes (users.messages.attachments.get). */
+export async function getGmailAttachment(messageId: string, attachmentId: string, access?: GmailAccess): Promise<Buffer> {
+  const data = await gmailRequest<{ data?: string }>(
+    `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    {},
+    access
+  );
+  if (!data.data) throw new Error("Gmail attachment has no data");
+  return Buffer.from(data.data.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+}
 
 export type GmailMessage = {
   id: string;

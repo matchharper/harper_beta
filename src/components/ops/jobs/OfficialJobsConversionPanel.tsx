@@ -35,15 +35,16 @@ const HINTS = {
   panel: (days: number) =>
     `한국시간으로 오늘을 포함한 ${days}일이에요. 내부 계정, 내부 계정으로 로그인한 적 있는 브라우저, 검색엔진 같은 봇은 빼고 셉니다. 숫자는 모두 브라우저 기준이라 같은 사람도 기기나 브라우저가 다르면 따로 셀 수 있어요.`,
   visitors: "공고 목록이나 공고 페이지를 연 브라우저 수예요.",
-  clickers: "공고나 목록에서 Talk to Harper를 누른 브라우저 수예요. = 이미 회원 + 처음 온 사람.",
-  clickerShare: "접속 환경별 Talk to Harper 누름이에요. 옆의 %는 전체 누름 중 이 환경의 몫이고, 아래 합계 줄이 위의 'Talk to Harper 누름'과 같아요.",
-  newcomers: "누른 사람 중 누르기 전에 계정이 없던 수예요(누름 − 이미 회원). = 새로 가입 + 가입 안 함. 새로 가입 비율의 분모예요.",
+  clickers:
+    "공고나 목록에서 가입을 시작한 브라우저 수예요. Talk to Harper(휴대폰에서 공고 카드를 여는 버튼 포함)를 눌렀거나, 공고 옆 카드에서 가입을 시작한(상자 열기, Google·이메일 인증번호, 이름·자료 입력 등) 사람이에요. PC 카드는 공고 옆에 늘 보여 누를 버튼이 없어요. = 이미 회원 + 처음 온 사람.",
+  clickerShare: "접속 환경별 가입 시작이에요. 옆의 %는 전체 가입 시작 중 이 환경의 몫이고, 아래 합계 줄이 위의 '가입 시작'과 같아요.",
+  newcomers: "시작한 사람 중 시작하기 전에 계정이 없던 수예요(가입 시작 − 이미 회원). = 새로 가입 + 가입 안 함. 새로 가입 비율의 분모예요.",
   notSignedUp: "처음 온 사람 중 Career 계정이 생기지 않은 수예요(처음 온 사람 − 새로 가입).",
   newSignups:
-    "이 기간에 처음 누른 뒤 Career 계정이 새로 생긴 수예요. Safari·Chrome으로 옮겨서 가입해도 로그인 링크로 이어서 셉니다. 이어 줄 기록이 없는 가입은 세지 않아요. %는 처음 온 사람 중 비율이에요.",
+    "이 기간에 처음 시작한 뒤 Career 계정이 새로 생긴 수예요. Safari·Chrome으로 옮겨서 가입해도 로그인 링크나 카드가 넘겨 연 브라우저로 이어서 셉니다. 이어 줄 기록이 없는 가입은 세지 않아요. 공고 카드로는 계정을 확인한 때(이메일 인증번호·Google) 계정이 생겨요. %는 처음 온 사람 중 비율이에요.",
   existingMembers:
-    "누르기 전부터 계정이 있던 수예요. 이미 로그인한 상태였거나, 누른 뒤 기존 계정으로 로그인한 경우예요.",
-  loginPage: `${STEPS_SINCE}부터 기록해요. LinkedIn 앱 안에서는 구글 로그인이 막혀서, 로그인 화면이 Safari·Chrome으로 옮기는 버튼 2개(브라우저에서 열기, 로그인 링크 복사)와 앱 안 이메일 입력을 보여 줘요. 여기서 각 길을 고른 사람이 실제로 Safari·Chrome에 도착했는지, 새로 가입했는지 셉니다.`,
+    "시작하기 전부터 계정이 있던 수예요. 이미 로그인한 상태였거나, 시작한 뒤 기존 계정으로 로그인한 경우예요.",
+  loginPage: `${STEPS_SINCE}부터 기록해요. LinkedIn 앱 안에서는 구글 로그인이 막혀서, 로그인 화면이 Safari·Chrome으로 옮기는 버튼 2개(브라우저에서 열기, 로그인 링크 복사)와 앱 안 이메일 입력을 보여 줘요. 여기서 각 길을 고른 사람이 실제로 Safari·Chrome에 도착했는지, 새로 가입했는지 셉니다. 공고 카드로 가입하면 이 로그인 화면을 거치지 않아, 카드 배포 뒤에는 공고 목록의 Talk to Harper로 온 사람만 남아요. 카드를 앱 안에서 연 사람은 /ops/update-metrics의 'Userflow 개선 · 앱 안 브라우저' 줄에서 봅니다.`,
   loginEligible:
     "LinkedIn 앱에서 Talk to Harper를 누른 사람 중 로그인 화면 기록이 있는 수예요. '고른 사람' %의 분모예요.",
   people:
@@ -65,7 +66,7 @@ const HINTS = {
 
 /** The per-job "총 회원가입" uses the same linking as the panel's 새로 가입. */
 export const JOB_SIGNUPS_HINT =
-  "전체 기간 동안 이 공고를 보거나 Talk to Harper를 누른 뒤 Career 계정이 새로 생긴 사람이에요. Safari·Chrome으로 옮겨서 가입해도 로그인 링크로 이어서 셉니다. 다른 공고도 봤다면 그 공고에도 같이 셉니다.";
+  "전체 기간 동안 이 공고를 보거나 가입을 시작한(Talk to Harper, 공고 카드) 뒤 Career 계정이 새로 생긴 사람이에요. Safari·Chrome으로 옮겨서 가입해도 로그인 링크나 카드가 넘겨 연 브라우저로 이어서 셉니다. 다른 공고도 봤다면 그 공고에도 같이 셉니다.";
 
 export function ConversionHint({ label, text }: { label: string; text: string }) {
   return (
@@ -170,7 +171,7 @@ function HeaderCell({ label, hint, alignRight = true }: { label: string; hint: s
 }
 
 /**
- * One LinkedIn row of the table above, opened up: how many of its 누름 reached the in-app login page, and how
+ * One LinkedIn row of the table above, opened up: how many of its 가입 시작 reached the in-app login page, and how
  * many of its 새로 가입 went through it, before the ways they took.
  */
 function LinkedInLoginPaths({
@@ -188,7 +189,7 @@ function LinkedInLoginPaths({
       <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
         <span className="font-medium text-neutral-primary">{AUDIENCE_LABEL[audience]}</span>
         <span className="text-neutral-muted">
-          · 위 표 이 줄의 누름 {n(totals.clickers)}명 중 <strong className="font-semibold text-neutral-primary">로그인 화면 본 {n(steps.eligible)}명</strong>
+          · 위 표 이 줄의 가입 시작 {n(totals.clickers)}명 중 <strong className="font-semibold text-neutral-primary">로그인 화면 본 {n(steps.eligible)}명</strong>
           {" "}→ 그중 새로 가입 {n(steps.signedUp)}명 (위 표 새로 가입 {n(totals.newSignups)}명 중)
         </span>
         <ConversionHint label="로그인 화면 본 사람" text={HINTS.loginEligible} />
@@ -258,7 +259,7 @@ function FunnelRow({
   );
 }
 
-/** /jobs visitors → Talk to Harper → new accounts, split by where people pressed the button. */
+/** /jobs visitors → sign-up starts (Talk to Harper or the posting card) → new accounts, split by where people started. */
 export default function OfficialJobsConversionPanel({
   enabled,
 }: {
@@ -276,10 +277,10 @@ export default function OfficialJobsConversionPanel({
       : []
   );
 
-  // Every row adds up the same way: 누름 = 이미 회원 + 처음 온 사람, 처음 온 사람 = 새로 가입 + 가입 안 함.
+  // Every row adds up the same way: 가입 시작 = 이미 회원 + 처음 온 사람, 처음 온 사람 = 새로 가입 + 가입 안 함.
   // The 합계 row is the cards above.
   const headers = [
-    { label: "Talk to Harper 누름 (전체 중 %)", hint: HINTS.clickerShare },
+    { label: "가입 시작 (전체 중 %)", hint: HINTS.clickerShare },
     { label: "이미 회원", hint: HINTS.existingMembers },
     { label: "처음 온 사람", hint: HINTS.newcomers },
     { label: "새로 가입 (처음 온 사람 중 %)", hint: HINTS.newSignups },
@@ -333,7 +334,7 @@ export default function OfficialJobsConversionPanel({
           loading={loading}
         />
         <Stat
-          label="Talk to Harper 누름"
+          label="가입 시작"
           hint={HINTS.clickers}
           value={conversion?.clickers}
           ratio={
@@ -353,7 +354,7 @@ export default function OfficialJobsConversionPanel({
               ? share(conversion.existingMembers, conversion.clickers)
               : null
           }
-          ratioOf="누른 사람"
+          ratioOf="시작한 사람"
           loading={loading}
         />
         <Stat

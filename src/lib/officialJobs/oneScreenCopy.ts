@@ -1,20 +1,27 @@
 import type { OfficialJobsLocale } from "@/lib/officialJobs/copy";
+import type { OfficialJobsOneScreenButton } from "@/lib/officialJobs/oneScreen";
 
 /**
  * Words on the job page's one screen. The in-app browser and privacy lines are
  * the login page's own (career_login CAREER_LOGIN_COPY), kept word for word.
  */
 export type OneScreenCopy = {
-  /** Box titles: the sign-up box is named like the posting's own button (Talk to Harper). */
-  title: { role: string; bundle: string; closed: string };
-  /** The line under the sign-up box's title: what it does. */
-  sub: { role: string; bundle: string };
+  /** The box's title, named like the posting's own button (Talk to Harper). */
+  title: string;
+  /**
+   * The line under the title: what happens after the button, by its words (OfficialJobsOneScreenButton). role: a 1:1
+   * posting; similar: a posting with no open Role (1:N, paused, closed) and similar roles ready; noSimilar: the same
+   * with none ready. Nothing goes to a company from the card (12/10). A member's card has none (oneScreenPanelSub).
+   */
+  sub: Record<OfficialJobsOneScreenButton, string>;
+  /** Above the box on a posting whose Role takes no application now. */
+  notice: { paused: string; closed: string };
+  /** A posting with no open Role and no similar roles ready (12/8 design A6). */
+  noSimilar: string;
   backToPosting: string;
-  progress: (done: number) => string;
-  progressRows: readonly [string, string, string];
-  /** The 추천받기 box's own "N개 중 M개": ① a well-formed email (no code), ② LinkedIn or a CV. */
-  similarProgress: (done: number) => string;
-  similarProgressRows: readonly [string, string];
+  progress: (done: number, total: number) => string;
+  /** account: an email account, or none yet; accountGoogle: the account came from Google. */
+  progressRows: { account: string; accountGoogle: string; name: string; material: string };
 
   accountLabel: string;
   google: string;
@@ -55,11 +62,9 @@ export type OneScreenCopy = {
   privacyNoticeSuffix: string;
 
   nameLabel: string;
-  nameFromGoogle: string;
   nameRequired: string;
 
   materialLabel: string;
-  similarMaterialLabel: string;
   cvTile: string;
   linkedinTile: string;
   linkedinLabel: string;
@@ -80,36 +85,23 @@ export type OneScreenCopy = {
   fileTooLarge: (limit: string) => string;
   fileType: string;
 
-  noteLabel: string;
-  notePlaceholder: string;
-  /** Names the CV only when one is picked: without it only the profile goes (as the receipt and the company message). */
-  consent: (company: string, hasResume: boolean) => string;
-  consentRequired: string;
-
-  submit: { role: string; bundle: string };
-  stage: { account: string; materials: string; sending: string };
-  bundleAskFirst: string;
-  similarButton: string;
-  member: string;
+  submit: { role: string; similar: string; noSimilar: string };
+  stage: { account: string; materials: string; sending: string; saving: string };
+  /** A member's card: one button, no fields (12/8 design B1, B3). */
+  memberSubmit: { role: string; similar: string; noSimilar: string };
+  memberHint: { role: string; similar: string; noSimilar: string };
+  /** A member who already applied to this 1:1 posting's Role (B4): the day, and where it stands. */
+  applied: (date: string | null) => string;
+  appliedProgress: string;
+  /** What a member's button sends into Career chat for them (Harper then asks them to approve). */
+  memberRequest: {
+    role: (label: string) => string;
+    similar: (posting: string) => string;
+    noSimilar: (posting: string) => string;
+  };
   unavailable: string;
-  /** Under the member/unavailable title: nothing went to the company. */
-  notSent: string;
   continueOnHarper: string;
   retry: string;
-  otherJobs: string;
-
-  similarSub: string;
-  similarConsent: string;
-  similarNote: string;
-  similarSubmit: string;
-  similarSending: string;
-  similarDone: string;
-  /** The done screen's line when the CV could not be read and the request went on with the LinkedIn only. */
-  similarResumeIgnored: string;
-  /** The done screen's line naming the address the mails go to. */
-  similarSentTo: (email: string) => string;
-  similarFailed: string;
-  similarConsentRequired: string;
 };
 
 /**
@@ -127,20 +119,20 @@ function materialFailedPart(failed: {
 }
 
 const KO: OneScreenCopy = {
-  title: {
-    role: "Talk to Harper",
-    bundle: "Talk to Harper",
-    closed: "이 자리는 마감됐어요. 비슷한 공고를 보내드릴게요",
-  },
+  title: "Talk to Harper",
   sub: {
-    role: "Harper가 이 자리에 소개해 드려요.",
-    bundle: "Harper가 맞는 회사에 소개해 드려요.",
+    role: "가입하면 Harper 채팅에서 실제 회사와 보낼 자료를 보여 드려요. 승인하시면 지원해요.",
+    similar: "가입하면 이 공고와 비슷한 자리를 담아 드려요. 어디에 지원할지는 Harper가 여쭤볼게요.",
+    noSimilar: "가입하면 Harper가 원하시는 조건을 여쭤보고 이 공고와 비슷한 자리를 찾아 드려요.",
   },
+  notice: {
+    paused: "지금은 이 자리 채용을 잠시 멈췄어요.",
+    closed: "이 자리는 마감됐어요.",
+  },
+  noSimilar: "아직 비슷한 자리를 찾지 못했어요. 가입하시면 Harper가 원하시는 조건을 여쭤보고 찾아 드릴게요.",
   backToPosting: "공고로 돌아가기",
-  progress: (done) => `소개까지 3개 중 ${done}개 완료`,
-  progressRows: ["계정 (이메일)", "이름", "이력서 또는 LinkedIn"],
-  similarProgress: (done) => `추천까지 2개 중 ${done}개 완료`,
-  similarProgressRows: ["이메일", "이력서 또는 LinkedIn"],
+  progress: (done, total) => `가입까지 ${total}개 중 ${done}개 완료`,
+  progressRows: { account: "계정 (이메일)", accountGoogle: "계정 (Google)", name: "이름", material: "이력서 또는 LinkedIn" },
 
   accountLabel: "계정",
   google: "Google로 계속하기",
@@ -165,7 +157,8 @@ const KO: OneScreenCopy = {
   emailPlaceholder: "이메일 주소",
   sendCode: "코드 받기",
   sendingCode: "보내는 중",
-  codeSentTo: (email) => `${email}로 코드를 보냈어요.`,
+  // No particle right after the address: 로/으로 depends on how its end is read (…gmail.com으로, …example.io로).
+  codeSentTo: (email) => `${email} 주소로 코드를 보냈어요.`,
   codeLabel: "인증 코드",
   verify: "확인",
   verifying: "확인 중",
@@ -183,11 +176,9 @@ const KO: OneScreenCopy = {
   privacyNoticeSuffix: "에 동의하게 됩니다.",
 
   nameLabel: "이름",
-  nameFromGoogle: "이름",
   nameRequired: "이름을 적어 주세요.",
 
   materialLabel: "이력서 또는 LinkedIn",
-  similarMaterialLabel: "이력서 또는 LinkedIn",
   cvTile: "이력서",
   linkedinTile: "LinkedIn",
   linkedinLabel: "LinkedIn",
@@ -207,60 +198,52 @@ const KO: OneScreenCopy = {
   fileTooLarge: (limit) => `이력서 파일은 ${limit}까지 올릴 수 있어요.`,
   fileType: "PDF, DOCX, TXT, MD 파일만 올릴 수 있어요.",
 
-  noteLabel: "회사에 전할 한마디 (선택)",
-  notePlaceholder: "예: 에이전트 제품을 고객사에 붙여 본 경험이 있어요",
-  consent: (company, hasResume) =>
-    `${company}에 내 ${hasResume ? "프로필과 이력서를" : "프로필을"} 보내는 데 동의해요`,
-  consentRequired: "동의해야 소개를 보낼 수 있어요.",
-
   submit: {
-    role: "가입하고 소개 보내기",
-    bundle: "가입하고 맞는 회사 소개받기",
+    role: "가입하고 지원하기",
+    similar: "가입하고 공고 보기",
+    noSimilar: "가입하고 비슷한 공고 추천받기",
   },
   stage: {
     account: "계정 확인 중",
     materials: "자료 올리는 중",
-    sending: "소개 보내는 중",
+    sending: "가입하는 중",
+    saving: "담는 중",
   },
-  bundleAskFirst: "회사에 보내기 전에 꼭 물어봐요",
-  similarButton: "비슷한 공고 추천받기",
-  member: "이미 Harper 회원이에요",
-  unavailable: "지금은 이 화면에서 소개를 받을 수 없어요",
-  notSent: "소개는 보내지 않았어요.",
+  memberSubmit: { role: "지원하기", similar: "공고 보기", noSimilar: "비슷한 공고 추천받기" },
+  memberHint: {
+    role: "이미 Harper 회원이에요. 누르면 Harper 채팅에서 지원할지 여쭤볼게요.",
+    similar: "이미 Harper 회원이에요. 누르면 비슷한 자리를 담고, 어디에 지원할지 Harper 채팅에서 여쭤볼게요.",
+    noSimilar: "이미 Harper 회원이에요. 아직 비슷한 자리를 찾지 못해서, 누르면 Harper 채팅에서 원하시는 조건을 여쭤보고 찾아 드릴게요.",
+  },
+  applied: (date) => (date ? `${date}에 이 자리에 지원했어요.` : "이미 이 자리에 지원했어요."),
+  appliedProgress: "진행 상황 보기",
+  memberRequest: {
+    // A Harper-connected Role: Harper explains it and asks them to approve before anything goes (as /jobs's Talk to
+    // Harper draft asks about the role, 11/25: no "연결해 주세요" in a message written for them).
+    role: (label) => `${label} 공고 보고 왔어요. 지원하고 싶어요.`,
+    similar: (posting) => `${posting} 공고 보고 왔어요. 비슷한 자리 중에서 지원할 곳을 고르고 싶어요.`,
+    noSimilar: (posting) => `${posting} 공고 보고 왔어요. 이 공고와 비슷한 자리를 찾아 주세요.`,
+  },
+  unavailable: "지금은 이 공고로 가입할 수 없어요.",
   continueOnHarper: "Harper에서 이어가기",
-  retry: "보내지 못했어요. 잠시 뒤 다시 눌러 주세요.",
-  otherJobs: "다른 공고 보기",
-
-  similarSub: "맞는 공고를 골라 메일로 보내 드려요.",
-  similarConsent:
-    "[필수] 추천 메일을 위해 이메일, LinkedIn, 이력서 내용을 쓰는 데 동의해요",
-  similarNote:
-    "이력서 파일은 저장하지 않아요. 내용은 메일에서 수신 거부하면 지워요.",
-  similarSubmit: "추천 받기",
-  similarSending: "보내는 중",
-  similarDone:
-    "맞는 공고를 고르면 메일로 보내 드릴게요. 아직 없으면 새로 열릴 때 보내 드려요.",
-  similarResumeIgnored: "이력서는 읽지 못해서 LinkedIn으로 추천해요.",
-  similarSentTo: (email) => `받는 주소: ${email}`,
-  similarFailed: "보내지 못했어요. 잠시 뒤 다시 시도해 주세요.",
-  similarConsentRequired: "동의해야 추천 메일을 보낼 수 있어요.",
+  retry: "처리하지 못했어요. 잠시 뒤 다시 눌러 주세요.",
 };
 
 const EN: OneScreenCopy = {
-  title: {
-    role: "Talk to Harper",
-    bundle: "Talk to Harper",
-    closed: "This role has closed. We'll send you similar ones",
-  },
+  title: "Talk to Harper",
   sub: {
-    role: "Harper introduces you for this role.",
-    bundle: "Harper introduces you to companies that fit.",
+    role: "Sign up, and Harper chat shows you the real company and what would be sent. It applies once you approve.",
+    similar: "Sign up, and we'll save roles like this one for you. Harper asks you where to apply.",
+    noSimilar: "Sign up, and Harper asks what you're looking for and finds roles like this one.",
   },
+  notice: {
+    paused: "Hiring for this role is paused right now.",
+    closed: "This role has closed.",
+  },
+  noSimilar: "We haven't found similar roles yet. Sign up, and Harper will ask what you're looking for and find them.",
   backToPosting: "Back to the posting",
-  progress: (done) => `${done} of 3 steps done`,
-  progressRows: ["Account (email)", "Name", "CV or LinkedIn"],
-  similarProgress: (done) => `${done} of 2 steps done`,
-  similarProgressRows: ["Email", "CV or LinkedIn"],
+  progress: (done, total) => `${done} of ${total} steps done`,
+  progressRows: { account: "Account (email)", accountGoogle: "Account (Google)", name: "Name", material: "CV or LinkedIn" },
 
   accountLabel: "Account",
   google: "Continue with Google",
@@ -302,11 +285,9 @@ const EN: OneScreenCopy = {
   privacyNoticeSuffix: ".",
 
   nameLabel: "Name",
-  nameFromGoogle: "Name (from Google)",
   nameRequired: "Enter your name.",
 
   materialLabel: "CV or LinkedIn (one is enough)",
-  similarMaterialLabel: "CV or LinkedIn (one is enough)",
   cvTile: "CV",
   linkedinTile: "LinkedIn",
   linkedinLabel: "LinkedIn",
@@ -326,43 +307,34 @@ const EN: OneScreenCopy = {
   fileTooLarge: (limit) => `The CV file can be up to ${limit}.`,
   fileType: "Only PDF, DOCX, TXT or MD files.",
 
-  noteLabel: "A note for the company (optional)",
-  notePlaceholder: "e.g. I've shipped agent products to customers",
-  consent: (company, hasResume) =>
-    `I agree to send ${hasResume ? "my profile and CV" : "my profile"} to ${company}`,
-  consentRequired: "Check this to send the introduction.",
-
   submit: {
-    role: "Sign up and send introduction",
-    bundle: "Sign up and get introduced",
+    role: "Sign up and apply",
+    similar: "Sign up and see roles",
+    noSimilar: "Sign up and get similar roles",
   },
   stage: {
     account: "Checking your account",
     materials: "Uploading",
-    sending: "Sending introduction",
+    sending: "Signing you up",
+    saving: "Saving",
   },
-  bundleAskFirst: "We always ask before sending you to a company",
-  similarButton: "Get similar roles",
-  member: "You're already on Harper",
-  unavailable: "Introductions aren't available from this screen right now",
-  notSent: "No introduction was sent.",
+  memberSubmit: { role: "Apply", similar: "See roles", noSimilar: "Get similar roles" },
+  memberHint: {
+    // Only about this application: with "Harper shares first" Harper may still introduce them to other companies (12/10).
+    role: "You're already on Harper. Tap it and Harper chat will ask whether you'd like to apply to this role.",
+    similar: "You're already on Harper. We'll save similar roles, and Harper chat asks where to apply.",
+    noSimilar: "You're already on Harper. We haven't found similar roles yet, so Harper chat will ask what you're looking for and find them.",
+  },
+  applied: (date) => (date ? `You applied to this role on ${date}.` : "You've already applied to this role."),
+  appliedProgress: "See progress",
+  memberRequest: {
+    role: (label) => `I came from the ${label} posting. I'd like to apply.`,
+    similar: (posting) => `I came from the ${posting} posting. I'd like to choose where to apply among the similar roles.`,
+    noSimilar: (posting) => `I came from the ${posting} posting. Please find roles like it for me.`,
+  },
+  unavailable: "You can't sign up from this posting right now.",
   continueOnHarper: "Continue on Harper",
-  retry: "Couldn't send it. Please try again shortly.",
-  otherJobs: "See other roles",
-
-  similarSub: "We'll pick roles that fit and email them to you.",
-  similarConsent:
-    "[Required] I agree to Harper using my email, LinkedIn and CV text to send me recommendations",
-  similarNote:
-    "We don't keep the CV file. Its text is deleted when you unsubscribe from the emails.",
-  similarSubmit: "Get recommendations",
-  similarSending: "Sending",
-  similarDone:
-    "We'll email you once we've picked roles that fit. If none fit yet, we'll send them when they open.",
-  similarResumeIgnored: "We couldn't read your CV, so we'll use your LinkedIn.",
-  similarSentTo: (email) => `Sending to ${email}`,
-  similarFailed: "Couldn't send it. Please try again shortly.",
-  similarConsentRequired: "Check this to get the emails.",
+  retry: "Couldn't finish. Please try again shortly.",
 };
 
 export const ONE_SCREEN_COPY: Record<OfficialJobsLocale, OneScreenCopy> = {
@@ -372,6 +344,46 @@ export const ONE_SCREEN_COPY: Record<OfficialJobsLocale, OneScreenCopy> = {
 
 export function getOneScreenCopy(locale: OfficialJobsLocale) {
   return ONE_SCREEN_COPY[locale] ?? KO;
+}
+
+/**
+ * What the card's main button says (JoinForm), so the posting page's other buttons can say exactly the same (12/10):
+ * the sign-up button for someone not signed in or not signed up yet, a member's one button, and for a member who
+ * already applied to this 1:1 posting's Role the card's "진행 상황 보기".
+ */
+export function oneScreenMainButtonLabel(
+  copy: OneScreenCopy,
+  args: {
+    which: OfficialJobsOneScreenButton;
+    member: { member: boolean; applied: { at: string | null } | null } | null;
+  }
+) {
+  if (!args.member?.member) return copy.submit[args.which];
+  if (oneScreenMemberApplied(args)) return copy.appliedProgress;
+  return copy.memberSubmit[args.which];
+}
+
+/**
+ * The line under the card's title: what signing up does here, in the words of its button (a 1:1 posting, similar roles
+ * saved, or none ready yet). None for a member, whose own line says what their button does, nor while a signed-in
+ * account is being checked, as it may be a member's (12/10).
+ */
+export function oneScreenPanelSub(
+  copy: OneScreenCopy,
+  args: { which: OfficialJobsOneScreenButton; member: boolean; checking: boolean }
+) {
+  return args.member || args.checking ? null : copy.sub[args.which];
+}
+
+/**
+ * A member who already applied to this 1:1 posting's Role: the card shows "진행 상황 보기" instead of its button, and
+ * the posting page's buttons say the same and go where it goes (their progress), not to the card.
+ */
+export function oneScreenMemberApplied(args: {
+  which: OfficialJobsOneScreenButton;
+  member: { member: boolean; applied: { at: string | null } | null } | null;
+}) {
+  return args.which === "role" && Boolean(args.member?.member && args.member.applied);
 }
 
 /** "4MB" for a byte count (whole megabytes). */

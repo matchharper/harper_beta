@@ -1,8 +1,5 @@
 import OfficialJobsExperience from "@/components/jobs/OfficialJobsExperience";
-import {
-  assignOfficialJobsLayoutVariant,
-  assignOfficialJobsOneScreenArm,
-} from "@/lib/officialJobs/experiment.server";
+import { assignOfficialJobsLayoutVariant } from "@/lib/officialJobs/experiment.server";
 import type { OfficialJobsLayoutVariant } from "@/lib/officialJobs/experiment";
 import CareerLandingFooter from "@/components/landing/CareerLandingFooter";
 import OfficialJobMarkdown from "@/components/jobs/OfficialJobMarkdown";
@@ -10,15 +7,23 @@ import OfficialJobsCtaLink from "@/components/jobs/OfficialJobsCtaLink";
 import OfficialJobsEventTracker from "@/components/jobs/OfficialJobsEventTracker";
 import OfficialJobsHeader from "@/components/jobs/OfficialJobsHeader";
 import OfficialJobOneScreen from "@/components/jobs/oneScreen/OfficialJobOneScreen";
-import OfficialJobsOneScreenCtaLink from "@/components/jobs/OfficialJobsOneScreenCta";
+import {
+  useOneScreenMember,
+  type OneScreenMemberCheck,
+} from "@/components/jobs/oneScreen/useOneScreenMember";
+import {
+  OfficialJobsOneScreenButton,
+  type OfficialJobsOneScreenButtonState,
+} from "@/components/jobs/OfficialJobsOneScreenCta";
 import {
   OFFICIAL_JOBS_ONESCREEN_ANCHOR_ID,
+  OFFICIAL_JOBS_ONESCREEN_CARD_MEDIA,
   buildOfficialJobsOneScreenHrefs,
+  buildOfficialJobsOneScreenProgressHref,
+  officialJobsOneScreenWideHref,
   type OfficialJobsOneScreenHrefs,
 } from "@/components/jobs/oneScreenLinks";
 import OfficialJobsReferralCta from "@/components/jobs/OfficialJobsReferralCta";
-import { OneScreenOrDivider } from "@/components/jobs/oneScreen/fields";
-import { MuteButton } from "@/components/ui/button";
 import { Page } from "@/components/layout/Page";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { officialJobsInfiniteOptions } from "@/hooks/officialJobs/useOfficialJobs";
@@ -54,11 +59,15 @@ import {
 import {
   OFFICIAL_JOBS_ONESCREEN_ROLLOUT,
   decideOfficialJobsOneScreenScope,
-  type OfficialJobsOneScreenArm,
+  isOfficialJobsOneScreenSimilarKind,
+  officialJobsOneScreenButton,
   type OfficialJobsOneScreenKind,
 } from "@/lib/officialJobs/oneScreen";
-import { getOneScreenCopy } from "@/lib/officialJobs/oneScreenCopy";
-import { isOfficialJobsSimilarRequestOpen } from "@/lib/officialJobs/similarRequest.server";
+import {
+  getOneScreenCopy,
+  oneScreenMainButtonLabel,
+  oneScreenMemberApplied,
+} from "@/lib/officialJobs/oneScreenCopy";
 import { useTalentNetworkReferralCapture } from "@/hooks/useTalentNetworkReferralCapture";
 import { useRememberGtmInvite } from "@/hooks/career/useGtmInviteClaim";
 import { useGtmMailOpened } from "@/hooks/gtmPlays/useGtmMailOpened";
@@ -77,15 +86,11 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState, type ReactNode } from "react";
 
-/** This posting's one screen; the page is unchanged unless `show`. */
+/** This posting's one screen (the card); every visitor sees it since the one-screen A/B ended (12/10). */
 type OfficialJobOneScreenState = {
   kind: OfficialJobsOneScreenKind;
-  /** The visitor's A/B arm; null when the posting shows the one screen without an A/B. */
-  arm: OfficialJobsOneScreenArm | null;
-  /** Out of an A/B, or arm B of one. */
-  show: boolean;
-  /** "비슷한 공고 추천받기" can take a request now. */
-  similarOpen: boolean;
+  /** A posting with no open Role: how many similar roles sign-up saves (0: none ready). Null for a 1:1 posting. */
+  similarPlaces: number | null;
 };
 
 type ShownOneScreen = OfficialJobOneScreenState & {
@@ -96,7 +101,7 @@ type OfficialJobDetailPageProps = {
   job: OfficialJob;
   locale: OfficialJobsLocale;
   layoutVariant: OfficialJobsLayoutVariant;
-  /** Null for a posting outside the one screen (it never gets the arm cookie). */
+  /** Null for a posting outside the one screen: it keeps the page's own buttons (OfficialJobsCtaLink). */
   oneScreen: OfficialJobOneScreenState | null;
   /** Breadcrumbs, plus JobPosting for an open Role with one country (jobPosting.ts). Built on the server. */
   structuredData: ReturnType<typeof buildOfficialJobStructuredData>;
@@ -127,47 +132,51 @@ function JobFact({
 }
 
 /**
- * Below lg, where Talk to Harper is on a posting that shows the one screen:
- * orange opens the one screen, black (under "또는") opens it on the similar-postings form.
- * A closed role's posting has only the black one.
+ * The card's main button as the posting page's own buttons show it (Shaun 12/10: "통일성이 중요"): the same words from
+ * the card's copy and the member check the card shares ('가입하고 지원하기' and the like for someone not signed in,
+ * '지원하기' and the like for a member), and the same place: the card, or for a member who already applied their
+ * progress, where the card's "진행 상황 보기" goes. While a signed-in account is being checked, the spinner only.
+ */
+function oneScreenButtonState(
+  locale: OfficialJobsLocale,
+  oneScreen: ShownOneScreen,
+  member: OneScreenMemberCheck
+): OfficialJobsOneScreenButtonState {
+  const which = officialJobsOneScreenButton(oneScreen.kind, oneScreen.similarPlaces);
+  const status = member.status;
+  return {
+    label: oneScreenMainButtonLabel(getOneScreenCopy(locale), { which, member: status }),
+    checking: member.checking,
+    cardHref: oneScreen.hrefs.join,
+    progressHref:
+      status && oneScreenMemberApplied({ which, member: status })
+        ? buildOfficialJobsOneScreenProgressHref(status.roleId)
+        : null,
+  };
+}
+
+/**
+ * Below lg, the posting's own button on a posting that shows the card (every kind has it since 12/10; the black
+ * "비슷한 공고 추천받기" button is gone with its box, 12/8 design).
  */
 function OneScreenEntryButtons({
   className,
-  locale,
-  oneScreen,
+  button,
   onTalkClick,
 }: {
   className: string;
-  locale: OfficialJobsLocale;
-  oneScreen: ShownOneScreen;
+  button: OfficialJobsOneScreenButtonState;
   onTalkClick: () => void;
 }) {
-  const talk = oneScreen.kind !== "closed";
-  if (!talk && !oneScreen.similarOpen) return null;
-
   return (
     <div className={className}>
-      {talk && (
-        <OfficialJobsOneScreenCtaLink
-          fullWidth
-          href={oneScreen.hrefs.join}
-          size="lg"
-          variant="primary"
-          onClick={onTalkClick}
-        >
-          {getOfficialJobsCopy(locale).cta.control}
-        </OfficialJobsOneScreenCtaLink>
-      )}
-      {talk && oneScreen.similarOpen && (
-        <OneScreenOrDivider label={getOneScreenCopy(locale).divider} />
-      )}
-      {oneScreen.similarOpen && (
-        <MuteButton asChild variant="dark" className="w-full" size="lg">
-          <Link href={oneScreen.hrefs.similar} shallow>
-            {getOneScreenCopy(locale).similarButton}
-          </Link>
-        </MuteButton>
-      )}
+      <OfficialJobsOneScreenButton
+        button={button}
+        fullWidth
+        size="lg"
+        variant="primary"
+        onClick={onTalkClick}
+      />
     </div>
   );
 }
@@ -190,16 +199,28 @@ export default function OfficialJobDetailPage({
   const publishedIsoDate = toIsoDateTime(job.publishedAt);
   const updatedIsoDate = toIsoDateTime(job.updatedAt);
   const jobPath = `/jobs/${encodeURIComponent(job.slug)}`;
-  const shown: ShownOneScreen | null = oneScreen?.show
+  const shown: ShownOneScreen | null = oneScreen
     ? {
         ...oneScreen,
         hrefs: buildOfficialJobsOneScreenHrefs(jobPath, router.asPath),
       }
     : null;
+  // The card's member check, kept here so the card in either layout and the posting's own buttons read one answer:
+  // it is asked once, and a phone that opens ?onescreen=1 from the posting does not ask again (12/10).
+  const member = useOneScreenMember({ slug: job.slug, enabled: Boolean(shown) });
   // ?onescreen=1 counts only where the one screen shows; elsewhere it is ignored.
   const oneScreenPage = Boolean(shown) && router.query.onescreen === "1";
-  const oneScreenMode =
-    router.query.mode === "similar" && shown?.similarOpen ? "similar" : "join";
+  // A wide screen that opens the phone's full-screen card (a sign-up sent back to finish, the sign-up mail's link)
+  // gets the posting with its card beside it instead (12/10).
+  const postingHref = shown?.hrefs.posting ?? jobPath;
+  useEffect(() => {
+    const href = officialJobsOneScreenWideHref({
+      onescreenPage: oneScreenPage,
+      wide: window.matchMedia(OFFICIAL_JOBS_ONESCREEN_CARD_MEDIA).matches,
+      postingHref,
+    });
+    if (href) void router.replace(href, undefined, { shallow: true, scroll: false });
+  }, [oneScreenPage, postingHref, router]);
   const closedRole = oneScreen?.kind === "closed";
   // job_detail_view once the posting itself has been on screen. The tracker
   // stays mounted while the visitor moves to ?onescreen=1 and back, so that
@@ -301,15 +322,13 @@ export default function OfficialJobDetailPage({
         {tracker}
         {head}
         <OfficialJobOneScreen
-          key={oneScreenMode}
           job={job}
           kind={shown.kind}
-          arm={shown.arm}
           locale={locale}
           layout="page"
-          similarOpen={shown.similarOpen}
-          initialMode={oneScreenMode}
+          similarPlaces={shown.similarPlaces}
           postingHref={shown.hrefs.posting}
+          member={member}
         />
       </>
     );
@@ -376,8 +395,7 @@ export default function OfficialJobDetailPage({
                   // PC has the card in the aside instead (lg).
                   <OneScreenEntryButtons
                     className="mt-8 flex flex-col gap-2 w-full md:w-fit lg:hidden"
-                    locale={locale}
-                    oneScreen={shown}
+                    button={oneScreenButtonState(locale, shown, member)}
                     onTalkClick={() => trackApplyClick("detail_primary")}
                   />
                 ) : (
@@ -415,11 +433,11 @@ export default function OfficialJobDetailPage({
                     <OfficialJobOneScreen
                       job={job}
                       kind={shown.kind}
-                      arm={shown.arm}
                       locale={locale}
                       layout="card"
-                      similarOpen={shown.similarOpen}
+                      similarPlaces={shown.similarPlaces}
                       postingHref={shown.hrefs.posting}
+                      member={member}
                     />
                   </div>
                 )}
@@ -464,8 +482,7 @@ export default function OfficialJobDetailPage({
                   {shown ? (
                     <OneScreenEntryButtons
                       className="mt-5 flex flex-col gap-2"
-                      locale={locale}
-                      oneScreen={shown}
+                      button={oneScreenButtonState(locale, shown, member)}
                       onTalkClick={() => trackApplyClick("detail_sidebar")}
                     />
                   ) : (
@@ -481,7 +498,7 @@ export default function OfficialJobDetailPage({
                   )}
                 </section>
 
-                {/* Arm B (the one screen) leaves Refer & Earn out: one thing to do on the page. */}
+                {/* A posting with the card leaves Refer & Earn out: one thing to do on the page. */}
                 {!shown && (
                   <OfficialJobsReferralCta jobPath={jobPath} locale={locale} />
                 )}
@@ -511,18 +528,30 @@ export default function OfficialJobDetailPage({
             <OfficialJobsExperience
               locale={locale}
               job={job}
-              oneScreenHref={shown?.hrefs.join}
+              oneScreenButton={shown ? oneScreenButtonState(locale, shown, member) : undefined}
             />
           )}
         </main>
         <CareerLandingFooter
-          careerStartHref={jobLoginHref}
+          // A posting with a card signs up there, from the footer too (12/10: every /jobs sign-up takes the card).
+          careerStartHref={shown?.hrefs.join ?? jobLoginHref}
           locale={locale}
           onCareerStartClick={() => trackApplyClick("jobs_footer")}
         />
       </Page>
     </>
   );
+}
+
+/** /career/join's query for someone sent there from a posting: the posting's params and the visit's attribution. */
+function joinQueryFor(query: Record<string, string | string[] | undefined>, posting: Record<string, string>) {
+  const params = new URLSearchParams(posting);
+  for (const key of ["lid", "ab", "utm_source", "utm_medium", "utm_campaign"]) {
+    const value = query[key];
+    const text = (Array.isArray(value) ? value[0] : value)?.trim();
+    if (text) params.set(key, text);
+  }
+  return params.toString();
 }
 
 export const getServerSideProps: GetServerSideProps<
@@ -550,6 +579,11 @@ export const getServerSideProps: GetServerSideProps<
   }
 
   if (!page) {
+    // Sent back here to finish signing up (signupDestination.ts) after the posting closed or came down: /career/join
+    // with the posting's slug, never a dead end (12/10).
+    if (context.query.onescreen === "1" && slug) {
+      return { redirect: { destination: `/career/join?${joinQueryFor(context.query, { source: "official_jobs", job_slug: slug })}`, permanent: false } };
+    }
     return { notFound: true };
   }
 
@@ -558,16 +592,17 @@ export const getServerSideProps: GetServerSideProps<
     roleId: job.roleId,
     linkedRole,
   });
-  // Only A/B postings set the arm cookie. A browser without it that opens
-  // ?onescreen=1 (a URL only arm B is shown) is arm B changing browsers.
-  const arm = scope?.abTest
-    ? assignOfficialJobsOneScreenArm(
-        context,
-        context.query.onescreen === "1" ? { initialArm: "B" } : undefined
-      )
+  // Every posting in scope shows the card to every visitor: the one-screen A/B and its arm cookie are gone (12/10).
+  // Sent back here to finish signing up (signupDestination.ts) on a posting without the card: /career/join with the
+  // posting, never the 5-step form (gone 12/10).
+  if (context.query.onescreen === "1" && !scope) {
+    const posting = Object.fromEntries(new URLSearchParams(buildOfficialJobsCareerHref(job).split("?")[1] ?? ""));
+    return { redirect: { destination: `/career/join?${joinQueryFor(context.query, posting)}`, permanent: false } };
+  }
+  // A posting with no open Role saves its similar roles at sign-up; the card says so before when none is ready (A6).
+  const similarPlaces = scope && isOfficialJobsOneScreenSimilarKind(scope.kind)
+    ? await readSimilarPlaceCount(job.id)
     : null;
-  const show = Boolean(scope) && (!scope?.abTest || arm === "B");
-  const similarOpen = show ? await readSimilarRequestOpen() : false;
   const locale = resolveOfficialJobsLocaleFromRequest(context.req);
 
   return {
@@ -575,7 +610,7 @@ export const getServerSideProps: GetServerSideProps<
       job,
       layoutVariant,
       locale,
-      oneScreen: scope ? { kind: scope.kind, arm, show, similarOpen } : null,
+      oneScreen: scope ? { kind: scope.kind, similarPlaces } : null,
       structuredData: await buildJobPageStructuredData({ job, linkedRole, locale }).catch((error) => {
         // The markup never fails the page: without it the posting keeps its breadcrumbs.
         console.warn("official_jobs structured data failed:", error);
@@ -627,12 +662,14 @@ async function buildJobPageStructuredData(args: {
   });
 }
 
-/** A failing check hides the similar-postings button instead of failing the page. */
-async function readSimilarRequestOpen() {
+/** How many similar roles a sign-up would save; a failing read leaves the card as if some were ready. */
+async function readSimilarPlaceCount(officialJobId: string) {
   try {
-    return await isOfficialJobsSimilarRequestOpen();
+    const { readOfficialJobSimilarPlaces } = await import("@/lib/officialJobs/entrySimilarRead");
+    const { getTalentSupabaseAdmin } = await import("@/lib/talentOnboarding/admin");
+    return (await readOfficialJobSimilarPlaces(getTalentSupabaseAdmin(), officialJobId)).length;
   } catch (error) {
-    console.warn("official_jobs similar request check failed:", error);
-    return false;
+    console.warn("official_jobs similar roles read failed:", error);
+    return null;
   }
 }

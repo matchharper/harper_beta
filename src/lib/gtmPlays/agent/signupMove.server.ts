@@ -35,13 +35,14 @@ export function signupMoveDeps(admin: TalentAdminClient, history: ConversationSt
   const db = untyped(admin);
   return {
     async readMail(mailId) {
-      const columns = "id,campaign,audience,status,provider_message_id,to_email,postings,agent_person_id";
+      const columns = "id,campaign,audience,status,provider_message_id,to_email,postings,agent_person_id,claimed_talent_id";
       let { data, error } = await db.from("gtm_mails").select(`${columns},events`).eq("id", mailId).maybeSingle();
       // Before the 11/23 migration gtm_mails has no events column: the mail is read without it.
       if (error?.code === "42703") ({ data, error } = await db.from("gtm_mails").select(columns).eq("id", mailId).maybeSingle());
       if (error) throw error;
       const row = data as { id: string; campaign: string; audience: string; status: string; provider_message_id: string | null;
-        to_email: string | null; postings: MailPosting[] | null; agent_person_id: string | null; events?: unknown } | null;
+        to_email: string | null; postings: MailPosting[] | null; agent_person_id: string | null; claimed_talent_id?: string | null;
+        events?: unknown } | null;
       const wentOut = row && (row.status === "sent" || (row.status === "sending" && Boolean(row.provider_message_id?.trim())));
       if (!row || row.campaign !== "agent" || row.audience !== "candidate" || !wentOut || !row.to_email) return null;
       // What the first mail offered (coaching mails go to the chat first, signupLanding): a follow-up carries its person too.
@@ -51,7 +52,10 @@ export function signupMoveDeps(admin: TalentAdminClient, history: ConversationSt
         if (personError) console.error("[gtm-agent] signup offer", row.id, personError);
         offer = storedOffer((person as { message_kind?: string | null } | null)?.message_kind);
       }
-      return { id: row.id, toEmail: row.to_email, postings: Array.isArray(row.postings) ? row.postings : [], offer, events: storedEvents(row.events) };
+      return {
+        id: row.id, toEmail: row.to_email, postings: Array.isArray(row.postings) ? row.postings : [], offer, events: storedEvents(row.events),
+        claimedBy: row.claimed_talent_id ?? null,
+      };
     },
     async readAccount(userId) {
       // From Auth itself, not the request's token: the verified flag must be the real one.
@@ -191,8 +195,9 @@ export async function runGtmSignupMove(args: {
 }
 
 /**
- * The one Harper account that signed in with this address and verified it (the move's own rule, sameMailAddress), or
- * null: none, two accounts on it, or not verified.
+ * The Harper account of this address: the one account that signed in with it and verified it (sameMailAddress), or
+ * else the account that signed up from the link of a mail to it with another address (12/10, claimedMemberOf); null
+ * when neither.
  */
 export async function verifiedMemberOf(address: string, admin?: TalentAdminClient): Promise<{ userId: string } | null> {
   const email = address.trim().toLowerCase();
@@ -201,10 +206,29 @@ export async function verifiedMemberOf(address: string, admin?: TalentAdminClien
   const { data, error } = await client.from("talent_users").select("user_id")
     .ilike("email", email.replace(/[\\%_]/g, "\\$&")).is("deleted_at", null).limit(2);
   if (error) throw error;
-  if ((data ?? []).length !== 1) return null;
-  const userId = String(data![0].user_id);
-  const account = await signupMoveDeps(client, null, "en").readAccount(userId);
-  return sameMailAddress(account, email) ? { userId } : null;
+  if ((data ?? []).length === 1) {
+    const userId = String(data![0].user_id);
+    const account = await signupMoveDeps(client, null, "en").readAccount(userId);
+    if (sameMailAddress(account, email)) return { userId };
+  }
+  return claimedMemberOf(client, email);
+}
+
+/**
+ * The account that signed up from a link in a mail to this address with another address (Shaun 12/10: the whole
+ * conversation goes to it, signupMove.ts moveMailConversation): the newest such claim, while that account is live.
+ */
+async function claimedMemberOf(client: TalentAdminClient, email: string): Promise<{ userId: string } | null> {
+  const { data, error } = await untyped(client).from("gtm_mails").select("claimed_talent_id")
+    .ilike("to_email", email.replace(/[\\%_]/g, "\\$&")).eq("campaign", "agent").eq("audience", "candidate")
+    .not("claimed_talent_id", "is", null).order("claimed_at", { ascending: false }).limit(1);
+  if (error) throw error;
+  const userId = String((data as Array<{ claimed_talent_id: string | null }> | null)?.[0]?.claimed_talent_id ?? "");
+  if (!userId) return null;
+  const { data: live, error: liveError } = await client.from("talent_users").select("user_id").eq("user_id", userId)
+    .is("deleted_at", null).maybeSingle();
+  if (liveError) throw liveError;
+  return live ? { userId } : null;
 }
 
 /**

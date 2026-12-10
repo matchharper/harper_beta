@@ -1,9 +1,10 @@
 /**
  * The default runs of someone who made an account and left the signup form unfinished (signupContact on the run's
  * schedule source, career_signup_contact_runs). Someone who left without giving Harper anything to recommend from gets
- * the fixed signup email of that run, and no model runs (signupMails.server.ts). Harper writes the email instead for
- * someone who came through a Harper email (from that email) and for someone whose profile already holds material
- * (recommendations from it).
+ * the fixed signup email of that run, and no model runs (signupMails.server.ts); someone who started on a /jobs
+ * posting's card gets its /jobs version, which names the posting and links back to its card. Harper writes the email
+ * instead for someone who came through a Harper email (from that email) and for someone whose profile already holds
+ * material (recommendations from it).
  *
  * The run completes before the email goes out (complete_career_fixed_mail_run), with the email's state on it; a retry
  * of a completed run whose email is still 'sending' sends it again under the same provider key. Until that function
@@ -59,10 +60,12 @@ async function sendAndRecord(admin: TalentAdminClient, run: CareerBackgroundRun,
     await markRun(admin, run.id, { status: "unavailable", reason: recipient.unavailable });
     return;
   }
+  // Started on a /jobs posting's card: the email names that posting and links back to its card (Shaun 12/10).
+  const posting = await mails.readSignupPosting(admin, run.talent_id);
   const key = `career-signup-mail/${run.id}`;
   const result = await mails.sendFixedCareerMail({
     admin, userId: run.talent_id, conversationId: run.conversation_id!, recipient,
-    mail: mails.signupMail(recipient.locale, n, recipient.name, mails.signedUpWhen(recipient.signedUpAt)),
+    mail: mails.signupMail(recipient.locale, n, recipient.name, mails.signedUpWhen(recipient.signedUpAt), posting),
     mailType: "career_agent", key, auditId: mails.fixedMailAuditId(key), runId: run.id,
   });
   const marked = await markRun(admin, run.id, result.status === "sent" ? { status: "sent" } : { status: "unavailable", reason: result.reason });

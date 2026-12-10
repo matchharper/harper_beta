@@ -31,7 +31,7 @@ export type SignupFunnelStep = {
 export const SIGNUP_FUNNEL_STEPS: SignupFunnelStep[] = [
   {
     detail:
-      "/career/onboarding 양식을 제출해 /career에 들어온 사람입니다. 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것으로 셉니다. /ops/career 상단 퍼널의 '제출 완료'와 같은 기준입니다.",
+      "가입 양식(/career/onboarding·/career/join)이나 /jobs 공고 카드의 가입하기를 마쳐 /career에 들어온 사람입니다. 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것으로 셉니다. /ops/career 상단 퍼널의 '제출 완료'와 같은 기준입니다. 공고 카드는 계정 확인(이메일 인증번호·Google)이 가입 끝 무렵일 때가 많아, /jobs 진입의 이 비율은 카드 배포 뒤 100%에 가까워집니다. /jobs의 카드 전후는 '페이지 방문' 대비로 봅니다.",
     group: "entry",
     key: "onboarded",
     label: "온보딩 완료",
@@ -182,13 +182,13 @@ export type SignupFunnelResponse = {
 export const SIGNUP_FUNNEL_PRE_STEPS: Array<{ detail: string; key: "visits" | "cta"; label: string }> = [
   {
     detail:
-      "기간 안에 처음 방문한 사람입니다(기존 회원 제외, 계정 전이라 브라우저 단위). /jobs는 공고 페이지를 연 브라우저(처음 연 공고로 1:1·1:N을 나눔), 랜딩은 후보자 랜딩(/)을 본 브라우저, 애슐리는 메일 링크를 누른 주소입니다. 기타는 기록이 없습니다.",
+      "기간 안에 처음 방문한 사람입니다(기존 회원 제외, 계정 전이라 브라우저 단위). /jobs는 공고 페이지를 연 브라우저(처음 연 공고로 1:1·1:N을 나눔)이고, 공고 카드가 다른 브라우저로 넘겨 연 것(Safari로 열기, 링크 복사)은 처음 브라우저와 같은 사람입니다. 랜딩은 후보자 랜딩(/)을 본 브라우저, 애슐리는 메일 링크를 누른 주소입니다. 기타는 기록이 없습니다.",
     key: "visits",
     label: "페이지 방문",
   },
   {
     detail:
-      "방문한 뒤 시작 버튼을 누른 사람입니다. /jobs는 'Harper와 이야기하기', 랜딩은 시작 버튼(본문·헤더·푸터·/about)입니다. 애슐리 링크는 가입 화면으로 바로 가서 이 단계가 없습니다.",
+      "방문한 뒤 가입을 시작한 사람입니다. /jobs는 'Harper와 이야기하기'(휴대폰에서 공고 카드를 여는 버튼 포함)를 누르거나, 공고 옆 카드에서 가입을 시작한(상자 열기, Google·이메일 인증번호, 이름·자료 입력 등, /ops/jobs와 같은 기준) 사람입니다. PC 카드는 공고 옆에 늘 보여 누를 버튼이 없습니다. 랜딩은 시작 버튼(본문·헤더·푸터·/about)입니다. 애슐리 링크는 가입 화면으로 바로 가서 이 단계가 없습니다.",
     key: "cta",
     label: "CTA 클릭",
   },

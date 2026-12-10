@@ -114,6 +114,27 @@ test("the periodic run is Harper's default run whatever its stored instruction s
   assert.ok(request.workBundle?.some(section => section.includes("Acme")));
 });
 
+test("a default run for someone who left the signup form knows the posting they came for", async () => {
+  const run: CareerBackgroundRun = {
+    id: "run-2", talent_id: "u1", conversation_id: "c1", status: "handed_off", trigger: "career_schedule_due",
+    created_at: "2026-12-10T23:30:00.000Z",
+    trigger_payload: { sourceEvents: [{ sourceKind: "schedule", scheduleKey: "career_check_in", sourceId: "s1", intervalDays: 3,
+      signupContact: { run: 1, of: 2 } }] },
+  };
+  const entry = { opportunityContext: { entryOpportunity: { companyName: "Acme", roleTitle: "Backend Engineer", verifiedActiveRoleId: null, hasLinkedRole: false } } };
+  const unfinished = await buildHarperChatTurnRequest(facts({
+    sourceMessage: null, userChatTurnCount: 0, signupFinished: false, entry,
+    backgroundInvocation: { runId: "run-2", sourceMessageCursor: 0, scheduledWork: true }, backgroundRun: run,
+  }));
+  const text = unfinished.event.facts.join("\n");
+  assert.match(text, /They signed up from the Harper \/jobs posting Backend Engineer at Acme\. No Harper role is behind this posting/);
+  assert.match(text, /this is run 1/);
+  const finished = await buildHarperChatTurnRequest(facts({
+    sourceMessage: null, entry, backgroundInvocation: { runId: "run-2", sourceMessageCursor: 0, scheduledWork: true }, backgroundRun: run,
+  }));
+  assert.doesNotMatch(finished.event.facts.join("\n"), /\/jobs posting/);
+});
+
 test("a return to Career brings its candidates up front; a turn without a visible reply leaves out the checklist", async () => {
   const request = await buildHarperChatTurnRequest(facts({
     sourceMessage: null, isSessionReengagement: true, reengagementOpportunities: "## Saved search\n- Beta · Data Scientist",

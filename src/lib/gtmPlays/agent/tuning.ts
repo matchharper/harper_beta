@@ -269,6 +269,12 @@ export type SignalSettings = {
    */
   mailFactsUnsure: boolean;
   /**
+   * 회사가 답하지 않은 질문 다시 묻기 (Shaun 12/10, agent/askFollowup.ts): a company that did not answer an ask 72 hours
+   * after the thread's last company mail gets one nudge in the thread, and the candidates are told (once after the nudge,
+   * once when it is left there). Kept with these switches (one saved bag, no column of its own). Off: nothing of it.
+   */
+  askFollowup: boolean;
+  /**
    * 고객사 공고 아웃리치 (Shaun 11/30, agent/customerRoles.ts): the customer Roles Ashley finds people for, its on/off and
    * daily max. Kept with the 사람 찾기 settings (one saved bag, no column of its own). Off until Ops turns it on.
    */
@@ -282,6 +288,8 @@ export const DEFAULT_WORK_ADDRESSES = true;
 export const DEFAULT_FRESH_POSTS = true;
 /** On from the deploy (Shaun 12/2). */
 export const DEFAULT_MAIL_FACTS_UNSURE = true;
+/** On from the deploy (Shaun 12/10). */
+export const DEFAULT_ASK_FOLLOWUP = true;
 
 /** An on/off saved as a boolean (or a word for one); anything else is the default. */
 function readSwitch(value: unknown, fallback: boolean): boolean {
@@ -294,7 +302,7 @@ function readSwitch(value: unknown, fallback: boolean): boolean {
 
 /**
  * All signal settings from what is saved ({ sources, tuning, blockedDomains, vendorLookup, workAddresses, freshPosts,
- * mailFactsUnsure, customerRoles }), cleaned. Earlier saves
+ * mailFactsUnsure, askFollowup, customerRoles }), cleaned. Earlier saves
  * kept a tuning per source and one for the open web ("explore"): the open web's is read as the one 찾는 기준.
  */
 export function normalizeSignalSettings(input: unknown): {
@@ -316,6 +324,7 @@ export function normalizeSignalSettings(input: unknown): {
       workAddresses: readSwitch(record.workAddresses, DEFAULT_WORK_ADDRESSES),
       freshPosts: readSwitch(record.freshPosts, DEFAULT_FRESH_POSTS),
       mailFactsUnsure: readSwitch(record.mailFactsUnsure, DEFAULT_MAIL_FACTS_UNSURE),
+      askFollowup: readSwitch(record.askFollowup, DEFAULT_ASK_FOLLOWUP),
       customerRoles: normalizeCustomerRoleSettings(record.customerRoles),
     },
     issues,

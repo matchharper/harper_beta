@@ -67,7 +67,9 @@ test("each step shows who stayed and who left out of the step before, for both a
   assert.equal(cell(summary, 1, "2."), "1 남음 (50.0%) | 1 추천받기 (50.0%) · 0 빠짐 (0.0%)");
   assert.equal(metric(summary, 1, "따로: 비슷한")?.value, 0.5);
   assert.deepEqual(summary.variants[1].primary, { numerator: 1, denominator: 2, rate: 0.5 });
-  assert.equal(summary.status, "running");
+  // Ended 12/10 and kept on /ops as ended, with the card (B) for everyone since.
+  assert.equal(summary.status, "ended");
+  assert.equal(summary.allocation, "B · 한 화면 100%");
 });
 
 test("with several companies the card names them all and counts an introduction to the company of an opened posting", () => {
@@ -80,7 +82,8 @@ test("with several companies the card names them all and counts an introduction 
   assert.equal(metric(summary, 0, "5.")?.label, "5. 본 공고의 회사에 소개가 나감");
   assert.match(String(metric(summary, 0, "5.")?.description), /본 공고의 회사: 그 브라우저가 연 A\/B 공고의 회사/);
   assert.match(String(metric(summary, 0, "1.")?.description), /Acme·Beta 공고 상세를 처음 연 순간/);
-  assert.match(summary.caveat, /^Acme·Beta 공고를 처음 본 때부터/);
+  assert.match(summary.caveat, /^2026-12-10에 실험을 끝냈어요\./);
+  assert.match(summary.caveat, /Acme·Beta 공고를 처음 본 때부터 실험이 끝날 때까지/);
   // One company reads as before, without the extra line.
   const one = buildJobsOneScreenExperiment({ companyNames: ["Acme"], excludeEmail: () => false, rows: [row({})] });
   assert.doesNotMatch(String(metric(one, 0, "5.")?.description), /본 공고의 회사/);
@@ -106,7 +109,7 @@ test("steps arm A does not have show 없음, never 0", () => {
   assert.ok(summary.variants[0].metrics.every((item) => item.displayValue === "없음" && item.value === null));
   // B has the card: with no browser yet its cells read 0, not 없음.
   assert.ok(summary.variants[1].metrics.every((item) => item.displayValue === "0"));
-  assert.equal(summary.status, "observing");
+  assert.equal(summary.status, "ended");
 });
 
 test("excluded addresses and unknown arms are left out", () => {
@@ -121,7 +124,7 @@ test("excluded addresses and unknown arms are left out", () => {
   });
   assert.equal(summary.variants[0].sampleCount, 0);
   assert.equal(summary.variants[1].sampleCount, 0);
-  assert.equal(summary.status, "awaiting_data");
+  assert.equal(summary.status, "ended");
   assert.equal(summary.title, "링크드인 공고화면 A/B");
 });
 
@@ -164,6 +167,39 @@ test("a one-screen account that never submitted still counts as a sign-up, timed
     rows: [row({ anonymous_id: "b1", arm: "B", pending_user_ids: ["u-new"] })],
   });
   assert.equal(without.variants[1].primary.numerator, 0);
+});
+
+test("after the A/B ended nothing counts: an account made later is no arm's, but its address still leaves staff out", () => {
+  const first = "2026-12-09T01:00:00.000Z";
+  const ended_at = "2026-12-10T07:30:00.000Z";
+  const summary = buildJobsOneScreenExperiment({
+    companyNames: ["Acme"],
+    excludeEmail: (email) => email.endsWith("@staff.test"),
+    now: Date.parse("2026-12-20T00:00:00.000Z"),
+    pendingAccounts: new Map([
+      ["u-before", { createdAt: "2026-12-09T02:00:00.000Z", email: "before@example.com" }],
+      ["u-after", { createdAt: "2026-12-12T00:00:00.000Z", email: "after@example.com" }],
+      ["u-staff", { createdAt: "2026-12-12T00:00:00.000Z", email: "me@staff.test" }],
+    ]),
+    rows: [
+      row({ anonymous_id: "a1", first_at: first, ended_at, pending_user_ids: ["u-before"] }),
+      row({ anonymous_id: "a2", first_at: first, ended_at, pending_user_ids: ["u-after"] }),
+      row({ anonymous_id: "a3", first_at: first, ended_at, pending_user_ids: ["u-staff"] }),
+    ],
+  });
+  // a3 is left out by an address made after the end; a2's later sign-up does not count for A.
+  assert.equal(summary.variants[0].sampleCount, 2);
+  assert.deepEqual(summary.variants[0].primary, { numerator: 1, denominator: 2, rate: 0.5 });
+  // The watched days stop at the end (1.3 days), not at now.
+  assert.match(String(metric(summary, 0, "1.")?.description), /지켜본 기간: A 평균 1\.3일/);
+  // The query cuts every outcome off at the end, and still links accounts and addresses from every row.
+  assert.match(JOBS_ONESCREEN_AB_SQL, /ended as \(\s*select max\(v\.created_at\) as at\s*from views v/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /where o\.after_view and o\.before_end/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /where l\.account_at <= x\.at/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /and m\.created_at <= x\.at/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /and c\.created_at <= x\.at/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /bool_or\(not q\.is_test and q\.before_end\)/);
+  assert.match(JOBS_ONESCREEN_AB_SQL, /union all select l\.anonymous_id, l\.email from links l/);
 });
 
 test("a later step reached without the earlier one recorded counts for both, so 남음 + 빠짐 is the step before", () => {

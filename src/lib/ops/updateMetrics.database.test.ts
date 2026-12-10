@@ -5,6 +5,8 @@ import {
   UPDATE_METRICS_APPLY_REQUESTS_SQL,
   UPDATE_METRICS_EVENTS_SQL,
   UPDATE_METRICS_GOOGLE_JOBS_SQL,
+  UPDATE_METRICS_JOBS_IN_APP_SQL,
+  UPDATE_METRICS_JOBS_PATH_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
   UPDATE_METRICS_RECOMMENDATION_TURNS_SQL,
@@ -318,6 +320,153 @@ test("Google job search visits: first visit per browser with the Google tag, and
       [
         ["2026-11-20T00:00:00.000Z", "2026-11-20T00:30:00.000Z"],
         ["2026-11-20T02:00:00.000Z", null],
+      ]
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+/**
+ * /jobs browsers on 11/20: the posting card's way (an email code, a Safari hop out of LinkedIn, a Google sign-in), the
+ * /jobs login page's way before it, and the ones the /jobs rows leave out.
+ */
+const JOBS_PATH_TABLES = `
+  ${PEOPLE_TABLES}
+  create table official_job_events(anonymous_id text, event_type text, created_at timestamptz, user_id text,
+    user_agent text, metadata jsonb);
+  create table landing_logs(local_id text, type text, created_at timestamptz);
+  create table logs(user_id uuid, type text, meta_data jsonb, created_at timestamptz);
+  insert into talent_users(user_id, created_at, email) values
+    ('${id(11)}', ${kst("09:06:00")}, 'card@example.com'),
+    ('${id(12)}', ${kst("10:05:00")}, 'hop@example.com'),
+    ('${id(13)}', ${kst("11:02:00")}, 'login@example.com'),
+    ('${id(14)}', ${kst("13:05:00")}, 'staff@matchharper.com'),
+    ('${id(15)}', ${kst("16:05:00")}, 'left@example.com'),
+    ('${id(16)}', ${kst("20:03:00")}, 'unlogged@example.com');
+  insert into official_job_events values
+    -- a: the card's email way: the box opened, a name and a résumé first, then the code on 가입하기; the account
+    -- made at the code, the sign-up finished a minute later.
+    ('a', 'job_detail_view', ${kst("09:00:00")}, null, 'Mozilla/5.0', '{}'),
+    ('a', 'job_onescreen_step', ${kst("09:01:00")}, null, 'Mozilla/5.0', '{"step":"join_open"}'),
+    ('a', 'job_onescreen_step', ${kst("09:02:00")}, null, 'Mozilla/5.0', '{"step":"name_done","source":"typed"}'),
+    ('a', 'job_onescreen_step', ${kst("09:03:00")}, null, 'Mozilla/5.0', '{"step":"material_done","material":"resume"}'),
+    ('a', 'job_onescreen_step', ${kst("09:04:00")}, null, 'Mozilla/5.0', '{"step":"email_code_sent"}'),
+    ('a', 'job_onescreen_step', ${kst("09:06:00")}, '${id(11)}', 'Mozilla/5.0', '{"step":"email_verified"}'),
+    -- b: LinkedIn's in-app browser; the card opened Safari (b2, fromVisitor b), which signed up with Google.
+    ('b', 'job_detail_view', ${kst("10:00:00")}, null, 'LinkedInApp', '{}'),
+    ('b', 'job_onescreen_step', ${kst("10:01:00")}, null, 'LinkedInApp', '{"step":"open","inApp":true}'),
+    ('b', 'job_onescreen_step', ${kst("10:01:30")}, null, 'LinkedInApp', '{"step":"safari_click","inApp":true}'),
+    ('b2', 'job_detail_view', ${kst("10:02:00")}, null, 'Safari', '{}'),
+    ('b2', 'job_onescreen_step', ${kst("10:02:00")}, null, 'Safari', '{"step":"open","inApp":false,"fromVisitor":"b"}'),
+    ('b2', 'job_onescreen_step', ${kst("10:03:00")}, null, 'Safari', '{"step":"google_click","fromVisitor":"b"}'),
+    ('b2', 'job_onescreen_step', ${kst("10:04:00")}, null, 'Safari', '{"step":"name_done","source":"google","fromVisitor":"b"}'),
+    ('b2', 'job_onescreen_step', ${kst("10:06:00")}, null, 'Safari', '{"step":"material_done","material":"linkedin","fromVisitor":"b"}'),
+    -- c: the /jobs login page before the card, under a UTM landing id; it signed in there with a new address.
+    ('c', 'job_detail_view', ${kst("11:00:00")}, null, 'Mozilla/5.0', '{}'),
+    ('c', 'jobs_login_step', ${kst("11:01:00")}, null, 'Mozilla/5.0', '{"step":"view","lid":"L1"}'),
+    -- d: a member, who signs in with the account made on 11/1.
+    ('d', 'job_detail_view', ${kst("12:00:00")}, null, 'Mozilla/5.0', '{}'),
+    -- e: signed in before its first view.
+    ('e', 'job_detail_view', ${kst("12:30:00")}, null, 'Mozilla/5.0', '{}'),
+    -- f: a staff account.
+    ('f', 'job_detail_view', ${kst("13:00:00")}, null, 'Mozilla/5.0', '{}'),
+    -- g: a crawler.
+    ('g', 'job_detail_view', ${kst("14:00:00")}, null, 'Mozilla/5.0 (compatible; Googlebot/2.1)', '{}'),
+    -- h: first came the day before.
+    ('h', 'job_detail_view', '2026-11-19 20:00+09', null, 'Mozilla/5.0', '{}'),
+    ('h', 'job_detail_view', ${kst("14:30:00")}, null, 'Mozilla/5.0', '{}'),
+    -- i: only looked (its card page opened before the posting does not count). j: signed in with Google on the card
+    -- and left before its sign-up.
+    ('i', 'job_onescreen_step', ${kst("14:59:00")}, null, 'Mozilla/5.0', '{"step":"open"}'),
+    ('i', 'job_detail_view', ${kst("15:00:00")}, null, 'Mozilla/5.0', '{}'),
+    ('j', 'job_detail_view', ${kst("16:00:00")}, null, 'Mozilla/5.0', '{}'),
+    ('j', 'job_onescreen_step', ${kst("16:02:00")}, null, 'Mozilla/5.0', '{"step":"google_click"}'),
+    ('j', 'job_onescreen_step', ${kst("16:04:00")}, null, 'Mozilla/5.0', '{"step":"name_done","source":"google"}'),
+    -- k: the login page's in-app notice, then the same login (lid L2) in Safari·Chrome (k2).
+    ('k', 'jobs_login_step', ${kst("17:00:00")}, null, 'Instagram', '{"step":"view","inApp":true,"lid":"L2"}'),
+    ('k2', 'jobs_login_step', ${kst("17:03:00")}, null, 'Safari', '{"step":"view","inApp":false,"lid":"L2"}'),
+    -- m: the card in an in-app browser, never outside. n: first on a desktop card, in an app only later.
+    ('m', 'job_onescreen_step', ${kst("18:00:00")}, null, 'LinkedInApp', '{"step":"open","inApp":true}'),
+    ('n', 'job_onescreen_step', ${kst("18:30:00")}, null, 'Mozilla/5.0', '{"step":"view","inApp":false}'),
+    ('n', 'job_onescreen_step', ${kst("18:40:00")}, null, 'LinkedInApp', '{"step":"open","inApp":true}'),
+    -- p: a member's in-app card.
+    ('p', 'job_onescreen_step', ${kst("19:00:00")}, null, 'LinkedInApp', '{"step":"open","inApp":true}'),
+    -- q: started on the card with the email code; the card's email_verified went unlogged.
+    ('q', 'job_detail_view', ${kst("20:00:00")}, null, 'Mozilla/5.0', '{}'),
+    ('q', 'job_onescreen_step', ${kst("20:01:00")}, null, 'Mozilla/5.0', '{"step":"email_code_sent"}');
+  insert into landing_logs values
+    ('L1', 'login_email:login@example.com:google', ${kst("11:02:00")}),
+    ('d', 'login_email:p1@example.com:google', ${kst("12:05:00")}),
+    ('e', 'login_email:ghost@example.com:email', ${kst("08:00:00")}),
+    ('p', 'login_email:p3@example.com:google', ${kst("19:01:00")});
+  insert into logs values
+    ('${id(11)}', 'career_signup_completed', '{"landingLocalId":"a"}', ${kst("09:06:00")}),
+    ('${id(11)}', 'career_onboarding_submitted', '{}', ${kst("09:07:00")}),
+    ('${id(12)}', 'career_signup_completed', '{"landingLocalId":"b2"}', ${kst("10:05:00")}),
+    ('${id(12)}', 'career_onboarding_submitted', '{}', ${kst("10:11:00")}),
+    ('${id(13)}', 'career_onboarding_submitted', '{}', ${kst("11:20:00")}),
+    ('${id(14)}', 'career_signup_completed', '{"landingLocalId":"f"}', ${kst("13:05:00")}),
+    ('${id(14)}', 'career_onboarding_submitted', '{}', ${kst("13:06:00")}),
+    ('${id(15)}', 'career_signup_completed', '{"landingLocalId":"j"}', ${kst("16:05:00")}),
+    ('${id(16)}', 'career_signup_completed', '{"landingLocalId":"q"}', ${kst("20:03:00")}),
+    ('${id(16)}', 'career_onboarding_submitted', '{}', ${kst("20:04:00")});
+  insert into talent_messages(user_id, role, message_type, created_at) values
+    ('${id(12)}', 'user', 'profile_submit', ${kst("10:10:00")});
+`;
+
+const isoOrNull = (value: Date | string | null) => (value ? new Date(value).toISOString() : null);
+
+test("/jobs path: new browsers' first posting view and when an account made from it finished signing up", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(JOBS_PATH_TABLES);
+    type Row = { at: Date; cardStartedAt: Date | null; finishedAt: Date | null; materialAt: Date | null; namedAt: Date | null; verifiedAt: Date | null };
+    const rows = (await db.query<Row>(UPDATE_METRICS_JOBS_PATH_SQL, window)).rows;
+    const time = (value: Date | null) => isoOrNull(value)?.slice(11, 16) ?? null;
+    assert.deepEqual(
+      rows.map((row) => [
+        time(row.at),
+        time(row.finishedAt),
+        time(row.cardStartedAt),
+        time(row.verifiedAt),
+        time(row.namedAt),
+        time(row.materialAt),
+      ]),
+      [
+        // The card's email way: started at the box, verified by the code after the name and résumé, finished at its
+        // sign-up (the submission log).
+        ["00:00", "00:07", "00:01", "00:06", "00:02", "00:03"],
+        // The Safari hop is the in-app browser's person, not a visitor of its own: its Google sign-in (the name taken
+        // from Google, which the card did not ask) and LinkedIn count for the person; the earlier profile_submit counts.
+        ["01:00", "01:10", "01:01", "01:04", null, "01:06"],
+        // The login page's way, tied through the landing id it signed in under: no card step, and its account is none.
+        ["02:00", "02:20", null, null, null, null],
+        ["06:00", null, null, null, null, null],
+        // Signed in with Google on the card and left.
+        ["07:00", null, "07:02", "07:04", null, null],
+        // Started on the card; its code step went unlogged, so the account made from the visit stands in.
+        ["11:00", "11:04", "11:01", "11:03", null, null],
+      ]
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+test("/jobs in-app sign-up screens: the login page's notice or the card in an app, and the same person outside it", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(JOBS_PATH_TABLES);
+    const rows = (await db.query<{ at: Date; outsideAt: Date | null }>(UPDATE_METRICS_JOBS_IN_APP_SQL, window)).rows;
+    assert.deepEqual(
+      rows.map((row) => [isoOrNull(row.at), isoOrNull(row.outsideAt)]),
+      [
+        // The card's Safari button: the card opened from it (fromVisitor).
+        ["2026-11-20T01:01:00.000Z", "2026-11-20T01:02:00.000Z"],
+        // The login page's notice: the same login id in another browser.
+        ["2026-11-20T08:00:00.000Z", "2026-11-20T08:03:00.000Z"],
+        ["2026-11-20T09:00:00.000Z", null],
       ]
     );
   } finally {

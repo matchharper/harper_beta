@@ -17,8 +17,8 @@ function authorized(req: NextRequest) {
 
 /**
  * Cron (daily, 03:00 KST): the Harper-connected Roles and public postings prepared for each published /jobs posting
- * with no Harper Role behind it (officialJobs/preparedRoles.ts), read by Harper's first message to a person who signs
- * up from that posting. ?dryRun=1 returns the picks without writing; ?slug=<slug> builds one posting. Only production
+ * with no open Harper Role behind it (none, or one the company paused or closed; officialJobs/preparedRoles.ts): the
+ * card's sign-up saves its similar roles from them, and Harper's first message reads them. ?dryRun=1 returns the picks without writing; ?slug=<slug> builds one posting. Only production
  * writes (a local server reads and writes the production database).
  */
 export async function GET(req: NextRequest) {

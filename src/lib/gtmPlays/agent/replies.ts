@@ -304,6 +304,18 @@ export type InboundMatch = {
   otherSender: boolean;
 };
 
+const MAIL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The mail a reply in a company thread belongs to: a nudge (gtm_mails.company_mail.variant "nudge", askFollowup.ts)
+ * stands for the mail it followed (company_mail.nudgedMailId), so a company that answers the nudge answers that mail:
+ * its history, relays, landing (one Role per company mail) and joined step stay that mail's. Every other mail is itself.
+ */
+export function threadMailIdOf(row: { mailId: string; audience: string; variant?: string | null; nudgedMailId?: string | null }): string {
+  const followed = String(row.nudgedMailId ?? "").trim();
+  return row.audience === "company" && row.variant === "nudge" && MAIL_UUID.test(followed) ? followed : row.mailId;
+}
+
 /**
  * The agent mail a reply's thread hangs on (see the file comment): the mail's own Message-ID, else a stored message
  * of the thread (its Message-ID or Gmail thread), else the sender's address. `otherSender` compares the sender with
