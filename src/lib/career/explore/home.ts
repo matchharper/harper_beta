@@ -32,7 +32,16 @@ export function exploreRecommendedCards(state: Pick<ExploreState, "cards" | "pic
   return shown;
 }
 
-/** The home's three. */
+/**
+ * 기회 더 찾아줘 stays at the top of the home, above the day's three: it is the chat input's old button, something a
+ * person presses again and again, so it is never hidden, marked started or left out of the home.
+ */
+export const EXPLORE_PINNED_CARD_ID = "more_opportunities";
+
+/** The home: the pinned card (when it can be shown) and then the day's three. */
 export function exploreHomeCards(state: Pick<ExploreState, "cards" | "picks" | "hidden" | "started">): ExploreShownCard[] {
-  return exploreRecommendedCards(state).slice(0, EXPLORE_HOME_COUNT);
+  const pinned = state.cards.find(card => card.id === EXPLORE_PINNED_CARD_ID);
+  const rest = exploreRecommendedCards({ ...state, cards: state.cards.filter(card => card.id !== EXPLORE_PINNED_CARD_ID) })
+    .slice(0, EXPLORE_HOME_COUNT);
+  return pinned ? [pinned, ...rest] : rest;
 }

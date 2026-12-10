@@ -11,7 +11,7 @@ import { useIsMobile } from "@/hooks/useMediaQuery";
 import { useCareerExplore } from "@/hooks/career/useCareerExplore";
 import { useCareerCalendar } from "@/hooks/career/useCareerCalendar";
 import { useGmailIntegration } from "@/hooks/career/useGmailIntegration";
-import { exploreHomeCards, type ExploreShownCard } from "@/lib/career/explore/home";
+import { EXPLORE_PINNED_CARD_ID, exploreHomeCards, type ExploreShownCard } from "@/lib/career/explore/home";
 import type { ExploreCategory, ExploreSurface } from "@/lib/career/explore/types";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -210,7 +210,8 @@ function ExploreRow({
   const reduced = useReducedMotion();
   const t = useCareerT();
   const meta = exploreMeta(card, category, t);
-  const started = actions.state?.started.includes(card.id) ?? false;
+  // The pinned card is pressed again and again, so it never shows as done.
+  const started = card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false);
   // A changed list uses the Slide Blur Swap (Design.md): the old card slides right and blurs out, the new one comes in from the left.
   return (
     <motion.li
@@ -246,10 +247,12 @@ function ExploreRow({
         <div className="pb-5 ps-10">
           <ExploreSteps steps={card.steps} />
           <div className="mt-5 flex items-center gap-2">
-            <MuteButton variant="neutral" onClick={() => actions.logEvent(card.id, "hide", surface)}>
-              <EyeOff aria-hidden className="size-4" />
-              {t("career.explore.hide", "숨기기")}
-            </MuteButton>
+            {card.id !== EXPLORE_PINNED_CARD_ID && (
+              <MuteButton variant="neutral" onClick={() => actions.logEvent(card.id, "hide", surface)}>
+                <EyeOff aria-hidden className="size-4" />
+                {t("career.explore.hide", "숨기기")}
+              </MuteButton>
+            )}
             <MuteButton
               variant="dark"
               disabled={actions.needsChat(card) && !actions.ready}
@@ -290,18 +293,20 @@ function ExploreSheet({
       footer={
         card ? (
           <div className="flex items-center gap-3">
-            <MuteButton
-              aria-label={t("career.explore.hide", "숨기기")}
-              variant="neutral"
-              size="lg"
-              className="shrink-0"
-              onClick={() => {
-                actions.logEvent(card.id, "hide", surface);
-                onClose();
-              }}
-            >
-              <EyeOff aria-hidden className="size-5" />
-            </MuteButton>
+            {card.id !== EXPLORE_PINNED_CARD_ID && (
+              <MuteButton
+                aria-label={t("career.explore.hide", "숨기기")}
+                variant="neutral"
+                size="lg"
+                className="shrink-0"
+                onClick={() => {
+                  actions.logEvent(card.id, "hide", surface);
+                  onClose();
+                }}
+              >
+                <EyeOff aria-hidden className="size-5" />
+              </MuteButton>
+            )}
             <MuteButton
               variant="dark"
               size="lg"
@@ -321,7 +326,7 @@ function ExploreSheet({
       {card ? (
         <div className="pb-2">
           <div className="flex items-center gap-3">
-            <ExploreCardIcon emoji={card.icon} size={32} started={actions.state?.started.includes(card.id) ?? false} />
+            <ExploreCardIcon emoji={card.icon} size={32} started={card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false)} />
             <p className="text-[17px] font-semibold leading-snug tracking-[-0.3px]">{card.title}</p>
           </div>
           <p className="mt-3 text-[14px] leading-[1.55] text-neutral-muted">{card.description}</p>
