@@ -927,7 +927,7 @@ const APPLY_SPEED_DETAIL =
 const APPLY_ONE_FORM_DEPLOYED_ON = "2026-12-10";
 const APPLY_ONE_FORM_DETAIL =
   "대신 지원에서 사람에게 묻는 곳을 승인 폼 하나로 모았습니다. 양식을 다 보지 못해도 준비 폼 대신 승인 폼을 먼저 보내고, 로그인이 필요한 사이트는 로그인과 승인을 한 자리에서 받아 로그인이 끝나면 Harper가 이어받아 승인한 답 그대로 제출합니다.";
-const APPLY_ONE_FORM_LINKS: Array<{ label: string; url: string }> = [];
+const APPLY_ONE_FORM_LINKS = [{ label: "PR #637", url: "https://github.com/matchharper/harper_beta/pull/637" }];
 
 /**
  * Userflow 개선안 (2026-12-08, deployed 2026-12-10 except the in-app browser row): the signup paths and the first conversation, drawn screen by screen on the

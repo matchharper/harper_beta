@@ -775,6 +775,7 @@ test("대신 지원 1~3차 (12/10) marks the apply rows and the 대신지원 성
   }
   const submit = trackedChangeDeploys(byKey.get("apply-speed-submit")!).at(-1)!;
   assert.equal(changeMovesChart(submit, "applySuccess"), true);
+  assert.deepEqual(submit.links.map((link) => link.label), ["PR #637"]);
   // Every other mark stays dashed.
   const solid = OPS_TRACKED_CHANGES.flatMap(trackedChangeDeploys).filter((deploy) => deploy.line === "solid");
   assert.deepEqual([...new Set(solid.map((deploy) => deploy.deployedOn))], ["2026-12-10"]);
