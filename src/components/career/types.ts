@@ -350,6 +350,8 @@ export type CareerTalentRoleActivity = {
 export type CareerHistoryOpportunityPageFilter = {
   historyTab: CareerHistoryTabId;
   savedStage?: CareerOpportunitySavedStageFilter;
+  /** Narrows the archived list to dislikes (싫어요 under the trash icon). */
+  feedback?: "dislike";
 };
 
 export type CareerHistoryOpportunityPageState = {
@@ -359,6 +361,8 @@ export type CareerHistoryOpportunityPageState = {
 
 export type CareerHistoryOpportunityCounts = {
   archived: number;
+  /** Archived and disliked: 싫어요 under the trash icon. */
+  disliked: number;
   new: number;
   newInternal: number;
   newExternalUnread: number;

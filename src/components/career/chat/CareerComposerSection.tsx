@@ -30,10 +30,7 @@ import {
   useCareerChatPanelContext,
   type CareerChatPanelCoreContextValue,
 } from "@/components/career/CareerChatPanelContext";
-import {
-  useCareerProfileContext,
-  useCareerSidebarContext,
-} from "@/components/career/CareerSidebarContext";
+import { useCareerProfileContext } from "@/components/career/CareerSidebarContext";
 import { isOnboardingPaused } from "@/hooks/career/careerHelpers";
 import { cn } from "@/lib/utils";
 import { ActionButton, BareButton, MuteButton } from "@/components/ui/button";
@@ -180,10 +177,6 @@ type CareerComposerContentProps = CareerComposerSectionProps & {
   onboardingPaused: boolean;
   hasRecentChatHistory: boolean;
 } & Pick<
-    ReturnType<typeof useCareerSidebarContext>,
-    "onRequestMoreOpenPositions"
-  > &
-  Pick<
     ReturnType<typeof useCareerProfileContext>,
     "onSaveTalentProfile" | "profileSavePending"
   >;
@@ -194,7 +187,6 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
   const [recentChatCutoffMs] = useState(
     () => Date.now() - RECENT_CHAT_HISTORY_WINDOW_MS
   );
-  const { onRequestMoreOpenPositions } = useCareerSidebarContext();
   const { onSaveTalentProfile, profileSavePending } = useCareerProfileContext();
   const hasRecentChatHistory = panel.messages.some((message) => {
     if ((message.messageType ?? "chat") !== "chat") return false;
@@ -205,7 +197,6 @@ const CareerComposerSection = (props: CareerComposerSectionProps) => {
     <CareerComposerContent
       {...props}
       chat={chat}
-      onRequestMoreOpenPositions={onRequestMoreOpenPositions}
       onSaveTalentProfile={onSaveTalentProfile}
       profileSavePending={profileSavePending}
       onboardingPaused={isOnboardingPaused(panel.messages)}
@@ -219,7 +210,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   onMessageSubmit,
   onPendingActionHandlerChange,
   chat,
-  onRequestMoreOpenPositions,
   onSaveTalentProfile,
   profileSavePending,
   onboardingPaused,
@@ -289,8 +279,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const [chatLinkDraft, setChatLinkDraft] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [fileUploadPending, setFileUploadPending] = useState(false);
-  const [recommendationRequestPending, setRecommendationRequestPending] =
-    useState(false);
   const [pendingFiles, setPendingFiles] = useState<DraftChatAttachment[]>([]);
   const [queuedSubmissions, setQueuedSubmissions] = useState<
     CareerComposerSubmission[]
@@ -1203,35 +1191,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     dictation.start(textareaRef.current?.value ?? draft);
   };
 
-  // Sent with its own message type, which Harper reads as the "more opportunities" button.
-  const handleRequestMoreOpenPositions = async () => {
-    if (
-      recommendationRequestPending ||
-      isComposerActionLocked ||
-      !isOnboardingDone ||
-      !onRequestMoreOpenPositions
-    ) {
-      return;
-    }
-
-    logCareerEvent("click_chat_composer_request_more_open_positions");
-    onMessageSubmit?.();
-    setRecommendationRequestPending(true);
-    try {
-      await onRequestMoreOpenPositions();
-    } finally {
-      setRecommendationRequestPending(false);
-    }
-  };
-
-  // Ready-made requests sent as the user's own message.
-  const handleSendQuickPrompt = (id: string, text: string) => {
-    if (isComposerActionLocked) return;
-    logCareerEvent("click_chat_composer_quick_prompt", { promptId: id });
-    onMessageSubmit?.();
-    void onSendChatMessage({ text });
-  };
-
   const fileUploadDisabled =
     !user || fileUploadPending || profileSavePending || isComposerActionLocked;
   const composerActionMenuItems: ChatComposerActionMenuItem[] = [
@@ -1251,35 +1210,6 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       ),
       // trailingText: "PDF, DOCX, TXT",
     },
-    ...[
-      {
-        id: "career-coaching",
-        label: t(
-          "career.chat.career_composer_section.quick_prompt_career_coaching",
-          "커리어 상담"
-        ),
-        message: t(
-          "career.chat.career_composer_section.quick_prompt_career_coaching_message",
-          "커리어 상담해줘"
-        ),
-      },
-      {
-        id: "recommend-companies",
-        label: t(
-          "career.chat.career_composer_section.quick_prompt_recommend_companies",
-          "나에게 맞는 회사를 추천해줘"
-        ),
-      },
-    ].map(
-      (prompt): ChatComposerActionMenuItem => ({
-        disabled: !user || isComposerActionLocked,
-        icon: <ArrowUp />,
-        id: `quick-prompt-${prompt.id}`,
-        label: prompt.label,
-        onSelect: () =>
-          handleSendQuickPrompt(prompt.id, prompt.message ?? prompt.label),
-      })
-    ),
   ];
 
   const composerActionsHidden = !shouldShowCareerComposerRoleActions(draft);
@@ -1287,30 +1217,13 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const roleActionOpportunity = showConversationActions
     ? desktopRoleActionOpportunity
     : null;
-  const composerButton = !showConversationActions ? null : roleActionOpportunity ? (
+  const composerButton = roleActionOpportunity ? (
     <OpportunityLearnMoreButton
       key={roleActionOpportunity.id}
       aboutCompany={roleActionAboutCompany}
       item={roleActionOpportunity}
       onSent={onMessageSubmit}
     />
-  ) : isOnboardingDone && onRequestMoreOpenPositions ? (
-    <MuteButton
-      size="sm"
-      disabled={recommendationRequestPending || isComposerActionLocked}
-      aria-busy={recommendationRequestPending || undefined}
-      onClick={() => void handleRequestMoreOpenPositions()}
-    >
-      {recommendationRequestPending
-        ? t(
-            "career.common.conversation_starters.requesting_more_open_positions",
-            "요청 중..."
-          )
-        : t(
-            "career.common.conversation_starters.more_open_positions",
-            "기회 더 찾아줘"
-          )}
-    </MuteButton>
   ) : null;
 
   return (

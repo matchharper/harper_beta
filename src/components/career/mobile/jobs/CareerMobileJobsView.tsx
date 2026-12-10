@@ -177,8 +177,20 @@ export default function CareerMobileJobsView({
         <div className="sticky top-0 z-20 flex flex-col bg-transparent">
           {!detailOpportunity && <CareerOpportunityTabs
             activeTab={tab}
-            counts={statusCounts}
-            onChange={setTab}
+            counts={{
+              ...statusCounts,
+              kept: statusCounts.hidden,
+              disliked: statusCounts.archived,
+            }}
+            onChange={(next) =>
+              setTab(
+                next === "kept"
+                  ? "hidden"
+                  : next === "disliked"
+                    ? "archived"
+                    : next
+              )
+            }
             className="from-bg-default from-50% to-bg-white/0 px-3 py-3"
           />}
         </div>

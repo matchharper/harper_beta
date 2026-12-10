@@ -1,4 +1,4 @@
-import { EXPLORE_HOME_COUNT, type ExploreCard, type ExplorePick, type ExploreState } from "./types";
+import { EXPLORE_HOME_COUNT, EXPLORE_PINNED_CARD_ID, type ExploreCard, type ExplorePick, type ExploreState } from "./types";
 
 export type ExploreShownCard = ExploreCard & { personalized?: boolean };
 
@@ -32,7 +32,12 @@ export function exploreRecommendedCards(state: Pick<ExploreState, "cards" | "pic
   return shown;
 }
 
-/** The home's three. */
+export { EXPLORE_PINNED_CARD_ID };
+
+/** The home: the pinned card (when it can be shown) and then the day's three. */
 export function exploreHomeCards(state: Pick<ExploreState, "cards" | "picks" | "hidden" | "started">): ExploreShownCard[] {
-  return exploreRecommendedCards(state).slice(0, EXPLORE_HOME_COUNT);
+  const pinned = state.cards.find(card => card.id === EXPLORE_PINNED_CARD_ID);
+  const rest = exploreRecommendedCards({ ...state, cards: state.cards.filter(card => card.id !== EXPLORE_PINNED_CARD_ID) })
+    .slice(0, EXPLORE_HOME_COUNT);
+  return pinned ? [pinned, ...rest] : rest;
 }
