@@ -106,7 +106,9 @@ const getHistoryFilterKey = (
   if (filter.historyTab === "saved") {
     return `saved:${filter.savedStage ?? "all"}`;
   }
-  return filter.historyTab;
+  return filter.feedback
+    ? `${filter.historyTab}:${filter.feedback}`
+    : filter.historyTab;
 };
 
 const cloneHistoryCounts = (
@@ -121,7 +123,7 @@ const incrementCountsForItem = (
   item: CareerHistoryOpportunity
 ) => {
   const delta=deriveHistoryOpportunityCounts([item]);
-  for(const key of ['new','saved','archived','newInternal','newExternalUnread','total'] as const) counts[key]+=delta[key];
+  for(const key of ['new','saved','archived','disliked','newInternal','newExternalUnread','total'] as const) counts[key]+=delta[key];
   for(const stage of Object.keys(counts.savedStages) as CareerOpportunitySavedStage[]) counts.savedStages[stage]+=delta.savedStages[stage];
 };
 
@@ -226,6 +228,9 @@ export function useCareerHistoryState(args: {
       }
       if (filter?.savedStage) {
         searchParams.set("savedStage", filter.savedStage);
+      }
+      if (filter?.feedback) {
+        searchParams.set("feedback", filter.feedback);
       }
       const response = await fetchWithAuth(
         `/api/talent/opportunities?${searchParams.toString()}`
@@ -350,7 +355,7 @@ export function useCareerHistoryState(args: {
         const nextCounts = cloneHistoryCounts(baseCounts);
         const before=deriveHistoryOpportunityCounts([previousItem]);
         const after=deriveHistoryOpportunityCounts([nextItem]);
-        for(const key of ['new','saved','archived','newInternal','newExternalUnread','total'] as const) nextCounts[key]=Math.max(0,nextCounts[key]-before[key]+after[key]);
+        for(const key of ['new','saved','archived','disliked','newInternal','newExternalUnread','total'] as const) nextCounts[key]=Math.max(0,nextCounts[key]-before[key]+after[key]);
         for(const stage of Object.keys(nextCounts.savedStages) as CareerOpportunitySavedStage[]) nextCounts.savedStages[stage]=Math.max(0,nextCounts.savedStages[stage]-before.savedStages[stage]+after.savedStages[stage]);
 
         return nextCounts;
@@ -728,7 +733,7 @@ export function useCareerHistoryState(args: {
               if (!current) return current;
               const counts = cloneHistoryCounts(current);
               for (const key of [
-                "new", "saved", "archived", "total", "newInternal", "newExternalUnread",
+                "new", "saved", "archived", "disliked", "total", "newInternal", "newExternalUnread",
               ] as const) {
                 counts[key] = Math.max(0, counts[key] - insertedCounts[key]);
               }

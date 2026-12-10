@@ -17,7 +17,11 @@ const isHistoryOpportunityInFilter = (
   filter: CareerHistoryOpportunityPageFilter
 ) => {
   const bucket = getHistoryOpportunityBucket(item);
-  if (filter.historyTab !== "saved") return bucket === filter.historyTab;
+  if (filter.historyTab !== "saved")
+    return (
+      bucket === filter.historyTab &&
+      (filter.feedback !== "dislike" || item.feedback === "negative")
+    );
   if (!isSavedHistoryOpportunity(item)) return false;
 
   const stage = item.savedStage ?? getDefaultSavedStage(item);

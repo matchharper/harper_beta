@@ -11,12 +11,13 @@ import { useIsMobile } from "@/hooks/useMediaQuery";
 import { useCareerExplore } from "@/hooks/career/useCareerExplore";
 import { useCareerCalendar } from "@/hooks/career/useCareerCalendar";
 import { useGmailIntegration } from "@/hooks/career/useGmailIntegration";
-import { exploreHomeCards, type ExploreShownCard } from "@/lib/career/explore/home";
+import { EXPLORE_PINNED_CARD_ID, exploreHomeCards, type ExploreShownCard } from "@/lib/career/explore/home";
 import type { ExploreCategory, ExploreSurface } from "@/lib/career/explore/types";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useOptionalCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { gmailCardUnavailable } from "../chat/GmailIntegrationAction";
 import { ExploreAiImportModal } from "./ExploreAiImportModal";
@@ -25,7 +26,8 @@ import { ExploreAiImportModal } from "./ExploreAiImportModal";
  * 둘러보기: work a person can hand Harper, from `career_explore_cards`. The home shows the day's three; 전체 보기 lists
  * every card by category. 시작하기 sends a message card's request as the person's words, opens the composer on a reply
  * card (the way a 팔로업 reply does) so the person answers it, or opens the screen a screen card names (the 다른 AI 정보
- * 옮기기 screen sends what the person pastes there). Every message carries the card, so Harper reads what it promised.
+ * 옮기기 screen sends what the person pastes there; 기회 더 찾아줘 sends the same request as the button that was above the
+ * chat input). Every message carries the card, so Harper reads what it promised.
  * Seeing 둘러보기, opening, starting and hiding are logged per person.
  */
 
@@ -59,6 +61,7 @@ function ExploreCardIcon({ emoji, size, started }: { emoji: string | null; size:
 
 export function useExploreActions(onOpenChat: () => void) {
   const chat = useOptionalCareerChatPanelContext();
+  const requestMoreOpportunities = useOptionalCareerSidebarContext()?.onRequestMoreOpenPositions;
   const navigation = useCareerWorkspaceNavigation();
   const router = useRouter();
   const t = useCareerT();
@@ -77,8 +80,13 @@ export function useExploreActions(onOpenChat: () => void) {
     if (card.screen === "gmail")
       return gmail.status !== "active" && !gmailCardUnavailable({ connected: false, status: gmail.status, canConnectMailbox: gmail.canConnectMailbox, signedIn: Boolean(chat?.user) });
     if (card.screen === "calendar") return calendar.status.data?.status !== "active";
+    // The button it replaces showed only after onboarding.
+    if (card.screen === "more_opportunities") return Boolean(requestMoreOpportunities && chat?.isOnboardingDone);
     return card.screen === "evaluated" || card.screen === "ai_import";
   };
+
+  /** Cards that send a message wait for the chat; 기회 더 찾아줘 sends one too. */
+  const needsChat = (card: ExploreShownCard) => card.action !== "screen" || card.screen === "more_opportunities";
 
   const start = (card: ExploreShownCard, surface: ExploreSurface) => {
     setError(null);
@@ -96,6 +104,10 @@ export function useExploreActions(onOpenChat: () => void) {
           .then(result => { if (result.status === "redirect") window.location.assign(result.authorizeUrl); })
           .catch(() => setError({ cardId: card.id, message: t("career.explore.calendar_failed", "캘린더 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.") }));
       else if (card.screen === "evaluated") void router.push("/career/history?reviewed=roles");
+      else if (card.screen === "more_opportunities") {
+        onOpenChat();
+        void requestMoreOpportunities?.({ exploreCard: { id: card.id, surface, title: card.title } });
+      }
       return;
     }
     if (card.action === "reply") {
@@ -121,7 +133,7 @@ export function useExploreActions(onOpenChat: () => void) {
     void chat?.onSendChatMessage({ channel: "chat", text: answer, exploreCard: { id: card.id, surface, title: card.title } });
   };
 
-  return { ...explore, available, start, ready, error, importing, closeImport: () => setImporting(null), submitImport };
+  return { ...explore, available, needsChat, start, ready, error, importing, closeImport: () => setImporting(null), submitImport };
 }
 
 type ExploreActions = ReturnType<typeof useExploreActions>;
@@ -198,7 +210,8 @@ function ExploreRow({
   const reduced = useReducedMotion();
   const t = useCareerT();
   const meta = exploreMeta(card, category, t);
-  const started = actions.state?.started.includes(card.id) ?? false;
+  // The pinned card is pressed again and again, so it never shows as done.
+  const started = card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false);
   // A changed list uses the Slide Blur Swap (Design.md): the old card slides right and blurs out, the new one comes in from the left.
   return (
     <motion.li
@@ -234,13 +247,15 @@ function ExploreRow({
         <div className="pb-5 ps-10">
           <ExploreSteps steps={card.steps} />
           <div className="mt-5 flex items-center gap-2">
-            <MuteButton variant="neutral" onClick={() => actions.logEvent(card.id, "hide", surface)}>
-              <EyeOff aria-hidden className="size-4" />
-              {t("career.explore.hide", "숨기기")}
-            </MuteButton>
+            {card.id !== EXPLORE_PINNED_CARD_ID && (
+              <MuteButton variant="neutral" onClick={() => actions.logEvent(card.id, "hide", surface)}>
+                <EyeOff aria-hidden className="size-4" />
+                {t("career.explore.hide", "숨기기")}
+              </MuteButton>
+            )}
             <MuteButton
               variant="dark"
-              disabled={card.action !== "screen" && !actions.ready}
+              disabled={actions.needsChat(card) && !actions.ready}
               onClick={() => actions.start(card, surface)}
             >
               {t("career.explore.start", "시작하기")}
@@ -278,23 +293,25 @@ function ExploreSheet({
       footer={
         card ? (
           <div className="flex items-center gap-3">
-            <MuteButton
-              aria-label={t("career.explore.hide", "숨기기")}
-              variant="neutral"
-              size="lg"
-              className="shrink-0"
-              onClick={() => {
-                actions.logEvent(card.id, "hide", surface);
-                onClose();
-              }}
-            >
-              <EyeOff aria-hidden className="size-5" />
-            </MuteButton>
+            {card.id !== EXPLORE_PINNED_CARD_ID && (
+              <MuteButton
+                aria-label={t("career.explore.hide", "숨기기")}
+                variant="neutral"
+                size="lg"
+                className="shrink-0"
+                onClick={() => {
+                  actions.logEvent(card.id, "hide", surface);
+                  onClose();
+                }}
+              >
+                <EyeOff aria-hidden className="size-5" />
+              </MuteButton>
+            )}
             <MuteButton
               variant="dark"
               size="lg"
               className="flex-1"
-              disabled={card.action !== "screen" && !actions.ready}
+              disabled={actions.needsChat(card) && !actions.ready}
               onClick={() => {
                 actions.start(card, surface);
                 if (card.screen !== "gmail" && card.screen !== "calendar") onClose();
@@ -309,7 +326,7 @@ function ExploreSheet({
       {card ? (
         <div className="pb-2">
           <div className="flex items-center gap-3">
-            <ExploreCardIcon emoji={card.icon} size={32} started={actions.state?.started.includes(card.id) ?? false} />
+            <ExploreCardIcon emoji={card.icon} size={32} started={card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false)} />
             <p className="text-[17px] font-semibold leading-snug tracking-[-0.3px]">{card.title}</p>
           </div>
           <p className="mt-3 text-[14px] leading-[1.55] text-neutral-muted">{card.description}</p>

@@ -610,6 +610,8 @@ export type TalentOpportunityHistoryPage = {
 
 export type TalentOpportunityHistoryCounts = {
   archived: number;
+  /** Archived and disliked: 싫어요 under the trash icon. */
+  disliked: number;
   new: number;
   newInternal: number;
   newExternalUnread: number;
@@ -2867,6 +2869,7 @@ function historyPageBounds(args: { limit?: number; offset?: number }) {
 
 export async function fetchTalentOpportunityHistoryPage(args: {
   admin: AdminClient;
+  feedback?: "dislike";
   historyTab?: TalentOpportunityHistoryTab;
   latestFirst?: boolean;
   limit?: number;

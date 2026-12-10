@@ -23,7 +23,10 @@ export type CareerMobileHistoryJobsTab =
   | "connected"
   | "closed"
   | "hidden"
-  | "archived";
+  | "archived"
+  // Under the trash icon: 보관 (saved stage hidden alone) and 싫어요 (archived dislikes).
+  | "kept"
+  | "disliked";
 
 const CAREER_MOBILE_HISTORY_INITIAL_PAGE_SIZE = 10;
 
@@ -57,8 +60,14 @@ export const getHistoryFiltersForJobsTab = (
       { historyTab: "saved", savedStage: "hidden" },
     ];
   }
+  if (tab === "kept") {
+    return [{ historyTab: "saved", savedStage: "hidden" }];
+  }
   if (tab === "archived") {
     return [{ historyTab: "archived" }];
+  }
+  if (tab === "disliked") {
+    return [{ historyTab: "archived", feedback: "dislike" }];
   }
   return [{ historyTab: "new" }];
 };
@@ -79,6 +88,8 @@ export const getJobsTabTotal = (
   if (tab === "closed") return counts.savedStages.closed;
   if (tab === "hidden")
     return counts.savedStages.closed + counts.savedStages.hidden;
+  if (tab === "kept") return counts.savedStages.hidden;
+  if (tab === "disliked") return counts.disliked;
   return counts.archived;
 };
 
@@ -89,12 +100,15 @@ export const isOpportunityInJobsTab = (
   const bucket = getHistoryOpportunityBucket(item);
   if (tab === "new") return bucket === "new";
   if (tab === "archived") return bucket === "archived";
+  if (tab === "disliked")
+    return bucket === "archived" && item.feedback === "negative";
   if (!isSavedHistoryOpportunity(item)) return false;
   const status = getSavedOpportunityManagementStatus(item);
   if (tab === "saved") return status === "saved";
   if (tab === "applied")
     return status === "applied" || status === "connected" || status === "offer";
   if (tab === "hidden") return status === "closed" || status === "hidden";
+  if (tab === "kept") return status === "hidden";
   return status === tab;
 };
 
@@ -105,7 +119,7 @@ const sortOpportunitiesForJobsTab =
       return compareNewOpportunityHistoryOrder(left, right);
     }
 
-    return tab === "archived"
+    return tab === "archived" || tab === "disliked"
       ? compareRecommendedAtDesc(left, right)
       : compareSavedOpportunityHistoryOrder(left, right);
   };
@@ -175,9 +189,14 @@ export function useCareerMobileHistoryOpportunities(args: {
           };
         }
         const loadedCount = historyOpportunities.filter(
-          (item) => getHistoryOpportunityBucket(item) === filter.historyTab
+          (item) =>
+            getHistoryOpportunityBucket(item) === filter.historyTab &&
+            (filter.feedback !== "dislike" || item.feedback === "negative")
         ).length;
-        const count = historyOpportunityCounts[filter.historyTab];
+        const count =
+          filter.feedback === "dislike"
+            ? historyOpportunityCounts.disliked
+            : historyOpportunityCounts[filter.historyTab];
         return {
           filter,
           loading: false,

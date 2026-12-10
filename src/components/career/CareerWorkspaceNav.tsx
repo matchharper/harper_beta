@@ -1,4 +1,3 @@
-import { Settings } from "lucide-react";
 import React, { useState } from "react";
 import Image from "next/image";
 import {
@@ -7,10 +6,8 @@ import {
 } from "./CareerSidebarContext";
 import CareerProfileMenu from "./CareerProfileMenu";
 import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
-import { MuteButton } from "@/components/ui/button";
 import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
 import { TabBoxes, type TabBoxItem } from "@/components/ui/tab-boxes";
-import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import {
@@ -240,18 +237,6 @@ const CareerWorkspaceNav = ({
           }}
         />
         <div className="career-topbar-actions">
-          {!isMobile && (
-            <Tooltips text={t("career.common.career.1338q8i", "설정")}>
-              <MuteButton
-                className="size-(--career-topbar-control-height)"
-                variant="glass"
-                aria-label={t("career.common.career.1338q8i", "설정")}
-                onClick={onOpenSettings}
-              >
-                <Settings aria-hidden className="size-[18px]" strokeWidth={1.6} />
-              </MuteButton>
-            </Tooltips>
-          )}
           <CareerProfileMenu
             profileImageUrl={profileImageUrl}
             profileName={profileName}
@@ -259,6 +244,7 @@ const CareerWorkspaceNav = ({
             onLogout={onLogout}
             onSuggestUpdate={() => setInquiryOpen(true)}
             onNavigate={onChangeTab}
+            onOpenSettings={onOpenSettings}
             onOpenProfile={isMobile ? () => onChangeTab("me") : undefined}
           />
         </div>

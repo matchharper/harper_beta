@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Rotate3D,
   ScrollText,
+  Settings,
 } from "lucide-react";
 import React, { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,7 @@ const CareerProfileMenu = ({
   variant = "desktop",
   sidebarCollapsed = false,
   onNavigate,
+  onOpenSettings,
   onOpenProfile,
 }: {
   profileImageUrl?: string | null;
@@ -66,6 +68,8 @@ const CareerProfileMenu = ({
   variant?: CareerProfileMenuVariant;
   sidebarCollapsed?: boolean;
   onNavigate?: (tab: CareerWorkspaceTab) => void;
+  /** Adds 설정 as the last row of the account group, in place of a separate gear button. */
+  onOpenSettings?: () => void;
   /** Opens a full profile screen from the avatar instead of the dropdown. */
   onOpenProfile?: () => void;
 }) => {
@@ -383,6 +387,19 @@ const CareerProfileMenu = ({
               <Building2 />
               {t("career.sky.companies", "관심 회사")}
             </ActionDropdownItem>
+            {onOpenSettings ? (
+              <ActionDropdownItem
+                className={menuRowClassName}
+                onSelect={() => {
+                  logCareerEvent("click_profile_menu_settings");
+                  closeMenu();
+                  onOpenSettings();
+                }}
+              >
+                <Settings />
+                {t("career.common.career.1338q8i", "설정")}
+              </ActionDropdownItem>
+            ) : null}
           </GroupedList>
         )}
         <GroupedList className="px-1 py-0.5">
