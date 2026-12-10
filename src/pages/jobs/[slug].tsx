@@ -7,6 +7,7 @@ import OfficialJobsCtaLink from "@/components/jobs/OfficialJobsCtaLink";
 import OfficialJobsEventTracker from "@/components/jobs/OfficialJobsEventTracker";
 import OfficialJobsHeader from "@/components/jobs/OfficialJobsHeader";
 import OfficialJobOneScreen from "@/components/jobs/oneScreen/OfficialJobOneScreen";
+import { RoleStateNotice, showsRoleStateNotice } from "@/components/jobs/oneScreen/RoleStateNotice";
 import {
   useOneScreenMember,
   type OneScreenMemberCheck,
@@ -393,11 +394,17 @@ export default function OfficialJobDetailPage({
                 </p>
                 {shown ? (
                   // PC has the card in the aside instead (lg).
-                  <OneScreenEntryButtons
-                    className="mt-8 flex flex-col gap-2 w-full md:w-fit lg:hidden"
-                    button={oneScreenButtonState(locale, shown, member)}
-                    onTalkClick={() => trackApplyClick("detail_primary")}
-                  />
+                  <>
+                    {/* Below lg the card opens only from this button: a paused or closed role says so first. */}
+                    <RoleStateNotice kind={shown.kind} locale={locale} className="mt-6 w-full md:w-fit lg:hidden" />
+                    <OneScreenEntryButtons
+                      className={`${
+                        showsRoleStateNotice(shown.kind) ? "mt-3" : "mt-8"
+                      } flex flex-col gap-2 w-full md:w-fit lg:hidden`}
+                      button={oneScreenButtonState(locale, shown, member)}
+                      onTalkClick={() => trackApplyClick("detail_primary")}
+                    />
+                  </>
                 ) : (
                   <div className="mt-8 flex flex-col gap-2 w-full md:w-fit">
                     <OfficialJobsCtaLink

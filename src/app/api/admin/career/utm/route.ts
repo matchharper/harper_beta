@@ -13,6 +13,15 @@ import {
   normalizeExcludedEmails,
 } from "@/lib/adminMetrics/utils";
 import {
+  addSignupFormLog,
+  buildSignupFormView,
+  countSignupFormSteps,
+  createSignupFormEvidence,
+  hasSavedSignupMaterial,
+  type SignupFormEvidence,
+} from "@/lib/adminCareerAnalytics/signupFormSteps";
+import { addNewSignupScreensEvidence } from "@/lib/adminCareerAnalytics/signupFormSteps.server";
+import {
   extractEmailFromLandingLoginType,
   getLandingLogBaseType,
   getLandingLogSource,
@@ -48,7 +57,13 @@ type LogRow = Pick<
 >;
 type TalentUserRow = Pick<
   Database["public"]["Tables"]["talent_users"]["Row"],
-  "user_id" | "name" | "email" | "created_at" | "last_logined_at"
+  | "user_id"
+  | "name"
+  | "email"
+  | "created_at"
+  | "last_logined_at"
+  | "resume_file_name"
+  | "resume_links"
 >;
 type TalentSettingRow = Pick<
   Database["public"]["Tables"]["talent_setting"]["Row"],
@@ -92,11 +107,16 @@ type MutableSourceStats = {
   loginLocalIds: Set<string>;
 };
 
-const FUNNEL_META: Array<{
+type FunnelRow = {
+  count: number;
+  detail: string;
   key: AdminCareerFunnelStepKey;
   label: string;
-  detail: string;
-}> = [
+  tooltip?: string;
+};
+
+/** The funnel up to Signup; the sign-up form steps (signupFormSteps.ts) and FUNNEL_TAIL follow. */
+const FUNNEL_HEAD: Array<Omit<FunnelRow, "count">> = [
   {
     key: "landing_entry",
     label: "Landing entry",
@@ -117,26 +137,9 @@ const FUNNEL_META: Array<{
     label: "Signup",
     detail: "login email이 talent_user로 식별된 유저",
   },
-  {
-    key: "onboarding_basic",
-    label: "기본 정보 통과",
-    detail: "career_click_onboarding_next_step_1",
-  },
-  {
-    key: "onboarding_role",
-    label: "찾는 역할 통과",
-    detail: "career_click_onboarding_next_step_2",
-  },
-  {
-    key: "onboarding_profile",
-    label: "3단계 통과",
-    detail: "career_click_onboarding_next_step_3",
-  },
-  {
-    key: "onboarding_visibility",
-    label: "마지막 단계 제출",
-    detail: "career_click_onboarding_submit*",
-  },
+];
+
+const FUNNEL_TAIL: Array<Omit<FunnelRow, "count">> = [
   {
     key: "onboarding_completed",
     label: "Onboarding complete",
@@ -297,24 +300,78 @@ function readExcludedEmails(req: NextRequest) {
   );
 }
 
-function buildFunnelSteps(counts: Record<AdminCareerFunnelStepKey, number>) {
+function buildFunnelSteps(rows: FunnelRow[]) {
   let previousCount: number | null = null;
-  const entryCount = counts.landing_entry;
+  const entryCount =
+    rows.find((row) => row.key === "landing_entry")?.count ?? 0;
 
-  return FUNNEL_META.map((step): AdminCareerFunnelStep => {
-    const count = counts[step.key] ?? 0;
+  return rows.map((step): AdminCareerFunnelStep => {
     const result: AdminCareerFunnelStep = {
       ...step,
-      count,
-      rateFromEntry: entryCount > 0 ? count / entryCount : null,
+      rateFromEntry: entryCount > 0 ? step.count / entryCount : null,
       rateFromPrevious:
         previousCount !== null && previousCount > 0
-          ? count / previousCount
+          ? step.count / previousCount
           : null,
     };
-    previousCount = count;
+    previousCount = step.count;
     return result;
   });
+}
+
+/**
+ * The source's people on the way from Signup to Onboarding complete (signupFormSteps.ts): when they signed up (the
+ * first career_signup_completed, else the account's creation), whether and when they finished, the step logs, and
+ * whether a résumé or link is saved. The new screens' card steps and progress record are added after.
+ */
+function buildSignupFormEvidence(args: {
+  careerLogs: LogRow[];
+  sourceUserIds: Set<string>;
+  talentActivityEvents: TalentActivityEventRow[];
+  talentSettings: TalentSettingRow[];
+  talentUsers: TalentUserRow[];
+}) {
+  const evidenceByUserId = new Map<string, SignupFormEvidence>();
+  for (const user of args.talentUsers) {
+    if (!args.sourceUserIds.has(user.user_id)) continue;
+    evidenceByUserId.set(
+      user.user_id,
+      createSignupFormEvidence({
+        signupAt: user.created_at,
+        savedMaterial: hasSavedSignupMaterial(user),
+      })
+    );
+  }
+
+  const firstSignupLogAt = new Map<string, string>();
+  for (const log of args.careerLogs) {
+    const userId = String(log.user_id ?? "").trim();
+    const evidence = evidenceByUserId.get(userId);
+    if (!evidence) continue;
+    if (log.type === "career_signup_completed" && log.created_at) {
+      setMinIso(firstSignupLogAt, userId, log.created_at);
+    }
+    addSignupFormLog(evidence, log.type, log.created_at);
+  }
+  for (const [userId, signupAt] of firstSignupLogAt) {
+    const evidence = evidenceByUserId.get(userId);
+    if (evidence) evidence.signupAt = signupAt;
+  }
+
+  for (const setting of args.talentSettings) {
+    const evidence = evidenceByUserId.get(setting.user_id);
+    if (evidence && setting.is_onboarding_done && !evidence.completedAt) {
+      evidence.completedAt = setting.updated_at;
+    }
+  }
+  for (const event of args.talentActivityEvents) {
+    const evidence = evidenceByUserId.get(event.talent_id);
+    if (evidence && event.event_type === "onboarding_completed") {
+      evidence.completedAt = event.created_at;
+    }
+  }
+
+  return evidenceByUserId;
 }
 
 function buildLandingStats(args: {
@@ -439,12 +496,11 @@ function buildSelectedSourceDetail(args: {
   careerLogs: LogRow[];
   loginCompletedLogs: LogRow[];
   recommendations: RecommendationRow[];
+  signupFormEvidenceByUserId: Map<string, SignupFormEvidence>;
   source: string;
   sourceStats: MutableSourceStats | undefined;
-  talentActivityEvents: TalentActivityEventRow[];
   talentByEmail: Map<string, TalentUserRow>;
   talentMessages: TalentMessageRow[];
-  talentSettings: TalentSettingRow[];
   talentUsers: TalentUserRow[];
 }) {
   const stats =
@@ -459,53 +515,21 @@ function buildSelectedSourceDetail(args: {
     if (talent?.user_id) sourceUserIds.add(talent.user_id);
   }
 
-  const onboardingUsersByStep = new Map<AdminCareerFunnelStepKey, Set<string>>([
-    ["onboarding_basic", new Set()],
-    ["onboarding_role", new Set()],
-    ["onboarding_profile", new Set()],
-    ["onboarding_visibility", new Set()],
-  ]);
   const completedUserIds = new Set<string>();
-
-  for (const log of args.careerLogs) {
-    const userId = String(log.user_id ?? "").trim();
-    if (!sourceUserIds.has(userId)) continue;
-
-    if (log.type === "career_click_onboarding_next_step_1") {
-      onboardingUsersByStep.get("onboarding_basic")?.add(userId);
-    } else if (log.type === "career_click_onboarding_next_step_2") {
-      onboardingUsersByStep.get("onboarding_role")?.add(userId);
-    } else if (log.type === "career_click_onboarding_next_step_3") {
-      onboardingUsersByStep.get("onboarding_profile")?.add(userId);
-    } else if (
-      log.type === "career_click_onboarding_submit_button" ||
-      log.type === "career_click_onboarding_submit"
-    ) {
-      onboardingUsersByStep.get("onboarding_visibility")?.add(userId);
+  for (const [userId, evidence] of args.signupFormEvidenceByUserId) {
+    if (sourceUserIds.has(userId) && evidence.completedAt) {
+      completedUserIds.add(userId);
     }
   }
-
-  for (const setting of args.talentSettings) {
-    if (sourceUserIds.has(setting.user_id) && setting.is_onboarding_done) {
-      completedUserIds.add(setting.user_id);
-    }
-  }
-
-  for (const event of args.talentActivityEvents) {
-    if (
-      sourceUserIds.has(event.talent_id) &&
-      event.event_type === "onboarding_completed"
-    ) {
-      completedUserIds.add(event.talent_id);
-    }
-  }
-
-  for (const userId of completedUserIds) {
-    onboardingUsersByStep.get("onboarding_basic")?.add(userId);
-    onboardingUsersByStep.get("onboarding_role")?.add(userId);
-    onboardingUsersByStep.get("onboarding_profile")?.add(userId);
-    onboardingUsersByStep.get("onboarding_visibility")?.add(userId);
-  }
+  // The source's people, whatever their dates: 이름 → 이력서·LinkedIn for sign-ups from 12/10, each group apart when
+  // the source also has sign-ups from before.
+  const signupFormView = buildSignupFormView(
+    countSignupFormSteps(
+      Array.from(args.signupFormEvidenceByUserId)
+        .filter(([userId]) => sourceUserIds.has(userId))
+        .map(([, evidence]) => evidence)
+    )
+  );
 
   const firstRecommendationAtByUserId = new Map<string, string>();
   for (const recommendation of args.recommendations) {
@@ -561,24 +585,25 @@ function buildSelectedSourceDetail(args: {
     markReturned(userId, talentByUserId.get(userId)?.last_logined_at);
   }
 
-  const counts: Record<AdminCareerFunnelStepKey, number> = {
+  const headCounts: Record<string, number> = {
     landing_entry: stats.entryLocalIds.size,
     login_click: stats.clickStartLocalIds.size,
     login: Math.max(stats.loginLocalIds.size, stats.loginEmails.size),
     signup: sourceUserIds.size,
-    onboarding_basic: onboardingUsersByStep.get("onboarding_basic")?.size ?? 0,
-    onboarding_role: onboardingUsersByStep.get("onboarding_role")?.size ?? 0,
-    onboarding_profile:
-      onboardingUsersByStep.get("onboarding_profile")?.size ?? 0,
-    onboarding_visibility:
-      onboardingUsersByStep.get("onboarding_visibility")?.size ?? 0,
+  };
+  const tailCounts: Record<string, number> = {
     onboarding_completed: completedUserIds.size,
     returned_after_first_recommendation: returnedUserIds.size,
   };
 
   return {
     source: args.source,
-    steps: buildFunnelSteps(counts),
+    steps: buildFunnelSteps([
+      ...FUNNEL_HEAD.map((row) => ({ ...row, count: headCounts[row.key] ?? 0 })),
+      ...signupFormView.funnelSteps,
+      ...FUNNEL_TAIL.map((row) => ({ ...row, count: tailCounts[row.key] ?? 0 })),
+    ]),
+    signupForms: signupFormView.separate,
   } satisfies AdminCareerUtmSourceDetail;
 }
 
@@ -628,7 +653,9 @@ async function buildUtmResponse(req: NextRequest) {
     (emails, from, to) =>
       supabaseServer
         .from("talent_users")
-        .select("user_id,name,email,created_at,last_logined_at")
+        .select(
+          "user_id,name,email,created_at,last_logined_at,resume_file_name,resume_links"
+        )
         .in("email", emails)
         .order("created_at", { ascending: false })
         .range(from, to)
@@ -726,17 +753,24 @@ async function buildUtmResponse(req: NextRequest) {
   const selectedTalentUsers = talentUsers.filter((user) =>
     selectedUserIds.has(user.user_id)
   );
+  const signupFormEvidenceByUserId = buildSignupFormEvidence({
+    careerLogs,
+    sourceUserIds: selectedUserIds,
+    talentActivityEvents,
+    talentSettings,
+    talentUsers: selectedTalentUsers,
+  });
+  await addNewSignupScreensEvidence(signupFormEvidenceByUserId);
   const selectedSourceDetail = resolvedSelectedSource
     ? buildSelectedSourceDetail({
         careerLogs,
         loginCompletedLogs,
         recommendations,
+        signupFormEvidenceByUserId,
         source: resolvedSelectedSource,
         sourceStats,
-        talentActivityEvents,
         talentByEmail,
         talentMessages,
-        talentSettings,
         talentUsers: selectedTalentUsers,
       })
     : null;

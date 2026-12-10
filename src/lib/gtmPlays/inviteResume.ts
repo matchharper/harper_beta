@@ -22,16 +22,24 @@ export function resumeContentType(fileName: string): string {
     : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 }
 
+/** A file the join screen can take as a résumé from a mail: a PDF or Word (.docx) file within `maxBytes`. */
+export function isResumeFile(file: MailAttachment, maxBytes: number): boolean {
+  const extension = file.fileName.split(".").pop()?.toLowerCase() ?? "";
+  return RESUME_EXTENSIONS.has(extension) && file.size > 0 && file.size <= maxBytes;
+}
+
+/** A file name that says résumé (CV, 이력서 …), read composed: a Mac sends "이력서" decomposed, which the words miss. */
+export function looksLikeResume(fileName: string): boolean {
+  return RESUME_NAME.test(fileName.normalize("NFC"));
+}
+
 /**
  * The attachment to use as their résumé among one mail's files: a PDF or Word file within `maxBytes`, one named like
  * a résumé first, else the first such file; null when there is none.
  */
 export function resumeAttachmentOf<T extends MailAttachment>(attachments: readonly T[], maxBytes: number): T | null {
-  const usable = attachments.filter((file) => {
-    const extension = file.fileName.split(".").pop()?.toLowerCase() ?? "";
-    return RESUME_EXTENSIONS.has(extension) && file.size > 0 && file.size <= maxBytes;
-  });
-  return usable.find((file) => RESUME_NAME.test(file.fileName)) ?? usable[0] ?? null;
+  const usable = attachments.filter((file) => isResumeFile(file, maxBytes));
+  return usable.find((file) => looksLikeResume(file.fileName)) ?? usable[0] ?? null;
 }
 
 /** A file name safe for a download header: no path, quotes or control characters, at most 120 characters. */

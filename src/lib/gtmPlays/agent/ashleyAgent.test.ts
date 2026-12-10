@@ -14,6 +14,7 @@ import { askNoticeWindow, windowOpenAt } from "./sendZones";
 import { agreedNow, type CompanyAsk } from "./companyMail";
 import type { ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import type { AgentPosting } from "./types";
+import type { MailAttachment } from "../inviteResume";
 import { kstDayWindow } from "../sendLimit";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -95,6 +96,10 @@ function harness(opts: {
   companyMailsStopped?: boolean;
   /** AshleyIO.sendCompanyAsks: what becomes of each posting's company mail (not wired when left out). */
   sendAsks?: (urls: readonly string[], opts?: { withoutMembers?: boolean }) => Map<string, string> | Promise<Map<string, string>>;
+  /** AshleyIO.mailFiles: Gmail id → the files Gmail lists on that mail, or the error reading it (an id not here: 404). Not wired when left out. */
+  mailFiles?: Record<string, MailAttachment[] | Error>;
+  /** AshleyIO.earlierMails: their earlier mails in the thread (not wired when left out). */
+  earlierMails?: Array<{ gmailMessageId: string | null; text: string }>;
 } = {}) {
   const messages = [...(opts.messages ?? [])];
   const queued: ConversationMessage[] = [];
@@ -113,6 +118,9 @@ function harness(opts: {
   const askCalls: string[][] = [];
   const askOpts: Array<{ withoutMembers?: boolean } | undefined> = [];
   const llmCalls: AshleyLlmCall[] = [];
+  // The Gmail reads of their mails' files (AshleyIO.mailFiles) and the earlier-mails reads, in order.
+  const fileCalls: Array<{ id: string; mailbox: string | null }> = [];
+  const earlierCalls: Array<{ rootMailId: string; before: string; limit: number }> = [];
   const relayRows = new Map<string, RelayRow & { companyMailId: string }>((opts.relays ?? []).map((row) => [`${row.companyEmail}|${row.personId}`, { ...row }]));
   // A row whose joined step happened (relays.joinedDone): any address of the same company mail and candidate.
   const joinedGroupDone = (row: RelayRow) => [...relayRows.values()].some((other) => other.personId === row.personId && other.companyMailId === row.companyMailId
@@ -351,10 +359,21 @@ function harness(opts: {
       : opts.canAsk === "asked" ? { state: "asked", at: "2026-11-20T03:00:00.000Z" } : opts.canAsk ? { state: "can" } : { state: "no" }),
     latestInbound: async () => messages.filter((item) => item.counterpartKind === "candidate").at(-1) ?? null,
     sendCompanyAsks: opts.sendAsks ? async (urls, options) => { askCalls.push([...urls]); askOpts.push(options); return opts.sendAsks!(urls, options); } : undefined,
+    mailFiles: opts.mailFiles ? async (id, mailbox) => {
+      fileCalls.push({ id, mailbox });
+      const found = opts.mailFiles![id];
+      if (!found) throw new Error("Gmail API 404: not found");
+      if (found instanceof Error) throw found;
+      return found;
+    } : undefined,
+    earlierMails: opts.earlierMails ? async (rootMailId, before, limit) => {
+      earlierCalls.push({ rootMailId, before, limit });
+      return opts.earlierMails!;
+    } : undefined,
   };
   return {
     io, messages, queued, decisions, held, askCalls, askOpts, historyCalls, sent, slack, stops, notes, notePostings, similarCalls, llmCalls, relayRows, personAnswers, recorded,
-    memberCalls, placeCalls, copies, linkEnd, closedIntros, people, setClock: (at: Date) => { clock = at; },
+    memberCalls, placeCalls, copies, linkEnd, closedIntros, people, fileCalls, earlierCalls, setClock: (at: Date) => { clock = at; },
   };
 }
 
@@ -2636,4 +2655,69 @@ test("ask follow-up: a closing note where no answer can come any more does not s
   assert.deepEqual(await tellAskFollowups(h.io, NOW, 5), { sent: 1 });
   assert.match(h.sent[0].text, /I followed up with Company A about your question, but they haven't answered, so I'll leave it there\./);
   assert.doesNotMatch(h.sent[0].text, /If they reply later|for now/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// What they sent (Shaun 12/10: the reply says only what is true when it goes)
+
+const THEY_SENT_HEAD = "## What they sent (their mails' files as Gmail lists them, and links they wrote)";
+
+test("Shaun 12/10: what their mail carried is a fact in both calls, read from the thread's own mailbox first", async () => {
+  const message = inbound({ gmailMessageId: "g-cv", newText: "Here's my CV, and my LinkedIn: linkedin.com/in/jihoon-kim. Is the backend role remote?" });
+  const h = harness({
+    messages: [message],
+    mailFiles: {
+      "g-cv": [
+        { fileName: "Jihoon_Kim_CV.pdf", mimeType: "application/pdf", size: 1_258_291 },
+        { fileName: "photo.png", mimeType: "image/png", size: 348_160 },
+      ],
+    },
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nYour résumé came through. The posting says hybrid in Seoul." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
+  const block = `${THEY_SENT_HEAD}\na résumé file "Jihoon_Kim_CV.pdf" (PDF, 1.2 MB); an image "photo.png" (PNG, 340 KB), not a résumé file Harper can use; a LinkedIn profile link`;
+  for (const label of ["gtm-agent:ashley-decide", "gtm-agent:ashley-write"]) {
+    const call = h.llmCalls.find((item) => item.label === label);
+    assert.ok(call && contextOf(call).endsWith(block), label);
+  }
+  // Read once for both calls, from the mailbox the thread went from.
+  assert.deepEqual(h.fileCalls, [{ id: "g-cv", mailbox: "ashley@matchharper.com" }]);
+});
+
+test("what they sent: Gmail cannot read a mail she answers, or it has no Gmail id → no block, and the reply still goes", async () => {
+  for (const patch of [{ gmailMessageId: "g-broken" }, { gmailMessageId: "g-missing" }, { gmailMessageId: null }]) {
+    const message = inbound({ ...patch, newText: "CV attached. My LinkedIn: linkedin.com/in/jihoon-kim" });
+    const h = harness({
+      messages: [message], mailFiles: { "g-broken": new Error("Gmail API 500: backend error") },
+      script: { decide: decide("reply", "interested"), text: "Hi Sam,\n\nThanks for writing back." },
+    });
+    assert.equal(await processAshleyMessage(h.io, message, NOW), "sent", String(patch.gmailMessageId));
+    assert.ok(h.llmCalls.length >= 2);
+    for (const call of h.llmCalls) assert.ok(!contextOf(call).includes("## What they sent"), String(patch.gmailMessageId));
+  }
+  // Two mails answered together: one Gmail cannot read leaves nothing known.
+  const older = inbound({ gmailMessageId: "g-1", occurredAt: "2026-11-20T01:00:00.000Z", newText: "CV attached." });
+  const newer = inbound({ gmailMessageId: "g-2", occurredAt: "2026-11-20T02:00:00.000Z", newText: "Did it come through?" });
+  const both = harness({
+    messages: [older, newer], mailFiles: { "g-1": [{ fileName: "cv.pdf", mimeType: "application/pdf", size: 1_048_576 }] },
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nThanks." },
+  });
+  await processAshleyReplies(both.io, { limit: 5, now: NOW });
+  assert.equal(both.sent.length, 1);
+  for (const call of both.llmCalls) assert.ok(!contextOf(call).includes("## What they sent"));
+});
+
+test("what they sent: their earlier mails in the thread are read too and marked; one Gmail cannot read is left out", async () => {
+  const message = inbound({ gmailMessageId: "g-now", newText: "Did you get my CV?" });
+  const h = harness({
+    messages: [message],
+    earlierMails: [{ gmailMessageId: "g-old", text: "Attached is my CV. linkedin.com/in/jihoon-kim" }, { gmailMessageId: "g-gone", text: "One more file." }],
+    mailFiles: { "g-now": [], "g-old": [{ fileName: "cv.pdf", mimeType: "application/pdf", size: 1_258_291 }] },
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nYes, your résumé came through." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
+  assert.ok(contextOf(h.llmCalls[0]).endsWith(`${THEY_SENT_HEAD}\na résumé file "cv.pdf" (PDF, 1.2 MB) in an earlier mail; a LinkedIn profile link in an earlier mail`));
+  // Before the mails she answers, at most five.
+  assert.deepEqual(h.earlierCalls, [{ rootMailId: ROOT_ID, before: message.occurredAt, limit: 5 }]);
+  assert.deepEqual(h.fileCalls.map((call) => call.id).sort(), ["g-gone", "g-now", "g-old"]);
 });

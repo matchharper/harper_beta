@@ -129,7 +129,8 @@ const KO: OneScreenCopy = {
     paused: "지금은 이 자리 채용을 잠시 멈췄어요.",
     closed: "이 자리는 마감됐어요.",
   },
-  noSimilar: "아직 비슷한 자리를 찾지 못했어요. 가입하시면 Harper가 원하시는 조건을 여쭤보고 찾아 드릴게요.",
+  // The line under the title already says what signing up does (Shaun 12/10: 같은 말이 한 카드에 두 번 나와요).
+  noSimilar: "아직 비슷한 자리를 찾지 못했어요.",
   backToPosting: "공고로 돌아가기",
   progress: (done, total) => `가입까지 ${total}개 중 ${done}개 완료`,
   progressRows: { account: "계정 (이메일)", accountGoogle: "계정 (Google)", name: "이름", material: "이력서 또는 LinkedIn" },
@@ -240,7 +241,7 @@ const EN: OneScreenCopy = {
     paused: "Hiring for this role is paused right now.",
     closed: "This role has closed.",
   },
-  noSimilar: "We haven't found similar roles yet. Sign up, and Harper will ask what you're looking for and find them.",
+  noSimilar: "We haven't found similar roles yet.",
   backToPosting: "Back to the posting",
   progress: (done, total) => `${done} of ${total} steps done`,
   progressRows: { account: "Account (email)", accountGoogle: "Account (Google)", name: "Name", material: "CV or LinkedIn" },

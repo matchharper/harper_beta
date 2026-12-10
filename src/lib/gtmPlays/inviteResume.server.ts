@@ -1,16 +1,14 @@
 import "server-only";
 
 import type { User } from "@supabase/supabase-js";
-import {
-  GMAIL_READONLY_SCOPE, getGmailAttachment, getGmailMessage, gmailAttachmentParts, isGmailNotFoundError,
-  type GmailAttachmentPart,
-} from "@/lib/contentsEngine/gmail";
+import { GMAIL_READONLY_SCOPE, getGmailAttachment } from "@/lib/contentsEngine/gmail";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { isInternalDomainEmail } from "@/lib/internalAccess";
 import { GTM_INVITE_VALID_MS } from "./invitePage.server";
 import { canSeeGtmInvitePrefill, type GtmInvitePrefillMail } from "./invitePrefill";
 import { isGtmInviteLinkTaker } from "./invitePrefill.server";
 import { INVITE_RESUME_MAX_BYTES, resumeAttachmentOf, resumeContentType, safeAttachmentName } from "./inviteResume";
+import { gmailMessageFiles } from "./mailAttachments.server";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["42P01", "PGRST205", "42703"]);
@@ -75,22 +73,12 @@ async function mailboxesFor(db: Untyped, linkSender: string | null, rows: Readon
 
 /** The résumé file of one Gmail message, from whichever of the mailboxes holds it. */
 async function attachedResume(messageId: string, mailboxes: readonly string[], signal?: AbortSignal): Promise<GtmInviteResume | null> {
-  for (const mailbox of mailboxes) {
-    const access = { mailbox, scopes: [GMAIL_READONLY_SCOPE], signal };
-    let parts: GmailAttachmentPart[];
-    try {
-      parts = gmailAttachmentParts(await getGmailMessage(messageId, access));
-    } catch (error) {
-      if (isGmailNotFoundError(error)) continue;
-      console.error("[gtm/invite-resume] message not read", mailbox, error);
-      continue;
-    }
-    const file = resumeAttachmentOf(parts, INVITE_RESUME_MAX_BYTES);
-    if (!file) return null;
-    const bytes = await getGmailAttachment(messageId, file.attachmentId, access);
-    if (!bytes.length || bytes.length > INVITE_RESUME_MAX_BYTES) return null;
-    const fileName = safeAttachmentName(file.fileName);
-    return { fileName, mimeType: resumeContentType(fileName), bytes };
-  }
-  return null;
+  const found = await gmailMessageFiles(messageId, mailboxes, { signal, log: "gtm/invite-resume" });
+  if (!found) return null;
+  const file = resumeAttachmentOf(found.files, INVITE_RESUME_MAX_BYTES);
+  if (!file) return null;
+  const bytes = await getGmailAttachment(messageId, file.attachmentId, { mailbox: found.mailbox, scopes: [GMAIL_READONLY_SCOPE], signal });
+  if (!bytes.length || bytes.length > INVITE_RESUME_MAX_BYTES) return null;
+  const fileName = safeAttachmentName(file.fileName);
+  return { fileName, mimeType: resumeContentType(fileName), bytes };
 }

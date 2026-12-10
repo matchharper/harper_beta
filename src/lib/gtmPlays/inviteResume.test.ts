@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resumeAttachmentOf, resumeContentType, safeAttachmentName } from "./inviteResume";
+import { isResumeFile, looksLikeResume, resumeAttachmentOf, resumeContentType, safeAttachmentName } from "./inviteResume";
 
 const file = (fileName: string, size = 1000) => ({ fileName, mimeType: "application/pdf", size });
 
@@ -12,6 +12,15 @@ test("the résumé among a reply's files: PDF or Word within the limit, a résum
   assert.equal(resumeAttachmentOf([file("resume.doc"), file("resume.hwp"), file("logo.jpg")], 5000), null);
   assert.equal(resumeAttachmentOf([file("resume.pdf", 0)], 5000), null);
   assert.equal(resumeAttachmentOf([], 5000), null);
+  // The same rule, one file at a time (Ashley's "What they sent" lists the others as not usable, Shaun 12/10).
+  assert.equal(isResumeFile(file("portfolio.PDF"), 5000), true);
+  assert.equal(isResumeFile(file("이력서.docx", 5000), 5000), true);
+  assert.equal(isResumeFile(file("resume.pdf", 5001), 5000), false);
+  assert.equal(isResumeFile(file("resume.hwp"), 5000), false);
+  // A résumé-named file a Mac sent with its name decomposed is still the one taken first.
+  assert.equal(resumeAttachmentOf([file("portfolio.pdf"), file("김민지_이력서.pdf".normalize("NFD"))], 5000)?.fileName, "김민지_이력서.pdf".normalize("NFD"));
+  assert.equal(looksLikeResume("Jane_CV.pdf"), true);
+  assert.equal(looksLikeResume("portfolio.pdf"), false);
 });
 
 test("an attachment's name is safe to send back", () => {

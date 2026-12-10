@@ -27,6 +27,7 @@ import { BareButton } from "@/components/ui/button";
 import { isLinkedinLink, isLinkedinProfileLink } from "@/hooks/career/careerHelpers";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerAuth } from "@/hooks/career/useCareerAuth";
+import { useCareerJoinStepLog } from "@/hooks/career/useCareerJoinStepLog";
 import { useJoinMailPrefill, type JoinMailPrefill } from "@/hooks/career/useJoinMailPrefill";
 import { careerBootstrapKey } from "@/hooks/career/useCareerSession";
 import { readPendingGtmInviteSignup, useRememberGtmInvite } from "@/hooks/career/useGtmInviteClaim";
@@ -37,6 +38,12 @@ import { aiImportPrompt } from "@/lib/career/explore/aiImport";
 import type { ExploreShownCard } from "@/lib/career/explore/home";
 import { EXPLORE_PINNED_CARD_ID, type ExploreState } from "@/lib/career/explore/types";
 import { requestJoinCode, verifyJoinCode, type JoinCodeTarget } from "@/lib/career/joinClient";
+import {
+  CAREER_JOIN_MATERIAL_DONE_LOG,
+  CAREER_JOIN_NAME_DONE_LOG,
+  CAREER_JOIN_START_CLICK_LOG,
+  SIGNUP_PROGRESS_PAST_NAME_STEPS,
+} from "@/lib/career/joinStepLogs";
 import { cn } from "@/lib/cn";
 import { hasCareerSignedInBefore } from "@/lib/career/signedInBefore";
 import { getCareerSignupAttributionPayload } from "@/lib/career/signupAttribution";
@@ -81,7 +88,7 @@ type SessionPayload = {
   onboardingProgress?: { step?: string | null; engagementTypes?: string[] | null; profileVisibility?: string | null } | null;
 };
 /** Progress steps that come after the name: someone back at one of them continues at 자료. */
-const PAST_NAME_STEPS = new Set(["engagement", "visibility", "profile", "profile_manual"]);
+const PAST_NAME_STEPS = SIGNUP_PROGRESS_PAST_NAME_STEPS;
 type PreviewKind =
   | "email"
   | "welcome"
@@ -154,6 +161,8 @@ export default function CareerJoinPage() {
   const copy = JOIN_COPY[lang];
   const { user, authLoading, authPending, handleGoogleLogin } = useCareerAuth();
   const { fetchWithAuth } = useCareerApi();
+  // The steps after the account exists, for the /admin/career sign-up funnels (joinStepLogs.ts). Never awaited.
+  const logJoinStep = useCareerJoinStepLog(user?.id);
   useRememberGtmInvite();
 
   const preview = useMemo<PreviewKind | null>(() => {
@@ -481,6 +490,7 @@ export default function CareerJoinPage() {
       });
       if (!response.ok) throw new Error(errorMessage(await response.json().catch(() => ({})), copy.submitFailed));
       setNameError(null);
+      logJoinStep(CAREER_JOIN_NAME_DONE_LOG);
       // Where they stopped, for coming back and for Harper's mail to someone who left (the 5-step form's record,
       // signupProgress.ts: 자료 is its "profile" step).
       // The progress record is written whole: what they chose on the old form stays in it.
@@ -573,6 +583,12 @@ export default function CareerJoinPage() {
     const hasMaterial = Boolean(file || pasted || submittedLinks.length);
     const failedSource: keyof typeof copy.readFailed = file ? "resume" : pasted ? "ai" : "links";
     if (hasMaterial) {
+      // What they handed over, whether or not it can be read (a read that fails shows as not finishing).
+      logJoinStep(CAREER_JOIN_MATERIAL_DONE_LOG, {
+        resume: Boolean(file),
+        linkedin: submittedLinks.length > 0,
+        ai: Boolean(pasted),
+      });
       go("loading");
       void loadLoadingList();
       void router.prefetch("/career");
@@ -671,6 +687,7 @@ export default function CareerJoinPage() {
 
   const startFromLoading = async () => {
     if (preview) return;
+    logJoinStep(CAREER_JOIN_START_CLICK_LOG);
     setStarting(true);
     await savePicks(picked);
     startCareer();
