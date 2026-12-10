@@ -1,7 +1,9 @@
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
-import { readPreparedForPosting } from "@/lib/career/postOnboardingContext";
 import { saveOfficialJobRole } from "./entryRole.server";
-import { PREPARED_PUBLIC_POSTINGS, pickEntrySimilarPlaces, type EntrySimilarPlace } from "./preparedRoles";
+import { readOfficialJobSimilarPlaces } from "./entrySimilarRead";
+import type { EntrySimilarPlace } from "./preparedRoles";
+
+export { readOfficialJobSimilarPlaces };
 
 /**
  * A card sign-up on a posting with no open Harper Role (a multi-company posting, or a paused or closed Role's) saves
@@ -9,19 +11,6 @@ import { PREPARED_PUBLIC_POSTINGS, pickEntrySimilarPlaces, type EntrySimilarPlac
  * tab): the Harper-connected ones first, then public postings Harper can apply to, three in all. Saving shares nothing;
  * Harper's first message asks which to apply to, and each goes only once the person approves it (12/10).
  */
-
-/**
- * The similar roles a card sign-up on this posting would save now; empty when none is prepared. It picks from the whole
- * prepared list: the ten Harper's prompt shows can be mostly postings on job boards Harper cannot apply to.
- */
-export async function readOfficialJobSimilarPlaces(
-  admin: TalentAdminClient,
-  officialJobId: string,
-  exclude?: ReadonlySet<string>
-) {
-  const prepared = await readPreparedForPosting({ admin, publicLimit: PREPARED_PUBLIC_POSTINGS }, officialJobId);
-  return pickEntrySimilarPlaces(prepared, undefined, exclude);
-}
 
 /**
  * The roles this person turned down or hid before: saving one again would bring it back to their new opportunities

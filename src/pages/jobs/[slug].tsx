@@ -665,7 +665,7 @@ async function buildJobPageStructuredData(args: {
 /** How many similar roles a sign-up would save; a failing read leaves the card as if some were ready. */
 async function readSimilarPlaceCount(officialJobId: string) {
   try {
-    const { readOfficialJobSimilarPlaces } = await import("@/lib/officialJobs/entrySimilar.server");
+    const { readOfficialJobSimilarPlaces } = await import("@/lib/officialJobs/entrySimilarRead");
     const { getTalentSupabaseAdmin } = await import("@/lib/talentOnboarding/admin");
     return (await readOfficialJobSimilarPlaces(getTalentSupabaseAdmin(), officialJobId)).length;
   } catch (error) {
