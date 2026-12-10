@@ -9,6 +9,7 @@ import type { OfficialJobsOneScreenKind } from "@/lib/officialJobs/oneScreen";
 import { oneScreenPanelSub } from "@/lib/officialJobs/oneScreenCopy";
 import JoinForm from "@/components/jobs/oneScreen/JoinForm";
 import PanelBox from "@/components/jobs/oneScreen/PanelBox";
+import { RoleStateNotice } from "@/components/jobs/oneScreen/RoleStateNotice";
 import type { OneScreenLayout } from "@/components/jobs/oneScreen/styles";
 import { useOneScreen } from "@/components/jobs/oneScreen/useOneScreen";
 import type { OneScreenMemberCheck } from "@/components/jobs/oneScreen/useOneScreenMember";
@@ -67,15 +68,7 @@ export default function OfficialJobOneScreen({
   ) : null;
 
   // 역할이 일시중지되거나 마감된 공고: 상자 위에 한 줄 (12/8 시안 A5)
-  const notice =
-    kind === "paused" || kind === "closed" ? (
-      <p
-        role="note"
-        className="break-keep rounded-md border border-beige900/10 bg-bg-floating/80 px-4 py-3 text-[14px] font-medium leading-6 text-neutral-primary"
-      >
-        {copy.notice[kind]}
-      </p>
-    ) : null;
+  const notice = <RoleStateNotice kind={kind} locale={locale} />;
 
   const box = (
     <div className="space-y-3">

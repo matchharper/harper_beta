@@ -3,6 +3,10 @@ export type AdminCareerFunnelStepKey =
   | "login_click"
   | "login"
   | "signup"
+  // The sign-up screens since 12/10 (/career/join, a /jobs posting's card).
+  | "onboarding_name"
+  | "onboarding_materials"
+  // The old 5-step form (sign-ups before 12/10).
   | "onboarding_basic"
   | "onboarding_role"
   | "onboarding_profile"
@@ -15,8 +19,36 @@ export type AdminCareerFunnelStep = {
   label: string;
   count: number;
   detail: string;
+  /** What the step counts, in plain words (the panel's own text otherwise). */
+  tooltip?: string;
   rateFromPrevious: number | null;
   rateFromEntry: number | null;
+};
+
+/** One sign-up form step of a group of sign-ups, its rates against that group's sign-ups. */
+export type AdminCareerSignupFormStep = {
+  key: AdminCareerFunnelStepKey;
+  label: string;
+  count: number;
+  detail: string;
+  tooltip: string;
+  /** ÷ the group's sign-ups. */
+  rateFromSignup: number | null;
+  /** ÷ the step above (the first step: ÷ the group's sign-ups). */
+  rateFromPrevious: number | null;
+};
+
+/**
+ * The sign-up form steps of one group of sign-ups: since 12/10 (/career/join, a /jobs posting's card) or before it (the
+ * old 5-step form). Shown apart, each on its own sign-ups, when a selection holds both groups.
+ */
+export type AdminCareerSignupFormFunnel = {
+  key: "join" | "legacy";
+  label: string;
+  detail: string;
+  tooltip: string;
+  signupCount: number;
+  steps: AdminCareerSignupFormStep[];
 };
 
 export type AdminCareerSummaryMetric = {
@@ -105,6 +137,11 @@ export type AdminCareerAnalyticsResponse = {
   deviceComparison: AdminCareerDeviceComparisonRow[];
   excludedEmails: string[];
   funnel: AdminCareerFunnelStep[];
+  /**
+   * The sign-up form steps per group, when the selection holds sign-ups from before 12/10: the funnel then has no form
+   * steps of its own. Empty otherwise (the new screens' steps are in the funnel). Missing from responses made before.
+   */
+  signupForms?: AdminCareerSignupFormFunnel[];
   landingSources: AdminCareerLandingSourceBreakdown[];
   landingVariants: AdminCareerLandingVariantBreakdown[];
   quickSignals: AdminCareerQuickSignal[];
@@ -127,6 +164,8 @@ export type AdminCareerUtmSourceRow = {
 export type AdminCareerUtmSourceDetail = {
   source: string;
   steps: AdminCareerFunnelStep[];
+  /** As AdminCareerAnalyticsResponse.signupForms, for the source's sign-ups. */
+  signupForms?: AdminCareerSignupFormFunnel[];
 };
 
 export type AdminCareerUtmResponse = {

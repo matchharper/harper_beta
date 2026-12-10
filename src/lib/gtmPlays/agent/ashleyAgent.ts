@@ -60,11 +60,13 @@ import {
   LINK_STEP, WRITER_TOOLS, type CandidateDecision, type CandidateType, type CompanyType, type ContextPerson, type ContextPosting,
   type SummaryFact,
 } from "./ashleyPrompt";
+import { theySentOf, type TheirMail, type TheySent } from "./ashleyTheySent";
 import type { AshleyDecisionKind, ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import { agreedNow, COMPANY_MEMBERS_WAIT_MS, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
 import { agentPersonLink } from "./replies";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
+import type { MailAttachment } from "../inviteResume";
 import { kstDayWindow } from "../sendLimit";
 import { candidateReplyTiming } from "./replyTiming";
 import { sendZoneOf, type SendZone } from "./sendZones";
@@ -344,6 +346,17 @@ export type AshleyIO = {
    * replay, a test that does not look at it): none.
    */
   askFollowups?: AskFollowupIo;
+  /**
+   * The files attached to one of their mails as Gmail lists them (name, type, size; the file itself is never fetched),
+   * read-only, from the mailbox that holds the mail (the thread's own first, then the mailboxes replies are read from).
+   * Throws when none could read it. Without it (the replay): what they sent is not known ("What they sent" is left out).
+   */
+  mailFiles?: (gmailMessageId: string, threadMailbox: string | null) => Promise<MailAttachment[]>;
+  /**
+   * Their mails in this thread received before `before` (the mails Ashley answered or closed earlier), newest first, at
+   * most `limit`: each one's Gmail id and the text she reads of it. Without it: none.
+   */
+  earlierMails?: (rootMailId: string, before: string, limit: number) => Promise<Array<{ gmailMessageId: string | null; text: string }>>;
 };
 
 /** Tries of a member request that a tick left unconfirmed, before a person takes it. */
@@ -772,12 +785,50 @@ const inboundOf = (message: ConversationMessage) => ({
   at: message.occurredAt, subject: message.subject, text: mailText(message),
 });
 
+/** Their earlier mails in the thread that "What they sent" reads too (the newest ones). */
+export const THEY_SENT_EARLIER_MAILS = 5;
+
+/**
+ * What their mails carried, for her context (ashleyTheySent.ts; Shaun 12/10: the reply says only what is true when it
+ * goes). Every mail she answers must be read from Gmail: one without a Gmail id, or one Gmail could not read, leaves
+ * nothing known (null: no "What they sent", so she says nothing about it). Their earlier mails in the thread are read
+ * too, a failed one left out. Never throws.
+ */
+export async function readTheySent(io: AshleyIO, c: CandidateCase): Promise<TheySent | null> {
+  const mailFiles = io.mailFiles;
+  if (!mailFiles) return null;
+  const mails = mailsOf(c);
+  const filesOf = async (gmailMessageId: string | null) => {
+    if (!gmailMessageId) throw new Error("no Gmail id");
+    return mailFiles(gmailMessageId, c.root.fromEmail);
+  };
+  // Best effort: a failed read of the list or of one mail leaves those out.
+  const readEarlier = async (): Promise<TheirMail[]> => {
+    type Row = { gmailMessageId: string | null; text: string };
+    const rows: Row[] = io.earlierMails
+      ? await io.earlierMails(c.root.id, mails[0].occurredAt, THEY_SENT_EARLIER_MAILS).catch((): Row[] => []) : [];
+    return Promise.all(rows.map(async (row) => ({ files: await filesOf(row.gmailMessageId).catch(() => null), text: row.text, earlier: true })));
+  };
+  try {
+    const [now, earlier] = await Promise.all([
+      Promise.all(mails.map(async (mail): Promise<TheirMail> => ({ files: await filesOf(mail.gmailMessageId), text: mailText(mail), earlier: false }))),
+      readEarlier(),
+    ]);
+    return theySentOf([...now, ...earlier]);
+  } catch (error) {
+    console.warn("[gtm-agent] what they sent not read", c.message.id, errorText(error));
+    return null;
+  }
+}
+
 /** Ashley's decision on a candidate's mails (the first call: only `decide` is offered). */
-export async function decideCandidate(io: AshleyIO, c: CandidateCase, postings: readonly ContextPosting[], history: readonly HistoryEntry[]): Promise<{ decision: CandidateDecision | null; costUsd: number }> {
+export async function decideCandidate(
+  io: AshleyIO, c: CandidateCase, postings: readonly ContextPosting[], history: readonly HistoryEntry[], sent: TheySent | null = null,
+): Promise<{ decision: CandidateDecision | null; costUsd: number }> {
   let called: unknown = null;
   const context = candidateContext({
     now: c.now, person: contextPerson(c.person), postings, history, alreadyAsked: askedBefore(c.person.events),
-    inbound: mailsOf(c).map(inboundOf), harperAccount: c.harperAccount,
+    inbound: mailsOf(c).map(inboundOf), harperAccount: c.harperAccount, sent,
   });
   const result = await io.llm({
     label: "gtm-agent:ashley-decide",
@@ -820,11 +871,14 @@ export function pickedPosting(signals: readonly { posting: string }[], labels: R
 export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promise<CandidateDraft> {
   const { message, person, root, now } = c;
   const mails = mailsOf(c);
+  // Read from Gmail meanwhile (it never throws): the same facts in both calls.
+  const reading = readTheySent(io, c);
   let postings = (await sentPostings(io, person, root)).map((item) => (item.posting.url && c.cannotAsk?.has(item.posting.url)
     ? { ...item, askCompanyNow: false } : item));
   // The history before the newest mail, without the mails to answer (they are all new to her: none is "earlier").
   const history = historyForMails(await io.store.history(message.counterpartEmail, { threadKey: root.id }), mails);
-  const decided = await decideCandidate(io, c, postings, history);
+  const sent = await reading;
+  const decided = await decideCandidate(io, c, postings, history, sent);
   let costUsd = decided.costUsd;
   try {
     const decision = decided.decision;
@@ -894,7 +948,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const shown = postings.map((item) => ({ ...item, text: signalLabels.has(item.label) ? item.text : null }));
     const context = candidateContext({
       now, person: contextPerson(person), postings: shown, history, alreadyAsked, askNow: asks,
-      inbound: mails.map(inboundOf), harperAccount: c.harperAccount,
+      inbound: mails.map(inboundOf), harperAccount: c.harperAccount, sent,
     });
     const given: string[] = [...shown.map(postingLine), ...shown.flatMap((item) => (item.text ? [item.text] : []))];
     const labels = new Map(postings.map((item) => [item.label, item]));
