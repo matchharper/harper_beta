@@ -11,7 +11,8 @@ export const CAREER_FORM_UNANSWERED_GRACE_SECONDS = 30 * 60;
 /** Only forms from the last day; an older open form is left to the opportunity page and re-engagement. */
 const CAREER_FORM_UNANSWERED_WINDOW_SECONDS = 24 * 60 * 60;
 
-type UnansweredForm = { formId: number; revision: number; createdAt?: string; form: CareerForm };
+/** shown: the candidate's visible chat displayed it; false for a form that came after they had left (20261210150000). */
+type UnansweredForm = { formId: number; revision: number; createdAt?: string; shown: boolean; form: CareerForm };
 
 /** An email notice about one unseen reply or about forms left unanswered: not a discovery run, so it takes no pending
  * discovery events and runs on the scheduled model. */
@@ -26,12 +27,28 @@ export function readUnansweredForms(run: { trigger_payload?: unknown }): Unanswe
     const formId = Number(item?.formId), revision = Number(item?.revision);
     const form = parseCareerForm(item?.form);
     if (!form || form.formId !== formId || form.revision !== revision) return [];
-    return [{ formId, revision, form, ...(typeof item?.createdAt === "string" ? { createdAt: item.createdAt } : {}) }];
+    // A run admitted before forms carried `shown` listed only forms the chat displayed.
+    return [{ formId, revision, form, shown: item?.shown !== false, ...(typeof item?.createdAt === "string" ? { createdAt: item.createdAt } : {}) }];
   });
 }
 
-/** Wakes the Career agent once for a conversation whose application forms the candidate saw and left unanswered
- * after closing every Harper page. A form revision is listed once, and a conversation gets at most one a day. A visit
+/**
+ * How the waiting forms reached the candidate, for the run that may email them: seen in the chat (last viewed at
+ * `seenAt`) and left, or saved after they had closed Harper (at `leftAt`) and never seen. `at` formats a time.
+ */
+export function unansweredFormsSituation(forms: UnansweredForm[], seenAt: unknown, leftAt: unknown, at: (value: string) => string) {
+  const one = forms.length === 1;
+  const viewed = typeof seenAt === "string" ? ` (last viewed ${at(seenAt)})` : "";
+  const closed = typeof leftAt === "string" ? ` (closed ${at(leftAt)})` : "";
+  const unseen = forms.filter(item => !item.shown).length;
+  if (!unseen) return `The candidate saw ${one ? "this application form" : "these application forms"} in their Career chat${viewed}, has since closed Harper without answering${closed}, and has not written again.`;
+  if (unseen === forms.length)
+    return `${one ? "This application form" : "These application forms"} reached their Career chat after the candidate had closed Harper${closed}, so they have not seen ${one ? "it" : "them"}, and they have not written again.`;
+  return `The candidate saw some of these application forms in their Career chat${viewed}; the others reached it after they had closed Harper${closed}, and they have not answered or written again.`;
+}
+
+/** Wakes the Career agent once for a conversation whose application forms wait unanswered after the candidate closed
+ * every Harper page: forms they saw and left, and forms that came after they had left. A form revision is listed once, and a conversation gets at most one a day. A visit
  * the unseen-reply email takes is left to it, by that email's own rule (unseenReply.ts). */
 export async function admitUnansweredCareerForms(
   admin: TalentAdminClient,

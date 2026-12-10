@@ -9,7 +9,7 @@ import type { HarperChannel, HarperEvent, HarperEventKind, HarperWorkTarget } fr
 import { CAREER_FIRST_RECOMMENDATIONS_TRIGGER, type CareerBackgroundRun } from "@/lib/career/background/types";
 import type { CompanyIntroContext } from "@/lib/career/background/companyIntro";
 import { CAREER_REPLY_UNSEEN_TRIGGER, readUnseenReply } from "@/lib/career/background/unseenReply";
-import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms } from "@/lib/career/background/unansweredForm";
+import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms, unansweredFormsSituation } from "@/lib/career/background/unansweredForm";
 import { formatCareerFormForModel, formatCareerFormValue } from "@/lib/career/forms/format";
 import type { PreparedForPosting } from "@/lib/officialJobs/preparedRoles";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
@@ -1160,7 +1160,7 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
       channel: "background",
       summary: forms.length === 1 ? "An application form in their chat is still unanswered." : "Application forms in their chat are still unanswered.",
       facts: [
-        `Their Career chat showed ${forms.length === 1 ? "this form" : "these forms"}${typeof seenAt === "string" ? ` (last viewed ${formatEventTime(seenAt, zone)})` : ""}; they have since closed Harper without answering${typeof leftAt === "string" ? ` (closed ${formatEventTime(leftAt, zone)})` : ""} and have not written again. Nothing is submitted until they answer.`,
+        `${unansweredFormsSituation(forms, seenAt, leftAt, value => formatEventTime(value, zone))} Nothing is submitted until they answer.`,
         `${forms.length === 1 ? "The form is" : "The forms are"} already in their chat; email can bring the questions to them outside Career, each as the form words it. They can answer by replying to that email or in Career.`,
         careerLinkFact,
         ...forms.map(item => [formatCareerFormForModel(item.form), item.createdAt ? `Waiting since ${formatEventTime(item.createdAt, zone)}.` : ""].filter(Boolean).join("\n")),

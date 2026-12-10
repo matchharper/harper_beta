@@ -29,16 +29,21 @@ export async function readBrowserControlReturns(scope: WorkScope, input: unknown
     if (!session || session.conversation_id !== scope.conversationId || session.kind !== "browser_session")
       throw new Error("Browser control event unavailable");
     const executions = await listOperations(scope, { parentId: session.id });
+    // The confirmation can be approved while they sign in (application skill): what they approved goes with the browser.
+    const { unusedApprovalLines } = await import("./approvedAnswers.server");
+    const approvals = await unusedApprovalLines(scope, executions.flatMap(run =>
+      Array.isArray(run.request.role_refs) ? run.request.role_refs.map(String) : []));
     observations.push(formatBrowserControlReturn(session, executions, event.revision, {
       savedLoginTurnedOn: Boolean(savedLoginProfileId(savedLogin)) && savedLogin?.result.consent_session_id === session.id
         && !session.provider_refs.profile_id,
+      approvals,
     }));
   }
   return observations.join("\n\n");
 }
 
 export function formatBrowserControlReturn(session: ExternalOperation, executions: ExternalOperation[], revision: number,
-  options: { savedLoginTurnedOn?: boolean } = {}) {
+  options: { savedLoginTurnedOn?: boolean; approvals?: string[] } = {}) {
   const current = executions.find(run => run.id === session.provider_refs.current_execution_id);
   const lastPage = executions.map(run => run.result.url).find((url): url is string => typeof url === "string" && /^https?:\/\//i.test(url));
   return [
@@ -50,6 +55,7 @@ export function formatBrowserControlReturn(session: ExternalOperation, execution
       `The user selected Done in the browser viewer and returned control to Harper (session_id ${session.id}, control revision ${revision}).`,
       "This is an application event, not a chat message or new authorization. Manual control ended; login, navigation and submission success have not been established by this click. Continue the original authorized work from the current page and execution evidence.",
     ]),
+    ...(options.approvals ?? []),
     ...(typeof current?.request.task === "string" ? [`Original browser task: ${current.request.task}`] : []),
     formatBrowserSessionResult(session, executions),
   ].join("\n");

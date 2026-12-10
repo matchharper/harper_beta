@@ -131,3 +131,20 @@ test("each explanation names the count and how long each side has been watched",
   const one = buildGmailWaitOfferExperiment({ exposures: [exposure(a1, 0)], outcomes: none(), since: origin, now: origin + DAY });
   assert.match(one.variants[0].summaryMetrics?.[0].description ?? "", /지켜본 기간: A 평균 1\.0일 \(/);
 });
+
+test("after the test ended, it reads as ended and nothing after the end counts", () => {
+  const [a1] = idsFor("no_card", 1);
+  const [b1] = idsFor("card", 1);
+  const endedAt = origin + DAY;
+  const outcomes = none();
+  // a1 connects after the end, when side A sees the card too: not the test's to count.
+  outcomes.connections.push({ userId: a1, at: at(30) }, { userId: b1, at: at(2) });
+  const summary = buildGmailWaitOfferExperiment({
+    exposures: [exposure(a1, 0), exposure(b1, 0), exposure(b1, 40)], outcomes, since: origin, now: origin + 3 * DAY, endedAt,
+  });
+  assert.equal(summary.status, "ended");
+  assert.equal(summary.allocation, "B · 카드 100%");
+  assert.match(summary.caveat ?? "", /2026-12-10에 B\(카드\)로 확정/);
+  assert.equal(detail(summary, 0, connected), "0 / 1명");
+  assert.equal(detail(summary, 1, connected), "1 / 1명");
+});

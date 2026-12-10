@@ -50,7 +50,7 @@ const run = { action: "run", session_id: id(1), mode: "execute", effect_key: "ap
 
 test("a chat answer written after the handoff hands the browser back to Harper for that run", async () => {
   const operations = handedOff();
-  const messages = [{ id: 77, user_id: userId, role: "user", created_at: minutesAgo(1), content: "ABCD1234" }];
+  const messages = [{ id: 77, user_id: userId, role: "user", message_type: "chat", created_at: minutesAgo(1), content: "ABCD1234" }];
   // The run then continues on the normal path until it reaches the run reservation.
   await assert.rejects(executeUseBrowser(run, context({ talent_external_operations: operations, talent_messages: messages }, 77)),
     /Error: reached /);
@@ -60,10 +60,19 @@ test("a chat answer written after the handoff hands the browser back to Harper f
 
 test("a chat message from before the handoff leaves the browser with the user", async () => {
   const operations = handedOff();
-  const messages = [{ id: 76, user_id: userId, role: "user", created_at: minutesAgo(20), content: "apply" }];
+  const messages = [{ id: 76, user_id: userId, role: "user", message_type: "chat", created_at: minutesAgo(20), content: "apply" }];
   const result: any = await executeUseBrowser(run, context({ talent_external_operations: operations, talent_messages: messages }, 76));
   assert.equal(result.session.status, "human");
   assert.match(result.modelOutput, /until the user selects Done or answers in chat/);
+  assert.equal(operations[0].status, "human");
+});
+
+test("a form answer written during the handoff leaves the browser with the user", async () => {
+  // The approval can come while they are still signing in: taking the browser then would cut that sign-in off.
+  const operations = handedOff();
+  const messages = [{ id: 78, user_id: userId, role: "user", message_type: "career_form_response", created_at: minutesAgo(1), content: "" }];
+  const result: any = await executeUseBrowser(run, context({ talent_external_operations: operations, talent_messages: messages }, 78));
+  assert.equal(result.session.status, "human");
   assert.equal(operations[0].status, "human");
 });
 

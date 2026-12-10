@@ -110,6 +110,42 @@ test("message in a background run saves the form and emails the body", async () 
   ]);
 });
 
+test("message: action items mixed into a form no longer refuse its save", async () => {
+  const saved = { responses: { suggest_form: () => ({ ok: true, formId: 5, revision: 1, modelOutput: "Saved" }) } };
+  // With its own approve button, the form shows the action as text and the result says so.
+  const withApprove = await run("message", { form_title: "Acme", form_approve: "Submit", form_items: [
+    { id: "phone", label: "Phone", type: "text", value: "010" },
+    { id: "direct", label: "Apply directly instead", description: "On their site", type: "action", button: "Go", value: "I'll apply myself" },
+  ] }, saved);
+  assert.deepEqual(withApprove.calls[0].input.form, { kind: "form", title: "Acme", items: [
+    { id: "phone", label: "Phone", type: "text", content: { value: "010" } },
+    { id: "direct", label: "Apply directly instead", description: "On their site", type: "markdown", content: {} },
+  ], positive: { id: "approve", label: "Submit", message: "Submit" } });
+  assert.match(String(withApprove.result.modelOutput), /Saved[\s\S]*Shown as text without their buttons: "Apply directly instead"/);
+  // Without one, its single action's button becomes the form's and sends the answers.
+  const single = await run("message", { form_items: [
+    { id: "visa", label: "Visa", type: "select", options: ["Yes", "No"] },
+    { id: "go", label: "Approve and submit", type: "action", value: "Submit it" },
+  ] }, saved);
+  assert.deepEqual(single.calls[0].input.form.items.map((item: Row) => item.id), ["visa"]);
+  assert.deepEqual(single.calls[0].input.form.positive, { id: "approve", label: "Approve and submit", message: "Submit it" });
+  assert.match(String(single.result.modelOutput), /"Approve and submit" became this form's approve button/);
+  // Several actions and no approve button: which one sends the answers is not known, so it comes back in the tool's terms.
+  await assert.rejects(run("message", { form_items: [{ label: "Phone", type: "text" }, { label: "A", type: "action" }, { label: "B", type: "action" }] }, saved),
+    /no form_approve to send its answers/);
+  // A list of action items alone keeps each item's button and drops the form's.
+  const list = await run("message", { form_approve: "OK", form_items: [{ label: "Prepare Acme", type: "action", button: "Start" }] }, saved);
+  assert.equal(list.calls[0].input.form.kind, "suggestion");
+  assert.equal("positive" in list.calls[0].input.form, false);
+  assert.match(String(list.result.modelOutput), /each item is its own button/);
+  // A change that adds an action to an open form is settled the same way.
+  const shown = { formId: 9, revision: 1, kind: "form", state: "open", positive: { id: "approve", label: "Submit", message: "Submit" },
+    items: [{ id: "phone", label: "Phone", type: "text", content: {} }] };
+  const revised = await run("message", { form: "9", form_items: [{ id: "later", label: "Do it later", type: "action" }] },
+    { responses: { suggest_form: input => input.action === "read" ? { form: shown } : { formId: 9, revision: 2 } } });
+  assert.deepEqual((revised.calls[1].input.form as Row).items.map((item: Row) => [item.id, item.type]), [["phone", "text"], ["later", "markdown"]]);
+});
+
 test("message: email delivery, the team, a live reply, task rows and coaching cards", async () => {
   const email = await run("message", { subject: "New roles", body: "Three teams", covers: ["d1"] }, { background: true });
   assert.deepEqual(email.calls, [{ name: "deliver_career_email", input: { action: "deliver", subject: "New roles", body: "Three teams", sourceIds: ["d1"] } }]);

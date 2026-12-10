@@ -26,6 +26,8 @@
 //     맞는 줄이 없을 때만 만든다. 합친 배포는 그 줄의 later에 날짜·설명·PR을 따로 더한다(2026-12-02). 그래프는 배포마다
 //     그날 점선을 긋고 그 배포의 설명만 보여 준다. 첫 배포의 detail에 다음 배포 설명을 덧붙이지 않는다. 접힌 줄은 배포일을
 //     모두 보이고, 배포 전후는 가장 최근 배포를 기준으로 비교하며, 줄 순서도 가장 최근 배포 순이다.
+//  9. 표시는 점선이다. 사용자가 그 배포를 실선으로 표시해 달라고 한 경우에만 그 배포에 line: "solid"를 둔다(2026-12-10
+//     대신 지원 3차). 다른 배포의 표시는 점선 그대로다.
 //
 // 새 변화를 추적하려면 먼저 합칠 줄이 있는지 보고(원칙 8), 없을 때만 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게
 // 무엇이 바뀌었는지 한두 문장으로 쓰고, talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가
@@ -768,6 +770,8 @@ export type OpsTrackedRelease = {
   primary?: UpdateMetricKey;
   /** Talent 지표 charts this deploy moves; the row's when omitted. */
   talentCharts?: OpsTalentChartKey[];
+  /** "solid" draws this deploy's mark as a solid line, where the user asked for it to stand out; dashed otherwise. */
+  line?: "solid";
 };
 
 export type OpsTrackedChange = UpdateMetricChart & {
@@ -788,6 +792,8 @@ export type OpsTrackedChange = UpdateMetricChart & {
   /** Talent 지표 charts this change really moves; only those mark it. */
   talentCharts: OpsTalentChartKey[];
   title: string;
+  /** "solid" draws the first deploy's mark as a solid line, where the user asked for it to stand out; dashed otherwise. */
+  line?: "solid";
 };
 
 const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
@@ -913,6 +919,15 @@ const RECOMMENDATION_SPEED_DETAIL =
 const APPLY_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
+/**
+ * 대신 지원 1~3차 (2026-12-10, docs/career-background-apply-and-resume-tailoring-design-ko.md 11~13절): one approval
+ * form for the whole application, sign-in and approval in one place, the sign-in handed back to Harper. Read as a
+ * later deploy on the apply rows (principle 8), drawn solid at the user's request (principle 9).
+ */
+const APPLY_ONE_FORM_DEPLOYED_ON = "2026-12-10";
+const APPLY_ONE_FORM_DETAIL =
+  "대신 지원에서 사람에게 묻는 곳을 승인 폼 하나로 모았습니다. 양식을 다 보지 못해도 준비 폼 대신 승인 폼을 먼저 보내고, 로그인이 필요한 사이트는 로그인과 승인을 한 자리에서 받아 로그인이 끝나면 Harper가 이어받아 승인한 답 그대로 제출합니다.";
+const APPLY_ONE_FORM_LINKS = [{ label: "PR #637", url: "https://github.com/matchharper/harper_beta/pull/637" }];
 
 /**
  * Userflow 개선안 (2026-12-08, deployed 2026-12-10 except the in-app browser row): the signup paths and the first conversation, drawn screen by screen on the
@@ -1034,6 +1049,34 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "Userflow 개선 · Ashley 메일 진입",
   },
   {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-form",
+    later: [
+      { deployedOn: APPLY_ONE_FORM_DEPLOYED_ON, detail: APPLY_ONE_FORM_DETAIL, line: "solid", links: APPLY_ONE_FORM_LINKS },
+    ],
+    links: [],
+    lines: ["applyFormMinutes"],
+    primary: "applyFormMinutes",
+    talentCharts: [],
+    title: "지원 소요시간 줄이기 · 폼까지",
+  },
+  {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-submit",
+    later: [
+      { deployedOn: APPLY_ONE_FORM_DEPLOYED_ON, detail: APPLY_ONE_FORM_DETAIL, line: "solid", links: APPLY_ONE_FORM_LINKS },
+    ],
+    links: [],
+    lines: ["applyRequestSubmitRate", "applyFormSubmitRate", "applyRepeatRate"],
+    primary: "applyRequestSubmitRate",
+    talentCharts: ["applySuccess"],
+    title: "지원 소요시간 줄이기 · 제출",
+  },
+  {
     deployedOn: "2026-11-20",
     detail: "가입 후 대화에서 Harper가 Gmail 연결을 제안합니다.",
     key: "2026-11-20-gmail",
@@ -1054,6 +1097,13 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
             },
           ]
         : []),
+      {
+        deployedOn: APPLY_ONE_FORM_DEPLOYED_ON,
+        detail:
+          "Harper가 지원서를 읽거나 제출하는 동안 보여 주던 Gmail 연결 카드의 50:50 실험을 카드 쪽으로 끝내, 조건이 맞는 모든 사람에게 카드를 보여 줍니다(11/23~12/9 24시간 안 연결: 카드 15.8%, 없음 3.7%).",
+        line: "solid",
+        links: APPLY_ONE_FORM_LINKS,
+      },
     ],
     links: [PR_400],
     lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
@@ -1094,28 +1144,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "recommendationLikeRate",
     talentCharts: ["recommendationFeedback"],
     title: "추천 소요시간 줄이기 · 좋아요",
-  },
-  {
-    bars: ["applyRequests"],
-    deployedOn: APPLY_SPEED_DEPLOYED_ON,
-    detail: APPLY_SPEED_DETAIL,
-    key: "apply-speed-form",
-    links: [],
-    lines: ["applyFormMinutes"],
-    primary: "applyFormMinutes",
-    talentCharts: [],
-    title: "지원 소요시간 줄이기 · 폼까지",
-  },
-  {
-    bars: ["applyRequests"],
-    deployedOn: APPLY_SPEED_DEPLOYED_ON,
-    detail: APPLY_SPEED_DETAIL,
-    key: "apply-speed-submit",
-    links: [],
-    lines: ["applyRequestSubmitRate", "applyFormSubmitRate", "applyRepeatRate"],
-    primary: "applyRequestSubmitRate",
-    talentCharts: ["applySuccess"],
-    title: "지원 소요시간 줄이기 · 제출",
   },
   {
     // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first
@@ -1311,6 +1339,8 @@ export function trackedChangeDeploys(change: OpsTrackedChange): OpsTrackedChange
       links: release.links,
       primary: release.primary ?? first.primary,
       talentCharts: release.talentCharts ?? first.talentCharts,
+      // Each deploy draws its own line; a solid first deploy does not make the later ones solid.
+      line: release.line,
     })),
   ];
 }

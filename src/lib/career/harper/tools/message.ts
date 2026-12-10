@@ -106,6 +106,43 @@ export async function formDraft(context: HarperToolContext, input: Record<string
   };
 }
 
+type FormShape = { kind: string; items: Row[]; positive?: Row; negative?: Row };
+
+/**
+ * A form's answers go with its own buttons (form_approve/form_decline) and an action item is a task started on its own,
+ * so one card is one or the other (forms/schema.ts). Mixing them used to refuse the whole save (33 times 12/3~12/9, 13 of
+ * them with no form for five minutes after). Now the form keeps what it asks: a form with its own approve button shows
+ * its action items as text, and a form without one takes its single action's button. A list of action items alone has
+ * no form buttons. Only a form with several actions and no approve button is returned: which one sends it is not known.
+ */
+function settleActionItems<T extends FormShape>(form: T): { form: T; note?: string } {
+  const actions = form.items.filter(item => item.type === "action");
+  if (!actions.length) return { form };
+  const named = (items: Row[]) => items.map(item => `"${String(item.label || item.id)}"`).join(", ");
+  if (actions.length === form.items.length) {
+    if (!form.positive && !form.negative) return { form };
+    const { positive: _positive, negative: _negative, ...list } = form;
+    return { form: { ...list, kind: "suggestion" } as T, note: "form_approve and form_decline were left off: in a list of action items each item is its own button." };
+  }
+  // A list of actions changed to hold questions stays as it was and is refused as before.
+  if (form.kind !== "form") return { form };
+  const shownOnly = ({ positive: _positive, ...item }: Row): Row => ({ ...item, type: "markdown", content: {} });
+  if (!form.positive) {
+    if (actions.length > 1)
+      throw new HarperToolInputError(`Action items can't share a form with other items, and this form has no form_approve to send its answers: give form_approve, or send the action items (${named(actions)}) as a list of their own.`);
+    const [action] = actions;
+    const items = form.items.flatMap(item => item !== action ? [item] : item.description ? [shownOnly(item)] : []);
+    return {
+      form: { ...form, items, positive: { ...record(action.positive), id: "approve" } },
+      note: `The action item ${named([action])} became this form's approve button: pressing it sends the form's answers.`,
+    };
+  }
+  return {
+    form: { ...form, items: form.items.map(item => item.type === "action" ? shownOnly(item) : item) },
+    note: `Shown as text without their buttons: ${named(actions)}. A form's answers go with form_approve; a task they start on its own goes in a list of action items alone.`,
+  };
+}
+
 function coachingText(result: Row) {
   const activity = record(record(result.activityMessage).coachingActivity);
   const current = Object.keys(activity).length ? activity : record(result.currentActivity);
@@ -140,13 +177,13 @@ async function reviseForm(context: HarperToolContext, input: Record<string, unkn
   const change = await formDraft(context, input);
   const items = (current.items as Row[]).map(item => change.items.find(next => next.id === item.id) ?? item);
   for (const next of change.items) if (!items.some(item => item.id === next.id)) items.push(next);
-  const form = {
-    kind: current.kind, items,
+  const { form, note } = settleActionItems({
+    kind: String(current.kind), items,
     title: change.title ?? current.title,
-    positive: change.positive ?? current.positive,
-    negative: change.negative ?? current.negative,
+    positive: change.positive ?? (current.positive as Row | undefined),
+    negative: change.negative ?? (current.negative as Row | undefined),
     relatedRefs: input.related === undefined ? current.relatedRefs : change.relatedRefs,
-  };
+  });
   const saved = await legacy("suggest_form", { action: "update", formId, expectedRevision: Number(current.revision), form: withoutUndefined(form) }, context);
   // What they typed into the old revision stays theirs in the new one, as their screen carries it (forms/drafts.ts).
   const previous = parseCareerForm(read.form);
@@ -156,7 +193,7 @@ async function reviseForm(context: HarperToolContext, input: Record<string, unkn
     await carryCareerFormDraftToRevision({ ...owner(context), conversationId: context.conversationId }, previous, next)
       .catch(error => console.warn("[career] form draft not carried to the new revision", error));
   }
-  return saved;
+  return { saved, note };
 }
 
 export async function executeMessage(input: Record<string, unknown>, context: HarperToolContext) {
@@ -172,11 +209,15 @@ export async function executeMessage(input: Record<string, unknown>, context: Ha
   const parts: Array<{ label?: string; result: Row }> = [];
   if (input.form !== undefined) {
     if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
-    parts.push({ label: "Form", result: await reviseForm(context, input) });
+    const { saved, note } = await reviseForm(context, input);
+    parts.push({ label: "Form", result: saved });
+    if (note) parts.push({ result: { modelOutput: note } });
   } else if (Array.isArray(input.form_items) && input.form_items.length) {
     if (context.harperChannel === "voice") throw new HarperToolInputError("Forms can't be shown in a call.");
-    const saved = await legacy("suggest_form", { action: "create", form: await formDraft(context, input) }, context);
+    const { form, note } = settleActionItems(await formDraft(context, input));
+    const saved = await legacy("suggest_form", { action: "create", form }, context);
     parts.push({ label: "Form", result: saved });
+    if (note) parts.push({ result: { modelOutput: note } });
   }
   const topic = text(input.coaching_topic);
   if (topic) {

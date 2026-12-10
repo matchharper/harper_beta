@@ -31,6 +31,7 @@ import { HarperRuntime, isHarperRuntime } from "./harper/runtime";
 import { prepareHarperInput, type HarperInput } from "./harper/input";
 import { executeHarperTool } from "./harper/tools/registry";
 import { buildHarperChatTurnRequest, harperChannelForTurn } from "./harper/chatTurnRequest";
+import type { OpenApplicationForm } from "./forms/waitingApplicationForms";
 import { HARPER_NO_REPLY_MARKER } from "./events/channels";
 import { buildDelegatedTaskEvent } from "./events/builders";
 import { applyHarperCoachingCardAction } from "./harper/coachingCard";
@@ -1111,12 +1112,28 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     : Promise.resolve([]);
   // An application waiting on its form is work this reply may continue (a resume to change for it, an answer, the
   // approval), so the application skill comes up front, as it does for the button that started it (design 10).
-  const openApplicationRead: Promise<boolean> = harperMode && !args.workId
-    ? import("./forms/server").then(({ hasOpenApplicationForm }) => hasOpenApplicationForm({ admin, userId, conversationId })).catch((error) => {
+  const openApplicationFormsRead: Promise<OpenApplicationForm[]> = harperMode && !args.workId
+    ? import("./forms/server").then(({ readOpenApplicationForms }) => readOpenApplicationForms({ admin, userId, conversationId })).catch((error) => {
       console.warn("[career] open application forms unavailable", { userId, error: String(error) });
-      return false;
+      return [];
     })
-    : Promise.resolve(false);
+    : Promise.resolve([]);
+  const openApplicationRead: Promise<boolean> = openApplicationFormsRead.then((forms) => forms.length > 0);
+  // An application form the person wrote past instead of answering: the reply to this message can ask lightly whether
+  // to go on with it or drop it (Shaun 12/10, in place of an email; forms/waitingApplicationForms.ts).
+  const waitingFormFactsRead: Promise<string[]> = harperMode && !preview && harperChannel === "web_chat" && !args.harper?.backgroundRun
+    && insertedUserMessage
+    ? openApplicationFormsRead.then(async (forms) => {
+      if (!forms.length) return [];
+      const { readWaitingApplicationFormFacts } = await import("./forms/waitingApplicationForms");
+      return readWaitingApplicationFormFacts({
+        admin, userId, conversationId, forms, message: insertedUserMessage, timeZone: capabilityPromptArgs.timeZone ?? "Asia/Seoul",
+      });
+    }).catch((error) => {
+      console.warn("[career] waiting application forms unavailable", { userId, error: String(error) });
+      return [] as string[];
+    })
+    : Promise.resolve([]);
   // An application stopped at a site's verification screen: the person's next message (the code, a question about
   // it) is application work. The 4 replies of 11/30-12/04 that told the person to enter an emailed code in the
   // browser themselves all ran without the application skill, which says the code is Harper's to enter.
@@ -1160,6 +1177,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
       })
     : [];
   const gmailOfferFacts = await gmailOfferFactsRead;
+  const waitingFormFacts = await waitingFormFactsRead;
   // A delegated run starts from its task: what it is, the person's messages behind it, where its report goes, and the
   // skills the reply that handed it over had for this work.
   const delegatedTask = harperMode && !args.harper?.event && args.workId
@@ -1213,7 +1231,7 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     allowedToolNames: args.allowedToolNames,
     // The reply checklist is drawn only on a visible chat reply (as for the previous runtime above).
     excludeToolNames: mergeAssistantText ? [] : [UPSERT_PLAN_TOOL_NAME],
-    extraFacts: [...coachingCardFacts, ...unfinishedSignupFacts, ...firstRecommendationsFacts, ...gmailOfferFacts],
+    extraFacts: [...coachingCardFacts, ...unfinishedSignupFacts, ...firstRecommendationsFacts, ...gmailOfferFacts, ...waitingFormFacts],
     workId: args.workId,
     assistantMessagePayload: args.assistantMessagePayload,
   }) } : undefined;
