@@ -10,6 +10,7 @@ import { ASHLEY_CANDIDATE_KEY, ASHLEY_INTRO_PENDING, ASHLEY_INTRO_TAKEN } from "
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { GtmWritesOffError, gtmWritesEnabled } from "../constants";
 import { gtmRead, gtmWrite, type GtmReadSql, type GtmWriteSql } from "../db.server";
+import { gmailMessageFiles } from "../mailAttachments.server";
 import { gtmUnsubscribeUrl } from "../mailSend.server";
 import { gtmFromHeader, gtmMailLinkOrigin } from "../shared";
 import {
@@ -31,7 +32,7 @@ import type { ConversationStore } from "./conversation";
 import { conversationStore, undecidedInboundForTick } from "./conversation.server";
 import { internalRoles, matchAgentPostings } from "./match.server";
 import type { InternalCandidate } from "./match";
-import { optOutAgentAddress } from "./replies.server";
+import { agentReplyMailboxes, optOutAgentAddress } from "./replies.server";
 import { replyMailboxes } from "./replies";
 import { reviewPostingText } from "./review";
 import { requestContentCleared } from "./request";
@@ -174,6 +175,23 @@ async function latestInbound(personId: string) {
   `);
   return row ? { subject: row.subject, rfcMessageId: row.rfc_message_id, references: row.references_header, newText: row.new_text, bodyText: row.body_text } : null;
 }
+
+/**
+ * AshleyIO.earlierMails: their mails in a thread received before `before` (inbound, theirs), newest first, each with
+ * its Gmail id and the text Ashley reads of it (the new text, else the whole body).
+ */
+async function earlierMails(rootMailId: string, before: string, limit: number): Promise<Array<{ gmailMessageId: string | null; text: string }>> {
+  if (!UUID.test(rootMailId) || !Number.isFinite(Date.parse(before))) return [];
+  const rows = await gtmRead((sql) => sql<Array<{ gmail_message_id: string | null; new_text: string | null; body_text: string | null }>>`
+    select gmail_message_id, new_text, body_text from public.gtm_agent_messages
+    where root_mail_id = ${rootMailId}::uuid and direction = 'inbound' and author = 'counterpart' and occurred_at < ${new Date(before)}
+    order by occurred_at desc limit ${limit}::int
+  `);
+  return rows.map((row) => ({ gmailMessageId: row.gmail_message_id, text: (row.new_text ?? "").trim() || (row.body_text ?? "").trim() }));
+}
+
+/** One mail's files from Gmail, every mailbox tried included (ashleyAgent.ts readTheySent): then it counts as not read. */
+const MAIL_FILES_TIMEOUT_MS = 10_000;
 
 /** Queued replies older than this are picked up by the next tick (a younger one may be on its way right now). */
 const QUEUED_GRACE_MS = 2 * 60_000;
@@ -586,6 +604,9 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     });
     return read;
   };
+  // The mailboxes replies are read from (the reply sync's own list), once per tick: where their mails' Gmail ids are.
+  let replyBoxes: Promise<string[]> | null = null;
+  const replyBoxesOnce = () => (replyBoxes ??= agentReplyMailboxes(settings).then((found) => found.all).catch(() => []));
   return {
     store,
     settings: {
@@ -694,6 +715,15 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
         windowOpen: (zone, at) => windowOpenAt(askNoticeWindow(zone, window, at), at),
       }),
     }),
+    // What their mails carried (ashleyAgent.ts readTheySent, Shaun 12/10): Gmail's list of a mail's files, read-only
+    // (the reply sync's scope), from the thread's mailbox first. Never the file itself.
+    mailFiles: async (gmailMessageId, threadMailbox) => {
+      const mailboxes = replyMailboxes(null, [threadMailbox ?? "", ...(await replyBoxesOnce())]);
+      const found = await gmailMessageFiles(gmailMessageId, mailboxes, { signal: AbortSignal.timeout(MAIL_FILES_TIMEOUT_MS), log: "gtm-agent/ashley-files" });
+      if (!found) throw new Error("no mailbox could read the mail");
+      return found.files.map(({ fileName, mimeType, size }) => ({ fileName, mimeType, size }));
+    },
+    earlierMails,
   };
 }
 

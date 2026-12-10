@@ -78,7 +78,7 @@ export type PreparedRoleRead = {
 
 export type PreparedForPosting = {
   preparedAt: string;
-  /** paused: the company paused hiring for it (still offered in chat, not saved by a card sign-up). */
+  /** paused: the company paused hiring for it (not saved by a card sign-up and left out of Harper's first message: it takes no new candidates, Shaun 12/10). */
   harperRoles: Array<{ roleId: string; companyName: string; roleTitle: string; reason: string | null; paused?: true }>;
   publicPostings: Array<{ roleId: string; companyName: string; roleTitle: string; location: string | null; url?: string | null }>;
 };

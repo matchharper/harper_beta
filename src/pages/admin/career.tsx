@@ -445,6 +445,7 @@ function AdminCareerContent() {
               <AdminCareerMetricGrid metrics={query.data.summary} />
               <AdminCareerFunnelPanel
                 landingSources={query.data.landingSources ?? []}
+                signupForms={query.data.signupForms ?? []}
                 steps={query.data.funnel}
               />
 
