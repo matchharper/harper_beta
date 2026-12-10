@@ -7,7 +7,7 @@ import {
   parsePreparedRolesPick,
   preparedRoleRows,
 } from "./preparedRolesBuild";
-import { buildOfficialJobPreparedRoles, type PreparedRolesSources } from "./preparedRoles.server";
+import { buildOfficialJobPreparedRoles, noRolePostings, type PreparedRolesSources } from "./preparedRoles.server";
 
 const HARPER = "11111111-1111-4111-8111-111111111111";
 const plan = {
@@ -79,6 +79,8 @@ test("reading back leaves out Roles that closed since the build and test Roles",
     { role_id: "e", kind: "harper", rank: 1, reason: null, prepared_at: at, role: role({ source_type: "internal", status: "draft" }) },
   ], { nowMs: Date.parse("2026-11-28T00:00:00Z") });
   assert.deepEqual(live?.harperRoles.map((r) => r.roleId), ["d"]);
+  // Still offered in chat as before; marked so a card sign-up does not save it.
+  assert.equal(live?.harperRoles[0].paused, true);
   assert.deepEqual(live?.publicPostings, []);
   assert.equal(livePreparedRoles([], {}), null);
 });
@@ -119,4 +121,42 @@ test("a dry run or a one-posting build writes nothing it should not", async () =
   const one = fakeSources();
   await buildOfficialJobPreparedRoles({ admin: {} as never, sources: one.sources, slugs: ["slug-a"] });
   assert.equal(one.pruned.length, 0);
+});
+
+/** A read-only stand-in for the tables the posting list reads: every query answers its table's rows. */
+function fakeTables(tables: Record<string, unknown[]>) {
+  const query = (rows: unknown[]) => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve),
+    };
+    return chain;
+  };
+  return { from: (name: string) => query(tables[name] ?? []) } as never;
+}
+
+test("the build prepares postings with no Role and those whose Role the company paused or closed, as the card shows them", async () => {
+  const posting = (slug: string, role_id: string | null) => ({
+    id: `job-${slug}`, slug, role_id, company_name: "Co", role_title: slug, location: null, vertical: null,
+    employment_type: null, seniority: null, short_description: null, role_description_markdown: null,
+  });
+  const role = (role_id: string, over: Record<string, unknown> = {}) => ({
+    role_id, source_type: "internal", status: "active", is_expired: false, expires_at: null, information: {}, ...over,
+  });
+  const admin = fakeTables({
+    official_jobs: [
+      posting("no-role", null), posting("paused", "r-paused"), posting("open", "r-open"), posting("ended", "r-ended"),
+      posting("expired", "r-expired"), posting("test", "r-test"), posting("never-promoted", "r-hidden"),
+    ],
+    company_roles: [
+      role("r-paused", { status: "paused" }), role("r-open"), role("r-ended", { status: "ended" }),
+      role("r-expired", { expires_at: "2026-01-01T00:00:00Z" }), role("r-test", { information: { testOnly: true } }), role("r-hidden"),
+    ],
+    company_internal_roles: ["r-paused", "r-open", "r-ended", "r-expired", "r-test"].map((role_id) => ({ role_id, is_promote: true })),
+  });
+  const postings = await noRolePostings(admin);
+  // An open, active Role takes applications (no list); a test-only or never-promoted Role shows no page at all.
+  assert.deepEqual(postings.map((item) => item.slug), ["no-role", "paused", "ended", "expired"]);
 });

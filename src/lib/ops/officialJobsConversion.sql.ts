@@ -1,4 +1,4 @@
-import { BOT_USER_AGENT_PATTERN } from "./officialJobsConversion";
+import { BOT_USER_AGENT_PATTERN, ONESCREEN_START_STEPS_SQL } from "./officialJobsConversion";
 
 /**
  * Read-only SQL behind the /ops/jobs conversion numbers. Plain strings with numbered parameters, so the
@@ -10,7 +10,10 @@ import { BOT_USER_AGENT_PATTERN } from "./officialJobsConversion";
  *   The login link carries the id as `lid`, so a signup finished in Safari or Chrome after leaving an
  *   in-app browser still points back to the browser that clicked. When the link carried another id
  *   (an active UTM visit keeps its own landing id), the login page's step rows record that `lid` next to
- *   the /jobs id, and it is used as an alias.
+ *   the /jobs id, and it is used as an alias. The posting card's steps record it the same way.
+ * - the posting card (12/10, every posting) signs up on the page itself: a browser it opened from another (its
+ *   Safari button out of an in-app browser, a copied link) logs its steps with fromVisitor = the first browser, so
+ *   that browser's rows and sign-up count for the first one.
  * An account counts as new when talent_users.created_at is at or after the browser's first click (or,
  * per job, first view or click); an older account is an existing member. Crawler rows (Googlebot,
  * AhrefsBot, HeadlessChrome...) are left out everywhere.
@@ -34,7 +37,9 @@ export function excludedEmailParam(entries: Iterable<string>) {
  * $1: period start (timestamptz), $2: excluded entries. One row per audience, in panel order. Every
  * count is of browsers, so a row adds up: clickers = signed up + existing members + no account found.
  * - visitors: distinct browsers (else user, else email) that opened /jobs or a job page
- * - clickers: distinct browsers that pressed Talk to Harper (job page or list), audience from their user agent
+ * - clickers: distinct browsers that started signing up: pressed Talk to Harper (job page or list), or started on a
+ *   posting's card (ONESCREEN_START_STEPS; a PC has the card on the page and no Talk to Harper), audience from their
+ *   user agent. A browser the card opened from another is not one of its own.
  * - new_signups: clickers linked to an account created at or after their first click in the period
  * - existing_members: clickers linked only to older accounts (signed in already, or signed in after clicking)
  * - steps (LinkedIn rows, since the login page began logging them): clickers with any step row, split by the
@@ -48,8 +53,18 @@ with ev as (
   select e.anonymous_id, e.event_type, e.created_at, e.user_agent, e.user_id, e.user_email, e.metadata
   from public.official_job_events e
   where e.created_at >= $1::timestamptz
-    and e.event_type in ('jobs_list_view', 'job_detail_view', 'job_apply_click', 'jobs_cta_click', 'jobs_login_step')
+    and e.event_type in (
+      'jobs_list_view', 'job_detail_view', 'job_apply_click', 'jobs_cta_click', 'jobs_login_step', 'job_onescreen_step'
+    )
     and ${notBot("e.user_agent")}
+),
+-- A browser the posting card opened from another (its Safari button, a copied link): the first browser's person.
+hops as (
+  select distinct ev.anonymous_id as alias, ev.metadata->>'fromVisitor' as origin
+  from ev
+  where ev.event_type = 'job_onescreen_step'
+    and ev.anonymous_id is not null
+    and coalesce(ev.metadata->>'fromVisitor', '') not in ('', ev.anonymous_id)
 ),
 logins as (
   select ll.local_id, lower(btrim(split_part(ll.type, ':', 2))) as email
@@ -87,8 +102,12 @@ clickers as (
       else 'desktop'
     end as audience
   from ev
-  where ev.event_type in ('job_apply_click', 'jobs_cta_click')
+  where (
+      ev.event_type in ('job_apply_click', 'jobs_cta_click')
+      or (ev.event_type = 'job_onescreen_step' and ev.metadata->>'step' in ${ONESCREEN_START_STEPS_SQL})
+    )
     and ev.anonymous_id is not null
+    and not exists (select 1 from hops h where h.alias = ev.anonymous_id)
     and not exists (select 1 from excluded_browsers x where x.anonymous_id = ev.anonymous_id)
   group by ev.anonymous_id
 ),
@@ -96,20 +115,24 @@ keys as (
   select c.anonymous_id, c.anonymous_id as key
   from clickers c
   union
+  select h.origin, h.alias
+  from hops h
+  join clickers c on c.anonymous_id = h.origin
+  union
   select s.anonymous_id, s.metadata->>'lid'
   from ev s
   join clickers c on c.anonymous_id = s.anonymous_id
-  where s.event_type = 'jobs_login_step'
+  where s.event_type in ('jobs_login_step', 'job_onescreen_step')
     and coalesce(s.metadata->>'lid', '') not in ('', s.anonymous_id)
 ),
 links as (
-  select c.anonymous_id, tu.user_id, tu.email, tu.created_at as account_at
-  from clickers c
+  select k.anonymous_id, tu.user_id, tu.email, tu.created_at as account_at
+  from keys k
   join (
     select distinct ev.anonymous_id, ev.user_id
     from ev
     where ev.anonymous_id is not null and ev.user_id is not null
-  ) u on u.anonymous_id = c.anonymous_id
+  ) u on u.anonymous_id = k.key
   join public.talent_users tu on tu.user_id::text = u.user_id
   union
   select k.anonymous_id, tu.user_id, tu.email, tu.created_at
@@ -220,9 +243,10 @@ order by a.ord
 
 /**
  * $1: official job id, $2: excluded entries. Distinct accounts created at or after a linked browser's
- * first view of, or Talk to Harper click on, this job (all time). The user_id branch is the per-job count
- * Ops showed before; the login-row branch adds people who finished signing up in another browser. Click
- * ids count too: in the LinkedIn iOS app the id can change between viewing a job and pressing the button.
+ * first view of, Talk to Harper click on, or step on the card of this job (all time). The user_id branch is the
+ * per-job count Ops showed before; the login-row branch adds people who finished signing up in another browser. Click
+ * ids count too: in the LinkedIn iOS app the id can change between viewing a job and pressing the button. A browser
+ * the card opened from another (Safari, a copied link) logs the job's card steps itself, so its sign-up counts here.
  * An account that saw several jobs counts once on each of them. Internal emails and every browser that
  * ever signed in with one are left out, as in the panel.
  */
@@ -231,7 +255,7 @@ with seen_rows as (
   select e.anonymous_id, e.user_id, e.user_email, e.created_at
   from public.official_job_events e
   where e.official_job_id = $1::uuid
-    and e.event_type in ('job_detail_view', 'job_apply_click')
+    and e.event_type in ('job_detail_view', 'job_apply_click', 'job_onescreen_step')
     and ${notBot("e.user_agent")}
 ),
 excluded_browsers as (
@@ -271,7 +295,7 @@ keys as (
   select s.anonymous_id, s.metadata->>'lid'
   from public.official_job_events s
   join browser_first b on b.anonymous_id = s.anonymous_id
-  where s.event_type = 'jobs_login_step'
+  where s.event_type in ('jobs_login_step', 'job_onescreen_step')
     and coalesce(s.metadata->>'lid', '') not in ('', s.anonymous_id)
 ),
 linked as (

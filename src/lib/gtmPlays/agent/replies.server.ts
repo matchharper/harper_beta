@@ -16,7 +16,7 @@ import { settleAnsweredByHuman, storeInbound, threadMessagesFor } from "./conver
 import {
   addressSearches, autoReplyReason, cutQuotedText, isUnsubscribeSubject, mailboxKey, matchAgentBounce, matchAgentUnsubscribe,
   matchHumanReply, matchInboundReply, maybeDeliveryReport, normalizeMessageId, OTHER_ADDRESS_NOTE, referencedMessageIds,
-  REPLY_ALERT_CHARS, REPLY_WINDOW_DAYS, replyAlertText, replyExcerpt, replyMailboxes, replyReadingTroubles,
+  REPLY_ALERT_CHARS, REPLY_WINDOW_DAYS, replyAlertText, replyExcerpt, replyMailboxes, replyReadingTroubles, threadMailIdOf,
   type AgentSentMail, type InboundMatch, type ReplyReadingTrouble,
 } from "./replies";
 import { rememberReplyAlertThread } from "./ashleyHandoff.server";
@@ -211,10 +211,10 @@ async function agentMailsFor(
   if (!emails.length && !messageIds.length && !mailIds.length) return [];
   const rows = await gtmRead((sql) => sql<Array<{
     mail_id: string; person_id: string | null; audience: string; to_email: string; rfc_message_id: string | null; subject: string;
-    created_at: string | Date;
+    created_at: string | Date; variant: string | null; nudged_mail_id: string | null;
   }>>`
     select m.id::text as mail_id, m.agent_person_id::text as person_id, m.audience, m.to_email, m.rfc_message_id, m.subject,
-      m.created_at
+      m.created_at, m.company_mail ->> 'variant' as variant, m.company_mail ->> 'nudgedMailId' as nudged_mail_id
     from public.gtm_mails m
     where m.campaign = 'agent' and (m.status = 'sent' or (m.status = 'sending' and m.provider_message_id is not null))
       and (m.agent_person_id is not null or m.audience = 'company')
@@ -228,8 +228,10 @@ async function agentMailsFor(
   `);
   // A company mail names the interested candidate it was about (agent_person_id, for /ops), but the company's reply,
   // opt-out or bounce is never the candidate's: those mails carry no person here.
+  // A reply to a company thread's nudge is the reply to the mail the nudge followed (threadMailIdOf).
   return rows.map((row) => ({
-    mailId: row.mail_id, personId: row.audience === "company" ? null : row.person_id,
+    mailId: threadMailIdOf({ mailId: row.mail_id, audience: row.audience, variant: row.variant, nudgedMailId: row.nudged_mail_id }),
+    personId: row.audience === "company" ? null : row.person_id,
     audience: row.audience === "company" ? "company" : "candidate",
     toEmail: row.to_email, rfcMessageId: row.rfc_message_id || null, subject: row.subject,
     sentAt: new Date(row.created_at).toISOString(),

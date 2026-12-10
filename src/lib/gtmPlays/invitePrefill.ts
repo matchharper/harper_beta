@@ -58,3 +58,23 @@ export function canSeeGtmInvitePrefill(args: {
   if (!Number.isFinite(sentAt) || args.now - sentAt > args.validMs) return false;
   return mail.claimed_talent_id === null || mail.claimed_talent_id === viewerId;
 }
+
+/**
+ * The name to start /career/join's 이름 step with, from the name Ashley's record has for them (a LinkedIn or
+ * applicant name), or null when it is not a name: an @handle, nothing left. Credentials after a comma ("Jane Doe,
+ * PhD") and symbols are left out. A Korean name in brackets ("Minji (김민지) Kim") is used for a Korean screen; on
+ * other screens the bracket is left out. They can still change it on the screen.
+ */
+export function joinNameFromMail(value: string | null | undefined, language: "ko" | "en"): string | null {
+  const text = String(value ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!text || text.startsWith("@")) return null;
+  const bracket = text.match(/[(（]\s*([가-힣]{2,5})\s*[)）]/);
+  if (language === "ko" && bracket) return bracket[1];
+  const name = text
+    .replace(/[(（][^)）]*[)）]/g, " ")
+    .split(",")[0]
+    .replace(/[^\p{L}\p{M}\s.'’-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name && name.length <= 60 ? name : null;
+}

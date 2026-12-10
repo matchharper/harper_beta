@@ -140,6 +140,32 @@ function LinkRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** The step's scroller fades its last 40px (JoinFrame's mask): a row is in sight only above that. */
+const SCROLLER_FADE_PX = 48;
+
+/** The nearest ancestor that scrolls vertically (JoinFrame's content area), or null for the page itself. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
+
+/**
+ * Scrolls just enough to bring a row hidden below the scroller's visible part (or its fade) into sight, never past its
+ * own top; does nothing when it is already in sight.
+ */
+function revealBelow(row: HTMLElement, reduced: boolean | null) {
+  const scroller = scrollerOf(row);
+  const box = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const rect = row.getBoundingClientRect();
+  const hidden = rect.bottom - (box.bottom - SCROLLER_FADE_PX);
+  const by = Math.min(hidden, rect.top - box.top);
+  if (!(by > 0)) return;
+  (scroller ?? window).scrollBy({ top: by, behavior: reduced ? "auto" : "smooth" });
+}
+
 /** A row that opens and closes with its tile. */
 function Reveal({ children }: { children: ReactNode }) {
   const reduced = useReducedMotion();
@@ -217,6 +243,20 @@ export function JoinMaterials({
   }, [opened, reduced]);
   const anchor = (input: JoinInput) =>
     opened === input ? { ref: openedRef } : {};
+  // A résumé that arrives without a tap here (the one attached to an Ashley mail, read in after the step opened) sits
+  // below the tiles, under the buttons on a short screen: it is brought into view so they see it is already there.
+  // Only as far as it is hidden, and not at all when it is already in sight: on a tall screen (a PC) the step opens
+  // with the row visible, and scrolling there would cut the title and the logo off for nothing (12/10 re-shoot).
+  const resumeRowRef = useRef<HTMLDivElement>(null);
+  const resumeName = resumeFile?.name ?? "";
+  useEffect(() => {
+    if (!resumeName) return;
+    const timer = setTimeout(() => {
+      const row = resumeRowRef.current;
+      if (row) revealBelow(row, reduced);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [resumeName, reduced]);
   // The profile picked in 링크드인 프로필 찾기 opens under the field, which can be below the fold on a phone.
   const pickedRef = useRef<HTMLDivElement>(null);
   const pickedUrl = pickedProfile?.url ?? null;
@@ -295,7 +335,8 @@ export function JoinMaterials({
           )}
           {selected.includes("cv") ? (
             <Reveal key="cv">
-              <div {...anchor("cv")} className="scroll-mb-28">
+              <div ref={resumeRowRef}>
+                <div {...anchor("cv")} className="scroll-mb-28">
                 <ResumeDropzone
                   inputId="career-join-resume-upload"
                   accept=".pdf,.docx,.txt,.md"
@@ -319,6 +360,7 @@ export function JoinMaterials({
                   dragDescription={copy.resumeDragDescription}
                   selectedDescription={copy.resumeSelected}
                 />
+                </div>
               </div>
             </Reveal>
           ) : null}

@@ -74,12 +74,16 @@ export function buildOfficialJobsCareerHref(job?: OfficialJobsCareerJob) {
   return `/career?${params.toString()}`;
 }
 
+/**
+ * Where a /jobs visitor without the posting card signs up or signs in: /career/join (12/10: the 5-step form and its
+ * login page are no longer the way in), with the posting the button names, which signup records and opens in Career.
+ * A browser that signed in before gets join's Welcome back. `nextPath`: the Career link whose posting params are kept.
+ */
 export function buildOfficialJobsLoginHref(
   localId?: string | null,
   nextPath = "/career"
 ) {
   const params = new URLSearchParams({
-    next: nextPath,
     source: OFFICIAL_JOBS_LANDING_SOURCE,
   });
   const normalizedLocalId = String(localId ?? "").trim();
@@ -119,7 +123,7 @@ export function buildOfficialJobsLoginHref(
     // Keep the generic login URL if nextPath is not parseable.
   }
 
-  return `/career_login?${params.toString()}`;
+  return `/career/join?${params.toString()}`;
 }
 
 /** hasHarperRole: whether the posting is linked to a Harper internal Role that Harper can introduce candidates to. */

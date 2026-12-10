@@ -138,7 +138,8 @@ export async function requestOneScreenCode(args: {
 /**
  * Confirms the code from the mail and signs the person in, recording the
  * privacy notice the card showed (as the login page and /auths/callback do).
- * Member records are created by the submit (bootstrap), as on /career/onboarding.
+ * Member records are created right after, once the member check says the
+ * account has not signed up (openOneScreenAccount), as on /career/join.
  */
 export async function verifyOneScreenCode(args: {
   email: string;
@@ -166,7 +167,7 @@ export async function verifyOneScreenCode(args: {
 }
 
 export type OneScreenSubmitResult =
-  | { status: "done"; introduction: "sent" | "failed" | "none" }
+  | { status: "done" }
   | { status: "member" }
   | { status: "unavailable" }
   | {
@@ -182,25 +183,73 @@ async function readJson<T>(response: Response) {
 }
 
 /**
- * The one screen's submit for a signed-in person, in the same order as
- * /career/onboarding: bootstrap → session → materials → preferences and
- * visibility → POST /api/talent/onboarding/start (with the one screen's entry,
- * which sends a role's introduction before Harper's first turn).
+ * What someone who left signing up unfinished chose before (the member check reads it, official-job-entry GET): the
+ * kinds of work and profile sharing on their signup progress (signupProgress.ts), and the name they gave.
  */
-export async function submitOneScreenEntry(args: {
+export type OneScreenEarlierChoices = {
+  engagementTypes: string[];
+  profileVisibility: "open_to_matches" | "exceptional_only" | null;
+  name: string | null;
+};
+
+/** Earlier choices in an answer: the member check's `earlier`, or the session's onboardingProgress (which has no name). */
+function parseOneScreenEarlierChoices(value: unknown): OneScreenEarlierChoices | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const visibility = raw.profileVisibility;
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  return {
+    engagementTypes: Array.isArray(raw.engagementTypes)
+      ? raw.engagementTypes.filter((type): type is string => typeof type === "string" && type.length > 0)
+      : [],
+    profileVisibility: visibility === "open_to_matches" || visibility === "exceptional_only" ? visibility : null,
+    name: name || null,
+  };
+}
+
+/**
+ * The two answers the card does not ask, kept from before as /career/join keeps them: the kinds of work chosen earlier,
+ * else full-time; the profile sharing chosen earlier, else "Harper가 먼저 공유해요" (open_to_matches), the default
+ * /career/join starts with too (Shaun 12/10; until then the card's own default was "ask me first", exceptional_only).
+ */
+export function oneScreenSignupChoices(
+  earlier: Pick<OneScreenEarlierChoices, "engagementTypes" | "profileVisibility"> | null | undefined
+): { engagementTypes: string[]; profileVisibility: "open_to_matches" | "exceptional_only" } {
+  const visibility = earlier?.profileVisibility;
+  return {
+    engagementTypes: earlier?.engagementTypes.length ? earlier.engagementTypes : ["full_time"],
+    profileVisibility:
+      visibility === "open_to_matches" || visibility === "exceptional_only" ? visibility : "open_to_matches",
+  };
+}
+
+export type OneScreenAccountResult =
+  | {
+      status: "ok";
+      /** This bootstrap made the Harper account (the sign-up event went out with it). */
+      created: boolean;
+      conversationId: string;
+      /** The conversation's stage: "profile" while signing up is unfinished. */
+      stage: string | null;
+      /** The signup's progress record (what an unfinished signup chose before), as the session read it. */
+      onboardingProgress: unknown;
+    }
+  | { status: "error"; message: string };
+
+/**
+ * Makes the signed-in account a Harper account, as /career/join does right after its code (continueSignedIn):
+ * POST /api/talent/auth/bootstrap, then the session's status. The card runs it as soon as its member check says the
+ * account has not signed up, so someone who confirms the code and leaves before submitting is an unfinished sign-up
+ * like a /career/join account (Shaun 12/10): their talent rows, the first-signup record with this posting as its
+ * landing (path /jobs/<slug>, source official_jobs, as the Google callback records it), and the unfinished-signup
+ * mail. The submit runs it again: a second bootstrap answers created=false, so the sign-up event (GA sign_up, the
+ * signup log, the contact queue, the referral) happens once.
+ */
+export async function openOneScreenAccount(args: {
   fetchWithAuth: FetchWithAuth;
-  slug: string;
-  kind: "role" | "bundle";
-  name: string;
-  linkedinUrl: string | null;
-  resumeFile: File | null;
-  note: string;
-  consent: boolean;
   locale: OneScreenLocale;
-  onStage?: (stage: "account" | "materials" | "sending") => void;
-}): Promise<OneScreenSubmitResult> {
+}): Promise<OneScreenAccountResult> {
   const { fetchWithAuth } = args;
-  args.onStage?.("account");
   const localId = rememberOfficialJobsLanding();
   const bootstrap = await fetchWithAuth("/api/talent/auth/bootstrap", {
     method: "POST",
@@ -218,7 +267,8 @@ export async function submitOneScreenEntry(args: {
   if (!bootstrap.ok) {
     return { status: "error", message: bootstrapPayload.error ?? "" };
   }
-  if (bootstrapPayload.created === true) {
+  const created = bootstrapPayload.created === true;
+  if (created) {
     trackSignUp({ flow: "official_jobs_onescreen", method: "one_screen" });
   }
 
@@ -226,13 +276,50 @@ export async function submitOneScreenEntry(args: {
     `/api/talent/session?${new URLSearchParams({ locale: args.locale, statusOnly: "1" })}`
   );
   const sessionPayload = await readJson<
-    ApiError & { conversation?: { id?: string | number | null; stage?: string | null } | null }
+    ApiError & {
+      conversation?: { id?: string | number | null; stage?: string | null } | null;
+      onboardingProgress?: unknown;
+    }
   >(sessionResponse);
   const conversationId = String(sessionPayload.conversation?.id ?? "");
   if (!sessionResponse.ok || !conversationId) {
     return { status: "error", message: sessionPayload.error ?? "" };
   }
-  if (sessionPayload.conversation?.stage && sessionPayload.conversation.stage !== "profile") {
+  return {
+    status: "ok",
+    created,
+    conversationId,
+    stage: sessionPayload.conversation?.stage ?? null,
+    onboardingProgress: sessionPayload.onboardingProgress,
+  };
+}
+
+/**
+ * The one screen's submit for a signed-in person, in the same order as
+ * /career/onboarding: bootstrap and session (openOneScreenAccount) → materials →
+ * preferences and visibility → POST /api/talent/onboarding/start (with the one
+ * screen's entry, which saves what the card saves before Harper's first turn).
+ */
+export async function submitOneScreenEntry(args: {
+  fetchWithAuth: FetchWithAuth;
+  slug: string;
+  kind: OfficialJobsOneScreenKind;
+  name: string;
+  linkedinUrl: string | null;
+  resumeFile: File | null;
+  locale: OneScreenLocale;
+  /** What the member check read for this account; null when it has not read it yet (a code confirmed just now). */
+  earlier?: OneScreenEarlierChoices | null;
+  onStage?: (stage: "account" | "materials" | "sending") => void;
+}): Promise<OneScreenSubmitResult> {
+  const { fetchWithAuth } = args;
+  args.onStage?.("account");
+  const account = await openOneScreenAccount({ fetchWithAuth, locale: args.locale });
+  if (account.status === "error") {
+    return { status: "error", message: account.message };
+  }
+  const { conversationId } = account;
+  if (account.stage && account.stage !== "profile") {
     return { status: "member" };
   }
 
@@ -261,17 +348,24 @@ export async function submitOneScreenEntry(args: {
   }
 
   // The one screen does not ask these two (decided 11/24): full-time, as the
-  // GTM-mail short sign-up, and "ask me first" before any other company.
+  // GTM-mail short sign-up, and since 12/10 "Harper가 먼저 공유해요"
+  // (open_to_matches), as /career/join. What someone coming back chose on the
+  // signup form before is kept instead, as /career/join keeps it: read by the
+  // member check, or, when that has not read this account yet (a code
+  // confirmed just now), the session's same record.
+  const earlier = args.earlier ?? parseOneScreenEarlierChoices(account.onboardingProgress);
+  const choices = oneScreenSignupChoices(earlier);
   const preferences = await fetchWithAuth("/api/talent/preferences", {
     method: "POST",
-    body: JSON.stringify({ engagementTypes: ["full_time"] }),
+    body: JSON.stringify({ engagementTypes: choices.engagementTypes }),
   });
   const settings = await fetchWithAuth("/api/talent/settings", {
     method: "POST",
     body: JSON.stringify({
       preferredLocale: args.locale,
-      profileVisibility: "exceptional_only",
-      profileVisibilitySource: "onboarding",
+      profileVisibility: choices.profileVisibility,
+      // Their earlier choice is theirs; otherwise the activity record says sign-up set the default (12/10).
+      profileVisibilitySource: earlier?.profileVisibility ? "onboarding" : "signup_default",
     }),
   });
   if (!preferences.ok || !settings.ok) {
@@ -288,29 +382,22 @@ export async function submitOneScreenEntry(args: {
     locale: args.locale,
     name: args.name.trim(),
     ...resume,
-    oneScreen: {
-      slug: args.slug,
-      kind: args.kind,
-      note: args.note.trim() || undefined,
-      consent: args.consent,
-    },
+    oneScreen: { slug: args.slug, kind: args.kind },
   });
   const start = await fetchWithAuth("/api/talent/onboarding/start", {
     method: "POST",
     body: startBody,
   });
-  const startPayload = await readJson<
-    ApiError & { oneScreen?: { introduction?: "sent" | "failed" | "none" } }
-  >(start);
+  const startPayload = await readJson<ApiError>(start);
   if (start.status === 202) {
     return (await waitForEntry(fetchWithAuth, conversationId))
-      ? { status: "done", introduction: "none" }
+      ? { status: "done" }
       : { status: "error", message: "" };
   }
   if (!start.ok) {
     // Only this person's own earlier submit can finish the entry between the
     // session check above and here (a double click or a lost response).
-    if (startPayload.code === "already_entered") return { status: "done", introduction: "none" };
+    if (startPayload.code === "already_entered") return { status: "done" };
     if (startPayload.code === "one_screen_unavailable") return { status: "unavailable" };
     if (startPayload.code === "resume_text_required") {
       return { status: "error", message: "", field: "material", failedPart: "resume" };
@@ -321,10 +408,7 @@ export async function submitOneScreenEntry(args: {
     }
     return { status: "error", message: startPayload.error ?? "" };
   }
-  return {
-    status: "done",
-    introduction: startPayload.oneScreen?.introduction ?? "none",
-  };
+  return { status: "done" };
 }
 
 /** Another request holds this entry (a double submit): wait for it like /career/onboarding does. */
@@ -343,5 +427,114 @@ async function waitForEntry(fetchWithAuth: FetchWithAuth, conversationId: string
   return false;
 }
 
-/** The career href after the one screen: plain /career, where Harper's first message is being written. */
-export const ONE_SCREEN_CAREER_HREF = "/career";
+/**
+ * Where the card goes after it (12/10): Career chat, where Harper's first message asks to approve the application.
+ * On a PC the opportunities panel beside the chat opens on 새 기회, which holds what the card saved; on a phone the
+ * chat comes first and the opportunities are one swipe away.
+ */
+export function oneScreenCareerHref() {
+  const phone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  return phone ? "/career?start=chat" : "/career/history?historyTab=new";
+}
+
+/** A member's card (12/8 design B1–B4): signed up already, and for a 1:1 posting whether they already applied. */
+export type OneScreenMemberStatus = {
+  member: boolean;
+  applied: { at: string | null } | null;
+  roleId: string | null;
+  /** Not a member yet (signing up unfinished): what they chose before, kept when the card signs them up. */
+  earlier: OneScreenEarlierChoices | null;
+};
+
+export async function readOneScreenMemberStatus(args: {
+  fetchWithAuth: FetchWithAuth;
+  slug: string;
+}): Promise<OneScreenMemberStatus | null> {
+  const response = await args.fetchWithAuth(
+    `/api/talent/official-job-entry?${new URLSearchParams({ slug: args.slug })}`
+  );
+  if (!response.ok) return null;
+  const payload = await readJson<Partial<OneScreenMemberStatus>>(response);
+  return {
+    member: payload.member === true,
+    applied: payload.applied ?? null,
+    roleId: payload.roleId ?? null,
+    earlier: parseOneScreenEarlierChoices(payload.earlier),
+  };
+}
+
+export type OneScreenMemberApplyResult =
+  | { status: "saved"; mentions: Array<{ label: string; roleId: string }>; roleId: string | null }
+  | { status: "applied"; at: string | null; roleId: string | null }
+  | { status: "not_member" }
+  | { status: "unavailable" }
+  | { status: "error" };
+
+/** A member's button: saves the posting's Role (or similar roles) to their opportunities; nothing goes to a company. */
+export async function applyOneScreenAsMember(args: {
+  fetchWithAuth: FetchWithAuth;
+  slug: string;
+  locale: OneScreenLocale;
+}): Promise<OneScreenMemberApplyResult> {
+  const response = await args.fetchWithAuth("/api/talent/official-job-entry", {
+    method: "POST",
+    body: JSON.stringify({ slug: args.slug, locale: args.locale }),
+  });
+  const payload = await readJson<ApiError & {
+    applied?: { at: string | null } | null;
+    mentions?: Array<{ label: string; roleId: string }>;
+    roleId?: string | null;
+  }>(response);
+  if (!response.ok) {
+    if (payload.code === "not_member") return { status: "not_member" };
+    if (payload.code === "one_screen_unavailable") return { status: "unavailable" };
+    return { status: "error" };
+  }
+  if (payload.applied) return { status: "applied", at: payload.applied.at ?? null, roleId: payload.roleId ?? null };
+  return { status: "saved", mentions: payload.mentions ?? [], roleId: payload.roleId ?? null };
+}
+
+/**
+ * The message a member's button sends into Career chat for them, kept in this tab until Career is open and sends it
+ * once (CareerWorkspacePage). For a 1:1 posting it names the posting's Role (Harper saves it, explains it and asks them
+ * to approve what goes out); otherwise it names the similar roles. applyRequest stays available for an outside posting.
+ */
+export type OneScreenChatRequest = {
+  key: string;
+  text: string;
+  opportunityMentions: Array<{ label: string; roleId: string }>;
+  applyRequest: boolean;
+};
+
+const ONE_SCREEN_CHAT_REQUEST_KEY = "harper_onescreen_chat_request";
+/** Older than this, the member left Career before it opened: the request is dropped, never sent late. */
+const ONE_SCREEN_CHAT_REQUEST_MAX_MS = 10 * 60_000;
+
+export function rememberOneScreenChatRequest(request: Omit<OneScreenChatRequest, "key">) {
+  try {
+    const key = `onescreen:${Date.now()}`;
+    window.sessionStorage.setItem(ONE_SCREEN_CHAT_REQUEST_KEY, JSON.stringify({ ...request, key }));
+  } catch {
+    // Storage blocked: Career opens without the request, and the saved roles are in their opportunities.
+  }
+}
+
+/** Takes the pending request (once): null when there is none or it is stale. */
+export function takeOneScreenChatRequest(): OneScreenChatRequest | null {
+  try {
+    const raw = window.sessionStorage.getItem(ONE_SCREEN_CHAT_REQUEST_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(ONE_SCREEN_CHAT_REQUEST_KEY);
+    const value = JSON.parse(raw) as Partial<OneScreenChatRequest>;
+    const savedAt = Number(String(value.key ?? "").split(":")[1]);
+    if (!value.text || !Number.isFinite(savedAt) || Date.now() - savedAt > ONE_SCREEN_CHAT_REQUEST_MAX_MS) return null;
+    return {
+      key: String(value.key),
+      text: String(value.text),
+      opportunityMentions: Array.isArray(value.opportunityMentions) ? value.opportunityMentions : [],
+      applyRequest: value.applyRequest === true,
+    };
+  } catch {
+    return null;
+  }
+}

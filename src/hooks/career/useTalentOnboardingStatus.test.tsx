@@ -43,13 +43,13 @@ test("/career waits for the onboarding status and redirects only a user who need
     error: null,
   });
 
-  let respond: (needsOnboarding: boolean) => void = () => {};
+  let respond: (needsOnboarding: boolean, extra?: Record<string, unknown>) => void = () => {};
   globalThis.fetch = (async (url: string) => {
     assert.equal(url, "/api/talent/onboarding/status");
-    const needsOnboarding = await new Promise<boolean>((resolve) => {
-      respond = resolve;
+    const [needsOnboarding, extra] = await new Promise<[boolean, Record<string, unknown>]>((resolve) => {
+      respond = (value, more = {}) => resolve([value, more]);
     });
-    return new Response(JSON.stringify({ needsOnboarding }), { status: 200 });
+    return new Response(JSON.stringify({ needsOnboarding, ...extra }), { status: 200 });
   }) as typeof fetch;
 
   const replaced: unknown[] = [];
@@ -101,8 +101,9 @@ test("/career waits for the onboarding status and redirects only a user who need
     assert.equal(latest!.isOnboardingDone, true);
     assert.deepEqual(replaced, []);
 
-    // New member: the loading screen goes straight to onboarding, keeping the landing attribution.
+    // New member: the loading screen goes straight to /career/join, keeping the landing attribution and a #5 mail.
     await act(async () => root.render(null));
+    router.query = { source: "landing", lid: "fixture-lid", gtm: "fixture-mail", next: "apply_on_behalf" } as any;
     const fresh = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await render(fresh);
     await flush();
@@ -112,12 +113,61 @@ test("/career waits for the onboarding status and redirects only a user who need
     assert.equal(latest!.isOnboardingDone, false);
     assert.deepEqual(replaced, [
       {
-        pathname: "/career/onboarding",
-        query: { lid: "fixture-lid", source: "landing" },
+        pathname: "/career/join",
+        query: { lid: "fixture-lid", source: "landing", gtm: "fixture-mail", next: "apply_on_behalf" },
       },
     ]);
+
+    // From a /jobs posting: back to its card (12/10: the 5-step form is gone; /jobs signs up on the card).
+    await act(async () => root.render(null));
+    replaced.length = 0;
+    router.query = { source: "official_jobs", job_slug: "fixture-job", lid: "fixture-lid" } as any;
+    const posting = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(posting);
+    await flush();
+    await act(async () => respond(true));
+    await flush();
+    assert.deepEqual(replaced, [{ pathname: "/jobs/fixture-job", query: { onescreen: "1", lid: "fixture-lid" } }]);
+
+    // From /jobs without a posting in the address: /career/join with the /jobs source.
+    await act(async () => root.render(null));
+    replaced.length = 0;
+    router.query = { source: "official_jobs", lid: "fixture-lid", ab: "official_jobs_layout_v1_b" } as any;
+    const jobsNoPosting = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(jobsNoPosting);
+    await flush();
+    await act(async () => respond(true));
+    await flush();
+    assert.deepEqual(replaced, [
+      { pathname: "/career/join", query: { source: "official_jobs", lid: "fixture-lid", ab: "official_jobs_layout_v1_b" } },
+    ]);
+
+    // Back with nothing in the address, after a first signup from a /jobs posting: that posting's card.
+    await act(async () => root.render(null));
+    replaced.length = 0;
+    router.query = {} as any;
+    const jobsReturning = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(jobsReturning);
+    await flush();
+    await act(async () => respond(true, { signedUpFromJobs: true, signupJobSlug: "first-job" }));
+    await flush();
+    assert.deepEqual(replaced, [{ pathname: "/jobs/first-job", query: { onescreen: "1" } }]);
+
+    // A call start from a Harper email: /career/join carries it on (it used to open the 5-step form).
+    await act(async () => root.render(null));
+    replaced.length = 0;
+    router.query = { start: "call", emailReply: "draft", emailReplySig: "sig" } as any;
+    const call = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(call);
+    await flush();
+    await act(async () => respond(true));
+    await flush();
+    assert.deepEqual(replaced, [{ pathname: "/career/join", query: { start: "call", emailReply: "draft", emailReplySig: "sig" } }]);
   } finally {
     await act(async () => root.unmount());
+    // With window and document defined, the browser Supabase client's auth opens a BroadcastChannel for cross-tab
+    // session sync when the module loads; an open channel keeps Node's event loop alive after the test.
+    (supabase.auth as unknown as { broadcastChannel?: { close(): void } | null }).broadcastChannel?.close();
     supabase.auth.getSession = originalGetSession;
     globalThis.fetch = originalFetch;
     for (const [key, descriptor] of previous) {

@@ -4,6 +4,7 @@
 // The people and test-only Role rules match /ops/metrics (talentMetricsOverview.sql.ts). Events are read from $1 on:
 // a signup's own steps cannot happen before it signed up.
 
+import { BOT_USER_AGENT_PATTERN, ONESCREEN_START_STEPS_SQL } from "@/lib/ops/officialJobsConversion";
 import { confirmedApplicationCtes } from "@/lib/ops/talentMetricsOverview.sql";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 
@@ -75,8 +76,11 @@ where exists (
 
 /**
  * Browsers that opened a /jobs posting page (job_detail_view) for the first time in [$1, $2), by whether that first
- * posting is tied to one company's Role, and how many of them then pressed Talk to Harper (job_apply_click on a
- * posting, jobs_cta_click on the list). Crawlers are left out by the /ops/jobs user-agent rule, and so are members: a
+ * posting is tied to one company's Role, and how many of them then started signing up: pressed Talk to Harper
+ * (job_apply_click on a posting, the phone's button to the posting card included; jobs_cta_click on the list) or
+ * started on the posting card (ONESCREEN_START_STEPS, the /ops/jobs rule; the PC card sits beside the posting without
+ * a click). A browser the card opened from another (its Safari button, a copied link: fromVisitor) is that browser's
+ * person, not a visitor of its own. Crawlers are left out by the /ops/jobs user-agent rule, and so are members: a
  * browser tied to an account (the user on its /jobs rows, or an address it signed in with) made before its first
  * view, or to a staff or excluded account. Takes $1-$3.
  */
@@ -87,12 +91,24 @@ with exclusion_terms as materialized (
   where nullif(btrim(term.value), '') is not null
 ),
 jobs_rows as materialized (
-  select event.anonymous_id, event.event_type, event.created_at, event.job_slug, event.user_id
+  select
+    event.anonymous_id,
+    event.event_type,
+    event.created_at,
+    event.job_slug,
+    event.user_id,
+    event.metadata ->> 'step' as step,
+    nullif(event.metadata ->> 'fromVisitor', '') as from_visitor
   from public.official_job_events event
   where event.created_at < $2::timestamptz
     and event.anonymous_id is not null
-    and event.event_type in ('job_detail_view', 'job_apply_click', 'jobs_cta_click')
-    and coalesce(event.user_agent, '') !~* '(bot/|bot;|spider|crawl|headless|externalhit|slurp|adsbot|inspectiontool)'
+    and event.event_type in ('job_detail_view', 'job_apply_click', 'jobs_cta_click', 'job_onescreen_step')
+    and coalesce(event.user_agent, '') !~* '${BOT_USER_AGENT_PATTERN}'
+),
+hops as materialized (
+  select distinct anonymous_id as alias
+  from jobs_rows
+  where event_type = 'job_onescreen_step' and from_visitor is not null and from_visitor <> anonymous_id
 ),
 browsers as materialized (
   select *
@@ -103,6 +119,7 @@ browsers as materialized (
     order by anonymous_id, created_at
   ) first_view
   where at >= $1::timestamptz
+    and not exists (select 1 from hops where hops.alias = first_view.anonymous_id)
 ),
 accounts as materialized (
   select browsers.anonymous_id, users.created_at, lower(coalesce(users.email, '')) as email
@@ -128,7 +145,10 @@ clicks as materialized (
   from browsers
   join jobs_rows click
     on click.anonymous_id = browsers.anonymous_id
-    and click.event_type in ('job_apply_click', 'jobs_cta_click')
+    and (
+      click.event_type in ('job_apply_click', 'jobs_cta_click')
+      or (click.event_type = 'job_onescreen_step' and click.step in ${ONESCREEN_START_STEPS_SQL})
+    )
     and click.created_at >= browsers.at
   group by browsers.anonymous_id
 )

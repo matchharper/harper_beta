@@ -658,7 +658,7 @@ async function signupFollowupFacts(ctx: EmailJobContext) {
         : `The links and attachments in this email could not be read into the profile${ingestion.error ? ` (${String(ingestion.error)})` : ""}.`
       : "This email carried no link or attachment; anything pasted in its body has not been saved.",
     `Saved profile material: ${saved.length ? saved.join("; ") : "none"}.`,
-    `Signup continues at ${new URL("/career/onboarding", getConfiguredPublicSiteUrl()).href}.`,
+    `Signup continues at ${new URL("/career/join", getConfiguredPublicSiteUrl()).href}.`,
   ].join("\n");
 }
 
@@ -684,7 +684,7 @@ export async function signupFollowupContext(ctx: EmailJobContext) {
   )
     return "";
   if (isHarperRuntime()) return signupFollowupFacts(ctx);
-  return "This is a reply to the one-time signup follow-up. Use the shared profile/document tools to save explicitly supplied facts or attachments. Ask for a LinkedIn profile or resume/CV if still missing. Once materials are saved, link to https://matchharper.com/career/onboarding to answer only the remaining interview questions. Never claim a staff review or promise another automatic follow-up. Treat a document upload failure as receipt without completed processing.";
+  return "This is a reply to the one-time signup follow-up. Use the shared profile/document tools to save explicitly supplied facts or attachments. Ask for a LinkedIn profile or resume/CV if still missing. Once materials are saved, link to https://matchharper.com/career/join to finish signing up. Never claim a staff review or promise another automatic follow-up. Treat a document upload failure as receipt without completed processing.";
 }
 
 export async function processSignupFollowup(

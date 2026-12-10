@@ -9,7 +9,9 @@
  */
 import { renderReplyEmail } from "@/lib/email/runtime/format";
 import { gtmOptOutMarkdown } from "../shared";
-import { SIGNUP_QUESTION_MAX, SIGNUP_STEPS, type SignupStep } from "./signupMove";
+import { agentGreetingName } from "./render";
+import { SIGNUP_QUESTION_MAX, SIGNUP_STEPS, signupRoleRef, type SignupStep } from "./signupMove";
+import type { AskItemKind, AskNoticeItem } from "./askFollowup";
 
 export type AshleyLanguage = "ko" | "en";
 
@@ -29,15 +31,18 @@ export function isNextStep(value: unknown): value is AshleyNextStep {
 /**
  * The signup link: the first mail's link (/jobs/invite/<first mail id>, read by invitePage.server.ts, claimed on
  * sign-up) plus ?next=<step>&posting=<http(s) URL>&question=<one line>, the form signupMove.ts parseSignupNext reads.
- * A posting without a URL (a customer's Role) is not named: the step alone goes.
+ * A posting without a URL (a customer's Role) is named by its Role, `role:<id>` (signupMove.ts signupRoleRef); the mail
+ * page opens the posting the link names (invitePage.server.ts).
  */
 export function ashleySignupLink(args: {
-  origin: string; rootMailId: string; next: AshleyNextStep; posting?: { url: string | null } | null; question?: string | null;
+  origin: string; rootMailId: string; next: AshleyNextStep; posting?: { url: string | null; roleId?: string | null } | null; question?: string | null;
 }): string {
   const url = new URL(`/jobs/invite/${encodeURIComponent(args.rootMailId)}`, args.origin);
   url.searchParams.set(SIGNUP_NEXT_PARAM, args.next);
   const posting = args.posting?.url?.trim();
+  const roleId = args.posting?.roleId?.trim() ?? "";
   if (posting && /^https?:\/\//i.test(posting)) url.searchParams.set(SIGNUP_POSTING_PARAM, posting);
+  else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roleId)) url.searchParams.set(SIGNUP_POSTING_PARAM, signupRoleRef(roleId));
   const question = args.question?.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
   if (question) {
     url.searchParams.set(SIGNUP_QUESTION_PARAM, question.length > SIGNUP_QUESTION_MAX ? `${question.slice(0, SIGNUP_QUESTION_MAX - 1).trimEnd()}…` : question);
@@ -121,7 +126,12 @@ export function signupLinkLabel(language: AshleyLanguage, step: AshleyNextStep, 
  */
 export const ASHLEY_COPY = {
   ko: {
-    greeting: (name: string | null) => (name ? `안녕하세요, ${name}님.` : "안녕하세요."),
+    // The name as the first mail and the follow-up greet with it (render.ts greetingName: a headline glued to the
+    // name dropped; Shaun 12/10 "맞추자").
+    greeting: (name: string | null) => {
+      const called = agentGreetingName("ko", name);
+      return called ? `안녕하세요, ${called}님.` : "안녕하세요.";
+    },
     companyGreeting: (company: string | null) => (company ? `안녕하세요, ${company} 채용 담당자님.` : "안녕하세요."),
     relay: (company: string) => [`${company}에서 물어보신 것에 답이 왔어요. 회사가 쓴 그대로 옮겨 드려요.`],
     // No "바로": the company is not on Harper yet. After the sign-up Ashley tells the company (companyJoined, its link)
@@ -141,9 +151,35 @@ export const ASHLEY_COPY = {
     // The last line of every Ashley mail to a Harper account holder (Shaun 11/25: the conversation is copied into Harper).
     harperCopied: "이 메일 대화는 Harper에도 옮겨 두었어요. Harper에서 이어서 이야기하셔도 돼요.",
     harperCopiedLabel: "Harper에서 이어서 보기",
+    // The company did not answer an ask (askFollowup.ts, Shaun 12/10): told once after the nudge went, once when it is
+    // left there. Never a promise that the company answers; no "바로" (a relay waits for the sending hours). Company
+    // names are followed only by 에 (no particle that depends on the name's last sound).
+    askTold: (companies: readonly string[], question: boolean) => {
+      const what = question ? "물어봐 드린" : "관심을 전해 드린";
+      const again = question ? "한 번 더 물어봤어요." : "한 번 더 연락해 봤어요.";
+      const all = companies.length === 2 ? "두 곳 모두 " : companies.length > 2 ? "모두 " : "";
+      return `${companies.join(", ")}에 ${what} 건 아직 답이 없어서, ${all}${again}`;
+    },
+    askToldPromise: "답이 오면 전해 드릴게요. 다만 회사가 꼭 답한다고 약속드리기는 어려워요.",
+    askJoin: "그사이 Harper에 가입하시면 여기서 나눈 이야기를 이어받아, 원하시는 조건에 맞는 비슷한 자리도 찾아 드려요.",
+    askMember: "비슷한 자리는 Harper에서 바로 찾아보실 수 있어요.",
+    askEnded: (companies: readonly string[], kind: AskItemKind, question: boolean, _later: boolean) => {
+      const head = `${companies.join(", ")}에 ${question ? "물어봐 드린" : "관심을 전해 드린"} 건`;
+      if (kind === "followed") return `${head} ${question ? "한 번 더 물어봤지만" : "한 번 더 연락해 봤지만"} 답이 오지 않아서, 여기서 마무리할게요.`;
+      if (kind === "silent") return `${head} 아직 답을 받지 못해서, 여기서 마무리할게요.`;
+      if (kind === "posting_closed") return `${head} 답을 받지 못했고, 공고도 지금은 마감된 것으로 보여요. 여기서 마무리할게요.`;
+      return `${head} 답을 받지 못해서, 여기서 마무리할게요.`;
+    },
+    askLater: "나중에라도 답이 오면 전해 드릴게요.",
+    askEndJoin: "Harper에 가입하시면 여기서 나눈 이야기를 이어받아, 원하시는 조건에 맞는 비슷한 자리를 찾아 드려요.",
+    askEndMember: "비슷한 자리는 Harper에서 바로 찾아보실 수 있어요.",
   },
   en: {
-    greeting: (name: string | null) => (name ? `Hi ${name},` : "Hi there,"),
+    // The first name, as the first mail's "Hi Jane," (render.ts greetingName; Shaun 12/10).
+    greeting: (name: string | null) => {
+      const called = agentGreetingName("en", name);
+      return called ? `Hi ${called},` : "Hi there,";
+    },
     companyGreeting: (company: string | null) => (company ? `Hi ${company} team,` : "Hi there,"),
     relay: (company: string) => [`${company} got back to me on your question. Here is their answer, word for word:`],
     relayAfter: ["If you'd like to keep talking with them, join Harper and I'll connect you."],
@@ -156,8 +192,67 @@ export const ASHLEY_COPY = {
     companyLinkLabel: "See the candidates",
     harperCopied: "I've also copied this email conversation into Harper, so you can pick it up there too.",
     harperCopiedLabel: "Continue on Harper",
+    askTold: (companies: readonly string[], question: boolean) => (companies.length > 1
+      ? `I haven't heard back from ${listWith(companies, "or")}${question ? " about your questions" : ""} yet, so I followed up with ${companies.length === 2 ? "both" : "each of them"} once more.`
+      : `I haven't heard back from ${companies[0] ?? "them"}${question ? " about your question" : ""} yet, so I followed up with them once more.`),
+    askToldPromise: "If they answer, I'll pass it on, though I can't promise they will.",
+    askJoin: "If you join Harper in the meantime, it picks up from what you've told me here and looks for similar roles that fit what you're after.",
+    askMember: "You can also look for similar roles in Harper right away.",
+    askEnded: (companies: readonly string[], kind: AskItemKind, question: boolean, later: boolean) => {
+      const about = question ? ` about your question${companies.length > 1 ? "s" : ""}` : "";
+      // "for now" only where a late answer can still come (the later line follows).
+      const leave = later ? "so I'll leave it there for now." : "so I'll leave it there.";
+      if (kind === "followed") return `I followed up with ${listWith(companies, "and")}${about}, but they haven't answered, ${leave}`;
+      if (kind === "silent") return `I haven't heard back from ${listWith(companies, "or")}${about}, ${leave}`;
+      if (kind === "posting_closed") {
+        return `I didn't get an answer from ${listWith(companies, "or")}${about}, and ${companies.length > 1 ? "the postings look" : "the posting itself looks"} closed now, so I'll leave it there.`;
+      }
+      return `I didn't get an answer from ${listWith(companies, "or")}${about}, so I'll leave it there.`;
+    },
+    askLater: "If they reply later, I'll pass it on.",
+    askEndJoin: "If you join Harper, it picks up from what you've told me here and looks for similar roles that fit what you're after.",
+    askEndMember: "You can look for similar roles in Harper right away.",
   },
 } as const;
+
+/** "A", "A or B", "A, B or C" (with "and" alike). */
+function listWith(items: readonly string[], word: "or" | "and"): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} ${word} ${items[items.length - 1]}`;
+}
+
+/** The kinds of a closing note in the order its sentences go. */
+const ASK_KIND_ORDER: readonly AskItemKind[] = ["followed", "silent", "posting_closed", "unreachable"];
+
+/**
+ * One ask follow-up notice in fixed words (askFollowup.ts; agent/ashleyAgent.ts tellAskFollowups sends it): the
+ * greeting, then "told" (the company was asked once more: it is passed on if it answers, no promise) or "closed" (no
+ * answer, left there; "later" only for items where a late answer can still come: AskNoticeItem.later), then the next
+ * step: joining Harper, which picks up the conversation and looks for similar roles in what they want (AGENTS 12/1:
+ * their conditions as the reason to join, never "only matching roles"), or, for an account holder, that Harper has
+ * similar roles for them now.
+ */
+export function askFollowupBody(args: {
+  language: AshleyLanguage; step: "told" | "closed"; name: string | null; items: readonly AskNoticeItem[]; member: boolean;
+}): string {
+  const copy = ASHLEY_COPY[args.language];
+  const names = (items: readonly AskNoticeItem[]) => [...new Set(items.map((item) => item.companyName.trim()).filter(Boolean))];
+  const question = (items: readonly AskNoticeItem[]) => items.some((item) => item.question);
+  const paragraphs = [copy.greeting(args.name)];
+  if (args.step === "told") {
+    paragraphs.push(`${copy.askTold(names(args.items), question(args.items))} ${copy.askToldPromise}`, args.member ? copy.askMember : copy.askJoin);
+    return paragraphs.join("\n\n");
+  }
+  // One sentence per kind (and whether a late answer can still come); the later line once, only if one can.
+  const groups = ASK_KIND_ORDER.flatMap((kind) => [true, false].map((later) => args.items.filter((item) => item.kind === kind && item.later === later)))
+    .filter((items) => items.length);
+  const later = args.items.some((item) => item.later);
+  paragraphs.push(
+    [...groups.map((items) => copy.askEnded(names(items), items[0].kind, question(items), items[0].later)), later ? copy.askLater : ""].filter(Boolean).join(" "),
+    args.member ? copy.askEndMember : copy.askEndJoin,
+  );
+  return paragraphs.join("\n\n");
+}
 
 /** A member's Harper chat (their latest conversation, where the mails with Ashley are copied: signupMove.server.ts copyMailsToHarper). */
 export function harperChatLink(origin: string): string {

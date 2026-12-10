@@ -461,3 +461,47 @@ test("Harper's first-contact guide starts a posting with no Harper Role from the
   assert.match(guide, /New searches and other recommendations wait for their answer/);
   assert.doesNotMatch(guide, /Searching and recommending wait for their answer/);
 });
+
+test("a Role whose hiring the company paused is not one to apply to, and its posting brings its prepared roles", async () => {
+  const { admin, calls } = createFakeAdmin({
+    talent_activity_events: { list: [{ conversation_id: "conversation-1", created_at: "2026-12-10T01:00:00Z", event_type: "official_jobs_signup_intent", source: "official_jobs_onboarding:ai-companion-pm" }] },
+    official_jobs: { single: { id: "job-3", company_name: "AI Companion Startup", role_title: "Product Manager", role_id: "role-paused", is_published: true, updated_at: "2026-12-01T01:00:00Z" } },
+    company_roles: { single: { source_type: "internal", status: "paused", is_expired: false, expires_at: null, information: {}, company: { company_name: "Mel" } } },
+    official_job_prepared_roles: { list: [] },
+  });
+  const context = await fetchCareerPostOnboardingContext({ admin, conversationId: "conversation-1", userId: "talent-1" });
+  const opportunity = context?.entryOpportunity;
+  assert.equal(opportunity?.verifiedActiveRoleId, null);
+  assert.equal(opportunity?.linkedRoleState, "paused");
+  assert.equal(opportunity?.companyName, "Mel", "still named by its real company");
+  assert.ok(calls.some((call) => call.table === "official_job_prepared_roles"), "the posting's prepared roles are read");
+
+  const { buildCareerPostOnboardingContextSection, buildCareerEntryFindSimilarRequest } = await import("./prompts/postOnboardingGuide");
+  // From the card (it said the hiring is paused and offered similar roles): a request for roles like it.
+  const fromCard = { entryOpportunity: { ...opportunity!, oneScreenRecord: "Entry from the job page's sign-up card on the posting Mel / Product Manager, whose Harper role is paused and takes no application now." } };
+  assert.match(buildCareerEntryFindSimilarRequest(fromCard), /paused hiring .* Their coming is a request to find opportunities like it/);
+  const section = buildCareerPostOnboardingContextSection({ context: fromCard, includePrepared: true, toolNames: ["apply_to_internal_role", "get_internal_roles"] });
+  assert.doesNotMatch(section, /Tool-only exact active roleId|get_internal_roles/);
+  // Any other entry from it keeps the exact-posting guidance, without calling the paused Role applicable.
+  assert.equal(buildCareerEntryFindSimilarRequest(context), "");
+  const other = buildCareerPostOnboardingContextSection({ context, toolNames: ["apply_to_internal_role", "get_internal_roles"] });
+  assert.doesNotMatch(other, /Tool-only exact active roleId/);
+  assert.match(other, /No exact active internal roleId is verified/);
+});
+
+test("a closed Role's card sign-up is a request for roles like it; other entries keep the exact-posting guidance", async () => {
+  const { admin } = createFakeAdmin({
+    talent_activity_events: { list: [{ conversation_id: "conversation-1", created_at: "2026-12-10T01:00:00Z", event_type: "official_jobs_signup_intent", source: "official_jobs_onboarding:acme-pm" }] },
+    official_jobs: { single: { id: "job-4", company_name: "Acme", role_title: "PM", role_id: "role-ended", is_published: true, updated_at: "2026-12-01T01:00:00Z" } },
+    company_roles: { single: { source_type: "internal", status: "ended", is_expired: false, expires_at: null, information: {} } },
+    official_job_prepared_roles: { list: [] },
+  });
+  const context = await fetchCareerPostOnboardingContext({ admin, conversationId: "conversation-1", userId: "talent-1" });
+  assert.equal(context?.entryOpportunity?.linkedRoleState, "closed");
+  const { buildCareerEntryFindSimilarRequest } = await import("./prompts/postOnboardingGuide");
+  assert.equal(buildCareerEntryFindSimilarRequest(context), "");
+  assert.match(
+    buildCareerEntryFindSimilarRequest({ entryOpportunity: { ...context!.entryOpportunity!, oneScreenRecord: "Entry from the job page's sign-up card." } }),
+    /no longer open\. Their coming is a request to find opportunities like it/
+  );
+});

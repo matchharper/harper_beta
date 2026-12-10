@@ -4,7 +4,6 @@ import {
   OFFICIAL_JOBS_LAYOUT_EXPERIMENT,
 } from "@/lib/officialJobs/experiment";
 import { supabase } from "@/lib/supabase";
-import { readOfficialJobsOneScreenArm } from "@/lib/officialJobs/oneScreen";
 import {
   OFFICIAL_JOBS_LANDING_LAST_VISIT_AT_KEY,
   OFFICIAL_JOBS_LANDING_SESSION_GAP_MS,
@@ -196,7 +195,7 @@ export async function postOfficialJobEvent({
         metadata: {
           experiment: OFFICIAL_JOBS_LAYOUT_EXPERIMENT,
           layoutVariant: readOfficialJobsLayoutVariant(document.cookie),
-          oneScreenArm: readOfficialJobsOneScreenArm(document.cookie),
+          // No oneScreenArm since the one-screen A/B ended (12/10): /ops reads the arms it recorded until then.
           ...(metadata ?? {}),
         },
         path: getCurrentPath(),

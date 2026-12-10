@@ -136,11 +136,29 @@ export async function ensureEmailConversation(
   if (recent) return String(recent.id);
   const { data, error } = await (admin as any)
     .from("talent_conversations")
-    .insert({ user_id: talentId, stage: "chat" })
+    .insert({ user_id: talentId, stage: await firstConversationStage(admin, talentId) })
     .select("id")
     .single();
   if (error) throw error;
   return String(data.id);
+}
+
+/**
+ * The stage of a first conversation made here (a default run, an email, a contact). Someone who has not finished
+ * signing up is still at the signup form: "profile", the stage /api/talent/session gives a new account. Every check of
+ * an unfinished signup reads that stage (onboarding status, the /jobs card's member check, isSignupUnfinished), so
+ * "chat" here would count them as signed up. An account made with Google on a /jobs posting's card has no conversation
+ * until its first default run makes one (12/01-12/09: all 5 card accounts that left without materials got theirs here, at
+ * "chat", and from then on read as signed up everywhere).
+ */
+async function firstConversationStage(admin: EmailAdmin, talentId: string) {
+  const { data, error } = await (admin as any)
+    .from("talent_setting")
+    .select("is_onboarding_done")
+    .eq("user_id", talentId)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.is_onboarding_done === true ? "chat" : "profile";
 }
 export async function ensureReplyAlias(
   admin: EmailAdmin,

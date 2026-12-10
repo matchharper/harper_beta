@@ -36,7 +36,8 @@ const copy = {
       {
         question: "제 정보가 회사에 공개되나요?",
         answer:
-          "두 가지 방식 중 직접 선택할 수 있어요. Exceptional only에서는 좋은 기회를 회원님에게 먼저 추천하고, 수락과 프로필 공개를 허용하신 뒤 회사에 전달해요. Open to matches에서는 잘 맞는 기회일 때 Harper가 프로필을 먼저 회사에 소개할 수 있어요. 더 많은 기회에 연결될 수 있고, 회사의 제안을 받아본 뒤 진행할지 결정하실 수 있습니다.",
+          // 12/10 (Shaun): sign-up no longer asks; it starts with "Harper가 먼저 공유해요", changeable in settings.
+          "처음에는 'Harper가 먼저 공유해요'로 시작해요. 잘 맞는 기회라고 판단하면 Harper가 회원님 프로필을 그 회사에 먼저 소개할 수 있고, 회사의 제안을 받아 본 뒤 진행할지 정하시면 돼요. 회사에 전달되기 전에 직접 확인하고 싶으시면 내 정보 > 프로필의 '프로필 공유 방식'에서 언제든 '내가 먼저 확인해요'로 바꿀 수 있어요.",
       },
       {
         question: "지금 이직할 생각이 없어도 괜찮나요?",
@@ -94,7 +95,8 @@ const copy = {
       {
         question: "Will my information be shared with the company?",
         answer:
-          "You can choose between two approaches. With Exceptional only, Harper shows you a strong opportunity first and shares your profile with the company only after you accept and allow profile sharing. With Open to matches, Harper may introduce your profile to a company first when there's a strong fit. This can lead to more opportunities, and you can review the company's proposal before deciding whether to move forward.",
+          // The setting's English labels as Career shows them: My info > Profile, "How Harper shares your profile".
+          "You start with 'Harper shares first': when a role is a strong fit, Harper may introduce your profile to that company first, and you can review the company's proposal before deciding whether to move forward. If you'd rather review every opportunity before anything is shared, you can switch to 'I review first' any time in My info > Profile, under 'How Harper shares your profile'.",
       },
       {
         question: "What if I'm not looking to move right now?",

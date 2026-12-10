@@ -9,6 +9,7 @@
  *     prompt reads (career/postOnboardingContext.ts fetchCareerEntrySource).
  */
 import { careerContentWholeDays } from "@/lib/career/contentSuggestions";
+import { isInternalDomainEmail } from "@/lib/internalAccess";
 import type { AgentOffer } from "./channels";
 import type { ConversationStore, HistoryEntry } from "./conversation";
 import { upcomingEvents } from "./events";
@@ -37,7 +38,10 @@ export type SignupStep = (typeof SIGNUP_STEPS)[number];
 export type SignupNext = {
   /** null: no step or one this code does not know (the person still signs up; Harper starts as usual). */
   step: SignupStep | null;
-  /** The posting the step is about: its URL as the mail's postings snapshot stores it. */
+  /**
+   * The posting the step is about: its URL as the mail's postings snapshot stores it, or `role:<id>` for a customer's
+   * own Role there, which has no outside link (its page in Harper; 12/10).
+   */
   posting: string | null;
   /** The candidate's question for the company, one nameless sentence Ashley wrote. */
   question: string | null;
@@ -55,9 +59,18 @@ function oneLine(value: unknown, max: number) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
+const ROLE_REF = /^role:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** `role:<id>`: a customer's own Role in the mail, named by its id. */
+export function signupRoleRef(roleId: string) {
+  return `role:${roleId.toLowerCase()}`;
+}
+
 function postingUrl(value: unknown) {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text || text.length > POSTING_URL_MAX) return null;
+  const role = ROLE_REF.exec(text);
+  if (role) return signupRoleRef(role[1]);
   try {
     const url = new URL(text);
     return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
@@ -116,15 +129,21 @@ function sameUrl(left: string | null | undefined, right: string | null | undefin
   return Boolean(clean(left)) && clean(left) === clean(right);
 }
 
-/** The mail's posting the link points at (by URL); null when the link names none or a posting the mail did not carry. */
+/**
+ * The mail's posting the link points at (by URL, or by Role id for `role:<id>`); null when the link names none or a
+ * posting the mail did not carry.
+ */
 export function stepPosting(postings: readonly MailPosting[] | null | undefined, url: string | null): MailPosting | null {
   if (!url) return null;
+  const role = ROLE_REF.exec(url)?.[1]?.toLowerCase();
+  if (role) return (postings ?? []).find((posting) => posting.roleId?.toLowerCase() === role) ?? null;
   return (postings ?? []).find((posting) => sameUrl(posting.url, url)) ?? null;
 }
 
 const STEP_LABEL: Record<"ko" | "en", Record<SignupStep, string>> = {
   ko: {
-    connect_request: "이 공고 회사에 연결 요청",
+    // '지원', as everywhere a person reads it (12/8 design: 소개 → 지원); Harper reads the English line.
+    connect_request: "이 공고에 지원",
     apply_on_behalf: "이 공고 하퍼가 대신 지원",
     opportunities_first: "내 기회에서 공고 먼저 보기",
     onboarding: "하퍼 시작하기",
@@ -333,6 +352,8 @@ export type SignupMail = {
   /** What the first mail offered (gtm_agent_people.message_kind; missing: posting) and a general mail's events. */
   offer?: AgentOffer | null;
   events?: AgentOfferEvent[];
+  /** The account that took the mail's link (gtm_mails.claimed_talent_id); null while nobody has. */
+  claimedBy?: string | null;
 };
 
 const ONLINE_LABEL = { ko: "온라인", en: "Online" } as const;
@@ -405,13 +426,20 @@ export async function moveMailConversation(deps: SignupMoveDeps, args: {
   const mail = await deps.readMail(args.mailId);
   if (!mail) return { status: "not_found", conversationId: null };
   const account = await deps.readAccount(args.userId);
-  const same = sameMailAddress(account, mail.toEmail);
+  // The mail's whole conversation goes to the account that signs up from its link, whatever address it uses (Shaun
+  // 12/10: the link is the person's own; nobody passes it on in practice). The first account to take the link keeps
+  // it: another account opening the same link later gets the postings and the entry record, not the conversation.
+  // A Harper team account (matchharper.com) that opens a candidate's link never takes it: the claim skips it too.
+  const same = sameMailAddress(account, mail.toEmail) ||
+    (!isInternalDomainEmail(account?.email) && (!mail.claimedBy || mail.claimedBy === args.userId));
   const posting = stepPosting(mail.postings, args.next.posting);
   // The postings the mail did not carry go into 내 기회 too: the link's own, and every similar role Ashley offered
   // in the thread (Shaun 11/21 16:53: the roles shown in the mail are there when they join).
   if (deps.addPosting) {
     const offered = deps.offeredPostings ? await deps.offeredPostings(mail.id).catch(() => [] as string[]) : [];
-    const extra = [...(args.next.posting && !posting ? [args.next.posting] : []), ...offered]
+    // A Role named by its id is not a link to add (only the mail's own postings are named that way).
+    const linkPosting = args.next.posting && !posting && !ROLE_REF.test(args.next.posting) ? [args.next.posting] : [];
+    const extra = [...linkPosting, ...offered]
       .filter((url, index, all) => !stepPosting(mail.postings, url) && all.findIndex((other) => stepPosting([{ url: other, roleId: null }], url)) === index);
     for (const url of extra) {
       await deps.addPosting(args.userId, url).catch((error) => console.error("[gtm-agent] signup posting", error));

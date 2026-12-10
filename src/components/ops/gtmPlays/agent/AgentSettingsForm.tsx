@@ -59,6 +59,7 @@ const HINTS = {
   customerRolesDailyMax: "고객사 공고로 보내는 첫 메일의 하루 최대예요(0~100통). 후속 메일은 세지 않아요.",
   customerProfileDailyMax: "주소가 없는 구매 DB 사람을 LinkedIn 프로필로 고르고 treg로 주소를 찾아 보내는 첫 메일의 하루 최대예요(0~50통, 0이면 꺼짐). 위 하루 최대 안에서, 주소가 있는 사람으로 다 채우지 못한 만큼만 써요. 하루 5통으로 2주 시험하고, 가입이 없으면 꺼요(12/1 결정).",
   mailFactsUnsure: "따로 채점이 '잘 맞음'을 하나도 주지 않았을 때, 그 사람 정보에 없는 것(사는 곳, 경력 연수 등)만 걸려서 '애매'인 공고로 메일을 써요. 맞는지 자체가 의심되는 '애매'와 '안 맞음'은 넣지 않아요. 링크드인 글·프로필처럼 검색으로 찾은 사람만이고, 지원자·구매 DB·고객사 공고는 '잘 맞음'만 보내요. 끄면 12/2 전처럼 '잘 맞음'만 보내요.",
+  askFollowup: "후보가 동의해 회사에 물어본 질문(또는 관심)에 회사가 72시간 동안 답하지 않으면, 같은 회사 스레드로 한 번 더 묻고 후보에게 알려요. 72시간이 주말에 끝나면 월요일에 물어요. 회사 메일 규칙은 그대로예요(메일함 한도, 회사마다 하루 한 통, 보내는 시간, 수신거부). 그 뒤로도 답이 없으면(다시 물은 지 4일, 질문한 지 7일이 지나면) 후보에게 마무리 메일을 한 번 보내요. 후보 알림은 그 사람 쪽 평일 낮에만 가요. 14일이 넘은 질문은 새로 시작하지 않아요. 끄면 다시 묻지도, 알리지도 않아요.",
   addresses: "treg로 이메일 찾기: 유료 찾기로 쓸 주소를 못 찾은 사람에게 treg에 한 번 더 물어요. 한 사람에 최대 $0.35예요. 지금 회사 메일 주소로도 보내기: LinkedIn에 적힌 지금 회사의 도메인 주소에도 보내요. 구조조정 검색으로 찾은 사람과 info@, jobs@ 같은 공용 주소에는 보내지 않아요. 둘 다 끄면 개인 메일과 본인 도메인 주소에만 보내요.",
 } as const;
 
@@ -392,6 +393,14 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={signals.mailFactsUnsure} onChange={(event) => setSignals({ mailFactsUnsure: event.target.checked })} />
           검색으로 찾은 사람: &apos;잘 맞음&apos;이 없으면 정보가 부족해 &apos;애매&apos;인 공고로 보내기
+        </label>
+      </div>
+
+      <div className="space-y-1.5 border-t border-neutral-1000-a05 pt-4 text-sm">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">회사가 답하지 않은 질문<Hint label="회사가 답하지 않은 질문" text={HINTS.askFollowup} /></span>
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={signals.askFollowup} onChange={(event) => setSignals({ askFollowup: event.target.checked })} />
+          72시간 뒤 회사에 한 번 더 묻고 후보에게 알리기
         </label>
       </div>
 

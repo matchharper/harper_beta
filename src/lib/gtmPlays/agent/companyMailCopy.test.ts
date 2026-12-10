@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  candidateLine1, companyMailMarkdown, companyMailSubject, renderCompanyMail, renderWrittenCompanyMail, replySubject,
+  candidateLine1, companyMailMarkdown, companyMailSubject, renderCompanyMail, renderCompanyNudge, renderWrittenCompanyMail, replySubject,
   type CompanyMailCopyInput,
 } from "./companyMailCopy";
 
@@ -196,4 +196,53 @@ test("the link line says where it opens (sign in with a work email, request an i
     landingUrl: base.landingUrl, unsubscribeUrl: null,
   });
   assert.doesNotMatch(written.text, /회사 이메일로 시작/);
+});
+
+// The thread's one nudge when the company did not answer (askFollowup.ts, Shaun 12/10).
+const nudgeInput = {
+  language: "ko" as const, companyName: "Company A", postingTitle: "백엔드 엔지니어", questions: ["미국 밖(멕시코)에서 원격으로 일할 수 있나요?"],
+  interested: 1, visible: 2, previousSubject: "백엔드 엔지니어 포지션에 맞는 분들이 있어 연락드려요", senderName: "Ashley Kim",
+  landingUrl: "https://matchharper.com/org?gtm=mail-1", unsubscribeUrl: "https://matchharper.com/unsubscribe/nudge-1",
+};
+
+test("the nudge KO: in the thread, the question again, no promise, no 바로, the earlier mail's link", () => {
+  const mail = renderCompanyNudge(nudgeInput);
+  assert.equal(mail.subject, "Re: 백엔드 엔지니어 포지션에 맞는 분들이 있어 연락드려요");
+  assert.equal(renderCompanyNudge({ ...nudgeInput, previousSubject: "Re: 첫 메일" }).subject, "Re: 첫 메일", "Re: once");
+  assert.match(mail.text, /안녕하세요, Company A 채용 담당자님\./);
+  assert.match(mail.text, /지난번 백엔드 엔지니어 포지션에 관심을 보인 분의 질문을 전해드렸는데, 혹시 놓치셨을까 해서 한 번 더 연락드려요\. 다시 적어 드리면 이래요\./);
+  assert.match(mail.text, /“미국 밖\(멕시코\)에서 원격으로 일할 수 있나요\?”/);
+  assert.match(mail.text, /이 메일에 답장 주시면 제가 그분께 전해드릴게요\. 짧게 답해 주셔도 괜찮아요\./);
+  assert.match(mail.text, /2명 자세히 보기/);
+  assert.match(mail.html, /org\?gtm=mail-1/);
+  assert.match(mail.text, /Ashley Kim 드림/);
+  assert.match(mail.html, /unsubscribe\/nudge-1/);
+  assert.doesNotMatch(mail.text, /바로|Harper에서 회사 이메일로 시작하시면|AI/);
+});
+
+test("the nudge EN: questions from several people; interest only; the poster by name", () => {
+  const two = renderCompanyNudge({
+    ...nudgeInput, language: "en", postingTitle: "Backend Engineer", previousSubject: "Candidates for your Backend Engineer role",
+    questions: ["Is remote work from Mexico possible?", "Is there an on-call rotation?"], interested: 2, visible: 3,
+  });
+  assert.equal(two.subject, "Re: Candidates for your Backend Engineer role");
+  assert.match(two.text, /Hi Company A team,/);
+  assert.match(two.text, /Following up on my earlier email about your Backend Engineer role, in case it got buried\. People interested in the role had questions, so here they are again:/);
+  assert.match(two.text, /“Is there an on-call rotation\?”/);
+  assert.match(two.text, /If you reply to this email, I'll pass your answers on\. A short reply is perfectly fine\./);
+  assert.match(two.text, /See all 3 candidates/);
+  assert.match(two.text, /Thanks,/);
+  // Any age up to NUDGE_MAX_AGE_DAYS: no "a few days ago".
+  assert.doesNotMatch(two.text, /promise|\bAI\b|Start on Harper/);
+  assert.doesNotMatch(two.text, /few days/i);
+
+  const interest = renderCompanyNudge({ ...nudgeInput, language: "en", postingTitle: "Backend Engineer", questions: [], visible: 1 });
+  assert.match(interest.text, /Following up on my earlier email about your Backend Engineer role, in case it got buried\. Someone is still interested in the role\./);
+  assert.match(interest.text, /If you'd like to talk with them, just reply to this email and I'll pass it on\./);
+  assert.match(interest.text, /See the candidate/);
+  const koInterest = renderCompanyNudge({ ...nudgeInput, questions: [], interested: 2 });
+  assert.match(koInterest.text, /지난번 백엔드 엔지니어 포지션에 직접 관심을 보인 분들을 소개드렸는데/);
+  assert.match(koInterest.text, /이야기를 나눠 보고 싶으시면 이 메일에 답장 주세요\. 제가 그분들께 전해드릴게요\./);
+
+  assert.match(renderCompanyNudge({ ...nudgeInput, recipientName: "지훈" }).text, /안녕하세요, 지훈님\./);
 });

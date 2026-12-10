@@ -17,7 +17,7 @@ import { GTM_SENDER_DOMAIN, companyDomain, gtmFromHeader, gtmMailLinkOrigin } fr
 import { agentAlert } from "./alerts.server";
 import { channelRoomLeft, type AgentChannelKey } from "./channels";
 import {
-  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, LOOKUP_NOT_TODAY, SOURCING_LEADS_PER_TICK,
+  COMPANY_MAILS_STOPPED, COMPANY_MEMBERS_MAX, COMPANY_MEMBERS_RECOUNT_MS, COMPANY_MEMBERS_WAIT_MS, DUPLICATE_MAIL, LOOKUP_NOT_TODAY, SOURCING_LEADS_PER_TICK,
   askedPersonIds,
   canAskCompanyFrom, type CompanyAsk, comparableHost,
   companyAddressStep, companyLinePrompt, companyLineSchema, hiringEmailFromText, matchesCustomer, parseCompanyLines, postingKey, runCompanyMailsWith,
@@ -31,6 +31,8 @@ import {
   sourcingSkipNote, type RecentCompanyMail, type SourcedOpening, type SourcingLead,
 } from "./companySourcing";
 import { measured } from "./compose.server";
+import { askMarkKey, parseAskMarks } from "./askFollowup";
+import { companyNudgeIo, type AskFollowupDeps } from "./askFollowup.server";
 import type { ConversationStore, InterestSignal } from "./conversation";
 import { EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD, lookupTimedOut } from "./emailLookup";
 import { cancelEmailLookup, checkCompanyContactLookup, startCompanyContactLookup } from "./emailLookup.server";
@@ -748,7 +750,11 @@ async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sent
     subject: mail.subject, html: mail.html, text_body: mail.text, sent_by: sentBy, status: "sending",
     posting: snapshot, postings: null, agent_person_id: mail.personId, company_mail: mail.facts,
   });
-  if (insertError) throw insertError;
+  if (insertError) {
+    // A nudge's id comes from its thread (askFollowup.server.ts nudgeMailId): the thread's nudge was made before.
+    if ((insertError as { code?: string }).code === "23505") return { status: "blocked", reason: DUPLICATE_MAIL };
+    throw insertError;
+  }
   const payload: CompanyMailPayload = {
     id: mail.id, to, subject: mail.subject, html: mail.html, text: mail.text, fromName, fromEmail, threadHeaders: mail.headers,
   };
@@ -1117,9 +1123,30 @@ export async function runCompanyMails(input: RunCompanyMailsInput): Promise<Comp
     },
     note: noteOnce,
     writeWithHistory: input.writeWithHistory,
+    // The asks a company did not answer (askFollowup.ts): only on the ticks that go through the interest mails.
+    nudges: focus || input.interest === false || !settings.signals.askFollowup ? undefined : companyNudgeIo(now, askFollowupDeps(settings)),
     sourcing: focus ? undefined : sourcingIo(ctx, sourcedToday),
   };
   return runCompanyMailsWith(io);
+}
+
+/** Whether a posting can still take a company mail: open, an outside posting, not a customer's (null: not known). */
+export async function postingStillOpen(postingUrl: string, personId: string): Promise<boolean | null> {
+  if (!postingUrl.trim() || !UUID.test(personId)) return null;
+  const signal: InterestSignal = {
+    personId, postingUrl: postingUrl.trim(), companyName: "", postingTitle: "", question: null, summaryConsent: false,
+    at: new Date().toISOString(), messageId: "",
+  };
+  const posting = await readCompanyPosting([signal]);
+  return posting ? posting.open && posting.outside && !posting.customer : null;
+}
+
+/** What the ask follow-up reads from this side (agent/askFollowup.server.ts). */
+export function askFollowupDeps(settings: AgentSettings): AskFollowupDeps {
+  return {
+    postingOpen: postingStillOpen,
+    blockedDomains: settings.signals.blockedDomains,
+  };
 }
 
 /**
@@ -1144,7 +1171,18 @@ export async function companyAsk(
   if (!posting || !person) return { state: "no" };
   const [previous, row] = await Promise.all([readPreviousMails(posting.postingUrl), readPostingRow(postingKey(posting.postingUrl))]);
   const carried = previous.find((mail) => askedPersonIds([mail]).has(input.personId));
-  if (carried) return { state: "asked", at: carried.createdAt };
+  if (carried) {
+    // The follow-up of an ask the company did not answer (askFollowup.ts): the thread's nudge that raised it, and the
+    // closing note it got (marked on the thread's first mail).
+    const rootId = carried.facts?.threadRootId ?? carried.id;
+    const nudge = previous.find((mail) => mail.facts?.variant === "nudge" && (mail.facts.threadRootId ?? mail.id) === rootId
+      && (mail.facts.nudgedPersonIds ?? []).includes(input.personId));
+    const closed = parseAskMarks(previous.find((mail) => mail.id === rootId)?.facts?.askFollowup)[askMarkKey(input.personId, "closed")];
+    return {
+      state: "asked", at: carried.createdAt, followedUpAt: nudge?.createdAt ?? null,
+      endedAt: closed?.state === "done" && closed.how === "mail" ? closed.at : null,
+    };
+  }
   const knownEmail = previous.length
     ? previous[previous.length - 1].toEmail
     : hiringEmailFromText(posting.text, posting.companyDomain) ?? (row?.contact_source === "lookup" ? row.contact_email : null);

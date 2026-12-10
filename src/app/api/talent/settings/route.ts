@@ -11,19 +11,21 @@ import {
   upsertTalentSetting,
 } from "@/lib/talentOnboarding/server";
 import { normalizeCareerPromptLocale } from "@/lib/career/promptLocale";
-import { insertTalentActivityEvent } from "@/lib/talentOnboarding/activityEvents";
+import {
+  buildProfileVisibilityActivity,
+  insertTalentActivityEvent,
+} from "@/lib/talentOnboarding/activityEvents";
 
 type Body = {
   engagementTypes?: string[];
   profileVisibility?: string;
+  /**
+   * Who set it: "profile_settings" (the person, in settings; the default), "onboarding" (a choice the person made on
+   * the sign-up form before, applied at sign-up), "signup_default" (sign-up's own default; the person chose nothing).
+   */
   profileVisibilitySource?: string;
   blockedCompanies?: string[];
   preferredLocale?: string | null;
-};
-
-const normalizeProfileVisibilityActivitySource = (value: unknown) => {
-  const source = String(value ?? "").trim();
-  return source === "onboarding" ? "onboarding" : "profile_settings";
 };
 
 const toResponseSettings = (row: {
@@ -127,15 +129,19 @@ export async function POST(req: NextRequest) {
       body.profileVisibility !== undefined &&
       previousProfileVisibility !== savedProfileVisibility
     ) {
+      // A default sign-up set reads as such, not as the person's change (12/10).
+      const activity = buildProfileVisibilityActivity({
+        requestedSource: body.profileVisibilitySource,
+        from: previousProfileVisibility,
+        to: savedProfileVisibility,
+      });
       await insertTalentActivityEvent({
         admin,
         changedDomains: ["preferences", "profile_visibility"],
         eventType: "profile_visibility_changed",
         impactLevel: "medium",
-        source: normalizeProfileVisibilityActivitySource(
-          body.profileVisibilitySource
-        ),
-        summary: `User changed profile visibility from "${previousProfileVisibility}" to "${savedProfileVisibility}".`,
+        source: activity.source,
+        summary: activity.summary,
         userId: user.id,
       });
     }

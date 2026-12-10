@@ -23,7 +23,8 @@ import {
   type UpdateMetricsExploreCardRow,
   type UpdateMetricsExploreRow,
   type UpdateMetricsJobRoleRow,
-  type UpdateMetricsJobsLoginRow,
+  type UpdateMetricsJobsInAppRow,
+  type UpdateMetricsJobsVisitRow,
   type UpdateMetricsLandingRow,
   type UpdateMetricsRecommendationRow,
   type UpdateMetricsRecommendationTurnRow,
@@ -42,7 +43,8 @@ import {
   UPDATE_METRICS_EXPLORE_CARD_LIST_SQL,
   UPDATE_METRICS_EXPLORE_CARDS_SQL,
   UPDATE_METRICS_EXPLORE_SQL,
-  UPDATE_METRICS_JOBS_LOGIN_SQL,
+  UPDATE_METRICS_JOBS_IN_APP_SQL,
+  UPDATE_METRICS_JOBS_PATH_SQL,
   UPDATE_METRICS_GOOGLE_JOBS_SQL,
   UPDATE_METRICS_JOBS_SQL,
   UPDATE_METRICS_JOB_ROLE_CONVERSIONS_SQL,
@@ -148,15 +150,17 @@ export async function fetchOpsUpdateMetrics(args: {
     ]),
     readOnly<UpdateMetricsEventRow>(UPDATE_METRICS_EVENTS_SQL, withPeople),
   ]);
-  // The 추천·지원 소요시간, Userflow and Google 채용 rows run after the rest, so the two batches do not load the database at once.
-  const [recommendationTurns, applyRequests, jobsLogins, ashleyClicks, explore, exploreCardRows, exploreCardList, companyContacts, googleJobs] = await Promise.all([
+  // The 추천·지원 소요시간, Userflow, /jobs 공고 카드 and Google 채용 rows run after the rest, so the two batches do not
+  // load the database at once.
+  const [recommendationTurns, applyRequests, jobsInApp, jobsVisits, ashleyClicks, explore, exploreCardRows, exploreCardList, companyContacts, googleJobs] = await Promise.all([
     readOnly<UpdateMetricsRecommendationTurnRow>(UPDATE_METRICS_RECOMMENDATION_TURNS_SQL, withPeople),
     readOnly<UpdateMetricsApplyRequestRow>(UPDATE_METRICS_APPLY_REQUESTS_SQL, [
       ...withPeople,
       SUBMITTED_SENTENCE,
       NOT_SUBMITTED_SENTENCE,
     ]),
-    readOnly<UpdateMetricsJobsLoginRow>(UPDATE_METRICS_JOBS_LOGIN_SQL, withPeople),
+    readOnly<UpdateMetricsJobsInAppRow>(UPDATE_METRICS_JOBS_IN_APP_SQL, withPeople),
+    readOnly<UpdateMetricsJobsVisitRow>(UPDATE_METRICS_JOBS_PATH_SQL, withPeople),
     readOnly<UpdateMetricsAshleyClickRow>(UPDATE_METRICS_ASHLEY_CLICKS_SQL, withPeople),
     readOnly<UpdateMetricsExploreRow>(UPDATE_METRICS_EXPLORE_SQL, withPeople),
     readOnly<UpdateMetricsExploreCardRow>(UPDATE_METRICS_EXPLORE_CARDS_SQL, withPeople),
@@ -177,9 +181,10 @@ export async function fetchOpsUpdateMetrics(args: {
     exploreCardList,
     exploreCardRows,
     from: range.from,
-    jobsLogins,
     googleJobs,
+    jobsInApp,
     jobsUserIds,
+    jobsVisits,
     jobsWithoutRoleUserIds,
     jobsWithRole,
     landing,

@@ -165,7 +165,7 @@ function ProjectRow({ row, onPick }: { row: BoardRow; onPick: () => void }) {
           <span className="text-[13px] font-semibold group-hover/name:underline group-hover/name:underline-offset-[3px]">{row.project}</span>
           <span className={cx("mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px]", muted)}>
             <span className="truncate">{row.sub}</span>
-            {row.ab ? <span className="flex-none rounded bg-action-faded px-1.5 text-[11px] text-action">한 화면 A/B</span> : null}
+            {row.ab ? <span className="flex-none rounded bg-action-faded px-1.5 text-[11px] text-action">한 화면 A/B · 12/10 종료</span> : null}
           </span>
         </button>
       </div>

@@ -1680,6 +1680,9 @@ async function companyMails(tick: Tick, sentBy: string): Promise<string | null> 
     });
     tick.problems.push(...company.problems);
     if (company.sent) tick.bump("company_mail_sent", company.sent);
+    // The nudges of asks a company did not answer (askFollowup.ts): counted in company_mail_sent too.
+    if (company.nudged) tick.bump("company_nudge_sent", company.nudged);
+    if (company.nudgeWaits && Object.keys(company.nudgeWaits).length) console.info("[gtm-agent] company nudges wait", JSON.stringify(company.nudgeWaits));
     // Why postings wait, in the logs (not the run's counts: the same posting waits on every tick, so a sum misleads).
     // A candidate's agreement that cannot go is told in Slack from Ashley's reply (ashleyAgent.ts tellAskStuck).
     // The postings nobody agreed for (most of them) are left out: they wait for an agreement, not for this step.
