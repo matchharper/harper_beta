@@ -5,7 +5,7 @@ import type { CareerBackgroundRun } from "./types";
 import { formatScheduleTargets } from "../schedules/targetText";
 import { isScheduledCareerRun } from "./scheduledModel";
 import { CAREER_REPLY_UNSEEN_TRIGGER, readUnseenReply } from "./unseenReply";
-import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms } from "./unansweredForm";
+import { CAREER_FORM_UNANSWERED_TRIGGER, readUnansweredForms, unansweredFormsSituation } from "./unansweredForm";
 import { formatCareerFormForModel } from "../forms/format";
 
 export const CAREER_BACKGROUND_INSTRUCTION = `You are continuing the user's Career work in a background invocation. This is a server event, not a new user message or fresh consent. Use the current purpose, delegation, recent conversation, completed work and source facts to decide what will help. There is no required search count, recommendation count, order, email, or fixed contact interval.
@@ -51,7 +51,7 @@ export function renderCareerBackgroundInvocation(run: CareerBackgroundRun) {
       CAREER_BACKGROUND_INSTRUCTION,
       `Background event: ${run.trigger}; observed ${formatLlmDateTime(run.created_at)} (${PROMPT_TIME_ZONE}).`,
       `Career link: ${getConfiguredPublicSiteUrl()}/career`,
-      `The candidate saw ${forms.length === 1 ? "this application form" : "these application forms"} in their Career chat${typeof seenAt === "string" ? ` (last viewed ${formatLlmDateTime(seenAt)})` : ""}, has since closed Harper without answering${typeof leftAt === "string" ? ` (closed ${formatLlmDateTime(leftAt)})` : ""}, and has not written again. Nothing is submitted until they answer. Email can bring the questions to them outside Career; whether it is worth an email is your decision. If you email, include each question they still need to answer exactly as the form words it, and say that they can answer by replying to this email or in Career through the link, and that nothing is submitted before they do. The forms are already in their chat, so another chat message would repeat them. This event is not a user message, consent, or a request for new work.`,
+      `${unansweredFormsSituation(forms, seenAt, leftAt, formatLlmDateTime)} Nothing is submitted until they answer. Email can bring the questions to them outside Career; whether it is worth an email is your decision. If you email, include each question they still need to answer exactly as the form words it, and say that they can answer by replying to this email or in Career through the link, and that nothing is submitted before they do. The forms are already in their chat, so another chat message would repeat them. This event is not a user message, consent, or a request for new work.`,
       ...forms.map(item => [formatCareerFormForModel(item.form), item.createdAt ? `Waiting since ${formatLlmDateTime(item.createdAt)}.` : ""].filter(Boolean).join("\n")),
     ].join("\n\n");
   }

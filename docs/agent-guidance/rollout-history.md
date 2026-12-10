@@ -2,6 +2,16 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-10 Career 화면 정리·휴지통 하위 탭·둘러보기 '기회 더 찾아줘' (웹 release #636, DB 카드 한 줄)
+
+사용자가 "이작업까지 완료한다음에 검토한번하고 배포까지 진행해", "모든권한을 허용할께"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
+
+- **웹**: #634를 `dev`에 머지하고(edce0a61) release PR #636을 머지해 운영이 `c88ab166`에서 `9b43eaba`로 바뀌었다. Vercel 운영 배포(GitHub deployment `8437642372`)는 19:17 KST에 시작해 19:26 KST에 Ready가 됐다. 같은 커밋의 `baekbeans-projects` 배포 실패는 매 커밋 나는 것으로 Harper 운영과 무관하다.
+- **DB**: 배포가 Ready가 된 뒤 `supabase/migrations/20261210120000_career_explore_more_opportunities.sql`을 MCP `apply_migration`으로 적용했다(19:27 KST, `career_explore_cards` 한 줄 `more_opportunities`와 `screen` 열 주석). 운영 기록의 version은 `20261210102725`다. 파일 이름의 `20261210120000`은 운영에 이미 다른 migration(`talent_users_time_zone`, 레포에 파일 없음)으로 기록돼 있어 같은 번호를 쓰지 않았다. 그 파일이 레포에 들어오면 번호가 겹치니 이름을 바꿔야 한다.
+- **바뀐 것**: 입력창 위 '기회 더 찾아줘' 칩과 + 메뉴의 커리어 상담·회사 추천을 없앴다. 톱니바퀴 대신 프로필 메뉴 '관심 회사' 아래 '설정'. 휴지통은 종료/보관/싫어요 하위 탭. 둘러보기 기회 찾기 맨 위와 홈 둘러보기 맨 위(하루 추천 3장 위, 숨기기·시작 체크 없음)에 '기회 더 찾아줘' 카드. 카드는 칩과 같은 `open_position_recommendation_request` 메시지를 보내고, 온보딩을 마친 사람에게만 보이며 가입 화면과 첫 메시지 카드 목록에는 없다.
+- **확인한 것**: 운영 `GET /api/talent/explore?locale=ko`의 카드 목록 맨 위에 새 카드가 나온다. 로그인한 운영 화면은 보지 못했다(미리보기는 맥 로컬 `/career/preview`에서 사용자가 확인).
+- **되돌리기**: Vercel에서 `c88ab166`으로 되돌리고, 카드는 `update public.career_explore_cards set status = 'archived' where id = 'more_opportunities'`로 내린다.
+
 ## 2026-12-10 /ops/metrics 개요의 'Harper와 지원하기' 퍼널 쿼리 수정 (웹, release #632)
 
 #629 배포 뒤 오류를 살펴보라는 요청에서 찾았고, 사용자가 "고치고 배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 운영 DB는 바꾸지 않았다.
