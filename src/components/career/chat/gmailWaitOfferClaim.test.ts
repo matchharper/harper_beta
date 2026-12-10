@@ -41,21 +41,20 @@ test("blocked storage still limits the offer within the open tab", () => {
   }, true);
 });
 
-test("a new offer is recorded once for the Gmail card test, never again for the reply that owns it", () => {
+test("a person who can already send through Gmail is offered nothing new, and the reply that owns the card keeps it", () => {
   withStorage(() => {
     const now = Date.parse("2026-11-24T08:00:00Z");
     const decide = (replyId: string, active: boolean, at: number, writeConnected = false) =>
       decideGmailWaitOffer({ userId: "u", replyId, active, now: at, writeConnected });
-    // Someone who can already send through Gmail is not offered or recorded.
-    assert.deepEqual(decide("a", true, now, true), { show: false, record: false });
-    assert.deepEqual(decide("a", true, now), { show: true, record: true });
-    // The effect running again, a reload, or a finished reply keeps the card without a second record.
-    assert.deepEqual(decide("a", true, now), { show: true, record: false });
-    assert.deepEqual(decide("a", false, now + HOUR), { show: true, record: false });
-    // Connecting through the card keeps it (showing 연결됨) and records nothing.
-    assert.deepEqual(decide("a", false, now + HOUR, true), { show: true, record: false });
-    // Another application the same day is neither shown nor recorded.
-    assert.deepEqual(decide("b", true, now + 2 * HOUR), { show: false, record: false });
-    assert.deepEqual(decide("c", true, now + 25 * HOUR), { show: true, record: true });
+    assert.equal(decide("a", true, now, true), false);
+    assert.equal(decide("a", true, now), true);
+    // The effect running again, a reload, or a finished reply keeps the card.
+    assert.equal(decide("a", true, now), true);
+    assert.equal(decide("a", false, now + HOUR), true);
+    // Connecting through the card keeps it, showing 연결됨.
+    assert.equal(decide("a", false, now + HOUR, true), true);
+    // Another application the same day is not shown it; the next day's is.
+    assert.equal(decide("b", true, now + 2 * HOUR), false);
+    assert.equal(decide("c", true, now + 25 * HOUR), true);
   });
 });

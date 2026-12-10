@@ -475,8 +475,8 @@ order by application.confirmed_at
  * - replied: Harper finished a reply in that conversation after the request (payload.workCompletedAt), whatever it was.
  * - formReady: a career_form after the click that names the Role (payload.relatedRefs) and asks to approve the
  *   submission. A form records no such field, so its approve button's label (or, without one, its title) decides:
- *   $7 matches a submission, $8 a form that only prepares, asks to sign in, saves answers or sends an inquiry
- *   (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL in talentMetricsOverview.server.ts).
+ *   $7 matches a submission, $8 a form that only prepares, says a sign-in is needed, saves answers or sends an
+ *   inquiry (APPROVAL_FORM_LABEL / NOT_APPROVAL_FORM_LABEL in talentMetricsOverview.server.ts).
  * - confirmed: after such a form, the talent answered it with anything but its negative action, or Harper started a
  *   submitting run for the Role (a confirmation in chat leaves only the run).
  * - submitted: after such a form, a run for the Role submitted, or an application mail Gmail accepted was sent from

@@ -36,10 +36,12 @@ export const SUBMITTED_SENTENCE = String.raw`(^\s*(application )?submitted\M|sub
 export const NOT_SUBMITTED_SENTENCE = String.raw`(not (yet )?submitted|unsubmitted|without submitting|before (submission|submitting)|no application|nothing was submitted|did not submit|didn't submit|was not submitted|already (been )?submitted|no new application|rejected|no longer accepting|not accepting|could not submit|unable to submit|failed to submit|submission failed|no (prior )?(submission )?confirmation|제출하지|제출 전|제출 안|제출되지)`;
 
 // Whether a form asks the talent to approve submitting an application. Forms record no such field, so the label of
-// their approve button (or, without one, their title) decides. The second matches forms that only prepare, ask to
-// sign in, save answers or send an inquiry, whatever else their label says. Tuned on the forms of 11/9~12/9.
+// their approve button (or, without one, their title) decides. The second matches forms that only prepare, say a
+// sign-in is needed, save answers or send an inquiry, whatever else their label says. Tuned on the forms of
+// 11/9~12/10. Since 12/10 the confirmation can come with the sign-in ("로그인하면 이대로 지원"), so a sign-in alone no
+// longer makes a form not an approval; no label of 11/9~12/10 changes side with it.
 export const APPROVAL_FORM_LABEL = String.raw`(submit|apply|application|submission|제출|지원|提交|申請)`;
-export const NOT_APPROVAL_FORM_LABEL = String.raw`(do not|don['’]t|not submit|제출 ?(아님|안 ?함|하지)|prepar|준비|draft|초안|완성|보완|inquir|문의|sign.?in|log.?in|로그인|save|저장|feedback|continue|계속|이어|later|나중|여부|인재풀)`;
+export const NOT_APPROVAL_FORM_LABEL = String.raw`(do not|don['’]t|not submit|제출 ?(아님|안 ?함|하지)|prepar|준비|draft|초안|완성|보완|inquir|문의|(sign.?in|log.?in|로그인) ?(is )?(needed|required|필요)|save|저장|feedback|continue|계속|이어|later|나중|여부|인재풀)`;
 
 let client: ReturnType<typeof postgres> | null = null;
 
