@@ -2,7 +2,7 @@ import { HARPER_TOOL_CHANNEL_NOTES as N, HARPER_TOOL_DESCRIPTIONS as D } from "@
 import type { HarperToolContext, HarperToolDefinition } from "./registry";
 import {
   HarperToolInputError, UUID, bool, harperToolDeps, int, legacy, list, oneOf, owner, params, readRows,
-  resolveDocument, splitRevision, str, strings, table, text,
+  resolveDocument, roleRefId, splitRevision, str, strings, table, text,
 } from "./shared";
 
 export const TEST_ACCOUNT_REFUSAL = "This is a Harper test account, so nothing was sent, submitted or scheduled outside Harper.";
@@ -31,7 +31,7 @@ export async function attachmentRefs(context: HarperToolContext, values: string[
 export async function postingForRole(context: HarperToolContext, roleId: string | undefined) {
   if (!roleId) throw new HarperToolInputError("summary_link needs the role this application is for (roles).");
   const [role] = await readRows(table(context, "company_roles")
-    .select("name,external_jd_url,company_workspace:company_workspace(company_name)").eq("role_id", roleId).limit(1));
+    .select("name,external_jd_url,company_workspace:company_workspace(company_name)").eq("role_id", roleRefId(roleId)).limit(1));
   const company = text(role?.company_workspace?.company_name);
   const title = text(role?.name);
   if (!company || !title) throw new HarperToolInputError(`Role ${roleId} has no company name or title for the summary link.`);
@@ -42,7 +42,7 @@ export async function browserInput(input: Record<string, unknown>, context: Harp
   const action = text(input.action);
   if (!action) throw new HarperToolInputError("action is needed.");
   const session = text(input.session);
-  const roles = strings(input.roles);
+  const roles = strings(input.roles).map(roleRefId);
   const read = action === "read" && session ? await operationKind(context, session) : undefined;
   return {
     action,

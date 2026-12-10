@@ -226,6 +226,12 @@ export function printedRef(value: string): { kind: string; id: string } | null {
   return match ? { kind: match[1].toLowerCase(), id: match[2].toLowerCase() } : null;
 }
 
+/** A role ID, or a role written the way results print it ("role:<id>"), as the ID that code compares and looks up (#170). */
+export function roleRefId(value: string) {
+  const ref = printedRef(value);
+  return ref?.kind === "role" ? ref.id : value;
+}
+
 export async function resolveGoalMatching(context: HarperToolContext, value: string | undefined) {
   return (await resolveGoal(context, value)).matchingId;
 }

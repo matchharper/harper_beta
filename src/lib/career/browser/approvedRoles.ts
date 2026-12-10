@@ -1,5 +1,9 @@
 import { responsesIn } from "@/lib/shareLinks/approvedLink.server";
 import { looksLikeApplicationStart } from "@/lib/shareLinks/formGuard";
+import { roleRefId } from "@/lib/career/harper/tools/shared";
+
+/** A role written the way results print it ("role:<id>") is that role (#170: forms kept it so, submissions named the ID). */
+const roleId = (value: unknown) => roleRefId(String(value));
 
 /**
  * #14: the roles of a submission that the referenced answers did not choose. A start form of delegated applications
@@ -18,9 +22,9 @@ export function rolesNotChosen(roleRefs: string[], authorization: { payload: unk
       const postings = looksLikeApplicationStart(response.formSnapshot) ? response.values.apply_postings : undefined;
       if (Array.isArray(postings)) {
         listed = true;
-        for (const id of postings) chosen.add(String(id));
-      } else for (const ref of response.formSnapshot.relatedRefs ?? []) if (ref.type === "role") chosen.add(String(ref.id));
+        for (const id of postings) chosen.add(roleId(id));
+      } else for (const ref of response.formSnapshot.relatedRefs ?? []) if (ref.type === "role") chosen.add(roleId(ref.id));
     }
   }
-  return listed ? [...new Set(roleRefs)].filter((id) => !chosen.has(id)) : [];
+  return listed ? [...new Set(roleRefs)].filter((id) => !chosen.has(roleId(id))) : [];
 }

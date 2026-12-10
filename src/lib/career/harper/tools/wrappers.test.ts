@@ -798,3 +798,19 @@ test("role:<id> and recommendation:<id>, as search candidates and stalled steps 
   await assert.rejects(run("schedule", { instruction: "Check back.", when: "2026-12-02T09:00:00+09:00", targets: [`role:${ROLE2}`] }, { tables }),
     /role .* is in none of their searches/);
 });
+
+test("#170: a postings option and browser roles written as role:<id> keep the role ID", async () => {
+  const tables = { company_roles: [{ role_id: ROLE, name: "ML Engineer", external_jd_url: "https://jobs.example/ml", company_workspace: { company_name: "Acme" } }] };
+  const form = await run("message", { form_title: "지원 시작", related: [`role:${ROLE}`], form_items: [
+    { id: "apply_postings", label: "지원할 공고", type: "multiselect", options: [`role:${ROLE}`], value: [`role:${ROLE}`] },
+  ] }, { tables, responses: { suggest_form: () => ({ ok: true, formId: 3, revision: 1, modelOutput: "Saved" }) } });
+  assert.deepEqual(form.calls[0].input.form.items[0].content, { value: [ROLE], options: [{ id: ROLE, label: "ML Engineer · Acme" }] },
+    "the approved list names the role as the submission does, and shows it");
+  const submit = await run("browser", { action: "run", session: id("5"), submit: true, task: "Submit", roles: [`role:${ROLE}`], key: `apply:${ROLE}`, summary_link: true }, { tables });
+  assert.deepEqual([submit.calls[0].input.role_refs, submit.calls[0].input.profile_link],
+    [[ROLE], { company_name: "Acme", posting_title: "ML Engineer", posting_url: "https://jobs.example/ml" }]);
+  const mail = await run("send_as_user", { kind: "email", to: ["hr@acme.ai"], subject: "Application", body: "Attached.", key: `apply:${ROLE}`, summary_link: `role:${ROLE}` }, { tables });
+  assert.deepEqual(mail.calls[0].input.profile_link, { company_name: "Acme", posting_title: "ML Engineer", posting_url: "https://jobs.example/ml" });
+  const notRole = await run("browser", { action: "run", task: "Read", roles: [`company:${COMPANY}`] }, { tables });
+  assert.deepEqual(notRole.calls[0].input.role_refs, [`company:${COMPANY}`], "only a printed role becomes a role ID");
+});
