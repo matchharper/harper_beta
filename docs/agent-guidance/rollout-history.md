@@ -2,6 +2,16 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-10 /ops/metrics 개요의 'Harper와 지원하기' 퍼널 쿼리 수정 (웹, release #632)
+
+#629 배포 뒤 오류를 살펴보라는 요청에서 찾았고, 사용자가 "고치고 배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 운영 DB는 바꾸지 않았다.
+
+- **원인**: #628 머지에서 대신 지원 CTE의 이름이 `application_runs`로 바뀌었다(12/6 d6e94573). 그런데 로컬에서 새로 만든 'Harper와 지원하기' 퍼널 쿼리는 옛 이름 `application_attempts`를 읽었다. 이 쿼리가 개요의 다른 쿼리와 함께 돌아서, 05:00·06:01 KST 개요 갱신이 모두 `relation "application_attempts" does not exist`로 실패했다(3번).
+- **웹**: #631을 `dev`에 머지하고 release PR #632를 머지해 운영이 `366e14a1`에서 `c88ab166`으로 바뀌었다. Vercel 운영 배포 `dpl_2JymWKYNgzMHB3rr3CmMLk411sGi`는 09:41 KST에 Ready가 됐다. 같은 커밋에 GitHub deployment 실패가 하나 더 찍혔는데, 이것은 다른 Vercel 팀(`melonn`) 프로젝트의 배포라 Harper 운영과 무관하다.
+- **고친 것**: 퍼널이 `application_runs`를 읽는다. 시작은 제출을 시도한 실행만 센다.
+- **확인한 것**: 운영 DB에서 읽기 전용으로 실행했다(최근 30일 1,764 → 1,594 → 603 → 344 → 201). `talentMetricsOverview.test.ts` 7개도 통과했다.
+- **되돌리기**: Vercel에서 `366e14a1`로 되돌린다.
+
 ## 2026-12-10 가입 미완료 고정 메일·Welcome·/career/join 로딩·경로별 첫 메시지·둘러보기·회사 연락·/network (웹, release #629)
 
 사용자가 "아까 문제라고 나온 것들 중에 부작용 없고 최소한의 구현으로 고칠 수 있는 것들 고쳐. 운영 DB 반영 다 하고 … 그리고 나서 배포하자"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
