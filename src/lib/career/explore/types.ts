@@ -73,3 +73,9 @@ export const exploreCardSnapshotSchema = z.object({
 export type ExploreCardSnapshot = z.infer<typeof exploreCardSnapshotSchema>;
 
 export const EXPLORE_HOME_COUNT = 3;
+
+/**
+ * 기회 더 찾아줘 stays at the top of the home, above the day's three: it is the chat input's old button, something a
+ * person presses again and again, so it is never hidden, marked started, left out of the home or picked for it.
+ */
+export const EXPLORE_PINNED_CARD_ID = "more_opportunities";

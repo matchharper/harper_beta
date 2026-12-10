@@ -10,7 +10,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 // A view is 둘러보기 on screen (no card; the home names its cards); the other events are about one card.
 const eventSchema = z.discriminatedUnion("event", [
   z.object({
-    cards: z.array(z.string().min(1)).max(EXPLORE_HOME_COUNT).optional(),
+    // The home logs the pinned 기회 더 찾아줘 card with the day's three.
+    cards: z.array(z.string().min(1)).max(EXPLORE_HOME_COUNT + 1).optional(),
     event: z.literal("view"),
     surface: z.enum(EXPLORE_SURFACES),
   }),
