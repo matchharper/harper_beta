@@ -594,9 +594,10 @@ cross join lateral (
 ) answered
 cross join lateral (
   select
-    count(*) > 0 as started,
+    -- A run that is no attempt (a look at the page) counts only for its receipt.
+    coalesce(bool_or(attempt.attempt), false) as started,
     coalesce(bool_or(attempt.submitted), false) as submitted
-  from application_attempts attempt
+  from application_runs attempt
   where attempt.user_id = starts.user_id
     and attempt.application_key = starts.role_id::text
     and attempt.started_at >= ready.ready_at
@@ -608,7 +609,7 @@ cross join lateral (
     join public.talent_external_operations sent
       on sent.request ->> 'source_message_id' = answer.id::text
       and sent.kind = 'email_send'
-    join application_attempts attempt
+    join application_runs attempt
       on attempt.application_key = 'mail:' || sent.id::text
       and attempt.submitted
     where answer.user_id = starts.user_id and answer.role_id = starts.role_id
