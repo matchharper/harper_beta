@@ -299,6 +299,7 @@ for (const action of ["save", "view"])
         newExternalUnread: 1,
         saved: 0,
         archived: 0,
+        disliked: 0,
         savedStages: {
           saved: 0,
           applied: 0,

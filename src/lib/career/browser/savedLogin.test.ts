@@ -153,6 +153,20 @@ test("checking keep-signed-in in the viewer is the consent: it turns saved login
   assert.doesNotMatch(event, /selected Done/);
 });
 
+test("a browser handed back after sign-in carries the approval no submit run has used yet", async () => {
+  const { formatBrowserControlReturn } = await import("./control");
+  const session = { id: id(5), user_id: userId, conversation_id: id(99), parent_id: null, kind: "browser_session", status: "idle",
+    revision: 4, idempotency_key: "s", request: {}, result: {}, provider_refs: { current_execution_id: id(6) }, created_at: "", updated_at: "" };
+  const run = { id: id(6), kind: "browser_run", parent_id: id(5), status: "completed", provider_refs: {},
+    result: { url: "https://jobs.example.test/login", needsUser: true }, request: { task: "Read the form", role_refs: [id(7)] } };
+  const approval = `Before this, the person approved submitting role ${id(7)} with their answer to form 100 revision 2, message 106; no submit run has used that approval yet.`;
+  const event = formatBrowserControlReturn(session as any, [run as any], 4, { approvals: [approval] });
+  // A fact beside the return, before the original task: the click itself is still no new authorization.
+  assert.ok(event.indexOf(approval) > -1 && event.indexOf(approval) < event.indexOf("Original browser task"));
+  assert.match(event, /not a chat message or new authorization/);
+  assert.doesNotMatch(formatBrowserControlReturn(session as any, [run as any], 4), /approved submitting/);
+});
+
 test("a form answer turns saved login on only when its save_login consent is checked", async (t) => {
   const calls = provider(t);
   const unchecked: Record<string, Record<string, any>[]> = { talent_external_operations: [] };

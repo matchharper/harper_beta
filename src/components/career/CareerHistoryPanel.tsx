@@ -78,8 +78,11 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import React from "react";
 import {
   canChangeCareerOpportunityManagementStatus,
+  getEndedOpportunityTabs,
   getMyOpportunityTab,
   getMyOpportunityTabs,
+  getOpportunityListStage,
+  getOpportunityListTab,
   getCareerOpportunityManagementStatus,
   getSavedOpportunityManagementStatus,
   getSavedOpportunityStatusFromQuery,
@@ -110,7 +113,13 @@ import CareerDotsRecommendedList, {
 } from "./dots/CareerDotsRecommendedList";
 import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
 type HistoryTabId = "new" | "saved" | "archived";
-type HistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
+type DotsHistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
+// The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon.
+type HistoryDisplayTabId =
+  | DotsHistoryDisplayTabId
+  | "closed"
+  | "kept"
+  | "disliked";
 
 const HISTORY_TAB_QUERY_KEY = "historyTab";
 const HISTORY_SAVED_STAGE_QUERY_KEY = "savedStage";
@@ -1262,7 +1271,9 @@ const CareerHistoryPanel = ({
   const handleSavedStatusChange = useOpportunityStatusChange({
     update: onUpdateHistoryOpportunitySavedStage,
     navigate: (status, item) => {
-      const target = getMyOpportunityTab(status);
+      const target = dots
+        ? getMyOpportunityTab(status)
+        : getOpportunityListStage(status);
       updateHistoryLocation("saved", target, {mode: "replace", roleId: getNormalizedQueryValue(currentRoleQuery) ? item.roleId : null});
     },
     openChat: () => openChatTab("click_history_offer"),
@@ -1314,9 +1325,16 @@ const CareerHistoryPanel = ({
     updateFeedbackForItem,
   ]);
 
-  const activeDisplayTab: HistoryDisplayTabId = activeTab === "saved"
+  const dotsDisplayTab: DotsHistoryDisplayTabId = activeTab === "saved"
     ? getMyOpportunityTab(activeSavedStatus)
     : activeTab;
+  const activeDisplayTab: HistoryDisplayTabId = dots
+    ? dotsDisplayTab
+    : activeTab === "saved"
+      ? getOpportunityListTab(activeSavedStatus)
+      : activeTab === "archived"
+        ? "disliked"
+        : activeTab;
 
   const handleDisplayTabChange = useCallback(
     (nextTab: HistoryDisplayTabId) => {
@@ -1336,8 +1354,12 @@ const CareerHistoryPanel = ({
         updateHistoryLocation("saved", "applied");
         return;
       }
-      if (nextTab === "hidden") {
+      if (nextTab === "hidden" || nextTab === "kept") {
         updateHistoryLocation("saved", "hidden");
+        return;
+      }
+      if (nextTab === "closed") {
+        updateHistoryLocation("saved", "closed");
         return;
       }
       updateHistoryLocation("archived", activeSavedStatus);
@@ -1548,7 +1570,7 @@ const CareerHistoryPanel = ({
   const historyNavigation = dots ? (
     <CareerDotsOpportunityTabs
       searching={isOpportunitySearchActive}
-      activeTab={activeDisplayTab}
+      activeTab={dotsDisplayTab}
       allOpen={activeTab === "new" && requestedReviewedTab !== null}
       counts={historyCounts}
       onApply={(item) =>
@@ -1585,7 +1607,9 @@ const CareerHistoryPanel = ({
               new: historyOpportunityCounts.new,
               applied: getJobsTabTotal("applied", historyOpportunityCounts),
               saved: getJobsTabTotal("saved", historyOpportunityCounts),
-              hidden: getJobsTabTotal("hidden", historyOpportunityCounts),
+              closed: getJobsTabTotal("closed", historyOpportunityCounts),
+              kept: getJobsTabTotal("kept", historyOpportunityCounts),
+              disliked: getJobsTabTotal("disliked", historyOpportunityCounts),
             }
           : undefined
       }
@@ -1733,7 +1757,9 @@ const CareerHistoryPanel = ({
       )
     : [];
   const opportunityBackLabel =
-    getMyOpportunityTabs(t).find(({ id }) => id === activeDisplayTab)?.label ??
+    [...getMyOpportunityTabs(t), ...getEndedOpportunityTabs(t)].find(
+      ({ id }) => id === activeDisplayTab
+    )?.label ??
     (activeTab === "new"
       ? t("career.common.career_history_panel.02i826z", "새 기회")
       : activeTab === "archived"

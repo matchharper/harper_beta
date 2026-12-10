@@ -584,13 +584,15 @@ test("a later deploy merged into a row marks its own day with its own words, and
   const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
   const gmail = byKey.get("2026-11-20-gmail")!;
   const deploys = trackedChangeDeploys(gmail);
-  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02", "2026-12-07"]);
+  assert.deepEqual(deploys.map((deploy) => deploy.deployedOn), ["2026-11-20", "2026-12-02", "2026-12-07", "2026-12-10"]);
   assert.ok(deploys.every((deploy) => deploy.key === gmail.key && deploy.later === undefined), "each mark opens the row");
   assert.doesNotMatch(deploys[0].detail, /12\/2|12-02|2026-12/, "the first deploy's words don't carry the later one");
   assert.deepEqual(deploys[1].links.map((link) => link.label), ["PR #523"]);
   assert.deepEqual(deploys[2].links.map((link) => link.label), ["PR #617", "PR #618"]);
   assert.deepEqual(deploys[1].talentCharts, ["gmail"], "a later deploy marks the row's charts unless it says otherwise");
-  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-07", primary: "gmailRate" });
+  assert.deepEqual(latestTrackedDeploy(gmail), { deployedOn: "2026-12-10", primary: "gmailRate" });
+  // Only the deploy the user asked to stand out is drawn solid; the deploys before it stay dashed (2026-12-10).
+  assert.deepEqual(deploys.map((deploy) => deploy.line), [undefined, undefined, undefined, "solid"]);
   const greeting = byKey.get("2026-11-24-first-greeting")!;
   assert.deepEqual(latestTrackedDeploy(greeting), { deployedOn: "2026-12-01", primary: "recommendedRate24h" });
   for (const change of OPS_TRACKED_CHANGES) {
@@ -962,4 +964,19 @@ test("둘러보기 카드별 counts each person once over the range, with each r
     kind: "rate",
     numerator: 0,
   });
+});
+
+test("대신 지원 1~3차 (12/10) marks the apply rows and the 대신지원 성공률 chart with a solid line", () => {
+  const byKey = new Map(OPS_TRACKED_CHANGES.map((change) => [change.key, change]));
+  for (const key of ["apply-speed-form", "apply-speed-submit"]) {
+    const deploys = trackedChangeDeploys(byKey.get(key)!);
+    assert.deepEqual(deploys.map((deploy) => [deploy.deployedOn, deploy.line]), [["2026-12-03", undefined], ["2026-12-10", "solid"]], key);
+  }
+  const submit = trackedChangeDeploys(byKey.get("apply-speed-submit")!).at(-1)!;
+  assert.equal(changeMovesChart(submit, "applySuccess"), true);
+  assert.deepEqual(submit.links.map((link) => link.label), ["PR #637"]);
+  // Every other mark stays dashed.
+  const solid = OPS_TRACKED_CHANGES.flatMap(trackedChangeDeploys).filter((deploy) => deploy.line === "solid");
+  assert.deepEqual([...new Set(solid.map((deploy) => deploy.deployedOn))], ["2026-12-10"]);
+  assert.deepEqual(solid.map((deploy) => deploy.key).sort(), ["2026-11-20-gmail", "apply-speed-form", "apply-speed-submit"]);
 });

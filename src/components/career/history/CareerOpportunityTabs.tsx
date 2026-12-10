@@ -7,10 +7,21 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { cn } from "@/lib/utils";
 import { OpportunitySearchSpinner } from "../CareerInitialOpportunitySearchStatus";
-import { getMyOpportunityTabs } from "./savedOpportunityStatus";
+import {
+  getEndedOpportunityTabs,
+  getMyOpportunityActiveTabs,
+} from "./savedOpportunityStatus";
 
-type OpportunityTab = "new" | "applied" | "saved" | "hidden" | "archived";
-type Group = "new" | "mine" | "archived";
+type OpportunityTab =
+  | "new"
+  | "saved"
+  | "applied"
+  | "closed"
+  | "kept"
+  | "disliked";
+type Group = "new" | "mine" | "ended";
+
+const ENDED_TABS = new Set<string>(["closed", "kept", "disliked"]);
 
 export default function CareerOpportunityTabs({
   activeTab,
@@ -21,7 +32,14 @@ export default function CareerOpportunityTabs({
   searching = false,
 }: {
   activeTab: string;
-  counts?: { new?: number; saved?: number; applied: number; hidden: number };
+  counts?: {
+    new?: number;
+    saved?: number;
+    applied: number;
+    closed: number;
+    kept: number;
+    disliked: number;
+  };
   onChange: (tab: OpportunityTab) => void;
   actions?: ReactNode;
   className?: string;
@@ -30,17 +48,23 @@ export default function CareerOpportunityTabs({
   const t = useCareerT();
   const { locale } = useMessages();
   const mineCount =
-    counts?.saved === undefined
-      ? undefined
-      : counts.saved + counts.applied + counts.hidden;
-  const group =
-    activeTab === "new" || activeTab === "archived" ? activeTab : "mine";
+    counts?.saved === undefined ? undefined : counts.saved + counts.applied;
+  const group: Group =
+    activeTab === "new"
+      ? "new"
+      : ENDED_TABS.has(activeTab)
+        ? "ended"
+        : "mine";
   const title = t("career.workspace.opportunities", "기회");
   const mine = t("career.workspace.my_opportunities", "내 기회");
-  const archived = t(
-    "career.history.saved_opportunity_status.archived",
-    "숨긴 포지션"
-  );
+  const ended = t("career.history.ended_tabs.group", "종료·보관·싫어요");
+  // 내 기회 and the trash icon open the same row of tabs under the header.
+  const subTabs =
+    group === "mine"
+      ? getMyOpportunityActiveTabs(t)
+      : group === "ended"
+        ? getEndedOpportunityTabs(t)
+        : null;
 
   return (
     <div className={cn("mb-4 min-w-0", className)}>
@@ -48,7 +72,7 @@ export default function CareerOpportunityTabs({
         <div className="flex items-center gap-2">
           <h1>{title}</h1>
           {searching && <OpportunitySearchSpinner />}
-          {group !== "mine" && actions}
+          {group === "new" && actions}
         </div>
         <TabBoxes<Group>
           aria-label={title}
@@ -67,27 +91,30 @@ export default function CareerOpportunityTabs({
               count: mineCount?.toLocaleString(locale) ?? "–",
             },
             {
-              value: "archived",
+              value: "ended",
               label: (
-                <span title={archived}>
+                <span title={ended}>
                   <Archive aria-hidden className="size-[18px]" />
-                  <span className="sr-only">{archived}</span>
+                  <span className="sr-only">{ended}</span>
                 </span>
               ),
             },
           ]}
           onValueChange={(value) => {
-            if (value !== group) onChange(value === "mine" ? "saved" : value);
+            if (value === group) return;
+            onChange(
+              value === "mine" ? "saved" : value === "ended" ? "closed" : value
+            );
           }}
         />
       </header>
       <div className="flex items-center justify-end gap-2">
-        {group === "mine" && (
+        {subTabs && (
           <TabBoxes<OpportunityTab>
-            aria-label={mine}
+            aria-label={group === "mine" ? mine : ended}
             variant="neutral"
             activeValue={activeTab as OpportunityTab}
-            items={getMyOpportunityTabs(t).map(({ id, label }) => ({
+            items={subTabs.map(({ id, label }) => ({
               value: id,
               label,
               count: counts?.[id] || undefined,
@@ -95,7 +122,7 @@ export default function CareerOpportunityTabs({
             onValueChange={onChange}
           />
         )}
-        {group === "mine" && actions}
+        {group !== "new" && actions}
       </div>
     </div>
   );

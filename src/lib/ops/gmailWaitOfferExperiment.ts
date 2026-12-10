@@ -1,5 +1,6 @@
 import {
   assignGmailWaitOfferVariant,
+  GMAIL_WAIT_OFFER_ENDED_AT,
   GMAIL_WAIT_OFFER_EXPERIMENT,
   type GmailWaitOfferVariant,
 } from "@/lib/career/gmailWaitOfferExperiment";
@@ -51,15 +52,19 @@ function timesByUser(events: GmailWaitOfferEvent[]) {
  *
  * Every measure counts from that first exposure up to `now`, with no fixed window: both sides are assigned at random
  * and fill at the same pace, so people who started a moment ago sit on both sides alike and the two sides compare
- * fairly, though the numbers themselves move day to day.
+ * fairly, though the numbers themselves move day to day. The test ended on 12/10 (`endedAt`): after it side A sees
+ * the card too, so nothing after it counts.
  */
-export function buildGmailWaitOfferExperiment({ exposures, outcomes, excludedUserIds = new Set(), since, now }: {
+export function buildGmailWaitOfferExperiment({ exposures, outcomes, excludedUserIds = new Set(), since, now: asOf,
+  endedAt = Date.parse(GMAIL_WAIT_OFFER_ENDED_AT) }: {
   exposures: GmailWaitOfferExposure[];
   outcomes: GmailWaitOfferOutcomes;
   excludedUserIds?: ReadonlySet<string>;
   since: number;
   now: number;
+  endedAt?: number;
 }): OpsAbTestSummary {
+  const now = Math.min(asOf, endedAt);
   const first = new Map<string, { at: number; variant: GmailWaitOfferVariant }>();
   for (const row of exposures) {
     const userId = row.user_id?.trim();
@@ -135,14 +140,17 @@ export function buildGmailWaitOfferExperiment({ exposures, outcomes, excludedUse
   return {
     id: GMAIL_WAIT_OFFER_EXPERIMENT,
     title: "지원 준비 중 Gmail 카드",
-    allocation: "사람별 고정 50:50",
+    allocation: asOf < endedAt ? "사람별 고정 50:50" : "B · 카드 100%",
     unitLabel: "명",
     primaryMetricLabel: GMAIL_WAIT_OFFER_METRICS.completed,
-    status: !people.length ? "awaiting_data" : variants.every((variant) => variant.sampleCount > 0) ? "running" : "observing",
+    status: asOf >= endedAt ? "ended"
+      : !people.length ? "awaiting_data" : variants.every((variant) => variant.sampleCount > 0) ? "running" : "observing",
     firstObservedAt: dates.length ? new Date(dates[0]).toISOString() : null,
     lastObservedAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : null,
-    caveat:
+    caveat: [
+      ...(asOf >= endedAt ? ["2026-12-10에 B(카드)로 확정하고 실험을 끝냈습니다. 그 뒤로는 조건이 맞는 모든 사람이 카드를 보고 실험 기록은 남기지 않으므로, 12/10까지 기록된 사람과 12/10까지 한 일만 셉니다."] : []),
       "하퍼가 지원서 페이지를 열기 시작했고, Google 메일을 쓰며, Gmail 보내기 권한이 없는 사람이 대상입니다. 조건이 맞은 순간 두 쪽 모두 기록하고, A는 카드를 보지 않습니다. 같은 사람은 처음 기록된 때부터 한 번만 세고, 처음 기록이 선택한 기간 안에 있는 사람만 셉니다. 모든 지표는 그 순간부터 지금까지를 셉니다. A와 B는 같은 때 무작위로 나뉘어 차이를 비교할 수 있지만, 숫자 자체는 매일 바뀝니다. 확인된 내부 이메일과 테스트 계정은 제외합니다.",
+    ].join(" "),
     variants,
     conclusion: compareOpsAbTestRates({
       first: variants[0].primary,

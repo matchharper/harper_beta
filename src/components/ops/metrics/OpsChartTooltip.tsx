@@ -9,8 +9,9 @@ import {
 
 // /ops 지표 그래프의 공통 툴팁과 변화 표시(2026-11-24 사용자 요청, 원칙은 src/lib/ops/updateMetrics.ts 7번).
 // 그래프마다 그 그래프에 정말 영향을 주는 중요한 변화(추적 중인 OPS_TRACKED_CHANGES)만 배포일에 점선으로 표시한다. 모든 커밋을
-// 넣지 않는다. 마우스를 올리면 날짜 바로 아래에 무엇을 바꿨는지 쉬운 말로 보이고, 점선 위 이름을 누르면
-// /ops/update-metrics의 그 변화 줄이 열린다(거기서 지표와 PR로 간다). Provider가 없으면 숫자만 보인다.
+// 넣지 않는다. 사용자가 실선으로 표시해 달라고 한 배포(line: "solid", 2026-12-10)만 실선이다. 마우스를 올리면 날짜 바로 아래에
+// 무엇을 바꿨는지 쉬운 말로 보이고, 선 위 이름을 누르면 /ops/update-metrics의 그 변화 줄이 열린다(거기서 지표와 PR로 간다).
+// Provider가 없으면 숫자만 보인다.
 
 type ChangeContextValue = {
   /**
@@ -227,7 +228,7 @@ export function useOpenChanges() {
 
 const LABEL_MAX_CHARS = 9;
 
-/** The name over a mark's dashed line; clicking it opens the changes. */
+/** The name over a mark's line; clicking it opens the changes. */
 function MarkLabel({
   changes,
   onOpen,
@@ -277,7 +278,8 @@ export function changeMarkLines(
       key={`change-${mark.x}`}
       label={options.label === false ? undefined : <MarkLabel changes={mark.changes} onOpen={onOpen} />}
       stroke="var(--color-neutral-600)"
-      strokeDasharray="3 3"
+      // Dashed, unless a deploy on that day was asked to stand out as a solid line.
+      strokeDasharray={mark.changes.some((change) => change.line === "solid") ? undefined : "3 3"}
       x={mark.x}
       {...(options.yAxisId ? { yAxisId: options.yAxisId } : {})}
     />

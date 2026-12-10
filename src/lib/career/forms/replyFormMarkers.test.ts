@@ -45,6 +45,10 @@ function admin(tables: { messages: Record<string, unknown>[]; runs: Record<strin
           eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return chain; },
           gt: (key: string, value: string) => { calls.push(`gt ${key}`); filters.push(row => String(row[key]) > value); return chain; },
           gte: (key: string, value: string) => { filters.push(row => String(row[key]) >= value); return chain; },
+          like: (key: string, pattern: string) => {
+            const inner = pattern.replace(/^%|%$/g, "");
+            filters.push(row => String(row[key] ?? "").includes(inner)); return chain;
+          },
           not: (key: string, _op: string, list: string) => { filters.push(row => !list.slice(1, -1).split(",").includes(String(row[key]))); return chain; },
           order: () => chain,
           limit: () => chain,
@@ -81,7 +85,8 @@ test("open review forms that no reply has shown are returned", async () => {
     ],
     runs: [{ ...base, id: "run", kind: "browser_run", status: "completed", created_at: "2026-11-26T05:00:30Z" }],
   });
-  // 2 was shown by a reply; 4-7 are not new application reviews; 8 is older than the 7-day window.
+  // 2 was shown by a reply; 4, 5 and 7 are not application reviews; 6 is form 3 again (its revision); 8 is older than
+  // the 7-day window.
   assert.deepEqual(await read(db, "2026-11-26T05:10:00Z"), [3]);
   assert.ok(db.calls.includes("rpc read_open_career_forms"));
 });
@@ -113,4 +118,21 @@ test("while another browser run is still preparing, forms wait for one bundled r
   assert.deepEqual(await readUnshownReviewFormIds(db.client, { userId: "u", conversationId: "c", now: Date.parse("2026-11-26T05:10:00Z") }), []);
   // A run left unfinished for more than 30 minutes no longer holds the form back.
   assert.deepEqual(await readUnshownReviewFormIds(db.client, { userId: "u", conversationId: "c", now: Date.parse("2026-11-26T05:40:00Z") }), [3]);
+});
+
+test("a form revised before any reply showed it still comes with the next reply; one a reply showed does not", async () => {
+  // 12/4 real run: the delegated run saved form 573921 and revised it to revision 5 within a minute, and the reply after
+  // it never showed it, because only first revisions were looked at.
+  const revised = { ...reviewForm(573925, "2026-12-04T23:58:43Z"), payload: { ...reviewForm(573921, "x").payload, revision: 5 } };
+  const db = admin({
+    messages: [revised, reply(573929, "2026-12-04T23:59:32Z", "The Company A application is waiting on one step from you.")],
+    open: [revised], runs: [],
+  });
+  assert.deepEqual(await read(db, "2026-12-05T00:05:00Z"), [573921]);
+  // Shown at its first revision by an earlier reply, the revised form is found shown by its form id.
+  const shownEarlier = admin({
+    messages: [reply(100, "2026-12-04T23:57:50Z", "확인해 주세요.\n\n[[form:573921]]"), revised],
+    open: [revised], runs: [],
+  });
+  assert.deepEqual(await read(shownEarlier, "2026-12-05T00:05:00Z"), []);
 });

@@ -39,12 +39,15 @@ export function savedFormIds(result: unknown): number[] {
 
 type FormRow = { id: number; created_at?: string; payload: Record<string, unknown> | null };
 
-/** A new application review form: linked to a role or opportunity, not hidden, first revision. */
+/**
+ * An application review form: linked to a role or opportunity, not hidden. Any revision: a form its run revised before a
+ * reply showed it (12/4: one revised to revision 5 within a minute) is as unshown as a new one, and one a reply showed
+ * is found shown by its form id, which every revision keeps.
+ */
 function isApplicationReview(row: FormRow) {
   const payload = row.payload ?? {};
   if (payload.hidden === true || payload.hidden === "true") return false;
   if ((payload.kind ?? "form") !== "form") return false;
-  if (String(payload.revision ?? "1") !== "1") return false;
   const refs = Array.isArray(payload.relatedRefs) ? payload.relatedRefs : [];
   return refs.some(ref => ref && typeof ref === "object" && ["role", "opportunity"].includes(String((ref as Record<string, unknown>).type)));
 }
@@ -74,14 +77,16 @@ export async function readUnshownReviewFormIds(admin: TalentAdminClient, args: {
     .filter(row => isApplicationReview(row) && String(row.created_at ?? "") >= recent)
     .slice(-UNSHOWN_LIMIT);
   if (!candidates.length) return [];
+  // A reply may have shown a form before its newest revision was saved, so replies are read from the window's start;
+  // only those that place a form can have shown one.
   const { data: replies, error: replyError } = await (admin.from as any)("talent_messages").select("content")
     .eq("user_id", args.userId).eq("conversation_id", args.conversationId)
     .eq("role", "assistant").eq("message_type", "chat")
-    .gte("created_at", candidates[0].created_at ?? recent)
+    .gte("created_at", recent).like("content", "%[[form%")
     .order("id", { ascending: false }).limit(200);
   if (replyError) throw replyError;
   const shown = new Set(((replies ?? []) as { content: string | null }[]).flatMap(reply => [...shownFormIds(reply.content ?? "")]));
-  const ids = candidates.map(row => Number(row.payload?.formId ?? row.id)).filter(id => !shown.has(id));
+  const ids = [...new Set(candidates.map(row => Number(row.payload?.formId ?? row.id)))].filter(id => !shown.has(id));
   if (!ids.length) return [];
   const since = new Date(now - BUNDLE_WAIT_MS).toISOString();
   const { data: running, error: runError } = await (admin.from as any)("talent_external_operations").select("id")

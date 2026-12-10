@@ -24,3 +24,11 @@ test("the pick comes first, with its own names, and hidden or started cards give
   assert.equal(home[1].request, "e 해줘");
   assert.deepEqual(exploreRecommendedCards({ cards, picks, hidden: [], started: ["c"] }).map(item => item.id), ["e", "d", "b", "a"]);
 });
+
+test("기회 더 찾아줘 stays on top of the home's three, even when hidden or started", () => {
+  const pinned = card("more_opportunities", { action: "screen", screen: "more_opportunities" });
+  const state = { cards: [...cards, pinned], picks: null, hidden: ["more_opportunities"], started: ["more_opportunities"] };
+  assert.deepEqual(exploreHomeCards(state).map(item => item.id), ["more_opportunities", "b", "a", "e"]);
+  // Where the screen cannot open it (filtered out before), the home is the three alone.
+  assert.deepEqual(exploreHomeCards({ ...state, cards }).map(item => item.id), ["b", "a", "e"]);
+});

@@ -14,7 +14,7 @@ import { listCareerSchedules } from "@/lib/career/schedules/server";
 import { stripCareerOpportunityMentionMetadata } from "@/lib/career/opportunityMentionText";
 import { exploreDay } from "./home";
 import { logExploreEvent, readExploreCatalog, readExplorePersonal } from "./server";
-import { EXPLORE_HOME_COUNT, type ExploreCard, type ExploreLocale, type ExplorePick } from "./types";
+import { EXPLORE_HOME_COUNT, EXPLORE_PINNED_CARD_ID, type ExploreCard, type ExploreLocale, type ExplorePick } from "./types";
 
 const DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
 const PICK_TIMEOUT_MS = 20_000;
@@ -31,6 +31,7 @@ const SCREEN_WORDS: Record<string, string> = {
   gmail: "opens the Gmail connection window",
   evaluated: "opens the list of every opportunity Harper reviewed for them",
   calendar: "opens calendar connection",
+  more_opportunities: "asks Harper to search for more opportunities right away",
 };
 
 function cardText(card: ExploreCard, categories: Map<string, string>) {
@@ -231,7 +232,8 @@ export async function pickExploreCards(admin: TalentAdminClient, userId: string,
     calendarConnected(admin, userId).catch(() => false),
   ]);
   const skip = new Set([...personal.hidden, ...personal.started, ...(gmail ? ["gmail"] : []), ...(calendar ? ["calendar"] : [])]);
-  const eligible = catalog.cards.filter(card => !skip.has(card.id));
+  // The pinned card always shows above the three, so the pick and its 맞춤 names go to the three under it.
+  const eligible = catalog.cards.filter(card => !skip.has(card.id) && card.id !== EXPLORE_PINNED_CARD_ID);
   const categories = new Map(catalog.categories.map(category => [category.id, category.label]));
   const started = performance.now();
   const person = await personText(admin, userId, now);

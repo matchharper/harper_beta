@@ -35,7 +35,7 @@ import { useHtmlClass } from "@/hooks/useHtmlClass";
 import { getInitialClientLocalePreference, useMessages } from "@/i18n/useMessage";
 import { aiImportPrompt } from "@/lib/career/explore/aiImport";
 import type { ExploreShownCard } from "@/lib/career/explore/home";
-import type { ExploreState } from "@/lib/career/explore/types";
+import { EXPLORE_PINNED_CARD_ID, type ExploreState } from "@/lib/career/explore/types";
 import { requestJoinCode, verifyJoinCode, type JoinCodeTarget } from "@/lib/career/joinClient";
 import { cn } from "@/lib/cn";
 import { hasCareerSignedInBefore } from "@/lib/career/signedInBefore";
@@ -128,7 +128,8 @@ const readJoinExploreCards = async (lang: "ko" | "en"): Promise<ExploreShownCard
     const index = JOIN_EXPLORE_FIRST.indexOf(id);
     return index < 0 ? JOIN_EXPLORE_FIRST.length : index;
   };
-  return (state?.cards ?? []).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card.id) - rank(b.card.id) || a.index - b.index).map(({ card }) => card);
+  // 기회 더 찾아줘 asks for more after the first recommendations, so it waits for the Career home.
+  return (state?.cards ?? []).filter(card => card.id !== EXPLORE_PINNED_CARD_ID).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card.id) - rank(b.card.id) || a.index - b.index).map(({ card }) => card);
 };
 
 const PREVIEW_POSTINGS: JoinMailPosting[] = [

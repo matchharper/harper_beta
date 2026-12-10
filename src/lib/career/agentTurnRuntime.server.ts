@@ -175,6 +175,7 @@ async function appendBrowserContinuationResults(args: Pick<PrepareCareerAgentTur
   const pending = (resume.waitFor ?? []).filter(work => ["browser_run", "browser_control"].includes(work.kind));
   if (!pending.length) return resume;
   const { formatBrowserToolResult, formatBrowserSessionResult } = await import("./browser/tool");
+  const { closedRunAlternatives } = await import("./browser/closedPostingAlternatives.server");
   const { readOperation } = await import("./externalOperations/store");
   const consumed = new Set<string>();
   for (const kind of ["browser_run", "browser_control"] as const) {
@@ -192,7 +193,8 @@ async function appendBrowserContinuationResults(args: Pick<PrepareCareerAgentTur
       const currentId = kind === "browser_control" ? operation?.provider_refs?.current_execution_id : undefined;
       const current = typeof currentId === "string" ? await readOperation(args, currentId) : null;
       const observation = !operation ? `Browser execution ${wait.id} is unavailable. Completion has not been established.`
-        : kind === "browser_control" ? formatBrowserSessionResult(operation, current?.parent_id === operation.id ? [current] : []) : formatBrowserToolResult([operation]);
+        : kind === "browser_control" ? formatBrowserSessionResult(operation, current?.parent_id === operation.id ? [current] : [])
+        : [formatBrowserToolResult([operation]), await closedRunAlternatives(args, operation)].filter(Boolean).join("\n\n");
       resume = appendCareerExecutionObservation(resume, wait.toolCallId, observation);
       consumed.add(wait.id);
     }

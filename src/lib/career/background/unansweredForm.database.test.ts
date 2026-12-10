@@ -38,7 +38,8 @@ async function setup() {
     insert into talent_test_accounts values('${tester}');`);
   for (const name of ["20261029163255_career_general_agent_runtime.sql", "20261103125930_career_concurrent_work.sql", "20261104025349_career_conversation_input_batching.sql", "20261104033157_career_conversation_stop.sql", "20261104063319_career_pending_reply_cancellation.sql", "20261106055938_career_form_resolution_idempotency.sql", "20261106063357_career_browser_control_return.sql", "20261106075716_career_single_conversation_execution.sql",
     "20261108040732_career_stop_background_ledger.sql", "20261108140000_career_form_batches.sql", "20261108141000_career_execution_environment.sql", "20261108142000_career_execution_boundaries.sql", "20261111093336_career_browser_optional_submission_source.sql", "20261117081425_career_checklist_item_responses.sql",
-    "20261123150000_career_reply_unseen_email.sql", "20261124120000_career_reply_unseen_after_close.sql", "20261127110000_career_unanswered_form_mail.sql"])
+    "20261123150000_career_reply_unseen_email.sql", "20261124120000_career_reply_unseen_after_close.sql", "20261127110000_career_unanswered_form_mail.sql",
+    "20261210150000_career_unanswered_form_mail_after_leaving.sql"])
     await db.exec(await readFile(`supabase/migrations/${name}`, "utf8"));
   return db;
 }
@@ -152,6 +153,7 @@ test("a seen application form left unanswered after Harper closed wakes the agen
     const [listed] = readUnansweredForms(run);
     assert.equal(listed.formId, saved.id);
     assert.equal(listed.revision, 1);
+    assert.equal(listed.shown, true, "the candidate's chat displayed it");
     assert.deepEqual(listed.form.items.map(item => item.label), ["Expected salary", "Earliest start date"]);
     assert.equal(new Date(run.trigger_payload.chatSeenAt).getTime(),
       new Date(await scalar(db, "(select seen_at from career_conversation_seen)")).getTime());
@@ -269,7 +271,7 @@ test("a chat kept open for hours and closed just now waits 30 minutes from the c
   } finally { await db.close(); }
 });
 
-test("a form not shown in chat, or a reply the candidate has not seen, is left to the unseen-reply email", async () => {
+test("a form placed after the candidate left is emailed too; one not placed, or a reply the unseen-reply email takes, is not", async () => {
   const db = await setup();
   try {
     // Held for a bundled review: the reply after it places other forms and names it only in passing.
@@ -280,13 +282,12 @@ test("a form not shown in chat, or a reply the candidate has not seen, is left t
     await viewed(db, held, 55);
     await leave(db, page(1), 54);
     assert.deepEqual(await admit(db), { admitted: 0, deferred: 0 }, "seen, but the form was not placed");
-    // The reply that places it arrived after the candidate left.
-    const shown = await message(db, "assistant", 50, { shows: [saved.id] });
-    assert.deepEqual(await admit(db), { admitted: 0, deferred: 0 }, "an unseen reply");
-    await presence(db, page(2), false);
-    await viewed(db, shown, 40);
-    await leave(db, page(2));
-    assert.deepEqual(await admit(db), { admitted: 1, deferred: 0 }, "the candidate saw it placed and left");
+    // The reply that places it arrived after the candidate left. That reply is not one the unseen-reply email takes
+    // (no 'invocation:' reply), so before 20261210150000 neither email reached them.
+    await message(db, "assistant", 50, { shows: [saved.id] });
+    assert.deepEqual(await admit(db), { admitted: 1, deferred: 0 }, "placed after they left");
+    const [listed] = readUnansweredForms((await runs(db))[0]);
+    assert.deepEqual([listed.formId, listed.revision, listed.shown], [saved.id, 1, false], "the run knows they have not seen it");
   } finally { await db.close(); }
   const later = await setup();
   try {
@@ -315,17 +316,19 @@ test("a form not shown in chat, or a reply the candidate has not seen, is left t
   }
   const revised = await setup();
   try {
-    // Harper revised the form after the candidate last looked, without placing it again.
+    // Harper revised the form after the candidate left, without placing it again: the chat shows the newest revision
+    // where the reply placed the form, and they have not seen this one.
     const { saved, reply } = await leftForm(revised, 45);
     await revise(revised, saved.id, 1, 40);
     await leave(revised, page(1), 44);
-    assert.deepEqual(await admit(revised), { admitted: 0, deferred: 0 }, "the new revision was saved after the last view");
-    // The chat shows the newest revision where the reply placed the form.
+    assert.deepEqual(await admit(revised), { admitted: 1, deferred: 0 });
+    assert.deepEqual(readUnansweredForms((await runs(revised))[0]).map(item => [item.formId, item.revision, item.shown]), [[saved.id, 2, false]]);
+    // Seen and left again, the same revision is not listed again.
     await presence(revised, page(2), false);
     await viewed(revised, reply, 35);
     await leave(revised, page(2));
-    assert.deepEqual(await admit(revised), { admitted: 1, deferred: 0 });
-    assert.deepEqual(readUnansweredForms((await runs(revised))[0]).map(item => [item.formId, item.revision]), [[saved.id, 2]]);
+    await revised.query("update opportunity_discovery_run set created_at = now() - interval '25 hours'");
+    assert.deepEqual(await admit(revised), { admitted: 0, deferred: 0 }, "a revision is listed once");
   } finally { await revised.close(); }
 });
 

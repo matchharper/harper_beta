@@ -698,14 +698,19 @@ async function applicationTargetRole(scope: Pick<Scope, "admin">, form: CareerFo
   return { title, ...(company ? { company } : {}) };
 }
 
-/** Whether this conversation has an application form waiting on the person (the postings it would submit, or the earlier flow's start form). */
-export async function hasOpenApplicationForm(scope: Pick<Scope, "admin" | "userId" | "conversationId">) {
+/**
+ * The application forms waiting on the person in this conversation (the postings one would submit, or the earlier flow's
+ * start form), each with the message of its open revision.
+ */
+export async function readOpenApplicationForms(scope: Pick<Scope, "admin" | "userId" | "conversationId">) {
   const { data, error } = await (scope.admin.rpc as any)("read_open_career_forms", { p_user_id: scope.userId, p_conversation_id: scope.conversationId });
   if (error) throw new Error(error.message);
   const { approvalSubmitsApplication, looksLikeApplicationStart } = await import("@/lib/shareLinks/formGuard");
-  return ((data ?? []) as Array<{ id?: number; payload?: Record<string, unknown> }>).some(row => {
+  return ((data ?? []) as Array<{ id?: number; created_at?: string | null; payload?: Record<string, unknown> }>).flatMap(row => {
     const form = parseCareerForm({ ...(row.payload ?? {}), formId: row.payload?.formId ?? row.id });
-    return Boolean(form && !form.hidden && (approvalSubmitsApplication(form) || looksLikeApplicationStart(form)));
+    return form && !form.hidden && (approvalSubmitsApplication(form) || looksLikeApplicationStart(form))
+      ? [{ formId: form.formId, title: form.title ?? "", messageId: Number(row.id), createdAt: String(row.created_at ?? "") }]
+      : [];
   });
 }
 

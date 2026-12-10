@@ -1319,9 +1319,12 @@ export const CareerFlowProvider = ({
     [conversationId, sendChatMessage, t]
   );
 
-  const handleRequestMoreOpenPositions = useCallback(async () => {
+  const handleRequestMoreOpenPositions = useCallback(async (options?: {
+    exploreCard?: { id: string; surface: "home" | "all"; title: string };
+  }) => {
     clearSessionReengagementAction();
     await sendChatMessage({
+      ...(options?.exploreCard ? { exploreCard: options.exploreCard } : {}),
       messageType: TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST,
       text: t(
         "career.common.career_flow_provider.request_more_open_positions",
