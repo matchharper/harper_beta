@@ -31,6 +31,7 @@ const SCREEN_WORDS: Record<string, string> = {
   gmail: "opens the Gmail connection window",
   evaluated: "opens the list of every opportunity Harper reviewed for them",
   calendar: "opens calendar connection",
+  more_opportunities: "asks Harper to search for more opportunities right away",
 };
 
 function cardText(card: ExploreCard, categories: Map<string, string>) {

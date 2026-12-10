@@ -35,7 +35,7 @@ export type ExploreCard = {
   action: ExploreAction;
   /** action message: the person's words sent to the chat. */
   request: string | null;
-  /** action screen: call · gmail · evaluated · calendar · ai_import (다른 AI의 정보 옮기기). */
+  /** action screen: call · gmail · evaluated · calendar · ai_import (다른 AI의 정보 옮기기) · more_opportunities (기회 더 찾아줘). */
   screen: string | null;
   audience: string | null;
   tags: string[];

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useOptionalCareerSidebarContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { gmailCardUnavailable } from "../chat/GmailIntegrationAction";
 import { ExploreAiImportModal } from "./ExploreAiImportModal";
@@ -25,7 +26,8 @@ import { ExploreAiImportModal } from "./ExploreAiImportModal";
  * 둘러보기: work a person can hand Harper, from `career_explore_cards`. The home shows the day's three; 전체 보기 lists
  * every card by category. 시작하기 sends a message card's request as the person's words, opens the composer on a reply
  * card (the way a 팔로업 reply does) so the person answers it, or opens the screen a screen card names (the 다른 AI 정보
- * 옮기기 screen sends what the person pastes there). Every message carries the card, so Harper reads what it promised.
+ * 옮기기 screen sends what the person pastes there; 기회 더 찾아줘 sends the same request as the button that was above the
+ * chat input). Every message carries the card, so Harper reads what it promised.
  * Seeing 둘러보기, opening, starting and hiding are logged per person.
  */
 
@@ -59,6 +61,7 @@ function ExploreCardIcon({ emoji, size, started }: { emoji: string | null; size:
 
 export function useExploreActions(onOpenChat: () => void) {
   const chat = useOptionalCareerChatPanelContext();
+  const requestMoreOpportunities = useOptionalCareerSidebarContext()?.onRequestMoreOpenPositions;
   const navigation = useCareerWorkspaceNavigation();
   const router = useRouter();
   const t = useCareerT();
@@ -77,8 +80,13 @@ export function useExploreActions(onOpenChat: () => void) {
     if (card.screen === "gmail")
       return gmail.status !== "active" && !gmailCardUnavailable({ connected: false, status: gmail.status, canConnectMailbox: gmail.canConnectMailbox, signedIn: Boolean(chat?.user) });
     if (card.screen === "calendar") return calendar.status.data?.status !== "active";
+    // The button it replaces showed only after onboarding.
+    if (card.screen === "more_opportunities") return Boolean(requestMoreOpportunities && chat?.isOnboardingDone);
     return card.screen === "evaluated" || card.screen === "ai_import";
   };
+
+  /** Cards that send a message wait for the chat; 기회 더 찾아줘 sends one too. */
+  const needsChat = (card: ExploreShownCard) => card.action !== "screen" || card.screen === "more_opportunities";
 
   const start = (card: ExploreShownCard, surface: ExploreSurface) => {
     setError(null);
@@ -96,6 +104,10 @@ export function useExploreActions(onOpenChat: () => void) {
           .then(result => { if (result.status === "redirect") window.location.assign(result.authorizeUrl); })
           .catch(() => setError({ cardId: card.id, message: t("career.explore.calendar_failed", "캘린더 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.") }));
       else if (card.screen === "evaluated") void router.push("/career/history?reviewed=roles");
+      else if (card.screen === "more_opportunities") {
+        onOpenChat();
+        void requestMoreOpportunities?.({ exploreCard: { id: card.id, surface, title: card.title } });
+      }
       return;
     }
     if (card.action === "reply") {
@@ -121,7 +133,7 @@ export function useExploreActions(onOpenChat: () => void) {
     void chat?.onSendChatMessage({ channel: "chat", text: answer, exploreCard: { id: card.id, surface, title: card.title } });
   };
 
-  return { ...explore, available, start, ready, error, importing, closeImport: () => setImporting(null), submitImport };
+  return { ...explore, available, needsChat, start, ready, error, importing, closeImport: () => setImporting(null), submitImport };
 }
 
 type ExploreActions = ReturnType<typeof useExploreActions>;
@@ -240,7 +252,7 @@ function ExploreRow({
             </MuteButton>
             <MuteButton
               variant="dark"
-              disabled={card.action !== "screen" && !actions.ready}
+              disabled={actions.needsChat(card) && !actions.ready}
               onClick={() => actions.start(card, surface)}
             >
               {t("career.explore.start", "시작하기")}
@@ -294,7 +306,7 @@ function ExploreSheet({
               variant="dark"
               size="lg"
               className="flex-1"
-              disabled={card.action !== "screen" && !actions.ready}
+              disabled={actions.needsChat(card) && !actions.ready}
               onClick={() => {
                 actions.start(card, surface);
                 if (card.screen !== "gmail" && card.screen !== "calendar") onClose();
