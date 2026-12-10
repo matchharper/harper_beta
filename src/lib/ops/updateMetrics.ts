@@ -874,6 +874,7 @@ export type OpsTrackedChange = UpdateMetricChart & {
 
 const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
 const PR_617 = { label: "PR #617", url: "https://github.com/matchharper/harper_beta/pull/617" };
+const PR_643 = { label: "PR #643", url: "https://github.com/matchharper/harper_beta/pull/643" };
 const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
 const PR_523 = { label: "PR #523", url: "https://github.com/matchharper/harper_beta/pull/523" };
 const PR_479 = { label: "PR #479", url: "https://github.com/matchharper/harper_beta/pull/479" };
@@ -1026,6 +1027,14 @@ const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = "2026-12-06";
  * the 'Gmail 연결' row as a later deploy. The KST date it reached production.
  */
 const GMAIL_OFFER_FIX_DEPLOYED_ON: string | null = "2026-12-07";
+
+/**
+ * Gmail 카드, 지원·소개로 시작한 사람에게도 (not deployed yet): the 12/10 04:00 release (#629) dropped the block that ended
+ * early conversations, and with it the line that kept the card in a reply doing what they asked; Sonnet then left the card
+ * out of replies that start an application or an introduction. Read on the 'Gmail 연결' row as a later deploy. The KST date
+ * it reaches production goes here.
+ */
+const GMAIL_APPLY_FIRST_FIX_DEPLOYED_ON: string | null = null;
 
 /**
  * /jobs 공고 카드 가입 (deployed 2026-12-10): every /jobs posting signs up on its card (OFFICIAL_JOBS_ONESCREEN_ROLLOUT),
@@ -1215,6 +1224,16 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
         line: "solid",
         links: APPLY_ONE_FORM_LINKS,
       },
+      ...(GMAIL_APPLY_FIRST_FIX_DEPLOYED_ON
+        ? [
+            {
+              deployedOn: GMAIL_APPLY_FIRST_FIX_DEPLOYED_ON,
+              detail:
+                "첫 채팅으로 지원이나 소개를 부탁한 사람에게도, 그 일을 시작하는 답장에 Gmail 읽기 연결 카드를 한 번 넣습니다. 12/10 새벽 배포 뒤에는 이런 Gmail 사용자 11명 중 6명만 카드를 받았습니다(그 전 사흘 28명 중 28명, 'Gmail 제안 (말 건 사람)' 선).",
+              links: [PR_643],
+            },
+          ]
+        : []),
     ],
     links: [PR_400],
     lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
