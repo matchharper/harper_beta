@@ -23,7 +23,7 @@ async function fixture(beforeMigration?: (db: Awaited<ReturnType<typeof setup>>)
 type Db = Awaited<ReturnType<typeof fixture>>;
 const schedule = async (db: Db, id = owner) =>
   (await db.query<any>("select * from talent_agent_schedules where talent_id=$1 and schedule_key='career_check_in'", [id])).rows[0];
-const collect = async (db: Db, now: Date) => (await collectCareerProcessing({ admin: localAdmin(db), now })).runIds;
+const collect = async (db: Db, now: Date) => (await collectCareerProcessing({ admin: localAdmin(db), now, contactHours: null })).runIds;
 const run = async (db: Db, id: string) => (await db.query<any>("select * from opportunity_discovery_run where id=$1", [id])).rows[0];
 const finish = (db: Db) => db.exec("update opportunity_discovery_run set status='completed'");
 let messageId = 1;

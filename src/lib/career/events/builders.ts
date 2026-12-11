@@ -1148,7 +1148,7 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
       summary: `Harper's review of ${day || "the day"}: what happened that day, against what Harper keeps in its files.`,
       facts: [
         counts ? `${day} (Asia/Seoul): ${counts}.` : "",
-        "This run reads Harper's files and updates Harper's own files and journal/; it is the only run that writes journal/. It can set a one-time run for work nothing is watching. Messages, outside actions, new searches, recurring runs and changes to saved schedules are refused here, and its final text stays private as its conclusion.",
+        "This run reads Harper's files and updates Harper's own files and journal/; it is the only run that writes journal/. It can set a one-time run for work nothing is watching, and how often Harper's default run comes. Messages, outside actions, new searches, recurring runs, their other settings and changes to saved schedules are refused here, and its final text stays private as its conclusion.",
         "The files as they were before this run are kept with the run, so any change can be undone.",
       ],
       refs: day ? [`review day ${day}`] : [],
@@ -1222,7 +1222,7 @@ export function buildBackgroundRunEvent(run: CareerBackgroundRun, extra: Backgro
     scenario = "checkin";
     // Stated where the run decides: the same mandate in the main prompt and skills alone did not hold (2026-11-27,
     // runs held back for someone who hadn't answered yet).
-    summary = "Harper's default periodic run for this person came due. Its job is to help them, and the base is always the same: explore the job market for them so they don't miss a good opportunity, and email them the best you found, usually about three, whether or not they have answered Harper yet. When to change this is your judgment: after a long stretch with no action from them (about four weeks), you might lengthen the interval, write only for a truly important opportunity, or only when there is something for them to do; record that in GOAL.md.";
+    summary = "Harper's default periodic run for this person came due. Its job is to help them, and the base is always the same: explore the job market for them so they don't miss a good opportunity, and email them the best you found, usually about three, whether or not they have answered Harper yet. Only a long stretch with no action from them (about four weeks) changes this, and they hear of the change before it is made (proactive-contact).";
   } else if (userSchedule) {
     kind = "user_schedule";
     scenario = Number(userSchedule.intervalDays) > 0 || clean(userSchedule.recurrence) ? "schedule_repeat" : "schedule_once";

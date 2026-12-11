@@ -49,6 +49,12 @@ import {
   stopAgent,
 } from "@/lib/gtmPlays/agent/views.server";
 
+import { NETWORK_REQUEST_KINDS, type NetworkRequestKind } from "@/lib/network/requests";
+import { POST_CATEGORIES, POST_POSTERS } from "@/lib/network/outreach/types";
+import { NetworkPostsError, findPostEmail, searchPosts } from "@/lib/network/outreach/posts.server";
+import { draftOutreach, postDetail, postList, replyNow, sendDraft, teamMail, threadDetail, threadList } from "@/lib/network/outreach/ops.server";
+import { NetworkSendRefused } from "@/lib/network/outreach/turn.server";
+
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
@@ -153,6 +159,35 @@ const linkedinBoardAdvice = z.object({
 });
 
 /** #5 writes need the same switch as the other plays (sending, paid runs, records). */
+// Part-time 테스트 (/network): 보낸 연락과 연락할 글
+const networkPage = { limit: z.number().int().min(1).max(200).default(100), offset: z.number().int().min(0).default(0) };
+const networkEmail = z.string().trim().toLowerCase().max(320).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "메일 주소 형식이 아니에요.");
+const networkPostFilter = z.object({
+  ...networkPage,
+  category: z.enum(POST_CATEGORIES).nullish(),
+  poster: z.enum(POST_POSTERS).nullish(),
+  korea: z.boolean().nullish(),
+  hasEmail: z.boolean().nullish(),
+  q: z.string().trim().max(100).nullish(),
+});
+/** Harper가 쓴 첫 메일을 사람이 읽고 고친 것. 코드와 요청 초안은 받은 그대로 돌려준다. */
+const networkDraft = z.object({
+  postId: uuid,
+  toEmail: networkEmail,
+  code: z.string().regex(/^n[a-z0-9]{11}$/),
+  link: z.string().max(500),
+  subject: z.string().trim().min(1).max(300),
+  body: z.string().trim().min(1).max(20_000),
+  name: z.string().trim().max(200).nullable(),
+  company: z.string().trim().max(200).nullable(),
+  note: z.string().max(5_000).nullable(),
+  request: z.object({
+    company: z.string().max(200), postUrl: z.string().max(1_000), postLabel: z.string().max(200),
+    kind: z.enum(NETWORK_REQUEST_KINDS.map((kind) => kind.id) as [string, ...string[]]),
+    subject: z.string().max(300), body: z.string().max(5_000),
+  }),
+});
+
 function assertAgentWrites() {
   if (!gtmWritesEnabled()) throw new GtmWritesOffError();
 }
@@ -308,8 +343,42 @@ const handlers: Record<string, Handler> = {
     };
   },
 
-
-
+  // Part-time 테스트 (/network)
+  /** 보낸 연락: 대화마다 어디까지 갔는지(보냄·열람·링크 방문·버튼·제출·답장). */
+  "network.threads": async (data) => threadList(z.object({ ...networkPage, teamTurn: z.boolean().optional() }).parse(data)),
+  "network.thread": async (data) => ({ detail: await threadDetail(z.object({ id: uuid }).parse(data).id) }),
+  /** 연락할 곳: 사람을 찾는 LinkedIn 글. */
+  "network.posts": async (data) => postList(networkPostFilter.parse(data)),
+  "network.post": async (data) => ({ detail: await postDetail(z.object({ id: uuid }).parse(data).id) }),
+  /** treg로 LinkedIn 글을 검색해 처음 보는 글을 읽어 둔다(쪽마다 약 $0.004와 글 읽는 모델 비용). */
+  "network.search": async (data) => {
+    assertAgentWrites();
+    return searchPosts(z.object({
+      query: z.string().trim().min(1).max(200), days: z.number().int().min(1).max(30).default(7), pages: z.number().int().min(1).max(4).default(1),
+    }).parse(data));
+  },
+  /** 글쓴이의 메일을 treg로 찾는다(한 번에 최대 $0.17). */
+  "network.findEmail": async (data) => {
+    assertAgentWrites();
+    return findPostEmail(z.object({ postId: uuid }).parse(data).postId);
+  },
+  /** Harper가 글을 읽고 첫 메일을 쓴다. 아무것도 저장하거나 보내지 않는다: 사람이 읽고 보내기를 누른다. */
+  "network.draft": async (data) => ({ draft: await draftOutreach(z.object({ postId: uuid, toEmail: networkEmail }).parse(data)) }),
+  "network.send": async (data, user) => {
+    assertAgentWrites();
+    const draft = networkDraft.parse(data);
+    return { thread: await sendDraft({ ...draft, request: { ...draft.request, kind: draft.request.kind as NetworkRequestKind } }, user.id) };
+  },
+  /** 답하지 못한 메일·제출에 Harper가 다시 답한다. */
+  "network.reply": async (data) => {
+    assertAgentWrites();
+    return replyNow(z.object({ id: uuid }).parse(data).id);
+  },
+  /** 팀원이 대화에 직접 쓴 메일을 보낸다(sendId: 화면이 글 하나에 한 번 만드는 값, 두 번 눌러도 한 통). */
+  "network.teamMail": async (data, user) => {
+    assertAgentWrites();
+    return teamMail(z.object({ threadId: uuid, body: z.string().trim().min(1).max(20_000), sendId: uuid }).parse(data), user.id);
+  },
 };
 
 export async function POST(request: NextRequest) {
@@ -322,7 +391,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof GtmWritesOffError) return NextResponse.json({ error: error.message, writesOff: true }, { status: 409 });
-    if (error instanceof AgentActionError) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof AgentActionError || error instanceof NetworkSendRefused || error instanceof NetworkPostsError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     if (error instanceof z.ZodError) {
       // Name the field and the rule, so the screen says what to fix (e.g. "jd.description: …").
       const issue = error.issues[0];

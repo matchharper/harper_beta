@@ -27,6 +27,7 @@ function fixture(documents: TalentDocumentRow[], paths = documents.map(d => d.st
       const query = {
         select: () => query,
         eq(key: string, value: unknown) { selected = selected.filter(row => !(key in (row as object)) || (row as Record<string, unknown>)[key] === value); return query; },
+        in(key: string, values: unknown[]) { selected = selected.filter(row => values.includes((row as Record<string, unknown>)[key])); return query; },
         is: () => query, not: () => query, limit: () => query,
         insert: async () => ({ error: null }),
         returns: async () => ({ data: selected, error: null }),
@@ -53,7 +54,7 @@ test("old automatic snapshots cannot expose other uploads, even if their files s
 
 test("an explicit private role resume wins over the current primary and keeps its approved version", async () => {
   const selected = document("selected", { is_public: false, revision: 3 });
-  const f = fixture([document("current", { is_primary: true }), document("selected", { revision: 4, is_deleted: true })]);
+  const f = fixture([document("current", { is_primary: true }), document("selected", { revision: 4 })]);
   const result = await f.read(material([selected]));
   assert.deepEqual(result.documents, [selected]);
   assert.equal(result.primaryResume?.revision, 3);
@@ -67,8 +68,16 @@ test("missing selected source hides the button without substituting an unselecte
   assert.equal(result.primaryResume, null);
 });
 
-test("a preserved shared copy remains openable after its original is removed", async () => {
-  const f = fixture([], ["copy"], [{ document_id: "selected", storage_path: "copy" }]);
+test("a document the owner deleted leaves an explicit shared set, even with its copy kept", async () => {
+  const f = fixture([document("current", { is_primary: true }), document("selected", { is_deleted: true })], ["copy", "current"], [{ document_id: "selected", storage_path: "copy" }]);
+  const result = await f.read(material([document("selected")]));
+  assert.deepEqual(result.documents, []);
+  assert.equal(result.primaryResume, null);
+  assert.deepEqual(f.reads, []);
+});
+
+test("a preserved shared copy remains openable after its original file is gone", async () => {
+  const f = fixture([document("selected")], ["copy"], [{ document_id: "selected", storage_path: "copy" }]);
   assert.equal((await f.read(material([document("selected")]))).primaryResume?.id, "selected");
   assert.deepEqual(f.reads, ["copy"]);
 });

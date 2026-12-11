@@ -37,6 +37,8 @@ export const MAIL_KINDS = {
   // Answers to a person's own mail.
   "reply-auto": { stream: "reply", label: "메일 답장" },
   "reply-company-request": { stream: "reply", label: "회사 요청 스레드 답장" },
+  // /network: Harper's answers to a company's request or reply (network/outreach/turn.server.ts).
+  "reply-network": { stream: "reply", label: "/network 답장" },
   // The contact queue's notices (runtime/contact.ts) and other service mail.
   "service-onboarding": { stream: "service", label: "온보딩" },
   "service-company-request": { stream: "service", label: "회사 요청 전달" },
@@ -50,6 +52,8 @@ export const MAIL_KINDS = {
   "gtm-company": { stream: "gtm", label: "GTM 회사 메일" },
   "gtm-reply": { stream: "gtm", label: "GTM 답장" },
   "gtm-other": { stream: "gtm", label: "그 밖의 GTM 메일" },
+  // /network: Harper's first mail to the author of a LinkedIn post that looks for a person.
+  "gtm-network": { stream: "gtm", label: "/network 첫 메일" },
   // Sign-in and address codes.
   "auth-code": { stream: "auth", label: "인증 코드" },
 } as const;

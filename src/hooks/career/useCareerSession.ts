@@ -9,6 +9,7 @@ import { readPendingGtmInviteSignup } from "./useGtmInviteClaim";
 import { useCareerMessageFormatter } from "@/i18n/useCareerMessageFormatter";
 import { getInitialClientLocalePreference } from "@/i18n/useMessage";
 import { CAREER_HOOK_MESSAGES as H } from "./careerHookMessages";
+import { getCareerBrowserTimeZone } from "@/lib/career/requestTimeZone";
 
 type SessionPayload = SessionResponse & { error?: string };
 type LoadSessionOptions = {
@@ -160,6 +161,8 @@ export const useCareerSession = ({
       messageLimit: "20",
       opportunityLimit: String(opportunityLimit),
     });
+    const browserTimeZone = getCareerBrowserTimeZone();
+    if (browserTimeZone) sessionParams.set("timeZone", browserTimeZone);
     const sessionRes = await fetchWithAuth(
       `/api/talent/session?${sessionParams.toString()}`
     );

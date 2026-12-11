@@ -5,7 +5,7 @@ import { assertOrgWorkspacePermission } from "../server";
 import { isHarperSlackAudienceAllowed } from "../slackHarper";
 import { buildOrgAgentPromptContext } from "./context";
 import { buildCompanyProactiveReviewPrompt } from "./proactiveReview";
-import { ORG_AGENT_SOL_MODEL } from "./modelConfig";
+import { ORG_AGENT_SCHEDULED_MODEL, ORG_AGENT_SCHEDULED_REASONING_EFFORT } from "./modelConfig";
 import { OrgAgentWebActionSupersededError, runOrgAgentToolLoop } from "./chat";
 import { commitCompanyMessages, saveCompanyMessageBatchThinkingLogs, type CompanyMessageAudience } from "./companyMessaging";
 import { upsertOrgAgentThinkingLog } from "./thinkingLogs";
@@ -181,7 +181,7 @@ export async function runCompanyProactiveReview(args: {
   let thinkingLogs: OrgAgentThinkingLog[] = [];
   const result = await runOrgAgentToolLoop({ admin, user: args.user, conversation: args.conversation, context,
     actorId: args.user.id, actorLabel: "Harper scheduled recruiter", currentUserMessageId: args.anchorMessageId,
-    companyMessageAudience: audience, model: ORG_AGENT_SOL_MODEL, responseLocale: args.responseLocale ?? "auto",
+    companyMessageAudience: audience, model: ORG_AGENT_SCHEDULED_MODEL, reasoningEffort: ORG_AGENT_SCHEDULED_REASONING_EFFORT, responseLocale: args.responseLocale ?? "auto",
     allowSilentCompletion: true, backgroundOrigin: "scheduled_review", capabilityMode: "full", source: "slack",
     readAudience: "company_safe", scopeKey: `proactive:${channel.id}`, slackThreadId: null, mentions: [],
     userLabel: "Harper-initiated recruiting assignment", userMessage: buildCompanyProactiveReviewPrompt(awareness),

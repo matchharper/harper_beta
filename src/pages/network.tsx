@@ -7,11 +7,13 @@ import {
   networkRequestDraft,
   type NetworkRequestDraft,
 } from "@/lib/network/drafts";
+import { threadDraftByCode } from "@/lib/network/outreach/pageDraft";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 
 /*
  * 정규직이 아닌 인력 요청까지 받는 회사용 랜딩. 회사가 이런 연결을 원하는지 시험하려고 따로 둔 페이지다.
- * `?d=<코드>`로 들어오면 LinkedIn 글을 보고 미리 써 둔 요청이 요청 창에 채워진다(src/lib/network/drafts.ts).
+ * `?d=<코드>`로 들어오면 LinkedIn 글을 보고 미리 써 둔 요청이 요청 창에 채워진다. 초안은 직접 써 둔 것
+ * (src/lib/network/drafts.ts)이거나 Harper가 메일을 보내며 써 둔 것(network_threads.draft)이다.
  */
 
 type Props = { draftCode: string | null; draft: NetworkRequestDraft | null };
@@ -22,7 +24,8 @@ const DESCRIPTION =
 
 export const getServerSideProps: GetServerSideProps<Props> = async ({ query }) => {
   const code = typeof query.d === "string" ? query.d : null;
-  const draft = networkRequestDraft(code);
+  // 직접 써 둔 초안(drafts.ts)이 먼저고, 없으면 Harper가 메일과 함께 써 둔 초안을 읽는다.
+  const draft = networkRequestDraft(code) ?? (await threadDraftByCode(code));
   return { props: { draftCode: draft ? code : null, draft } };
 };
 

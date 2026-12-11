@@ -400,19 +400,13 @@ export default function CareerLandingFooter({
                 <Link href="/blog" className={liStyle}>
                   {labels.blog}
                 </Link>
-                {isCompany ? (
-                  <a href="mailto:chris@matchharper.com" className={liStyle}>
-                    {labels.contact}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={openSupportChat}
-                    className={`${liStyle} text-left`}
-                  >
-                    {labels.contact}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={openSupportChat}
+                  className={`${liStyle} text-left`}
+                >
+                  {labels.contact}
+                </button>
                 <a
                   href="https://www.linkedin.com/company/matchharper/"
                   target="_blank"

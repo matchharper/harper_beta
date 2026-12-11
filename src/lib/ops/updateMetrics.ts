@@ -5,8 +5,7 @@
 //  1. 우리가 배포한 변화 중 지표로 추적해야 하는 것만 둔다. 단순 오류 수정은 넣지 않는다.
 //  2. 맨 위에는 화면별 반응(OPS_SURFACE_CHARTS: 할 일, 공고 아래 비슷한 기회, 회사의 다른 공고, 검토한 전체 기회를 누른
 //     사람과 그 뒤 반응한 사람, 2026-11-26)을 접히는 줄 하나에 넣는다(2026-12-01). 그 바로 아래 접히는 줄에는 둘러보기
-//     (OPS_EXPLORE_CHARTS: 본 사람 → 카드를 연 사람 → 맡긴 사람과 단계별 비율, 2026-12-08)를 둔다. 단계마다 그날 본 사람 안에서
-//     세어 분자가 늘 분모에 든다. 그래프 아래에는 사용자가 요청한 카드별 표(exploreCardTotals, 2026-12-08)를 둔다. 그 아래에 회사·공고 추천의 좋아요·지원 클릭 비율(OPS_RECOMMENDATION_CHARTS, 2026-12-01)을
+//     (OPS_EXPLORE_CHARTS: 시작하기를 누른 사람과 전체 보기에 들어온 사람, 그래프 하나씩, 2026-12-10)를 둔다. 그래프 아래에는 사용자가 요청한 카드별 표(exploreCardTotals, 2026-12-08)를 둔다. 그 아래에 회사·공고 추천의 좋아요·지원 클릭 비율(OPS_RECOMMENDATION_CHARTS, 2026-12-01)을
 //     펼쳐 둔다. 그 아래에 여러 변화가 함께 반영되는 대표 지표 하나
 //     (OPS_HEADLINE_CHART: 가입과 3일 안 채팅)를 두고, 추적 중인 변화의 배포일을 세로선으로 표시한다.
 //     내부 Role이 연결된 /jobs 유입의 가입·추천·연결요청(OPS_JOBS_WITH_ROLE_CHART)은 대표 지표 아래 접히는 줄에 둔다.
@@ -138,13 +137,6 @@ const COMPANY_MAIL =
   "메일은 그 사람의 Gmail에서 발송에 성공한 메일 중 받는 사람·참조 주소의 도메인이 회사 홈페이지 도메인과 같은 것입니다. 홈페이지가 채용 플랫폼·링크 서비스·개인 메일 도메인이면 맞추지 않습니다.";
 
 /** How the 둘러보기 rows count (UPDATE_METRICS_EXPLORE_SQL). */
-const EXPLORE_VIEW =
-  "본 사람은 홈의 둘러보기가 화면에 들어오거나(제목과 첫 카드가 보일 만큼) 전체 보기를 연 사람입니다. 카드를 누른 사람은 그날 본 것으로도 남습니다.";
-const EXPLORE_HANDED =
-  "맡김은 채팅으로 보내는 카드(메세지 전송·답장)는 그 메시지가 채팅에 들어간 것, 화면을 여는 카드(통화·Gmail·검토한 기회)는 시작하기를 누른 것입니다. 홈의 'N명이 맡겼어요'와 같은 기준입니다.";
-const EXPLORE_RATE =
-  "비율은 날마다 사람 단위로 셉니다. 분자는 늘 분모에 든 사람 중에서 그날 한 사람입니다. 주로 묶으면 날마다의 분자와 분모를 더합니다(이틀 본 사람은 두 번).";
-
 /** Every metric the screen can draw. Keys are stable: tracked changes and stored snapshots refer to them. */
 export const UPDATE_METRICS = {
   signups: {
@@ -430,14 +422,14 @@ export const UPDATE_METRICS = {
   choiceEmailReplyRate: {
     better: "up",
     detail:
-      "선택지 버튼이 들어간 정기 실행 메일 중 받은 사람이 72시간 안에 Harper에게 메일을 보낸 비율입니다. 채팅이나 기회 반응은 세지 않습니다.",
+      "선택지 버튼이 들어간 정기 실행 메일 중 72시간 안에 그 메일에 답장이 온 비율입니다. 답장은 같은 제목의 Harper 메일(없으면 그 전 마지막 Harper 메일)에 온 것으로 보고, 다른 메일에 온 답장이나 채팅·기회 반응은 세지 않습니다. 보낸 날로 세므로 72시간이 안 된 메일은 지금까지 온 답장만 셉니다.",
     label: "버튼 메일 답장",
     unit: "percent",
   },
   plainEmailReplyRate: {
     better: "up",
     detail:
-      "선택지 버튼이 없는 정기 실행 메일 중 받은 사람이 72시간 안에 Harper에게 메일을 보낸 비율입니다. 채팅이나 기회 반응은 세지 않습니다.",
+      "선택지 버튼이 없는 정기 실행 메일 중 72시간 안에 그 메일에 답장이 온 비율입니다. 답장을 세는 법은 '버튼 메일 답장'과 같습니다.",
     label: "버튼 없는 메일 답장",
     unit: "percent",
   },
@@ -515,54 +507,17 @@ export const UPDATE_METRICS = {
     label: "관심·지원·팔로우한 사람",
     unit: "count",
   },
-  exploreViewers: {
+  exploreStarters: {
     better: "up",
-    detail: `둘러보기를 본 사람 수입니다. ${EXPLORE_VIEW} ${ONCE_PER_PERSON}`,
-    label: "본 사람",
+    detail: `둘러보기 카드에서 시작하기를 누른 사람 수입니다. 홈과 전체 보기를 모두 셉니다. 다른 AI 정보 옮기기 카드는 붙여 넣은 답을 보냈을 때 셉니다. ${ONCE_PER_PERSON}`,
+    label: "시작하기를 누른 사람",
     unit: "count",
   },
-  exploreOpeners: {
+  exploreAllViewers: {
     better: "up",
-    detail: `그날 둘러보기를 본 사람 중 카드를 눌러 펼친 사람 수입니다. ${ONCE_PER_PERSON}`,
-    label: "카드를 연 사람",
+    detail: `둘러보기 전체 보기에 들어온 사람 수입니다. 전체 보기 화면이 보이면 셉니다. ${ONCE_PER_PERSON}`,
+    label: "전체 보기에 들어온 사람",
     unit: "count",
-  },
-  exploreHanders: {
-    better: "up",
-    detail: `그날 둘러보기를 본 사람 중 카드로 일을 맡긴 사람 수입니다. ${EXPLORE_HANDED} ${ONCE_PER_PERSON}`,
-    label: "맡긴 사람",
-    unit: "count",
-  },
-  exploreHandRate: {
-    better: "up",
-    detail: `둘러보기를 본 사람 중 그날 카드로 일을 맡긴 사람의 비율입니다. ${EXPLORE_HANDED} ${EXPLORE_RATE}`,
-    label: "본 사람 중 맡김",
-    unit: "percent",
-  },
-  exploreOpenRate: {
-    better: "up",
-    detail: `둘러보기를 본 사람 중 그날 카드를 눌러 펼친 사람의 비율입니다. ${EXPLORE_RATE}`,
-    label: "본 사람 중 카드 엶",
-    unit: "percent",
-  },
-  exploreOpenHandRate: {
-    better: "up",
-    detail: `둘러보기를 보고 카드를 연 사람 중 그날 일을 맡긴 사람의 비율입니다. 카드 내용을 읽고 시작하기까지 갔는지를 봅니다. ${EXPLORE_RATE}`,
-    label: "카드 연 사람 중 맡김",
-    unit: "percent",
-  },
-  exploreHideRate: {
-    better: "down",
-    detail: `둘러보기를 본 사람 중 그날 카드를 숨긴 사람의 비율입니다. ${EXPLORE_RATE}`,
-    label: "본 사람 중 숨김",
-    unit: "percent",
-  },
-  exploreFollowUpRate: {
-    better: "up",
-    detail:
-      "둘러보기 카드의 메시지가 채팅에 들어간 사람 중, 그 뒤 24시간 안에 채팅을 다시 보낸 사람의 비율입니다. 답장 카드는 Harper가 먼저 묻기 때문에 그 질문에 답했는지가 여기에 보입니다. 다른 둘러보기 카드로 보낸 메시지는 세지 않고, 화면을 여는 카드는 메시지가 없어 빠집니다. 보낸 날로 세고 지금까지 답한 것을 세므로 최근 값은 오를 수 있습니다. 비율은 날마다 사람 단위로 셉니다.",
-    label: "보낸 뒤 24시간 안 다시 말함",
-    unit: "percent",
   },
   applyConfirmed: {
     better: null,
@@ -912,29 +867,15 @@ export const OPS_SURFACE_CHARTS: Array<UpdateMetricChart & { key: string; title:
 export const OPS_SURFACE_ROW = { key: "surfaces", title: "화면별 반응" };
 
 /**
- * 둘러보기 (2026-12-08): who saw it, opened a card and handed Harper the work, and whether the conversation went on. One
- * folded row under 화면별 반응, for the same reason; the folded row shows 본 사람 중 맡김 over the chosen range, and the
- * open row ends with the 카드별 table (exploreCardTotals).
+ * 둘러보기 (2026-12-10): how many people pressed 시작하기 on a card and how many opened 전체 보기, one chart each. One
+ * folded row under 화면별 반응, for the same reason; the open row ends with the 카드별 table (exploreCardTotals).
  */
 export const OPS_EXPLORE_CHARTS: Array<UpdateMetricChart & { key: string; title: string }> = [
-  {
-    bars: ["exploreViewers", "exploreOpeners", "exploreHanders"],
-    key: "explore-people",
-    lines: ["exploreHandRate"],
-    title: "본 사람 → 맡긴 사람",
-  },
-  {
-    key: "explore-steps",
-    lines: ["exploreOpenRate", "exploreOpenHandRate", "exploreHideRate", "exploreFollowUpRate"],
-    title: "단계별 비율",
-  },
+  { bars: ["exploreStarters"], key: "explore-starters", title: "시작하기를 누른 사람" },
+  { bars: ["exploreAllViewers"], key: "explore-all-viewers", title: "전체 보기에 들어온 사람" },
 ];
 
-export const OPS_EXPLORE_ROW = { key: "explore", primary: "exploreHandRate", title: "둘러보기" } satisfies {
-  key: string;
-  primary: UpdateMetricKey;
-  title: string;
-};
+export const OPS_EXPLORE_ROW = { key: "explore", title: "둘러보기" };
 
 /**
  * How recommended companies and postings are reacted to (2026-12-01), company and posting on one axis. Drawn open under
@@ -1328,7 +1269,7 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
       },
     ],
     links: [PR_436],
-    lines: ["choiceEmailActionRate", "plainEmailActionRate", "choiceEmailReplyRate", "plainEmailReplyRate"],
+    lines: ["choiceEmailReplyRate", "plainEmailReplyRate"],
     primary: "emailActionRate",
     stackBars: true,
     talentCharts: ["messages", "activeTalents", "dau"],
@@ -1649,13 +1590,9 @@ export type UpdateMetricsExploreCardRow = {
 /** What one person did in 둘러보기 on a KST day (UPDATE_METRICS_EXPLORE_SQL). */
 export type UpdateMetricsExploreRow = {
   day: string;
-  followedUp: boolean;
-  handed: boolean;
-  hid: boolean;
-  opened: boolean;
-  sent: boolean;
+  started: boolean;
   userId: string;
-  viewed: boolean;
+  viewedAll: boolean;
 };
 
 /** 대신 지원 confirmed on a KST day, and how many of them were submitted. */
@@ -2046,14 +1983,10 @@ export function buildOpsUpdateMetrics(args: {
     }));
   const people = (key: SurfacePeopleMetric) => peopleByDay(surfacePeople.get(key) ?? []);
 
-  // 둘러보기: every step is counted among the people who saw it that day, so each numerator is a part of its denominator.
+  // 둘러보기: people who pressed 시작하기 and people who opened 전체 보기, each day.
   const explore = byDay(args.explore ?? [], (row) => row.day);
-  const exploreSeen = explore.map((rows) => rows.filter((row) => row.viewed));
-  const exploreOpened = exploreSeen.map((rows) => rows.filter((row) => row.opened));
-  const explorePeople = (groups: UpdateMetricsExploreRow[][]) =>
-    peopleByDay(groups.map((rows) => new Set(rows.map((row) => personNumber(row.userId)))));
-  const exploreShare = (groups: UpdateMetricsExploreRow[][], test: (row: UpdateMetricsExploreRow) => boolean) =>
-    groups.map((rows) => rate(rows.filter(test).length, rows.length));
+  const explorePeople = (test: (row: UpdateMetricsExploreRow) => boolean) =>
+    peopleByDay(explore.map((rows) => new Set(rows.filter(test).map((row) => personNumber(row.userId)))));
   const exploreCardDays = new Map<string, Map<string, UpdateMetricsExploreCardRow[]>>();
   for (const row of args.exploreCardRows ?? []) {
     if (!indexOf.has(row.day)) continue;
@@ -2158,17 +2091,8 @@ export function buildOpsUpdateMetrics(args: {
     reviewedOpeners: people("reviewedOpeners"),
     reviewedClickers: people("reviewedClickers"),
     reviewedFeedbackers: people("reviewedFeedbackers"),
-    exploreViewers: explorePeople(exploreSeen),
-    exploreOpeners: explorePeople(exploreOpened),
-    exploreHanders: explorePeople(exploreSeen.map((rows) => rows.filter((row) => row.handed))),
-    exploreHandRate: exploreShare(exploreSeen, (row) => row.handed),
-    exploreOpenRate: exploreShare(exploreSeen, (row) => row.opened),
-    exploreOpenHandRate: exploreShare(exploreOpened, (row) => row.handed),
-    exploreHideRate: exploreShare(exploreSeen, (row) => row.hid),
-    exploreFollowUpRate: exploreShare(
-      explore.map((rows) => rows.filter((row) => row.sent)),
-      (row) => row.followedUp
-    ),
+    exploreStarters: explorePeople((row) => row.started),
+    exploreAllViewers: explorePeople((row) => row.viewedAll),
     signups: count(signups.map((rows) => rows.length)),
     chatRate24h: signups.map((rows) => share(rows, (row) => chattedWithin(row, 1))),
     chatRate3d: signups.map((rows) => share(rows, (row) => chattedWithin(row, COHORT_DAYS))),

@@ -228,7 +228,7 @@ export async function buildCareerLlmMap(): Promise<CareerLlmMap> {
       displayedTools.push(id);
     }
     if (tools.length && stage !== "first") displayedTools.push("loaded_tools");
-    return {rows, tools: displayedTools, cacheEnds, cacheToolNames: buildAnthropicTools(tools).flatMap(tool => tool.cache_control ? [tool.name] : []), mode, note: "현재 코드로 조립한 대표 입력. 사용자 자료·실제 선택 결과는 설명용입니다.", diff: []};
+    return {rows, tools: displayedTools, cacheEnds, cacheToolNames: buildAnthropicTools(tools, { coveredBySystem: cacheEnds.length > 0 }).flatMap(tool => tool.cache_control ? [tool.name] : []), mode, note: "현재 코드로 조립한 대표 입력. 사용자 자료·실제 선택 결과는 설명용입니다.", diff: []};
   }
   for (const mode of ["chat", "background", "scheduled", "email", "onboarding", "voice", "voice_onboarding", "continuation"]) assemble(mode, {kind: "main", title: mode}, "first", mode);
   const scenarios: MapScenario[] = annotations.scenarios;

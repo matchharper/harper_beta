@@ -153,7 +153,7 @@ test("a request whose reply ended unfinished carries that reply's work: a list i
     ] }],
   };
   const history = formatTalentMessageContentForLlmPrompt({ role: "user", content: "원격 근무가 꼭 됐으면 해요.", payload });
-  assert.match(history, /\[The user requested Stop for this request\.\]/);
+  assert.match(history, /\[The person pressed Stop while Harper was answering this request, which ended that reply\.\]/);
   assert.match(history, /already run these tools/);
   assert.match(history, /- Web search: "founding engineer" remote \(Results returned: 5\)/);
   assert.match(history, /- upsert_company \(saved\): entries: Fieldguide · 서울 허브와 2026 시리즈 C$/m);

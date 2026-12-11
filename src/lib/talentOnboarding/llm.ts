@@ -512,6 +512,14 @@ export type CareerProgressDelivery = "shown" | "held" | undefined;
 export function careerProgressDelivery(result: unknown): CareerProgressDelivery {
   return result === "held" ? "held" : result === false ? undefined : "shown";
 }
+/** Offers a step's words to the channel. Without a handler nothing beside calls is shown (a background run, whose only
+ * output is what it sends and its final text), so the next step is told nothing rather than that the person saw it. */
+export async function deliverCareerProgress(
+  handler: ((text: string) => void | boolean | "held" | Promise<void | boolean | "held">) | undefined,
+  text: string
+): Promise<CareerProgressDelivery> {
+  return handler ? careerProgressDelivery(await handler(text)) : undefined;
+}
 export function careerProgressFact(delivery: CareerProgressDelivery) {
   return delivery === "held" ? HELD_TEXT_FACT : delivery === "shown" ? SHOWN_PROGRESS_FACT : "";
 }
@@ -717,7 +725,7 @@ export async function runTalentAssistantToolLoop(args: {
       return { name: String(toolCall.function?.name ?? "").trim(), input: input && typeof input === "object" ? input as Record<string, unknown> : {} };
     })));
     // false: the words were not shown (an event that expects no reply shows only the final text).
-    let progress: CareerProgressDelivery = Boolean(assistantContent) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(assistantContent)) : undefined;
+    let progress: CareerProgressDelivery = Boolean(assistantContent) && !closing ? await deliverCareerProgress(args.onAssistantMessage, assistantContent) : undefined;
     // Reply calls whose text already reached the person as it streamed. Words committed above as progress took the
     // streamed text with them, so the call shows it again.
     const streamedReplies = new Set<string>(assistantContent && !closing ? [] : (message?._streamed_call_ids ?? []));
@@ -945,7 +953,7 @@ export async function runTalentAssistantToolLoop(args: {
         lastResult.content = `${lastResult.content}\n\n${KEPT_REPLY_FACT}`;
       } else {
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        progress = careerProgressDelivery(await args.onAssistantMessage?.(assistantContent));
+        progress = await deliverCareerProgress(args.onAssistantMessage, assistantContent);
       }
     }
     // Words shown as progress: the next step reads that they reached the person, so it goes on from them. Words held

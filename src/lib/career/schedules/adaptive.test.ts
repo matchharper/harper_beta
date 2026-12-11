@@ -81,7 +81,7 @@ test("onboarding creates one initial check-in; later reads preserve arbitrary ti
     assert.equal(again.interval_days, 5.5);
     assert.equal(again.instruction, changed.instruction);
     assert.match(again.last_change!.request.reason as string, /Harper paused/);
-    assert.equal((await collectDueCareerWork({ admin })).runIds.length, 0);
+    assert.equal((await collectDueCareerWork({ admin, contactHours: null })).runIds.length, 0);
     const resumed = await writeCareerSchedule({
       admin,
       userId: owner,
@@ -241,7 +241,7 @@ test("pausing one-time work retains its scheduled date for resumption", async ()
       formatCareerSchedules([paused]),
       /Saved execution time \(inactive\): 2030-01-01 09:00/
     );
-    assert.equal((await collectDueCareerWork({ admin })).runIds.length, 0);
+    assert.equal((await collectDueCareerWork({ admin, contactHours: null })).runIds.length, 0);
     const resumed = await writeCareerSchedule({
       admin,
       userId: owner,
@@ -289,7 +289,7 @@ test("an active schedule cannot silently lose its next execution", async () => {
       }),
       /next execution/i
     );
-    assert.equal((await collectDueCareerWork({ admin })).runIds.length, 0);
+    assert.equal((await collectDueCareerWork({ admin, contactHours: null })).runIds.length, 0);
     const saved = (
       await db.query<any>("select * from talent_agent_schedules where id=$1", [
         schedule.id,
@@ -413,7 +413,7 @@ test("intervals cross month boundaries exactly and quiet occurrences keep their 
       "update talent_agent_schedules set next_run_at='2020-01-01',interval_days=8 where id=$1",
       [schedule.id]
     );
-    const due = await collectDueCareerWork({ admin });
+    const due = await collectDueCareerWork({ admin, contactHours: null });
     assert.equal(due.runIds.length, 1);
     const run = (
       await db.query<any>(
@@ -423,7 +423,7 @@ test("intervals cross month boundaries exactly and quiet occurrences keep their 
     ).rows[0];
     assert.equal(run.trigger_payload.contactScope, "career_periodic");
     assert.equal(run.trigger_payload.sourceEvents[0].intervalDays, 8);
-    assert.equal((await collectDueCareerWork({ admin })).runIds.length, 0);
+    assert.equal((await collectDueCareerWork({ admin, contactHours: null })).runIds.length, 0);
     await db.query(
       "update opportunity_discovery_run set status='completed',coverage='{\"agentOutcome\":\"no_send\"}' where id=$1",
       [run.id]
@@ -455,7 +455,7 @@ test("an occurrence may pause its own future work; a subsequent user edit still 
       "update talent_agent_schedules set next_run_at='2020-01-01' where id=$1",
       [schedule.id]
     );
-    const runId = (await collectDueCareerWork({ admin })).runIds[0];
+    const runId = (await collectDueCareerWork({ admin, contactHours: null })).runIds[0];
     await db.query(
       "update opportunity_discovery_run set status='handed_off' where id=$1",
       [runId]
@@ -553,7 +553,7 @@ test("contact opt-outs remain separate from schedule existence or resumption", a
         next_run_at: "2020-01-01T00:00:00Z",
       },
     });
-    assert.deepEqual((await collectDueCareerWork({ admin })).runIds, []);
+    assert.deepEqual((await collectDueCareerWork({ admin, contactHours: null })).runIds, []);
     const setting = (
       await db.query<any>("select * from talent_setting where user_id=$1", [
         owner,

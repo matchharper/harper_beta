@@ -3220,6 +3220,17 @@ export const ko = {
     "career.profile.documents.copy_success": "문서 내용을 복사했습니다.",
     "career.profile.documents.delete": "문서 삭제",
     "career.profile.documents.delete_failed": "문서를 삭제하지 못했습니다.",
+    "career.history.shared_materials.title": "전달한 자료",
+    "career.history.shared_materials.add": "자료 추가",
+    "career.history.shared_materials.profile": "프로필",
+    "career.history.shared_materials.profile_as_of": "{date} 기준",
+    "career.history.shared_materials.add_message": "{opportunity}에 이 자료도 전달해 줘.",
+    "career.history.shared_materials.add_title": "{company}에 전달할 자료",
+    "career.history.shared_materials.upload": "새 파일 올리기",
+    "career.history.shared_materials.send": "Harper에게 요청",
+    "career.history.shared_materials.empty": "더 전달할 수 있는 문서가 없어요.",
+    "career.profile.documents.delete_shared":
+      "{companies}에 전달된 문서예요. 삭제하면 이 회사도 더 이상 볼 수 없어요.",
     "career.profile.documents.delete_help":
       "삭제한 문서는 다시 복구할 수 없습니다.",
     "career.profile.documents.delete_title": "문서를 삭제할까요?",

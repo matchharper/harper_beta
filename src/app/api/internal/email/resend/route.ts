@@ -22,6 +22,7 @@ import {
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { ingestGtmMailDeliveryEvent } from "@/lib/gtmPlays/delivery.server";
 import { dispatchInboundEmailReply } from "@/lib/email/runtime/queue";
+import { recordMailDelivery, recordMailOpened } from "@/lib/network/outreach/track.server";
 
 export const runtime = "nodejs";
 
@@ -48,6 +49,19 @@ async function handledAsGtmMail(event: ResendDeliveryEventPayload, svixId: strin
   } catch (error) {
     console.error("[email-webhook] GTM mail event failed", {
       error: error instanceof Error ? error.message : String(error),
+      svixId,
+    });
+    return false;
+  }
+}
+
+/** /network mails (Harper's sender too, found by the provider id); same fall-through on error. */
+async function handledAsNetworkMail(ingest: () => Promise<{ handled: boolean }>, svixId: string | null) {
+  try {
+    return (await ingest()).handled;
+  } catch (error) {
+    console.error("[email-webhook] network mail event failed", {
+      error: error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? error),
       svixId,
     });
     return false;
@@ -122,6 +136,9 @@ export async function POST(req: Request) {
     }), svixId)) {
       return NextResponse.json({ ok: true, external: true }, { status: 200 });
     }
+    if (await handledAsNetworkMail(() => recordMailOpened(event as ResendEmailOpenedEventPayload), svixId)) {
+      return NextResponse.json({ ok: true, network: true }, { status: 200 });
+    }
     try {
       const result = await recordResendEmailOpenedEvent({
         event: event as ResendEmailOpenedEventPayload,
@@ -144,6 +161,9 @@ export async function POST(req: Request) {
       event: event as ResendDeliveryEventPayload,
     }), svixId)) {
       return NextResponse.json({ ok: true, external: true }, { status: 200 });
+    }
+    if (await handledAsNetworkMail(() => recordMailDelivery(event as ResendDeliveryEventPayload), svixId)) {
+      return NextResponse.json({ ok: true, network: true }, { status: 200 });
     }
     if (await handledAsGtmMail(event as ResendDeliveryEventPayload, svixId)) {
       return NextResponse.json({ ok: true, gtmMail: true }, { status: 200 });

@@ -48,6 +48,12 @@ function readFailureResult(error: JobPostingDetailsRequiredError | JobPostingClo
   return gone ? new JobPostingClosedError(error.url, gone.reason).toToolResult() : error.toToolResult();
 }
 
+function isOwnSite(url: string) {
+  const host = new URL(url).hostname.replace(/^www\./, "");
+  const own = new URL(getConfiguredPublicSiteUrl()).hostname.replace(/^www\./, "");
+  return [own, "matchharper.com"].some(base => host === base || host.endsWith(`.${base}`));
+}
+
 export async function saveJobPosting(args: {
   admin: TalentAdminClient;
   talentId: string;
@@ -62,20 +68,12 @@ export async function saveJobPosting(args: {
 }) {
   const mode = args.mode ?? "save";
   const identity = parseCareerJobUrl(args.url);
-  const host = new URL(identity.canonicalUrl).hostname.replace(/^www\./, "");
-  const ownHost = new URL(getConfiguredPublicSiteUrl()).hostname.replace(
-    /^www\./,
-    ""
-  );
-  if (
-    host === ownHost ||
-    host.endsWith(`.${ownHost}`) ||
-    host === "matchharper.com" ||
-    host.endsWith(".matchharper.com")
-  )
-    throw new Error(
-      "Use the existing Harper-connected role tools for Harper roles; this tool saves external postings only."
-    );
+  // Harper's own /jobs pages and LinkedIn jobs advertise Harper-connected roles: the result names the role instead.
+  const { describeHarperPosting } = await import("./harperPostings");
+  const harperPosting = await describeHarperPosting(args.admin, args.talentId, args.url);
+  if (harperPosting) return { ok: false as const, code: "harper_posting", url: args.url, modelOutput: harperPosting };
+  if (isOwnSite(identity.canonicalUrl))
+    throw new Error("This page is on Harper's own site and is not a job posting.");
   // A public JD can also be attached to a private/internal role. Do not clone it as an external recommendation.
   const variants = [
     ...new Set(

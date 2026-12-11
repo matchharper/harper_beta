@@ -31,7 +31,7 @@ Each step you take is a model call of 10 to 30 seconds, and the calls you make t
 
 ## Choosing from the lines
 
-Each option's line carries what the posting says the role is, the company's facts (headcount and its change over the year, average pay, funding, who leads it, how many roles it has open) and what has passed between this person and the company. Read the list line by line; the lines are enough to choose what to bring and to say why. A posting's full text, recent news, who leads the team and pay are for the option they pick or ask about.
+Each option's line carries what the posting says the role is, the years of experience it asks for and when it was posted (when the posting gives them), the company's facts (headcount and its change over the year, average pay, funding, who leads it, how many roles it has open) and what has passed between this person and the company. Read the list line by line; the lines are enough to choose what to bring and to say why. A posting's full text, recent news, who leads the team and pay are for the option they pick or ask about.
 
 A search is worth it when the options already evaluated leave you without ones you would stand behind, or when they ask for something those options don't cover. When your input doesn't tell you which, search in the same step you read `candidates.md`, not after it. Otherwise what you didn't look at waits for their reaction, their next request or a later run, and `GOAL.md` keeps it as a next step.
 

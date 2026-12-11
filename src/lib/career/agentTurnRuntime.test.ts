@@ -5,6 +5,7 @@ import { CareerReplyContinuation } from "./capabilities/runtime";
 import { findCareerHandbook } from "./handbooks/registry";
 import { getLlmUsageContext } from "@/lib/llm/usageContext";
 import { appendCareerOpportunityMentionMetadata, stripCareerOpportunityMentionMetadata } from "./opportunityMentionText";
+import { anthropicMessageStream } from "./anthropicStreamTestSupport";
 
 function fixture(options: { accepted?: boolean; completed?: boolean; checkpoint?: unknown; handbooks?: unknown[]; previous?: unknown } = {}) {
   const calls: Array<{ name: string; args: any }> = [];
@@ -153,7 +154,7 @@ for (const inbox of [false, true]) for (const native of [false, true]) {
       }
       assert.ok(!text.includes("Read existing work before choosing an execution path."));
       return native
-        ? Response.json({ id: "selected", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "지원 준비를 진행할게요." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } })
+        ? anthropicMessageStream({ id: "selected", model: "claude-haiku-5-5", content: [{ type: "text", text: "지원 준비를 진행할게요." }], stop_reason: "end_turn" })
         : Response.json({ id: "selected", model: "gpt-6.1-sol", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "지원 준비를 진행할게요." }] }], usage: { input_tokens: 1, output_tokens: 1 } });
     });
     const turn = await prepareCareerAgentTurn({ ...args, agentReplyId: undefined, sourceMessage: inbox ? null : source, ...(inbox ? { inboxId: "selected-inbox" } : {}) });
@@ -496,7 +497,7 @@ for (const transport of ["chat", "anthropic"] as const) for (const needsUser of 
         const body = JSON.parse(String(init?.body));
         assert.ok(JSON.stringify(body.messages ?? body.input).includes(evidence));
         return transport === "anthropic"
-          ? Response.json({ id: "receipt", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "필수 답변을 기다리고 있습니다." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } })
+          ? anthropicMessageStream({ id: "receipt", model: "claude-haiku-5-5", content: [{ type: "text", text: "필수 답변을 기다리고 있습니다." }], stop_reason: "end_turn" })
           : Response.json({ id: "receipt", model: "gpt-6.1-sol", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "필수 답변을 기다리고 있습니다." }] }], usage: { input_tokens: 1, output_tokens: 1 } });
       });
       const current = turn.runtime.resolveStep(false);
@@ -526,7 +527,7 @@ test("a resumed reply sees Stop on later requests without modifying their origin
     admin: { from: () => query } as any, sourceMessage: { id: 41 } as any,
   });
   assert.ok(context.includes(original));
-  assert.ok(context.includes("The user requested Stop for this request."));
+  assert.ok(context.includes("The person pressed Stop while Harper was answering this request, which ended that reply."));
 });
 
 
@@ -598,7 +599,7 @@ for (const transport of ["chat", "anthropic"] as const) {
       assert.ok(payload.includes("No submission occurred."));
       assert.ok(!payload.includes("PRIVATE_VIEWER_TOKEN"));
       return transport === "anthropic"
-        ? Response.json({ id: "done", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "현재 화면을 확인하고 작성을 이어갈게요." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } })
+        ? anthropicMessageStream({ id: "done", model: "claude-haiku-5-5", content: [{ type: "text", text: "현재 화면을 확인하고 작성을 이어갈게요." }], stop_reason: "end_turn" })
         : Response.json({ id: "done", model: "gpt-6.1-sol", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "현재 화면을 확인하고 작성을 이어갈게요." }] }], usage: { input_tokens: 1, output_tokens: 1 } });
     });
     try {
@@ -652,7 +653,7 @@ for (const native of [false, true]) {
       assert.match(JSON.stringify(body), /formId 81, revision 2/);
       requests++;
       return native
-        ? Response.json({ id: "fresh", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "확인할게요." }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } })
+        ? anthropicMessageStream({ id: "fresh", model: "claude-haiku-5-5", content: [{ type: "text", text: "확인할게요." }], stop_reason: "end_turn" })
         : Response.json({ id: "fresh", model: "gpt-6.1-sol", status: "completed", output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "확인할게요." }] }], usage: { input_tokens: 1, output_tokens: 1 } });
     });
     const turn = await prepareCareerAgentTurn(args);

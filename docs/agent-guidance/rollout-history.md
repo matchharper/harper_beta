@@ -2,6 +2,22 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-10 밤 후속: 휴대폰 일시중지·마감 안내, 카드 문구, Ashley는 사실만, 가입 퍼널 새 단계 (웹, release #645)
+
+사용자가 22:44 KST에 "고치고 배포도"·"배포까지해", 22:47에 "배포까지 모두 진행하고나서, 최종 화면흐름 보고해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
+
+- **웹**: #644를 `dev`에 머지하고(7a7c279c) release PR #645를 머지해 운영이 `b4adaaa2`에서 `118ae38f`로 바뀌었다. Vercel 운영 배포(`harper-108ca378/harper-beta`, GitHub deployment `8444335650`)는 23:50 KST에 시작해 12/11 00:05 KST에 Ready가 됐다. #642(12/10 #640 운영 적용 기록, 문서만)가 함께 나갔다. 같은 커밋의 `baekbeans-projects` 배포 실패는 Harper 운영과 무관하다.
+- **먼저 적용한 DB 변경**: 없음.
+- **바뀐 것**
+  - 휴대폰·태블릿(lg 미만)에서 일시중지·마감 Role 공고를 열면 첫 화면 버튼 바로 위에 카드와 같은 안내가 보인다(`RoleStateNotice`). 전에는 버튼을 눌러 카드를 열어야 보였다. PC는 전과 같이 오른쪽 카드 위에 보인다. 공고 맨 아래 회사 정보 상자의 같은 버튼 위에는 넣지 않았다.
+  - 비슷한 자리가 없는 공고 카드의 버튼 위 줄을 "아직 비슷한 자리를 찾지 못했어요."만 남겼다. 가입하면 하는 일은 제목 아래 줄이 이미 말해 같은 말이 두 번 나왔다.
+  - Ashley 후보 답장: 맥락에 "What they sent"(답하는 메일과 같은 스레드의 앞선 후보 메일 최대 5통에서 모은 Gmail 첨부 목록(이름·종류·크기만)과 LinkedIn 주소)를 넣었다. 이력서·LinkedIn을 받았다는 말은 목록에 있을 때만 하고, 빠졌다고는 하지 않으며, 가입 화면에 채워진다·이미 읽었다·다시 올리지 않아도 된다는 말은 하지 않는다. Gmail을 못 읽으면 블록을 빼고 받은 것에 대해서는 말하지 않는다.
+  - `/career/join`이 계정이 생긴 뒤의 단계를 남긴다(`career_join_name_done`, `career_join_material_done`, `career_click_join_start`). `/admin/career`의 두 가입 퍼널(Overview 'Landing to Career Funnel', UTM 'Source funnel')은 12/10부터 가입한 사람의 가운데 단계를 이름 → 이력서·LinkedIn으로 센다. 고른 범위에 12/10 전 가입자가 있으면 가입 단계는 '가입 단계 · 가입 시기별'에 가입 시기별로 따로 보인다. `career_click_join_start`는 기록만 하고 퍼널 계산에는 쓰지 않는다.
+- **배포 전에 한 것**: 22:45 KST에 사용자가 Vercel에서 `prepared-roles` cron을 수동으로 돌려 일시중지 공고 9개의 비슷한 자리를 채웠다(읽기 전용 확인 9/9, 공고마다 비슷한 공개 공고 20개, 그중 4개 공고는 Harper 자리 1개도 함께).
+- **확인한 것**: 배포 전 통합 브랜치에서 `tsc --noEmit` 통과, 바뀐·관련 테스트 86개 파일 925개 모두 통과, 바뀐 파일 eslint 0 errors(경고 7개는 손대지 않은 줄의 기존 경고), 공고·가입·관리 페이지 번들에 server-only 모듈이 닿지 않음. 새 퍼널 계산을 운영 DB에 읽기 전용으로 돌리면 12/10 가입자는 73 → 이름 67 → 이력서·LinkedIn 61 → 완료 60이다. 배포 뒤 운영에서 Harper 자체 일시중지 공고를 폭 500px로 열어 버튼 바로 위 안내를, 1280px로 열어 오른쪽 카드 위 안내와 첫 화면 안내가 숨는 것을 봤다(확인용 조회 1건이 남았다). Ashley 답장은 실제 모델로 다시 돌려 보지 않았다.
+- **Notion**: 'Career Harper — 현재 가능한 기능과 한계', 'GTM 플레이 — Ops 화면 사용법과 기준', 'UTM 유입 분석 운영 가이드'에 이번 배포 내용과 변경 이력 한 줄을 더했다.
+- **되돌리기**: Vercel에서 `b4adaaa2`로 되돌린다. DB 변경은 없다. 이미 남은 `career_join_*` 기록은 그대로 둬도 된다(옛 퍼널은 읽지 않는다).
+
 ## 2026-12-10 /jobs 공고 카드 가입·Ashley 하루 3통과 회사 무응답 팔로업·가입 미완료 메일 /jobs 판 (웹, release #640)
 
 사용자가 "검토 완료되면 일단 배포도 진행해 모든걸 허용할께"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
@@ -1558,3 +1574,15 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-12-09 Ashley 메일 페이지 시작하기 기록 (운영 DB 선반영·웹 미배포)
 
 사용자 승인("적용해")으로 로컬 정본 `supabase/migrations/20261209150000_gtm_mails_cta.sql`을 운영 DB에 적용했다(psql 한 transaction, `lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 version `20261209150000`으로 기록). `gtm_mails.first_cta_at` 칼럼과 `record_gtm_mail_cta_v1`(실행 권한 `service_role`만)을 더했고 기존 객체는 바꾸지 않았다. 적용 뒤 칼럼·권한·이력을 읽기 전용으로 확인했다. 기록을 남기는 웹 코드(`/jobs/invite`의 `useGtmMailCta`, `/api/gtm/opened`의 `step: "cta"`)와 `/ops/update-metrics`의 '메일 링크 클릭→CTA 클릭'은 아직 배포하지 않아 지금은 쌓이는 기록이 없다.
+
+## 2026-12-10 받는 사람 시간대 칸 (운영 DB 선반영·웹 미배포)
+
+사용자 승인으로 로컬 정본 `supabase/migrations/20261210120000_talent_users_time_zone.sql`을 운영 DB에 적용했다(psql 한 transaction, `lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 version `20261210120000`으로 기록). `talent_users.time_zone`(빈 값 허용 text) 칸만 더했고 기존 데이터는 바꾸지 않았다. 적용 뒤 칼럼과 이력을 읽기 전용으로 확인했다. 이 칸을 채우는 웹 코드(`/api/talent/session`이 브라우저 시간대, 없으면 `x-vercel-ip-timezone`을 저장)와 읽는 `/ops/metrics/periodic-contact`의 받는 사람 시각별 표는 아직 배포하지 않아 지금은 모든 행이 비어 있다. 그동안 표는 프로필 위치(`current_location`, 없으면 `location`)로 시간대를 추정한다.
+
+## 2026-12-10 /network 대화 표 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("적용해")으로 로컬 정본 `supabase/migrations/20261210130000_network_outreach.sql`을 MCP `apply_migration`으로 운영 DB에 적용했다(version `20261210103302`, 이름 `network_outreach`). 새 표 `network_posts`·`network_threads`·`network_events`만 더했고 기존 객체는 바꾸지 않았다. RLS가 켜져 있어 서버 역할만 읽고 쓴다. 적용 뒤 세 표의 RLS·권한·인덱스를 확인했다. 같은 날 메일과 Slack을 가로채는 시험 실행기(`scripts/networkDryRun.ts`)로 실제 DB와 모델에서 대화 4개를 돌린 뒤 그 줄을 모두 지웠다. 이 표를 쓰는 웹 코드(/ops GTM의 'Part-time 테스트' 탭, /network 제출 뒤 Harper 답장, `network+…@reply.matchharper.com` 답장 처리)는 아직 배포하지 않았다. 배포 전 운영 웹은 이 답장 주소로 온 메일을 Career 답장으로 처리하므로, 배포 전에는 이 주소로 실제 메일을 보내지 않는다.
+
+## 2026-12-10 /network 팀 차례 칸 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("필요하면 해")으로 로컬 정본 `supabase/migrations/20261210200000_network_team_next.sql`을 MCP `apply_migration`으로 적용했다(이름 `network_team_next`). `network_threads`에 `team_next`(Harper가 팀에 넘긴 다음 일)와 `team_next_at`(그렇게 된 때) 두 칸만 더했고 기존 데이터는 바꾸지 않았다. 이 칸을 쓰는 웹 코드(Harper 답장의 teamNext, /ops 'Part-time 테스트' 탭의 '팀 차례', Slack 채널 알림)는 아직 배포하지 않았다. 로컬 코드는 답장마다 이 칸을 쓰므로 적용 전 DB에서는 답장이 실패한다.

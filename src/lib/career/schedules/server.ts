@@ -349,10 +349,21 @@ export async function savePeriodicIntervalSetting(admin: TalentAdminClient, user
   return periodicIntervalDays;
 }
 
+/** Their own periodic-run setting as stored; the reservation is built from it (doubled while passive). */
+export async function readPeriodicIntervalSetting(admin: TalentAdminClient, userId: string) {
+  const { data, error } = await database(admin).from("talent_setting")
+    .select("periodic_interval_days,status").eq("user_id", userId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return { days: normalizeTalentPeriodicIntervalDays(data?.periodic_interval_days), passive: data?.status === "passive" };
+}
+
 /**
  * The person said how often Harper's periodic run should come ("weekly"). Instead of a
  * second recurring reservation, the run's interval and the periodic_interval_days
  * setting change together (README 6.5). The same requestId makes a retry idempotent.
+ * When Harper changes the interval in a run without them (keepSetting), only the run's
+ * interval changes: their setting stays what they chose, and it is what a later run
+ * can go back to.
  */
 export async function setCareerPeriodicCadence(args: {
   admin: TalentAdminClient;
@@ -361,8 +372,11 @@ export async function setCareerPeriodicCadence(args: {
   requestId: string;
   conversationId?: string | null;
   sourceMessageId?: number;
+  /** The background run that changed it, so /ops can read that run's conclusion as the reason. */
+  backgroundRunId?: string;
   actor?: "user" | "career_agent";
   reason?: string;
+  keepSetting?: boolean;
 }) {
   if (!Number.isFinite(args.everyDays) || args.everyDays <= 0)
     throw new Error("everyDays must be a positive number of days.");
@@ -373,7 +387,8 @@ export async function setCareerPeriodicCadence(args: {
     try {
       schedule = await writeCareerSchedule({
         admin: args.admin, userId: args.userId, conversationId: args.conversationId,
-        requestId: `${args.requestId}:periodic-cadence`, sourceMessageId: args.sourceMessageId, actor: args.actor ?? "career_agent",
+        requestId: `${args.requestId}:periodic-cadence`, sourceMessageId: args.sourceMessageId,
+        backgroundRunId: args.backgroundRunId, actor: args.actor ?? "career_agent",
         input: { action: "update", schedule_id: current.id, expected_revision: current.revision, interval_days: args.everyDays,
           ...(args.reason ? { reason: args.reason } : {}) },
       });
@@ -383,7 +398,9 @@ export async function setCareerPeriodicCadence(args: {
       if (attempt || !(error instanceof Error && /revision conflict/i.test(error.message))) throw error;
     }
   }
-  const periodicIntervalDays = await savePeriodicIntervalSetting(args.admin, args.userId, args.everyDays);
+  const periodicIntervalDays = args.keepSetting
+    ? (await readPeriodicIntervalSetting(args.admin, args.userId)).days
+    : await savePeriodicIntervalSetting(args.admin, args.userId, args.everyDays);
   return { schedule, periodicIntervalDays };
 }
 
@@ -483,6 +500,8 @@ export async function collectDueCareerSchedules(args: {
 export async function collectDueCareerWork(args: {
   admin: TalentAdminClient;
   limit?: number;
+  /** See collectCareerProcessing. */
+  contactHours?: { from: number; until: number } | null;
 }) {
   const { collectCareerProcessing } = await import("./daily");
   return collectCareerProcessing(args);

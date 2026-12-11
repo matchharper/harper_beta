@@ -44,6 +44,7 @@ async function sourceAvailable(admin: TalentAdminClient, document: TalentDocumen
 /** The company list and every download endpoint consume this same authorized file set.
  * Default acceptance snapshots are history, not an explicit choice of every public upload.
  * Their fallback is the owner's current primary resume; deleted uploads never revive via legacy fields.
+ * A document the owner deleted leaves every shared set, including exact assigned snapshots.
  */
 export async function readCompanyResumeFiles(args: {
   admin: TalentAdminClient;
@@ -55,11 +56,18 @@ export async function readCompanyResumeFiles(args: {
   if (material && material.talent_id !== userId) throw new Error("Material owner mismatch.");
   if (hasAssignedDocuments(material)) {
     const assigned = material.documents;
-    const { data: files, error } = await admin.from("talent_role_material_files" as never)
-      .select("document_id,storage_path").eq("material_id", material.id)
-      .returns<Array<{ document_id: string; storage_path: string }>>();
+    const [{ data: files, error }, { data: kept, error: keptError }] = await Promise.all([
+      admin.from("talent_role_material_files" as never)
+        .select("document_id,storage_path").eq("material_id", material.id)
+        .returns<Array<{ document_id: string; storage_path: string }>>(),
+      admin.from("talent_documents").select("id")
+        .eq("talent_id", userId).eq("is_deleted", false)
+        .in("id", assigned.map(document => document.id)),
+    ]);
     if (error) throw error;
-    const available = await Promise.all(assigned.map(async document => {
+    if (keptError) throw keptError;
+    const keptIds = new Set((kept ?? []).map(row => row.id));
+    const available = await Promise.all(assigned.filter(document => keptIds.has(document.id)).map(async document => {
       const file = files?.find(row => row.document_id === document.id);
       const exists = file
         ? await fileExists(admin, file.storage_path)

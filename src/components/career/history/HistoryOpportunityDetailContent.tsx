@@ -55,6 +55,7 @@ import SimilarOpportunities, {
   useSimilarOpportunities,
 } from "./SimilarOpportunities";
 import OpportunityDetailTabs from "./OpportunityDetailTabs";
+import OpportunitySharedMaterials from "./OpportunitySharedMaterials";
 import OpportunityAgentMessages from "./OpportunityAgentMessages";
 import HistoryOpportunityDetailActions from "./HistoryOpportunityDetailActions";
 import OpportunityCompanyTab from "./OpportunityCompanyTab";
@@ -686,6 +687,7 @@ export const HistoryOpportunityInlinePage = ({
             <div className="space-y-6">
               <OpportunityReviews roleId={item.roleId} />
               <OpportunityPendingTasks roleId={item.roleId} />
+              <OpportunitySharedMaterials item={item} onOpenChat={onOpenChat} />
               <ApplicationPreparationSteps
                 item={item}
                 onOpenChat={onOpenChat}

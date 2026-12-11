@@ -40,7 +40,7 @@ import {
 } from "@/lib/llm/modelConfig";
 import {
   KEPT_REPLY_FACT,
-  careerProgressDelivery,
+  deliverCareerProgress,
   careerProgressFact,
   type CareerProgressDelivery,
   runTalentAssistantCompletion,
@@ -393,11 +393,15 @@ function flattenCareerSystemBlocks(blocks: CareerChatSystemBlock[]) {
  * (CAREER_TURN_START) join the message that began the turn; the rest (CAREER_AFTER_CONVERSATION)
  * join the final user turn, after its tool results, as the last thing read before the reply.
  * A cache breakpoint ends the conversation before that final text: the turn's next completion
- * resends everything up to it unchanged, so it reads it from the cache.
+ * resends everything up to it unchanged, so it reads it from the cache. With `markHistory`, a
+ * second one ends the message that began the turn, before CAREER_TURN_START: the next turn resends
+ * the conversation up to there unchanged (that text is not saved with the message), so it reads
+ * the history from the cache instead of writing it again.
  */
 export function withConversationBlocks<T extends { role: string; content: unknown }>(
   messages: T[],
-  blocks: Array<{ text: string; placement?: CareerBlockPlacement }>
+  blocks: Array<{ text: string; placement?: CareerBlockPlacement }>,
+  options: { markHistory?: boolean } = {}
 ): T[] {
   const textOf = (placement: CareerBlockPlacement) => blocks.filter((block) => block.placement === placement)
     .map((block) => block.text.trim()).filter(Boolean).join("\n\n");
@@ -407,23 +411,47 @@ export function withConversationBlocks<T extends { role: string; content: unknow
   // One shape for every completion, so marking or extending a message later does not change its bytes.
   const blocksOnly = messages.map((message) => typeof message.content === "string" && message.content.trim()
     ? { ...message, content: [{ type: "text", text: message.content }] } : message);
-  const conversation = withCacheBreakpointAtEnd(appendUserText(blocksOnly, start, textOf(CAREER_TURN_START)));
+  const history = options.markHistory && start >= 0 ? withCacheBreakpointAt(blocksOnly, start) : blocksOnly;
+  const conversation = withCacheBreakpointAt(appendUserText(history, start, textOf(CAREER_TURN_START)), -1);
   return appendUserText(conversation, -1, textOf(CAREER_AFTER_CONVERSATION));
 }
 
-/** Marks the last block of the last message, unless it is a thinking block, which cannot carry one. */
-function withCacheBreakpointAtEnd<T extends { role: string; content: unknown }>(messages: T[]): T[] {
-  const last = messages.at(-1);
-  if (!last) return messages;
-  const content: any[] = typeof last.content === "string"
-    ? (last.content.trim() ? [{ type: "text", text: last.content }] : [])
-    : Array.isArray(last.content) ? last.content : [];
-  const index = content.length - 1;
-  if (index < 0 || ["thinking", "redacted_thinking"].includes(content[index]?.type)) return messages;
-  return [
-    ...messages.slice(0, -1),
-    { ...last, content: content.map((part, i) => i === index ? { ...part, cache_control: { type: "ephemeral" as const } } : part) },
-  ];
+/** Marks the last block of the message at `index` (-1: the last one), unless it is a thinking block, which cannot carry one. */
+function withCacheBreakpointAt<T extends { role: string; content: unknown }>(messages: T[], index: number): T[] {
+  const at = index < 0 ? messages.length - 1 : index;
+  const target = messages[at];
+  if (!target) return messages;
+  const content: any[] = typeof target.content === "string"
+    ? (target.content.trim() ? [{ type: "text", text: target.content }] : [])
+    : Array.isArray(target.content) ? target.content : [];
+  const last = content.length - 1;
+  if (last < 0 || ["thinking", "redacted_thinking"].includes(content[last]?.type)) return messages;
+  const marked = { ...target, content: content.map((part, i) => i === last ? { ...part, cache_control: { type: "ephemeral" as const } } : part) };
+  return messages.map((message, i) => i === at ? marked : message);
+}
+
+const ANTHROPIC_CACHE_BREAKPOINTS = 4;
+
+/**
+ * System, tools and messages of one Anthropic request, with its cache breakpoints. When the tool
+ * list is fixed (no capability loader) and the system prompt has a breakpoint, that breakpoint
+ * already covers the list, which comes first; the one freed goes to the history (withConversationBlocks).
+ */
+export async function buildAnthropicCachedInput(args: {
+  messages: AnthropicMessage[];
+  systemBlocks: CareerChatSystemBlock[];
+  tools: TalentChatTool[];
+}) {
+  const system = buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement));
+  const systemMarks = system.filter((block) => "cache_control" in block).length;
+  const tools = args.tools.length ? buildAnthropicTools(args.tools, { coveredBySystem: systemMarks > 0 }) : [];
+  const toolMarks = tools.filter((tool) => tool.cache_control).length;
+  const messages = withConversationBlocks(
+    await renderCareerImageMessages(args.messages, "anthropic"),
+    args.systemBlocks.filter((block) => block.placement),
+    { markHistory: systemMarks + toolMarks + 2 <= ANTHROPIC_CACHE_BREAKPOINTS }
+  );
+  return { system, tools, messages };
 }
 
 /** Adds a text part to the user message at `index` (-1: the last one), or a new user turn when there is none. */
@@ -455,7 +483,7 @@ export function buildAnthropicSystemBlocks(blocks: CareerChatSystemBlock[]) {
   }));
 }
 
-export function buildAnthropicTools(tools: TalentChatTool[]) {
+export function buildAnthropicTools(tools: TalentChatTool[], options: { coveredBySystem?: boolean } = {}) {
   const normalizedTools = tools.map((tool) => ({
     name: tool.function.name,
     description: tool.function.description,
@@ -463,11 +491,13 @@ export function buildAnthropicTools(tools: TalentChatTool[]) {
   }));
   // One breakpoint: at the capability loader, where the always-offered tools end, or else at the
   // last tool. The system prompt's breakpoints already cover the whole list, and with at most two
-  // of those and one at the end of the conversation this keeps within Anthropic's four.
+  // of those and one at the end of the conversation this keeps within Anthropic's four. A fixed
+  // list (no loader) under a system breakpoint needs none of its own.
   const coreBoundary = normalizedTools.findIndex(
     (tool) => tool.name === CAREER_CAPABILITY_LOADER
   );
-  const cacheIndex = coreBoundary >= 0 ? coreBoundary : normalizedTools.length - 1;
+  const cacheIndex = coreBoundary >= 0 ? coreBoundary
+    : options.coveredBySystem ? -1 : normalizedTools.length - 1;
 
   return normalizedTools.map((tool, index) => ({
     ...tool,
@@ -970,15 +1000,13 @@ async function createAnthropicMessage(args: {
   }
 
   const tools = args.tools ?? [];
+  const cached = await buildAnthropicCachedInput({ messages: args.messages, systemBlocks: args.systemBlocks, tools });
   const model = chatApiModel(args.model);
   const requestBody = {
     model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
-    messages: withConversationBlocks(
-      await renderCareerImageMessages(args.messages, "anthropic"),
-      args.systemBlocks.filter((block) => block.placement)
-    ),
+    system: cached.system,
+    messages: cached.messages,
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
       model,
@@ -987,10 +1015,10 @@ async function createAnthropicMessage(args: {
     ...(supportsSamplingParametersForModel(model)
       ? { temperature: args.temperature }
       : {}),
-    ...(tools.length > 0
+    ...(cached.tools.length > 0
       ? {
           tool_choice: { type: "auto" as const },
-          tools: buildAnthropicTools(tools),
+          tools: cached.tools,
         }
       : {}),
   };
@@ -1104,17 +1132,14 @@ async function createAnthropicMessageStreamResponse(args: {
   if (!apiKey) {
     throw new Error("ANTHROPIC_API_KEY is required for Anthropic Messages API");
   }
-  const tools = args.tools?.length ? buildAnthropicTools(args.tools) : [];
+  const { tools, system, messages } = await buildAnthropicCachedInput({ messages: args.messages, systemBlocks: args.systemBlocks, tools: args.tools ?? [] });
   const model = chatApiModel(args.model);
   const contextManagement = harperContextManagement(model);
   const requestBody = {
     model,
     max_tokens: CAREER_LLM_CONFIG.chat.maxTokens,
-    system: buildAnthropicSystemBlocks(args.systemBlocks.filter((block) => !block.placement)),
-    messages: withConversationBlocks(
-      await renderCareerImageMessages(args.messages, "anthropic"),
-      args.systemBlocks.filter((block) => block.placement)
-    ),
+    system,
+    messages,
     stream: true,
     ...buildAnthropicOutputConfig({
       anthropicEffort: args.anthropicEffort,
@@ -1652,10 +1677,12 @@ function withKeptReply<T extends {
   let kept: string | undefined;
   const shown = <R,>(deliver?: (text: string) => R | Promise<R>) =>
     deliver && (async (text: string) => kept === undefined ? await deliver(text) : undefined);
+  const deliverProgress = args.onAssistantMessage;
   return {
     args: {
       ...args,
-      onAssistantMessage: shown(args.onAssistantMessage),
+      // After a kept reply the words are not shown (false), which the next step must not read as shown.
+      onAssistantMessage: deliverProgress && (async (text: string) => kept === undefined ? await deliverProgress(text) : false),
       ...(args.onTextDelta ? { onTextDelta: shown(args.onTextDelta) } : {}),
       onKeptReply: (text: string) => { kept = text; args.toolRuntime?.markReplyKept(); },
       // A reply call's text was shown when it ran; the turn goes on for the work it says is being done.
@@ -1952,7 +1979,7 @@ async function runCareerChatAssistantImpl(args: {
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
       // false: the words were not shown (an event that expects no reply shows only the final text).
-      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(stepText)) : undefined;
+      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? await deliverCareerProgress(args.onAssistantMessage, stepText) : undefined;
 
       workingMessages.push({
         role: "assistant",
@@ -2160,7 +2187,7 @@ async function runCareerChatAssistantImpl(args: {
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else progress = careerProgressDelivery(await args.onAssistantMessage?.(stepText));
+        else progress = await deliverCareerProgress(args.onAssistantMessage, stepText);
       }
 
       if (shouldStopAfterTool) {
@@ -2566,7 +2593,7 @@ async function runCareerChatAssistantStreamImpl(args: {
       const closing = Boolean(stepText) && Boolean((args.closesReply ?? args.toolRuntime?.closesReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => ({
         name: block.name, input: block.input && typeof block.input === "object" ? block.input as Record<string, unknown> : {} }))));
       // false: the words were not shown (an event that expects no reply shows only the final text).
-      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? careerProgressDelivery(await args.onAssistantMessage?.(stepText)) : undefined;
+      const stepProgress: CareerProgressDelivery = Boolean(stepText) && !closing ? await deliverCareerProgress(args.onAssistantMessage, stepText) : undefined;
       forwardedVisibleText = "";
 
       workingMessages.push({
@@ -2791,7 +2818,7 @@ async function runCareerChatAssistantStreamImpl(args: {
         keptReply = !shouldStopAfterTool && Boolean(args.onKeptReply && (args.keepsReply ?? args.toolRuntime?.keepsReply.bind(args.toolRuntime))?.(toolUseBlocks.map((block) => block.id)));
         if (keptReply) args.onKeptReply!(stepText);
         // A call failed or waited, so the words were not the end: they stay as progress and the reply goes on.
-        else progress = careerProgressDelivery(await args.onAssistantMessage?.(stepText));
+        else progress = await deliverCareerProgress(args.onAssistantMessage, stepText);
       }
 
       const continuationTools =

@@ -4,6 +4,7 @@ import { CareerTurnCancelled, assertCareerTurnActive, cancelCareerTurnWork, care
 import { formatTalentMessageContentForLlmPrompt } from "./opportunityFeedbackNote";
 import { CareerCapabilityRuntime } from "./capabilities/runtime";
 import { internalEvaluationBackend } from "./matching/internalScoring/backend";
+import { anthropicMessageStream } from "./anthropicStreamTestSupport";
 
 function fixture() {
   const messages = [{ id: 42, user_id: "owner", conversation_id: "chat", role: "user", payload: {} as any }];
@@ -179,7 +180,7 @@ test("the next actual provider request receives the original request and the Sto
     requests++;
     const input = JSON.stringify(JSON.parse(String(init?.body)).input);
     assert.ok(input.includes("이력서 저장하고 지원해줘"));
-    assert.ok(input.includes("[The user requested Stop for this request.]"));
+    assert.ok(input.includes("[The person pressed Stop while Harper was answering this request, which ended that reply.]"));
     assert.ok(!input.includes("Completed effects were retained."));
     return Response.json({ id: "next-turn", model: "gpt-6.1-sol", status: "completed", usage: {},
       output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Saved work is available." }] }] });
@@ -200,19 +201,18 @@ test("Stop between tool calls prevents the second effect and any fallback respon
     for (const native of [false, true]) for (const streaming of [false, true]) {
       const controller = new AbortController();
       let requests = 0, effects = 0;
-      const tools = ["read_talent_context", "write_talent_context"].map(name => ({ type: "function" as const,
+      // Calls of one response run at the same time unless they touch the same thing (careerToolCallGroups); two writes
+      // of the same tool run one after the other, so Stop can land between them.
+      const tools = ["write_talent_context"].map(name => ({ type: "function" as const,
         function: { name, description: name, parameters: { type: "object", properties: {} } } }));
       const runtime = new CareerCapabilityRuntime({ mode: "full", eligibleTools: tools, abortSignal: controller.signal,
         promptArgs: () => ({ channel: "chat", isOnboardingDone: true, profile: null, structuredProfileText: "", talentContextSection: "" }) });
       globalThis.fetch = async (url, init) => {
         if (!String(url).includes(native ? "api.anthropic.com" : "api.openai.com")) return Response.json([]);
         requests++;
-        const blocks = tools.map((tool, i) => ({ type: "tool_use", id: `call-${i}`, name: tool.function.name, input: {} }));
-        if (native && streaming) return new Response(blocks.flatMap((block, index) => [
-          { type: "content_block_start", index, content_block: block }, { type: "content_block_stop", index },
-        ]).concat([{ type: "message_delta", delta: { stop_reason: "tool_use" } } as any, { type: "message_stop" } as any])
-          .map(event => `data: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } });
-        if (native) return Response.json({ content: blocks, stop_reason: "tool_use", usage: {} });
+        const blocks = [0, 1].map(i => ({ type: "tool_use", id: `call-${i}`, name: tools[0].function.name, input: {} }));
+        // Anthropic answers stream on both paths (the whole-message one collects the stream).
+        if (native) return anthropicMessageStream({ id: "response", content: blocks as any, stop_reason: "tool_use" });
         const response = { id: "response", model: "gpt-6.1-sol", status: "completed", output: blocks.map(block => ({
           type: "function_call", call_id: block.id, name: block.name, arguments: "{}",
         })), usage: {} };

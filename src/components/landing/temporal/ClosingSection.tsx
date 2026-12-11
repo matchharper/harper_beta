@@ -152,47 +152,39 @@ function BlurWords({
 
 /* ================= A. Cloud reveal ================= */
 
+/** 가로·세로 두 그라데이션이 겹치는 곳만 남겨 네 가장자리를 모두 흐린다. */
+const SKY_EDGE_FADE = [
+  "linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent)",
+  "linear-gradient(180deg, transparent, #000 22%, #000 70%, transparent)",
+].join(", ");
+
 function ClosingCloud({ copy, startHref, onStartClick, action }: ActionProps) {
-  const ref = useRef<HTMLElement | null>(null);
   const reducedMotion = useReducedMotion();
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start end", "end end"],
-  });
-  const inset = useTransform(scrollYProgress, [0, 0.75], [6, 0]);
-  const radius = useTransform(scrollYProgress, [0, 0.75], [36, 0]);
-  const clipPath = useTransform(
-    [inset, radius] as MotionValue<number>[],
-    ([value, r]) => `inset(0% ${value}% round ${r}px)`
-  );
-  const imageScale = useTransform(scrollYProgress, [0, 1], [1.22, 1]);
-  const imageY = useTransform(scrollYProgress, [0, 1], ["-6%", "0%"]);
   const titleRef = useRef<HTMLDivElement | null>(null);
   const titleInView = useInView(titleRef, { amount: 0.6, once: true });
 
   return (
-    <section ref={ref} className="relative mt-10">
-      <motion.div
-        className="relative flex min-h-[640px] items-center justify-center overflow-hidden md:min-h-[min(100vh,880px)]"
-        style={reducedMotion ? undefined : { clipPath }}
+    <section className="relative mt-10">
+      <div
+        className={cn(
+          tw.shell,
+          "relative flex min-h-[640px] items-center justify-center md:min-h-[min(100vh,880px)]"
+        )}
       >
-        <motion.div
-          className="absolute inset-0"
-          style={reducedMotion ? undefined : { scale: imageScale, y: imageY }}
-        >
-          <Image
-            src="/images/bluebluesky.png"
-            alt=""
-            fill
-            sizes="100vw"
-            className="object-cover"
-          />
-        </motion.div>
-        <div className="absolute inset-0 bg-[radial-gradient(55%_50%_at_50%_45%,rgb(255_255_255/0.7),rgb(255_255_255/0)_72%),linear-gradient(180deg,rgb(10_30_60/0.05),rgb(10_30_60/0.25))]" />
+        {/* 흐린 하늘색 배경. 다른 섹션과 같은 너비에 두고 네 가장자리 모두 바탕색으로 사라진다. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-[linear-gradient(180deg,transparent,rgb(255_255_255/0.18))]"
-        />
+          className="pointer-events-none absolute inset-y-0 inset-x-5 md:inset-x-10"
+          style={{ maskImage: SKY_EDGE_FADE, maskComposite: "intersect" }}
+        >
+          <Image
+            src="/images/landing/closing-sky.jpg"
+            alt=""
+            fill
+            sizes="(min-width: 1160px) 1080px, 100vw"
+            className="object-cover"
+          />
+        </div>
         <div
           ref={titleRef}
           className="relative z-10 flex flex-col items-center px-6 text-center"
@@ -237,7 +229,7 @@ function ClosingCloud({ copy, startHref, onStartClick, action }: ActionProps) {
             )}
           </motion.div>
         </div>
-      </motion.div>
+      </div>
     </section>
   );
 }

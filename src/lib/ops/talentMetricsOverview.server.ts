@@ -66,19 +66,40 @@ function overviewSql() {
   return client;
 }
 
+// The pooler connection itself failed or dropped (seen from local runs: "write CONNECT_TIMEOUT …:6543" on one of a
+// view's dozen reads, which failed the whole minute-long computation). Not a query error or statement timeout.
+const CONNECTION_ERROR_CODES = new Set([
+  "CONNECT_TIMEOUT",
+  "CONNECTION_CLOSED",
+  "CONNECTION_DESTROYED",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+]);
+
 export async function readOnly<T>(
   query: string,
   parameters: unknown[],
   // Planner settings for this transaction only, when a measured plan needs them.
   localSettings: Record<string, string> = {}
 ): Promise<T[]> {
-  const rows = await overviewSql().begin("read only", async (sql) => {
-    await sql.unsafe("set local statement_timeout = '90s'");
-    for (const [name, value] of Object.entries(localSettings)) {
-      await sql`select set_config(${name}, ${value}, true)`;
-    }
-    return sql.unsafe(query, parameters as postgres.ParameterOrJSON<never>[]);
-  });
+  const run = () =>
+    overviewSql().begin("read only", async (sql) => {
+      await sql.unsafe("set local statement_timeout = '90s'");
+      for (const [name, value] of Object.entries(localSettings)) {
+        await sql`select set_config(${name}, ${value}, true)`;
+      }
+      return sql.unsafe(query, parameters as postgres.ParameterOrJSON<never>[]);
+    });
+  let rows;
+  try {
+    rows = await run();
+  } catch (error) {
+    // A read-only transaction has nothing to undo, so a lost connection is read again once on a new one.
+    if (!CONNECTION_ERROR_CODES.has(String((error as { code?: unknown } | null)?.code))) throw error;
+    rows = await run();
+  }
   return rows as unknown as T[];
 }
 

@@ -17,6 +17,7 @@ During a conversation the files are written in the moment, between other work. S
 - A fact they stated that the files don't hold yet goes where it belongs: `USER.md` for what they said about themselves and what they want, the goal for the direction and your judgment, `companies/<company>.md` for what they said about a company (and `USER.md` for the standard their reason sets for any company), `PREFERENCES.md` for how and when they want to hear from Harper. Write it with its date and source.
 - What they told Harper earlier stays as it is in this run, even when the day changes it: there is no one here to confirm with, and the files refuse that change. Don't add a second version beside it either. Write in `TO_BRING_UP.md` what to change or confirm with them, so the next conversation does it where it lives.
 - What came from mail or the web and is marked unconfirmed, or was written by Harper without them, can be corrected now.
+- A day they came back can end what Harper decided about their silence, such as a longer interval for the default run or writing only for what really matters (proactive-contact). How often the default run comes is the one schedule change this run can make (`update_settings` with `every_days` alone); update the goal's `GOAL.md` with what you decide.
 - What working with them showed (what they said about how they like to hear things, what made a recommendation land or miss and why) goes in `HARPER.md`.
 - Merge duplicates, and take off what the files themselves show is resolved.
 - When nothing needs changing, change nothing.

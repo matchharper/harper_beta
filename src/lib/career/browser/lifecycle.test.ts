@@ -159,6 +159,17 @@ test("provider capacity rejection yields without an external run and resumes the
   assert.equal(resumed.operation?.status, "running");
   assert.equal(dispatched, 2);
 });
+test("a run Browser Use refuses is recorded as not started and frees its browser", async (t) => {
+  const { rows, context } = fixture("reserved");
+  rows[0].status = "idle"; rows[0].provider_refs.workspace_id = remoteSession;
+  t.mock.method(browserUseAgents, "upload", async () => []);
+  t.mock.method(browserUseAgents, "createRun", async () => { throw new BrowserUseHttpError(402, "POST", "/runs"); });
+  t.mock.method(console, "error", () => {});
+  const result = await executeUseBrowser({ action: "run", session_id: sessionId, task: "Prepare this application" }, { ...context, deadlineAt: Date.now() });
+  assert.equal(result.operation?.status, "failed");
+  assert.equal(rows[1].provider_refs.run_id, undefined);
+  assert.equal(rows[0].status, "idle");
+});
 for (const replaceAttachments of [false, true]) {
   test(`resuming a browser for preparation ${replaceAttachments ? "clears attachments for an explicit empty selection" : "also clears the files an earlier run left, so preparation never holds files"}`, async (t) => {
     const { rows, messages, context } = fixture("reserved");
@@ -590,6 +601,25 @@ test("unknown dispatch cannot claim successful close or release its session for 
   );
   assert.equal(rows[0].status, "closing");
   assert.equal(rows[1].status, "dispatching");
+  assert.match(result.modelOutput, /dispatch is unresolved/);
+});
+test("close goes ahead past a dispatch that ended unknown, keeping the run unknown", async (t) => {
+  const { rows, context } = fixture("uncertain");
+  delete rows[1].provider_refs.run_id;
+  let stops = 0;
+  t.mock.method(browserUseAgents, "stop", async () => { stops++; });
+  t.mock.method(browserUseAgents, "cancelRun", async () => assert.fail("An unknown dispatch has no run id to cancel"));
+  await executeUseBrowser({ action: "close", session_id: sessionId }, context);
+  assert.equal(rows[0].status, "closed");
+  assert.equal(rows[1].status, "uncertain");
+  assert.equal(stops, 1);
+});
+test("handoff still waits on a dispatch that ended unknown", async (t) => {
+  const { rows, context } = fixture("uncertain");
+  delete rows[1].provider_refs.run_id;
+  t.mock.method(browserUseAgents, "stop", async () => assert.fail("Handoff stops nothing"));
+  const result = await executeUseBrowser({ action: "handoff", session_id: sessionId }, context);
+  assert.equal(rows[0].status, "closing");
   assert.match(result.modelOutput, /dispatch is unresolved/);
 });
 test("a repeated completion repairs a previously unsaved parent session without rerunning the browser", async (t) => {
