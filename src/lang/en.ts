@@ -1620,6 +1620,8 @@ export const en = {
     "career.explore.start": "Get started",
     "career.explore.hide": "Hide",
     "career.explore.steps_title": "Here's what I'll do",
+    "career.explore.people_one": "1 person handed this to Harper",
+    "career.explore.people": "{count} people handed this to Harper",
     "career.explore.gmail_failed": "Couldn't start connecting Gmail. Please try again in a moment.",
     "career.explore.calendar_failed": "Couldn't start connecting your calendar. Please try again in a moment.",
     "career.explore.started": "Started",

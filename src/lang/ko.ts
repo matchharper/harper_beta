@@ -2057,6 +2057,8 @@ export const ko = {
     "career.explore.start": "시작하기",
     "career.explore.hide": "숨기기",
     "career.explore.steps_title": "이렇게 할게요",
+    "career.explore.people_one": "1명이 맡겼어요",
+    "career.explore.people": "{count}명이 맡겼어요",
     "career.explore.gmail_failed": "Gmail 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
     "career.explore.calendar_failed": "캘린더 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
     "career.explore.started": "시작했어요",

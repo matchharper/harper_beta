@@ -52,10 +52,6 @@ import { trackSignUp } from "@/lib/ga";
 import { buildPrivacyPolicyAcknowledgement } from "@/lib/legal/legalDocumentAcceptance";
 import { uploadTalentDocument } from "@/lib/talentOnboarding/documentUploadClient";
 import {
-  normalizeOfficialJobsRoleTitle,
-  OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
-} from "@/lib/officialJobs";
-import {
   captureTalentNetworkReferralFromCurrentLocation,
   TALENT_NETWORK_REFERRAL_SOURCE_CAREER_LOGIN,
 } from "@/lib/talentNetworkReferral";
@@ -174,13 +170,6 @@ export default function CareerJoinPage() {
     const value = single(router.query.preview);
     return value ? (value as PreviewKind) : null;
   }, [router.isReady, router.query.preview]);
-  // The /jobs posting they pressed Talk to Harper on: named on the first screen, and the sign-up starts from it.
-  const officialJob = useMemo(
-    () => ({
-      title: normalizeOfficialJobsRoleTitle(single(router.query[OFFICIAL_JOBS_ONBOARDING_JOB_PARAM])),
-    }),
-    [router.query]
-  );
   const gtmMailId = useMemo(() => {
     const value = single(router.query.gtm).trim();
     return GTM_MAIL_ID.test(value) ? value : "";
@@ -768,7 +757,7 @@ export default function CareerJoinPage() {
       case "email":
         return (
           <form onSubmit={sendCode} className="flex flex-1 flex-col" noValidate>
-            <JoinHeader title={welcome ? copy.welcomeTitle : copy.emailTitle} description={welcome ? copy.welcomeDescription : officialJob.title ? copy.officialJobDescription(officialJob.title) : copy.emailDescription} />
+            <JoinHeader title={welcome ? copy.welcomeTitle : copy.emailTitle} description={welcome ? copy.welcomeDescription : copy.emailDescription} />
             <div className="mt-7 md:mt-10">
               <JoinBigInput
                 type="email"

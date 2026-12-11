@@ -4,8 +4,6 @@ export const JOIN_COPY = {
     emailTitle: "{이메일}을 알려주세요",
     emailDescription:
       "시작은 이름과 이메일만 있으면 충분해요. 인증번호를 보내드릴게요.",
-    officialJobDescription: (job: string) =>
-      `${job}로 진행 도와드릴게요. 인증번호를 보내드릴게요.`,
     emailPlaceholder: "you@gmail.com",
     emailInvalid: "이메일 주소를 확인해 주세요.",
     privacyPrefix: "계속 진행하면 Harper의 ",
@@ -81,8 +79,6 @@ export const JOIN_COPY = {
     emailTitle: "What's your {email}?",
     emailDescription:
       "A name and an email are all it takes to start. We'll send you a code.",
-    officialJobDescription: (job: string) =>
-      `I'll help you move forward with ${job}. We'll send you a code.`,
     emailPlaceholder: "you@gmail.com",
     emailInvalid: "Check the email address.",
     privacyPrefix: "By continuing, you agree to Harper's ",
