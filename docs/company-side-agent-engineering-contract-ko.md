@@ -346,4 +346,4 @@ Memory와 후보자 연결·채용 등록 등 다른 작업의 승인 계약은 
 
 후보자 에이전트가 보낸 `contact_company` 수신 작업은 같은 회사 대화의 선행 작업과 별도로 실행한다. 회사에 알릴지, 후보자 에이전트에게만 답할지, 조용히 종료할지는 원본 company-side LLM이 기존 `contact_user`·`contact_talent` 도구와 맥락으로 판단한다. 최종 답변을 서버가 Slack에 강제 전송하는 변경은 사용자 요청으로 철회했다. 변경 범위는 실행 대기 제거이며 전달·문체 계약은 복원했다. 웹 코드와 claim RPC migration 모두 운영 적용 전이다.
 
-2026-12-10 정기 회사 작업 두 개(`proactive_recruiting_review`, `scheduled_matching_review`)의 모델을 `gpt-6.1-sol` high에서 `gpt-6.1-terra` medium으로 바꿨다(`ORG_AGENT_SCHEDULED_MODEL`, 로컬, 미배포). 12/9 OpenAI 사용량으로 보면 두 작업이 sol 요청 224건 중 195건, 비용 약 $14였고 대부분 캐시 쓰기였다. 두 작업의 사용량은 `company_agent_web_action_jobs.usage`에만 남고 `llm_logs`에는 없다. 모델 선택 목록과 회사 대화의 모델은 바꾸지 않았다. 품질은 재지 않았다.
+2026-12-10 정기 회사 작업 두 개(`proactive_recruiting_review`, `scheduled_matching_review`)의 모델을 `gpt-6.1-sol` high에서 `gpt-6.1-terra` medium으로 바꿨다(`ORG_AGENT_SCHEDULED_MODEL`, 12/11 운영 배포, release #648). 12/9 OpenAI 사용량으로 보면 두 작업이 sol 요청 224건 중 195건, 비용 약 $14였고 대부분 캐시 쓰기였다. 두 작업의 사용량은 `company_agent_web_action_jobs.usage`에만 남고 `llm_logs`에는 없다. 모델 선택 목록과 회사 대화의 모델은 바꾸지 않았다. 품질은 재지 않았다.

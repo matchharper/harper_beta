@@ -2,6 +2,32 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-11 로컬 작업 묶음: 정기 실행 개선, /network 전용 Harper, 정기 연락 지표, 공유 자료 보기 (웹 release #648, DB 함수 교체 2건)
+
+사용자가 12/11 오후에 "현재 로컬 코드들 전부 커밋하고 배포해. 배포 전에 당연히 pull하고, harper_beta는 dev -> main 으로"로 승인했다. 운영 DB 적용은 같은 대화에서 "둘 다 적용"으로, 충돌 해결은 "현재 git main을 더 주요하게 사용해"로 정했다. harper_incidents 사건에는 연결하지 않았다.
+
+- **웹**: 로컬 `dev`의 미커밋 변경(171개 파일)을 `release/local-1211`에 커밋하고(`37be3612`), 로컬 커밋 2개(`99730151`, `351bc33b`)와 함께 origin/dev 위에 합쳐(`3cef5547`, `b459e5bb`) #647로 `dev`에 머지했다(`dd2026fd`). release PR #648을 머지해 운영이 `118ae38f`에서 `84c6bd78`로 바뀌었다. Vercel 운영 배포(`harper-108ca378/harper-beta`, GitHub deployment `8463002198`)는 14:14 KST에 시작해 14:30 KST에 Ready가 됐다. #646(12/10 밤 #645 운영 적용 기록, 문서만)이 함께 나갔다. 같은 커밋의 `baekbeans-projects` 배포 실패는 Harper 운영과 무관하다. 빌드 산출물 폴더 `.next-deploycheck/`, `.next-metrics-3840/`는 커밋하지 않았다.
+- **충돌 해결**: origin/dev와 10개 파일이 충돌했고, 충돌한 곳은 origin 것을 썼다. 그래서 로컬의 세 가지는 나가지 않았다: /jobs 가입 주소 함수의 이름 바꾸기(`buildOfficialJobsJoinHref`, 동작은 origin과 같다), `/career/join` 첫 화면에 공고 이름을 넣은 설명, 둘러보기 카드에서 "N명이 맡겼어요"를 빼는 변경. `/ops/update-metrics`의 캐시 키는 v12로 올렸다(v9~v11 결과는 양쪽 행 중 한쪽만 가진다). `AGENTS.md`, `career-agent-harness-ko.md`, `updateMetrics.test.ts`는 양쪽이 더한 줄을 모두 뒀다.
+- **먼저 적용한 DB 변경**: 14:03경 KST에 psql로 파일마다 한 transaction에서 실행했다(`lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 파일 version으로 기록). 둘 다 함수 교체뿐이고 테이블과 데이터는 바꾸지 않았다.
+  - `20261210150000_candidate_request_beside_company_ready`: `guard_candidate_first_against_company_intro_v1`과 `ensure_requested_internal_role_v1`. 회사 쪽에 아직 정하지 않은 ready 카드가 있어도, 본인이 요청한 내부 Role은 추천으로 만들어진다.
+  - `20261210220000_career_default_run_contact_rules`: `list_career_processing_candidates`와 `enqueue_career_processing`. Harper 메일을 수신 거부한 사람의 기본 실행을 만들지 않고, 24시간 안에 예정된 기본 실행이 지금 나가는 하루 확인에 합쳐질 수 있다.
+  - 적용 전에 운영 함수 넷이 migration이 전제한 내용과 같은지 읽었고, 적용 뒤 함수 내용·권한(`service_role`, 수집 함수 둘은 `harper_worker`도)·이력을 읽기 전용으로 확인했다. 12/10에 먼저 적용한 `20261210120000`(시간대 칸), `network_outreach`, `network_team_next`를 쓰는 웹 코드도 이번에 나갔다.
+- **Worker**: 내보낼 것이 없었다. 로컬 `main`, `origin/main`, 운영 `opportunity-current`의 `REVISION`이 모두 `78d77e0`이고 미커밋 변경도 없었다. 서버는 읽기만 했다.
+- **바뀐 것**
+  - 정기 실행(기본 실행): 받는 사람의 현지 08~20시에만 시작한다(밤에 걸리면 12시간 뒤). Career에 접속할 때 브라우저 시간대(없으면 Vercel이 알려 준 IP 시간대)를 `talent_users.time_zone`에 저장한다. 저장된 값이 없으면 위치에서 추정하고, 그것도 없으면 서울로 본다. 하루 확인이 나갈 때 24시간 안의 기본 실행을 같은 실행에 합친다. 수신 거부한 사람의 기본 실행은 만들지 않는다. 입력에 가입일, 마지막 방문·채팅·메일 답장·추천 반응 시각, 그 뒤 보낸 메일 수가 들어가고, 후보 줄에 요구 연차와 게시일이 붙는다. '지난 메일에 답이 없다'는 이유로 메일을 거르게 하던 지침 문장을 고치거나 지웠다. 오래(약 4주) 반응이 없을 때는 먼저 알리고 묻고, 주기는 다음 실행이 바꾼다. 프로필이 30일 넘게 그대로면 treg로 LinkedIn을 읽어 입력에 싣는다. 자세한 내용은 [Career harness](../career-agent-harness-ko.md) 2.7에 있다.
+  - 주기: 그 사람의 메시지 없이 Harper가 바꾼 기본 실행 주기는 예약 간격만 바꾸고 그 사람의 설정(`periodic_interval_days`)은 그대로 둔다. 밤 돌아보기가 `update_settings`의 `every_days`로 늘린 주기를 되돌릴 수 있다.
+  - 채팅: 사용자가 누른 Stop이 입력에 '그 답장만 끝냈다'는 사실로 들어간다. 단계 글을 보여 줄 채널이 없는 실행에서는 다음 단계에 '보였다'고 알리지 않는다. Claude 요청은 답장을 시작한 메시지 끝에도 캐시 지점을 둔다.
+  - 문서: 사용자가 문서를 지우면 `document_deleted` 사건이 남는다. 회사에 고정 자료로 간 문서도 지우면 회사 화면에서 빠진다. 기회 상세에서 그 회사가 지금 갖고 있는 내 자료를 볼 수 있다(`/api/talent/role-materials`).
+  - 지원 브라우저: 결과를 알 수 없게 끝난 발송이 세션 닫기를 막지 않는다. 요청이 Browser Use에 닿지 않았거나 클라이언트 오류로 거절된 실행은 실패로 남겨 그 지원을 풀어 준다.
+  - Harper 자체 공고: Harper의 /jobs 페이지와 Harper 회사 페이지의 LinkedIn 공고는 외부 공고로 들이지 않고 그 뒤의 Role로 읽는다(`harperPostings.ts`).
+  - /network: 요청 제출과 답장에 /network 전용 Harper(`gpt-6.1-terra` low)가 답한다. 답장은 대화마다 다른 `network+<토큰>@reply.matchharper.com`으로 받고, 이 주소로 온 메일은 Career가 아니라 /network Harper가 처리한다. 수신 거부 경로와, 메일 속 링크로 들어온 방문·요청 버튼을 적는 경로가 생겼고, 기록은 Slack `C0CR3R23F8V`에 남는다. /ops GTM 플레이에 'Part-time 테스트' 탭이 생겼다. 연결 방식 구역을 어둡게 하고 푸터를 회사 푸터로 바꿨다.
+  - 회사 정기 작업: `proactive_recruiting_review`와 `scheduled_matching_review`의 모델이 `gpt-6.1-sol` high에서 `gpt-6.1-terra` medium으로 바뀌었다.
+  - /ops: `/ops/metrics/periodic-contact`가 생겼다(문제 상황, 주기 조절, 연락 구성, 메일 선택지, 미발송 후보). `/ops/update-metrics`의 둘러보기 줄은 단계별 비율 대신 시작하기를 누른 사람과 전체 보기에 들어온 사람을 센다. 랜딩 방문 기록(`landing_stats_exposure`)을 다시 남긴다(12/10 배포 뒤 끊겼다).
+  - 랜딩: 닫는 구역에 하늘 이미지를 넣었다.
+- **확인한 것**: 합친 브랜치에서 `tsc --noEmit`에 이 변경으로 생긴 오류가 없다(`NewOpportunityCard.feedback.test.tsx`의 3건은 origin/dev에도 있던 오류다). 충돌이 났던 `updateMetrics.test.ts`와 `officialJobs/index.test.ts` 41개가 통과했다. 새 코드가 읽는 테이블·함수·칼럼이 운영 DB에 모두 있다. 운영 팀 프로젝트의 미리보기 빌드(`b459e5bb`)가 성공했고, `dev`의 내용은 그 커밋과 같다. 배포 뒤 운영 도메인에서 새 경로 네 개(`/api/talent/role-materials` 등)가 404에서 401·405·200·401로 바뀐 것을 봤다. 배포 14분 뒤(14:36 KST)에 운영 DB를 읽으니 Career 실행과 메일이 배포 전과 같은 속도로 이어졌고, 비어 있던 `time_zone`이 6명에게 저장돼 있었다. 전체 테스트는 돌리지 않았고, 배포 뒤 실제 모델로 정기 실행을 다시 돌려 보지 않았다.
+- **Notion**: 배포가 성공한 뒤 여섯 페이지를 고쳤다. 'Career Harper — 현재 가능한 기능과 한계'(12/11 절, 문서 기준, 변경 이력), '역할·후속 연락·인재 상태가 바뀌는 기준'(정기 실행 시간대·합치기·수신 거부·주기), '회사 Workspace — 언어와 후보자 공개 범위'(지운 문서가 회사 화면에서 빠짐), '후보자 수락부터 회사 미팅까지'(본인 요청과 검토 후보 공존, 지운 문서), '회사 제품 — 동작·판단 기준·요금 및 운영 정책'(같은 두 가지), 'GTM 플레이 — Ops 화면 사용법과 기준'(#8 Part-time 테스트 탭). '추천 방식 — 외부 공고와 내부 연결'은 읽었고 이번 변경과 어긋나는 문장이 없어 고치지 않았다. 회사 정기 작업의 모델은 어느 페이지에도 적혀 있지 않아 Notion에 옮기지 않았다.
+- **되돌리기**: Vercel에서 `118ae38f`로 되돌린다. 바뀐 DB 함수 넷은 이전 웹 코드와도 맞으므로 그대로 둬도 된다(이전 코드는 아직 때가 안 된 기본 실행을 넘기지 않는다). 다만 수신 거부한 사람의 기본 실행이 만들어지지 않는 것과 본인 요청이 ready 카드와 함께 서는 것은 DB 쪽 동작이라 웹을 되돌려도 남는다.
+
 ## 2026-12-10 밤 후속: 휴대폰 일시중지·마감 안내, 카드 문구, Ashley는 사실만, 가입 퍼널 새 단계 (웹, release #645)
 
 사용자가 22:44 KST에 "고치고 배포도"·"배포까지해", 22:47에 "배포까지 모두 진행하고나서, 최종 화면흐름 보고해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.

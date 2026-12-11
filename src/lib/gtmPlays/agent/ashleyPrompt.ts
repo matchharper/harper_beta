@@ -521,6 +521,28 @@ export function theySentText(sent: TheySent | null | undefined): string | null {
   return items.length ? `## What they sent (their mails' files as Gmail lists them, and links they wrote)\n${items.join("; ")}` : null;
 }
 
+/**
+ * What "What they sent" showed her, as one line of a reply's decision record (Shaun 12/11: kept nowhere else, so a later
+ * check can tell whether "I got your résumé" was true). Short Korean for /ops like the other reasons, with the block's
+ * files, names and cut; "메일을 읽지 못함": a mail she answered could not be read, so she was shown no block.
+ */
+export function theySentNote(sent: TheySent | null | undefined): string {
+  if (!sent) return "본 첨부: 메일을 읽지 못함";
+  const more = sent.files.length - SENT_FILES_SHOWN;
+  const items = [
+    ...sent.files.slice(0, SENT_FILES_SHOWN).map((file) => {
+      const facts = [
+        extensionOf(file.fileName).toUpperCase() || file.mimeType.trim() || "종류 모름", file.size > 0 ? sizeWords(file.size) : "크기 모름",
+        file.resume ? "이력서" : null, file.usable ? null : "가입에 못 씀", file.earlier ? "앞 메일" : null,
+      ];
+      return `${fileNameWords(file.fileName)}(${facts.filter(Boolean).join(", ")})`;
+    }),
+    more > 0 ? `외 ${more}개` : null,
+    sent.linkedin ? `LinkedIn 링크${sent.linkedin === "earlier" ? "(앞 메일)" : ""}` : null,
+  ].filter(Boolean);
+  return `본 첨부: ${items.join(", ") || "없음"}`;
+}
+
 /** The mail to answer, or the mails (oldest first) when they wrote again before anyone answered. */
 export function inboundText(inbound: ContextInbound | readonly ContextInbound[], now: Date): string {
   const mails: readonly ContextInbound[] = Array.isArray(inbound) ? inbound : [inbound as ContextInbound];
