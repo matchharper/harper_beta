@@ -132,7 +132,7 @@ import {
   isInternalRolePriorityReviewRecommendable,
 } from "@/lib/career/internalRoleEligibility";
 import { IncomingWebhook } from "@slack/webhook";
-import { notifyInternalOpportunityDecisionSlack } from "@/lib/internalOpportunityDecisionSlack";
+import { getInternalOpportunityDecisionSlackChannelId, notifyInternalOpportunityDecisionSlack } from "@/lib/internalOpportunityDecisionSlack";
 import { runDetached } from "@/lib/server/runDetached";
 import {
   createCompanyTalentRelay,
@@ -3780,6 +3780,16 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
         };
         // The message/job transaction has committed. Publish now without making the answer wait; a lost publish is recovered.
         runDetached("agent contact dispatch", () => dispatch().catch(error=>console.error("[agent-contact] Dispatch recovery required",error instanceof Error?error.message:"dispatch failed")));
+        // 소개 수락은 여기서 기록된다. 채용 채널이 정해진 회사(Harper)는 그 채널에 알린다.
+        // 다른 회사의 수락은 internal_hiring_notifications가 알린다. 다시 보낸 요청(reused)은 알리지 않는다.
+        if(input.acceptIntroduction===true && !result.reused && getInternalOpportunityDecisionSlackChannelId(result.message.company_workspace_id)) {
+          runDetached("internal decision team notice", async()=>{
+            const [opportunity]=await fetchTalentOpportunityHistoryByIds({admin:context!.admin as any,ids:[result.message.recommendation_id],userId:source.talentId});
+            await notifyInternalOpportunityDecisionSlack({admin:context!.admin as TalentAdminClient,decision:"positive",
+              deviceLabel:typeof context?.isMobile==="boolean" ? (context.isMobile ? "모바일" : "데스크탑") : null,
+              opportunity:opportunity ?? null,sourceLabel:source.voiceEventId ? "Harper 통화" : "Harper 채팅",userId:source.talentId});
+          });
+        }
         return {...agentContactReceipt(result.message,result.reused),ok:true,skipCommonAssistantInstruction:true};
       }
       const admin = context?.admin;
