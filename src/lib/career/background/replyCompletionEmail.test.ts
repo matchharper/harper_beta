@@ -144,3 +144,12 @@ test("the switch keeps the executor's keys, and a checklist request leaves the o
   delete f.tables.talent_messages[1].payload.workPlan;
   assert.equal(await careerReplyOfferedEmail(f.owner, conversation, unseen), false);
 });
+
+test("a posting link names the company by its real name, as the chat card does, not by its posting alias", async () => {
+  const f = fixture({ completionEmail: true });
+  f.tables.company_roles[0].company_workspace = { company_name: "Northwind Labs", published_name: "Seoul AI agent startup" };
+  await sendCareerCompletionEmail(f.owner, invocationId, f.deps);
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].text, /Northwind Labs · Backend Engineer \(https:/);
+  assert.doesNotMatch(`${f.sent[0].text}\n${f.sent[0].html}`, /Seoul AI agent startup/);
+});
