@@ -403,7 +403,8 @@ Company-first는 Role별 지정 요일·시각(KST) 또는 회사의 명시적 �
 2. 동일 Role의 미응답·거절 recommendation은 이력으로 읽고, 회사에 다시 제안할 의미를 LLM이 판단한다.
    수락, 기존 company-first 제안, 직접 연결 요청 또는 진행 중 pipeline이 있는 pair는 제외한다.
 3. Final commit 직전에 latest route를 다시 확인한다.
-4. 새 중복 candidate-first 추천은 막되, 먼저 생성된 Harper 추천과 회사 ready는 공존할 수 있다.
+4. 새 중복 candidate-first 추천은 막되, 먼저 생성된 Harper 추천과 후보자가 직접 요청해 저장한 역할은 회사 ready와
+   공존할 수 있다(2026-12-10). 후보자가 소개를 수락하면 아래 6처럼 ready를 닫고 연결 대기로 이동한다.
    후보자 수락과 회사 Intro 요청은 후보자→회사 route→행 lock 순서로 처리한다.
 5. Reranker가 candidate-first를 고르면 기존 Opportunity Worker의 forced single internal Role delivery를
    enqueue하고, company-first를 고르면 ready를 확정한다.

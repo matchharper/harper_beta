@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { anthropicMessageStream } from "./anthropicStreamTestSupport";
 import { buildCareerConversationPromptPlan } from "./prompts/conversationPlan";
 import { CAREER_CAPABILITY_LOADER } from "./capabilities/registry";
 
@@ -51,7 +52,7 @@ for (const hasToolNames of [false, true]) {
         ]),
         { type: "message_delta", delta: { stop_reason: response.stop_reason }, usage: { output_tokens: 10 } },
         { type: "message_stop" },
-      ]) : Response.json(response);
+      ]) : anthropicMessageStream(response as Parameters<typeof anthropicMessageStream>[0]); // the whole-message path collects a stream
     };
     try {
       const { runCareerChatAssistant, runCareerChatAssistantStream } = await import("./llm");
@@ -70,7 +71,9 @@ for (const hasToolNames of [false, true]) {
         assert.equal(indices.length, hasMemory ? 2 : 1);
         assert.equal(request.system[indices[0]].text, profile);
         if (hasMemory) assert.equal(request.system[indices[1]].text, memory);
-        assert.equal((JSON.stringify(request).match(/"cache_control"/g) ?? []).length, hasMemory ? 4 : 3);
+        // Anthropic allows four; with one system breakpoint the spare one ends the history.
+        assert.equal((JSON.stringify(request).match(/"cache_control"/g) ?? []).length,
+          hasMemory || request.messages.length === 1 ? 4 - Number(!hasMemory) : 4);
         return request.system.slice(0, indices.at(-1)! + 1);
       };
       assert.deepEqual(cachedPrefix(requests[0]), cachedPrefix(requests[1]));
@@ -138,4 +141,56 @@ test("on Anthropic what woke the turn stays where the turn began; the reply chec
   assert.deepEqual(withConversationBlocks([{ role: "user", content: "안녕" }], []).at(-1)?.content, [
     { type: "text", text: "안녕", ...cached },
   ]);
+});
+
+test("a fixed tool list under a system breakpoint frees its breakpoint for the end of the history", async () => {
+  const { buildAnthropicCachedInput } = await import("./llm");
+  const tools = ["read", "reply"].map((name) => ({
+    type: "function" as const,
+    function: { name, description: name, parameters: { type: "object" } },
+  }));
+  const systemBlocks = [
+    { key: "harper", text: "You are Harper.", cacheable: true },
+    { key: "event_channel", text: "Channel: chat", cacheable: true },
+    { key: "workspace", text: "USER.md", cacheable: true },
+    { key: "event", text: "What woke you: a message.", placement: "turn_start" as const },
+    { key: "reply_check", text: "## Before this reply goes out", placement: "after_conversation" as const },
+  ];
+  const turn = (messages: any[]) => buildAnthropicCachedInput({ messages, systemBlocks, tools });
+  const cached = { cache_control: { type: "ephemeral" } };
+  const first = await turn([
+    { role: "user", content: "추천해 줘" },
+    { role: "assistant", content: "세 곳을 찾았어요." },
+    { role: "user", content: "더 보여 줘" },
+  ]);
+  assert.equal(first.tools.filter((tool) => tool.cache_control).length, 0);
+  assert.deepEqual(first.messages.at(-1)?.content, [
+    { type: "text", text: "더 보여 줘", ...cached },
+    { type: "text", text: "What woke you: a message.", ...cached },
+    { type: "text", text: "## Before this reply goes out" },
+  ]);
+  const later = await turn([
+    { role: "user", content: "더 보여 줘" },
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "read", input: {} }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] },
+  ]);
+  assert.deepEqual(later.messages[0].content, [
+    { type: "text", text: "더 보여 줘", ...cached },
+    { type: "text", text: "What woke you: a message." },
+  ]);
+  for (const request of [first, later]) {
+    assert.equal((JSON.stringify(request).match(/"cache_control"/g) ?? []).length, 4);
+  }
+  // The next turn sends the earlier message as it was saved, without the turn-start text, so the
+  // conversation up to the history breakpoint is byte for byte what the last turn cached.
+  const next = await turn([
+    { role: "user", content: "추천해 줘" },
+    { role: "assistant", content: "세 곳을 찾았어요." },
+    { role: "user", content: "더 보여 줘" },
+    { role: "assistant", content: "두 곳 더 있어요." },
+    { role: "user", content: "고마워" },
+  ]);
+  const unmarked = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => key === "cache_control" ? undefined : v));
+  assert.deepEqual(unmarked(next.messages.slice(0, 2)), unmarked(first.messages.slice(0, 2)));
+  assert.deepEqual(unmarked(next.messages[2].content), unmarked(first.messages[2].content.slice(0, 1)));
 });

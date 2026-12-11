@@ -18,6 +18,17 @@ export type OpsMetricSnapshotStatus = {
 
 export type WithOpsMetricSnapshot<T> = T & { snapshot: OpsMetricSnapshotStatus };
 
+/** The first computation of this view is still running; ask again (`useOpsMetricSnapshotQuery` does). */
+export type OpsMetricSnapshotPending = { snapshot: { pending: true; refreshing: true } };
+
+export function isOpsMetricSnapshotPending(value: unknown): value is OpsMetricSnapshotPending {
+  const snapshot = (value as { snapshot?: { pending?: unknown } } | null)?.snapshot;
+  return snapshot?.pending === true;
+}
+
+/** `computedBy` of a row whose first computation has not finished: its `value` is empty. */
+const PENDING_BUILD = "";
+
 export type OpsMetricSnapshotRow = {
   computedAt: string;
   computedBy: string;
@@ -27,9 +38,13 @@ export type OpsMetricSnapshotRow = {
 };
 
 export type OpsMetricSnapshotStore = {
+  /** Adds an empty row with a running refresh unless the key already has a row; true when it added one. */
+  claimFirst(key: string): Promise<boolean>;
   /** Takes the refresh unless another one started after `staleLeaseBefore` (a failed one too, when `retryFailed`). */
   claimRefresh(key: string, args: { retryFailed: boolean; staleLeaseBefore: Date }): Promise<boolean>;
   failRefresh(key: string, message: string): Promise<void>;
+  /** Ends the lease of a failed refresh, so the next view starts another one. */
+  releaseRefresh(key: string): Promise<void>;
   read(key: string): Promise<OpsMetricSnapshotRow | null>;
   /** Stores a finished result, ends any refresh and returns its `computedAt`. */
   save(key: string, value: unknown, computedBy: string): Promise<string>;
@@ -42,7 +57,8 @@ export const OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS = 10 * 60 * 1_000;
 
 export async function readOpsMetricSnapshot<T>(args: {
   build: string;
-  compute: () => Promise<T>;
+  /** Gets the last saved value of this view (null before the first), for a view that carries finished work forward. */
+  compute: (previous: unknown) => Promise<T>;
   /** The viewer asked to recompute now (the refresh button). */
   force?: boolean;
   key: string;
@@ -50,20 +66,40 @@ export async function readOpsMetricSnapshot<T>(args: {
   /** Runs the refresh after the response is sent (`after` in a route). */
   schedule: (task: () => Promise<void>) => void;
   store: OpsMetricSnapshotStore;
-}): Promise<WithOpsMetricSnapshot<T>> {
+}): Promise<WithOpsMetricSnapshot<T> | OpsMetricSnapshotPending> {
   const nowMs = args.nowMs ?? Date.now();
   const row = await args.store.read(args.key);
+  const staleLeaseBefore = new Date(nowMs - OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS);
+  const leaseStartMs = row?.refreshStartedAt ? Date.parse(row.refreshStartedAt) : null;
+  const leaseHeld = leaseStartMs !== null && leaseStartMs > staleLeaseBefore.getTime();
+  const startRefresh = () =>
+    args.schedule(async () => {
+      try {
+        await args.store.save(args.key, await args.compute(row && row.computedBy !== PENDING_BUILD ? row.value : null), args.build);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[ops metric snapshot] ${args.key} refresh failed`, error);
+        await args.store.failRefresh(args.key, message.slice(0, 1_000));
+      }
+    });
 
-  if (!row) {
-    // First view of this filter: nothing to show yet, so this request waits for it.
-    const value = await args.compute();
-    const computedAt = await args.store.save(args.key, value, args.build);
-    return { ...value, snapshot: { computedAt, refreshError: null, refreshing: false } };
+  // First view of this filter: nothing to show yet. The computation takes a minute or more, so it runs after the
+  // response like a refresh, and the page asks again until it is saved. Views meanwhile join the same computation.
+  if (!row || row.computedBy === PENDING_BUILD) {
+    const pending: OpsMetricSnapshotPending = { snapshot: { pending: true, refreshing: true } };
+    if (row && leaseHeld && row.refreshError) {
+      // Shown once; the next view (the retry button) starts again.
+      await args.store.releaseRefresh(args.key);
+      throw new Error(row.refreshError);
+    }
+    if (row && leaseHeld) return pending;
+    const claimed = row
+      ? await args.store.claimRefresh(args.key, { retryFailed: true, staleLeaseBefore })
+      : await args.store.claimFirst(args.key);
+    if (claimed) startRefresh();
+    return pending;
   }
 
-  const leaseStartMs = row.refreshStartedAt ? Date.parse(row.refreshStartedAt) : null;
-  const leaseHeld =
-    leaseStartMs !== null && leaseStartMs > nowMs - OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS;
   let refreshing = leaseHeld && !row.refreshError;
   let refreshError = leaseHeld ? row.refreshError : null;
 
@@ -75,20 +111,12 @@ export async function readOpsMetricSnapshot<T>(args: {
   if (stale && !refreshing && (!leaseHeld || args.force)) {
     const claimed = await args.store.claimRefresh(args.key, {
       retryFailed: Boolean(args.force),
-      staleLeaseBefore: new Date(nowMs - OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS),
+      staleLeaseBefore,
     });
     if (claimed) {
       refreshing = true;
       refreshError = null;
-      args.schedule(async () => {
-        try {
-          await args.store.save(args.key, await args.compute(), args.build);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          console.error(`[ops metric snapshot] ${args.key} refresh failed`, error);
-          await args.store.failRefresh(args.key, message.slice(0, 1_000));
-        }
-      });
+      startRefresh();
     } else {
       // Another view started it between our read and claim.
       refreshing = true;

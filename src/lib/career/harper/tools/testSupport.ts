@@ -71,7 +71,7 @@ export function recordLegacyCalls(responses: Record<string, (input: Record<strin
     testAccountMaySubmit: async (_userId, input) => options.testRoleSubmission?.(input) ?? false,
     resolveCompanies: async (_context, refs) => options.resolveCompanies?.(refs)
       ?? { ids: [], registered: [], notes: refs.map(ref => `${ref}: not in Harper's company directory; name its official website or LinkedIn page to add it`) },
-    saveCadence: async (_context, days) => { cadence.push(days); return { settingDays: Math.min(7, Math.round(days)), schedule: `Schedule run; every ${days} days` }; },
+    saveCadence: async (context, days) => { cadence.push(days); return { settingDays: Math.min(7, Math.round(days)), settingKept: !(Number(context.userMessageId) > 0), schedule: `Schedule run; every ${days} days` }; },
   });
   return { calls, cadence };
 }

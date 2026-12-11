@@ -549,7 +549,6 @@ export default function OpsUpdateMetricsWorkspace() {
             open={isOpen(OPS_EXPLORE_ROW.key)}
             points={points}
             row={OPS_EXPLORE_ROW}
-            summary={<RangeValue data={data} from={from} metric={OPS_EXPLORE_ROW.primary} to={to} />}
           >
             <ExploreCardTable data={data} from={from} to={to} />
           </ChartsRow>

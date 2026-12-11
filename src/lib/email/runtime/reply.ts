@@ -6,6 +6,7 @@ import {
 } from "./companyReply";
 import { processExternalCandidateReply } from "./externalReply";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
+import { networkReplyAddresses } from "@/lib/network/outreach/address";
 import { runCareerChatTurn } from "@/lib/career/chatTurn";
 import { dispatchCareerCheckpoint } from "@/lib/career/agentContinuation";
 import { emailAssistantModel } from "./model";
@@ -121,8 +122,6 @@ export async function processEmailReply(
     String(received.from ?? inbound.from_email ?? "")
   );
   if (!sender) throw new EmailPermanentError("missing_sender");
-  const automated = automaticEmailReason(received, getDefaultResendFromEmail());
-  if (automated) throw new EmailPermanentError(automated);
   const fullBody =
     String(received.text ?? "").trim() ||
     htmlToPlainText(String(received.html ?? ""));
@@ -134,6 +133,13 @@ export async function processEmailReply(
     ...normalizeAddressList(inbound.to_addresses),
     ...normalizeAddressList(inbound.cc_addresses),
   ];
+  // A /network thread takes its own automatic mail: the mail app's unsubscribe button sends one to the thread's address.
+  const toNetworkThread =
+    (networkReplyAddresses(recipients).length > 0 || Boolean(metadata.networkEmail)) &&
+    !companyReplyAddresses(recipients).length && !metadata.companyEmail &&
+    !externalCandidateReplyAddresses(recipients).length && !metadata.externalCandidateEmail;
+  const automated = automaticEmailReason(received, getDefaultResendFromEmail());
+  if (automated && !toNetworkThread) throw new EmailPermanentError(automated);
   const special = {
     admin,
     job,
@@ -149,6 +155,11 @@ export async function processEmailReply(
     return processCompanyEmailReply({ ...special, fullBody });
   if (externalCandidateReplyAddresses(recipients).length || metadata.externalCandidateEmail)
     return processExternalCandidateReply(special);
+  if (toNetworkThread) {
+    // Loaded only for a /network reply: its modules are server-only, and the rest of this runtime stays importable without them.
+    const { processNetworkEmailReply } = await import("@/lib/network/outreach/inbound.server");
+    return processNetworkEmailReply({ ...special, automated });
+  }
   if (job.kind === "org_intro_capture") return processIntroCapture(special);
   if (job.kind === "referral_intro") return processReferralIntro(special);
   const identity = opsTest

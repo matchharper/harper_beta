@@ -6,7 +6,7 @@ import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { publishedPayText } from "@/lib/companyRoles/publishedCompensation";
 import { readExternalEvaluationResults } from "./matching/externalEvaluationResults";
-import { evaluationEmployerId, formatCareerMatchingResult } from "./matching/formatters";
+import { evaluationEmployerId, formatCareerMatchingResult, weightedFit } from "./matching/formatters";
 import { indentLines, renderCompanyCards } from "./companies/card";
 import type { CareerPreloadSelection } from "./capabilities/decisions";
 
@@ -18,7 +18,19 @@ export const REENGAGEMENT_OPPORTUNITY_PRELOAD: CareerPreloadSelection = {
 };
 
 // Initial context page, not a publication quota or search/evaluation limit.
-const INITIAL_CANDIDATES = 10;
+export const INITIAL_CANDIDATES = 10;
+
+/** What the candidate list put in front of Harper: kept with a periodic run so /ops can count it later. */
+export type ReengagementCandidateFacts = {
+  /** "matching": evaluations of the current matching's searches; "legacy": the historical fit cache. */
+  source: "matching" | "legacy";
+  /** Candidates listed. */
+  shown: number;
+  /** Candidates not yet recommended, listed or not. */
+  remaining: number;
+  /** Highest fit among the listed candidates, as Harper saw it; null for the legacy cache or an empty list. */
+  topFit: number | null;
+};
 type SearchRun = {
   id: string;
   status: string;
@@ -32,6 +44,8 @@ type RoleFact = {
   location_text?: string;
   work_mode?: string;
   external_jd_url?: string;
+  seniority_level?: string | null;
+  posted_at?: string | null;
 } & Parameters<typeof publishedPayText>[0];
 export type ReengagementOpportunitySnapshot = {
   matching: {
@@ -149,6 +163,8 @@ export async function readCareerReengagementOpportunities(args: {
   heading?: string;
   /** Harper's own input: see formatCareerMatchingResult's compact option. */
   compact?: boolean;
+  /** Called with what the list holds once it is read. */
+  onFacts?: (facts: ReengagementCandidateFacts) => void;
 }) {
   const owner = `${sqlLiteral(args.userId)}::uuid`;
   const [snapshot] = await executeSql<ReengagementOpportunitySnapshot>(
@@ -188,11 +204,19 @@ export async function readCareerReengagementOpportunities(args: {
     if (revision.error) throw new Error(revision.error.message);
     snapshot.results = results;
     snapshot.listRevision = revision.data as string;
+    const fits = results.evaluations.map((evaluation) => weightedFit(evaluation.assessment?.fit ?? evaluation.assessment))
+      .filter((fit): fit is number => fit !== null);
+    args.onFacts?.({
+      remaining: Number(results.evaluationCount ?? results.evaluations.length),
+      shown: results.evaluations.length,
+      source: "matching",
+      topFit: fits.length ? Math.max(...fits) : null,
+    });
     if (results.evaluations.length) {
       const { data, error } = await args.admin
         .from("company_roles")
         .select(
-          "role_id,name,summary,location_text,work_mode,external_jd_url,salary_range,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted"
+          "role_id,name,summary,location_text,work_mode,external_jd_url,seniority_level,posted_at,salary_range,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted"
         )
         .in(
           "role_id",
@@ -236,6 +260,12 @@ export async function readCareerReengagementOpportunities(args: {
       // execute_raw_sql appends this LIMIT itself; a LIMIT in the query above would be a syntax error.
       INITIAL_CANDIDATES
     );
+    args.onFacts?.({
+      remaining: Number(snapshot.legacy[0]?.total ?? 0),
+      shown: snapshot.legacy.length,
+      source: "legacy",
+      topFit: null,
+    });
   }
   // Each candidate arrives with its employer's card, so the run can weigh and explain it without researching.
   const employers = [

@@ -7,6 +7,7 @@ import { gtmCall } from "./api";
 import FunnelTab from "./FunnelTab";
 import LinkedinBoardTab from "./LinkedinBoardTab";
 import MailStatusTab from "./MailStatusTab";
+import NetworkTab from "./NetworkTab";
 import { Badge } from "./ui";
 
 type Behind = { button: string; does: string; cost: string };
@@ -85,6 +86,24 @@ const TABS = [
       { button: "업데이트 하기 (TL;DR)", does: "버튼을 누르면 숫자를 저장한 뒤, 저장된 숫자(화면의 '처음부터'와 같은 숫자, 하루 평균은 집계가 끝난 날만)로 TL;DR을 새로 써요. 자동 업데이트는 TL;DR을 쓰지 않아서, 그 뒤 숫자가 바뀌면 TL;DR 옆에 반영 전이라고 보여요.", cost: "AI 1회" },
     ],
   },
+  {
+    id: "8",
+    label: "Part-time 테스트",
+    subtitle: "사람 찾는 글에 Harper가 연락 → /network 요청",
+    unfinished: false,
+    purpose: "정규직이 아닌 인력 요청 페이지(/network)의 시험이에요. 사람을 찾는다고 올린 LinkedIn 글의 글쓴이에게 /network의 Harper(AI)가 메일을 보내고, 열람·링크 방문·버튼·제출·답장까지 어디서 멈추는지 봐요.",
+    steps: ["보낼 곳에서 LinkedIn 글 검색", "글을 눌러 받는 주소 정하기", "메일 쓰기 → 읽고 고쳐서 보내기", "보낸 연락에서 어디까지 갔는지 보기", "답장·제출이 오면 Harper가 바로 답함"],
+    note: "메일은 Harper <hello@matchharper.com>으로 나가고, 답장은 대화마다 다른 주소(network+…@reply.matchharper.com)로 돌아와요. 모든 기록은 Slack #C0CR3R23F8V에 대화별 글타래로 남아요.",
+    behind: [
+      { button: "보낸 연락 · 줄 누르기", does: "대화마다 처음 보낸 때·메일을 연 때·메일 속 링크로 들어온 때·요청 버튼을 누른 때·요청을 제출한 때·답장한 때를 읽어요. 줄을 누르면 오른쪽에 Harper의 메모와 오간 메일·제출이 시간순으로 보여요. /network에서 스스로 요청한 사람도 여기 보여요(직접 요청).", cost: "읽기만" },
+      { button: "검색", does: "treg로 LinkedIn 글을 검색해 처음 보는 글만 저장하고, 글마다 모델이 읽어 사람을 찾는 글인지·구분(파트타임·외주·기타·풀타임)·올린 쪽·조직·찾는 사람·한국 관련을 붙여요. 목록에는 사람을 찾는 글만 보여요. 글에 적힌 메일 주소는 같이 저장해요.", cost: "검색 1번 약 $0.004 · 글 읽기 AI 글마다 1회" },
+      { button: "찾기", does: "글쓴이가 사람일 때 그 사람의 메일을 treg로 찾아요(회사 메일 먼저, 없으면 개인 메일). 회사 페이지가 올린 글은 주소를 직접 적어요.", cost: "최대 $0.17" },
+      { button: "메일 쓰기", does: "/network의 Harper(gpt-6.1-terra, low)가 글을 읽고 첫 메일과, 메일 속 링크로 열릴 요청 초안을 써요. AI라는 것과 하는 일을 먼저 밝혀요. 아직 저장하거나 보내지 않아요.", cost: "AI 1회" },
+      { button: "보내기", does: "읽고 고친 메일을 보내고 대화를 만들어요. 같은 글로 같은 주소에 두 번 보내지 않고, 그만 받겠다고 했거나 반송된 주소에는 보내지 않아요.", cost: "메일 1통" },
+      { button: "(상대가) 답장 · /network 제출", does: "답장이나 제출이 오면 Harper가 이전 대화까지 읽고 바로 답해요. 좋은 연결에 꼭 필요한 것(수준, 예시 프로필, 비용 등)이 빠졌으면 이유와 함께 물어요. 그만 보내 달라고 하면 답하지 않고 대화를 닫아요.", cost: "AI 1회 · 메일 1통" },
+      { button: "다시 답하기", does: "오류로 Harper가 답하지 못한 메일·제출이 있을 때만 보여요. 같은 대화를 다시 읽고 답해요.", cost: "AI 1회 · 메일 1통" },
+    ],
+  },
 ] as const satisfies ReadonlyArray<{
   id: string; label: string; subtitle: string; unfinished: boolean; purpose: string; steps: readonly string[]; note: string | null;
   behind: readonly Behind[];
@@ -134,7 +153,7 @@ export default function GtmPlaysWorkspace() {
         {writes === false ? <Badge tone="critical" title="이 서버에서는 보기만 돼요. 저장·발송·검색은 운영 서버에서만 돼요.">쓰기 꺼짐</Badge> : null}
       </div>
       <div className="mb-6 border-b border-neutral-1000-a10 pb-5">
-        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="tablist">
+        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5" role="tablist">
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -183,6 +202,7 @@ export default function GtmPlaysWorkspace() {
       {tab === "5" ? <AgentTab writes={Boolean(writes)} /> : null}
       {tab === "7" ? <MailStatusTab writes={Boolean(writes)} /> : null}
       {tab === "6" ? <LinkedinBoardTab writes={Boolean(writes)} /> : null}
+      {tab === "8" ? <NetworkTab writes={Boolean(writes)} /> : null}
       </>}
     </div>
   );

@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  isOpsMetricSnapshotPending,
   OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS,
   OPS_METRIC_SNAPSHOT_STALE_MS,
   opsMetricExclusionKey,
   readOpsMetricSnapshot,
+  type OpsMetricSnapshotPending,
   type OpsMetricSnapshotRow,
   type OpsMetricSnapshotStore,
+  type WithOpsMetricSnapshot,
 } from "@/lib/ops/metricSnapshots";
 import { opsTalentMetricsSnapshotRange } from "@/lib/ops/talentMetrics";
 
@@ -16,6 +19,12 @@ const T0 = Date.parse("2026-11-23T03:00:00.000Z");
 function memoryStore(clock: { now: number }) {
   const rows = new Map<string, OpsMetricSnapshotRow>();
   const store: OpsMetricSnapshotStore = {
+    async claimFirst(key) {
+      if (rows.has(key)) return false;
+      const now = new Date(clock.now).toISOString();
+      rows.set(key, { computedAt: now, computedBy: "", refreshError: null, refreshStartedAt: now, value: {} });
+      return true;
+    },
     async claimRefresh(key, { retryFailed, staleLeaseBefore }) {
       const row = rows.get(key);
       if (!row) return false;
@@ -38,6 +47,10 @@ function memoryStore(clock: { now: number }) {
     async read(key) {
       return rows.get(key) ?? null;
     },
+    async releaseRefresh(key) {
+      const row = rows.get(key);
+      if (row) rows.set(key, { ...row, refreshStartedAt: null });
+    },
     async save(key, value, computedBy) {
       const computedAt = new Date(clock.now).toISOString();
       rows.set(key, {
@@ -59,7 +72,10 @@ function harness() {
   const scheduled: Array<() => Promise<void>> = [];
   let computeCount = 0;
   let nextValue: (() => { n: number }) | null = null;
-  const read = (overrides: { build?: string; force?: boolean } = {}) =>
+  const scheduledRun = async () => {
+    for (const task of scheduled.splice(0)) await task();
+  };
+  const readAny = (overrides: { build?: string; force?: boolean } = {}) =>
     readOpsMetricSnapshot<{ n: number }>({
       build: overrides.build ?? "dpl_1",
       compute: async () => {
@@ -72,13 +88,23 @@ function harness() {
       schedule: (task) => scheduled.push(task),
       store,
     });
+  /** A view of a key that already has a value. */
+  const read = async (overrides: { build?: string; force?: boolean } = {}) => {
+    const result = await readAny(overrides);
+    assert.ok(!isOpsMetricSnapshotPending(result));
+    return result as WithOpsMetricSnapshot<{ n: number }>;
+  };
   return {
     clock,
     computeCount: () => computeCount,
     read,
+    readAny,
     rows,
-    runScheduled: async () => {
-      for (const task of scheduled.splice(0)) await task();
+    runScheduled: scheduledRun,
+    /** The first view and its computation. */
+    seed: async (build = "dpl_1") => {
+      await readAny({ build });
+      await scheduledRun();
     },
     scheduled,
     setNextValue: (value: (() => { n: number }) | null) => {
@@ -87,8 +113,16 @@ function harness() {
   };
 }
 
-test("first view waits for the computation and stores it", async () => {
+const PENDING: OpsMetricSnapshotPending = { snapshot: { pending: true, refreshing: true } };
+
+test("first view computes after the response; views meanwhile wait for the same computation", async () => {
   const h = harness();
+  assert.deepEqual(await h.readAny(), PENDING);
+  assert.equal(h.scheduled.length, 1);
+  assert.deepEqual(await h.readAny(), PENDING);
+  assert.equal(h.scheduled.length, 1);
+
+  await h.runScheduled();
   const result = await h.read();
   assert.equal(result.n, 1);
   assert.deepEqual(result.snapshot, {
@@ -96,12 +130,45 @@ test("first view waits for the computation and stores it", async () => {
     refreshError: null,
     refreshing: false,
   });
-  assert.equal(h.rows.size, 1);
+  assert.equal(h.computeCount(), 1);
+});
+
+test("a failed first computation is shown once, then the next view starts again", async () => {
+  const h = harness();
+  await h.readAny();
+  h.setNextValue(() => {
+    throw new Error("statement timeout");
+  });
+  const consoleError = console.error;
+  console.error = () => {};
+  try {
+    await h.runScheduled();
+  } finally {
+    console.error = consoleError;
+  }
+  await assert.rejects(h.readAny(), /statement timeout/);
+
+  h.setNextValue(null);
+  assert.deepEqual(await h.readAny(), PENDING);
+  await h.runScheduled();
+  assert.equal((await h.read()).n, 2);
+});
+
+test("a first computation that died with its function is taken over after the lease", async () => {
+  const h = harness();
+  await h.readAny();
+  h.scheduled.splice(0);
+  h.clock.now += OPS_METRIC_SNAPSHOT_REFRESH_LEASE_MS - 1;
+  await h.readAny();
+  assert.equal(h.scheduled.length, 0);
+  h.clock.now += 2;
+  await h.readAny();
+  assert.equal(h.scheduled.length, 1);
 });
 
 test("a recent snapshot is returned without computing", async () => {
   const h = harness();
-  await h.read();
+  await h.seed();
   h.clock.now += OPS_METRIC_SNAPSHOT_STALE_MS - 1;
   const result = await h.read();
   assert.equal(result.n, 1);
@@ -112,7 +179,7 @@ test("a recent snapshot is returned without computing", async () => {
 
 test("a stale snapshot is returned at once and recomputed after the response", async () => {
   const h = harness();
-  await h.read();
+  await h.seed();
   h.clock.now += OPS_METRIC_SNAPSHOT_STALE_MS;
   const stale = await h.read();
   assert.equal(stale.n, 1);
@@ -136,7 +203,7 @@ test("a stale snapshot is returned at once and recomputed after the response", a
 
 test("a new deployment recomputes even a recent snapshot", async () => {
   const h = harness();
-  await h.read({ build: "dpl_1" });
+  await h.seed("dpl_1");
   const result = await h.read({ build: "dpl_2" });
   assert.equal(result.n, 1);
   assert.equal(result.snapshot.refreshing, true);
@@ -146,7 +213,7 @@ test("a new deployment recomputes even a recent snapshot", async () => {
 
 test("a failed refresh keeps the last value, shows the error and is not retried until its lease ends", async () => {
   const h = harness();
-  await h.read();
+  await h.seed();
   h.clock.now += OPS_METRIC_SNAPSHOT_STALE_MS;
   await h.read();
   h.setNextValue(() => {
@@ -177,7 +244,7 @@ test("a failed refresh keeps the last value, shows the error and is not retried 
 
 test("a refresh that died with its function is taken over after the lease", async () => {
   const h = harness();
-  await h.read();
+  await h.seed();
   h.clock.now += OPS_METRIC_SNAPSHOT_STALE_MS;
   await h.read();
   h.scheduled.splice(0); // the function ended before its refresh ran
@@ -193,7 +260,7 @@ test("a refresh that died with its function is taken over after the lease", asyn
 
 test("the refresh button recomputes a recent snapshot", async () => {
   const h = harness();
-  await h.read();
+  await h.seed();
   const result = await h.read({ force: true });
   assert.equal(result.snapshot.refreshing, true);
   await h.runScheduled();

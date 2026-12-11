@@ -12263,6 +12263,7 @@ export type Database = {
           email: string | null
           headline: string | null
           last_logined_at: string | null
+          time_zone: string | null
           location: string | null
           name: string | null
           phone_number: string | null
@@ -12287,6 +12288,7 @@ export type Database = {
           email?: string | null
           headline?: string | null
           last_logined_at?: string | null
+          time_zone?: string | null
           location?: string | null
           name?: string | null
           phone_number?: string | null
@@ -12311,6 +12313,7 @@ export type Database = {
           email?: string | null
           headline?: string | null
           last_logined_at?: string | null
+          time_zone?: string | null
           location?: string | null
           name?: string | null
           phone_number?: string | null

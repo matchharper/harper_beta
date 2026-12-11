@@ -1147,9 +1147,13 @@ export async function executeUseBrowser(
         status: "cancelled",
         result: { summary: "Cancelled before browser dispatch." },
       });
+    // "dispatching" may still be in flight in another request, so neither close nor handoff can claim it. An
+    // "uncertain" dispatch has ended and no reader will ever learn its run: holding the session open for it stops
+    // nothing, and kept it "closing" for good (12/1 runs). Close goes ahead; the run keeps its unknown status, so the
+    // application it was sending stays bound and is not sent again.
     if (
       current &&
-      ["dispatching", "uncertain"].includes(current.status) &&
+      (current.status === "dispatching" || (current.status === "uncertain" && input.action === "handoff")) &&
       !reference(current, "run_id")
     ) {
       session = await updateOperation(context, session, {
@@ -1326,6 +1330,8 @@ export async function executeUseBrowser(
   }
   // Why an approved candidate summary link was left out, so Harper does not report it as added.
   let profileLinkNote: string | null = null;
+  // Set just before the run request: a failure before it sent nothing to Browser Use.
+  let runRequested = false;
   try {
     // Re-observing an existing run has the same cancellation boundary as a
     // freshly dispatched run. Never detach and leave that remote agent running.
@@ -1400,6 +1406,7 @@ export async function executeUseBrowser(
     ]
       .filter(Boolean)
       .join("\n\n");
+    runRequested = true;
     const run = await browserUseAgents.createRun(
       task,
       profileLink?.instruction ? runOutputSchemaWithProfileLink : runOutputSchema,
@@ -1476,7 +1483,25 @@ export async function executeUseBrowser(
     });
     const stored = await readOperation(context, active.id);
     if (stored && stored.revision !== active.revision) active = stored;
-    if (active.status === "dispatching")
+    // A run that was never requested, or that Browser Use answered with a client error, was not started. Recorded as
+    // failed with no run id, it releases its application like any run that never reached Browser Use. Only a request
+    // whose answer was lost (timeout, network, 5xx) leaves the outcome unknown.
+    const refused = error instanceof BrowserUseHttpError && error.method === "POST" && error.path === "/runs"
+      && error.status >= 400 && error.status < 500;
+    if (active.status === "dispatching" && (!runRequested || refused)) {
+      active = await updateOperation(context, active, {
+        status: "failed",
+        result: {
+          summary: refused
+            ? `Browser Use refused the run (HTTP ${(error as BrowserUseHttpError).status}); nothing was started or submitted.`
+            : "The browser task was not sent to Browser Use; nothing was started or submitted.",
+          failure: error instanceof Error ? error.message : String(error),
+        },
+      });
+      const latest = await ownedSession(context, session.id);
+      if (latest.provider_refs.current_execution_id === active.id && latest.status === "running")
+        session = await updateOperation(context, latest, { status: "idle" });
+    } else if (active.status === "dispatching")
       active = await updateOperation(context, active, {
         status: "uncertain",
         result: {

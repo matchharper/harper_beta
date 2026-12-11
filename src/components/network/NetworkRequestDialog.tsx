@@ -18,6 +18,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { logNetworkEvent, networkVisitorId } from "@/lib/network/analytics";
 import type { NetworkRequestDraft } from "@/lib/network/drafts";
 import {
   NETWORK_REQUEST_KINDS,
@@ -101,12 +102,23 @@ export function NetworkRequestDialog({
     setKind(nextKind);
     setSubject(start.draft?.subject ?? (typedSubject ? subject : kindSubject));
     setBody(start.draft?.body ?? (wasSent ? "" : body));
+    // Harper가 메일을 보낸 주소로 들어왔으면 그 주소로 채운다. 이미 적은 주소는 두고 바꿀 수도 있다.
+    setEmail((typed) => typed || (start.draft?.email ?? ""));
     setStep(nextKind ? "compose" : "kind");
     // 창을 새로 열거나 시작점이 바뀔 때만 맞춘다. 쓰던 글자마다 다시 돌지 않는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, startKey]);
 
+  // 요청 창에 처음 글자를 적은 순간을 페이지마다 한 번 남긴다.
+  const composeLogged = useRef(false);
+  const noteCompose = () => {
+    if (composeLogged.current) return;
+    composeLogged.current = true;
+    logNetworkEvent("network_compose_start");
+  };
+
   const chooseKind = (next: NetworkRequestKind) => {
+    logNetworkEvent(`network_kind:${next}`);
     const previous = networkRequestKind(kind);
     setKind(next);
     // 고른 종류의 기본 제목만 바꾼다. 직접 쓴 제목은 그대로 둔다.
@@ -116,6 +128,7 @@ export function NetworkRequestDialog({
   };
 
   const addHint = (line: string) => {
+    noteCompose();
     setBody((current) =>
       current.trim() ? `${current.replace(/\s+$/, "")}\n${line}` : line
     );
@@ -135,6 +148,7 @@ export function NetworkRequestDialog({
     if (!canSend || !kind) return;
     setSending(true);
     setError(null);
+    logNetworkEvent("network_submit");
     try {
       const response = await fetch("/api/network/request", {
         method: "POST",
@@ -146,6 +160,7 @@ export function NetworkRequestDialog({
           body,
           draft: start.draft ? start.draftCode : null,
           pagePath: window.location.pathname + window.location.search,
+          visitorId: networkVisitorId(),
         }),
       });
       const result = (await response.json().catch(() => null)) as {
@@ -153,6 +168,9 @@ export function NetworkRequestDialog({
         error?: string;
       } | null;
       if (!response.ok || !result?.ok) {
+        logNetworkEvent(
+          `network_send_error:${result?.error ?? `http_${response.status}`}`
+        );
         setError(ERRORS[result?.error ?? ""] ?? FALLBACK_ERROR);
         if (
           result?.error === "company_email_required" ||
@@ -161,8 +179,10 @@ export function NetworkRequestDialog({
           emailRef.current?.focus();
         return;
       }
+      logNetworkEvent("network_sent");
       setStep("sent");
     } catch {
+      logNetworkEvent("network_send_error:network");
       setError(FALLBACK_ERROR);
     } finally {
       setSending(false);
@@ -230,9 +250,6 @@ export function NetworkRequestDialog({
             <DialogPrimitive.Title className="mt-3 text-[17px] font-semibold tracking-[-0.02em]">
               Harper
             </DialogPrimitive.Title>
-            <p className="mt-0.5 text-[13px] text-pub-ink-2">
-              사람을 이어 주는 AI 비서
-            </p>
           </div>
 
           <div className="relative min-h-0 flex-1 overflow-y-auto">
@@ -259,13 +276,13 @@ export function NetworkRequestDialog({
                             className={cn(
                               "group flex w-full items-center gap-3 rounded-[14px] px-3.5 py-3 text-left",
                               "bg-pub-page/70 shadow-[0_0_0_0.5px_rgb(0_0_0/0.07)] transition-[background-color,box-shadow,transform] duration-180",
-                              "hover:bg-white hover:shadow-[0_0_0_0.5px_rgb(0_0_0/0.1),0_10px_24px_-14px_rgb(20_30_45/0.4)] active:scale-[0.99]",
+                              "hover:bg-white active:scale-[0.99]",
                               selected &&
                                 "bg-white shadow-[0_0_0_1.5px_var(--color-pub-ink)]",
                               tw.focusRing
                             )}
                           >
-                            <span className="flex size-10 flex-none items-center justify-center rounded-[11px] bg-white text-pub-ink shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)] group-hover:bg-pub-page">
+                            <span className="flex size-10 flex-none items-center justify-center rounded-[11px] bg-white text-pub-ink shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)]">
                               <Icon className="size-[18px]" strokeWidth={1.7} />
                             </span>
                             <span className="min-w-0">
@@ -318,6 +335,7 @@ export function NetworkRequestDialog({
                         value={email}
                         onChange={(event) => {
                           setEmail(event.target.value);
+                          noteCompose();
                           if (error) setError(null);
                         }}
                         placeholder="name@company.com"
@@ -344,7 +362,10 @@ export function NetworkRequestDialog({
                       <input
                         id={ids.subject}
                         value={subject}
-                        onChange={(event) => setSubject(event.target.value)}
+                        onChange={(event) => {
+                          setSubject(event.target.value);
+                          noteCompose();
+                        }}
                         placeholder="예) 일본 B2B 영업을 해 본 분과 한 시간 통화"
                         className="min-w-0 flex-1 bg-transparent text-[15px] text-pub-ink outline-none placeholder:text-pub-ink-4"
                       />
@@ -358,6 +379,7 @@ export function NetworkRequestDialog({
                       value={body}
                       onChange={(event) => {
                         setBody(event.target.value);
+                        noteCompose();
                         if (error) setError(null);
                       }}
                       placeholder={BODY_PLACEHOLDER}

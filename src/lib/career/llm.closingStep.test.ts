@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { anthropicMessageStream } from "./anthropicStreamTestSupport";
 
 // A step whose text comes with calls that only record it (publishing, file edits) is the reply once they all
 // succeed, without another model call; when one fails, the words stay as progress and the reply goes on.
@@ -12,17 +13,15 @@ const calls = [
   { id: "edit-2", name: "edit", input: { path: "goals/a/GOAL.md" } },
 ];
 
-function anthropicResponse(requests: number, streaming: boolean) {
+// Both paths stream from Anthropic (the whole-message one collects the stream), so the answer is always events.
+function anthropicResponse(requests: number) {
   const final = requests > 1;
-  const content = final ? [{ type: "text", text: "Fixed and published." }]
-    : [{ type: "text", text: TEXT }, ...calls.map((call) => ({ type: "tool_use", ...call }))];
-  if (!streaming) return Response.json({ id: `msg-${requests}`, content, stop_reason: final ? "end_turn" : "tool_use", usage: { input_tokens: 1, output_tokens: 1 } });
-  return sse([
-    { type: "message_start", message: { id: `msg-${requests}`, model: "claude-sonnet-4-6", usage: { input_tokens: 1, output_tokens: 0 } } },
-    ...content.flatMap((block, index) => [{ type: "content_block_start", index, content_block: block }, { type: "content_block_stop", index }]),
-    { type: "message_delta", delta: { stop_reason: final ? "end_turn" : "tool_use" }, usage: { output_tokens: 1 } },
-    { type: "message_stop" },
-  ]);
+  return anthropicMessageStream({
+    id: `msg-${requests}`,
+    content: final ? [{ type: "text", text: "Fixed and published." }]
+      : [{ type: "text", text: TEXT }, ...calls.map((call) => ({ type: "tool_use" as const, ...call }))],
+    stop_reason: final ? "end_turn" : "tool_use",
+  });
 }
 
 function openAIResponse(requests: number, streaming: boolean) {
@@ -48,7 +47,7 @@ for (const provider of ["anthropic", "openai"] as const) {
     let requests = 0;
     globalThis.fetch = async () => {
       requests++;
-      return provider === "anthropic" ? anthropicResponse(requests, streamingNow) : openAIResponse(requests, streamingNow);
+      return provider === "anthropic" ? anthropicResponse(requests) : openAIResponse(requests, streamingNow);
     };
     let streamingNow = false;
     try {
@@ -111,7 +110,7 @@ for (const provider of ["anthropic", "openai"] as const) {
     globalThis.fetch = async (_url, init) => {
       requests++;
       bodies.push(String(init?.body ?? ""));
-      return provider === "anthropic" ? anthropicResponse(requests, streamingNow) : openAIResponse(requests, streamingNow);
+      return provider === "anthropic" ? anthropicResponse(requests) : openAIResponse(requests, streamingNow);
     };
     try {
       const { runCareerChatAssistant, runCareerChatAssistantStream } = await import("./llm");
@@ -168,7 +167,7 @@ for (const provider of ["anthropic", "openai"] as const) {
     globalThis.fetch = async (_url, init) => {
       requests++;
       bodies.push(String(init?.body ?? ""));
-      return provider === "anthropic" ? anthropicResponse(requests, streamingNow) : openAIResponse(requests, streamingNow);
+      return provider === "anthropic" ? anthropicResponse(requests) : openAIResponse(requests, streamingNow);
     };
     try {
       const { runCareerChatAssistant, runCareerChatAssistantStream } = await import("./llm");
@@ -216,7 +215,7 @@ test("a message sent while the files are repaired ends the reply with its kept w
   process.env.ANTHROPIC_API_KEY = "test-key";
   let requests = 0;
   let pending = false;
-  globalThis.fetch = async () => { requests++; return anthropicResponse(requests, true); };
+  globalThis.fetch = async () => { requests++; return anthropicResponse(requests); };
   try {
     const { runCareerChatAssistantStream } = await import("./llm");
     const { HarperRuntime } = await import("./harper/runtime");

@@ -1,5 +1,6 @@
 import { companyReplyAddresses } from "./companyAlias";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
+import { networkReplyAddresses } from "@/lib/network/outreach/address";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
 import { normalizeAddressList, normalizeEmailAddress } from "@/lib/email/parse";
 import { createReplyToken, hashReplyToken } from "@/lib/email/security";
@@ -134,6 +135,9 @@ export function classifyInboundEmailJob(args: {
   // Replies to an external invitation: handled only by the web runtime (routed at insert).
   if (externalCandidateReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
     return { kind: "reply", metadata: { externalCandidateEmail: true } };
+  // Replies in a /network conversation (network+<token>@reply domain): answered by the /network Harper, never by Career.
+  if (networkReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
+    return { kind: "reply", metadata: { networkEmail: true } };
   const orgIntroCaptureAddresses = getMatchedOrgIntroCaptureAddresses(args);
   if (orgIntroCaptureAddresses.length > 0) {
     return {

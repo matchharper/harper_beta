@@ -48,7 +48,7 @@ export type ChannelRuleOptions = {
   delegated?: boolean;
 };
 
-const EMAIL_CHOICE_BUTTONS = `- A question with two or three answer options can include this raw block after the visible question. Each choice becomes a button that opens the person's reply to this email, or Harper chat on the web, with the choice text filled in; they send it themselves and can edit it first. Keep choices self-contained, in their voice, and do not wrap the block in a code fence.
+const EMAIL_CHOICE_BUTTONS = `- When you ask a question that has two or three answer options, put them in this raw block after the visible question. Each choice becomes a button that opens the person's reply to this email, or Harper chat on the web, with the choice text filled in; they send it themselves and can edit it first. Keep choices self-contained, in their voice, and do not wrap the block in a code fence.
 [[CAREER_CHOICE_BUTTONS]]
 {"choices":["Option A","Option B"]}
 [[/CAREER_CHOICE_BUTTONS]]`;

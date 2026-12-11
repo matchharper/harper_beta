@@ -1574,3 +1574,15 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-12-09 Ashley 메일 페이지 시작하기 기록 (운영 DB 선반영·웹 미배포)
 
 사용자 승인("적용해")으로 로컬 정본 `supabase/migrations/20261209150000_gtm_mails_cta.sql`을 운영 DB에 적용했다(psql 한 transaction, `lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 version `20261209150000`으로 기록). `gtm_mails.first_cta_at` 칼럼과 `record_gtm_mail_cta_v1`(실행 권한 `service_role`만)을 더했고 기존 객체는 바꾸지 않았다. 적용 뒤 칼럼·권한·이력을 읽기 전용으로 확인했다. 기록을 남기는 웹 코드(`/jobs/invite`의 `useGtmMailCta`, `/api/gtm/opened`의 `step: "cta"`)와 `/ops/update-metrics`의 '메일 링크 클릭→CTA 클릭'은 아직 배포하지 않아 지금은 쌓이는 기록이 없다.
+
+## 2026-12-10 받는 사람 시간대 칸 (운영 DB 선반영·웹 미배포)
+
+사용자 승인으로 로컬 정본 `supabase/migrations/20261210120000_talent_users_time_zone.sql`을 운영 DB에 적용했다(psql 한 transaction, `lock_timeout` 3초, 같은 transaction에서 `schema_migrations`에 version `20261210120000`으로 기록). `talent_users.time_zone`(빈 값 허용 text) 칸만 더했고 기존 데이터는 바꾸지 않았다. 적용 뒤 칼럼과 이력을 읽기 전용으로 확인했다. 이 칸을 채우는 웹 코드(`/api/talent/session`이 브라우저 시간대, 없으면 `x-vercel-ip-timezone`을 저장)와 읽는 `/ops/metrics/periodic-contact`의 받는 사람 시각별 표는 아직 배포하지 않아 지금은 모든 행이 비어 있다. 그동안 표는 프로필 위치(`current_location`, 없으면 `location`)로 시간대를 추정한다.
+
+## 2026-12-10 /network 대화 표 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("적용해")으로 로컬 정본 `supabase/migrations/20261210130000_network_outreach.sql`을 MCP `apply_migration`으로 운영 DB에 적용했다(version `20261210103302`, 이름 `network_outreach`). 새 표 `network_posts`·`network_threads`·`network_events`만 더했고 기존 객체는 바꾸지 않았다. RLS가 켜져 있어 서버 역할만 읽고 쓴다. 적용 뒤 세 표의 RLS·권한·인덱스를 확인했다. 같은 날 메일과 Slack을 가로채는 시험 실행기(`scripts/networkDryRun.ts`)로 실제 DB와 모델에서 대화 4개를 돌린 뒤 그 줄을 모두 지웠다. 이 표를 쓰는 웹 코드(/ops GTM의 'Part-time 테스트' 탭, /network 제출 뒤 Harper 답장, `network+…@reply.matchharper.com` 답장 처리)는 아직 배포하지 않았다. 배포 전 운영 웹은 이 답장 주소로 온 메일을 Career 답장으로 처리하므로, 배포 전에는 이 주소로 실제 메일을 보내지 않는다.
+
+## 2026-12-10 /network 팀 차례 칸 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("필요하면 해")으로 로컬 정본 `supabase/migrations/20261210200000_network_team_next.sql`을 MCP `apply_migration`으로 적용했다(이름 `network_team_next`). `network_threads`에 `team_next`(Harper가 팀에 넘긴 다음 일)와 `team_next_at`(그렇게 된 때) 두 칸만 더했고 기존 데이터는 바꾸지 않았다. 이 칸을 쓰는 웹 코드(Harper 답장의 teamNext, /ops 'Part-time 테스트' 탭의 '팀 차례', Slack 채널 알림)는 아직 배포하지 않았다. 로컬 코드는 답장마다 이 칸을 쓰므로 적용 전 DB에서는 답장이 실패한다.

@@ -33,7 +33,7 @@ export async function readCareerPeriodicFacts(admin: TalentAdminClient, run: Car
     const facts = await buildPeriodicRunInput({
       admin, userId: run.talent_id, run, scheduleId: periodicSourceOf(run)?.sourceId ?? null, now: new Date(),
     });
-    await recordPeriodicCoverage(admin, run.id, facts.stalled.map(step => step.key)).catch(error =>
+    await recordPeriodicCoverage(admin, run.id, facts.stalled.map(step => step.key), facts.candidateFacts, facts.linkedin?.readAt ?? null).catch(error =>
       console.warn("[career] periodic run coverage not saved", { runId: run.id, error: error instanceof Error ? error.message : String(error) }));
     return facts;
   } catch (error) {
@@ -251,6 +251,8 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
         (event.sourceKind === "agent_contact" && correspondence.length) || (event.sourceKind === "company_intro" && companyIntroContext))
         .map((event: { rootId?: unknown; sourceId?: unknown }) => ({ type: "company", originId: String(event.rootId ?? event.sourceId ?? "") || null })),
       ...((inboxContext as { mailSources?: Array<{ type: string; originId: string | null }> }).mailSources ?? []),
+      // Their LinkedIn page as read for this run (linkedinRecheck.ts).
+      ...(periodic?.linkedin ? [{ type: "linkedin", originId: periodic.linkedin.url }] : []),
     ];
     const harper = isHarperRuntime() ? {
       backgroundRun: run,

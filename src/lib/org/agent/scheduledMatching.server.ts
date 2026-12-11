@@ -6,7 +6,7 @@ import { buildOrgAgentPromptContext } from "./context";
 import { addedCandidateFact, markScheduledSlackCopy, runScheduledMatchingLoop, saveScheduledReply, scheduledReplyRoute } from "./scheduledMatching";
 import { scheduleRunMessages } from "@/lib/agentContacts/scheduleRun";
 import { executeOrgAgentTool } from "./toolExecution";
-import { ORG_AGENT_SOL_MODEL } from "./modelConfig";
+import { ORG_AGENT_SCHEDULED_MODEL, ORG_AGENT_SCHEDULED_REASONING_EFFORT } from "./modelConfig";
 import type { OrgAgentConversationRow } from "./store";
 import { currentScheduledSelection, scheduledRecommendationOptions, type ScheduledSelectionInput } from "./scheduledSelection";
 import { commitCompanyMessages } from "./companyMessaging";
@@ -120,7 +120,7 @@ export async function runCompanyScheduledMatching(args:{user:User;conversation:O
   let submitted=false;
   const result=await runScheduledMatchingLoop({admin,user:args.user,conversation:args.conversation,context,
     actorId:args.user.id,actorLabel:"Harper scheduled matching service",currentUserMessageId:args.anchorMessageId,
-    model:ORG_AGENT_SOL_MODEL,responseLocale:args.responseLocale??"auto",source:"slack",readAudience:"company_safe",
+    model:ORG_AGENT_SCHEDULED_MODEL,reasoningEffort:ORG_AGENT_SCHEDULED_REASONING_EFFORT,responseLocale:args.responseLocale??"auto",source:"slack",readAudience:"company_safe",
     scopeKey:`scheduled:${roleId}`,slackThreadId:null,mentions:[],signal:AbortSignal.timeout(240000)},
     {roleId,scheduledSlot:String(args.actionContext.scheduledSlot),rootJobId,currentRoutes:accepted.currentRoutes??[],
       currentBriefVersion:version,

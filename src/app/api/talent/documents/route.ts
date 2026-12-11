@@ -9,6 +9,8 @@ import {
   syncLegacyResumeFromDocuments,
 } from "@/lib/talentOnboarding/server";
 import { insertTalentProfileSourceErrorLog } from "@/lib/talentOnboarding/errorLogs";
+import { insertTalentActivityEvent } from "@/lib/talentOnboarding/activityEvents";
+import { readTalentSharedRoles } from "@/lib/career/roleMaterials/talentSharing";
 import {
   GMAIL_CAREER_HISTORY_ORIGIN_ID,
   GMAIL_CAREER_HISTORY_ORIGIN_TYPE,
@@ -248,6 +250,9 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
+    const sharedRoles = (await readTalentSharedRoles({ admin, userId }))
+      .filter(role => role.documents.some(shared => shared.id === document.id));
+
     const { error: deleteError } = await admin
       .from("talent_documents")
       .update({
@@ -265,6 +270,22 @@ export async function DELETE(req: NextRequest) {
     if (document.kind === "resume") {
       await syncLegacyResumeFromDocuments({ admin, userId });
     }
+
+    // Harper reads recent activity; without this a vanished file reads as if it never existed.
+    await insertTalentActivityEvent({
+      admin,
+      userId,
+      source: "profile",
+      eventType: "document_deleted",
+      impactLevel: "medium",
+      changedDomains: document.kind === "resume" ? ["profile_materials", "resume"] : ["profile_materials"],
+      summary: [
+        `User deleted their ${document.kind === "resume" ? "resume" : "document"} "${document.file_name}".`,
+        sharedRoles.length
+          ? `Companies it had been shared with can no longer open it: ${sharedRoles.map(role => `${role.companyName} (${role.roleName})`).join(", ")}.`
+          : "",
+      ].filter(Boolean).join(" "),
+    });
 
     return NextResponse.json({
       ok: true,

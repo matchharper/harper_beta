@@ -1,5 +1,5 @@
-/** A user action on one saved request, not a cancellation of account settings. */
-export const CAREER_TURN_STOP_FACT = "[The user requested Stop for this request.]";
+/** What the Stop button did: it ended Harper's reply to this one request, nothing else. */
+export const CAREER_TURN_STOP_FACT = "[The person pressed Stop while Harper was answering this request, which ended that reply.]";
 
 export function isCareerTurnStopped(payload: unknown): boolean {
   return !!payload && typeof payload === "object" &&

@@ -16,6 +16,7 @@ import { TrustSection } from "@/components/landing/temporal/TrustSection";
 import { VoicesSection } from "@/components/landing/temporal/VoicesSection";
 import { TEMPORAL_KEYFRAMES, tw } from "@/components/landing/temporal/tw";
 import { useCareerLandingStart } from "@/hooks/useCareerLandingStart";
+import { useLandingExposureLog } from "@/hooks/useLandingExposureLog";
 import {
   isCareerEmailFirstVariant,
   useCareerSignupFlowExperiment,
@@ -266,6 +267,12 @@ export default function LandingKoVfPage({
     abtestType: signupFlowExperiment.abtestType,
     landingIdOverride: signupFlowExperiment.localId,
     trackingEnabled: signupFlowExperiment.ready,
+  });
+  useLandingExposureLog({
+    countryLang,
+    enabled: signupFlowExperiment.ready && !authLoading && !user,
+    isMobile,
+    localId: landingId,
   });
   const emailCaptureRef = useRef<HTMLDivElement | null>(null);
   useTalentNetworkReferralCapture(TALENT_NETWORK_REFERRAL_SOURCE_LANDING_PAGE);

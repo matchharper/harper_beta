@@ -81,15 +81,20 @@ const defaultDeps = {
   /** Whether the email being answered sits in a thread their account already wrote in (reads Gmail; authority.ts). */
   replyContinuesTheirThread: async (context: HarperToolContext, replyTo: { kind: "email_message"; id: string }) =>
     (await import("./authority")).replyContinuesTheirThread(context, replyTo),
-  /** The default run's cadence: its schedule's interval and the person's setting change together (schedules/server.ts). */
+  /**
+   * The default run's cadence. With a message of theirs behind the turn, its schedule's interval and their setting
+   * change together; without one it is Harper's own call, so only the interval changes and their setting stays what
+   * they chose (schedules/server.ts). /ops reads the same line: a change without a source message is Harper's.
+   */
   saveCadence: async (context: HarperToolContext, days: number) => {
     const { setCareerPeriodicCadence, formatCareerSchedules } = await import("@/lib/career/schedules/server");
+    const sourceMessageId = Number(context.userMessageId) > 0 ? Number(context.userMessageId) : undefined;
     const saved = await setCareerPeriodicCadence({
       ...owner(context), everyDays: days, conversationId: context.conversationId, actor: "career_agent",
       requestId: `${context.resumeRequestId ?? context.userMessageId ?? context.toolCallId}:periodic-cadence:${days}`,
-      sourceMessageId: Number(context.userMessageId) > 0 ? Number(context.userMessageId) : undefined,
+      sourceMessageId, backgroundRunId: context.backgroundInvocation?.runId, keepSetting: !sourceMessageId,
     });
-    return { settingDays: saved.periodicIntervalDays, schedule: saved.schedule ? formatCareerSchedules([saved.schedule]) : null };
+    return { settingDays: saved.periodicIntervalDays, settingKept: !sourceMessageId, schedule: saved.schedule ? formatCareerSchedules([saved.schedule]) : null };
   },
 };
 export const harperToolDeps = { ...defaultDeps };
@@ -267,6 +272,10 @@ export async function resolveGoal(context: HarperToolContext, value: string | un
  * as it does when the read is recorded): another person's private posting or a test role is not theirs. */
 export async function rolesForPostingUrl(context: HarperToolContext, url: string) {
   const { admin, userId } = owner(context);
+  // A Harper /jobs page names its Harper-connected role, as Talk to Harper on that page does.
+  const { harperJobsRole } = await import("@/lib/career/harperPostings");
+  const harperJobs = await harperJobsRole(admin, userId, url);
+  if (harperJobs) return harperJobs.job?.roleId ? [harperJobs.job.roleId] : [];
   const { normalizeOpenUrl, getUrlCacheVariants } = await import("@/lib/tools/documentCache");
   const variants = getUrlCacheVariants(url, normalizeOpenUrl(url));
   const ids = [...new Set((await rows(db(admin).from("company_roles").select("role_id").in("external_jd_url", variants).limit(5)))
