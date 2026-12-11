@@ -19,7 +19,8 @@ export type ExternalEvaluationResult = {
   /** Exactly one target: a Role (posting or hiring post) or a whole company. */
   role_id: string | null;
   company_workspace_id: string | null;
-  /** A company opportunity's evaluated facts: what the company does and its open public Roles then. */
+  /** A company opportunity's evaluated facts: what the company does and its open public Roles then. Its name is the
+   * company's real name, not the alias (published_name) postings may carry outside Harper. */
   company: { company_workspace_id: string; company_name: string; homepage_url: string | null;
     description: string | null; open_role_count: number | null } | null;
   publicEmployerName?: string;
@@ -174,7 +175,7 @@ export async function readExternalEvaluationResults(
         ) END,
         'company', CASE WHEN e.company_workspace_id IS NULL OR company.company_workspace_id IS NULL THEN NULL ELSE jsonb_build_object(
           'company_workspace_id', company.company_workspace_id,
-          'company_name', coalesce(nullif(btrim(company.published_name),''), nullif(btrim(company.company_name),''), company_dir.name),
+          'company_name', coalesce(nullif(btrim(company.company_name),''), nullif(btrim(company.published_name),''), company_dir.name),
           'homepage_url', coalesce(nullif(btrim(company.homepage_url),''), company_dir.website_url),
           'description', e.input_snapshot#>>'{candidate,company,description}',
           'open_role_count', (e.input_snapshot#>>'{candidate,openRoles,total}')::int

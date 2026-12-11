@@ -58,7 +58,8 @@ export async function scheduleCareerCompletionEmail(
   }
 }
 
-/** Posting cards are chat UI; in an email each becomes a link named after the role. */
+/** Posting cards are chat UI; in an email each becomes a link named after the role. The company is named as the chat
+ * card names it: by its real name, which a signed-up candidate sees, not the alias its postings may carry outside. */
 async function namePostingLinks(admin: TalentAdminClient, markdown: string) {
   const roleIds = extractPostingRoleIdsFromText(markdown);
   if (!roleIds.length) return markdown;
@@ -67,7 +68,7 @@ async function namePostingLinks(admin: TalentAdminClient, markdown: string) {
   if (error) throw error;
   const labels = new Map<string, string>((data ?? []).map((role: any) => [
     String(role.role_id).toLowerCase(),
-    [role.company_workspace?.published_name || role.company_workspace?.company_name, role.name].filter(Boolean).join(" · ")
+    [role.company_workspace?.company_name || role.company_workspace?.published_name, role.name].filter(Boolean).join(" · ")
       .replace(/[[\]]/g, ""),
   ]));
   return markdown.replace(/\[posting\]\(([^)\s]+)\)/gi, (link, id: string) => {

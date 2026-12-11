@@ -1728,10 +1728,13 @@ function workspaceFacts(workspace: RawHistoryWorkspace) {
 const nonBlank = (...values: (string | null | undefined)[]) =>
   values.map(value => value?.trim()).find(Boolean) ?? null;
 
-/** A company workspace may lack a name or links that its directory entry has. */
+/**
+ * The company's real name: a signed-up candidate sees it (11/18), while published_name is the alias that postings
+ * may carry outside Harper. A company workspace may lack a name that its directory entry has.
+ */
 function companyDisplayName(workspace: { company_name?: string | null; published_name?: string | null;
   company_db?: { name?: string | null } | null }) {
-  return nonBlank(workspace.published_name, workspace.company_name, workspace.company_db?.name);
+  return nonBlank(workspace.company_name, workspace.published_name, workspace.company_db?.name);
 }
 
 /** A company opportunity has no Role: the company workspace is its target. */

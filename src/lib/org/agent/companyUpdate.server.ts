@@ -46,15 +46,17 @@ export async function composeCompanyUpdate(args: {
   ]);
   if (workspaceError) throw workspaceError;
   if (historyError) throw historyError;
+  // The company reads this update, so it is called by its own name, not the alias its postings may carry outside.
+  const companyName = workspace.company_name || workspace.published_name;
   const context = {
-    companyName: workspace.published_name || workspace.company_name,
+    companyName,
     purpose: args.purpose, facts: args.facts,
     recentConversation: (history ?? []).toReversed(),
   };
   const { generateOrgAgentBackgroundResultReply } = await import("./chat");
   return generateOrgAgentBackgroundResultReply({
     workspaceId: args.workspaceId,
-    companyName: workspace.published_name || workspace.company_name,
+    companyName,
     roleId: args.roleIds[0] ?? "", roleName: "", surface: "slack",
     responseLocale: args.responseLocale ?? await getOrgWorkspaceLocale(args.workspaceId, admin),
     requestedByCompany: false, candidateTargets: args.candidateTargets,
