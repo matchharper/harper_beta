@@ -222,3 +222,24 @@ export async function readExternalEvaluationResults(
         : null,
   };
 }
+
+/**
+ * A page read with a few spare options, without the roles whose job site says the posting is closed
+ * (postingLiveness.ts) and cut to `limit`. The counts and the cursor are what the reader returns once those
+ * roles are marked closed.
+ */
+export function leaveOutClosed<Page extends Pick<Awaited<ReturnType<typeof readExternalEvaluationResults>>,
+  "evaluations" | "evaluationCount" | "remainingEvaluationCount" | "expiredRoleCount" | "evaluationCursor">>(
+  page: Page, closedRoleIds: ReadonlySet<string>, limit: number): Page {
+  const open = page.evaluations.filter(item => !(item.role_id && closedRoleIds.has(item.role_id)));
+  const closed = page.evaluations.length - open.length;
+  const evaluations = open.slice(0, limit);
+  const remainingEvaluationCount = Number(page.remainingEvaluationCount) + open.length - evaluations.length;
+  return {
+    ...page, evaluations, remainingEvaluationCount,
+    evaluationCount: Number(page.evaluationCount) - closed,
+    expiredRoleCount: Number(page.expiredRoleCount) + closed,
+    // With every option of the page closed, the next page still starts after the last one read.
+    evaluationCursor: remainingEvaluationCount > 0 ? (evaluations.at(-1) ?? page.evaluations.at(-1))?.id ?? null : null,
+  };
+}

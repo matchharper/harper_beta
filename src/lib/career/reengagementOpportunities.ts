@@ -5,7 +5,8 @@ import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { publishedPayText } from "@/lib/companyRoles/publishedCompensation";
-import { readExternalEvaluationResults } from "./matching/externalEvaluationResults";
+import { leaveOutClosed, readExternalEvaluationResults } from "./matching/externalEvaluationResults";
+import type { PostingRef } from "./matching/postingLiveness";
 import { evaluationEmployerId, formatCareerMatchingResult, weightedFit } from "./matching/formatters";
 import { indentLines, renderCompanyCards } from "./companies/card";
 import type { CareerPreloadSelection } from "./capabilities/decisions";
@@ -19,6 +20,8 @@ export const REENGAGEMENT_OPPORTUNITY_PRELOAD: CareerPreloadSelection = {
 
 // Initial context page, not a publication quota or search/evaluation limit.
 export const INITIAL_CANDIDATES = 10;
+/** Candidates read past the page when their job sites are asked, to take the place of ones found closed. */
+const CLOSED_POSTING_SPARES = 5;
 
 /** What the candidate list put in front of Harper: kept with a periodic run so /ops can count it later. */
 export type ReengagementCandidateFacts = {
@@ -154,6 +157,11 @@ export function formatCareerReengagementOpportunities(
   return lines.join("\n");
 }
 
+async function candidateCards(args: { admin: TalentAdminClient; userId: string }, employers: Array<string | null | undefined>) {
+  const ids = employers.filter((id): id is string => Boolean(id));
+  return ids.length ? Object.fromEntries(await renderCompanyCards(args.admin, ids, { userId: args.userId })) : undefined;
+}
+
 export async function readCareerReengagementOpportunities(args: {
   admin: TalentAdminClient;
   userId: string;
@@ -165,6 +173,11 @@ export async function readCareerReengagementOpportunities(args: {
   compact?: boolean;
   /** Called with what the list holds once it is read. */
   onFacts?: (facts: ReengagementCandidateFacts) => void;
+  /**
+   * Asks the job sites of the matching's top candidates which postings are closed (matching/postingLiveness.ts).
+   * A run nobody waits on passes it: a few more candidates are read, and those found closed are left out.
+   */
+  findClosed?: (roles: PostingRef[]) => Promise<Set<string>>;
 }) {
   const owner = `${sqlLiteral(args.userId)}::uuid`;
   const [snapshot] = await executeSql<ReengagementOpportunitySnapshot>(
@@ -188,11 +201,11 @@ export async function readCareerReengagementOpportunities(args: {
   );
   if (!snapshot) throw new Error("Search history was not returned");
   if (snapshot.matching) {
-    const [results, revision] = await Promise.all([
+    const [read, revision] = await Promise.all([
       readExternalEvaluationResults({
         ...args,
         matchingId: snapshot.matching.id,
-        limit: INITIAL_CANDIDATES,
+        limit: INITIAL_CANDIDATES + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
         excludePreviouslyRecommended: true,
         recommendationCandidates: { blockedCompanies: args.blockedCompanies },
       }),
@@ -202,16 +215,8 @@ export async function readCareerReengagementOpportunities(args: {
       ),
     ]);
     if (revision.error) throw new Error(revision.error.message);
-    snapshot.results = results;
+    let results = read;
     snapshot.listRevision = revision.data as string;
-    const fits = results.evaluations.map((evaluation) => weightedFit(evaluation.assessment?.fit ?? evaluation.assessment))
-      .filter((fit): fit is number => fit !== null);
-    args.onFacts?.({
-      remaining: Number(results.evaluationCount ?? results.evaluations.length),
-      shown: results.evaluations.length,
-      source: "matching",
-      topFit: fits.length ? Math.max(...fits) : null,
-    });
     if (results.evaluations.length) {
       const { data, error } = await args.admin
         .from("company_roles")
@@ -224,13 +229,32 @@ export async function readCareerReengagementOpportunities(args: {
         );
       if (error) throw new Error(error.message);
       snapshot.roleFacts = data as RoleFact[];
-      if (args.compact) {
-        // Compact input links each posting without its tracking parameters.
-        const { parseCareerJobUrl } = await import("./jobLinkImport");
-        for (const role of snapshot.roleFacts) {
-          if (!role.external_jd_url) continue;
-          try { role.external_jd_url = parseCareerJobUrl(role.external_jd_url).canonicalUrl; } catch { /* kept as stored */ }
-        }
+    }
+    if (args.findClosed) {
+      // The employers' cards are read while the job sites answer; a candidate left out leaves its card unused.
+      [results, snapshot.companyCards] = await Promise.all([
+        args.findClosed(snapshot.roleFacts ?? []).catch(() => new Set<string>())
+          .then(closed => leaveOutClosed(read, closed, INITIAL_CANDIDATES)),
+        candidateCards(args, read.evaluations.map(evaluationEmployerId)),
+      ]);
+      const listed = new Set(results.evaluations.map((value) => value.role_id));
+      snapshot.roleFacts = snapshot.roleFacts?.filter((role) => listed.has(role.role_id));
+    }
+    snapshot.results = results;
+    const fits = results.evaluations.map((evaluation) => weightedFit(evaluation.assessment?.fit ?? evaluation.assessment))
+      .filter((fit): fit is number => fit !== null);
+    args.onFacts?.({
+      remaining: Number(results.evaluationCount ?? results.evaluations.length),
+      shown: results.evaluations.length,
+      source: "matching",
+      topFit: fits.length ? Math.max(...fits) : null,
+    });
+    if (args.compact && snapshot.roleFacts?.length) {
+      // Compact input links each posting without its tracking parameters.
+      const { parseCareerJobUrl } = await import("./jobLinkImport");
+      for (const role of snapshot.roleFacts) {
+        if (!role.external_jd_url) continue;
+        try { role.external_jd_url = parseCareerJobUrl(role.external_jd_url).canonicalUrl; } catch { /* kept as stored */ }
       }
     }
   } else if (!args.matchingId) {
@@ -268,12 +292,10 @@ export async function readCareerReengagementOpportunities(args: {
     });
   }
   // Each candidate arrives with its employer's card, so the run can weigh and explain it without researching.
-  const employers = [
+  snapshot.companyCards ??= await candidateCards(args, [
     ...(snapshot.results?.evaluations ?? []).map(evaluationEmployerId),
     ...(snapshot.legacy ?? []).map(candidate => candidate.company_workspace_id ?? undefined),
-  ].filter((id): id is string => Boolean(id));
-  if (employers.length)
-    snapshot.companyCards = Object.fromEntries(await renderCompanyCards(args.admin, employers, { userId: args.userId }));
+  ]);
   return formatCareerReengagementOpportunities(snapshot, {
     heading: args.heading,
     requestedMatching: Boolean(args.matchingId),

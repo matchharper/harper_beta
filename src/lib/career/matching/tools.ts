@@ -17,6 +17,7 @@ import {
   readExternalEvaluation,
 } from "./store";
 import { mergeRunMetrics } from "./runMetrics";
+import type { PostingRef } from "./postingLiveness";
 import {
   requestExternalMatchingSearch,
   type KeptSearchReads,
@@ -190,7 +191,11 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       const args = profileToolContext(c, "search_opportunities", i, {
         readOnly: Boolean(i.runId && action !== "resume" && action !== "cancel"),
       });
-      const { renderSearch } = await import("./searchOutput");
+      const { renderSearch: render } = await import("./searchOutput");
+      // A run nobody waits on (periodic, reserved) asks the job sites of the result's postings which have closed.
+      const findClosed = c?.backgroundInvocation?.scheduledWork
+        ? async (roles: PostingRef[]) => (await import("./postingLiveness")).findClosedPostings(args.admin, roles) : undefined;
+      const renderSearch: typeof render = (admin, options) => render(admin, { ...options, findClosed });
       if (i.runId) {
         if (action === "resume" || action === "cancel") {
           const controlled = await controlExternalMatchingSearch({

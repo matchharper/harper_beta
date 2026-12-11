@@ -13,6 +13,7 @@ import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql"
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import { formatLlmDateTime, formatLlmElapsed, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
 import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } from "../reengagementOpportunities";
+import { findClosedPostings } from "../matching/postingLiveness";
 import { renderCompanyCards } from "../companies/card";
 import { readCompanySignals } from "../companies/signals";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
@@ -195,6 +196,8 @@ export type PeriodicInputDeps = {
   conclusion: typeof readPeriodicConclusion;
   feed: typeof readSharedFeed;
   linkedin?: typeof readLinkedinRecheck;
+  /** Asks the top candidates' job sites which postings have closed; without it the list is as the database has it. */
+  closedPostings?: typeof findClosedPostings;
 };
 const DEPENDENCIES: PeriodicInputDeps = {
   candidates: readCareerReengagementOpportunities,
@@ -203,6 +206,7 @@ const DEPENDENCIES: PeriodicInputDeps = {
   conclusion: readPeriodicConclusion,
   feed: readSharedFeed,
   linkedin: readLinkedinRecheck,
+  closedPostings: findClosedPostings,
 };
 
 /** Workspaces of the companies the person liked, kept, saved, applied to or was connected with. */
@@ -466,9 +470,11 @@ export async function buildPeriodicRunInput(args: {
   let candidateFacts: ReengagementCandidateFacts | null = null;
   const [candidatesText, signals, previousConclusion, sharedFeed, recent, activity, linkedin] = await Promise.all([
     // The list marks once that its roles are hiring (matching/formatters.ts) and carries each employer's card.
+    // Nobody waits on this run, so the top candidates' job sites are asked which postings have closed.
     deps.candidates({ admin: args.admin, userId: args.userId, blockedCompanies,
       heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
-      onFacts: (facts) => { candidateFacts = facts; } })
+      onFacts: (facts) => { candidateFacts = facts; },
+      ...(deps.closedPostings ? { findClosed: roles => deps.closedPostings!(args.admin, roles) } : {}) })
       .catch(() => "Saved search results could not be read for this run. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     signalWorkspaceIds.length
       ? deps.signals(args.admin, signalWorkspaceIds, SIGNALS_PER_COMPANY).then(found => ({ found, failed: false }))

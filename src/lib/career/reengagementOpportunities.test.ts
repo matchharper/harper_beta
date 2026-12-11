@@ -12,11 +12,11 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       CREATE TABLE company_db(id uuid,name text,website_url text);
       CREATE TABLE talent_opportunity_membership_index(id uuid,talent_id uuid,matching_id uuid,role_id uuid,
         recommendation_id uuid,role jsonb,recommendation jsonb,explanation text);
-      CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text);
+      CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text,private_to_talent_id uuid);
       CREATE TABLE company_roles(role_id uuid,name text,company_workspace_id uuid,source_type text DEFAULT 'external',source_provider text,
         is_expired boolean DEFAULT false,expires_at timestamptz,status text DEFAULT 'active',information jsonb DEFAULT '{}',summary jsonb,
         location_text text,work_mode text,salary_range text,external_jd_url text,
-        salary_min numeric,salary_max numeric,salary_currency text,salary_period text,salary_is_predicted boolean DEFAULT false);
+        salary_min numeric,salary_max numeric,salary_currency text,salary_period text,salary_is_predicted boolean DEFAULT false,seniority_level text,posted_at timestamptz);
       CREATE TABLE talent_matchings(id uuid,talent_id uuid,title text,criteria jsonb,revision int,archived_at timestamptz);
       CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}');
       CREATE TABLE talent_external_evaluations(id uuid,talent_id uuid,role_id uuid,assessment jsonb,evaluated_at timestamptz,input_fingerprint text,input_snapshot jsonb,company_workspace_id uuid);
@@ -89,6 +89,29 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
     assert.equal(context.match(/^  Compensation: year 80000000-110000000 KRW$/gm)?.length, 1);
     const page = await readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true });
     assert.equal(page.match(/^  Posted pay: year 80000000-110000000 KRW$/gm)?.length, 1);
+    // A run nobody waits on asks the job sites of the top candidates and a few spares: a posting found closed
+    // is left out, the next candidate takes its place, and the counts are as if the database had it closed.
+    const asked: string[] = [];
+    let facts: { shown: number; remaining: number } | undefined;
+    const checked = await readCareerReengagementOpportunities({
+      admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, onFacts: (value) => { facts = value; },
+      findClosed: async (roles) => {
+        asked.push(...roles.map((role: any) => role.name));
+        return new Set(roles.filter((role: any) => role.name === "Role 6").map((role) => role.role_id));
+      },
+    });
+    assert.equal(asked.length, 14);
+    assert.doesNotMatch(checked, /Allowed \/ Role 6(?:\n|$)/);
+    assert.match(checked, /Allowed \/ Role 7/);
+    assert.match(checked, /Allowed \/ Role 16/);
+    assert.doesNotMatch(checked, /Allowed \/ Role 17/);
+    assert.match(checked, /showing 10 of 13/);
+    assert.deepEqual([facts?.shown, facts?.remaining], [10, 13]);
+    // A job site check that fails leaves the list as the database has it.
+    const unchecked = await readCareerReengagementOpportunities({
+      admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, findClosed: async () => { throw new Error("job sites down"); },
+    });
+    assert.equal(unchecked, page);
     // A scheduled run reads the matching it continues; one without saved runs shows none,
     // not unrelated historical candidates.
     const scheduled = await readCareerReengagementOpportunities({
@@ -204,7 +227,7 @@ test("the return and periodic-run reader attaches each employer's card from save
   try {
     await db.exec(`
       CREATE TABLE company_db(id uuid,name text,website_url text);
-      CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text,is_internal boolean DEFAULT false);
+      CREATE TABLE company_workspace(company_workspace_id uuid,company_name text,company_db_id uuid,external_roles_enabled boolean DEFAULT true,homepage_url text,published_name text,is_internal boolean DEFAULT false,private_to_talent_id uuid);
       CREATE TABLE company_roles(role_id uuid,name text,company_workspace_id uuid,source_type text DEFAULT 'external',source_provider text,
         is_expired boolean DEFAULT false,expires_at timestamptz,status text DEFAULT 'active',information jsonb DEFAULT '{}',summary jsonb,
         location_text text,work_mode text,salary_range jsonb,external_jd_url text);
