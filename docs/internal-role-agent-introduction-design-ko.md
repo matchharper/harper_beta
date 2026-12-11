@@ -137,7 +137,7 @@ Career-side LLM은 필요한 업무를 기존 승인 범위 안에서 수행하�
 | `opportunity_discovery_run` | 평가 요청, 실행 소유권, 실제 완료·실패, 재사용한 평가 참조 | 회사의 수락, 발송 완료 |
 | `talent_opportunity_recommendation` | 후보자에게 제시된 기회와 사용자 결정 | 회사의 관심이나 열람 |
 | 기존 matching membership | 사용자 목록 내 소속·보관 관계 | 별도의 소개 동의 |
-| `talent_role_materials`와 소개 root의 material 참조 | 준비한 자료와 각 소개 시점의 고정본. 기존 `shared_material_id`는 현재 소개를 위한 호환 참조 | 이후 만든 모든 문서의 자동 공유, 과거 소개본의 덮어쓰기 |
+| `talent_role_materials`와 소개 root의 material 참조 | 준비한 자료와 각 소개 시점의 고정본. 기존 `shared_material_id`는 현재 소개를 위한 호환 참조. 그 사람이 지운 문서는 고정본에 있어도 회사가 읽지 못한다(2026-12-10, `readCompanyResumeFiles`) | 이후 만든 모든 문서의 자동 공유, 과거 소개본의 덮어쓰기 |
 | 기존 `talent_progress` | 사용자 결정과 공개 가능한 진행 사건 | 비공개 모델 사고 과정 |
 
 과거 `talent_opportunity_fit`은 기존 reader와 기록 해석을 위해 보존한다. 새 평가 원장과 이중 write하면 input version·갱신 시점·낮은 fit의 의미가 어긋나므로 새 경로의 정본으로 되돌리지 않는다.

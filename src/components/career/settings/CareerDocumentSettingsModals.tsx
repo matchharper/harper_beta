@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Radio } from "@/components/ui/radio";
 import { useCareerT } from "@/i18n/useCareerT";
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
+import { useTalentSharedRoles } from "@/hooks/career/useTalentSharedRoles";
 
 const DocumentEditor = dynamic<DocumentEditorProps>(
   () =>
@@ -615,6 +616,13 @@ export const CareerDocumentDeleteModal = ({
   const t = useCareerT();
   const { profileSavePending, onDeleteTalentDocument } =
     useCareerProfileContext();
+  const sharing = useTalentSharedRoles(
+    { documentId: document?.id },
+    document !== null
+  );
+  const sharedWith = (sharing.data ?? [])
+    .map((role) => `${role.companyName} ${role.roleName}`)
+    .join(", ");
 
   const handleDelete = async () => {
     if (!document) return;
@@ -641,7 +649,7 @@ export const CareerDocumentDeleteModal = ({
           <MuteButton
             variant="warn"
             onClick={() => void handleDelete()}
-            disabled={profileSavePending}
+            disabled={profileSavePending || sharing.isLoading}
           >
             {profileSavePending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -651,12 +659,23 @@ export const CareerDocumentDeleteModal = ({
         </div>
       }
     >
-      <p className="text-sm leading-6 text-neutral-muted">
-        {t(
-          "career.profile.documents.delete_help",
-          "삭제한 문서는 다시 복구할 수 없습니다."
-        )}
-      </p>
+      <div className="space-y-2 text-sm leading-6">
+        {sharedWith ? (
+          <p className="text-neutral-primary">
+            {t(
+              "career.profile.documents.delete_shared",
+              "{companies}에 전달된 문서예요. 삭제하면 이 회사도 더 이상 볼 수 없어요.",
+              { values: { companies: sharedWith } }
+            )}
+          </p>
+        ) : null}
+        <p className="text-neutral-muted">
+          {t(
+            "career.profile.documents.delete_help",
+            "삭제한 문서는 다시 복구할 수 없습니다."
+          )}
+        </p>
+      </div>
     </TalentCareerModal>
   );
 };

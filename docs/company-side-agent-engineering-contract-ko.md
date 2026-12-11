@@ -99,7 +99,7 @@ Hiring 찾는 사람은 [작성 정본](company/company-role-hiring-brief-author
 가용성은 실행 승인이 아니며 최신 수정·철회와 권한은 별도로 판단한다. `full` 모드는 같은 새 core에 전체 기능을 제공하는
 호환 모드이며 이전 지침이나 허술한 권한 검사로 돌아가는 옵션이 아니다.
 
-2026-10-15 로컬 선제 점검은 실행별 `capabilityMode`와 `backgroundOrigin=scheduled_review`를 공통 loop에 연결한다. silent 허용 자체를 제품 사건의 증거로 사용하지 않는다. 기존 5분 dispatcher가 활성 Slack 채널이 연결된 모든 Workspace를 자동 조회하고 소유자·채널 공유 권한을 확인한 뒤 채널별로 평일 17–19시 KST에 하루 한 번 enqueue하며, 최근 30분 회사 대화가 있으면 미룬다. 새 회사 발화·당일 실행 기한은 미확정 작업을 중단한다. 같은 company-side LLM을 Sol/high와 전체 도구로 실행하고, 역할 대화·실제 전달 이력으로 반복 여부를 판단한다. `job_posting_promote`는 기존 홍보 허용 안에서 한정된 공고 운영에 유입 수요를 기록한다. `send_company_message`는 회사 메시지·역할별 스레드·답글을 원자적으로 확정하고 기존 Slack 경로가 영수증으로 복구한다. 무의미한 연락은 침묵한다. 시장 근거 조회는 설계만이며, 운영 DB·발송·배포는 미반영이다. [구현 계획](company/company-side-proactive-recruiting-implementation-plan-ko.md)과 [완료 기록](evaluation/company-side-conversational-qa/reports/2026-10-15-proactive-completion.md)을 따른다.
+2026-10-15 로컬 선제 점검은 실행별 `capabilityMode`와 `backgroundOrigin=scheduled_review`를 공통 loop에 연결한다. silent 허용 자체를 제품 사건의 증거로 사용하지 않는다. 기존 5분 dispatcher가 활성 Slack 채널이 연결된 모든 Workspace를 자동 조회하고 소유자·채널 공유 권한을 확인한 뒤 채널별로 평일 17–19시 KST에 하루 한 번 enqueue하며, 최근 30분 회사 대화가 있으면 미룬다. 새 회사 발화·당일 실행 기한은 미확정 작업을 중단한다. 같은 company-side LLM을 전체 도구로 실행하고(모델은 2026-12-10부터 `gpt-6.1-terra` medium, 그 전에는 Sol/high), 역할 대화·실제 전달 이력으로 반복 여부를 판단한다. `job_posting_promote`는 기존 홍보 허용 안에서 한정된 공고 운영에 유입 수요를 기록한다. `send_company_message`는 회사 메시지·역할별 스레드·답글을 원자적으로 확정하고 기존 Slack 경로가 영수증으로 복구한다. 무의미한 연락은 침묵한다. 시장 근거 조회는 설계만이며, 운영 DB·발송·배포는 미반영이다. [구현 계획](company/company-side-proactive-recruiting-implementation-plan-ko.md)과 [완료 기록](evaluation/company-side-conversational-qa/reports/2026-10-15-proactive-completion.md)을 따른다.
 
 선제 점검 시간은 로컬 후속 구현에서 `COMPANY_PROACTIVE_REVIEW_SCHEDULE` 환경변수로 분리했다. `daysOfWeek`, `startTimeKst`, `windowMinutes`를 받으며 기본값은 평일 17–19시 KST다. 기존 5분 dispatcher·최근 발화 연기·중복 방지는 유지한다. 별도 대상 환경변수는 사용하지 않고 활성 Slack 채널에서 대상을 조회한다. 자정에 걸친 창의 날짜는 시작한 KST 날짜이며 이미 접수한 작업은 기존 마감을 유지한다. 실행 프로세스에 환경변수가 반영되어야 적용된다. 운영 설정 변경·배포는 하지 않았다. 구체적인 설정은 위 구현 계획의 외부 설정 절을 따른다.
 
@@ -345,3 +345,5 @@ Memory와 후보자 연결·채용 등록 등 다른 작업의 승인 계약은 
 ## 2026-11-09 contact_company 수신 실행 (로컬·미배포)
 
 후보자 에이전트가 보낸 `contact_company` 수신 작업은 같은 회사 대화의 선행 작업과 별도로 실행한다. 회사에 알릴지, 후보자 에이전트에게만 답할지, 조용히 종료할지는 원본 company-side LLM이 기존 `contact_user`·`contact_talent` 도구와 맥락으로 판단한다. 최종 답변을 서버가 Slack에 강제 전송하는 변경은 사용자 요청으로 철회했다. 변경 범위는 실행 대기 제거이며 전달·문체 계약은 복원했다. 웹 코드와 claim RPC migration 모두 운영 적용 전이다.
+
+2026-12-10 정기 회사 작업 두 개(`proactive_recruiting_review`, `scheduled_matching_review`)의 모델을 `gpt-6.1-sol` high에서 `gpt-6.1-terra` medium으로 바꿨다(`ORG_AGENT_SCHEDULED_MODEL`, 로컬, 미배포). 12/9 OpenAI 사용량으로 보면 두 작업이 sol 요청 224건 중 195건, 비용 약 $14였고 대부분 캐시 쓰기였다. 두 작업의 사용량은 `company_agent_web_action_jobs.usage`에만 남고 `llm_logs`에는 없다. 모델 선택 목록과 회사 대화의 모델은 바꾸지 않았다. 품질은 재지 않았다.

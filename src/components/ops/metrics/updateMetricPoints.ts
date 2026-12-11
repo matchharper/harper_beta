@@ -27,7 +27,7 @@ const BAR_COLORS = [
   "var(--color-neutral-1000-a10)",
   "color-mix(in srgb, var(--color-positive) 45%, transparent)",
 ];
-// A row can draw four lines (Gmail 연결, 메일 선택지 버튼): with three colors the fourth repeated the first.
+// A row can draw four lines (Gmail 연결): with three colors the fourth repeated the first.
 const LINE_COLORS = [
   "var(--color-primary)",
   "var(--color-positive)",

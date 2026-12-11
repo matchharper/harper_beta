@@ -143,14 +143,16 @@ const RECOMMENDATIONS: Record<string, string[]> = {
   none: ["stop_external", "stop_all"],
 };
 
-/** The default run's cadence: its schedule's interval and the person's setting change together. */
+/** The default run's cadence: its schedule's interval, and with a message of theirs behind the turn their setting too. */
 async function changeCadence(context: HarperToolContext, days: number) {
   const saved = await harperToolDeps.saveCadence(context, days);
   return {
     ok: true,
     modelOutput: [
       saved.schedule ? `Default run saved.\n${saved.schedule}` : "There is no default run to change.",
-      `Cadence setting: every ${saved.settingDays} days.`,
+      saved.settingKept
+        ? `Their own cadence setting is unchanged: every ${saved.settingDays} days.`
+        : `Cadence setting: every ${saved.settingDays} days.`,
     ].join("\n"),
   };
 }

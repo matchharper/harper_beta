@@ -891,37 +891,45 @@ const ACTED_AFTER = (talent: string, at: string) => String.raw`(
   )
 )`;
 
+/** An email had buttons when its saved Markdown holds a choice block with at least two choices, the rule the renderer uses (src/lib/career/choiceButtons.ts). */
+const HAS_CHOICE_BUTTONS = (message: string) => String.raw`exists (
+  select 1
+  from regexp_matches(
+    coalesce(${message}.content, ''),
+    '\[\[CAREER_CHOICE_BUTTONS\]\](.*?)\[\[/CAREER_CHOICE_BUTTONS\]\]',
+    'g'
+  ) block(parts)
+  cross join lateral (select btrim(block.parts[1]) as payload) choice
+  where case
+    when not pg_input_is_valid(choice.payload, 'jsonb') then 0
+    when jsonb_typeof(choice.payload::jsonb) = 'array' then jsonb_array_length(choice.payload::jsonb)
+    when jsonb_typeof(choice.payload::jsonb -> 'choices') = 'array' then jsonb_array_length(choice.payload::jsonb -> 'choices')
+    else 0
+  end >= 2
+)`;
+
+/** A mail subject without the reply and forward prefixes mail clients add, so a reply finds the mail it answers. */
+const THREAD_SUBJECT = (subject: string) =>
+  String.raw`regexp_replace(lower(btrim(coalesce(${subject}, ''))), '^((re|fwd?|답장|회신)\s*:\s*)+', '')`;
+
 /**
  * Every email a scheduled Career run sent a talent (career_email_messages, outbound and sent, linked through
  * metadata.discoveryRunId) per KST send day. A run is scheduled by the rule of isScheduledCareerRun
  * (src/lib/career/background/scheduledModel.ts), plus periodic_refresh_due, the periodic recommendation that sent
  * these emails until 2026-11-04. Replies to the person's own email, /ops/crm broadcasts and mail from other runs
  * are left out. Split by whether it carried choice buttons, and how many of each the person acted on within 72
- * hours. An email had buttons when its
- * saved Markdown holds a choice block with at least two choices, the rule the renderer uses
- * (src/lib/career/choiceButtons.ts).
+ * hours. An email counts as replied when, within 72 hours, the person sent Harper an email that answers it: a
+ * reply answers the latest email Harper sent them first (not Harper's answer to their email) with the same subject,
+ * or the latest such email before the reply when no subject matches.
  */
 export const UPDATE_METRICS_EMAILS_SQL = String.raw`
 with ${BASE_CTES},
 emails as materialized (
   select
+    mail.id,
     mail.talent_id,
     mail.occurred_at,
-    exists (
-      select 1
-      from regexp_matches(
-        coalesce(message.content, ''),
-        '\[\[CAREER_CHOICE_BUTTONS\]\](.*?)\[\[/CAREER_CHOICE_BUTTONS\]\]',
-        'g'
-      ) block(parts)
-      cross join lateral (select btrim(block.parts[1]) as payload) choice
-      where case
-        when not pg_input_is_valid(choice.payload, 'jsonb') then 0
-        when jsonb_typeof(choice.payload::jsonb) = 'array' then jsonb_array_length(choice.payload::jsonb)
-        when jsonb_typeof(choice.payload::jsonb -> 'choices') = 'array' then jsonb_array_length(choice.payload::jsonb -> 'choices')
-        else 0
-      end >= 2
-    ) as has_choices
+    ${HAS_CHOICE_BUTTONS("message")} as has_choices
   from public.career_email_messages mail
   join included_users users on users.user_id = mail.talent_id
   join public.opportunity_discovery_run run on run.id = case
@@ -955,12 +963,39 @@ emails as materialized (
     and mail.occurred_at >= $1::timestamptz
     and mail.occurred_at < $2::timestamptz
 ),
+-- The first reply each Harper email got: every reply is credited to the one email it answers.
+answers as materialized (
+  select answered.id as mail_id, min(reply.occurred_at) as first_reply_at
+  from public.career_email_messages reply
+  join included_users users on users.user_id = reply.talent_id
+  cross join lateral (
+    select mail.id
+    from public.career_email_messages mail
+    where mail.talent_id = reply.talent_id
+      and mail.direction = 'outbound'
+      and mail.status = 'sent'
+      and mail.reply_job_id is null
+      and mail.occurred_at < reply.occurred_at
+    order by (${THREAD_SUBJECT("mail.subject")} = ${THREAD_SUBJECT("reply.subject")}) desc, mail.occurred_at desc
+    limit 1
+  ) answered
+  where reply.direction = 'inbound'
+    and coalesce(reply.status, '') not in ('failed', 'skipped')
+    and reply.occurred_at > $1::timestamptz
+    and reply.occurred_at <= $2::timestamptz + interval '${EMAIL_ACTION_WINDOW_HOURS} hours'
+  group by answered.id
+),
 acted as (
   select
     to_char(emails.occurred_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day,
     emails.has_choices,
     ${ACTED_AFTER("emails.talent_id", "emails.occurred_at")} as acted,
-    ${REPLIED_AFTER("emails.talent_id", "emails.occurred_at")} as replied
+    exists (
+      select 1
+      from answers
+      where answers.mail_id = emails.id
+        and answers.first_reply_at <= emails.occurred_at + interval '${EMAIL_ACTION_WINDOW_HOURS} hours'
+    ) as replied
   from emails
 )
 select
@@ -1091,70 +1126,24 @@ order by 1, 2
 `;
 
 /**
- * 둘러보기, one row per (KST day, person) who did anything there that day (career_explore_events):
- * - viewed: 둘러보기 was on screen (view: the home's section came into view, or 전체 보기 opened). The screen records it
- *   once a day per surface, and again before any card press, so a person who pressed a card that day has a view.
- * - opened: pressed a card to read it (open).
- * - handed: handed Harper a card, the rule of career_explore_card_stats.handed_over and the home's 'N명이 맡겼어요': a
- *   chat card (message, reply) once its message reached the chat (sent), a screen card (call, Gmail, 검토한 기회) once
- *   시작하기 was pressed (start).
- * - hid: hid a card.
- * - sent: a card's message reached the chat. followedUp: the person sent another chat turn within 24 hours of one of
- *   those messages; a turn that is itself a card's message does not count. Read up to now, so recent days can rise.
- * The 24-hour lookup walks talent_messages_user_created_all_idx (user_id, created_at) for the few people who sent one.
+ * 둘러보기, one row per (KST day, person) who pressed 시작하기 on a card or opened 전체 보기 that day
+ * (career_explore_events):
+ * - started: pressed 시작하기 on any card, on the home or in 전체 보기 (start; the 다른 AI 정보 옮기기 card once its
+ *   answer is sent).
+ * - viewedAll: 전체 보기 was on screen (view with surface 'all', recorded once a day, and before any press there).
  */
 export const UPDATE_METRICS_EXPLORE_SQL = String.raw`
-with ${BASE_CTES},
-events as materialized (
-  select
-    event.talent_id,
-    event.event,
-    event.message_id,
-    card.action,
-    to_char(event.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as day
-  from public.career_explore_events event
-  join included_users users on users.user_id = event.talent_id
-  left join public.career_explore_cards card on card.id = event.card_id
-  where event.event in ('view', 'open', 'start', 'sent', 'hide')
-    and event.created_at >= $1::timestamptz
-    and event.created_at < $2::timestamptz
-),
-card_messages as materialized (
-  select event.message_id
-  from public.career_explore_events event
-  where event.event = 'sent'
-    and event.message_id is not null
-    and event.created_at >= $1::timestamptz
-),
-followed as materialized (
-  select distinct events.talent_id, events.day
-  from events
-  join public.talent_messages sent on sent.id = events.message_id
-  where events.event = 'sent'
-    and exists (
-      select 1
-      from public.talent_messages turn
-      where turn.user_id = sent.user_id
-        and turn.role = 'user'
-        and coalesce(turn.message_type, 'chat') in ${CHAT_MESSAGE_TYPES}
-        and turn.created_at > sent.created_at
-        and turn.created_at <= sent.created_at + interval '24 hours'
-        and turn.id not in (select card_messages.message_id from card_messages)
-    )
-)
+with ${BASE_CTES}
 select
-  events.day as "day",
-  events.talent_id::text as "userId",
-  bool_or(events.event = 'view') as "viewed",
-  bool_or(events.event = 'open') as "opened",
-  coalesce(bool_or(
-    (events.action = 'screen' and events.event = 'start') or (events.action <> 'screen' and events.event = 'sent')
-  ), false) as "handed",
-  bool_or(events.event = 'hide') as "hid",
-  bool_or(events.event = 'sent') as "sent",
-  bool_or(followed.talent_id is not null) as "followedUp"
-from events
-left join followed on followed.talent_id = events.talent_id and followed.day = events.day
+  to_char(event.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
+  event.talent_id::text as "userId",
+  bool_or(event.event = 'start') as "started",
+  bool_or(event.event = 'view' and event.surface = 'all') as "viewedAll"
+from public.career_explore_events event
+join included_users users on users.user_id = event.talent_id
+where (event.event = 'start' or (event.event = 'view' and event.surface = 'all'))
+  and event.created_at >= $1::timestamptz
+  and event.created_at < $2::timestamptz
 group by 1, 2
 order by 1, 2
 `;

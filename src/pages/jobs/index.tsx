@@ -14,7 +14,7 @@ import { useOfficialJobs } from "@/hooks/officialJobs/useOfficialJobs";
 import { getInitialClientLocalePreference } from "@/i18n/useMessage";
 import { postOfficialJobEvent } from "@/lib/officialJobs/events";
 import {
-  OFFICIAL_JOBS_LOGIN_HREF,
+  OFFICIAL_JOBS_JOIN_HREF,
   type OfficialJobListItem,
 } from "@/lib/officialJobs";
 import {
@@ -379,7 +379,7 @@ export default function OfficialJobsPage({
           )}
         </main>
         <CareerLandingFooter
-          careerStartHref={OFFICIAL_JOBS_LOGIN_HREF}
+          careerStartHref={OFFICIAL_JOBS_JOIN_HREF}
           onCareerStartClick={() => {
             void postOfficialJobEvent({
               eventType: "jobs_cta_click",

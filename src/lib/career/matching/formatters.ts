@@ -1,12 +1,18 @@
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { normalizeCareerPromptLocale } from "../promptLocale";
-import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
+import { formatLlmDateTime, formatLlmElapsed } from "@/lib/llm/promptDateTime";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { FIT_RANKING_WEIGHTS, LEGACY_FIT_RANKING_WEIGHTS, rankScore, scoreForLlm } from "@/lib/externalRecommendationsV2/contract";
 import { publishedPayText, shortEstimatedBaseSalary } from "@/lib/companyRoles/publishedCompensation";
+import { seniorityText } from "@/lib/companyRoles/seniority";
 import { careerOpportunityUrl } from "../opportunityLinks";
 import { indentLines } from "../companies/card";
 const list = (value: any) => (Array.isArray(value) ? value : []);
+/** When a posting went up, with how long ago, so a fresh one reads as fresh: "2026-12-07 (3 days ago)". */
+const postedText = (value: unknown) => {
+  const ago = formatLlmElapsed(value);
+  return `${formatLlmDateTime(value).slice(0, 10)}${ago ? ` (${ago})` : ""}`;
+};
 const brief = (value: any) =>
   list(value)
     .map((r) => `- ${r.ref ?? ""} ${r.label ?? ""}: ${r.content ?? ""}`)
@@ -20,12 +26,14 @@ export function evaluationEmployerId(evaluation: any): string | undefined {
  * value.companyCards (employer workspace → card text, companies/card.ts) puts each employer's card
  * under its first evaluation. */
 /** One weighted score when the fit has every input of rankScore; otherwise null. */
-function weightedFit(fit: any): number | null {
+/** The fit a compact candidate shows Harper ("fit N"), or null when the assessment lacks a dimension. */
+export function weightedFit(fit: any): number | null {
   const keys = ["mutualFit", "candidateInterest", "companyInterest", "constraintPass", ...("roleFit" in (fit ?? {}) ? ["roleFit"] : [])];
   return keys.every(key => typeof fit?.[key] === "number") ? scoreForLlm(rankScore(fit)) : null;
 }
 /** Public role facts by role, for compact items. */
-type RoleFacts = { role_id: string; location_text?: string; work_mode?: string; external_jd_url?: string } &
+type RoleFacts = { role_id: string; location_text?: string; work_mode?: string; external_jd_url?: string;
+  seniority_level?: string | null; posted_at?: string | null } &
   Parameters<typeof publishedPayText>[0];
 
 /**
@@ -192,7 +200,8 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
           ? `- roleId ${e.role_id}: ${[e.publicEmployerName ?? e.role?.company_workspace?.company_name, e.role?.name].filter(Boolean).join(" / ") || "role details not included"}`
           : `- companyWorkspaceId ${e.company_workspace_id}: ${e.company?.company_name ?? "company details not included"}, the company itself as an opportunity${typeof e.company?.open_role_count === "number" ? ` (${e.company.open_role_count} open public roles when evaluated)` : ""}`,
         `  ${[score != null ? `fit ${score}` : "", `evaluated ${formatLlmDateTime(e.evaluated_at).slice(0, 10)}`,
-          facts?.location_text, facts?.work_mode, e.role_id ? facts?.external_jd_url : e.company?.homepage_url].filter(Boolean).join(" · ")}`,
+          facts?.location_text, facts?.work_mode, facts ? seniorityText(facts) : "", facts?.posted_at ? `posted ${postedText(facts.posted_at)}` : "",
+          e.role_id ? facts?.external_jd_url : e.company?.homepage_url].filter(Boolean).join(" · ")}`,
         summary ? `  ${summary}` : "",
         card ? indentLines(card) : !e.role_id && e.company?.description ? `  Company: ${e.company.description}` : "",
         posted ? `  Posted pay: ${formatPromptText(posted)}` : "",

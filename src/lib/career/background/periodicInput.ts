@@ -12,10 +12,12 @@ import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { expiredExternalRoleSql } from "@/lib/externalRecommendationsV2/roleSql";
 import { sqlLiteral } from "@/lib/sqlLiteral";
 import { formatLlmDateTime, formatLlmElapsed, PROMPT_TIME_ZONE } from "@/lib/llm/promptDateTime";
-import { readCareerReengagementOpportunities } from "../reengagementOpportunities";
+import { readCareerReengagementOpportunities, type ReengagementCandidateFacts } from "../reengagementOpportunities";
 import { renderCompanyCards } from "../companies/card";
 import { readCompanySignals } from "../companies/signals";
+import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 import { readPeriodicConclusion } from "./conclusions";
+import { readLinkedinRecheck, type LinkedinRecheck } from "./linkedinRecheck";
 import { periodicSourceOf } from "./scheduledModel";
 import { readSharedFeed } from "./sharedFeed";
 import type { CareerBackgroundRun } from "./types";
@@ -70,6 +72,55 @@ export async function readRecentRecommendations(admin: TalentAdminClient, userId
   }
 }
 
+/** How far back a visit is looked for: the visit log is indexed by time, so the read is bounded. */
+export const ACTIVITY_LOOKBACK_DAYS = 90;
+/** What a person sends to Harper's chat themselves: typed messages and chat buttons (the same set as /ops,
+ * periodicCadenceMetrics.server.ts). */
+const OWN_CHAT_MESSAGE_TYPES = ["chat", TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST, "agent_introduction_action", "career_form_response"];
+
+/** When they signed up, when they last did something themselves (a visit, a chat message, a reply to an email, a
+ * reaction to a recommendation) and how many emails Harper has sent since. Everything is read up to `now`, so a
+ * replayed run sees what the original saw. Visits follow /ops: login_completed and the career_ logs Harper did not write. */
+export function activitySql(userId: string, now: Date) {
+  const owner = `${sqlLiteral(userId)}::uuid`;
+  const at = `${sqlLiteral(now.toISOString())}::timestamptz`;
+  return `SELECT a.*, (SELECT count(*) FROM public.career_email_messages m
+      WHERE m.talent_id=${owner} AND m.direction='outbound' AND m.status='sent' AND m.mail_type='career_agent'
+        AND m.occurred_at>greatest(a.signed_up_at,a.visited_at,a.wrote_at,a.replied_at,a.reacted_at) AND m.occurred_at<=${at})::int AS emails_since
+    FROM (SELECT u.created_at AS signed_up_at,
+      (SELECT max(l.created_at) FROM public.logs l WHERE l.user_id=${owner}
+        AND l.created_at>${at}-make_interval(days => ${ACTIVITY_LOOKBACK_DAYS}) AND l.created_at<=${at}
+        AND (l.type='login_completed' OR left(coalesce(l.type,''),7)='career_')
+        AND left(coalesce(l.type,''),16)<>'career_tool_call' AND coalesce(l.type,'')<>'career_provider_usage') AS visited_at,
+      (SELECT max(m.created_at) FROM public.talent_messages m WHERE m.user_id=${owner} AND m.role='user' AND m.created_at<=${at}
+        AND coalesce(m.message_type,'chat') IN (${OWN_CHAT_MESSAGE_TYPES.map(type => sqlLiteral(type)).join(",")})) AS wrote_at,
+      (SELECT max(e.occurred_at) FROM public.career_email_messages e WHERE e.talent_id=${owner}
+        AND e.direction='inbound' AND e.mail_type='inbound_reply' AND e.occurred_at<=${at}) AS replied_at,
+      (SELECT max(r.feedback_at) FROM public.talent_opportunity_recommendation r WHERE r.talent_id=${owner} AND r.feedback_at<=${at}) AS reacted_at
+      FROM public.talent_users u WHERE u.user_id=${owner}) a`;
+}
+
+/** The activity facts as lines; a read failure says so. */
+export async function readActivity(admin: TalentAdminClient, userId: string, now: Date): Promise<string[]> {
+  try {
+    const [row] = await executeSql<Row>(admin, activitySql(userId, now), 1);
+    if (!row) return ["When they signed up and when they last acted could not be read."];
+    const last = (label: string, value: unknown, none: string) => value ? `${label} ${dated(value, now)}` : none;
+    return [
+      row.signed_up_at ? `Signed up ${dated(row.signed_up_at, now)}.` : "",
+      `${[
+        last("Last visit to Harper", row.visited_at, `no visit to Harper in the last ${ACTIVITY_LOOKBACK_DAYS} days`),
+        last("last chat message", row.wrote_at, "no chat message yet"),
+        last("last reply to an email from Harper", row.replied_at, "no reply to an email yet"),
+        last("last reaction to a recommendation", row.reacted_at, "no reaction to a recommendation yet"),
+      ].join("; ")}.`.replace(/^./, first => first.toUpperCase()),
+      `Emails Harper has sent them since the latest of these: ${Number(row.emails_since) || 0}.`,
+    ].filter(Boolean);
+  } catch {
+    return ["When they signed up and when they last acted could not be read."];
+  }
+}
+
 /** Items listed per fact group in one run's input; the rest are counted. The
  * periodic run reads with the background budget (README "읽기와 맥락 계약"). */
 export const FACTS_SHOWN = { followChanges: 20, hiringSignals: 10, stalled: 10, closingSoon: 5 } as const;
@@ -91,6 +142,9 @@ export type PeriodicRunFacts = {
   since: string | null;
   /** Top unrecommended candidates with their company cards; the list says once that its roles are hiring (채용 중). */
   candidates: string;
+  /** How many candidates the list held and its highest fit; null when the list could not be read. Kept with the run
+   * (recordPeriodicCoverage) for /ops, never shown to Harper. */
+  candidateFacts: ReengagementCandidateFacts | null;
   followChanges: string[];
   hiringSignals: string[];
   /** Opportunities they liked or saved but haven't applied to, by the nearest deadline. */
@@ -112,6 +166,12 @@ export type PeriodicRunFacts = {
    * candidates leave out what was already recommended, so without this the run can't tell a past
    * recommendation from one it has no record of. */
   recentRecommendations: string[];
+  /** When they signed up, when they last acted and how many emails went out since (readActivity). The run decides
+   * from these when a silence is long; without them it could only guess from the conversation. */
+  activity: string[];
+  /** Their LinkedIn profile as it reads today, about once a month for someone whose saved profile has not changed
+   * (linkedinRecheck.ts); null when this run brings none. */
+  linkedin: LinkedinRecheck | null;
 };
 
 type Row = Record<string, any>;
@@ -134,6 +194,7 @@ export type PeriodicInputDeps = {
   cards: typeof renderCompanyCards;
   conclusion: typeof readPeriodicConclusion;
   feed: typeof readSharedFeed;
+  linkedin?: typeof readLinkedinRecheck;
 };
 const DEPENDENCIES: PeriodicInputDeps = {
   candidates: readCareerReengagementOpportunities,
@@ -141,6 +202,7 @@ const DEPENDENCIES: PeriodicInputDeps = {
   cards: renderCompanyCards,
   conclusion: readPeriodicConclusion,
   feed: readSharedFeed,
+  linkedin: readLinkedinRecheck,
 };
 
 /** Workspaces of the companies the person liked, kept, saved, applied to or was connected with. */
@@ -401,10 +463,12 @@ export async function buildPeriodicRunInput(args: {
   const savedCompanies = await savedCompanyWorkspaceIds(args.admin, args.userId);
   const signalWorkspaceIds = [...new Set([...core.followWorkspaceIds, ...savedCompanies])];
 
-  const [candidatesText, signals, previousConclusion, sharedFeed, recent] = await Promise.all([
+  let candidateFacts: ReengagementCandidateFacts | null = null;
+  const [candidatesText, signals, previousConclusion, sharedFeed, recent, activity, linkedin] = await Promise.all([
     // The list marks once that its roles are hiring (matching/formatters.ts) and carries each employer's card.
     deps.candidates({ admin: args.admin, userId: args.userId, blockedCompanies,
-      heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true })
+      heading: "## Candidates not yet recommended (times: Asia/Seoul)", compact: true,
+      onFacts: (facts) => { candidateFacts = facts; } })
       .catch(() => "Saved search results could not be read for this run. Whether there are candidates is unknown; the opportunity tools can read current facts."),
     signalWorkspaceIds.length
       ? deps.signals(args.admin, signalWorkspaceIds, SIGNALS_PER_COMPANY).then(found => ({ found, failed: false }))
@@ -413,6 +477,11 @@ export async function buildPeriodicRunInput(args: {
     deps.conclusion(args.admin, { userId: args.userId, runId: args.run.id, scheduleId }),
     deps.feed(args.admin, { userId: args.userId, companyWorkspaceIds: signalWorkspaceIds, now: args.now }).catch(() => [] as string[]),
     readRecentRecommendations(args.admin, args.userId, args.now),
+    readActivity(args.admin, args.userId, args.now),
+    // A LinkedIn read that fails leaves the run as it was; it is tried again at the next run.
+    deps.linkedin
+      ? deps.linkedin({ admin: args.admin, userId: args.userId, runId: args.run.id, now: args.now }).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const recentRecommendations = recent;
 
@@ -458,6 +527,7 @@ export async function buildPeriodicRunInput(args: {
   return {
     since: core.since ? iso(core.since) : null,
     candidates: candidatesText,
+    candidateFacts,
     followChanges,
     hiringSignals,
     closingSoon,
@@ -470,6 +540,8 @@ export async function buildPeriodicRunInput(args: {
     companyCards,
     sharedFeed,
     recentRecommendations,
+    activity,
+    linkedin,
   };
 }
 
@@ -481,6 +553,7 @@ export function renderPeriodicRunFacts(facts: PeriodicRunFacts, options: { candi
     `## Harper's periodic run (times: ${PROMPT_TIME_ZONE})`,
     options.mandate === false ? "" : `This is Harper's default periodic run${facts.everyDays ? `, every ${facts.everyDays} days` : ""}; the person did not ask for it.`,
     facts.since ? `The last periodic run started ${formatLlmDateTime(facts.since)}; changes below are since then.` : "No earlier periodic run is recorded; changes below cover the last few days.",
+    section("Their activity:", facts.activity ?? []),
     options.previousConclusion ? facts.previousConclusion : "",
     options.candidates ? facts.candidates : "",
     section("Recommended to them recently (newest first):", facts.recentRecommendations ?? []),
@@ -492,6 +565,7 @@ export function renderPeriodicRunFacts(facts: PeriodicRunFacts, options: { candi
     facts.unchangedStalledCount ? `${facts.unchangedStalledCount} steps that had not moved were already in an earlier periodic run and have not changed since.` : "",
     facts.companyCards.length ? ["Company cards:", ...facts.companyCards].join("\n") : "",
     section("Their settings:", facts.settings),
+    facts.linkedin?.section ?? "",
     ...(facts.sharedFeed ?? []),
   ].filter(Boolean).join("\n\n");
 }
@@ -516,8 +590,16 @@ export function periodicWorkBundle(facts: PeriodicRunFacts): string[] {
 }
 
 /** Remembers which stalled steps this run was shown, so the next periodic run counts an
- * unchanged one instead of raising it again. Only completed runs are read back. */
-export async function recordPeriodicCoverage(admin: TalentAdminClient, runId: string, keys: string[]): Promise<void> {
+ * unchanged one instead of raising it again. Only completed runs are read back. Also keeps what the
+ * candidate list held when the run first started (/ops/metrics/periodic-contact reads it). */
+export async function recordPeriodicCoverage(
+  admin: TalentAdminClient,
+  runId: string,
+  keys: string[],
+  candidates: ReengagementCandidateFacts | null = null,
+  /** When this run read their LinkedIn (linkedinRecheck.ts); the next read waits on it. */
+  linkedinReadAt: string | null = null
+): Promise<void> {
   const db = admin as any;
   for (let attempt = 0; attempt < 3; attempt++) {
     const read = await db.from("opportunity_discovery_run").select("coverage").eq("id", runId).maybeSingle();
@@ -527,8 +609,19 @@ export async function recordPeriodicCoverage(admin: TalentAdminClient, runId: st
     const previous: Row = coverage?.periodic ?? {};
     const earlier: string[] = Array.isArray(previous.stallKeys) ? previous.stallKeys : [];
     const stallKeys = [...new Set([...earlier, ...keys])];
-    if (previous.builtAt && stallKeys.length === earlier.length) return;
-    const next = { ...(coverage ?? {}), periodic: { builtAt: previous.builtAt ?? new Date().toISOString(), stallKeys } };
+    const keptCandidates = previous.candidates ?? candidates ?? undefined;
+    const keptLinkedinReadAt = previous.linkedinReadAt ?? linkedinReadAt ?? undefined;
+    if (previous.builtAt && stallKeys.length === earlier.length && keptCandidates === previous.candidates
+      && keptLinkedinReadAt === previous.linkedinReadAt) return;
+    const next = {
+      ...(coverage ?? {}),
+      periodic: {
+        builtAt: previous.builtAt ?? new Date().toISOString(),
+        stallKeys,
+        ...(keptCandidates ? { candidates: keptCandidates } : {}),
+        ...(keptLinkedinReadAt ? { linkedinReadAt: keptLinkedinReadAt } : {}),
+      },
+    };
     // Compare-and-set on the whole coverage: other writers merge their own keys into it.
     let update = db.from("opportunity_discovery_run").update({ coverage: next }).eq("id", runId);
     update = coverage === null ? update.is("coverage", null) : update.contains("coverage", coverage).containedBy("coverage", coverage);

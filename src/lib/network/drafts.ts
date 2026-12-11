@@ -15,6 +15,8 @@ export type NetworkRequestDraft = {
   kind: NetworkRequestKind;
   subject: string;
   body: string;
+  /** Harper가 메일을 보낸 주소. 그 메일의 링크로 열렸을 때 '보내는 사람' 칸을 채운다(network/outreach/pageDraft.ts). */
+  email?: string;
 };
 
 export const NETWORK_REQUEST_DRAFTS: Record<string, NetworkRequestDraft> = {

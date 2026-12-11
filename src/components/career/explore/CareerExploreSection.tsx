@@ -173,13 +173,6 @@ function ExploreSteps({ steps }: { steps: string[] }) {
   );
 }
 
-function exploreMeta(card: ExploreShownCard, category: ExploreCategory | null, t: ReturnType<typeof useCareerT>) {
-  const people = !card.people ? null : card.people === 1
-    ? t("career.explore.people_one", "1명이 맡겼어요")
-    : t("career.explore.people", "{count}명이 맡겼어요", { values: { count: card.people.toLocaleString() } });
-  return [people, category?.label ?? null].filter(Boolean).join(" · ");
-}
-
 function ExploreRow({
   card,
   category,
@@ -197,7 +190,7 @@ function ExploreRow({
 }) {
   const reduced = useReducedMotion();
   const t = useCareerT();
-  const meta = exploreMeta(card, category, t);
+  const meta = category?.label ?? null;
   const started = actions.state?.started.includes(card.id) ?? false;
   // A changed list uses the Slide Blur Swap (Design.md): the old card slides right and blurs out, the new one comes in from the left.
   return (

@@ -7,7 +7,6 @@ import {
   kstMidnightMs,
   latestTrackedDeploy,
   OPS_EXPLORE_CHARTS,
-  OPS_EXPLORE_ROW,
   OPS_HEADLINE_CHART,
   OPS_RECOMMENDATION_CHARTS,
   OPS_JOBS_WITH_ROLE_CHART,
@@ -657,54 +656,39 @@ test("Userflow rows: start clicks, login screens from both paths, the in-app hop
   assert.deepEqual(userflow.filter((change) => change.deployedOn === null).map((change) => change.key), ["userflow-in-app-browser"]);
 });
 
-test("둘러보기 steps count among the people who saw it that day, so each numerator is a part of its denominator", () => {
+test("둘러보기 counts the people who pressed 시작하기 and who opened 전체 보기, each once a day", () => {
   const row = (day: string, userId: string, did: Partial<UpdateMetricsExploreRow>): UpdateMetricsExploreRow => ({
     day,
-    followedUp: false,
-    handed: false,
-    hid: false,
-    opened: false,
-    sent: false,
+    started: false,
     userId,
-    viewed: false,
+    viewedAll: false,
     ...did,
   });
   const result = buildOpsUpdateMetrics({
     ...empty,
     explore: [
-      // a saw it, opened a chat card, handed it over and answered Harper within a day.
-      row("2026-11-20", "a", { followedUp: true, handed: true, opened: true, sent: true, viewed: true }),
-      // b saw it, opened a card and hid one, without handing anything over.
-      row("2026-11-20", "b", { hid: true, opened: true, viewed: true }),
-      row("2026-11-20", "c", { viewed: true }),
-      // d's message reached the chat with no view that day: outside the step rates, inside the follow-up.
-      row("2026-11-20", "d", { handed: true, opened: true, sent: true }),
-      // a came back the next day and only looked.
-      row("2026-11-21", "a", { viewed: true }),
+      row("2026-11-20", "a", { started: true, viewedAll: true }),
+      row("2026-11-20", "b", { started: true }),
+      row("2026-11-20", "c", { viewedAll: true }),
+      // a came back the next day and only opened 전체 보기.
+      row("2026-11-21", "a", { viewedAll: true }),
     ],
     from: "2026-11-20",
     nowMs,
     to: "2026-11-23",
   });
   const first = (key: keyof typeof result.metrics) => result.metrics[key]?.[0];
-  assert.equal(updateMetricChartValue(first("exploreViewers")), 3);
-  assert.equal(updateMetricChartValue(first("exploreOpeners")), 2);
-  assert.equal(updateMetricChartValue(first("exploreHanders")), 1);
-  assert.deepEqual(first("exploreHandRate"), { denominator: 3, kind: "rate", numerator: 1 });
-  assert.deepEqual(first("exploreOpenRate"), { denominator: 3, kind: "rate", numerator: 2 });
-  assert.deepEqual(first("exploreOpenHandRate"), { denominator: 2, kind: "rate", numerator: 1 });
-  assert.deepEqual(first("exploreHideRate"), { denominator: 3, kind: "rate", numerator: 1 });
-  assert.deepEqual(first("exploreFollowUpRate"), { denominator: 2, kind: "rate", numerator: 1 });
+  assert.equal(updateMetricChartValue(first("exploreStarters")), 2);
+  assert.equal(updateMetricChartValue(first("exploreAllViewers")), 2);
 
-  // Two days pooled: 3 people saw it, and the rate adds each day's people (a twice).
+  // Two days pooled count a once.
   const twoDays = (key: keyof typeof result.metrics) => sumValues(result.metrics[key]?.slice(0, 2) ?? []);
-  assert.equal(updateMetricChartValue(twoDays("exploreViewers")), 3);
-  assert.deepEqual(twoDays("exploreHandRate"), { denominator: 4, kind: "rate", numerator: 1 });
+  assert.equal(updateMetricChartValue(twoDays("exploreAllViewers")), 2);
+  assert.equal(updateMetricChartValue(twoDays("exploreStarters")), 2);
 
   for (const chart of OPS_EXPLORE_CHARTS) {
     for (const key of [...(chart.bars ?? []), ...(chart.lines ?? [])]) assert.ok(UPDATE_METRICS[key], key);
   }
-  assert.ok(UPDATE_METRICS[OPS_EXPLORE_ROW.primary]);
 });
 
 test("둘러보기 카드별 counts each person once over the range, with each rate's numerator within its denominator", () => {

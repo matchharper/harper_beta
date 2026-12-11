@@ -65,3 +65,11 @@ test("routes replies to an external invitation to the web runtime only", () => {
     { kind: "reply", metadata: {} }
   );
 });
+
+test("routes replies in a /network conversation to the /network Harper, on the reply domain only", () => {
+  const address = "network+0123456789abcdef0123456789abcdef@reply.matchharper.com";
+  assert.deepEqual(classifyInboundEmailJob({ ccAddresses: [], toAddresses: [`Harper <${address}>`] }),
+    { kind: "reply", metadata: { networkEmail: true } });
+  assert.deepEqual(classifyInboundEmailJob({ ccAddresses: [], toAddresses: ["network+0123456789abcdef0123456789abcdef@other.example"] }),
+    { kind: "reply", metadata: {} });
+});

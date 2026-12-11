@@ -5,6 +5,7 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_SOL_MODEL,
   GPT_61_SOL_ULTRAFAST_MODEL,
+  GPT_61_TERRA_MODEL,
   OPENROUTER_DEEPSEEK_V4_1_FLASH_MODEL,
   OPENROUTER_GEMINI_38_FLASH_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
@@ -15,6 +16,9 @@ export const ORG_AGENT_GEMINI_FLASH_MODEL = OPENROUTER_GEMINI_38_FLASH_MODEL;
 export const ORG_AGENT_HAIKU_MODEL = "anthropic/claude-haiku-5.5" as const;
 export const ORG_AGENT_SOL_MODEL = GPT_61_SOL_MODEL;
 export const ORG_AGENT_SOL_ULTRAFAST_MODEL = GPT_61_SOL_ULTRAFAST_MODEL;
+/** Scheduled company work (daily recruiting review, scheduled matching review). Not offered in the model picker. */
+export const ORG_AGENT_SCHEDULED_MODEL = GPT_61_TERRA_MODEL;
+export const ORG_AGENT_SCHEDULED_REASONING_EFFORT = "medium" as const;
 export const ORG_AGENT_TEMPERATURE = 0.5;
 export const ORG_AGENT_LUNA_MODEL = GPT_6_LUNA_MODEL;
 export const ORG_AGENT_GLM_53_FLASH_MODEL = OPENROUTER_GLM_53_FLASH_MODEL;
@@ -32,7 +36,8 @@ export const ORG_AGENT_MODEL_IDS = [
 const LEGACY_ORG_AGENT_ENV_MODEL = "gpt-5.6-terra" as const;
 export type OrgAgentModelId =
   | (typeof ORG_AGENT_MODEL_IDS)[number]
-  | typeof LEGACY_ORG_AGENT_ENV_MODEL;
+  | typeof LEGACY_ORG_AGENT_ENV_MODEL
+  | typeof ORG_AGENT_SCHEDULED_MODEL;
 
 export const DEFAULT_ORG_AGENT_MODEL: OrgAgentModelId =
   ORG_AGENT_GEMINI_FLASH_MODEL;

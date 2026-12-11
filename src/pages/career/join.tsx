@@ -44,6 +44,13 @@ import { trackSignUp } from "@/lib/ga";
 import { buildPrivacyPolicyAcknowledgement } from "@/lib/legal/legalDocumentAcceptance";
 import { uploadTalentDocument } from "@/lib/talentOnboarding/documentUploadClient";
 import {
+  normalizeOfficialJobsRoleTitle,
+  OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
+} from "@/lib/officialJobs";
+import {
   captureTalentNetworkReferralFromCurrentLocation,
   TALENT_NETWORK_REFERRAL_SOURCE_CAREER_LOGIN,
 } from "@/lib/talentNetworkReferral";
@@ -84,6 +91,13 @@ const RESEND_WAIT_MS = 30_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IN_APP_BROWSER = /kakaotalk|instagram|threads|barcelona|fbav|fban|fb_iab|line\/|naver\(inapp|naver\(apps|daumapps|kakaostory|linkedinapp|twitter|;\s*wv\)|\bwv\b/i;
 const GTM_MAIL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The /jobs posting params (officialJobs buildOfficialJobsCareerHref): /career opens on the posting after sign-up.
+const OFFICIAL_JOB_PARAMS = [
+  OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
+  OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
+];
 
 const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
 const stripScheme = (value: string) => value.replace(/^https?:\/\/(www\.)?/i, "");
@@ -141,6 +155,14 @@ export default function CareerJoinPage() {
     const value = single(router.query.preview);
     return value ? (value as PreviewKind) : null;
   }, [router.isReady, router.query.preview]);
+  // The /jobs posting they pressed Talk to Harper on: named on the first screen, and the sign-up starts from it.
+  const officialJob = useMemo(
+    () => ({
+      slug: single(router.query[OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM]).trim(),
+      title: normalizeOfficialJobsRoleTitle(single(router.query[OFFICIAL_JOBS_ONBOARDING_JOB_PARAM])),
+    }),
+    [router.query]
+  );
   const gtmMailId = useMemo(() => {
     const value = single(router.query.gtm).trim();
     return GTM_MAIL_ID.test(value) ? value : "";
@@ -219,7 +241,7 @@ export default function CareerJoinPage() {
   const careerQuery = useCallback(
     (extra?: Record<string, string>) => {
       const query: Record<string, string> = { ...extra };
-      for (const key of ["gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign"]) {
+      for (const key of ["gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign", ...OFFICIAL_JOB_PARAMS]) {
         const value = single(router.query[key]);
         if (value) query[key] = value;
       }
@@ -520,6 +542,7 @@ export default function CareerJoinPage() {
           links: submittedLinks,
           locale: lang,
           name: name.trim(),
+          officialJobSlug: officialJob.slug || undefined,
           ...upload,
         }),
       });
@@ -637,7 +660,7 @@ export default function CareerJoinPage() {
       case "email":
         return (
           <form onSubmit={sendCode} className="flex flex-1 flex-col" noValidate>
-            <JoinHeader title={welcome ? copy.welcomeTitle : copy.emailTitle} description={welcome ? copy.welcomeDescription : copy.emailDescription} />
+            <JoinHeader title={welcome ? copy.welcomeTitle : copy.emailTitle} description={welcome ? copy.welcomeDescription : officialJob.title ? copy.officialJobDescription(officialJob.title) : copy.emailDescription} />
             <div className="mt-7 md:mt-10">
               <JoinBigInput
                 type="email"

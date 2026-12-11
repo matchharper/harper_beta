@@ -151,12 +151,6 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         matchPrefix: "/ops/update-metrics",
       },
       {
-        description: "internal 추천부터 회사 프로세스까지 전환 품질 확인",
-        href: "/ops/debugging/matching",
-        label: "매칭 지표",
-        matchPrefix: "/ops/debugging/matching",
-      },
-      {
         description: "talent 주요 기능 경험률과 주간 변화 확인",
         href: "/ops/debugging/action-logs",
         label: "액션 로그",
@@ -186,12 +180,24 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         label: "가입 퍼널",
         matchPrefix: "/ops/metrics/funnel",
       },
+      {
+        description: "정기 실행이 보낸 메일과 받은 사람의 반응",
+        href: "/ops/metrics/periodic-contact",
+        label: "정기적 선제 연락",
+        matchPrefix: "/ops/metrics/periodic-contact",
+      },
     ],
   },
   {
     id: "debugging",
     label: "디버깅",
     items: [
+      {
+        description: "internal 추천부터 회사 프로세스까지 전환 품질 확인",
+        href: "/ops/debugging/matching",
+        label: "매칭 지표",
+        matchPrefix: "/ops/debugging/matching",
+      },
       {
         description: "Jev로 외부 역할과 후보자의 양방향 관심·적합도 테스트",
         href: "/ops/debugging/external-fit",
@@ -325,16 +331,16 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
     label: "GTM",
     items: [
       {
-        href: "/ops/gtm",
-        label: "GTM",
-        description: "GTM 업무 시트",
-        matchPrefix: "/ops/gtm",
-      },
-      {
         href: "/ops/gtm-plays",
         label: "GTM 플레이",
         description: "후보자 링크·GTM Agent",
         matchPrefix: "/ops/gtm-plays",
+      },
+      {
+        href: "/ops/gtm",
+        label: "GTM",
+        description: "GTM 업무 시트",
+        matchPrefix: "/ops/gtm",
       },
     ],
   },

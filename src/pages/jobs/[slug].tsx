@@ -25,7 +25,7 @@ import { officialJobsInfiniteOptions } from "@/hooks/officialJobs/useOfficialJob
 import { postOfficialJobEvent } from "@/lib/officialJobs/events";
 import {
   buildOfficialJobsCareerHref,
-  buildOfficialJobsLoginHref,
+  buildOfficialJobsJoinHref,
   type OfficialJob,
 } from "@/lib/officialJobs";
 import {
@@ -186,7 +186,7 @@ export default function OfficialJobDetailPage({
   const pageDescription = buildOfficialJobDescription(job, locale);
   const canonicalUrl = buildOfficialJobCanonicalUrl(job.slug);
   const jobCareerHref = buildOfficialJobsCareerHref(job);
-  const jobLoginHref = buildOfficialJobsLoginHref(null, jobCareerHref);
+  const jobJoinHref = buildOfficialJobsJoinHref(null, jobCareerHref);
   const publishedIsoDate = toIsoDateTime(job.publishedAt);
   const updatedIsoDate = toIsoDateTime(job.updatedAt);
   const jobPath = `/jobs/${encodeURIComponent(job.slug)}`;
@@ -516,7 +516,7 @@ export default function OfficialJobDetailPage({
           )}
         </main>
         <CareerLandingFooter
-          careerStartHref={jobLoginHref}
+          careerStartHref={jobJoinHref}
           locale={locale}
           onCareerStartClick={() => trackApplyClick("jobs_footer")}
         />

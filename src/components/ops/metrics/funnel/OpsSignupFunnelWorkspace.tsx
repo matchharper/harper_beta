@@ -7,7 +7,7 @@ import { cx } from "@/components/ops/theme";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltips } from "@/components/ui/tooltip";
 import { isInternalEmail } from "@/lib/internalAccess";
-import { fetchWithInternalAuth } from "@/lib/internalApiClient";
+import { fetchOpsMetricSnapshot } from "@/hooks/ops/useOpsMetricSnapshotQuery";
 import { opsMetricSnapshotPollInterval, type WithOpsMetricSnapshot } from "@/lib/ops/metricSnapshots";
 import {
   SIGNUP_FUNNEL_ENTRIES,
@@ -698,9 +698,7 @@ export default function OpsSignupFunnelWorkspace() {
         queryFn: ({ signal }: { signal: AbortSignal }) => {
           const search = new URLSearchParams(params);
           if (forced.current.delete(key)) search.set("refresh", "1");
-          return fetchWithInternalAuth<WithOpsMetricSnapshot<SignupFunnelResponse>>(`${API_PATH}?${search}`, {
-            signal,
-          });
+          return fetchOpsMetricSnapshot<SignupFunnelResponse>(API_PATH, search, signal);
         },
         queryKey: ["ops-signup-funnel", params.toString()],
         refetchInterval: (query: { state: { data: WithOpsMetricSnapshot<SignupFunnelResponse> | undefined } }) =>

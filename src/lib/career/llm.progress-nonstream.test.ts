@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { anthropicMessageStream } from "./anthropicStreamTestSupport";
 process.env.OPENAI_API_KEY ||= "test-key";
 process.env.ANTHROPIC_API_KEY ||= "test-key";
 
@@ -22,9 +23,10 @@ for (const model of ["gpt-6-luna", "claude-sonnet-4-6"]) {
     globalThis.fetch = async (input) => {
       if (!String(input).includes("api.anthropic.com")) return Response.json([]);
       const item = next();
-      return Response.json({ id: `response-${step}`, model, type: "message", role: "assistant",
-        content: [{ type: "text", text: item.text }, ...(item.tool ? [{ type: "tool_use", id: "read", name: "read_context", input: {} }] : [])],
-        stop_reason: item.tool ? "tool_use" : "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+      // The whole-message path still streams from Anthropic and collects the stream.
+      return anthropicMessageStream({ id: `response-${step}`, model,
+        content: [{ type: "text", text: item.text }, ...(item.tool ? [{ type: "tool_use" as const, id: "read", name: "read_context", input: {} }] : [])],
+        stop_reason: item.tool ? "tool_use" : "end_turn" });
     };
     const order: string[] = [];
     try {

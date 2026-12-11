@@ -3,6 +3,7 @@ import "server-only";
 import { after } from "next/server";
 import {
   readOpsMetricSnapshot,
+  type OpsMetricSnapshotPending,
   type OpsMetricSnapshotRow,
   type OpsMetricSnapshotStore,
   type WithOpsMetricSnapshot,
@@ -29,7 +30,11 @@ type SnapshotQuery = QueryResult<SnapshotRecord[] | null> & {
 type SnapshotTable = {
   select: (columns: string) => SnapshotQuery;
   update: (values: Partial<SnapshotRecord>) => SnapshotQuery;
-  upsert: (values: SnapshotRecord & { key: string }) => QueryResult<null>;
+  upsert: ((values: SnapshotRecord & { key: string }) => QueryResult<null>) &
+    ((
+      values: SnapshotRecord & { key: string },
+      options: { ignoreDuplicates: true; onConflict: "key" }
+    ) => { select: (columns: string) => QueryResult<Array<{ key: string }> | null> });
 };
 
 const TABLE = "ops_metric_snapshots";
@@ -47,6 +52,18 @@ function check(error: { message?: string } | null, action: string) {
 }
 
 const store: OpsMetricSnapshotStore = {
+  async claimFirst(key) {
+    const now = new Date().toISOString();
+    const { data, error } = await table()
+      .upsert(
+        // computed_by "" marks the empty value until the first result is saved (metricSnapshots.ts).
+        { computed_at: now, computed_by: "", key, refresh_error: null, refresh_started_at: now, value: {} },
+        { ignoreDuplicates: true, onConflict: "key" }
+      )
+      .select("key");
+    check(error, "시작");
+    return Boolean(data?.length);
+  },
   async claimRefresh(key, { retryFailed, staleLeaseBefore }) {
     const free = [
       "refresh_started_at.is.null",
@@ -64,6 +81,10 @@ const store: OpsMetricSnapshotStore = {
   async failRefresh(key, message) {
     const { error } = await table().update({ refresh_error: message }).eq("key", key);
     check(error, "기록");
+  },
+  async releaseRefresh(key) {
+    const { error } = await table().update({ refresh_started_at: null }).eq("key", key);
+    check(error, "정리");
   },
   async read(key): Promise<OpsMetricSnapshotRow | null> {
     const { data, error } = await table()
@@ -95,12 +116,12 @@ const store: OpsMetricSnapshotStore = {
   },
 };
 
-/** The last result for this view, recomputed after the response when it is stale (see `readOpsMetricSnapshot`). */
+/** The last result for this view, recomputed after the response when it is stale or missing (see `readOpsMetricSnapshot`). */
 export function readOpsMetricSnapshotForRoute<T>(args: {
-  compute: () => Promise<T>;
+  compute: (previous: unknown) => Promise<T>;
   force?: boolean;
   key: string;
-}): Promise<WithOpsMetricSnapshot<T>> {
+}): Promise<WithOpsMetricSnapshot<T> | OpsMetricSnapshotPending> {
   return readOpsMetricSnapshot({
     build: BUILD,
     compute: args.compute,

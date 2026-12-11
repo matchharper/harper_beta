@@ -123,7 +123,7 @@ test("old accounts advance to a future review, stopped stay paused, recommendati
     await db.query<any>("update talent_setting set get_external_recommendation=false where user_id=$1",[owner]);
     assert.equal((await ensure(db)).status,'active');
     await db.query<any>("update talent_users set deleted_at=now() where user_id=$1",[owner]);
-    assert.deepEqual((await collectCareerProcessing({admin:localAdmin(db),now:new Date(Date.now()+10*86400000)})).runIds,[]);
+    assert.deepEqual((await collectCareerProcessing({admin:localAdmin(db),now:new Date(Date.now()+10*86400000),contactHours:null})).runIds,[]);
   } finally { await db.close(); }
 });
 
@@ -132,14 +132,14 @@ test("incomplete schedule enters existing Career collector once, with current pu
   try {
     await ensure(db);
     const now = new Date(Date.now()+4*3600000);
-    const a = await collectCareerProcessing({admin:localAdmin(db),now});
+    const a = await collectCareerProcessing({admin:localAdmin(db),now,contactHours:null});
     assert.equal(a.runIds.length,1);
     const run = (await db.query<any>("select * from opportunity_discovery_run where id=$1",[a.runIds[0]])).rows[0];
     assert.equal(run.trigger_payload.runContract,'career_agent_v1');
     assert.equal(run.trigger_payload.contactScope,'career_periodic');
     assert.match(run.trigger_payload.sourceEvents[0].instruction,/have not asked Harper for anything/);
     assert.equal((await db.query<any>("select count(*)::int n from talent_opportunity_delivery")).rows[0].n,0);
-    assert.equal((await collectCareerProcessing({admin:localAdmin(db),now})).runIds.length,0);
+    assert.equal((await collectCareerProcessing({admin:localAdmin(db),now,contactHours:null})).runIds.length,0);
   } finally { await db.close(); }
 });
 

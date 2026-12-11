@@ -4,7 +4,7 @@ import {
   buildOfficialJobsCareerHref,
   buildOfficialJobsInitialChatDraft,
   buildOfficialJobsInitialChatMentionLabel,
-  buildOfficialJobsLoginHref,
+  buildOfficialJobsJoinHref,
 } from "@/lib/officialJobs";
 
 const JOB = {
@@ -30,33 +30,29 @@ test("official job href disambiguates the Harper company before the DB rename", 
   );
 });
 
-test("official job login href preserves company identity", () => {
+test("official job sign-up href goes to /career/join and keeps the posting", () => {
   const careerHref = buildOfficialJobsCareerHref(JOB);
-  const loginHref = buildOfficialJobsLoginHref(null, careerHref);
-  const loginUrl = new URL(loginHref, "https://matchharper.com");
+  const joinUrl = new URL(buildOfficialJobsJoinHref("lid-1", careerHref), "https://matchharper.com");
 
-  assert.equal(loginUrl.searchParams.get("next"), careerHref);
-  assert.equal(loginUrl.searchParams.get("job_company"), "[Harper]");
+  assert.equal(joinUrl.pathname, "/career/join");
+  assert.equal(joinUrl.searchParams.get("source"), "official_jobs");
+  assert.equal(joinUrl.searchParams.get("lid"), "lid-1");
+  assert.equal(joinUrl.searchParams.get("job_company"), "[Harper]");
+  assert.equal(joinUrl.searchParams.get("job_slug"), JOB.slug);
+  assert.equal(joinUrl.searchParams.has("next"), false);
 });
 
-test("Talk to Harper carries the exact linked role through login", () => {
+test("Talk to Harper carries the exact linked role through sign-up", () => {
   const roleId = "11111111-1111-4111-8111-111111111111";
   const careerHref = buildOfficialJobsCareerHref({ ...JOB, roleId });
   const careerUrl = new URL(careerHref, "https://matchharper.com");
   const loginUrl = new URL(
-    buildOfficialJobsLoginHref(null, careerHref),
+    buildOfficialJobsJoinHref(null, careerHref),
     careerUrl.origin
   );
 
   assert.equal(careerUrl.searchParams.get("job_role_id"), roleId);
   assert.equal(loginUrl.searchParams.get("job_role_id"), roleId);
-  assert.equal(loginUrl.searchParams.get("next"), careerHref);
-  assert.equal(
-    new URL(loginUrl.searchParams.get("next")!, careerUrl.origin).searchParams.get(
-      "job_role_id"
-    ),
-    roleId
-  );
   assert.equal(
     new URL(buildOfficialJobsCareerHref(JOB), careerUrl.origin).searchParams.has(
       "job_role_id"

@@ -10,6 +10,11 @@ import {
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import {
+  logNetworkEvent,
+  networkEntrySource,
+  trackNetworkLink,
+} from "@/lib/network/analytics";
 import type { NetworkRequestDraft } from "@/lib/network/drafts";
 import {
   NETWORK_REQUEST_KINDS,
@@ -340,14 +345,17 @@ function Requests({ onPick }: { onPick: (kind: NetworkRequestKind) => void }) {
   return (
     <section id="requests" className="scroll-mt-16 py-14 md:py-24">
       <div className={tw.shell}>
-        <SectionReveal className="max-w-[640px]">
+        <SectionReveal className="max-w-[640px] lg:max-w-none">
           <TwoLineTitle
             lines={["사람이 필요한 일이면", "무엇이든 부탁하세요."]}
             className="text-[28px] text-balance lg:text-[34px]"
           />
-          <p className={cn(tw.lede, "mt-5 md:mt-6")}>
+          <p className={cn(tw.lede, "mt-5 md:mt-6 lg:whitespace-nowrap")}>
             공고를 올리기엔 작고, 아는 사람에게 묻기엔 막막한 일들이 있어요.
             어떤 형태든 Harper가 맞는 분을 찾아요.
+          </p>
+          <p className={cn(tw.lede, "mt-1")}>
+            사전 미팅도, 결제도 필요하지 않아요.
           </p>
         </SectionReveal>
         <SectionReveal className="mt-10 md:mt-14">
@@ -474,7 +482,10 @@ function Faq() {
                     <button
                       type="button"
                       aria-expanded={open}
-                      onClick={() => setOpenIndex(open ? null : i)}
+                      onClick={() => {
+                        if (!open) logNetworkEvent(`network_faq:${item.q}`);
+                        setOpenIndex(open ? null : i);
+                      }}
                       className={cn(
                         "flex w-full items-center gap-4 py-5 text-left md:py-6",
                         tw.focusRing
@@ -597,25 +608,38 @@ export function NetworkLanding({
     setOpen(true);
   };
   // 메일 링크로 들어온 경우 어느 버튼을 눌러도 미리 써 둔 요청이 열린다.
-  const openCta = () => openWith({ draftCode: draftCode ?? undefined, draft });
+  const openCta = (place: string) => {
+    logNetworkEvent(`network_cta:${place}`);
+    trackNetworkLink(draftCode, "cta");
+    openWith({ draftCode: draftCode ?? undefined, draft });
+  };
+
+  useEffect(() => {
+    logNetworkEvent(`network_view:${networkEntrySource(draftCode)}`);
+    trackNetworkLink(draftCode, "visit");
+    // 페이지를 열 때 한 번만 남긴다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className={cn("career-landing-preview", tw.page)}>
-      <AppBar onCta={openCta} />
+      <AppBar onCta={() => openCta("appbar")} />
       <main>
-        <Hero onCta={openCta} />
+        <Hero onCta={() => openCta("hero")} />
         <Logos />
         <Requests
-          onPick={(kind) =>
+          onPick={(kind) => {
+            logNetworkEvent(`network_cta:kind_card:${kind}`);
+            trackNetworkLink(draftCode, "cta");
             openWith(
               draft ? { draftCode: draftCode ?? undefined, draft } : { kind }
-            )
-          }
+            );
+          }}
         />
         <NetworkFeatures />
         <NetworkSource />
         <Faq />
-        <Closing onCta={openCta} />
+        <Closing onCta={() => openCta("closing")} />
       </main>
       <CareerLandingFooter
         audience="company"
@@ -623,7 +647,7 @@ export function NetworkLanding({
         locale="ko"
         showLocaleSwitcher={false}
       />
-      {draft && !open ? <DraftNotice draft={draft} onOpen={openCta} /> : null}
+      {draft && !open ? <DraftNotice draft={draft} onOpen={() => openCta("draft_notice")} /> : null}
       <NetworkRequestDialog open={open} start={start} onOpenChange={setOpen} />
     </div>
   );

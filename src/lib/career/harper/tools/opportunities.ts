@@ -6,6 +6,7 @@ import {
   str, strings, table, text, withoutUndefined, type Row,
 } from "./shared";
 import { runDetached } from "@/lib/server/runDetached";
+import { describeHarperPosting } from "@/lib/career/harperPostings";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 
 // --- get_role_context ----------------------------------------------------------
@@ -23,7 +24,7 @@ export async function executeRoleContext(input: Record<string, unknown>, context
     else if (UUID.test(value)) ids.push(value);
     else if (found) {
       if (found.length) ids.push(...found);
-      else notes.push(`${value}: no saved posting has this URL.`);
+      else notes.push(await describeHarperPosting(owner(context).admin, owner(context).userId, value) ?? `${value}: no saved posting has this URL.`);
     } else notes.push(`"${value}": not a role ID, option number or posting URL.`);
   }
   if (!ids.length) return { ok: false, modelOutput: notes.join("\n") };
@@ -291,6 +292,8 @@ async function urlTarget(context: HarperToolContext, url: string, kind?: TargetK
   const imported = record(await legacy("save_job_posting", { postings: [{ url, mode: "index" }] }, context));
   const [importedRole] = strings(imported.postingRoleIds);
   if (importedRole) return { roleId: importedRole, note: `${url}: imported into Harper's postings.` };
+  if (Array.isArray(imported.results) && imported.results.some(result => record(result).code === "harper_posting"))
+    throw new HarperToolInputError(modelText(imported));
   throw new HarperToolInputError([modelText(imported),
     "A page whose title and company can't be read is saved with save_job_posting giving them."]
     .filter(Boolean).join("\n"));

@@ -19,6 +19,7 @@ import { conclusionDelivery } from "./conclusions";
 import { formatTime } from "@/lib/career/workspace/paths";
 import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import { readEmployerCards } from "@/lib/career/harper/roleBundle";
+import { formatCareerSchedules, readCareerSchedule, readPeriodicIntervalSetting } from "@/lib/career/schedules/server";
 
 type Row = Record<string, any>;
 
@@ -113,6 +114,27 @@ export function reviewDayStart(day: string): string | null {
   return dayBounds(day, JOURNAL_TIME_ZONE)?.start ?? null;
 }
 
+/**
+ * Harper's default run, when it comes at another interval than their own setting gives. Harper may have changed it
+ * while they were away (proactive-contact); a day they came back is when that decision meets them again. The
+ * schedule's last change says who changed it and in which run.
+ */
+async function defaultRunSection(admin: TalentAdminClient, userId: string) {
+  const { data, error } = await (admin as any).from("talent_agent_schedules").select("id,interval_days,status")
+    .eq("talent_id", userId).eq("schedule_key", "career_check_in").limit(1);
+  const row = (data ?? [])[0] as Row | undefined;
+  if (error || !row || row.status !== "active" || row.interval_days == null) return "";
+  const setting = await readPeriodicIntervalSetting(admin, userId);
+  const usual = setting.days * (setting.passive ? 2 : 1);
+  if (Number(row.interval_days) === usual) return "";
+  const schedule = await readCareerSchedule({ admin, userId, scheduleId: row.id });
+  return [
+    "## Harper's default run",
+    formatCareerSchedules([schedule]),
+    `Their own cadence setting is every ${setting.days} days${setting.passive ? `, so the run comes every ${usual} days while their contact setting is passive` : ""}.`,
+  ].join("\n");
+}
+
 /** What happened on the review day, from the records, for the review run's starting input. */
 export async function reviewDayRecord(admin: TalentAdminClient, userId: string, day: string): Promise<string> {
   const bounds = dayBounds(day, JOURNAL_TIME_ZONE);
@@ -123,6 +145,7 @@ export async function reviewDayRecord(admin: TalentAdminClient, userId: string, 
     recommendationsSection(admin, userId, day, bounds),
     searchesSection(admin, userId, bounds),
     journalSection(admin, userId, day).catch(() => "Your journal could not be read for this input."),
+    defaultRunSection(admin, userId).catch(() => ""),
   ]);
   return sections.filter(section => section.trim()).join("\n\n");
 }

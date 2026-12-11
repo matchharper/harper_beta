@@ -115,6 +115,8 @@ export function localAdmin(db: PGlite): any {
     from(table: string) {
       const filters: Array<(row: any) => boolean> = [];
       let inserted: Record<string, unknown> | null = null;
+      let updated: Record<string, unknown> | null = null;
+      const equals: Array<[string, unknown]> = [];
       let limit = Infinity,
         offset = 0;
       const ordering: { key: string; ascending: boolean }[] = [];
@@ -137,6 +139,7 @@ export function localAdmin(db: PGlite): any {
         },
         eq(key: string, value: unknown) {
           filters.push((row) => row[key] === value);
+          equals.push([key, value]);
           return this;
         },
         lte(key: string, value: string) {
@@ -159,8 +162,26 @@ export function localAdmin(db: PGlite): any {
           inserted = value;
           return this;
         },
+        update(value: Record<string, unknown>) {
+          updated = value;
+          return this;
+        },
         async execute() {
           try {
+            if (updated) {
+              // Like PostgREST: only rows that still match every eq are changed. Times compare as instants.
+              const same = (a: unknown, b: unknown) =>
+                a instanceof Date ? a.getTime() === new Date(String(b)).getTime() : String(a) === String(b);
+              const rows = (await db.query<any>(`select * from ${table}`)).rows.filter((row) =>
+                equals.every(([key, value]) => same(row[key], value)));
+              const entries = Object.entries(updated);
+              for (const row of rows)
+                await db.query(
+                  `update ${table} set ${entries.map(([key], index) => `${key}=$${index + 2}`).join(",")} where id=$1`,
+                  [row.id, ...entries.map(([, value]) => value)]
+                );
+              return { data: rows, error: null };
+            }
             if (inserted) {
               const entries = Object.entries(inserted);
               const result = await db.query<any>(

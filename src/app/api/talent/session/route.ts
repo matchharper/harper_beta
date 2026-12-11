@@ -36,6 +36,7 @@ import {
   normalizeTalentRecommendationBatchSize,
 } from "@/lib/talentOnboarding/recommendationSettings";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
+import { validTimeZone } from "@/lib/ops/locationTimeZone";
 import { readOnboardingProgress } from "@/lib/talentOnboarding/signupProgress";
 import { autoStartClaimedTalentConversation } from "@/lib/talentOnboarding/kickoff";
 import { TALENT_MESSAGE_TYPE_SESSION_REENGAGEMENT_SKIP } from "@/lib/talentOnboarding/onboarding";
@@ -322,7 +323,14 @@ export async function GET(req: NextRequest) {
         userId: user.id,
       });
     });
-    await markTalentUserLoggedIn({ admin, userId: user.id });
+    await markTalentUserLoggedIn({
+      admin,
+      // 브라우저가 알려 준 시간대가 먼저, 없으면 Vercel이 IP로 추정한 시간대.
+      timeZone:
+        validTimeZone(req.nextUrl.searchParams.get("timeZone")) ??
+        validTimeZone(req.headers.get("x-vercel-ip-timezone")),
+      userId: user.id,
+    });
     const initialTalentSetting = await initialTalentSettingRead;
     const { data: existing, error: existingError } = unwrapSettled(
       await existingConversationRead

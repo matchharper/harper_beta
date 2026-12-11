@@ -35,8 +35,9 @@ export async function GET(req: NextRequest) {
         force: req.nextUrl.searchParams.get("refresh") === "1",
         // v5 adds the 추천·지원 소요시간 rows (recommendation replies, apply requests); v6 the Userflow rows (signup
         // paths, login screens, Ashley mail clicks) and leaves members out of the landing rows, and the Google 채용 검색
-        // 노출 rows; v7 the 둘러보기 rows and its 카드별 table. Old snapshots lack them.
-        key: `update-metrics:v8:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // 노출 rows; v7 the 둘러보기 rows and its 카드별 table; v9 the 둘러보기 시작하기·전체 보기 people in place of its step rates. Old
+        // snapshots lack them.
+        key: `update-metrics:v11:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

@@ -304,14 +304,17 @@ export async function fetchTalentUserProfile(args: {
 
 export async function markTalentUserLoggedIn(args: {
   admin: TalentAdminClient;
+  /** 이번 접속에서 알게 된 IANA 시간대. 없으면 저장된 값을 그대로 둔다. */
+  timeZone?: string | null;
   userId: string;
 }) {
-  const { admin, userId } = args;
+  const { admin, timeZone, userId } = args;
   const now = new Date().toISOString();
   const { error } = await admin
     .from("talent_users")
     .update({
       last_logined_at: now,
+      ...(timeZone ? { time_zone: timeZone } : {}),
     })
     .eq("user_id", userId);
 

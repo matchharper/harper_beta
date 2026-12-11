@@ -31,7 +31,7 @@ async function fixture() {
     create table opportunity_discovery_run(id uuid primary key,talent_id uuid,status text,trigger text,trigger_payload jsonb default '{}',
       coverage jsonb default '{}',created_at timestamptz default now(),completed_at timestamptz);
     create table company_db(id bigint primary key,name text);
-    create table company_workspace(company_workspace_id uuid primary key,company_db_id bigint,company_name text,published_name text);
+    create table company_workspace(company_workspace_id uuid primary key,company_db_id bigint,company_name text,published_name text,private_to_talent_id uuid);
     create table company_roles(role_id uuid primary key,company_workspace_id uuid,name text,source_type text default 'external',source_provider text,
       status text default 'active',is_expired boolean default false,expires_at timestamptz,expired_at timestamptz,posted_at timestamptz,
       created_at timestamptz default now(),updated_at timestamptz default now(),information jsonb default '{}');
