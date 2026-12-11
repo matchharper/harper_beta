@@ -248,6 +248,9 @@ export async function readEntryOpportunity(
 
   const mappedRoleId = String(job?.role_id ?? "").trim();
   let verifiedActiveRoleId: string | null = null;
+  // A Role that takes no new candidates: the company paused hiring (until it is active again), or it closed or expired.
+  // The card treats both like a posting with no Role (Shaun 12/10).
+  let linkedRoleState: "paused" | "closed" | null = null;
   // The public posting may hide the company; the conversation uses the Role's real company.
   let roleCompanyName = "";
 
@@ -270,22 +273,28 @@ export async function readEntryOpportunity(
       String(role.source_type ?? "")
         .trim()
         .toLowerCase() === "internal" &&
-      !isTestOnlyRoleInformation(role.information) &&
-      isOfficialJobFollowUpRoleAvailable({
+      !isTestOnlyRoleInformation(role.information)
+    ) {
+      const available = isOfficialJobFollowUpRoleAvailable({
         expiresAt: role.expires_at,
         isExpired: Boolean(role.is_expired),
         status: String(role.status ?? ""),
-      })
-    ) {
-      verifiedActiveRoleId = mappedRoleId;
-      roleCompanyName = normalizeOfficialJobsCompanyName(
-        (role.company as { company_name?: string | null } | null)?.company_name
-      );
+      });
+      if (!available) {
+        linkedRoleState = "closed";
+      } else {
+        roleCompanyName = normalizeOfficialJobsCompanyName(
+          (role.company as { company_name?: string | null } | null)?.company_name
+        );
+        if (String(role.status ?? "").trim().toLowerCase() === "active") verifiedActiveRoleId = mappedRoleId;
+        else linkedRoleState = "paused";
+      }
     }
   }
 
-  // A published posting with no Harper Role behind it has Roles prepared for it once a day (officialJobs/preparedRoles.ts).
-  const preparedForPosting = job?.id && !mappedRoleId && job.is_published === true
+  // A published posting with no open Harper Role behind it (none, or one paused or closed) has Roles prepared for it once
+  // a day (officialJobs/preparedRoles.ts).
+  const preparedForPosting = job?.id && !verifiedActiveRoleId && job.is_published === true
     ? await readPreparedForPosting(args, job.id)
     : null;
 
@@ -295,6 +304,8 @@ export async function readEntryOpportunity(
       roleTitle: roleTitle || null,
       verifiedActiveRoleId,
       ...(job ? { hasLinkedRole: Boolean(mappedRoleId) } : {}),
+      ...(linkedRoleState ? { linkedRoleState } : {}),
+      ...(job?.is_published === false ? { postingClosed: true } : {}),
       ...(job?.is_published === true
         ? {
             postingPath: `/jobs/${encodeURIComponent(slug)}`,
@@ -318,13 +329,13 @@ export async function readEntryOpportunity(
   };
 }
 
-/** The prepared Roles that are still open. */
-async function readPreparedForPosting(
-  args: CareerEntrySourceArgs,
+/** The prepared Roles that are still open (the card's sign-up saves its similar roles from these too). */
+export async function readPreparedForPosting(
+  args: Pick<CareerEntrySourceArgs, "admin"> & { userId?: string; publicLimit?: number },
   officialJobId: string
 ): Promise<PreparedForPosting | null> {
   const { data, error } = await (args.admin.from(OFFICIAL_JOB_PREPARED_ROLES_TABLE as never) as any)
-    .select("role_id, kind, rank, reason, prepared_at, role:company_roles(name, status, is_expired, expires_at, source_type, location_text, information, company:company_workspace(company_name))")
+    .select("role_id, kind, rank, reason, prepared_at, role:company_roles(name, external_jd_url, status, is_expired, expires_at, source_type, location_text, information, company:company_workspace(company_name))")
     .eq("official_job_id", officialJobId)
     .order("rank", { ascending: true });
   if (error) {
@@ -335,5 +346,5 @@ async function readPreparedForPosting(
     });
     return null;
   }
-  return livePreparedRoles((data ?? []) as PreparedRoleRead[]);
+  return livePreparedRoles((data ?? []) as PreparedRoleRead[], { publicLimit: args.publicLimit });
 }

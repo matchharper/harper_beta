@@ -88,8 +88,9 @@ export async function readCareerEventContext(scope: WorkScope, events: CareerCon
       if (dependency.kind === "browser_run") {
         const { readOperation } = await import("../externalOperations/store");
         const { formatBrowserToolResult } = await import("../browser/tool");
+        const { closedRunAlternatives } = await import("../browser/closedPostingAlternatives.server");
         const run = await readOperation(scope, dependency.id);
-        facts += `\n${run ? formatBrowserToolResult([run]) : "The browser execution no longer exists."}`;
+        facts += `\n${run ? [formatBrowserToolResult([run]), await closedRunAlternatives(scope, run)].filter(Boolean).join("\n") : "The browser execution no longer exists."}`;
       }
     }
     blocks.push([

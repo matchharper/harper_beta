@@ -4,8 +4,8 @@ import { MuteButton, type MuteButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   buildOfficialJobsCareerHref,
-  buildOfficialJobsJoinHref,
-  OFFICIAL_JOBS_JOIN_HREF,
+  buildOfficialJobsLoginHref,
+  OFFICIAL_JOBS_LOGIN_HREF,
   type OfficialJobsCareerJob,
 } from "@/lib/officialJobs";
 import {
@@ -50,8 +50,8 @@ export default function OfficialJobsCtaLink({
     !loading && user
       ? careerHref
       : job
-        ? buildOfficialJobsJoinHref(null, careerHref)
-        : OFFICIAL_JOBS_JOIN_HREF;
+        ? buildOfficialJobsLoginHref(null, careerHref)
+        : OFFICIAL_JOBS_LOGIN_HREF;
 
   const handleClick: MouseEventHandler<HTMLAnchorElement> = (event) => {
     const resolvedAnonymousId = getOfficialJobsAnonymousId();
@@ -89,7 +89,7 @@ export default function OfficialJobsCtaLink({
     }
 
     event.preventDefault();
-    window.location.href = buildOfficialJobsJoinHref(
+    window.location.href = buildOfficialJobsLoginHref(
       careerLandingId,
       careerHref
     );

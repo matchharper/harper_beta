@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestUser } from "@/lib/supabaseServer";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
+import { parseOfficialJobSignupLandingSlug } from "@/lib/career/postOnboardingContext";
 
 const normalizeText = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
@@ -8,6 +9,37 @@ const normalizeText = (value: unknown) =>
 const hasResumeLink = (value: unknown) =>
   Array.isArray(value) &&
   value.some((entry) => normalizeText(entry).length > 0);
+
+/**
+ * Their first signup came from /jobs (the landing source official_jobs, or a /jobs posting page; the Harper email
+ * page /jobs/invite is not /jobs), and the posting it came from when its page was the landing. Read from their first
+ * signup log, so it holds when they come back without the posting in the address.
+ */
+async function readJobsSignup(
+  admin: ReturnType<typeof getTalentSupabaseAdmin>,
+  userId: string
+): Promise<{ fromJobs: boolean; slug: string | null }> {
+  const { data, error } = await admin
+    .from("logs")
+    .select("meta_data")
+    .eq("type", "career_signup_completed")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.warn("[onboarding/status] first signup not read", error.message);
+    return { fromJobs: false, slug: null };
+  }
+  const meta = (data?.meta_data ?? null) as Record<string, unknown> | null;
+  const source = normalizeText(meta?.landingSource);
+  const path = normalizeText(meta?.landingPath);
+  const slug = parseOfficialJobSignupLandingSlug(path) || null;
+  return {
+    fromJobs: source === "official_jobs" || Boolean(slug) || (path.startsWith("/jobs/") && !path.startsWith("/jobs/invite")),
+    slug,
+  };
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -96,6 +128,11 @@ export async function GET(req: NextRequest) {
     // Someone who left signup finishes it first, even after Harper emailed them.
     const needsOnboarding = !isOnboardingDone &&
       (!conversationStage || conversationStage === "profile");
+    // Someone who signed up from /jobs finishes on the /jobs side, not /career/join (Shaun 12/10), also when they
+    // come back without the posting in the address. Read only for someone who still has signup to finish.
+    const jobsSignup = needsOnboarding
+      ? await readJobsSignup(admin, user.id)
+      : { fromJobs: false, slug: null };
 
     return NextResponse.json({
       ok: true,
@@ -103,6 +140,8 @@ export async function GET(req: NextRequest) {
       hasFirstSubmission,
       isOnboardingDone,
       needsOnboarding,
+      signedUpFromJobs: jobsSignup.fromJobs,
+      signupJobSlug: jobsSignup.slug,
     });
   } catch (error) {
     const message =

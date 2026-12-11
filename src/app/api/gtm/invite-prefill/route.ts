@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /**
- * Signed-in only: the LinkedIn profile the person's #4 후보 메일 was sent from, to fill onboarding's 프로필 연결
- * (null when there is none, or the mail is someone else's).
+ * Signed-in only: the LinkedIn profile the person's Harper candidate mail was sent from, to fill onboarding's
+ * 프로필 연결, and the name to start /career/join's 이름 step (null when there is none,
+ * or the mail is someone else's).
  */
 export async function GET(request: NextRequest) {
   const viewer = await getRequestUser(request).catch(() => null);
@@ -19,6 +20,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(prefill, { headers: NO_STORE });
   } catch (error) {
     console.error("[gtm/invite-prefill]", error);
-    return NextResponse.json({ linkedinUrl: null }, { headers: NO_STORE });
+    return NextResponse.json({ linkedinUrl: null, name: null }, { headers: NO_STORE });
   }
 }

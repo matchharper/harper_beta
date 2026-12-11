@@ -9,6 +9,7 @@ import {
   isOneScreenEmail,
   isOneScreenMaterialReady,
   oneScreenBrowserUrl,
+  oneScreenLinkedinOnWithResume,
   readOneScreenFromVisitor,
   oneScreenDraftKey,
   oneScreenReturnPath,
@@ -135,6 +136,22 @@ test("③ is done with a CV, or a valid LinkedIn URL while the tile is on", () =
   assert.equal(isOneScreenMaterialReady({ resumeFile: {}, linkedinOn: true, linkedinUrl: "linkedin.com/company/x" }), false);
   assert.equal(isOneScreenMaterialReady({ resumeFile: {}, linkedinOn: true, linkedinUrl: "  " }), true);
   assert.equal(isOneScreenMaterialReady({ resumeFile: {}, linkedinOn: true, linkedinUrl: url }), true);
+});
+
+test("a CV leaves LinkedIn unselected when nothing is typed there, and removing it brings LinkedIn back", () => {
+  const on = (linkedinOn: boolean, linkedinUrl: string, hasResume: boolean) =>
+    oneScreenLinkedinOnWithResume({ linkedinOn, linkedinUrl, hasResume });
+  // LinkedIn starts selected; a CV with an empty LinkedIn field: not selected, so the field does not look required.
+  assert.equal(on(true, "", true), false);
+  assert.equal(on(true, "   ", true), false);
+  // An address typed there keeps the tile as they set it.
+  assert.equal(on(true, "linkedin.com/in/example", true), true);
+  assert.equal(on(false, "linkedin.com/in/example", true), false);
+  // The CV removed, nothing typed: selected again, as at the start.
+  assert.equal(on(false, "", false), true);
+  assert.equal(on(true, "linkedin.com/in/example", false), true);
+  // Either way a CV alone is enough to sign up.
+  assert.equal(isOneScreenMaterialReady({ resumeFile: {}, linkedinOn: on(true, "", true), linkedinUrl: "" }), true);
 });
 
 test("accepts linkedin.com/in/... only", () => {

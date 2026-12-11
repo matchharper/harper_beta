@@ -6,9 +6,11 @@
  *
  * Rules held by structure, not by the model:
  * - one Ashley mail per inbound mail at most (store.queueReply refuses a second; the decision is written once);
- * - one Ashley mail per address a Korea-time day, whatever kind (Shaun 11/22, no exceptions: a reply, a company's words
- *   passed on, a connection request told, the company's link): a mail of someone Ashley already wrote to today waits,
- *   unread by the model, for the next send day, and is then written from everything that came in by then;
+ * - one Ashley mail per address a Korea-time day for the mails she starts (Shaun 11/22: a company's words passed on, a
+ *   connection request told, the company's link) and for everything to a company; a candidate who writes again gets up
+ *   to CANDIDATE_REPLIES_A_DAY mails that day, each a reply to a mail of theirs she has not answered (Shaun 12/10). A
+ *   mail that cannot be answered today waits, unread by the model, for the next send day, and is then written from
+ *   everything that came in by then;
  * - the mails one address sent since it was last answered are answered together, in one reply that reads them all
  *   (the newest is the one the reply answers; the others are closed with it);
  * - while the reply agent is off on /ops nothing runs (no model call: the mails wait undecided, and the backlog is
@@ -34,6 +36,9 @@
  *   member connection request when they are a member, tried once more the next send day when the send fails, and
  *   given back to the company (its credit back, a notice in its hiring conversation that says no why) when the
  *   candidate cannot be reached (opted out, bounced, or the second send failed) (tellCompanyIntroAsk, Shaun 11/22);
+ * - an ask a company did not answer (askFollowup.ts, Shaun 12/10): once the thread's nudge went the candidate is told,
+ *   and once more when it is left there, in fixed words, in their weekday daytime, as the one mail Ashley starts for
+ *   that address that day, each once (marked on the thread's first company mail) (tellAskFollowups);
  * - a mail to Ashley is Ashley's to answer, also after the person joined Harper (Shaun 11/25: no hand-over to Harper);
  *   for a Harper account holder (the account's verified email is the address) she knows they have one, her mail says
  *   the conversation is in Harper too, and the conversation is copied into their Harper chat as it goes (copyToHarper).
@@ -41,10 +46,13 @@
 import { storedOffer } from "./channels";
 import { checkBeforeSend, type PreSendResult } from "./ashleyCheck";
 import {
-  ASHLEY_COPY, ashleySignupLink, companyLandingLink, gmailThreadSearchLink, handoffSlackText, harperChatLink, listUnsubscribeHeaders,
+  ASHLEY_COPY, askFollowupBody, ashleySignupLink, companyLandingLink, gmailThreadSearchLink, handoffSlackText, harperChatLink, listUnsubscribeHeaders,
   noteSlackText, renderAshleyMail, replySubject, replyThreadHeaders, sentReplySlackText, signupLinkLabel,
   type AshleyLanguage, type AshleyNextStep,
 } from "./ashleyMail";
+import {
+  ASK_NOTICE_MIN_LEFT_MS, ASK_NOTICE_TRIES, ASK_NOTICES_PER_TICK, askFollowupTick, type AskFollowupIo, type AskNotice,
+} from "./askFollowup";
 import {
   applyCheckText, ASHLEY_COMPANY_PROMPT, DECISION_LABEL, ASHLEY_PROMPT, candidateContext, CODE_REASON, COMPANY_DECIDE_TOOL,
   companyContext, DECIDE_STEP, DECIDE_TOOL, decisionReason, harperCanApply, outreachText, parseCandidateDecision,
@@ -52,11 +60,13 @@ import {
   LINK_STEP, WRITER_TOOLS, type CandidateDecision, type CandidateType, type CompanyType, type ContextPerson, type ContextPosting,
   type SummaryFact,
 } from "./ashleyPrompt";
+import { theySentOf, type TheirMail, type TheySent } from "./ashleyTheySent";
 import type { AshleyDecisionKind, ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import { agreedNow, COMPANY_MEMBERS_WAIT_MS, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
 import { agentPersonLink } from "./replies";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
+import type { MailAttachment } from "../inviteResume";
 import { kstDayWindow } from "../sendLimit";
 import { candidateReplyTiming } from "./replyTiming";
 import { sendZoneOf, type SendZone } from "./sendZones";
@@ -331,6 +341,22 @@ export type AshleyIO = {
   sendUnreachableNotice?: (id: string) => Promise<void>;
   /** Stops trying it (UNREACHABLE_NOTICE_TRIES): a person tells the company. */
   giveUpUnreachableNotice?: (id: string, reason: string) => Promise<void>;
+  /**
+   * The follow-up of asks a company did not answer (askFollowup.ts): the notices due and their marks. Without it (the
+   * replay, a test that does not look at it): none.
+   */
+  askFollowups?: AskFollowupIo;
+  /**
+   * The files attached to one of their mails as Gmail lists them (name, type, size; the file itself is never fetched),
+   * read-only, from the mailbox that holds the mail (the thread's own first, then the mailboxes replies are read from).
+   * Throws when none could read it. Without it (the replay): what they sent is not known ("What they sent" is left out).
+   */
+  mailFiles?: (gmailMessageId: string, threadMailbox: string | null) => Promise<MailAttachment[]>;
+  /**
+   * Their mails in this thread received before `before` (the mails Ashley answered or closed earlier), newest first, at
+   * most `limit`: each one's Gmail id and the text she reads of it. Without it: none.
+   */
+  earlierMails?: (rootMailId: string, before: string, limit: number) => Promise<Array<{ gmailMessageId: string | null; text: string }>>;
 };
 
 /** Tries of a member request that a tick left unconfirmed, before a person takes it. */
@@ -378,6 +404,12 @@ export const ASHLEY_NOTE = {
   companyJoined: "Ashley · 후보가 Harper에 가입해 회사에 알림 · ",
   /** "<prefix><company> · <company mail id>": the tries of a pair's joined mail are counted from these (JOINED_TRIES). */
   joinedFailed: "Ashley · 회사에 가입 소식 메일을 보내지 못함 · ",
+  /** Followed by the companies: the company did not answer, it was asked once more, and the candidate was told (askFollowup.ts). */
+  askFollowedUp: "Ashley · 회사 답이 없어 한 번 더 물어봤다고 후보에게 알림 · ",
+  /** Followed by the companies: still no answer, the candidate was told it is left there. */
+  askEnded: "Ashley · 회사가 답하지 않아 후보에게 마무리 알림 · ",
+  /** Followed by why: a notice of the follow-up that does not go (a person has the conversation, they opted out …). */
+  askNoticeSkipped: "Ashley · 회사 답 없음 알림을 보내지 않음 · ",
 } as const;
 
 /** What earlier replies asked (summary_consent, title, years, location), from the person's timeline. */
@@ -689,6 +721,7 @@ async function sentPostings(io: AshleyIO, person: AshleyPerson, root: AshleyMail
       label: `P${index + 1}`, posting, open: state.open, harperCanApply: harperCanApply(posting, state.open),
       // "checking" too: she offers to see whether Harper can reach the company, and asks it if so (Shaun 12/7).
       askCompanyNow: ask.state === "can" || ask.state === "checking", askedAt: ask.state === "asked" ? ask.at : null,
+      askFollowedUpAt: ask.state === "asked" ? ask.followedUpAt ?? null : null, askEndedAt: ask.state === "asked" ? ask.endedAt ?? null : null,
       text: state.text,
     };
   }));
@@ -752,12 +785,50 @@ const inboundOf = (message: ConversationMessage) => ({
   at: message.occurredAt, subject: message.subject, text: mailText(message),
 });
 
+/** Their earlier mails in the thread that "What they sent" reads too (the newest ones). */
+export const THEY_SENT_EARLIER_MAILS = 5;
+
+/**
+ * What their mails carried, for her context (ashleyTheySent.ts; Shaun 12/10: the reply says only what is true when it
+ * goes). Every mail she answers must be read from Gmail: one without a Gmail id, or one Gmail could not read, leaves
+ * nothing known (null: no "What they sent", so she says nothing about it). Their earlier mails in the thread are read
+ * too, a failed one left out. Never throws.
+ */
+export async function readTheySent(io: AshleyIO, c: CandidateCase): Promise<TheySent | null> {
+  const mailFiles = io.mailFiles;
+  if (!mailFiles) return null;
+  const mails = mailsOf(c);
+  const filesOf = async (gmailMessageId: string | null) => {
+    if (!gmailMessageId) throw new Error("no Gmail id");
+    return mailFiles(gmailMessageId, c.root.fromEmail);
+  };
+  // Best effort: a failed read of the list or of one mail leaves those out.
+  const readEarlier = async (): Promise<TheirMail[]> => {
+    type Row = { gmailMessageId: string | null; text: string };
+    const rows: Row[] = io.earlierMails
+      ? await io.earlierMails(c.root.id, mails[0].occurredAt, THEY_SENT_EARLIER_MAILS).catch((): Row[] => []) : [];
+    return Promise.all(rows.map(async (row) => ({ files: await filesOf(row.gmailMessageId).catch(() => null), text: row.text, earlier: true })));
+  };
+  try {
+    const [now, earlier] = await Promise.all([
+      Promise.all(mails.map(async (mail): Promise<TheirMail> => ({ files: await filesOf(mail.gmailMessageId), text: mailText(mail), earlier: false }))),
+      readEarlier(),
+    ]);
+    return theySentOf([...now, ...earlier]);
+  } catch (error) {
+    console.warn("[gtm-agent] what they sent not read", c.message.id, errorText(error));
+    return null;
+  }
+}
+
 /** Ashley's decision on a candidate's mails (the first call: only `decide` is offered). */
-export async function decideCandidate(io: AshleyIO, c: CandidateCase, postings: readonly ContextPosting[], history: readonly HistoryEntry[]): Promise<{ decision: CandidateDecision | null; costUsd: number }> {
+export async function decideCandidate(
+  io: AshleyIO, c: CandidateCase, postings: readonly ContextPosting[], history: readonly HistoryEntry[], sent: TheySent | null = null,
+): Promise<{ decision: CandidateDecision | null; costUsd: number }> {
   let called: unknown = null;
   const context = candidateContext({
     now: c.now, person: contextPerson(c.person), postings, history, alreadyAsked: askedBefore(c.person.events),
-    inbound: mailsOf(c).map(inboundOf), harperAccount: c.harperAccount,
+    inbound: mailsOf(c).map(inboundOf), harperAccount: c.harperAccount, sent,
   });
   const result = await io.llm({
     label: "gtm-agent:ashley-decide",
@@ -785,17 +856,29 @@ export function consentOnlyAfterAsk(decision: CandidateDecision, alreadyAsked: r
 }
 
 /**
+ * The one posting their mail picked: the decision's signals name exactly one of the thread's postings. The signup link
+ * names it when Ashley's call named none (Shaun 12/10). Several picked, or none: null (the mail page opens the list).
+ */
+export function pickedPosting(signals: readonly { posting: string }[], labels: ReadonlyMap<string, unknown>): string | null {
+  const picked = [...new Set(signals.map((signal) => signal.posting.trim().toUpperCase()).filter((label) => labels.has(label)))];
+  return picked.length === 1 ? picked[0] : null;
+}
+
+/**
  * Decide, and for a reply write and check it. Throws when a model call fails (the mail stays undecided and is tried
  * again). The only effects are through io (the spend; a re-search's matcher spend).
  */
 export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promise<CandidateDraft> {
   const { message, person, root, now } = c;
   const mails = mailsOf(c);
+  // Read from Gmail meanwhile (it never throws): the same facts in both calls.
+  const reading = readTheySent(io, c);
   let postings = (await sentPostings(io, person, root)).map((item) => (item.posting.url && c.cannotAsk?.has(item.posting.url)
     ? { ...item, askCompanyNow: false } : item));
   // The history before the newest mail, without the mails to answer (they are all new to her: none is "earlier").
   const history = historyForMails(await io.store.history(message.counterpartEmail, { threadKey: root.id }), mails);
-  const decided = await decideCandidate(io, c, postings, history);
+  const sent = await reading;
+  const decided = await decideCandidate(io, c, postings, history, sent);
   let costUsd = decided.costUsd;
   try {
     const decision = decided.decision;
@@ -865,7 +948,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const shown = postings.map((item) => ({ ...item, text: signalLabels.has(item.label) ? item.text : null }));
     const context = candidateContext({
       now, person: contextPerson(person), postings: shown, history, alreadyAsked, askNow: asks,
-      inbound: mails.map(inboundOf), harperAccount: c.harperAccount,
+      inbound: mails.map(inboundOf), harperAccount: c.harperAccount, sent,
     });
     const given: string[] = [...shown.map(postingLine), ...shown.flatMap((item) => (item.text ? [item.text] : []))];
     const labels = new Map(postings.map((item) => [item.label, item]));
@@ -904,8 +987,11 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
           return result;
         }
         case "signup_link": {
-          const call = parseSignupCall(input, [...labels.keys()]);
-          if (!call) return `next_step must be one of connect_request, apply_on_behalf, opportunities_first, onboarding.`;
+          const parsed = parseSignupCall(input, [...labels.keys()]);
+          if (!parsed) return `next_step must be one of connect_request, apply_on_behalf, opportunities_first, onboarding.`;
+          // The posting they picked goes into the link even when the call named none (Shaun 12/10: a link without it
+          // opened the whole list again; 11/18–12/10 single picks in multi-posting mails, 34 links without it, 11 with).
+          const call = { ...parsed, posting: parsed.posting ?? pickedPosting(decision.signals, labels) };
           const posting = call.posting ? labels.get(call.posting)?.posting ?? null : null;
           state.link = {
             nextStep: call.nextStep,
@@ -1007,13 +1093,37 @@ export function withHarperLine(item: Pick<Sendable, "body" | "link" | "language"
 /**
  * queued: stored and not sent (its sending was cut off, or Ashley wrote to that address since); deferred: not written
  * down at all, the mail waits undecided for the next send day (the hours closed, or Ashley already wrote to that
- * address today).
+ * address as much as she may today).
  */
 export type SendOutcome = "sent" | "queued" | "held" | "failed" | "already" | "deferred";
 
-/** Ashley already wrote to this address today (Korea time): one Ashley mail per address a day (Shaun 11/22). */
-const mailedToday = async (io: AshleyIO, email: string, now: Date) =>
-  Boolean(email.trim()) && Boolean(await io.store.ashleyMailedToday?.(email.trim().toLowerCase(), now));
+/**
+ * Ashley mails a candidate may get in one Korea-time day when they write again (Shaun 12/10: "3통으로하자"). Each is a
+ * reply to a mail of theirs she has not answered: the mails she starts and every mail to a company keep one a day
+ * (Shaun 11/22).
+ */
+export const CANDIDATE_REPLIES_A_DAY = 3;
+
+/**
+ * How many Ashley mails went to this address today (Korea time). A store that cannot count reads an address Ashley
+ * wrote to today as full (one a day, as before 12/10).
+ */
+async function mailsToday(io: AshleyIO, email: string, now: Date): Promise<number> {
+  const address = email.trim().toLowerCase();
+  if (!address) return 0;
+  if (io.store.ashleyMailsToday) return io.store.ashleyMailsToday(address, now);
+  return (await io.store.ashleyMailedToday?.(address, now)) ? CANDIDATE_REPLIES_A_DAY : 0;
+}
+
+/** Ashley already wrote to this address today (Korea time): the mails she starts wait (one a day, Shaun 11/22). */
+const mailedToday = async (io: AshleyIO, email: string, now: Date) => (await mailsToday(io, email, now)) > 0;
+
+/**
+ * A mail to this address may go today: below `mailsADay` Ashley mails to it today (one for the mails she starts and
+ * for companies; CANDIDATE_REPLIES_A_DAY for a reply to a candidate's own mail, Shaun 12/10).
+ */
+const mayMailToday = async (io: AshleyIO, email: string, now: Date, mailsADay: number) =>
+  (await mailsToday(io, email, now)) < Math.max(1, mailsADay);
 
 /** What one Ashley mail is made of (a queued reply is rebuilt from its row the same way). */
 type MailParts = {
@@ -1123,14 +1233,15 @@ async function deliver(io: AshleyIO, args: {
 /**
  * Records the reply decision, queues the one reply (store.queueReply: one per inbound mail) and sends it now. A check
  * failure (or no sender) is held and handed to a person. A reply that cannot go now (outside the sending hours, or
- * Ashley already wrote to that address today) is not kept: nothing is recorded, and the mail is written afresh on the
- * next send day with whatever came in by then (Shaun 11/22).
+ * Ashley already wrote to that address as much as she may today: `mailsADay`, one unless it answers a candidate's own
+ * mail) is not kept: nothing is recorded, and the mail is written afresh on the next send day with whatever came in by
+ * then (Shaun 11/22, 12/10).
  */
-async function sendReply(io: AshleyIO, item: Sendable, now: Date): Promise<SendOutcome> {
+async function sendReply(io: AshleyIO, item: Sendable, now: Date, mailsADay = 1): Promise<SendOutcome> {
   const { store } = io;
   const held = item.check.status === "fail" ? `${CODE_REASON.preSend} · ${item.check.reasons.join(" · ")}`
     : !io.settings.replyAgentEnabled || !io.send ? CODE_REASON.replyOff : null;
-  if (!held && (item.check.status === "wait" || !io.settings.windowOpen(now) || await mailedToday(io, item.to.email, now))) return "deferred";
+  if (!held && (item.check.status === "wait" || !io.settings.windowOpen(now) || !(await mayMailToday(io, item.to.email, now, mailsADay)))) return "deferred";
   await store.recordDecision(item.message.id, "reply", held && item.check.status === "fail" ? held : item.decision.reason, item.decision.signals);
   const parts = partsOf(item);
   const queued = await store.queueReply(item.message.id, {
@@ -1170,14 +1281,18 @@ async function sendExtra(
 /** An Ashley reply decided and queued in an earlier tick, not sent yet (the mail it answers comes with it). */
 export type QueuedReply = Pick<
   ConversationMessage, "id" | "counterpartEmail" | "counterpartKind" | "personId" | "rootMailId" | "subject" | "bodyText" | "inReplyTo" | "references"
-> & { inbound: Pick<ConversationMessage, "id" | "counterpartEmail" | "fromEmail" | "bodyText" | "occurredAt" | "decisionReason" | "rfcMessageId" | "personId"> };
+> & { inbound: Pick<ConversationMessage, "id" | "counterpartEmail" | "counterpartKind" | "fromEmail" | "bodyText" | "occurredAt" | "decisionReason" | "rfcMessageId" | "personId"> };
 
 /**
  * The replies whose sending was cut off (a crash between storing and sending): sent again as they were written, with
  * the same idempotency key (one that did go out is not sent twice), after the same last looks (opt-out list, a person's
- * answer, Ashley's one mail to the address that day). A reply to a polite decline stops contact once it went (as when
- * it is sent right away).
+ * answer, Ashley's mails to the address that day: a reply to a candidate's own mail up to CANDIDATE_REPLIES_A_DAY, a
+ * company's words passed on or a mail to a company one). A reply to a polite decline stops contact once it went (as
+ * when it is sent right away).
  */
+/** A queued reply that answers a candidate's own mail (not a company's words passed on to them, nor a mail to a company). */
+const answersOwnMail = (row: QueuedReply) => row.counterpartKind === "candidate" && row.inbound.counterpartKind === "candidate";
+
 export async function flushQueuedReplies(io: AshleyIO, limit: number, now = new Date()): Promise<Partial<Record<SendOutcome, number>>> {
   const counts: Partial<Record<SendOutcome, number>> = {};
   for (const row of (await io.queuedReplies?.(limit)) ?? []) {
@@ -1193,7 +1308,7 @@ export async function flushQueuedReplies(io: AshleyIO, limit: number, now = new 
       await io.store.markFailed(row.id, "연락 받지 않기 목록에 있어요", true);
       await io.slack(noteSlackText(who, "연락 받지 않기 목록에 올라 기다리던 Ashley 답장은 보내지 않았어요"), row.personId);
       outcome = "held";
-    } else if (await mailedToday(io, row.counterpartEmail, now)) {
+    } else if (!(await mayMailToday(io, row.counterpartEmail, now, answersOwnMail(row) ? CANDIDATE_REPLIES_A_DAY : 1))) {
       outcome = "queued";
     } else {
       const { body, link } = parseStoredReply(row.bodyText, io.settings.origin);
@@ -1291,9 +1406,10 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     return "human_answered";
   }
   if (!person || !root) return decideAndAct(io, message, "hand_to_human", CODE_REASON.noPerson, base);
-  // Ashley already wrote to them today: their mails wait, unread by the model, for the next send day (one Ashley mail
-  // per address a day, Shaun 11/22), and are then read and answered together.
-  if (await mailedToday(io, root.toEmail, now)) return "deferred";
+  // Ashley already wrote to them as much as she may today (Shaun 11/22, 12/10: up to CANDIDATE_REPLIES_A_DAY mails, each
+  // answering mails of theirs): their mails wait, unread by the model, for the next send day, and are then read and
+  // answered together.
+  if (!(await mayMailToday(io, root.toEmail, now, CANDIDATE_REPLIES_A_DAY))) return "deferred";
   // Waiting for the company mail its agreement started, or for a posting's hiring-address check: nothing to read
   // again until that mail went or can no longer go, the address check ended, or the wait is over (no model call
   // meanwhile; the check moves on here, and the company mail is sent again from here).
@@ -1356,7 +1472,7 @@ async function candidateMail(io: AshleyIO, message: ConversationMessage, now: Da
     to: { email: root.toEmail, kind: "candidate", personId: person.id, rootMailId: root.id },
     thread: { subject: message.subject, rfcMessageId: message.rfcMessageId, references: message.references },
     decision: { reason: draft.reason, signals: draft.signals }, who, slackPersonId: person.id,
-  }, now);
+  }, now, CANDIDATE_REPLIES_A_DAY);
   // Queued (the hours closed while writing) counts as going: the next open tick sends it as written.
   if (outcome !== "sent" && outcome !== "queued") return outcome;
   if (draft.fixedCopy) {
@@ -2019,6 +2135,8 @@ export type AshleyTick = {
   introEnds?: Awaited<ReturnType<typeof finishIntroEnds>>;
   /** Hand-offs still unanswered after a day: Slack reminded once each (remindHandoffs). */
   handoffsReminded?: number;
+  /** The notices of asks a company did not answer (tellAskFollowups). */
+  askFollowups?: Partial<Record<AskNoticeOutcome, number>>;
   /** reply_soon: a candidate's mail inside its few minutes; reply_daytime: a late one waiting for their daytime. */
   outcomes: Partial<Record<MessageOutcome | "error" | "reply_soon" | "reply_daytime", number>>;
   errors: string[];
@@ -2109,9 +2227,12 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
   // take the tick's places: up to `limit` other addresses are handled after them (review 11/21: five waits blocked the
   // queue for 2 hours). A mail waiting for its company mail tries that mail again (sendCompanyAsks: mostly reads; the
   // member search and the line writer only for a mail that can go now), within the tick's deadline.
-  // One row per address (its other mails are read with it), and not the addresses Ashley already wrote to today:
-  // they wait for the next send day and must not fill the fetch (review 11/22: 50 mails of one address hid the rest).
-  const messages = await io.store.listUndecidedInbound(opts.limit * WAITING_FETCH_FACTOR, { firstPerAddress: true, notMailedOn: opts.now });
+  // One row per address (its other mails are read with it), and not the addresses Ashley already wrote to as much as
+  // she may today (a company's after one mail, a candidate's after CANDIDATE_REPLIES_A_DAY): they wait for the next send
+  // day and must not fill the fetch (review 11/22: 50 mails of one address hid the rest).
+  const messages = await io.store.listUndecidedInbound(opts.limit * WAITING_FETCH_FACTOR, {
+    firstPerAddress: true, notMailedOn: opts.now, candidateMailsADay: CANDIDATE_REPLIES_A_DAY,
+  });
   const seen = new Set<string>();
   let handled = 0;
   for (const message of messages) {
@@ -2164,7 +2285,157 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
     if (outcome !== "waiting_company" && outcome !== "deferred") handled += 1;
     if (outcome === "budget") return { ...tick, reason: "cost_cap" };
   }
+  // Asks a company did not answer (askFollowup.ts): each half hour, after the replies (a reply that says it goes first),
+  // in each candidate's own weekday daytime, within the tick's time.
+  if (io.askFollowups?.enabled && askFollowupTick(opts.now) && (!opts.deadline || opts.deadline - Date.now() > ASK_NOTICE_MIN_LEFT_MS)) {
+    try {
+      const told = await tellAskFollowups(io, opts.now, ASK_NOTICES_PER_TICK, opts.deadline);
+      if (Object.keys(told).length) tick.askFollowups = told;
+    } catch (error) {
+      tick.errors.push(`ask follow-ups: ${errorText(error)}`);
+    }
+  }
   return tick;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Asks a company did not answer (askFollowup.ts, Shaun 12/10)
+
+/**
+ * What became of a follow-up notice: sent; later (not their weekday daytime, Ashley already wrote to them today, the
+ * agent off: a later tick takes it); taken (claimed by another tick); covered (an Ashley mail since the nudge said it);
+ * skipped (nobody to tell, or a person has the conversation); held (a check failed: a person takes it); failed (the send
+ * failed: once more on a later tick, then a person).
+ */
+export type AskNoticeOutcome = "sent" | "later" | "taken" | "covered" | "skipped" | "held" | "failed";
+
+/** Why a notice does not go, in words (timeline and Slack). */
+const ASK_SKIP_LABEL: Record<string, string> = {
+  stopped: "후보가 연락 받지 않기 목록에 있거나 메일이 반송됐어요",
+  withdrawn: "후보가 Harper를 떠났어요",
+  test: "테스트 후보예요",
+  no_person: "후보를 찾지 못했어요",
+  no_mail: "후보의 첫 메일을 찾지 못했어요",
+  person: "사람이 후보와 이야기하고 있어요",
+};
+
+/**
+ * The notices due now (askFollowup.ts planAskFollowups): first the steps that end without a mail (an Ashley mail since
+ * the nudge already said it, the candidate opted out or left Harper …), then one mail per candidate and step, at most
+ * `limit` that go, within the deadline. A notice that waits (their hours, their mail of the day) takes no place.
+ */
+export async function tellAskFollowups(io: AshleyIO, now: Date, limit: number, deadline?: number): Promise<Partial<Record<AskNoticeOutcome, number>>> {
+  const counts: Partial<Record<AskNoticeOutcome, number>> = {};
+  const follow = io.askFollowups;
+  if (!follow?.enabled) return counts;
+  const plan = await follow.plan(now);
+  for (const end of plan.ends) {
+    await follow.end([end.key], { how: end.how, why: end.why });
+    const outcome: AskNoticeOutcome = end.how === "reply" ? "covered" : "skipped";
+    counts[outcome] = (counts[outcome] ?? 0) + 1;
+    if (end.why === "stopped" || end.why === "withdrawn") {
+      await io.notePerson(end.key.personId, `${ASHLEY_NOTE.askNoticeSkipped}${ASK_SKIP_LABEL[end.why]}`).catch(() => undefined);
+    }
+  }
+  let handled = 0;
+  for (const notice of plan.notices) {
+    if (handled >= limit || (deadline && Date.now() > deadline)) break;
+    let outcome: AskNoticeOutcome;
+    try {
+      outcome = await tellAskFollowup(io, follow, notice, now);
+    } catch (error) {
+      outcome = "failed";
+      console.error("[gtm-agent] ask follow-up notice", notice.personId, errorText(error));
+    }
+    counts[outcome] = (counts[outcome] ?? 0) + 1;
+    if (outcome !== "later") handled += 1;
+  }
+  return counts;
+}
+
+/**
+ * One notice (askFollowup.ts): to the candidate's own first-mail address, in their latest thread, in fixed words
+ * (ashleyMail.ts askFollowupBody: "told" or "closed", never a promise that the company answers), with the sign-up link
+ * (or, for a Harper account holder, the Harper line and their conversation copied in). It goes only in their weekday
+ * daytime (sendZones.ts askNoticeWindow) and as the one Ashley mail she starts for that address that day; it is claimed
+ * on the thread's first mail before the provider call and sent under the claim's key, so it goes once.
+ */
+async function tellAskFollowup(io: AshleyIO, follow: AskFollowupIo, notice: AskNotice, now: Date): Promise<AskNoticeOutcome> {
+  const person = await io.readPerson(notice.personId);
+  const companies = [...new Set(notice.items.map((item) => item.companyName.trim()).filter(Boolean))].join(", ") || "회사";
+  const skip = async (why: string) => {
+    await follow.end(notice.keys, { how: "skipped", why });
+    if (person) await io.notePerson(person.id, `${ASHLEY_NOTE.askNoticeSkipped}${companies} · ${ASK_SKIP_LABEL[why] ?? why}`);
+    return "skipped" as const;
+  };
+  if (!person) return skip("no_person");
+  if (person.isTest) return skip("test");
+  if (await unreachableBy(io, person)) return skip("stopped");
+  const candidateRoot = person.mailId ? await io.readMail(person.mailId) : null;
+  if (!candidateRoot) return skip("no_mail");
+  const who = whoOf(person, person.email ?? "");
+  // A person on the team wrote to them since the ask: the conversation is theirs (Slack hears it, once).
+  if (await io.store.personAnswered(candidateRoot.id, notice.since)) {
+    await io.slack(noteSlackText(who, `사람이 후보와 이야기하고 있어 '회사 답 없음' 알림을 보내지 않았어요 · ${companies}`), person.id).catch(() => undefined);
+    return skip("person");
+  }
+  // Their weekday daytime (abroad: where they are), and the one mail Ashley starts for an address a day (Shaun 11/22;
+  // not CANDIDATE_REPLIES_A_DAY, which is for replies to their own mails).
+  if (!io.settings.replyAgentEnabled || !io.send) return "later";
+  if (!follow.windowOpen(sendZoneOf({ location: person.location ?? null, language: person.language ?? null }), now)) return "later";
+  if (await mailedToday(io, candidateRoot.toEmail, now)) return "later";
+  // A claim a tick left behind: an Ashley mail recorded since may be its mail. Then it is done, not sent again.
+  if (notice.claimId && notice.claimedAt && await follow.mailedSince(candidateRoot.toEmail, notice.claimedAt)) {
+    await follow.end(notice.keys, { how: "mail", why: "claim_recovered", claimId: notice.claimId });
+    return "sent";
+  }
+  const latest = await io.latestInbound(person.id);
+  const language: AshleyLanguage = person.language ?? languageOf(latest ? mailText(latest) : "");
+  const member = Boolean(await io.harperAccount?.(candidateRoot.toEmail));
+  const body = askFollowupBody({ language, step: notice.step, name: person.name, items: notice.items, member });
+  const link = member ? null : {
+    label: signupLinkLabel(language, "onboarding"),
+    url: ashleySignupLink({ origin: io.settings.origin, rootMailId: candidateRoot.id, next: "onboarding" }),
+  };
+  const thread = { personId: person.id, counterpartEmail: candidateRoot.toEmail, rfcMessageId: latest?.rfcMessageId ?? null };
+  // The company names are named in it, so a name like "Acme.ai" is not read as a link.
+  const check = checkBeforeSend({
+    draft: body, postingTexts: notice.items.map((item) => item.companyName), fixedCopy: true, suppressed: false, windowOpen: true,
+    personAnswered: false,
+  });
+  if (check.status === "fail") {
+    await follow.end(notice.keys, { how: "skipped", why: "held" });
+    await handOff(io, thread, `회사 답 없음 알림이 보내기 전 확인을 통과하지 못했어요 · ${check.reasons.join(" · ")}`, {
+      draft: body, link, root: candidateRoot, who, personId: person.id,
+    });
+    return "held";
+  }
+  const claimId = notice.claimId ?? follow.newClaimId();
+  if (!(await follow.claim(notice.keys, claimId))) return "taken";
+  const parts: MailParts = {
+    root: candidateRoot, language, body, link, subject: replySubject(latest?.subject ?? candidateRoot.subject, candidateRoot.subject),
+    rfcMessageId: latest?.rfcMessageId ?? candidateRoot.rfcMessageId, references: latest?.references ?? null, quote: null,
+  };
+  // An account holder's mail goes with the Harper line; what is recorded is the notice itself (as deliver keeps it).
+  const mail: MailParts = member ? { ...parts, ...withHarperLine(parts, io.settings.origin) } : parts;
+  let sent: Awaited<ReturnType<typeof sendOnce>>;
+  try {
+    sent = await sendOnce(io, outgoing(io, mail, `gtm-agent-ask-followup:${claimId}`));
+  } catch (error) {
+    await follow.release(notice.keys, claimId, errorText(error));
+    if (notice.tries + 1 >= ASK_NOTICE_TRIES) {
+      await handOff(io, thread, `${CODE_REASON.sendFailed} · 회사 답 없음 알림을 ${ASK_NOTICE_TRIES}번 보내지 못했어요 · ${errorText(error)}`, {
+        draft: body, link, root: candidateRoot, who, personId: person.id,
+      });
+    }
+    return "failed";
+  }
+  await recordSent(io, parts, { email: candidateRoot.toEmail, kind: "candidate", personId: person.id, rootMailId: candidateRoot.id }, sent);
+  await follow.end(notice.keys, { how: "mail", providerId: sent.providerMessageId, claimId });
+  await io.notePerson(person.id, `${notice.step === "told" ? ASHLEY_NOTE.askFollowedUp : ASHLEY_NOTE.askEnded}${companies}`);
+  await io.slack(sentReplySlackText({ who, text: mail.body, link: mail.link }), person.id).catch(() => undefined);
+  if (member) await copyToHarper(io, candidateRoot.toEmail);
+  return "sent";
 }
 
 /** How many undecided mails a tick reads per place, so waiting ones do not crowd out the rest. */

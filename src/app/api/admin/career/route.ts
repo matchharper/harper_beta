@@ -17,6 +17,15 @@ import type {
   AdminCareerQuickSignal,
   AdminCareerSummaryMetric,
 } from "@/lib/adminCareerAnalytics/types";
+import {
+  addSignupFormLog,
+  buildSignupFormView,
+  countSignupFormSteps,
+  createSignupFormEvidence,
+  hasSavedSignupMaterial,
+  type SignupFormEvidence,
+} from "@/lib/adminCareerAnalytics/signupFormSteps";
+import { addNewSignupScreensEvidence } from "@/lib/adminCareerAnalytics/signupFormSteps.server";
 import { lunaInference } from "@/lib/llm/llm";
 import { GPT_6_LUNA_MODEL } from "@/lib/llm/modelConfig";
 import {
@@ -719,12 +728,14 @@ function buildFunnelStep(args: {
   key: AdminCareerFunnelStepKey;
   label: string;
   previousCount: number | null;
+  tooltip?: string;
 }): AdminCareerFunnelStep {
   return {
     key: args.key,
     label: args.label,
     count: args.count,
     detail: args.detail,
+    ...(args.tooltip ? { tooltip: args.tooltip } : {}),
     rateFromPrevious:
       args.previousCount && args.previousCount > 0
         ? args.count / args.previousCount
@@ -820,6 +831,17 @@ function buildCareerAnalyticsLlmInput(response: AdminCareerAnalyticsResponse) {
       detail: step.detail,
       rateFromPreviousLabel: formatRate(step.rateFromPrevious),
       rateFromEntryLabel: formatRate(step.rateFromEntry),
+    })),
+    // When the period holds sign-ups from before 12/10, the form steps per sign-up screen, each on its own sign-ups.
+    signupForms: (response.signupForms ?? []).map((form) => ({
+      label: form.label,
+      signupCount: form.signupCount,
+      steps: form.steps.map((step) => ({
+        label: step.label,
+        count: step.count,
+        rateFromSignupLabel: formatRate(step.rateFromSignup),
+        rateFromPreviousLabel: formatRate(step.rateFromPrevious),
+      })),
     })),
     landingVariants: response.landingVariants,
     landingSources: response.landingSources.slice(0, 15),
@@ -1147,12 +1169,14 @@ export async function POST(req: NextRequest) {
       statsByUserId.set(user.user_id, createEmptyStats());
     }
 
-    const onboardingStepUsers = new Map<AdminCareerFunnelStepKey, Set<string>>([
-      ["onboarding_basic", new Set<string>()],
-      ["onboarding_role", new Set<string>()],
-      ["onboarding_profile", new Set<string>()],
-      ["onboarding_visibility", new Set<string>()],
-    ]);
+    // Each person's way from Signup to Onboarding complete (signupFormSteps.ts).
+    const signupFormEvidenceByUserId = new Map<string, SignupFormEvidence>();
+    for (const user of includedTalentUsers) {
+      signupFormEvidenceByUserId.set(
+        user.user_id,
+        createSignupFormEvidence({ savedMaterial: hasSavedSignupMaterial(user) })
+      );
+    }
 
     const userActivityRowsByUserId = new Map<string, string[]>();
     const latestActivityAtByUserId = new Map<string, string>();
@@ -1196,10 +1220,6 @@ export async function POST(req: NextRequest) {
       if (!stats) continue;
 
       addUserActivity(userId, log.created_at);
-      const isInAnalyticsRange = isWithinAnalyticsDateRange(
-        log.created_at,
-        analyticsDateRange
-      );
 
       if (type === "career_app_opened") {
         incrementStat(statsByUserId, userId, "appOpenCount");
@@ -1214,30 +1234,9 @@ export async function POST(req: NextRequest) {
           log.created_at
         );
       }
-      if (
-        isInAnalyticsRange &&
-        type === "career_click_onboarding_next_step_1"
-      ) {
-        onboardingStepUsers.get("onboarding_basic")?.add(userId);
-      }
-      if (
-        isInAnalyticsRange &&
-        type === "career_click_onboarding_next_step_2"
-      ) {
-        onboardingStepUsers.get("onboarding_role")?.add(userId);
-      }
-      if (
-        isInAnalyticsRange &&
-        type === "career_click_onboarding_next_step_3"
-      ) {
-        onboardingStepUsers.get("onboarding_profile")?.add(userId);
-      }
-      if (
-        isInAnalyticsRange &&
-        (type === "career_click_onboarding_submit_button" ||
-          type === "career_click_onboarding_submit")
-      ) {
-        onboardingStepUsers.get("onboarding_visibility")?.add(userId);
+      const signupFormEvidence = signupFormEvidenceByUserId.get(userId);
+      if (signupFormEvidence) {
+        addSignupFormLog(signupFormEvidence, type, log.created_at);
       }
       if (type.includes("_open_jd")) {
         incrementStat(statsByUserId, userId, "jdOpenCount");
@@ -1303,6 +1302,13 @@ export async function POST(req: NextRequest) {
         );
       }
     }
+
+    for (const [userId, evidence] of signupFormEvidenceByUserId) {
+      evidence.signupAt = firstSignupAtByUserId.get(userId) ?? null;
+      evidence.completedAt =
+        firstOnboardingCompletedAtByUserId.get(userId) ?? null;
+    }
+    await addNewSignupScreensEvidence(signupFormEvidenceByUserId);
 
     const clickedRecommendationCountByUserId = new Map<string, number>();
     for (const recommendation of recommendations) {
@@ -1449,23 +1455,19 @@ export async function POST(req: NextRequest) {
     const onboardingCompletedCount = analyticsDateRange.isActive
       ? rangedOnboardingCompletedUserIds.size
       : onboardingCompletedUserIds.size;
-    const onboardingBasicCount = Math.max(
-      onboardingStepUsers.get("onboarding_basic")?.size ?? 0,
-      onboardingCompletedCount
+    // 이름 → 이력서·LinkedIn for sign-ups from 12/10; with earlier sign-ups in the period, each group apart below.
+    const signupFormView = buildSignupFormView(
+      countSignupFormSteps(signupFormEvidenceByUserId.values(), (occurredAt) =>
+        isWithinAnalyticsDateRange(occurredAt, analyticsDateRange)
+      )
     );
-    const onboardingRoleCount = Math.max(
-      onboardingStepUsers.get("onboarding_role")?.size ?? 0,
-      onboardingCompletedCount
-    );
-    const onboardingProfileCount = Math.max(
-      onboardingStepUsers.get("onboarding_profile")?.size ?? 0,
-      onboardingCompletedCount
-    );
-    const onboardingVisibilityCount = Math.max(
-      onboardingStepUsers.get("onboarding_visibility")?.size ?? 0,
-      onboardingCompletedCount
-    );
-    const funnelRaw = [
+    const funnelRaw: Array<{
+      count: number;
+      detail: string;
+      key: AdminCareerFunnelStepKey;
+      label: string;
+      tooltip?: string;
+    }> = [
       {
         key: "landing_entry" as const,
         label: "Landing entry",
@@ -1490,30 +1492,7 @@ export async function POST(req: NextRequest) {
         count: signupCount,
         detail: "career_signup_completed + talent_users.created_at 보정",
       },
-      {
-        key: "onboarding_basic" as const,
-        label: "기본 정보 통과",
-        count: onboardingBasicCount,
-        detail: "career_click_onboarding_next_step_1 + 완료 유저 보정",
-      },
-      {
-        key: "onboarding_role" as const,
-        label: "찾는 역할 통과",
-        count: onboardingRoleCount,
-        detail: "career_click_onboarding_next_step_2 + 완료 유저 보정",
-      },
-      {
-        key: "onboarding_profile" as const,
-        label: "3단계 통과",
-        count: onboardingProfileCount,
-        detail: "career_click_onboarding_next_step_3 + 완료 유저 보정",
-      },
-      {
-        key: "onboarding_visibility" as const,
-        label: "마지막 단계 제출",
-        count: onboardingVisibilityCount,
-        detail: "career_click_onboarding_submit* + 완료 유저 보정",
-      },
+      ...signupFormView.funnelSteps,
       {
         key: "onboarding_completed" as const,
         label: "Onboarding complete",
@@ -2011,6 +1990,7 @@ export async function POST(req: NextRequest) {
       deviceComparison,
       excludedEmails,
       funnel,
+      signupForms: signupFormView.separate,
       landingSources,
       landingVariants,
       quickSignals,

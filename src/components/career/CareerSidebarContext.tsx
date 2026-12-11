@@ -93,7 +93,10 @@ export type CareerSidebarContextValue = {
     mode: CareerConversationStarterMode;
     starterId: CareerConversationStarterId;
   }) => boolean | Promise<boolean>;
-  onRequestMoreOpenPositions?: () => boolean | Promise<boolean>;
+  /** 기회 더 찾아줘: its own message type. 둘러보기's card passes itself so the message carries it like other cards. */
+  onRequestMoreOpenPositions?: (options?: {
+    exploreCard?: { id: string; surface: "home" | "all"; title: string };
+  }) => boolean | Promise<boolean>;
   onRunTargetCompanyStrategy?: (target: string) => Promise<boolean>;
   /** Dev controls: clear a test account's recommendations, searches and chat, then press the button. */
   onRunMoreOpportunitiesTest?: () => boolean | Promise<boolean>;

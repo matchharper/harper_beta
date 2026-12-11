@@ -418,6 +418,8 @@ export async function GET(req: NextRequest) {
         hasFirstSubmission,
         needsOnboarding,
         onboardingProgress,
+        // For /career/join's 이름 when they come back past it.
+        name: needsOnboarding ? profile?.name?.trim() || null : null,
         conversation: {
           id: conversation.id,
           stage: conversation.stage,

@@ -659,7 +659,8 @@ function detail(ctx: BoardContext, p: Prepared, state: BoardState) {
   return {
     id: p.id,
     project: p.project,
-    kind: KIND[p.group] + (p.ab ? " · 한 화면 A/B 적용" : "") + (p.status === "closed" ? " · 닫힌 공고" : ""),
+    // The one-screen A/B ended 12/10; the badge keeps which pages were in it.
+    kind: KIND[p.group] + (p.ab ? " · 한 화면 A/B(12/10 종료)" : "") + (p.status === "closed" ? " · 닫힌 공고" : ""),
     title: p.title,
     company: p.company ?? (p.group === "bundle" ? "여러 회사" : "–"),
     shownAs: p.shownAs ?? "회사 이름 없음",

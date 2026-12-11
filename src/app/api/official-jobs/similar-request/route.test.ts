@@ -2,10 +2,6 @@ import assert from "node:assert/strict";
 import Module from "node:module";
 import { before, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
-import {
-  OFFICIAL_JOBS_ONESCREEN_COOKIE,
-  OFFICIAL_JOBS_ONESCREEN_ROLLOUT,
-} from "@/lib/officialJobs/oneScreen";
 import type { NewRequestRow } from "@/lib/gtmPlays/agent/request";
 
 // The actual handler with its posting, mail, store and file reading replaced; no database, mail or PDF parsing.
@@ -35,7 +31,8 @@ before(async () => {
           id: "job-1", slug: "example-role", roleId: "role-1", companyName: "예시회사", roleTitle: "Engineer",
           seniority: null, location: null, roleDescriptionMarkdown: "Build things.", shortDescription: null,
         },
-        linkedRole: { workspaceId: OFFICIAL_JOBS_ONESCREEN_ROLLOUT.abWorkspaceIds[0], open: true },
+        // Any workspace: no posting splits its visitors since the one-screen A/B ended (12/10).
+        linkedRole: { workspaceId: "workspace-1", open: true },
       }),
     },
     "@/lib/officialJobs/similarRequest.server": { isOfficialJobsSimilarRequestOpen: async () => true },
@@ -81,7 +78,6 @@ async function send(fields: { linkedinUrl?: string; resume?: boolean; locale?: "
     new NextRequest("https://example.invalid/api/official-jobs/similar-request", {
       method: "POST",
       body: form,
-      headers: { cookie: `${OFFICIAL_JOBS_ONESCREEN_COOKIE}=B` },
     })
   );
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };

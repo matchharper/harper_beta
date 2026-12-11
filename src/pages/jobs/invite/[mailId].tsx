@@ -46,9 +46,13 @@ const COPY = {
     manyNext: "원하신다면 제가 각 회사에 대해서 더 자세히 설명하고, 대신 지원까지 해드릴게요.",
     apply: "지원하기",
     applyNote: "최종 지원 전에 한번 더 여쭤볼게요.",
+    // A mail with several postings: the list's one button starts sign-up for all of them; the choice comes in Harper
+    // (Shaun 12/10: one button on each screen, so applying to one posting is that posting's own page).
+    listCta: "가입하고 공고 보기",
+    listNote: "어디에 지원할지는 가입한 뒤 Harper가 여쭤볼게요.",
     original: "공고 원문 보기",
-    // One posting opened from the list (12/9).
-    detailCta: "이 공고 Harper에 맡기기",
+    // One posting opened from the list (12/9); its button is the posting's own application (12/10).
+    detailCta: "지원하기",
     detailInbox: "가입하거나 로그인하면 이 공고가 내 기회에 담기고, Harper가 지원까지 도와드려요. 메일의 다른 공고도 함께 담겨요.",
     back: (count: number) => `이 메일의 공고 ${count}곳 모두 보기`,
     more: "자세히 보기",
@@ -72,8 +76,10 @@ const COPY = {
     manyNext: "If you'd like, I'll tell you more about each company and apply for you.",
     apply: "Apply",
     applyNote: "I'll check with you once more before the final application.",
+    listCta: "Sign up and see the roles",
+    listNote: "Harper will ask where to apply after you sign up.",
     original: "Original posting",
-    detailCta: "Let Harper handle this role",
+    detailCta: "Apply",
     detailInbox: "Sign up or log in and this role will be in your opportunities, with Harper helping you apply. The mail's other roles come along too.",
     back: (count: number) => `All ${count} roles from this mail`,
     more: "Read more",
@@ -113,10 +119,12 @@ function Intro({ copy, lines, className = "" }: { copy: Copy; lines: readonly st
 }
 
 /** One full-width button, with one line under it. */
-function Start({ label, note, href, onClick }: { label: string; note: string; href: string; onClick?: () => void }) {
+function Start({ label, note, href, onClick, className = "mt-12" }: {
+  label: string; note: string; href: string; onClick?: () => void; className?: string;
+}) {
   return (
     <>
-      <MuteButton asChild size="lg" variant="primary" className="mt-12 w-full rounded-full">
+      <MuteButton asChild size="lg" variant="primary" className={`${className} w-full rounded-full`}>
         <Link href={href} onClick={onClick}>{label}</Link>
       </MuteButton>
       <p className="mt-3 text-center text-[13px] leading-6 text-neutral-primary/60">{note}</p>
@@ -182,22 +190,30 @@ function continueLink(invite: GtmInvitePage, query: string) {
   return `/career/join?gtm=${encodeURIComponent(invite.mailId)}&utm_source=harper_gtm&utm_medium=email&utm_campaign=${invite.campaign}${query ? `&${query}` : ""}`;
 }
 
-/** This page with one of the mail's postings opened (?item=<n>), the link's own next step kept. */
+/**
+ * This page with one of the mail's postings opened (?item=<n>), the link's own next step kept. The list itself is
+ * ?item=0 when the link names a posting (the page opens that posting otherwise, getServerSideProps).
+ */
 function itemLink(invite: GtmInvitePage, item: number | null, signupQuery: string) {
-  const query = [item ? `item=${item}` : "", signupQuery].filter(Boolean).join("&");
+  const namesPosting = Boolean(new URLSearchParams(signupQuery).get("posting"));
+  const query = [item ? `item=${item}` : namesPosting ? "item=0" : "", signupQuery].filter(Boolean).join("&");
   return `/jobs/invite/${encodeURIComponent(invite.mailId)}${query ? `?${query}` : ""}`;
 }
 
 /**
- * One of a #5 mail's postings opened from the list (12/9): read in Harper first, its "이 공고 Harper에 맡기기" at the
- * top (sign-up, then Harper applies to it: agent/signupMove.ts apply_on_behalf) and the original link at the bottom.
+ * One of a #5 mail's postings opened from the list (12/9): read in Harper first, its "지원하기" at the top (12/10; sign-up,
+ * then Harper asks them to approve applying to it: agent/signupMove.ts apply_on_behalf) and the original link at the
+ * bottom.
  */
-function PostingDetail({ invite, posting, item, count, description, signupQuery }: {
-  invite: GtmInvitePage; posting: GtmInvitePosting; item: number; count: number; description: string | null; signupQuery: string;
+function PostingDetail({ invite, posting, item, count, description, customerRoleId, fromLink, signupQuery }: {
+  invite: GtmInvitePage; posting: GtmInvitePosting; item: number; count: number; description: string | null;
+  customerRoleId: string | null; fromLink: boolean; signupQuery: string;
 }) {
   const copy = COPY[invite.language];
-  useGtmInviteStepOnOpen(invite.mailId, "detail_open", { item });
-  const href = continueLink(invite, detailSignupQuery(posting, parseSignupNext(Object.fromEntries(new URLSearchParams(signupQuery)))));
+  // Opened by Ashley's link (the posting they picked) is told apart from one picked on the list.
+  useGtmInviteStepOnOpen(invite.mailId, "detail_open", { item, ...(fromLink ? { reason: "link" } : {}) });
+  const linkNext = parseSignupNext(Object.fromEntries(new URLSearchParams(signupQuery)));
+  const href = continueLink(invite, detailSignupQuery({ ...posting, roleId: customerRoleId }, linkNext));
   const text = description ?? [posting.summary || posting.why, ...posting.fit.map((line) => `- ${line}`)].filter(Boolean).join("\n\n");
   const original = webLink(posting.url);
   return (
@@ -221,7 +237,8 @@ function PostingDetail({ invite, posting, item, count, description, signupQuery 
           <Link href={href} onClick={() => reportGtmInviteStep(invite.mailId, "detail_cta", { item })}>{copy.detailCta}</Link>
         </MuteButton>
       </div>
-      <p className="mt-3 max-w-[560px] break-keep text-[13px] leading-6 text-neutral-primary/60">{copy.detailInbox}</p>
+      <p className="mt-3 max-w-[560px] break-keep text-[13px] leading-6 text-neutral-primary/60">{copy.applyNote}</p>
+      <p className="mt-1 max-w-[560px] break-keep text-[13px] leading-6 text-neutral-primary/60">{copy.detailInbox}</p>
       {text ? (
         <div className="mt-12 max-w-[760px] rounded-sm border border-bg-floating/0 bg-bg-floating/0 p-0 md:border-beige900/10 md:bg-bg-floating/35 md:p-8">
           <OfficialJobMarkdown content={text} />
@@ -281,7 +298,8 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
           <InviteAppBar language={invite.language} href={continueHref} />
           <main className="flex-1 pt-[60px]">
             <PostingDetail
-              invite={invite} posting={opened} item={detail.item} count={postings.length} description={detail.description} signupQuery={signupQuery}
+              invite={invite} posting={opened} item={detail.item} count={postings.length} description={detail.description}
+              customerRoleId={detail.customerRoleId ?? null} fromLink={Boolean(detail.fromLink)} signupQuery={signupQuery}
             />
           </main>
           <CareerLandingFooter careerStartHref={continueHref} locale={invite.language} showLocaleSwitcher={false} />
@@ -310,42 +328,71 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
                   className={general ? "mt-6" : ""}
                   lines={[lead, general ? copy.generalNext : postings.length > 1 ? copy.manyNext : copy.oneNext]}
                 />
-                {general && postings.length ? <p className="mt-8 text-[13px] text-neutral-primary/60">{copy.postings}</p> : null}
+                {/* The button first, under the intro (Shaun 12/9, kept 12/10: below the list it is out of sight on a phone). */}
+                {general ? (
+                  <Start className="mt-8" label={copy.cta} note={copy.free} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")} />
+                ) : (
+                  <Start
+                    className="mt-8"
+                    label={postings.length > 1 ? copy.listCta : copy.apply}
+                    note={postings.length > 1 ? copy.listNote : copy.applyNote}
+                    href={continueHref}
+                    onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")}
+                  />
+                )}
+                {general && postings.length ? <p className="mt-10 text-[13px] text-neutral-primary/60">{copy.postings}</p> : null}
                 {postings.length ? (
-                  <ul className={`${general ? "mt-3" : "mt-8"} space-y-3`}>
-                    {postings.map((item, index) => (
-                      <li key={`${item.companyName}|${item.title}`} className="rounded-lg border border-beige900/10 bg-bg-floating/35 p-5 md:p-6">
-                        <CompanyName name={item.companyName} logoUrl={item.logoUrl} />
-                        <p className="mt-2 text-[17px] leading-[1.5] text-neutral-primary wrap-break-word">{item.title}</p>
-                        {item.location ? (
-                          <p className="mt-2 inline-flex items-center gap-2 text-[13px] text-neutral-primary/70">
-                            <MapPin className="h-3.5 w-3.5 shrink-0" />
-                            {item.location}
-                          </p>
-                        ) : null}
-                        {item.summary || item.why ? (
-                          <p className="mt-3 break-keep text-[14px] leading-6 text-neutral-primary/80">{item.summary || item.why}</p>
-                        ) : null}
-                        {/* Each posting opens in Harper when there is more than one to choose from (12/9). */}
-                        {postings.length > 1 ? (
-                          <Link href={itemLink(invite, index + 1, signupQuery)} className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline">
-                            {copy.more}
-                            <ChevronRight className="ml-0.5 h-3.5 w-3.5" />
-                          </Link>
-                        ) : webLink(item.url) ? (
-                          <a
-                            href={webLink(item.url) ?? undefined}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item: index + 1 })}
-                            className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline"
-                          >
-                            {copy.original}
-                            <ExternalLink className="ml-1 h-3.5 w-3.5" />
-                          </a>
-                        ) : null}
-                      </li>
-                    ))}
+                  <ul className={`${general ? "mt-3" : "mt-10"} space-y-3`}>
+                    {postings.map((item, index) => {
+                      const card = (
+                        <>
+                          <CompanyName name={item.companyName} logoUrl={item.logoUrl} />
+                          <p className="mt-2 text-[17px] leading-[1.5] text-neutral-primary wrap-break-word">{item.title}</p>
+                          {item.location ? (
+                            <p className="mt-2 inline-flex items-center gap-2 text-[13px] text-neutral-primary/70">
+                              <MapPin className="h-3.5 w-3.5 shrink-0" />
+                              {item.location}
+                            </p>
+                          ) : null}
+                          {item.summary || item.why ? (
+                            <p className="mt-3 break-keep text-[14px] leading-6 text-neutral-primary/80">{item.summary || item.why}</p>
+                          ) : null}
+                        </>
+                      );
+                      return (
+                        <li key={`${item.companyName}|${item.title}`}>
+                          {/* With more than one posting, the whole card opens it in Harper, where its own 지원하기 is (12/9, 12/10). */}
+                          {postings.length > 1 ? (
+                            <Link
+                              href={itemLink(invite, index + 1, signupQuery)}
+                              className="block rounded-lg border border-beige900/10 bg-bg-floating/35 p-5 transition-colors hover:bg-bg-floating/60 md:p-6"
+                            >
+                              {card}
+                              <span className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline">
+                                {copy.more}
+                                <ChevronRight className="ml-0.5 h-3.5 w-3.5" />
+                              </span>
+                            </Link>
+                          ) : (
+                            <div className="rounded-lg border border-beige900/10 bg-bg-floating/35 p-5 md:p-6">
+                              {card}
+                              {webLink(item.url) ? (
+                                <a
+                                  href={webLink(item.url) ?? undefined}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => reportGtmInviteStep(invite.mailId, "original_click", { item: index + 1 })}
+                                  className="mt-3 inline-flex items-center text-[13px] text-neutral-primary/70 underline"
+                                >
+                                  {copy.original}
+                                  <ExternalLink className="ml-1 h-3.5 w-3.5" />
+                                </a>
+                              ) : null}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : null}
                 {general ? (
@@ -354,11 +401,6 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
                     <EventList events={events} copy={copy} language={invite.language} />
                   </>
                 ) : null}
-                {general ? (
-                  <Start label={copy.cta} note={copy.free} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")} />
-                ) : (
-                  <Start label={copy.apply} note={copy.applyNote} href={continueHref} onClick={() => reportGtmInviteStep(invite.mailId, "list_cta")} />
-                )}
               </div>
             </PageContainer>
           </main>
@@ -415,9 +457,13 @@ export default function GtmInvitePostingPage({ invite, signupQuery }: Props) {
 
 export const getServerSideProps: GetServerSideProps<Props> = async (context) => {
   const mailId = typeof context.params?.mailId === "string" ? context.params.mailId : "";
-  const signupQuery = signupNextQuery(parseSignupNext(context.query));
+  const signupNext = parseSignupNext(context.query);
+  const signupQuery = signupNextQuery(signupNext);
   const { readGtmInvitePage } = await import("@/lib/gtmPlays/invitePage.server");
-  const invite = await readGtmInvitePage(mailId, { item: inviteItemOf(context.query.item) }).catch((error: unknown) => {
+  // An Ashley link that names the posting they picked opens it (Shaun 12/10); ?item=0 asks for the list.
+  const item = inviteItemOf(context.query.item);
+  const listAsked = context.query.item === "0";
+  const invite = await readGtmInvitePage(mailId, { item, posting: item || listAsked ? null : signupNext.posting }).catch((error: unknown) => {
     console.error("[jobs/invite] could not read the mail", error);
     return null;
   });

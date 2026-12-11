@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { exploreDay } from "./home";
 import {
+  EXPLORE_PINNED_CARD_ID,
   type ExploreAction,
   type ExploreCard,
   type ExploreCategory,
@@ -186,7 +187,9 @@ export async function readExploreCardLines(admin: TalentAdminClient, userId: str
   throwIf(error);
   const locale: ExploreLocale = (setting as { preferred_locale?: string } | null)?.preferred_locale === "en" ? "en" : "ko";
   const { cards } = await readExploreCatalog(admin, locale);
-  const lines = cards.map(card => `- ${card.title}${card.description ? `: ${card.description}` : ""}`);
+  // 기회 더 찾아줘 is for after onboarding (the Career home shows it only then), not a first message's offer.
+  const lines = cards.filter(card => card.id !== EXPLORE_PINNED_CARD_ID)
+    .map(card => `- ${card.title}${card.description ? `: ${card.description}` : ""}`);
   return lines.length ? lines.join("\n") : null;
 }
 

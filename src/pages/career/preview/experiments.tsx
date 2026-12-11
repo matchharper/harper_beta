@@ -75,7 +75,7 @@ function BrowseAllFrame() {
 
   return (
     <div className="career-glass w-[760px] shrink-0 p-6">
-      <CareerOpportunityTabs activeTab="new" counts={{ new: RECOMMENDED_COUNT, saved: 12, applied: 3, hidden: 0 }} onChange={() => {}} />
+      <CareerOpportunityTabs activeTab="new" counts={{ new: RECOMMENDED_COUNT, saved: 12, applied: 3, closed: 0, kept: 0, disliked: 0 }} onChange={() => {}} />
       <div className="mb-3 flex items-center justify-between gap-3 px-2">
         <h2 className="text-[15px] font-medium text-neutral-primary">하퍼가 찾은 기회</h2>
         <TabBoxes

@@ -109,30 +109,39 @@ export function buildCareerPostOnboardingConversationGuide(args: {
 
 const FIND_SIMILAR_OPPORTUNITIES_REQUEST =
   "No Harper Role is behind this posting. The candidate wants Harper to find opportunities like it.";
+const ROLE_TAKES_NO_CANDIDATES_REQUEST = {
+  paused: "The company has paused hiring for the Harper Role behind this posting, so it takes no new candidates now. Their coming is a request to find opportunities like it.",
+  closed: "The Harper Role behind this posting is no longer open. Their coming is a request to find opportunities like it.",
+} as const;
 
-/** A /jobs posting without role_id is a request to find opportunities like it. */
+/**
+ * A /jobs posting without role_id is a request to find opportunities like it. So is a sign-up on the card of a posting
+ * whose Role the company paused or closed: the card said so and offered similar roles (Shaun 12/10). Any other entry
+ * from such a posting keeps the exact-posting guidance.
+ */
 export function buildCareerEntryFindSimilarRequest(
   context?: CareerPostOnboardingContext | null
 ) {
   const opportunity = context?.entryOpportunity;
-  return opportunity &&
-    !opportunity.verifiedActiveRoleId &&
-    opportunity.hasLinkedRole === false
-    ? FIND_SIMILAR_OPPORTUNITIES_REQUEST
+  if (!opportunity || opportunity.verifiedActiveRoleId) return "";
+  if (opportunity.hasLinkedRole === false) return FIND_SIMILAR_OPPORTUNITIES_REQUEST;
+  return opportunity.linkedRoleState && opportunity.oneScreenRecord
+    ? ROLE_TAKES_NO_CANDIDATES_REQUEST[opportunity.linkedRoleState]
     : "";
 }
 
-/** The prepared Roles for a posting with no Harper Role behind it, as facts. */
+/** The prepared Roles for a posting with no open Harper Role behind it, as facts. */
 function buildPreparedForPostingLines(
   prepared: NonNullable<NonNullable<CareerPostOnboardingContext["entryOpportunity"]>["preparedForPosting"]>
 ) {
   const value = (text: string | null | undefined, max: number) => JSON.stringify(cleanCareerPromptInlineValue(text, max));
   return [
     `Prepared for this posting on ${formatLlmDateTime(prepared.preparedAt)} (chosen for the posting, not for this candidate; only roles still open are listed):`,
-    ...(prepared.harperRoles.length
+    ...(prepared.harperRoles.some((role) => !role.paused)
       ? [
           "Harper-connected roles close to it (Harper can recommend the candidate to the company, which decides whether to talk):",
-          ...prepared.harperRoles.map((role) => [
+          // A Role whose hiring the company paused since the list was made takes no new candidates (Shaun 12/10).
+          ...prepared.harperRoles.filter((role) => !role.paused).map((role) => [
             `- Company: ${value(role.companyName, 160)}; Role: ${value(role.roleTitle, 200)}; roleId: ${value(role.roleId, 64)}`,
             role.reason ? `; close because: ${value(role.reason, 300)}` : "",
           ].join("")),
@@ -171,7 +180,16 @@ export function buildCareerPostOnboardingContextSection(args: {
     160
   );
   const findSimilarRequest = buildCareerEntryFindSimilarRequest(args.context);
-  // Written by the server when the candidate signed up on the job page's card: a fact, not a request.
+  // Said with the request above for a card's sign-up; any other entry from such a posting gets it as a fact.
+  const linkedRoleLine = findSimilarRequest
+    ? ""
+    : opportunity.linkedRoleState === "paused"
+      ? "The company has paused hiring for the Harper Role behind this posting, so it takes no new candidates now."
+      : opportunity.linkedRoleState === "closed"
+        ? "The Harper Role behind this posting is no longer open."
+        : "";
+  // Written by the server when the candidate signed up on the job page's card: what they pressed there and what Harper
+  // saved for them, a fact, not a request. Since 12/10 the card sends nothing, so the guidance below holds for it too.
   const oneScreenRecord = opportunity.oneScreenRecord
     ? cleanCareerPromptInlineValue(opportunity.oneScreenRecord, 1200)
     : "";
@@ -182,10 +200,12 @@ export function buildCareerPostOnboardingContextSection(args: {
       "## Current conversation entry opportunity",
       "Source: the candidate entered this conversation from a Harper /jobs opportunity.",
       oneScreenRecord
-        ? `Entry record from the job page's sign-up card (what the candidate agreed to there and what Harper already did): ${oneScreenRecord}`
+        ? `Entry record from the job page's sign-up card (what the candidate did there and what Harper already did): ${oneScreenRecord}`
         : "",
       `Company: ${companyName || "not available"}`,
       `Role: ${roleTitle || "not available"}`,
+      opportunity.postingClosed ? "The posting has been closed (taken down from /jobs)." : "",
+      linkedRoleLine,
       findSimilarRequest ||
         `Verified active internal roleId: ${roleId || "none"}`,
       opportunity.postingPath
@@ -206,14 +226,10 @@ export function buildCareerPostOnboardingContextSection(args: {
     ? [
         `- ${findSimilarRequest}`,
         ...preparedLines.map((line) => (line.startsWith("- ") ? `  ${line}` : `- ${line}`)),
-        ...(prepared?.harperRoles.length && toolNames.has("apply_to_internal_role")
+        ...(prepared?.harperRoles.some((role) => !role.paused) && toolNames.has("apply_to_internal_role")
           ? ["- If the candidate explicitly chooses one of these Harper-connected roles, call apply_to_internal_role with its roleId. This saves the opportunity for review; company sharing still needs explicit introduction consent."]
           : []),
       ]
-    : oneScreenRecord
-      ? roleId && toolNames.has("apply_to_internal_role")
-        ? [`- Tool-only exact active roleId: ${JSON.stringify(roleId)}.`]
-        : []
     : roleId
       ? toolNames.has("apply_to_internal_role")
         ? [
@@ -234,11 +250,13 @@ export function buildCareerPostOnboardingContextSection(args: {
     "The candidate began this exact onboarding conversation from a Harper /jobs opportunity.",
     `- Company: ${JSON.stringify(companyName || "not available")}`,
     `- Role: ${JSON.stringify(roleTitle || "not available")}`,
+    opportunity.postingClosed ? "- The posting has been closed (taken down from /jobs)." : "",
+    linkedRoleLine ? `- ${linkedRoleLine}` : "",
     oneScreenRecord
-      ? `- Entry record from the job page's sign-up card (what the candidate agreed to there and what Harper already did): ${oneScreenRecord}`
+      ? `- Entry record from the job page's sign-up card (what the candidate did there and what Harper already did): ${oneScreenRecord}`
       : "- Treat this as strong source intent, not as a completed recommendation, candidate acceptance, company contact, or profile sharing.",
     ...toolGuidance,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 export function buildOnboardingCompletionHandoffInstruction(

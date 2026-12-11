@@ -189,6 +189,23 @@ test("the periodic run is Harper's own open run whatever the reservation row say
   assert.doesNotMatch(rewritten, /before they finished signing up/);
 });
 
+test("a default run for an unfinished signup says which of its two runs it is and how they came", () => {
+  const signupRun = (signupContact: Record<string, unknown>) => run("career_schedule_due", {
+    sourceEvents: [{ sourceKind: "schedule", sourceId: "s-1", scheduleKey: "career_check_in", intervalDays: 3, signupContact }],
+  });
+  const entry = { opportunity: { companyName: "Acme", roleTitle: "Backend Engineer", verifiedActiveRoleId: "role-9", hasLinkedRole: true, postingPath: "/jobs/acme-backend" } };
+  const first = renderEvent(buildBackgroundRunEvent(signupRun({ run: 1, of: 2, nextAt: "2026-12-14T23:30:00Z" }),
+    { signupFinished: false, neverWrote: true, timeZone: "Asia/Seoul", entry }), NOW, "Asia/Seoul");
+  assert.match(first, /Harper's default run reaches them 2 times; this is run 1, and the next is due 2026-12-15 08:30\./);
+  assert.match(first, /They signed up from the Harper \/jobs posting Backend Engineer at Acme\. It is a Harper-connected role \(role role-9\)\./);
+  assert.match(first, /Public posting: \/jobs\/acme-backend/);
+  const last = renderEvent(buildBackgroundRunEvent(signupRun({ run: 2, of: 2 }), { signupFinished: false, entry }), NOW, "Asia/Seoul");
+  assert.match(last, /This is the last of the default runs that reach them/);
+  // After signup the posting belongs to the first message, not to every run.
+  const finished = renderEvent(buildBackgroundRunEvent(signupRun({ run: 1, of: 2 }), { signupFinished: true, entry }), NOW, "Asia/Seoul");
+  assert.doesNotMatch(finished, /\/jobs posting/);
+});
+
 test("a person's schedule carries their own words, its targets and who changed it", () => {
   const event = sampleEvents().find(item => item.scenario === "schedule_once")!;
   const text = renderEvent(event, NOW, "Asia/Seoul");
@@ -387,7 +404,30 @@ test("an introduction waiting on the company is a dated fact, and brings its own
 test("a /jobs signup whose Harper role has closed says so instead of nothing", () => {
   const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, hasWrittenBefore: false,
     entry: { opportunity: { roleTitle: "Backend Engineer", companyName: "Cedar", hasLinkedRole: true, verifiedActiveRoleId: null } as never } });
-  assert.match(event.facts.join("\n"), /signed up from the Harper \/jobs posting Backend Engineer at Cedar\. The Harper role behind this posting is no longer open\./);
+  assert.match(event.facts.join("\n"), /signed up from the Harper \/jobs posting Backend Engineer at Cedar\. The Harper role behind this posting is no longer open, so Harper cannot recommend them for it;/);
+});
+
+test("a /jobs signup from a posting that was taken down says the posting is closed", () => {
+  const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, hasWrittenBefore: false,
+    entry: { opportunity: { roleTitle: "Backend Engineer", companyName: "Cedar", hasLinkedRole: false, postingClosed: true, verifiedActiveRoleId: null } as never } });
+  assert.match(event.facts.join("\n"), /posting Backend Engineer at Cedar\..*The posting has been closed \(taken down from \/jobs\)\./);
+});
+
+test("a /jobs signup whose Harper role the company paused says it takes no new candidates now", () => {
+  const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, hasWrittenBefore: false,
+    entry: { opportunity: { roleTitle: "Product Manager", companyName: "Mel", hasLinkedRole: true, linkedRoleState: "paused", verifiedActiveRoleId: null } as never } });
+  const facts = event.facts.join("\n");
+  assert.match(facts, /The company has paused hiring for the Harper role behind this posting, so it takes no new candidates now and Harper cannot recommend them for it; their coming is a request to find opportunities like it\./);
+  assert.doesNotMatch(facts, /Harper-connected role \(role|no longer open/);
+  assert.ok(!event.targets?.length, "no role to act on");
+});
+
+test("a /jobs signup whose Harper role closed asks for opportunities like it, never that role", () => {
+  const event = buildFirstContactEvent({ channel: "web_chat", signupFinished: true, hasWrittenBefore: false,
+    entry: { opportunity: { roleTitle: "Product Manager", companyName: "Mel", hasLinkedRole: true, linkedRoleState: "closed", verifiedActiveRoleId: null } as never } });
+  const facts = event.facts.join("\n");
+  assert.match(facts, /The Harper role behind this posting is no longer open, so Harper cannot recommend them for it; their coming is a request to find opportunities like it\./);
+  assert.ok(!event.targets?.length, "no role to act on");
 });
 
 test("the message with the first search's results follows the first message in chat, with how they came", () => {

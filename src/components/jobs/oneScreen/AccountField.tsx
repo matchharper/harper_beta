@@ -422,7 +422,8 @@ function CodeStep({
           }}
           aria-invalid={invalid ? true : undefined}
           aria-describedby={errorId}
-          className={`${INPUT_CLASS} min-w-0 flex-1 tracking-[0.2em]`}
+          // Spaced digits only once typed: the placeholder ("인증 코드") keeps its normal spacing.
+          className={cn(INPUT_CLASS, "min-w-0 flex-1", emailCode.code && "tracking-[0.2em]")}
         />
         <MuteButton
           size="lg"

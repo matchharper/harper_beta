@@ -35,7 +35,7 @@ export type ExploreCard = {
   action: ExploreAction;
   /** action message: the person's words sent to the chat. */
   request: string | null;
-  /** action screen: call · gmail · evaluated · calendar · ai_import (다른 AI의 정보 옮기기). */
+  /** action screen: call · gmail · evaluated · calendar · ai_import (다른 AI의 정보 옮기기) · more_opportunities (기회 더 찾아줘). */
   screen: string | null;
   audience: string | null;
   tags: string[];
@@ -73,3 +73,9 @@ export const exploreCardSnapshotSchema = z.object({
 export type ExploreCardSnapshot = z.infer<typeof exploreCardSnapshotSchema>;
 
 export const EXPLORE_HOME_COUNT = 3;
+
+/**
+ * 기회 더 찾아줘 stays at the top of the home, above the day's three: it is the chat input's old button, something a
+ * person presses again and again, so it is never hidden, marked started, left out of the home or picked for it.
+ */
+export const EXPLORE_PINNED_CARD_ID = "more_opportunities";

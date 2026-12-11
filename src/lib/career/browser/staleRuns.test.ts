@@ -104,3 +104,35 @@ test("runs of a local or preview server are not read here and never crowd out pr
   await reconcileStaleBrowserRuns({ admin: store(rows) });
   assert.deepEqual(asked, ["prod-run"]);
 });
+
+test("a dispatch cut off long ago closes by what it could have done and frees its browser; a recent one waits", async (t) => {
+  const hoursAgo = (hours: number) => minutesAgo(hours * 60);
+  const rows = [
+    operation(61, "browser_session", "running", { provider_refs: { workspace_id: id(70), current_execution_id: id(62) } }),
+    operation(62, "browser_run", "uncertain", { parent_id: id(61), request: { mode: "prepare", role_refs: [id(80)] }, provider_refs: { workspace_id: id(70) }, updated_at: hoursAgo(5) }),
+    operation(63, "browser_session", "closing", { result: { requested_action: "close" }, provider_refs: { workspace_id: id(71), current_execution_id: id(64) } }),
+    operation(64, "browser_run", "uncertain", { parent_id: id(63), request: { mode: "execute", role_refs: [id(81)] }, provider_refs: { workspace_id: id(71) }, updated_at: hoursAgo(5) }),
+    operation(65, "browser_run", "uncertain", { request: { mode: "execute", role_refs: [id(82)] }, updated_at: hoursAgo(1) }),
+    operation(66, "browser_run", "dispatching", { request: { mode: "prepare" }, provider_refs: { run_id: "remote-run" }, updated_at: hoursAgo(5) }),
+    operation(67, "browser_run", "dispatching", { request: { mode: "prepare" }, updated_at: hoursAgo(6) }),
+  ];
+  const stopped: unknown[] = [];
+  t.mock.method(browserUseAgents, "stop", async (state: unknown) => { stopped.push(state); });
+  const observed = await reconcileStaleBrowserRuns({ admin: store(rows) });
+  assert.equal(observed.closed, 3);
+  // A preparation submits nothing: it closes as not submitted, and its browser is free again.
+  assert.equal(rows[1].status, "failed");
+  assert.equal(rows[1].result.submitted, "no");
+  assert.equal(rows[0].status, "idle");
+  // A submission may have gone in: an unclear receipt, so it is submitted again only on the person's word.
+  assert.equal(rows[3].status, "completed");
+  assert.equal(rows[3].result.submitted, "unclear");
+  // The browser the person asked to close is closed now.
+  assert.equal(rows[2].status, "closed");
+  assert.equal(stopped.length, 1);
+  // A request that ended before it even recorded the outcome goes the same way.
+  assert.equal(rows[6].status, "failed");
+  // A recent one may still be settling, and one the provider took is read as any other run.
+  assert.equal(rows[4].status, "uncertain");
+  assert.equal(rows[5].status, "dispatching");
+});

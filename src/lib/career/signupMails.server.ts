@@ -6,7 +6,9 @@
  *   reply gets no welcome email: Harper's reply to that email carries it (welcomeFacts).
  * - Two emails to someone who made an account and left the signup form unfinished: the next morning, and three days
  *   later. They are the two default runs such a person gets (career_signup_contact_runs); a run whose person came
- *   through a Harper email is written by Harper instead, from that email (background/server.ts).
+ *   through a Harper email is written by Harper instead, from that email (background/signupMailRun.ts). Someone who
+ *   started on a /jobs posting's card gets their /jobs version (Shaun 12/10): it names the posting and links back to
+ *   its card, where /jobs sign-ups finish (signupDestination.ts).
  *
  * Each email is sent once per key (the provider's idempotency key) and recorded in career_email_messages, so Harper
  * reads what it sent when they reply.
@@ -23,6 +25,7 @@ import { opensReplyComposeFor } from "@/lib/email/replyComposeMx";
 import { getConfiguredPublicSiteUrl } from "@/lib/siteUrl";
 import { isTestTalentAccount } from "@/lib/testAccounts";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
+import { postingCardDestination } from "./signupDestination";
 import {
   careerEmailUnsubscribeHeaders,
   careerEmailUnsubscribeUrl,
@@ -86,19 +89,33 @@ export function welcomeMail(locale: Locale, name: string): FixedMail {
 }
 
 /**
- * The two emails to an unfinished signup. signedUp says when they made the account, relative to the send: the first
- * email thanks them for signing up "yesterday" only when it was.
+ * The /jobs posting someone started signing up on, named as its page shows it: the public title and the company name
+ * the posting carries (an alias or an anonymous posting's alias, never the Role's real company).
  */
-export function signupMail(locale: Locale, n: 1 | 2, name: string, signedUp: "today" | "yesterday" | "earlier"): FixedMail {
-  const join = site("/career/join");
+export type SignupPosting = { slug: string; title: string; company: string };
+
+/**
+ * The two emails to an unfinished signup. signedUp says when they made the account, relative to the send: the first
+ * email thanks them for signing up "yesterday" only when it was. With a posting, the /jobs version: the first email
+ * opens with the posting their signup started on, both send them back to its card, and the second leaves out the text
+ * for an AI (the card takes a resume or LinkedIn, not an AI's summary).
+ */
+export function signupMail(
+  locale: Locale, n: 1 | 2, name: string, signedUp: "today" | "yesterday" | "earlier", posting?: SignupPosting | null,
+): FixedMail {
+  const card = posting ? postingCardDestination(posting.slug) : null;
+  const join = card ? site(`${card.pathname}?${new URLSearchParams(card.query)}`) : site("/career/join");
   const aiImport = site("/career/join?materials=ai");
   if (locale === "en") {
     const buttons = choices(["I'll tell you what I do now and what I'd like to do next", "I'll send my LinkedIn"]);
+    const when = signedUp === "yesterday" ? " yesterday" : signedUp === "today" ? " today" : "";
     if (n === 1)
       return {
         subject: `[1/2] Hi ${name}, I'm Harper, here to work on your career with you`,
         body: [
-          `Hi ${name}, thank you for signing up for Harper${signedUp === "yesterday" ? " yesterday" : signedUp === "today" ? " today" : ""}. I don't know enough about you yet to pick roles worth recommending, and sending a few without a reason would only take your time, so I'm writing to ask first.`,
+          posting
+            ? `Hi ${name}, you started signing up from the ${posting.title} posting${posting.company ? ` at ${posting.company}` : ""}${when}, but it isn't finished yet. A resume or LinkedIn is all you need to continue.`
+            : `Hi ${name}, thank you for signing up for Harper${when}. I don't know enough about you yet to pick roles worth recommending, and sending a few without a reason would only take your time, so I'm writing to ask first.`,
           CAPABILITIES.en(name),
           "Just reply to this email with your LinkedIn URL or your resume, and I'll let you know whenever a good opportunity comes up.",
           MORE.en,
@@ -114,8 +131,10 @@ export function signupMail(locale: Locale, n: 1 | 2, name: string, signedUp: "to
         "Maybe you hesitated to send your background, or had nothing to share right then, so I'm writing once more.",
         `What you send is used only to find roles that fit you. It goes to a company only if you pick that company, and only after you say yes.`,
         "If a link or a file is a hassle, a line or two about what you do now and what you'd like to do next is enough. For example: \"I work in ○○ as a ○○, and next I'd like to take on something bigger.\"",
-        "If you use an AI assistant, you can paste the text at the link below into it and reply with its answer as it is. It asks the AI to leave out your phone number and email.",
-        `[See the text for your AI](${aiImport})`,
+        ...(posting ? [] : [
+          "If you use an AI assistant, you can paste the text at the link below into it and reply with its answer as it is. It asks the AI to leave out your phone number and email.",
+          `[See the text for your AI](${aiImport})`,
+        ]),
         "You're busy, so I won't email you about this again until you reply.",
         "I'll help as soon as you answer.",
         "Thank you,\nHarper",
@@ -124,11 +143,14 @@ export function signupMail(locale: Locale, n: 1 | 2, name: string, signedUp: "to
     };
   }
   const buttons = choices(["지금 하는 일, 다음에 해보고 싶은일 알려드릴게요", "링크드인 링크 보낼게요"]);
+  const when = signedUp === "yesterday" ? "어제 " : signedUp === "today" ? "오늘 " : "";
   if (n === 1)
     return {
       subject: `[1/2] 안녕하세요, ${name}님. 앞으로 ${name}님 커리어를 맡아 함께 일할 Harper예요.`,
       body: [
-        `${name}님, ${signedUp === "yesterday" ? "어제 " : signedUp === "today" ? "오늘 " : ""}Harper에 가입해주셔서 감사합니다. 다만 지금 제가 아는 정보가 부족해서, 아직 추천을 드릴 만한 자리를 고르지 못했어요. 근거 없이 몇 개 보내 드리면 ${name}님 시간만 뺏을 것 같아서 먼저 여쭤보려고 메일 드려요.`,
+        posting
+          ? `${name}님, ${when}${[posting.company, posting.title].filter(Boolean).join(" ")} 공고에서 가입을 시작하셨는데 아직 마무리되지 않았어요. 이력서나 링크드인만 있으면 이어서 진행할 수 있어요.`
+          : `${name}님, ${when}Harper에 가입해주셔서 감사합니다. 다만 지금 제가 아는 정보가 부족해서, 아직 추천을 드릴 만한 자리를 고르지 못했어요. 근거 없이 몇 개 보내 드리면 ${name}님 시간만 뺏을 것 같아서 먼저 여쭤보려고 메일 드려요.`,
         CAPABILITIES.ko(name),
         "이 메일에 링크드인 주소 혹은 이력서만 답장으로 보내 주세요. 바로 좋은 기회가 보일 때마다 알려 드릴게요.",
         MORE.ko,
@@ -144,14 +166,36 @@ export function signupMail(locale: Locale, n: 1 | 2, name: string, signedUp: "to
       "이력을 보내기가 망설여지셨거나, 당장 공유할 자료가 없었을 수 있을 것 같아서 다시 연락드려요.",
       `보내 주신 이력은 ${name}님께 맞는 자리를 찾는 데만 써요. 회사에는 ${name}님이 고른 곳에만, 허락하신 뒤에 보내요.`,
       "링크나 파일이 번거로우시면 지금 하시는 일과 다음에 해 보고 싶은 일을 한두 줄로만 적어 주셔도 충분해요. 예를 들면 \"지금 ○○ 분야에서 ○○ 역할을 맡고 있고, 다음엔 더 큰 범위의 일을 해 보고 싶어요\"처럼요.",
-      "쓰시는 AI가 있으면 아래 링크의 글을 붙여 넣고, 받은 답을 그대로 답장에 붙여 주셔도 돼요. 전화번호나 메일은 빼 달라고 적어 두었어요.",
-      `[AI에 붙여 넣을 글 보기](${aiImport})`,
+      ...(posting ? [] : [
+        "쓰시는 AI가 있으면 아래 링크의 글을 붙여 넣고, 받은 답을 그대로 답장에 붙여 주셔도 돼요. 전화번호나 메일은 빼 달라고 적어 두었어요.",
+        `[AI에 붙여 넣을 글 보기](${aiImport})`,
+      ]),
       "바쁘실테니, 답장하시기 전까지는 더이상 메일 보내지 않을게요.",
       "답해 주시는 대로 바로 도와드릴게요.",
       "감사합니다.\nHarper",
       buttons,
     ].join("\n\n"),
   };
+}
+
+/**
+ * The /jobs posting their first signup record points to (the one signupDestination sends them back to), named as its
+ * page shows it. Null for a signup that didn't start on a posting, and when the posting's row is gone: they get the
+ * emails everyone else gets.
+ */
+export async function readSignupPosting(admin: TalentAdminClient, userId: string): Promise<SignupPosting | null> {
+  const db = admin as any;
+  const first = await db.from("logs").select("meta_data").eq("user_id", userId).eq("type", "career_signup_completed")
+    .order("created_at", { ascending: true }).limit(1).maybeSingle();
+  if (first.error) throw new Error(first.error.message);
+  const { parseOfficialJobSignupLandingSlug } = await import("./postOnboardingContext");
+  const slug = parseOfficialJobSignupLandingSlug(first.data?.meta_data?.landingPath);
+  if (!slug) return null;
+  // The posting row as /jobs shows it, published or not: a posting taken down since keeps the name they saw.
+  const job = await db.from("official_jobs").select("slug,role_title,company_name").eq("slug", slug).maybeSingle();
+  if (job.error) throw new Error(job.error.message);
+  const title = String(job.data?.role_title ?? "").trim();
+  return title ? { slug: String(job.data.slug), title, company: String(job.data.company_name ?? "").trim() } : null;
 }
 
 /** How the emails call them: the name they gave, else the part of their address before the @. */

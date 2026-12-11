@@ -4,6 +4,31 @@
  * period rule, the audience order and the mapping from query rows to the panel.
  */
 
+import type { OfficialJobsOneScreenStep } from "@/lib/officialJobs/oneScreen";
+
+/**
+ * Steps of a posting's sign-up card (job_onescreen_step metadata.step) by which someone started signing up on it: the
+ * card is where Talk to Harper led before (12/10, every posting). Seeing the card (view, open), a member's card and
+ * what follows a start do not count; the phone's button that opens the card page logs Talk to Harper
+ * (job_apply_click) itself. /ops/jobs counts a start with Talk to Harper, and so does the CTA column of
+ * /ops/metrics/funnel.
+ */
+export const ONESCREEN_START_STEPS = [
+  "join_open",
+  "google_click",
+  "safari_click",
+  "copy_link",
+  "email_code_sent",
+  "name_done",
+  "material_done",
+  // The A/B card's consent box (11/25~): its rows still read as a start.
+  "consent_checked",
+  "submit_click",
+] as const satisfies readonly OfficialJobsOneScreenStep[];
+
+/** ONESCREEN_START_STEPS as an SQL list, for `metadata ->> 'step' in …`. */
+export const ONESCREEN_START_STEPS_SQL = `(${ONESCREEN_START_STEPS.map((step) => `'${step}'`).join(", ")})`;
+
 export const JOBS_CONVERSION_DAYS = [30, 7] as const;
 export type JobsConversionDays = (typeof JOBS_CONVERSION_DAYS)[number];
 export const DEFAULT_JOBS_CONVERSION_DAYS: JobsConversionDays = 30;
@@ -24,7 +49,7 @@ export function isBotUserAgent(userAgent: string | null | undefined) {
   return BOT_USER_AGENT.test(String(userAgent ?? ""));
 }
 
-/** Where the Talk to Harper click happened, from the clicking browser's user agent. */
+/** Where the sign-up started (Talk to Harper or the posting card), from that browser's user agent. */
 export const JOBS_AUDIENCES = [
   "linkedin_ios",
   "linkedin_android",
@@ -62,7 +87,11 @@ export type JobsConversionSteps = {
   noAction: JobsLoginPath;
 };
 
-/** Counts of browsers: clickers = newSignups + existingMembers + clickers with no account found. */
+/**
+ * Counts of browsers: clickers = newSignups + existingMembers + clickers with no account found. A clicker started
+ * signing up: pressed Talk to Harper, or started on the posting card (ONESCREEN_START_STEPS), which has no Talk to
+ * Harper on a PC.
+ */
 export type JobsConversionAudience = {
   audience: JobsAudience;
   clickers: number;

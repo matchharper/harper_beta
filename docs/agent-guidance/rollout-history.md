@@ -2,6 +2,68 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-10 밤 후속: 휴대폰 일시중지·마감 안내, 카드 문구, Ashley는 사실만, 가입 퍼널 새 단계 (웹, release #645)
+
+사용자가 22:44 KST에 "고치고 배포도"·"배포까지해", 22:47에 "배포까지 모두 진행하고나서, 최종 화면흐름 보고해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
+
+- **웹**: #644를 `dev`에 머지하고(7a7c279c) release PR #645를 머지해 운영이 `b4adaaa2`에서 `118ae38f`로 바뀌었다. Vercel 운영 배포(`harper-108ca378/harper-beta`, GitHub deployment `8444335650`)는 23:50 KST에 시작해 12/11 00:05 KST에 Ready가 됐다. #642(12/10 #640 운영 적용 기록, 문서만)가 함께 나갔다. 같은 커밋의 `baekbeans-projects` 배포 실패는 Harper 운영과 무관하다.
+- **먼저 적용한 DB 변경**: 없음.
+- **바뀐 것**
+  - 휴대폰·태블릿(lg 미만)에서 일시중지·마감 Role 공고를 열면 첫 화면 버튼 바로 위에 카드와 같은 안내가 보인다(`RoleStateNotice`). 전에는 버튼을 눌러 카드를 열어야 보였다. PC는 전과 같이 오른쪽 카드 위에 보인다. 공고 맨 아래 회사 정보 상자의 같은 버튼 위에는 넣지 않았다.
+  - 비슷한 자리가 없는 공고 카드의 버튼 위 줄을 "아직 비슷한 자리를 찾지 못했어요."만 남겼다. 가입하면 하는 일은 제목 아래 줄이 이미 말해 같은 말이 두 번 나왔다.
+  - Ashley 후보 답장: 맥락에 "What they sent"(답하는 메일과 같은 스레드의 앞선 후보 메일 최대 5통에서 모은 Gmail 첨부 목록(이름·종류·크기만)과 LinkedIn 주소)를 넣었다. 이력서·LinkedIn을 받았다는 말은 목록에 있을 때만 하고, 빠졌다고는 하지 않으며, 가입 화면에 채워진다·이미 읽었다·다시 올리지 않아도 된다는 말은 하지 않는다. Gmail을 못 읽으면 블록을 빼고 받은 것에 대해서는 말하지 않는다.
+  - `/career/join`이 계정이 생긴 뒤의 단계를 남긴다(`career_join_name_done`, `career_join_material_done`, `career_click_join_start`). `/admin/career`의 두 가입 퍼널(Overview 'Landing to Career Funnel', UTM 'Source funnel')은 12/10부터 가입한 사람의 가운데 단계를 이름 → 이력서·LinkedIn으로 센다. 고른 범위에 12/10 전 가입자가 있으면 가입 단계는 '가입 단계 · 가입 시기별'에 가입 시기별로 따로 보인다. `career_click_join_start`는 기록만 하고 퍼널 계산에는 쓰지 않는다.
+- **배포 전에 한 것**: 22:45 KST에 사용자가 Vercel에서 `prepared-roles` cron을 수동으로 돌려 일시중지 공고 9개의 비슷한 자리를 채웠다(읽기 전용 확인 9/9, 공고마다 비슷한 공개 공고 20개, 그중 4개 공고는 Harper 자리 1개도 함께).
+- **확인한 것**: 배포 전 통합 브랜치에서 `tsc --noEmit` 통과, 바뀐·관련 테스트 86개 파일 925개 모두 통과, 바뀐 파일 eslint 0 errors(경고 7개는 손대지 않은 줄의 기존 경고), 공고·가입·관리 페이지 번들에 server-only 모듈이 닿지 않음. 새 퍼널 계산을 운영 DB에 읽기 전용으로 돌리면 12/10 가입자는 73 → 이름 67 → 이력서·LinkedIn 61 → 완료 60이다. 배포 뒤 운영에서 Harper 자체 일시중지 공고를 폭 500px로 열어 버튼 바로 위 안내를, 1280px로 열어 오른쪽 카드 위 안내와 첫 화면 안내가 숨는 것을 봤다(확인용 조회 1건이 남았다). Ashley 답장은 실제 모델로 다시 돌려 보지 않았다.
+- **Notion**: 'Career Harper — 현재 가능한 기능과 한계', 'GTM 플레이 — Ops 화면 사용법과 기준', 'UTM 유입 분석 운영 가이드'에 이번 배포 내용과 변경 이력 한 줄을 더했다.
+- **되돌리기**: Vercel에서 `b4adaaa2`로 되돌린다. DB 변경은 없다. 이미 남은 `career_join_*` 기록은 그대로 둬도 된다(옛 퍼널은 읽지 않는다).
+
+## 2026-12-10 /jobs 공고 카드 가입·Ashley 하루 3통과 회사 무응답 팔로업·가입 미완료 메일 /jobs 판 (웹, release #640)
+
+사용자가 "검토 완료되면 일단 배포도 진행해 모든걸 허용할께"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
+
+- **웹**: 작업 브랜치를 #635로 `dev`에 머지하고 release PR #640을 머지해 운영이 `3479f7b9`에서 `b4adaaa2`로 바뀌었다. Vercel 운영 배포(`harper-108ca378/harper-beta`, `dpl_8z9LMDDdWftxajNEe6jq4yZn7NWh`)는 20:36 KST에 Ready가 됐다. 같은 커밋에 GitHub deployment 실패가 하나 더 찍혔는데, 다른 Vercel 팀(`baekbeans-projects`)의 같은 이름 프로젝트 배포라 Harper 운영과 무관하다. 머지 직전 `dev`에 들어온 #641(문서)도 함께 나갔다.
+- **먼저 적용한 DB 변경**: 없음. migration이 없고, 코드가 쓰는 테이블·칼럼은 운영 DB에서 읽기 전용으로 확인했다.
+- **바뀐 것**
+  - /jobs 공개 공고는 모두 그 페이지의 카드로 가입한다(1:1 실명·별칭·익명, 1:N, 일시중지, 마감). 공고 페이지의 다른 버튼도 카드 글자로 카드를 연다. 공고 한 화면 A/B는 코드에서 지웠다.
+  - 카드는 인증 순간 계정을 열어 떠난 사람도 가입 미완료 메일(/jobs 판)을 받고, 메일의 '가입 이어 하기'는 그 공고 카드로 돌아온다. 공유 기본값 'Harper가 먼저 공유해요'는 `signup_default`로 기록한다.
+  - Ashley는 후보의 답하지 않은 메일에 하루 3통까지 답하고, 고른 공고를 가입 링크에 넣는다. 회사가 답하지 않으면 72시간(주말이면 월요일) 뒤 한 번 다시 묻고 후보에게 알리고 마무리한다(/ops 스위치 `signals.askFollowup`, 하루 최대 10통).
+  - 일시중지·마감 공고로 온 사람의 첫 메시지에 그 자리는 지금 받지 않는다는 사실을 준다.
+  - /ops/update-metrics '/jobs 공고 카드 가입' 줄(배포일 2026-12-10), 저장 결과 키 v9.
+- **배포 직전 고친 것**: 공고 페이지(Pages Router)의 getServerSideProps가 저장용 모듈을 불러 "server-only"·`after` 모듈이 번들에 닿아 Vercel 미리보기 빌드가 실패했다. 읽기 함수만 `entrySimilarRead.ts`로 옮겼다. 개발 서버에서는 드러나지 않았다.
+- **배포 뒤 DB**: `scripts/career/restore-card-signup-stage-2026-12-10.sql`을 배포가 Ready가 된 뒤 실행해 카드에서 계정만 만들고 떠난 5개 계정의 대화를 'profile'로 되돌렸다(미리보기 5줄, 실행 뒤 다시 세면 0줄). 그중 한 명은 [2/2]가 12/12 03:21 KST에 /jobs 판으로 간다. 일시중지 공고의 비슷한 자리는 03:00 KST 정기 실행이 새 규칙으로 채운다(그 전에는 '가입하고 비슷한 공고 추천받기' 카드).
+- **확인한 것**: 운영 공고 페이지가 카드('Sign up and apply')와 새 FAQ 문구를 보여 준다. 배포 전 로컬에서 `tsc --noEmit` 통과, 바뀐 테스트 파일 59개 669개 중 667개 통과(실패 2개 `useCareerRefresh.test.tsx`·`harper/tools/wrappers.test.ts`는 깨끗한 `dev`에서도 같은 실패), 바뀐 파일 eslint 0 errors, 휴대폰·PC 화면 217장을 다시 찍어 확인했다.
+- **되돌리기**: Vercel에서 `3479f7b9`로 되돌린다. 5개 계정의 대화 단계는 기록한 conversation id를 'chat'으로 되돌린다.
+
+## 2026-12-10 대신 지원 1~3차: 승인 폼 하나로, 로그인과 승인을 한 자리에서, Gmail 카드 A/B 종료 (웹 release #639, DB 미적용 2개)
+
+사용자가 "ㅇㅇ 그럼 지금까지 나왔던것중에서 내가 승인한것 그리고 너가 판단하기에 필요한것들을 모두 배포까지 진행하자. 그리고 옵스페이지에도 필요한 부분에 실선으로 표시하고"로 승인했다. 관련 사건: harper_incidents#164(결과를 모르는 지원 브라우저가 닫히지 않음), #128(지원 브라우저가 빈 화면에서 시작).
+
+- **웹**: #637을 `dev`에 머지하고(d0ef361c) release PR #639를 머지해 운영이 `9b43eaba`에서 `3479f7b9`로 바뀌었다. #638(12/10 #636 배포 기록, 문서만)이 함께 나갔다. Vercel 운영 배포(GitHub deployment `8438248251`)는 19:43 KST에 시작해 19:58 KST에 Ready가 됐다. 같은 커밋의 `baekbeans-projects` 배포 실패는 Harper 운영과 무관하다. 운영 도메인은 응답했지만 첫 화면에 빌드 번호가 없어, 서비스 중인 커밋은 GitHub 배포 상태로만 확인했다.
+- **DB**: 적용하지 않았다. 웹 배포 뒤 Shaun이 적용한다.
+  - `20261210150000_career_unanswered_form_mail_after_leaving.sql`: 답 없는 폼 메일이 Harper를 닫은 뒤 온 폼에도 간다. 적용 전에는 지금처럼 본 폼에만 가고, 웹 코드는 `shown`이 없는 목록을 모두 본 폼으로 읽는다.
+  - `20261210160000_linkedin_job_snapshots_rls.sql`: `linkedin_job_snapshots`에 RLS(정책 없음, service_role만). 적용 전에 data_sc·worker가 anon·authenticated 키로 이 표를 읽지 않는지 확인한다.
+  - 레포 파일 번호는 dev의 `20261210120000_career_explore_more_opportunities.sql`과 겹쳐 15·16시로 바꿨다. 운영 기록에 두 번호는 없다(읽기 전용 확인). 코드가 부르는 DB 함수(`read_open_career_forms`, `admit_career_unanswered_forms_v1`, `career_reply_shows_form_v1`)는 운영에 있다.
+- **바뀐 것** (설계 `docs/career-background-apply-and-resume-tailoring-design-ko.md` 11~13절)
+  - application skill: 다 보지 못한 양식도 준비 폼 대신 승인 폼을 먼저 내고, 승인이 나머지를 덮는다. 로그인 사이트는 승인 폼을 로그인과 함께 받는다. 양식이 공고와 함께 오면 첫 답장에서 승인 폼을 낸다. 공식 경로가 없는 플랫폼 공고는 Harper 브라우저에서 로그인받아 대신 지원한다. 마감 공고는 비슷한 열린 공고를 가져온다.
+  - 지원 브라우저: 로그인·계정 화면에서 끝난 지원 실행을 코드가 사람에게 넘긴다. 제출 실행에 승인 답과 시작 페이지를 붙인다. 결과를 모르는 실행은 4시간 뒤 정리한다. 폼 답은 사람이 쥔 브라우저를 가져가지 않고(채팅·메일·통화만), 돌려준 브라우저의 사건에 아직 쓰이지 않은 승인을 사실로 싣는다.
+  - 폼: 기다리는 지원 폼과 놓이지 않은 검토 폼을 다음 답에 다시 보인다. 질문과 action 항목이 섞인 폼은 거절하지 않고 저장한다.
+  - 지원 준비 중 Gmail 카드 A/B(`career_gmail_wait_offer_v1`)를 카드 쪽으로 끝냈다. 조건이 맞는 모든 사람에게 보이고 노출 기록은 남기지 않는다. /ops A/B는 12/10 KST까지 센 종료된 실험으로 남는다.
+  - /ops: 지원 퍼널은 '로그인 필요'라고 말하는 폼만 승인 폼에서 뺀다(11/9~12/10 판정 변화 없음). 이 배포의 표시는 실선(`OpsTrackedRelease.line`)이고, 대신지원 성공률·지원 퍼널, '지원 소요시간 줄이기' 두 줄, 'Gmail 연결' 줄에 그었다.
+- **확인한 것**: PR 머리 커밋의 Vercel 미리보기 빌드가 성공했다. 배포 뒤 20분 동안 Harper 도구 실패 로그는 늘지 않았다(`get_role_context` 1건, 이번 변경과 무관). 관련 테스트 57개 파일의 실패 목록은 base와 같다. 실제 모델 재생은 하지 않았다.
+- **Notion**: 'Career Harper — 현재 가능한 기능과 한계'에 이번 배포 절, 지원 확인·로그인·Gmail 카드·Ops 지표 문장, 변경 이력 한 줄을 더했다.
+- **되돌리기**: Vercel에서 `9b43eaba`로 되돌린다. Gmail 카드는 코드로 끝냈으므로 되돌리면 50:50 실험과 노출 기록이 다시 돈다.
+
+## 2026-12-10 Career 화면 정리·휴지통 하위 탭·둘러보기 '기회 더 찾아줘' (웹 release #636, DB 카드 한 줄)
+
+사용자가 "이작업까지 완료한다음에 검토한번하고 배포까지 진행해", "모든권한을 허용할께"로 승인했다. 같은 원인의 harper_incidents 사건은 없다.
+
+- **웹**: #634를 `dev`에 머지하고(edce0a61) release PR #636을 머지해 운영이 `c88ab166`에서 `9b43eaba`로 바뀌었다. Vercel 운영 배포(GitHub deployment `8437642372`)는 19:17 KST에 시작해 19:26 KST에 Ready가 됐다. 같은 커밋의 `baekbeans-projects` 배포 실패는 매 커밋 나는 것으로 Harper 운영과 무관하다.
+- **DB**: 배포가 Ready가 된 뒤 `supabase/migrations/20261210120000_career_explore_more_opportunities.sql`을 MCP `apply_migration`으로 적용했다(19:27 KST, `career_explore_cards` 한 줄 `more_opportunities`와 `screen` 열 주석). 운영 기록의 version은 `20261210102725`다. 파일 이름의 `20261210120000`은 운영에 이미 다른 migration(`talent_users_time_zone`, 레포에 파일 없음)으로 기록돼 있어 같은 번호를 쓰지 않았다. 그 파일이 레포에 들어오면 번호가 겹치니 이름을 바꿔야 한다.
+- **바뀐 것**: 입력창 위 '기회 더 찾아줘' 칩과 + 메뉴의 커리어 상담·회사 추천을 없앴다. 톱니바퀴 대신 프로필 메뉴 '관심 회사' 아래 '설정'. 휴지통은 종료/보관/싫어요 하위 탭. 둘러보기 기회 찾기 맨 위와 홈 둘러보기 맨 위(하루 추천 3장 위, 숨기기·시작 체크 없음)에 '기회 더 찾아줘' 카드. 카드는 칩과 같은 `open_position_recommendation_request` 메시지를 보내고, 온보딩을 마친 사람에게만 보이며 가입 화면과 첫 메시지 카드 목록에는 없다.
+- **확인한 것**: 운영 `GET /api/talent/explore?locale=ko`의 카드 목록 맨 위에 새 카드가 나온다. 로그인한 운영 화면은 보지 못했다(미리보기는 맥 로컬 `/career/preview`에서 사용자가 확인).
+- **되돌리기**: Vercel에서 `c88ab166`으로 되돌리고, 카드는 `update public.career_explore_cards set status = 'archived' where id = 'more_opportunities'`로 내린다.
+
 ## 2026-12-10 /ops/metrics 개요의 'Harper와 지원하기' 퍼널 쿼리 수정 (웹, release #632)
 
 #629 배포 뒤 오류를 살펴보라는 요청에서 찾았고, 사용자가 "고치고 배포해"로 승인했다. 같은 원인의 harper_incidents 사건은 없다. 운영 DB는 바꾸지 않았다.

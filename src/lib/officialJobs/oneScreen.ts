@@ -1,39 +1,30 @@
 /**
- * The job page's one screen: sign-up and the introduction request on one card.
+ * The job page's one screen: sign-up on one card (the 12/8 design in the work doc's '공고 카드 시안' tab, with the
+ * 12/10 change). Nothing goes to a company from the card. Sign-up saves the posting's Role, or for a posting without
+ * an open Role the similar roles prepared for it, to the person's Career opportunities, and Harper's first message in
+ * chat asks them to approve the application (Shaun 12/10: 1:N mixes Harper-connected and public postings, so every
+ * posting is applied to from Harper once the person approves).
  *
- * What is switched on lives here. At release only the A/B on the listed
- * company workspaces' role postings runs (half of their visitors see the one
- * screen). The other paths are built and stay off until that result is read.
+ * What is switched on lives here. The one-screen A/B (official_jobs_onescreen_v1, 11/25~12/10) is over: no posting
+ * splits its visitors any more (Shaun 12/10: obsolete after this deploy). What it recorded is read on /ops
+ * (src/lib/ops/jobsOneScreenExperiment.ts).
  */
-export const OFFICIAL_JOBS_ONESCREEN_EXPERIMENT = "official_jobs_onescreen_v1";
-export const OFFICIAL_JOBS_ONESCREEN_COOKIE =
-  "harper_official_jobs_onescreen_v1";
-
 export type OfficialJobsOneScreenRollout = {
-  /**
-   * Role postings of these company workspaces run the A/B. Only workspaces whose published postings show the
-   * company's real name: arm B's card takes consent to send the profile to the company the posting names and sends
-   * it right away, so on an anonymous posting the candidate would agree without knowing the company (decided 11/30).
-   */
-  abWorkspaceIds: readonly string[];
-  /** Every open role posting shows the one screen, without an A/B. */
+  /** Every open role posting shows the one screen. */
   allRolePostings: boolean;
   /** Multi-company postings (no role) show their one screen. */
   bundlePostings: boolean;
-  /** A posting whose role closed shows the closed card instead of "not found". */
+  /** A posting whose Role is paused or closed shows its card (similar roles) instead of none or "not found". */
   closedRoleCard: boolean;
 };
 
 export const OFFICIAL_JOBS_ONESCREEN_ROLLOUT: OfficialJobsOneScreenRollout = {
-  // From 11/25 the first; from 11/30 two more, to fill the A/B faster.
-  abWorkspaceIds: [
-    "a9a8ba6e-7db1-4247-992f-7672cbf91286",
-    "e9b05c19-bee1-4439-87d4-0acc47c64fad",
-    "204a6717-004d-42a8-8860-99489a0a1b68",
-  ],
-  allRolePostings: false,
-  bundlePostings: false,
-  closedRoleCard: false,
+  // 12/10 (Shaun): with this deploy every /jobs sign-up takes the card, not /career/join: an open Role's posting under
+  // the company's real name or an alias (an anonymous Role's too), a multi-company posting, and a paused or closed
+  // Role's posting. The A/B ends.
+  allRolePostings: true,
+  bundlePostings: true,
+  closedRoleCard: true,
 };
 
 /**
@@ -43,14 +34,34 @@ export const OFFICIAL_JOBS_ONESCREEN_ROLLOUT: OfficialJobsOneScreenRollout = {
  */
 export const OFFICIAL_JOBS_ONESCREEN_ENTRY_DOMAIN = "official_job_onescreen";
 
-/** role: one open company role. bundle: a posting for several companies. closed: the role closed. */
-export type OfficialJobsOneScreenKind = "role" | "bundle" | "closed";
-export type OfficialJobsOneScreenArm = "A" | "B";
+/**
+ * role: an open, active Role (1:1, under the company's real name or an alias). bundle: a posting with no Role (1:N).
+ * paused, closed: the Role takes no application now; like a bundle, sign-up saves the similar roles.
+ */
+export type OfficialJobsOneScreenKind = "role" | "bundle" | "paused" | "closed";
+
+/** The card signs up and saves similar roles (no single Role to apply to). */
+export function isOfficialJobsOneScreenSimilarKind(kind: OfficialJobsOneScreenKind) {
+  return kind !== "role";
+}
+
+/**
+ * Which words the card's main button takes (oneScreenCopy `submit` / `memberSubmit`): a 1:1 posting's, a posting whose
+ * similar roles sign-up saves, or one with none ready (`similarPlaces` 0). The card and the posting page's other
+ * buttons choose with this one function, so they say the same thing (12/10).
+ */
+export type OfficialJobsOneScreenButton = "role" | "similar" | "noSimilar";
+
+export function officialJobsOneScreenButton(
+  kind: OfficialJobsOneScreenKind,
+  similarPlaces: number | null
+): OfficialJobsOneScreenButton {
+  if (!isOfficialJobsOneScreenSimilarKind(kind)) return "role";
+  return similarPlaces === 0 ? "noSimilar" : "similar";
+}
 
 export type OfficialJobsOneScreenScope = {
   kind: OfficialJobsOneScreenKind;
-  /** True: visitors are split by the cookie; only arm B sees the one screen. */
-  abTest: boolean;
 };
 
 /** The linked role as the page loader read it; null for a posting without a role. */
@@ -70,37 +81,24 @@ export function decideOfficialJobsOneScreenScope(args: {
 }): OfficialJobsOneScreenScope | null {
   const rollout = args.rollout ?? OFFICIAL_JOBS_ONESCREEN_ROLLOUT;
   if (!args.roleId) {
-    return rollout.bundlePostings ? { kind: "bundle", abTest: false } : null;
+    return rollout.bundlePostings ? { kind: "bundle" } : null;
   }
   const role = args.linkedRole;
   if (!role) return null;
   if (!role.open) {
-    return rollout.closedRoleCard ? { kind: "closed", abTest: false } : null;
+    return rollout.closedRoleCard ? { kind: "closed" } : null;
   }
-  if (rollout.allRolePostings) return { kind: "role", abTest: false };
-  return role.workspaceId && rollout.abWorkspaceIds.includes(role.workspaceId)
-    ? { kind: "role", abTest: true }
-    : null;
-}
-
-export function parseOfficialJobsOneScreenArm(
-  value: unknown
-): OfficialJobsOneScreenArm | null {
-  return value === "A" || value === "B" ? value : null;
-}
-
-/** The browser's one-screen arm; null when it never saw an A/B posting. */
-export function readOfficialJobsOneScreenArm(cookieHeader: string) {
-  const cookie = cookieHeader
-    .split(";")
-    .find((part) => part.trim().startsWith(`${OFFICIAL_JOBS_ONESCREEN_COOKIE}=`));
-  return parseOfficialJobsOneScreenArm(cookie?.trim().split("=")[1]);
+  // A paused Role takes no application: its card saves similar roles, like a closed one's (Shaun 12/10).
+  if (role.status && role.status !== "active") {
+    return rollout.closedRoleCard ? { kind: "paused" } : null;
+  }
+  return rollout.allRolePostings ? { kind: "role" } : null;
 }
 
 export function parseOfficialJobsOneScreenKind(
   value: unknown
 ): OfficialJobsOneScreenKind | null {
-  return value === "role" || value === "bundle" || value === "closed"
+  return value === "role" || value === "bundle" || value === "paused" || value === "closed"
     ? value
     : null;
 }
@@ -124,27 +122,14 @@ export type OfficialJobsOneScreenStep =
   | "submit_ok"
   | "submit_error"
   | "member_continue"
+  | "member_card"
   | "join_open"
   | "similar_open"
   | "similar_submit"
   | "similar_error";
 
-/** The two boxes on the one screen: sign up and get introduced, or get similar postings by mail. */
-export type OfficialJobsOneScreenPanel = "join" | "similar";
-
 /**
- * Which box starts open. The PC card starts with Talk to Harper open (decided
- * 11/25); the phone page opens the box whose button was pressed on the
- * posting. A posting with only one box (a closed role, or the request channel
- * off) starts with that box open.
+ * The one screen's box. Only the sign-up box is left: the "비슷한 공고 추천받기" mail box is gone from every posting
+ * (12/8 design), and an old link to it (?onescreen=1&mode=similar) opens the sign-up box.
  */
-export function initialOfficialJobsOneScreenPanel(args: {
-  layout: "card" | "page";
-  kind: OfficialJobsOneScreenKind;
-  similarOpen: boolean;
-  initialMode?: "join" | "similar";
-}): OfficialJobsOneScreenPanel | null {
-  if (args.kind === "closed") return args.similarOpen ? "similar" : null;
-  if (args.layout === "page" && args.similarOpen && args.initialMode === "similar") return "similar";
-  return "join";
-}
+export type OfficialJobsOneScreenPanel = "join";

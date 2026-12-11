@@ -1,4 +1,3 @@
-import { OFFICIAL_JOBS_ONESCREEN_EXPERIMENT } from "@/lib/officialJobs/oneScreen";
 import {
   compareOpsAbTestRates,
   makeOpsAbTestRate,
@@ -7,11 +6,28 @@ import {
   type OpsAbTestVariant,
 } from "./abTests";
 
-/** One browser from JOBS_ONESCREEN_AB_SQL: its arm, first view of an A/B posting, and what happened since (till now). */
+// Ended 2026-12-10 (Shaun: obsolete after that deploy, when every /jobs posting signs up on its card). Nothing assigns
+// arms or stamps them on /jobs events any more; the id and the workspaces stay here only to read what the A/B recorded.
+export const OFFICIAL_JOBS_ONESCREEN_EXPERIMENT = "official_jobs_onescreen_v1";
+
+/**
+ * The company workspaces whose Role postings ran the A/B: the first from 11/25, two more from 11/30. Only workspaces
+ * whose published postings showed the company's real name, because arm B's card then took consent and sent the
+ * introduction at once (decided 11/30).
+ */
+export const OFFICIAL_JOBS_ONESCREEN_AB_WORKSPACE_IDS: readonly string[] = [
+  "a9a8ba6e-7db1-4247-992f-7672cbf91286",
+  "e9b05c19-bee1-4439-87d4-0acc47c64fad",
+  "204a6717-004d-42a8-8860-99489a0a1b68",
+];
+
+/** One browser from JOBS_ONESCREEN_AB_SQL: its arm, first view of an A/B posting, and what happened since (till the end). */
 export type JobsOneScreenBrowserRow = {
   anonymous_id: string;
   arm: string;
   first_at: string | Date;
+  /** When the A/B ended: the last view an arm was recorded on (the same on every row). Nothing after it counts. */
+  ended_at?: string | Date | null;
   talk_click: boolean;
   card_account: boolean;
   card_name: boolean;
@@ -42,10 +58,12 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
 const iso = (value: string | Date) => (value instanceof Date ? value.toISOString() : value);
 
 /**
- * The /ops card of the job page's one-screen A/B on the listed companies' postings. Every browser counts once, from
- * its first view of those postings in the selected period, and every step counts what happened from then until now
- * ("지금까지", like the Gmail card test): both arms are split at random over the same days, so newer visitors having
- * had less time weighs on both alike. Each step is a share of the browsers that saw a posting (100%).
+ * The /ops card of the job page's one-screen A/B on the listed companies' postings, ended 12/10 and kept on /ops as
+ * the 11/19 feedback-button A/B is. Every browser counts once, from its first view of those postings in the selected
+ * period, and every step counts what happened from then until the A/B ended (like the Gmail card test, but frozen at
+ * the end: after it every visitor sees the card, so a later sign-up is no arm's): both arms were split at random over
+ * the same days, so visitors near the end having had less time weighs on both alike. Each step is a share of the
+ * browsers that saw a posting (100%).
  */
 export function buildJobsOneScreenExperiment({
   rows,
@@ -67,16 +85,23 @@ export function buildJobsOneScreenExperiment({
   // posting it opened (the query's step 5).
   const postings = names.length ? `${names.join("·")} 공고` : "A/B 공고";
   const company = names.length === 1 ? names[0] : "본 공고의 회사";
+  // The A/B's end as the query read it (the same on every row); without it, nothing is cut off.
+  const endedAt = rows.length && rows[0].ended_at ? Date.parse(iso(rows[0].ended_at)) : NaN;
+  const until = Number.isFinite(endedAt) ? Math.min(now, endedAt) : now;
   const browsers: Browser[] = rows.flatMap((row) => {
     const at = Date.parse(iso(row.first_at));
     if ((row.arm !== "A" && row.arm !== "B") || !Number.isFinite(at)) return [];
     // The one screen creates the talent row only on submit: an account made by its email code or Google that never
-    // submitted is still a sign-up, timed by auth.users like the login page's sign-ups.
+    // submitted is still a sign-up, timed by auth.users like the login page's sign-ups. One made after the A/B ended is
+    // no arm's, as in the query.
     const pending = (row.pending_user_ids ?? []).flatMap((id) => {
       const account = pendingAccounts?.get(id);
       const createdAt = account ? Date.parse(iso(account.createdAt)) : NaN;
-      return Number.isFinite(createdAt) ? [{ isNew: createdAt >= at, email: account?.email ?? null }] : [];
+      return Number.isFinite(createdAt)
+        ? [{ isNew: createdAt >= at, inTime: createdAt <= until, email: account?.email ?? null }]
+        : [];
     });
+    // Every address still decides who is left out (staff, test accounts), whenever its account was made.
     const emails = [...(row.emails ?? []), ...pending.flatMap((account) => (account.email ? [account.email] : []))];
     if (emails.some((email) => excludeEmail(email))) return [];
     return [
@@ -85,8 +110,8 @@ export function buildJobsOneScreenExperiment({
         arm: row.arm,
         at,
         emails,
-        signed_up: row.signed_up || pending.some((account) => account.isNew),
-        had_account: row.had_account || pending.some((account) => !account.isNew),
+        signed_up: row.signed_up || pending.some((account) => account.inTime && account.isNew),
+        had_account: row.had_account || pending.some((account) => account.inTime && !account.isNew),
       },
     ];
   });
@@ -96,11 +121,11 @@ export function buildJobsOneScreenExperiment({
   const watched = (["A", "B"] as const).flatMap((arm) => {
     const group = browsers.filter((browser) => browser.arm === arm);
     if (!group.length) return [];
-    const days = group.reduce((sum, browser) => sum + (now - browser.at), 0) / group.length / DAY_MS;
+    const days = group.reduce((sum, browser) => sum + (until - browser.at), 0) / group.length / DAY_MS;
     return [`${arm} 평균 ${days.toFixed(1)}일`];
   });
   const shared = [
-    `시작: 그 브라우저가 ${postings} 상세를 처음 연 순간. 그때부터 지금까지 일어난 일을 셈`,
+    `시작: 그 브라우저가 ${postings} 상세를 처음 연 순간. 그때부터 실험이 끝날 때까지 일어난 일을 셈`,
     "대상: 선택한 기간에 공고를 처음 연 브라우저. 한 브라우저는 한 번만 셈",
     "뺀 것: 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저",
     "합친 것: LinkedIn 앱에서 Safari로 넘어간 브라우저는 처음 브라우저와 같은 하나로 셈",
@@ -278,18 +303,15 @@ export function buildJobsOneScreenExperiment({
   return {
     id: OFFICIAL_JOBS_ONESCREEN_EXPERIMENT,
     title: names.length ? `${names.join("·")} 공고화면 A/B` : "링크드인 공고화면 A/B",
-    allocation: "브라우저별 고정 50:50",
+    // Ended 12/10: every posting shows the card (B) and no browser is split any more.
+    allocation: "B · 한 화면 100%",
     unitLabel: "브라우저",
     primaryMetricLabel: "가입률 (1번 중 3번까지 온 비율)",
     metricLayout: "table",
-    status: !browsers.length
-      ? "awaiting_data"
-      : variants.every((variant) => variant.sampleCount > 0)
-        ? "running"
-        : "observing",
+    status: "ended",
     firstObservedAt: dates.length ? new Date(dates[0]).toISOString() : null,
     lastObservedAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : null,
-    caveat: `${postings}를 처음 본 때부터 지금까지 일어난 일을 세요. 선택한 기간에 처음 본 브라우저만 셉니다. 각 단계의 %는 앞 단계까지 온 브라우저 중 남은 비율이고, 빠짐과 더하면 100%예요. 가입(3단계)은 A와 B 모두 공고를 본 그 자리에서 일어나서 바로 비교할 수 있어요. 4·5단계는 B는 카드에서 한 번에 끝나고 A는 가입 뒤 폼과 채팅에서 나중에 일어나서, 최근에 온 사람이 많을수록 A의 빠짐이 크게 보여요. 그래서 4·5단계는 실험을 2주 넘게 돌린 뒤에 비교하세요. 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저는 빼고, 이미 회원은 따로 셉니다.`,
+    caveat: `2026-12-10에 실험을 끝냈어요. 그 배포부터 모든 공고가 카드로 가입하고 브라우저를 나누지 않아서, A/B가 마지막으로 기록된 때까지 일어난 일만 셉니다. ${postings}를 처음 본 때부터 실험이 끝날 때까지 일어난 일을 세요. 선택한 기간에 처음 본 브라우저만 셉니다. 각 단계의 %는 앞 단계까지 온 브라우저 중 남은 비율이고, 빠짐과 더하면 100%예요. 가입(3단계)은 A와 B 모두 공고를 본 그 자리에서 일어나서 바로 비교할 수 있어요. 4·5단계는 B는 카드에서 한 번에 끝나고 A는 가입 뒤 폼과 채팅에서 나중에 일어나서, 최근에 온 사람이 많을수록 A의 빠짐이 크게 보여요. 그래서 4·5단계는 실험을 2주 넘게 돌린 뒤에 비교하세요. 봇, 내부·테스트 계정, A와 B를 둘 다 본 브라우저는 빼고, 이미 회원은 따로 셉니다.`,
     variants,
     conclusion: compareOpsAbTestRates({
       first: variants[0].primary,

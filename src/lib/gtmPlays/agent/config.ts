@@ -97,6 +97,8 @@ export type AgentConfigSettings = {
   freshPosts?: boolean;
   /** 정보 부족 '애매'도 보내기 (tuning.ts SignalSettings, 12/2); a 설정 묶음 from before has none. */
   mailFactsUnsure?: boolean;
+  /** 회사가 답하지 않은 질문 다시 묻기 (tuning.ts SignalSettings, 12/10); a 설정 묶음 from before has none. */
+  askFollowup?: boolean;
   /**
    * 고객사 공고 아웃리치 (agent/customerRoles.ts, 11/30): its on/off, daily max and Roles; a 설정 묶음 from before has none.
    * profileDailyMax: its LinkedIn profile path's daily max (12/1); none in one from before.
@@ -156,6 +158,7 @@ export function buildAgentConfigSnapshot(args: {
       workAddresses: Boolean(signals.workAddresses),
       freshPosts: Boolean(signals.freshPosts),
       mailFactsUnsure: Boolean(signals.mailFactsUnsure),
+      askFollowup: Boolean(signals.askFollowup),
       customerRoles: {
         enabled: Boolean(signals.customerRoles?.enabled), dailyMax: Number(signals.customerRoles?.dailyMax ?? 0),
         roleIds: [...new Set(signals.customerRoles?.roleIds ?? [])].sort(),
@@ -374,6 +377,7 @@ export function agentConfigEntries(snapshot: AgentConfigSnapshot, words: ConfigW
   add("sending", "settings.vendorLookup", "treg로 이메일 찾기 (유료 찾기로 못 찾은 사람)", settings.vendorLookup, onOff);
   add("sending", "settings.workAddresses", "지금 회사 메일 주소로도 보내기", settings.workAddresses, onOff);
   add("sending", "settings.mailFactsUnsure", "검색으로 찾은 사람: '잘 맞음'이 없으면 정보 부족 '애매' 공고로 보내기", settings.mailFactsUnsure, onOff);
+  add("sending", "settings.askFollowup", "회사가 답하지 않은 질문: 72시간 뒤 회사에 한 번 더 묻고 후보에게 알리기", settings.askFollowup, onOff);
   add("sending", "settings.customerRoles", "고객사 공고 아웃리치", settings.customerRoles, (value) => {
     const item = value as { enabled: boolean; dailyMax: number; roleIds: string[]; profileDailyMax?: number };
     const profile = typeof item.profileDailyMax === "number" ? ` (그중 주소 찾기 ${item.profileDailyMax}통)` : "";

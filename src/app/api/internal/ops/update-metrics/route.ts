@@ -35,9 +35,12 @@ export async function GET(req: NextRequest) {
         force: req.nextUrl.searchParams.get("refresh") === "1",
         // v5 adds the 추천·지원 소요시간 rows (recommendation replies, apply requests); v6 the Userflow rows (signup
         // paths, login screens, Ashley mail clicks) and leaves members out of the landing rows, and the Google 채용 검색
-        // 노출 rows; v7 the 둘러보기 rows and its 카드별 table; v9 the 둘러보기 시작하기·전체 보기 people in place of its step rates. Old
-        // snapshots lack them.
-        key: `update-metrics:v11:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // 노출 rows; v7 the 둘러보기 rows and its 카드별 table. Old snapshots lack them. v9 (12/10) the /jobs 공고 카드
+        // 가입 row, and the 로그인 and 앱 안 rows counted anew (the login screens landing-only, the card's screens in the
+        // in-app row): a v8 result would show their old numbers under the new hints. v12 (12/11) the 둘러보기
+        // 시작하기·전체 보기 people in place of its step rates, together with the v9 rows: v9~v11 results hold only
+        // one of the two.
+        key: `update-metrics:v12:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

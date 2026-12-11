@@ -18,7 +18,7 @@ export const JOIN_COPY = {
     or: "또는",
     codeTitle: "{인증번호}를 입력해주세요",
     codeDescription: (email: string) =>
-      `6자리 숫자를 ${email}로 보내드렸습니다.`,
+      `6자리 숫자를 ${email} 주소로 보내드렸습니다.`,
     useOtherEmail: "다른 이메일 사용하기",
     resend: "다시 보내기",
     resent: "다시 보냈어요",

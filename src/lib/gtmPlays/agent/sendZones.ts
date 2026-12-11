@@ -370,6 +370,25 @@ export function koreaWindow(settings: { startHour: number; endHour: number; week
   };
 }
 
+/** Monday to Friday where the recipient is: a notice Ashley starts never reaches someone on their weekend. */
+const WORK_WEEKDAYS: readonly number[] = [1, 2, 3, 4, 5];
+
+/**
+ * When a notice Ashley starts (askFollowup.ts: the company asked once more, or left there) may reach someone: in Korea,
+ * or with no place, Korea's window from the settings (as a first mail); abroad, their daytime (LOCAL_DAY_HOURS) where
+ * they are. Either way only on the sending weekdays that are not a weekend there (Shaun 12/10: a weekend moves to Monday).
+ */
+export function askNoticeWindow(zone: SendZone, settings: { startHour: number; endHour: number; weekdays: readonly number[] }, now: Date): SendWindowSpec {
+  const weekdays = settings.weekdays.filter((day) => WORK_WEEKDAYS.includes(day));
+  const days = weekdays.length ? weekdays : WORK_WEEKDAYS;
+  if (zone.kind !== "abroad") return koreaWindow({ ...settings, weekdays: days });
+  const offsetMinutes = zoneOffsetMinutes(zone.zone, now);
+  return {
+    key: `${zone.zone}:${offsetMinutes}:notice:${days.join("")}`, offsetMinutes, weekdays: days,
+    startMinute: LOCAL_DAY_HOURS.start * 60, endMinute: LOCAL_DAY_HOURS.end * 60,
+  };
+}
+
 export type AbroadArm = keyof typeof ABROAD_HOURS;
 
 /**

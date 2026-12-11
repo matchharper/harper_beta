@@ -97,6 +97,7 @@ export const historyCountsSql = `SELECT jsonb_build_object(
   'newExternalUnread',count(*) FILTER(WHERE ${historyPredicates.new} AND source_type='external' AND viewed_at IS NULL),
   'saved',count(*) FILTER(WHERE ${historyPredicates.saved}),
   'archived',count(*) FILTER(WHERE ${historyPredicates.archived}),
+  'disliked',count(*) FILTER(WHERE ${historyPredicates.archived} AND feedback='dislike'),
   'savedStages',jsonb_build_object(${[
     "saved",
     "applied",

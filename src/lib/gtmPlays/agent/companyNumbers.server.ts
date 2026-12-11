@@ -204,6 +204,8 @@ export async function agentCompanyNumbers(args: AgentPeriodInput & { includeTest
           where r.root_mail_id = m.id and r.direction = 'inbound' and r.author = 'counterpart') as replied
       from public.gtm_mails m
       where m.campaign = 'agent' and m.audience = 'company' and m.status in ('sending', 'sent')
+        -- A thread's nudge (askFollowup.ts) is not a mail about them of its own: a reply to it is the followed mail's.
+        and coalesce(m.company_mail ->> 'variant', '') <> 'nudge'
         and (m.agent_person_id = any(${ids}::uuid[])
           or (jsonb_typeof(m.company_mail -> 'newPersonIds') = 'array' and (m.company_mail -> 'newPersonIds') ?| ${ids}::text[]))
     `),

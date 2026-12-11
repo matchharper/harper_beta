@@ -114,8 +114,9 @@ test("document tools use paginated metadata, bounded reads, and soft delete", ()
   assert.match(prompt, /metadata-only/);
   assert.match(prompt, /content_excerpt.*next_offset/);
   assert.match(prompt, /earlier saved document.*offset=0/);
-  assert.match(prompt, /max_chars=4000/);
-  assert.match(prompt, /continue from nextOffset/);
+  // The 4000-character default excerpt now lives in the read_document schema and description; the policy points to nextOffset and read_all.
+  assert.match(prompt, /Read the next excerpt from nextOffset when needed/);
+  assert.match(prompt, /read_all=true for the complete extracted text/);
   assert.match(prompt, /binary-only file may have textAvailable=false/);
   assert.match(prompt, /is_deleted=true is a soft delete only/);
   assert.match(prompt, /transient third-party reference material/);

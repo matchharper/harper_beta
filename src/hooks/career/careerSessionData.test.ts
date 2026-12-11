@@ -35,6 +35,7 @@ test("unanswered hidden opportunities belong to the saved archive bucket", () =>
   assert.equal(getHistoryOpportunityBucket(hidden), "saved");
   assert.deepEqual(deriveHistoryOpportunityCounts([hidden]), {
     archived: 0,
+    disliked: 0,
     new: 0,
     newInternal: 0,
     newExternalUnread: 0,
@@ -60,6 +61,8 @@ test("negative feedback remains archived even if a stale hidden stage exists", (
   assert.equal(getHistoryOpportunityBucket(archived), "archived");
   assert.equal(deriveHistoryOpportunityCounts([archived]).saved, 0);
   assert.equal(deriveHistoryOpportunityCounts([archived]).archived, 1);
+  // 싫어요 under the trash icon counts archived dislikes.
+  assert.equal(deriveHistoryOpportunityCounts([archived]).disliked, 1);
 });
 
 test("list membership can restore a rejected role while preserving saved progress separately", () => {
@@ -71,6 +74,7 @@ test("list membership can restore a rejected role while preserving saved progres
   assert.equal(counts.new, 1);
   assert.equal(counts.newInternal, 0);
   assert.equal(counts.archived, 1);
+  assert.equal(counts.disliked, 0);
   assert.equal(counts.saved, 1);
   assert.equal(counts.savedStages.applied, 1);
   assert.equal(counts.total, 2);

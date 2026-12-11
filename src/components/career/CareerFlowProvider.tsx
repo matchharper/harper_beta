@@ -153,6 +153,7 @@ export const CareerFlowProvider = ({
   initialChatDraft,
   initialChatDraftKey,
   initialChatOpportunityMention,
+  initialChatSend,
   inviteToken,
   mail,
   onOpenSettings,
@@ -164,6 +165,16 @@ export const CareerFlowProvider = ({
   initialChatDraft?: string | null;
   initialChatDraftKey?: string | null;
   initialChatOpportunityMention?: CareerOpportunityMention | null;
+  /**
+   * A message to send once, as soon as the chat is ready: a member's request from a /jobs posting's card (its one
+   * button, oneScreenClient.ts rememberOneScreenChatRequest), sent as if they had pressed it here.
+   */
+  initialChatSend?: {
+    key: string;
+    text: string;
+    opportunityMentions: CareerOpportunityMention[];
+    applyRequest: boolean;
+  } | null;
   inviteToken?: string | null;
   mail?: string | null;
   onOpenSettings: () => void;
@@ -926,6 +937,21 @@ export const CareerFlowProvider = ({
     ]
   );
 
+  // The card's request is sent once the member's chat can take a message; Harper answers it in this chat.
+  const sentInitialChatKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialChatSend || sentInitialChatKeyRef.current === initialChatSend.key) return;
+    if (!conversationId || stage === "profile" || chatSessionPending || profilePending) return;
+    sentInitialChatKeyRef.current = initialChatSend.key;
+    void sendChatMessage({
+      text: initialChatSend.text,
+      ...(initialChatSend.opportunityMentions.length
+        ? { opportunityMentions: initialChatSend.opportunityMentions }
+        : {}),
+      ...(initialChatSend.applyRequest ? { applyRequest: true } : {}),
+    });
+  }, [chatSessionPending, conversationId, initialChatSend, profilePending, sendChatMessage, stage]);
+
   const handleRunCurrentDataJobPostingRecommendationTest =
     useCallback(async () => {
       if (
@@ -1293,9 +1319,12 @@ export const CareerFlowProvider = ({
     [conversationId, sendChatMessage, t]
   );
 
-  const handleRequestMoreOpenPositions = useCallback(async () => {
+  const handleRequestMoreOpenPositions = useCallback(async (options?: {
+    exploreCard?: { id: string; surface: "home" | "all"; title: string };
+  }) => {
     clearSessionReengagementAction();
     await sendChatMessage({
+      ...(options?.exploreCard ? { exploreCard: options.exploreCard } : {}),
       messageType: TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST,
       text: t(
         "career.common.career_flow_provider.request_more_open_positions",

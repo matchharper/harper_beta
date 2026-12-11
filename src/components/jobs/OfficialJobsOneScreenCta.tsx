@@ -2,6 +2,7 @@
 
 import { MuteButton, type MuteButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import type { MouseEventHandler, ReactNode } from "react";
 import {
@@ -80,5 +81,67 @@ export default function OfficialJobsOneScreenCtaLink({
         {children}
       </Link>
     </MuteButton>
+  );
+}
+
+/** A posting page button that stands for the card: what it says and where it goes. */
+export type OfficialJobsOneScreenButtonState = {
+  /** The card's main button's words (oneScreenMainButtonLabel). */
+  label: string;
+  /** The member check has not answered yet: only the spinner, as on the card, so no words show that may change. */
+  checking: boolean;
+  /** The card: ?onescreen=1 below lg; on lg the button scrolls to the PC card. */
+  cardHref: string;
+  /** A member who already applied: their progress, where the card's "진행 상황 보기" goes, instead of the card. */
+  progressHref: string | null;
+};
+
+/**
+ * A posting page button on a posting with the card (12/10 "통일성이 중요"): it says what the card's main button says
+ * and opens the card, or for a member who already applied it opens their progress, as the card's own button does.
+ */
+export function OfficialJobsOneScreenButton({
+  button,
+  className,
+  fullWidth,
+  onClick,
+  size,
+  variant = "dark",
+}: Omit<OfficialJobsOneScreenCtaLinkProps, "href" | "children"> & {
+  button: OfficialJobsOneScreenButtonState;
+}) {
+  const content = button.checking ? (
+    <>
+      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+      <span className="sr-only">{button.label}</span>
+    </>
+  ) : (
+    button.label
+  );
+  if (button.progressHref) {
+    return (
+      <MuteButton
+        asChild
+        className={cn(fullWidth && "w-full", className)}
+        size={size}
+        variant={variant}
+      >
+        <Link href={button.progressHref} onClick={onClick}>
+          {content}
+        </Link>
+      </MuteButton>
+    );
+  }
+  return (
+    <OfficialJobsOneScreenCtaLink
+      href={button.cardHref}
+      className={className}
+      fullWidth={fullWidth}
+      onClick={onClick}
+      size={size}
+      variant={variant}
+    >
+      {content}
+    </OfficialJobsOneScreenCtaLink>
   );
 }

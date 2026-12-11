@@ -10,6 +10,7 @@ import { ASHLEY_CANDIDATE_KEY, ASHLEY_INTRO_PENDING, ASHLEY_INTRO_TAKEN } from "
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { GtmWritesOffError, gtmWritesEnabled } from "../constants";
 import { gtmRead, gtmWrite, type GtmReadSql, type GtmWriteSql } from "../db.server";
+import { gmailMessageFiles } from "../mailAttachments.server";
 import { gtmUnsubscribeUrl } from "../mailSend.server";
 import { gtmFromHeader, gtmMailLinkOrigin } from "../shared";
 import {
@@ -22,15 +23,16 @@ import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
   requestAshleyMemberIntro, unfinishedAshleyMemberIntros,
 } from "./ashleyMember.server";
-import { COMPANY_MAILS_STOPPED, postingKey } from "./companyMail";
-import { companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
+import { askFollowupIo } from "./askFollowup.server";
+import { COMPANY_MAILS_STOPPED, companyMailPostings, postingKey } from "./companyMail";
+import { askFollowupDeps, companyAsk, companyMailedToday, companyMailsStopped, readyCompanyAsk, runCompanyMails } from "./companyMail.server";
 import { measured } from "./compose.server";
 import { keyedGmailMessageId } from "./gmailMime";
 import type { ConversationStore } from "./conversation";
 import { conversationStore, undecidedInboundForTick } from "./conversation.server";
 import { internalRoles, matchAgentPostings } from "./match.server";
 import type { InternalCandidate } from "./match";
-import { optOutAgentAddress } from "./replies.server";
+import { agentReplyMailboxes, optOutAgentAddress } from "./replies.server";
 import { replyMailboxes } from "./replies";
 import { reviewPostingText } from "./review";
 import { requestContentCleared } from "./request";
@@ -38,6 +40,7 @@ import { senderProvider } from "./senders";
 import { sendThroughGmail } from "./senderSend.server";
 import { sendWindowOf } from "./sendPace.server";
 import { nextOpenTick, sendWindowOpen } from "./sendTiming";
+import { askNoticeWindow, windowOpenAt } from "./sendZones";
 import { copyMailsToHarper, verifiedMemberOf } from "./signupMove.server";
 import { isCustomerRolePerson } from "./customerRoles";
 import { recordAgentSpend } from "./spend.server";
@@ -74,6 +77,9 @@ type MailJson = {
   id: string; audience?: string | null; to_email?: string | null; from_name?: string | null; from_email?: string | null;
   subject?: string | null; postings?: unknown; agent_person_id?: string | null; rfc_message_id?: string | null;
   created_at?: string | null; company_mail?: { interestedPersonIds?: unknown } | null;
+  /** A company mail's posting (its snapshot; postings is null on company mails). */
+  posting?: { title?: string | null; companyName?: string | null; location?: string | null; url?: string | null } | null;
+  posting_url?: string | null; company_name?: string | null;
 };
 
 export async function readMail(id: string): Promise<AshleyMail | null> {
@@ -85,7 +91,9 @@ export async function readMail(id: string): Promise<AshleyMail | null> {
   return {
     id: mail.id, audience: mail.audience === "company" ? "company" : "candidate", toEmail: String(mail.to_email ?? "").toLowerCase(),
     fromName: mail.from_name ?? null, fromEmail: mail.from_email ?? null, subject: mail.subject ?? "",
-    language: null, postings: Array.isArray(mail.postings) ? (mail.postings as AgentPosting[]) : [],
+    // A company mail's posting is its snapshot (companyMail.ts companyMailPostings): the company is named by it, its
+    // candidates' questions are read by its URL, and a relay's link carries it.
+    language: null, postings: Array.isArray(mail.postings) ? (mail.postings as AgentPosting[]) : companyMailPostings(mail),
     personId: mail.agent_person_id ?? null, rfcMessageId: mail.rfc_message_id ?? null, createdAt: iso(mail.created_at),
     interestedPersonIds: Array.isArray(interested) ? interested.filter((value): value is string => typeof value === "string" && UUID.test(value)) : [],
   };
@@ -168,6 +176,23 @@ async function latestInbound(personId: string) {
   return row ? { subject: row.subject, rfcMessageId: row.rfc_message_id, references: row.references_header, newText: row.new_text, bodyText: row.body_text } : null;
 }
 
+/**
+ * AshleyIO.earlierMails: their mails in a thread received before `before` (inbound, theirs), newest first, each with
+ * its Gmail id and the text Ashley reads of it (the new text, else the whole body).
+ */
+async function earlierMails(rootMailId: string, before: string, limit: number): Promise<Array<{ gmailMessageId: string | null; text: string }>> {
+  if (!UUID.test(rootMailId) || !Number.isFinite(Date.parse(before))) return [];
+  const rows = await gtmRead((sql) => sql<Array<{ gmail_message_id: string | null; new_text: string | null; body_text: string | null }>>`
+    select gmail_message_id, new_text, body_text from public.gtm_agent_messages
+    where root_mail_id = ${rootMailId}::uuid and direction = 'inbound' and author = 'counterpart' and occurred_at < ${new Date(before)}
+    order by occurred_at desc limit ${limit}::int
+  `);
+  return rows.map((row) => ({ gmailMessageId: row.gmail_message_id, text: (row.new_text ?? "").trim() || (row.body_text ?? "").trim() }));
+}
+
+/** One mail's files from Gmail, every mailbox tried included (ashleyAgent.ts readTheySent): then it counts as not read. */
+const MAIL_FILES_TIMEOUT_MS = 10_000;
+
 /** Queued replies older than this are picked up by the next tick (a younger one may be on its way right now). */
 const QUEUED_GRACE_MS = 2 * 60_000;
 
@@ -176,12 +201,12 @@ async function queuedReplies(limit: number): Promise<QueuedReply[]> {
     id: string; counterpart_email: string; counterpart_kind: "candidate" | "company"; person_id: string | null; root_mail_id: string | null;
     subject: string; body_text: string; in_reply_to: string | null; references_header: string | null;
     inbound_id: string; inbound_email: string; inbound_body: string; inbound_at: Date | string; inbound_reason: string | null;
-    inbound_rfc: string | null; inbound_person: string | null; inbound_from: string | null;
+    inbound_rfc: string | null; inbound_person: string | null; inbound_from: string | null; inbound_kind: "candidate" | "company";
   }>>`
     select o.id, o.counterpart_email, o.counterpart_kind, o.person_id, o.root_mail_id, o.subject, o.body_text, o.in_reply_to,
       o.references_header, i.id as inbound_id, i.counterpart_email as inbound_email, i.body_text as inbound_body,
       i.occurred_at as inbound_at, i.decision_reason as inbound_reason, i.rfc_message_id as inbound_rfc, i.person_id as inbound_person,
-      to_jsonb(i) ->> 'from_email' as inbound_from
+      to_jsonb(i) ->> 'from_email' as inbound_from, i.counterpart_kind as inbound_kind
     from public.gtm_agent_messages o
     join public.gtm_agent_messages i on i.id = o.answers_message_id
     where o.author = 'ashley' and o.send_status = 'queued' and o.created_at < ${new Date(Date.now() - QUEUED_GRACE_MS)}
@@ -193,6 +218,7 @@ async function queuedReplies(limit: number): Promise<QueuedReply[]> {
     inbound: {
       id: row.inbound_id, counterpartEmail: row.inbound_email, bodyText: row.inbound_body, occurredAt: iso(row.inbound_at),
       decisionReason: row.inbound_reason, rfcMessageId: row.inbound_rfc, personId: row.inbound_person, fromEmail: row.inbound_from,
+      counterpartKind: row.inbound_kind,
     },
   }));
 }
@@ -578,6 +604,9 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     });
     return read;
   };
+  // The mailboxes replies are read from (the reply sync's own list), once per tick: where their mails' Gmail ids are.
+  let replyBoxes: Promise<string[]> | null = null;
+  const replyBoxesOnce = () => (replyBoxes ??= agentReplyMailboxes(settings).then((found) => found.all).catch(() => []));
   return {
     store,
     settings: {
@@ -678,6 +707,23 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     unreachableNotices,
     sendUnreachableNotice: notifyUnreachable,
     giveUpUnreachableNotice,
+    // The asks a company did not answer (askFollowup.ts): the candidates told in their own weekday daytime. A test's
+    // companyAsk stands in for the company side: none then.
+    ...(deps.companyAsk ? {} : {
+      askFollowups: askFollowupIo({
+        enabled: settings.signals.askFollowup, deps: askFollowupDeps(settings),
+        windowOpen: (zone, at) => windowOpenAt(askNoticeWindow(zone, window, at), at),
+      }),
+    }),
+    // What their mails carried (ashleyAgent.ts readTheySent, Shaun 12/10): Gmail's list of a mail's files, read-only
+    // (the reply sync's scope), from the thread's mailbox first. Never the file itself.
+    mailFiles: async (gmailMessageId, threadMailbox) => {
+      const mailboxes = replyMailboxes(null, [threadMailbox ?? "", ...(await replyBoxesOnce())]);
+      const found = await gmailMessageFiles(gmailMessageId, mailboxes, { signal: AbortSignal.timeout(MAIL_FILES_TIMEOUT_MS), log: "gtm-agent/ashley-files" });
+      if (!found) throw new Error("no mailbox could read the mail");
+      return found.files.map(({ fileName, mimeType, size }) => ({ fileName, mimeType, size }));
+    },
+    earlierMails,
   };
 }
 

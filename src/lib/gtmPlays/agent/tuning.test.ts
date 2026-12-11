@@ -108,3 +108,10 @@ test("treg 쓰기 and 회사 주소 쓰기: on until saved off (Shaun 11/26), ke
   assert.deepEqual(normalizeSignalSettings(JSON.parse(JSON.stringify(off))).settings, off);
   assert.equal(normalizeSignalSettings({ vendorLookup: "maybe" }).settings.vendorLookup, true);
 });
+
+test("회사가 답하지 않은 질문 다시 묻기 (12/10): on unless Ops turned it off", () => {
+  assert.equal(normalizeSignalSettings({}).settings.askFollowup, true);
+  assert.equal(normalizeSignalSettings({ askFollowup: false }).settings.askFollowup, false);
+  assert.equal(normalizeSignalSettings({ askFollowup: "off" }).settings.askFollowup, false);
+  assert.equal(normalizeSignalSettings({ askFollowup: "maybe" }).settings.askFollowup, true);
+});

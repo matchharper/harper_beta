@@ -28,6 +28,7 @@ const entry = (patch: Partial<HistoryEntry> = {}): HistoryEntry => ({
 function fakeDeps(patch: {
   toEmail?: string; accountEmail?: string | null; confirmed?: boolean; history?: Record<string, HistoryEntry[]> | null;
   postings?: MailPosting[]; mail?: boolean; offer?: SignupMail["offer"]; events?: AgentOfferEvent[]; moved?: Array<Record<string, unknown>>;
+  claimedBy?: string | null;
 } = {}) {
   const calls = {
     history: [] as string[], blocks: [] as Array<{ conversationId: string; content: string; payload: Record<string, unknown> }>,
@@ -41,7 +42,7 @@ function fakeDeps(patch: {
     async readMail(mailId) {
       return patch.mail === false ? null : {
         id: mailId, toEmail: patch.toEmail ?? "Candidate@Example.com", postings: patch.postings ?? [POSTING, EXTERNAL],
-        offer: patch.offer, events: patch.events,
+        offer: patch.offer, events: patch.events, claimedBy: patch.claimedBy ?? null,
       };
     },
     async readAccount() {
@@ -128,6 +129,11 @@ test("the step's posting is found in the mail's snapshot by URL, without query o
   assert.equal(stepPosting([POSTING, EXTERNAL], "https://JOBS.example.com/company-a/backend/?utm=x"), POSTING);
   assert.equal(stepPosting([POSTING], "https://jobs.example.com/company-a/frontend"), null);
   assert.equal(stepPosting([POSTING], null), null);
+  // A customer's own Role has no outside link: a posting page's 지원하기 names it by its id (12/10).
+  const CUSTOMER: MailPosting = { url: null, roleId: ROLE_ID, kind: "customer", companyName: "Company C", title: "PM" };
+  assert.equal(stepPosting([EXTERNAL, CUSTOMER], `role:${ROLE_ID}`), CUSTOMER);
+  assert.equal(stepPosting([EXTERNAL], `role:${ROLE_ID}`), null);
+  assert.equal(parseSignupNext({ next: "connect_request", posting: "role:not-an-id" }).posting, null);
 });
 
 test("move: the recipient's verified account gets that address's conversation once, and the entry record with the question", async () => {
@@ -150,8 +156,17 @@ test("move: the recipient's verified account gets that address's conversation on
   assert.deepEqual(calls.added, []);
 });
 
-test("move: another address never reads or moves any conversation; the entry record has no question", async () => {
+test("move: another address that signs up from the link gets the whole conversation (12/10)", async () => {
   const { deps, calls } = fakeDeps({ accountEmail: "someone.else@example.com" });
+  assert.equal((await run(deps)).status, "moved");
+  assert.deepEqual(calls.history, ["candidate@example.com"]);
+  assert.equal(calls.blocks.length, 1);
+  assert.equal(questionFromIntentSummary(calls.intents[0].summary), "Is the team remote-friendly?");
+  assert.doesNotMatch(calls.intents[0].summary, /different address/);
+});
+
+test("move: once another account took the link, a later account gets no conversation; the entry record has no question", async () => {
+  const { deps, calls } = fakeDeps({ accountEmail: "someone.else@example.com", claimedBy: "first-account" });
   assert.equal((await run(deps)).status, "other_address");
   assert.deepEqual(calls.history, []);
   assert.deepEqual(calls.blocks, []);
@@ -160,11 +175,19 @@ test("move: another address never reads or moves any conversation; the entry rec
   assert.match(calls.intents[0].summary, /different address/);
 });
 
-test("move: the same address but unverified counts as another address", async () => {
-  const { deps, calls } = fakeDeps({ confirmed: false });
+test("move: a Harper team account opening a candidate's link gets no conversation", async () => {
+  const { deps, calls } = fakeDeps({ accountEmail: "teammate@matchharper.com" });
   assert.equal((await run(deps)).status, "other_address");
-  assert.deepEqual(calls.history, []);
   assert.deepEqual(calls.blocks, []);
+});
+
+test("move: the same address unverified still moves while the link is not someone else's", async () => {
+  const { deps, calls } = fakeDeps({ confirmed: false });
+  assert.equal((await run(deps)).status, "moved");
+  assert.equal(calls.blocks.length, 1);
+  const taken = fakeDeps({ confirmed: false, claimedBy: "first-account" });
+  assert.equal((await run(taken.deps)).status, "other_address");
+  assert.deepEqual(taken.calls.blocks, []);
 });
 
 test("move: a history that would hand back another address's rows is only ever asked for the recipient", async () => {
@@ -245,7 +268,7 @@ test("block: oldest mail first, who wrote it, the next step and (when asked) the
   assert.ok(ko.indexOf("First.") < ko.indexOf("Second."));
   assert.match(ko, /Ashley가 보낸 메일/);
   assert.match(ko, /보내신 답장/);
-  assert.match(ko, /가입 링크에 담긴 다음 단계: 이 공고 회사에 연결 요청 \(Company A · Backend Engineer\)/);
+  assert.match(ko, /가입 링크에 담긴 다음 단계: 이 공고에 지원 \(Company A · Backend Engineer\)/);
   assert.match(ko, /회사에 물어볼 질문: Is the team remote-friendly\?/);
   const en = mailConversationBlock({ entries, locale: "en", next: next(), posting: POSTING, withQuestion: false });
   assert.match(en, /Your emails with Ashley/);
@@ -341,7 +364,7 @@ test("content items: the events still to come, as 볼 만한 것 events with exa
 });
 
 test("move: a general mail's events go to the 볼 만한 것 list in their conversation, whichever address signed up", async () => {
-  const { deps, calls } = fakeDeps({ accountEmail: "someone.else@example.com", offer: "general", events: [EVENT, WEBINAR] });
+  const { deps, calls } = fakeDeps({ accountEmail: "someone.else@example.com", offer: "general", events: [EVENT, WEBINAR], claimedBy: "first-account" });
   assert.equal((await run(deps, next({ step: null, question: null }))).status, "other_address");
   assert.deepEqual(calls.content.map((row) => [row.conversationId, row.item.url]), [["conversation-1", EVENT.url], ["conversation-1", WEBINAR.url]]);
   assert.match(calls.intents[0].summary, /Events in the email/);

@@ -4,7 +4,7 @@ import {
   buildOfficialJobsCareerHref,
   buildOfficialJobsInitialChatDraft,
   buildOfficialJobsInitialChatMentionLabel,
-  buildOfficialJobsJoinHref,
+  buildOfficialJobsLoginHref,
 } from "@/lib/officialJobs";
 
 const JOB = {
@@ -30,24 +30,24 @@ test("official job href disambiguates the Harper company before the DB rename", 
   );
 });
 
-test("official job sign-up href goes to /career/join and keeps the posting", () => {
+test("official job login href preserves company identity", () => {
   const careerHref = buildOfficialJobsCareerHref(JOB);
-  const joinUrl = new URL(buildOfficialJobsJoinHref("lid-1", careerHref), "https://matchharper.com");
+  const loginHref = buildOfficialJobsLoginHref(null, careerHref);
+  const loginUrl = new URL(loginHref, "https://matchharper.com");
 
-  assert.equal(joinUrl.pathname, "/career/join");
-  assert.equal(joinUrl.searchParams.get("source"), "official_jobs");
-  assert.equal(joinUrl.searchParams.get("lid"), "lid-1");
-  assert.equal(joinUrl.searchParams.get("job_company"), "[Harper]");
-  assert.equal(joinUrl.searchParams.get("job_slug"), JOB.slug);
-  assert.equal(joinUrl.searchParams.has("next"), false);
+  assert.equal(loginUrl.pathname, "/career/join");
+  assert.equal(loginUrl.searchParams.get("next"), null);
+  assert.equal(loginUrl.searchParams.get("source"), "official_jobs");
+  assert.equal(loginUrl.searchParams.get("job_company"), "[Harper]");
+  assert.equal(loginUrl.searchParams.get("job_slug"), JOB.slug);
 });
 
-test("Talk to Harper carries the exact linked role through sign-up", () => {
+test("Talk to Harper carries the exact linked role through signup", () => {
   const roleId = "11111111-1111-4111-8111-111111111111";
   const careerHref = buildOfficialJobsCareerHref({ ...JOB, roleId });
   const careerUrl = new URL(careerHref, "https://matchharper.com");
   const loginUrl = new URL(
-    buildOfficialJobsJoinHref(null, careerHref),
+    buildOfficialJobsLoginHref(null, careerHref),
     careerUrl.origin
   );
 

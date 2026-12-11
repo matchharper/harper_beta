@@ -1,6 +1,7 @@
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { storedEvents, upcomingEvents } from "./agent/events";
 import { shownAsMailed, type MailShownNames } from "./agent/postingFrame";
+import { stepPosting } from "./agent/signupMove";
 import type { AgentOfferEvent } from "./agent/types";
 import type { GtmPostingSnapshot } from "./mailSend.server";
 import { gtmMailWentOut } from "./shared";
@@ -28,7 +29,14 @@ export type GtmInvitePosting = {
  * One of a #5 mail's postings opened on its page (/jobs/invite/<id>?item=<n>, 12/9): read in Harper before the
  * original. `description`: the posting's full text as Harper keeps it (company_roles), null when it could not be read.
  */
-export type GtmInviteDetail = { item: number; description: string | null };
+export type GtmInviteDetail = {
+  item: number;
+  description: string | null;
+  /** The opened posting's Role when it is a customer's own (no outside link): its "지원하기" names it (12/10). */
+  customerRoleId?: string | null;
+  /** Opened because the Ashley link named it (?posting=), not picked from the list. */
+  fromLink?: boolean;
+};
 
 export type GtmInvitePage = {
   mailId: string;
@@ -109,7 +117,11 @@ async function readRoleLogos(roleIds: Array<string | null | undefined>): Promise
  * before sign-up. Only sent candidate mails within the link's validity that carry a posting or (an agent's
  * general mail) events still to come; a coaching mail carries neither and goes straight to Harper.
  */
-export async function readGtmInvitePage(mailId: string, opts: { item?: number | null } = {}): Promise<GtmInvitePage | null> {
+/**
+ * opts.item: the posting opened from the list (?item=<n>). opts.posting: the posting an Ashley link names (?posting=, a
+ * URL or `role:<id>`), opened when no item is asked for (Shaun 12/10: the posting they picked, not the list again).
+ */
+export async function readGtmInvitePage(mailId: string, opts: { item?: number | null; posting?: string | null } = {}): Promise<GtmInvitePage | null> {
   if (!UUID.test(mailId)) return null;
   // gtm_mails is new and not in the generated Database types yet.
   const mails = () => (getSupabaseAdmin() as unknown as { from: (name: string) => any }).from("gtm_mails");
@@ -148,7 +160,10 @@ export async function readGtmInvitePage(mailId: string, opts: { item?: number | 
     };
     return [{ posting, roleId: typeof raw.roleId === "string" ? raw.roleId : null }];
   });
-  const opened = opts.item && shown.length > 1 ? shown[opts.item - 1] ?? null : null;
+  const named = shown.map((item) => ({ url: item.posting.url, roleId: item.roleId }));
+  const linked = !opts.item && opts.posting ? stepPosting(named, opts.posting) : null;
+  const openItem = opts.item || (linked ? named.indexOf(linked) + 1 : null);
+  const opened = openItem && shown.length > 1 ? shown[openItem - 1] ?? null : null;
   return {
     mailId: row.id,
     language,
@@ -156,7 +171,14 @@ export async function readGtmInvitePage(mailId: string, opts: { item?: number | 
     posting: row.posting?.title ? shownAsMailed(row.posting, snapshotNames, language) : null,
     postingLogoUrl: (mainRoleId && logos.get(mainRoleId)) || null,
     postings: shown.length ? shown.map((item) => item.posting) : null,
-    detail: opened && opts.item ? { item: opts.item, description: await postingDescription(opened.roleId) } : null,
+    detail: opened && openItem
+      ? {
+          item: openItem,
+          description: await postingDescription(opened.roleId),
+          customerRoleId: opened.posting.kind === "customer" ? opened.roleId : null,
+          ...(opts.item ? {} : { fromLink: true }),
+        }
+      : null,
     events,
     campaign: row.campaign === "agent" ? "gtm_agent" : "gtm_outreach",
     // The mail keeps an outside posting link only when the job-link import can read it; without one, its Role goes in.

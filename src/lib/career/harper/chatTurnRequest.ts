@@ -228,6 +228,15 @@ function eventForTurn(facts: HarperChatTurnFacts, channel: HarperChannel): Harpe
       timeZone: zone,
       neverWrote: facts.userChatTurnCount === 0,
       signupFinished: facts.signupFinished,
+      // Someone who left the signup form: the /jobs posting on their first signup record (fetchUnfinishedSignupEntry)
+      // or the Harper email they came through, as their first contact would have it.
+      ...(facts.signupFinished === false ? {
+        entry: {
+          opportunity: facts.entry.opportunityContext?.entryOpportunity,
+          intentSummary: facts.entry.intentSummary,
+          fromMail: facts.entry.fromMail,
+        },
+      } : {}),
       // The first message after signup, and the message with its search's results (background/runStart.ts).
       firstContact: facts.backgroundRun.trigger === "conversation_completed" || facts.backgroundRun.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER ? {
         hasWrittenBefore: facts.userChatTurnCount > 0,

@@ -6,7 +6,7 @@ import {
   type OfficialJobsLocale,
 } from "@/lib/officialJobs/copy";
 
-export const OFFICIAL_JOBS_JOIN_HREF = buildOfficialJobsJoinHref();
+export const OFFICIAL_JOBS_LOGIN_HREF = buildOfficialJobsLoginHref();
 
 export const OFFICIAL_JOBS_INTERNAL_COPY_ROLE_TITLE = "internal_internal";
 export const OFFICIAL_JOBS_INTERNAL_COPY_SLUG = "internal-internal";
@@ -74,31 +74,53 @@ export function buildOfficialJobsCareerHref(job?: OfficialJobsCareerJob) {
   return `/career?${params.toString()}`;
 }
 
-/** Where a /jobs visitor signs up: /career/join, carrying the posting (from the /career href it would open) so the
- * sign-up reads it and /career opens on it afterwards. */
-export function buildOfficialJobsJoinHref(
+/**
+ * Where a /jobs visitor without the posting card signs up or signs in: /career/join (12/10: the 5-step form and its
+ * login page are no longer the way in), with the posting the button names, which signup records and opens in Career.
+ * A browser that signed in before gets join's Welcome back. `nextPath`: the Career link whose posting params are kept.
+ */
+export function buildOfficialJobsLoginHref(
   localId?: string | null,
-  careerHref = "/career"
+  nextPath = "/career"
 ) {
-  const params = new URLSearchParams({ source: OFFICIAL_JOBS_LANDING_SOURCE });
+  const params = new URLSearchParams({
+    source: OFFICIAL_JOBS_LANDING_SOURCE,
+  });
   const normalizedLocalId = String(localId ?? "").trim();
   if (normalizedLocalId) params.set("lid", normalizedLocalId);
 
   try {
-    const careerUrl = new URL(careerHref, "https://matchharper.com");
-    if (careerUrl.searchParams.get("source") === OFFICIAL_JOBS_LANDING_SOURCE) {
-      for (const key of [
-        OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
-        OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
-        OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
-        OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
-      ]) {
-        const value = careerUrl.searchParams.get(key)?.trim();
-        if (value) params.set(key, value);
-      }
+    const nextUrl = new URL(nextPath, "https://matchharper.com");
+    const source = nextUrl.searchParams.get("source");
+    const roleTitle = normalizeOfficialJobsRoleTitle(
+      nextUrl.searchParams.get(OFFICIAL_JOBS_ONBOARDING_JOB_PARAM)
+    );
+    const companyName = String(
+      nextUrl.searchParams.get(OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM) ?? ""
+    )
+      .trim()
+      .slice(0, OFFICIAL_JOBS_COMPANY_NAME_MAX_LENGTH);
+    const slug = String(
+      nextUrl.searchParams.get(OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM) ?? ""
+    ).trim();
+    const roleId = String(
+      nextUrl.searchParams.get(OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM) ?? ""
+    ).trim();
+
+    if (source === OFFICIAL_JOBS_LANDING_SOURCE && roleTitle) {
+      params.set(OFFICIAL_JOBS_ONBOARDING_JOB_PARAM, roleTitle);
+    }
+    if (source === OFFICIAL_JOBS_LANDING_SOURCE && companyName) {
+      params.set(OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM, companyName);
+    }
+    if (source === OFFICIAL_JOBS_LANDING_SOURCE && slug) {
+      params.set(OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM, slug);
+    }
+    if (source === OFFICIAL_JOBS_LANDING_SOURCE && roleId) {
+      params.set(OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM, roleId);
     }
   } catch {
-    // Keep the generic sign-up URL if careerHref is not parseable.
+    // Keep the generic login URL if nextPath is not parseable.
   }
 
   return `/career/join?${params.toString()}`;

@@ -52,6 +52,20 @@ test("the background event gives the agent each waiting form as saved and leaves
   assert.doesNotMatch(single, /Waiting since/);
 });
 
+test("a form that came after the candidate had left is told apart from one they saw", () => {
+  const closed = `closed ${formatLlmDateTime("2026-11-27T02:25:00Z")}`;
+  const unseen = renderCareerBackgroundInvocation(run("run-u", [{ formId: 10, revision: 1, shown: false, form: form(10, 1, [salary]) }]));
+  assert.ok(unseen.includes(`This application form reached their Career chat after the candidate had closed Harper (${closed}), so they have not seen it, and they have not written again. Nothing is submitted until they answer.`));
+  assert.doesNotMatch(unseen, /saw this application form/);
+  const mixed = renderCareerBackgroundInvocation(run("run-m", [
+    { formId: 10, revision: 1, shown: true, form: form(10, 1, [salary]) },
+    { formId: 12, revision: 1, shown: false, form: form(12, 1, [visa], "Company B · Data Engineer") },
+  ]));
+  assert.ok(mixed.includes(`The candidate saw some of these application forms in their Career chat (last viewed ${formatLlmDateTime("2026-11-27T02:20:00Z")}); the others reached it after they had closed Harper (${closed})`));
+  // A run listed before forms said whether they were shown listed only forms the chat displayed.
+  assert.deepEqual(readUnansweredForms(run("run-o", [{ formId: 10, revision: 1, form: form(10, 1, [salary]) }])).map(item => item.shown), [true]);
+});
+
 test("only listed forms whose saved snapshot is that exact revision are read back", () => {
   const listed = readUnansweredForms(run("run-c", [
     { formId: 10, revision: 1, createdAt: "2026-11-27T02:00:00Z", form: form(10, 1, [salary]) },

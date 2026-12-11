@@ -25,6 +25,8 @@
 //     맞는 줄이 없을 때만 만든다. 합친 배포는 그 줄의 later에 날짜·설명·PR을 따로 더한다(2026-12-02). 그래프는 배포마다
 //     그날 점선을 긋고 그 배포의 설명만 보여 준다. 첫 배포의 detail에 다음 배포 설명을 덧붙이지 않는다. 접힌 줄은 배포일을
 //     모두 보이고, 배포 전후는 가장 최근 배포를 기준으로 비교하며, 줄 순서도 가장 최근 배포 순이다.
+//  9. 표시는 점선이다. 사용자가 그 배포를 실선으로 표시해 달라고 한 경우에만 그 배포에 line: "solid"를 둔다(2026-12-10
+//     대신 지원 3차). 다른 배포의 표시는 점선 그대로다.
 //
 // 새 변화를 추적하려면 먼저 합칠 줄이 있는지 보고(원칙 8), 없을 때만 OPS_TRACKED_CHANGES에 항목을 더한다. detail에는 사용자에게
 // 무엇이 바뀌었는지 한두 문장으로 쓰고, talentCharts에는 그 변화가 실제로 움직일 Talent 지표 그래프만 적는다. 필요한 지표가
@@ -43,6 +45,8 @@ const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const COHORT_DAYS = 3;
 /** A landing visit converts when the same browser signs up within a day. */
 const LANDING_CONVERSION_DAYS = 1;
+/** A /jobs posting visit converts when the person finishes signing up within a day, like a landing visit. */
+const JOBS_VISIT_FINISH_DAYS = 1;
 /** The folded row compares the days since the deploy with this many days before it. */
 export const UPDATE_METRICS_BEFORE_DAYS = 28;
 
@@ -76,8 +80,28 @@ const SINCE_SO_FAR = "가입한 지 기간이 안 된 사람은 지금까지 한
 const ONCE_PER_PERSON = "한 점(하루·한 주) 안에서 같은 사람은 한 번만 셉니다.";
 const LANDING_MEMBERS =
   "기존 회원은 뺍니다: 방문 전에 만든 계정의 주소로 로그인한 브라우저와 방문 전에 가입한 브라우저입니다.";
-const LOGIN_MEMBERS =
-  "기존 회원은 뺍니다: 로그인 화면에 오기 전에 만든 계정과 이어진 브라우저, 그 전에 로그인한 적 있는 브라우저입니다.";
+const SIGNUP_SCREEN_MEMBERS =
+  "기존 회원은 뺍니다: 가입 화면에 오기 전에 만든 계정과 이어진 브라우저, 그 전에 로그인한 적 있는 브라우저입니다.";
+/** Why /jobs moved out of the 로그인 row (12/10): that row is the landing's login screen, which /jobs never used. */
+const JOBS_NOT_LOGIN =
+  "/jobs 공고는 이 로그인 화면을 거치지 않아(공고 카드 전에는 /jobs용 옛 로그인 화면, 뒤에는 공고 카드) 세지 않고, '/jobs 공고 카드 가입' 줄에서 봅니다.";
+/** Who a /jobs visit is (UPDATE_METRICS_JOBS_PATH_SQL). */
+const JOBS_VISIT =
+  "공고 방문은 /jobs 공고 페이지를 처음 연 새 브라우저입니다. 카드가 다른 브라우저로 넘겨 연 것(Safari로 열기, 링크 복사)은 처음 브라우저와 같은 사람입니다. 기존 회원(처음 연 때보다 먼저 만든 계정과 이어진 브라우저, 그 전에 로그인한 브라우저), 내부·테스트 계정, 봇(/ops/jobs와 같은 규칙)은 뺍니다.";
+/** What 온보딩 완료 is on the /jobs path, and why the path is read from the visit. */
+const JOBS_FINISHED =
+  "온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'(제출 로그와 제출 메시지 중 이른 것)입니다. 공고 카드 전에는 로그인 화면에서 계정을 만든 뒤 가입 양식을 낸 때, 카드로는 카드의 가입하기가 끝난 때로, 같은 제출 기록입니다. 카드는 계정 확인(이메일 인증번호·Google)이 가입 끝 무렵일 때가 많아, 카드 전후는 계정이 아니라 공고 방문을 분모로 비교합니다.";
+/**
+ * What the posting card (JOBS_CARD_DEPLOYED_ON) changes for numbers that count /jobs signups: a signup is an account on
+ * both sides, but the card often makes it at the end of signing up.
+ */
+const JOBS_CARD_ACCOUNT =
+  "공고 카드로는 계정을 확인한 때(이메일 인증번호·Google)를 가입으로 셉니다. 이메일로는 대개 이름·자료를 넣고 가입하기를 누른 뒤 인증번호로 계정을 확인해, 계정만 만들고 떠나는 사람이 줄어듭니다.";
+const JOBS_CARD_SIGNUP = `${JOBS_CARD_ACCOUNT} 그래서 /jobs 가입을 분모로 한 비율은 카드 배포일부터 오를 수 있습니다. 카드 전후 비교는 '/jobs 공고 카드 가입' 줄의 '공고 방문→온보딩 완료'로 봅니다.`;
+/** How the card's steps on the /jobs 공고 카드 가입 row count (UPDATE_METRICS_JOBS_PATH_SQL cardStartedAt and on). */
+const JOBS_CARD_STEPS =
+  "공고 방문 중 공고를 처음 연 지 하루 안에 공고 카드에서 그 단계를 한 사람 수로, 한 사람은 단계마다 한 번 공고를 처음 연 날에 셉니다. 카드가 다른 브라우저로 넘겨 연 것(Safari로 열기, 링크 복사)도 같은 사람입니다. 공고 카드 배포일부터 셉니다. 배포 전 A/B 카드(11월 25일부터)도 같은 단계를 남겼지만 일부 공고와 절반의 방문자에게만 보였고 동의 칸과 소개가 있던 다른 카드라 그 기간은 빈칸이며, /ops A/B 화면의 끝난 실험에서 봅니다. 이메일로 가입하면 이름·자료를 먼저 넣고 가입하기를 누른 뒤 인증번호로 계정을 확인하므로, 막대가 단계 순서대로 줄지는 않습니다.";
+const JOBS_CARD_STEP_SAME = "'카드 가입 시작'처럼 공고를 처음 연 지 하루 안, 사람마다 한 번, 카드 배포일부터 셉니다.";
 const ONBOARDED =
   "온보딩 완료는 /ops/metrics/funnel의 '온보딩 완료'처럼 제출 로그(career_onboarding_submitted)와 제출 메시지(profile_submit) 중 이른 것입니다.";
 const RECURRING_TASK =
@@ -117,7 +141,8 @@ const COMPANY_MAIL =
 export const UPDATE_METRICS = {
   signups: {
     better: "up",
-    detail: "그 기간에 가입한 talent 수입니다.",
+    detail:
+      "그 기간에 가입한 talent 수입니다. 가입은 계정이 생긴 때로, /jobs 공고 카드로는 계정을 확인한 때(이메일 인증번호·Google)입니다.",
     label: "가입",
     unit: "count",
   },
@@ -284,21 +309,20 @@ export const UPDATE_METRICS = {
   googleJobsSignups: {
     better: "up",
     detail:
-      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 수입니다. 들어온 날로 셉니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+      `Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 수입니다. 들어온 날로 셉니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다. ${JOBS_CARD_ACCOUNT} 카드 전후의 /jobs 전환은 '/jobs 공고 카드 가입' 줄에서 봅니다.`,
     label: "Google 채용 가입",
     unit: "count",
   },
   googleJobsSignupRate: {
     better: "up",
     detail:
-      "Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다.",
+      `Google 채용 검색으로 들어온 브라우저 중 하루 안에 같은 브라우저로 가입한 비율입니다. 들어온 지 하루가 안 된 방문은 지금까지 가입한 것으로 셉니다. ${JOBS_CARD_ACCOUNT} 카드 전후의 /jobs 전환은 '/jobs 공고 카드 가입' 줄에서 봅니다.`,
     label: "Google 채용→가입",
     unit: "percent",
   },
   jobsWithoutRoleSignups: {
     better: null,
-    detail:
-      "하퍼 자리(내부 Role)가 없는 /jobs 공고(묶음 공고 등)로 가입한 사람 수입니다. 가입한 날로 셉니다. 어느 공고로 왔는지는 /ops/metrics 가입 경로와 같은 규칙으로 정합니다.",
+    detail: `하퍼 자리(내부 Role)가 없는 /jobs 공고(묶음 공고 등)로 가입한 사람 수입니다. 가입한 날로 셉니다. 어느 공고로 왔는지는 /ops/metrics 가입 경로와 같은 규칙으로 정합니다. ${JOBS_CARD_SIGNUP}`,
     label: "미연결 공고로 가입",
     unit: "count",
   },
@@ -310,8 +334,7 @@ export const UPDATE_METRICS = {
   },
   jobsWithRoleSignups: {
     better: null,
-    detail:
-      "내부 Role이 연결된 /jobs 공고로 가입한 사람 수입니다. 가입 경로는 /ops/metrics와 같은 규칙으로 정하고, 공고의 Role 연결은 현재 기준입니다. 테스트 Role은 제외합니다.",
+    detail: `내부 Role이 연결된 /jobs 공고로 가입한 사람 수입니다. 가입 경로는 /ops/metrics와 같은 규칙으로 정하고, 공고의 Role 연결은 현재 기준입니다. 테스트 Role은 제외합니다. ${JOBS_CARD_SIGNUP}`,
     label: "연결 공고로 가입",
     unit: "count",
   },
@@ -341,8 +364,7 @@ export const UPDATE_METRICS = {
   },
   jobsUnfinishedSignups: {
     better: null,
-    detail:
-      "/jobs 공고(하퍼 자리 유무와 상관없이)로 가입하고 가입 후 3일 안에 가입 양식을 내지 않은 사람 수입니다. 가입한 날로 셉니다. 가입한 지 3일이 안 된 사람은 아직 양식을 안 냈으면 들어갑니다.",
+    detail: `/jobs 공고(하퍼 자리 유무와 상관없이)로 가입하고 가입 후 3일 안에 가입 양식(공고 카드 뒤에는 카드의 가입하기)을 끝내지 않은 사람 수입니다. 가입한 날로 셉니다. 가입한 지 3일이 안 된 사람은 아직 끝내지 않았으면 들어갑니다. ${JOBS_CARD_SIGNUP}`,
     label: "양식 미완료 공고 가입",
     unit: "count",
   },
@@ -604,15 +626,21 @@ export const UPDATE_METRICS = {
   },
   loginScreens: {
     better: null,
-    detail: `로그인 화면에 온 새 사람 수입니다. 랜딩의 시작 버튼을 누른 브라우저(누른 날)와 /jobs 로그인 화면을 처음 본 브라우저(본 날, 앱 안 브라우저 안내 포함)를 더합니다. /jobs 로그인 화면 기록은 11월 12일부터 있습니다. ${LOGIN_MEMBERS}`,
-    label: "로그인 화면",
+    detail: `랜딩의 시작 버튼을 눌러 로그인 화면(12월 10일부터 /career/join)에 온 새 사람 수입니다. 누른 날로 셉니다. ${JOBS_NOT_LOGIN} ${LANDING_MEMBERS}`,
+    label: "로그인 화면(랜딩)",
     unit: "count",
   },
   loginSignupRate: {
     better: "up",
-    detail: `로그인 화면에 온 새 사람 중 하루 안에 계정을 만든 비율입니다. 랜딩은 시작 버튼을 누른 때부터, /jobs는 로그인 화면을 처음 본 때부터 잽니다. /jobs는 앱 안 브라우저에서 Safari·Chrome으로 넘어가 만든 계정도 같은 사람으로 셉니다. 하루가 안 된 사람은 지금까지 만든 것으로 셉니다. ${LOGIN_MEMBERS}`,
-    label: "로그인 화면→가입",
+    detail: `랜딩의 시작 버튼을 누른 새 사람 중 하루 안에 같은 브라우저로 계정을 만든 비율입니다. 하루가 안 된 사람은 지금까지 만든 것으로 셉니다. ${JOBS_NOT_LOGIN} ${LANDING_MEMBERS}`,
+    label: "로그인 화면→가입(랜딩)",
     unit: "percent",
+  },
+  landingSignups: {
+    better: null,
+    detail: "랜딩으로 가입한 사람(가입 경로가 /jobs 공고도 Ashley도 아닌 사람) 수입니다. 가입한 날로 셉니다.",
+    label: "랜딩 가입",
+    unit: "count",
   },
   landingSignupOnboardedRate: {
     better: "up",
@@ -622,8 +650,56 @@ export const UPDATE_METRICS = {
   },
   jobsSignupOnboardedRate: {
     better: "up",
-    detail: `/jobs 공고로 가입한 사람 중 3일 안에 온보딩을 마친 비율입니다. ${ONBOARDED} ${SINCE_SO_FAR}`,
+    detail: `/jobs 공고로 가입한 사람 중 3일 안에 온보딩을 마친 비율입니다. ${ONBOARDED} 공고 카드에서는 계정 확인(이메일 인증번호)이 대개 가입하기 바로 앞이라, 카드 배포 뒤 이 비율은 카드 때문에 저절로 100% 가까이로 오릅니다. 카드 전 기록(보드의 목표 jobs 83.5%→85%)과 견주려고만 남겨 둡니다. 카드 전후로 견줄 숫자는 '공고 방문→온보딩 완료'입니다. ${SINCE_SO_FAR}`,
     label: "공고 가입→온보딩 완료",
+    unit: "percent",
+  },
+  jobsVisitors: {
+    better: null,
+    detail: `/jobs 공고 페이지를 처음 연 새 사람 수입니다. 처음 연 날로 셉니다. ${JOBS_VISIT}`,
+    label: "공고 방문",
+    unit: "count",
+  },
+  jobsVisitFinished: {
+    better: "up",
+    detail: `공고 방문 중 연 지 하루 안에 그 방문에서 만든 새 계정으로 온보딩을 마친 사람 수입니다. 공고를 처음 연 날로 셉니다. ${JOBS_FINISHED} 연 지 하루가 안 된 사람은 지금까지 마친 것으로 셉니다.`,
+    label: "공고로 온보딩 완료",
+    unit: "count",
+  },
+  jobsVisitFinishRate: {
+    better: "up",
+    detail: `공고 방문 중 연 지 하루 안에 그 방문에서 만든 새 계정으로 온보딩을 마친 비율입니다. 계산: 공고로 온보딩 완료 ÷ 공고 방문. ${JOBS_FINISHED} ${JOBS_VISIT} 연 지 하루가 안 된 사람은 지금까지 마친 것으로 셉니다.`,
+    label: "공고 방문→온보딩 완료",
+    unit: "percent",
+  },
+  jobsCardStarters: {
+    better: "up",
+    detail: `휴대폰에서 공고의 버튼으로 카드 화면을 열었거나(open), PC 카드에서 가입을 시작한(상자 열기, Google, 이메일 인증번호 받기, 이름·자료 입력 등) 사람입니다. /ops/jobs의 '가입 시작'과 같은 카드 단계이고, PC 카드를 보기만 한 사람은 세지 않습니다. ${JOBS_CARD_STEPS}`,
+    label: "카드 가입 시작",
+    unit: "count",
+  },
+  jobsCardVerified: {
+    better: "up",
+    detail: `카드에서 계정을 확인한 사람입니다: 이메일 인증번호를 맞혔거나(email_verified), Google로 로그인하고 돌아와 카드가 Google 이름을 받았습니다(name_done). 카드에서 가입을 시작한 사람은 카드가 이 단계를 남기지 못했어도(A/B 카드에서 가입하기를 마친 62명 중 4명, 11/25~12/10) 그 방문에서 새 계정이 생겼으면 셉니다. 카드는 인증번호나 Google 바로 뒤에 계정을 만듭니다. ${JOBS_CARD_STEP_SAME}`,
+    label: "계정 확인",
+    unit: "count",
+  },
+  jobsCardNamed: {
+    better: "up",
+    detail: `카드가 물은 이름을 넣은 사람입니다(name_done). 카드는 이메일로 가입할 때만 이름을 묻고 Google은 Google 이름을 쓰므로, 이메일로 가입하는 사람만 셉니다. ${JOBS_CARD_STEP_SAME}`,
+    label: "이름 입력",
+    unit: "count",
+  },
+  jobsCardMaterials: {
+    better: "up",
+    detail: `이력서를 올렸거나 LinkedIn 주소를 넣은 사람입니다(material_done). ${JOBS_CARD_STEP_SAME}`,
+    label: "이력서·LinkedIn",
+    unit: "count",
+  },
+  jobsCardFinishRate: {
+    better: "up",
+    detail: `카드 가입 시작 중 공고를 처음 연 지 하루 안에 온보딩을 마친(카드의 가입하기가 끝난) 비율입니다. 계산: 그중 공고로 온보딩 완료 ÷ 카드 가입 시작. ${JOBS_CARD_STEP_SAME}`,
+    label: "카드 시작→온보딩 완료",
     unit: "percent",
   },
   landingChatThrice3d: {
@@ -646,13 +722,13 @@ export const UPDATE_METRICS = {
   },
   inAppNotices: {
     better: null,
-    detail: `/jobs 로그인 화면을 LinkedIn·Instagram 같은 앱 안 브라우저에서 처음 열어 'Safari·Chrome으로 열어 주세요' 안내를 본 새 사람 수입니다. 처음 본 날로 셉니다. 기록은 11월 12일부터 있습니다. ${LOGIN_MEMBERS}`,
-    label: "앱 안 안내 화면",
+    detail: `/jobs 가입 화면을 LinkedIn·Instagram 같은 앱 안 브라우저에서 처음 연 새 사람 수입니다. 처음 연 날로 셉니다. 가입 화면은 /jobs용 로그인 화면('Safari·Chrome으로 열어 주세요' 안내, 11월 12일부터 기록)이나 공고 카드(앱 안에서는 Google 대신 Safari·브라우저로 여는 길과 이메일 인증번호, 11월 25일부터 기록)입니다. 공고 카드 배포 뒤에는 공고에서 카드, 공고 목록의 Talk to Harper에서 로그인 화면입니다. ${SIGNUP_SCREEN_MEMBERS}`,
+    label: "앱 안 가입 화면",
     unit: "count",
   },
   inAppOutsideRate: {
     better: "up",
-    detail: `앱 안 브라우저 안내를 본 사람 중 하루 안에 같은 로그인으로 Safari·Chrome의 로그인 화면에 온 비율입니다. 하루가 안 된 사람은 지금까지 온 것으로 셉니다. ${LOGIN_MEMBERS}`,
+    detail: `앱 안 가입 화면을 연 사람 중 하루 안에 같은 사람이 Safari·Chrome에서 가입 화면을 연 비율입니다. 로그인 화면은 같은 로그인 링크(lid)를 가진 화면, 카드는 카드가 넘겨 연 화면(Safari로 열기·브라우저로 열기·링크 복사, fromVisitor)으로 잇습니다. LinkedIn Android 앱의 ⋮ 메뉴로 연 브라우저는 공고 링크를 새로 열어 이을 기록이 없어 세지 못합니다. 카드는 앱 안에서도 이메일 인증번호로 가입할 수 있어, 넘어가지 않고 가입한 사람은 분자에 들지 않습니다. 하루가 안 된 사람은 지금까지 온 것으로 셉니다. ${SIGNUP_SCREEN_MEMBERS}`,
     label: "앱 안→Safari·Chrome",
     unit: "percent",
   },
@@ -692,6 +768,8 @@ export type UpdateMetricChart = {
   bars?: UpdateMetricKey[];
   /** Bars that are parts of one whole are stacked; otherwise they stand side by side. */
   stackBars?: boolean;
+  /** Bars that are the steps of one funnel, in order: one color, lighter step by step (updateMetricSeriesColors). */
+  stepBars?: boolean;
   lines?: UpdateMetricKey[];
 };
 
@@ -723,6 +801,8 @@ export type OpsTrackedRelease = {
   primary?: UpdateMetricKey;
   /** Talent 지표 charts this deploy moves; the row's when omitted. */
   talentCharts?: OpsTalentChartKey[];
+  /** "solid" draws this deploy's mark as a solid line, where the user asked for it to stand out; dashed otherwise. */
+  line?: "solid";
 };
 
 export type OpsTrackedChange = UpdateMetricChart & {
@@ -743,6 +823,8 @@ export type OpsTrackedChange = UpdateMetricChart & {
   /** Talent 지표 charts this change really moves; only those mark it. */
   talentCharts: OpsTalentChartKey[];
   title: string;
+  /** "solid" draws the first deploy's mark as a solid line, where the user asked for it to stand out; dashed otherwise. */
+  line?: "solid";
 };
 
 const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
@@ -854,6 +936,15 @@ const RECOMMENDATION_SPEED_DETAIL =
 const APPLY_SPEED_DEPLOYED_ON: string | null = "2026-12-03";
 const APPLY_SPEED_DETAIL =
   "'Harper와 지원하기'를 누르면 Ashby·Greenhouse·Lever처럼 지원 양식이 공개된 공고는 브라우저를 열지 않고 양식을 읽어 확인 폼을 더 빨리 보여 줍니다. 원티드·리멤버 같은 로그인 플랫폼 공고는 계정을 묻지 않고 직접 지원하도록 돕습니다.";
+/**
+ * 대신 지원 1~3차 (2026-12-10, docs/career-background-apply-and-resume-tailoring-design-ko.md 11~13절): one approval
+ * form for the whole application, sign-in and approval in one place, the sign-in handed back to Harper. Read as a
+ * later deploy on the apply rows (principle 8), drawn solid at the user's request (principle 9).
+ */
+const APPLY_ONE_FORM_DEPLOYED_ON = "2026-12-10";
+const APPLY_ONE_FORM_DETAIL =
+  "대신 지원에서 사람에게 묻는 곳을 승인 폼 하나로 모았습니다. 양식을 다 보지 못해도 준비 폼 대신 승인 폼을 먼저 보내고, 로그인이 필요한 사이트는 로그인과 승인을 한 자리에서 받아 로그인이 끝나면 Harper가 이어받아 승인한 답 그대로 제출합니다.";
+const APPLY_ONE_FORM_LINKS = [{ label: "PR #637", url: "https://github.com/matchharper/harper_beta/pull/637" }];
 
 /**
  * Userflow 개선안 (2026-12-08, deployed 2026-12-10 except the in-app browser row): the signup paths and the first conversation, drawn screen by screen on the
@@ -878,6 +969,15 @@ const GOOGLE_JOBS_MARKUP_DEPLOYED_ON: string | null = "2026-12-06";
 const GMAIL_OFFER_FIX_DEPLOYED_ON: string | null = "2026-12-07";
 
 /**
+ * /jobs 공고 카드 가입 (deployed 2026-12-10): every /jobs posting signs up on its card (OFFICIAL_JOBS_ONESCREEN_ROLLOUT),
+ * instead of Talk to Harper, the /jobs login page and the sign-up form; the 11/25 A/B ends. The KST date it reached
+ * production. The row reads the path from the posting visit (UPDATE_METRICS_JOBS_PATH_SQL): the card makes the
+ * account (verifies the address) late, often just before its sign-up, so rates over /jobs accounts jump on that day
+ * without anyone signing up better, and an account is not the same step before and after it.
+ */
+const JOBS_CARD_DEPLOYED_ON: string | null = "2026-12-10";
+
+/**
  * Changes followed on /ops/update-metrics, by their most recent deploy, newest first (not yet deployed at the top). A
  * team member ends or resumes one on the screen (ops_tracked_changes); the definition stays here.
  */
@@ -893,6 +993,30 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "inAppOutsideRate",
     talentCharts: ["signups"],
     title: "Userflow 개선 · 앱 안 브라우저",
+  },
+  {
+    // The /jobs path in one place (2026-12-10): no row fit it. 로그인 is the landing's login screen and 온보딩 the
+    // sign-up form, neither of which /jobs uses once the card ships; their /jobs parts moved here.
+    // 12/10 (Shaun): the card's steps as one funnel, from the visit to 온보딩 완료.
+    bars: [
+      "jobsVisitors",
+      "jobsCardStarters",
+      "jobsCardVerified",
+      "jobsCardNamed",
+      "jobsCardMaterials",
+      "jobsVisitFinished",
+    ],
+    deployedOn: JOBS_CARD_DEPLOYED_ON,
+    detail:
+      "/jobs 공고에서 Talk to Harper·로그인 화면·가입 양식 대신 공고의 가입 카드 한 장으로 가입합니다. Google이나 이메일 인증번호로 계정을 확인하고 이름과 LinkedIn·이력서를 넣어 가입하기를 누르면 끝나고, 회사에는 아무것도 보내지 않습니다. 하퍼 자리가 열린 공고는 그 자리를, 묶음·멈춘·닫힌 공고는 비슷한 자리를 저장하고 Harper 첫 메시지에서 이어 갑니다.",
+    key: "jobs-signup-card",
+    links: [],
+    // The board's /jobs onboarding rate stays as the third line, for its history before the card (12/10).
+    lines: ["jobsVisitFinishRate", "jobsCardFinishRate", "jobsSignupOnboardedRate"],
+    primary: "jobsVisitFinishRate",
+    stepBars: true,
+    talentCharts: ["signups"],
+    title: "/jobs 공고 카드 가입",
   },
   {
     // 회사 CTA 기획 (2026-12-08, deployed 2026-12-10): the funnel per company recommendation, chat and run apart because run
@@ -951,13 +1075,15 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     title: "Userflow 개선 · 로그인",
   },
   {
-    bars: ["signups"],
+    // /jobs signs up on the posting card, not this form, once the card ships: its rate is read on that row, and the
+    // bars are the line's own signups.
+    bars: ["landingSignups"],
     deployedOn: "2026-12-10",
     detail:
       "온보딩을 이름·공유·자료 세 단계로 줄이고, 프로필을 읽는 동안 Harper에게 맡길 일을 고르게 합니다. Ashley 메일로 온 사람에게는 맡길 일 대신 메일의 회사를 보여 줍니다.",
     key: "userflow-onboarding",
     links: USERFLOW_LINKS,
-    lines: ["landingSignupOnboardedRate", "jobsSignupOnboardedRate"],
+    lines: ["landingSignupOnboardedRate"],
     primary: "landingSignupOnboardedRate",
     talentCharts: [],
     title: "Userflow 개선 · 온보딩",
@@ -973,6 +1099,34 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "ashleyClickSignupRate",
     talentCharts: ["signups"],
     title: "Userflow 개선 · Ashley 메일 진입",
+  },
+  {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-form",
+    later: [
+      { deployedOn: APPLY_ONE_FORM_DEPLOYED_ON, detail: APPLY_ONE_FORM_DETAIL, line: "solid", links: APPLY_ONE_FORM_LINKS },
+    ],
+    links: [],
+    lines: ["applyFormMinutes"],
+    primary: "applyFormMinutes",
+    talentCharts: [],
+    title: "지원 소요시간 줄이기 · 폼까지",
+  },
+  {
+    bars: ["applyRequests"],
+    deployedOn: APPLY_SPEED_DEPLOYED_ON,
+    detail: APPLY_SPEED_DETAIL,
+    key: "apply-speed-submit",
+    later: [
+      { deployedOn: APPLY_ONE_FORM_DEPLOYED_ON, detail: APPLY_ONE_FORM_DETAIL, line: "solid", links: APPLY_ONE_FORM_LINKS },
+    ],
+    links: [],
+    lines: ["applyRequestSubmitRate", "applyFormSubmitRate", "applyRepeatRate"],
+    primary: "applyRequestSubmitRate",
+    talentCharts: ["applySuccess"],
+    title: "지원 소요시간 줄이기 · 제출",
   },
   {
     deployedOn: "2026-11-20",
@@ -995,6 +1149,13 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
             },
           ]
         : []),
+      {
+        deployedOn: APPLY_ONE_FORM_DEPLOYED_ON,
+        detail:
+          "Harper가 지원서를 읽거나 제출하는 동안 보여 주던 Gmail 연결 카드의 50:50 실험을 카드 쪽으로 끝내, 조건이 맞는 모든 사람에게 카드를 보여 줍니다(11/23~12/9 24시간 안 연결: 카드 15.8%, 없음 3.7%).",
+        line: "solid",
+        links: APPLY_ONE_FORM_LINKS,
+      },
     ],
     links: [PR_400],
     lines: ["gmailProposedRate", "gmailProposedChatterRate", "gmailCardConnectRate", "gmailRate"],
@@ -1035,28 +1196,6 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "recommendationLikeRate",
     talentCharts: ["recommendationFeedback"],
     title: "추천 소요시간 줄이기 · 좋아요",
-  },
-  {
-    bars: ["applyRequests"],
-    deployedOn: APPLY_SPEED_DEPLOYED_ON,
-    detail: APPLY_SPEED_DETAIL,
-    key: "apply-speed-form",
-    links: [],
-    lines: ["applyFormMinutes"],
-    primary: "applyFormMinutes",
-    talentCharts: [],
-    title: "지원 소요시간 줄이기 · 폼까지",
-  },
-  {
-    bars: ["applyRequests"],
-    deployedOn: APPLY_SPEED_DEPLOYED_ON,
-    detail: APPLY_SPEED_DETAIL,
-    key: "apply-speed-submit",
-    links: [],
-    lines: ["applyRequestSubmitRate", "applyFormSubmitRate", "applyRepeatRate"],
-    primary: "applyRequestSubmitRate",
-    talentCharts: ["applySuccess"],
-    title: "지원 소요시간 줄이기 · 제출",
   },
   {
     // The rest of this deploy is read on rows that were already here, each as a `later` deploy (principle 8): the first
@@ -1252,6 +1391,8 @@ export function trackedChangeDeploys(change: OpsTrackedChange): OpsTrackedChange
       links: release.links,
       primary: release.primary ?? first.primary,
       talentCharts: release.talentCharts ?? first.talentCharts,
+      // Each deploy draws its own line; a solid first deploy does not make the later ones solid.
+      line: release.line,
     })),
   ];
 }
@@ -1377,14 +1518,26 @@ export type UpdateMetricsLandingRow = {
   signedUpAt: Date | string | null;
 };
 
-/** A new person's first /jobs login screen (UPDATE_METRICS_JOBS_LOGIN_SQL). */
-export type UpdateMetricsJobsLoginRow = {
+/**
+ * A new person's first /jobs posting view, when a new account made from it finished, and when the person first did each
+ * of the card's steps after the view (UPDATE_METRICS_JOBS_PATH_SQL).
+ */
+export type UpdateMetricsJobsVisitRow = {
   at: Date | string;
-  /** The first screen was the in-app browser notice. */
-  inApp: boolean;
-  /** When the same login reached a login screen in Safari·Chrome from the notice. */
+  cardStartedAt?: Date | string | null;
+  finishedAt: Date | string | null;
+  materialAt?: Date | string | null;
+  namedAt?: Date | string | null;
+  verifiedAt?: Date | string | null;
+};
+
+/**
+ * A new person whose first /jobs sign-up screen (login page or posting card) opened in an in-app browser, and when the
+ * same person opened one in Safari·Chrome (UPDATE_METRICS_JOBS_IN_APP_SQL).
+ */
+export type UpdateMetricsJobsInAppRow = {
+  at: Date | string;
   outsideAt: Date | string | null;
-  signedUpAt: Date | string | null;
 };
 
 /** An address's first click on an Ashley mail link (UPDATE_METRICS_ASHLEY_CLICKS_SQL). */
@@ -1669,7 +1822,10 @@ export function buildOpsUpdateMetrics(args: {
   jobsWithRole: UpdateMetricsJobRoleRow[];
   /** Signups attributed to any /jobs posting. */
   jobsUserIds?: Set<string>;
-  jobsLogins?: UpdateMetricsJobsLoginRow[];
+  jobsInApp?: UpdateMetricsJobsInAppRow[];
+  jobsVisits?: UpdateMetricsJobsVisitRow[];
+  /** KST day the card's steps count from (JOBS_CARD_DEPLOYED_ON when left out); none counted while null. */
+  jobsCardSince?: string | null;
   landing: UpdateMetricsLandingRow[];
   /** Signups attributed to neither a /jobs posting nor Ashley. */
   landingUserIds?: Set<string>;
@@ -1735,20 +1891,41 @@ export function buildOpsUpdateMetrics(args: {
     visitors: rows.length,
   }));
 
-  // The login screen: a landing start click (it leads there) or a /jobs login screen, on the day it was reached.
+  // The landing's login screen: a landing start click (it leads there), on the day it was pressed. /jobs never used
+  // this screen (its own login page before the posting card, the card after), so it is read on the card's row.
   const loginScreens = byDay(
-    [
-      ...args.landing.flatMap((row) => (row.startedAt ? [{ at: row.startedAt, signedUpAt: row.signedUpAt }] : [])),
-      ...(args.jobsLogins ?? []),
-    ],
+    args.landing.flatMap((row) => (row.startedAt ? [{ at: row.startedAt, signedUpAt: row.signedUpAt }] : [])),
     (row) => kstDateOnly(new Date(row.at).getTime())
   );
   const reachedWithin = (row: { at: Date | string }, reachedAt: Date | string | null | undefined, daysAfter: number) =>
     within(reachedAt ?? null, new Date(row.at).getTime(), daysAfter);
-  const inAppNotices = byDay(
-    (args.jobsLogins ?? []).filter((row) => row.inApp),
-    (row) => kstDateOnly(new Date(row.at).getTime())
-  );
+  const inAppNotices = byDay(args.jobsInApp ?? [], (row) => kstDateOnly(new Date(row.at).getTime()));
+  // The /jobs path from the posting visit, the step the login page and the card share, and the card's steps on the way:
+  // each within a day of the visit, each person once on the day of the visit.
+  const visitReached = (row: UpdateMetricsJobsVisitRow, reachedAt: Date | string | null | undefined) =>
+    reachedWithin(row, reachedAt, JOBS_VISIT_FINISH_DAYS);
+  const jobsVisits = byDay(args.jobsVisits ?? [], (row) => kstDateOnly(new Date(row.at).getTime())).map((rows) => {
+    const cardStarters = rows.filter((row) => visitReached(row, row.cardStartedAt));
+    return {
+      finished: rows.filter((row) => visitReached(row, row.finishedAt)).length,
+      materials: rows.filter((row) => visitReached(row, row.materialAt)).length,
+      named: rows.filter((row) => visitReached(row, row.namedAt)).length,
+      started: cardStarters.length,
+      startedFinished: cardStarters.filter((row) => visitReached(row, row.finishedAt)).length,
+      verified: rows.filter((row) => visitReached(row, row.verifiedAt)).length,
+      visitors: rows.length,
+    };
+  });
+  // The card's steps count from its deploy day: the A/B card before it was another card on some postings. The days
+  // before are left out (blank), not 0.
+  const cardSince = args.jobsCardSince === undefined ? JOBS_CARD_DEPLOYED_ON : args.jobsCardSince;
+  const fromCardDay = (values: UpdateMetricValue[]) => {
+    const kept: UpdateMetricValue[] = [];
+    if (cardSince) days.forEach((day, index) => {
+      if (day >= cardSince && values[index]) kept[index] = values[index];
+    });
+    return kept;
+  };
   const ashleyClicks = byDay(args.ashleyClicks ?? [], (row) => kstDateOnly(new Date(row.at).getTime()));
   const inSet = (ids: Set<string> | undefined) =>
     signups.map((rows) => rows.filter((row) => ids?.has(row.userId) === true));
@@ -1995,8 +2172,17 @@ export function buildOpsUpdateMetrics(args: {
     loginSignupRate: loginScreens.map((rows) =>
       rate(rows.filter((row) => reachedWithin(row, row.signedUpAt, 1)).length, rows.length)
     ),
+    landingSignups: count(landingSignups.map((rows) => rows.length)),
     landingSignupOnboardedRate: landingSignups.map((rows) => share(rows, onboardedWithin3d)),
     jobsSignupOnboardedRate: jobsAllSignups.map((rows) => share(rows, onboardedWithin3d)),
+    jobsVisitors: count(jobsVisits.map((item) => item.visitors)),
+    jobsVisitFinished: count(jobsVisits.map((item) => item.finished)),
+    jobsVisitFinishRate: jobsVisits.map((item) => rate(item.finished, item.visitors)),
+    jobsCardStarters: fromCardDay(count(jobsVisits.map((item) => item.started))),
+    jobsCardVerified: fromCardDay(count(jobsVisits.map((item) => item.verified))),
+    jobsCardNamed: fromCardDay(count(jobsVisits.map((item) => item.named))),
+    jobsCardMaterials: fromCardDay(count(jobsVisits.map((item) => item.materials))),
+    jobsCardFinishRate: fromCardDay(jobsVisits.map((item) => rate(item.startedFinished, item.started))),
     landingChatThrice3d: landingSignups.map((rows) => share(rows, (row) => (row.chats3d ?? 0) >= 3)),
     recurringTask3d: signups.map((rows) =>
       share(rows, (row) => within(row.recurringTaskAt ?? null, signedUpMs(row), COHORT_DAYS))

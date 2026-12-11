@@ -27,6 +27,8 @@ import { BareButton } from "@/components/ui/button";
 import { isLinkedinLink, isLinkedinProfileLink } from "@/hooks/career/careerHelpers";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerAuth } from "@/hooks/career/useCareerAuth";
+import { useCareerJoinStepLog } from "@/hooks/career/useCareerJoinStepLog";
+import { useJoinMailPrefill, type JoinMailPrefill } from "@/hooks/career/useJoinMailPrefill";
 import { careerBootstrapKey } from "@/hooks/career/useCareerSession";
 import { readPendingGtmInviteSignup, useRememberGtmInvite } from "@/hooks/career/useGtmInviteClaim";
 import { talentOnboardingStatusQueryKey } from "@/hooks/career/useTalentOnboardingStatus";
@@ -34,8 +36,14 @@ import { useHtmlClass } from "@/hooks/useHtmlClass";
 import { getInitialClientLocalePreference, useMessages } from "@/i18n/useMessage";
 import { aiImportPrompt } from "@/lib/career/explore/aiImport";
 import type { ExploreShownCard } from "@/lib/career/explore/home";
-import type { ExploreState } from "@/lib/career/explore/types";
+import { EXPLORE_PINNED_CARD_ID, type ExploreState } from "@/lib/career/explore/types";
 import { requestJoinCode, verifyJoinCode, type JoinCodeTarget } from "@/lib/career/joinClient";
+import {
+  CAREER_JOIN_MATERIAL_DONE_LOG,
+  CAREER_JOIN_NAME_DONE_LOG,
+  CAREER_JOIN_START_CLICK_LOG,
+  SIGNUP_PROGRESS_PAST_NAME_STEPS,
+} from "@/lib/career/joinStepLogs";
 import { cn } from "@/lib/cn";
 import { hasCareerSignedInBefore } from "@/lib/career/signedInBefore";
 import { getCareerSignupAttributionPayload } from "@/lib/career/signupAttribution";
@@ -45,10 +53,7 @@ import { buildPrivacyPolicyAcknowledgement } from "@/lib/legal/legalDocumentAcce
 import { uploadTalentDocument } from "@/lib/talentOnboarding/documentUploadClient";
 import {
   normalizeOfficialJobsRoleTitle,
-  OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
   OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
 } from "@/lib/officialJobs";
 import {
   captureTalentNetworkReferralFromCurrentLocation,
@@ -61,16 +66,33 @@ import {
  * or ?mode=login, opens on Welcome back (email or Google; both land in the same account for the same address). From
  * a Harper candidate mail (?gtm=<mail id>) the email step opens with the mail's address filled in, and the read shows
  * the mail's postings.
- * The visibility and opportunity-type questions of /career/onboarding are not asked here: their defaults apply
- * (open_to_matches, full_time). /career/onboarding stays as it was.
+ * The visibility and opportunity-type questions of the old 5-step form are not asked here: their defaults apply
+ * (open_to_matches, full_time), unless someone coming back chose otherwise on that form. Since 12/10 that form is
+ * gone: everyone who hasn't finished signing up continues here or on a /jobs posting's card (signupDestination.ts),
+ * reopening past the name when they got that far.
  */
 
 type Step = "email" | "code" | "name" | "materials" | "loading";
+/**
+ * What signup carries on to /career: a Harper mail (gtm, its next step), an invite, the landing's attribution, and
+ * since the 5-step form is gone (12/10) what it used to take: a /jobs posting, a Harper email's reply choice, a call
+ * start, an email onboarding link and a #4 mail's address.
+ */
+const JOIN_KEPT_QUERY = [
+  "gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign",
+  "job", "job_company", "job_slug", "job_role_id", "start", "emailReply", "emailReplySig", "email_onboarding", "mail",
+] as const;
 const FLOW_STEPS: Step[] = ["email", "code", "name", "materials"];
 type SessionPayload = {
   conversation?: { id?: string | null; stage?: string | null; profileIngestionStatus?: string | null } | null;
   needsOnboarding?: boolean;
+  /** The account's name (as given at an earlier visit, or taken from the sign-in). */
+  name?: string | null;
+  /** Where an unfinished signup stopped and what it chose (signupProgress.ts). */
+  onboardingProgress?: { step?: string | null; engagementTypes?: string[] | null; profileVisibility?: string | null } | null;
 };
+/** Progress steps that come after the name: someone back at one of them continues at 자료. */
+const PAST_NAME_STEPS = SIGNUP_PROGRESS_PAST_NAME_STEPS;
 type PreviewKind =
   | "email"
   | "welcome"
@@ -81,6 +103,7 @@ type PreviewKind =
   | "materials-linkedin"
   | "materials-ai"
   | "materials-later"
+  | "materials-mail"
   | "loading"
   | "loading-done"
   | "loading-mail";
@@ -91,13 +114,6 @@ const RESEND_WAIT_MS = 30_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IN_APP_BROWSER = /kakaotalk|instagram|threads|barcelona|fbav|fban|fb_iab|line\/|naver\(inapp|naver\(apps|daumapps|kakaostory|linkedinapp|twitter|;\s*wv\)|\bwv\b/i;
 const GTM_MAIL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// The /jobs posting params (officialJobs buildOfficialJobsCareerHref): /career opens on the posting after sign-up.
-const OFFICIAL_JOB_PARAMS = [
-  OFFICIAL_JOBS_ONBOARDING_JOB_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_COMPANY_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM,
-  OFFICIAL_JOBS_ONBOARDING_ROLE_ID_PARAM,
-];
 
 const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
 const stripScheme = (value: string) => value.replace(/^https?:\/\/(www\.)?/i, "");
@@ -123,7 +139,8 @@ const readJoinExploreCards = async (lang: "ko" | "en"): Promise<ExploreShownCard
     const index = JOIN_EXPLORE_FIRST.indexOf(id);
     return index < 0 ? JOIN_EXPLORE_FIRST.length : index;
   };
-  return (state?.cards ?? []).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card.id) - rank(b.card.id) || a.index - b.index).map(({ card }) => card);
+  // 기회 더 찾아줘 asks for more after the first recommendations, so it waits for the Career home.
+  return (state?.cards ?? []).filter(card => card.id !== EXPLORE_PINNED_CARD_ID).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card.id) - rank(b.card.id) || a.index - b.index).map(({ card }) => card);
 };
 
 const PREVIEW_POSTINGS: JoinMailPosting[] = [
@@ -148,6 +165,8 @@ export default function CareerJoinPage() {
   const copy = JOIN_COPY[lang];
   const { user, authLoading, authPending, handleGoogleLogin } = useCareerAuth();
   const { fetchWithAuth } = useCareerApi();
+  // The steps after the account exists, for the /admin/career sign-up funnels (joinStepLogs.ts). Never awaited.
+  const logJoinStep = useCareerJoinStepLog(user?.id);
   useRememberGtmInvite();
 
   const preview = useMemo<PreviewKind | null>(() => {
@@ -158,7 +177,6 @@ export default function CareerJoinPage() {
   // The /jobs posting they pressed Talk to Harper on: named on the first screen, and the sign-up starts from it.
   const officialJob = useMemo(
     () => ({
-      slug: single(router.query[OFFICIAL_JOBS_ONBOARDING_JOB_SLUG_PARAM]).trim(),
       title: normalizeOfficialJobsRoleTitle(single(router.query[OFFICIAL_JOBS_ONBOARDING_JOB_PARAM])),
     }),
     [router.query]
@@ -205,6 +223,10 @@ export default function CareerJoinPage() {
   const [devCode, setDevCode] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState("");
   const [readDone, setReadDone] = useState(false);
+  // What someone coming back chose on the 5-step form before it went away (kept, not replaced by the defaults).
+  const [earlierChoices, setEarlierChoices] = useState<{ engagementTypes: string[]; profileVisibility: string | null } | null>(null);
+  // A profile read an earlier tab started, to wait for on the read screen.
+  const [resumingRead, setResumingRead] = useState<string | null>(null);
   const [exploreCards, setExploreCards] = useState<ExploreShownCard[] | null>(null);
   const [mailPostings, setMailPostings] = useState<JoinMailPosting[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -213,6 +235,24 @@ export default function CareerJoinPage() {
   const signedInHandledRef = useRef<string | null>(null);
   const mailAddressReadRef = useRef(false);
   const submittingRef = useRef(false);
+
+  // From a Harper candidate mail: the name Ashley has for them starts 이름, and the LinkedIn profile Harper found them
+  // by (or they sent in a reply) and a résumé they attached start 자료. None overwrites what they typed or picked.
+  useJoinMailPrefill({
+    mailId: gtmMailId,
+    enabled: Boolean(user) && !preview && (step === "name" || step === "materials"),
+    fetchWithAuth,
+    onPrefill: useCallback((prefill: JoinMailPrefill) => {
+      if (prefill.name) setName((current) => current || prefill.name || "");
+      if (prefill.linkedinUrl)
+        setLinks((current) => (current.linkedin ? current : { ...current, linkedin: prefill.linkedinUrl || "" }));
+    }, []),
+    // A résumé they attached to a reply goes in as their file, beside LinkedIn, unless they picked one or chose 나중에.
+    onResume: useCallback((file: File) => {
+      setResumeFile((current) => current ?? file);
+      setInputs((current) => (current.includes("cv") || current.includes("later") ? current : [...current, "cv"]));
+    }, []),
+  });
 
   const flowSteps = FLOW_STEPS;
   const progressIndex = Math.max(0, flowSteps.indexOf(step === "loading" ? "materials" : step));
@@ -241,7 +281,7 @@ export default function CareerJoinPage() {
   const careerQuery = useCallback(
     (extra?: Record<string, string>) => {
       const query: Record<string, string> = { ...extra };
-      for (const key of ["gtm", "invite", "source", "lid", "ab", "next", "posting", "question", "utm_source", "utm_medium", "utm_campaign", ...OFFICIAL_JOB_PARAMS]) {
+      for (const key of JOIN_KEPT_QUERY) {
         const value = single(router.query[key]);
         if (value) query[key] = value;
       }
@@ -257,7 +297,15 @@ export default function CareerJoinPage() {
       try {
         const bootstrap = await fetchWithAuth("/api/talent/auth/bootstrap", {
           method: "POST",
-          body: JSON.stringify({ ...getCareerSignupAttributionPayload(), ...readPendingGtmInviteSignup(), locale: lang }),
+          body: JSON.stringify({
+            ...getCareerSignupAttributionPayload(),
+            ...readPendingGtmInviteSignup(),
+            // What the 5-step form's bootstrap took (12/10: it is gone): an invite, an email onboarding link, a #4 mail.
+            inviteToken: single(router.query.invite) || undefined,
+            emailOnboardingToken: single(router.query.email_onboarding) || undefined,
+            mail: single(router.query.mail) || undefined,
+            locale: lang,
+          }),
         });
         const bootstrapPayload = await bootstrap.json().catch(() => ({}));
         if (!bootstrap.ok) throw new Error(errorMessage(bootstrapPayload, copy.verifyFailed));
@@ -271,13 +319,25 @@ export default function CareerJoinPage() {
           void router.replace({ pathname: "/career", query: careerQuery() });
           return;
         }
-        // A profile read still running (an earlier tab submitted): /career/onboarding already waits for it.
-        if (session.conversation?.profileIngestionStatus === "processing") {
-          void router.replace({ pathname: "/career/onboarding", query: careerQuery() });
+        const id = String(session.conversation?.id ?? "");
+        setConversationId(id);
+        // A profile read still running (an earlier tab submitted): wait for it on the read screen.
+        if (session.conversation?.profileIngestionStatus === "processing" && id) {
+          setResumingRead(id);
+          go("loading");
+          setReady(true);
           return;
         }
-        setConversationId(String(session.conversation?.id ?? ""));
-        go("name");
+        // Back to where they stopped (as the 5-step form did, 12/01): past the name (this screen's 이름, or the form's
+        // first step), on to 자료 with the name they gave. A new account always starts at 이름 (Shaun 12/10: kept).
+        const pastName = bootstrapPayload?.created !== true && PAST_NAME_STEPS.has(String(session.onboardingProgress?.step ?? ""));
+        const progress = session.onboardingProgress;
+        if (progress && (progress.engagementTypes?.length || progress.profileVisibility)) {
+          setEarlierChoices({ engagementTypes: progress.engagementTypes ?? [], profileVisibility: progress.profileVisibility ?? null });
+        }
+        const savedName = typeof session.name === "string" ? session.name.trim() : "";
+        if (pastName && savedName) setName((current) => current || savedName);
+        go(pastName ? "materials" : "name");
         setReady(true);
       } catch (error) {
         signedInHandledRef.current = null;
@@ -344,6 +404,13 @@ export default function CareerJoinPage() {
         setPickedProfile(PREVIEW_PROFILE);
       }
       if (kind === "resume") setInputs(["cv"]);
+      // From an Ashley mail: the LinkedIn Harper found them by and the résumé attached to their reply, both filled in.
+      if (kind === "mail") {
+        setLinks((current) => ({ ...current, linkedin: "https://www.linkedin.com/in/jiwoo-park" }));
+        setPickedProfile(PREVIEW_PROFILE);
+        setResumeFile(new File(["%PDF-1.4"], "Jiwoo_Park_CV.pdf", { type: "application/pdf" }));
+        setInputs(["linkedin", "cv"]);
+      }
       if (kind === "ai") setInputs(["ai"]);
       if (kind === "later") setInputs(["later"]);
       return at("materials");
@@ -434,6 +501,18 @@ export default function CareerJoinPage() {
       });
       if (!response.ok) throw new Error(errorMessage(await response.json().catch(() => ({})), copy.submitFailed));
       setNameError(null);
+      logJoinStep(CAREER_JOIN_NAME_DONE_LOG);
+      // Where they stopped, for coming back and for Harper's mail to someone who left (the 5-step form's record,
+      // signupProgress.ts: 자료 is its "profile" step).
+      // The progress record is written whole: what they chose on the old form stays in it.
+      void fetchWithAuth("/api/talent/onboarding/progress", {
+        method: "POST",
+        body: JSON.stringify({
+          step: "profile",
+          engagementTypes: earlierChoices?.engagementTypes ?? [],
+          ...(earlierChoices?.profileVisibility ? { profileVisibility: earlierChoices.profileVisibility } : {}),
+        }),
+      }).catch(() => null);
       go("materials");
     } catch (error) {
       setNameError(error instanceof Error ? error.message : copy.submitFailed);
@@ -479,6 +558,22 @@ export default function CareerJoinPage() {
     queryClient.setQueryData(talentOnboardingStatusQueryKey(user?.id ?? null), { isOnboardingDone: true, needsOnboarding: false });
   }, [queryClient, user?.id]);
 
+  useEffect(() => {
+    if (!resumingRead) return;
+    const id = resumingRead;
+    setResumingRead(null);
+    void loadLoadingList();
+    void waitForProfile(id)
+      .then(() => {
+        finishOnboarding();
+        setReadDone(true);
+      })
+      .catch(() => {
+        setMaterialsError(copy.readFailed.links);
+        go("materials", false);
+      });
+  }, [copy.readFailed.links, finishOnboarding, go, loadLoadingList, resumingRead, waitForProfile]);
+
   const startCareer = useCallback(() => {
     void router.push({ pathname: "/career", query: careerQuery({ start: "chat" }) });
   }, [careerQuery, router]);
@@ -499,6 +594,12 @@ export default function CareerJoinPage() {
     const hasMaterial = Boolean(file || pasted || submittedLinks.length);
     const failedSource: keyof typeof copy.readFailed = file ? "resume" : pasted ? "ai" : "links";
     if (hasMaterial) {
+      // What they handed over, whether or not it can be read (a read that fails shows as not finishing).
+      logJoinStep(CAREER_JOIN_MATERIAL_DONE_LOG, {
+        resume: Boolean(file),
+        linkedin: submittedLinks.length > 0,
+        ai: Boolean(pasted),
+      });
       go("loading");
       void loadLoadingList();
       void router.prefetch("/career");
@@ -524,11 +625,16 @@ export default function CareerJoinPage() {
       const [preferences, settings] = await Promise.all([
         fetchWithAuth("/api/talent/preferences", {
           method: "POST",
-          body: JSON.stringify({ engagementTypes: ["full_time"] }),
+          body: JSON.stringify({ engagementTypes: earlierChoices?.engagementTypes.length ? earlierChoices.engagementTypes : ["full_time"] }),
         }),
         fetchWithAuth("/api/talent/settings", {
           method: "POST",
-          body: JSON.stringify({ preferredLocale: lang, profileVisibility: "open_to_matches", profileVisibilitySource: "onboarding" }),
+          body: JSON.stringify({
+            preferredLocale: lang,
+            profileVisibility: earlierChoices?.profileVisibility === "exceptional_only" ? "exceptional_only" : "open_to_matches",
+            // Their earlier choice is theirs; otherwise the activity record says sign-up set the default (12/10).
+            profileVisibilitySource: earlierChoices?.profileVisibility ? "onboarding" : "signup_default",
+          }),
         }),
       ]);
       if (!preferences.ok) throw new Error(errorMessage(await preferences.json().catch(() => ({})), copy.submitFailed));
@@ -539,10 +645,11 @@ export default function CareerJoinPage() {
           conversationId,
           applyProfileSources: hasMaterial,
           ...readPendingGtmInviteSignup(),
+          // The /jobs posting the button named (the server also reads it from the signup's landing page).
+          officialJobSlug: single(router.query.job_slug) || undefined,
           links: submittedLinks,
           locale: lang,
           name: name.trim(),
-          officialJobSlug: officialJob.slug || undefined,
           ...upload,
         }),
       });
@@ -591,6 +698,7 @@ export default function CareerJoinPage() {
 
   const startFromLoading = async () => {
     if (preview) return;
+    logJoinStep(CAREER_JOIN_START_CLICK_LOG);
     setStarting(true);
     await savePicks(picked);
     startCareer();

@@ -11,7 +11,6 @@ import {
   buildPrivacyPolicyAcknowledgement,
 } from "@/lib/legal/legalDocumentAcceptance";
 import { OFFICIAL_JOBS_LANDING_SOURCE } from "@/lib/officialJobs/landingLogs";
-import { OFFICIAL_JOBS_ONESCREEN_COOKIE } from "@/lib/officialJobs/oneScreen";
 import { checkOfficialJobsOneScreenPosting } from "@/lib/officialJobs/oneScreenEntry.server";
 import { buildOfficialJobsOneScreenCodeEmail } from "@/lib/officialJobs/oneScreenCodeEmail";
 
@@ -83,7 +82,6 @@ export async function POST(req: NextRequest) {
     );
   }
   const checked = await checkOfficialJobsOneScreenPosting({
-    req,
     slug: body.slug,
     kind: body.kind,
   });
@@ -127,7 +125,6 @@ export async function POST(req: NextRequest) {
         emailHash,
         ip: ip || null,
         kind: entry.kind,
-        oneScreenArm: req.cookies.get(OFFICIAL_JOBS_ONESCREEN_COOKIE)?.value ?? null,
       },
     })
     .select("id, created_at")

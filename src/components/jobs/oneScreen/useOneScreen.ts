@@ -30,15 +30,19 @@ import {
   type OfficialJobEventMetadata,
 } from "@/lib/officialJobs/events";
 import {
-  initialOfficialJobsOneScreenPanel,
+  isOfficialJobsOneScreenSimilarKind,
+  officialJobsOneScreenButton,
   type OfficialJobsOneScreenKind,
   type OfficialJobsOneScreenPanel,
   type OfficialJobsOneScreenStep,
 } from "@/lib/officialJobs/oneScreen";
 import {
+  applyOneScreenAsMember,
   logOneScreenStep,
-  ONE_SCREEN_CAREER_HREF,
+  oneScreenCareerHref,
+  openOneScreenAccount,
   rememberOfficialJobsLanding,
+  rememberOneScreenChatRequest,
   submitOneScreenEntry,
   type OneScreenSubmitResult,
 } from "@/lib/officialJobs/oneScreenClient";
@@ -54,6 +58,7 @@ import {
   hasOneScreenGoogleParam,
   isOneScreenEmail,
   isOneScreenMaterialReady,
+  oneScreenLinkedinOnWithResume,
   oneScreenBrowserUrl,
   oneScreenReturnPath,
   readOneScreenDraft,
@@ -64,19 +69,21 @@ import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/docu
 import type { OneScreenMaterialState } from "@/components/jobs/oneScreen/MaterialField";
 import type { OneScreenLayout } from "@/components/jobs/oneScreen/styles";
 import { useOneScreenEmailCode } from "@/components/jobs/oneScreen/useEmailCode";
+import type { OneScreenMemberCheck } from "@/components/jobs/oneScreen/useOneScreenMember";
 import { OFFICIAL_JOBS_ONESCREEN_OPEN_EVENT } from "@/components/jobs/oneScreenLinks";
 
 /**
- * One screen의 동작 전체: 어느 상자가 열렸는지, 입력값과 오류, Google 다녀오기 전
- * 임시 저장, 앱 안 브라우저에서 Safari·Chrome으로 옮기기, 제출, 로그.
+ * One screen의 동작 전체: 상자가 열렸는지, 입력값과 오류, Google 다녀오기 전
+ * 임시 저장, 앱 안 브라우저에서 Safari·Chrome으로 옮기기, 회원 확인, 제출, 로그.
  * 화면(마크업)은 없다. 화면은 OfficialJobOneScreen.tsx와 조각 파일들이 그린다.
+ *
+ * 카드는 회사에 아무것도 보내지 않는다(12/10). 처음 온 사람은 가입하고, 회원은 버튼 하나로
+ * 공고(또는 비슷한 자리)를 기회에 담는다. 그다음 Harper 채팅에서 지원 승인을 받는다.
  */
 
-export type JoinErrors = Partial<
-  Record<"account" | "name" | "material" | "consent", string>
->;
-export type SubmitStage = "account" | "materials" | "sending";
-export type JoinOutcome = "member" | "unavailable" | "error" | null;
+export type JoinErrors = Partial<Record<"account" | "name" | "material", string>>;
+export type SubmitStage = "account" | "materials" | "sending" | "saving";
+export type JoinOutcome = "unavailable" | "error" | null;
 
 // As the login page: the phone brings Safari up well within this; a later leave still counts.
 const BROWSER_STAYED_AFTER_MS = 1500;
@@ -142,15 +149,17 @@ export function useOneScreen({
   kind,
   locale,
   layout,
-  similarOpen,
-  initialMode,
+  similarPlaces,
+  member: memberCheck,
 }: {
   job: Pick<OfficialJob, "slug" | "companyName" | "roleTitle" | "roleId">;
   kind: OfficialJobsOneScreenKind;
   locale: OfficialJobsLocale;
   layout: OneScreenLayout;
-  similarOpen: boolean;
-  initialMode?: "join" | "similar";
+  /** A posting with no open Role: how many similar roles sign-up would save (0: none ready, 12/8 design A6). */
+  similarPlaces: number | null;
+  /** The member check the posting page keeps (useOneScreenMember): one answer for the card and the page's buttons. */
+  member: OneScreenMemberCheck;
 }) {
   const copy = getOneScreenCopy(locale);
   const router = useRouter();
@@ -164,18 +173,14 @@ export function useOneScreen({
     readAccountSlot,
     readNoAccountSlot
   );
-  const joinKind = kind === "closed" ? null : kind;
+  const joinKind = kind;
+  const similar = isOfficialJobsOneScreenSimilarKind(kind);
+  const noSimilar = similar && similarPlaces === 0;
+  // The main button's words; the posting page's other buttons choose with the same function (12/10).
+  const which = officialJobsOneScreenButton(kind, similarPlaces);
 
-  // Which box is open: Talk to Harper on the PC card at first, the pressed one on the phone page.
-  const [openPanel, setOpenPanel] = useState<OfficialJobsOneScreenPanel | null>(
-    () =>
-      initialOfficialJobsOneScreenPanel({
-        layout,
-        kind,
-        similarOpen,
-        initialMode,
-      })
-  );
+  // The box starts open on the PC card and on the phone page (an old ?mode=similar link opens it too).
+  const [openPanel, setOpenPanel] = useState<OfficialJobsOneScreenPanel | null>("join");
   const openPanelRef = useRef(openPanel);
   useEffect(() => {
     openPanelRef.current = openPanel;
@@ -188,8 +193,6 @@ export function useOneScreen({
     resumeFile: null,
   });
   const [resumeAgain, setResumeAgain] = useState(false);
-  const [note, setNote] = useState("");
-  const [consent, setConsent] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
   const [errors, setErrors] = useState<JoinErrors>({});
   const [stage, setStage] = useState<SubmitStage | null>(null);
@@ -202,8 +205,6 @@ export function useOneScreen({
   const rootRef = useRef<HTMLElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const linkedinRef = useRef<HTMLInputElement>(null);
-  const consentRef = useRef<HTMLInputElement>(null);
-  const similarEmailRef = useRef<HTMLInputElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const loggedRef = useRef(new Set<OfficialJobsOneScreenStep>());
@@ -246,11 +247,19 @@ export function useOneScreen({
 
   const signedInUser = authLoading ? null : user;
   const accountName = readAccountName(signedInUser);
-  const name = nameInput ?? accountName;
-  const nameFromGoogle =
-    nameInput === null &&
-    Boolean(accountName) &&
-    Boolean(signedInUser && isGoogleUser(signedInUser));
+  // 12/8 design: a Google account's name is used as it is, even over a name typed or kept in the draft before it.
+  const nameFromGoogle = Boolean(accountName) && Boolean(signedInUser && isGoogleUser(signedInUser));
+  // What this account chose before it left signing up unfinished (read with the member check; null for a member).
+  const earlier = memberCheck.earlier;
+  // An account that is not Google's (an email code) starts with the name it gave then, as on /career/join; a name typed
+  // here, or kept in the draft, stays.
+  const earlierName = signedInUser && !isGoogleUser(signedInUser) ? (earlier?.name ?? "") : "";
+  const nameFromEarlier = nameInput === null && Boolean(earlierName);
+  const name = nameFromGoogle ? accountName : nameInput ?? (earlierName || accountName);
+  // The name field shows only on the email way (an email typed or its code sent, or an email account signed in), or for
+  // a Google account without a name; not before the account is chosen.
+  const showName =
+    !nameFromGoogle && Boolean(signedInUser || emailCode.sentTo || emailCode.email.trim());
   const linkedinValue = material.linkedinOn ? material.linkedinUrl.trim() : "";
   const linkedinUrl = linkedinValue
     ? checkOneScreenLinkedinUrl(linkedinValue)
@@ -263,9 +272,6 @@ export function useOneScreen({
   useEffect(() => {
     if (layout === "page") {
       logOnce("open", readBrowserFacts());
-      if (initialMode === "similar" && similarOpen) {
-        logOnce("similar_open", { via: "link" });
-      }
       return;
     }
     const node = rootRef.current;
@@ -278,11 +284,36 @@ export function useOneScreen({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [initialMode, layout, logOnce, similarOpen]);
+  }, [layout, logOnce]);
+
+  // A signed-in account (already on the page, or just confirmed in the account field) is checked once, by the posting
+  // page's member check that this card shares: a member gets the member card, without the fields (12/8 design B1, B3).
+  const memberStatus = memberCheck.status;
+  const setMemberStatus = memberCheck.setStatus;
+  // member_card once per card, as when each card asked for itself: when the check found a finished sign-up.
+  const checkedMemberApplied = memberCheck.checkedMember && memberStatus?.member ? Boolean(memberStatus.applied) : null;
+  useEffect(() => {
+    if (checkedMemberApplied === null) return;
+    logOnce("member_card", { applied: checkedMemberApplied ? true : undefined });
+  }, [checkedMemberApplied, logOnce]);
+
+  // Someone who confirms their account here and leaves before submitting is an unfinished sign-up like a /career/join
+  // account (Shaun 12/10): talent rows, the first-signup record naming this posting, the unfinished-signup mail. So
+  // once the member check says an account signed in for Career has not signed up, the card makes it a Harper account
+  // right away, once per account, unless a submit (which does the same first) is already running. A submit still waiting
+  // for the code does not hold it back: it may stop at a missing field, and this does not run again; the submit waits
+  // for it instead (afterAccountOpening). Nothing goes to a company.
+  const openAccountId =
+    signedInUser && memberCheck.signedInForCareer && memberStatus && !memberStatus.member ? signedInUser.id : null;
+  const { openAccountOnce, afterAccountOpening } = memberCheck;
+  useEffect(() => {
+    if (!openAccountId || submittingRef.current) return;
+    // A failure here is not shown: the submit makes the account again before anything else.
+    openAccountOnce(openAccountId, () => openOneScreenAccount({ fetchWithAuth, locale }));
+  }, [fetchWithAuth, locale, openAccountId, openAccountOnce]);
 
   // Restore what was typed before the Google redirect (after hydration).
   useEffect(() => {
-    if (kind === "closed") return;
     const draft = readOneScreenDraft(getOneScreenStorage(), job.slug);
     const backFromGoogle = takeGoogleReturn(job.slug);
     const timer = window.setTimeout(() => {
@@ -297,48 +328,40 @@ export function useOneScreen({
           linkedinUrl: draft.linkedinUrl,
           linkedinOn: Boolean(draft.linkedinUrl.trim()) || !draft.hadResume,
         }));
-        setNote(draft.note);
-        setConsent(kind === "role" && draft.consent);
         setResumeAgain(draft.hadResume);
       }
       setDraftReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [job.slug, kind]);
+  }, [job.slug]);
 
   // Saved on every change in the sign-up box, so it is already there when Google takes over
   // the page. The 추천받기 box shares the LinkedIn and file fields but leaves no draft.
   useEffect(() => {
-    if (
-      !draftReady ||
-      finishedRef.current ||
-      kind === "closed" ||
-      openPanel !== "join"
-    )
-      return;
+    if (!draftReady || finishedRef.current || openPanel !== "join") return;
     writeOneScreenDraft(getOneScreenStorage(), job.slug, {
       name: nameInput ?? "",
       linkedinUrl: material.linkedinUrl,
-      note,
-      consent,
+      // The card takes no note or consent since 12/10; the draft keeps its shape.
+      note: "",
+      consent: false,
       hadResume: Boolean(material.resumeFile) || resumeAgain,
     });
   }, [
-    consent,
     draftReady,
     job.slug,
-    kind,
     material.linkedinUrl,
     material.resumeFile,
     nameInput,
-    note,
     openPanel,
     resumeAgain,
   ]);
 
   useEffect(() => {
     if (seen && nameFromGoogle) logOnce("name_done", { source: "google" });
-  }, [logOnce, nameFromGoogle, seen]);
+    // A name kept from before is given already too, as a Google account's is (it can still be changed).
+    else if (seen && nameFromEarlier) logOnce("name_done", { source: "earlier" });
+  }, [logOnce, nameFromEarlier, nameFromGoogle, seen]);
 
   useEffect(() => {
     return () => {
@@ -372,9 +395,9 @@ export function useOneScreen({
       shallow: true,
       scroll: false,
     });
-    if (user || slot !== "google" || kind === "closed") return;
+    if (user || slot !== "google") return;
     startGoogle({ auto: true, nextPath: returnPath });
-  }, [authLoading, kind, layout, router, slot, startGoogle, user]);
+  }, [authLoading, layout, router, slot, startGoogle, user]);
 
   const handleGoogle = () => {
     setErrors((current) => ({ ...current, account: undefined }));
@@ -456,13 +479,11 @@ export function useOneScreen({
       nameRef.current?.focus();
     } else if (missing.material) {
       linkedinRef.current?.focus();
-    } else if (missing.consent) {
-      consentRef.current?.focus();
     }
   };
 
   const submit = async (options?: { justVerified?: boolean }) => {
-    if (!joinKind || submittingRef.current || authLoading) return;
+    if (submittingRef.current || authLoading || memberStatus?.member) return;
     // A code confirmed after the box was closed still sends from here: show where it goes.
     setOpenPanel("join");
     const signedIn = Boolean(options?.justVerified || signedInUser);
@@ -472,10 +493,9 @@ export function useOneScreen({
         ? copy.codeRequired
         : copy.accountRequired;
     }
-    if (!name.trim()) missing.name = copy.nameRequired;
+    if (showName && !name.trim()) missing.name = copy.nameRequired;
     if (linkedinValue && !linkedinUrl) missing.material = copy.linkedinInvalid;
     else if (!materialReady) missing.material = copy.materialRequired;
-    if (joinKind === "role" && !consent) missing.consent = copy.consentRequired;
     const missingKeys = Object.keys(missing);
     log("submit_click", {
       ready: missingKeys.length === 0,
@@ -486,7 +506,7 @@ export function useOneScreen({
     if (missingKeys.length > 0) {
       setOutcome(null);
       if (!signedIn) {
-        // Signing up is part of this button: the person's intro goes once the code is confirmed.
+        // Signing up is part of this button: it goes on once the code is confirmed.
         pendingSubmitRef.current = true;
         if (!emailCode.sentTo && isOneScreenEmail(emailCode.email)) {
           setErrors({ ...missing, account: undefined });
@@ -506,18 +526,21 @@ export function useOneScreen({
     setStage("account");
     let result: OneScreenSubmitResult;
     try {
-      result = await submitOneScreenEntry({
-        fetchWithAuth,
-        slug: job.slug,
-        kind: joinKind,
-        name: name.trim(),
-        linkedinUrl,
-        resumeFile: material.resumeFile,
-        note: joinKind === "role" ? note : "",
-        consent: joinKind === "role" && consent,
-        locale,
-        onStage: setStage,
-      });
+      // After an account the card is still making (openOneScreenAccount above): its bootstrap runs again and finds it.
+      result = await afterAccountOpening(() =>
+        submitOneScreenEntry({
+          fetchWithAuth,
+          slug: job.slug,
+          kind: joinKind,
+          name: name.trim(),
+          linkedinUrl,
+          resumeFile: material.resumeFile,
+          locale,
+          // What this account chose before signing up was left unfinished stays, as on /career/join.
+          earlier,
+          onStage: setStage,
+        })
+      );
     } catch (error) {
       result = {
         status: "error",
@@ -528,14 +551,21 @@ export function useOneScreen({
     if (result.status === "done") {
       finishedRef.current = true;
       clearOneScreenDraft(getOneScreenStorage(), job.slug);
-      log("submit_ok", { introduction: result.introduction });
-      // The button stays busy while /career opens.
-      void router.push(ONE_SCREEN_CAREER_HREF);
+      log("submit_ok");
+      // The button stays busy while Career opens: chat, where Harper's first message asks to approve.
+      void router.push(oneScreenCareerHref());
       return;
     }
     submittingRef.current = false;
     setStage(null);
-    if (result.status === "member" || result.status === "unavailable") {
+    if (result.status === "member") {
+      // Signed up already (the member check had not answered yet): the member card takes over, nothing was sent.
+      clearOneScreenDraft(getOneScreenStorage(), job.slug);
+      log("submit_error", { result: "member" });
+      setMemberStatus((current) => ({ member: true, applied: current?.applied ?? null, roleId: current?.roleId ?? null }));
+      return;
+    }
+    if (result.status === "unavailable") {
       finishedRef.current = true;
       clearOneScreenDraft(getOneScreenStorage(), job.slug);
       log("submit_error", { result: result.status });
@@ -563,7 +593,53 @@ export function useOneScreen({
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    void submit();
+    // A signed-in account is checked first: a member gets the member card instead of signing up again.
+    if (signedInUser && memberStatus === null) return;
+    void (memberStatus?.member ? applyAsMember() : submit());
+  };
+
+  // A member's one button: saves the posting's Role (or the similar roles) to their opportunities, then opens Career
+  // chat with their request, where Harper asks them to approve. Nothing goes to a company here.
+  const applyAsMember = async () => {
+    if (submittingRef.current || !memberStatus?.member || memberStatus.applied) return;
+    submittingRef.current = true;
+    setOutcome(null);
+    setStage("saving");
+    log("member_continue", { result: "apply" });
+    const result = await applyOneScreenAsMember({ fetchWithAuth, slug: job.slug, locale }).catch(
+      () => ({ status: "error" }) as const
+    );
+    if (result.status === "saved") {
+      finishedRef.current = true;
+      clearOneScreenDraft(getOneScreenStorage(), job.slug);
+      const posting = [job.companyName, job.roleTitle].filter(Boolean).join(" ");
+      const role = joinKind === "role";
+      rememberOneScreenChatRequest({
+        text: role
+          ? copy.memberRequest.role(result.mentions[0]?.label ?? posting)
+          : result.mentions.length
+            ? copy.memberRequest.similar(posting)
+            : copy.memberRequest.noSimilar(posting),
+        opportunityMentions: result.mentions,
+        // Not an apply request: that opens Harper's application work for an outside posting, and a 1:1 posting's Role
+        // is Harper-connected (Career's Apply with Harper leaves internal Roles out too). The mention opens the turn on
+        // that Role, which Harper saves (apply_to_internal_role) and asks them to approve.
+        applyRequest: false,
+      });
+      void router.push(oneScreenCareerHref());
+      return;
+    }
+    submittingRef.current = false;
+    setStage(null);
+    if (result.status === "applied") {
+      setMemberStatus(() => ({ member: true, applied: { at: result.at }, roleId: result.roleId }));
+      return;
+    }
+    if (result.status === "not_member") {
+      setMemberStatus(() => ({ member: false, applied: null, roleId: null }));
+      return;
+    }
+    setOutcome(result.status === "unavailable" ? "unavailable" : "error");
   };
 
   const handleVerified = () => {
@@ -579,33 +655,20 @@ export function useOneScreen({
       return;
     }
     setOpenPanel(panel);
-    log(panel === "similar" ? "similar_open" : "join_open", { via: "box" });
-    if (panel === "similar") {
-      window.setTimeout(() => similarEmailRef.current?.focus(), 0);
-    }
+    log("join_open", { via: "box" });
   };
 
-  // A Talk to Harper outside the card (layout B's closing button) scrolls to the card: open the
-  // sign-up box, or on a closed role the only box there is.
+  // A Talk to Harper outside the card (layout B's closing button) scrolls to the card and opens its box.
   useEffect(() => {
-    const target: OfficialJobsOneScreenPanel | null = joinKind
-      ? "join"
-      : similarOpen
-        ? "similar"
-        : null;
-    if (layout !== "card" || !target) return;
+    if (layout !== "card") return;
     const openBox = () => {
-      if (openPanelRef.current !== target) {
-        log(target === "similar" ? "similar_open" : "join_open", {
-          via: "talk_to_harper",
-        });
-      }
-      setOpenPanel(target);
+      if (openPanelRef.current !== "join") log("join_open", { via: "talk_to_harper" });
+      setOpenPanel("join");
     };
     window.addEventListener(OFFICIAL_JOBS_ONESCREEN_OPEN_EVENT, openBox);
     return () =>
       window.removeEventListener(OFFICIAL_JOBS_ONESCREEN_OPEN_EVENT, openBox);
-  }, [joinKind, layout, log, similarOpen]);
+  }, [layout, log]);
 
   const careerHref = buildOfficialJobsCareerHref({
     companyName: job.companyName,
@@ -614,11 +677,26 @@ export function useOneScreen({
     roleId: job.roleId,
   });
 
+  // The progress box's rows: account, the name when it is asked, and the CV or LinkedIn.
+  const steps = [
+    {
+      // The account row names how they signed up: Google, or an email code (the start, before either).
+      label: signedInUser && isGoogleUser(signedInUser) ? copy.progressRows.accountGoogle : copy.progressRows.account,
+      done: Boolean(signedInUser),
+    },
+    ...(showName ? [{ label: copy.progressRows.name, done: Boolean(name.trim()) }] : []),
+    { label: copy.progressRows.material, done: materialReady },
+  ];
+
   return {
     copy,
     idPrefix,
     rootRef,
     joinKind,
+    similar,
+    noSimilar,
+    /** Which words the main button takes (oneScreenCopy submit / memberSubmit). */
+    which,
     log,
     openPanel,
     togglePanel,
@@ -628,8 +706,17 @@ export function useOneScreen({
     errors,
     careerHref,
     handleSubmit,
-    /** Account, name, material done, in that order (the progress box's ticks). */
-    stepsDone: [Boolean(signedInUser), Boolean(name.trim()), materialReady],
+    steps,
+    showName,
+    /** The signed-in account's member status (null while signed out or still checking). */
+    member: memberStatus,
+    /** A signed-in account whose member status is not known yet: the button waits for it. */
+    memberChecking: memberCheck.checking,
+    /**
+     * That check is running and no submit is: the card shows the account and a short wait instead of the sign-up
+     * fields, which a member would only see flash before their member card (12/10).
+     */
+    checkingAccount: memberCheck.checking && stage === null,
 
     account: {
       slot,
@@ -658,7 +745,6 @@ export function useOneScreen({
 
     name: {
       value: name,
-      fromGoogle: nameFromGoogle,
       inputRef: nameRef,
       onChange: (value: string) => {
         setNameInput(value);
@@ -703,7 +789,15 @@ export function useOneScreen({
           }));
           return;
         }
-        updateMaterial({ resumeFile: file });
+        // A CV is enough: LinkedIn starts selected, but left selected with nothing typed it would look required too.
+        updateMaterial({
+          resumeFile: file,
+          linkedinOn: oneScreenLinkedinOnWithResume({
+            linkedinOn: material.linkedinOn,
+            linkedinUrl: material.linkedinUrl,
+            hasResume: Boolean(file),
+          }),
+        });
         setResumeAgain(false);
         if (file) logOnce("material_done", { material: "resume" });
       },
@@ -711,25 +805,6 @@ export function useOneScreen({
         setErrors((current) => ({ ...current, material: copy.fileType })),
     },
 
-    note: { value: note, onChange: setNote },
-
-    consent: {
-      checked: consent,
-      inputRef: consentRef,
-      onChange: (checked: boolean) => {
-        setConsent(checked);
-        setErrors((current) => ({ ...current, consent: undefined }));
-        if (checked) logOnce("consent_checked");
-      },
-    },
-
-    /** What the 비슷한 공고 추천받기 box shares with the sign-up box. */
-    similar: {
-      defaultEmail: signedInUser?.email || emailCode.email,
-      onMaterialChange: (next: Partial<OneScreenMaterialState>) =>
-        setMaterial((current) => ({ ...current, ...next })),
-      emailInputRef: similarEmailRef,
-    },
   };
 }
 

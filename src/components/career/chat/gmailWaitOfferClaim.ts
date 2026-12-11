@@ -35,13 +35,11 @@ export function claimGmailWaitOffer(args: { userId: string; replyId: string; act
 }
 
 /**
- * Whether this reply shows the offer, and whether that is a new exposure to record for the Gmail card test. A reply
- * that already owns the offer (a reload, the effect running again) is not recorded again; a person who can already
- * send through Gmail is offered nothing new.
+ * Whether this reply shows the offer. A reply that already owns it keeps it (a reload, the effect running again, or
+ * "연결됨" after connecting); a person who can already send through Gmail is offered nothing new.
  */
 export function decideGmailWaitOffer(args: { userId: string; replyId: string; active: boolean; now: number; writeConnected: boolean }) {
   const owned = readGmailWaitOffer(args.userId)?.replyId === args.replyId;
-  if (args.writeConnected && !owned) return { show: false, record: false };
-  const show = claimGmailWaitOffer(args);
-  return { show, record: show && !owned };
+  if (args.writeConnected && !owned) return false;
+  return claimGmailWaitOffer(args);
 }

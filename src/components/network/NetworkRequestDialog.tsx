@@ -250,9 +250,6 @@ export function NetworkRequestDialog({
             <DialogPrimitive.Title className="mt-3 text-[17px] font-semibold tracking-[-0.02em]">
               Harper
             </DialogPrimitive.Title>
-            <p className="mt-0.5 text-[13px] text-pub-ink-2">
-              사람을 이어 주는 AI 비서
-            </p>
           </div>
 
           <div className="relative min-h-0 flex-1 overflow-y-auto">
@@ -279,13 +276,13 @@ export function NetworkRequestDialog({
                             className={cn(
                               "group flex w-full items-center gap-3 rounded-[14px] px-3.5 py-3 text-left",
                               "bg-pub-page/70 shadow-[0_0_0_0.5px_rgb(0_0_0/0.07)] transition-[background-color,box-shadow,transform] duration-180",
-                              "hover:bg-white hover:shadow-[0_0_0_0.5px_rgb(0_0_0/0.1),0_10px_24px_-14px_rgb(20_30_45/0.4)] active:scale-[0.99]",
+                              "hover:bg-white active:scale-[0.99]",
                               selected &&
                                 "bg-white shadow-[0_0_0_1.5px_var(--color-pub-ink)]",
                               tw.focusRing
                             )}
                           >
-                            <span className="flex size-10 flex-none items-center justify-center rounded-[11px] bg-white text-pub-ink shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)] group-hover:bg-pub-page">
+                            <span className="flex size-10 flex-none items-center justify-center rounded-[11px] bg-white text-pub-ink shadow-[0_0_0_0.5px_rgb(0_0_0/0.08)]">
                               <Icon className="size-[18px]" strokeWidth={1.7} />
                             </span>
                             <span className="min-w-0">

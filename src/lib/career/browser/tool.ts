@@ -35,9 +35,12 @@ import { keepReceiptScreenshot, receiptScreenshotSettled } from "./receiptScreen
 import { BROWSER_PROFILE_LINK_PARAMETER, browserProfileLinkSchema } from "@/lib/shareLinks/browserParam";
 import { enableSavedLogin, forgetSavedLogin, readSavedLogin, savedLoginProfileId } from "./savedLogin";
 import { closedPostingBeforePreparation } from "./postingCheck";
+import { browserRunStop, withSignInHandover } from "./stops";
+import { closedRunAlternatives, similarOpenPostingsFact } from "./closedPostingAlternatives.server";
 import { CAREER_BROWSER_KEEP_ALIVE_SECONDS } from "./lifetime";
 import { withBrowserMode } from "./submitFlag";
 import { rolesNotChosen } from "./approvedRoles";
+import { applicationPagesFromRuns, browserApplicationState, openablePage, otherApplicationPage, startingPageLine, type ApplicationPages } from "./startingPage";
 
 
 export function browserHasHumanControl(session: ExternalOperation) {
@@ -168,8 +171,13 @@ const runOutputSchema = {
       enum: ["email", "email_link", "phone", "none"],
       description: "Whether this run left a screen open that waits for the applicant's verification, and how the site sent it. email: a one-time code sent to the applicant's email; email_link: a link sent to the applicant's email that has to be opened to verify; phone: a code sent by text or call; none: no such screen is waiting.",
     },
+    stoppedAt: {
+      type: "string",
+      enum: ["sign_in", "sign_in_as_asked", "posting_closed", "none"],
+      description: "What this run ended at, when it stopped short of finishing. sign_in: a page that asks the applicant to sign in, sign up or choose an account (existing or new, by email or another provider), which this browser is not past, while the task needed it past; sign_in_as_asked: such a page where the task asked to stop before signing in or only to look; posting_closed: the posting is closed, expired or removed, or the site says it takes no more applications; none: anything else, a finished task and a verification code or link screen included.",
+    },
   },
-  required: ["summary", "evidence", "needsUser", "url", "submitted", "verificationCode"],
+  required: ["summary", "evidence", "needsUser", "url", "submitted", "verificationCode", "stoppedAt"],
   additionalProperties: false,
 };
 /**
@@ -200,6 +208,8 @@ const outputSchema = z.object({
   // How an open verification screen reaches the applicant (email/email_link/phone/none), kept as given;
   // browserRunAwaitsEmailCode and browserRunAwaitsEmailLink read it.
   verificationCode: z.string().optional(),
+  // Where the run stopped short of its task (sign_in/sign_in_as_asked/posting_closed/none), kept as given; stops.ts reads it.
+  stoppedAt: z.string().optional(),
 });
 /** Value maps of a career form answer (one form, or several answered together); undefined for a chat message. */
 function formAnswerValues(payload: unknown): Record<string, unknown>[] | undefined {
@@ -355,6 +365,12 @@ export function formatBrowserToolResult(operations: ExternalOperation[]) {
               ? "This run previously required human interaction. The user has since returned control; check the current page for the outcome."
             : "The current page requires human browser interaction. This is a requirement of this page and session, not evidence that other application routes require it."
           : "",
+        op.kind === "browser_run" && op.result.handedOver === "sign_in"
+          ? "The browser went to the person because this page asks them to sign in or choose their account."
+          : "",
+        op.kind === "browser_run" && browserRunStop(op.result) === "posting_closed"
+          ? "The browser agent found the posting closed: it takes no more applications."
+          : "",
       ]
         .filter(Boolean)
         .join("\n")
@@ -507,7 +523,9 @@ export async function refreshBrowserExecution(
     }
   }
   const parsed = outputSchema.safeParse(raw);
-  const result = parsed.success
+  // An application's run that ended at a sign-in or account page goes to the person (stops.ts), so the session it
+  // releases below is theirs to operate.
+  const result = withSignInHandover({ status: remote.status, request: execution.request }, parsed.success
     ? parsed.data
     : {
         summary:
@@ -517,7 +535,7 @@ export async function refreshBrowserExecution(
         evidence: [],
         needsUser: false,
         url: "",
-      };
+      });
   // Two readers can see the same finished run (the chat that started it and the minute check). The first save wins;
   // the other uses that saved receipt instead of failing, and the session release is read again once.
   let won = false;
@@ -665,11 +683,15 @@ async function waitForBrowserExecution(
  * A browser handed to the user can be finished either way: the user operates it and presses Done, or answers in chat
  * (a code, a missing answer, "I logged in"). A chat answer written after the handoff hands the stopped browser back to
  * Harper for this run, the same state the Done button leaves. Without a newer chat message nothing changes.
+ * Only what they write or say counts (chat, a mail reply, a call). A form answer is not one: the application's approval
+ * can come while they are still signing in in this browser (application skill: the confirmation goes with the sign-in),
+ * and taking the browser then would cut that sign-in off.
  */
+const ANSWER_MESSAGE_TYPES = ["chat", "mail", "call_transcript"];
 async function resumeAfterChatAnswer(context: ExternalToolContext, session: ExternalOperation) {
   if (session.status !== "human" || !context.userMessageId) return session;
   const { data: message } = await (context.admin.from as any)("talent_messages").select("created_at")
-    .eq("id", context.userMessageId).eq("user_id", context.userId).eq("role", "user").maybeSingle();
+    .eq("id", context.userMessageId).eq("user_id", context.userId).eq("role", "user").in("message_type", ANSWER_MESSAGE_TYPES).maybeSingle();
   if (!message || Date.parse(message.created_at) <= Date.parse(session.updated_at)) return session;
   const runId = reference(session, "current_execution_id");
   const run = runId ? await readOperation(context, runId) : null;
@@ -703,6 +725,42 @@ export async function earlierPagesOfThisBrowser(context: Pick<ExternalToolContex
       start && start !== last ? `this work started at ${start}` : "",
     ].filter(Boolean).join(" and ")}.`,
   ].join(" ");
+}
+
+/**
+ * Where a run without a URL starts (startingPage.ts). A browser that worked on this application continues on its open
+ * page, as before. A new browser for a submit, or a browser whose last application was another, is told this
+ * application's pages from Harper's runs in other browsers, else its posting. `sessionRuns`: this browser's earlier
+ * runs, newest first. A failed read leaves the pages out.
+ */
+export async function startingPages(context: Pick<ExternalToolContext, "admin" | "userId">,
+  args: { sessionId: string; runId: string; mode: "prepare" | "execute"; roleRefs: string[]; sessionRuns: Pick<ExternalOperation, "request" | "result">[] }) {
+  const state = browserApplicationState(args.sessionRuns, args.roleRefs);
+  if (state === "same") return earlierPagesOfThisBrowser(context, args.sessionId, args.runId);
+  // A new preparation browser is sent by its task (often to find the route itself); a submit has to reach the form.
+  if (state === "new" && args.mode !== "execute") return "";
+  const otherPage = state === "other" ? otherApplicationPage(args.sessionRuns) : "";
+  const roles = [...new Set(args.roleRefs.filter(id => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))].slice(0, 3);
+  let pages: ApplicationPages = {};
+  try {
+    const reads = await Promise.all(roles.map(roleId => (context.admin.from as any)("talent_external_operations")
+      .select("id,parent_id,request,result").eq("user_id", context.userId).eq("kind", "browser_run")
+      .contains("request", { role_refs: [roleId] }).order("created_at", { ascending: false }).limit(20)));
+    const rows = reads.flatMap(read => {
+      if (read.error) throw new Error(read.error.message);
+      return (read.data ?? []) as Pick<ExternalOperation, "id" | "parent_id" | "request" | "result">[];
+    }).filter(row => row.id !== args.runId && row.parent_id !== args.sessionId);
+    pages = applicationPagesFromRuns(rows, roles);
+    if (!pages.start && !pages.last && roles.length) {
+      const { data, error } = await (context.admin.from as any)("company_roles").select("role_id,external_jd_url").in("role_id", roles);
+      if (error) throw new Error(error.message);
+      const posting = ((data ?? []) as { external_jd_url: unknown }[]).map(row => openablePage(row.external_jd_url)).find(Boolean);
+      if (posting) pages = { posting };
+    }
+  } catch (error) {
+    console.warn("[CareerBrowser] Application pages not read for a run without a URL", { runId: args.runId, error: error instanceof Error ? error.message : String(error) });
+  }
+  return startingPageLine(state, pages, otherPage);
 }
 
 /**
@@ -1156,7 +1214,8 @@ export async function executeUseBrowser(
   // A new preparation for a closed posting opens no browser: the check takes seconds, a browser run minutes.
   if (input.mode === "prepare" && !input.session_id && input.role_refs?.length && !input.ignore_closed) {
     const closed = await closedPostingBeforePreparation(context, input);
-    if (closed) return { ok: false, status: "posting_closed", modelOutput: closed };
+    if (closed) return { ok: false, status: "posting_closed",
+      modelOutput: [closed, await similarOpenPostingsFact(context, input.role_refs)].filter(Boolean).join("\n") };
   }
   let continued: { session: ExternalOperation; runs: BrowserRunRow[] } | undefined;
   if (input.session_id) {
@@ -1306,10 +1365,17 @@ export async function executeUseBrowser(
     const sessionProfile = reference(session, "profile_id");
     const profileId = sessionProfile === undefined ? undefined
       : savedLoginProfileId(await readSavedLogin(context)) === sessionProfile ? sessionProfile : null;
-    const earlierPages = input.url ? "" : await earlierPagesOfThisBrowser(context, session.id, active.id);
-    const earlierAttempts = input.mode === "execute" ? await earlierSubmitAttempts(context, input.role_refs ?? [], active.id) : "";
-    const linkRequest = input.mode !== "execute" || input.profile_link === false ? null
-      : typeof input.profile_link === "object" ? input.profile_link : await approvedSiteProfileLink(context, input.role_refs ?? [], authorization);
+    // Read together: each only adds to the task, and the run waits for all of them.
+    const [earlierPages, earlierAttempts, approvedAnswers, linkRequest] = await Promise.all([
+      input.url ? "" : startingPages(context, { sessionId: session.id, runId: active.id, mode: input.mode, roleRefs: input.role_refs ?? [], sessionRuns: continued?.runs ?? [] }),
+      input.mode === "execute" ? earlierSubmitAttempts(context, input.role_refs ?? [], active.id) : "",
+      // A run that finishes an attempt at its verification screen enters a code there: the answers are already in.
+      input.mode === "execute" && !verification
+        ? import("./approvedAnswers.server").then(({ approvedApplicationAnswers }) => approvedApplicationAnswers(context, { roleRefs: input.role_refs ?? [], authorization }))
+        : "",
+      input.mode !== "execute" || input.profile_link === false ? null
+        : typeof input.profile_link === "object" ? input.profile_link : approvedSiteProfileLink(context, input.role_refs ?? [], authorization),
+    ]);
     await bindWorkEffect(context, effect, active);
     active = await updateOperation(context, active, {
       status: "dispatching",
@@ -1324,6 +1390,7 @@ export async function executeUseBrowser(
       input.mode === "prepare" ? PREPARATION_RULE
         : "Execute only the authorized effect using the supplied prepared content and attachments. If the target, account, required facts or sharing conditions differ, report the change before acting. A difference that does not work against the applicant is not such a change: an ordinary consent marked optional that the form requires to submit this application, no place for the candidate summary link, no 'Harper' choice for how they heard, a location or eligibility note. Continue with the closest truthful answer and report it. A consent to process sensitive information (health or disability, criminal records, beliefs, union or party membership, genetic or biometric data and similar) is never an ordinary consent: check it only when the task says the applicant agreed to it for this company. Otherwise leave it unchecked, and when the form will not submit without it, stop before submitting and report its wording, the information, purpose and retention it names, and what declining does. A form that is already filled in when you arrive, such as a draft the site kept from an earlier visit, is not a submission: treat the application as not yet submitted unless the site itself shows it was received (a confirmation page, a submitted status in the site's own list of applications, or a confirmation email).",
       input.task,
+      approvedAnswers,
       earlierAttempts,
       profileLink?.instruction ?? "",
       input.url ? `Starting URL: ${input.url}` : earlierPages,
@@ -1472,6 +1539,7 @@ export async function executeUseBrowser(
     session,
     operation: active,
     message,
-    modelOutput: [formatBrowserToolResult([session, active]), profileLinkNote].filter(Boolean).join("\n\n"),
+    modelOutput: [formatBrowserToolResult([session, active]), profileLinkNote, await closedRunAlternatives(context, active)]
+      .filter(Boolean).join("\n\n"),
   };
 }

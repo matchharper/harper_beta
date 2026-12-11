@@ -6,6 +6,7 @@ export const OPS_AB_TESTS = [
   { key: "onboarding", title: "Career 온보딩 공개 설정 순서" },
   { key: "gmail-wait", title: "지원 준비 중 Gmail 카드" },
   // Shown as "<company>·<company> 공고화면 A/B" once opened: the names come from the database, never this public code.
+  // Ended 12/10 (every posting signs up on its card); listed as ended, like history-feedback.
   { key: "jobs-onescreen", title: "링크드인 공고화면 A/B" },
 ] as const;
 

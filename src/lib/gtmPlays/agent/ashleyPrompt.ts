@@ -9,6 +9,7 @@
 import { formatLlmDateTime, formatLlmElapsed } from "@/lib/llm/promptDateTime";
 import type { AshleyDecisionKind, HistoryEntry } from "./conversation";
 import { ASHLEY_NEXT_STEPS, isNextStep, type AshleyNextStep } from "./ashleyMail";
+import type { SentFile, TheySent } from "./ashleyTheySent";
 import type { AgentOffer } from "./channels";
 import type { AgentOfferEvent, AgentPosting } from "./types";
 
@@ -189,11 +190,11 @@ No offer and no link when they decline, ask to stop, or ask who you are.
 - Facts come only from the posting texts, the earlier mails and your tool results. Never guess pay, visa sponsorship, remote work, relocation, the team or the culture.
 - When they ask something the posting does not say, never pretend you checked and never dodge (first mails sent before 11/21 promised to find out about the team or the pay; later ones only invite questions):
   - "ask the company: yes, once they agree" → say the posting does not say, and offer to see whether Harper can reach the company's hiring team directly and, if it can, put their question to it without their name. Say plainly that to ask, Harper sends the company a short summary of them with no name (title, years of experience, location, one line on their work), and ask whether that is all right, once ("Ask in this reply" has it; never again once it is under "Already asked"). Promise nothing yet. Then offer the similar roles (find_similar_roles);
-  - "ask the company: asked …" → say that you passed their question (or their interest) to the company without their name, with the short summary they agreed to, and that you will pass on what the team says; you cannot promise they answer, or when. Then the next step, unless this thread already offered it;
+  - "ask the company: asked …" → say that you passed their question (or their interest) to the company without their name, with the short summary they agreed to, and that you will pass on what the team says; you cannot promise they answer, or when. With "… followed up …", unless your mails since already said it, add in one sentence that you asked the company once more (still no promise). With "… leaving it there", say plainly the company did not answer and you left it there. Never offer to ask that company again. Then the next step, unless this thread already offered it;
   - a customer or gtm posting → say plainly that the posting does not say, and that once they are on Harper you will put the question to the team when Harper introduces them;
   - an external posting with "ask the company: no" → say plainly that the posting does not say and that you cannot ask that company for them. Never say Harper will introduce them to it, ask its team or find out later. If an earlier mail offered to find out, or they agreed and it could not be done, say honestly that for this posting you could not. Then offer the similar roles Harper sends once they join.
 - When the context has "Ask in this reply", ask exactly that, once, in one short sentence near the end. Never ask again what "Already asked" lists.
-- Attachments are not opened. If they sent a résumé, say they can add it when they join and Harper uses it right away. A LinkedIn profile link they sent is filled in for them when they join through your link with the address you wrote to.
+- You don't open attachments. Say you received their résumé or LinkedIn link only when "What they sent" lists it; a file it does not list may still be there, so never say one is missing. Say nothing about the other files it lists unless they ask about one. Never say that their résumé or LinkedIn is in the sign-up page or will be filled in there, that Harper has read it or uses it right away, or that they won't need to upload it again.
 - Length: their question answered plus one next step, usually 3-6 sentences. Start with a short greeting line. Plain text only: no markdown, no lists, no links, no web or email addresses, no phone numbers.
 - Write in their language. If their (first unanswered) mail came two or more days ago, say sorry for the slow reply in a few words.
 
@@ -337,6 +338,10 @@ export type ContextPosting = {
   askedAt?: string | null;
   /** They agreed, and the company mail could not go (ashleyAgent.ts withdrawAgreements): read as "no". */
   askClosed?: boolean;
+  /** The company did not answer, and its thread's nudge asked once more (askFollowup.ts): when. */
+  askFollowedUpAt?: string | null;
+  /** Still no answer: they were told it is left there (the closing note went): when. */
+  askEndedAt?: string | null;
   /** Its text, when loaded for this mail. */
   text?: string | null;
 };
@@ -370,7 +375,13 @@ const KIND_WORDS: Record<AgentPosting["kind"], string> = {
 };
 
 function askWords(item: ContextPosting): string {
-  if (item.askedAt) return `asked ${formatLlmDateTime(item.askedAt)} (their question and the short summary went, no name)`;
+  if (item.askedAt) {
+    const asked = `asked ${formatLlmDateTime(item.askedAt)} (their question and the short summary went, no name)`;
+    const followed = item.askFollowedUpAt ? ` after you followed up ${formatLlmDateTime(item.askFollowedUpAt)}` : "";
+    if (item.askEndedAt) return `${asked}; no answer came${followed}, and you told them ${formatLlmDateTime(item.askEndedAt)} that you are leaving it there`;
+    if (item.askFollowedUpAt) return `${asked}; no answer yet, so you followed up with the company once more ${formatLlmDateTime(item.askFollowedUpAt)}`;
+    return asked;
+  }
   if (item.askClosed) return "no (they agreed, but the mail to the company could not go)";
   return item.askCompanyNow ? "yes, once they agree" : "no";
 }
@@ -444,6 +455,8 @@ export function candidateContext(args: {
   askNow?: readonly string[];
   /** They have a Harper account with this address (AshleyIO.harperAccount). */
   harperAccount?: boolean;
+  /** What their mails carried (ashleyTheySent.ts); null or left out: not known, and no block. */
+  sent?: TheySent | null;
 }): string {
   const texts = args.postings.filter((item) => item.text?.trim())
     .map((item) => `### ${item.label} text\n${item.text!.trim().slice(0, POSTING_CHARS)}`);
@@ -457,7 +470,55 @@ export function candidateContext(args: {
     `## Already asked them (never ask again)\n${args.alreadyAsked.map((item) => ASK_WORDS[item] ?? item).join("; ") || "(nothing)"}`,
     args.askNow?.length ? `## Ask in this reply\n${args.askNow.map((item) => ASK_WORDS[item] ?? item).join("; ")}` : null,
     inboundText(args.inbound, args.now),
+    theySentText(args.sent),
   ].filter(Boolean).join("\n\n");
+}
+
+/** Files "What they sent" names at most (the rest are counted). */
+const SENT_FILES_SHOWN = 8;
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg"]);
+const MB = 1024 * 1024;
+
+const extensionOf = (name: string) => /\.([a-z0-9]{1,6})$/i.exec(name.trim())?.[1].toLowerCase() ?? "";
+
+/** A file's name as the context quotes it: composed, no path, quotes or control characters, at most 80 characters. */
+function fileNameWords(name: string): string {
+  const clean = (name.normalize("NFC").split(/[\\/]/).pop() ?? "").replace(/[\u0000-\u001f\u007f"\\]/g, "").replace(/\s+/g, " ").trim();
+  return clean.length > 80 ? `${clean.slice(0, 40)}…${clean.slice(-39)}` : clean || "(no name)";
+}
+
+function fileKind(file: Pick<SentFile, "fileName" | "mimeType">): string {
+  const extension = extensionOf(file.fileName);
+  if (extension === "pdf") return "a PDF file";
+  if (extension === "doc" || extension === "docx") return "a Word file";
+  if (extension === "hwp" || extension === "hwpx") return "a Hangul (HWP) file";
+  return IMAGE_EXTENSIONS.has(extension) || /^image\//i.test(file.mimeType) ? "an image" : "a file";
+}
+
+const sizeWords = (bytes: number) => (!(bytes > 0) ? "size unknown"
+  : bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/** One file: what it is (a résumé file: usable and named as one; else its kind), its name, type and size. */
+function sentFileWords(file: SentFile): string {
+  const type = extensionOf(file.fileName).toUpperCase() || file.mimeType.trim() || "type unknown";
+  return `${file.resume ? "a résumé file" : fileKind(file)} "${fileNameWords(file.fileName)}" (${type}, ${sizeWords(file.size)})`
+    + `${file.earlier ? " in an earlier mail" : ""}${file.usable ? "" : ", not a résumé file Harper can use"}`;
+}
+
+/**
+ * "What they sent" (ashleyTheySent.ts): the files on their mails as Gmail lists them and a LinkedIn profile link they
+ * wrote, what the prompt lets her say she received. Null when nothing is known or nothing was sent: no block, and she
+ * says nothing about it.
+ */
+export function theySentText(sent: TheySent | null | undefined): string | null {
+  if (!sent) return null;
+  const more = sent.files.length - SENT_FILES_SHOWN;
+  const items = [
+    ...sent.files.slice(0, SENT_FILES_SHOWN).map(sentFileWords),
+    more > 0 ? `${more} more file${more > 1 ? "s" : ""}` : null,
+    sent.linkedin ? `a LinkedIn profile link${sent.linkedin === "earlier" ? " in an earlier mail" : ""}` : null,
+  ].filter(Boolean);
+  return items.length ? `## What they sent (their mails' files as Gmail lists them, and links they wrote)\n${items.join("; ")}` : null;
 }
 
 /** The mail to answer, or the mails (oldest first) when they wrote again before anyone answered. */

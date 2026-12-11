@@ -17,12 +17,16 @@ import { Tooltips } from "@/components/ui/tooltip";
 import type {
   AdminCareerFunnelStep,
   AdminCareerLandingSourceBreakdown,
+  AdminCareerSignupFormFunnel,
 } from "@/lib/adminCareerAnalytics/types";
 import { Info } from "lucide-react";
 import { BareButton } from "@/components/ui/button";
+import AdminCareerSignupFormFunnels from "@/components/admin/career/AdminCareerSignupFormFunnels";
 
 type AdminCareerFunnelPanelProps = {
   landingSources: AdminCareerLandingSourceBreakdown[];
+  /** The sign-up form steps per group, when the period also holds sign-ups from before 12/10. */
+  signupForms: AdminCareerSignupFormFunnel[];
   steps: AdminCareerFunnelStep[];
 };
 
@@ -35,14 +39,7 @@ const FUNNEL_TOOLTIPS: Record<string, string> = {
     "landing_logs에서 login_email:<email> 계열 type을 unique local_id로 센 값입니다. 새 로그는 login_email:<email>:search처럼 source suffix가 붙습니다.",
   signup:
     "logs.type='career_signup_completed'의 첫 발생과 talent_users.created_at으로 보정한 가입 유저 수입니다. /admin/career/top_funnel의 회원 가입과 같은 기준입니다.",
-  onboarding_basic:
-    "logs.type='career_click_onboarding_next_step_1' 유저 수입니다. 완료 유저가 로그보다 많으면 talent_setting.is_onboarding_done으로 보정합니다.",
-  onboarding_role:
-    "logs.type='career_click_onboarding_next_step_2' 유저 수입니다. 완료 유저가 로그보다 많으면 talent_setting.is_onboarding_done으로 보정합니다.",
-  onboarding_profile:
-    "logs.type='career_click_onboarding_next_step_3' 유저 수입니다. 실험군에 따라 3단계 화면이 다릅니다. 완료 유저가 로그보다 많으면 talent_setting.is_onboarding_done으로 보정합니다.",
-  onboarding_visibility:
-    "logs.type='career_click_onboarding_submit_button' 또는 career_click_onboarding_submit 유저 수입니다. 실험군에 따라 마지막 단계 화면이 다릅니다. 완료 유저가 로그보다 많으면 talent_setting.is_onboarding_done으로 보정합니다.",
+  // The sign-up form steps (이름, 이력서·LinkedIn; the old form's) carry their own text (signupFormSteps.ts).
   onboarding_completed:
     "talent_activity_events.event_type='onboarding_completed' 첫 발생 기준입니다. 과거 이벤트가 없으면 talent_setting.is_onboarding_done=true 및 updated_at으로 보정합니다.",
   returned_after_first_recommendation:
@@ -56,6 +53,7 @@ const formatRate = (value: number | null) => {
 
 export default function AdminCareerFunnelPanel({
   landingSources,
+  signupForms,
   steps,
 }: AdminCareerFunnelPanelProps) {
   const maxCount = Math.max(...steps.map((step) => step.count), 1);
@@ -81,7 +79,7 @@ export default function AdminCareerFunnelPanel({
             >
               <div>
                 <Tooltips
-                  text={FUNNEL_TOOLTIPS[step.key] || step.detail}
+                  text={step.tooltip || FUNNEL_TOOLTIPS[step.key] || step.detail}
                   side="right"
                 >
                   <BareButton
@@ -115,6 +113,8 @@ export default function AdminCareerFunnelPanel({
             </div>
           );
         })}
+
+        <AdminCareerSignupFormFunnels forms={signupForms} />
 
         <div className="border-t border-stroke pt-3">
           <div className="mb-2 flex items-center justify-between gap-2">

@@ -1,5 +1,5 @@
 import { showToast } from "@/components/toast/toast";
-import { Button } from "@/components/ui/button";
+import { BareButton, Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -13,9 +13,12 @@ import {
 import Textarea from "@/components/ui/textarea";
 import type {
   AdminCareerFunnelStep,
+  AdminCareerSignupFormFunnel,
   AdminCareerUtmResponse,
   AdminCareerUtmSourceRow,
 } from "@/lib/adminCareerAnalytics/types";
+import AdminCareerSignupFormFunnels from "@/components/admin/career/AdminCareerSignupFormFunnels";
+import { Tooltips } from "@/components/ui/tooltip";
 import { ADMIN_PAGE_PASSWORD } from "@/lib/admin";
 import { buildCareerUtmUrl, normalizeCareerUtmSource } from "@/lib/career/utm";
 import { cn } from "@/lib/utils";
@@ -23,6 +26,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Copy,
+  Info,
   LoaderCircle,
   Pencil,
   Plus,
@@ -125,7 +129,13 @@ async function mutateCareerUtmSource(
   return payload;
 }
 
-function SourceFunnel({ steps }: { steps: AdminCareerFunnelStep[] }) {
+function SourceFunnel({
+  signupForms,
+  steps,
+}: {
+  signupForms: AdminCareerSignupFormFunnel[];
+  steps: AdminCareerFunnelStep[];
+}) {
   const maxCount = Math.max(...steps.map((step) => step.count), 1);
 
   return (
@@ -135,6 +145,7 @@ function SourceFunnel({ steps }: { steps: AdminCareerFunnelStep[] }) {
           (step.count / maxCount) * 100,
           step.count > 0 ? 4 : 0
         )}%`;
+        const label = `${index + 1}. ${step.label}`;
 
         return (
           <div
@@ -142,9 +153,21 @@ function SourceFunnel({ steps }: { steps: AdminCareerFunnelStep[] }) {
             className="grid gap-2 md:grid-cols-[160px_1fr_96px] md:items-center"
           >
             <div>
-              <div className="text-[12px] font-medium text-neutral-primary">
-                {index + 1}. {step.label}
-              </div>
+              {step.tooltip ? (
+                <Tooltips text={step.tooltip} side="right">
+                  <BareButton
+                    type="button"
+                    className="inline-flex cursor-help items-center gap-1 bg-transparent p-0 text-left text-[12px] font-medium text-neutral-primary"
+                  >
+                    {label}
+                    <Info className="h-3 w-3 text-neutral-primary/40" aria-hidden />
+                  </BareButton>
+                </Tooltips>
+              ) : (
+                <div className="text-[12px] font-medium text-neutral-primary">
+                  {label}
+                </div>
+              )}
               <div className="text-[11px] text-neutral-primary/40">{step.detail}</div>
             </div>
             <div className="h-7 border border-stroke bg-surface-inverse/[0.03]">
@@ -161,6 +184,10 @@ function SourceFunnel({ steps }: { steps: AdminCareerFunnelStep[] }) {
           </div>
         );
       })}
+      <AdminCareerSignupFormFunnels
+        forms={signupForms}
+        rowClassName="grid gap-2 md:grid-cols-[160px_1fr_96px] md:items-center"
+      />
     </div>
   );
 }
@@ -588,7 +615,10 @@ export default function AdminCareerUtmTab({
         </CardHeader>
         <CardContent className="space-y-4 p-4 pt-2">
           {query.data?.selectedSource ? (
-            <SourceFunnel steps={query.data.selectedSource.steps} />
+            <SourceFunnel
+              signupForms={query.data.selectedSource.signupForms ?? []}
+              steps={query.data.selectedSource.steps}
+            />
           ) : (
             <div className="border border-stroke bg-surface-inverse/[0.02] p-4 text-[12px] text-neutral-primary/45">
               source를 만들면 여기에서 해당 source의 funnel을 볼 수 있습니다.
