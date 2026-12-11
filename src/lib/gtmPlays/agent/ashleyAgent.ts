@@ -56,7 +56,7 @@ import {
 import {
   applyCheckText, ASHLEY_COMPANY_PROMPT, DECISION_LABEL, ASHLEY_PROMPT, candidateContext, CODE_REASON, COMPANY_DECIDE_TOOL,
   companyContext, DECIDE_STEP, DECIDE_TOOL, decisionReason, harperCanApply, outreachText, parseCandidateDecision,
-  parseCompanyDecision, parseSignupCall, postingLine, postingResultText, similarRolesText, verbatimIn, WRITE_STEP,
+  parseCompanyDecision, parseSignupCall, postingLine, postingResultText, similarRolesText, theySentNote, verbatimIn, WRITE_STEP,
   LINK_STEP, WRITER_TOOLS, type CandidateDecision, type CandidateType, type CompanyType, type ContextPerson, type ContextPosting,
   type SummaryFact,
 } from "./ashleyPrompt";
@@ -68,7 +68,7 @@ import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
 import type { MailAttachment } from "../inviteResume";
 import { kstDayWindow } from "../sendLimit";
-import { candidateReplyTiming } from "./replyTiming";
+import { candidateReplyTiming, REPLY_FRESH_MS } from "./replyTiming";
 import { sendZoneOf, type SendZone } from "./sendZones";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -884,6 +884,10 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
     const decision = decided.decision;
     if (!decision) return { kind: "decided", action: "hand_to_human", type: null, reason: `${CODE_REASON.noDecision} · decide를 부르지 않았어요` };
     const reason = decisionReason(decision.type, decision.reason);
+    // A reply's record also says what she saw of their files (Shaun 12/11: a later check can tell whether "I got your
+    // résumé" was true), after the label (decisionReasonLabel reads the label only). Only on replies: the other
+    // decisions' reason is also the hand-off's Slack line and the stop note.
+    const replyReason = `${reason} · ${theySentNote(sent)}`;
     if (decision.action !== "reply") return { kind: "decided", action: decision.action, type: decision.type, reason };
     const signals = signalsOf(decision, postings, message, person.id);
     const theirText = mails.map(mailText).join("\n");
@@ -909,7 +913,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
         draft: body, postingTexts: [], fixedCopy: true, suppressed: await io.isSuppressed(message.counterpartEmail),
         windowOpen: io.settings.windowOpen(now), personAnswered: await io.store.personAnswered(root.id, message.occurredAt),
       });
-      return { kind: "reply", type: decision.type, reason, signals, body, link, check, language, asks: [], searched: false, found: [], fixedCopy: true };
+      return { kind: "reply", type: decision.type, reason: replyReason, signals, body, link, check, language, asks: [], searched: false, found: [], fixedCopy: true };
     }
 
     const since = heldSinceAll(mails);
@@ -1047,7 +1051,7 @@ export async function draftCandidateReply(io: AshleyIO, c: CandidateCase): Promi
       personAnswered: await io.store.personAnswered(root.id, message.occurredAt),
     });
     return {
-      kind: "reply", type: decision.type, reason, signals: replySignals, body, link: state.link, check, language, asks, searched: state.searched,
+      kind: "reply", type: decision.type, reason: replyReason, signals: replySignals, body, link: state.link, check, language, asks, searched: state.searched,
       found: state.found, fixedCopy: false, ...(withdrawn.length ? { withdrawn } : {}),
     };
   } finally {
@@ -2229,13 +2233,14 @@ export async function processAshleyReplies(io: AshleyIO, opts: { limit: number; 
   // member search and the line writer only for a mail that can go now), within the tick's deadline.
   // One row per address (its other mails are read with it), and not the addresses Ashley already wrote to as much as
   // she may today (a company's after one mail, a candidate's after CANDIDATE_REPLIES_A_DAY): they wait for the next send
-  // day and must not fill the fetch (review 11/22: 50 mails of one address hid the rest).
+  // day and must not fill the fetch (review 11/22: 50 mails of one address hid the rest). A candidate's mail that came
+  // in the last hour goes first (freshMailsFirst, incident #175).
   const messages = await io.store.listUndecidedInbound(opts.limit * WAITING_FETCH_FACTOR, {
     firstPerAddress: true, notMailedOn: opts.now, candidateMailsADay: CANDIDATE_REPLIES_A_DAY,
   });
   const seen = new Set<string>();
   let handled = 0;
-  for (const message of messages) {
+  for (const message of freshMailsFirst(messages, opts.now)) {
     if (opts.deadline && Date.now() > opts.deadline) break;
     if (handled >= opts.limit) break;
     // One address once a tick: all its undecided mails are answered together, in one reply that reads them all (the
@@ -2436,6 +2441,21 @@ async function tellAskFollowup(io: AshleyIO, follow: AskFollowupIo, notice: AskN
   await io.slack(sentReplySlackText({ who, text: mail.body, link: mail.link }), person.id).catch(() => undefined);
   if (member) await copyToHarper(io, candidateRoot.toEmail);
   return "sent";
+}
+
+/**
+ * The tick's order (incident #175, Shaun 12/11): the candidates whose mail came in the last REPLY_FRESH_MS (an hour: the
+ * mails she answers at any hour) first, then the rest, each oldest first as fetched. Before, the oldest went first, and
+ * those are mostly mails waiting for their company mail, which each tick tries again (sendHeldAsks) within the Ashley
+ * step's time: on 12/11 between 0:00 and 8:00 KST four of eight candidate mails were answered 35 to 56 minutes after
+ * they came while three such mails waited (the likely cause; a tick leaves no record of how far it got).
+ * An address's row is its oldest undecided mail (listUndecidedInbound, firstPerAddress), so an address with an older
+ * mail still open keeps its place for a new mail.
+ */
+export function freshMailsFirst<T extends Pick<ConversationMessage, "occurredAt" | "counterpartKind">>(messages: readonly T[], now: Date): T[] {
+  const since = now.getTime() - REPLY_FRESH_MS;
+  const fresh = (message: T) => message.counterpartKind === "candidate" && Date.parse(message.occurredAt) >= since;
+  return [...messages.filter(fresh), ...messages.filter((message) => !fresh(message))];
 }
 
 /** How many undecided mails a tick reads per place, so waiting ones do not crowd out the rest. */
