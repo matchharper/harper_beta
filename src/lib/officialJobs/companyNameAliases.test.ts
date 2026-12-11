@@ -115,7 +115,7 @@ test("case, spacing and width do not matter, but only a whole name matches", asy
   for (const typed of [
     "  seoul   AI agent STARTUP ",
     "Ｓｅｏｕｌ AI agent startup",
-    "Seoul​ AI agent startup",
+    "Seoul\u200B AI agent startup",
   ]) {
     assert.deepEqual(await resolvePostingAliasCompanies(client, [typed]), [
       "Northwind Labs",

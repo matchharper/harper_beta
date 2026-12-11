@@ -22,7 +22,7 @@ export function companyNameAliasKey(value: unknown) {
   if (typeof value !== "string") return "";
   return value
     .normalize("NFKC")
-    .replace(/[​-‍﻿]/g, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
