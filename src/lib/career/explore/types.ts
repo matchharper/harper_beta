@@ -41,8 +41,6 @@ export type ExploreCard = {
   tags: string[];
   featuredRank: number | null;
   icon: string | null;
-  /** People who handed Harper this card through 둘러보기. */
-  people?: number;
 };
 
 /** One of the home's picks; title and request are filled with the person's own names when the card is 맞춤. */

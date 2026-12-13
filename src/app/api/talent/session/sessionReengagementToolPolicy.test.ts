@@ -129,22 +129,6 @@ test("re-engagement hides expired unanswered external postings before its messag
     reengagementRoute,
     /hideExpiredUnansweredExternalOpportunities\s*\(/
   );
-  assert.match(
-    reengagementRoute,
-    /hiddenExpiredExternalOpportunityCount > 0/
-  );
-  assert.match(
-    reengagementRoute,
-    /career\.api\.session_reengagement\.expired_external_hidden/
-  );
-  assert.equal(
-    (reengagementRoute.match(/assistantMessagePrefix,/g) ?? []).length,
-    2
-  );
-  assert.match(
-    chatTurn,
-    /assistantMessagePrefix[\s\S]*normalizedNoMessageContent = \[\s*assistantMessagePrefix/
-  );
 });
 
 test("chat and re-engagement replies follow the saved language, not conversation text", () => {

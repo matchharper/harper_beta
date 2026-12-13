@@ -601,10 +601,6 @@ export const ko = {
       "{companyName}에서 {roleTitle} 검토를 위해 최신 이력서를 요청했어요. 업로드하거나, 최신본이 없거나 공유하지 않겠다고 답할 수 있어요.",
     "career.api.profile.sources_missing_refresh":
       "다시 가져올 LinkedIn 링크나 이력서 텍스트가 없습니다.",
-    "career.api.session_reengagement.expired_external_hidden":
-      "만료된 포지션 {count}개를 목록에서 제외했어요.",
-    "career.api.session_reengagement.expired_external_hidden_one":
-      "만료된 포지션 {count}개를 목록에서 제외했어요.",
     "career.application.answers.continue": "저장된 답변으로 준비 계속하기",
     "career.application.answers.retry": "답변 전송 다시 시도",
     "career.application.answers.unsent":
@@ -2057,8 +2053,6 @@ export const ko = {
     "career.explore.start": "시작하기",
     "career.explore.hide": "숨기기",
     "career.explore.steps_title": "이렇게 할게요",
-    "career.explore.people_one": "1명이 맡겼어요",
-    "career.explore.people": "{count}명이 맡겼어요",
     "career.explore.gmail_failed": "Gmail 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
     "career.explore.calendar_failed": "캘린더 연결을 시작하지 못했어요. 잠시 후 다시 시도해 주세요.",
     "career.explore.started": "시작했어요",
