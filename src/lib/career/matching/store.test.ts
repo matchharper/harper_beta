@@ -1040,3 +1040,32 @@ test("targeted external publication needs neither a list snapshot nor an evaluat
     assert.deepEqual(updated.evidence, {});
   } finally { await db.close(); }
 });
+
+test("a company recommendation asks for no general reference; a posting's still gets one", async () => {
+  const { upsertOpportunities } = await import("./store");
+  const asked: string[] = [];
+  const admin = {
+    rpc: async (name: string, args: any) => {
+      if (name === "write_career_opportunities") return { data: { action: "add", recommendationIds: [id(71), id(72)] }, error: null };
+      assert.equal(name, "career_wrap_legacy_opportunity_v1");
+      asked.push(args.p_recommendation);
+      // The database function reads the recommendation's role, so a company recommendation fails in it.
+      return args.p_recommendation === id(71) ? { data: id(81), error: null } : { data: null, error: { message: "Opportunity unavailable" } };
+    },
+    from: () => ({ select: () => ({ eq: () => ({ in: async () => ({ data: [
+      { id: id(71), role_id: id(3), company_workspace_id: id(2) },
+      { id: id(72), role_id: null, company_workspace_id: id(5) },
+    ], error: null }) }) }) }),
+  };
+  const receipt = await upsertOpportunities({ admin: admin as never, userId: id(1), operationId: "posting-and-company", action: "add",
+    returnRoleIds: true, describePublished: false, items: [] }) as any;
+  assert.deepEqual(asked, [id(71)]);
+  assert.deepEqual(receipt.opportunityReferences, [{ recommendationId: id(71), opportunityRef: { kind: "opportunity", id: id(81) } }]);
+  assert.deepEqual(receipt.roleIds, [id(3)]);
+  assert.deepEqual(receipt.companyWorkspaceIds, [id(2), id(5)]);
+  // What the model reads: both targets and the posting's reference, with no failed reference for the company.
+  const output = formatCareerMatchingResult(receipt);
+  assert.match(output, new RegExp(`Opportunity reference: opportunity:${id(81)}`));
+  assert.match(output, new RegExp(`Career opportunity ${id(5)}: `));
+  assert.doesNotMatch(output, /general reference is unavailable/);
+});

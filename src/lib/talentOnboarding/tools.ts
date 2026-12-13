@@ -3429,7 +3429,8 @@ const TALENT_TOOL_REGISTRY: Record<string, TalentToolDefinition> = {
       const scope = { admin: admin as TalentAdminClient, userId };
       const { readRoleCompanyList, formatCompanyTargets } = await import("@/lib/career/resources/companyData");
       const [opportunityRefs, companyResearch] = await Promise.all([
-        legacyOpportunityReferences(scope, displayedItems.map(item => item.id)),
+        // A company opportunity has no posting, so it has no general reference to make (matching/store.ts upsertOpportunities).
+        legacyOpportunityReferences(scope, displayedItems.filter(item => item.targetKind !== "company").map(item => item.id)),
         readRoleCompanyList(scope, [...pending.proposals.map(item => item.roleId), ...displayedItems.map(item => item.roleId)]),
       ]);
 

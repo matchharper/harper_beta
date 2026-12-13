@@ -280,11 +280,11 @@ export async function upsertOpportunities(
     // Resolve the actual written records, not the requested IDs. Raw recommendation
     // IDs remain in the executor receipt; the model projection uses target IDs.
     const {legacyOpportunityReferences}=await import("../opportunities/store");
-    const [roles, opportunityReferences] = await Promise.all([
-      matchingTable(admin, "talent_opportunity_recommendation").select("id,role_id,company_workspace_id").eq("talent_id", userId).in("id", ids),
-      legacyOpportunityReferences({admin,userId},ids),
-    ]);
+    const roles = await matchingTable(admin, "talent_opportunity_recommendation").select("id,role_id,company_workspace_id").eq("talent_id", userId).in("id", ids);
     const targets = (roles.data ?? []) as { id: string; role_id: string | null; company_workspace_id: string | null }[];
+    // A general reference stands for a posting (career_wrap_legacy_opportunity_v1 reads the role), so a company
+    // recommendation has none to make; asking for one only raised "Opportunity unavailable" in the database.
+    const opportunityReferences = await legacyOpportunityReferences({admin,userId}, targets.flatMap(row => row.role_id ? [row.id] : []));
     return { ...receipt, opportunityReferences,
       // Each recommendation's target, so a receipt for several items can name each item's own role or company.
       recommendationTargets: targets.map(row => ({ recommendationId: row.id, roleId: row.role_id, companyWorkspaceId: row.company_workspace_id })),
