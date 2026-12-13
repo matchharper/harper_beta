@@ -188,6 +188,33 @@ test("the periodic input gathers changes since the last run, stalled steps and s
   } finally { await db.close(); }
 });
 
+test("the run opens with a search of recent postings unless they turned public postings off", async () => {
+  const db = await fixture();
+  try {
+    const { periodicWorkBundle } = await load();
+    const searches: any[] = [];
+    const reading = (seen: any[]): Partial<PeriodicInputDeps> => ({
+      candidates: async (args) => {
+        seen.push(args.recent);
+        await args.recent?.("matching-1");
+        args.onFacts?.({ source: "matching", shown: 10, remaining: 40, topFit: 80, ...(args.recent ? { recentShown: 5 } : {}) });
+        return "## Candidates not yet recommended (times: Asia/Seoul)\nEvaluations: showing 10 of 40, highest fit first.";
+      },
+      recentPostings: async (args) => { searches.push([args.userId, args.matchingId, args.backgroundRunId]); return { runId: "search-1", days: 14, finished: true }; },
+    });
+    // The fixture's person has public postings off: no search is started for them.
+    const off: any[] = [];
+    const quiet = await input(db, run, reading(off));
+    assert.deepEqual([off, searches], [[undefined], []]);
+    assert.doesNotMatch(periodicWorkBundle(quiet)[0], /posted in the last two weeks/);
+    await db.exec(`update talent_setting set get_external_recommendation=true where user_id='${owner}'`);
+    const facts = await input(db, run, reading([]));
+    assert.deepEqual(searches, [[owner, "matching-1", run]]);
+    assert.equal(facts.candidateFacts?.recentShown, 5);
+    assert.match(periodicWorkBundle(facts)[0], /^This run brings: 10 candidates not yet recommended \(of 40 evaluated\); 5 more roles posted in the last two weeks, scored as the run began/);
+  } finally { await db.close(); }
+});
+
 test("a stalled step already shown by a completed periodic run is only counted until it changes", async () => {
   const db = await fixture();
   try {

@@ -26,6 +26,14 @@ class SearchFixture {
   salaryCalls: string[][] = [];
   salaryGate?: Promise<void>;
   calls: { input: string; ids: string[] }[] = [];
+  /** The options each scoring call was given (model, fallbackModel). */
+  decisionOptions: any[] = [];
+  /** predictedFit.ts rows for the postings asked about; unset, the score table reads as missing. */
+  prediction?: (ids: string[]) => any[];
+  /** The matching's latest planned search, as the opening search of a periodic run reads it. */
+  plans: any[] = [];
+  /** The wanted level a limited search is given (wantedLevel.ts). */
+  wanted: any = null;
   data: Record<string, any[]>;
   evaluate?: (ids: string[], signal?: AbortSignal) => void | Promise<void>;
   queued: unknown[] = [];
@@ -374,9 +382,13 @@ test("external search real executor with local I/O and synthetic Decisions recei
         };
       if (name === "@/lib/externalRecommendationsV2/decisions")
         return {
-          callDecisions: (...args: any[]) =>
-            fixture.decisions(args[0], args[1], args[2], args[3]),
+          callDecisions: (...args: any[]) => {
+            fixture.decisionOptions.push(args[4]);
+            return fixture.decisions(args[0], args[1], args[2], args[3]);
+          },
         };
+      if (name === "./wantedLevel")
+        return { ...original.call(this, name, ...args), wantedLevelFor: async () => fixture.wanted };
       if (name === "@/lib/externalRecommendationsV2/salaryEstimation.server")
         return {
           fillExternalRoleSalaries: async (_admin: unknown, ids: string[], signal?: AbortSignal) => {
@@ -390,11 +402,17 @@ test("external search real executor with local I/O and synthetic Decisions recei
         return {
           ROLE_SELECT: "*",
           ROLE_JOINS: "",
+          embedSearchTitles: async () => [[0]],
           eligibilitySql: (args: any) => {
             fixture.searchBlocked = args.blockedCompanies;
             return "true";
           },
           executeSql: async (_admin: unknown, sql: string) => {
+            if (sql.includes("public.talent_role_scores")) {
+              if (!fixture.prediction) throw new Error('relation "public.talent_role_scores" does not exist');
+              return fixture.prediction([...sql.split("), mine AS")[0].matchAll(/'([0-9a-f-]{36})'::uuid/g)].map(match => match[1]));
+            }
+            if (sql.includes("r.request->'plan' AS plan")) return copy(fixture.plans);
             if (sql.includes("WITH follows AS")) {
               return [{ companies: [], roles: fixture.rows.filter(row => !fixture.autoScope || fixture.autoScope.includes(row.role_id)).map(row => ({
                 id: row.role_id, source: "external", recommendationId: null,
@@ -1212,6 +1230,96 @@ test("external search real executor with local I/O and synthetic Decisions recei
       assert.deepEqual(fixture.queued, []);
     }
   );
+  await t.test("a periodic run's search scores only its likeliest unscored postings and says how many it left", async () => {
+    const periodicSearch = (request = "message:77") => CAREER_AGENTIC_TOOLS.search_opportunities.execute!(
+      { action: "search", matchingId: id(30), postings: { roleTitles: ["Engineer"], countries: { KR: { weight: 1 } } } },
+      { admin: fixture.admin as any, userId: id(1), conversationId: id(8), resumeRequestId: request,
+        backgroundInvocation: { runId: id(90), trigger: "career_source_reconciled", periodic: true } } as any);
+    const scored = () => fixture.calls.flatMap(call => call.ids);
+    fixture = new SearchFixture(104);
+    fixture.data.external_recommendation_runs = [];
+    fixture.wanted = { seniorityBand: 3, salaryBand: 3, salaryKrw: 80_000_000, estimatedAt: "2026-12-11T00:00:00.000Z", model: "fixture", profileRevision: 3 };
+    // People like them were scored higher the later a posting comes in the search.
+    fixture.prediction = ids => ids.map(role_id => ({ role_id, history: 200, others: 1, item_z: null, cf: fixture.rows.findIndex(row => row.role_id === role_id),
+      cbf: null, cbf_top: null, company: null, seniority_level: null, salary_min: null, salary_max: null, salary_currency: null, salary_period: null }));
+    const limited: any = await periodicSearch();
+    assert.equal(limited.status, "completed");
+    assert.equal(scored().length, 100);
+    assert.deepEqual([...scored()].sort(), fixture.rows.slice(4).map(row => row.role_id).sort());
+    assert.equal(fixture.data.talent_external_evaluations.filter(row => row.talent_id === id(1) && row.run_id === limited.runId).length, 100);
+    const [run] = fixture.data.external_recommendation_runs;
+    assert.equal(run.request.scoreLimit, 100);
+    assert.deepEqual(run.request.wantedLevel, fixture.wanted);
+    // Harper gave no pay benchmark, so retrieval ranks pay against the estimated level.
+    assert.equal(run.request.targetSalaryKrw, 80_000_000);
+    assert.deepEqual({ ...run.metrics.scoring, predictionMs: 0 }, { limit: 100, unscored: 104, scored: 100, history: 200, withOthers: 104, predictionMs: 0 });
+    // The scorer falls back to the cheaper decider on this path.
+    assert.ok(fixture.decisionOptions.every(options => options.fallbackModel === "perplexity/pplx-decider-flash-v1.2"));
+    assert.match(JSON.stringify(limited), /found 104 postings with no score yet and scored the 100 likeliest to fit/);
+    // The run keeps which postings it chose: resuming it scores none of the 4 it left out.
+    assert.deepEqual([...run.request.scoreChosen].sort(), fixture.rows.slice(4).map(row => row.role_id).sort());
+    fixture.calls = [];
+    const resumedLimited: any = await controlExternalMatchingSearch({ admin: fixture.admin as any, userId: id(1), runId: limited.runId, action: "resume" });
+    assert.equal(resumedLimited.status, "completed");
+    assert.equal(scored().length, 0);
+    assert.equal(fixture.data.talent_external_evaluations.filter(row => row.talent_id === id(1) && row.role_id).length, 100);
+
+    // The same search again: the 100 are reused, and the 4 left over are no more than the limit, so they are scored.
+    fixture.calls = [];
+    const again: any = await periodicSearch("message:78");
+    assert.deepEqual([...scored()].sort(), fixture.rows.slice(0, 4).map(row => row.role_id).sort());
+    assert.equal(again.status, "completed");
+
+    // A person with too few scores of their own, or a prediction that cannot be read: everything is scored.
+    for (const [prediction, all] of [
+      [(ids: string[]) => ids.map(role_id => ({ role_id, history: 12, others: 0 })), "history"],
+      [undefined, "prediction_failed"],
+    ] as const) {
+      fixture = new SearchFixture(104);
+      fixture.data.external_recommendation_runs = [];
+      fixture.prediction = prediction as any;
+      const whole: any = await periodicSearch();
+      assert.equal(whole.status, "completed");
+      assert.equal(scored().length, 104);
+      assert.equal(fixture.data.external_recommendation_runs[0].metrics.scoring.all, all);
+      assert.doesNotMatch(JSON.stringify(whole), /likeliest to fit/);
+    }
+
+    // A search someone waits on is not limited, and keeps the configured fallback.
+    fixture = new SearchFixture(104);
+    fixture.data.external_recommendation_runs = [];
+    fixture.prediction = () => { throw new Error("a chat search does not predict"); };
+    const chat: any = await searchTool({ action: "search", roleIds: undefined, postings: { roleTitles: ["Engineer"], countries: { KR: { weight: 1 } } } });
+    assert.equal(chat.status, "completed");
+    assert.equal(scored().length, 104);
+    assert.equal(fixture.data.external_recommendation_runs[0].request.scoreLimit, undefined);
+    assert.equal(fixture.data.external_recommendation_runs[0].request.wantedLevel, undefined);
+    assert.equal(fixture.data.external_recommendation_runs[0].metrics.scoring, undefined);
+    assert.ok(fixture.decisionOptions.every(options => options.fallbackModel === undefined));
+
+    // The search that opens a periodic run (background/recentPostings.ts): the matching's last plan narrowed to
+    // recent postings, thirty scored. Nobody asked for it, so the limit holds when nothing can be predicted.
+    const { searchRecentPostings } = await import("../background/recentPostings");
+    const opening = (backgroundRunId = id(90)) => searchRecentPostings({ admin: fixture.admin as any, userId: id(1), matchingId: id(30), backgroundRunId });
+    fixture = new SearchFixture(34);
+    fixture.data.external_recommendation_runs = [];
+    assert.equal(await opening(), null, "a matching with no planned search has nothing to search by");
+    fixture.plans = [{ plan: { roleTitles: ["Engineer"], countries: [{ countryCode: "KR", weight: 1, remoteOnly: false }], postingRecency: null }, locale: "en" }];
+    const opened = await opening();
+    assert.deepEqual([opened?.days, opened?.finished], [14, true]);
+    const [openingRun] = fixture.data.external_recommendation_runs;
+    assert.equal(openingRun.id, opened?.runId);
+    assert.deepEqual([openingRun.operation_id, openingRun.matching_id, openingRun.locale], [`periodic-recent:${id(90)}`, id(30), "en"]);
+    assert.deepEqual([openingRun.request.scoreLimit, openingRun.request.scoreLimitAlways, openingRun.request.kinds], [30, true, ["postings"]]);
+    assert.equal((fixture.retrievalPlan as any).postingRecency.maxAgeDays, 14);
+    assert.deepEqual((fixture.retrievalPlan as any).roleTitles, ["Engineer"]);
+    assert.deepEqual(scored(), fixture.rows.slice(0, 30).map(row => row.role_id));
+    assert.equal(openingRun.metrics.scoring.inSearchOrder, "prediction_failed");
+    // The run's retry joins the search it started: nothing is retrieved or scored again.
+    fixture.calls = [];
+    assert.equal((await opening())?.runId, opened?.runId);
+    assert.deepEqual([fixture.data.external_recommendation_runs.length, scored().length], [1, 0]);
+  });
   await t.test(
     "company-follow requests retain their background delivery contract",
     async () => {

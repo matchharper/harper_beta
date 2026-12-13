@@ -52,6 +52,9 @@ import { EXTERNAL_EVALUATION_PAGE_SIZE, readExternalEvaluationResults } from "./
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
 import { runDetached } from "@/lib/server/runDetached";
 import { CAREER_DECISIONS_MODELS } from "@/lib/career/evaluatorChoice";
+import { PPLX_DECIDER_FLASH_MODEL } from "@/lib/llm/decisions";
+import { chooseToScore, predictFit } from "./predictedFit";
+import { wantedLevelFor } from "./wantedLevel";
 
 type EvaluationKey = { role_id?: string | null; company_workspace_id?: string | null; input_fingerprint: string };
 type EvaluationRef = EvaluationKey & { id: string };
@@ -148,6 +151,13 @@ export type ExternalSearchRequest = {
   decisionsModel?: string;
   signal?: AbortSignal;
   deadlineAt?: number;
+  /**
+   * A search nobody waits on (Harper's periodic run): of the postings it finds that have no score yet, only this
+   * many are scored, the likeliest to score high (predictedFit.ts). Kept with the run so a resume scores alike.
+   */
+  scoreLimit?: number;
+  /** The limit holds even when the likeliest cannot be predicted: the search's own order chooses (a search nobody asked for). */
+  scoreLimitAlways?: boolean;
   /** The caller renders the run itself (search_opportunities): return its receipt, not a second read of every evaluation. */
   receiptOnly?: boolean;
   /**
@@ -263,6 +273,14 @@ export async function requestExternalMatchingSearch(
     search_brief: loaded.context.search_brief,
     matching_scope: typeof criteria.scope === "string" ? criteria.scope : null,
   };
+  // Exact roles are explicit choices and are all scored; the limit is for postings a plan retrieves.
+  const scoreLimit = plan && !args.roleIds?.length && Number.isInteger(args.scoreLimit) && args.scoreLimit! > 0
+    ? args.scoreLimit : undefined;
+  // The level they should target orders the postings before any is scored (wantedLevel.ts): estimated once, then reused.
+  const wanted = scoreLimit ? await wantedLevelFor({
+    admin: args.admin, userId: args.userId, profileRevision: profile.revision, signal: args.signal,
+    personText: buildScoringInputParts(scoringContextOf(input), []).shared,
+  }) : null;
   const request = {
     roleIds: args.roleIds,
     companyWorkspaceIds,
@@ -276,8 +294,11 @@ export async function requestExternalMatchingSearch(
     profileRevision: profile.revision,
     sourceEvents: args.sourceEvents,
     preparationRunId: args.preparationRunId,
-    targetSalaryKrw: args.targetSalaryKrw,
+    // Harper's benchmark when it gave one; else the estimated level's pay, so pay below it ranks lower in retrieval.
+    targetSalaryKrw: args.targetSalaryKrw ?? wanted?.salaryKrw ?? undefined,
     ...(args.decisionsModel ? { decisionsModel: args.decisionsModel } : {}),
+    ...(scoreLimit ? { scoreLimit, ...(args.scoreLimitAlways ? { scoreLimitAlways: true } : {}) } : {}),
+    ...(wanted ? { wantedLevel: wanted } : {}),
   };
   // A search this call runs now is created already running under its lease, as claim_career_external_search would
   // leave it, so it is not written twice. Follow and preparation searches are queued for the worker.
@@ -317,6 +338,13 @@ export async function requestExternalMatchingSearch(
     throw new Error(error.message);
   }
   return executeRequestedSearch({ ...args, access, claimed: runsHere ? { run: data, token } : undefined }, data);
+}
+
+/** The person's context as the scorer reads it: stored provenance is not scoring evidence. */
+function scoringContextOf(context: Record<string, unknown>) {
+  const scoringContext = { ...context };
+  delete scoringContext.behavior_source_watermark;
+  return scoringContext;
 }
 
 async function executeRequestedSearch(
@@ -532,7 +560,8 @@ async function executeCareerMatchingSearch(
     request = run.request ?? {},
     provider = run.provider ?? fitProvider(),
     // Only the models dev controls offer; anything else in a stored request scores with the configured one.
-    decisionsModel = (CAREER_DECISIONS_MODELS as readonly string[]).includes(request.decisionsModel) ? request.decisionsModel as string : undefined;
+    decisionsModel = (CAREER_DECISIONS_MODELS as readonly string[]).includes(request.decisionsModel) ? request.decisionsModel as string : undefined,
+    scoreLimit: number | undefined = Number.isInteger(request.scoreLimit) && request.scoreLimit > 0 ? request.scoreLimit : undefined;
   let context = run.input_snapshot;
   const metrics: any = {
     ...(run.metrics ?? {}),
@@ -740,8 +769,7 @@ async function executeCareerMatchingSearch(
     candidatesSaved.catch(() => undefined);
     if (material.unavailable) metrics.companyResearchUnavailable = true;
     metrics.materialMs = material.timings;
-    const scoringContext = { ...context };
-    delete scoringContext.behavior_source_watermark; // Stored provenance is not scoring evidence.
+    const scoringContext = scoringContextOf(context);
     const describe = (card: (typeof cards)[number]) => {
       signal?.throwIfAborted();
       return describeForEvaluation(material, card, {
@@ -774,13 +802,34 @@ async function executeCareerMatchingSearch(
         })),
         signal
       );
-      const pending = [];
+      let pending = [];
       for (const candidate of list) {
         const saved = cached.get(evaluationKey(candidate));
         if (saved) {
           remember(optionOf(candidate), saved.id);
           metrics.reused++;
         } else pending.push(candidate);
+      }
+      // A search nobody waits on scores only its likeliest unscored postings; companies are few and all scored.
+      // The postings chosen are kept with the run, so an execution that resumes it scores those and no others.
+      const unscored = pending.flatMap(candidate => candidate.role_id ? [candidate.role_id] : []);
+      if (scoreLimit && Array.isArray(request.scoreChosen)) {
+        const chosen = new Set<string>(request.scoreChosen);
+        pending = pending.filter(candidate => !candidate.role_id || chosen.has(candidate.role_id));
+      } else if (scoreLimit && unscored.length > scoreLimit) {
+        const titleSimilarity = new Map(cards.flatMap(card => {
+          const similarity = Number((card.row as { title_similarity?: unknown } | undefined)?.title_similarity);
+          return Number.isFinite(similarity) ? [[card.roleId, similarity] as [string, number]] : [];
+        }));
+        const { chosen, facts } = await chooseToScore({ unscored, limit: scoreLimit, signal, always: request.scoreLimitAlways === true,
+          predict: () => predictFit({ admin, userId: run.talent_id, roleIds: unscored, titleSimilarity, wanted: request.wantedLevel ?? null }) });
+        if (chosen) {
+          pending = pending.filter(candidate => !candidate.role_id || chosen.has(candidate.role_id));
+          request.scoreChosen = [...chosen];
+          await candidatesSaved.catch(() => undefined);
+          await update({ request });
+        }
+        metrics.scoring = facts;
       }
       type Batch = typeof pending;
       const failBatch = (batch: Batch, error: unknown) => {
@@ -810,7 +859,8 @@ async function executeCareerMatchingSearch(
                 candidate: b.candidate,
                 profileId: request.profileId,
                 profileRevision: request.profileRevision,
-                evaluator: evaluatorKey(provider, { level: true, model: decisionsModel }),
+                // The model that answered: the fallback's scores are on another scale than the primary's.
+                evaluator: evaluatorKey(provider, { level: true, model: result.answeredBy ?? decisionsModel }),
               },
             };
           });
@@ -894,7 +944,8 @@ async function executeCareerMatchingSearch(
               ),
               batch.map((b) => b.card.roleId),
               signal,
-              { level: true, model: decisionsModel }
+              // A limited search falls back to the cheaper decider instead of gpt-6-luna (2026-12-11).
+              { level: true, model: decisionsModel, ...(scoreLimit ? { fallbackModel: PPLX_DECIDER_FLASH_MODEL } : {}) }
             );
           } catch (error) {
             // Recorded in metrics; the run row is written once at the end.

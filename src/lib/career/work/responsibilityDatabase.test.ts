@@ -108,6 +108,12 @@ async function setup() {
       "utf8"
     )
   );
+  await db.exec(
+    await readFile(
+      "supabase/migrations/20261213150000_career_gmail_cleanup_without_trigger.sql",
+      "utf8"
+    )
+  );
   return db;
 }
 const scalar = async (db: PGlite, sql: string, args: unknown[] = []) =>
@@ -386,6 +392,58 @@ test("Gmail sync lease, reconnect generation and trigger cleanup fence delayed j
         crypto.randomUUID(),
       ]),
       null
+    );
+  } finally {
+    await db.close();
+  }
+});
+
+test("a Gmail connection whose sync turned its trigger off can still expire, reconnect and disconnect", async () => {
+  const db = await setup();
+  try {
+    await db.query(
+      "insert into talent_integrations(talent_id,provider,status,composio_connected_account_id) values($1,'gmail','active','ca_fixture')",
+      [user]
+    );
+    const generation = (
+      await db.query<any>(
+        "select career_mail_sync->>'generation' generation from talent_integrations"
+      )
+    ).rows[0].generation;
+    const lease = crypto.randomUUID();
+    assert.ok(
+      await scalar(db, "career_claim_mail_sync_v1($1,$2,$3)", [
+        user,
+        generation,
+        lease,
+      ])
+    );
+    // The same patch emailWriting/sync.ts writes when no mail waits on the account.
+    assert.equal(
+      await scalar(db, "career_finish_mail_sync_v1($1,$2,$3,$4)", [
+        user,
+        generation,
+        lease,
+        { trigger_id: null, trigger_needs_refresh: false, cursor: null, health: "inactive" },
+      ]),
+      true
+    );
+    await db.query(
+      "update talent_integrations set status='expired' where talent_id=$1",
+      [user]
+    );
+    await db.query(
+      "insert into talent_integrations(talent_id,provider,status,composio_connected_account_id) values($1,'gmail','active','ca_replacement') on conflict(talent_id,provider) do update set status=excluded.status,composio_connected_account_id=excluded.composio_connected_account_id",
+      [user]
+    );
+    await db.query("delete from talent_integrations where talent_id=$1", [user]);
+    assert.equal(
+      (
+        await db.query(
+          "select * from talent_external_operations where kind='mail_trigger_cleanup'"
+        )
+      ).rows.length,
+      0
     );
   } finally {
     await db.close();

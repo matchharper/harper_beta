@@ -2,7 +2,8 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { runDetached } from "@/lib/server/runDetached";
 import { assessmentRank } from "@/lib/externalRecommendationsV2/contract";
 import { readCompanyCards, type CompanyCard, type KnownCompanies } from "../companies/card";
-import { readExternalEvaluationResults } from "./externalEvaluationResults";
+import { leaveOutClosed, readExternalEvaluationResults } from "./externalEvaluationResults";
+import type { PostingRef } from "./postingLiveness";
 import { evaluationEmployerId } from "./formatters";
 import {
   formatLedger, formatPoolOptionLines, formatRouteHistory, MATCHING_CANDIDATE_COLUMNS, readPoolOptionFacts, readRouteHistory,
@@ -44,6 +45,17 @@ export function formatCompanyFill(fill: Row | undefined, numberOf: (companyWorks
 }
 
 /**
+ * What a search that scores only its likeliest postings left unscored (externalSearch.ts scoreLimit): the options
+ * listed are then not everything it found.
+ */
+export function formatScoring(scoring: Row | undefined) {
+  const unscored = Number(scoring?.unscored), scored = Number(scoring?.scored);
+  if (!Number.isFinite(unscored) || !Number.isFinite(scored) || scored >= unscored) return "";
+  const chosen = scoring?.inSearchOrder ? `the first ${scored} in the search's own order` : `the ${scored} likeliest to fit, judged from earlier scores`;
+  return `This search found ${unscored} postings with no score yet and scored ${chosen}; the other ${unscored - scored} are not scored or listed.`;
+}
+
+/**
  * Completes each employer's card on its first option. The option lines already carry the facts on
  * record and this person's history, so the saved overview and the company's standing (National Pension
  * enrollment and pay, funding, LinkedIn size) go under the option's first line. Later options of the same employer stay one compact entry.
@@ -61,6 +73,19 @@ export function withEmployerCards(lines: readonly string[], employers: readonly 
   });
 }
 
+/** The postings on a result page that their job sites say are closed. A page or site that cannot be read leaves all of them in. */
+async function closedOnPage(admin: TalentAdminClient, reading: Promise<{ value: Row | undefined }>,
+  findClosed: (roles: PostingRef[]) => Promise<Set<string>>) {
+  try {
+    const roleIds = (((await reading).value?.evaluations ?? []) as Row[]).flatMap(e => e.role_id ? [String(e.role_id)] : []);
+    if (!roleIds.length) return new Set<string>();
+    const { data } = await db(admin, "company_roles").select("role_id,external_jd_url").in("role_id", roleIds);
+    return await findClosed((data ?? []) as PostingRef[]);
+  } catch {
+    return new Set<string>();
+  }
+}
+
 /**
  * The model-facing result of a search: the ledger (what was new, whether the
  * strongest options changed, routes tried), then one compact entry per option
@@ -71,6 +96,11 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   locale?: string | null;
   /** What the search read of its companies while judging them; only the rest is read here. */
   known?: KnownCompanies;
+  /**
+   * Asks the job sites of the page's postings which are closed (postingLiveness.ts). A run nobody waits on
+   * passes it, and the result leaves those postings out.
+   */
+  findClosed?: (roles: PostingRef[]) => Promise<Set<string>>;
 }) {
   // The page, its counts and cursor come from the stored evaluation reader; this adds option numbers, the
   // ledger and decision facts. The reader needs only the run's ID, so it starts with the run's read; it is
@@ -94,6 +124,8 @@ export async function renderSearch(admin: TalentAdminClient, args: {
         ...notes, ...failures.map((f: string) => `Partial failure: ${f}`)].join("\n"),
     };
   }
+  // The job sites answer before the matching is ranked below, so the ledger counts a posting found closed as closed.
+  const closed = args.findClosed ? await closedOnPage(admin, reading, args.findClosed) : undefined;
   const matchingId: string | undefined = run.matching_id ?? args.poolMatchingId;
   let ledger: Ledger | undefined = run.metrics?.ledger;
   // The matching's numbering, the result page and what the option lines show don't depend on each other,
@@ -128,7 +160,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
         `The search finished but its results could not be read: ${message}. Read it again with action=read; nothing is evaluated again.`,
         `Search run ${run.id}.`].filter(Boolean).join("\n") };
   }
-  const structured = read.value;
+  const structured = closed?.size ? leaveOutClosed(read.value as never, closed, read.value.evaluations?.length ?? 0) as Row : read.value;
   const key = (r: Row) => r.role_id ? `role:${r.role_id}` : `company:${r.company_workspace_id}`;
   const page: Row[] = structured.evaluations ?? [];
   const employers = page.map(evaluationEmployerId);
@@ -167,6 +199,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     ...failures.map((f: string) => `Partial failure: ${f}`),
     run.metrics?.companyResearchUnavailable ? "Shared employer research was unavailable when this search was evaluated." : "",
     formatCompanyFill(run.metrics?.companyFill, id => (poolOf.get(`company:${id}`) as Row | undefined)?.number),
+    formatScoring(run.metrics?.scoring),
     hidden > 0 ? `Already recommended to this person and not listed: ${hidden}.` : "",
     structured.expiredRoleCount ? `Closed postings not listed: ${structured.expiredRoleCount}.` : "",
     "",

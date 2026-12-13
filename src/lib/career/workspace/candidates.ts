@@ -8,6 +8,7 @@
  */
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { db } from "./deps";
+import { RECENT_POSTING_OPERATION } from "../matching/recentPostingOperation";
 import { formatDay, formatTime } from "./paths";
 import { getLocalizedRoleSummaryContent } from "@/lib/companyRoles/summary";
 import { seniorityText } from "@/lib/companyRoles/seniority";
@@ -305,6 +306,8 @@ export async function readSearchHistory(admin: TalentAdminClient, args: {
     db(admin, "external_recommendation_runs")
       .select("id,created_at,status,request,metrics->ledger,candidate_role_ids,candidate_company_workspace_ids,brief:input_snapshot->search_brief")
       .eq("matching_id", args.matchingId).eq("talent_id", args.userId)
+      // The search that opens a periodic run is told in that run's input, not here.
+      .or(`operation_id.is.null,operation_id.not.like.${RECENT_POSTING_OPERATION}*`)
       .order("created_at", { ascending: false }).limit(args.limit ?? 30),
     allPages((from, to) => db(admin, "talent_matching_candidates").select("first_run_id,role_id,company_workspace_id")
       .eq("matching_id", args.matchingId).eq("talent_id", args.userId).range(from, to)),

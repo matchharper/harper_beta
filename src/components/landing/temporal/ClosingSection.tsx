@@ -49,8 +49,8 @@ function useClosingCopy() {
   const c = useC();
   return {
     title: [
-      c("한마디면 돼요.", "Just say the word."),
-      c("나머지는 Harper가 챙길게요.", "Harper takes care of the rest."),
+      c("한마디면 돼요.", "Just one conversation."),
+      c("나머지는 Harper가 챙길게요.", "I'll take care of the rest."),
     ],
     cta: c("Harper 시작하기", "Get started with Harper"),
     note: c(
