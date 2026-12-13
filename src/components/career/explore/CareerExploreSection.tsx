@@ -185,13 +185,6 @@ function ExploreSteps({ steps }: { steps: string[] }) {
   );
 }
 
-function exploreMeta(card: ExploreShownCard, category: ExploreCategory | null, t: ReturnType<typeof useCareerT>) {
-  const people = !card.people ? null : card.people === 1
-    ? t("career.explore.people_one", "1명이 맡겼어요")
-    : t("career.explore.people", "{count}명이 맡겼어요", { values: { count: card.people.toLocaleString() } });
-  return [people, category?.label ?? null].filter(Boolean).join(" · ");
-}
-
 function ExploreRow({
   card,
   category,
@@ -209,7 +202,7 @@ function ExploreRow({
 }) {
   const reduced = useReducedMotion();
   const t = useCareerT();
-  const meta = exploreMeta(card, category, t);
+  const meta = category?.label ?? null;
   // The pinned card is pressed again and again, so it never shows as done.
   const started = card.id !== EXPLORE_PINNED_CARD_ID && (actions.state?.started.includes(card.id) ?? false);
   // A changed list uses the Slide Blur Swap (Design.md): the old card slides right and blurs out, the new one comes in from the left.
@@ -222,8 +215,10 @@ function ExploreRow({
       transition={{ duration: reduced ? 0 : 0.5, ease: "easeInOut" }}
       className="border-b border-neutral-1000-a05 last:border-b-0"
     >
-      <div className="py-4">
-        <button type="button" aria-expanded={expanded} onClick={onToggle} className="flex w-full items-start gap-3 text-left">
+      {/* The whole row opens the card: the title button and 시작 open it by their clicks reaching this row. A press that
+          starts on a button and ends beside it (Career buttons move 1px while pressed) still reaches it. */}
+      <div className="cursor-pointer py-4" onClick={onToggle}>
+        <button type="button" aria-expanded={expanded} className="flex w-full items-start gap-3 text-left">
           <ExploreCardIcon emoji={card.icon} size={28} started={started} />
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold leading-snug tracking-[-0.3px] text-neutral-primary">{card.title}</span>
@@ -236,7 +231,7 @@ function ExploreRow({
           <div className="mt-2 flex items-center justify-between gap-3 ps-10">
             <span className="min-w-0 text-[13px] text-neutral-soft">{meta}</span>
             {!expanded && (
-              <MuteButton variant="dark" size="sm" className="shrink-0" onClick={onToggle}>
+              <MuteButton variant="dark" size="sm" className="shrink-0">
                 {t("career.explore.open", "시작")}
               </MuteButton>
             )}
