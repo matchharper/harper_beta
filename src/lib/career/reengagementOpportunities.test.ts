@@ -18,7 +18,7 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
         location_text text,work_mode text,salary_range text,external_jd_url text,
         salary_min numeric,salary_max numeric,salary_currency text,salary_period text,salary_is_predicted boolean DEFAULT false,seniority_level text,posted_at timestamptz);
       CREATE TABLE talent_matchings(id uuid,talent_id uuid,title text,criteria jsonb,revision int,archived_at timestamptz);
-      CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}');
+      CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}',operation_id text);
       CREATE TABLE talent_external_evaluations(id uuid,talent_id uuid,role_id uuid,assessment jsonb,evaluated_at timestamptz,input_fingerprint text,input_snapshot jsonb,company_workspace_id uuid);
       CREATE VIEW talent_external_evaluation_index AS SELECT e.*,(assessment#>>'{fit,mutualFit}')::float AS mutual_fit_score FROM talent_external_evaluations e;
       CREATE TABLE talent_opportunity_recommendation(talent_id uuid,role_id uuid,opportunity_type text DEFAULT 'external_jd',company_workspace_id uuid);
@@ -30,6 +30,9 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
         ('${id(102)}','${id(1)}','${id(7)}','failed','2026-11-01','2026-11-01 01:00Z'),
         ('${id(103)}','${id(1)}','${id(7)}','running','2026-11-02',null),
         ('${id(104)}','${id(2)}',null,'completed','2026-11-03',null);
+      -- A periodic run's opening search is not one of the searches the latest and unfinished lines read.
+      INSERT INTO external_recommendation_runs(id,talent_id,matching_id,status,created_at,operation_id) VALUES
+        ('${id(109)}','${id(1)}','${id(7)}','partial','2026-11-04','periodic-recent:${id(90)}');
       INSERT INTO company_roles(role_id,name,company_workspace_id,summary,location_text)
         SELECT md5(i::text)::uuid,'Role '||i,'${id(50)}','{"ko":"Backend ownership"}','Seoul' FROM generate_series(1,18) g(i);
       INSERT INTO talent_external_evaluations
@@ -112,6 +115,48 @@ test("return context reads real SQL: matching-wide top ten, exclusions, latest a
       admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, findClosed: async () => { throw new Error("job sites down"); },
     });
     assert.equal(unchecked, page);
+    // A periodic run opens with a search of recently posted roles. Its five best that the candidates do not
+    // hold follow them, each with when it was posted; the candidates stay the list they were.
+    await db.exec(`
+      INSERT INTO company_roles(role_id,name,company_workspace_id,summary,location_text,posted_at)
+        SELECT md5(i::text)::uuid,'Role '||i,'${id(50)}','{"ko":"New backend role"}','Seoul',now()-interval '3 days' FROM generate_series(19,26) g(i);
+      INSERT INTO talent_external_evaluations
+        SELECT md5(('eval'||i)::text)::uuid,'${id(1)}',md5(i::text)::uuid,jsonb_build_object('fit',jsonb_build_object('mutualFit',100-i,'candidateInterest',100-i,'companyInterest',100-i)),'2026-11-04'
+        FROM generate_series(19,26) g(i);
+      INSERT INTO external_recommendation_runs(id,talent_id,matching_id,status,created_at,finished_at,evaluation_ids) VALUES
+        ('${id(105)}','${id(1)}','${id(7)}','completed','2026-11-04','2026-11-04 00:01Z',ARRAY(SELECT e.id FROM talent_external_evaluations e
+          WHERE e.role_id IN (md5('6')::uuid,md5('7')::uuid) OR e.role_id IN (SELECT md5(i::text)::uuid FROM generate_series(19,26) g(i))));`);
+    const searched: string[] = [];
+    let recentFacts: { shown: number; recentShown?: number } | undefined;
+    const opened = await readCareerReengagementOpportunities({
+      admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, onFacts: (value) => { recentFacts = value; },
+      recent: async (matchingId) => { searched.push(matchingId); return { runId: id(105), days: 14, finished: true }; },
+    });
+    assert.deepEqual(searched, [id(7)]);
+    const [saved, fresh] = opened.split("Posted in the last 14 days, searched and scored as this run began; the 5 with the highest fit that are not above:");
+    assert.match(saved, /showing 10 of /);
+    assert.match(saved, /Allowed \/ Role 6/);
+    assert.deepEqual(fresh.match(/Allowed \/ Role \d+/g), [19, 20, 21, 22, 23].map(n => `Allowed / Role ${n}`));
+    assert.equal(fresh.match(/ · posted \d{4}-\d\d-\d\d \(3 days ago\)/g)?.length, 5);
+    assert.equal(opened.match(/fit is a private 0–100 judgment/g)?.length, 1);
+    assert.deepEqual([recentFacts?.shown, recentFacts?.recentShown], [10, 5]);
+    // A recent posting its job site says is closed is left out, like a candidate.
+    const openedChecked = await readCareerReengagementOpportunities({
+      admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, recent: async () => ({ runId: id(105), days: 14, finished: true }),
+      findClosed: async (roles) => new Set(roles.filter((role: any) => role.name === "Role 19").map((role) => role.role_id)),
+    });
+    assert.deepEqual(openedChecked.split("that are not above:")[1].match(/Allowed \/ Role \d+/g), [20, 21, 22, 23, 24].map(n => `Allowed / Role ${n}`));
+    // A search still running, one that failed and a matching with no plan to search by each say what happened; none reads as "no new roles".
+    const plain = await readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true });
+    const withSearch = (recent: () => Promise<any>) => readCareerReengagementOpportunities({ admin, userId: id(1), blockedCompanies: ["Blocked"], compact: true, recent });
+    assert.equal(await withSearch(async () => null), plain);
+    assert.equal(await withSearch(async () => ({ runId: id(105), days: 14, finished: false })),
+      `${plain}\nA search of roles posted in the last 14 days was started for this run and had not finished when the run began; its results will be in the saved search.`);
+    assert.equal(await withSearch(async () => { throw new Error("search down"); }),
+      `${plain}\nA search of recently posted roles was started for this run and failed; whether there are new ones is unknown here.`);
+    await db.exec(`UPDATE external_recommendation_runs SET evaluation_ids=ARRAY(SELECT e.id FROM talent_external_evaluations e WHERE e.role_id IN (md5('6')::uuid,md5('7')::uuid)) WHERE id='${id(105)}'`);
+    assert.match(await withSearch(async () => ({ runId: id(105), days: 14, finished: true })),
+      /\nRoles posted in the last 14 days were searched and scored as this run began: none that is not already above or already recommended\.$/);
     // A scheduled run reads the matching it continues; one without saved runs shows none,
     // not unrelated historical candidates.
     const scheduled = await readCareerReengagementOpportunities({
@@ -232,7 +277,7 @@ test("the return and periodic-run reader attaches each employer's card from save
         is_expired boolean DEFAULT false,expires_at timestamptz,status text DEFAULT 'active',information jsonb DEFAULT '{}',summary jsonb,
         location_text text,work_mode text,salary_range jsonb,external_jd_url text);
       CREATE TABLE talent_matchings(id uuid,talent_id uuid,title text,criteria jsonb,revision int,archived_at timestamptz);
-      CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}');
+      CREATE TABLE external_recommendation_runs(id uuid,talent_id uuid,matching_id uuid,variant text DEFAULT 'career_agent',status text,created_at timestamptz,finished_at timestamptz,evaluation_ids uuid[] DEFAULT '{}',operation_id text);
       CREATE TABLE talent_external_evaluations(id uuid,talent_id uuid,role_id uuid,assessment jsonb,evaluated_at timestamptz,input_fingerprint text,input_snapshot jsonb,company_workspace_id uuid);
       CREATE VIEW talent_external_evaluation_index AS SELECT e.*,(assessment#>>'{fit,mutualFit}')::float AS mutual_fit_score FROM talent_external_evaluations e;
       CREATE TABLE talent_opportunity_recommendation(talent_id uuid,role_id uuid,opportunity_type text DEFAULT 'external_jd',company_workspace_id uuid);

@@ -17,6 +17,7 @@ import {
   readExternalEvaluation,
 } from "./store";
 import { mergeRunMetrics } from "./runMetrics";
+import { SCORED_PER_SEARCH } from "./predictedFit";
 import type { PostingRef } from "./postingLiveness";
 import {
   requestExternalMatchingSearch,
@@ -280,6 +281,8 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         kinds: hasPostings || i.roleIds?.length ? ["postings", "hiring_posts"] : undefined,
         plan: hasPostings ? retrievalPlan as never : undefined,
         evaluationLimit: i.evaluationLimit,
+        // Harper's periodic run scores only the likeliest of the postings its search finds (predictedFit.ts).
+        ...(c?.backgroundInvocation?.periodic ? { scoreLimit: SCORED_PER_SEARCH } : {}),
         profileId: i.profileId,
         profileRevision: i.profileRevision,
         targetSalaryKrw: i.targetSalaryKrw,

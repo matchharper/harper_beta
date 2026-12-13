@@ -39,9 +39,10 @@ type RoleFacts = { role_id: string; location_text?: string; work_mode?: string; 
 /**
  * options.compact is for a page of candidates in Harper's own input (periodic runs, recommendation requests): one
  * weighted score per option, the caveats once, each role's public facts on its item, and none of the list revisions,
- * run ids or cursors its tools take no argument for.
+ * run ids or cursors its tools take no argument for. options.continuesList is for a second page under one already
+ * shown in the same input: what the scores mean is not said again.
  */
-export function formatCareerMatchingResult(value: any, locale?: string | null, options: { roleIdsOnly?: boolean; compact?: boolean } = {}): string {
+export function formatCareerMatchingResult(value: any, locale?: string | null, options: { roleIdsOnly?: boolean; compact?: boolean; continuesList?: boolean } = {}): string {
   const compact = Boolean(options.compact);
   if (typeof value?.modelOutput === "string") return value.modelOutput;
   if (Array.isArray(value?.stageUpdates)) return value.stageUpdates.map((item: any) =>
@@ -167,7 +168,8 @@ export function formatCareerMatchingResult(value: any, locale?: string | null, o
     if (index < 0) index = criteriaSets.push({ roleId: evaluation.role_id, criteria }) - 1;
     criteriaSetByEvaluation.set(evaluation, index + 1);
   }
-  if (evaluations.length && compact)
+  if (evaluations.length && compact && options.continuesList) { /* said above the first page */ }
+  else if (evaluations.length && compact)
     lines.push(
       `fit is a private 0–100 judgment for your reasoning: mutual value ${Math.round(FIT_RANKING_WEIGHTS.mutualFit * 100)}%, their interest ${Math.round(FIT_RANKING_WEIGHTS.candidateInterest * 100)}%, the company's interest ${Math.round(FIT_RANKING_WEIGHTS.companyInterest * 100)}%, far lower when a stated constraint fails. Est. base is a model's rough prediction of base salary that may be far off; it is not employer-disclosed and leaves out bonus and equity.`
     );

@@ -1,3 +1,4 @@
+import { RECENT_POSTING_OPERATION } from "./matching/recentPostingOperation";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { eligibilitySql } from "@/lib/externalRecommendationsV2/roleSql";
@@ -22,6 +23,10 @@ export const REENGAGEMENT_OPPORTUNITY_PRELOAD: CareerPreloadSelection = {
 export const INITIAL_CANDIDATES = 10;
 /** Candidates read past the page when their job sites are asked, to take the place of ones found closed. */
 const CLOSED_POSTING_SPARES = 5;
+/** Results of a periodic run's opening search listed after its candidates. */
+export const RECENT_POSTINGS_SHOWN = 5;
+/** The search that opens a periodic run (background/recentPostings.ts): postings from the last `days` days. */
+export type RecentPostingSearch = { runId: string; days: number; finished: boolean };
 
 /** What the candidate list put in front of Harper: kept with a periodic run so /ops can count it later. */
 export type ReengagementCandidateFacts = {
@@ -33,6 +38,8 @@ export type ReengagementCandidateFacts = {
   remaining: number;
   /** Highest fit among the listed candidates, as Harper saw it; null for the legacy cache or an empty list. */
   topFit: number | null;
+  /** Recently posted roles listed after the candidates, from the run's opening search; absent when none ran. */
+  recentShown?: number;
 };
 type SearchRun = {
   id: string;
@@ -65,6 +72,15 @@ export type ReengagementOpportunitySnapshot = {
   roleFacts?: RoleFact[];
   /** Each candidate employer's card (companies/card.ts), keyed by its workspace. */
   companyCards?: Record<string, string>;
+  /** A periodic run's opening search: its best results that the candidates above do not hold. */
+  recent?: {
+    state: "finished" | "unfinished" | "failed";
+    days?: number;
+    evaluations?: Awaited<ReturnType<typeof readExternalEvaluationResults>>["evaluations"];
+    roleFacts?: RoleFact[];
+    /** Cards of the employers the candidates above did not already bring. */
+    companyCards?: Record<string, string>;
+  };
   legacy?: Array<
     RoleFact & {
       company_name: string;
@@ -115,6 +131,19 @@ export function formatCareerReengagementOpportunities(
         ...(compact ? { roleFacts: snapshot.roleFacts } : {}),
       }, undefined, { compact })
     );
+    const recent = snapshot.recent;
+    if (recent?.state === "failed")
+      lines.push("A search of recently posted roles was started for this run and failed; whether there are new ones is unknown here.");
+    else if (recent?.state === "unfinished")
+      lines.push(`A search of roles posted in the last ${recent.days} days was started for this run and had not finished when the run began; its results will be in the saved search.`);
+    else if (recent && !recent.evaluations?.length)
+      lines.push(`Roles posted in the last ${recent.days} days were searched and scored as this run began: none that is not already above or already recommended.`);
+    else if (recent)
+      lines.push(
+        `Posted in the last ${recent.days} days, searched and scored as this run began; the ${recent.evaluations!.length} with the highest fit that are not above:`,
+        formatCareerMatchingResult({ evaluations: recent.evaluations, companyCards: recent.companyCards,
+          ...(compact ? { roleFacts: recent.roleFacts } : {}) }, undefined, { compact, continuesList: true })
+      );
   } else if (options.requestedMatching) {
     lines.push("The matching this run continues has no saved search results yet.");
   } else {
@@ -142,7 +171,7 @@ export function formatCareerReengagementOpportunities(
     }
   }
   // Compact items carry their role's public facts; the summary is already on the item.
-  for (const role of compact && snapshot.matching ? [] : snapshot.roleFacts ?? snapshot.legacy ?? []) {
+  for (const role of compact && snapshot.matching ? [] : [...(snapshot.roleFacts ?? snapshot.legacy ?? []), ...(snapshot.recent?.roleFacts ?? [])]) {
     lines.push(
       `Public role facts ${role.role_id}: ${role.name}`,
       ...[role.location_text, role.work_mode, role.external_jd_url]
@@ -162,6 +191,43 @@ async function candidateCards(args: { admin: TalentAdminClient; userId: string }
   return ids.length ? Object.fromEntries(await renderCompanyCards(args.admin, ids, { userId: args.userId })) : undefined;
 }
 
+const ROLE_FACT_COLUMNS =
+  "role_id,name,summary,location_text,work_mode,external_jd_url,seniority_level,posted_at,salary_range,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted";
+
+/** The opening search's best results that the candidates do not hold, read as the candidates are: not yet recommended, open, each with its role's facts. */
+async function readRecentPostings(
+  args: { admin: TalentAdminClient; userId: string; blockedCompanies: string[]; findClosed?: (roles: PostingRef[]) => Promise<Set<string>> },
+  search: RecentPostingSearch,
+  listed: Awaited<ReturnType<typeof readExternalEvaluationResults>>["evaluations"],
+): Promise<NonNullable<ReengagementOpportunitySnapshot["recent"]>> {
+  if (!search.finished) return { state: "unfinished", days: search.days };
+  const listedRoles = new Set(listed.map((value) => value.role_id));
+  const read = await readExternalEvaluationResults({
+    admin: args.admin, userId: args.userId, runId: search.runId,
+    // Enough to fill the list when every candidate above is also among this search's best.
+    limit: RECENT_POSTINGS_SHOWN + listed.length + (args.findClosed ? CLOSED_POSTING_SPARES : 0),
+    excludePreviouslyRecommended: true,
+    recommendationCandidates: { blockedCompanies: args.blockedCompanies },
+  });
+  let evaluations = read.evaluations.filter((value) => value.role_id && !listedRoles.has(value.role_id))
+    .slice(0, RECENT_POSTINGS_SHOWN + (args.findClosed ? CLOSED_POSTING_SPARES : 0));
+  if (!evaluations.length) return { state: "finished", days: search.days, evaluations: [] };
+  const { data, error } = await args.admin.from("company_roles").select(ROLE_FACT_COLUMNS)
+    .in("role_id", evaluations.map((value) => value.role_id!));
+  if (error) throw new Error(error.message);
+  let roleFacts = data as RoleFact[];
+  if (args.findClosed) {
+    const closed = await args.findClosed(roleFacts).catch(() => new Set<string>());
+    evaluations = evaluations.filter((value) => !closed.has(value.role_id!));
+  }
+  evaluations = evaluations.slice(0, RECENT_POSTINGS_SHOWN);
+  const shown = new Set(evaluations.map((value) => value.role_id));
+  roleFacts = roleFacts.filter((role) => shown.has(role.role_id));
+  const carded = new Set(listed.map(evaluationEmployerId));
+  const companyCards = await candidateCards(args, evaluations.map(evaluationEmployerId).filter((id) => !carded.has(id)));
+  return { state: "finished", days: search.days, evaluations, roleFacts, companyCards };
+}
+
 export async function readCareerReengagementOpportunities(args: {
   admin: TalentAdminClient;
   userId: string;
@@ -178,6 +244,11 @@ export async function readCareerReengagementOpportunities(args: {
    * A run nobody waits on passes it: a few more candidates are read, and those found closed are left out.
    */
   findClosed?: (roles: PostingRef[]) => Promise<Set<string>>;
+  /**
+   * Runs the search that opens a periodic run for the matching read here (background/recentPostings.ts). Its best
+   * results that the candidates do not hold are listed after them, each with when it was posted.
+   */
+  recent?: (matchingId: string) => Promise<RecentPostingSearch | null>;
 }) {
   const owner = `${sqlLiteral(args.userId)}::uuid`;
   const [snapshot] = await executeSql<ReengagementOpportunitySnapshot>(
@@ -189,6 +260,7 @@ export async function readCareerReengagementOpportunities(args: {
       FROM public.external_recommendation_runs r
       LEFT JOIN public.talent_matchings m ON m.id=r.matching_id AND m.talent_id=${owner} AND m.archived_at IS NULL
       WHERE r.talent_id=${owner} AND (r.variant <> 'career_agent' OR m.id IS NOT NULL)
+        AND (r.operation_id IS NULL OR r.operation_id NOT LIKE '${RECENT_POSTING_OPERATION}%')
         ${args.matchingId ? `AND r.matching_id=${sqlLiteral(args.matchingId)}::uuid` : ""}
     )
     SELECT
@@ -201,6 +273,11 @@ export async function readCareerReengagementOpportunities(args: {
   );
   if (!snapshot) throw new Error("Search history was not returned");
   if (snapshot.matching) {
+    // The search runs while the saved candidates are read: they are the list as it stood before it.
+    const recentSearch = args.recent?.(snapshot.matching.id).catch((error) => {
+      console.warn("[career] search of recent postings failed", { userId: args.userId, error: error instanceof Error ? error.message : String(error) });
+      return "failed" as const;
+    });
     const [read, revision] = await Promise.all([
       readExternalEvaluationResults({
         ...args,
@@ -220,9 +297,7 @@ export async function readCareerReengagementOpportunities(args: {
     if (results.evaluations.length) {
       const { data, error } = await args.admin
         .from("company_roles")
-        .select(
-          "role_id,name,summary,location_text,work_mode,external_jd_url,seniority_level,posted_at,salary_range,salary_min,salary_max,salary_currency,salary_period,salary_is_predicted"
-        )
+        .select(ROLE_FACT_COLUMNS)
         .in(
           "role_id",
           results.evaluations.flatMap((value) => value.role_id ? [value.role_id] : [])
@@ -241,6 +316,12 @@ export async function readCareerReengagementOpportunities(args: {
       snapshot.roleFacts = snapshot.roleFacts?.filter((role) => listed.has(role.role_id));
     }
     snapshot.results = results;
+    const found = await recentSearch;
+    if (found === "failed") snapshot.recent = { state: "failed" };
+    else if (found) snapshot.recent = await readRecentPostings(args, found, results.evaluations).catch((error) => {
+      console.warn("[career] recent postings not read", { userId: args.userId, error: error instanceof Error ? error.message : String(error) });
+      return { state: "failed" as const };
+    });
     const fits = results.evaluations.map((evaluation) => weightedFit(evaluation.assessment?.fit ?? evaluation.assessment))
       .filter((fit): fit is number => fit !== null);
     args.onFacts?.({
@@ -248,11 +329,13 @@ export async function readCareerReengagementOpportunities(args: {
       shown: results.evaluations.length,
       source: "matching",
       topFit: fits.length ? Math.max(...fits) : null,
+      ...(snapshot.recent?.evaluations ? { recentShown: snapshot.recent.evaluations.length } : {}),
     });
-    if (args.compact && snapshot.roleFacts?.length) {
+    const linked = [...(snapshot.roleFacts ?? []), ...(snapshot.recent?.roleFacts ?? [])];
+    if (args.compact && linked.length) {
       // Compact input links each posting without its tracking parameters.
       const { parseCareerJobUrl } = await import("./jobLinkImport");
-      for (const role of snapshot.roleFacts) {
+      for (const role of linked) {
         if (!role.external_jd_url) continue;
         try { role.external_jd_url = parseCareerJobUrl(role.external_jd_url).canonicalUrl; } catch { /* kept as stored */ }
       }

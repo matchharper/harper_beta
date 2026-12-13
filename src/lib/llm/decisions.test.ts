@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_MODEL, sendDecisions } from "./decisions";
+import { OPENAI_DECISIONS_MODEL, PPLX_DECIDER_FLASH_MODEL, PPLX_DECIDER_MODEL, sendDecisions } from "./decisions";
 
 const request = {
   model: "ignored",
@@ -82,6 +82,23 @@ test("a model chosen for one call goes first, and is not sent twice when it is t
     assert.deepEqual(sent, ["https://api.openai.com/v1/decisions"]);
     assert.equal(response.status, 503);
     assert.equal(call.model, OPENAI_DECISIONS_MODEL);
+  }));
+
+test("a call that names its own fallback uses it instead of the configured one", () =>
+  withModels(undefined, undefined, async () => {
+    const sent: string[] = [];
+    const { response, call } = await sendDecisions(request, {
+      timeoutMs: 1_000,
+      fallbackModel: PPLX_DECIDER_FLASH_MODEL,
+      fetch: async (_url, init) => {
+        const model = JSON.parse(String(init?.body)).model;
+        sent.push(model);
+        return model === PPLX_DECIDER_FLASH_MODEL ? Response.json({ answers: {} }) : new Response("gone", { status: 404 });
+      },
+    });
+    assert.deepEqual(sent, [PPLX_DECIDER_MODEL, PPLX_DECIDER_FLASH_MODEL]);
+    assert.equal(response.status, 200);
+    assert.equal(call.model, PPLX_DECIDER_FLASH_MODEL);
   }));
 
 test("a network failure falls back; an empty fallback setting returns the primary's failure", async () => {

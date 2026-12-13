@@ -45,6 +45,17 @@ export function formatCompanyFill(fill: Row | undefined, numberOf: (companyWorks
 }
 
 /**
+ * What a search that scores only its likeliest postings left unscored (externalSearch.ts scoreLimit): the options
+ * listed are then not everything it found.
+ */
+export function formatScoring(scoring: Row | undefined) {
+  const unscored = Number(scoring?.unscored), scored = Number(scoring?.scored);
+  if (!Number.isFinite(unscored) || !Number.isFinite(scored) || scored >= unscored) return "";
+  const chosen = scoring?.inSearchOrder ? `the first ${scored} in the search's own order` : `the ${scored} likeliest to fit, judged from earlier scores`;
+  return `This search found ${unscored} postings with no score yet and scored ${chosen}; the other ${unscored - scored} are not scored or listed.`;
+}
+
+/**
  * Completes each employer's card on its first option. The option lines already carry the facts on
  * record and this person's history, so the saved overview and the company's standing (National Pension
  * enrollment and pay, funding, LinkedIn size) go under the option's first line. Later options of the same employer stay one compact entry.
@@ -188,6 +199,7 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     ...failures.map((f: string) => `Partial failure: ${f}`),
     run.metrics?.companyResearchUnavailable ? "Shared employer research was unavailable when this search was evaluated." : "",
     formatCompanyFill(run.metrics?.companyFill, id => (poolOf.get(`company:${id}`) as Row | undefined)?.number),
+    formatScoring(run.metrics?.scoring),
     hidden > 0 ? `Already recommended to this person and not listed: ${hidden}.` : "",
     structured.expiredRoleCount ? `Closed postings not listed: ${structured.expiredRoleCount}.` : "",
     "",
