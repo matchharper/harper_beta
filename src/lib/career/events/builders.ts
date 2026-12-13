@@ -481,8 +481,6 @@ export type SessionReturnEventInput = TimeOption & {
   reactions?: TalentOpportunityFeedbackActivityItem[];
   /** News about companies they follow, one line each. */
   followNews?: string[];
-  /** Expired postings just removed from their list. */
-  hiddenExpiredCount?: number;
   /** Items waiting on them (fetchCareerReengagementPendingActions). */
   openItems?: CareerReengagementPendingAction[];
   /** Harper's messages on earlier returns, oldest first. */
@@ -535,7 +533,6 @@ export function buildSessionReturnEvent(args: SessionReturnEventInput): HarperEv
         ? `Reactions saved since your last reply:\n${reactions.map(item => `${formatEventTime(item.createdAt, zone)}: ${item.summary}`).join("\n")}`
         : "",
       followNews.length ? `News at companies they follow:\n${followNews.join("\n")}` : "",
-      args.hiddenExpiredCount ? `${args.hiddenExpiredCount} expired postings were just removed from their list.` : "",
       openItems.length ? `Waiting on them:\n${openItems.map(item => openItemFact(item, zone)).join("\n")}` : "",
       earlier.length ? `Your messages on earlier returns, oldest first:\n${earlier.join("\n")}` : "",
     ],

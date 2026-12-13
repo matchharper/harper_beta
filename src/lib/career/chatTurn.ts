@@ -265,7 +265,6 @@ export type RunCareerChatTurnArgs = {
   assistantAnthropicEffort?: Parameters<typeof runCareerChatAssistant>[0]["anthropicEffort"];
   textChatModel?: CareerTextChatModelId;
   assistantChatCompletionReasoningEffort?: ChatCompletionReasoningEffort;
-  assistantMessagePrefix?: string | null;
   assistantOpenAIResponsesReasoningEffort?: OpenAIResponsesReasoningEffort;
   assistantTemperature?: number;
   assistantMessageType?: string;
@@ -584,9 +583,6 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
         ).trim();
   const proactiveContext = stripPostgresUnsafeChars(
     String(args.proactiveContext ?? "")
-  ).trim();
-  const assistantMessagePrefix = stripPostgresUnsafeChars(
-    String(args.assistantMessagePrefix ?? "")
   ).trim();
 
   const settingsRead = args.initialSetting !== undefined ? Promise.resolve(args.initialSetting) : fetchTalentSetting({ admin, userId });
@@ -1860,14 +1856,14 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
   }
   // A reply whose words all went out as progress may end with nothing more to say. A review form saved in it still
   // reaches the chat, as it does at the end of any reply (forms/replyFormMarkers.ts).
-  if (!assistantTextSource && !assistantMessagePrefix && !noMessageMarker && messageWriter && !args.adapter) {
+  if (!assistantTextSource && !noMessageMarker && messageWriter && !args.adapter) {
     const { readUnshownReviewFormIds, withFormMarkers } = await import("./forms/replyFormMarkers");
     assistantTextSource = withFormMarkers("", await readUnshownReviewFormIds(admin, { userId, conversationId }).catch(error => {
       console.warn("[career] Could not check unshown review forms", conversationId, error);
       return [];
     }));
   }
-  if (!assistantTextSource && !assistantMessagePrefix && !noMessageMarker && (messageWriter || args.adapter)) {
+  if (!assistantTextSource && !noMessageMarker && (messageWriter || args.adapter)) {
     // An empty final message can follow already delivered progress, a form or
     // delegated work. A second writer without that execution transcript/tools
     // would invent a new account of what happened.
@@ -1890,18 +1886,10 @@ async function runCareerChatTurnImpl(args: RunCareerChatTurnArgs, returnResult =
     });
     return buildResult(Array.from(artifactMessages.values()));
   }
-  let normalizedNoMessageContent = normalizeNoMessageContent(
+  const normalizedNoMessageContent = normalizeNoMessageContent(
     assistantTextSource,
     noMessageMarker
   );
-  if (assistantMessagePrefix) {
-    normalizedNoMessageContent = [
-      assistantMessagePrefix,
-      normalizedNoMessageContent,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-  }
   if (!normalizedNoMessageContent && noMessageMarker) {
     await capabilityTurn?.complete({ delivered: false });
     if (!returnResult) return;

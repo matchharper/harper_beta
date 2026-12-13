@@ -548,8 +548,6 @@ export const en = {
     "career.api.pending_actions.question_prompt": "{companyName} asked for more information related to {roleTitle}.",
     "career.api.pending_actions.resume_prompt": "{companyName} requested your latest resume to review your fit for {roleTitle}. You can upload it, or reply that you don't have a current version or prefer not to share it.",
     "career.api.profile.sources_missing_refresh": "There's no LinkedIn link or resume text to refresh.",
-    "career.api.session_reengagement.expired_external_hidden": "I removed {count} expired jobs from your list.",
-    "career.api.session_reengagement.expired_external_hidden_one": "I removed {count} expired job from your list.",
     "career.application.answers.continue": "Continue with saved answers",
     "career.application.answers.retry": "Retry sending answers",
     "career.application.answers.unsent": "Your answers are saved on this device. Please retry sending them.",
