@@ -29,7 +29,8 @@
   - 추천의 일반 참고 자료는 Role이 있는 추천에서만 읽는다(검색 도구와 회사 기회 도구). `/ops` 가입 퍼널은 단계 조회를 한 번에 하나씩 돌린다. 랜딩 닫는 구역의 영어 문구가 바뀌었다. 국민연금 동기화 스크립트(`scripts/nps`)가 함께 들어갔다(운영에서 돌지 않는다).
 - **배포 전 점검에서 고친 것**: 한도가 걸린 검색을 이어 돌리면 한도 없이 남은 공고를 전부 채점하던 것, 시작 검색이 검색 이력과 '끝나지 않은 검색' 줄에 쌓이던 것, 회사로 좁힌 검색의 조건을 모든 회사에 다시 쓰던 것, 목표 수준 추정이 최대 60초를 기다리던 것, 트리거에 예외 처리가 없던 것, 옮기기 스크립트의 SQL에 LIMIT이 두 번 붙던 것.
 - **확인한 것**: `tsc --noEmit`에 이 변경으로 생긴 오류가 없다(git이 무시하는 `NewOpportunityCard.feedback.test.tsx`의 3건만 남는다). 바뀐 파일 eslint 오류 없음. predictedFit·wantedLevel·decisions·periodicInput·searchOutput·formatters·tools·store 테스트가 통과했다. `externalSearch.test.ts`의 5개(#6·#17·#20·#21·#29)와 `reengagementOpportunities.test.ts` 4번은 이 변경 전에도 실패했다. 로컬 `next build`는 컴파일까지 성공하고 타입 검사 단계에서 메모리가 모자라 끝나지 않았다. 운영 팀 프로젝트의 미리보기 빌드(`e7a3cd75`)와 운영 빌드(`71a3c809`)가 성공했다.
-- **확인하지 못한 것**: Haiku가 덧붙은 5개와 게시일을 실제 메일에서 어떻게 쓰는지는 재생하지 않았다. 배포 직후에는 운영에 시작 검색 기록이 아직 없었다.
+- **배포 뒤 운영에서 본 것(16:12 KST)**: 배포 뒤 시작된 정기 실행 3건이 모두 시작 검색을 돌렸다. 셋 다 공고 300개를 찾아 점수 없는 247~300개 가운데 30개를 예측으로 골라 채점했고(예측 조회 1.0~2.1초, 검색 전체 7.6~9.7초, completed), 실행 입력에 후보 10개와 최근 공고 5개가 붙었다(`candidates.recentShown: 5`). 정기 실행 안의 `search_opportunities` 2건은 100개씩 채점했다.
+- **확인하지 못한 것**: Haiku가 덧붙은 5개와 게시일을 실제 메일에서 어떻게 쓰는지는 읽지 않았다.
 - **Notion**: '추천 방식 — 외부 공고와 내부 연결'에 12/13 절과 변경 이력을 더했다. `#hiring` 알림 복구는 기존 동작을 되살린 것이라 문서를 바꾸지 않았다.
 - **되돌리기**: Vercel에서 `ef79e22e`로 되돌린다. 새 표와 트리거는 이전 코드가 읽지 않으므로 둬도 된다. 지우려면 `drop trigger talent_external_evaluations_keep_score on public.talent_external_evaluations; drop function public.keep_talent_role_score(); drop table public.talent_role_scores;`와 `schema_migrations`의 `20261211120000` 줄을 지운다.
 
