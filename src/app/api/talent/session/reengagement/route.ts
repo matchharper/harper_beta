@@ -28,7 +28,6 @@ import { createCareerPendingActionRef } from "@/lib/career/pendingActionRef.serv
 import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
 import { isMobileRequest, withIsMobile } from "@/lib/requestDevice";
 import { resolveCareerRequestTimeZone } from "@/lib/career/requestTimeZone";
-import { careerT } from "@/lib/career/translatedCareerMessage";
 import { hideExpiredUnansweredExternalOpportunities } from "@/lib/talentOpportunity";
 import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
 import { buildSessionReturnEvent } from "@/lib/career/events/builders";
@@ -370,22 +369,6 @@ export async function POST(req: NextRequest) {
         admin,
         userId: user.id,
       });
-    const assistantMessagePrefix =
-      hiddenExpiredExternalOpportunityCount > 0
-        ? hiddenExpiredExternalOpportunityCount === 1
-          ? careerT(
-              talentSetting?.preferred_locale ?? null,
-              "career.api.session_reengagement.expired_external_hidden_one",
-              "만료된 포지션 {count}개를 목록에서 제외했어요.",
-              { values: { count: hiddenExpiredExternalOpportunityCount } }
-            )
-          : careerT(
-              talentSetting?.preferred_locale ?? null,
-              "career.api.session_reengagement.expired_external_hidden",
-              "만료된 포지션 {count}개를 목록에서 제외했어요.",
-              { values: { count: hiddenExpiredExternalOpportunityCount } }
-            )
-        : null;
     const [pendingActionsSnapshot, recentReengagementHistory] =
       await Promise.all([
         talentSetting?.is_onboarding_done
@@ -452,7 +435,6 @@ export async function POST(req: NextRequest) {
         previousMessageAt: latestChatMessage?.created_at ?? null,
         now: new Date(now),
         onboardingDone: Boolean(talentSetting?.is_onboarding_done),
-        hiddenExpiredCount: hiddenExpiredExternalOpportunityCount,
         openItems: pendingActionsForTurn,
         earlierReturnMessages: recentReengagementHistory.slice(-3),
       }),
@@ -478,8 +460,7 @@ export async function POST(req: NextRequest) {
               admin,
               assistantModel: CLAUDE_HAIKU_MODEL,
               assistantMessagePayload: CAREER_REENGAGEMENT_MESSAGE_PAYLOAD,
-              assistantMessagePrefix,
-              assistantTemperature: REENGAGEMENT_TEMPERATURE,
+                      assistantTemperature: REENGAGEMENT_TEMPERATURE,
               conversationId: conversation.id,
               isMobile,
               noMessageMarker: CAREER_SESSION_START_NO_MESSAGE_MARKER,
@@ -535,7 +516,6 @@ export async function POST(req: NextRequest) {
       admin,
       assistantModel: CLAUDE_HAIKU_MODEL,
       assistantMessagePayload: CAREER_REENGAGEMENT_MESSAGE_PAYLOAD,
-      assistantMessagePrefix,
       assistantTemperature: REENGAGEMENT_TEMPERATURE,
       conversationId: conversation.id,
       isMobile,

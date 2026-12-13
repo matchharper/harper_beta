@@ -2,6 +2,15 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-13 트리거가 꺼진 Gmail 연결도 만료·해제·재연결되게 (DB 함수 교체만)
+
+사용자가 "운영 DB에 적용해"로 승인했다. 관련 사건은 harper_incidents에 올리지 않았다.
+
+- **원인**: 메일 동기화가 Composio 트리거를 끄면 `career_mail_sync`에 `"trigger_id": null`을 남긴다. `career_cleanup_mail_trigger_v1`은 키가 있는지만 봐서, 이 행의 상태나 계정을 바꾸면 `idempotency_key`가 NULL인 정리 기록을 넣으려다 not-null 제약에 걸려 갱신 전체가 롤백됐다. 12/13 기준 Gmail active 335명 중 140명이 이 값을 가졌고, 그중 Composio에서 만료된 2명(`996a6d2d…`, `3117bd4e…`)이 agent의 Gmail 읽기마다 만료 표시에 실패했다(12/11 1건, 12/13 3건). 설정 화면도 이 DB 오류를 일시 장애로 처리해 '연결됨'으로 보여 줬다.
+- **운영 DB(12/13, 웹 배포 없음)**: `20261213150000_career_gmail_cleanup_without_trigger`를 한 transaction에서 적용하고(`lock_timeout` 3초), 같은 transaction에서 `schema_migrations`에 파일 version으로 기록했다. 트리거 ID 값이 있을 때만 정리 기록을 만든다. 함수 소유자·권한(postgres·service_role)은 그대로다. 운영에서 트리거가 설치된 Gmail 연결과 정리 기록은 0건이라 정리를 건너뛰어 남는 Composio 트리거는 없다.
+- **확인한 것**: 로컬 PGlite 테스트가 고치기 전에는 운영과 같은 오류로 실패하고 고친 뒤 통과했다(`e59a399a`). 운영에서 `3117bd4e…`의 `status='expired'` 갱신을 되돌리는 transaction 안에서 실행해 1행 갱신·정리 기록 0건을 확인했다. 두 사람의 연결은 아직 active이며, 다음 Gmail 읽기나 설정 화면의 상태 확인 때 앱이 만료로 바꾼다(`3117bd4e…`는 12/14 10:00 KST 예약 재확인이 있다).
+- **되돌리기**: `20261113155626_career_mail_events.sql`의 함수 정의(`old.career_mail_sync ? 'trigger_id'`)로 다시 만든다. 되돌리면 같은 오류가 다시 난다.
+
 ## 2026-12-13 정기 실행의 최근 공고 검색·예측 채점, 로컬 작업 묶음 (웹 release #655, 새 표 1개)
 
 사용자가 12/13에 "전부 다시 점검하고, 에러 문제 없으면 현재 로컬 모든 코드 커밋하고 배포까지 진행해"로 승인했다. 새 표 migration은 같은 대화에서 "적용해"로 먼저 승인받았다. harper_incidents 사건에는 연결하지 않았다.

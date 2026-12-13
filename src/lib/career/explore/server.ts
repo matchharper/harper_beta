@@ -67,14 +67,12 @@ const toCard = (row: CardRow, locale: ExploreLocale = "ko"): ExploreCard => {
 
 /** Categories in tab order and active cards in list order, in the person's language. */
 export async function readExploreCatalog(admin: TalentAdminClient, locale: ExploreLocale = "ko"): Promise<{ categories: ExploreCategory[]; cards: ExploreCard[] }> {
-  const [categories, cards, stats] = await Promise.all([
+  const [categories, cards] = await Promise.all([
     db(admin).from("career_explore_categories").select("id,label,icon,translations").order("sort_order"),
     db(admin).from("career_explore_cards").select("*").eq("status", "active").order("sort_order").order("id"),
-    db(admin).from("career_explore_card_stats").select("card_id,handed_over"),
   ]);
   throwIf(categories.error);
   throwIf(cards.error);
-  const people = new Map(((stats.data ?? []) as { card_id: string; handed_over: number }[]).map(row => [row.card_id, row.handed_over]));
   const categoryList = ((categories.data ?? []) as CategoryRow[]).map(row => ({
     id: row.id, label: text(translated(row, locale).label, row.label), icon: row.icon,
   }));
@@ -82,7 +80,7 @@ export async function readExploreCatalog(admin: TalentAdminClient, locale: Explo
   return {
     categories: categoryList,
     cards: ((cards.data ?? []) as CardRow[])
-      .map(row => ({ ...toCard(row, locale), people: people.get(row.id) ?? 0 }))
+      .map(row => toCard(row, locale))
       .sort((a, b) => (order.get(a.categoryId ?? "") ?? 99) - (order.get(b.categoryId ?? "") ?? 99)),
   };
 }
