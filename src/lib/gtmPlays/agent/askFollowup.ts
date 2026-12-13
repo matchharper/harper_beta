@@ -31,7 +31,7 @@ export const ASK_FOLLOWUP_MAX_AGE_DAYS = 14;
 export const NUDGE_MAX_AGE_DAYS = ASK_FOLLOWUP_MAX_AGE_DAYS - CLOSE_AFTER_NUDGE_DAYS;
 /** After this nothing more is done for an ask, started or not. */
 export const ASK_FOLLOWUP_STOP_DAYS = 30;
-/** Nudges one send tick sends at most (within companyMail.ts COMPANY_MAILS_PER_TICK, after the interest mails). */
+/** Nudges one send tick sends at most (within companyMail.ts COMPANY_MAILS_PER_TICK, before the interest mails). */
 export const NUDGES_PER_TICK = 2;
 /** Nudges a Korea-time day at most, whatever is due (a deploy or an outage never sends a burst). */
 export const NUDGES_A_DAY = 10;

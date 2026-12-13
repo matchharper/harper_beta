@@ -3,12 +3,12 @@ import test from "node:test";
 import {
   askedBefore, asksFor, ASHLEY_NOTE, CANDIDATE_REPLIES_A_DAY, COMPANY_ASK_ALERT_MS, COMPANY_ASK_MEMBERS_WAIT_MS, COMPANY_ASK_WAIT_MS, HANDOFF_REMIND_AFTER_MS, historyBefore, historyForMails, MEMBER_INTRO_WAIT_MS, processAshleyMessage, publicFinding, remindHandoffs,
   finishIntroEnds, JOINED_GAVE_UP, JOINED_HANDED_OFF, JOINED_MEMBER, JOINED_NOT_SENT, JOINED_PENDING, joinedFailures, MEMBER_INTRO_TRIES,
-  parseStoredReply, pickedPosting, processAshleyReplies, SUPERSEDED_REASON, UNREACHABLE_NOTICE_TRIES, withHarperLine,
+  freshMailsFirst, parseStoredReply, pickedPosting, processAshleyReplies, SUPERSEDED_REASON, UNREACHABLE_NOTICE_TRIES, withHarperLine,
   tellAskFollowups, tellCompanyIntroAsks, tellJoinedCompanies, type AshleyIO, type AshleyLlmCall, type AshleyMail, type AshleyPerson, type CompanyIntroAsk,
   type CompanyIntroEnd, type JoinedPair, type MemberIntro, type OutgoingMail, type RelayRow,
 } from "./ashleyAgent";
 import { ASHLEY_COPY, harperChatLink } from "./ashleyMail";
-import { CODE_REASON, historyText, parseCandidateDecision, postingLine } from "./ashleyPrompt";
+import { CODE_REASON, DECISION_LABEL, historyText, parseCandidateDecision, postingLine } from "./ashleyPrompt";
 import type { AskDoneMark, AskEnd, AskNotice, AskNoticeKey } from "./askFollowup";
 import { askNoticeWindow, windowOpenAt } from "./sendZones";
 import { agreedNow, type CompanyAsk } from "./companyMail";
@@ -2384,7 +2384,8 @@ test("tick: mails waiting for their company mail do not take the places of other
     signals: [{ personId: PERSON_ID, postingUrl: EXTERNAL.url!, companyName: "Company A", postingTitle: "Backend Engineer",
       question: null, summaryConsent: true, at: heldAt, messageId: `w-${index}`, heldAt }],
   });
-  const other = inbound({ occurredAt: "2026-11-20T02:00:00.000Z" });
+  // Older than an hour: a candidate's mail from the last hour goes before them all (incident #175, next test).
+  const other = inbound({ occurredAt: "2026-11-20T01:30:00.000Z" });
   const h = harness({
     messages: [waiting(1), waiting(2), other], canAsk: true,
     script: { decide: decide("reply", "question"), writerCalls: [["signup_link", { next_step: "onboarding" }]], text: "Hi Sam,\n\nThe posting says hybrid in Seoul." },
@@ -2392,6 +2393,58 @@ test("tick: mails waiting for their company mail do not take the places of other
   const tick = await processAshleyReplies(h.io, { limit: 1, now: NOW });
   assert.equal(tick.outcomes.waiting_company, 2);
   assert.equal(tick.outcomes.sent, 1);
+});
+
+test("incident #175 (Shaun 12/11): a candidate's mail from the last hour goes first; a company's mail keeps its place", () => {
+  const at = (occurredAt: string, counterpartKind: "candidate" | "company" = "candidate") => ({ id: `${counterpartKind}@${occurredAt}`, occurredAt, counterpartKind });
+  const rows = [
+    at("2026-11-20T01:00:00.000Z"), at("2026-11-20T01:59:59.000Z"), at("2026-11-20T02:00:00.000Z", "company"),
+    at("2026-11-20T02:00:00.000Z"), at("2026-11-20T02:30:00.000Z"),
+  ];
+  // NOW is 03:00: an hour ago is 02:00, which counts. Each group stays oldest first, as fetched.
+  assert.deepEqual(freshMailsFirst(rows, NOW).map((row) => row.id), [
+    "candidate@2026-11-20T02:00:00.000Z", "candidate@2026-11-20T02:30:00.000Z",
+    "candidate@2026-11-20T01:00:00.000Z", "candidate@2026-11-20T01:59:59.000Z", "company@2026-11-20T02:00:00.000Z",
+  ]);
+  assert.deepEqual(freshMailsFirst([], NOW), []);
+});
+
+test("incident #175: a mail waiting for its company mail that uses up the tick's time no longer keeps a new mail waiting", async () => {
+  const heldAt = "2026-11-20T02:30:00.000Z";
+  const waiting = inbound({
+    counterpartEmail: "waiting-1@example.com", occurredAt: "2026-11-20T01:00:00.000Z",
+    signals: [{ personId: PERSON_ID, postingUrl: EXTERNAL.url!, companyName: "Company A", postingTitle: "Backend Engineer",
+      question: null, summaryConsent: true, at: heldAt, messageId: "w-1", heldAt }],
+  });
+  const fresh = inbound({ occurredAt: "2026-11-20T02:40:00.000Z" });
+  const h = harness({
+    messages: [waiting, fresh], canAsk: true,
+    // Trying the company mail again takes the rest of the tick (12/11: paid lookups, the Ashley step's 60 seconds).
+    sendAsks: async (urls) => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return new Map(urls.map((url) => [url, "no_time"]));
+    },
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nThe posting says hybrid in Seoul." },
+  });
+  const tick = await processAshleyReplies(h.io, { limit: 5, now: NOW, deadline: Date.now() + 200 });
+  assert.equal(tick.outcomes.sent, 1);
+  assert.deepEqual(h.sent.map((mail) => mail.to), ["candidate@example.com"]);
+  assert.equal(fresh.decision, "reply");
+  assert.equal(waiting.decision, null);
+});
+
+test("incident #175: with one place left, the mail from the last hour takes it; an older mail waits for the next tick", async () => {
+  const other = person({ id: "66666666-6666-4666-8666-666666666666", email: "other@example.com", mailId: "77777777-7777-4777-8777-777777777777" });
+  const otherRoot = rootMail({ id: other.mailId!, toEmail: "other@example.com", personId: other.id });
+  const older = inbound({ occurredAt: "2026-11-20T01:30:00.000Z" });
+  const fresh = inbound({ occurredAt: "2026-11-20T02:40:00.000Z", counterpartEmail: "other@example.com", personId: other.id, rootMailId: otherRoot.id });
+  const h = harness({
+    messages: [older, fresh], people: [person(), other], mails: [rootMail(), otherRoot],
+    script: { decide: decide("reply", "question"), text: "Hi,\n\nIt is hybrid." },
+  });
+  assert.deepEqual((await processAshleyReplies(h.io, { limit: 1, now: NOW })).outcomes, { sent: 1 });
+  assert.deepEqual(h.sent.map((mail) => mail.to), ["other@example.com"]);
+  assert.equal(older.decision, null);
 });
 
 test("12/1: Ashley may say where Harper found someone only when they and their address are on a public page of theirs", () => {
@@ -2682,6 +2735,39 @@ test("Shaun 12/10: what their mail carried is a fact in both calls, read from th
   }
   // Read once for both calls, from the mailbox the thread went from.
   assert.deepEqual(h.fileCalls, [{ id: "g-cv", mailbox: "ashley@matchharper.com" }]);
+});
+
+test("Shaun 12/11: a reply's record says what she was shown of their files; a hand-off's reason (its Slack line) does not", async () => {
+  const files = {
+    "g-cv": [
+      { fileName: "Jihoon_Kim_CV.pdf", mimeType: "application/pdf", size: 1_258_291 },
+      { fileName: "photo.png", mimeType: "image/png", size: 348_160 },
+    ],
+    "g-broken": new Error("Gmail API 500: backend error"),
+  };
+  const message = inbound({ gmailMessageId: "g-cv", newText: "Here's my CV, and my LinkedIn: linkedin.com/in/jihoon-kim. Is the backend role remote?" });
+  const h = harness({
+    messages: [message], mailFiles: files,
+    script: { decide: decide("reply", "question"), text: "Hi Sam,\n\nYour résumé came through. The posting says hybrid in Seoul." },
+  });
+  assert.equal(await processAshleyMessage(h.io, message, NOW), "sent");
+  const reply = h.decisions.find((item) => item.id === message.id);
+  assert.equal(reply?.decision, "reply");
+  assert.ok(reply.reason.startsWith(`${DECISION_LABEL.question} · `), reply.reason);
+  assert.ok(reply.reason.endsWith(" · 본 첨부: Jihoon_Kim_CV.pdf(PDF, 1.2 MB, 이력서), photo.png(PNG, 340 KB, 가입에 못 씀), LinkedIn 링크"), reply.reason);
+
+  // A mail Gmail could not read: the record says so (she was shown nothing about their files).
+  const broken = inbound({ gmailMessageId: "g-broken", newText: "CV attached." });
+  const b = harness({ messages: [broken], mailFiles: files, script: { decide: decide("reply", "interested"), text: "Hi Sam,\n\nThanks for writing back." } });
+  assert.equal(await processAshleyMessage(b.io, broken, NOW), "sent");
+  assert.ok(b.decisions.find((item) => item.id === broken.id)?.reason.endsWith(" · 본 첨부: 메일을 읽지 못함"));
+
+  // A hand-off: its reason is the Slack line and stays as it was.
+  const handed = inbound({ gmailMessageId: "g-cv", newText: "Sam left us last month, I'm his manager." });
+  const o = harness({ messages: [handed], mailFiles: files, script: { decide: decide("hand_to_human", "unclear") } });
+  assert.equal(await processAshleyMessage(o.io, handed, NOW), "hand_to_human");
+  assert.ok(!o.decisions.find((item) => item.id === handed.id)?.reason.includes("본 첨부"));
+  assert.ok(o.slack.length > 0 && o.slack.every((line) => !line.includes("본 첨부")));
 });
 
 test("what they sent: Gmail cannot read a mail she answers, or it has no Gmail id → no block, and the reply still goes", async () => {

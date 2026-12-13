@@ -837,7 +837,7 @@ export type CompanyMailIo = {
   note: (personId: string, text: string) => Promise<void>;
   writeWithHistory?: CompanyHistoryWriter;
   /**
-   * The nudges of threads whose company did not answer an ask (askFollowup.ts), after the interest mails and before
+   * The nudges of threads whose company did not answer an ask (askFollowup.ts), before the interest mails and
    * sourcing; none: no nudge this tick (Ashley's focus, a tick without the interest mails, the /ops switch off).
    */
   nudges?: CompanyNudgeIo;
@@ -1004,10 +1004,16 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
   const today = groups.length ? await io.mailedToday() : [];
   const mailedCompanies = new Set(today.map((mail) => companyKey(mail.companyName)).filter(Boolean));
   const mailedAddresses = new Set(today.map((mail) => mail.toEmail.toLowerCase()));
-  // The interest mails go first; the sourced ones only when nothing stopped the tick (Shaun 11/23).
-  let halted = false;
+  // The nudges go before the interest mails (12/11): the interest mails are a backstop that reads every agreed posting
+  // until the tick's send deadline (44 of them on 12/11, never finished), so nudges after them never had time and none
+  // went. At most NUDGES_PER_TICK a tick, so the interest mails keep the tick's other places.
+  let halted = io.nudges
+    ? await runCompanyNudges(io, io.nudges, result, { raw, mailedCompanies, mailedAddresses, readToday: groups.length > 0 })
+    : false;
 
+  // Then the interest mails; the sourced ones only when nothing stopped the tick (Shaun 11/23).
   for (const group of groups) {
+    if (halted) break;
     if (result.sent >= COMPANY_MAILS_PER_TICK || !io.timeLeft()) { halted = true; break; }
     current = postingKey(group[0].postingUrl);
     if (await io.quotaLeft() <= 0) { wait("daily_cap"); halted = true; break; }
@@ -1234,9 +1240,6 @@ export async function runCompanyMailsWith(io: CompanyMailIo): Promise<CompanyMai
     }
   }
   current = null;
-  if (!halted && io.nudges) {
-    halted = await runCompanyNudges(io, io.nudges, result, { raw, mailedCompanies, mailedAddresses, readToday: groups.length > 0 });
-  }
   if (!halted && io.sourcing) await runSourcedMails(io, io.sourcing, result, wait);
   return result;
 }
@@ -1282,7 +1285,9 @@ async function runCompanyNudges(
   }
   let sentThisTick = 0;
   for (const nudge of due) {
-    if (result.sent >= COMPANY_MAILS_PER_TICK || sentThisTick >= NUDGES_PER_TICK || !io.timeLeft()) return true;
+    if (result.sent >= COMPANY_MAILS_PER_TICK || !io.timeLeft()) return true;
+    // The tick's nudges are done; the rest of the tick (the interest mails) goes on.
+    if (sentThisTick >= NUDGES_PER_TICK) return false;
     if (left <= 0) { wait("nudges_a_day"); return false; }
     if (await io.quotaLeft() <= 0) { wait("daily_cap"); return true; }
     const signals = day.raw.filter((signal) => postingKey(signal.postingUrl) === postingKey(nudge.postingUrl));

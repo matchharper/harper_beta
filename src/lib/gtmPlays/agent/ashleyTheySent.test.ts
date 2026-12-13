@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ASHLEY_PROMPT, candidateContext, theySentText } from "./ashleyPrompt";
+import { ASHLEY_PROMPT, candidateContext, theySentNote, theySentText } from "./ashleyPrompt";
 import { theySentOf, type TheirMail } from "./ashleyTheySent";
 
 const MB = 1024 * 1024;
@@ -71,6 +71,24 @@ test("a file's name is quoted safely (no quotes, line breaks or path), and a lon
   const text = block([answering(many)])!;
   assert.equal(text.split("; ").length, 9);
   assert.ok(text.endsWith("; 2 more files"));
+});
+
+test("Shaun 12/11: a reply's record names what the block showed her, in short Korean, with the block's names and cut", () => {
+  const note = (mails: TheirMail[]) => theySentNote(theySentOf(mails));
+  assert.equal(note([answering([file("Jihoon_Kim_CV.pdf", 1.2 * MB)], "CV attached, LinkedIn: https://kr.linkedin.com/in/jihoon-kim")]),
+    "본 첨부: Jihoon_Kim_CV.pdf(PDF, 1.2 MB, 이력서), LinkedIn 링크");
+  // Not a résumé file Harper can use, an earlier mail's file and link, an unknown size.
+  assert.equal(note([answering([file("resume.hwp", 120 * 1024, "application/x-hwp"), file("scan", 0, "image/jpeg")]), earlier([file("cv.pdf", MB)], "linkedin.com/in/jihoon-kim")]),
+    "본 첨부: resume.hwp(HWP, 120 KB, 가입에 못 씀), scan(image/jpeg, 크기 모름, 가입에 못 씀), cv.pdf(PDF, 1.0 MB, 이력서, 앞 메일), LinkedIn 링크(앞 메일)");
+  // The block's names (no path, quotes or control characters) and its cut at eight files.
+  assert.equal(note([answering([file('C:\\Users\\jihoon\\my "best"\ncv\u0007.pdf', MB)])]), "본 첨부: my bestcv.pdf(PDF, 1.0 MB, 이력서)");
+  const many = note([answering(Array.from({ length: 10 }, (_, index) => file(`page-${index + 1}.png`, 100 * 1024, "image/png")))]);
+  assert.ok(many.startsWith("본 첨부: page-1.png(PNG, 100 KB, 가입에 못 씀), "));
+  assert.ok(many.endsWith(", page-8.png(PNG, 100 KB, 가입에 못 씀), 외 2개"));
+  // Read and nothing there; not read (no block was shown, she says nothing about it).
+  assert.equal(note([answering([], "Is the role remote?")]), "본 첨부: 없음");
+  assert.equal(note([answering(null)]), "본 첨부: 메일을 읽지 못함");
+  assert.equal(theySentNote(null), "본 첨부: 메일을 읽지 못함");
 });
 
 test("Shaun 12/10: the prompt promises nothing about the sign-up page; she says she got their résumé or LinkedIn only when listed", () => {

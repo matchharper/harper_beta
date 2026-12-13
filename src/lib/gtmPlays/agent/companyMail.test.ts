@@ -1106,20 +1106,73 @@ test("a nudge waits under every company mail rule", async () => {
   }
 });
 
-test("NUDGES_A_DAY, the day's cap and the tick's places hold; the interest mails go first", async () => {
+test("NUDGES_A_DAY, the day's cap and the tick's places hold; the nudges go first", async () => {
   const full = withNudges(fake({ signals: [askedSignal], previous: { [URL_A]: [carriedS1()] } }), { madeToday: 10 });
   assert.equal((await runCompanyMailsWith(full.io)).nudgeWaits?.nudges_a_day, 1);
   assert.equal(full.sent.length, 0);
 
-  // A new agreement elsewhere takes the day's last place; the nudge waits for the cap.
+  // The nudge takes the day's last place (12/11: nudges before the interest mails); a new agreement elsewhere waits.
   const agreed = signal({ personId: "p2", postingUrl: URL_C, companyName: "Company C", at: "2026-11-23T01:00:00.000Z", messageId: "msg-2" });
   const capped = withNudges(fake({
     signals: [askedSignal, agreed], previous: { [URL_A]: [carriedS1()] }, quota: 1,
     address: { [URL_C]: { email: "hiring@company-c.example", source: "posting" } },
   }));
   const result = await runCompanyMailsWith(capped.io);
-  assert.deepEqual(capped.sent.map((mail) => mail.to), ["hiring@company-c.example"]);
-  assert.equal(result.nudgeWaits?.daily_cap, 1);
+  assert.deepEqual(capped.sent.map((mail) => mail.id), ["nudge-mail-0"]);
+  assert.equal(result.nudged, 1);
+  assert.equal(result.waiting.daily_cap, 1);
+});
+
+test("a tick whose interest mails run out of time still sends the due nudge (12/11: none went in 14 ticks)", async () => {
+  // The interest loop reads agreed postings until the send deadline: here time is up once one posting was read.
+  const agreed = signal({ personId: "p2", postingUrl: URL_C, companyName: "Company C", at: "2026-11-23T01:00:00.000Z", messageId: "msg-2" });
+  const f = withNudges(fake({
+    signals: [askedSignal, agreed], previous: { [URL_A]: [carriedS1()] },
+    address: { [URL_C]: { email: "hiring@company-c.example", source: "posting" } },
+  }));
+  let reads = 0;
+  const readPosting = f.io.posting;
+  f.io.posting = async (group) => { reads += 1; return readPosting(group); };
+  f.io.timeLeft = () => reads < 1;
+  const result = await runCompanyMailsWith(f.io);
+  assert.equal(result.nudged, 1);
+  assert.deepEqual(f.sent.map((mail) => mail.id), ["nudge-mail-0"]);
+});
+
+test("two nudges a tick, then the interest mails take the tick's other place; the third nudge waits", async () => {
+  const URL_D = "https://jobs.example.com/company-d/ops";
+  const facts = (personId: string, line1: string) => ({
+    ...carriedS1().facts!, interestedPersonIds: [personId], newPersonIds: [personId], askedPersonIds: [personId],
+    interestedCards: [{ personId, line1, line2: "Ran payment operations" }],
+  });
+  const askedB = signal({ personId: "p3", postingUrl: URL_B, companyName: "Company B", postingTitle: "Data Engineer", question: "Is the team open to Lisbon?", at: "2026-11-20T02:10:00.000Z", messageId: "msg-b" });
+  const askedD = signal({ personId: "p4", postingUrl: URL_D, companyName: "Company D", postingTitle: "Ops Lead", question: "Is relocation offered?", at: "2026-11-20T02:20:00.000Z", messageId: "msg-d" });
+  const agreed = signal({ personId: "p2", postingUrl: URL_C, companyName: "Company C", at: "2026-11-23T01:00:00.000Z", messageId: "msg-2" });
+  const f = withNudges(fake({
+    signals: [askedSignal, askedB, askedD, agreed],
+    postings: {
+      [URL_B]: posting({ postingUrl: URL_B, roleId: "role-b", companyName: "Company B", title: "Data Engineer", companyDomain: "company-b.example" }),
+      [URL_C]: posting({ postingUrl: URL_C, roleId: "role-c", companyName: "Company C", title: "Product Manager", companyDomain: "company-c.example" }),
+      [URL_D]: posting({ postingUrl: URL_D, roleId: "role-d", companyName: "Company D", title: "Ops Lead", companyDomain: "company-d.example" }),
+    },
+    previous: {
+      [URL_A]: [carriedS1()],
+      [URL_B]: [carriedS1({ id: "mail-b0", toEmail: "jobs@company-b.example", rfcMessageId: "b0@resend.example", subject: "Candidates for your Data Engineer role", facts: facts("p3", "Data Engineer · Lisbon") })],
+      [URL_D]: [carriedS1({ id: "mail-d0", toEmail: "jobs@company-d.example", rfcMessageId: "d0@resend.example", subject: "Candidates for your Ops Lead role", facts: facts("p4", "Ops Lead · Austin") })],
+    },
+    address: { [URL_C]: { email: "hiring@company-c.example", source: "posting" } },
+  }), {
+    due: [
+      { threadRootId: "mail-0", postingUrl: URL_A, personIds: ["p1"] },
+      { threadRootId: "mail-b0", postingUrl: URL_B, personIds: ["p3"] },
+      { threadRootId: "mail-d0", postingUrl: URL_D, personIds: ["p4"] },
+    ],
+  });
+  const result = await runCompanyMailsWith(f.io);
+  assert.equal(result.nudged, 2);
+  assert.deepEqual(f.sent.map((mail) => mail.to), ["jobs@company-a.example", "jobs@company-b.example", "hiring@company-c.example"]);
+  assert.deepEqual(f.sent.slice(0, 2).map((mail) => mail.id), ["nudge-mail-0", "nudge-mail-b0"]);
+  assert.ok(!f.sent.some((mail) => mail.to === "jobs@company-d.example"), "the third nudge waits for the next tick");
 });
 
 test("a nudge id taken before (the thread's nudge exists) is no mail and no note", async () => {
