@@ -2,6 +2,28 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-13 정기 실행의 최근 공고 검색·예측 채점, 로컬 작업 묶음 (웹 release #655, 새 표 1개)
+
+사용자가 12/13에 "전부 다시 점검하고, 에러 문제 없으면 현재 로컬 모든 코드 커밋하고 배포까지 진행해"로 승인했다. 새 표 migration은 같은 대화에서 "적용해"로 먼저 승인받았다. harper_incidents 사건에는 연결하지 않았다.
+
+- **웹**: 로컬 `dev`의 미커밋 변경을 두 커밋으로 올리고(`854c33b1` 정기 실행 검색, `f42b4499` 다른 세션의 작업 묶음) 로컬 커밋 3개(`3bb872a6`, `494eb093`, `e59a399a`)와 함께 origin/dev 위에 합쳐(`2fb82c84`) #654로 `dev`에 머지했다(`e7a3cd75`). release PR #655를 머지해 운영이 `ef79e22e`에서 `71a3c809`로 바뀌었다. Vercel 운영 배포(`harper-108ca378/harper-beta`, GitHub deployment `8508676460`)는 16:01 KST에 시작해 16:09 KST에 Ready가 됐다. #652(12/11 운영 적용 기록, 문서만)가 함께 나갔다.
+- **충돌 해결**: origin/dev와 `AGENTS.md`의 '사용자 지침 이력' 한 곳이 충돌했다. 양쪽이 서로 다른 줄을 더한 것이라 모두 남겼다.
+- **먼저 적용한 DB 변경**: 15:26 KST에 psql로 한 transaction에서 `20261211120000_talent_role_scores`를 실행했다(`lock_timeout` 3초, 같은 transaction에서 `schema_migrations` 기록). 새 표 `talent_role_scores`(사람·공고별 첫 수준 점수)와 `talent_external_evaluations` insert 트리거 `talent_external_evaluations_keep_score`다. 트리거 함수는 오류를 삼켜 평가 저장을 막지 않는다. 적용 뒤 표·트리거·RLS·권한을 읽어 확인했고, 운영 평가가 들어오며 행이 쌓이는 것을 봤다. 이전 점수는 `scripts/backfillTalentRoleScores.ts --parallel 4`로 옮겼다(15:27~15:52 KST, 4,927명, 2,023,048행. 표는 4,374명 2,025,222행). 채워진 표에서 예측 조회는 공고 300개에 약 1초였다(3명).
+- **이 배포가 적용하지 않은 DB 변경**: `20261213150000_career_gmail_cleanup_without_trigger`(`e59a399a`, Gmail 정리 트리거 함수 교체)는 이 배포에서 파일만 나갔다. 같은 날 다른 작업이 사용자 승인을 받아 따로 적용했다(같은 날의 'Gmail 연결' 항목). 웹 코드는 이 교체에 기대지 않는다.
+- **Worker**: 내보낼 것이 없었다. 로컬 `main`과 `origin/main`이 같고 미커밋 변경도 없었다.
+- **바뀐 것**
+  - 정기 실행(기본 실행)은 입력을 만들 때 후보가 나온 matching의 최근 검색 조건으로 올라온 지 14일 이내 공고 300개를 찾고, 점수 없는 것 가운데 30개를 채점해, 기본 후보 10개에 없는 것을 점수 높은 순으로 5개 덧붙인다. 공고마다 게시일이 나간다. 공개 공고 추천을 끈 사람, 탐색을 멈춘 사람, 검색 조건이 없는 matching에는 돌리지 않는다. 회사로 좁힌 검색과 실패·취소된 검색의 조건은 다시 쓰지 않는다. 검색은 90초까지 기다린다. 이 시작 검색(operation `periodic-recent:<실행 id>`)은 '최근 검색·끝나지 않은 검색' 줄과 matching 검색 이력에 넣지 않는다.
+  - 정기 실행 안에서 Harper가 부르는 `search_opportunities`는 점수 없는 공고 가운데 예측 점수가 높은 100개만 채점한다. 본인 점수가 50개 미만이거나 예측을 읽지 못하면 전부 채점한다. 고른 공고는 `request.scoreChosen`에 남아, 그 검색을 이어 돌려도 그 공고만 채점한다. 이 경로의 대체 채점 모델은 `perplexity/pplx-decider-flash-v1.2`다. 채팅 검색은 그대로다.
+  - 사람마다 목표 연차·연봉을 Decisions 한 번으로 추정해 검색 기록(`request.wantedLevel`)에 남기고 다시 쓴다. Harper가 연봉 기준을 주지 않은 한도 검색은 이 추정 연봉을 검색 기준으로 쓴다. 추정은 8초 안에 답이 없으면 건너뛴다.
+  - 정기 실행은 추천 전에 공고 사이트에 마감을 묻는다(`494eb093`): 후보 상위 15개를 물어 닫히지 않은 10개를 넘기고, 정기·예약 실행이 한 검색의 결과도 한 번 묻는다. Greenhouse·Lever·Ashby·Wanted·Workday·Workable만 묻는다.
+  - `contact_company`로 Harper 연결 공고의 소개를 수락하면 `#hiring`에 다시 알린다(`3bb872a6`).
+  - 추천의 일반 참고 자료는 Role이 있는 추천에서만 읽는다(검색 도구와 회사 기회 도구). `/ops` 가입 퍼널은 단계 조회를 한 번에 하나씩 돌린다. 랜딩 닫는 구역의 영어 문구가 바뀌었다. 국민연금 동기화 스크립트(`scripts/nps`)가 함께 들어갔다(운영에서 돌지 않는다).
+- **배포 전 점검에서 고친 것**: 한도가 걸린 검색을 이어 돌리면 한도 없이 남은 공고를 전부 채점하던 것, 시작 검색이 검색 이력과 '끝나지 않은 검색' 줄에 쌓이던 것, 회사로 좁힌 검색의 조건을 모든 회사에 다시 쓰던 것, 목표 수준 추정이 최대 60초를 기다리던 것, 트리거에 예외 처리가 없던 것, 옮기기 스크립트의 SQL에 LIMIT이 두 번 붙던 것.
+- **확인한 것**: `tsc --noEmit`에 이 변경으로 생긴 오류가 없다(git이 무시하는 `NewOpportunityCard.feedback.test.tsx`의 3건만 남는다). 바뀐 파일 eslint 오류 없음. predictedFit·wantedLevel·decisions·periodicInput·searchOutput·formatters·tools·store 테스트가 통과했다. `externalSearch.test.ts`의 5개(#6·#17·#20·#21·#29)와 `reengagementOpportunities.test.ts` 4번은 이 변경 전에도 실패했다. 로컬 `next build`는 컴파일까지 성공하고 타입 검사 단계에서 메모리가 모자라 끝나지 않았다. 운영 팀 프로젝트의 미리보기 빌드(`e7a3cd75`)와 운영 빌드(`71a3c809`)가 성공했다.
+- **확인하지 못한 것**: Haiku가 덧붙은 5개와 게시일을 실제 메일에서 어떻게 쓰는지는 재생하지 않았다. 배포 직후에는 운영에 시작 검색 기록이 아직 없었다.
+- **Notion**: '추천 방식 — 외부 공고와 내부 연결'에 12/13 절과 변경 이력을 더했다. `#hiring` 알림 복구는 기존 동작을 되살린 것이라 문서를 바꾸지 않았다.
+- **되돌리기**: Vercel에서 `ef79e22e`로 되돌린다. 새 표와 트리거는 이전 코드가 읽지 않으므로 둬도 된다. 지우려면 `drop trigger talent_external_evaluations_keep_score on public.talent_external_evaluations; drop function public.keep_talent_role_score(); drop table public.talent_role_scores;`와 `schema_migrations`의 `20261211120000` 줄을 지운다.
+
 ## 2026-12-11 회사 후속 메일을 관심 메일보다 먼저, Ashley는 1시간 안 후보 메일부터, 답장 기록에 본 첨부 (웹, release #651)
 
 사용자가 15:34 KST에 12/11 오전 점검의 결정 목록에 답했다: "(가) 받은 지 1시간 안 된 후보 메일을 먼저 처리해요"에 "ㅇㅇ 이대로 진행하자", "Ashley가 본 첨부 목록을 남길지"에 "그래". 회사 후속 메일 수정은 같은 때 물은 카드에서 "Ashley 수정과 함께 배포"를 골랐다. 관련 사건은 harper_incidents#175(밤사이 Ashley 답 지연)이다. 회사 후속 메일이 안 나간 것은 사건으로 올리지 않았다.
