@@ -170,18 +170,22 @@ export async function callDecisions(
   input: string | ScoringInputParts,
   roleIds: string[],
   signal?: AbortSignal,
-  /** level: the rubric that judges a move up or down (Harper's searches); model: a Decisions model chosen for this search. */
-  options: { level?: boolean; model?: string } = {}
+  /**
+   * level: the rubric that judges a move up or down (Harper's searches); model: a Decisions model chosen for this
+   * search; fallbackModel: the model tried when that one fails, instead of the configured fallback.
+   */
+  options: { level?: boolean; model?: string; fallbackModel?: string } = {}
 ) {
   const scoringRubric = rubricFor(provider, options);
   if (provider === "terra") return callResponsesFit(providerModels.terra, input, roleIds, scoringRubric, signal);
   // A Decisions model served by OpenRouter receives the OpenRouter form its evaluation used
   // (docs/evaluation/external-decisions-summary-ranking, 2026-11-26); the OpenAI form serves OpenAI models.
   const response = await callDecisionRequest(provider, buildDecisionRequest(provider, input, roleIds, scoringRubric), signal,
-    provider === "openai" ? { openrouterRequest: buildDecisionRequest("jev", input, roleIds, scoringRubric), model: options.model } : {});
+    provider === "openai" ? { openrouterRequest: buildDecisionRequest("jev", input, roleIds, scoringRubric), model: options.model,
+      fallbackModel: options.fallbackModel } : {});
   const parsed = parseDecisionBatch(provider, response.raw, roleIds, scoringRubric);
   return { ...parsed, attempts: response.attempts, unknownCostAttempts: response.unknownCostAttempts,
-    elapsedMs: response.elapsedMs, usage: response.raw.usage ?? null, model: response.model };
+    elapsedMs: response.elapsedMs, usage: response.raw.usage ?? null, model: response.model, answeredBy: response.answeredBy };
 }
 
 /**
@@ -263,12 +267,13 @@ export async function callResponsesFit(
     else invalid.push({ roleId, raw: a ?? null, error: "Invalid or incomplete metric contract" });
   });
   return { evaluations, errors: invalid.map(item => item.roleId), invalid, attempts, unknownCostAttempts: 0,
-    elapsedMs: Date.now() - started, usage: raw.usage ?? null, model: typeof raw.model === "string" ? raw.model : model };
+    elapsedMs: Date.now() - started, usage: raw.usage ?? null, model: typeof raw.model === "string" ? raw.model : model,
+    answeredBy: undefined as string | undefined };
 }
 
 /** Shared transport; callers own their questions and parse the answers. */
 export async function callDecisionRequest(provider: FitProvider, request: Record<string, unknown>, signal?: AbortSignal,
-  options: { openrouterRequest?: Record<string, unknown>; model?: string } = {}) {
+  options: { openrouterRequest?: Record<string, unknown>; model?: string; fallbackModel?: string } = {}) {
   // "openai" is the configured Decisions model (src/lib/llm/decisions.ts) with OpenAI's request shape;
   // "jev" is OpenRouter's own shape for typesafe/jev.
   const key = process.env.OPENROUTER_API_KEY;
@@ -277,6 +282,8 @@ export async function callDecisionRequest(provider: FitProvider, request: Record
   const endpoint = provider === "openai" ? "openai_decisions" : "jev_decisions";
   let raw: Record<string, unknown> = {};
   let attempts = 0;
+  /** The Decisions model whose answer is returned: the primary, or the fallback when the primary failed. */
+  let answeredBy: string | undefined;
   while (attempts < 2) {
     attempts++;
     const attemptStarted = Date.now();
@@ -322,7 +329,10 @@ export async function callDecisionRequest(provider: FitProvider, request: Record
         );
       }
       raw = await response.json();
-      if (sent) raw = sent.call.readAnswers(raw);
+      if (sent) {
+        raw = sent.call.readAnswers(raw);
+        answeredBy = sent.call.model;
+      }
       receivedUsage = true;
       break;
     } catch (error) {
@@ -354,5 +364,6 @@ export async function callDecisionRequest(provider: FitProvider, request: Record
     elapsedMs: Date.now() - started,
     usage: raw.usage ?? null,
     model: typeof raw.model === "string" ? raw.model : providerModels[provider],
+    answeredBy,
   };
 }

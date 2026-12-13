@@ -12,6 +12,12 @@
 export const OPENAI_DECISIONS_MODEL = "gpt-6-luna";
 /** Only the free endpoint exists today (2026-11-26); evaluated in docs/evaluation/external-decisions-summary-ranking. */
 export const PPLX_DECIDER_MODEL = "perplexity/pplx-decider-v1.3:free";
+/**
+ * The paid, cheaper decider ($0.01 per 1M input tokens, 2026-12-11). A search that scores only its likeliest
+ * options falls back to it instead of gpt-6-luna (career/matching/predictedFit.ts). On the frozen ranking set it
+ * put a liked posting above a disliked one 55.1% of the time; pplx-decider-v1.3 61.4%.
+ */
+export const PPLX_DECIDER_FLASH_MODEL = "perplexity/pplx-decider-flash-v1.2";
 export const DEFAULT_DECISIONS_MODEL = PPLX_DECIDER_MODEL;
 
 const OPENAI_URL = "https://api.openai.com/v1/decisions";
@@ -73,10 +79,12 @@ export async function sendDecisions(
     signal?: AbortSignal; timeoutMs: number; fetch?: typeof fetch;
     /** This call's primary model instead of DECISIONS_MODEL (dev controls); the fallback stays the configured one. */
     model?: string;
+    /** This call's fallback model instead of DECISIONS_FALLBACK_MODEL. */
+    fallbackModel?: string;
   }
 ) {
   const primary = options.model?.trim() || decisionsModel();
-  const fallback = decisionsFallbackModel();
+  const fallback = options.fallbackModel?.trim() || decisionsFallbackModel();
   const models = [primary, fallback && fallback !== primary ? fallback : null].filter((model): model is string => !!model);
   for (const [index, model] of models.entries()) {
     const last = index === models.length - 1;

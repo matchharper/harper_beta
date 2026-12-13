@@ -3,8 +3,8 @@
  *
  * harper_beta에서 단계별로 실행한다. 중간 결과는 output/nps/에 남고, 각 단계는 이어서 다시 돌릴 수 있다.
  *
- *   node --env-file=.env.local --import tsx scripts/nps/sync.ts select [--limit 1600]
- *   node --env-file=.env.local --import tsx scripts/nps/sync.ts pending [--size 100]
+ *   node --env-file=.env.local --import tsx scripts/nps/sync.ts select [--min-talents 5] [--limit 1600]
+ *   node --env-file=.env.local --import tsx scripts/nps/sync.ts pending [--size 50] [--limit 300]
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts lookup <이름> [<이름> ...]
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts import <판단 파일> [...]
  *   node --env-file=.env.local --import tsx scripts/nps/sync.ts fetch [--limit 100]
@@ -108,8 +108,13 @@ type Candidate = {
   name: string; publishedName: string | null; homepage: string | null; linkedin: string | null; summary: string | null;
 };
 
-async function select(limit: number) {
+/**
+ * 추천받은 사람 수 순서로 고른다. minTalents 미만은 고르지 않는다. 앞서 고른 회사는 목록에 남겨,
+ * 이미 판단한 회사와 판단 파일이 그대로 이어진다(매주 실행은 새로 들어온 회사만 판단한다).
+ */
+async function select(limit: number, minTalents: number) {
   const db = admin();
+  const previous = await readJson<Candidate[]>("candidates.json", []);
   console.log("Reading recommendations…");
   const recs = await pageAll<{ talent_id: string; role_id: string | null; company_workspace_id: string | null }>(
     (from, to) => db.from("talent_opportunity_recommendation").select("talent_id,role_id,company_workspace_id").order("id").range(from, to));
@@ -127,12 +132,13 @@ async function select(limit: number) {
     const s = stats.get(ws) ?? { talents: new Set(), recommendations: 0 };
     s.talents.add(rec.talent_id); s.recommendations++; stats.set(ws, s);
   }
-  const ranked = [...stats].sort((a, b) => b[1].talents.size - a[1].talents.size || b[1].recommendations - a[1].recommendations);
+  const ranked = [...stats].filter(([, s]) => s.talents.size >= minTalents)
+    .sort((a, b) => b[1].talents.size - a[1].talents.size || b[1].recommendations - a[1].recommendations);
   const candidates: Candidate[] = [];
   for (let i = 0; i < ranked.length && candidates.length < limit; i += 200) {
     const ids = ranked.slice(i, i + 200).map(([id]) => id);
     const [workspaces, summaries] = await Promise.all([
-      db.from("company_workspace").select("company_workspace_id,company_name,published_name,homepage_url,linkedin_url,is_internal").in("company_workspace_id", ids),
+      db.from("company_workspace").select("company_workspace_id,company_name,published_name,homepage_url,linkedin_url,is_internal,private_to_talent_id").in("company_workspace_id", ids),
       db.from("company_datas").select("company_workspace_id,content").eq("label", "summary").in("company_workspace_id", ids),
     ]);
     if (workspaces.error) throw new Error(workspaces.error.message);
@@ -142,7 +148,8 @@ async function select(limit: number) {
     for (const [id, s] of ranked.slice(i, i + 200)) {
       const w = byId.get(id);
       // 고객(내부) workspace는 회사 자료가 생기면 이름으로 찾을 수 있게 되므로 건드리지 않는다.
-      if (!w || w.is_internal || candidates.length >= limit) continue;
+      // 넣은 사람만 보는 회사(private_to_talent_id)는 공유 회사 자료를 두지 않는다.
+      if (!w || w.is_internal || w.private_to_talent_id || candidates.length >= limit) continue;
       candidates.push({
         workspaceId: id, rank: candidates.length + 1, talents: s.talents.size, recommendations: s.recommendations,
         name: w.company_name, publishedName: w.published_name, homepage: w.homepage_url, linkedin: w.linkedin_url,
@@ -150,8 +157,10 @@ async function select(limit: number) {
       });
     }
   }
-  await writeJson("candidates.json", candidates);
-  console.log(`Selected ${candidates.length} companies from ${stats.size} recommended companies.`);
+  const selected = new Set(candidates.map(c => c.workspaceId));
+  const kept = previous.filter(c => !selected.has(c.workspaceId));
+  await writeJson("candidates.json", [...candidates, ...kept]);
+  console.log(`Selected ${candidates.length} companies recommended to ${minTalents}+ people (of ${stats.size} recommended companies); kept ${kept.length} chosen before.`);
 }
 
 // ---------- match ----------
@@ -178,9 +187,13 @@ function groupWorkplaces(items: NpsItem[]): Workplace[] {
   return [...groups.values()];
 }
 
-/** 이름 하나의 검색 결과(모든 달). 디스크에 캐시한다. 너무 넓은 이름은 앞 500줄만 본다. */
+/**
+ * 이름 하나의 검색 결과(모든 달). 디스크에 그날 하루만 캐시한다. seq는 새 달이 공개될 때마다 다시 매겨지므로
+ * 며칠 전 검색 결과의 seq로 상세를 읽으면 다른 사업장의 숫자가 온다. 너무 넓은 이름은 앞 500줄만 본다.
+ */
 async function searchName(name: string, bizRegPrefix?: string) {
-  const file = `search/${sha(`${name}|${bizRegPrefix ?? ""}|${process.env.NPS_SEARCH_CACHE_BUST ?? ""}`).slice(0, 24)}.json`;
+  const freshness = process.env.NPS_SEARCH_CACHE_BUST ?? new Date().toISOString().slice(0, 10);
+  const file = `search/${sha(`${name}|${bizRegPrefix ?? ""}|${freshness}`).slice(0, 24)}.json`;
   const cached = await readJson<{ name: string; items: NpsItem[]; total: number | null } | null>(file, null);
   if (cached) return cached;
   const items: NpsItem[] = [];
@@ -196,13 +209,20 @@ async function searchName(name: string, bizRegPrefix?: string) {
   return result;
 }
 
-/** 아직 판단하지 않은 회사(오류 포함)를 n개씩 나눠 output/nps/todo/에 쓴다. 판단은 사람이나 이 세션의 Claude가 한다. */
-async function pending(size: number) {
+/**
+ * 아직 판단하지 않은 회사(오류 포함)를 추천받은 사람이 많은 순으로 limit개까지, size개씩 나눠 output/nps/todo/에 쓴다.
+ * 지난 묶음 파일은 지운다. 판단은 사람이나 Claude Code 세션이 한다.
+ */
+async function pending(size: number, limit: number) {
+  const { rm } = await import("node:fs/promises");
   const candidates = await readJson<Candidate[]>("candidates.json", []);
   const matches = await readJson<Record<string, Match>>("matches.json", {});
-  const todo = candidates.filter(c => !matches[c.workspaceId] || matches[c.workspaceId].status === "error");
+  const undecided = candidates.filter(c => !matches[c.workspaceId] || matches[c.workspaceId].status === "error")
+    .sort((a, b) => b.talents - a.talents || b.recommendations - a.recommendations);
+  const todo = undecided.slice(0, limit);
+  await rm(path.join(OUT, "todo"), { recursive: true, force: true });
   for (let i = 0; i < todo.length; i += size) await writeJson(`todo/batch-${String(i / size + 1).padStart(2, "0")}.json`, todo.slice(i, i + size));
-  console.log(`${todo.length} companies in ${Math.ceil(todo.length / size)} files under output/nps/todo/.`);
+  console.log(`${todo.length} of ${undecided.length} undecided companies in ${Math.ceil(todo.length / size)} files under output/nps/todo/.`);
 }
 
 /** 이름마다 국민연금 검색 결과를 사업장 단위로 묶어 짧게 출력한다. 검색 결과는 캐시한다. */
@@ -502,8 +522,8 @@ async function main() {
     const i = args.indexOf(`--${name}`);
     return i >= 0 ? Number(args[i + 1]) : fallback;
   };
-  if (command === "select") return select(flag("limit", 1600));
-  if (command === "pending") return pending(flag("size", 100));
+  if (command === "select") return select(flag("limit", 100_000), flag("min-talents", 1));
+  if (command === "pending") return pending(flag("size", 100), flag("limit", 100_000));
   if (command === "lookup") return lookup(args.filter(a => !a.startsWith("--")));
   if (command === "import") return importDecisions(args);
   if (command === "biznum") return biznum();

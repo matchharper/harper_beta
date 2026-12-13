@@ -56,8 +56,8 @@ node --env-file=.env.local --import tsx scripts/nps/cli.ts detail 6719039
 추천이 많이 된 회사의 국민연금 기록을 회사 자료(`company_datas`)에 label `국민연금 가입 현황`으로 한 행씩 저장한다. 중간 결과는 `output/nps/`(git 제외)에 남고, 단계마다 이어서 다시 돌릴 수 있다.
 
 ```bash
-node --env-file=.env.local --import tsx scripts/nps/sync.ts select --limit 1600   # 추천받은 사람 수가 많은 회사
-node --env-file=.env.local --import tsx scripts/nps/sync.ts pending --size 100   # 아직 매칭 안 한 회사를 판단할 묶음으로 나눔
+node --env-file=.env.local --import tsx scripts/nps/sync.ts select --min-talents 3   # 추천받은 사람이 3명 이상인 회사 (앞서 고른 회사는 남김)
+node --env-file=.env.local --import tsx scripts/nps/sync.ts pending --size 50 --limit 300   # 아직 판단 안 한 회사 중 추천받은 사람이 많은 300곳을 묶음으로 나눔
 node --env-file=.env.local --import tsx scripts/nps/sync.ts lookup "비바리퍼블리카" "토스"   # 이름별 사업장 검색 결과
 node --env-file=.env.local --import tsx scripts/nps/sync.ts import output/nps/decisions/*.json   # 판단 결과 합치기
 node --env-file=.env.local --import tsx scripts/nps/sync.ts biznum                # 못 찾은 회사 홈페이지에서 사업자등록번호 모으기
@@ -67,7 +67,7 @@ node --env-file=.env.local --import tsx scripts/nps/sync.ts refresh --older-than
 node --env-file=.env.local --import tsx scripts/nps/sync.ts refresh --older-than-days 0 --only output/nps/refresh-pending.json  # 한도에 걸려 못 받은 회사만 다시
 ```
 
-- **고르는 회사**: 추천(`talent_opportunity_recommendation`)을 받은 사람 수가 많은 순서다. 고객(`is_internal`) workspace는 뺀다. 회사 자료가 생기면 이름으로 찾을 수 있게 되기 때문이다.
+- **고르는 회사**: 추천(`talent_opportunity_recommendation`)을 받은 사람 수가 많은 순서다. 고객(`is_internal`) workspace와 넣은 사람만 보는 회사(`private_to_talent_id`)는 뺀다. 고객 workspace는 회사 자료가 생기면 이름으로 찾을 수 있게 되기 때문이다. `select`는 앞서 고른 회사를 지우지 않으므로, 기준을 넓혀 다시 돌려도 이미 판단한 회사는 그대로 이어진다.
 - **매칭**: 회사와 국민연금 사업장을 잇는 판단은 사람이나 Claude Code 세션이 한다. 스크립트는 LLM API를 부르지 않는다. `pending`이 판단할 회사를 묶음 파일로 나누면, 판단하는 쪽이 회사 이름·홈페이지·개요를 보고 국민연금에 등록됐을 법한 법인명(예: 토스 → 비바리퍼블리카)으로 `lookup`을 돌려 이 회사의 사업장을 고른다. 결과는 `[{id, searched, status: matched|none|not_korean, workplaces: [{wkplNm, bzowrRgstNo, address}], reason}]` 파일로 쓰고 `import`로 합친다. `import`는 고른 사업장이 검색 결과에 실제로 있는지 확인한다. 해외 회사는 한국 법인(예: 구글코리아 유한회사)을 고른다. 확신이 없으면 고르지 않는다. 2026-11-23 첫 적재에서는 앞 1,019곳을 Anthropic API로, 나머지를 Claude Code 세션이 직접 판단했다.
 - **저장 형식**: 사업장마다 `사업장: 이름 · 사업자등록번호 · 주소 · …` 한 줄과 월별 표(가입자수, 입사, 퇴사, 당월고지금액), 그리고 데이터의 뜻을 설명하는 한 문단이다. 채팅 회사 카드의 탭과 LLM이 같은 글을 읽는다. `refresh`는 이 `사업장:` 줄을 읽어 같은 사업장을 다시 찾는다.
 - **출처**: 받은 응답 그대로를 공개 출처(`documents`, `career_public_observations`, provider `data_go_kr_nps`)로 남기고 회사 자료가 그것을 가리킨다. 출처 URL과 본문에 서비스키는 넣지 않는다.
@@ -75,6 +75,8 @@ node --env-file=.env.local --import tsx scripts/nps/sync.ts refresh --older-than
 - **seq는 새 달이 공개되면 다시 매겨진다(2026-11-25 확인)**: 예전 검색 결과의 seq로 상세를 읽으면 다른 사업장의 숫자가 온다. 첫 적재 때 검색과 상세 읽기 사이에 10월 자료가 공개되어, 연결은 맞았는데 삼성전자 61명(실제 126,239명), SK AX 9명(3,894명), flex 8명(222명)처럼 다른 사업장의 숫자가 섞인 곳이 생겼다. 그래서 `refresh`는 실행할 때마다 새로 검색하고, `fetch`는 상세의 사업장명·사업자등록번호가 고른 사업장과 같은 달만 남긴다. 한도에 걸리면 받은 회사만 쓰고 나머지는 `output/nps/refresh-pending.json`에 남긴다. 11/25 전체 갱신에서 867곳 중 753곳을 새로 받았다. 숫자가 튀던 37곳을 포함한 나머지 112곳은 11/26에 `--only`로 모두 받았고, 남은 곳은 없다. 브레이즈코리아는 새 검색에서 나오지 않아 예전 기록이 남아 있다.
 - **첫 적재 결과(2026-11-23~24)**: 1,600곳 중 867곳 매칭, 한국 법인 없음 695곳, 못 찾음 38곳. 이름으로 찾지 못한 167곳은 사업자등록번호나 한국 법인명을 찾아 다시 판단했다. 88곳을 새로 매칭했고 40곳은 한국 법인이 없었다. 11/23에는 국민연금 API 하루 호출 한도에 걸려 757곳만 저장했고, 11/24에 나머지 109곳을 받아 저장했다. 보류했던 Ascend Inc.는 `어쎈드 주식회사(Ascend Inc.)`로 찾아 추가했고, Ericsson의 한국 법인 에릭슨엘지는 어느 표기로도 검색되지 않아 못 찾음으로 남겼다. 매칭된 867곳 모두 `company_datas`에 한 행씩 있다.
 - **갱신**: 국민연금 자료는 매달 한 번 바뀐다. `refresh`는 확인한 지 25일이 지난 행을 다시 읽어 새 달을 반영한다. 회사 하나에 25번쯤 호출하므로 하루 호출 한도를 넘으면 멈추고, 다음 날 같은 명령으로 이어 간다.
+- **검색 캐시는 그날 하루만 쓴다**: seq가 새 달마다 바뀌므로 `output/nps/search/`의 검색 결과는 날짜를 키에 넣어 그날만 다시 쓴다. 판단(`lookup`)과 `import`·`fetch`를 같은 날 하면 검색을 한 번만 한다.
+- **매주 일요일 자동 실행(2026-12-11부터)**: 이 컴퓨터의 Claude 앱 예약 작업 `nps-weekly-sync`가 일요일 10시쯤 Claude Code 세션을 열어 `select` → `pending` → 판단(세션이 직접 `lookup`하고 판단 파일을 씀) → `import` → `fetch` → `write` → `refresh` 순서로 돈다. 판단할 회사가 없으면 판단은 건너뛰고 갱신만 한다. 하루 호출 한도에 걸리면 남은 일은 다음 주에 이어진다. 앱이 꺼져 있거나 컴퓨터가 잠들어 있으면 그 주는 다음에 앱을 열 때 돈다. 작업 내용은 `~/.claude/scheduled-tasks/nps-weekly-sync/SKILL.md`에 있다. 12/11에 첫 적재 뒤 추천이 늘어 새로 들어온 회사 중 추천받은 사람이 많은 50곳(24~94명)을 판단해 38곳을 더했다(국민연금 자료가 있는 회사 900곳). 그날 판단을 기다리는 회사는 추천받은 사람 5명 이상 기준 2,194곳이었다.
 
 ## 데이터에 있는 것
 

@@ -5,6 +5,8 @@ export type CareerBackgroundInvocation = {
   runId: string;
   trigger?: string;
   scheduledWork?: boolean;
+  /** Harper's default periodic run (scheduledModel.ts isCareerPeriodicRun); its searches score only their likeliest postings. */
+  periodic?: boolean;
   /** Scheduled work that continues opportunity discovery (scheduledModel.ts). */
   discovery?: boolean;
   matchingIds?: string[];

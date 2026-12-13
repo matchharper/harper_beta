@@ -17,6 +17,8 @@ import {
   readExternalEvaluation,
 } from "./store";
 import { mergeRunMetrics } from "./runMetrics";
+import { SCORED_PER_SEARCH } from "./predictedFit";
+import type { PostingRef } from "./postingLiveness";
 import {
   requestExternalMatchingSearch,
   type KeptSearchReads,
@@ -190,7 +192,11 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
       const args = profileToolContext(c, "search_opportunities", i, {
         readOnly: Boolean(i.runId && action !== "resume" && action !== "cancel"),
       });
-      const { renderSearch } = await import("./searchOutput");
+      const { renderSearch: render } = await import("./searchOutput");
+      // A run nobody waits on (periodic, reserved) asks the job sites of the result's postings which have closed.
+      const findClosed = c?.backgroundInvocation?.scheduledWork
+        ? async (roles: PostingRef[]) => (await import("./postingLiveness")).findClosedPostings(args.admin, roles) : undefined;
+      const renderSearch: typeof render = (admin, options) => render(admin, { ...options, findClosed });
       if (i.runId) {
         if (action === "resume" || action === "cancel") {
           const controlled = await controlExternalMatchingSearch({
@@ -275,6 +281,8 @@ export const CAREER_MATCHING_TOOLS: Record<string, TalentToolDefinition> = {
         kinds: hasPostings || i.roleIds?.length ? ["postings", "hiring_posts"] : undefined,
         plan: hasPostings ? retrievalPlan as never : undefined,
         evaluationLimit: i.evaluationLimit,
+        // Harper's periodic run scores only the likeliest of the postings its search finds (predictedFit.ts).
+        ...(c?.backgroundInvocation?.periodic ? { scoreLimit: SCORED_PER_SEARCH } : {}),
         profileId: i.profileId,
         profileRevision: i.profileRevision,
         targetSalaryKrw: i.targetSalaryKrw,

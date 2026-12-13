@@ -285,6 +285,7 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
         runId: run.id,
         trigger: run.trigger,
         scheduledWork: isScheduledCareerRun(run),
+        periodic: isCareerPeriodicRun(run),
         discovery: isScheduledCareerRun(run) && isCareerDiscoveryRun(run),
         matchingIds, researchMatchingId,
         ...(continuesChat ? { replyChannel: "chat" as const } : {}),

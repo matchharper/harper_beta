@@ -84,11 +84,13 @@ function emptyPreSignup(): SignupFunnelPreSignup {
 async function fetchPreSignup(
   people: [start: string, end: string, excludedEmails: string[]]
 ): Promise<SignupFunnelPreSignup> {
-  const [jobs, landing, ashley] = await Promise.all([
-    readOnly<{ cta: number; single: boolean; visits: number }>(SIGNUP_FUNNEL_JOBS_VISITS_SQL, people),
-    readOnly<{ at: Timestamp; emails: string[]; started: boolean }>(SIGNUP_FUNNEL_LANDING_VISITS_SQL, people.slice(0, 2)),
-    readOnly<{ at: Timestamp }>(UPDATE_METRICS_ASHLEY_CLICKS_SQL, people),
-  ]);
+  // One read at a time, like the rest of the funnel (fetchSignupFunnel).
+  const jobs = await readOnly<{ cta: number; single: boolean; visits: number }>(SIGNUP_FUNNEL_JOBS_VISITS_SQL, people);
+  const landing = await readOnly<{ at: Timestamp; emails: string[]; started: boolean }>(
+    SIGNUP_FUNNEL_LANDING_VISITS_SQL,
+    people.slice(0, 2)
+  );
+  const ashley = await readOnly<{ at: Timestamp }>(UPDATE_METRICS_ASHLEY_CLICKS_SQL, people);
   const pre = emptyPreSignup();
   for (const [key, single] of [["jobsSingle", true], ["jobsBundle", false]] as const) {
     const row = jobs.find((item) => item.single === single);
@@ -148,11 +150,14 @@ export async function fetchSignupFunnel(args: {
     excludedEmails,
   ];
 
-  // Every read runs side by side; the /jobs attribution starts once the signups are known, and the postings' Role
-  // links once the attribution is.
-  const signupsRead = readOnly<SignupRow>(SIGNUP_FUNNEL_SIGNUPS_SQL, people);
-  const attributionRead = signupsRead.then((list) =>
-    attributeTalentSignups({
+  // The step reads run one at a time, so they share one pooler connection. Side by side (a dozen per period, and a
+  // chart comparing periods computes several at once) they opened six pooler connections at once, and on a loaded
+  // machine a handshake could outlast connect_timeout and fail the whole view ("write CONNECT_TIMEOUT …:6543", local
+  // 12/13). One at a time, 12 weeks of steps take about 35s. Beside them runs only the /jobs attribution: mostly
+  // PostgREST pages and one sign-in read, then the postings' Role links.
+  const signups = await readOnly<SignupRow>(SIGNUP_FUNNEL_SIGNUPS_SQL, people);
+  const attributionRead = (async () => {
+    const attribution = await attributeTalentSignups({
       excludedEmails,
       readAccountSignIns: ({ emails, endIso, startIso }) =>
         readOnly<{ created_at: string; local_id: string | null; type: string }>(OVERVIEW_ACCOUNT_SIGN_INS_SQL, [
@@ -160,39 +165,28 @@ export async function fetchSignupFunnel(args: {
           startIso,
           endIso,
         ]),
-      signups: list.map((row) => ({ at: new Date(row.signedUpAt).toISOString(), userId: row.userId })),
-    })
-  );
-  const [
-    signups,
-    attribution,
-    jobRoles,
-    landingUsers,
-    logSteps,
-    chats,
-    applicationSteps,
-    recommendations,
-    pre,
-  ] = await Promise.all([
-    signupsRead,
-    attributionRead,
-    attributionRead.then((map) => {
-      const slugs = [...new Set([...map.values()].map((value) => value.jobSlug).filter(Boolean))];
-      return slugs.length
-        ? readOnly<{ roleId: string | null; slug: string }>(SIGNUP_FUNNEL_JOB_ROLES_SQL, [slugs])
-        : [];
-    }),
-    readOnly<{ userId: string }>(SIGNUP_FUNNEL_LANDING_SQL, people),
-    readOnly<LogStepRow>(SIGNUP_FUNNEL_LOG_STEPS_SQL, people),
-    readOnly<ChatRow>(SIGNUP_FUNNEL_CHATS_SQL, people),
-    readOnly<ApplicationStepRow>(SIGNUP_FUNNEL_APPLICATION_STEPS_SQL, [
+      signups: signups.map((row) => ({ at: new Date(row.signedUpAt).toISOString(), userId: row.userId })),
+    });
+    const slugs = [...new Set([...attribution.values()].map((value) => value.jobSlug).filter(Boolean))];
+    const jobRoles = slugs.length
+      ? await readOnly<{ roleId: string | null; slug: string }>(SIGNUP_FUNNEL_JOB_ROLES_SQL, [slugs])
+      : [];
+    return { attribution, jobRoles };
+  })();
+  const stepsRead = (async () => ({
+    landingUsers: await readOnly<{ userId: string }>(SIGNUP_FUNNEL_LANDING_SQL, people),
+    logSteps: await readOnly<LogStepRow>(SIGNUP_FUNNEL_LOG_STEPS_SQL, people),
+    chats: await readOnly<ChatRow>(SIGNUP_FUNNEL_CHATS_SQL, people),
+    applicationSteps: await readOnly<ApplicationStepRow>(SIGNUP_FUNNEL_APPLICATION_STEPS_SQL, [
       ...people,
       SUBMITTED_SENTENCE,
       NOT_SUBMITTED_SENTENCE,
     ]),
-    readOnly<RecommendationRow>(SIGNUP_FUNNEL_RECOMMENDATIONS_SQL, people),
-    fetchPreSignup(people),
-  ]);
+    recommendations: await readOnly<RecommendationRow>(SIGNUP_FUNNEL_RECOMMENDATIONS_SQL, people),
+    pre: await fetchPreSignup(people),
+  }))();
+  const [{ attribution, jobRoles }, { landingUsers, logSteps, chats, applicationSteps, recommendations, pre }] =
+    await Promise.all([attributionRead, stepsRead]);
   const byUser = <T extends { userId: string }>(list: T[]) => new Map(list.map((row) => [row.userId, row]));
   const logStepsByUser = byUser(logSteps);
   const chatsByUser = byUser(chats);

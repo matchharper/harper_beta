@@ -656,7 +656,7 @@ function ChartCard({
           <FunnelChart columns={columns} kind={chart.kind} lines={drawn} />
         ) : (
           <div className="flex h-60 items-center justify-center text-xs text-neutral-muted">
-            집계 중입니다. 처음 여는 기간은 10~20초쯤 걸립니다.
+            집계 중입니다. 처음 여는 기간은 10~30초쯤 걸립니다.
           </div>
         )}
       </div>
