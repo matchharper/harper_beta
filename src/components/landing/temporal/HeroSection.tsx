@@ -30,11 +30,11 @@ function useHeroCopy() {
     ],
     body: [
       c(
-        "다음 커리어를 같이 고민하고, 좋은 기회를 찾고, 지원부터 준비까지 대신 챙겨요.",
+        "다음 커리어를 같이 고민하고, 좋은 기회를 찾고, 준비부터 지원까지 대신 챙겨요.",
         "Harper plans your next move with you, finds great roles, and handles applying and prep."
       ),
       c(
-        "투자 소식과 팀을 살피고, 성장중인 회사는 대표에게 직접 연락해요.",
+        "투자 소식과 팀을 살피고, 성장 중인 회사는 대표에게 직접 연락해요.",
         "It tracks funding and teams, and reaches founders of growing companies directly."
       ),
     ],

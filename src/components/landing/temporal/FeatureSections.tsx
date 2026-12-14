@@ -33,8 +33,8 @@ function useFeaturesCopy() {
   return {
     always: {
       title: [
-        c("좋은 기회를,", "While you sleep,"),
-        c("절대 놓치지 않아요.", "Harper keeps looking."),
+        c("좋은 기회는", "While you sleep,"),
+        c("절대 놓치지 않아요", "Harper keeps looking."),
       ],
       body: c(
         "Harper는 채용 공고만 살펴보지 않아요. 투자 기사, 회사 블로그, 대표가 올린 채용 글까지 매일 살펴보고, 회원님 기준에 맞는 곳이 보이면 바로 알려 드려요.",
@@ -91,7 +91,7 @@ function useFeaturesCopy() {
         c("대표에게 직접", "Straight to the founder."),
       ],
       body: c(
-        "좋은 팀이 늘 공고를 올려 두지는 않아요. 잡플랫폼에 없지만 좋은 회사는 대표나 채용 담당자의 연락처를 찾아, 메일을 보내요. 받는 사람, 제목, 본문, 첨부할 이력서까지 확인하고 내가 마지막에 확인했을 때만 보내요.",
+        "좋은 팀이 늘 공고를 올려 두지는 않아요. 채용 플랫폼에 없는 좋은 회사는 대표나 채용 담당자 연락처를 찾아 메일을 보내요. 받는 사람, 제목, 본문, 첨부할 이력서까지 회원님이 마지막으로 확인한 뒤에만 보내요.",
         "Great teams don’t always post their openings. When a good company isn’t on any job board, Harper finds the founder’s or hiring lead’s contact and emails them. You see the recipient, subject, body and attached resume, and it only sends after your final OK."
       ),
       visual: {
@@ -127,8 +127,8 @@ function useFeaturesCopy() {
     },
     apply: {
       title: [
-        c("번거로운 작업들도 전부,", "All the busywork,"),
-        c("Harper가 대신해요.", "handled by Harper."),
+        c("번거로운 일은 전부", "All the busywork,"),
+        c("Harper가 대신해요", "handled by Harper."),
       ],
       body: c(
         "회사마다 보는 경험이 달라서, 이력서를 맞춰 낼수록 서류에서 눈에 띄어요. 그렇다고 지원할 때마다 고쳐 쓰기는 번거롭죠. Harper가 공고를 읽고, 회원님 경험 중 그 회사가 찾는 부분을 앞으로 꺼내 회사별 이력서를 만들어 둬요. 회원님은 확인만 하면 돼요.",
@@ -305,11 +305,11 @@ function useFeaturesCopy() {
     },
     agenda: {
       title: [
-        c("해야 할 일은,", "Your to-dos?"),
+        c("해야 할 일은", "Your to-dos?"),
         c("Harper가 먼저 챙겨요", "Harper catches them first."),
       ],
       body: c(
-        "답장이 오거나 정할 게 생기면 Harper가 먼저 알아채고, 해야 할 일을 카드로 올려요. 카드를 누르면 바로 이어서 처리해요. 관심, 지원함, 연결 중인 곳은 지원 현황에서 한 줄로 봐요.",
+        "답장이 오거나 정할 게 생기면 Harper가 먼저 알아채고, 해야 할 일을 카드로 올려요. 카드를 누르면 바로 이어서 처리해요. 관심 있는 곳, 지원한 곳, 연결 중인 곳을 지원 현황에서 한눈에 봐요.",
         "When a reply comes in or something needs a decision, Harper notices first and puts it up as a card. Tap the card to pick up right where it left off. Interested, Applied and Connecting all sit in one row in your application overview."
       ),
       visual: {
@@ -369,10 +369,10 @@ function useFeaturesCopy() {
     direct: {
       title: [
         c("Harper는 회사와도", "Harper talks to"),
-        c("직접 이야기해요.", "companies, too."),
+        c("직접 이야기해요", "companies, too."),
       ],
       body: c(
-        "뛰어난 팀들이 Harper에 직접 채용을 요청해요. 원하시면 회원님이 쉬고 있을 때도 Harper가 잘 맞는 회사와 먼저 이야기해서, 오퍼부터 받아 보고 결정하실 수 있게 해요.",
+        "뛰어난 팀들이 Harper에 직접 채용을 요청해요. 원하시면 이직 준비를 잠시 쉬고 있을 때도 Harper가 잘 맞는 회사와 먼저 이야기해서, 오퍼부터 받아 보고 결정하실 수 있게 해요.",
         "Strong teams ask Harper to hire for them directly. If you’ve turned it on, Harper talks to great-fit companies first, even while you’re taking a break, so you can see an offer before you decide."
       ),
       visual: {
@@ -385,7 +385,7 @@ function useFeaturesCopy() {
         role: "Founding Forward Deployed Engineer",
         you: c("회원님", "You"),
         youMeta: c("결제 백엔드 4년", "4 yrs payments backend"),
-        resting: c("지금은 쉬는 중", "Taking a break"),
+        resting: c("이직 준비 쉬는 중", "Taking a break"),
         talking: c(
           "회사와 먼저 이야기하는 중",
           "Talking with the company first"
