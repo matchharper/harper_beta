@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentDayCap, brakesAfterSave, capsPerMailbox, effectiveSenders, normalizeSenderBrakes, normalizeSenders, pickSender, primarySender, senderBraked,
-  senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, threadSender, type AgentSender, type SenderPickState,
+  senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, sendsNew, threadSender, type AgentSender, type SenderPickState,
 } from "./senders";
 
 const resend: AgentSender = { email: "ashley@matchharper.com", name: "Ashley Kim", enabled: true, dailyCap: null };
@@ -120,4 +120,37 @@ test("a listed mailbox stored without a daily max reads as the older day's numbe
   assert.deepEqual(sendersWithCaps([resend, gmail], 150), [{ ...resend, dailyCap: 150 }, gmail]);
   assert.deepEqual(sendersWithCaps([resend], 9_999), [{ ...resend, dailyCap: 2000 }]);
   assert.ok(sendersWithCaps([resend], 150).every((sender) => Number.isFinite(senderRoomLeft(sender, 0))));
+});
+
+test("a retired mailbox (12/14 H) sends nothing new: no first mail, its threads' mails never go, not in the day's whole", () => {
+  const retired: AgentSender = { email: "ashleykim@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10, retired: true };
+  const { senders } = normalizeSenders([
+    { ...retired },
+    { email: "ashley@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10, retired: false },
+    { email: "ashley.kim@talentharper.com", name: "Ashley Kim", enabled: true, dailyCap: 10, retired: "yes" },
+  ]);
+  // Stored only when it is true.
+  assert.deepEqual(senders.map((sender) => sender.retired), [true, undefined, undefined]);
+  assert.equal("retired" in senders[1], false);
+  assert.equal(sendsNew(retired), false);
+  assert.equal(sendsNew({ ...retired, retired: undefined }), true);
+  assert.equal(sendsNew({ ...retired, retired: undefined, enabled: false }), false);
+  const list = state([retired, gmail]);
+  assert.equal(pickSender(list)?.email, gmail.email);
+  assert.equal(pickSender(state([retired])), null);
+  assert.equal(pickSender(state([retired]), { overCap: true }), null);
+  const thread = threadSender(list, retired.email);
+  assert.equal(thread.sender, null);
+  assert.equal(thread.sender === null && thread.retired, true);
+  assert.match(thread.wait ?? "", /은퇴/);
+  // Off is a rest, not a retirement: its thread waits.
+  const off = threadSender(state([{ ...retired, retired: undefined, enabled: false }]), retired.email);
+  assert.equal(off.sender === null && off.retired, undefined);
+  assert.equal(senderRoomTotal(list), 10);
+  assert.equal(agentDayCap({ senders: [retired, gmail], dailyMailCap: 0 }), 10);
+  // The primary mailbox (a company thread's first mail, the sender line) is never a retired one while another is there.
+  assert.equal(primarySender([retired, gmail])?.email, gmail.email);
+  assert.equal(primarySender([retired, { ...gmail, enabled: false }])?.email, gmail.email);
+  assert.equal(primarySender([retired])?.email, retired.email);
+  assert.equal(sendersLine([retired, { ...gmail, enabled: false }]), "ashleykim@talentharper.com (은퇴, 하루 10통) · ashley@talentharper.com (꺼짐, 하루 10통)");
 });

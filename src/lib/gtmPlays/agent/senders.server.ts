@@ -8,6 +8,8 @@ import {
   cleanSenderEmail, effectiveSenders, pickSender, primarySender, senderBraked, senderDomain, senderProvider, senderRoomTotal,
   threadSender, type AgentSender, type SenderBrake, type SenderPickState, type ThreadSender,
 } from "./senders";
+import { followupShareLeft } from "./followupGate";
+import { followupShareFree } from "./switches";
 import { readSenderBrakes } from "./store.server";
 import type { AgentSettings } from "./types";
 
@@ -30,6 +32,24 @@ export async function senderUseToday(now = new Date()): Promise<Map<string, numb
     where campaign = 'agent' and status in ('sending', 'sent') and from_email is not null
       and created_at >= ${day.start}::timestamptz and created_at < ${day.end}::timestamptz
       and to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
+    group by 1
+  `);
+  return new Map(rows.map((row) => [row.email, Number(row.n)] as const));
+}
+
+/**
+ * Each address's follow-ups of now's Korea-time day (agent/followupGate.ts: at most FOLLOWUP_SHARE of its daily max):
+ * the candidate mails sending or sent today that are not the person's first mail (as /ops counts 후속, views.server.ts).
+ */
+export async function followupUseToday(now = new Date()): Promise<Map<string, number>> {
+  const day = kstDayWindow(now);
+  const rows = await gtmRead((sql) => sql<Array<{ email: string; n: number }>>`
+    select lower(btrim(m.from_email)) as email, count(*)::int as n
+    from public.gtm_mails m join public.gtm_agent_people p on p.id = m.agent_person_id
+    where m.campaign = 'agent' and m.audience = 'candidate' and m.status in ('sending', 'sent') and m.from_email is not null
+      and p.mail_id is not null and m.id <> p.mail_id
+      and m.created_at >= ${day.start}::timestamptz and m.created_at < ${day.end}::timestamptz
+      and m.to_email not like ${`%@${GTM_SENDER_DOMAIN}`}
     group by 1
   `);
   return new Map(rows.map((row) => [row.email, Number(row.n)] as const));
@@ -70,15 +90,25 @@ export type SenderPlan = {
   /** What the mailboxes that can send now may still send today, together (Infinity: one has no max of its own). */
   roomTotal: () => number;
   spend: (email: string) => void;
+  /**
+   * Follow-ups this mailbox may still send today (agent/followupGate.ts FOLLOWUP_SHARE of its daily max); no share
+   * inside the restart's 2-week window (agent/switches.ts).
+   */
+  followupRoom: (email: string | null | undefined) => number;
+  spendFollowup: (email: string | null | undefined) => void;
   /** Holds a mailbox for the rest of the tick; whether another one can still send. */
   hold: (email: string | null | undefined, why: string) => boolean;
 };
 
-export async function buildSenderPlan(settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName">, now = new Date()): Promise<SenderPlan> {
+export async function buildSenderPlan(
+  settings: Pick<AgentSettings, "senders" | "senderEmail" | "senderName"> & Partial<Pick<AgentSettings, "followupShareFreeUntil">>, now = new Date(),
+): Promise<SenderPlan> {
   const senders = effectiveSenders(settings);
   // Without a saved list the one older sender sends everything, as before (no brake of its own, no thread rule).
   const listed = Boolean(settings.senders?.length);
-  const [used, brakes] = await Promise.all([senderUseToday(now), listed ? readSenderBrakes() : Promise.resolve<Record<string, SenderBrake>>({})]);
+  const [used, brakes, followups] = await Promise.all([
+    senderUseToday(now), listed ? readSenderBrakes() : Promise.resolve<Record<string, SenderBrake>>({}), followupUseToday(now),
+  ]);
   const unavailable = new Map<string, string>();
   for (const sender of senders) {
     const brake = brakes[sender.email];
@@ -97,6 +127,18 @@ export async function buildSenderPlan(settings: Pick<AgentSettings, "senders" | 
     spend: (email) => {
       const address = cleanSenderEmail(email);
       used.set(address, (used.get(address) ?? 0) + 1);
+    },
+    followupRoom: (email) => {
+      const address = cleanSenderEmail(email);
+      const sender = senders.find((item) => item.email === address);
+      if (!sender) return 0;
+      // The restart's 2 weeks (agent/switches.ts): no 30% share, only the mailbox's daily max (senderRoomLeft) holds them.
+      if (followupShareFree({ followupShareFreeUntil: settings.followupShareFreeUntil ?? null }, now)) return Number.POSITIVE_INFINITY;
+      return followupShareLeft(sender.dailyCap, followups.get(address) ?? 0);
+    },
+    spendFollowup: (email) => {
+      const address = cleanSenderEmail(email);
+      followups.set(address, (followups.get(address) ?? 0) + 1);
     },
     hold: (email, why) => {
       const address = cleanSenderEmail(email);

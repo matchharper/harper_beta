@@ -42,7 +42,7 @@ function problemsOf(data: Overview, channels: AgentChannelsToday | null, senders
   const { settings, funnel, health } = data;
   const problems: string[] = [];
   if (settings.senders?.length) {
-    if (!settings.senders.some((sender) => sender.enabled)) problems.push("켜진 보내는 메일함이 없어요");
+    if (!settings.senders.some((sender) => sender.enabled && !sender.retired)) problems.push("켜진 보내는 메일함이 없어요");
   } else if (!settings.senderEmail?.trim()) problems.push("보내는 주소가 없어요");
   else if (!settings.senderName?.trim()) problems.push("보내는 사람 이름이 없어요");
   // A mailbox the brake turned off, or one this server cannot send from (설정 · 보내는 메일함 shows it on its row).

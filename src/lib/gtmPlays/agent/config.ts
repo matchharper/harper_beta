@@ -108,7 +108,7 @@ export type AgentConfigSettings = {
    * The mailboxes the agent sends from, in the list's order (agent/senders.ts, 12/2): only once Ops saved a list, so a
    * 설정 묶음 of the one older sender keeps its id.
    */
-  senders?: Array<{ email: string; name: string; enabled: boolean; dailyCap: number | null }>;
+  senders?: Array<{ email: string; name: string; enabled: boolean; dailyCap: number | null; retired?: boolean }>;
 };
 
 export type AgentConfigSnapshot = {
@@ -168,6 +168,8 @@ export function buildAgentConfigSnapshot(args: {
         senders: settings.senders.map((sender) => ({
           email: sender.email.trim().toLowerCase(), name: sender.name.trim(), enabled: Boolean(sender.enabled),
           dailyCap: sender.dailyCap === null ? null : Number(sender.dailyCap),
+          // Only when retired (12/14), so a 설정 묶음 from before keeps its id.
+          ...(sender.retired ? { retired: true } : {}),
         })),
       } : {}),
     },

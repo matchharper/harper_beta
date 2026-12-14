@@ -345,8 +345,20 @@ export type AgentSettings = {
   /** A person without an address the agent may mail gets a paid email lookup (about $0.12) before being excluded. */
   /** 사람 찾기: per-source on/off, daily count and search tuning, the open-web share and blocked domains. */
   signals: SignalSettings;
-  /** Ashley answers replies (agent/settingsFields.ts). */
+  /**
+   * The three switches under the agent's 켜짐/꺼짐 (Shaun 12/14, agent/switches.ts), each read only while it is on:
+   * first mails (finding and writing new people too), follow-ups, and Ashley's replies with the mails replies lead to
+   * (company and interest mails, job-page requests).
+   */
+  firstMailEnabled: boolean;
+  followupEnabled: boolean;
+  /** Ashley answers replies (agent/settingsFields.ts); see above. */
   replyAgentEnabled: boolean;
+  /**
+   * Until when follow-ups have no 30% share of a mailbox's day (agent/followupGate.ts), set for 14 days when follow-ups
+   * come back on (Shaun 12/14, the restart's exception); null when none.
+   */
+  followupShareFreeUntil: string | null;
   /** The Slack user a reply is handed to (@mention in the reply alert's thread); null when none is set. */
   handoffSlackUserId: string | null;
   /** The new channels' on/off and daily max (agent/channels.ts, 11/23). */
@@ -373,7 +385,10 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   followupDays: 7,
   quietDaysAfterEnd: 90,
   signals: normalizeSignalSettings({}).settings,
+  firstMailEnabled: true,
+  followupEnabled: true,
   replyAgentEnabled: DEFAULT_REPLY_AGENT_ENABLED,
+  followupShareFreeUntil: null,
   handoffSlackUserId: null,
   channels: defaultChannelSettings(),
   senders: [],

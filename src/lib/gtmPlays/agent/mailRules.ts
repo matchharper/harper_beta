@@ -3,7 +3,7 @@
  * reach a mail as plain words. Pure, so the run, the Ops screen and the tests agree.
  */
 import { isHarperMailAddress, isPersonalMailAddress, mailDomain, mailboxCanExist } from "../personalMail";
-import { senderProblem, type AgentSender } from "./senders";
+import { senderProblem, sendsNew, type AgentSender } from "./senders";
 import type { AgentEmailSource, AgentPerson, AgentSettings } from "./types";
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -229,7 +229,8 @@ export function agentSenderProblem(
   settings: Pick<AgentSettings, "senderEmail" | "senderName"> & { senders?: readonly AgentSender[] | null },
 ): string | null {
   if (settings.senders?.length) {
-    const on = settings.senders.filter((sender) => sender.enabled);
+    // A retired mailbox (agent/senders.ts) only answers replies: it sends nothing new.
+    const on = settings.senders.filter(sendsNew);
     if (!on.length) return "켜진 보내는 메일함이 없어요";
     return on.some((sender) => !senderProblem(sender)) ? null : senderProblem(on[0]);
   }

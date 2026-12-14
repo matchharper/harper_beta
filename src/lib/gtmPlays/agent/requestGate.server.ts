@@ -2,6 +2,7 @@ import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { gtmWritesEnabled } from "../constants";
 import { kstDayWindow } from "../sendLimit";
 import { channelRoomLeft, normalizeChannelSettings } from "./channels";
+import { switchesFromRow } from "./switches";
 
 /**
  * Whether the job page may offer "비슷한 공고 추천받기" now (agent/request.ts): the agent on, the request channel on and
@@ -19,7 +20,7 @@ export async function isJobPageRequestOpen(now = new Date()): Promise<boolean> {
     const admin = getSupabaseAdmin() as unknown as { from: (table: string) => any };
     const day = kstDayWindow(now);
     const [settings, today] = await Promise.all([
-      admin.from("gtm_agent_settings").select("enabled,channels").eq("id", true).maybeSingle(),
+      admin.from("gtm_agent_settings").select("*").eq("id", true).maybeSingle(),
       admin.from("gtm_agent_people").select("id", { count: "exact", head: true })
         .eq("method", "request").eq("is_test", false).not("request", "is", null)
         .gte("created_at", day.start).lt("created_at", day.end)
@@ -29,8 +30,9 @@ export async function isJobPageRequestOpen(now = new Date()): Promise<boolean> {
       console.warn("[gtm-agent] job-page request gate", settings.error?.message ?? today.error?.message);
       return false;
     }
-    const row = settings.data as { enabled?: boolean; channels?: unknown } | null;
-    if (!row?.enabled) return false;
+    const row = settings.data as { enabled?: boolean; channels?: unknown; reply_agent_enabled?: boolean | null } | null;
+    // A job-page request is a mail a reply leads to: the 답장 switch too (agent/switches.ts; before its migration, 켜짐/꺼짐).
+    if (!row?.enabled || !switchesFromRow(row).replyAgentEnabled) return false;
     const setting = normalizeChannelSettings(row.channels ?? {}).settings.request;
     return channelRoomLeft(setting, Number(today.count ?? 0)) > 0;
   } catch (error) {

@@ -52,6 +52,7 @@ import { mapAgentPerson, readAgentPerson, readAgentSettings, readChannelBrakes, 
 import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRules";
 import type { AgentPerson, AgentSettings } from "./types";
 import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
+import { repliesOn } from "./switches";
 
 /**
  * #5 non-customer company mail against the real tables, the provider, Exa and the model (the rules and the tick are
@@ -718,7 +719,8 @@ async function recordProviderCall(mailId: string, outcome: ProviderSent | { erro
 async function sendCompanyMail(mail: OutgoingCompanyMail, ctx: TickContext, sentBy: string): Promise<CompanySendResult> {
   // Turned off since the tick started, or the cap filled up meanwhile: nothing more goes out this tick.
   const current = await readAgentSettings();
-  if (!current.enabled) return { status: "later", reason: "agent_off" };
+  // Company mails follow a candidate's reply: 켜짐/꺼짐 and the 답장 switch (agent/switches.ts).
+  if (!repliesOn(current)) return { status: "later", reason: "agent_off" };
   // Without a list of mailboxes, the older 하루 메일 수 for company mails; with one, each mailbox's own max (the pick below).
   if (!capsPerMailbox(ctx.settings) && await countAgentMailsToday(ctx.now, "company") >= ctx.settings.dailyMailCap) {
     return { status: "later", reason: "daily_cap" };

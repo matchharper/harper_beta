@@ -13,6 +13,7 @@ import {
   type NoSearchRecord, type NumbersAllTime, type NumbersPick, type NumbersRow, type NumbersRows,
 } from "@/lib/gtmPlays/agent/numbers";
 import { kstDay, type AgentPeriodInput } from "@/lib/gtmPlays/agent/period";
+import { followupQueueNote } from "@/lib/gtmPlays/agent/followupGate";
 import { gmailSpamDayLine, gmailSpamLine, gmailSpamQuietLine } from "@/lib/gtmPlays/agent/postmaster";
 import { DEFAULT_SEND_WEEKDAYS } from "@/lib/gtmPlays/agent/sendTiming";
 import { capsPerMailbox, type AgentSender } from "@/lib/gtmPlays/agent/senders";
@@ -455,6 +456,10 @@ function QueryLabel({ row }: { row: NumbersRow }) {
   );
 }
 
+const FOLLOWUP_QUEUE_HINT = "후속 메일을 아직 받지 않은 사람이에요(때가 왔거나 앞으로 올 사람). 후속 메일은 첫 메일에 반응한 사람(첫 메일 페이지를 열었거나 답장)에게만 가요. "
+  + "'보낼 대상'은 반응한 사람 중 첫 메일을 보낸 메일함이 은퇴하지 않은 사람이에요. 그중 새로 맞는 공고가 없는 사람은 그때도 보내지 않아요. "
+  + "'반응 없어 안 보냄'은 후속 메일 때가 오면 메일 없이 끝나요. '메일함 쉬는 중'은 그 메일함이 꺼졌거나 자동 정지돼 기다리는 사람이에요. "
+  + "후속 메일은 메일함 하루 최대의 30%까지만 써요.";
 const TODAY_MAILS_HINT = "오늘(한국 시간) 보낸 후보 메일이에요. 하루 메일 수는 첫 메일과 후속 메일을 합쳐 세고, Ashley 답장은 세지 않아요.";
 /** With a list of mailboxes: no day's cap of its own (each mailbox's daily max is the limit, 메일함별 오늘). */
 const TODAY_MAILS_LISTED_HINT = "오늘(한국 시간) 보낸 후보 메일이에요(첫 메일 + 후속 메일, Ashley 답장은 빼요). 한도는 메일함마다 있어서 옆 '메일함별 오늘'에서 봐요.";
@@ -741,6 +746,14 @@ export default function AgentCandidateNumbers(props: AgentCandidateNumbersProps)
               hint={listedSenders ? TODAY_MAILS_LISTED_HINT : TODAY_MAILS_HINT}
               value={listedSenders ? `${mailsToday.total}통` : `${mailsToday.total}/${funnel.today.mailCap}`}
               note={todayMailsNote(mailsToday, customerRoles)}
+            />
+          ) : null}
+          {channelsToday?.followups ? (
+            <CostStat
+              label="후속 메일 대기"
+              hint={FOLLOWUP_QUEUE_HINT}
+              value={`보낼 대상 ${channelsToday.followups.toSend}명`}
+              note={followupQueueNote(channelsToday.followups)}
             />
           ) : null}
           {listedSenders ? <SendersTodayStat senders={listedSenders} facts={senderFacts} onIds={onIds} /> : null}

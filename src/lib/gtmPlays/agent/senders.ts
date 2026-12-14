@@ -16,6 +16,9 @@
  *   while that one can send and has room; otherwise they wait. Ashley's replies always go from it (people who wrote to
  *   us get their answer even from a mailbox that is off).
  * - Off means nothing new goes from the mailbox (no first mails, no follow-ups); replies are still read and answered.
+ * - Retired (은퇴, 12/14 H: Ashley 콜드메일 스팸 대응) means it is out of cold mail for good: no first mails, and the
+ *   follow-ups of the threads it started end without a mail (agent/followupGate.ts); replies are still read and
+ *   answered from it. Off is a rest (its follow-ups wait); retired is not. Kept on the list so its threads go on.
  * - A mailbox's daily max counts every agent mail from that address that Korea-time day (candidates and companies,
  *   first mails and follow-ups; tests to matchharper.com aside). A job-page request's mail (the person asked for it)
  *   may go over it when no mailbox has room.
@@ -38,6 +41,11 @@ export type AgentSender = {
    * the older 하루 메일 수 caps.
    */
   dailyCap: number | null;
+  /**
+   * 은퇴 (12/14): out of cold mail; nothing new goes from it, whatever `enabled` says, and its threads' follow-ups end
+   * (agent/followupGate.ts). Ashley's replies still go from it. Stored only when true.
+   */
+  retired?: boolean;
 };
 
 export type SenderProvider = "resend" | "gmail";
@@ -93,6 +101,7 @@ export function normalizeSenders(raw: unknown): { senders: AgentSender[]; droppe
       name: String(entry.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
       enabled: entry.enabled !== false,
       dailyCap: cleanCap(entry.dailyCap),
+      ...(entry.retired === true ? { retired: true } : {}),
     });
   }
   return { senders, dropped };
@@ -120,7 +129,12 @@ export function effectiveSenders(settings: { senders?: readonly AgentSender[] | 
  * sender_name are saved from it, for what still reads them: the mail writer's sender line, Ashley's fallback, /ops).
  */
 export function primarySender(senders: readonly AgentSender[]): AgentSender | null {
-  return senders.find((sender) => sender.enabled) ?? senders[0] ?? null;
+  return senders.find((sender) => sendsNew(sender)) ?? senders.find((sender) => !sender.retired) ?? senders[0] ?? null;
+}
+
+/** On and not retired: something new (a first mail, a follow-up, a company thread's first mail) may go from it. */
+export function sendsNew(sender: Pick<AgentSender, "enabled" | "retired">): boolean {
+  return sender.enabled && !sender.retired;
 }
 
 /** How mail from this address goes out. */
@@ -190,7 +204,7 @@ export function capsPerMailbox(settings: { senders?: readonly AgentSender[] | nu
  */
 export function agentDayCap(settings: { senders?: readonly AgentSender[] | null; dailyMailCap: number }): number {
   if (!capsPerMailbox(settings)) return settings.dailyMailCap;
-  return (settings.senders ?? []).reduce((total, sender) => total + (sender.enabled ? Math.max(0, sender.dailyCap ?? 0) : 0), 0);
+  return (settings.senders ?? []).reduce((total, sender) => total + (sendsNew(sender) ? Math.max(0, sender.dailyCap ?? 0) : 0), 0);
 }
 
 /** Mails this mailbox may still send today (Infinity with no daily max of its own). */
@@ -210,7 +224,7 @@ export type SenderPickState = {
 
 /** Can send something new now (room aside). */
 function sendable(state: SenderPickState, sender: AgentSender): boolean {
-  return sender.enabled && !state.unavailable.has(sender.email) && !senderProblem(sender);
+  return sendsNew(sender) && !state.unavailable.has(sender.email) && !senderProblem(sender);
 }
 
 /**
@@ -236,8 +250,11 @@ export function pickSender(state: SenderPickState, options: { overCap?: boolean 
   return pick(true) ?? (options.overCap ? pick(false) : null);
 }
 
-/** What a thread's next mail goes from, or why it waits. */
-export type ThreadSender = { sender: AgentSender; wait: null } | { sender: null; wait: string };
+/**
+ * What a thread's next mail goes from, or why it waits. `retired`: its mailbox retired, so it never goes (a follow-up
+ * ends: agent/followupGate.ts).
+ */
+export type ThreadSender = { sender: AgentSender; wait: null } | { sender: null; wait: string; retired?: boolean };
 
 /**
  * The mailbox a thread's next mail goes from: the one its first mail went from, while it can send now and has room
@@ -247,6 +264,7 @@ export function threadSender(state: SenderPickState, firstFrom: string | null | 
   const email = cleanSenderEmail(firstFrom);
   const sender = state.senders.find((item) => item.email === email);
   if (!sender) return { sender: null, wait: `첫 메일을 보낸 메일함(${email || "주소 없음"})이 목록에 없어요` };
+  if (sender.retired) return { sender: null, wait: `첫 메일을 보낸 메일함(${email})이 은퇴했어요`, retired: true };
   if (!sender.enabled) return { sender: null, wait: `첫 메일을 보낸 메일함(${email})이 꺼져 있어요` };
   const why = state.unavailable.get(email) ?? senderProblem(sender);
   if (why) return { sender: null, wait: `${email} · ${why}` };
@@ -267,7 +285,7 @@ export function senderRoomTotal(state: SenderPickState): number {
 /** The list as /ops and the 설정 묶음 name it: "a@x.com (꺼짐) · b@y.com (하루 10통)". */
 export function sendersLine(senders: readonly AgentSender[]): string {
   return senders.map((sender) => {
-    const facts = [sender.enabled ? "" : "꺼짐", sender.dailyCap === null ? "" : `하루 ${sender.dailyCap}통`].filter(Boolean);
+    const facts = [sender.retired ? "은퇴" : sender.enabled ? "" : "꺼짐", sender.dailyCap === null ? "" : `하루 ${sender.dailyCap}통`].filter(Boolean);
     return facts.length ? `${sender.email} (${facts.join(", ")})` : sender.email;
   }).join(" · ");
 }

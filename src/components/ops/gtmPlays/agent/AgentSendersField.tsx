@@ -14,6 +14,7 @@ const HINT = "에이전트 메일을 보내는 메일함이에요. 한도는 메
   + "새 첫 메일은 켜진 메일함 중 오늘 가장 적게 보낸 곳에서 나가요. "
   + "후속 메일과 Ashley 답장은 첫 메일을 보낸 메일함에서 나가고, 회사 메일은 켜진 첫 메일함에서 나가요. 답장은 그 메일함으로 와요. "
   + "끄면 그 메일함에서는 새 메일(첫 메일·후속 메일)을 보내지 않고, 답장은 계속 읽고 Ashley가 답해요. "
+  + "은퇴는 콜드메일에서 빼는 거예요. 첫 메일을 보내지 않고, 그 메일함에서 시작한 사람의 후속 메일은 보내지 않고 끝내요(끄기는 쉬는 거라 후속 메일이 기다려요). 답장은 계속 읽고 Ashley가 답해요. "
   + "talentharper.com 주소는 Gmail로, 다른 주소는 Resend로 보내요.";
 
 const PROVIDER_LABEL = { gmail: "Gmail", resend: "Resend" } as const;
@@ -29,7 +30,7 @@ export function sendersWarning(senders: readonly AgentSender[]): string | null {
   if (unnamed) return `켜진 메일함에 보내는 사람 이름이 없어요: ${unnamed.email}`;
   const uncapped = senders.find((sender) => sender.dailyCap === null);
   if (uncapped) return `메일함마다 하루 최대를 넣어 주세요: ${uncapped.email}`;
-  if (!senders.some((sender) => sender.enabled)) return "발송 꺼짐: 켜진 보내는 메일함이 없어요";
+  if (!senders.some((sender) => sender.enabled && !sender.retired)) return "발송 꺼짐: 켜진 보내는 메일함이 없어요 (은퇴한 메일함은 답장만 해요)";
   return null;
 }
 
@@ -76,7 +77,7 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
   const gmailDomains = facts?.gmailDomains ?? [];
   // What the mailboxes that are on may send in a day together: the day's whole (agent/senders.ts agentDayCap).
   const on = senders.filter((sender) => sender.enabled);
-  const capTotal = on.reduce((total, sender) => total + (sender.dailyCap ?? 0), 0);
+  const capTotal = on.filter((sender) => !sender.retired).reduce((total, sender) => total + (sender.dailyCap ?? 0), 0);
   const unlisted = (facts?.senders ?? []).filter((item) => !senders.some((sender) => sender.email === item.email));
   const domains = [...new Set(senders.map((sender) => senderDomain(sender.email)).filter(Boolean))];
   return (
@@ -87,6 +88,7 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
           <thead>
             <tr className="text-[12px] text-neutral-muted">
               <th className="py-1 pr-2 font-normal">켜짐</th>
+              <th className="py-1 pr-2 font-normal">은퇴</th>
               <th className="py-1 pr-2 font-normal">주소</th>
               <th className="py-1 pr-2 font-normal">보내는 사람 이름</th>
               <th className="py-1 pr-2 font-normal">보내는 방법</th>
@@ -114,8 +116,16 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
                     <input type="checkbox" aria-label={`${sender.email} 켜기`} checked={sender.enabled} onChange={(event) => set(index, { enabled: event.target.checked })} />
                   </td>
                   <td className="py-1.5 pr-2">
+                    <input
+                      type="checkbox" aria-label={`${sender.email} 은퇴`} checked={Boolean(sender.retired)}
+                      title="콜드메일에서 빼요: 첫 메일을 보내지 않고, 후속 메일은 보내지 않고 끝내요. 답장은 계속해요."
+                      onChange={(event) => set(index, { retired: event.target.checked || undefined })}
+                    />
+                  </td>
+                  <td className="py-1.5 pr-2">
                     <span className="whitespace-nowrap">{sender.email}</span>
                     {index === 0 ? <span className="ml-1 text-[11px] text-neutral-muted">첫 메일함</span> : null}
+                    {sender.retired ? <span className="ml-1 text-[11px] text-neutral-muted">은퇴 · 답장만</span> : null}
                     {brakeLine ? <p className={cx("mt-0.5 text-[12px]", sender.enabled && !wasOn ? "text-neutral-muted" : "text-critical")}>{brakeLine}</p> : null}
                     {setupLine ? <p className="mt-0.5 text-[12px] text-critical">{setupLine}</p> : null}
                   </td>
