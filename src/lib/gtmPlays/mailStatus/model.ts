@@ -15,10 +15,15 @@
  *   any day at 0.3% or more is 넘음.
  * - 날짜별 추이: per day, each domain's Gmail spam rate (Google's UTC day) and bounce rate (counted on the day sent),
  *   with the same limits as lines, and the same numbers as a table, newest day first.
+ * - 추정 신고 (Shaun 12/14): where Google gives a day's rate, rate × that UTC day's mail from the domain to Gmail
+ *   addresses (gmail_daily_by_kind). Google divides by the mail that reached the inbox, so this is an upper bound.
+ * - 값 없음 (Shaun 12/14): Google gives no number while a domain's daily Gmail volume is low; the screen says so.
+ * - 첫 메일 반응: firstMails.ts.
  */
 import { BRAKE_BOUNCE_RATE, BRAKE_COMPLAINTS, BRAKE_DAYS, BRAKE_MIN_SENT } from "../agent/tickRules";
-import type { GmailSpam } from "../agent/postmaster";
+import { NO_NUMBER_NOTE, type GmailSpam } from "../agent/postmaster";
 import { addDays, periodLength } from "../agent/period";
+import { buildFirstMailsView, type FirstMailFact, type FirstMailSeed, type FirstMailsView } from "./firstMails";
 
 /** Resend's acceptable use policy, over all mail of the account. */
 export const RESEND_BOUNCE_LIMIT = 0.04;
@@ -47,6 +52,12 @@ export type MailStatusFacts = {
   serviceLinked: Array<{ day: string; n: number }>;
   /** Each domain's Gmail spam rate over the period (null: not read). */
   gmail: Record<string, GmailSpam | null>;
+  /** Mail each domain sent to Gmail addresses per UTC day (Google's day), all kinds: the 추정 신고 base. */
+  gmailSent: Array<{ day: string; domain: string; n: number }>;
+  /** Ashley's first mails of the last 14 KST days (firstMails.ts). */
+  firstMails: FirstMailFact[];
+  /** The mailboxes' read seed checks of the same days (agent/seedChecks.ts, E); none before its migration. */
+  seedChecks?: FirstMailSeed[];
 };
 
 export type StatusTone = "pass" | "over" | "unknown";
@@ -86,6 +97,8 @@ export type MailStatusView = {
   table: { heads: string[]; rows: Array<{ day: string; cells: TableCell[] }> };
   /** Offer to fill the last 30 days from Resend's list (its records start later than Resend still keeps). */
   backfillOffered: boolean;
+  /** 첫 메일 반응: the last 14 days, whatever the period. */
+  firstMails: FirstMailsView;
 };
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -196,8 +209,15 @@ function brakeComplaintCell(days: string[], counts: Counts[]): MatrixCell {
   };
 }
 
+/** 추정 신고: a day's rate × its Gmail volume, an upper bound (Google divides by the mail that reached the inbox). */
+export function estimatedReports(rate: number, gmailSent: number | undefined): number | null {
+  if (!gmailSent || rate <= 0) return null;
+  return Math.max(1, Math.round(rate * gmailSent));
+}
+export const estimateText = (n: number) => `추정 신고 최대 ${num(n)}건`;
+
 /** A domain's Gmail spam days inside the period, and what the screen says of a day without a number. */
-function gmailDays(spam: GmailSpam | null | undefined, days: string[], today: string) {
+function gmailDays(spam: GmailSpam | null | undefined, days: string[], today: string, sent?: Map<string, number>) {
   const rates = new Map<string, number>();
   if (spam?.status === "ok") for (const day of spam.days) rates.set(day.day, day.rate);
   const latest = spam?.status === "ok" && spam.days.length ? spam.days[spam.days.length - 1].day : null;
@@ -205,25 +225,31 @@ function gmailDays(spam: GmailSpam | null | undefined, days: string[], today: st
   const pendingFrom = latest && latest >= addDays(today, -3) ? addDays(latest, 1) : addDays(today, -2);
   return days.map((day) => {
     const rate = rates.get(day);
-    if (rate !== undefined) return { rate, text: pct(rate) };
-    return { rate: null, text: day >= pendingFrom ? "아직" : "값 없음" };
+    const gmail = sent?.get(day);
+    if (rate !== undefined) {
+      const reports = estimatedReports(rate, gmail);
+      return { rate, text: pct(rate), reports, detail: reports ? `${estimateText(reports)} (Gmail로 ${num(gmail ?? 0)}통)` : "" };
+    }
+    const pending = day >= pendingFrom;
+    return { rate: null, text: pending ? "아직" : "값 없음", reports: null, detail: !pending && gmail ? `Gmail로 ${num(gmail)}통` : "", noNumber: !pending };
   });
 }
 
-function gmailCell(spam: GmailSpam | null | undefined, days: string[], today: string): MatrixCell {
+function gmailCell(spam: GmailSpam | null | undefined, days: string[], today: string, sent?: Map<string, number>): MatrixCell {
   if (!spam) {
     return { kind: "value", value: "—", over: false, muted: true, measure: "읽을 메일함이 없어요", limit: LIMIT.google, status: unknown };
   }
   if (spam.status !== "ok") {
     return { kind: "value", value: "읽지 못함", over: false, muted: true, measure: spam.reason.slice(0, 80), limit: LIMIT.google, status: unknown };
   }
-  const known = gmailDays(spam, days, today).map((d, i) => ({ ...d, day: days[i] })).filter((d) => d.rate !== null);
+  const known = gmailDays(spam, days, today, sent).map((d, i) => ({ ...d, day: days[i] })).filter((d) => d.rate !== null);
   if (!known.length) {
     return {
       kind: "value", value: "값 없음", over: false, muted: true,
-      measure: spam.days.length ? "이 기간 값이 아직 없어요" : "양이 적어 Google이 주지 않음", limit: LIMIT.google, status: unknown,
+      measure: spam.days.length ? "이 기간 값이 아직 없어요" : NO_NUMBER_NOTE, limit: LIMIT.google, status: unknown,
     };
   }
+  const reports = known.reduce((sum, d) => sum + (d.reports ?? 0), 0);
   const top = known.reduce((a, b) => ((b.rate ?? 0) > (a.rate ?? 0) ? b : a));
   const overDays = known.filter((d) => (d.rate ?? 0) >= GOOGLE_DAILY_SPAM_LIMIT).length;
   const rate = spam.period?.rate ?? null;
@@ -232,7 +258,7 @@ function gmailCell(spam: GmailSpam | null | undefined, days: string[], today: st
     value: rate === null ? "—" : pct(rate),
     over: rate !== null && rate >= GOOGLE_DAILY_SPAM_LIMIT,
     muted: rate === null,
-    measure: `가장 높은 하루: ${dayLabel(top.day)} ${pct(top.rate ?? 0)}`,
+    measure: `가장 높은 하루: ${dayLabel(top.day)} ${pct(top.rate ?? 0)}${reports ? ` · 기간 ${estimateText(reports)}` : ""}`,
     limit: LIMIT.google,
     status: overDays ? { text: `넘음 ${overDays}일`, tone: "over" } : pass,
   };
@@ -245,7 +271,7 @@ const HEADS = [
   },
   {
     label: "Gmail 스팸 신고율",
-    tip: "무엇: Gmail 사용자가 스팸 신고한 비율 (Google Postmaster)\n값: 고른 기간 전체 값 (Google이 기간을 합쳐 주는 값)\n상태: Google은 하루씩 판단해서, 하루라도 0.3%를 넘으면 넘음. 회색 줄은 가장 높은 하루\n기준: 하루 0.3% 미만 (Google), 0.1% 아래 권장\n한계: 도메인 단위라 메일함별 값은 없음 · 1~2일 늦게 옴 · 양이 적으면 값이 없음",
+    tip: `무엇: Gmail 사용자가 스팸 신고한 비율 (Google Postmaster)\n값: 고른 기간 전체 값 (Google이 기간을 합쳐 주는 값)\n상태: Google은 하루씩 판단해서, 하루라도 0.3%를 넘으면 넘음. 회색 줄은 가장 높은 하루\n추정 신고: 그날 신고율 × 그날 이 도메인이 Gmail 주소로 보낸 메일 수. Google은 받은편지함에 들어간 메일로 나누므로 실제 신고는 이보다 적거나 같아요\n기준: 하루 0.3% 미만 (Google), 0.1% 아래 권장\n한계: 도메인 단위라 메일함별 값은 없음 · 1~2일 늦게 옴 · 값 없음: ${NO_NUMBER_NOTE}`,
   },
   {
     label: "Outlook·Yahoo 스팸 신고율",
@@ -278,6 +304,11 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
   const serviceUnsub = byDay(days, facts.serviceUnsubscribed, () => true, (row) => ({ unsubscribed: row.n }));
   const serviceLinked = byDay(days, facts.serviceLinked, () => true, (row) => ({ sent: row.n }));
   const noRecord = since ? "보낸 메일 없음" : "기록 없음";
+  const gmailSent = new Map<string, Map<string, number>>();
+  for (const row of facts.gmailSent) {
+    const perDay = gmailSent.get(row.domain) ?? gmailSent.set(row.domain, new Map()).get(row.domain)!;
+    perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.n);
+  }
 
   const rows: MatrixRow[] = [];
   for (const domain of resendDomains) {
@@ -291,7 +322,7 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
       key: domain, label: domain, sub: "Resend로 보낸 모든 메일", child: false,
       cells: [
         rateCell(all.bounced, all.sent, "", { limit: RESEND_BOUNCE_LIMIT, limitText: LIMIT.resendBounce, empty: noRecord }),
-        gmailCell(facts.gmail[domain], days, today),
+        gmailCell(facts.gmail[domain], days, today, gmailSent.get(domain)),
         rateCell(all.complained, all.sent, "건", { limit: RESEND_COMPLAINT_LIMIT, limitText: LIMIT.resendComplaint, empty: noRecord }),
         rateCell(svcUnsub + boxTotals.unsubscribed, svcLinked + boxTotals.sent, "", { empty: "링크 있는 메일 없음" }),
       ],
@@ -328,7 +359,7 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
       key: domain, label: domain, sub: single ? `Gmail API로 보낸 모든 메일 (${boxes[0].email})` : "Gmail API로 보낸 모든 메일", child: false,
       cells: [
         single ? brakeBounceCell(days, counts) : rateCell(sum.bounced, sum.sent, "", { empty: "보낸 메일 없음" }),
-        gmailCell(facts.gmail[domain], days, today),
+        gmailCell(facts.gmail[domain], days, today, gmailSent.get(domain)),
         NA,
         rateCell(sum.unsubscribed, sum.sent, "", { empty: "보낸 메일 없음" }),
       ],
@@ -348,7 +379,7 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
   // Charts and the table: one series per domain, Resend domains first.
   const domains = [...resendDomains, ...gmailDomains];
   const isResend = (domain: string) => resendDomains.includes(domain);
-  const gmailSeries = domains.map((domain) => ({ domain, days: gmailDays(facts.gmail[domain], days, today) }));
+  const gmailSeries = domains.map((domain) => ({ domain, days: gmailDays(facts.gmail[domain], days, today, gmailSent.get(domain)) }));
   const bounceSeries = domains.map((domain) => {
     const counts = isResend(domain) ? resendCounts(domain, "all") : gtmCounts(boxesOf(domain).map((box) => box.email));
     return {
@@ -366,7 +397,7 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
       key: "gmail", title: "Gmail 스팸 신고율", unit: "하루(UTC) 값",
       lines: [{ value: GOOGLE_DAILY_SPAM_LIMIT, label: LIMIT.google }],
       series: gmailSeries.map((s) => ({ key: s.domain, name: s.domain, values: s.days.map((d) => d.rate) })),
-      tips: days.map((_, i) => gmailSeries.map((s) => ({ series: s.domain, value: s.days[i].text, detail: "" }))),
+      tips: days.map((_, i) => gmailSeries.map((s) => ({ series: s.domain, value: s.days[i].text, detail: s.days[i].detail }))),
     },
     {
       key: "bounce", title: "반송률", unit: "보낸 날 기준",
@@ -383,7 +414,7 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
     cells: [
       ...gmailSeries.map((s) => {
         const d = s.days[i];
-        return { text: d.text, over: d.rate !== null && d.rate >= GOOGLE_DAILY_SPAM_LIMIT, muted: d.rate === null };
+        return { text: d.reports ? `${d.text} · ${estimateText(d.reports)}` : d.text, over: d.rate !== null && d.rate >= GOOGLE_DAILY_SPAM_LIMIT, muted: d.rate === null };
       }),
       ...bounceSeries.map((s) => {
         const d = s.days[i];
@@ -398,6 +429,8 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
       ? `Resend 메일 기록은 ${dayLabel(since)}부터 있어요. ${resendDomains.join(", ")}와 서비스 메일 값은 그날부터 셉니다.`
       : "Resend 메일 기록이 아직 없어요. 기록은 배포 뒤 보낸 메일부터 쌓입니다.");
   }
+  const noNumber = gmailSeries.filter((s) => facts.gmail[s.domain]?.status === "ok" && s.days.some((d) => "noNumber" in d && d.noNumber));
+  if (noNumber.length) notes.push(`Gmail 스팸 신고율 값 없음 (${noNumber.map((s) => s.domain).join(", ")}): ${NO_NUMBER_NOTE}`);
   return {
     periodLabel: period.label,
     from: period.from,
@@ -414,5 +447,6 @@ export function buildMailStatusView(facts: MailStatusFacts): MailStatusView {
     },
     // Resend keeps 30 days: offer to fill them while its records start later than that.
     backfillOffered: resendDomains.length > 0 && (!since || since > addDays(today, -28)),
+    firstMails: buildFirstMailsView(facts.firstMails, facts.mailboxes.map((box) => box.email), today, facts.seedChecks ?? []),
   };
 }

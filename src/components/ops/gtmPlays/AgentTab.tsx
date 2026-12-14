@@ -23,6 +23,7 @@ import { brakedChannels, usd } from "./agent/labels";
 import { PeriodPicker, dayPeriod, defaultPeriod, periodInput, periodRangeLabel, type PeriodState } from "./agent/PeriodPicker";
 import { formatKst, useGtmAction } from "./api";
 import { Button, ErrorNotice, Panel, Switch } from "./ui";
+import { followupShareNote } from "@/lib/gtmPlays/agent/switches";
 
 type Overview = { settings: AgentSettings; funnel: AgentFunnel; runs: AgentRun[]; health: AgentHealth; conversation?: AgentConversationHealth };
 
@@ -42,7 +43,7 @@ function problemsOf(data: Overview, channels: AgentChannelsToday | null, senders
   const { settings, funnel, health } = data;
   const problems: string[] = [];
   if (settings.senders?.length) {
-    if (!settings.senders.some((sender) => sender.enabled)) problems.push("켜진 보내는 메일함이 없어요");
+    if (!settings.senders.some((sender) => sender.enabled && !sender.retired)) problems.push("켜진 보내는 메일함이 없어요");
   } else if (!settings.senderEmail?.trim()) problems.push("보내는 주소가 없어요");
   else if (!settings.senderName?.trim()) problems.push("보내는 사람 이름이 없어요");
   // A mailbox the brake turned off, or one this server cannot send from (설정 · 보내는 메일함 shows it on its row).
@@ -257,6 +258,16 @@ export default function AgentTab({ writes }: { writes: boolean }) {
               ) : null}
             </div>
           </div>
+          {settings && settings.enabled ? (
+            <p className="text-[13px] text-neutral-muted">
+              {[
+                `첫 메일 ${settings.firstMailEnabled ? "켜짐" : "꺼짐"}`,
+                `후속 메일 ${settings.followupEnabled ? "켜짐" : "꺼짐"}`,
+                `Ashley 답장 ${settings.replyAgentEnabled ? "켜짐" : "꺼짐"}`,
+                followupShareNote(settings, new Date()),
+              ].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
           {problems.length || awaitingHuman ? (
             <ul className="space-y-0.5 text-[13px] text-critical">
               {problems.map((problem) => <li key={problem}>{problem}</li>)}
@@ -280,6 +291,8 @@ export default function AgentTab({ writes }: { writes: boolean }) {
                   writes={writes}
                   newDomains={newDomainsOf(data?.runs ?? [])}
                   brakes={channelsToday?.brakes ?? {}}
+                  quality={channelsToday?.quality ?? {}}
+                  sources={channelsToday?.sources ?? []}
                   customerRoles={customerRoles?.companies ?? null}
                   customerRolesError={customerRoleList.error}
                   senderFacts={senderFacts}

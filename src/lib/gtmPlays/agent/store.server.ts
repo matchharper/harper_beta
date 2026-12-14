@@ -16,6 +16,9 @@ import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
+import { firstMailsOn, hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
+import { startColdPlans } from "./coldPlan";
+import { kstClock } from "./people";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
 import { personMemoryKeys, urlFingerprint, type SearchOutcomeRow, type SignalLogEntry } from "./signals";
@@ -44,12 +47,18 @@ type SettingsRow = {
   channels?: unknown; channel_brakes?: unknown;
   /** Missing before 20261202140000_gtm_agent_senders.sql (no list then: the one sender above). */
   senders?: unknown; sender_brakes?: unknown;
+  /** Missing before 20261214120000_gtm_agent_switches.sql (agent/switches.ts: all follow 켜짐/꺼짐 then). */
+  first_mail_enabled?: boolean | null; followup_enabled?: boolean | null; followup_share_free_until?: string | Date | null;
 };
+
+/** Whether the last settings row read had the switch columns (a save writes them only then). */
+let switchColumnsSeen = false;
 
 const iso = (value: string | Date | null | undefined) => (value ? new Date(value).toISOString() : null);
 
 function mapSettings(row: SettingsRow | undefined): AgentSettings {
   if (!row) return DEFAULT_AGENT_SETTINGS;
+  switchColumnsSeen = hasSwitchColumns(row);
   return {
     enabled: row.enabled,
     senderName: row.sender_name,
@@ -63,6 +72,7 @@ function mapSettings(row: SettingsRow | undefined): AgentSettings {
     quietDaysAfterEnd: row.quiet_days_after_end,
     signals: normalizeSignalSettings(row.signals ?? {}).settings,
     ...replySettingsFromRow(row),
+    ...switchesFromRow(row),
     channels: normalizeChannelSettings(row.channels ?? {}).settings,
     // Every listed mailbox with its daily max (one stored without reads as the older 하루 메일 수, agent/senders.ts).
     senders: sendersWithCaps(normalizeSenders(row.senders ?? []).senders, row.daily_mail_cap),
@@ -110,7 +120,12 @@ export async function saveAgentSettings(
     if (!before.channels[key].enabled && channels[key].enabled) brakes[key] = { reason: null, at: null, since: new Date().toISOString() };
   }
   // The mailboxes (agent/senders.ts): with a list, sender_name / sender_email are its first mailbox that is on.
+  // First mails coming back on start the mailboxes' 콜드 한도 일정 that have not started (agent/coldPlan.ts).
+  const firstMailsComeOn = !firstMailsOn(before) && firstMailsOn({ ...settings, enabled: settings.enabled ?? before.enabled });
+  if (firstMailsComeOn) settings = { ...settings, senders: startColdPlans(settings.senders ?? [], kstClock(new Date()).day) };
   const mailboxes = await sendersToSave(settings, before);
+  // The switches (agent/switches.ts), once their columns are there; follow-ups coming back on open the 2-week window.
+  const freeUntil = nextFollowupFreeUntil(before, { ...settings, enabled: settings.enabled ?? before.enabled }, new Date());
   const [row] = await gtmWrite((sql) => sql<SettingsRow[]>`
     update public.gtm_agent_settings set
       enabled = coalesce(${settings.enabled ?? null}::boolean, enabled),
@@ -123,6 +138,8 @@ export async function saveAgentSettings(
       quiet_days_after_end = ${settings.quietDaysAfterEnd},
       signals = ${sql.json(normalizeSignalSettings(settings.signals).settings as never)}, version = version + 1,
       reply_agent_enabled = ${settings.replyAgentEnabled}, handoff_slack_user_id = ${cleanHandoffSlackUserId(settings.handoffSlackUserId)},
+      ${switchColumnsSeen ? sql`first_mail_enabled = ${settings.firstMailEnabled}, followup_enabled = ${settings.followupEnabled},
+        followup_share_free_until = ${freeUntil}::timestamptz,` : sql``}
       channels = ${sql.json(channels as never)}, channel_brakes = ${sql.json(brakes as never)},
       updated_by = ${userId}::uuid, updated_at = now()
     where id ${expected === undefined ? sql`` : sql`and version = ${expected}::int`}
@@ -220,14 +237,36 @@ export async function brakeAgentSender(email: string, reason: string): Promise<b
  * Returns what is stored.
  */
 export async function setAgentEnabled(enabled: boolean, userId: string): Promise<AgentSettings> {
+  // Follow-ups coming back on with it open the restart's 2-week window (agent/switches.ts).
+  const before = await readAgentSettings();
+  const freeUntil = nextFollowupFreeUntil(before, { ...before, enabled }, new Date());
+  // First mails coming back on with it start the 콜드 한도 일정 that have not started (agent/coldPlan.ts).
+  const started = !firstMailsOn(before) && firstMailsOn({ ...before, enabled }) && before.senders.some((sender) => sender.coldPlan && !sender.coldPlan.start)
+    ? startColdPlans(before.senders, kstClock(new Date()).day) : null;
   // Turning it on starts the automatic brake's count again (agent/tickRules.ts brakeReason): Ops looked into it.
   const [row] = await gtmWrite((sql) => sql<SettingsRow[]>`
     update public.gtm_agent_settings set enabled = ${enabled}, updated_by = ${userId}::uuid, updated_at = now(),
+      ${switchColumnsSeen ? sql`followup_share_free_until = ${freeUntil}::timestamptz,` : sql``}
+      ${started ? sql`senders = ${sql.json(started as never)},` : sql``}
       brake_since = case when ${enabled}::boolean and not enabled then now() else brake_since end
     where id
     returning *
   `);
   return mapSettings(row);
+}
+
+/**
+ * The mailboxes' 콜드 한도 일정 moved by the daily step (agent/coldPlan.server.ts): the list as given, as a new version
+ * (a /ops form loaded before then is told to reload rather than put the old plans back). Only when the list is still
+ * `expectedVersion`'s.
+ */
+export async function saveSenderPlans(senders: readonly AgentSender[], expectedVersion: number): Promise<boolean> {
+  const rows = await gtmWrite((sql) => sql<Array<{ id: boolean }>>`
+    update public.gtm_agent_settings set senders = ${sql.json(senders as never)}, version = version + 1, updated_at = now()
+    where id and version = ${expectedVersion}::int
+    returning id
+  `);
+  return rows.length > 0;
 }
 
 /**

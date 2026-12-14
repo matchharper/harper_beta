@@ -2,13 +2,16 @@ import "server-only";
 
 import { gmailSenderDomains } from "@/lib/contentsEngine/gmail";
 import { gtmRead } from "../db.server";
-import { kstDay, resolveAgentPeriod, type AgentPeriodInput } from "../agent/period";
+import { addDays, kstDay, resolveAgentPeriod, type AgentPeriodInput } from "../agent/period";
 import type { GmailSpam } from "../agent/postmaster";
-import { readGmailSpam } from "../agent/postmaster.server";
+import { readDomainGmailSpam, rememberedPostmasterReaders } from "../agent/postmaster.server";
 import { REPLY_WINDOW_DAYS } from "../agent/replies";
 import { effectiveSenders, senderDomain, senderProvider } from "../agent/senders";
 import { recentSenderAddresses } from "../agent/senders.server";
+import { seedCheckRead } from "../agent/seedChecks";
+import { latestSeedChecksByMailbox } from "../agent/seedChecks.server";
 import { readAgentSettings } from "../agent/store.server";
+import { FIRST_MAIL_DAYS, GMAIL_RECIPIENT_DOMAINS, WEBMAIL_RECIPIENT_DOMAINS, type RecipientKind } from "./firstMails";
 import { buildMailStatusView, type MailBox, type MailStatusFacts, type MailStatusView } from "./model";
 
 /**
@@ -17,7 +20,10 @@ import { buildMailStatusView, type MailBox, type MailStatusFacts, type MailStatu
  * - GTM mailboxes: public.gtm_mails as each mailbox's brake counts them (agent/senders.server.ts).
  * - Service unsubscribes: talent_setting's product-mail and CRM switches, on the day they were turned off; the mails
  *   that carried the link: career_email_messages of those two kinds since each got it.
- * - Gmail: Google Postmaster per domain (postmaster.server.ts keeps a read an hour).
+ * - Gmail: Google Postmaster per domain (postmaster.server.ts keeps a read an hour); the mail each domain sent to Gmail
+ *   addresses per UTC day from gmail_daily_by_kind (the 추정 신고 base).
+ * - 첫 메일 반응 (firstMails.ts): Ashley's first mails (gtm_agent_people.mail_id) of the last 14 KST days, as the
+ *   brake's query counts mail (no tests, no 요청 메일).
  */
 
 /** Harper's own product mail (career_agent) carries the unsubscribe link from 12/1 (#507), CRM broadcasts from 11/25 14:51. */
@@ -31,6 +37,7 @@ export async function readMailStatus(input: AgentPeriodInput, now = new Date()):
   const period = resolveAgentPeriod(input, today);
   const start = `${period.from}T00:00:00+09:00`;
   const endDay = new Date(Date.parse(`${period.to}T00:00:00+09:00`) + 86_400_000).toISOString();
+  const firstStart = `${addDays(today, -(FIRST_MAIL_DAYS - 1))}T00:00:00+09:00`;
 
   const settings = await readAgentSettings();
   const gmailDomains = gmailSenderDomains();
@@ -93,15 +100,54 @@ export async function readMailStatus(input: AgentPeriodInput, now = new Date()):
           or (mail_type = 'crm_broadcast' and occurred_at >= ${CRM_LINK_SINCE}::timestamptz))
       group by 1
     `;
-    return { resend: [...resend], resendSince: first?.day ?? null, gtm: [...gtm], serviceUnsubscribed: [...serviceUnsubscribed], serviceLinked: [...serviceLinked] };
+    // Google's days are UTC: the KST period's first day starts on the UTC day before.
+    const gmailSent = await sql<Array<{ day: string; domain: string; n: number }>>`
+      select to_char(day, 'YYYY-MM-DD') as day, domain, max(domain_sent_gmail)::int as n
+      from public.gmail_daily_by_kind(${addDays(period.from, -1)}::date, ${period.to}::date)
+      where domain_sent_gmail > 0
+      group by 1, 2
+    `;
+    const firstMails = await sql<Array<{ email: string; day: string; kind: RecipientKind; sent: number; visited: number; replied: number; unsubscribed: number; bounced: number }>>`
+      select lower(btrim(m.from_email)) as email,
+        to_char((m.created_at at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD') as day,
+        case
+          when substring(lower(btrim(m.to_email)) from '@([^@]+)$') = any(${GMAIL_RECIPIENT_DOMAINS}::text[]) then 'gmail'
+          when substring(lower(btrim(m.to_email)) from '@([^@]+)$') = any(${WEBMAIL_RECIPIENT_DOMAINS}::text[]) then 'webmail'
+          else 'company'
+        end as kind,
+        count(*)::int as sent,
+        count(*) filter (where m.first_opened_at < m.created_at + interval '24 hours')::int as visited,
+        count(*) filter (where p.replied_at < m.created_at + interval '48 hours')::int as replied,
+        count(*) filter (where m.unsubscribed_at is not null)::int as unsubscribed,
+        count(*) filter (where m.delivery_status = 'bounced')::int as bounced
+      from public.gtm_agent_people p
+      join public.gtm_mails m on m.id = p.mail_id
+      where m.campaign = 'agent' and m.status in ('sending', 'sent') and m.from_email is not null
+        and not p.is_test and p.method is distinct from 'request'
+        and m.created_at >= ${firstStart}::timestamptz
+      group by 1, 2, 3
+    `;
+    return {
+      resend: [...resend], resendSince: first?.day ?? null, gtm: [...gtm], serviceUnsubscribed: [...serviceUnsubscribed],
+      serviceLinked: [...serviceLinked], gmailSent: [...gmailSent], firstMails: [...firstMails],
+    };
   });
 
-  // One Postmaster read per domain, as its first mailbox (the Workspace user Google knows the domain by).
-  const domains = [...new Map(mailboxes.map((box) => [box.domain, box.email] as const)).entries()].filter(([domain]) => domain);
-  const gmailEntries = await Promise.all(domains.map(async ([domain, email]) => [
-    domain, await readGmailSpam(email, { from: period.from, to: period.to, label: period.label }, now).catch(() => null),
+  // One Postmaster read per domain, as each of its mailboxes in turn until one has access (Shaun 12/14: reading as the
+  // list's last mailbox said 읽지 못함 when the list was reordered); the one that worked last is tried first.
+  const byDomain = new Map<string, string[]>();
+  for (const box of mailboxes) if (box.domain) byDomain.set(box.domain, [...(byDomain.get(box.domain) ?? []), box.email]);
+  const remembered = await rememberedPostmasterReaders();
+  const gmailEntries = await Promise.all([...byDomain.entries()].map(async ([domain, list]) => [
+    domain, await readDomainGmailSpam(list, { from: period.from, to: period.to, label: period.label }, now, remembered.get(domain)).catch(() => null),
   ] as const));
   const gmail: Record<string, GmailSpam | null> = Object.fromEntries(gmailEntries);
+  // The mailboxes' read seed checks (E), shown under the first mail table's days; none before its migration.
+  const seedsByBox = await latestSeedChecksByMailbox(emails, 30).catch(() => new Map<string, never[]>());
+  const seedChecks = [...seedsByBox.values()].flat().filter(seedCheckRead).map((check) => {
+    const at = check.completedAt ?? check.createdAt;
+    return { email: check.mailbox, day: kstDay(new Date(at)), at, inbox: check.inbox, total: check.total, spam: check.spam, shape: check.shape };
+  });
 
   const all: MailStatusFacts = {
     period: { from: period.from, to: period.to, label: period.label },
@@ -115,6 +161,12 @@ export async function readMailStatus(input: AgentPeriodInput, now = new Date()):
     serviceUnsubscribed: facts.serviceUnsubscribed.map((row) => ({ day: row.day, n: Number(row.n) })),
     serviceLinked: facts.serviceLinked.map((row) => ({ day: row.day, n: Number(row.n) })),
     gmail,
+    gmailSent: facts.gmailSent.map((row) => ({ day: row.day, domain: row.domain, n: Number(row.n) })),
+    seedChecks,
+    firstMails: facts.firstMails.map((row) => ({
+      email: row.email, day: row.day, kind: row.kind, sent: Number(row.sent), visited: Number(row.visited),
+      replied: Number(row.replied), unsubscribed: Number(row.unsubscribed), bounced: Number(row.bounced),
+    })),
   };
   return buildMailStatusView(all);
 }

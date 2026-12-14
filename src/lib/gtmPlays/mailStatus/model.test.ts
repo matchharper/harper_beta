@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildMailStatusView, periodDays, worstWindow, type MailStatusFacts, type MatrixCell } from "./model";
+import { NO_NUMBER_NOTE } from "../agent/postmaster";
+import { buildMailStatusView, estimatedReports, periodDays, worstWindow, type MailStatusFacts, type MatrixCell } from "./model";
 
 const days = periodDays("2026-11-27", "2026-12-03");
 
@@ -33,6 +34,8 @@ function facts(over: Partial<MailStatusFacts> = {}): MailStatusFacts {
       },
       "talentharper.com": { status: "ok", domain: "talentharper.com", days: [] },
     },
+    gmailSent: [],
+    firstMails: [],
     ...over,
   };
 }
@@ -58,7 +61,7 @@ test("the matrix: domain, its service mail and its mailbox, then the Gmail API d
   assert.equal(cell(mailbox.cells[2]), "1.25% | 넘음: 11/27~12/3 2건 | 2건 / 160통 | 하퍼 기준: 7일 2건 미만 유지");
   assert.equal(talent.sub, "Gmail API로 보낸 모든 메일 (ashley@talentharper.com)");
   assert.equal(cell(talent.cells[0]), "0.00% | 판단 불가 | 0 / 10통 · 7일 50통부터 판단 | 하퍼 기준: 7일 3% 미만 유지");
-  assert.equal(cell(talent.cells[1]), "값 없음 | 판단 불가 | 양이 적어 Google이 주지 않음 | Google 기준: 하루 0.3% 미만 유지");
+  assert.equal(cell(talent.cells[1]), `값 없음 | 판단 불가 | ${NO_NUMBER_NOTE} | Google 기준: 하루 0.3% 미만 유지`);
   assert.equal(talent.cells[2].kind, "na");
 });
 
@@ -96,4 +99,25 @@ test("the worst window needs 50 mails for bounces and counts reports as they are
   assert.equal(worstWindow(days, counts, "bounced")?.rate, 7 / 70);
   assert.equal(worstWindow(days.slice(0, 3), counts.slice(0, 3), "bounced"), null);
   assert.equal(worstWindow(days, counts, "complained")?.n, 0);
+});
+
+test("추정 신고: a day's rate × that UTC day's mail to Gmail, an upper bound; 값 없음 is explained", () => {
+  assert.equal(estimatedReports(0.0046, 1255), 6);
+  assert.equal(estimatedReports(0.0001, 100), 1, "a rate above 0 is at least one report");
+  assert.equal(estimatedReports(0, 1000), null);
+  assert.equal(estimatedReports(0.004, undefined), null);
+  const view = buildMailStatusView(facts({
+    gmailSent: [
+      { day: "2026-11-28", domain: "matchharper.com", n: 900 },
+      { day: "2026-11-28", domain: "matchharper.com", n: 100 },
+      { day: "2026-11-29", domain: "talentharper.com", n: 180 },
+    ],
+  }));
+  assert.match((view.rows[0].cells[1] as { measure: string }).measure, /기간 추정 신고 최대 10건$/);
+  const nov28 = view.table.rows.find((row) => row.day.startsWith("11/28"));
+  assert.equal(nov28?.cells[0].text, "0.99% · 추정 신고 최대 10건");
+  const gmail = view.charts[0];
+  assert.equal(gmail.tips[1][0].detail, "추정 신고 최대 10건 (Gmail로 1,000통)");
+  assert.equal(gmail.tips[2][1].detail, "Gmail로 180통", "a day without a number still shows the volume");
+  assert.ok(view.notes.some((note) => note === `Gmail 스팸 신고율 값 없음 (matchharper.com, talentharper.com): ${NO_NUMBER_NOTE}`));
 });

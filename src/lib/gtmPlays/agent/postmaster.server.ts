@@ -1,9 +1,10 @@
 import "server-only";
 
 import { gmailServiceAccountConfigured, gmailServiceAccountEnvNames, workspaceUserAuthorization } from "@/lib/contentsEngine/gmail";
+import { gtmRead } from "../db.server";
 import {
-  isScopeNotAllowed, POSTMASTER_API, POSTMASTER_SCOPE, readSpam, SCOPE_NOT_ALLOWED, type GmailSpam, type GmailSpamPeriod,
-  type SpamPost,
+  isScopeNotAllowed, POSTMASTER_API, POSTMASTER_SCOPE, postmasterReaderOrder, readSpam, SCOPE_NOT_ALLOWED, type GmailSpam,
+  type GmailSpamPeriod, type SpamPost,
 } from "./postmaster";
 
 /**
@@ -54,6 +55,62 @@ export async function readGmailSpam(senderEmail: string | null, period: GmailSpa
     reading.set(key, read);
   }
   return read;
+}
+
+/** Who read each domain last time it worked, on this server (the Postmaster sync's log keeps it across servers). */
+const lastReader = new Map<string, string>();
+
+/** The mailbox that read a domain last (the sync's log; this server's memory first). Null when none did. */
+export async function rememberedPostmasterReaders(): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  try {
+    const rows = await gtmRead((sql) => sql<Array<{ domain: string; reader: string | null }>>`
+      select distinct on (domain) domain, reader from public.gmail_postmaster_syncs
+      where status in ('ok', 'partial') and reader is not null
+      order by domain, started_at desc
+    `);
+    for (const row of rows) if (row.reader) found.set(row.domain, row.reader.toLowerCase());
+  } catch (error) {
+    // No log (before its migration) or a failed read: this server's memory and the list's order.
+    console.warn("[gtm-agent] postmaster readers not read", errorText(error).slice(0, 200));
+  }
+  for (const [domain, reader] of lastReader) found.set(domain, reader);
+  return found;
+}
+
+/**
+ * A domain's Gmail spam rate, read as each of its mailboxes in turn until one has access (Shaun 12/14, J): a missing
+ * setup step for one account (no Postmaster access, 403) tries the next; a read that failed otherwise (a timeout, a
+ * Google error) is returned as it is, since another account would fail the same way. The account that worked is
+ * remembered and tried first next time. Null without a mailbox.
+ */
+export async function readDomainGmailSpam(
+  emails: readonly string[], period: GmailSpamPeriod | null = null, now = new Date(), remembered?: string | null,
+): Promise<GmailSpam | null> {
+  const domain = emails[0]?.trim().toLowerCase().split("@")[1] ?? "";
+  const order = postmasterReaderOrder(emails, remembered ?? lastReader.get(domain));
+  // Two mailboxes read as the same account (GTM_POSTMASTER_USER) are one try.
+  const tried = new Set<string>();
+  const refused: Array<{ email: string; reason: string }> = [];
+  for (const email of order) {
+    const reader = resolvePostmasterUser(email);
+    if (!reader || tried.has(reader.user)) continue;
+    tried.add(reader.user);
+    const spam = await readGmailSpam(email, period, now);
+    if (!spam) continue;
+    if (spam.status === "ok") {
+      lastReader.set(reader.domain, email);
+      return spam;
+    }
+    if (spam.status === "error") return spam;
+    refused.push({ email, reason: spam.reason });
+  }
+  if (!refused.length) return null;
+  if (refused.length === 1) return { status: "setup", domain, reason: refused[0].reason };
+  return {
+    status: "setup", domain,
+    reason: `메일함 ${refused.length}개 모두 읽지 못했어요 (${refused.map((item) => item.email).join(", ")}) · ${refused[0].reason}`,
+  };
 }
 
 async function query(user: string, domain: string, period: GmailSpamPeriod | null, now: Date): Promise<GmailSpam> {

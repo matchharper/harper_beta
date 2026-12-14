@@ -97,7 +97,9 @@ const agentSettingsSchema = z.object({
   channels: z.record(z.string(), z.unknown()).default({}),
   /** The mailboxes the agent sends from, in order (agent/senders.ts normalizeSenders); none: the one sender above. */
   senders: z.array(z.unknown()).max(MAX_SENDERS).default([]),
-  /** Ashley's replies and company mails (agent/settingsFields.ts). */
+  /** The switches under 켜짐/꺼짐 (agent/switches.ts): first mails, follow-ups, Ashley's replies and the mails they lead to. */
+  firstMailEnabled: z.boolean().default(true),
+  followupEnabled: z.boolean().default(true),
   replyAgentEnabled: z.boolean().default(DEFAULT_REPLY_AGENT_ENABLED),
   handoffSlackUserId: z.string().trim().max(100).nullish()
     .refine((value) => !value || cleanHandoffSlackUserId(value) !== null, "Slack 사용자 ID 형식이 아니에요(예: U01ABCDEF).")
@@ -292,6 +294,8 @@ const handlers: Record<string, Handler> = {
         settings: {
           ...input, signals: normalizeSignalSettings(input.signals).settings, channels: normalizeChannelSettings(input.channels).settings,
           senders: senders.senders,
+          // The store works out the 2-week window from the switches (agent/switches.ts); the form never sets it.
+          followupShareFreeUntil: null,
         },
         loadedVersion: version ?? null, userId: user.id,
       }),

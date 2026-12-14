@@ -46,11 +46,14 @@ const HINTS = {
   hours: "고른 요일·시간(한국 시간)에만 메일을 보내요. 새 사람 찾기와 메일 쓰기도 고른 요일에만 해요. 시간은 8시~21시 안에서만 골라요.",
   followupDays: "메일을 보낸 뒤 반응이 없으면 이만큼 지나서 후속 메일을 한 번 보내요. 그래도 없으면 끝내요.",
   quietDays: "끝난 사람에게는 이 기간 동안 다시 연락하지 않아요.",
+  switches:
+    "켜짐/꺼짐 아래에서 하나씩 켜고 꺼요. 첫 메일을 끄면 새 사람 찾기와 메일 쓰기도 멈춰요. 답장을 끄면 Ashley 답장과, 답장에서 이어지는 회사 메일·공고 요청 메일이 멈춰요. 꺼져 있어도 받은 답장은 계속 읽어 둬요. 후속 메일을 다시 켜면 2주 동안은 메일함 하루 최대의 30% 상한 없이 보내요.",
   search: "에이전트가 사람을 어디서 찾을지 정해요. 링크드인 지원자 파일은 위에서 따로 올려요.",
   sources: "체크한 곳과 목록 밖 웹에서 사람을 찾아요. 곳마다 검색 예산은 에이전트가 지난 결과를 보고 매일 나눠요. 링크드인 최신 글: treg로 링크드인 자체 검색을 해서 최근 7일 글을 최신순으로 읽어요. 웹 검색에 아직 안 잡힌 어제오늘 글이 나와요. 검색 한 번에 약 $0.002예요.",
   blocked: "여기 넣은 도메인에서는 검색하지도, 사람을 남기지도 않아요. 이 도메인의 주소나 이 도메인 회사에 다니는 후보, 이 회사의 채용 글에도 메일을 보내지 않아요.",
   newDomains: "최근 목록 밖 웹에서 사람을 찾은 도메인이에요. '목록에 넣기'는 1번에, '막기'는 2번에 넣어요.",
-  channels: "에이전트가 사람을 찾는 길이에요. 끈 채널의 사람에게는 메일을 쓰지도 보내지도 않아요.",
+  channels: "에이전트가 사람을 찾는 길이에요. 끈 채널의 사람에게는 메일을 쓰지도 보내지도 않아요.\n품질 점검: 최근 14일 첫 메일이 100통을 넘은 채널은, 7일 가입률과 48시간 답장률이 둘 다 3% 미만이거나 수신 거부가 2%를 넘으면 자동으로 꺼요. 다시 켜는 건 여기서 직접 해요.",
+  addressSources: "주소를 어디서 얻었는지(출처)별로 최근 30일 첫 메일 반송을 봐요. 50통부터 판단해요.\n반송 1% 초과: treg 확인을 통과한 주소만 보내요 (treg가 찾은 주소는 찾을 때 이미 확인됐어요).\n반송 3% 초과: 그 출처 주소로는 보내지 않고 슬랙에 알려요.\n30일이 지나 반송이 내려가면 저절로 풀려요.",
   mainChannels: "메일함마다 하루 최대 안에서 보내요.",
   fillChannels: "채널마다 하루 최대만큼만 보내요(후속 메일 포함, 0~100통).",
   requestChannels: "공고 페이지에서 '비슷한 공고 추천받기'를 누른 분에게 바로 보내는 메일이에요. 하루 최대만큼만 받고 보내요(후속 메일 포함, 0~100통). 끄면 공고 페이지에서 버튼이 사라져요.",
@@ -112,7 +115,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  * the code defaults apply. A save carries the version the form was loaded from; the server turns away a save from an
  * older screen, and never changes the on/off from here.
  */
-export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, customerRoles = null, customerRolesError = null, senderFacts = null }: {
+export default function AgentSettingsForm({ settings, writes, onSaved, newDomains = [], brakes = {}, quality = {}, sources = [], customerRoles = null, customerRolesError = null, senderFacts = null }: {
   settings: AgentSettings; writes: boolean; onSaved: (settings: AgentSettings) => void;
   /** 보내는 메일함's facts beside the list (agent.senders); null while loading. */
   senderFacts?: AgentSendersView | null;
@@ -120,6 +123,10 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
   newDomains?: Array<{ domain: string; kept: number }>;
   /** Why and when the brake turned each channel off (agent.channels): shown on the channel's row while it is off. */
   brakes?: Partial<Record<AgentChannelKey, ChannelBrake>>;
+  /** 채널 품질 점검's line per judged channel (agent/channelQuality.ts): its numbers, or 표본 부족. */
+  quality?: Partial<Record<AgentChannelKey, string>>;
+  /** 주소 출처 점검's line per address source (agent/sourceGate.ts). */
+  sources?: string[];
   /** The customer Roles 고객사 공고 아웃리치 can pick, by company (agent.customerRoles); null while loading. */
   customerRoles?: CustomerRoleCompany[] | null;
   /** Why agent.customerRoles could not be read (the list then never comes). */
@@ -251,6 +258,22 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
       </div>
 
       <div className="space-y-2 border-t border-neutral-1000-a05 pt-4">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">보내는 것<Hint label="보내는 것" text={HINTS.switches} /></span>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          {([
+            ["firstMailEnabled", "첫 메일"],
+            ["followupEnabled", "후속 메일"],
+            ["replyAgentEnabled", "Ashley 답장"],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={draft[key]} onChange={(event) => set(key, event.target.checked)} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2 border-t border-neutral-1000-a05 pt-4">
         <span className="flex items-center gap-1 text-[14px] font-semibold">채널<Hint label="채널" text={HINTS.channels} /></span>
         {CHANNEL_GROUPS.map((group, index) => (
           <div key={group.label} className={cx("flex items-start gap-x-4 text-sm", index === CHANNEL_GROUPS.length - 1 && "border-t border-neutral-1000-a05 pt-2")}>
@@ -286,8 +309,9 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
                       <p className="mt-0.5 text-[12px] text-critical">{reason}{brake?.at ? ` · ${formatKst(brake.at)}` : ""}</p>
                     ) : null}
                     {reason && setting.enabled ? (
-                      <p className="mt-0.5 text-[12px] text-neutral-muted">저장하면 다시 켜고, 반송·스팸 신고를 이때부터 다시 세요.</p>
+                      <p className="mt-0.5 text-[12px] text-neutral-muted">저장하면 다시 켜고, 반송·스팸 신고·첫 메일 반응을 이때부터 다시 세요.</p>
                     ) : null}
+                    {quality[key] && !reason ? <p className="mt-0.5 text-[11.5px] text-neutral-muted">{quality[key]}</p> : null}
                   </div>
                 );
               })}
@@ -295,6 +319,13 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
           </div>
         ))}
       </div>
+
+      {sources.length ? (
+        <div className="space-y-1 border-t border-neutral-1000-a05 pt-4">
+          <span className="flex items-center gap-1 text-[14px] font-semibold">주소 출처 점검<Hint label="주소 출처 점검" text={HINTS.addressSources} /></span>
+          {sources.map((line) => <p key={line} className="text-[12px] text-neutral-muted">{line}</p>)}
+        </div>
+      ) : null}
 
       <div className="space-y-2 border-t border-neutral-1000-a05 pt-4 text-sm">
         <span className="flex items-center gap-1 text-[14px] font-semibold">고객사 공고 아웃리치<Hint label="고객사 공고 아웃리치" text={HINTS.customerRoles} /></span>

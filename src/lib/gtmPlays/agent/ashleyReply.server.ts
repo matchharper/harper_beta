@@ -48,6 +48,7 @@ import { readAgentPerson, readAgentSenderUser, readAgentSettings, releaseAgentSe
 import { SEND_LEASE_MS } from "./tickRules";
 import type { AgentPosting } from "./types";
 import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
+import { repliesOn } from "./switches";
 
 /**
  * #5 Ashley's reply agent, wired to the database, the model, Resend and Slack (the rules: ashleyAgent.ts). The
@@ -610,8 +611,8 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
   return {
     store,
     settings: {
-      // One switch (Shaun 11/22): the agent's 켜짐/꺼짐 on /ops covers Ashley's mails too (reply_agent_enabled is not read).
-      replyAgentEnabled: settings.enabled,
+      // 켜짐/꺼짐 and the 답장 switch under it (Shaun 12/14, agent/switches.ts; before its migration, 켜짐/꺼짐 alone).
+      replyAgentEnabled: repliesOn(settings),
       handoffSlackUserId: settings.handoffSlackUserId,
       senderName: settings.senderName?.trim() || "Ashley Kim",
       senderEmail: settings.senderEmail?.trim() || "ashley@matchharper.com",

@@ -2,7 +2,9 @@ import "server-only";
 
 import { gmailSenderDomains, gmailServiceAccountConfigured } from "@/lib/contentsEngine/gmail";
 import type { GmailSpam } from "./postmaster";
-import { readGmailSpam } from "./postmaster.server";
+import { readDomainGmailSpam, rememberedPostmasterReaders } from "./postmaster.server";
+import { seedCheckLine, type SeedCheckSummary } from "./seedChecks";
+import { latestSeedChecksByMailbox, seedChecksNote } from "./seedChecks.server";
 import { REPLY_WINDOW_DAYS } from "./replies";
 import { effectiveSenders, senderBraked, senderDomain, senderProvider, type SenderBrake, type SenderProvider } from "./senders";
 import { agentDeliveryStatsBySender, recentSenderAddresses, senderPeopleToday, senderSetupProblem, senderUseToday } from "./senders.server";
@@ -30,6 +32,8 @@ export type AgentSenderFacts = {
   todayPeople: string[];
   /** The last BRAKE_DAYS days (from when it was turned on again), as its brake counts them. */
   recent: { sent: number; bounced: number; complained: number };
+  /** Its latest 시드 점검 (agent/seedChecks.ts seedCheckLine; alert: spam or not passed), or null (none yet). */
+  seed: { text: string; alert: boolean } | null;
 };
 
 export type AgentSendersView = {
@@ -43,6 +47,8 @@ export type AgentSendersView = {
   senders: AgentSenderFacts[];
   /** Each sending domain's Gmail spam rate, the last days (null: not read). */
   spam: Record<string, GmailSpam | null>;
+  /** Why seed checks are not running (no MailReach key, its checks refused, no table yet), or null. */
+  seedNote: string | null;
 };
 
 export async function agentSendersView(now = new Date()): Promise<AgentSendersView> {
@@ -52,8 +58,11 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
   const recentAddresses = await recentSenderAddresses(REPLY_WINDOW_DAYS);
   const emails = [...new Set([...listed.map((sender) => sender.email), ...recentAddresses])];
   const brakes = settings.senders.length ? await readSenderBrakes() : {};
-  const [used, people, recent] = await Promise.all([
+  const [used, people, recent, seeds, seedNote] = await Promise.all([
     senderUseToday(now), senderPeopleToday(now), agentDeliveryStatsBySender(BRAKE_DAYS, emails, brakes),
+    // 시드 점검 (E, Shaun 12/14): a line under each mailbox; a read that fails leaves it out, never the page.
+    latestSeedChecksByMailbox(emails, 1).catch(() => new Map<string, SeedCheckSummary[]>()),
+    seedChecksNote().catch(() => null),
   ]);
   const senders: AgentSenderFacts[] = emails.map((email) => {
     const brake = brakes[email];
@@ -67,12 +76,18 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
       sentToday: used.get(email) ?? 0,
       todayPeople: people.get(email) ?? [],
       recent: recent.get(email) ?? { sent: 0, bounced: 0, complained: 0 },
+      seed: seedCheckLine(seeds.get(email)?.[0]),
     };
   });
-  // One read per domain, as its first mailbox (postmaster.server.ts keeps a read an hour).
-  const domains = [...new Map(emails.map((email) => [senderDomain(email), email] as const)).entries()].filter(([domain]) => domain);
-  const spam = Object.fromEntries(await Promise.all(domains.map(async ([domain, email]) => [
-    domain, await readGmailSpam(email, null, now).catch(() => null),
+  // One read per domain, as each of its mailboxes in turn until one has access (postmaster.server.ts keeps a read an hour).
+  const byDomain = new Map<string, string[]>();
+  for (const email of emails) {
+    const domain = senderDomain(email);
+    if (domain) byDomain.set(domain, [...(byDomain.get(domain) ?? []), email]);
+  }
+  const remembered = await rememberedPostmasterReaders();
+  const spam = Object.fromEntries(await Promise.all([...byDomain.entries()].map(async ([domain, list]) => [
+    domain, await readDomainGmailSpam(list, null, now, remembered.get(domain)).catch(() => null),
   ] as const)));
   return {
     listed: settings.senders.length > 0,
@@ -81,5 +96,6 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
     brakeDays: BRAKE_DAYS,
     senders,
     spam,
+    seedNote,
   };
 }

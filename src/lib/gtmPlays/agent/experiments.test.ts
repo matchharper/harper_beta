@@ -16,10 +16,12 @@ test("the tests run on their Korea-time days, and their arms add up", () => {
   }
   assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-09", "23:59")), false);
   assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-10", "00:00")), true);
-  assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-23", "23:59")), true);
-  assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-24", "00:00")), false);
-  // The posting form test starts when the copy test is over, so the two never mix.
-  assert.equal(experimentSpan(POSTING_FORM_TEST).start.getTime(), experimentSpan(FIRST_MAIL_COPY_TEST).end.getTime());
+  // Ended early (12/14): 12/10-12/12 only, so every mail after the restart takes A.
+  assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-12", "23:59")), true);
+  assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-13", "00:00")), false);
+  assert.equal(experimentRunning(FIRST_MAIL_COPY_TEST, kst("2026-12-22", "10:00")), false);
+  // The posting form test starts after the copy test is over, so the two never mix.
+  assert.ok(experimentSpan(POSTING_FORM_TEST).start.getTime() >= experimentSpan(FIRST_MAIL_COPY_TEST).end.getTime());
 });
 
 test("a person's arm is a fixed hash: the same on every call, near the shares, and the tests do not line up", () => {
@@ -51,8 +53,8 @@ test("only an external posting's first mail is in the copy and form tests", () =
   assert.equal(during.copy, "b");
   assert.deepEqual(during.kept, { [FIRST_MAIL_COPY_TEST.key]: "b" });
   assert.deepEqual(postingMailArms({ ...person, searchGroup: "customer_role" }, kst("2026-12-11", "10:00")), { copy: "a", form: "a", kept: {} });
-  // After the copy test: A, and the form test's arm instead.
+  // After the copy test: A. The posting list test was cancelled (12/14): A too, and nothing kept.
   const later = postingMailArms(person, kst("2026-12-26", "10:00"));
-  assert.equal(later.copy, "a");
-  assert.deepEqual(Object.keys(later.kept), [POSTING_FORM_TEST.key]);
+  assert.deepEqual(later, { copy: "a", form: "a", kept: {} });
+  assert.equal(AGENT_EXPERIMENTS.some((item) => item.key === POSTING_FORM_TEST.key), false);
 });

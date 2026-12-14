@@ -36,6 +36,7 @@ import {
 } from "./store.server";
 import { STEP_MAX_ATTEMPTS, retryDelayMs, waitLabel } from "./tickRules";
 import type { AgentExcludeReason, AgentJobPageRequest, AgentPerson, AgentSettings } from "./types";
+import { repliesOn } from "./switches";
 
 /**
  * "비슷한 공고 추천받기" on Harper's job page, the I/O (the rules: agent/request.ts). A request is one gtm_agent_people
@@ -130,8 +131,8 @@ export async function runJobPageRequest(personId: string): Promise<Outcome> {
     if (!read || read.method !== "request") return "missing";
     let person: AgentPerson = read;
     const settings = await readAgentSettings();
-    // Off (the whole agent or this channel): held, looked at again later; nothing is spent.
-    if (!settings.enabled || !settings.channels.request?.enabled) return await hold(person, REQUEST_HOLD_MS, "held_off");
+    // Off (the whole agent, the 답장 switch or this channel): held, looked at again later; nothing is spent.
+    if (!repliesOn(settings) || !settings.channels.request?.enabled) return await hold(person, REQUEST_HOLD_MS, "held_off");
     const ctx: Ctx = { settings, configId: (await ensureAgentConfig(settings)).id, now: new Date() };
     for (let pass = 0; pass < MAX_PASSES; pass += 1) {
       const step: Step = person.status === "found" ? await stepFound(person, ctx)

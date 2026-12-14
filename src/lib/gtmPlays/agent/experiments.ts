@@ -34,18 +34,22 @@ export type AgentExperiment = {
  * 첫 메일 문구 A/B (Shaun 12/9: "50:50으로 2주"): A is Chris's copy as it is; B says what Harper does (matches people
  * with teams; joining keeps roles coming and Harper applies for them) in two lines (render.ts COPY_B). Only the
  * posting mail of an external posting (no customer Role, no job-page request, no coaching or general mail).
+ *
+ * Ended early (Shaun 12/14: "A 안대로 진행하자"): first mails stopped after 12/12 (the spam stop), and in those three
+ * days A led on both page visits (15.1% vs 9.2% in 24h) and replies (6.1% vs 2.8% in 48h). So the test covers 12/10-12/12
+ * only, every later mail takes A, and its report posts the day after the bundle's deploy.
  */
 export const FIRST_MAIL_COPY_TEST: AgentExperiment = {
   key: "first_mail_copy_v1",
   title: "첫 메일 문구 A/B",
   from: "2026-12-10",
-  days: 14,
+  days: 3,
   arms: [
     { arm: "a", share: 0.5, label: "A · 지금 문구" },
     { arm: "b", share: 0.5, label: "B · 하는 일을 말하는 문구" },
   ],
   fallback: "a",
-  reportOn: "2026-12-28",
+  reportOn: "2026-12-18",
 };
 
 /**
@@ -67,14 +71,18 @@ export const SEND_TIME_TEST: AgentExperiment = {
 };
 
 /**
- * 공고 보여 주는 모양 A/B (Shaun 12/9, after the copy test so the two do not mix): A lists the 2-3 postings alike; B
- * shows the first one with its why and the others on one line each (render.ts). The same postings either way.
+ * 공고 목록 A/B (Shaun 12/9, after the copy test so the two do not mix): A lists the 2-3 postings alike; B shows the
+ * first one with its why and the others on one line each (render.ts). The same postings either way.
+ *
+ * Cancelled before it ran (Shaun 12/14: "굳이 할 필요가 없을듯"): the restart rotates the first mail's sentences and
+ * HTML style (F), which would mix with it. It assigns no arms (0 days) and is out of AGENT_EXPERIMENTS, so no report
+ * posts: every mail lists its postings alike (A).
  */
 export const POSTING_FORM_TEST: AgentExperiment = {
   key: "posting_form_v1",
-  title: "공고 보여 주는 모양 A/B",
+  title: "공고 목록 A/B",
   from: "2026-12-24",
-  days: 14,
+  days: 0,
   arms: [
     { arm: "a", share: 0.5, label: "A · 공고를 똑같이 나열" },
     { arm: "b", share: 0.5, label: "B · 대표 공고 하나 + 나머지 한 줄" },
@@ -83,7 +91,7 @@ export const POSTING_FORM_TEST: AgentExperiment = {
   reportOn: "2027-01-11",
 };
 
-export const AGENT_EXPERIMENTS: readonly AgentExperiment[] = [FIRST_MAIL_COPY_TEST, SEND_TIME_TEST, POSTING_FORM_TEST];
+export const AGENT_EXPERIMENTS: readonly AgentExperiment[] = [FIRST_MAIL_COPY_TEST, SEND_TIME_TEST];
 
 /** The report counts what happened within this many hours of each mail, so the last mails count like the first. */
 export const MATURE_HOURS = 72;

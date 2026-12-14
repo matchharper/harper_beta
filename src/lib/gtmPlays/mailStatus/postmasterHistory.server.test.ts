@@ -10,6 +10,10 @@ let storedRows: Array<Record<string, unknown>> = [];
 let googleCalls: Array<{ domain: string; body: any }> = [];
 let setupFor = new Set<string>();
 let refuseLongRange = false;
+// Accounts Postmaster refuses (403), and the reader the sync log says worked last.
+let forbidUsers = new Set<string>();
+let lastReaderRows: Array<{ domain: string; reader: string }> = [];
+let extraSenders: Array<{ email: string; name: string; enabled: boolean; dailyCap: number }> = [];
 
 const dayOf = (date: { year: number; month: number; day: number }) =>
   `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
@@ -21,6 +25,7 @@ function fakeSql(text: string, values: unknown[]) {
     return Promise.resolve(storedDomains.map((domain) => ({ domain })));
   }
   if (text.includes("from public.gmail_postmaster_stats") && text.includes("to_char(day")) return Promise.resolve(storedRows);
+  if (text.includes("from public.gmail_postmaster_syncs") && text.includes("distinct on (domain)")) return Promise.resolve(lastReaderRows);
   return Promise.resolve([]);
 }
 const sql: any = (strings: TemplateStringsArray, ...values: unknown[]) => fakeSql(strings.join("?"), values);
@@ -37,6 +42,7 @@ before(async () => {
       readAgentSettings: async () => ({ senders: [
         { email: "ashley@matchharper.com", name: "Ashley", enabled: true, dailyCap: 150 },
         { email: "ashley@talentharper.com", name: "Ashley", enabled: true, dailyCap: 50 },
+        ...extraSenders,
       ] }),
     },
     "../agent/senders.server": { recentSenderAddresses: async () => [] },
@@ -46,7 +52,8 @@ before(async () => {
         if (setupFor.has(domain)) return { status: "setup", reason: "Postmaster Tools에 도메인이 아직 등록되지 않았어요" };
         return {
           post: async (body: any) => {
-            googleCalls.push({ domain, body });
+            googleCalls.push({ domain, body, user } as any);
+            if (forbidUsers.has(user)) return { ok: false, status: 403, body: { error: { status: "PERMISSION_DENIED" } } };
             const range = body.timeQuery.dateRanges.dateRanges[0];
             if (refuseLongRange && dayOf(range.start) < "2026-11-01") return { ok: false, status: 400, body: { error: { status: "INVALID_ARGUMENT" } } };
             const spam = body.metricDefinitions.findIndex((definition: any) => definition.baseMetric.standardMetric === "SPAM_RATE");
@@ -73,6 +80,9 @@ beforeEach(() => {
   storedRows = [];
   setupFor = new Set();
   refuseLongRange = false;
+  forbidUsers = new Set();
+  lastReaderRows = [];
+  extraSenders = [];
   process.env.GTM_PLAYS_WRITES = "on";
   delete process.env.EMAIL_FEEDBACK_ID_HEADER;
 });
@@ -147,4 +157,27 @@ test("a refused long first read falls back to the usual 14 days", async () => {
     assert.deepEqual(domain.range, { from: "2026-11-23", to: "2026-12-06" });
     assert.equal(domain.groups.spam?.status, "ok");
   }
+});
+
+test("a domain is read as each of its mailboxes in turn until one has access, the last one that worked first (Shaun 12/14)", async () => {
+  // The list's last talentharper mailbox has no Postmaster access (12/14): the other one reads the domain.
+  extraSenders = [{ email: "ashleykim@talentharper.com", name: "Ashley", enabled: false, dailyCap: 0 }];
+  forbidUsers = new Set(["ashleykim@talentharper.com"]);
+  lastReaderRows = [{ domain: "talentharper.com", reader: "ashleykim@talentharper.com" }];
+  const result = await syncPostmasterHistory({ now });
+  const talent = result.domains.find((domain) => domain.domain === "talentharper.com");
+  assert.equal(talent?.status, "ok");
+  assert.equal(talent?.user, "ashley@talentharper.com");
+  const users = googleCalls.filter((call) => call.domain === "talentharper.com").map((call: any) => call.user);
+  // The remembered reader is tried first, refused once, then the next mailbox reads everything.
+  assert.equal(users[0], "ashleykim@talentharper.com");
+  assert.equal(users.filter((user: string) => user === "ashleykim@talentharper.com").length, 1);
+  assert.ok(users.slice(1).every((user: string) => user === "ashley@talentharper.com"));
+
+  // Every mailbox refused: one setup line naming them all.
+  forbidUsers = new Set(["ashley@talentharper.com", "ashleykim@talentharper.com"]);
+  googleCalls = [];
+  const refused = (await syncPostmasterHistory({ now })).domains.find((domain) => domain.domain === "talentharper.com");
+  assert.equal(refused?.status, "setup");
+  assert.match(refused?.detail ?? "", /메일함 2개 모두 읽지 못했어요/);
 });
