@@ -16,7 +16,9 @@ import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
-import { hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
+import { firstMailsOn, hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
+import { startColdPlans } from "./coldPlan";
+import { kstClock } from "./people";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
 import { personMemoryKeys, urlFingerprint, type SearchOutcomeRow, type SignalLogEntry } from "./signals";
@@ -118,6 +120,9 @@ export async function saveAgentSettings(
     if (!before.channels[key].enabled && channels[key].enabled) brakes[key] = { reason: null, at: null, since: new Date().toISOString() };
   }
   // The mailboxes (agent/senders.ts): with a list, sender_name / sender_email are its first mailbox that is on.
+  // First mails coming back on start the mailboxes' 콜드 한도 일정 that have not started (agent/coldPlan.ts).
+  const firstMailsComeOn = !firstMailsOn(before) && firstMailsOn({ ...settings, enabled: settings.enabled ?? before.enabled });
+  if (firstMailsComeOn) settings = { ...settings, senders: startColdPlans(settings.senders ?? [], kstClock(new Date()).day) };
   const mailboxes = await sendersToSave(settings, before);
   // The switches (agent/switches.ts), once their columns are there; follow-ups coming back on open the 2-week window.
   const freeUntil = nextFollowupFreeUntil(before, { ...settings, enabled: settings.enabled ?? before.enabled }, new Date());
@@ -235,15 +240,33 @@ export async function setAgentEnabled(enabled: boolean, userId: string): Promise
   // Follow-ups coming back on with it open the restart's 2-week window (agent/switches.ts).
   const before = await readAgentSettings();
   const freeUntil = nextFollowupFreeUntil(before, { ...before, enabled }, new Date());
+  // First mails coming back on with it start the 콜드 한도 일정 that have not started (agent/coldPlan.ts).
+  const started = !firstMailsOn(before) && firstMailsOn({ ...before, enabled }) && before.senders.some((sender) => sender.coldPlan && !sender.coldPlan.start)
+    ? startColdPlans(before.senders, kstClock(new Date()).day) : null;
   // Turning it on starts the automatic brake's count again (agent/tickRules.ts brakeReason): Ops looked into it.
   const [row] = await gtmWrite((sql) => sql<SettingsRow[]>`
     update public.gtm_agent_settings set enabled = ${enabled}, updated_by = ${userId}::uuid, updated_at = now(),
       ${switchColumnsSeen ? sql`followup_share_free_until = ${freeUntil}::timestamptz,` : sql``}
+      ${started ? sql`senders = ${sql.json(started as never)},` : sql``}
       brake_since = case when ${enabled}::boolean and not enabled then now() else brake_since end
     where id
     returning *
   `);
   return mapSettings(row);
+}
+
+/**
+ * The mailboxes' 콜드 한도 일정 moved by the daily step (agent/coldPlan.server.ts): the list as given, as a new version
+ * (a /ops form loaded before then is told to reload rather than put the old plans back). Only when the list is still
+ * `expectedVersion`'s.
+ */
+export async function saveSenderPlans(senders: readonly AgentSender[], expectedVersion: number): Promise<boolean> {
+  const rows = await gtmWrite((sql) => sql<Array<{ id: boolean }>>`
+    update public.gtm_agent_settings set senders = ${sql.json(senders as never)}, version = version + 1, updated_at = now()
+    where id and version = ${expectedVersion}::int
+    returning id
+  `);
+  return rows.length > 0;
 }
 
 /**

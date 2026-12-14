@@ -77,6 +77,7 @@ import {
 } from "./vendorEmail";
 import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAddress } from "./vendorEmail.server";
 import { firstMailsOn, followupsOn, repliesOn } from "./switches";
+import { runColdPlanStep } from "./coldPlan.server";
 import {
   LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, linkedinProfileNote, readsProfileBeforePick,
   withLinkedinProfileText,
@@ -2139,6 +2140,8 @@ export async function runAgentSendTick(
     await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
     const sentBy = await readAgentSenderUser();
     await noticeReactions(REACTIONS);
+    // The mailboxes' 콜드 한도 일정, once a Korea-time day (agent/coldPlan.server.ts); never throws.
+    await runColdPlanStep(now);
     // Too many bounces or spam complaints lately: the agent turns itself off (the working half sees it off).
     if (!(await brakeIfNeeded(tick))) {
       await expireDrafts(tick);

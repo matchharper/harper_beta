@@ -275,6 +275,8 @@ export async function deliverAgentMail(args: {
     const sent = await callProvider(payload, args.timeoutMs ?? SEND_CALL_TIMEOUT_MS);
     await recordProviderCall(mailId, sent);
     plan.spend(chosen.email);
+    // A candidate's cold mail (not one the person asked for) counts against the mailbox's cold cap (agent/coldPlan.ts).
+    if (!args.requested) plan.spendCold(chosen.email);
     return { status: "sent", mailId, sentAt: new Date().toISOString() };
   } catch (error) {
     if (error instanceof AgentSendError) await recordProviderCall(mailId, { error });

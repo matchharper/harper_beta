@@ -29,6 +29,8 @@
  *   sends exactly as before.
  */
 
+import { cleanColdPlan, type ColdPlan } from "./coldPlan";
+
 export type AgentSender = {
   /** Lower case. */
   email: string;
@@ -46,6 +48,13 @@ export type AgentSender = {
    * (agent/followupGate.ts). Ashley's replies still go from it. Stored only when true.
    */
   retired?: boolean;
+  /**
+   * 콜드 한도 일정 (12/14, agent/coldPlan.ts): 줄이기 (A) or 워밍업 (C). Candidate first mails and follow-ups from it
+   * follow the schedule under the daily max; company and consented mails do not. Stored only when set.
+   */
+  coldPlan?: ColdPlan;
+  /** 자동 복귀 안 함 (12/14): a retired mailbox stays retired whatever its seed checks say. Stored only when true. */
+  noAutoReturn?: boolean;
 };
 
 export type SenderProvider = "resend" | "gmail";
@@ -102,6 +111,8 @@ export function normalizeSenders(raw: unknown): { senders: AgentSender[]; droppe
       enabled: entry.enabled !== false,
       dailyCap: cleanCap(entry.dailyCap),
       ...(entry.retired === true ? { retired: true } : {}),
+      ...(cleanColdPlan(entry.coldPlan) ? { coldPlan: cleanColdPlan(entry.coldPlan) } : {}),
+      ...(entry.noAutoReturn === true ? { noAutoReturn: true } : {}),
     });
   }
   return { senders, dropped };
@@ -220,6 +231,8 @@ export type SenderPickState = {
   senders: readonly AgentSender[];
   used: ReadonlyMap<string, number>;
   unavailable: ReadonlyMap<string, string>;
+  /** Cold mails a mailbox may still send today (agent/coldPlan.ts); none: no cold cap. Only first mails' picks read it. */
+  coldRoom?: (email: string) => number;
 };
 
 /** Can send something new now (room aside). */
@@ -240,6 +253,9 @@ export function pickSender(state: SenderPickState, options: { overCap?: boolean 
       if (!sendable(state, sender)) continue;
       const used = state.used.get(sender.email) ?? 0;
       if (needRoom && senderRoomLeft(sender, used) <= 0) continue;
+      // A candidate's first mail also needs room in the mailbox's cold cap (agent/coldPlan.ts); a job-page request
+      // (overCap's second pick) is not cold mail.
+      if (needRoom && state.coldRoom && state.coldRoom(sender.email) <= 0) continue;
       if (used < bestUsed) {
         best = sender;
         bestUsed = used;

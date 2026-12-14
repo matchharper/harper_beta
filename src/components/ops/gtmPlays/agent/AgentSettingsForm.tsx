@@ -46,6 +46,8 @@ const HINTS = {
   hours: "고른 요일·시간(한국 시간)에만 메일을 보내요. 새 사람 찾기와 메일 쓰기도 고른 요일에만 해요. 시간은 8시~21시 안에서만 골라요.",
   followupDays: "메일을 보낸 뒤 반응이 없으면 이만큼 지나서 후속 메일을 한 번 보내요. 그래도 없으면 끝내요.",
   quietDays: "끝난 사람에게는 이 기간 동안 다시 연락하지 않아요.",
+  switches:
+    "켜짐/꺼짐 아래에서 하나씩 켜고 꺼요. 첫 메일을 끄면 새 사람 찾기와 메일 쓰기도 멈춰요. 답장을 끄면 Ashley 답장과, 답장에서 이어지는 회사 메일·공고 요청 메일이 멈춰요. 꺼져 있어도 받은 답장은 계속 읽어 둬요. 후속 메일을 다시 켜면 2주 동안은 메일함 하루 최대의 30% 상한 없이 보내요.",
   search: "에이전트가 사람을 어디서 찾을지 정해요. 링크드인 지원자 파일은 위에서 따로 올려요.",
   sources: "체크한 곳과 목록 밖 웹에서 사람을 찾아요. 곳마다 검색 예산은 에이전트가 지난 결과를 보고 매일 나눠요. 링크드인 최신 글: treg로 링크드인 자체 검색을 해서 최근 7일 글을 최신순으로 읽어요. 웹 검색에 아직 안 잡힌 어제오늘 글이 나와요. 검색 한 번에 약 $0.002예요.",
   blocked: "여기 넣은 도메인에서는 검색하지도, 사람을 남기지도 않아요. 이 도메인의 주소나 이 도메인 회사에 다니는 후보, 이 회사의 채용 글에도 메일을 보내지 않아요.",
@@ -248,6 +250,22 @@ export default function AgentSettingsForm({ settings, writes, onSaved, newDomain
         <Field label="끝난 뒤 쉬는 기간(일)" hint={HINTS.quietDays}>
           <NumberInput value={draft.quietDaysAfterEnd} min={0} max={365} onChange={(value) => set("quietDaysAfterEnd", value)} />
         </Field>
+      </div>
+
+      <div className="space-y-2 border-t border-neutral-1000-a05 pt-4">
+        <span className="flex items-center gap-1 text-[14px] font-semibold">보내는 것<Hint label="보내는 것" text={HINTS.switches} /></span>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          {([
+            ["firstMailEnabled", "첫 메일"],
+            ["followupEnabled", "후속 메일"],
+            ["replyAgentEnabled", "Ashley 답장"],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={draft[key]} onChange={(event) => set(key, event.target.checked)} />
+              {label}
+            </label>
+          ))}
+        </div>
       </div>
 
       <div className="space-y-2 border-t border-neutral-1000-a05 pt-4">
