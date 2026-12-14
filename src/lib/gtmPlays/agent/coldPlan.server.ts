@@ -7,6 +7,8 @@ import {
   nextWarmupLevel, planDay, stepDownWarmup, taperZeroWeek, warmupFromToday, type ColdPlan, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
+import { seedCheckRead } from "./seedChecks";
+import { latestSeedChecks } from "./seedChecks.server";
 import { normalizeSenderBrakes, type AgentSender } from "./senders";
 import { readAgentSettings, readSenderBrakes, saveSenderPlans } from "./store.server";
 
@@ -25,9 +27,25 @@ import { readAgentSettings, readSenderBrakes, saveSenderPlans } from "./store.se
 export type SeedVerdict = { at: string; personalGmailTotal: number; personalGmailInbox: number; personalGmailSpam: number };
 
 export type ColdPlanDeps = {
-  /** The mailbox's latest seed checks, newest first; none until the seed checks exist (E). */
+  /** The mailbox's latest read seed checks, newest first (default: agent/seedChecks.server.ts, E). */
   seedChecks?: (mailbox: string, n: number) => Promise<SeedVerdict[]>;
 };
+
+/**
+ * The mailbox's last `n` seed checks that were read (done, with personal-Gmail seeds counted), newest first. A check
+ * still waiting or one that failed is skipped, as agent/seedChecks.ts passesInARow does. Errors read as none.
+ */
+export async function readSeedVerdicts(mailbox: string, n: number): Promise<SeedVerdict[]> {
+  try {
+    const checks = (await latestSeedChecks(mailbox, Math.max(n * 3, 5))).filter(seedCheckRead).slice(0, n);
+    return checks.map((check) => ({
+      at: check.completedAt ?? check.createdAt, personalGmailTotal: check.total, personalGmailInbox: check.inbox, personalGmailSpam: check.spam,
+    }));
+  } catch (error) {
+    console.warn("[gtm-agent] cold plan seed checks", error instanceof Error ? error.message : String(error));
+    return [];
+  }
+}
 
 const POSTMASTER_ZERO_RATE = 0.003;
 const POSTMASTER_RAISE_RATE = 0.001;
@@ -95,7 +113,7 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
   const lines: string[] = [];
   try {
     const brakes = normalizeSenderBrakes(await readSenderBrakes());
-    const seeds = deps.seedChecks ?? (async () => []);
+    const seeds = deps.seedChecks ?? readSeedVerdicts;
     const rates = new Map<string, number[]>();
     const ratesOf = async (domain: string) => rates.get(domain) ?? rates.set(domain, await postmasterRates(domain)).get(domain) ?? [];
     let changed = false;

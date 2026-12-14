@@ -153,6 +153,7 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
                     </span>
                     {brakeLine ? <p className={cx("mt-0.5 text-[12px]", sender.enabled && !wasOn ? "text-neutral-muted" : "text-critical")}>{brakeLine}</p> : null}
                     {setupLine ? <p className="mt-0.5 text-[12px] text-critical">{setupLine}</p> : null}
+                    {fact?.seed ? <p className={cx("mt-0.5 text-[12px]", fact.seed.alert ? "text-critical" : "text-neutral-muted")}>{fact.seed.text}</p> : null}
                   </td>
                   <td className="py-1.5 pr-2">
                     <TextInput aria-label={`${sender.email} 보내는 사람 이름`} value={sender.name} onChange={(event) => set(index, { name: event.target.value })} className="w-40" />
@@ -212,6 +213,7 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
           <p key={domain} className={cx("text-[12px]", line.alert ? "text-critical" : "text-neutral-muted")} title={line.title}>{domain} · {line.text}</p>
         ) : null;
       })}
+      {facts?.seedNote ? <p className="text-[12px] text-neutral-muted">{facts.seedNote}</p> : null}
       {unlisted.length ? (
         <p className="text-[12px] text-neutral-muted">
           목록에 없지만 최근 메일을 보낸 메일함: {unlisted.map((item) => item.email).join(", ")} (새 메일은 보내지 않고, 답장은 계속 읽어요)
