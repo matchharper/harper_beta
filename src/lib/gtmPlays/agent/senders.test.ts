@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  agentDayCap, brakesAfterSave, capsPerMailbox, effectiveSenders, normalizeSenderBrakes, normalizeSenders, pickSender, primarySender, senderBraked,
+  agentDayCap, brakesAfterSave, capsPerMailbox, coldState, effectiveSenders, firstMailDayRoom, normalizeSenderBrakes, normalizeSenders, pickSender,
+  primarySender, senderBraked,
   senderProvider, senderRoomLeft, senderRoomTotal, sendersLine, sendersWithCaps, sendsNew, threadSender, type AgentSender, type SenderPickState,
 } from "./senders";
 
@@ -153,4 +154,34 @@ test("a retired mailbox (12/14 H) sends nothing new: no first mail, its threads'
   assert.equal(primarySender([retired, { ...gmail, enabled: false }])?.email, gmail.email);
   assert.equal(primarySender([retired])?.email, retired.email);
   assert.equal(sendersLine([retired, { ...gmail, enabled: false }]), "ashleykim@talentharper.com (은퇴, 하루 10통) · ashley@talentharper.com (꺼짐, 하루 10통)");
+});
+
+test("12/14 자동: a planned mailbox reads as 시드 대기, 보내는 중 or 자동 정지; a stop by hand or for bounces is none of them", () => {
+  const plan = { kind: "warmup" as const, start: null };
+  const box = { email: "a@talentharper.com", name: "Ashley", enabled: true, dailyCap: 150, coldPlan: plan };
+  const health = { reason: "시드", at: "2026-12-14T00:00:00.000Z", since: null, auto: "health" as const };
+  assert.equal(coldState(box, null), "waiting");
+  assert.equal(coldState({ ...box, coldPlan: { ...plan, start: "2026-12-15" } }, null), "sending");
+  assert.equal(coldState({ ...box, enabled: false }, health), "auto_stopped");
+  assert.equal(coldState({ ...box, enabled: false }, { ...health, auto: undefined }), null, "bounces: Ops turns it on");
+  assert.equal(coldState({ ...box, enabled: false }, { ...health, since: "2026-12-15T00:00:00.000Z" }), null, "turned on since, then off by hand");
+  assert.equal(coldState({ ...box, retired: true }, null), null);
+  assert.equal(coldState({ ...box, coldPlan: undefined }, null), null);
+  // The brake keeps its "health" mark, and only that value.
+  const read = normalizeSenderBrakes({ "a@talentharper.com": health, "b@talentharper.com": { ...health, auto: "yes" } });
+  assert.equal(read["a@talentharper.com"].auto, "health");
+  assert.equal("auto" in read["b@talentharper.com"], false);
+});
+
+test("12/14 자동: first mails the mailboxes may send today; 0 when all wait, stop or sit at 0", () => {
+  const day = "2026-12-16";
+  const warm = { email: "a@talentharper.com", name: "Ashley", enabled: true, dailyCap: 150, coldPlan: { kind: "warmup" as const, start: "2026-12-15" } };
+  const waiting = { ...warm, email: "b@talentharper.com", coldPlan: { kind: "warmup" as const, start: null } };
+  const taperDone = { ...warm, email: "c@matchharper.com", coldPlan: { kind: "taper" as const, start: "2026-11-01" } };
+  const plain = { email: "d@matchharper.com", name: "Ashley", enabled: true, dailyCap: 40 };
+  assert.equal(firstMailDayRoom([warm, waiting, taperDone], {}, day), 11);
+  assert.equal(firstMailDayRoom([waiting, taperDone], {}, day), 0);
+  assert.equal(firstMailDayRoom([warm], { "a@talentharper.com": { reason: "x", at: "2026-12-16T00:00:00.000Z", since: null } }, day), 0);
+  assert.equal(firstMailDayRoom([plain, waiting], {}, day), 40);
+  assert.equal(firstMailDayRoom([{ ...plain, dailyCap: null }], {}, day), Number.POSITIVE_INFINITY);
 });

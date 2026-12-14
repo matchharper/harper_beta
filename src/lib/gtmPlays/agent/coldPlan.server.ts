@@ -4,27 +4,33 @@ import { gtmRead } from "../db.server";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { agentAlert } from "./alerts.server";
 import {
-  nextWarmupLevel, planDay, stepDownWarmup, taperZeroWeek, warmupFromToday, type ColdPlan, type WarmupHealth,
+  autoColdStep, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek, WARMUP_MAX,
+  type ColdPlan, type SeedVerdict, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
-import { seedCheckRead } from "./seedChecks";
-import { latestSeedChecks } from "./seedChecks.server";
-import { normalizeSenderBrakes, type AgentSender } from "./senders";
+import { seedVerdicts } from "./seedChecks";
+import { latestSeedCheckDoneAt, latestSeedChecks } from "./seedChecks.server";
+import { coldState, normalizeSenderBrakes, type AgentSender, type SenderBrake } from "./senders";
 import { readAgentSettings, readSenderBrakes, saveSenderPlans } from "./store.server";
+import { firstMailsOn } from "./switches";
 
 /**
- * The daily step of the 콜드 한도 일정 (agent/coldPlan.ts), run from the send tick once a Korea-time day per server:
+ * The step of the 콜드 한도 일정 (agent/coldPlan.ts), run from the send tick once a Korea-time day per server, and again
+ * the same day after a seed check finishes or the settings change (so a third pass in the afternoon starts a mailbox
+ * on the next tick, not the next day):
+ * - 자동 시작 (Shaun 12/14): while first mails are on, a 시드 대기 mailbox (its plan has no start) whose last 3 seed
+ *   checks passed (≥80% of the personal-Gmail seeds in the inbox, agent/seedChecks.ts) starts today.
+ * - 자동 재개 (Shaun 12/14): while the agent is on, a mailbox the health gate (D) stopped, with 3 passing checks that
+ *   finished after the stop, is turned on again (its count starts then, as when Ops turns it on): a warmup one step
+ *   lower (in its first two weeks: day 1 again), a taper as it was. Stops for bounces or complaints wait for Ops.
  * - 줄이기 (A): a bad day for its domain (Postmaster spam rate over 0.3% on the last two days, or the mailbox's latest
  *   seed check with 2+ personal-Gmail seeds in spam) zeroes the rest of that week.
  * - 워밍업 (C): once a week past the first two weeks, 20% up to 150 when the health passes; after a brake that Ops
  *   turned on again, one step lower.
- * - 은퇴 auto-return (H, 12/14): a retired mailbox whose last 3 seed checks passed (≥80% of the personal-Gmail seeds in
- *   the inbox, agent/seedChecks.ts) comes back on warmup day 1, unless marked 자동 복귀 안 함; Slack is told.
- * Each change goes out as one save of the list and one Slack line. Never throws (the tick goes on).
+ * - 은퇴 auto-return (H, 12/14): a retired mailbox whose last 3 seed checks passed comes back on warmup day 1, unless
+ *   marked 자동 복귀 안 함.
+ * Each change goes out as one save of the list and one Slack line per mailbox. Never throws (the tick goes on).
  */
-
-/** What a seed check says for these rules (agent/seedChecks.ts summarizes a check to this). */
-export type SeedVerdict = { at: string; personalGmailTotal: number; personalGmailInbox: number; personalGmailSpam: number };
 
 export type ColdPlanDeps = {
   /** The mailbox's latest read seed checks, newest first (default: agent/seedChecks.server.ts, E). */
@@ -37,10 +43,7 @@ export type ColdPlanDeps = {
  */
 export async function readSeedVerdicts(mailbox: string, n: number): Promise<SeedVerdict[]> {
   try {
-    const checks = (await latestSeedChecks(mailbox, Math.max(n * 3, 5))).filter(seedCheckRead).slice(0, n);
-    return checks.map((check) => ({
-      at: check.completedAt ?? check.createdAt, personalGmailTotal: check.total, personalGmailInbox: check.inbox, personalGmailSpam: check.spam,
-    }));
+    return seedVerdicts(await latestSeedChecks(mailbox, Math.max(n * 3, 5))).slice(0, n);
   } catch (error) {
     console.warn("[gtm-agent] cold plan seed checks", error instanceof Error ? error.message : String(error));
     return [];
@@ -49,20 +52,11 @@ export async function readSeedVerdicts(mailbox: string, n: number): Promise<Seed
 
 const POSTMASTER_ZERO_RATE = 0.003;
 const POSTMASTER_RAISE_RATE = 0.001;
-const SEED_PASS_SHARE = 0.8;
 const SEED_SPAM_STOP = 2;
+/** Read checks looked at for a stop's way back (the ones finished after the stop, newest first). */
+const SEEDS_LOOKED_AT = 10;
 
 const ranOn = new Map<string, string>();
-
-export function seedPasses(check: SeedVerdict): boolean {
-  return check.personalGmailTotal > 0 && check.personalGmailInbox / check.personalGmailTotal >= SEED_PASS_SHARE;
-}
-
-/** The last `n` checks all passed (none or fewer than n: null, unknown). */
-export function lastSeedsPass(checks: readonly SeedVerdict[], n = 3): boolean | null {
-  if (checks.length < n) return null;
-  return checks.slice(0, n).every(seedPasses);
-}
 
 async function postmasterRates(domain: string): Promise<number[]> {
   const rows = await gtmRead((sql) => sql<Array<{ value: number | null }>>`
@@ -103,11 +97,12 @@ async function mailboxSignals(mailbox: string): Promise<Pick<WarmupHealth, "visi
   };
 }
 
-/** One pass of the daily step; returns the lines it told Slack (for the run's log and tests of the wiring). */
+/** One pass of the step; returns the lines it told Slack (for the run's log and tests of the wiring). */
 export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promise<string[]> {
   const day = kstClock(now).day;
   const settings = await readAgentSettings();
-  const key = `${settings.version}:${day}`;
+  const seedsDone = deps.seedChecks ? "" : await latestSeedCheckDoneAt().catch(() => "");
+  const key = `${settings.version}:${day}:${seedsDone ?? ""}`;
   if (ranOn.get("step") === key) return [];
   ranOn.set("step", key);
   const lines: string[] = [];
@@ -116,16 +111,39 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     const seeds = deps.seedChecks ?? readSeedVerdicts;
     const rates = new Map<string, number[]>();
     const ratesOf = async (domain: string) => rates.get(domain) ?? rates.set(domain, await postmasterRates(domain)).get(domain) ?? [];
+    const nowIso = now.toISOString();
     let changed = false;
+    let turnedOn = false;
+    const nextBrakes: Record<string, SenderBrake> = { ...brakes };
     const next: AgentSender[] = [];
     for (const sender of settings.senders) {
       let item: AgentSender = sender;
       const domain = sender.email.split("@")[1] ?? "";
-      if (sender.retired) {
+      const brake = brakes[sender.email];
+      const state = coldState(sender, brake);
+      if (state === "waiting" || state === "auto_stopped") {
+        // 자동 재개 and 자동 시작 (agent/coldPlan.ts autoColdStep).
+        const move = autoColdStep({
+          sender, state, brakeAt: brake?.at ?? null, seeds: await seeds(sender.email, SEEDS_LOOKED_AT),
+          agentOn: settings.enabled, firstMailsOn: firstMailsOn(settings), day,
+        });
+        if (move) {
+          item = { ...sender, coldPlan: move.coldPlan, ...(move.enable ? { enabled: true } : {}) };
+          if (move.enable) {
+            // As when Ops turns it on (agent/senders.ts brakesAfterSave): its counts start now.
+            nextBrakes[sender.email] = { ...(brake as SenderBrake), since: nowIso };
+            turnedOn = true;
+          }
+          lines.push(move.line);
+        }
+      } else if (sender.retired) {
         // 은퇴 auto-return: 3 passing seed checks in a row (checked twice a week by the seed checks).
         if (!sender.noAutoReturn && lastSeedsPass(await seeds(sender.email, 3)) === true) {
-          item = { ...sender, retired: undefined, coldPlan: warmupFromToday(day) };
-          lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀고 워밍업 1일째(하루 10통)부터 다시 보내요`);
+          // Back on the list as a mailbox that sends (on, with a daily max that lets the warmup grow), its warmup
+          // 시드 대기: the same passes start it once first mails are on (autoColdStep), warmup day 1 (10 a day).
+          const dailyCap = sender.dailyCap && sender.dailyCap > 0 ? sender.dailyCap : WARMUP_MAX;
+          item = { ...sender, retired: undefined, enabled: true, dailyCap, coldPlan: { kind: "warmup", start: null } };
+          lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀었어요. 첫 메일이 켜져 있으면 워밍업 1일째(하루 10통)부터 보내요`);
         }
       } else if (sender.coldPlan?.kind === "taper" && sender.coldPlan.start && !(sender.coldPlan.zeroUntil && day <= sender.coldPlan.zeroUntil)) {
         const badRate = (await ratesOf(domain)).some((rate) => rate > POSTMASTER_ZERO_RATE);
@@ -137,10 +155,10 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
         }
       } else if (sender.coldPlan?.kind === "warmup" && sender.coldPlan.start) {
         const plan: ColdPlan = sender.coldPlan;
-        const brake = brakes[sender.email];
         const sinceDay = brake?.since ? kstClock(new Date(brake.since)).day : null;
-        if (sinceDay && plan.level && (!plan.levelOn || plan.levelOn < sinceDay)) {
-          // A brake Ops turned on again since the level last moved: one step lower.
+        if (owesStepDown(plan, sinceDay)) {
+          // A brake Ops turned on again since the level last moved: one step lower (자동 재개 already stepped down on
+          // its day, so its levelOn is that day and this does not step again).
           const lower = stepDownWarmup(plan, day);
           if (lower !== plan) {
             item = { ...sender, coldPlan: lower };
@@ -163,7 +181,8 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
       if (item !== sender) changed = true;
       next.push(item);
     }
-    if (changed && await saveSenderPlans(next, settings.version)) {
+    const saved = changed && await saveSenderPlans(next, settings.version, turnedOn ? { brakes: nextBrakes, dailyMailCap: settings.dailyMailCap } : undefined);
+    if (saved) {
       for (const line of lines) await agentAlert("cold_plan", line, { key: line.split(":")[0] });
       return lines;
     }

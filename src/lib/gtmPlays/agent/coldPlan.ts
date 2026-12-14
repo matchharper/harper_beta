@@ -8,7 +8,10 @@
  * - 워밍업 (warmup, C, talentharper.com): week 1 from 10 to 18, week 2 from 20 to 25, then 30; past 30 it rises 20% a
  *   week up to 150 while the mailbox's health passes (nextWarmupLevel), and after a stop by the health gate (D) it starts
  *   again one step lower.
- * - The plan starts the day first mails are turned on again (startColdPlans); until then it reads as its first day.
+ * - 자동 시작·정지·재개 (Shaun 12/14 "자동으로"): a plan without a start is 시드 대기: no first mails from the mailbox
+ *   (follow-ups go, its first day's cap holding them). While first mails are on, it starts on the day its last 3 seed
+ *   checks passed (autoColdStep). A mailbox the health gate (D) stopped comes back by itself after 3 passing checks
+ *   since the stop, one step lower (resumedPlan); one stopped for bounces or complaints waits for Ops.
  * - Today's cold cap is the smaller of the schedule and the mailbox's daily max. Company mails, consented mails and
  *   Ashley's replies are outside it (they still count against the daily max).
  * - A domain with a warming mailbox sends at most 1.3 times its cold mails of the day before (domainColdRoom).
@@ -85,7 +88,7 @@ export function coldPlanLabel(sender: { coldPlan?: ColdPlan; dailyCap: number | 
   if (!plan) return null;
   const cap = coldCapToday(sender, day) ?? 0;
   const d = planDay(plan.start, day);
-  const waiting = plan.start ? "" : ", 첫 메일을 켜면 시작";
+  const waiting = plan.start ? "" : ", 후속 메일만 · 첫 메일은 시드 점검 3번 연속 통과하면 시작";
   if (plan.kind === "taper") {
     const zero = plan.zeroUntil && day <= plan.zeroUntil ? ", 신호가 나빠 이번 주 0통" : "";
     const week = Math.floor(d / 7) + 1;
@@ -96,9 +99,130 @@ export function coldPlanLabel(sender: { coldPlan?: ColdPlan; dailyCap: number | 
     : `오늘 콜드 한도 ${cap}통 (워밍업 끝, 건강하면 매주 20%씩 ${WARMUP_MAX}통까지)`;
 }
 
-/** Plans without a start begin on `day` (when first mails are turned on again). */
-export function startColdPlans<T extends { coldPlan?: ColdPlan }>(senders: readonly T[], day: string): T[] {
-  return senders.map((sender) => (sender.coldPlan && !sender.coldPlan.start ? { ...sender, coldPlan: { ...sender.coldPlan, start: day } } : sender));
+/**
+ * A planned mailbox's state (agent/senders.ts coldState): 시드 대기 (no start yet: no first mails), 보내는 중, or 자동 정지
+ * (the health gate stopped it; it comes back by itself). Null: no plan, retired, off or stopped by hand or by the
+ * bounce/complaint brake (as before: Ops turns it on).
+ */
+export type ColdState = "waiting" | "sending" | "auto_stopped";
+
+/** Passing seed checks in a row a mailbox needs to start, or to come back after an automatic stop. */
+export const SEED_PASSES_TO_GO = 3;
+
+/** A read seed check as these rules see it (agent/seedChecks.ts summarizes a check to this): when it finished, its counts. */
+export type SeedVerdict = { at: string; personalGmailTotal: number; personalGmailInbox: number; personalGmailSpam: number };
+
+const SEED_PASS_SHARE = 0.8;
+
+export function seedPasses(check: SeedVerdict): boolean {
+  return check.personalGmailTotal > 0 && check.personalGmailInbox / check.personalGmailTotal >= SEED_PASS_SHARE;
+}
+
+/** The last `n` checks all passed (none or fewer than n: null, unknown). */
+export function lastSeedsPass(checks: readonly SeedVerdict[], n = SEED_PASSES_TO_GO): boolean | null {
+  if (checks.length < n) return null;
+  return checks.slice(0, n).every(seedPasses);
+}
+
+/**
+ * Passing checks in a row from the newest (`checks` newest first), counting only those that finished after `after`
+ * (an automatic stop's time; null: all), at most `n`.
+ */
+export function seedStreak(checks: readonly SeedVerdict[], after: string | null = null, n = SEED_PASSES_TO_GO): number {
+  const from = after ? Date.parse(after) : Number.NEGATIVE_INFINITY;
+  let streak = 0;
+  for (const check of checks) {
+    if (!(Date.parse(check.at) > from)) break;
+    if (!seedPasses(check)) break;
+    streak += 1;
+    if (streak >= n) break;
+  }
+  return streak;
+}
+
+/** A waiting plan started on `day` (a taper's old zero week does not carry over). */
+export function startedPlan(plan: ColdPlan, day: string): ColdPlan {
+  return plan.kind === "taper" ? { kind: "taper", start: day } : { ...plan, start: day };
+}
+
+/**
+ * The plan of a mailbox coming back after the health gate stopped it: a warmup past its first two weeks one level
+ * lower; one inside its first two weeks from day 1 again; a taper as it was (its zero week rule unchanged); a plan
+ * that had not started stays waiting.
+ */
+export function resumedPlan(plan: ColdPlan, day: string): ColdPlan {
+  if (plan.kind !== "warmup" || !plan.start) return plan;
+  return plan.level ? stepDownWarmup(plan, day) : warmupFromToday(day);
+}
+
+/** What the automatic step does to one mailbox today, with the Slack line; null: nothing. */
+export type AutoColdMove = { enable: boolean; coldPlan: ColdPlan | undefined; line: string };
+
+/**
+ * The automatic moves of one planned mailbox on `day` (Shaun 12/14): 자동 재개 (an automatic stop with 3 passing seed
+ * checks finished after it, while the agent is on) and 자동 시작 (a waiting plan with 3 passing checks in a row, while
+ * first mails are on). Both can happen at once (a waiting mailbox stopped and back). `seeds`: its read checks, newest
+ * first. A mailbox stopped by hand or by the bounce/complaint brake never moves here.
+ */
+export function autoColdStep(args: {
+  sender: { email: string; dailyCap: number | null; coldPlan?: ColdPlan };
+  state: ColdState | null; brakeAt: string | null; seeds: readonly SeedVerdict[];
+  agentOn: boolean; firstMailsOn: boolean; day: string;
+}): AutoColdMove | null {
+  const { sender, state, day } = args;
+  let plan = sender.coldPlan;
+  if (!plan || !state || state === "sending") return null;
+  const parts: string[] = [];
+  let enable = false;
+  if (state === "auto_stopped") {
+    if (!args.agentOn || seedStreak(args.seeds, args.brakeAt) < SEED_PASSES_TO_GO) return null;
+    enable = true;
+    const before = plan;
+    plan = resumedPlan(plan, day);
+    const how = !before.start ? ""
+      : before.kind === "warmup" && before.level && plan.kind === "warmup" ? `, 한 단계 낮춰 ${before.level}→${plan.level}통`
+        : before.kind === "warmup" ? ", 워밍업 1일째부터" : "";
+    parts.push(`자동 정지 뒤 시드 점검 ${SEED_PASSES_TO_GO}번 연속 통과해서 다시 보내요${how}`);
+  }
+  if (!plan.start) {
+    if (args.firstMailsOn && seedStreak(args.seeds) >= SEED_PASSES_TO_GO) {
+      plan = startedPlan(plan, day);
+      parts.push(`시드 점검 ${SEED_PASSES_TO_GO}번 연속 통과해서 오늘부터 첫 메일을 보내요`);
+    } else if (enable) {
+      parts.push("첫 메일은 시드 점검을 통과하면 시작해요");
+    }
+  }
+  if (!parts.length) return null;
+  const cap = plan.start ? ` (오늘 콜드 한도 ${coldCapToday({ coldPlan: plan, dailyCap: sender.dailyCap }, day) ?? 0}통)` : "";
+  return { enable, coldPlan: plan, line: `${sender.email}: ${parts.join(". ")}${cap}` };
+}
+
+/** /ops, a planned mailbox's state line (alert: stopped). */
+export function coldStateLine(state: ColdState, args: { streak: number; capToday: number | null; firstMailsOn: boolean }): { text: string; alert: boolean } {
+  const passed = `통과 ${Math.min(args.streak, SEED_PASSES_TO_GO)}/${SEED_PASSES_TO_GO}`;
+  if (state === "sending") return { text: `보내는 중 · 오늘 콜드 한도 ${args.capToday ?? 0}통`, alert: false };
+  if (state === "auto_stopped") {
+    return { text: `자동 정지 · ${passed} (${SEED_PASSES_TO_GO}번 연속 통과하면 한 단계 낮춰 자동 재개)`, alert: true };
+  }
+  return {
+    text: `시드 대기 · ${passed} (${SEED_PASSES_TO_GO}번 연속 통과하면 자동 시작${args.firstMailsOn ? "" : ", 첫 메일 스위치가 켜져 있을 때"})`,
+    alert: false,
+  };
+}
+
+/**
+ * The mailbox's own daily max holds its schedule (the daily max is not raised by itself): below today's cold cap, or,
+ * for a warmup, below WARMUP_MAX, where it would stop rising. Null: nothing holds it.
+ */
+export function dailyCapHoldsCold(sender: { coldPlan?: ColdPlan; dailyCap: number | null }, day: string): string | null {
+  const plan = sender.coldPlan;
+  if (!plan || sender.dailyCap === null) return null;
+  const scheduled = scheduledColdCap(plan, day);
+  if (sender.dailyCap < scheduled) return `하루 최대 ${sender.dailyCap}통이 오늘 콜드 한도(${scheduled}통)를 막고 있어요`;
+  if (plan.kind === "warmup" && sender.dailyCap < WARMUP_MAX) {
+    return `워밍업은 ${WARMUP_MAX}통까지 저절로 올라가는데, 하루 최대 ${sender.dailyCap}통에서 멈춰요`;
+  }
+  return null;
 }
 
 export type WarmupHealth = {
@@ -127,6 +251,15 @@ export function nextWarmupLevel(plan: ColdPlan, day: string, health: WarmupHealt
   const since = plan.levelOn ? planDay(plan.levelOn, day) : planDay(plan.start, day) - 14;
   if (since < 7 || level >= WARMUP_MAX || !healthLetsRaise(health)) return plan;
   return { ...plan, level: Math.min(WARMUP_MAX, Math.round(level * WARMUP_RAISE)), levelOn: day };
+}
+
+/**
+ * Whether a warmed mailbox turned on again on `sinceDay` (its brake's since) still owes its step down: only when its
+ * level has not moved since then. 자동 재개 steps down on the day it turns the mailbox on (levelOn = since's day), so
+ * it never steps twice.
+ */
+export function owesStepDown(plan: ColdPlan, sinceDay: string | null): boolean {
+  return Boolean(sinceDay) && plan.kind === "warmup" && Boolean(plan.level) && (!plan.levelOn || plan.levelOn < (sinceDay as string));
 }
 
 /** After the health gate (D) stopped a warmed mailbox and Ops turned it on again: one step lower (not under 30). */

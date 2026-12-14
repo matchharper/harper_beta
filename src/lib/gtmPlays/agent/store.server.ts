@@ -16,9 +16,7 @@ import { cleanSendWeekdays } from "./sendTiming";
 import { CUSTOMER_SCREEN_BY } from "./customerRoles";
 import { SEND_ERROR_PREFIX } from "./tickRules";
 import { cleanHandoffSlackUserId, replySettingsFromRow } from "./settingsFields";
-import { firstMailsOn, hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
-import { startColdPlans } from "./coldPlan";
-import { kstClock } from "./people";
+import { hasSwitchColumns, nextFollowupFreeUntil, switchesFromRow } from "./switches";
 import type { BudgetPlan } from "./budget";
 import type { DemandSummary } from "./demand";
 import { personMemoryKeys, urlFingerprint, type SearchOutcomeRow, type SignalLogEntry } from "./signals";
@@ -119,10 +117,9 @@ export async function saveAgentSettings(
   for (const key of AGENT_CHANNELS) {
     if (!before.channels[key].enabled && channels[key].enabled) brakes[key] = { reason: null, at: null, since: new Date().toISOString() };
   }
-  // The mailboxes (agent/senders.ts): with a list, sender_name / sender_email are its first mailbox that is on.
-  // First mails coming back on start the mailboxes' 콜드 한도 일정 that have not started (agent/coldPlan.ts).
-  const firstMailsComeOn = !firstMailsOn(before) && firstMailsOn({ ...settings, enabled: settings.enabled ?? before.enabled });
-  if (firstMailsComeOn) settings = { ...settings, senders: startColdPlans(settings.senders ?? [], kstClock(new Date()).day) };
+  // The mailboxes (agent/senders.ts): with a list, sender_name / sender_email are its first mailbox that is on. Their
+  // 콜드 한도 일정 that have not started stay 시드 대기 when first mails come on: each starts by itself once its seed
+  // checks pass (agent/coldPlan.server.ts, Shaun 12/14).
   const mailboxes = await sendersToSave(settings, before);
   // The switches (agent/switches.ts), once their columns are there; follow-ups coming back on open the 2-week window.
   const freeUntil = nextFollowupFreeUntil(before, { ...settings, enabled: settings.enabled ?? before.enabled }, new Date());
@@ -206,7 +203,7 @@ export async function readSenderBrakes(): Promise<Record<string, SenderBrake>> {
  * while it is on; the older sender columns follow the list's first mailbox that is on. A new settings version, as a
  * channel's brake (an Ops form opened before cannot turn it back on unseen). Returns whether it did.
  */
-export async function brakeAgentSender(email: string, reason: string): Promise<boolean> {
+export async function brakeAgentSender(email: string, reason: string, options: { auto?: SenderBrake["auto"] } = {}): Promise<boolean> {
   const address = email.trim().toLowerCase();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const [row] = await gtmRead((sql) => sql<Array<{ senders: unknown; sender_brakes: unknown; version: number; daily_mail_cap: number }>>`
@@ -218,7 +215,10 @@ export async function brakeAgentSender(email: string, reason: string): Promise<b
     const next = senders.map((sender) => (sender.email === address ? { ...sender, enabled: false } : sender));
     const primary = primarySender(next);
     const brakes = normalizeSenderBrakes(row.sender_brakes);
-    brakes[address] = { reason: reason.slice(0, 500), at: new Date().toISOString(), since: brakes[address]?.since ?? null };
+    // `auto`: the health gate's stop, which lifts itself after passing seed checks (agent/coldPlan.ts autoColdStep).
+    brakes[address] = {
+      reason: reason.slice(0, 500), at: new Date().toISOString(), since: brakes[address]?.since ?? null, ...(options.auto ? { auto: options.auto } : {}),
+    };
     const updated = await gtmWrite((sql) => sql<Array<{ id: boolean }>>`
       update public.gtm_agent_settings set senders = ${sql.json(next as never)}, sender_brakes = ${sql.json(brakes as never)},
         sender_email = ${primary?.email ?? null}, sender_name = ${primary?.name || null},
@@ -240,14 +240,10 @@ export async function setAgentEnabled(enabled: boolean, userId: string): Promise
   // Follow-ups coming back on with it open the restart's 2-week window (agent/switches.ts).
   const before = await readAgentSettings();
   const freeUntil = nextFollowupFreeUntil(before, { ...before, enabled }, new Date());
-  // First mails coming back on with it start the 콜드 한도 일정 that have not started (agent/coldPlan.ts).
-  const started = !firstMailsOn(before) && firstMailsOn({ ...before, enabled }) && before.senders.some((sender) => sender.coldPlan && !sender.coldPlan.start)
-    ? startColdPlans(before.senders, kstClock(new Date()).day) : null;
   // Turning it on starts the automatic brake's count again (agent/tickRules.ts brakeReason): Ops looked into it.
   const [row] = await gtmWrite((sql) => sql<SettingsRow[]>`
     update public.gtm_agent_settings set enabled = ${enabled}, updated_by = ${userId}::uuid, updated_at = now(),
       ${switchColumnsSeen ? sql`followup_share_free_until = ${freeUntil}::timestamptz,` : sql``}
-      ${started ? sql`senders = ${sql.json(started as never)},` : sql``}
       brake_since = case when ${enabled}::boolean and not enabled then now() else brake_since end
     where id
     returning *
@@ -260,9 +256,18 @@ export async function setAgentEnabled(enabled: boolean, userId: string): Promise
  * (a /ops form loaded before then is told to reload rather than put the old plans back). Only when the list is still
  * `expectedVersion`'s.
  */
-export async function saveSenderPlans(senders: readonly AgentSender[], expectedVersion: number): Promise<boolean> {
+export async function saveSenderPlans(
+  senders: readonly AgentSender[], expectedVersion: number,
+  /** A mailbox the step turned on again (자동 재개): the brakes as they now stand, and the older columns follow the list. */
+  turnedOn?: { brakes: Record<string, SenderBrake>; dailyMailCap: number },
+): Promise<boolean> {
+  const list = [...senders];
+  const primary = turnedOn ? primarySender(list) : null;
   const rows = await gtmWrite((sql) => sql<Array<{ id: boolean }>>`
-    update public.gtm_agent_settings set senders = ${sql.json(senders as never)}, version = version + 1, updated_at = now()
+    update public.gtm_agent_settings set senders = ${sql.json(list as never)},
+      ${turnedOn ? sql`sender_brakes = ${sql.json(turnedOn.brakes as never)}, sender_email = ${primary?.email ?? null}, sender_name = ${primary?.name || null},
+        daily_mail_cap = ${Math.min(DAILY_MAIL_CAP_COLUMN_MAX, agentDayCap({ senders: sendersWithCaps(list, turnedOn.dailyMailCap), dailyMailCap: 0 }))},` : sql``}
+      version = version + 1, updated_at = now()
     where id and version = ${expectedVersion}::int
     returning id
   `);

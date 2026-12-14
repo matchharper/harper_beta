@@ -11,15 +11,18 @@
  * - Pass: at least PASS_SHARE of the personal Gmail seeds in the inbox (5 of 6); tabs do not count as the inbox.
  *   The restart (first mails back on) and a retired mailbox's return both want PASSES_IN_A_ROW passes in a row.
  * - Alarm (agent/healthGate.ts D): SPAM_ALARM or more personal Gmail seeds in the spam folder in one check.
- * - When (Korea time, inside the sending hours): every weekday while first mails are off (the days before the
- *   restart, when nothing else tells how a mailbox stands); once they are on, Mon/Wed/Fri; a retired mailbox Tue/Thu
- *   (its way back, agent/senders.ts). One check a mailbox a day; a check that failed before any seed went out may be
+ * - When (Korea time, inside the sending hours), by the mailbox's state (Shaun 12/14, agent/coldPlan.ts ColdState):
+ *   시드 대기 or 자동 정지 every weekday (3 passes in 3 weekdays start or bring it back); 보내는 중 Mon/Wed/Fri; a retired
+ *   mailbox Tue/Thu (its way back, agent/senders.ts); a mailbox without a plan every weekday while first mails are off
+ *   and Mon/Wed/Fri once they are on. One check a mailbox a day; a check that failed before any seed went out may be
  *   tried once more an hour later.
  * - Each check alternates the HTML shape (F: "styled" = today's mail, "plain" = the same words and links without the
  *   inline styles) and MailReach's seedlist (1–4), so both shapes and all lists are seen over time.
  * - The seeds get one mail each (one recipient per message, as a real first mail), SEEDS_PER_TICK a tick, so a
  *   check's mails are spread over a few ticks rather than sent at once.
  */
+
+import type { ColdState, SeedVerdict } from "./coldPlan";
 
 export type SeedShape = "styled" | "plain";
 export type SeedPlacement = "inbox" | "tab" | "spam" | "missing";
@@ -128,6 +131,13 @@ export function passesInARow(checks: readonly SeedCheckSummary[], n = PASSES_IN_
   return read.length === n && read.every(seedCheckPassed);
 }
 
+/** The read checks (newest first) as the 콜드 한도 일정's rules see them (agent/coldPlan.ts SeedVerdict). */
+export function seedVerdicts(checks: readonly SeedCheckSummary[]): SeedVerdict[] {
+  return checks.filter(seedCheckRead).map((check) => ({
+    at: check.completedAt ?? check.createdAt, personalGmailTotal: check.total, personalGmailInbox: check.inbox, personalGmailSpam: check.spam,
+  }));
+}
+
 export const restartReady = (checks: readonly SeedCheckSummary[]): boolean => passesInARow(checks);
 export const retiredMayReturn = (checks: readonly SeedCheckSummary[]): boolean => passesInARow(checks);
 
@@ -148,9 +158,11 @@ export function kstParts(at: Date): { day: string; weekday: number; hour: number
   return { day: kst.toISOString().slice(0, 10), weekday: kst.getUTCDay(), hour: kst.getUTCHours() };
 }
 
-/** The Korea-time weekdays a mailbox is checked on. */
-export function seedWeekdays(args: { retired: boolean; firstMailsOn: boolean }): readonly number[] {
+/** The Korea-time weekdays a mailbox is checked on (`cold`: its schedule's state, agent/senders.ts coldState). */
+export function seedWeekdays(args: { retired: boolean; firstMailsOn: boolean; cold?: ColdState | null }): readonly number[] {
   if (args.retired) return [2, 4];
+  if (args.cold === "waiting" || args.cold === "auto_stopped") return [1, 2, 3, 4, 5];
+  if (args.cold === "sending") return [1, 3, 5];
   return args.firstMailsOn ? [1, 3, 5] : [1, 2, 3, 4, 5];
 }
 
@@ -163,6 +175,7 @@ export function seedCheckDue(args: {
   now: Date;
   retired: boolean;
   firstMailsOn: boolean;
+  cold?: ColdState | null;
   window: { startHour: number; endHour: number };
   today: readonly Pick<SeedCheckSummary, "status" | "sentCount" | "createdAt">[];
 }): boolean {

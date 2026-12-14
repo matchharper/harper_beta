@@ -8,7 +8,7 @@ import {
 import type { AgentSendersView } from "@/lib/gtmPlays/agent/senderViews.server";
 import { formatKst } from "../api";
 import { Button, Hint, TextInput } from "../ui";
-import { coldPlanLabel } from "@/lib/gtmPlays/agent/coldPlan";
+import { coldPlanLabel, dailyCapHoldsCold } from "@/lib/gtmPlays/agent/coldPlan";
 import { kstClock } from "@/lib/gtmPlays/agent/people";
 
 const HINT = "에이전트 메일을 보내는 메일함이에요. 한도는 메일함마다의 하루 최대뿐이에요(그 메일함의 후보·회사 메일 합계, Ashley 답장은 빼요). "
@@ -17,7 +17,9 @@ const HINT = "에이전트 메일을 보내는 메일함이에요. 한도는 메
   + "후속 메일과 Ashley 답장은 첫 메일을 보낸 메일함에서 나가고, 회사 메일은 켜진 첫 메일함에서 나가요. 답장은 그 메일함으로 와요. "
   + "끄면 그 메일함에서는 새 메일(첫 메일·후속 메일)을 보내지 않고, 답장은 계속 읽고 Ashley가 답해요. "
   + "은퇴는 콜드메일에서 빼는 거예요. 첫 메일을 보내지 않고, 그 메일함에서 시작한 사람의 후속 메일은 보내지 않고 끝내요(끄기는 쉬는 거라 후속 메일이 기다려요). 답장은 계속 읽고 Ashley가 답해요. "
-  + "콜드 한도 일정은 후보 콜드메일(첫 메일·후속 메일)만 하루 최대 안에서 더 줄여요. 줄이기는 하루 40→20→10→0통을 한 주씩, 워밍업은 첫 주 10→18통·둘째 주 20→25통·그다음 30통이고, 건강 기준을 넘으면 매주 20%씩 150통까지 올려요. 일정은 첫 메일을 다시 켜는 날 시작해요. 회사 메일과 동의한 후보의 메일은 일정과 상관없어요. "
+  + "콜드 한도 일정은 후보 콜드메일(첫 메일·후속 메일)만 하루 최대 안에서 더 줄여요. 줄이기는 하루 40→20→10→0통을 한 주씩, 워밍업은 첫 주 10→18통·둘째 주 20→25통·그다음 30통이고, 건강 기준을 넘으면 매주 20%씩 150통까지 올려요. 일정을 고르면 시드 대기로 시작해요: 첫 메일은 보내지 않고(후속 메일은 첫날 한도 안에서 보내요), 첫 메일 스위치가 켜져 있을 때 그 메일함의 시드 점검이 3번 연속 통과하면 그날부터 저절로 보내요. "
+  + "건강 게이트(시드 점검 스팸, 페이지 방문·답장 급감, 수신 거부)가 멈춘 메일함은 멈춘 뒤 시드 점검이 3번 연속 통과하면 저절로 다시 보내요. 워밍업은 한 단계 낮춰서(첫 2주 안이면 1일째부터), 줄이기는 일정 그대로예요. 반송·스팸 신고로 멈춘 메일함은 직접 다시 켜요. "
+  + "워밍업은 하루 최대에서 멈추니, 150통까지 저절로 올라가게 하려면 하루 최대를 150으로 둬요. 회사 메일과 동의한 후보의 메일은 일정과 상관없어요. "
   + "은퇴한 메일함은 시드 점검을 3번 연속 통과하면 저절로 워밍업 1일째부터 돌아와요. 원하지 않으면 '자동 복귀 안 함'을 켜요. "
   + "talentharper.com 주소는 Gmail로, 다른 주소는 Resend로 보내요.";
 
@@ -114,6 +116,8 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
               const setupLine = !fact?.brake && fact?.problem ? fact.problem
                 : provider === "gmail" && facts && !facts.gmailReady && !fact ? "이 서버에 이 도메인의 Google 서비스 계정 키가 없어요" : null;
               const left = senderRoomLeft(sender, fact?.sentToday ?? 0);
+              // The daily max as typed holding the schedule (the daily max is not raised by itself).
+              const capHold = sender.retired ? null : dailyCapHoldsCold(sender, kstClock(new Date()).day);
               return (
                 <tr key={`${sender.email}-${index}`} className="border-t border-neutral-1000-a05 align-top">
                   <td className="py-1.5 pr-2">
@@ -151,6 +155,8 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
                       </select>
                       {coldPlanLabel(sender, kstClock(new Date()).day) ?? ""}
                     </span>
+                    {fact?.cold ? <p className={cx("mt-0.5 text-[12px]", fact.cold.alert ? "text-critical" : "text-neutral-muted")}>{fact.cold.text}</p> : null}
+                    {capHold ? <p className="mt-0.5 text-[12px] text-critical">{capHold}</p> : null}
                     {brakeLine ? <p className={cx("mt-0.5 text-[12px]", sender.enabled && !wasOn ? "text-neutral-muted" : "text-critical")}>{brakeLine}</p> : null}
                     {setupLine ? <p className="mt-0.5 text-[12px] text-critical">{setupLine}</p> : null}
                     {fact?.seed ? <p className={cx("mt-0.5 text-[12px]", fact.seed.alert ? "text-critical" : "text-neutral-muted")}>{fact.seed.text}</p> : null}
