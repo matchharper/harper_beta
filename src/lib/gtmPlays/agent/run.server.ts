@@ -50,6 +50,7 @@ import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
 import { agentDayCap, sendsNew, senderRoomLeft } from "./senders";
 import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
+import { checkSenderHealth } from "./healthGate.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import {
   channelRoomToday, followupSendWindow, mailsToSendNow, personSendWindow, planFollowups, sendWindowOf, sentTimingNote, sentZoneFacts,
@@ -1799,6 +1800,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
     await agentAlert("tick_error", line);
   }
   await brakeSenders(tick);
+  await brakeUnhealthySenders(tick);
   const reason = brakeReason(await agentDeliveryStats(BRAKE_DAYS));
   if (!reason) return false;
   await brakeAgent(reason);
@@ -1833,6 +1835,25 @@ async function brakeSenders(tick: Tick): Promise<void> {
     // The whole agent's brake still runs; a brake that cannot be checked is said in Slack, not only on the run.
     console.error("[gtm-agent] sender brake", error);
     const line = `메일함별 멈춤을 확인하지 못했어요 · ${errorText(error).slice(0, 160)}`;
+    tick.problems.push(line);
+    await agentAlert("tick_error", line);
+  }
+}
+
+/**
+ * #5 메일함 건강 게이트 (D, Shaun 12/14, agent/healthGate.server.ts): spam-folder signs (seed check, page visits,
+ * opt-outs, replies) stop a mailbox through its brake, and half a domain stopped stops the rest of it. Runs with one
+ * listed mailbox too (stopping the only one stops new mail, as the agent's own brake would).
+ */
+async function brakeUnhealthySenders(tick: Tick): Promise<void> {
+  try {
+    const { braked } = await checkSenderHealth(tick.settings);
+    if (!braked.length) return;
+    tick.settings.senders = (tick.settings.senders ?? []).map((item) => (braked.includes(item.email) ? { ...item, enabled: false } : item));
+    tick.bump("braked_sender_health", braked.length);
+  } catch (error) {
+    console.error("[gtm-agent] sender health", error);
+    const line = `메일함 건강 신호를 확인하지 못했어요 · ${errorText(error).slice(0, 160)}`;
     tick.problems.push(line);
     await agentAlert("tick_error", line);
   }
