@@ -2,7 +2,7 @@ import "server-only";
 
 import { gmailSenderDomains, gmailServiceAccountConfigured } from "@/lib/contentsEngine/gmail";
 import type { GmailSpam } from "./postmaster";
-import { readGmailSpam } from "./postmaster.server";
+import { readDomainGmailSpam, rememberedPostmasterReaders } from "./postmaster.server";
 import { seedCheckLine, type SeedCheckSummary } from "./seedChecks";
 import { latestSeedChecksByMailbox, seedChecksNote } from "./seedChecks.server";
 import { REPLY_WINDOW_DAYS } from "./replies";
@@ -79,10 +79,15 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
       seed: seedCheckLine(seeds.get(email)?.[0]),
     };
   });
-  // One read per domain, as its first mailbox (postmaster.server.ts keeps a read an hour).
-  const domains = [...new Map(emails.map((email) => [senderDomain(email), email] as const)).entries()].filter(([domain]) => domain);
-  const spam = Object.fromEntries(await Promise.all(domains.map(async ([domain, email]) => [
-    domain, await readGmailSpam(email, null, now).catch(() => null),
+  // One read per domain, as each of its mailboxes in turn until one has access (postmaster.server.ts keeps a read an hour).
+  const byDomain = new Map<string, string[]>();
+  for (const email of emails) {
+    const domain = senderDomain(email);
+    if (domain) byDomain.set(domain, [...(byDomain.get(domain) ?? []), email]);
+  }
+  const remembered = await rememberedPostmasterReaders();
+  const spam = Object.fromEntries(await Promise.all([...byDomain.entries()].map(async ([domain, list]) => [
+    domain, await readDomainGmailSpam(list, null, now, remembered.get(domain)).catch(() => null),
   ] as const)));
   return {
     listed: settings.senders.length > 0,

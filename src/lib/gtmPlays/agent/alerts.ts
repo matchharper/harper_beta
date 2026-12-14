@@ -9,7 +9,8 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 export type AgentAlertKind =
   | "brake" | "channel_brake" | "sender_brake" | "complaint" | "send_paused" | "sender_paused" | "tick_error" | "tick_killed"
-  | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused" | "cold_plan" | "domain_stop" | "seed_check";
+  | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused" | "cold_plan" | "domain_stop" | "seed_check"
+  | "source_blocked";
 
 /** The same kind is sent at most once in this long (a problem that lasts is not repeated every 5-minute tick). */
 export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
@@ -35,6 +36,8 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   domain_stop: 10 * MINUTE_MS,
   // MailReach without a key or credits (agent/seedChecks.server.ts): until someone fixes it, twice a day.
   seed_check: 12 * HOUR_MS,
+  // Per source (the key carries it): a blocked address source lasts until its 30 days move on; once a day is enough.
+  source_blocked: 24 * HOUR_MS,
 };
 
 const TITLES: Record<AgentAlertKind, string> = {
@@ -53,13 +56,14 @@ const TITLES: Record<AgentAlertKind, string> = {
   cold_plan: "메일함 콜드 한도 일정이 바뀌었어요",
   domain_stop: "도메인 하나의 메일함을 모두 멈췄어요",
   seed_check: "시드 점검을 하지 못하고 있어요 (MailReach 키·점검 횟수 확인)",
+  source_blocked: "주소 출처 하나를 막았어요 (그 출처 주소로는 보내지 않아요)",
 };
 
 /** Cost cap reached before this Korea-time hour: worth a look (a big upload, or a step costing more than it should). */
 export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 
 /** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
-export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop"]);
+export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop", "source_blocked"]);
 
 export function alertText(kind: AgentAlertKind, detail: string, opsUrl: string, mentionUserId: string | null = null): string {
   const line = detail.replace(/\s+/g, " ").trim().slice(0, 400);

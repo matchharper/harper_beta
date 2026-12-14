@@ -114,14 +114,14 @@ export const STAGE_LABEL: Record<AgentStage, string> = {
   working: "처리 중", excluded: "제외", contacted: "연락", replied: "답장",
 };
 
-/** How far a mailed person got, in the numbers' words (회사 연결, 관심·지원, 가입, 클릭). */
+/** How far a mailed person got, in the numbers' words (회사 연결, 관심·지원, 가입, 페이지 방문). */
 export const CONTACT_OUTCOME_LABEL: Record<ContactOutcome, string> = {
   connected: "회사 연결",
   interested: "관심·지원",
   signed_up: "가입함",
   unsubscribed: "수신 거부함",
   bounced: "반송됨",
-  clicked: "클릭함",
+  clicked: "페이지 방문함",
   ended: "후속 메일까지 보냄, 반응 없음",
   sent: "반응 없음",
 };
@@ -132,7 +132,7 @@ export const CONTACT_OUTCOME_LABEL: Record<ContactOutcome, string> = {
  * header adds "(가입률)" for the rate in its cells.
  */
 export const COLUMN_LABEL: Record<FunnelColumn, string> = {
-  found: "찾음", excluded: "제외", contacted: "연락", clicked: "클릭", signedUp: "가입", interested: "관심·지원",
+  found: "찾음", excluded: "제외", contacted: "연락", clicked: "페이지 방문", signedUp: "가입", interested: "관심·지원",
   connected: "회사 연결", bounced: "반송", complained: "스팸 신고", unsubscribed: "수신 거부", replied: "답장",
   ashleyReplied: "Ashley 답함", noReply: "답 안 함", handedOff: "사람에게 넘김", signedUpAfterReply: "답장 후 가입",
   lookupTried: "이메일 찾기", withAddress: "연락 가능",
@@ -140,7 +140,7 @@ export const COLUMN_LABEL: Record<FunnelColumn, string> = {
 
 /** The 메일 반응 filter: the numbers' column names, plus 반응 없음 · 수신 거부 · 반송. */
 export const AFTER_FILTER_LABEL: Record<LogAfterFilter, string> = {
-  none: "반응 없음", clicked: "클릭", signed_up: "가입", interested: "관심·지원", connected: "회사 연결",
+  none: "반응 없음", clicked: "페이지 방문", signed_up: "가입", interested: "관심·지원", connected: "회사 연결",
   replied: "답장", ashley_replied: "Ashley 답함", no_reply: "답 안 함", handed_off: "사람에게 넘김",
   signed_up_after_reply: "답장 후 가입", unsubscribed: "수신 거부", bounced: "반송", complained: "스팸 신고",
 };
@@ -177,7 +177,7 @@ export function personName(person: { name?: string | null; profileUrl?: string |
 
 /**
  * Where a person stands: the stage word (the numbers' sets) and the step inside it ("처리 중 · 이메일 찾는 중",
- * "제외 · 맞는 회사가 2곳이 안 됨", "연락 · 클릭함", "답장 · 답장 옴", "답장 · 연락 그만 요청"); a giver, who is in no
+ * "제외 · 맞는 회사가 2곳이 안 됨", "연락 · 페이지 방문함", "답장 · 답장 옴", "답장 · 연락 그만 요청"); a giver, who is in no
  * candidate number, "돕는 쪽 · 리크루터".
  */
 export function personStage(person: Pick<AgentPerson, "status" | "excludeReason" | "emailLookup" | "email" | "events" | "sentAt" | "repliedAt"> & {
@@ -219,7 +219,7 @@ export const EVENT_LABEL: Record<AgentEventKind, string> = {
   sent: "메일 보냄",
   skipped: "건너뜀",
   expired: "기한 지남",
-  clicked: "링크 클릭",
+  clicked: "페이지 방문",
   signed_up: "가입",
   replied: "답장 옴",
   unsubscribed: "연락 그만",

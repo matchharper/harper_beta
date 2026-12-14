@@ -21,11 +21,15 @@ import { summarizeFollowupQueue, type FollowupMailboxState, type FollowupQueue }
 import { candidateSearchPlace } from "./signals";
 import { kstClock } from "./people";
 import type { GmailSpam } from "./postmaster";
-import { readGmailSpam } from "./postmaster.server";
+import { readDomainGmailSpam } from "./postmaster.server";
 import { resolveAgentPeriod, type AgentPeriod, type AgentPeriodInput } from "./period";
 import type { ReplyReadingTrouble } from "./replies";
 import { withVerdict, type PostingRef } from "./review";
 import { gtmSignupsCte } from "./signups.server";
+import { QUALITY_CHANNELS, channelQualityLine } from "./channelQuality";
+import { readChannelQuality } from "./channelQuality.server";
+import { ADDRESS_SOURCES, sourceGateLine } from "./sourceGate";
+import { readSourceBounces } from "./sourceGate.server";
 import type { AgentSpendStep } from "./spend";
 import { optOutAgentAddress, readReplyReadingTroubles } from "./replies.server";
 import { requestContentCleared } from "./request";
@@ -194,7 +198,11 @@ export async function agentFunnel(args: AgentPeriodInput & { includeTest: boolea
   const turnedOn = Object.entries(settings.signals.sources).filter(([, setting]) => setting.enabled).map(([source]) => source);
   const round = (value: number) => Math.round(value * 10_000) / 10_000;
   // Read beside the numbers (never throws, at most a few seconds, kept an hour).
-  const gmailSpam = readGmailSpam(settings.senderEmail, { from: period.from, to: period.to, label: period.label });
+  // The main sender's domain, read as each of its mailboxes in turn until one has access (postmaster.server.ts).
+  const mainDomain = (settings.senderEmail ?? "").trim().toLowerCase().split("@")[1] ?? "";
+  const domainMailboxes = [settings.senderEmail ?? "", ...effectiveSenders(settings).map((sender) => sender.email)]
+    .filter((email) => email.trim().toLowerCase().endsWith(`@${mainDomain}`));
+  const gmailSpam = readDomainGmailSpam(domainMailboxes, { from: period.from, to: period.to, label: period.label });
   try {
     const facts = await gtmRead(async (sql) => {
       const rows = await agentFunnelRows(sql, funnelPeriod(sql, period, args.includeTest));
@@ -443,6 +451,10 @@ export type AgentChannelsToday = {
   mails: AgentMailsToday;
   /** 후속 메일 대기 (agent/followupGate.ts, H 12/14): the first follow-ups not sent yet, by what H does with them. */
   followups: FollowupQueue | null;
+  /** 채널 품질 점검 (agent/channelQuality.ts, I 12/14): the line under each judged channel (its numbers or 표본 부족). */
+  quality: Partial<Record<AgentChannelKey, string>>;
+  /** 주소 출처 점검 (agent/sourceGate.ts, I 12/14): one line per address source (empty: not read). */
+  sources: string[];
 };
 
 export type AgentMailsToday = { total: number; customerFirst: number; generalFirst: number; followup: number };
@@ -492,10 +504,28 @@ export async function agentChannelsToday(): Promise<AgentChannelsToday> {
         console.warn("[gtm-agent] follow-up queue not read", error);
         return null;
       }),
+      quality: await channelQualityLines(now),
+      sources: await readSourceBounces()
+        .then((stats) => ADDRESS_SOURCES.map((source) => sourceGateLine(source, stats[source])))
+        .catch((error) => {
+          console.warn("[gtm-agent] address sources not read", error);
+          return [];
+        }),
     };
   } catch (error) {
-    if (isMissing(error)) return { day, sent: {}, brakes, mails: NO_MAILS, followups: null };
+    if (isMissing(error)) return { day, sent: {}, brakes, mails: NO_MAILS, followups: null, quality: {}, sources: [] };
     throw error;
+  }
+}
+
+/** 채널 품질 점검's line per judged channel; read apart, so a failure never hides today's mails. */
+async function channelQualityLines(now: Date): Promise<Partial<Record<AgentChannelKey, string>>> {
+  try {
+    const quality = await readChannelQuality(now);
+    return Object.fromEntries(QUALITY_CHANNELS.map((key) => [key, channelQualityLine(quality[key])]));
+  } catch (error) {
+    console.warn("[gtm-agent] channel quality not read", error);
+    return {};
   }
 }
 

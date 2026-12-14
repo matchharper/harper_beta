@@ -291,6 +291,8 @@ export default function AgentTab({ writes }: { writes: boolean }) {
                   writes={writes}
                   newDomains={newDomainsOf(data?.runs ?? [])}
                   brakes={channelsToday?.brakes ?? {}}
+                  quality={channelsToday?.quality ?? {}}
+                  sources={channelsToday?.sources ?? []}
                   customerRoles={customerRoles?.companies ?? null}
                   customerRolesError={customerRoleList.error}
                   senderFacts={senderFacts}

@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   gmailSpamDayLine, gmailSpamLine, gmailSpamQuietLine, isScopeNotAllowed, nextPageToken, parseOverallSpamRate, parseSpamRates, POSTMASTER_DAYS,
-  readSpam, SCOPE_NOT_ALLOWED, setupStepMissing, spamPercent, spamRateQuery, spamRateRange, type GmailSpam,
-} from "./postmaster";
+  readSpam, SCOPE_NOT_ALLOWED, setupStepMissing, spamPercent, spamRateQuery, spamRateRange, type GmailSpam, postmasterReaderOrder } from "./postmaster";
 
 
 const NOW = new Date("2026-11-22T05:00:00.000Z");
@@ -142,4 +141,12 @@ test("reads: days over two pages and the period's rate side by side; a failed OV
   assert.equal(setup.status, "setup");
   const todayOnly = await readSpam(async () => { throw new Error("not called"); }, "matchharper.com", { from: "2026-11-22", to: "2026-11-22", label: "오늘" }, NOW);
   assert.deepEqual(todayOnly, { status: "ok", domain: "matchharper.com", days: [], period: { from: "2026-11-22", to: "2026-11-22", label: "오늘", rate: null } });
+});
+
+test("a domain's mailboxes are tried as readers with the one that worked last first (Shaun 12/14)", () => {
+  const list = ["ashley@talentharper.com", "Ashley.Kim@talentharper.com ", "ashley@talentharper.com", ""];
+  assert.deepEqual(postmasterReaderOrder(list), ["ashley@talentharper.com", "ashley.kim@talentharper.com"]);
+  assert.deepEqual(postmasterReaderOrder(list, "ashley.kim@talentharper.com"), ["ashley.kim@talentharper.com", "ashley@talentharper.com"]);
+  // A remembered reader no longer listed is not tried.
+  assert.deepEqual(postmasterReaderOrder(list, "gone@talentharper.com"), ["ashley@talentharper.com", "ashley.kim@talentharper.com"]);
 });
