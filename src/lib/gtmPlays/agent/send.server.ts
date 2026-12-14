@@ -8,7 +8,8 @@ import { externalEmailHash } from "@/lib/org/agent/externalInvite.server";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { GtmWritesOffError, gtmWritesEnabled } from "../constants";
 import { gtmRead } from "../db.server";
-import { gtmMailsTable, gtmUnsubscribeUrl, type GtmPostingSnapshot } from "../mailSend.server";
+import { gtmMailsTable, gtmUnsubscribeToken, type GtmPostingSnapshot } from "../mailSend.server";
+import { agentMailLinkUrls } from "./linkHost";
 import { kstDayWindow } from "../sendLimit";
 import { GTM_SENDER_DOMAIN, gtmFromHeader, gtmMailLinkOrigin } from "../shared";
 import { threadHeaders } from "./followup";
@@ -45,7 +46,8 @@ import type { AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "
  */
 
 export type AgentSendResult =
-  | { status: "sent"; mailId: string; sentAt: string }
+  /** subject: what the mail went with (a first mail's picked subject can differ from the draft's, F 12/14). */
+  | { status: "sent"; mailId: string; sentAt: string; subject: string }
   | { status: "blocked"; mailId: string | null; reason: string };
 
 const DAY_MS = 86_400_000;
@@ -125,7 +127,10 @@ type ProviderSent = { providerId: string | null; rfcMessageId?: string | null };
  * is looked up in the mailbox first (Resend has the idempotency key for that).
  */
 async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: { since: string }): Promise<ProviderSent> {
-  const unsubscribeUrl = gtmUnsubscribeUrl(mail.id, gtmMailLinkOrigin());
+  // The opt-out on the mailbox's own link host (agent/linkHost.ts): the header and the mail's link are the same URL.
+  const { unsubscribeUrl } = agentMailLinkUrls({
+    mailId: mail.id, token: gtmUnsubscribeToken(mail.id), fromEmail: mail.fromEmail, origin: gtmMailLinkOrigin(),
+  });
   if (senderProvider(mail.fromEmail, gmailSenderDomains()) === "gmail") {
     return sendThroughGmail({
       mailId: mail.id, ref: mail.id, messageId: agentGmailMessageId(mail.id, mail.fromEmail),
@@ -221,10 +226,9 @@ export async function deliverAgentMail(args: {
   const chosen = { name: sender.name.trim(), email: sender.email.trim().toLowerCase() };
   const admin = getSupabaseAdmin();
   const origin = gtmMailLinkOrigin();
-  const links = (mailId: string) => ({
-    harperUrl: new URL(`/jobs/invite/${mailId}`, origin).toString(),
-    unsubscribeUrl: gtmUnsubscribeUrl(mailId, origin),
-  });
+  // The links on the chosen mailbox's own domain (G, agent/linkHost.ts): jobs.talentharper.com for a talentharper.com
+  // mailbox, matchharper.com otherwise.
+  const links = (mailId: string) => agentMailLinkUrls({ mailId, token: gtmUnsubscribeToken(mailId), fromEmail: chosen.email, origin });
   const from = { from_name: chosen.name, from_email: chosen.email };
   const facts = mailFacts(args.person, args.postings, args.events ?? []);
   const block = async (reason: string): Promise<AgentSendResult> => {
@@ -275,7 +279,7 @@ export async function deliverAgentMail(args: {
     const sent = await callProvider(payload, args.timeoutMs ?? SEND_CALL_TIMEOUT_MS);
     await recordProviderCall(mailId, sent);
     plan.spend(chosen.email);
-    return { status: "sent", mailId, sentAt: new Date().toISOString() };
+    return { status: "sent", mailId, sentAt: new Date().toISOString(), subject: rendered.subject };
   } catch (error) {
     if (error instanceof AgentSendError) await recordProviderCall(mailId, { error });
     throw error;

@@ -1,7 +1,9 @@
 /**
  * #5 mail: one fixed form for every first mail (Shaun 11/18, as Chris asked: no personalized subject or opening; the
  * name, the one kind of work the teams look for and the postings are the only parts that change), in Harper's mail
- * layout. Pure: the composer, the sender, the Ops preview and tests share it.
+ * layout. Since 12/14 (F, agent/copySlots.ts) an external posting's first mail picks its subject, its six frame
+ * sentences and its HTML shape per person from Chris-approved options; all ① is the one form below. Pure: the
+ * composer, the sender, the Ops preview and tests share it.
  */
 import { renderReplyEmail } from "@/lib/email/runtime/format";
 import { gtmOptOutMarkdown } from "../shared";
@@ -9,6 +11,7 @@ import { mailPersonName, mailPlainText, withoutLinks } from "./mailRules";
 import type { AgentOffer } from "./channels";
 import { eventDay } from "./events";
 import type { AgentCopyArm, AgentFormArm } from "./experiments";
+import { COPY_SLOT_TEXT, leadFocus, slotOption, type CopyShape, type FirstMailPicks } from "./copySlots";
 import { postingBulletMarkdown, postingHeadMarkdown } from "./postingFrame";
 import type { AgentOfferEvent, AgentPosting } from "./types";
 
@@ -398,6 +401,11 @@ export function renderAgentMail(input: {
   request?: AgentRequestMail | null;
   /** An external posting's mail in a test's arm (agent/experiments.ts postingMailArms): its copy and how it lists. */
   copy?: AgentCopyArm; form?: AgentFormArm;
+  /**
+   * An external posting's first mail's picks (F, agent/copySlots.ts firstMailPicks): its subject, frame sentences and
+   * HTML shape. None: the one form (all ①, styled), as the Ops preview and every other mail.
+   */
+  slots?: FirstMailPicks | null;
 }): { subject: string; html: string; text: string } {
   const copy = COPY[input.language];
   const sender = input.senderName.trim();
@@ -465,6 +473,7 @@ export function renderAgentMail(input: {
     ].filter(Boolean).join("\n\n");
     return { subject, ...agentMailHtml(markdown) };
   }
+  if (input.slots) return slottedPostingMail(input, input.slots, { subject, name, postings, sender });
   const opening = [written, copy.why(name, count, Boolean(written))].filter(Boolean).join(" ");
   const b = input.copy === "b";
   const intro = b ? COPY_B[input.language].intro(sender) : copy.intro(sender);
@@ -483,6 +492,49 @@ export function renderAgentMail(input: {
   return { subject, ...agentMailHtml(markdown) };
 }
 
+/** The one form's subjects for a name (any count of postings): a stored subject in one of them takes the pick's. */
+function oneFormSubjects(language: AgentMailLanguage, name: string | null): Set<string> {
+  return new Set([1, 2, 3, 4, 5].map((count) => agentMailSubject(agentSubject({ language, name, count }), language)));
+}
+
+/**
+ * An external posting's first mail in its picks (F, agent/copySlots.ts): the one form's layout, with the picked
+ * subject (only where the stored subject is the one form's: a subject Ops wrote stays), intro, lead (only where the
+ * stored lead is the one form's: a lead the writer wrote stays), reason, link line, ask and closing, in the picked HTML
+ * shape. Greeting, postings, thanks, signature and opt-out as in the one form.
+ */
+function slottedPostingMail(
+  input: Parameters<typeof renderAgentMail>[0], picks: FirstMailPicks,
+  facts: { subject: string; name: string | null; postings: readonly AgentPosting[]; sender: string },
+): { subject: string; html: string; text: string } {
+  const { language } = input;
+  const copy = COPY[language];
+  const slots = COPY_SLOT_TEXT[language];
+  const { name, postings, sender } = facts;
+  const count = postings.length;
+  const subjectName = greetingName(language, input.name);
+  const pickedSubject = slotOption(slots.subject, picks.subject)(subjectName, Math.max(1, count));
+  const subject = oneFormSubjects(language, input.name).has(facts.subject)
+    ? agentMailSubject(language === "en" ? capitalize(pickedSubject) : pickedSubject, language) : facts.subject;
+  // The stored lead (the composer's ①, or the writer's own sentence, kept as written).
+  const plain = dropLeadingGreeting(withoutPostingList(plainBody(input.body))).replace(/\n+/g, " ").trim();
+  const focus = plain ? leadFocus(language, plain) : null;
+  const lead = focus ? escapeMarkdown(slotOption(slots.lead, picks.lead)(focus)) : escapeMarkdown(plain);
+  const why = slotOption(slots.why, picks.why)(name, count, Boolean(lead));
+  const link = slotOption(slots.link, picks.link);
+  const markdown = [
+    paragraph(escapeMarkdown(copy.greeting(name)), sender ? escapeMarkdown(slotOption(slots.intro, picks.intro)(sender)) : ""),
+    [lead, escapeMarkdown(why)].filter(Boolean).join(" "),
+    postings.map(postingBulletMarkdown).join("\n\n"),
+    paragraph(escapeMarkdown(link.gathered(count)), `[${escapeMarkdown(link.open(count))}](${input.harperUrl})`),
+    paragraph(escapeMarkdown(slotOption(slots.ask, picks.ask)), escapeMarkdown(slotOption(slots.close, picks.close))),
+    escapeMarkdown(copy.thanks),
+    paragraph(...copy.signOff(sender).map(escapeMarkdown)),
+    gtmOptOutMarkdown(language, input.unsubscribeUrl),
+  ].filter(Boolean).join("\n\n");
+  return { subject, ...agentMailHtml(markdown, { shape: picks.shape }) };
+}
+
 /** One event as a list item: "- Title · day · place (or online)", why it fits under it. Plain words, no links. */
 export function eventBulletMarkdown(event: AgentOfferEvent, language: AgentMailLanguage): string {
   const place = event.online ? OFFER_COPY[language].online : mailPlainText(event.place, 60);
@@ -491,15 +543,37 @@ export function eventBulletMarkdown(event: AgentOfferEvent, language: AgentMailL
   return why ? `- ${head}\n  ${escapeMarkdown(why)}` : `- ${head}`;
 }
 
-/** A #5 mail's markdown as HTML in Harper's mail layout and as text. */
-export function agentMailHtml(markdown: string): { html: string; text: string } {
+/**
+ * A #5 mail's markdown as HTML and as text. `styled` (the default): Harper's mail layout. `plain` (F, Shaun 12/14): the
+ * same words and links with no styles, fonts or layout, as a mail written in Gmail is (agent/copySlots.ts).
+ */
+export function agentMailHtml(markdown: string, options: { shape?: CopyShape } = {}): { html: string; text: string } {
   const rendered = renderReplyEmail(markdown, { audience: "talent" });
   // The same sans font as the 후보자 링크 mail (Shaun 11/17: keep this font), whatever the reader's default is.
   const html = rendered.html
     .replace('data-harper-email-body-container="true" style="', `data-harper-email-body-container="true" style="font-family:${MAIL_FONT};`)
     // A list of one posting is a tight list (no <p> inside): its item keeps the line break between head and summary too.
     .replace(/<li style="margin:4px 0">(?!\s*<p)/g, '<li style="margin:4px 0;white-space:pre-line">');
-  return { html, text: rendered.text };
+  return { html: options.shape === "plain" ? plainMailHtml(html) : html, text: rendered.text };
+}
+
+/**
+ * The styled mail's body as a mail written in Gmail is: one <div dir="ltr">, paragraphs and list items with their line
+ * breaks as <br>, links and emphasis kept; no <style>, style, class or data attributes, no layout wrapper.
+ */
+export function plainMailHtml(styled: string): string {
+  const open = styled.search(/<div data-harper-email-body-content="true"[^>]*>/);
+  const start = open >= 0 ? styled.indexOf(">", open) + 1 : 0;
+  const end = styled.lastIndexOf("</div></div>");
+  const body = styled.slice(start, end > start ? end : undefined)
+    .replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/\s(?:style|class|data-[\w-]+)="[^"]*"/g, "")
+    // A list item's paragraph is its own text (a mail written in Gmail has no <p> inside <li>).
+    .replace(/<li>\s*<p>([\s\S]*?)<\/p>\s*<\/li>/g, "<li>$1</li>")
+    // Line breaks inside a paragraph or an item, which the styled mail shows with white-space: pre-line.
+    .replace(/<(p|li)>([\s\S]*?)<\/\1>/g, (_all, tag: string, inner: string) => `<${tag}>${inner.trim().replace(/\n/g, "<br>")}</${tag}>`)
+    .trim();
+  return `<div dir="ltr">${body}</div>`;
 }
 
 /**

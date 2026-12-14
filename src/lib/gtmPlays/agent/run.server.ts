@@ -56,7 +56,8 @@ import {
   spendTickMail, tickMailBudget,
 } from "./sendPace.server";
 import { windowOpenAt } from "./sendZones";
-import { postingMailArms } from "./experiments";
+import { postingMailArms, postingMailTested } from "./experiments";
+import { firstMailPicks } from "./copySlots";
 import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
 import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchBudgetNow } from "./budget";
 import { dayBudgetPlan } from "./budget.server";
@@ -1204,6 +1205,8 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
           {
             kind: "sent", by: AGENT, note: `메일 보냄 · ${mail.subject} (멈췄던 보내기를 이어서)`,
             ab: { ...postingMailArms(person, writtenAt).kept, ...zone.ab }, tz: zone.tz,
+            // The picks are a fixed hash of the person: the ones the stuck mail was rendered with (agent/copySlots.ts).
+            ...(postingMailTested(person) ? { copy: firstMailPicks(person.id) } : {}),
           }, ["approved"]);
       } else {
         await updateAgentPerson(person.id, { followupMailId: result.mailId, followupDueAt },
@@ -1254,6 +1257,8 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
     if (!ready) continue;
     // The A/B arms this mail takes (agent/experiments.ts): its copy and how it lists the postings, kept on the sent line.
     const arms = postingMailArms(person, now);
+    // An external posting's first mail: its subject, frame sentences and HTML shape (F, agent/copySlots.ts).
+    const slots = postingMailTested(person) ? firstMailPicks(person.id) : null;
     let result: Awaited<ReturnType<typeof deliverAgentMail>>;
     try {
       result = await deliverAgentMail({
@@ -1264,7 +1269,7 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
           postings: ready.postings, senderName: sender.name, senderEmail: sender.email,
           unsubscribeUrl: links.unsubscribeUrl,
           offer: storedOffer(person.messageKind), events: ready.events, eventsFirst: person.intent === "event",
-          copy: arms.copy, form: arms.form,
+          copy: arms.copy, form: arms.form, slots,
         }),
       });
     } catch (error) {
@@ -1289,8 +1294,8 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
         status: "sent", mailId: result.mailId, sentAt: result.sentAt,
         followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(),
       }, {
-        kind: "sent", by: AGENT, note: `메일 보냄 · ${ready.subject}${sentTimingNote(person, result.sentAt, due)}`,
-        ab: { ...arms.kept, ...zone.ab }, tz: zone.tz,
+        kind: "sent", by: AGENT, note: `메일 보냄 · ${result.subject}${sentTimingNote(person, result.sentAt, due)}`,
+        ab: { ...arms.kept, ...zone.ab }, tz: zone.tz, ...(slots ? { copy: slots } : {}),
       }, ["approved"]);
     } else if (result.reason.includes("오늘 보낼 수 있는")) {
       break; // today's cap: the rest waits for tomorrow
@@ -1652,14 +1657,16 @@ async function followUps(
         continue;
       }
       const language = person.language ?? "ko";
-      const subject = followupSubject(person.draftSubject, language, person.name, plan.postings.length);
+      // The first mail's subject as it went (F: its pick, agent/copySlots.ts), the stored one for mails before it.
+      const firstSubject = firsts.get(id)?.subject || person.draftSubject;
+      const subject = followupSubject(firstSubject, language, person.name, plan.postings.length);
       let result: Awaited<ReturnType<typeof deliverAgentMail>>;
       try {
         result = await deliverAgentMail({
           person, postings: plan.postings, events: plan.events ?? [], settings, sentBy, followup: true, senders,
           timeoutMs: sendCallTimeoutMs(tick.startedAt, Date.now()),
           render: (_mailId, links, sender) => renderAgentFollowup({
-            plan, language, firstSubject: person.draftSubject, name: person.name, harperUrl: links.harperUrl,
+            plan, language, firstSubject, name: person.name, harperUrl: links.harperUrl,
             senderName: sender.name, unsubscribeUrl: links.unsubscribeUrl,
           }),
         });
