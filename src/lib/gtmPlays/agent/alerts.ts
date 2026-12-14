@@ -30,7 +30,7 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   search_gave_up: 12 * HOUR_MS,
   // A bad key or no balance lasts until someone fixes it: twice a day is enough to be seen.
   vendor_refused: 12 * HOUR_MS,
-  // Per mailbox: the 콜드 한도 일정 moves at most once a day (agent/coldPlan.server.ts).
+  // Per mailbox: the 콜드 한도 일정 moves a few times a day at most (agent/coldPlan.server.ts: its day, its seed checks).
   cold_plan: 10 * MINUTE_MS,
   // Once per domain (the key carries it), as a mailbox's brake (agent/healthGate.ts, Shaun 12/14).
   domain_stop: 10 * MINUTE_MS,

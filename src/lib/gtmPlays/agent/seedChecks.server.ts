@@ -18,7 +18,7 @@ import {
   SEEDS_PER_TICK, SEED_SCOPE, kstParts, nextSeedShape, nextSeedlist, seedCheckClosesNow, seedCheckDue, seedCounts,
   seedRecipients, type SeedCheckStatus, type SeedCheckSummary, type SeedResult, type SeedShape,
 } from "./seedChecks";
-import { cleanSenderEmail, senderBraked, senderProvider, type AgentSender } from "./senders";
+import { cleanSenderEmail, coldState, senderBraked, senderProvider, type AgentSender, type SenderBrake } from "./senders";
 import { sendThroughGmail } from "./senderSend.server";
 import { firstMailsOn } from "./switches";
 import { readAgentSettings, readSenderBrakes } from "./store.server";
@@ -110,6 +110,19 @@ export async function latestSeedChecksByMailbox(mailboxes: readonly string[], n 
   return found;
 }
 
+/** When the latest check finished (any mailbox), or null: the 콜드 한도 일정's step runs again after a new one. */
+export async function latestSeedCheckDoneAt(): Promise<string | null> {
+  try {
+    const [row] = await gtmRead((sql) => sql<Array<{ at: string | Date | null }>>`
+      select max(completed_at) as at from public.gtm_seed_checks where status = 'done'
+    `);
+    return row?.at ? new Date(row.at).toISOString() : null;
+  } catch (error) {
+    if (missingTable(error)) return null;
+    throw error;
+  }
+}
+
 /**
  * /ops: why checks are not running when that is so (no key on this server, MailReach refused for credits lately, the
  * table not there yet); null when they run.
@@ -130,7 +143,7 @@ export async function seedChecksNote(): Promise<string | null> {
 }
 
 /** The mailboxes checked: every listed one that is on, stopped by its brake (its way back), or retired (its return). */
-function checkedMailboxes(settings: AgentSettings, brakes: Record<string, { at: string | null; since: string | null; reason: string | null }>): AgentSender[] {
+function checkedMailboxes(settings: AgentSettings, brakes: Record<string, SenderBrake>): AgentSender[] {
   return (settings.senders ?? []).filter((sender) => sender.retired || sender.enabled || senderBraked(brakes[sender.email]));
 }
 
@@ -273,7 +286,7 @@ async function startDueChecks(settings: AgentSettings, now: Date, deadline: numb
     const checks = recent.get(sender.email) ?? [];
     const today = checks.filter((check) => kstParts(new Date(check.createdAt)).day === day);
     const due = seedCheckDue({
-      now, retired: Boolean(sender.retired), firstMailsOn: firstMailsOn(settings),
+      now, retired: Boolean(sender.retired), firstMailsOn: firstMailsOn(settings), cold: coldState(sender, brakes[sender.email]),
       window: { startHour: settings.sendStartHour, endHour: settings.sendEndHour }, today,
     });
     if (!due) continue;

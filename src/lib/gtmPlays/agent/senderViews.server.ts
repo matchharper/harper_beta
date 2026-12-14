@@ -3,12 +3,15 @@ import "server-only";
 import { gmailSenderDomains, gmailServiceAccountConfigured } from "@/lib/contentsEngine/gmail";
 import type { GmailSpam } from "./postmaster";
 import { readDomainGmailSpam, rememberedPostmasterReaders } from "./postmaster.server";
-import { seedCheckLine, type SeedCheckSummary } from "./seedChecks";
+import { coldCapToday, coldStateLine, seedStreak } from "./coldPlan";
+import { kstClock } from "./people";
+import { seedCheckLine, seedVerdicts, type SeedCheckSummary } from "./seedChecks";
 import { latestSeedChecksByMailbox, seedChecksNote } from "./seedChecks.server";
 import { REPLY_WINDOW_DAYS } from "./replies";
-import { effectiveSenders, senderBraked, senderDomain, senderProvider, type SenderBrake, type SenderProvider } from "./senders";
+import { coldState, effectiveSenders, senderBraked, senderDomain, senderProvider, type SenderBrake, type SenderProvider } from "./senders";
 import { agentDeliveryStatsBySender, recentSenderAddresses, senderPeopleToday, senderSetupProblem, senderUseToday } from "./senders.server";
 import { readAgentSettings, readSenderBrakes } from "./store.server";
+import { firstMailsOn } from "./switches";
 import { BRAKE_DAYS } from "./tickRules";
 
 /**
@@ -34,6 +37,11 @@ export type AgentSenderFacts = {
   recent: { sent: number; bounced: number; complained: number };
   /** Its latest 시드 점검 (agent/seedChecks.ts seedCheckLine; alert: spam or not passed), or null (none yet). */
   seed: { text: string; alert: boolean } | null;
+  /**
+   * Its 콜드 한도 일정's state as saved (agent/coldPlan.ts coldStateLine: 시드 대기 · 보내는 중 · 자동 정지, with the passes
+   * so far), or null (no plan, retired, off or stopped by hand).
+   */
+  cold: { text: string; alert: boolean } | null;
 };
 
 export type AgentSendersView = {
@@ -61,12 +69,16 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
   const [used, people, recent, seeds, seedNote] = await Promise.all([
     senderUseToday(now), senderPeopleToday(now), agentDeliveryStatsBySender(BRAKE_DAYS, emails, brakes),
     // 시드 점검 (E, Shaun 12/14): a line under each mailbox; a read that fails leaves it out, never the page.
-    latestSeedChecksByMailbox(emails, 1).catch(() => new Map<string, SeedCheckSummary[]>()),
+    latestSeedChecksByMailbox(emails, 10).catch(() => new Map<string, SeedCheckSummary[]>()),
     seedChecksNote().catch(() => null),
   ]);
+  const day = kstClock(now).day;
   const senders: AgentSenderFacts[] = emails.map((email) => {
     const brake = brakes[email];
     const braked = senderBraked(brake);
+    const saved = settings.senders.find((sender) => sender.email === email);
+    const state = saved ? coldState(saved, brake) : null;
+    const verdicts = seedVerdicts(seeds.get(email) ?? []);
     return {
       email,
       provider: senderProvider(email, gmailDomains),
@@ -77,6 +89,10 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
       todayPeople: people.get(email) ?? [],
       recent: recent.get(email) ?? { sent: 0, bounced: 0, complained: 0 },
       seed: seedCheckLine(seeds.get(email)?.[0]),
+      cold: saved && state ? coldStateLine(state, {
+        streak: seedStreak(verdicts, state === "auto_stopped" ? brake?.at ?? null : null),
+        capToday: coldCapToday(saved, day), firstMailsOn: firstMailsOn(settings),
+      }) : null,
     };
   });
   // One read per domain, as each of its mailboxes in turn until one has access (postmaster.server.ts keeps a read an hour).

@@ -29,7 +29,7 @@
  *   sends exactly as before.
  */
 
-import { cleanColdPlan, type ColdPlan } from "./coldPlan";
+import { cleanColdPlan, coldCapToday, type ColdPlan, type ColdState } from "./coldPlan";
 
 export type AgentSender = {
   /** Lower case. */
@@ -60,7 +60,14 @@ export type AgentSender = {
 export type SenderProvider = "resend" | "gmail";
 
 /** Why and when the brake stopped a mailbox; `since`: when Ops turned it on again (its numbers count from then). */
-export type SenderBrake = { reason: string | null; at: string | null; since: string | null };
+export type SenderBrake = {
+  reason: string | null; at: string | null; since: string | null;
+  /**
+   * Who may turn it on again: "health" — the health gate (agent/healthGate.ts D) stopped it, and it comes back by itself
+   * after 3 passing seed checks (agent/coldPlan.ts autoColdStep, Shaun 12/14). None: Ops (bounces, complaints).
+   */
+  auto?: "health";
+};
 
 export const SENDER_DAILY_CAP_MAX = 2000;
 /** Mailboxes on the list at most. */
@@ -170,7 +177,7 @@ export function normalizeSenderBrakes(raw: unknown): Record<string, SenderBrake>
     if (!EMAIL.test(email) || !value || typeof value !== "object") continue;
     const item = value as Record<string, unknown>;
     const text = (field: unknown) => (typeof field === "string" && field ? field : null);
-    brakes[email] = { reason: text(item.reason), at: text(item.at), since: text(item.since) };
+    brakes[email] = { reason: text(item.reason), at: text(item.at), since: text(item.since), ...(item.auto === "health" ? { auto: "health" as const } : {}) };
   }
   return brakes;
 }
@@ -181,6 +188,32 @@ export function senderBraked(brake: SenderBrake | null | undefined): boolean {
   const at = Date.parse(brake.at);
   const since = brake.since ? Date.parse(brake.since) : Number.NEGATIVE_INFINITY;
   return Number.isFinite(at) && at > since;
+}
+
+/** A planned mailbox's state (agent/coldPlan.ts ColdState); null: no plan, retired, off, or stopped by hand or for bounces. */
+export function coldState(
+  sender: Pick<AgentSender, "enabled" | "retired" | "coldPlan">, brake: SenderBrake | null | undefined,
+): ColdState | null {
+  if (sender.retired || !sender.coldPlan) return null;
+  if (senderBraked(brake)) return brake?.auto === "health" ? "auto_stopped" : null;
+  if (!sender.enabled) return null;
+  return sender.coldPlan.start ? "sending" : "waiting";
+}
+
+/**
+ * First mails the listed mailboxes may send on `day` together, by their schedules (a mailbox without a plan: its
+ * daily max): 0 when every one is waiting, stopped, off or at a cold cap of 0 (the work tick then finds and writes
+ * nobody, so no written mails pile up and expire). Infinity: a mailbox without any max.
+ */
+export function firstMailDayRoom(senders: readonly AgentSender[], brakes: Readonly<Record<string, SenderBrake>>, day: string): number {
+  let room = 0;
+  for (const sender of senders) {
+    if (!sendsNew(sender) || senderBraked(brakes[sender.email])) continue;
+    if (sender.coldPlan && !sender.coldPlan.start) continue;
+    const cap = coldCapToday(sender, day) ?? sender.dailyCap;
+    room += cap === null ? Number.POSITIVE_INFINITY : Math.max(0, cap);
+  }
+  return room;
 }
 
 /**

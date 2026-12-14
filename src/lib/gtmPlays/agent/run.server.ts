@@ -48,7 +48,7 @@ import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
-import { agentDayCap, sendsNew, senderRoomLeft } from "./senders";
+import { agentDayCap, firstMailDayRoom, sendsNew, senderRoomLeft } from "./senders";
 import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
 import { checkSenderHealth } from "./healthGate.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
@@ -2191,7 +2191,8 @@ export async function runAgentSendTick(
     await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
     const sentBy = await readAgentSenderUser();
     await noticeReactions(REACTIONS);
-    // The mailboxes' 콜드 한도 일정, once a Korea-time day (agent/coldPlan.server.ts); never throws.
+    // The mailboxes' 콜드 한도 일정 (agent/coldPlan.server.ts): once a Korea-time day, and again after a seed check
+    // finishes (자동 시작·재개); never throws.
     await runColdPlanStep(now);
     // Too many bounces or spam complaints lately: the agent turns itself off (the working half sees it off).
     if (!(await brakeIfNeeded(tick))) {
@@ -2241,13 +2242,17 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     const restDay = run.kind === "daily" && !sendDay(now, sendWindowOf(settings));
     if (restDay) tick.bump("rest_day");
     // The 첫 메일 switch off (agent/switches.ts): no new people are found or written, so nothing piles up to send.
-    const firstOff = !settings.firstMailEnabled;
-    if (firstOff) tick.bump("first_mails_off");
+    // Nor while no mailbox may send a first mail today by its 콜드 한도 일정 (all 시드 대기, stopped, off or at 0:
+    // agent/senders.ts firstMailDayRoom, Shaun 12/14), and the written queue is sized to what they may send.
+    const firstRoom = settings.senders.length ? firstMailDayRoom(settings.senders, await readSenderBrakes(), today) : Number.POSITIVE_INFINITY;
+    const firstOff = !settings.firstMailEnabled || firstRoom <= 0;
+    if (!settings.firstMailEnabled) tick.bump("first_mails_off");
+    else if (firstOff) tick.bump("no_first_mail_room");
     const idle = restDay || off || firstOff;
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
     // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
-    const otherFirstMails = agentDayCap(settings) - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
+    const otherFirstMails = Math.min(agentDayCap(settings), firstRoom) - (customerRolesOn(settings.signals.customerRoles) ? settings.signals.customerRoles.dailyMax : 0);
     const paused = workPaused(await countAgentSendQueue(QUEUE_DAYS), Math.max(0, otherFirstMails));
     const queueFull = !idle && (run.kind === "daily" ? paused.dated : paused.undated);
     if (queueFull) tick.bump("throttled_queue");
