@@ -228,6 +228,11 @@ export type AgentEvent = {
    * the time zone it was timed for (agent/sendZones.ts zoneLabel).
    */
   ab?: Record<string, string>; tz?: string;
+  /**
+   * An external posting's first mail's "sent" line (F, 12/14, agent/copySlots.ts): which subject, frame sentences
+   * (1-based) and HTML shape it took, so page visits and replies can be counted per slot.
+   */
+  copy?: Record<string, number | string>;
 };
 
 /**

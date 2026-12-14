@@ -218,16 +218,21 @@ export function tickSenderPlan(settings: Pick<AgentSettings, "senders" | "sender
 /** The first mail of each of these people: its id, the mailbox it went from and its Message-ID (when known). */
 export async function firstMailSenders(personIds: readonly string[]): Promise<Map<string, {
   mailId: string; fromEmail: string; fromName: string; rfcMessageId: string | null;
+  /** The subject the first mail went with (its follow-up answers it, "Re: …"; F picks it per person). */
+  subject: string;
 }>> {
   const ids = [...new Set(personIds)].filter(Boolean);
   if (!ids.length) return new Map();
-  const rows = await gtmRead((sql) => sql<Array<{ person_id: string; mail_id: string; from_email: string | null; from_name: string | null; rfc_message_id: string | null }>>`
-    select p.id::text as person_id, f.id::text as mail_id, lower(btrim(f.from_email)) as from_email, f.from_name, f.rfc_message_id
+  const rows = await gtmRead((sql) => sql<Array<{
+    person_id: string; mail_id: string; from_email: string | null; from_name: string | null; rfc_message_id: string | null; subject: string | null;
+  }>>`
+    select p.id::text as person_id, f.id::text as mail_id, lower(btrim(f.from_email)) as from_email, f.from_name, f.rfc_message_id, f.subject
     from public.gtm_agent_people p join public.gtm_mails f on f.id = p.mail_id
     where p.id = any(${ids}::uuid[])
   `);
   return new Map(rows.map((row) => [row.person_id, {
     mailId: row.mail_id, fromEmail: row.from_email ?? "", fromName: row.from_name ?? "", rfcMessageId: row.rfc_message_id || null,
+    subject: row.subject ?? "",
   }] as const));
 }
 
