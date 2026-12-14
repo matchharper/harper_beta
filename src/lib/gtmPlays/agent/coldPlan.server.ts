@@ -4,7 +4,7 @@ import { gtmRead } from "../db.server";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { agentAlert } from "./alerts.server";
 import {
-  autoColdStep, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek, warmupFromToday,
+  autoColdStep, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek, WARMUP_MAX,
   type ColdPlan, type SeedVerdict, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
@@ -139,8 +139,11 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
       } else if (sender.retired) {
         // 은퇴 auto-return: 3 passing seed checks in a row (checked twice a week by the seed checks).
         if (!sender.noAutoReturn && lastSeedsPass(await seeds(sender.email, 3)) === true) {
-          item = { ...sender, retired: undefined, coldPlan: warmupFromToday(day) };
-          lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀고 워밍업 1일째(하루 10통)부터 다시 보내요`);
+          // Back on the list as a mailbox that sends (on, with a daily max that lets the warmup grow), its warmup
+          // 시드 대기: the same passes start it once first mails are on (autoColdStep), warmup day 1 (10 a day).
+          const dailyCap = sender.dailyCap && sender.dailyCap > 0 ? sender.dailyCap : WARMUP_MAX;
+          item = { ...sender, retired: undefined, enabled: true, dailyCap, coldPlan: { kind: "warmup", start: null } };
+          lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀었어요. 첫 메일이 켜져 있으면 워밍업 1일째(하루 10통)부터 보내요`);
         }
       } else if (sender.coldPlan?.kind === "taper" && sender.coldPlan.start && !(sender.coldPlan.zeroUntil && day <= sender.coldPlan.zeroUntil)) {
         const badRate = (await ratesOf(domain)).some((rate) => rate > POSTMASTER_ZERO_RATE);
