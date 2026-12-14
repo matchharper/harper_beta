@@ -24,7 +24,7 @@ export function eventNote(event: { kind: string; note?: string | null }): string
   return note;
 }
 
-/** The stage in the numbers' words and the step inside it: "처리 중 · 이메일 찾는 중", "연락 · 클릭함", … */
+/** The stage in the numbers' words and the step inside it: "처리 중 · 이메일 찾는 중", "연락 · 페이지 방문함", … */
 function StatusBadge({ person }: { person: ThreadPerson }) {
   const { stage, label, detail } = personStage(person);
   const tone = person.status === "failed" ? "critical" : stage === "contacted" || stage === "replied" ? "positive" : "default";

@@ -9,7 +9,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 export type AgentAlertKind =
   | "brake" | "channel_brake" | "sender_brake" | "complaint" | "send_paused" | "sender_paused" | "tick_error" | "tick_killed"
-  | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused";
+  | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused" | "source_blocked";
 
 /** The same kind is sent at most once in this long (a problem that lasts is not repeated every 5-minute tick). */
 export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
@@ -29,6 +29,8 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   search_gave_up: 12 * HOUR_MS,
   // A bad key or no balance lasts until someone fixes it: twice a day is enough to be seen.
   vendor_refused: 12 * HOUR_MS,
+  // Per source (the key carries it): a blocked address source lasts until its 30 days move on; once a day is enough.
+  source_blocked: 24 * HOUR_MS,
 };
 
 const TITLES: Record<AgentAlertKind, string> = {
@@ -44,13 +46,14 @@ const TITLES: Record<AgentAlertKind, string> = {
   cost_cap_early: "오후 3시 전에 하루 비용 한도에 닿았어요",
   search_gave_up: "사람 찾기를 끝내지 못해 건너뛰었어요",
   vendor_refused: "treg가 요청을 거절했어요 (키·잔액 확인)",
+  source_blocked: "주소 출처 하나를 막았어요 (그 출처 주소로는 보내지 않아요)",
 };
 
 /** Cost cap reached before this Korea-time hour: worth a look (a big upload, or a step costing more than it should). */
 export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 
 /** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
-export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake"]);
+export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "source_blocked"]);
 
 export function alertText(kind: AgentAlertKind, detail: string, opsUrl: string, mentionUserId: string | null = null): string {
   const line = detail.replace(/\s+/g, " ").trim().slice(0, 400);

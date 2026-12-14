@@ -3,6 +3,10 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { cx } from "@/components/ops/theme";
 import { addDays, kstDay, type AgentPeriodInput } from "@/lib/gtmPlays/agent/period";
 import type { BackfillStep } from "@/lib/gtmPlays/mailStatus/backfill.server";
+import {
+  FIRST_MAIL_METRICS, FIRST_MAIL_TIP, RECIPIENT_CHOICES, firstMailCell, firstMailTotal, stillCounting,
+  type FirstMailMetric, type FirstMailsView, type RecipientChoice,
+} from "@/lib/gtmPlays/mailStatus/firstMails";
 import { pct, type MailChart, type MatrixCell, type MailStatusView, type StatusTone } from "@/lib/gtmPlays/mailStatus/model";
 import { gtmCall } from "./api";
 import { Button, ErrorNotice, Hint, TextInput } from "./ui";
@@ -10,7 +14,8 @@ import { Button, ErrorNotice, Hint, TextInput } from "./ui";
 /**
  * /ops GTM 플레이 · 메일 현황 (탭 7): the period (최근 7일 · 최근 30일 · 기간 선택), 기준 점검 (each sending domain and
  * GTM mailbox against the limits that stop it) and 날짜별 추이 (per-day Gmail spam rate and bounce rate per domain,
- * with the same numbers as a table). The server builds the view (lib/gtmPlays/mailStatus/model.ts); this draws it.
+ * with the same numbers as a table) and 첫 메일 반응 (Ashley's first mails of the last 14 days per mailbox and day, by
+ * where they went). The server builds the view (lib/gtmPlays/mailStatus/model.ts, firstMails.ts); this draws it.
  */
 
 const tabular = "tabular-nums";
@@ -327,6 +332,62 @@ function Trends({ view }: { view: MailStatusView }) {
   );
 }
 
+/** 첫 메일 반응: one metric and one recipient kind at a time, rows the domains and mailboxes, columns the 14 days. */
+function FirstMails({ view }: { view: FirstMailsView }) {
+  const [metric, setMetric] = useState<FirstMailMetric>("visited");
+  const [kind, setKind] = useState<RecipientChoice>("all");
+  const grid = { gridTemplateColumns: `minmax(190px,1.4fr) repeat(${view.days.length}, minmax(62px,1fr)) minmax(80px,1fr)` };
+  return (
+    <section aria-label="첫 메일 반응" className={card}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center text-[15px] font-bold">
+          첫 메일 반응 <span className={cx("ml-1.5 text-[12px] font-normal", muted)}>최근 14일 · 보낸 날(한국 시간)</span>
+          <Hint label="첫 메일 반응" text={FIRST_MAIL_TIP} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Toggle<FirstMailMetric> label="지표" value={metric} onChange={setMetric} options={FIRST_MAIL_METRICS} />
+          <Toggle<RecipientChoice> label="받는 곳" value={kind} onChange={setKind} options={RECIPIENT_CHOICES} />
+        </div>
+      </div>
+      <div className="mt-2.5 overflow-x-auto">
+        <div className={cx("grid border-b border-neutral-1000-a10 text-[12.5px] font-medium", muted)} style={grid}>
+          <div className="p-2">보내는 곳</div>
+          {view.dayLabels.map((label) => <div key={label} className="p-2 text-right">{label}</div>)}
+          <div className="p-2 text-right">합계</div>
+        </div>
+        {view.rows.map((row) => {
+          const counts = row.counts[kind];
+          const sum = firstMailTotal(counts, view.days, view.today, metric);
+          return (
+            <div key={row.key} className={cx("grid border-b border-neutral-1000-a05", tabular)} style={grid}>
+              <div className={cx("p-2", row.child && "pl-6")}>
+                <div className="text-[13px] font-semibold">{row.label}</div>
+                {row.sub ? <div className={cx("text-[11.5px]", muted)}>{row.sub}</div> : null}
+              </div>
+              {counts.map((day, i) => {
+                const c = firstMailCell(day, metric, stillCounting(metric, view.days[i], view.today));
+                return (
+                  <div key={view.days[i]} className="p-2 text-right">
+                    <div className={cx("text-[13px] font-semibold", c.muted ? muted : "text-neutral-primary")}>{c.text}</div>
+                    {c.sub ? <div className={cx("text-[11px]", muted)}>{c.sub}</div> : null}
+                  </div>
+                );
+              })}
+              <div className="p-2 text-right">
+                <div className={cx("text-[13px] font-bold", sum.muted ? muted : "text-neutral-primary")}>{sum.text}</div>
+                {sum.sub ? <div className={cx("text-[11px]", muted)}>{sum.sub}</div> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className={cx("mt-1.5 text-[12px]", muted)}>
+        셈 중: 보낸 뒤 24시간(페이지 방문)·48시간(답장)이 아직 안 끝난 날이에요. 합계에서는 빼요.
+      </p>
+    </section>
+  );
+}
+
 /** 지난 30일 채우기: the server turns on the webhook's email.sent, then fills page by page until Resend's 30 days end. */
 function Backfill({ onDone }: { onDone: () => void }) {
   const [running, setRunning] = useState(false);
@@ -390,6 +451,7 @@ export default function MailStatusTab({ writes }: { writes: boolean }) {
           ) : null}
           <Matrix view={view} />
           <Trends view={view} />
+          <FirstMails view={view.firstMails} />
         </div>
       )}
     </div>

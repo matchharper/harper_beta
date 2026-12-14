@@ -138,6 +138,21 @@ export function isScopeNotAllowed(error: unknown): boolean {
 export const SCOPE_NOT_ALLOWED =
   "Workspace 관리 콘솔의 도메인 전체 위임에 Postmaster 범위가 없어요";
 
+/**
+ * A domain's mailboxes in the order a Postmaster read tries them as (Shaun 12/14): the one that read it last first,
+ * then the list's order. Postmaster lets only the account that verified the domain (or one it added) read it, and
+ * reading as the list's last mailbox made /ops say 읽지 못함 when the mailboxes were reordered (12/14). Lower-cased,
+ * each once.
+ */
+export function postmasterReaderOrder(emails: readonly string[], remembered?: string | null): string[] {
+  const list = [...new Set(emails.map((email) => email.trim().toLowerCase()).filter(Boolean))];
+  const first = remembered?.trim().toLowerCase();
+  return first && list.includes(first) ? [first, ...list.filter((email) => email !== first)] : list;
+}
+
+/** What /ops says where Google gave no number (Shaun 12/14): not an error, too little Gmail mail that day. */
+export const NO_NUMBER_NOTE = "하루 개인 Gmail 수백 통 미만이면 Google이 숫자를 주지 않아요. 오류가 아니에요.";
+
 /** The rate as /ops writes it: 0.0123% → "0.01%". */
 export const spamPercent = (rate: number) => `${(rate * 100).toFixed(2)}%`;
 
@@ -202,7 +217,7 @@ export function gmailSpamLine(spam: GmailSpam | null | undefined): SpamLine | nu
   if (!latest && period?.rate == null) {
     return {
       text: "Gmail 스팸 숫자 없음",
-      title: `Postmaster Tools에 연결됐지만 ${period?.label ?? `최근 ${POSTMASTER_DAYS}일`} Google이 준 숫자가 없어요. Gmail로 간 메일이 적은 날은 숫자가 나오지 않아요 (0%라는 뜻은 아니에요).`,
+      title: `Postmaster Tools에 연결됐지만 ${period?.label ?? `최근 ${POSTMASTER_DAYS}일`} Google이 준 숫자가 없어요. ${NO_NUMBER_NOTE} (0%라는 뜻도 아니에요)`,
       alert: false,
     };
   }

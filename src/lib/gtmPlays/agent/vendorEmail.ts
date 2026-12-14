@@ -28,6 +28,7 @@ import { isCustomerProfilePerson } from "./customerRoles";
 import { personNames } from "./emailLookup";
 import { addressHoldsNamePiece, agentMailableAddress, profileHandles, workAddressRule } from "./mailRules";
 import { cleanEmail } from "./people";
+import { ADDRESS_SOURCE_LABELS, addressSourceOf, sourceNeedsCheck, type SourceGateMode } from "./sourceGate";
 import type { AgentPerson, AgentVendorLookup, AgentVendorReason } from "./types";
 
 /** treg's routed tools (one call asks its vendors in turn, cheapest first). */
@@ -213,15 +214,18 @@ export const VERIFY_MAX_USD = 0.02;
 const DEAD = new Set(["invalid", "undeliverable", "dead", "bounce", "bounced", "does_not_exist", "not_exists", "rejected", "disabled"]);
 
 /**
- * Whether the address the applicant file gave still needs treg's check: an applicant mailed at the file's address
- * (emailSource import), not checked yet. Without treg 쓰기 nothing is checked (the mail goes as before).
+ * Whether the address still needs treg's check before the mail: the address an applicant file gave (emailSource
+ * import), or (주소 출처 점검, sourceGate.ts, Shaun 12/14) any address whose source bounced over 1% (확인된 주소만;
+ * treg's own finds were checked when found), not checked yet. Without treg 쓰기 nothing is checked: the applicant's mail
+ * goes as before, and the gate holds a 확인된 주소만 address (sourceHold).
  */
 export function applicantAddressCheck(
   person: Pick<AgentPerson, "method" | "email" | "emailSource" | "emailLookup">,
   vendorLookup: boolean,
+  mode: SourceGateMode = "open",
 ): boolean {
-  return vendorLookup && person.method === "applicant" && person.emailSource === "import" && Boolean(person.email)
-    && !person.emailLookup?.check;
+  const applicantFile = person.method === "applicant" && person.emailSource === "import" && Boolean(person.email) && !person.emailLookup?.check;
+  return vendorLookup && (applicantFile || sourceNeedsCheck(person, mode));
 }
 
 /** What treg's mailbox check said: dead (not mailed), ok, or unclear (risky or unknown: mailed as before). */
@@ -251,12 +255,21 @@ export function readVerifyAnswer(
   return { verdict, status: word ?? (valid === null ? null : String(valid)), servedBy, costUsd: Math.max(0, charged) / 1_000_000 };
 }
 
-/** The timeline line of a check. */
-export function addressCheckNote(check: { verdict: AddressVerdict | null; status: string | null; httpStatus?: number | null; costUsd: number }): string {
+/**
+ * The timeline line of a check. `person` and `mode` (주소 출처 점검): the source's name, and under 확인된 주소만 an
+ * unclear or missing answer is not mailed.
+ */
+export function addressCheckNote(
+  check: { verdict: AddressVerdict | null; status: string | null; httpStatus?: number | null; costUsd: number },
+  person?: Pick<AgentPerson, "method" | "emailSource">, mode: SourceGateMode = "open",
+): string {
   const cost = check.costUsd > 0 ? ` · $${check.costUsd.toFixed(3)}` : "";
   const word = check.status ? ` (${check.status})` : "";
-  if (check.verdict === "dead") return `지원자 파일 주소를 treg로 확인했는데 없는 메일함이라 보내지 않아요${word}${cost}`;
-  if (check.verdict === "ok") return `지원자 파일 주소를 treg로 확인했어요 · 받을 수 있는 메일함${word}${cost}`;
-  if (check.verdict === "unclear") return `지원자 파일 주소를 treg로 확인했어요 · 확실하지 않아 그대로 보내요${word}${cost}`;
-  return `지원자 파일 주소를 treg로 확인하지 못해 그대로 보내요${check.httpStatus ? ` (${check.httpStatus})` : ""}${cost}`;
+  const source = person ? addressSourceOf(person) : null;
+  const what = `${source ? ADDRESS_SOURCE_LABELS[source] : "지원자 파일"} 주소를`;
+  const strict = mode === "verified_only";
+  if (check.verdict === "dead") return `${what} treg로 확인했는데 없는 메일함이라 보내지 않아요${word}${cost}`;
+  if (check.verdict === "ok") return `${what} treg로 확인했어요 · 받을 수 있는 메일함${word}${cost}`;
+  if (check.verdict === "unclear") return `${what} treg로 확인했어요 · 확실하지 않아 ${strict ? "보내지 않아요" : "그대로 보내요"}${word}${cost}`;
+  return `${what} treg로 확인하지 못해 ${strict ? "보내지 않아요" : "그대로 보내요"}${check.httpStatus ? ` (${check.httpStatus})` : ""}${cost}`;
 }

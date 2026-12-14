@@ -275,7 +275,7 @@ export function buildPersonThread(facts: ThreadFacts, now: Date = new Date()): P
       }));
     }
     if (mail.firstOpenedAt) {
-      rows.push(row({ key: `${key}:clicked`, at: mail.firstOpenedAt, who: { kind: "candidate" }, kind: "clicked", what: "클릭", detail: `${word}의 링크로 하퍼 페이지를 열었어요` }));
+      rows.push(row({ key: `${key}:clicked`, at: mail.firstOpenedAt, who: { kind: "candidate" }, kind: "clicked", what: "페이지 방문", detail: `${word}의 링크로 연 하퍼 페이지가 1초 넘게 떠 있었어요` }));
     }
     if (mail.signedUpAt) {
       rows.push(row({ key: `${key}:signed_up`, at: mail.signedUpAt, who: { kind: "candidate" }, kind: "signed_up", what: "가입", detail: `${word}의 링크로 하퍼에 가입했어요` }));

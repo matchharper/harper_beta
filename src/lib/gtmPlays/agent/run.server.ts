@@ -70,6 +70,9 @@ import { searchHnPeople } from "./signals.hn.server";
 import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
 import { agentAlert } from "./alerts.server";
+import { brakeChannelsOnQuality } from "./channelQuality.server";
+import { sourceHold, type SourceGateMode } from "./sourceGate";
+import { alertBlockedSources, sourceGateOf } from "./sourceGate.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
 import {
   VENDOR_MAX_USD, VERIFY_MAX_USD, addressCheckNote, applicantAddressCheck, applicantVendorLookup, settleVendorLookup, vendorAsks,
@@ -566,15 +569,24 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
         return { outcome: `excluded_${excluded}` };
       }
     }
-    // The address an applicant file gave: treg's mailbox check once before the mail is written (12/2).
-    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup)) {
-      const checked = await checkApplicantAddress(person, tick);
+    // The address an applicant file gave, or one from a source that bounced over 1% (주소 출처 점검, agent/sourceGate.ts,
+    // Shaun 12/14): treg's mailbox check once before the mail is written (12/2).
+    const sourceMode = await sourceGateOf(person);
+    let ready = person;
+    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup, sourceMode)) {
+      const checked = await checkApplicantAddress(person, tick, sourceMode);
       if (checked.kind === "wait") return { outcome: checked.outcome };
       if (!checked.person) return { outcome: "moved" };
       if (checked.dead) return { outcome: "excluded_no_email" };
-      return writeMail(checked.person, checked.person.postings, checked.person.language ?? "ko", tick);
+      ready = checked.person;
     }
-    return writeMail(person, person.postings, person.language ?? "ko", tick);
+    // A blocked source, or 확인된 주소만 and the address not checked ok: no mail.
+    const held = sourceHold(ready, sourceMode);
+    if (held) {
+      await updateAgentPerson(ready.id, { status: "excluded", excludeReason: "no_email" }, { kind: "excluded", by: AGENT, note: held }, ["matched"]);
+      return { outcome: "excluded_address_source" };
+    }
+    return writeMail(ready, ready.postings, ready.language ?? "ko", tick);
   }
   if (step === "wait") return { outcome: "lookup_waiting" };
   let lookup: Pick<AgentEmailLookup, "runId" | "reason"> | null = person.emailLookup ?? null;
@@ -644,7 +656,7 @@ type AddressCheckStep =
  * no key or no answer: the check is kept and the mail is written as before. Its cost goes to the spend log (step
  * lookup, source treg_verify).
  */
-async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<AddressCheckStep> {
+async function checkApplicantAddress(person: AgentPerson, tick: Tick, mode: SourceGateMode = "open"): Promise<AddressCheckStep> {
   const token = vendorToken();
   const at = tick.now.toISOString();
   if (!token || !person.email) {
@@ -662,7 +674,7 @@ async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<A
   const dead = answer.verdict === "dead";
   const updated = await updateAgentPerson(person.id, {
     emailLookup, addCostUsd: check.costUsd, ...(dead ? { status: "excluded" as const, excludeReason: "no_email" as const } : {}),
-  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check) }, ["matched"]);
+  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check, person, mode) }, ["matched"]);
   if (check.costUsd > 0) {
     await recordAgentSpend({
       step: "lookup", source: "treg_verify", usd: check.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
@@ -1095,6 +1107,13 @@ async function readyToSend(person: AgentPerson, tick: Tick): Promise<{
     const reason = mailboxCanExist(person.email) ? "보낼 수 없는 주소라 보내지 않아요" : "있을 수 없는 메일 주소라 보내지 않아요";
     await updateAgentPerson(person.id, { status: "skipped", skipReason: reason }, { kind: "skipped", by: AGENT, note: reason }, ["approved"]);
     tick.bump("skipped_address");
+    return null;
+  }
+  // 주소 출처 점검 (agent/sourceGate.ts): a mail written before its address source turned bad does not go either.
+  const held = sourceHold(person, await sourceGateOf(person));
+  if (held) {
+    await updateAgentPerson(person.id, { status: "skipped", skipReason: held }, { kind: "skipped", by: AGENT, note: held }, ["approved"]);
+    tick.bump("skipped_address_source");
     return null;
   }
   const subject = person.draftSubject ?? "";
@@ -1791,6 +1810,10 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
       await agentAlert("channel_brake", why, { key: channel, mentionUserId: tick.settings.handoffSlackUserId });
       tick.bump(`braked_${channel}`);
     }
+    // 채널 품질 점검 (I, Shaun 12/14, agent/channelQuality.ts): the same turning-off, on how its first mails were answered.
+    await brakeChannelsOnQuality(tick);
+    // 주소 출처 점검 (agent/sourceGate.ts): a blocked source said in Slack; the gate itself acts at the write and the send.
+    await alertBlockedSources(tick);
   } catch (error) {
     // The whole agent's brake below still runs; a brake that cannot be checked is said in Slack, not only on the run.
     console.error("[gtm-agent] channel brake", error);
