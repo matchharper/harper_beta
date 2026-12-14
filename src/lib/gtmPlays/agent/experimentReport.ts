@@ -117,7 +117,7 @@ export function armTestMessage(args: {
   const labels = { a: first.arm.toUpperCase(), b: second.arm.toUpperCase() };
   const verdict = [
     differenceLine("가입률", labels, { x: a.signedUp, n: a.sent }, { x: b.signedUp, n: b.sent }),
-    differenceLine("클릭률", labels, { x: a.clicked, n: a.sent }, { x: b.clicked, n: b.sent }),
+    differenceLine("페이지 방문율", labels, { x: a.clicked, n: a.sent }, { x: b.clicked, n: b.sent }),
   ];
   const fallback = test.arms.find((arm) => arm.arm === test.fallback)?.label ?? test.fallback;
   const intro = `${args.mention} ${spanLabel(test)}에 보낸 메일을 반씩 나눠 비교했어요 (각 메일 ${args.hours}시간 안의 반응).`;
@@ -130,7 +130,7 @@ export function armTestMessage(args: {
       {
         type: "table",
         column_settings: [{ align: "left" }, { align: "right" }, { align: "right" }, { align: "right" }, { align: "right" }, { align: "right" }],
-        rows: [["안", "보냄", "클릭", "가입", "답장", "수신거부·반송"], ...rows].map((line) => line.map(cell)),
+        rows: [["안", "보냄", "페이지 방문", "가입", "답장", "수신거부·반송"], ...rows].map((line) => line.map(cell)),
       },
       { type: "section", text: { type: "mrkdwn", text: [...verdict.map((line) => `• ${line}`), after].join("\n") } },
     ],
@@ -173,7 +173,7 @@ export function sendTimeMessage(args: {
   const title = `[gtm agent · ${test.title} 결과]`;
   const regions = ["north_america", "india", "europe_africa", "other_abroad", "unknown"] as const;
   const empty = numbersOf([], args.hours);
-  const show = (n: ArmNumbers) => (n.sent ? `${n.signedUp}/${n.sent} ${percent(n.signedUp, n.sent)} (클릭 ${percent(n.clicked, n.sent)})` : "–");
+  const show = (n: ArmNumbers) => (n.sent ? `${n.signedUp}/${n.sent} ${percent(n.signedUp, n.sent)} (페이지 방문 ${percent(n.clicked, n.sent)})` : "–");
   const rows = regions.map((region) => {
     const during = args.during[region] ?? {};
     return [REGION_LABELS[region], show(args.before[region] ?? empty), ...test.arms.map((arm) => show(during[arm.arm] ?? empty))];

@@ -12,6 +12,7 @@ import {
   type FollowupFound,
 } from "./followup";
 import { followupThreadHumanOwned, searchFollowupEvents, searchFollowupPostings } from "./followup.server";
+import { FOLLOWUP_NO_REACTION_NOTE, followupReacted, followupRetiredNote } from "./followupGate";
 import {
   EMAIL_LOOKUP_ESTIMATE_USD, EMAIL_LOOKUP_RUN_USD_BY_EFFORT, LOOKUP_MIN_SIGNAL_SCORE, emailLookupEffort, emailLookupEstimateUsd,
   emptyLookup, lookupAllowance, lookupTimedOut,
@@ -47,15 +48,17 @@ import { reviewAgentPostings } from "./review.server";
 import { REQUEST_FOLLOWUP_SKIPPED_NOTE, requestContentCleared, requestFollowupAllowed } from "./request";
 import { runDueJobPageRequests } from "./request.server";
 import { closePendingAgentMail, deliverAgentMail, listPendingAgentMails, resendAgentMail } from "./send.server";
-import { agentDayCap, senderRoomLeft } from "./senders";
+import { agentDayCap, sendsNew, senderRoomLeft } from "./senders";
 import { agentDeliveryStatsBySender, firstMailSenders, tickSenderPlan } from "./senders.server";
+import { checkSenderHealth } from "./healthGate.server";
 import { AgentSendError, IDEMPOTENCY_WINDOW_MS } from "./sendErrors";
 import {
   channelRoomToday, followupSendWindow, mailsToSendNow, personSendWindow, planFollowups, sendWindowOf, sentTimingNote, sentZoneFacts,
   spendTickMail, tickMailBudget,
 } from "./sendPace.server";
 import { windowOpenAt } from "./sendZones";
-import { postingMailArms } from "./experiments";
+import { postingMailArms, postingMailTested } from "./experiments";
+import { firstMailPicks } from "./copySlots";
 import { SEND_TICK_MINUTES, sendDay } from "./sendTiming";
 import { MIN_SEARCH_USD, budgetOptions, budgetSearches, orderedSearches, searchBudgetNow } from "./budget";
 import { dayBudgetPlan } from "./budget.server";
@@ -69,12 +72,17 @@ import { searchHnPeople } from "./signals.hn.server";
 import { searchSignalPeople, type SignalSearchResult } from "./signals.server";
 import { COST_CAP_EARLY_BEFORE_HOUR } from "./alerts";
 import { agentAlert } from "./alerts.server";
+import { brakeChannelsOnQuality } from "./channelQuality.server";
+import { sourceHold, type SourceGateMode } from "./sourceGate";
+import { alertBlockedSources, sourceGateOf } from "./sourceGate.server";
 import { lookupSettleUsd, newWorkCapUsd } from "./spend";
 import {
   VENDOR_MAX_USD, VERIFY_MAX_USD, addressCheckNote, applicantAddressCheck, applicantVendorLookup, settleVendorLookup, vendorAsks,
   vendorProfileUrl, vendorSkip,
 } from "./vendorEmail";
 import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAddress } from "./vendorEmail.server";
+import { firstMailsOn, followupsOn, repliesOn } from "./switches";
+import { runColdPlanStep } from "./coldPlan.server";
 import {
   LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, linkedinProfileNote, readsProfileBeforePick,
   withLinkedinProfileText,
@@ -137,6 +145,12 @@ const BATCH = 6;
  * through Korea's night while the Americas' windows are open.
  */
 const FOLLOWUP_LOOKAHEAD = 1_500;
+/**
+ * Follow-ups ended without a mail in one send tick at most (no follow-up after a follow-up, one too late, H: no
+ * reaction, a retired mailbox): one read and one write each. H ends most due follow-ups (12/14: about 1,400 of 1,665),
+ * so BATCH (6 a tick) would leave them on /ops 후속 메일 대기 for a day or more.
+ */
+const FOLLOWUP_END_BATCH = 30;
 /**
  * New people one tick handles, PEOPLE_AT_ONCE side by side: picking postings reads full JDs (about 30-90 s a person,
  * mostly waiting on the model). Three a tick one after another until 12/2.
@@ -558,15 +572,24 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
         return { outcome: `excluded_${excluded}` };
       }
     }
-    // The address an applicant file gave: treg's mailbox check once before the mail is written (12/2).
-    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup)) {
-      const checked = await checkApplicantAddress(person, tick);
+    // The address an applicant file gave, or one from a source that bounced over 1% (주소 출처 점검, agent/sourceGate.ts,
+    // Shaun 12/14): treg's mailbox check once before the mail is written (12/2).
+    const sourceMode = await sourceGateOf(person);
+    let ready = person;
+    if (applicantAddressCheck(person, tick.settings.signals.vendorLookup, sourceMode)) {
+      const checked = await checkApplicantAddress(person, tick, sourceMode);
       if (checked.kind === "wait") return { outcome: checked.outcome };
       if (!checked.person) return { outcome: "moved" };
       if (checked.dead) return { outcome: "excluded_no_email" };
-      return writeMail(checked.person, checked.person.postings, checked.person.language ?? "ko", tick);
+      ready = checked.person;
     }
-    return writeMail(person, person.postings, person.language ?? "ko", tick);
+    // A blocked source, or 확인된 주소만 and the address not checked ok: no mail.
+    const held = sourceHold(ready, sourceMode);
+    if (held) {
+      await updateAgentPerson(ready.id, { status: "excluded", excludeReason: "no_email" }, { kind: "excluded", by: AGENT, note: held }, ["matched"]);
+      return { outcome: "excluded_address_source" };
+    }
+    return writeMail(ready, ready.postings, ready.language ?? "ko", tick);
   }
   if (step === "wait") return { outcome: "lookup_waiting" };
   let lookup: Pick<AgentEmailLookup, "runId" | "reason"> | null = person.emailLookup ?? null;
@@ -636,7 +659,7 @@ type AddressCheckStep =
  * no key or no answer: the check is kept and the mail is written as before. Its cost goes to the spend log (step
  * lookup, source treg_verify).
  */
-async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<AddressCheckStep> {
+async function checkApplicantAddress(person: AgentPerson, tick: Tick, mode: SourceGateMode = "open"): Promise<AddressCheckStep> {
   const token = vendorToken();
   const at = tick.now.toISOString();
   if (!token || !person.email) {
@@ -654,7 +677,7 @@ async function checkApplicantAddress(person: AgentPerson, tick: Tick): Promise<A
   const dead = answer.verdict === "dead";
   const updated = await updateAgentPerson(person.id, {
     emailLookup, addCostUsd: check.costUsd, ...(dead ? { status: "excluded" as const, excludeReason: "no_email" as const } : {}),
-  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check) }, ["matched"]);
+  }, { kind: dead ? "excluded" : "email_lookup", by: AGENT, note: addressCheckNote(check, person, mode) }, ["matched"]);
   if (check.costUsd > 0) {
     await recordAgentSpend({
       step: "lookup", source: "treg_verify", usd: check.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
@@ -1089,6 +1112,13 @@ async function readyToSend(person: AgentPerson, tick: Tick): Promise<{
     tick.bump("skipped_address");
     return null;
   }
+  // 주소 출처 점검 (agent/sourceGate.ts): a mail written before its address source turned bad does not go either.
+  const held = sourceHold(person, await sourceGateOf(person));
+  if (held) {
+    await updateAgentPerson(person.id, { status: "skipped", skipReason: held }, { kind: "skipped", by: AGENT, note: held }, ["approved"]);
+    tick.bump("skipped_address_source");
+    return null;
+  }
   const subject = person.draftSubject ?? "";
   const body = person.draftBody ?? "";
   const offer = storedOffer(person.messageKind);
@@ -1196,6 +1226,8 @@ async function settlePendingMails(tick: Tick): Promise<SendOutcome & { pending: 
           {
             kind: "sent", by: AGENT, note: `메일 보냄 · ${mail.subject} (멈췄던 보내기를 이어서)`,
             ab: { ...postingMailArms(person, writtenAt).kept, ...zone.ab }, tz: zone.tz,
+            // The picks are a fixed hash of the person: the ones the stuck mail was rendered with (agent/copySlots.ts).
+            ...(postingMailTested(person) ? { copy: firstMailPicks(person.id) } : {}),
           }, ["approved"]);
       } else {
         await updateAgentPerson(person.id, { followupMailId: result.mailId, followupDueAt },
@@ -1240,12 +1272,14 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
   for (const { person, due } of await mailsToSendNow(settings, now, limit)) {
     if (pending.has(person.id)) continue;
     if (!maySendNow(tick.startedAt, Date.now())) { tick.bump("stopped_send_time"); break; }
-    // Turned off since the tick started: nothing more goes out.
-    if (!(await readAgentSettings()).enabled) break;
+    // Turned off since the tick started (켜짐/꺼짐 or the 첫 메일 switch): nothing more goes out.
+    if (!firstMailsOn(await readAgentSettings())) break;
     const ready = await readyToSend(person, tick);
     if (!ready) continue;
     // The A/B arms this mail takes (agent/experiments.ts): its copy and how it lists the postings, kept on the sent line.
     const arms = postingMailArms(person, now);
+    // An external posting's first mail: its subject, frame sentences and HTML shape (F, agent/copySlots.ts).
+    const slots = postingMailTested(person) ? firstMailPicks(person.id) : null;
     let result: Awaited<ReturnType<typeof deliverAgentMail>>;
     try {
       result = await deliverAgentMail({
@@ -1256,7 +1290,7 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
           postings: ready.postings, senderName: sender.name, senderEmail: sender.email,
           unsubscribeUrl: links.unsubscribeUrl,
           offer: storedOffer(person.messageKind), events: ready.events, eventsFirst: person.intent === "event",
-          copy: arms.copy, form: arms.form,
+          copy: arms.copy, form: arms.form, slots,
         }),
       });
     } catch (error) {
@@ -1281,8 +1315,8 @@ async function sendApproved(tick: Tick, sentBy: string, limit: number, pending: 
         status: "sent", mailId: result.mailId, sentAt: result.sentAt,
         followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(),
       }, {
-        kind: "sent", by: AGENT, note: `메일 보냄 · ${ready.subject}${sentTimingNote(person, result.sentAt, due)}`,
-        ab: { ...arms.kept, ...zone.ab }, tz: zone.tz,
+        kind: "sent", by: AGENT, note: `메일 보냄 · ${result.subject}${sentTimingNote(person, result.sentAt, due)}`,
+        ab: { ...arms.kept, ...zone.ab }, tz: zone.tz, ...(slots ? { copy: slots } : {}),
       }, ["approved"]);
     } else if (result.reason.includes("오늘 보낼 수 있는")) {
       break; // today's cap: the rest waits for tomorrow
@@ -1430,6 +1464,9 @@ async function expireDraft(
  * up to 2 new postings from the first mail's matcher and grader (followup.ts); postings closed since the first mail are
  * not named, nothing to say → no follow-up. A thread a human answered gets none. A provider or settings error stops
  * sending for the tick; the follow-up stays due.
+ * H (12/14, agent/followupGate.ts): only someone who reacted to the first mail (opened its page, or replied) gets one;
+ * anyone else ends when it is due, without a mail, as does someone whose first mail's mailbox retired. Follow-ups take
+ * at most FOLLOWUP_SHARE of their mailbox's daily max (the rest is the first mails').
  */
 async function followUps(
   tick: Tick, sentBy: string, limit: number, pending: ReadonlySet<string>,
@@ -1450,10 +1487,11 @@ async function followUps(
   const customerOn = settings.channels.db.enabled;
   const rows = (await gtmRead((sql) => sql<Array<{
     id: string; location: string | null; language: "ko" | "en" | null; followed_up: boolean; opened_at: string | Date | null;
-    followup_due_at: string | Date | null; request_held: boolean;
+    followup_due_at: string | Date | null; request_held: boolean; clicked: boolean; replied_at: string | Date | null;
   }>>`
     select p.id, p.location, p.language, (p.events @> '[{"kind":"followup_sent"}]'::jsonb) as followed_up, p.followup_due_at,
       (select m.first_opened_at from public.gtm_mails m where m.id = p.mail_id) as opened_at,
+      (p.events @> '[{"kind":"clicked"}]'::jsonb) as clicked, p.replied_at,
       -- A job-page request gets its follow-up only after a click or a reply (request.ts REQUEST_FOLLOWUP_RULE).
       (p.method = 'request' and p.replied_at is null and not (p.events @> '[{"kind":"clicked"}]'::jsonb)) as request_held
     from public.gtm_agent_people p where p.status = 'sent' and p.followup_due_at <= now()
@@ -1464,16 +1502,25 @@ async function followUps(
   `)).map((row) => ({
     ...row, openedAt: row.opened_at ? new Date(row.opened_at).toISOString() : null,
     dueAt: row.followup_due_at ? new Date(row.followup_due_at).toISOString() : null,
+    reacted: followupReacted({ clicked: row.clicked, openedAt: row.opened_at, repliedAt: row.replied_at }),
   }));
+  const reactedOf = new Map(rows.map((row) => [row.id, row.reacted]));
   // Each follow-up goes in its person's own window (agent/sendZones.ts: the hours they opened the first mail's page,
   // else their first mail's), spread over it with today's cap (planFollowups). The ones to end go first whatever the
   // hour; a follow-up whose window is not open now waits for it.
   const windowOf = new Map(rows.map((row) => [row.id, followupSendWindow(row, settings, now)]));
   // The mailbox each thread started from: its follow-up goes from it (agent/senders.ts).
   const firsts = await firstMailSenders(rows.map((row) => row.id));
+  // H: a first mail's mailbox that retired sends no follow-up (agent/followupGate.ts).
+  const retiredFrom = (id: string) => {
+    const from = firsts.get(id)?.fromEmail ?? "";
+    return Boolean(from) && senders.senders.some((sender) => sender.email === from && sender.retired);
+  };
   // The ones that end without a mail go first, whatever the hour (no follow-up after a follow-up, one too late, a request
-  // that was never clicked): they never take a place in today's cap.
-  const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now) || row.request_held;
+  // that was never clicked, H: no reaction to the first mail or its mailbox retired): they never take a place in
+  // today's cap.
+  const ending = (row: (typeof rows)[number]) => row.followed_up || followupTooLate(row.dueAt, now) || row.request_held
+    || !row.reacted || retiredFrom(row.id);
   // Planned (and so kept room for in today's cap) only while its mailbox can send it today, at most that mailbox's room,
   // and while today's cost cap leaves room for its posting search: a follow-up that cannot go must not keep first mails
   // from the cap all day (Shaun 12/9: never fewer mails a day).
@@ -1483,9 +1530,12 @@ async function followUps(
     const firstFrom = firsts.get(row.id)?.fromEmail ?? "";
     if (holds.mailboxes.has(firstFrom)) return null;
     const { sender } = senders.thread(firstFrom);
-    return sender ? { email: sender.email, room: senderRoomLeft(sender, senders.used.get(sender.email) ?? 0) } : null;
+    // H: at most FOLLOWUP_SHARE of the mailbox's daily max goes to follow-ups.
+    return sender ? {
+      email: sender.email, room: Math.min(senderRoomLeft(sender, senders.used.get(sender.email) ?? 0), senders.followupRoom(sender.email)),
+    } : null;
   });
-  const due = [...rows.filter(ending).slice(0, limit), ...tryNow];
+  const due = [...rows.filter(ending).slice(0, Math.max(limit, FOLLOWUP_END_BATCH)), ...tryNow];
   for (const { id } of due) {
     if (pending.has(id)) continue;
     const firstFrom = firsts.get(id)?.fromEmail ?? "";
@@ -1509,6 +1559,18 @@ async function followUps(
         { kind: "ended", by: AGENT, note: REQUEST_FOLLOWUP_SKIPPED_NOTE }, ["sent"]);
       continue;
     }
+    // H (agent/followupGate.ts): no reaction to the first mail, no follow-up (the person ends now).
+    if (!reactedOf.get(id) && !followupReacted({ clicked: openedLink(person.events), openedAt: null, repliedAt: person.repliedAt })) {
+      await updateAgentPerson(id, { status: "ended", endedAt: now.toISOString(), followupDueAt: null },
+        { kind: "ended", by: AGENT, note: FOLLOWUP_NO_REACTION_NOTE }, ["sent"]);
+      continue;
+    }
+    // H: its first mail's mailbox retired (out of cold mail): no follow-up from it, nor from another one.
+    if (retiredFrom(id)) {
+      await updateAgentPerson(id, { status: "ended", endedAt: now.toISOString(), followupDueAt: null },
+        { kind: "ended", by: AGENT, note: followupRetiredNote(firstFrom) }, ["sent"]);
+      continue;
+    }
     if (person.channel === "email") {
       // Only the ones planFollowups chose get here (their window is open now): the sender may still be held.
       if (agentSenderProblem(settings)) continue;
@@ -1522,7 +1584,10 @@ async function followUps(
       const customer = isCustomerRolePerson(person);
       if (customer ? !customerOn : room.left(channel) <= 0) continue;
       // Its mailbox off, braked, held this tick or at its daily max: the follow-up stays due (before the search's cost).
-      if (!senders.thread(firstFrom).sender) continue;
+      const threadFrom = senders.thread(firstFrom).sender;
+      if (!threadFrom) continue;
+      // H: its mailbox's follow-up share for today is used (agent/followupGate.ts FOLLOWUP_SHARE): it waits.
+      if (senders.followupRoom(threadFrom.email) <= 0) continue;
       // A thread a human answered from Ashley's Gmail gets no automatic mail (Slack notes only).
       let humanOwned: boolean;
       try {
@@ -1554,8 +1619,8 @@ async function followUps(
       if (!(await mayAgentSpend(settings.dailyCostUsd))) { tick.bump("stopped_cost_cap"); break; }
       // The posting search takes as long as a first mail's pick: started only while the tick has time for one.
       if (!mayStartPerson(tick.startedAt, Date.now())) { tick.bump("stopped_time"); break; }
-      // Turned off since the tick started: nothing more goes out.
-      if (!(await readAgentSettings()).enabled) break;
+      // Turned off since the tick started (켜짐/꺼짐 or the 후속 메일 switch): nothing more goes out.
+      if (!followupsOn(await readAgentSettings())) break;
       const offer = storedOffer(person.messageKind);
       const { kept: open, dropped: closed } = stillOpenPostings(person.postings, closedOf(person.postings, await closedRoleIds(person.postings)));
       let found: FollowupFound | null = null;
@@ -1613,14 +1678,16 @@ async function followUps(
         continue;
       }
       const language = person.language ?? "ko";
-      const subject = followupSubject(person.draftSubject, language, person.name, plan.postings.length);
+      // The first mail's subject as it went (F: its pick, agent/copySlots.ts), the stored one for mails before it.
+      const firstSubject = firsts.get(id)?.subject || person.draftSubject;
+      const subject = followupSubject(firstSubject, language, person.name, plan.postings.length);
       let result: Awaited<ReturnType<typeof deliverAgentMail>>;
       try {
         result = await deliverAgentMail({
           person, postings: plan.postings, events: plan.events ?? [], settings, sentBy, followup: true, senders,
           timeoutMs: sendCallTimeoutMs(tick.startedAt, Date.now()),
           render: (_mailId, links, sender) => renderAgentFollowup({
-            plan, language, firstSubject: person.draftSubject, name: person.name, harperUrl: links.harperUrl,
+            plan, language, firstSubject, name: person.name, harperUrl: links.harperUrl,
             senderName: sender.name, unsubscribeUrl: links.unsubscribeUrl,
           }),
         });
@@ -1638,6 +1705,7 @@ async function followUps(
       }
       if (result.status === "sent") {
         spendTickMail(budget);
+        senders.spendFollowup(threadFrom.email);
         if (!customer) room.spend(channel);
         await updateAgentPerson(id, {
           followupMailId: result.mailId, followupDueAt: new Date(now.getTime() + settings.followupDays * DAY_MS).toISOString(), addCostUsd: costUsd,
@@ -1706,15 +1774,17 @@ async function sendMails(tick: Tick, sentBy: string): Promise<void> {
   let paused = stuck.paused;
   // Follow-ups first (Shaun 11/23): one more than FOLLOWUP_MAX_LATE_DAYS late is never sent, a first mail only waits.
   // The 24-hour rule's first mails still go over the pace after them (sendTiming.ts planWindowSends).
-  if (!paused) paused = (await followUps(tick, sentBy, BATCH, stuck.pending)).paused;
-  if (!paused) {
+  // Each step only while its switch is on (Shaun 12/14, agent/switches.ts): 후속 메일, 첫 메일, 답장 (company mails
+  // follow a candidate's reply).
+  if (!paused && followupsOn(tick.settings)) paused = (await followUps(tick, sentBy, BATCH, stuck.pending)).paused;
+  if (!paused && firstMailsOn(tick.settings)) {
     const first = await sendApproved(tick, sentBy, BATCH, stuck.pending);
     sent += first.sent;
     paused = first.paused;
   }
   // Company mails last (same daily cap and send lease): one can search members and write lines, so the candidate
   // mails get the tick's time first; a paused provider pauses them too.
-  if (!paused) paused = await companyMails(tick, sentBy);
+  if (!paused && repliesOn(tick.settings)) paused = await companyMails(tick, sentBy);
   // The sent count is the number of first mails this tick (the run's "보냄" adds them up).
   if (sent) tick.bump("sent", sent);
   if (paused) {
@@ -1749,6 +1819,10 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
       await agentAlert("channel_brake", why, { key: channel, mentionUserId: tick.settings.handoffSlackUserId });
       tick.bump(`braked_${channel}`);
     }
+    // 채널 품질 점검 (I, Shaun 12/14, agent/channelQuality.ts): the same turning-off, on how its first mails were answered.
+    await brakeChannelsOnQuality(tick);
+    // 주소 출처 점검 (agent/sourceGate.ts): a blocked source said in Slack; the gate itself acts at the write and the send.
+    await alertBlockedSources(tick);
   } catch (error) {
     // The whole agent's brake below still runs; a brake that cannot be checked is said in Slack, not only on the run.
     console.error("[gtm-agent] channel brake", error);
@@ -1757,6 +1831,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
     await agentAlert("tick_error", line);
   }
   await brakeSenders(tick);
+  await brakeUnhealthySenders(tick);
   const reason = brakeReason(await agentDeliveryStats(BRAKE_DAYS));
   if (!reason) return false;
   await brakeAgent(reason);
@@ -1773,7 +1848,7 @@ async function brakeIfNeeded(tick: Tick): Promise<boolean> {
  */
 async function brakeSenders(tick: Tick): Promise<void> {
   const listed = tick.settings.senders ?? [];
-  const on = listed.filter((sender) => sender.enabled);
+  const on = listed.filter(sendsNew);
   if (listed.length < 2 || !on.length) return;
   try {
     const stats = await agentDeliveryStatsBySender(BRAKE_DAYS, on.map((sender) => sender.email), await readSenderBrakes());
@@ -1782,7 +1857,7 @@ async function brakeSenders(tick: Tick): Promise<void> {
       if (!why || !(await brakeAgentSender(sender.email, why))) continue;
       tick.settings.senders = (tick.settings.senders ?? []).map((item) => (item.email === sender.email ? { ...item, enabled: false } : item));
       console.warn("[gtm-agent] sender brake", sender.email, why);
-      const others = tick.settings.senders.some((item) => item.enabled)
+      const others = tick.settings.senders.some(sendsNew)
         ? "다른 메일함은 계속 보내요" : "켜진 다른 메일함이 없어 새 메일은 보내지 않아요";
       await agentAlert("sender_brake", `${why} · ${others}`, { key: sender.email, mentionUserId: tick.settings.handoffSlackUserId });
       tick.bump("braked_sender");
@@ -1791,6 +1866,25 @@ async function brakeSenders(tick: Tick): Promise<void> {
     // The whole agent's brake still runs; a brake that cannot be checked is said in Slack, not only on the run.
     console.error("[gtm-agent] sender brake", error);
     const line = `메일함별 멈춤을 확인하지 못했어요 · ${errorText(error).slice(0, 160)}`;
+    tick.problems.push(line);
+    await agentAlert("tick_error", line);
+  }
+}
+
+/**
+ * #5 메일함 건강 게이트 (D, Shaun 12/14, agent/healthGate.server.ts): spam-folder signs (seed check, page visits,
+ * opt-outs, replies) stop a mailbox through its brake, and half a domain stopped stops the rest of it. Runs with one
+ * listed mailbox too (stopping the only one stops new mail, as the agent's own brake would).
+ */
+async function brakeUnhealthySenders(tick: Tick): Promise<void> {
+  try {
+    const { braked } = await checkSenderHealth(tick.settings);
+    if (!braked.length) return;
+    tick.settings.senders = (tick.settings.senders ?? []).map((item) => (braked.includes(item.email) ? { ...item, enabled: false } : item));
+    tick.bump("braked_sender_health", braked.length);
+  } catch (error) {
+    console.error("[gtm-agent] sender health", error);
+    const line = `메일함 건강 신호를 확인하지 못했어요 · ${errorText(error).slice(0, 160)}`;
     tick.problems.push(line);
     await agentAlert("tick_error", line);
   }
@@ -2097,6 +2191,8 @@ export async function runAgentSendTick(
     await setAgentRunConfig(run.id, tick.configId, agentCodeVersion(process.env));
     const sentBy = await readAgentSenderUser();
     await noticeReactions(REACTIONS);
+    // The mailboxes' 콜드 한도 일정, once a Korea-time day (agent/coldPlan.server.ts); never throws.
+    await runColdPlanStep(now);
     // Too many bounces or spam complaints lately: the agent turns itself off (the working half sees it off).
     if (!(await brakeIfNeeded(tick))) {
       await expireDrafts(tick);
@@ -2144,7 +2240,10 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     // 링크드인 최신 글 searches on a rest day (below).
     const restDay = run.kind === "daily" && !sendDay(now, sendWindowOf(settings));
     if (restDay) tick.bump("rest_day");
-    const idle = restDay || off;
+    // The 첫 메일 switch off (agent/switches.ts): no new people are found or written, so nothing piles up to send.
+    const firstOff = !settings.firstMailEnabled;
+    if (firstOff) tick.bump("first_mails_off");
+    const idle = restDay || off || firstOff;
     // The written mails and the follow-ups due within QUEUE_DAYS against the cap (Shaun 11/23): over it, people
     // without a date wait; dated people (they go out first) wait only when they alone fill it (tickRules.ts workPaused).
     // While 고객사 공고 아웃리치 is on, its first mails take their daily max of the cap: the others' queue is sized to the rest.
@@ -2156,7 +2255,7 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
     // and a wording's newest posts reach back only hours), every day of the week (on a rest day the people it finds
     // wait for the next sending day), while the written dated mails leave room (its people are dated). Its error is
     // the tick's, after the people.
-    const streamDeadline = !off && run.kind === "daily" && !paused.dated ? searchDeadline(startedAt, Date.now()) : null;
+    const streamDeadline = !off && !firstOff && run.kind === "daily" && !paused.dated ? searchDeadline(startedAt, Date.now()) : null;
     const streamPass = streamDeadline
       ? findSignalPeople(tick, streamDeadline, { streams: true, restDay }).then((id) => ({ id, error: null as unknown }), (error: unknown) => ({ id: null, error }))
       : null;
@@ -2176,7 +2275,7 @@ export async function runAgentWorkTick(args: { now?: Date; startedAt?: number } 
       streamed = streamPass ? await streamPass : null;
     }
     if (streamed?.error) throw streamed.error;
-    if (!busy && !(await turnedOffMeanwhile(tick))) {
+    if (!busy && !firstOff && !(await turnedOffMeanwhile(tick))) {
       const deadline = searchDeadline(startedAt, Date.now());
       if (deadline) await findSignalPeople(tick, deadline);
     }

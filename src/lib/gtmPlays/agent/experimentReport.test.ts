@@ -40,12 +40,13 @@ test("the copy test's message tags Shaun, shows both arms and says what goes out
     numbers: { a: { sent: 500, clicked: 120, signedUp: 40, replied: 30, lost: 3 }, b: { sent: 480, clicked: 130, signedUp: 52, replied: 28, lost: 2 } },
   });
   const all = JSON.stringify(message.blocks);
-  assert.match(all, /<@U0> 12\/10~12\/23에 보낸 메일을 반씩 나눠 비교했어요/);
+  // The copy test ended early (12/14): it covers 12/10-12/12.
+  assert.match(all, /<@U0> 12\/10~12\/12에 보낸 메일을 반씩 나눠 비교했어요/);
   assert.match(all, /A · 지금 문구/);
   assert.match(all, /52 \(10\.8%\)/);
   assert.match(all, /지금은 A · 지금 문구으로 보내고 있어요/);
   assert.match(message.text, /^\[gtm agent · 첫 메일 문구 A\/B 결과\] 가입률:/);
-  assert.equal(spanLabel(FIRST_MAIL_COPY_TEST), "12/10~12/23");
+  assert.equal(spanLabel(FIRST_MAIL_COPY_TEST), "12/10~12/12");
 });
 
 test("send time: regions from the kept zone, else from the place; the message compares the 4 weeks before", () => {

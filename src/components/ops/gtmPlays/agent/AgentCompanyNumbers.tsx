@@ -139,7 +139,7 @@ function OutsideTable({ table, onPick }: { table: CompanyTable<OutsideColumn>; o
         <>
           {th("공고 받은 후보", HINTS.received)}
           {th("회사 메일", HINTS.mails)}
-          {th("회사 클릭", HINTS.clicked)}
+          {th("회사 페이지 방문", HINTS.clicked)}
           {th("회사 답", HINTS.outsideAnswered)}
           {th("후보에게 전달", HINTS.relayed)}
           {th("회사 가입", HINTS.signedUp)}
@@ -152,7 +152,7 @@ function OutsideTable({ table, onPick }: { table: CompanyTable<OutsideColumn>; o
         <>
           <PickCell cell={cells.received} label={`${name} · 공고 받은 후보`} onPick={onPick} strong={strong} />
           <MailCell cell={cells.mails} label={`${name} · 회사 메일`} onPick={onPick} />
-          <MailCell cell={cells.clicked} label={`${name} · 회사 클릭`} onPick={onPick} />
+          <MailCell cell={cells.clicked} label={`${name} · 회사 페이지 방문`} onPick={onPick} />
           <MailCell cell={cells.answered} label={`${name} · 회사 답`} onPick={onPick} />
           <PickCell cell={cells.relayed} label={`${name} · 후보에게 전달`} onPick={onPick} />
           <MailCell cell={cells.signedUp} label={`${name} · 회사 가입`} onPick={onPick} />
@@ -228,7 +228,7 @@ function SourcingTable({ numbers, onPick }: { numbers: SourcingNumbers; onPick: 
             {th("찾음", SOURCING_HINTS.found)}
             {th("제외", SOURCING_HINTS.excluded)}
             {th("연락", SOURCING_HINTS.contacted)}
-            {th("클릭", SOURCING_HINTS.clicked)}
+            {th("페이지 방문", SOURCING_HINTS.clicked)}
             {th("가입 (가입률)", SOURCING_HINTS.signedUp)}
             {th("회사가 연결 요청", SOURCING_HINTS.companyRequested)}
             {th("회사 연결", SOURCING_HINTS.connected)}
@@ -248,7 +248,7 @@ function SourcingTable({ numbers, onPick }: { numbers: SourcingNumbers; onPick: 
                 <PickCell cell={cells.found} label={`${name} · 찾음`} onPick={onPick} title={companiesTitle(cells.found)} strong={strong} />
                 <PickCell cell={cells.excluded} label={`${name} · 제외`} onPick={onPick} title={reasons || companiesTitle(cells.excluded)} />
                 <PickCell cell={cells.contacted} label={`${name} · 연락`} onPick={onPick} title={companiesTitle(cells.contacted)} />
-                <PickCell cell={cells.clicked} label={`${name} · 클릭`} onPick={onPick} title={companiesTitle(cells.clicked)} />
+                <PickCell cell={cells.clicked} label={`${name} · 페이지 방문`} onPick={onPick} title={companiesTitle(cells.clicked)} />
                 <td className="whitespace-nowrap px-2 py-1.5 text-right align-top">
                   <PickNumber cell={cells.signedUp} label={`${name} · 가입`} onPick={onPick} title={companiesTitle(cells.signedUp)}>
                     <span className="font-medium tabular-nums">{cells.signedUp.n}</span>

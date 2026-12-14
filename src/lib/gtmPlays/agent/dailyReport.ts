@@ -36,7 +36,7 @@ export const REPORT_TITLE = "[gtm agent · 최근 7일 수치]";
 
 const COLUMNS: Array<{ label: string; value: (row: AgentDayRow) => string }> = [
   { label: "연락", value: (row) => String(row.numbers.contacted) },
-  { label: "클릭", value: (row) => String(row.numbers.clicked) },
+  { label: "페이지 방문", value: (row) => String(row.numbers.clicked) },
   { label: "가입", value: (row) => String(row.numbers.signedUp) },
   { label: "답장", value: (row) => String(row.numbers.replied) },
   { label: "총 비용", value: (row) => money(row.numbers.costUsd) },

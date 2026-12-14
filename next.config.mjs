@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { assertLocalStack } from "./scripts/localE2e/isolation.mjs";
 import { prepareResumeAssets } from "./scripts/prepareResumeAssets.mjs";
+import { talentLinkHostRedirects, talentLinkHostRewrites } from "./scripts/talentLinkHost.mjs";
 assertLocalStack();
 await prepareResumeAssets();
 const supabaseHostname = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname;
@@ -121,6 +122,8 @@ const nextConfig = {
   reactStrictMode: false,
   async redirects() {
     return [
+      // jobs.talentharper.com, the link host of talentharper.com mailboxes' mails (scripts/talentLinkHost.mjs).
+      ...talentLinkHostRedirects(),
       {
         source: "/search",
         destination: "/company",
@@ -142,6 +145,10 @@ const nextConfig = {
         permanent: false,
       },
     ];
+  },
+  async rewrites() {
+    // Checked before the app's own routes, and only on jobs.talentharper.com (scripts/talentLinkHost.mjs).
+    return { beforeFiles: talentLinkHostRewrites(), afterFiles: [], fallback: [] };
   },
   async headers() {
     return [
