@@ -76,6 +76,12 @@ test("days: every weekday while first mails are off, Mon/Wed/Fri once on, Tue/Th
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: false }), [1, 2, 3, 4, 5]);
   assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true }), [1, 3, 5]);
   assert.deepEqual(seedWeekdays({ retired: true, firstMailsOn: false }), [2, 4]);
+  // By the mailbox's 콜드 한도 일정 (12/14): waiting or stopped by the health gate every weekday, sending Mon/Wed/Fri.
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "waiting" }), [1, 2, 3, 4, 5]);
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: "auto_stopped" }), [1, 2, 3, 4, 5]);
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: false, cold: "sending" }), [1, 3, 5]);
+  assert.deepEqual(seedWeekdays({ retired: false, firstMailsOn: true, cold: null }), [1, 3, 5]);
+  assert.deepEqual(seedWeekdays({ retired: true, firstMailsOn: true, cold: "waiting" }), [2, 4]);
   // 2026-12-15 is a Tuesday; 01:00Z is 10:00 Korea time.
   assert.deepEqual(kstParts(new Date("2026-12-15T01:00:00Z")), { day: "2026-12-15", weekday: 2, hour: 10 });
   assert.deepEqual(kstParts(new Date("2026-12-14T16:00:00Z")), { day: "2026-12-15", weekday: 2, hour: 1 });
@@ -88,6 +94,7 @@ test("a check is due on its day, inside the hours, once (a failure before any se
   assert.equal(seedCheckDue(base), true);
   assert.equal(seedCheckDue({ ...base, firstMailsOn: true }), false, "Tuesday is not Mon/Wed/Fri");
   assert.equal(seedCheckDue({ ...base, retired: true, firstMailsOn: true }), true);
+  assert.equal(seedCheckDue({ ...base, firstMailsOn: true, cold: "waiting" }), true, "a waiting mailbox is checked on Tuesday too");
   assert.equal(seedCheckDue({ ...base, now: new Date("2026-12-14T23:00:00Z") }), false, "08:00 Korea time");
   assert.equal(seedCheckDue({ ...base, now: new Date("2026-12-19T01:00:00Z") }), false, "Saturday");
   assert.equal(seedCheckDue({ ...base, today: [{ status: "done", sentCount: 28, createdAt: "2026-12-14T23:30:00Z" }] }), false);

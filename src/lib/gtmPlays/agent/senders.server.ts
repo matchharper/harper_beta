@@ -158,7 +158,13 @@ export async function buildSenderPlan(
     if (why) unavailable.set(sender.email, why);
   }
   const held = new Map<string, string>();
-  const state: SenderPickState = { senders, used, unavailable, coldRoom };
+  // A first mail also needs its mailbox's schedule started: a plan without a start is 시드 대기 (agent/coldPlan.ts,
+  // Shaun 12/14) and sends no first mails until its seed checks pass. Follow-ups read coldRoom itself (below).
+  const firstRoom = (email: string) => {
+    const sender = senders.find((item) => item.email === email);
+    return sender?.coldPlan && !sender.coldPlan.start ? 0 : coldRoom(email);
+  };
+  const state: SenderPickState = { senders, used, unavailable, coldRoom: firstRoom };
   const only = senders[0]?.email;
   return {
     senders, brakes, used, unavailable, held,

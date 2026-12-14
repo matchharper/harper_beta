@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cleanColdPlan, coldCapToday, coldPlanLabel, domainColdRoom, healthLetsRaise, nextWarmupLevel, scheduledColdCap, startColdPlans,
-  stepDownWarmup, taperZeroWeek, type ColdPlan,
+  autoColdStep, cleanColdPlan, coldCapToday, coldPlanLabel, coldStateLine, dailyCapHoldsCold, domainColdRoom, healthLetsRaise,
+  nextWarmupLevel, owesStepDown, resumedPlan, scheduledColdCap, seedStreak, stepDownWarmup, taperZeroWeek, type ColdPlan, type SeedVerdict,
 } from "./coldPlan";
 
 const pass = { seedsPass: true, visitsPass: true, unsubscribesPass: true, postmasterPass: null } as const;
@@ -42,12 +42,10 @@ test("past 30 it rises 20% a week up to 150 while healthy; unknown seeds or bad 
   assert.deepEqual(stepDownWarmup({ kind: "warmup", start: "2026-12-21", level: 36 }, "2027-01-20"), { kind: "warmup", start: "2026-12-21", level: 30, levelOn: "2027-01-20" });
 });
 
-test("a warming domain sends at most 1.3 times the day before; plans start when first mails come back on", () => {
+test("a warming domain sends at most 1.3 times the day before", () => {
   assert.equal(domainColdRoom(20, 5), 21);
   assert.equal(domainColdRoom(20, 30), 0);
   assert.equal(domainColdRoom(0, 5), Number.POSITIVE_INFINITY);
-  const started = startColdPlans([{ email: "a", coldPlan: { kind: "warmup", start: null } as ColdPlan }, { email: "b" }], "2026-12-21");
-  assert.deepEqual(started, [{ email: "a", coldPlan: { kind: "warmup", start: "2026-12-21" } }, { email: "b" }]);
 });
 
 test("stored plans are cleaned, and /ops says where the mailbox is", () => {
@@ -55,5 +53,74 @@ test("stored plans are cleaned, and /ops says where the mailbox is", () => {
   assert.deepEqual(cleanColdPlan({ kind: "warmup", start: "2026-12-21", level: 999, levelOn: "x" }), { kind: "warmup", start: "2026-12-21", level: 150 });
   assert.equal(coldPlanLabel({ coldPlan: { kind: "taper", start: "2026-12-21" }, dailyCap: 150 }, "2026-12-29"), "오늘 콜드 한도 20통 (줄이는 중 2주차)");
   assert.equal(coldPlanLabel({ coldPlan: { kind: "warmup", start: "2026-12-21" }, dailyCap: 20 }, "2026-12-25"), "오늘 콜드 한도 15통 (워밍업 5일째)");
-  assert.equal(coldPlanLabel({ coldPlan: { kind: "warmup", start: null }, dailyCap: 20 }, "2026-12-25"), "오늘 콜드 한도 10통 (워밍업 1일째, 첫 메일을 켜면 시작)");
+  assert.equal(coldPlanLabel({ coldPlan: { kind: "warmup", start: null }, dailyCap: 20 }, "2026-12-25"), "오늘 콜드 한도 10통 (워밍업 1일째, 후속 메일만 · 첫 메일은 시드 점검 3번 연속 통과하면 시작)");
+});
+
+const verdict = (at: string, inbox: number, spam = 0): SeedVerdict => ({ at, personalGmailTotal: 6, personalGmailInbox: inbox, personalGmailSpam: spam });
+// Newest first: three passes on 12/15–12/17, a fail on 12/14.
+const passed: SeedVerdict[] = [verdict("2026-12-17T02:00:00Z", 6), verdict("2026-12-16T02:00:00Z", 5), verdict("2026-12-15T02:00:00Z", 6), verdict("2026-12-14T02:00:00Z", 2, 4)];
+const base = { agentOn: true, firstMailsOn: true, day: "2026-12-17", brakeAt: null };
+
+test("seed streak: passes in a row from the newest, only those after a stop", () => {
+  assert.equal(seedStreak(passed), 3);
+  assert.equal(seedStreak(passed.slice(1)), 2);
+  assert.equal(seedStreak(passed, "2026-12-15T05:00:00Z"), 2, "the 12/15 pass came before the stop");
+  assert.equal(seedStreak([verdict("2026-12-17T02:00:00Z", 4), ...passed.slice(1)]), 0, "4/6 is not a pass");
+});
+
+test("자동 시작: a waiting plan starts on its third pass in a row, only while first mails are on", () => {
+  const sender = { email: "a@talentharper.com", dailyCap: 150, coldPlan: { kind: "warmup", start: null } as ColdPlan };
+  const move = autoColdStep({ ...base, sender, state: "waiting", seeds: passed });
+  assert.deepEqual(move, {
+    enable: false, coldPlan: { kind: "warmup", start: "2026-12-17" },
+    line: "a@talentharper.com: 시드 점검 3번 연속 통과해서 오늘부터 첫 메일을 보내요 (오늘 콜드 한도 10통)",
+  });
+  assert.equal(autoColdStep({ ...base, sender, state: "waiting", seeds: passed.slice(1) }), null, "two passes");
+  assert.equal(autoColdStep({ ...base, firstMailsOn: false, sender, state: "waiting", seeds: passed }), null, "first mails off");
+  const taper = { email: "a@matchharper.com", dailyCap: 150, coldPlan: { kind: "taper", start: null, zeroUntil: "2026-12-10" } as ColdPlan };
+  assert.deepEqual(autoColdStep({ ...base, sender: taper, state: "waiting", seeds: passed })?.coldPlan, { kind: "taper", start: "2026-12-17" });
+  assert.equal(autoColdStep({ ...base, sender, state: "sending", seeds: passed }), null, "already sending");
+  assert.equal(autoColdStep({ ...base, sender, state: null, seeds: passed }), null, "stopped by hand or for bounces: Ops");
+});
+
+test("자동 재개: after an automatic stop, 3 passes since it turn the mailbox on once, a warmup one step lower", () => {
+  const level: ColdPlan = { kind: "warmup", start: "2026-11-20", level: 36, levelOn: "2026-12-07" };
+  const sender = { email: "a@talentharper.com", dailyCap: 150, coldPlan: level };
+  const stoppedAt = "2026-12-14T09:00:00Z";
+  const move = autoColdStep({ ...base, sender, state: "auto_stopped", brakeAt: stoppedAt, seeds: passed });
+  assert.deepEqual(move, {
+    enable: true, coldPlan: { kind: "warmup", start: "2026-11-20", level: 30, levelOn: "2026-12-17" },
+    line: "a@talentharper.com: 자동 정지 뒤 시드 점검 3번 연속 통과해서 다시 보내요, 한 단계 낮춰 36→30통 (오늘 콜드 한도 30통)",
+  });
+  // Turned on with since = that day: the step that follows Ops turning a mailbox on does not step it down again.
+  assert.equal(owesStepDown(move!.coldPlan as ColdPlan, "2026-12-17"), false, "once");
+  assert.equal(owesStepDown(level, "2026-12-17"), true, "Ops turned it on: one step owed");
+  assert.equal(owesStepDown(level, null), false);
+  assert.equal(autoColdStep({ ...base, sender, state: "auto_stopped", brakeAt: "2026-12-15T05:00:00Z", seeds: passed }), null, "two passes since the stop");
+  assert.equal(autoColdStep({ ...base, agentOn: false, sender, state: "auto_stopped", brakeAt: stoppedAt, seeds: passed }), null, "agent off");
+  // In its first two weeks: day 1 again. A taper: as it was.
+  assert.deepEqual(resumedPlan({ kind: "warmup", start: "2026-12-10" }, "2026-12-17"), { kind: "warmup", start: "2026-12-17" });
+  const taper: ColdPlan = { kind: "taper", start: "2026-12-01", zeroUntil: "2026-12-14" };
+  assert.equal(resumedPlan(taper, "2026-12-17"), taper);
+  // A stopped mailbox that had not started: back on, and started too when its passes allow.
+  const waiting = { email: "b@talentharper.com", dailyCap: 150, coldPlan: { kind: "warmup", start: null } as ColdPlan };
+  const both = autoColdStep({ ...base, sender: waiting, state: "auto_stopped", brakeAt: stoppedAt, seeds: passed });
+  assert.equal(both?.enable, true);
+  assert.deepEqual(both?.coldPlan, { kind: "warmup", start: "2026-12-17" });
+  const offStill = autoColdStep({ ...base, firstMailsOn: false, sender: waiting, state: "auto_stopped", brakeAt: stoppedAt, seeds: passed });
+  assert.deepEqual(offStill?.coldPlan, { kind: "warmup", start: null });
+  assert.equal(offStill?.line, "b@talentharper.com: 자동 정지 뒤 시드 점검 3번 연속 통과해서 다시 보내요. 첫 메일은 시드 점검을 통과하면 시작해요");
+});
+
+test("/ops: the state line, and a daily max that holds the schedule", () => {
+  assert.deepEqual(coldStateLine("waiting", { streak: 1, capToday: 10, firstMailsOn: true }), { text: "시드 대기 · 통과 1/3 (3번 연속 통과하면 자동 시작)", alert: false });
+  assert.equal(coldStateLine("waiting", { streak: 0, capToday: 10, firstMailsOn: false }).text, "시드 대기 · 통과 0/3 (3번 연속 통과하면 자동 시작, 첫 메일 스위치가 켜져 있을 때)");
+  assert.deepEqual(coldStateLine("sending", { streak: 3, capToday: 18, firstMailsOn: true }), { text: "보내는 중 · 오늘 콜드 한도 18통", alert: false });
+  assert.deepEqual(coldStateLine("auto_stopped", { streak: 2, capToday: 0, firstMailsOn: true }), { text: "자동 정지 · 통과 2/3 (3번 연속 통과하면 한 단계 낮춰 자동 재개)", alert: true });
+  const warm: ColdPlan = { kind: "warmup", start: "2026-12-15" };
+  assert.equal(dailyCapHoldsCold({ coldPlan: warm, dailyCap: 10 }, "2026-12-17"), "하루 최대 10통이 오늘 콜드 한도(13통)를 막고 있어요");
+  assert.equal(dailyCapHoldsCold({ coldPlan: warm, dailyCap: 20 }, "2026-12-17"), "워밍업은 150통까지 저절로 올라가는데, 하루 최대 20통에서 멈춰요");
+  assert.equal(dailyCapHoldsCold({ coldPlan: warm, dailyCap: 150 }, "2026-12-17"), null);
+  assert.equal(dailyCapHoldsCold({ coldPlan: { kind: "taper", start: "2026-12-15" }, dailyCap: 150 }, "2026-12-17"), null);
+  assert.equal(dailyCapHoldsCold({ dailyCap: 10 }, "2026-12-17"), null);
 });

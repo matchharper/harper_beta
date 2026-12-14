@@ -132,7 +132,8 @@ export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" 
     const why = mailboxHealthReason({
       mailbox: sender.email, stats: byMailbox.get(sender.email) ?? emptyStats(), domainVisit: byDomain.get(senderDomain(sender.email)) ?? null, seed,
     });
-    if (!why || !(await brakeAgentSender(sender.email, why))) continue;
+    // An automatic stop (Shaun 12/14): it lifts itself after 3 passing seed checks (agent/coldPlan.server.ts).
+    if (!why || !(await brakeAgentSender(sender.email, why, { auto: "health" }))) continue;
     braked.push(sender.email);
     lines.push(why);
     console.warn("[gtm-agent] health brake", sender.email, why);
@@ -150,7 +151,7 @@ export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" 
   for (const [domain, stop] of domainsToStop(mailboxes)) {
     const stopped: string[] = [];
     for (const email of stop.on) {
-      if (await brakeAgentSender(email, stop.reason)) stopped.push(email);
+      if (await brakeAgentSender(email, stop.reason, { auto: "health" })) stopped.push(email);
     }
     if (!stopped.length) continue;
     braked.push(...stopped);
