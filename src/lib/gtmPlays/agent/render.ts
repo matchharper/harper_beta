@@ -406,6 +406,11 @@ export function renderAgentMail(input: {
    * HTML shape. None: the one form (all ①, plain since 12/15), as the Ops preview and every other mail.
    */
   slots?: FirstMailPicks | null;
+  /**
+   * A seed-only experiment's leave-outs (agent/seedChecks.ts SEED_ARMS, Shaun 12/15), with `slots` only: no posting
+   * list, or no links at all (then a reply ask instead of the link line and the ask). Real mail never sets it.
+   */
+  seedArm?: { postings: boolean; link: boolean } | null;
 }): { subject: string; html: string; text: string } {
   const copy = COPY[input.language];
   const sender = input.senderName.trim();
@@ -497,6 +502,12 @@ function oneFormSubjects(language: AgentMailLanguage, name: string | null): Set<
   return new Set([1, 2, 3, 4, 5].map((count) => agentMailSubject(agentSubject({ language, name, count }), language)));
 }
 
+/** A seed-only "no links" mail's ask (agent/seedChecks.ts no_links): reply, and the picked teams follow by mail. */
+export const SEED_REPLY_ASK: Record<AgentMailLanguage, string> = {
+  ko: "관심 있으시면 이 메일에 답장 주세요. 골라 둔 팀들을 정리해서 보내 드릴게요.",
+  en: "If you're interested, just reply to this email and I'll send you the teams I picked.",
+};
+
 /**
  * An external posting's first mail in its picks (F, agent/copySlots.ts): the one form's layout, with the picked
  * subject (only where the stored subject is the one form's: a subject Ops wrote stays), intro, lead (only where the
@@ -522,12 +533,15 @@ function slottedPostingMail(
   const lead = focus ? escapeMarkdown(slotOption(slots.lead, picks.lead)(focus)) : escapeMarkdown(plain);
   const why = slotOption(slots.why, picks.why)(name, count, Boolean(lead));
   const link = slotOption(slots.link, picks.link);
+  const arm = input.seedArm ?? { postings: true, link: true };
   const markdown = [
     paragraph(escapeMarkdown(copy.greeting(name)), sender ? escapeMarkdown(slotOption(slots.intro, picks.intro)(sender)) : ""),
     [lead, escapeMarkdown(why)].filter(Boolean).join(" "),
-    postings.map(postingBulletMarkdown).join("\n\n"),
-    paragraph(escapeMarkdown(link.gathered(count)), `[${escapeMarkdown(link.open(count))}](${input.harperUrl})`),
-    paragraph(escapeMarkdown(slotOption(slots.ask, picks.ask)), escapeMarkdown(slotOption(slots.close, picks.close))),
+    arm.postings ? postings.map(postingBulletMarkdown).join("\n\n") : "",
+    arm.link
+      ? paragraph(escapeMarkdown(link.gathered(count)), `[${escapeMarkdown(link.open(count))}](${input.harperUrl})`)
+      : escapeMarkdown(SEED_REPLY_ASK[language]),
+    paragraph(arm.link ? escapeMarkdown(slotOption(slots.ask, picks.ask)) : "", escapeMarkdown(slotOption(slots.close, picks.close))),
     escapeMarkdown(copy.thanks),
     paragraph(...copy.signOff(sender).map(escapeMarkdown)),
     gtmOptOutMarkdown(language, input.unsubscribeUrl),
