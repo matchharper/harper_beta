@@ -37,14 +37,21 @@ export const SEED_SHAPE: SeedShape = "plain";
 export type SeedVariant = "control" | "no_list_unsubscribe" | "optout_by_reply";
 
 /**
- * Seed-only experiments (Shaun 12/15): mailbox → the variant its checks use until the Korea-time day `until` (that day
- * and after: control again). ashley@matchharper.com stays control as the comparison.
+ * When the seed-only experiment began (12/15 14:00 KST): checks started before it were control mails, whatever their
+ * day. Shaun 12/15: one more check on 12/15 itself, in the variant (seedCheckDue's `since`), so the first results come
+ * that afternoon.
+ */
+export const SEED_VARIANTS_FROM = "2026-12-15T05:00:00Z";
+
+/**
+ * Seed-only experiments (Shaun 12/15): mailbox → the variant its checks use from the instant `from` until the
+ * Korea-time day `until` (that day and after: control again). ashley@matchharper.com stays control as the comparison.
  * - no_list_unsubscribe: sent without the List-Unsubscribe / List-Unsubscribe-Post headers (the body opt-out link stays).
  * - optout_by_reply: the body opt-out line asks for a reply, no link (the headers stay): the Harper link is the only one.
  */
-export const SEED_VARIANTS: Readonly<Record<string, { variant: Exclude<SeedVariant, "control">; until: string }>> = {
-  "ashley@talentharper.com": { variant: "no_list_unsubscribe", until: "2026-12-19" },
-  "ashley.kim@talentharper.com": { variant: "optout_by_reply", until: "2026-12-19" },
+export const SEED_VARIANTS: Readonly<Record<string, { variant: Exclude<SeedVariant, "control">; from: string; until: string }>> = {
+  "ashley@talentharper.com": { variant: "no_list_unsubscribe", from: SEED_VARIANTS_FROM, until: "2026-12-19" },
+  "ashley.kim@talentharper.com": { variant: "optout_by_reply", from: SEED_VARIANTS_FROM, until: "2026-12-19" },
 };
 
 const VARIANT_LABEL: Record<Exclude<SeedVariant, "control">, string> = {
@@ -52,13 +59,28 @@ const VARIANT_LABEL: Record<Exclude<SeedVariant, "control">, string> = {
   optout_by_reply: "시험: 수신 거부 링크 대신 답장",
 };
 
-/** A check's variant: the mailbox's experiment when the check started before its `until` day (Korea time). */
+/** A check's variant: the mailbox's experiment when the check started at or after `from`, before its `until` day (KST). */
 export function seedCheckVariant(
   mailbox: string, startedAt: string | Date, variants: typeof SEED_VARIANTS = SEED_VARIANTS,
 ): SeedVariant {
   const planned = variants[mailbox.trim().toLowerCase()];
   if (!planned) return "control";
-  return kstParts(new Date(startedAt)).day < planned.until ? planned.variant : "control";
+  const at = new Date(startedAt);
+  if (at.getTime() < Date.parse(planned.from)) return "control";
+  return kstParts(at).day < planned.until ? planned.variant : "control";
+}
+
+/**
+ * The checks that count toward a mailbox's one check a day: today's, but for a mailbox whose experiment began today
+ * only those since it began (Shaun 12/15: one more check that day, in the variant).
+ */
+export function checksForDue<T extends { createdAt: string }>(
+  mailbox: string, today: readonly T[], variants: typeof SEED_VARIANTS = SEED_VARIANTS,
+): T[] {
+  const planned = variants[mailbox.trim().toLowerCase()];
+  if (!planned) return [...today];
+  const from = Date.parse(planned.from);
+  return today.filter((check) => Date.parse(check.createdAt) >= from);
 }
 
 /** Whether a check is control (counts for turning a mailbox on); a variant check does not. */
