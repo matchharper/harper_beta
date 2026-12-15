@@ -6,7 +6,7 @@ import { transactionDatabaseUrl } from "@/lib/server/transactionDatabaseUrl";
 /**
  * AI 헤드헌터(headhunter/)의 표(headhunter_*)를 웹에서 읽고 쓰는 연결. 실행기(headhunter/src/store.ts)와 같은 표를
  * 쓴다: 웹은 바깥에서 온 것(받은 메일, Slack, 접수, 팀의 답·보류 해제)을 메시지와 사건으로 넣고, 실행기가 그 사건으로
- * 책상을 깨우고 메시지를 보낸다. 표와 열의 뜻은 supabase/migrations/20261214120000_headhunter.sql에 있다.
+ * 책상을 깨우고 메시지를 보낸다. 표와 열의 뜻은 supabase/migrations/20261214120500_headhunter.sql에 있다.
  * HEADHUNTER_DATABASE_URL이 있으면 그 DB를, 없으면 DATABASE_URL을 쓴다.
  */
 export type Query = (text: string, params?: unknown[]) => Promise<Record<string, any>[]>;

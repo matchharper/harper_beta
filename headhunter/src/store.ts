@@ -1,6 +1,6 @@
 // System records. Harper cannot read or write any of this directly; it sees these facts only
 // through tool results and the files the runner puts in front of a wake. The web app writes
-// the same tables (supabase/migrations/20261214120000_headhunter.sql).
+// the same tables (supabase/migrations/20261214120500_headhunter.sql).
 import { randomBytes } from "node:crypto";
 import type { Db, Row } from "./db.js";
 

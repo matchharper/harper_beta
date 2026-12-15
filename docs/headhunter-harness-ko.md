@@ -121,7 +121,7 @@
 
 ### 저장소
 
-책상의 파일, 메시지, 사건, 깨우기 기록은 모두 Postgres 표 `headhunter_*`에 있다([migration](../supabase/migrations/20261214120000_headhunter.sql)). 운영 실행기는 `HEADHUNTER_DATABASE_URL`의 Postgres를 쓰고, 그 값이 없으면 `workspace/live/db`에 내장 Postgres(PGlite)를 만든다. 가상 실행은 `workspace/sim-<세계>/db`를 쓴다. 웹은 `HEADHUNTER_DATABASE_URL`, 없으면 `DATABASE_URL`로 같은 표에 쓴다.
+책상의 파일, 메시지, 사건, 깨우기 기록은 모두 Postgres 표 `headhunter_*`에 있다([migration](../supabase/migrations/20261214120500_headhunter.sql)). 운영 실행기는 `HEADHUNTER_DATABASE_URL`의 Postgres를 쓰고, 그 값이 없으면 `workspace/live/db`에 내장 Postgres(PGlite)를 만든다. 가상 실행은 `workspace/sim-<세계>/db`를 쓴다. 웹은 `HEADHUNTER_DATABASE_URL`, 없으면 `DATABASE_URL`로 같은 표에 쓴다.
 
 | 표 | 담는 것 |
 | --- | --- |
@@ -352,7 +352,7 @@ cd headhunter && npm install
 
 코드는 모두 로컬에 있고 운영에는 아무것도 적용하지 않았다. 붙이는 순서는 아래와 같다.
 
-1. **표와 역할.** 운영 DB에 [`20261214120000_headhunter.sql`](../supabase/migrations/20261214120000_headhunter.sql)과 [`20261214121000_headhunter_researcher_role.sql`](../supabase/migrations/20261214121000_headhunter_researcher_role.sql)을 적용한다. 둘 다 다시 적용해도 된다.
+1. **표와 역할.** 운영 DB에 [`20261214120500_headhunter.sql`](../supabase/migrations/20261214120500_headhunter.sql)과 [`20261214121000_headhunter_researcher_role.sql`](../supabase/migrations/20261214121000_headhunter_researcher_role.sql)을 적용한다. 둘 다 다시 적용해도 된다.
 2. **조사자 로그인.** migration에는 비밀번호를 둘 수 없어 따로 만든다. `create role headhunter_research_login login password '<비밀번호>' in role headhunter_researcher;` Supabase pooler로 붙으면 사용자 이름은 `headhunter_research_login.<프로젝트 ref>`다. 이 주소가 실행기의 `HEADHUNTER_RESEARCH_DATABASE_URL`이다.
 3. **Slack 앱.** 헤드헌터용 앱을 Harper 워크스페이스에 새로 만든다(이벤트 주소가 앱마다 하나라 기존 앱과 나눈다). 봇 권한은 `chat:write`, `channels:read`, `groups:read`, `channels:history`, `groups:history`, `users:read`, `users:read.email`. 이벤트 주소는 `https://matchharper.com/api/internal/headhunter/slack`, 봇 이벤트는 `member_joined_channel`, `message.channels`, `message.groups`. 팀 채널을 하나 정해 봇을 넣는다. 회사와 채널을 공유할 때는 팀이 Slack Connect 초대를 받고 봇을 넣는다.
 4. **웹 환경 변수(Vercel).** `HEADHUNTER_TEAM_SLACK_CHANNEL`, `HEADHUNTER_SLACK_BOT_TOKEN`, `HEADHUNTER_SLACK_SIGNING_SECRET`. 표를 운영 DB와 다른 곳에 두면 `HEADHUNTER_DATABASE_URL`. 메일 수신·발송은 기존 `EMAIL_REPLY_DOMAIN`, `RESEND_API_KEY`를 그대로 쓴다.
