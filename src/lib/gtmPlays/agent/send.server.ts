@@ -22,6 +22,7 @@ import { sendThroughGmail } from "./senderSend.server";
 import { AgentSendError, classifySendError } from "./sendErrors";
 import { SEND_CALL_TIMEOUT_MS } from "./tickRules";
 import type { AgentOfferEvent, AgentPerson, AgentPosting, AgentSettings } from "./types";
+import { realMailUnsubscribeHeaders } from "./unsubscribeHeader";
 
 /**
  * #5: one agent mail (campaign 'agent') through Resend from the first-contact sender on /ops #5. The same safety as
@@ -137,8 +138,7 @@ async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: {
       to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
       headers: {
         ...mail.thread,
-        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...realMailUnsubscribeHeaders(unsubscribeUrl, mail.fromEmail),
         // While the header is on for the Gmail path (feedbackId.ts); Resend mail gets it from mailKind below.
         ...gmailFeedbackIdHeaders(mail.thread ? "gtm-followup" : "gtm-first"),
       },
@@ -154,8 +154,7 @@ async function callProvider(mail: AgentMailPayload, timeoutMs: number, retry?: {
       replyTo: mail.fromEmail,
       headers: {
         ...mail.thread,
-        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...realMailUnsubscribeHeaders(unsubscribeUrl, mail.fromEmail),
       },
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
       mailKind: mail.thread ? "gtm-followup" : "gtm-first",

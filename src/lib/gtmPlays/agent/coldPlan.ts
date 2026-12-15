@@ -9,8 +9,8 @@
  *   week up to 150 while the mailbox's health passes (nextWarmupLevel), and after a stop by the health gate (D) it starts
  *   again one step lower.
  * - 자동 시작·정지·재개 (Shaun 12/14 "자동으로"): a plan without a start is 시드 대기: no first mails from the mailbox
- *   (follow-ups go, its first day's cap holding them). While first mails are on, it starts on the day its last 3 seed
- *   checks passed (autoColdStep). A mailbox the health gate (D) stopped comes back by itself after 3 passing checks
+ *   (follow-ups go, its first day's cap holding them). While first mails are on, it starts on the day its last 2 seed
+ *   checks passed, or its last one passed clean while another mailbox passed lately (startReady, 12/15; 3 before). A mailbox the health gate (D) stopped comes back by itself after 2 passing checks (12/15; 3 before)
  *   since the stop, one step lower (resumedPlan); one stopped for bounces or complaints waits for Ops.
  * - Today's cold cap is the smaller of the schedule and the mailbox's daily max. Company mails, consented mails and
  *   Ashley's replies are outside it (they still count against the daily max).
@@ -98,7 +98,7 @@ export function coldPlanLabel(sender: { coldPlan?: ColdPlan; dailyCap: number | 
   if (!plan) return null;
   const cap = coldCapToday(sender, day) ?? 0;
   const d = planDay(plan.start, day);
-  const waiting = plan.start ? "" : ", 후속 메일만 · 첫 메일은 시드 점검 3번 연속 통과하면 시작";
+  const waiting = plan.start ? "" : ", 후속 메일만 · 첫 메일은 시드 점검을 통과하면 시작";
   if (plan.kind === "taper") {
     const zero = plan.zeroUntil && day <= plan.zeroUntil ? ", 신호가 나빠 이번 주 0통" : "";
     const week = Math.floor(d / 7) + 1;
@@ -116,8 +116,19 @@ export function coldPlanLabel(sender: { coldPlan?: ColdPlan; dailyCap: number | 
  */
 export type ColdState = "waiting" | "sending" | "auto_stopped";
 
-/** Passing seed checks in a row a mailbox needs to start, or to come back after an automatic stop. */
-export const SEED_PASSES_TO_GO = 3;
+/**
+ * Passing control seed checks a mailbox needs (Shaun 12/15: "3일로 둘 필요는 꼭 없다"; 12/14 it was 3 in a row for both).
+ * - To come back after an automatic stop, or for a retired mailbox's return: SEED_PASSES_TO_RESUME in a row, finished
+ *   after the stop (a stop is the domain's reputation moving: one day is not enough).
+ * - To start a waiting mailbox: SEED_PASSES_TO_START in a row; or one clean pass (passing, no seed in spam) when another
+ *   mailbox's control check passed in the last SEED_POOL_DAYS days (the same real-mail form already passed elsewhere:
+ *   12/15 the results did not swing between days, 6 of 6 either way).
+ */
+export const SEED_PASSES_TO_RESUME = 2;
+export const SEED_PASSES_TO_START = 2;
+export const SEED_POOL_DAYS = 3;
+/** The most passes any rule waits for (the 14일 막힘 알림: no start or comeback possible all that time). */
+export const SEED_PASSES_TO_GO = SEED_PASSES_TO_RESUME;
 
 /** A read seed check as these rules see it (agent/seedChecks.ts summarizes a check to this): when it finished, its counts. */
 export type SeedVerdict = {
@@ -130,6 +141,29 @@ const SEED_PASS_SHARE = 0.8;
 
 export function seedPasses(check: SeedVerdict): boolean {
   return check.personalGmailTotal > 0 && check.personalGmailInbox / check.personalGmailTotal >= SEED_PASS_SHARE;
+}
+
+/** A pass with no personal-Gmail seed in the spam folder: the one pass a pooled start takes. */
+export function seedPassesClean(check: SeedVerdict): boolean {
+  return seedPasses(check) && check.personalGmailSpam === 0;
+}
+
+/**
+ * Whether another mailbox's control check passed in the last SEED_POOL_DAYS days (`others`: the other mailboxes' read
+ * control checks): the pooled evidence that lets a waiting mailbox start on one clean pass.
+ */
+export function pooledPass(others: readonly SeedVerdict[], now: Date): boolean {
+  const from = now.getTime() - SEED_POOL_DAYS * DAY_MS;
+  return others.some((check) => Date.parse(check.at) >= from && seedPasses(check));
+}
+
+/** Passes a waiting mailbox needs now: one with pooled evidence, otherwise SEED_PASSES_TO_START. */
+export const passesToStart = (pooled: boolean): number => (pooled ? 1 : SEED_PASSES_TO_START);
+
+/** Whether a waiting mailbox may start (`seeds`: its read control checks, newest first). */
+export function startReady(seeds: readonly SeedVerdict[], pooled: boolean): boolean {
+  if (pooled && seeds[0] && seedPassesClean(seeds[0])) return true;
+  return seedStreak(seeds, null, SEED_PASSES_TO_START) >= SEED_PASSES_TO_START;
 }
 
 /** The last `n` checks all passed (none or fewer than n: null, unknown). */
@@ -162,12 +196,13 @@ export function startedPlan(plan: ColdPlan, day: string): ColdPlan {
   return started;
 }
 
-/** Days a mailbox may stay 시드 대기 or 자동 정지 without 3 passing seed checks before Ops is told (Shaun 12/15). */
+/** Days a mailbox may stay 시드 대기 or 자동 정지 without starting or coming back before Ops is told (Shaun 12/15). */
 export const COLD_STUCK_DAYS = 14;
 
 /**
  * 14일 막힘 알림 (Shaun 12/15): a mailbox 시드 대기 or 자동 정지 for COLD_STUCK_DAYS or more (`since`: when it began
- * waiting, or the automatic stop's time) whose seed checks since have not passed SEED_PASSES_TO_GO times in a row. It
+ * waiting, or the automatic stop's time) whose seed checks since have not passed SEED_PASSES_TO_GO times in a row (a
+ * pooled start on one pass would already have started it). It
  * only tells Ops: nothing turns on by itself after this. `seeds`: its read control checks, newest first. Null: not stuck.
  */
 export function coldStuck(args: {
@@ -206,15 +241,18 @@ export function resumedPlan(plan: ColdPlan, day: string): ColdPlan {
 export type AutoColdMove = { enable: boolean; coldPlan: ColdPlan | undefined; line: string };
 
 /**
- * The automatic moves of one planned mailbox on `day` (Shaun 12/14): 자동 재개 (an automatic stop with 3 passing seed
- * checks finished after it, while the agent is on) and 자동 시작 (a waiting plan with 3 passing checks in a row, while
- * first mails are on). Both can happen at once (a waiting mailbox stopped and back). `seeds`: its read checks, newest
- * first. A mailbox stopped by hand or by the bounce/complaint brake never moves here.
+ * The automatic moves of one planned mailbox on `day` (Shaun 12/14, rules 12/15): 자동 재개 (an automatic stop with
+ * SEED_PASSES_TO_RESUME passing checks in a row finished after it, while the agent is on) and 자동 시작 (a waiting plan
+ * that startReady lets go: 2 passes in a row, or 1 clean pass with `pooled` evidence; while first mails are on). Both
+ * can happen at once (a waiting mailbox stopped and back). `seeds`: its read control checks, newest first. A mailbox
+ * stopped by hand or by the bounce/complaint brake never moves here.
  */
 export function autoColdStep(args: {
   sender: { email: string; dailyCap: number | null; coldPlan?: ColdPlan };
   state: ColdState | null; brakeAt: string | null; seeds: readonly SeedVerdict[];
   agentOn: boolean; firstMailsOn: boolean; day: string;
+  /** Another mailbox's control check passed in the last SEED_POOL_DAYS days (pooledPass). */
+  pooled?: boolean;
 }): AutoColdMove | null {
   const { sender, state, day } = args;
   let plan = sender.coldPlan;
@@ -222,19 +260,23 @@ export function autoColdStep(args: {
   const parts: string[] = [];
   let enable = false;
   if (state === "auto_stopped") {
-    if (!args.agentOn || seedStreak(args.seeds, args.brakeAt) < SEED_PASSES_TO_GO) return null;
+    if (!args.agentOn || seedStreak(args.seeds, args.brakeAt, SEED_PASSES_TO_RESUME) < SEED_PASSES_TO_RESUME) return null;
     enable = true;
     const before = plan;
     plan = resumedPlan(plan, day);
     const how = !before.start ? ""
       : before.kind === "warmup" && before.level && plan.kind === "warmup" ? `, 한 단계 낮춰 ${before.level}→${plan.level}통`
         : before.kind === "warmup" ? ", 워밍업 1일째부터" : "";
-    parts.push(`자동 정지 뒤 시드 점검 ${SEED_PASSES_TO_GO}번 연속 통과해서 다시 보내요${how}`);
+    parts.push(`자동 정지 뒤 시드 점검 ${SEED_PASSES_TO_RESUME}번 연속 통과해서 다시 보내요${how}`);
   }
   if (!plan.start) {
-    if (args.firstMailsOn && seedStreak(args.seeds) >= SEED_PASSES_TO_GO) {
+    const pooled = Boolean(args.pooled);
+    if (args.firstMailsOn && startReady(args.seeds, pooled)) {
       plan = startedPlan(plan, day);
-      parts.push(`시드 점검 ${SEED_PASSES_TO_GO}번 연속 통과해서 오늘부터 첫 메일을 보내요`);
+      const why = seedStreak(args.seeds, null, SEED_PASSES_TO_START) >= SEED_PASSES_TO_START
+        ? `시드 점검 ${SEED_PASSES_TO_START}번 연속 통과해서`
+        : "시드 점검을 통과했고 다른 메일함도 최근 통과해서";
+      parts.push(`${why} 오늘부터 첫 메일을 보내요`);
     } else if (enable) {
       parts.push("첫 메일은 시드 점검을 통과하면 시작해요");
     }
@@ -244,15 +286,20 @@ export function autoColdStep(args: {
   return { enable, coldPlan: plan, line: `${sender.email}: ${parts.join(". ")}${cap}` };
 }
 
-/** /ops, a planned mailbox's state line (alert: stopped). */
-export function coldStateLine(state: ColdState, args: { streak: number; capToday: number | null; firstMailsOn: boolean }): { text: string; alert: boolean } {
-  const passed = `통과 ${Math.min(args.streak, SEED_PASSES_TO_GO)}/${SEED_PASSES_TO_GO}`;
+/** /ops, a planned mailbox's state line (alert: stopped). `pooled`: another mailbox passed lately (pooledPass). */
+export function coldStateLine(
+  state: ColdState, args: { streak: number; capToday: number | null; firstMailsOn: boolean; pooled?: boolean },
+): { text: string; alert: boolean } {
   if (state === "sending") return { text: `보내는 중 · 오늘 콜드 한도 ${args.capToday ?? 0}통`, alert: false };
   if (state === "auto_stopped") {
-    return { text: `자동 정지 · ${passed} (${SEED_PASSES_TO_GO}번 연속 통과하면 한 단계 낮춰 자동 재개)`, alert: true };
+    const passed = `통과 ${Math.min(args.streak, SEED_PASSES_TO_RESUME)}/${SEED_PASSES_TO_RESUME}`;
+    return { text: `자동 정지 · ${passed} (${SEED_PASSES_TO_RESUME}번 연속 통과하면 한 단계 낮춰 자동 재개)`, alert: true };
   }
+  const need = passesToStart(Boolean(args.pooled));
+  const passed = `통과 ${Math.min(args.streak, need)}/${need}`;
+  const rule = args.pooled ? "다른 메일함이 최근 통과해서, 스팸 없이 1번 통과하면 자동 시작" : `${need}번 연속 통과하면 자동 시작`;
   return {
-    text: `시드 대기 · ${passed} (${SEED_PASSES_TO_GO}번 연속 통과하면 자동 시작${args.firstMailsOn ? "" : ", 첫 메일 스위치가 켜져 있을 때"})`,
+    text: `시드 대기 · ${passed} (${rule}${args.firstMailsOn ? "" : ", 첫 메일 스위치가 켜져 있을 때"})`,
     alert: false,
   };
 }
@@ -323,7 +370,7 @@ export function taperZeroWeek(plan: ColdPlan, day: string): ColdPlan {
   return { ...plan, zeroUntil: weekEnd };
 }
 
-/** A retired mailbox coming back (agent/senders.ts 은퇴, auto-return after 3 passing seed checks): warmup from day 1. */
+/** A retired mailbox coming back (agent/senders.ts 은퇴, auto-return after 2 passing seed checks in a row): warmup from day 1. */
 export function warmupFromToday(day: string): ColdPlan {
   return { kind: "warmup", start: day };
 }

@@ -53,6 +53,7 @@ import { MEMBER_SEARCH_UNTIL_MS, maySendNow, sendCallTimeoutMs } from "./tickRul
 import type { AgentPerson, AgentSettings } from "./types";
 import { gmailFeedbackIdHeaders } from "@/lib/email/feedbackId";
 import { repliesOn } from "./switches";
+import { realMailUnsubscribeHeaders } from "./unsubscribeHeader";
 
 /**
  * #5 non-customer company mail against the real tables, the provider, Exa and the model (the rules and the tick are
@@ -659,8 +660,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
       to: mail.to, subject: mail.subject, html: mail.html, text: mail.text, fromName: mail.fromName, fromEmail: mail.fromEmail,
       headers: {
         ...threadHeadersOf(mail.threadHeaders),
-        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...realMailUnsubscribeHeaders(unsubscribeUrl, mail.fromEmail),
         ...gmailFeedbackIdHeaders("gtm-company"),
       },
     }, { timeoutMs, lookFirst: Boolean(retry), since: retry?.since ?? null });
@@ -675,8 +675,7 @@ async function callProvider(mail: CompanyMailPayload, timeoutMs: number, retry?:
       replyTo: mail.fromEmail,
       headers: {
         ...threadHeadersOf(mail.threadHeaders),
-        "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${mail.fromEmail}?subject=unsubscribe>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        ...realMailUnsubscribeHeaders(unsubscribeUrl, mail.fromEmail),
       },
       idempotencyKey: `gtm-agent-mail:${mail.id}`,
       mailKind: "gtm-company",

@@ -132,7 +132,7 @@ export async function checkSenderHealth(settings: Pick<AgentSettings, "senders" 
     const why = mailboxHealthReason({
       mailbox: sender.email, stats: byMailbox.get(sender.email) ?? emptyStats(), domainVisit: byDomain.get(senderDomain(sender.email)) ?? null, seed,
     });
-    // An automatic stop (Shaun 12/14): it lifts itself after 3 passing seed checks (agent/coldPlan.server.ts).
+    // An automatic stop (Shaun 12/14): it lifts itself after 2 passing seed checks in a row (12/15) (agent/coldPlan.server.ts).
     if (!why || !(await brakeAgentSender(sender.email, why, { auto: "health" }))) continue;
     braked.push(sender.email);
     lines.push(why);
