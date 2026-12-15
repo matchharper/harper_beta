@@ -22,6 +22,7 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
+import { formatEstimatedAnnualSalary } from "@/lib/career/estimatedSalary";
 import { stripSentenceSourceLinks } from "@/lib/career/companies/sourceLinks";
 import type { CareerInternalOpportunityDecisionAction } from "@/lib/career/internalOpportunityDecision";
 import { OpportunityType } from "@/lib/opportunityType";
@@ -52,7 +53,6 @@ import {
   getOpportunityCompanyTarget,
   useOpportunityCompanySummary,
 } from "../../../history/OpportunityCompanySummary";
-import OpportunityDevelopmentMetrics from "../../../history/OpportunityDevelopmentMetrics";
 import OpportunityPendingTasks from "../../../history/OpportunityPendingTasks";
 import OpportunityPreferenceFit from "../../../history/OpportunityPreferenceFit";
 import { OpportunityReviews } from "../../../history/OpportunityReviews";
@@ -430,7 +430,7 @@ export default function CareerDotsOpportunityDetail({
   const busy = pending || Boolean(decision?.pending);
   const positiveLabel = getCareerPositiveActionLabel(item.opportunityType, t);
   const applyLabel = getExternalOpportunityApplyLabel(item, t);
-  const askLabel = t("career.history.job_actions.ask", "질문하기");
+  const askLabel = t("career.dots.opportunities.ask", "질문");
   const spinner = busy ? (
     <Loader2 aria-hidden className="animate-spin" />
   ) : null;
@@ -1060,6 +1060,22 @@ export default function CareerDotsOpportunityDetail({
             ) : null}
           </div>
         ) : null}
+        {item.estimatedAnnualSalary ? (
+          <div className="career-dots-detail-salary">
+            <h3 className="career-dots-detail-sub">
+              {t("career.history.estimated_salary.heading", "추정 연봉")}
+            </h3>
+            <p className="career-dots-detail-prose">
+              {formatEstimatedAnnualSalary(item.estimatedAnnualSalary, locale)}
+            </p>
+            <p className="career-dots-detail-salary-note">
+              {t(
+                "career.history.estimated_salary.disclaimer",
+                "Harper가 추정한 연봉으로, 정확하지 않을 수 있습니다."
+              )}
+            </p>
+          </div>
+        ) : null}
         {concerns.length ? (
           <div className="career-dots-detail-check">
             <h3 className="career-dots-detail-sub">
@@ -1202,12 +1218,6 @@ export default function CareerDotsOpportunityDetail({
         <SimilarOpportunities item={item} onOpen={onOpenSimilar} />
       ) : null}
 
-      {process.env.NODE_ENV === "development" ? (
-        <OpportunityDevelopmentMetrics
-          item={item}
-          className="career-dots-detail-dev"
-        />
-      ) : null}
     </motion.section>
   );
 }

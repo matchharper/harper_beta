@@ -1891,6 +1891,7 @@ const CareerHistoryPanel = ({
     return (
       <section className="space-y-4" aria-busy={detailQuery.isFetching}>
         <CareerPageBack
+          toParent
           label={opportunityBackLabel}
           onBack={closeOpportunityModal}
         >

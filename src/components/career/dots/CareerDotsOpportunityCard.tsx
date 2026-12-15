@@ -64,7 +64,7 @@ export type CareerDotsOpportunityActions = {
  * One recommendation in theme B's 추천, drawn like an item of muse.ai's feed: no card around it, the company's logo
  * at the left and everything else in one column beside it. The title with when it came, one line of who and the
  * facts that rule it in or out, why Harper picked it as plain text, then the answers in a row: the one that moves
- * it forward (apply, reach out, or accept what came through Harper) and 저장 · 넘기기 beside it, 질문하기 at the far right.
+ * it forward (apply, reach out, or accept what came through Harper) and 저장 · 넘기기 beside it as icons named on hover, 질문 at the far right.
  * Behind ⋯: 이미 지원했어요, 이 회사 추천 안 받기 and 공유하기. The title opens the opportunity, the company's name the company.
  */
 export default memo(function CareerDotsOpportunityCard({
@@ -120,17 +120,10 @@ export default memo(function CareerDotsOpportunityCard({
   const description = companyOpportunity
     ? item.companyDescription?.trim()
     : null;
-  const save = (
-    <BareButton
-      type="button"
-      className="career-dots-opp-action"
-      disabled={pending}
-      onClick={() => (isInternal ? onKeep(item) : onPositive(item))}
-    >
-      <Bookmark size={18} />
-      {t("career.dots.opportunities.keep", "저장")}
-    </BareButton>
-  );
+  const saveLabel = t("career.dots.opportunities.keep", "저장");
+  const passLabel = isInternal
+    ? getCareerNegativeActionLabel(item.opportunityType, t)
+    : t("career.dots.opportunities.pass", "넘기기");
 
   return (
     <article
@@ -256,26 +249,37 @@ export default memo(function CareerDotsOpportunityCard({
             {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
             {getDotsForwardLabel(item, t)}
           </BareButton>
-          {isInternal ? (
-            <Tooltips
-              text={t("career.history.keep.tooltip", "저장해두고 나중에 결정")}
-            >
-              {save}
-            </Tooltips>
-          ) : (
-            save
-          )}
-          <BareButton
-            type="button"
-            className="career-dots-opp-action"
-            disabled={pending}
-            onClick={() => onNegative(item)}
+          {/* 저장 and 넘기기 are icons; their names show on hover. */}
+          <Tooltips
+            text={
+              isInternal
+                ? t("career.history.keep.tooltip", "저장해두고 나중에 결정")
+                : saveLabel
+            }
           >
-            <Cancel01 size={18} />
-            {isInternal
-              ? getCareerNegativeActionLabel(item.opportunityType, t)
-              : t("career.dots.opportunities.pass", "넘기기")}
-          </BareButton>
+            <BareButton
+              type="button"
+              className="career-dots-opp-action"
+              data-icon-only=""
+              aria-label={saveLabel}
+              disabled={pending}
+              onClick={() => (isInternal ? onKeep(item) : onPositive(item))}
+            >
+              <Bookmark size={18} />
+            </BareButton>
+          </Tooltips>
+          <Tooltips text={passLabel}>
+            <BareButton
+              type="button"
+              className="career-dots-opp-action"
+              data-icon-only=""
+              aria-label={passLabel}
+              disabled={pending}
+              onClick={() => onNegative(item)}
+            >
+              <Cancel01 size={18} />
+            </BareButton>
+          </Tooltips>
           {canAsk ? (
             <BareButton
               type="button"
@@ -285,7 +289,7 @@ export default memo(function CareerDotsOpportunityCard({
               }}
             >
               <MessageCircleMore size={18} />
-              {t("career.history.job_actions.ask", "질문하기")}
+              {t("career.dots.opportunities.ask", "질문")}
             </BareButton>
           ) : null}
         </div>

@@ -299,13 +299,13 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.doesNotMatch(facts, /주 3일 출근/);
     assert.match(card.textContent ?? "", /최근에 한 일과 맞닿아 있어요\./);
     assert.match(card.textContent ?? "", /확인할 점/);
-    // Outside: the way forward, two quiet answers, and 질문하기 at the far right. Behind ⋯: that they applied already,
+    // Outside: the way forward, two quiet answers as icons (named for screen readers), and 질문 at the far right. Behind ⋯: that they applied already,
     // that they want nothing from the company, and passing it on. The company opens from its name.
     assert.deepEqual(labels(card.querySelector(".career-dots-opp-actions")!), [
       "지원하기",
       "저장",
       "넘기기",
-      "질문하기",
+      "질문",
     ]);
     assert.deepEqual(
       (await menuOf(card.querySelector('button[aria-label="Example · Fresh Role 더 보기"]'))).items,
@@ -316,8 +316,8 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
       ]
     );
     await press(card.querySelector(".career-dots-opp-open"));
-    await press(all("button", card).find((el) => el.textContent === "저장"));
-    await press(all("button", card).find((el) => el.textContent === "넘기기"));
+    await press(card.querySelector('button[aria-label="저장"]'));
+    await press(card.querySelector('button[aria-label="넘기기"]'));
     await press(all("button", card).find((el) => el.textContent === "지원하기"));
     assert.deepEqual(events, ["open:fresh", "save:fresh", "pass:fresh", "apply:fresh"]);
 
@@ -375,12 +375,12 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     for (const gone of ["내 차례", "직접 지원했어요", "불합격", "서류 탈락", "Closed", "Put Away"])
       assert.ok(!text.includes(gone), gone);
 
-    // Each item: a tag with where it stands now, what is happening, and the thing to do next beside 질문하기.
+    // Each item: a tag with where it stands now, what is happening, and the thing to do next beside 질문.
     assert.equal(track("Asked"), "지원 준비 2/3");
-    assert.deepEqual(labels(itemOf("Asked").querySelector(".career-dots-opp-actions")!), ["답하기", "질문하기"]);
+    assert.deepEqual(labels(itemOf("Asked").querySelector(".career-dots-opp-actions")!), ["답하기", "질문"]);
     assert.equal(said("Closing Soon"), "3일 뒤 마감");
     assert.equal(track("Closing Soon"), "저장함");
-    assert.deepEqual(labels(itemOf("Closing Soon").querySelector(".career-dots-opp-actions")!), ["지원하기", "질문하기"]);
+    assert.deepEqual(labels(itemOf("Closing Soon").querySelector(".career-dots-opp-actions")!), ["지원하기", "질문"]);
     const runningStep = tag("Running");
     assert.equal(runningStep?.textContent, "지원 준비 1/3");
     assert.equal(runningStep?.getAttribute("data-tone"), "working");
@@ -388,7 +388,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.equal(track("Applied"), "지원함");
     assert.equal(tag("Applied")?.getAttribute("data-tone"), "positive");
     assert.equal(track("Interviewing"), "진행 중");
-    assert.deepEqual(labels(itemOf("Applied").querySelector(".career-dots-opp-actions")!), ["질문하기"]);
+    assert.deepEqual(labels(itemOf("Applied").querySelector(".career-dots-opp-actions")!), ["질문"]);
     assert.equal(itemOf("Applied").querySelector(".career-dots-opp-company")?.textContent, "Example");
 
     // Behind ⋯ on a kept opportunity: what the person says happened outside Harper, and putting it away.

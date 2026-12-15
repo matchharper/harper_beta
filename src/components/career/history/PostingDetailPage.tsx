@@ -126,7 +126,7 @@ export default function PostingDetailPage({
   if (!item) {
     return (
       <section className="min-w-0 pb-10">
-        <CareerPageBack label={backLabel} onBack={onBack}>
+        <CareerPageBack toParent label={backLabel} onBack={onBack}>
           <MuteButton variant="transparent" onClick={onBack}>
             <ArrowLeft aria-hidden className="size-4" />
             {backLabel}

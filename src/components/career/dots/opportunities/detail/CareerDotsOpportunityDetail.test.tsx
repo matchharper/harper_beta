@@ -104,18 +104,19 @@ test("one page serves every state: the status line says where it stands and the 
       bar: Array.from(document.querySelectorAll(".career-dots-detail-bar button")).map((button) =>
         button.textContent?.trim() || (button.getAttribute("aria-label")?.endsWith("더 보기") ? "⋯" : "")
       ),
+      salary: document.querySelector('[data-detail-section="why"] .career-dots-detail-salary')?.textContent ?? null,
       sections: Array.from(document.querySelectorAll("[data-detail-section]"))
         .filter((section) => section.querySelector(".career-dots-detail-body")?.childElementCount)
         .map((section) => section.getAttribute("data-detail-section")),
     };
   };
 
-  // A recommendation: no status of its own; apply in black, then 저장 · 질문하기 · 넘기기 as in 추천, and links under ⋯.
+  // A recommendation: no status of its own; apply in black, then 저장 · 질문 · 넘기기 as in 추천, and links under ⋯.
   const recommended = page(opportunity(), {
     decision: { pending: false, onApply: noop, onPositive: noop, onNegative: noop },
   });
   assert.equal(recommended.status, null);
-  assert.deepEqual(recommended.bar, ["지원하기", "저장", "질문하기", "넘기기", "⋯"]);
+  assert.deepEqual(recommended.bar, ["지원하기", "저장", "질문", "넘기기", "⋯"]);
   assert.deepEqual(recommended.sections, ["why", "role"]);
 
   // Kept: the same page, with the stage in the status line and nothing left to keep.
@@ -124,7 +125,7 @@ test("one page serves every state: the status line says where it stands and the 
     onSavedStatusChange: noop,
   });
   assert.equal(saved.status, "저장함");
-  assert.deepEqual(saved.bar, ["지원하기", "질문하기", "⋯"]);
+  assert.deepEqual(saved.bar, ["지원하기", "질문", "⋯"]);
 
   // The memo leads the page of what the person kept or wrote on; on a bare recommendation it waits behind ⋯.
   const memo = { onUpdateTalentMemo: noop };
@@ -139,31 +140,31 @@ test("one page serves every state: the status line says where it stands and the 
     onStartMockInterview: () => true,
   });
   assert.equal(applied.status, "지원함");
-  assert.deepEqual(applied.bar, ["면접 연습하기", "질문하기", "⋯"]);
+  assert.deepEqual(applied.bar, ["면접 연습하기", "질문", "⋯"]);
 
   // In progress without a way to start an interview: no black button, only asking.
   const inProgress = page(opportunity({ feedback: "positive", savedStage: "connected" }), {
     onSavedStatusChange: noop,
   });
   assert.equal(inProgress.status, "진행 중");
-  assert.deepEqual(inProgress.bar, ["질문하기", "⋯"]);
+  assert.deepEqual(inProgress.bar, ["질문", "⋯"]);
 
   // Ended or passed: it can come back to 저장함.
   const ended = page(opportunity({ feedback: "positive", savedStage: "closed" }), {
     onSavedStatusChange: noop,
   });
   assert.equal(ended.status, "종료");
-  assert.deepEqual(ended.bar, ["다시 저장", "질문하기", "⋯"]);
+  assert.deepEqual(ended.bar, ["다시 저장", "질문", "⋯"]);
   const passed = page(opportunity({ feedback: "negative" }), { onSavedStatusChange: noop });
   assert.equal(passed.status, "넘김");
-  assert.deepEqual(passed.bar, ["다시 저장", "질문하기", "⋯"]);
+  assert.deepEqual(passed.bar, ["다시 저장", "질문", "⋯"]);
 
   // A closed posting says so beside its facts and has nothing to apply to.
   const closed = page(opportunity({ expiresAt: "2026-01-01T00:00:00Z" }), {
     decision: { pending: false, onApply: noop, onPositive: noop },
   });
   assert.deepEqual(closed.facts, ["마감됨"]);
-  assert.deepEqual(closed.bar, ["저장", "질문하기", "⋯"]);
+  assert.deepEqual(closed.bar, ["저장", "질문", "⋯"]);
 
   // A Harper connection kept for later keeps its own answers.
   const connection = page(
@@ -178,7 +179,7 @@ test("one page serves every state: the status line says where it stands and the 
   );
   assert.equal(connection.status, "저장함");
   assert.equal(connection.bar[1], "거절");
-  assert.equal(connection.bar[2], "질문하기");
+  assert.equal(connection.bar[2], "질문");
 
   // A posting opened on its own is not the person's yet, so it has no status; once they keep it, 저장 reads as done.
   const posting = page(opportunity(), {
@@ -186,5 +187,15 @@ test("one page serves every state: the status line says where it stands and the 
     decision: { pending: false, saved: true, onApply: noop, onPositive: noop },
   });
   assert.equal(posting.status, null);
-  assert.deepEqual(posting.bar.slice(0, 3), ["지원하기", "저장함", "질문하기"]);
+  assert.deepEqual(posting.bar.slice(0, 3), ["지원하기", "저장함", "질문"]);
+
+  // Harper's salary estimate sits under why it picked the opportunity, for everyone, marked as an estimate.
+  assert.equal(posting.salary, null);
+  const estimated = page(
+    opportunity({ estimatedAnnualSalary: { min: 72_000_000, max: 95_000_000, currency: "KRW" } })
+  );
+  assert.equal(
+    estimated.salary,
+    "추정 연봉7,200 ~ 9,500만원Harper가 추정한 연봉으로, 정확하지 않을 수 있습니다."
+  );
 });

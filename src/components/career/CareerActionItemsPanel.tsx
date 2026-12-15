@@ -261,7 +261,7 @@ export function CareerActionItemList({
               aria-haspopup="dialog"
               onClick={(event) => {
                 logClick(item);
-                // The button row runs the card's step at once; anywhere else opens the menu.
+                // The card's button runs its step at once; anywhere else, the rest of its row included, opens the menu.
                 const onButtonRow = (event.target as HTMLElement).closest("[data-career-followup-run]");
                 if (onButtonRow && !disabled) return onSelect(mainAction(item));
                 setMenu({ item, rect: event.currentTarget.getBoundingClientRect() });
@@ -269,14 +269,14 @@ export function CareerActionItemList({
               className="career-followup-card career-glass relative"
             >
               <CareerActionItemBody item={item} />
-              <span className="career-followup-action" data-career-followup-run>
+              <span className="career-followup-action">
                 <Button
                   asChild
                   variant="black"
                   size="sm"
                   className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere py-1.5"
                 >
-                  <span>
+                  <span data-career-followup-run>
                     <ButtonIcon item={item} />
                     {item.buttonText.trim() || t("career.followup.reply", "답장")}
                   </span>

@@ -210,11 +210,17 @@ function usePlaceLabel() {
 export function CareerPageBack({
   label,
   onBack,
+  toParent = false,
   children,
 }: {
   /** Where `onBack` leads: the page this one belongs under. */
   label: string;
   onBack: () => void;
+  /**
+   * Always lead to the page under `label`, wherever this one was opened from (an opportunity opened from a chat
+   * link goes back to its list, not to the chat). History is used only when its step back is that page.
+   */
+  toParent?: boolean;
   children?: ReactNode;
 }) {
   const t = useCareerT();
@@ -223,9 +229,11 @@ export function CareerPageBack({
   const placeLabel = usePlaceLabel();
   if (!chrome) return <>{children}</>;
   if (!chrome.backTarget) return null;
-  const previous = previousCareerPath();
+  const step = previousCareerPath();
+  const stepLabel = step ? placeLabel(step) : null;
+  const previous = toParent && stepLabel !== label ? null : step;
   const text = previous
-    ? (placeLabel(previous) ?? t("career.dots.panel.back", "뒤로"))
+    ? (stepLabel ?? t("career.dots.panel.back", "뒤로"))
     : label;
   return createPortal(
     <BareButton

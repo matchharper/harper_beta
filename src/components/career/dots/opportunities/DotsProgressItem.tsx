@@ -155,7 +155,7 @@ function AskAction({ item }: { item: CareerHistoryOpportunity }) {
       }}
     >
       <MessageCircleMore size={18} />
-      {t("career.history.job_actions.ask", "질문하기")}
+      {t("career.dots.opportunities.ask", "질문")}
     </BareButton>
   );
 }

@@ -585,7 +585,7 @@ export const HistoryOpportunityInlinePage = (
       className={props.className}
       item={props.item}
       back={
-        <CareerPageBack label={backLabel} onBack={props.onBack}>
+        <CareerPageBack toParent label={backLabel} onBack={props.onBack}>
           <div className="mb-2 flex items-center">
             <MuteButton variant="transparent" onClick={props.onBack}>
               <ArrowLeft aria-hidden className="size-4" />

@@ -345,7 +345,15 @@
   flex: none;
   stroke-width: var(--career-dots-icon-stroke);
 }
-/* On 추천, 질문하기 keeps to the far right of the row, apart from the ways to decide. */
+/* 저장 and 넘기기 on 추천 are icons alone, set close together. */
+.career-dots-opp-action[data-icon-only] {
+  justify-content: center;
+  width: 32px;
+}
+.career-dots-opp-action[data-icon-only] + .career-dots-opp-action[data-icon-only] {
+  margin-left: -14px;
+}
+/* On 추천, 질문 keeps to the far right of the row, apart from the ways to decide. */
 .career-dots-opp-ask {
   margin-left: auto;
 }
@@ -1124,8 +1132,7 @@
 
 /* Sections: a quiet label, then content. A section whose body turned out empty takes no room. */
 .career-dots-detail-section,
-.career-dots-detail-similar,
-.career-dots-detail-dev {
+.career-dots-detail-similar {
   margin-top: var(--detail-section);
 }
 .career-dots-detail-section {
@@ -1417,6 +1424,13 @@
 .career-dots-detail-why > ul > li::marker,
 .career-dots-detail-check > ul > li::marker {
   color: var(--career-dots-tertiary);
+}
+/* 추정 연봉: under the reasons, with the caveat that it is Harper's estimate. */
+.career-dots-detail-salary-note {
+  margin-top: 2px;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  line-height: 20px;
 }
 .career-dots-detail-fit {
   display: grid;

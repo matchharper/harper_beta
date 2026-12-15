@@ -91,7 +91,7 @@ function OpportunityDetailBack({
   "backLabel" | "mobileBackTarget" | "onBack"
 >) {
   return (
-    <CareerPageBack label={backLabel} onBack={onBack}>
+    <CareerPageBack toParent label={backLabel} onBack={onBack}>
       {mobileBackTarget ? (
         createPortal(
           <CareerMobileBackButton aria-label={backLabel} onClick={onBack} />,
