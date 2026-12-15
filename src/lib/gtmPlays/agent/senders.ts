@@ -64,7 +64,7 @@ export type SenderBrake = {
   reason: string | null; at: string | null; since: string | null;
   /**
    * Who may turn it on again: "health" — the health gate (agent/healthGate.ts D) stopped it, and it comes back by itself
-   * after 3 passing seed checks (agent/coldPlan.ts autoColdStep, Shaun 12/14). None: Ops (bounces, complaints).
+   * after 2 passing seed checks in a row (agent/coldPlan.ts autoColdStep, Shaun 12/14; 2 since 12/15). None: Ops (bounces, complaints).
    */
   auto?: "health";
 };
