@@ -84,7 +84,7 @@ import { TREG_END_MARGIN_MS, VERIFY_TIMEOUT_MS, askVendor, vendorToken, verifyAd
 import { firstMailsOn, followupsOn, repliesOn } from "./switches";
 import { runColdPlanStep } from "./coldPlan.server";
 import {
-  LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, linkedinProfileNote, readsProfileBeforePick,
+  LINKEDIN_PROFILE_ESTIMATE_USD, isInferredLocation, linkedinPickNote, linkedinProfileAddress, readsProfileBeforePick,
   withLinkedinProfileText,
 } from "./linkedinProfile";
 import { LINKEDIN_PROFILE_TIMEOUT_MS, readLinkedinProfile } from "./linkedinProfile.server";
@@ -553,8 +553,8 @@ async function pickPostings(person: AgentPerson, tick: Tick, offer: Exclude<Agen
 
 /**
  * A matched person (a 잘 맞음 posting after the grader): the mail when there is an address the agent may mail;
- * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): their LinkedIn profile read
- * through treg (tryProfileRead, about $0.001), then treg's email find (tryVendorLookup, one call); the Exa run only for
+ * otherwise the paid lookups now (Shaun 11/18: only for people with fitting postings): treg's email find
+ * (tryVendorLookup, one call; the LinkedIn profile read before it was dropped 12/15: 4 addresses in 3,298 reads); the Exa run only for
  * a person treg cannot be asked about (no LinkedIn profile …), the person staying matched while it runs; excluded with
  * why when none gives one (or none started). An address from any of them goes through the exclusion rules again
  * before the mail. Since 12/1 (Shaun: 비용 더 줄이기) no Exa run follows treg's email find: an address Exa found on top
@@ -602,17 +602,8 @@ async function handleMatched(person: AgentPerson, tick: Tick, ctx: { mayStartLoo
       }, ["matched"]);
       return { outcome: "excluded_lookup_skipped" };
     }
-    let target = person;
-    if (!person.emailLookup?.profile && !person.emailLookup?.vendor) {
-      const read = await tryProfileRead(person, tick);
-      if (read.kind === "wait") return { outcome: "lookup_deferred" };
-      if (read.kind === "read") {
-        if (!read.person) return { outcome: "moved" };
-        // An address on their own profile: the mail is written on the next tick, after the exclusion rules (write step).
-        if (read.found) return { outcome: "profile_email_found" };
-        target = read.person;
-      }
-    }
+    // No 프로필 읽기 before treg any more (12/15, Shaun: 3,298 reads found 4 addresses in 12/2~12/14): treg first.
+    const target = person;
     if (!target.emailLookup?.vendor) {
       const vendor = await tryVendorLookup(target, tick, { first: true });
       // Today's money: the person waits (matched) for a later tick, as a lookup that cannot start does.
@@ -696,52 +687,12 @@ async function excludeNoAddress(
   return { outcome: `excluded_${reason}` };
 }
 
-type ProfileReadStep =
-  /** Not read: treg is never asked about them (vendorSkip), or no key. */
-  | { kind: "skip" }
-  /** The person waits, matched: today's money is used up, or the tick has no time left for a read. */
-  | { kind: "wait" }
-  /** Read: the person as it is now (null: the row moved on), and whether an address of theirs was on the profile. */
-  | { kind: "read"; person: AgentPerson | null; found: boolean };
-
-/**
- * 프로필 읽기 before the paid lookups (agent/linkedinProfile.ts): their LinkedIn profile through treg, once, about $0.001.
- * An address of theirs on it goes on the person (emailSource "post": their own page); the record keeps the read, so
- * the treg email find and the Exa run that may follow carry it (carriedOf).
- */
-async function tryProfileRead(person: AgentPerson, tick: Tick): Promise<ProfileReadStep> {
-  const token = vendorToken();
-  const profileUrl = vendorProfileUrl(person);
-  if (!token || !profileUrl || vendorSkip(person, tick.settings.signals.vendorLookup)) return { kind: "skip" };
-  if (!(await mayAgentSpend(newWorkCapUsd(tick.settings.dailyCostUsd), LINKEDIN_PROFILE_ESTIMATE_USD))) return { kind: "wait" };
-  if (TICK_LIMIT_MS - (Date.now() - tick.startedAt) < LINKEDIN_PROFILE_TIMEOUT_MS + TREG_END_MARGIN_MS) return { kind: "wait" };
-  const read = await readLinkedinProfile(profileUrl, token, person.id);
-  const email = read.text ? linkedinProfileAddress(person, profileUrl, read.text) : null;
-  const profile = {
-    at: tick.now.toISOString(), costUsd: Math.round(read.costUsd * 1_000_000) / 1_000_000, found: Boolean(email),
-    ...(read.httpStatus ? { httpStatus: read.httpStatus } : {}),
-  };
-  const emailLookup: AgentEmailLookup = person.emailLookup
-    ? { ...person.emailLookup, profile }
-    : { runId: null, startedAt: tick.now.toISOString(), state: "done", vendorFirst: true, profile };
-  const updated = await updateAgentPerson(person.id, {
-    emailLookup, addCostUsd: read.costUsd,
-    ...(email ? { email, emailSource: "post" as const } : {}),
-  }, { kind: "email_lookup", by: AGENT, note: linkedinProfileNote({ email, costUsd: read.costUsd, httpStatus: read.httpStatus }) }, ["matched"]);
-  if (read.costUsd > 0) {
-    await recordAgentSpend({
-      step: "lookup", source: "treg_profile", usd: read.costUsd, runId: tick.run.id, personId: person.id, configId: tick.configId, isTest: person.isTest,
-    });
-  }
-  return { kind: "read", person: updated, found: Boolean(email) };
-}
-
 /**
  * LinkedIn 프로필 먼저 읽기 (12/2, Shaun: "위치를 알 수 있는 정보를 사 오고도 판단에 안 쓰는 문제, 고치자"): a searched
  * person's LinkedIn profile through treg, once, before the pick (linkedinProfile.ts). Where it says they live becomes
  * their location (an empty one, or the search judge's guess); its text joins their profile text; an address of theirs
  * on it is used under the own-page rule, and the exclusion rules look at it. The record keeps the read
- * (emailLookup.profile, vendorFirst as tryProfileRead leaves it), so the read for the address after the pick is not
+ * (emailLookup.profile, vendorFirst), so the read for the address after the pick is not
  * done again. A read that fails holds nobody up (the pick goes on with what there was). Waits (the person stays found)
  * when today's money is used up or the tick has no time left for a read.
  */

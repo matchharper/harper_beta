@@ -44,11 +44,10 @@ test("what a read cost, and its timeline line", () => {
   assert.match(linkedinProfileNote({ email: null, costUsd: 0.0009, httpStatus: null }), /쓸 수 있는 주소가 없어요/);
 });
 
-test("12/1: half the people get a low-effort Exa run, by their id, at its own price", () => {
+test("12/15: every person gets a low-effort Exa run, at its own price", () => {
   const ids = Array.from({ length: 32 }, (_, index) => `00000000-0000-4000-8000-0000000000${index.toString(16).padStart(2, "0")}`);
   const efforts = ids.map(emailLookupEffort);
-  assert.equal(efforts.filter((effort) => effort === "low").length, 16);
-  assert.equal(emailLookupEffort(ids[3]), emailLookupEffort(ids[3]));
+  assert.equal(efforts.filter((effort) => effort === "low").length, 32);
   assert.ok(Math.abs(emailLookupEstimateUsd("low") - 0.045) < 1e-9);
   assert.ok(Math.abs(emailLookupEstimateUsd("medium") - 0.12) < 1e-9);
   // Without a reported cost, the effort's price list: the run, plus an email it returned.
