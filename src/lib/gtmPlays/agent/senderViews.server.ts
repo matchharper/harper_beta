@@ -5,7 +5,7 @@ import type { GmailSpam } from "./postmaster";
 import { readDomainGmailSpam, rememberedPostmasterReaders } from "./postmaster.server";
 import { coldCapToday, coldStateLine, seedStreak } from "./coldPlan";
 import { kstClock } from "./people";
-import { seedCheckLine, seedVerdicts, type SeedCheckSummary } from "./seedChecks";
+import { SEED_ARMS_SINCE, seedArmResults, seedCheckLine, seedVerdicts, type SeedArmResult, type SeedCheckSummary } from "./seedChecks";
 import { latestSeedChecksByMailbox, seedChecksNote } from "./seedChecks.server";
 import { REPLY_WINDOW_DAYS } from "./replies";
 import { coldState, effectiveSenders, senderBraked, senderDomain, senderProvider, type SenderBrake, type SenderProvider } from "./senders";
@@ -57,6 +57,8 @@ export type AgentSendersView = {
   spam: Record<string, GmailSpam | null>;
   /** Why seed checks are not running (no MailReach key, its checks refused, no table yet), or null. */
   seedNote: string | null;
+  /** The seed-only experiment's results by arm (SEED_ARMS, 12/15–12/18), every mailbox together; empty before any. */
+  seedArms: SeedArmResult[];
 };
 
 export async function agentSendersView(now = new Date()): Promise<AgentSendersView> {
@@ -113,5 +115,6 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
     senders,
     spam,
     seedNote,
+    seedArms: seedArmResults([...seeds.values()].flat(), SEED_ARMS_SINCE),
   };
 }
