@@ -180,3 +180,35 @@ test("leadFocus reads the ① lead (and the older English forms), not a writer's
   assert.equal(leadFocus("ko", "요즘 대규모 트래픽을 다뤄 본 분을 찾는 팀이 많아요."), null);
   assert.equal(leadFocus("en", "I came across your talk on CRDTs."), null);
 });
+
+test("seed-only arms (seedChecks.ts SEED_ARMS): no posting list keeps the Harper link; no links leaves no link at all", () => {
+  const seedMail = (seedArm: { postings: boolean; link: boolean } | null, unsubscribeUrl: string | null) => {
+    const postings = Array.from({ length: 3 }, (_, index) => posting(index + 1, "ko"));
+    return renderAgentMail({
+      language: "ko", subject: agentSubject({ language: "ko", name: "유나", count: 3 }),
+      body: [agentLeadLine("ko", "디자인 시스템"), agentPostingList(postings)].join("\n\n"),
+      name: "유나", harperUrl: "https://jobs.talentharper.com/i/abc", postings, senderName: "Ashley Kim", senderEmail: "ashley@talentharper.com",
+      unsubscribeUrl, slots: ALL_FIRST, seedArm,
+    });
+  };
+  const control = seedMail(null, "https://jobs.talentharper.com/u/abc/tok");
+  assert.deepEqual(hrefs(control.html), ["https://jobs.talentharper.com/i/abc", "https://jobs.talentharper.com/u/abc/tok"]);
+  assert.equal((control.html.match(/<li>/g) ?? []).length, 3);
+  // no_postings: no bullets; the link line and the opt-out link stay.
+  const noPostings = seedMail({ postings: false, link: true }, "https://jobs.talentharper.com/u/abc/tok");
+  assert.equal((noPostings.html.match(/<li>/g) ?? []).length, 0);
+  assert.deepEqual(hrefs(noPostings.html), ["https://jobs.talentharper.com/i/abc", "https://jobs.talentharper.com/u/abc/tok"]);
+  assert.ok(!visibleText(noPostings.html).includes("예시회사1"));
+  // no_links: no bullets, no link, the reply ask and the reply opt-out; no style either (plain).
+  const noLinks = seedMail({ postings: false, link: false }, null);
+  assert.deepEqual(hrefs(noLinks.html), []);
+  assert.equal((noLinks.html.match(/<li>/g) ?? []).length, 0);
+  const text = visibleText(noLinks.html);
+  assert.ok(text.includes("관심 있으시면 이 메일에 답장 주세요. 골라 둔 팀들을 정리해서 보내 드릴게요."));
+  assert.ok(text.includes("이런 메일을 더 받지 않으시려면 답장으로 알려 주세요."));
+  assert.ok(!text.includes("궁금한 점 있으면"));
+  assert.ok(!noLinks.html.includes("style="));
+  assert.ok(!noLinks.text.includes("http"));
+  // optout_by_reply / no_unsubscribe (body): the Harper link is the only one.
+  assert.deepEqual(hrefs(seedMail(null, null).html), ["https://jobs.talentharper.com/i/abc"]);
+});

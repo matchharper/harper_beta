@@ -10,6 +10,7 @@ import { formatKst } from "../api";
 import { Button, Hint, TextInput } from "../ui";
 import { coldPlanLabel, dailyCapHoldsCold } from "@/lib/gtmPlays/agent/coldPlan";
 import { kstClock } from "@/lib/gtmPlays/agent/people";
+import { seedArmLabel } from "@/lib/gtmPlays/agent/seedChecks";
 
 const HINT = "에이전트 메일을 보내는 메일함이에요. 한도는 메일함마다의 하루 최대뿐이에요(그 메일함의 후보·회사 메일 합계, Ashley 답장은 빼요). "
   + "하루 전체는 켜진 메일함 하루 최대의 합이고, 한 메일함이 꺼지면 그 메일함 몫만 빠져요. "
@@ -220,6 +221,35 @@ export default function AgentSendersField({ senders, saved, facts, onChange }: {
         ) : null;
       })}
       {facts?.seedNote ? <p className="text-[12px] text-neutral-muted">{facts.seedNote}</p> : null}
+      {facts?.seedArms?.length ? (
+        <div className="text-[12px]">
+          <p className="text-neutral-muted">시드 시험 결과 (12/15~12/18, 개인 Gmail 시드, 모든 메일함 합계 · 실제 메일은 그대로)</p>
+          <table className="mt-1">
+            <thead>
+              <tr className="text-left text-neutral-muted">
+                <th className="py-0.5 pr-3 font-normal">시험</th>
+                <th className="py-0.5 pr-3 font-normal">점검</th>
+                <th className="py-0.5 pr-3 font-normal">받은편지함</th>
+                <th className="py-0.5 pr-3 font-normal">탭</th>
+                <th className="py-0.5 pr-3 font-normal">스팸함</th>
+                <th className="py-0.5 pr-3 font-normal">안 옴</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facts.seedArms.map((row) => (
+                <tr key={row.arm}>
+                  <td className="py-0.5 pr-3">{seedArmLabel(row.arm)}</td>
+                  <td className="py-0.5 pr-3">{row.checks}번</td>
+                  <td className="py-0.5 pr-3">{row.inbox}/{row.total}</td>
+                  <td className="py-0.5 pr-3">{row.tabs}</td>
+                  <td className={cx("py-0.5 pr-3", row.spam ? "text-critical" : "")}>{row.spam}</td>
+                  <td className="py-0.5 pr-3">{row.missing}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       {unlisted.length ? (
         <p className="text-[12px] text-neutral-muted">
           목록에 없지만 최근 메일을 보낸 메일함: {unlisted.map((item) => item.email).join(", ")} (새 메일은 보내지 않고, 답장은 계속 읽어요)

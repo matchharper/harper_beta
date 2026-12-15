@@ -30,17 +30,16 @@ export const EMAIL_LOOKUP_PAGE_USD = 0.001;
 export const EMAIL_LOOKUP_ESTIMATE_USD = EMAIL_LOOKUP_RUN_USD + EMAIL_LOOKUP_EMAIL_USD;
 
 /**
- * A person's Exa run effort (12/1, Shaun: 비용 최적화 "모두 진행"). Exa's price list has low at $0.025 a run against
- * medium's $0.10, and Exa's guide suggests low when cost matters more than completeness. Until the two are compared on
- * what they find, half the people get low (by the last digit of their id); the lookup keeps its effort
- * (AgentEmailLookup.effort), so the hit rates can be read per effort (AGENTS.md 12/1).
+ * A person's Exa run effort. 12/1 (Shaun: 비용 최적화 "모두 진행") half the people got low, half medium, to compare;
+ * 12/2~12/14 low found an address in 8 of 35 runs (23%), medium in 12 of 56 (21%), at a quarter of the price per
+ * address ($0.11 against $0.47). So since 12/15 every person gets low. The lookup still keeps its effort
+ * (AgentEmailLookup.effort); older medium runs read as they were.
  */
 export type EmailLookupEffort = "low" | "medium";
 export const EMAIL_LOOKUP_RUN_USD_BY_EFFORT: Readonly<Record<EmailLookupEffort, number>> = { low: 0.025, medium: EMAIL_LOOKUP_RUN_USD };
 
-export function emailLookupEffort(personId: string): EmailLookupEffort {
-  const digit = parseInt(String(personId).replace(/[^0-9a-f]/gi, "").slice(-1) || "0", 16);
-  return digit % 2 === 1 ? "low" : "medium";
+export function emailLookupEffort(_personId: string): EmailLookupEffort {
+  return "low";
 }
 
 /** What one lookup at this effort is expected to cost: its run, and an email it may return. */

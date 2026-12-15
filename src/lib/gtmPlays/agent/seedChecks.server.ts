@@ -15,8 +15,8 @@ import { agentMailLinkUrls } from "./linkHost";
 import { MailReachError, createSpamTest, mailreachConfigured, readSpamTest } from "./mailreach.server";
 import { agentLeadLine, agentSubject, renderAgentMail, type AgentMailLanguage } from "./render";
 import {
-  checksForDue, SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
-  seedCheckVariant, seedCounts, seedListUnsubscribeHeaders, seedRecipients, type SeedCheckStatus, type SeedCheckSummary,
+  SEED_PREVIEW_ARMS, checksForDue, SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
+  seedArmRender, seedCheckVariant, seedCounts, seedListUnsubscribeHeaders, seedRecipients, type SeedCheckStatus, type SeedCheckSummary,
   type SeedResult, type SeedShape, type SeedVariant,
 } from "./seedChecks";
 import { cleanSenderEmail, coldState, senderBraked, senderProvider, type AgentSender, type SenderBrake } from "./senders";
@@ -206,12 +206,12 @@ function seedMail(
   const { language, postings } = sample;
   const links = seedLinks(mailId, sender);
   // As a real first mail goes (F, agent/copySlots.ts): a hash pick of the sentence slots per seed mail, in the check's
-  // shape; an optout_by_reply check's opt-out line asks for a reply instead of linking (SEED_VARIANTS).
+  // shape; an experiment's arm leaves out what it tests (SEED_ARMS: the opt-out link, the posting list, every link).
   const rendered = renderAgentMail({
     language, subject: agentSubject({ language, name: SAMPLE_NAME[language], count: postings.length }),
     body: agentLeadLine(language, SAMPLE_FOCUS[language]), name: SAMPLE_NAME[language], harperUrl: links.harperUrl,
     postings, senderName: sender.name, senderEmail: sender.email, unsubscribeUrl: seedBodyOptOutUrl(variant, links.unsubscribeUrl),
-    copy: "a", form: "a", slots: { ...firstMailPicks(mailId), shape },
+    copy: "a", form: "a", slots: { ...firstMailPicks(mailId), shape }, seedArm: seedArmRender(variant),
   });
   return { mail: withTestId(rendered, publicFullId), links };
 }
@@ -361,6 +361,15 @@ async function sendSeeds(row: SeedRow, settings: AgentSettings, deadline: number
     return;
   }
   await saveRow(row.id, { status: left ? "sending" : "waiting", results, sentCount, lastSentAt: sentNow > 0 });
+  // The lighter-header arms: one copy to Shaun's own Gmail (GTM_SEED_PREVIEW_TO, Vercel) once the seeds are out, so he
+  // can see whether Gmail shows its own unsubscribe. Not a seed: not in the results, not scored.
+  const previewTo = process.env.GTM_SEED_PREVIEW_TO?.trim();
+  if (!left && sentNow > 0 && previewTo && SEED_PREVIEW_ARMS.has(variant)) {
+    const mailId = randomUUID();
+    const { mail, links } = seedMail(sample, sender, row.shape, row.public_full_id, mailId, variant);
+    await sendSeedMail({ sender, to: previewTo, ref: `seed-${row.id}-preview`, mail, unsubscribeUrl: links.unsubscribeUrl, variant })
+      .catch((error) => result.problems.push(`${row.mailbox} 미리보기 메일을 보내지 못했어요 · ${errorText(error).slice(0, 200)}`));
+  }
 }
 
 /** A check waiting for MailReach: where the copies landed; closed when all read, waited long enough, or too old. */
