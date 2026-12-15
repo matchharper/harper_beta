@@ -1,6 +1,7 @@
 import { ArrowUp, Loader2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
+import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { EASE } from "@/components/landing/temporal/primitives";
@@ -37,9 +38,9 @@ function AppBar() {
   return (
     <header className={tw.navBar}>
       <div className="mx-auto flex h-[60px] max-w-[1240px] items-center gap-6 px-4 md:px-8">
-        <a href="/" className={cn("flex items-center", tw.focusRing)}>
+        <Link href="/" className={cn("flex items-center", tw.focusRing)}>
           <Image src="/svgs/logov2.svg" alt="Harper" width={66} height={30} priority />
-        </a>
+        </Link>
       </div>
     </header>
   );

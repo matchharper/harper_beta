@@ -151,13 +151,15 @@ if (phase === "reply") {
   await assert.rejects(processHeadhunterEmailReply(ctx({ automated: "auto_submitted", inbound: { id: "row-4", provider_email_id: "inbound-4" } })), /auto_submitted/);
   ok("unknown address skipped, malformed address and auto-reply refused");
 
-  const bounce = { created_at: new Date().toISOString(), type: "email.bounced", data: { email_id: sent.provider_id, from: "Harper <hello@matchharper.com>", to: ["ceo@tidepool.example.com"], bounce: { type: "Permanent", subType: "General", message: "Mailbox does not exist" } } };
+  const bounce = { created_at: new Date().toISOString(), type: "email.bounced", data: { email_id: sent.provider_id, from: "Harper <hello@matchharper.com>", to: ["ceo@tidepool.example.com"], tags: { mail_kind: "reply-headhunter" }, bounce: { type: "Permanent", subType: "General", message: "Mailbox does not exist" } } };
   assert.equal((await recordHeadhunterDelivery(bounce as any)).handled, true);
   const [bounced] = await hhQuery("select delivery, delivery_detail from public.headhunter_messages where id = $1", [sent.id]);
   assert.equal(bounced.delivery, "bounced");
   const [contactsAfter] = await hhQuery("select contacts from public.headhunter_searches where id = $1", [search.id]);
   assert.ok(!contactsAfter.contacts.some((c: any) => c.email === "ceo@tidepool.example.com"), "bounced address removed");
   assert.equal((await recordHeadhunterDelivery({ ...bounce, data: { ...bounce.data, email_id: "not-ours" } } as any)).handled, false);
+  // Another kind of mail's event never reads the headhunter tables.
+  assert.equal((await recordHeadhunterDelivery({ ...bounce, data: { ...bounce.data, tags: { mail_kind: "service-career" } } } as any)).handled, false);
   ok("permanent bounce recorded, address dropped, desk told; other mail ignored");
 
   // Slack: signature, a channel the bot joins, binding it on the team screen, a message in it.

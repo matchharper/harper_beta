@@ -15,6 +15,7 @@ import type { CareerMessage } from "@/components/career/types";
 import { appendCareerOpportunityMentionMetadata } from "@/lib/career/opportunityMentionText";
 import { buildOpportunityFeedbackNoteContent } from "@/lib/career/opportunityFeedbackNote";
 import { toTalentMessageResponse } from "@/lib/talentOnboarding/models";
+import "./cssModules.testSupport";
 import CareerMessageBubble from "./CareerMessageBubble";
 import { choiceRepliesByMessageId } from "@/lib/career/latestChoiceMessage";
 import { extractPostingRoleIdsFromText } from "@/lib/career/postingLinks";

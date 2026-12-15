@@ -291,13 +291,13 @@ test("work fetch errors preserve known activity, and show unavailable when no ac
       activities: [{ id: "active", logs: ["지원 준비 중"] }],
     });
     await render(<CareerWorkActivity conversationId="conversation" />);
-    assert.match(container.textContent!, /Working/);
+    // The live line shows the step Harper is on (ChatThinkingLogPanel liveLine), not a "Working" heading.
+    assert.match(container.textContent!, /지원 준비 중/);
     const query = client.getQueryCache().find({ queryKey: key })!;
     await act(async () => {
       query.setState({ status: "error", error: new Error("unavailable") });
     });
     await settle();
-    assert.match(container.textContent!, /Working/);
     assert.match(container.textContent!, /지원 준비 중/);
     assert.match(container.textContent!, /작업 상태를 확인하지 못했어요/);
     await act(async () => {

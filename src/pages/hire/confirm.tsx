@@ -1,4 +1,5 @@
 import Head from "next/head";
+import Link from "next/link";
 import { useRouter } from "next/router";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -63,9 +64,9 @@ export default function HireConfirmPage() {
                 <p role="alert" className="mt-2 text-[14px] leading-[1.6] text-[#b42318]">
                   {state.message}{" "}
                   {state.message === ERRORS.expired ? (
-                    <a href="/hire" className="underline underline-offset-4">
+                    <Link href="/hire" className="underline underline-offset-4">
                       다시 요청하기
-                    </a>
+                    </Link>
                   ) : null}
                 </p>
               ) : null}

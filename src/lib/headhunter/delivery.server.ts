@@ -1,6 +1,7 @@
 import "server-only";
 
 import { parseGtmResendDeliveryEvent, type ResendDeliveryEventPayload } from "@/lib/contentsEngine/resendDelivery";
+import { mailKindTag } from "@/lib/email/resendEvents";
 import { enqueueHeadhunterEvent, hhTransaction } from "./db.server";
 
 /**
@@ -8,6 +9,10 @@ import { enqueueHeadhunterEvent, hhTransaction } from "./db.server";
  * 알린다. 영구 반송이면 그 주소로 다시 보내도 닿지 않으니 책상이 다른 길을 찾도록 깨우고, 스팸 신고는 수신거부로 본다.
  */
 export async function recordHeadhunterDelivery(payload: ResendDeliveryEventPayload): Promise<{ handled: boolean }> {
+  // Every headhunter mail carries its kind as a Resend tag (headhunter/src/live/mail.ts, feedbackId.ts): any other
+  // mail's event never reads the headhunter tables.
+  const kind = mailKindTag((payload as { data?: { tags?: unknown } }).data?.tags);
+  if (!kind?.includes("headhunter")) return { handled: false };
   const parsed = parseGtmResendDeliveryEvent(payload);
   if (!parsed.providerMessageId) return { handled: false };
   return hhTransaction(async (query): Promise<{ handled: boolean }> => {
