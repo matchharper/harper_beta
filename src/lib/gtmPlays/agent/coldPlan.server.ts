@@ -4,7 +4,7 @@ import { gtmRead } from "../db.server";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { agentAlert } from "./alerts.server";
 import {
-  autoColdStep, coldStuck, coldStuckLine, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek,
+  SEED_PASSES_TO_RESUME, autoColdStep, coldStuck, coldStuckLine, lastSeedsPass, pooledPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek,
   WARMUP_MAX, type ColdPlan, type SeedVerdict, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
@@ -20,17 +20,17 @@ import { firstMailsOn } from "./switches";
  * on the next tick, not the next day):
  * - 자동 시작 (Shaun 12/14): while first mails are on, a 시드 대기 mailbox (its plan has no start) whose last 3 seed
  *   checks passed (≥80% of the personal-Gmail seeds in the inbox, agent/seedChecks.ts) starts today.
- * - 자동 재개 (Shaun 12/14): while the agent is on, a mailbox the health gate (D) stopped, with 3 passing checks that
+ * - 자동 재개 (Shaun 12/14): while the agent is on, a mailbox the health gate (D) stopped, with 2 passing checks (12/15; 3 before) that
  *   finished after the stop, is turned on again (its count starts then, as when Ops turns it on): a warmup one step
  *   lower (in its first two weeks: day 1 again), a taper as it was. Stops for bounces or complaints wait for Ops.
  * - 줄이기 (A): a bad day for its domain (Postmaster spam rate over 0.3% on the last two days, or the mailbox's latest
  *   seed check with 2+ personal-Gmail seeds in spam) zeroes the rest of that week.
  * - 워밍업 (C): once a week past the first two weeks, 20% up to 150 when the health passes; after a brake that Ops
  *   turned on again, one step lower.
- * - 은퇴 auto-return (H, 12/14): a retired mailbox whose last 3 seed checks passed comes back on warmup day 1, unless
+ * - 은퇴 auto-return (H, 12/14; 2 in a row since 12/15): a retired mailbox whose last 2 seed checks passed comes back on warmup day 1, unless
  *   marked 자동 복귀 안 함.
  * - 14일 막힘 알림 (Shaun 12/15): while the agent is on, a mailbox 시드 대기 or 자동 정지 for 14 days or more (since its
- *   plan's waitingSince, or the stop's time) without 3 passing control seed checks since is told to Slack once a week
+ *   plan's waitingSince, or the stop's time) without starting or coming back since is told to Slack once a week
  *   (agent/coldPlan.ts coldStuck); nothing else changes. A waiting plan without waitingSince gets it now (saved once).
  * Each change goes out as one save of the list and one Slack line per mailbox. Never throws (the tick goes on).
  */
@@ -120,6 +120,12 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     const nextBrakes: Record<string, SenderBrake> = { ...brakes };
     const next: AgentSender[] = [];
     const stuck: Array<{ mailbox: string; line: string }> = [];
+    // Every mailbox's read control checks, once, sending ones included: a waiting mailbox may start on one clean pass
+    // when another mailbox passed lately (agent/coldPlan.ts pooledPass, Shaun 12/15), as the /ops line says
+    // (agent/senderViews.server.ts reads every mailbox too).
+    const verdicts = new Map<string, SeedVerdict[]>();
+    for (const sender of settings.senders) verdicts.set(sender.email, await seeds(sender.email, SEEDS_LOOKED_AT));
+    const pooledFor = (email: string) => pooledPass([...verdicts].filter(([other]) => other !== email).flatMap(([, list]) => list), now);
     for (const sender of settings.senders) {
       let item: AgentSender = sender;
       const domain = sender.email.split("@")[1] ?? "";
@@ -127,10 +133,10 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
       const state = coldState(sender, brake);
       if (state === "waiting" || state === "auto_stopped") {
         // 자동 재개 and 자동 시작 (agent/coldPlan.ts autoColdStep).
-        const checks = await seeds(sender.email, SEEDS_LOOKED_AT);
+        const checks = verdicts.get(sender.email) ?? await seeds(sender.email, SEEDS_LOOKED_AT);
         const move = autoColdStep({
           sender, state, brakeAt: brake?.at ?? null, seeds: checks,
-          agentOn: settings.enabled, firstMailsOn: firstMailsOn(settings), day,
+          agentOn: settings.enabled, firstMailsOn: firstMailsOn(settings), day, pooled: pooledFor(sender.email),
         });
         if (move) {
           // Back from a stop but still waiting for its start: its wait (the 14일 막힘 알림) counts from now.
@@ -151,13 +157,14 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
           if (stuckNow) stuck.push({ mailbox: sender.email, line: coldStuckLine(sender.email, stuckNow) });
         }
       } else if (sender.retired) {
-        // 은퇴 auto-return: 3 passing seed checks in a row (checked twice a week by the seed checks).
-        if (!sender.noAutoReturn && lastSeedsPass(await seeds(sender.email, 3)) === true) {
+        // 은퇴 auto-return: SEED_PASSES_TO_RESUME passing seed checks in a row (checked twice a week by the seed checks).
+        const back = verdicts.get(sender.email) ?? await seeds(sender.email, SEED_PASSES_TO_RESUME);
+        if (!sender.noAutoReturn && lastSeedsPass(back, SEED_PASSES_TO_RESUME) === true) {
           // Back on the list as a mailbox that sends (on, with a daily max that lets the warmup grow), its warmup
           // 시드 대기: the same passes start it once first mails are on (autoColdStep), warmup day 1 (10 a day).
           const dailyCap = sender.dailyCap && sender.dailyCap > 0 ? sender.dailyCap : WARMUP_MAX;
           item = { ...sender, retired: undefined, enabled: true, dailyCap, coldPlan: { kind: "warmup", start: null, waitingSince: nowIso } };
-          lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀었어요. 첫 메일이 켜져 있으면 워밍업 1일째(하루 10통)부터 보내요`);
+          lines.push(`${sender.email}: 시드 점검 ${SEED_PASSES_TO_RESUME}번 연속 통과해서 은퇴를 풀었어요. 첫 메일이 켜져 있으면 워밍업 1일째(하루 10통)부터 보내요`);
         }
       } else if (sender.coldPlan?.kind === "taper" && sender.coldPlan.start && !(sender.coldPlan.zeroUntil && day <= sender.coldPlan.zeroUntil)) {
         const badRate = (await ratesOf(domain)).some((rate) => rate > POSTMASTER_ZERO_RATE);

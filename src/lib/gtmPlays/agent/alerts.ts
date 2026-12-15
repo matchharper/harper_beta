@@ -38,7 +38,7 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   seed_check: 12 * HOUR_MS,
   // Per source (the key carries it): a blocked address source lasts until its 30 days move on; once a day is enough.
   source_blocked: 24 * HOUR_MS,
-  // Per mailbox (the key carries it): 14 days without 3 passing seed checks (agent/coldPlan.ts coldStuck); once a week.
+  // Per mailbox (the key carries it): 14 days without starting or coming back (2 passing seed checks in a row; 12/15) (agent/coldPlan.ts coldStuck); once a week.
   cold_stuck: 7 * 24 * HOUR_MS,
 };
 
