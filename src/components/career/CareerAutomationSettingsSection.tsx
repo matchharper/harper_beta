@@ -12,6 +12,7 @@ import { GroupedList } from "@/components/ui/grouped-list";
 import { AppleSwitch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import type { CareerSchedule } from "@/lib/career/schedules/server";
+import { CareerPageBack } from "./dots/CareerDotsPanelChrome";
 
 type CareerT = ReturnType<typeof useCareerT>;
 
@@ -137,7 +138,8 @@ export function CareerAutomationSettingsSection({
 const isRecurring = (item: CareerSchedule) =>
   Boolean(item.recurrence) ||
   (item.interval_days != null && Number(item.interval_days) > 0);
-const isSwitchable = (item: CareerSchedule) =>
+/** A schedule that can be turned off and on again: one still waiting to run, or one paused. */
+export const isCareerScheduleSwitchable = (item: CareerSchedule) =>
   item.status === "active" || item.status === "paused";
 const isEnded = (item: CareerSchedule) =>
   item.status === "completed" ||
@@ -305,7 +307,7 @@ export function CareerScheduleList({
                         className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left"
                       >
                         {body}
-                        {!isSwitchable(item) && (
+                        {!isCareerScheduleSwitchable(item) && (
                           <ChevronRight
                             aria-hidden="true"
                             className="size-4 shrink-0 text-neutral-soft"
@@ -315,7 +317,7 @@ export function CareerScheduleList({
                     ) : (
                       <div className="flex min-w-0 flex-1 py-3">{body}</div>
                     )}
-                    {isSwitchable(item) && (
+                    {isCareerScheduleSwitchable(item) && (
                       <AppleSwitch
                         checked={item.status === "active"}
                         disabled={busy === item.id}
@@ -386,11 +388,13 @@ export function CareerScheduleDetail({
 
   return (
     <div className="space-y-5">
-      <WorkBackButton label={backLabel} onClick={onBack} />
+      <CareerPageBack label={backLabel} onBack={onBack}>
+        <WorkBackButton label={backLabel} onClick={onBack} />
+      </CareerPageBack>
       <h2 className="px-1 text-[20px] font-medium leading-7 text-neutral-primary">
         {text.title(schedule)}
       </h2>
-      {isSwitchable(schedule) && (
+      {isCareerScheduleSwitchable(schedule) && (
         <GroupedList>
           <div className="flex min-h-[52px] items-center gap-3 py-3">
             <span className="min-w-0 flex-1 text-[15px] leading-6">
@@ -442,6 +446,15 @@ export function CareerScheduleDetail({
   );
 }
 
+/** The schedule helpers Harper's panel in theme B draws its own rows with. */
+export {
+  isEnded as isCareerScheduleEnded,
+  isRecurring as isCareerScheduleRecurring,
+  ordered as orderCareerSchedules,
+  useScheduleText as useCareerScheduleText,
+};
+
+/** The arrow back above an opened item, where the screen has no panel bar to hold it (theme A, mobile). */
 export function WorkBackButton({
   label,
   onClick,

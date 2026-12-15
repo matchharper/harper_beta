@@ -22,6 +22,7 @@ import {
   OPENROUTER_GEMINI_4_HYDROGEN_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
   OPENROUTER_MUSE_WONDER_MODEL,
+  OPENROUTER_MUSE_EMBER_11_MODEL,
   ANTHROPIC_CHAT_PRESETS,
   OPENAI_CHAT_PRESETS,
   OPENROUTER_CHAT_PRESETS,
@@ -43,6 +44,7 @@ const models = [
   { value: OPENROUTER_GEMINI_4_HYDROGEN_MODEL, label: "Gemini 4 Hydrogen" },
   { value: OPENROUTER_GLM_53_FLASH_MODEL, label: "GLM 5.3 Flash" },
   { value: OPENROUTER_MUSE_WONDER_MODEL, label: "Muse Wonder" },
+  { value: OPENROUTER_MUSE_EMBER_11_MODEL, label: "Muse Ember 1.1 (free)" },
 ] as const;
 
 export default function CareerTextModelPicker() {

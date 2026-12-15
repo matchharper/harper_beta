@@ -46,7 +46,11 @@ export type RunRecord = {
 export const runScope = new AsyncLocalStorage<RunRecord>();
 export const newRecord = (): RunRecord => ({ modelCalls: [], heldWrites: [], refused: [], webMisses: 0, webHits: 0, heldRows: {}, heldForms: 0 });
 
-/** Whether a held row passes a PostgREST filter list (eq, neq, in, is, gte, lte); select, order and paging aside. */
+/** A PostgREST ilike value (* or % for any run of characters) as a case-insensitive pattern over the whole value. */
+const likePattern = (value: string) =>
+  new RegExp(`^${value.split(/[*%]/).map(part => part.replace(/[\\^$.|?+()[\]{}]/g, "\\$&")).join(".*")}$`, "i");
+
+/** Whether a held row passes a PostgREST filter list (eq, neq, in, is, ilike, gte, lte); select, order and paging aside. */
 function matchesFilters(row: any, params: URLSearchParams) {
   for (const [column, expression] of params) {
     if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(column)) continue;
@@ -60,6 +64,9 @@ function matchesFilters(row: any, params: URLSearchParams) {
     if (op === "neq" && actual === value) return false;
     if (op === "is" && !(value === "null" ? actual === null : actual === value)) return false;
     if (op === "in" && !value.replace(/^\(|\)$/g, "").split(",").map(item => item.replace(/^"|"$/g, "")).includes(actual ?? "")) return false;
+    // saveFoundContacts looks a person up by name before it inserts or updates: without this every later person of
+    // a lookup matched the first held row and was patched over it, so only one contact showed on the card.
+    if (op === "ilike" && !(actual !== null && likePattern(value).test(actual))) return false;
     if (op === "gte" && !(actual !== null && actual >= value)) return false;
     if (op === "lte" && !(actual !== null && actual <= value)) return false;
   }
@@ -78,7 +85,7 @@ const DATED = new Set([
 const READ_RPCS = new Set([
   "match_talent_context_memories", "read_career_internal_role_v1", "career_opportunity_list_revision",
   "set_timeout_and_execute_raw_sql", "read_talent_profile_v1", "career_read_public_company_targets_v1",
-  "career_company_signals_v1", "read_talent_contact_history_v1", "career_company_facts_v1",
+  "career_company_signals_v1", "read_talent_contact_history_v1", "career_company_facts_v1", "career_company_facts_v2",
   "career_read_company_datas_v2", "career_search_history_v1", "read_open_career_forms",
 ]);
 

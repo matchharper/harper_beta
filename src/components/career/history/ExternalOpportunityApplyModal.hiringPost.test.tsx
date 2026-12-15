@@ -15,6 +15,14 @@ test("a hiring post asks the user to reach out the way the post says", async () 
     "<!doctype html><html><body><div id='root'></div></body></html>",
     { url: "http://localhost", pretendToBeVisual: true }
   );
+  dom.window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  })) as unknown as typeof dom.window.matchMedia;
   const globals: Record<string, unknown> = {
     window: dom.window,
     document: dom.window.document,
@@ -122,11 +130,12 @@ test("a hiring post asks the user to reach out the way the post says", async () 
 
     events.length = 0;
     await act(async () => button("Harper와 연락 준비하기").click());
+    // The request goes out first; the save runs alongside it (useApplyWithHarper).
     assert.deepEqual(events, [
-      "save:saved",
       "send:Example · GTM Lead 채용 글 작성자에게 연락하고 싶어. 보낼 메시지를 같이 준비해줘.",
       "close",
       "chat",
+      "save:saved",
     ]);
 
     events.length = 0;

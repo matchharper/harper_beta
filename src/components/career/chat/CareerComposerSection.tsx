@@ -30,6 +30,7 @@ import {
   useCareerChatPanelContext,
   type CareerChatPanelCoreContextValue,
 } from "@/components/career/CareerChatPanelContext";
+import { useCareerComposerReply } from "@/components/career/CareerComposerReplyContext";
 import { useCareerProfileContext } from "@/components/career/CareerSidebarContext";
 import { isOnboardingPaused } from "@/hooks/career/careerHelpers";
 import { cn } from "@/lib/utils";
@@ -72,7 +73,13 @@ import {
   type CareerPendingFitQuestionAction,
   type CareerPendingInternalOpportunityAction,
 } from "@/lib/career/pendingActions";
-import { CareerPendingActionContextCard } from "./CareerPendingActionContextCard";
+import {
+  CareerPendingActionContextCard,
+  CareerPendingActionQuote,
+  CareerReplyTargetCard,
+} from "./CareerPendingActionContextCard";
+import { getCareerWorkspaceTabFromPath } from "../CareerWorkspaceNav";
+import type { CareerComposerReplyTarget } from "@/components/career/types";
 import ChatAttachmentDraftList from "@/components/chat/ChatAttachmentDraftList";
 import {
   createDraftFileAttachment,
@@ -83,6 +90,7 @@ import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments"
 import { showToast } from "@/components/toast/toast";
 import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/documentUploadLimits";
 import { OpportunityLearnMoreButton } from "@/components/career/history/OpportunityAskActions";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
 import { shouldShowCareerComposerRoleActions } from "@/lib/career/composerRoleActions";
 import { useMessages } from "@/i18n/useMessage";
@@ -92,6 +100,7 @@ import {
   type CareerDictationError,
 } from "@/hooks/career/useCareerDictation";
 import CareerDictationWaveform from "./CareerDictationWaveform";
+import { flushDocumentEdits } from "../documents/documentEditing";
 
 const RECENT_CHAT_HISTORY_WINDOW_MS = 60 * 60 * 1000;
 const CAREER_COMPOSER_MAX_ROWS = 4;
@@ -119,6 +128,12 @@ type CareerComposerSubmission = {
   viewedRoleId?: string;
   /** The form open beside the chat (CareerFormPanel) when it was written. */
   viewedFormId?: number;
+  /** The document page open when it was written. */
+  viewedDocumentId?: string;
+  /** Written about their criteria, from 수정 on 원하는 조건. */
+  aboutBrief?: boolean;
+  /** The message or opportunity it was written about (theme B). */
+  replyTarget: CareerComposerReplyTarget | null;
 };
 
 export type CareerComposerPendingActionHandler = (
@@ -249,6 +264,7 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     onForceCompleteOnboarding,
   } = chat;
   const t = useCareerT();
+  const dotsSkin = useCareerDotsSkin();
   const router = useRouter();
   const formPanel = useCareerFormPanel();
   const opportunityMentionListId = useId();
@@ -294,6 +310,16 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
     | null
   >(null);
   const [pendingQuestionExpanded, setPendingQuestionExpanded] = useState(false);
+  const { replyTarget, setReplyTarget } = useCareerComposerReply();
+  const [shownReplyTarget, setShownReplyTarget] = useState(replyTarget);
+  if (shownReplyTarget !== replyTarget) {
+    setShownReplyTarget(replyTarget);
+    // One thing at a time is being answered: a newly chosen message or opportunity replaces a selected request.
+    if (replyTarget) {
+      setSelectedPendingAction(null);
+      setPendingQuestionExpanded(false);
+    }
+  }
   const pendingActionHandlerRef =
     useRef<CareerComposerPendingActionHandler | null>(null);
   const [resumeInterviewRequest, setResumeInterviewRequest] = useState<{
@@ -463,6 +489,15 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       }
     };
   }, [initialDraftFocusKey, inputMode, isTextInputLocked]);
+
+  // Choosing what to reply to (on a message, on an opportunity) puts the cursor in the input.
+  useEffect(() => {
+    if (!replyTarget) return;
+    const animationFrameId = window.requestAnimationFrame(() =>
+      textareaRef.current?.focus()
+    );
+    return () => window.cancelAnimationFrame(animationFrameId);
+  }, [replyTarget]);
 
   useEffect(() => {
     const nextInitialDraftKey =
@@ -889,11 +924,13 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       });
       setSelectedPendingAction(action);
       setPendingQuestionExpanded(false);
+      setReplyTarget(null);
       focusComposerAfterMenuSelection();
     },
     [
       focusComposerAfterMenuSelection,
       insertPendingOpportunityMention,
+      setReplyTarget,
       logCareerEvent,
       onStartConversationStarter,
       onStartCallMode,
@@ -940,10 +977,22 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
           ? router.query.id
           : undefined,
       viewedFormId: formPanel?.opened?.formIds.length === 1 ? formPanel.opened.formIds[0] : undefined,
+      // A document asked about (질문하기 on it) is the one the message is about, wherever the person is.
+      viewedDocumentId:
+        replyTarget?.kind === "document"
+          ? replyTarget.documentId
+          : typeof router.query.documentId === "string" &&
+              router.query.documentId.trim() &&
+              getCareerWorkspaceTabFromPath(router.asPath) === "documents"
+            ? router.query.documentId.trim()
+            : undefined,
+      aboutBrief: replyTarget?.kind === "brief" || undefined,
+      replyTarget,
     };
     resetDraftField();
     setChatLinkDraft("");
     setShowLinkInput(false);
+    setReplyTarget(null);
     setSelectedPendingAction(null);
     setPendingQuestionExpanded(false);
     setPendingFiles([]);
@@ -960,12 +1009,28 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       pendingAction: submittedPendingAction,
       viewedRoleId,
       viewedFormId,
+      viewedDocumentId,
+      aboutBrief,
+      replyTarget: submittedReplyTarget,
     } = submission;
-    const submittedMentions = submittedTokens.map((token) => token.data);
+    const typedMentions = submittedTokens.map((token) => token.data);
+    // The opportunity the message is about goes with it as a mention, as an @-mention typed into the text does.
+    const submittedMentions: CareerOpportunityMention[] =
+      submittedReplyTarget?.kind === "opportunity"
+        ? [
+            ...typedMentions.filter(
+              (mention) => mention.roleId !== submittedReplyTarget.mention.roleId
+            ),
+            submittedReplyTarget.mention,
+          ]
+        : typedMentions;
 
     logCareerEvent(
       link ? "click_chat_send_message_with_link" : "click_chat_send_message"
     );
+    // Edits typed into an open document save first, so Harper reads what the page shows. Nothing being edited:
+    // nothing to wait for.
+    await flushDocumentEdits();
     let sendFailed = false;
     await onSendChatMessage({
       text,
@@ -974,6 +1039,16 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       opportunityMentions: submittedMentions,
       viewedRoleId,
       viewedFormId,
+      viewedDocumentId,
+      aboutBrief,
+      replyTo:
+        submittedReplyTarget?.kind === "message"
+          ? {
+              messageId: submittedReplyTarget.messageId,
+              role: submittedReplyTarget.role,
+              excerpt: submittedReplyTarget.excerpt,
+            }
+          : undefined,
       actionItem:
         submittedPendingAction?.kind === "action_item"
           ? {
@@ -1005,6 +1080,9 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
           setSelectedPendingAction(
             (current) => current ?? submittedPendingAction
           );
+        }
+        if (submittedReplyTarget) {
+          setReplyTarget((current) => current ?? submittedReplyTarget);
         }
         if (submittedFiles.length) {
           setPendingFiles(current => current.reduce(dedupeDraftAttachments, submittedFiles));
@@ -1217,7 +1295,8 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
   const roleActionOpportunity = showConversationActions
     ? desktopRoleActionOpportunity
     : null;
-  const composerButton = roleActionOpportunity ? (
+  // Theme B has no canned question: asking about what is open is 질문하기 on the page, a reply in this composer.
+  const composerButton = roleActionOpportunity && !dotsSkin ? (
     <OpportunityLearnMoreButton
       key={roleActionOpportunity.id}
       aboutCompany={roleActionAboutCompany}
@@ -1225,6 +1304,49 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
       onSent={onMessageSubmit}
     />
   ) : null;
+
+  const dismissReplyTarget = () => {
+    setReplyTarget(null);
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+  const dismissPendingAction = () => {
+    setSelectedPendingAction(null);
+    setPendingQuestionExpanded(false);
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+  const pendingResumeUpload =
+    selectedPendingAction?.kind === "company_request" &&
+    selectedPendingAction.requestMode === "resume" &&
+    selectedPendingAction.resumeRequestToken
+      ? () => openPendingResumePicker(selectedPendingAction)
+      : undefined;
+  // Theme B quotes what the next message answers inside the composer, above where it is typed (muse.ai's reply).
+  const composerQuote = !dotsSkin ? null : replyTarget ? (
+    <CareerReplyTargetCard
+      key={
+        replyTarget.kind === "message"
+          ? `message:${replyTarget.messageId}`
+          : replyTarget.kind === "document"
+            ? `document:${replyTarget.documentId}`
+            : replyTarget.kind === "brief"
+              ? "brief"
+              : `opportunity:${replyTarget.mention.roleId}`
+      }
+      target={replyTarget}
+      onDismiss={dismissReplyTarget}
+    />
+  ) : selectedPendingAction ? (
+    <CareerPendingActionQuote
+      key={selectedPendingAction.id}
+      action={selectedPendingAction}
+      onDismiss={dismissPendingAction}
+      onUploadResume={pendingResumeUpload}
+      resumeUploadPending={fileUploadPending || profileSavePending}
+    />
+  ) : null;
+  // Theme A lays a card being answered over the row of buttons above the composer instead.
+  const coverActionRow =
+    !dotsSkin && Boolean(selectedPendingAction || replyTarget);
 
   return (
     <div
@@ -1241,12 +1363,10 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
               {/* A button and the application progress share one row; the progress keeps small at its right end.
                   Covered, the row is not measured as the composer's row, so the chat fades out before the card. */}
               <div
-                data-career-composer-actions={
-                  selectedPendingAction ? undefined : ""
-                }
+                data-career-composer-actions={coverActionRow ? undefined : ""}
                 className={cn(
                   "relative flex flex-wrap items-center gap-x-2",
-                  selectedPendingAction && "invisible"
+                  coverActionRow && "invisible"
                 )}
               >
                 {composerButton ? (
@@ -1271,26 +1391,21 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
               </div>
               {/* Appears and goes at once, with no height or fade transition. */}
               <div className="self-end">
-                {selectedPendingAction ? (
+                {dotsSkin ? null : replyTarget ? (
+                  <div className="career-reply-slot">
+                    <CareerReplyTargetCard
+                      target={replyTarget}
+                      onDismiss={dismissReplyTarget}
+                    />
+                  </div>
+                ) : selectedPendingAction ? (
                   <div className="career-reply-slot">
                     <CareerPendingActionContextCard
                       key={selectedPendingAction.id}
                       action={selectedPendingAction}
                       expanded={pendingQuestionExpanded}
-                      onDismiss={() => {
-                        setSelectedPendingAction(null);
-                        setPendingQuestionExpanded(false);
-                        window.requestAnimationFrame(() =>
-                          textareaRef.current?.focus()
-                        );
-                      }}
-                      onUploadResume={
-                        selectedPendingAction.kind === "company_request" &&
-                        selectedPendingAction.requestMode === "resume" &&
-                        selectedPendingAction.resumeRequestToken
-                          ? () => openPendingResumePicker(selectedPendingAction)
-                          : undefined
-                      }
+                      onDismiss={dismissPendingAction}
+                      onUploadResume={pendingResumeUpload}
                       onToggleExpanded={() =>
                         setPendingQuestionExpanded((current) => !current)
                       }
@@ -1352,12 +1467,17 @@ const CareerComposerContent = React.memo(function CareerComposerContent({
                 }
                 className="overflow-visible [--radius-composer-collapsed:var(--radius-pill)]"
                 context={
-                  pendingFiles.length > 0 ? (
-                    <ChatAttachmentDraftList
-                      attachments={pendingFiles}
-                      onRemove={id => setPendingFiles(current => current.filter(file => file.id !== id))}
-                      tone="light"
-                    />
+                  composerQuote || pendingFiles.length > 0 ? (
+                    <>
+                      {composerQuote}
+                      {pendingFiles.length > 0 ? (
+                        <ChatAttachmentDraftList
+                          attachments={pendingFiles}
+                          onRemove={id => setPendingFiles(current => current.filter(file => file.id !== id))}
+                          tone="light"
+                        />
+                      ) : null}
+                    </>
                   ) : null
                 }
                 textareaKey={textareaResetVersion}

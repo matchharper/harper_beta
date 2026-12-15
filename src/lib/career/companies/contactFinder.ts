@@ -383,23 +383,27 @@ export async function lookUpCompanyContacts(admin: TalentAdminClient, companyWor
     if (!MISSING_TABLE.test(error instanceof Error ? error.message : String(error))) throw error;
     kept = false;
   }
-  const checkedAt = new Date().toISOString();
   for (const result of results) {
     const found = result.people.filter((person): person is Extract<FoundContact, { found: true }> => person.found);
     if (!kept && found.length) unsaved.set(result.companyWorkspaceId, found.map(person => ({
       companyWorkspaceId: result.companyWorkspaceId, name: person.name, title: person.title, role: person.role,
-      linkedinUrl: person.linkedinUrl, email: person.email, emailVerdict: person.verdict, emailCheckedAt: person.verdict ? checkedAt : null,
+      linkedinUrl: person.linkedinUrl, email: person.email, emailVerdict: person.verdict,
     })));
-    const usable = found.filter(person => person.email && person.verdict === "valid");
-    const failed = found.filter(person => person.emailStatus !== 200);
-    const names = (people: typeof found) => people.map(person => `${person.name} (${person.role.toUpperCase()})`).join(" and ");
-    notes.set(result.companyWorkspaceId, result.skipped === "no_company_domain"
-      ? "Contacts: no company website on record, so no work address could be looked up."
-      : usable.length
-        ? `Contacts: looked up just now; ${names(usable)} ${usable.length > 1 ? "have" : "has"} a work address whose mailbox takes mail.`
-        : found.length
-          ? `Contacts: looked up just now; found ${names(found)}, but no work address whose mailbox takes mail${failed.length ? ` (the address lookup failed this time for ${names(failed)})` : ""}.`
-          : "Contacts: looked up just now; no CEO or CTO was found.");
+    notes.set(result.companyWorkspaceId, contactLookupNote(result));
   }
   return { notes, unsaved };
+}
+
+/** What one company's lookup found, as read_companies shows it under the card. It says what was found, not when. */
+export function contactLookupNote(result: Pick<CompanyContactSearch, "people" | "skipped">) {
+  if (result.skipped === "no_company_domain") return "Contacts: no company website on record, so no work address could be looked up.";
+  const found = result.people.filter((person): person is Extract<FoundContact, { found: true }> => person.found);
+  const usable = found.filter(person => person.email && person.verdict === "valid");
+  const failed = found.filter(person => person.emailStatus !== 200);
+  const names = (people: typeof found) => people.map(person => `${person.name} (${person.role.toUpperCase()})`).join(" and ");
+  return usable.length
+    ? `Contacts: the lookup found ${names(usable)}, with a work address whose mailbox takes mail.`
+    : found.length
+      ? `Contacts: the lookup found ${names(found)}, but no work address whose mailbox takes mail${failed.length ? ` (the address lookup failed this time for ${names(failed)})` : ""}.`
+      : "Contacts: the lookup found no CEO or CTO.";
 }

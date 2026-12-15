@@ -79,6 +79,8 @@ type DocumentWriteArgs = {
   userMessageId: string | number;
   requestId?: string;
   input: Record<string, unknown>;
+  /** The person edited the document on its page rather than Harper. */
+  byPerson?: boolean;
 };
 const resumeFields = ["content", "changes", ...DOCUMENT_SOURCE_FIELDS] as const;
 const metadataFields = ["description", "kind", "is_primary", "is_public", "is_deleted"] as const;

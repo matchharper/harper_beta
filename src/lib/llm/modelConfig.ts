@@ -73,6 +73,8 @@ export const OPENROUTER_GLM_53_FLASH_MODEL = "z-ai/glm-5.3-flash" as const;
 export const OPENROUTER_MIMO_V26_PRO_MODEL = "xiaomi/mimo-v2.6-pro" as const;
 export const OPENROUTER_MUSE_SPARK_13_MODEL = "meta/muse-spark-1.3" as const;
 export const OPENROUTER_MUSE_WONDER_MODEL = "meta/muse-wonder" as const;
+// OpenRouter serves Muse Ember 1.1 only as the free variant (no paid provider for meta/muse-ember-1.1, 2026-12-15).
+export const OPENROUTER_MUSE_EMBER_11_MODEL = "meta/muse-ember-1.1:free" as const;
 export const OPENROUTER_ZAI_PROVIDER_SLUG = "z-ai" as const;
 
 type ChatPresetEffort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -99,6 +101,7 @@ export const OPENROUTER_CHAT_PRESETS = [
   ...chatEffortPresets(OPENROUTER_MUSE_SPARK_13_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
   ...chatEffortPresets(OPENROUTER_GEMINI_4_HYDROGEN_MODEL, ["low", "medium", "high", "xhigh"] as const, "high"),
   ...chatEffortPresets(OPENROUTER_MUSE_WONDER_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
+  ...chatEffortPresets(OPENROUTER_MUSE_EMBER_11_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
 ];
 
 export function getOpenRouterChatPreset(selection: string) {

@@ -7,10 +7,14 @@
  * Paths into a list are positions (bullets/1), so a change can rest on an earlier one: after a bullet moves up, "bullet
  * 1" is another bullet. Each change records the earlier ones it rests on (`requires`); the form keeps or drops them
  * together, and the resume made on approval is checked against what each kept change showed.
+ *
+ * The person can also type into the resume while they look (ResumeReview). Their wording is kept by place (`edits`),
+ * either text of the resume it starts from, by its path there (/experience/<id>/bullets/1), or text a change brings, by
+ * the change's id and the place in its value (c3, c1/bullets/0). Both stay put whichever changes they keep or drop.
  */
-import { applyResumeChangesWithRecords, type ResumeChange, type ResumeChangeRecord } from "@/lib/resumes/changes";
+import { applyResumeChanges, applyResumeChangesWithRecords, type ResumeChange, type ResumeChangeRecord } from "@/lib/resumes/changes";
 import { parseResumeInput, structureResume, type StructuredResume } from "@/lib/resumes/schema";
-import { getCareerFormContent, type CareerFormItem, type CareerFormValue } from "./schema";
+import { getCareerFormContent, resumeAnswerSchema, type CareerFormItem, type CareerFormValue, type ResumeAnswer } from "./schema";
 
 export const RESUME_ITEM_TYPE = "resume";
 
@@ -106,6 +110,68 @@ export function toggleResumeChange(records: readonly Pick<ResumeItemRecord, "id"
   return records.map(record => record.id).filter(recordId => next.has(recordId));
 }
 
+/** A resume item's answer, however it was sent; no answer is the item's own value (every change). */
+export function readResumeAnswer(item: CareerFormItem, value: CareerFormValue | undefined): ResumeAnswer {
+  if (Array.isArray(value)) return { kept: value, edits: {} };
+  const typed = resumeAnswerSchema.safeParse(value);
+  if (typed.success) return typed.data;
+  const own = getCareerFormContent(item).value;
+  return { kept: Array.isArray(own) ? own as string[] : [], edits: {} };
+}
+
+/** The answer as it is saved: the kept changes alone while they typed nothing of their own. */
+export const writeResumeAnswer = ({ kept, edits }: ResumeAnswer): CareerFormValue =>
+  Object.keys(edits).length ? { kept, edits } : kept;
+
+const pointerParts = (pointer: string) => pointer.split("/").slice(1).map(part => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+
+/** Their wording for a stored text; a list shown on one line (a skill group's items) is typed with commas. */
+function typedValue(stored: unknown, text: string, place: string) {
+  const typed = text.trim();
+  if (!typed) throw new Error(`${place}: the text is empty.`);
+  if (typeof stored === "string") return typed;
+  if (Array.isArray(stored) && stored.every(entry => typeof entry === "string")) return typed.split(/\s*,\s*/).filter(Boolean);
+  throw new Error(`${place}: there is no text at that place.`);
+}
+
+/** The value of a change with what they typed into it. */
+function changeWithEdits(change: ResumeItemChange, edits: ResumeAnswer["edits"]): ResumeItemChange {
+  const own = Object.entries(edits).filter(([place]) => place === change.id || place.startsWith(`${change.id}/`));
+  if (!own.length) return change;
+  const holder = { value: structuredClone(change.value) };
+  for (const [place, text] of own) {
+    const parts = ["value", ...pointerParts(place)];
+    let parent: any = holder;
+    for (const part of parts.slice(0, -1)) parent = parent && typeof parent === "object" && Object.hasOwn(parent, part) ? parent[part] : undefined;
+    const key = parts.at(-1)!;
+    if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, key)) throw new Error(`${place}: there is no text at that place.`);
+    parent[key] = typedValue(parent[key], text, place);
+  }
+  return { ...change, value: holder.value };
+}
+
+/**
+ * What they typed over the text the resume starts with, as changes to apply to it before Harper's: setting a text
+ * moves nothing, so the paths of the kept changes still hold.
+ */
+export function resumePersonChanges(item: CareerFormItem, value: CareerFormValue | undefined, baseContent: unknown): ResumeChange[] {
+  return Object.entries(readResumeAnswer(item, value).edits).flatMap(([place, text]) => {
+    if (!place.startsWith("/")) return [];
+    let stored: any = baseContent;
+    for (const part of pointerParts(place)) stored = Array.isArray(stored)
+      ? stored.find(entry => entry?.id === part) ?? (/^\d+$/.test(part) && !stored.some(entry => entry?.id) ? stored[Number(part)] : undefined)
+      : stored && typeof stored === "object" && Object.hasOwn(stored, part) ? stored[part] : undefined;
+    return [{ op: "set" as const, path: place, value: typedValue(stored, text, place) }];
+  });
+}
+
+/** The resume this answer makes, as the person sees it before approving. */
+export function resumeWithAnswer<T>(item: CareerFormItem, value: CareerFormValue | undefined, baseContent: T): T {
+  return applyResumeChanges(
+    applyResumeChanges(baseContent, resumePersonChanges(item, value, baseContent)),
+    keptResumeChanges(item, value, baseContent));
+}
+
 /**
  * The changes the person kept, in the order they were written, ready to apply to the resume the item starts from. No
  * answer keeps the item's own value (all of them). With that resume's content, each kept change is checked to do what
@@ -115,7 +181,8 @@ export function keptResumeChanges(item: CareerFormItem, value: CareerFormValue |
   const content = getCareerFormContent(item);
   const changes = (Array.isArray(content.changes) ? content.changes : []) as ResumeItemChange[];
   const records = (Array.isArray(content.records) ? content.records : []) as ResumeItemRecord[];
-  const keptIds = new Set(Array.isArray(value) ? value : Array.isArray(content.value) ? content.value as string[] : []);
+  const answer = readResumeAnswer(item, value);
+  const keptIds = new Set(answer.kept);
   const kept = changes.filter(change => keptIds.has(change.id));
   if (baseContent !== undefined) {
     const replayed = replay(baseContent, kept);
@@ -128,7 +195,7 @@ export function keptResumeChanges(item: CareerFormItem, value: CareerFormValue |
       }
     });
   }
-  return kept.map(({ id: _id, requires: _requires, ...change }) => change);
+  return kept.map(change => changeWithEdits(change, answer.edits)).map(({ id: _id, requires: _requires, ...change }) => change);
 }
 
 /** The ids of the item's changes, for checking an answer. */

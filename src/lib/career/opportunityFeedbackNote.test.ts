@@ -23,6 +23,25 @@ test("a vague user message retains its observed screen context without rewriting
   assert.equal(formatTalentMessageContentForLlmPrompt({ ...message, payload: {} }), content);
 });
 
+test("history keeps the document that was open and the message a reply answered, on the person's messages only", () => {
+  const content = "이 부분만 더 짧게 해 주세요.";
+  const payload = {
+    viewedDocument: { documentId: "doc-7", revision: 3, title: "김하퍼 이력서", kind: "resume", origin: "harper_generated_resume" },
+    replyTo: { messageId: 8, role: "assistant", excerpt: "경력 요약을 세 문장으로 줄였어요." },
+  };
+  assert.equal(formatTalentMessageContentForLlmPrompt({ role: "user", content, payload }), [
+    content,
+    "[Document open on screen when this message was sent]\n김하퍼 이력서 (document doc-7, revision 3, kind resume, origin harper_generated_resume)",
+    "[Sent as a reply to Harper's earlier message 8]\n\"경력 요약을 세 문장으로 줄였어요.\"",
+  ].join("\n\n"));
+  assert.match(
+    formatTalentMessageContentForLlmPrompt({ role: "user", content, payload: { replyTo: { messageId: 5, role: "user", excerpt: "" } } }),
+    /\[Sent as a reply to their own earlier message 5\]$/
+  );
+  // A reaction is not part of what the model reads.
+  assert.equal(formatTalentMessageContentForLlmPrompt({ role: "assistant", content: "네.", payload: { ...payload, reaction: { emoji: "👍", at: "2026-12-13T00:00:00Z" } } }), "네.");
+});
+
 test("browser cards remain visible to the model without passing viewer credentials", () => {
   const formatted = formatTalentMessageReferenceForLlm({
     content: "", message_type: "browser_session",

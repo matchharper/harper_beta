@@ -12,7 +12,7 @@ import React, {
   useState,
 } from "react";
 import { useRouter } from "next/router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type {
   CareerInterviewProgress,
   CareerInternalOpportunityCallRequest,
@@ -82,6 +82,7 @@ import {
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
 import type { CareerCoachingActivityUiAction } from "./chat/CareerCoachingActivityCard";
 import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
+import type { CareerMessageReplyTo } from "@/lib/career/chatMessageContext";
 import { useMessages } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
@@ -422,6 +423,7 @@ export const CareerFlowProvider = ({
     appendMessage,
     replaceMessage,
     removeMessages,
+    setMessageReaction,
     chatPending,
     chatAdmissionPending,
     chatError,
@@ -918,6 +920,9 @@ export const CareerFlowProvider = ({
       exploreCard?: { id: string; surface: "home" | "all"; title: string };
       viewedRoleId?: string;
       viewedFormId?: number;
+      viewedDocumentId?: string;
+      aboutBrief?: boolean;
+      replyTo?: CareerMessageReplyTo;
       onError?: () => void;
       onSuccess?: () => void;
     }) => {
@@ -1031,6 +1036,66 @@ export const CareerFlowProvider = ({
         );
         return false;
       }
+    }
+  );
+
+  // One write at a time per message, in the order the person chose: a slower earlier choice must not land last.
+  const reactionWrites = useRef(new Map<number, { seq: number; tail: Promise<void> }>());
+  const handleReactToMessage = useEventCallback(
+    (messageId: string | number, emoji: string | null): Promise<void> => {
+      const id = Number(messageId);
+      if (!conversationId || !Number.isSafeInteger(id) || id <= 0) return Promise.resolve();
+      const previous =
+        messages.find((message) => Number(message.id) === id)?.reaction ?? null;
+      if (previous === emoji) return Promise.resolve();
+
+      // Shown at once in both places a message can live: the history pages and the replies this session received.
+      const show = (reaction: string | null) => {
+        queryClient.setQueriesData<InfiniteData<{ messages: CareerMessagePayload[] }>>(
+          { queryKey: ["career-message-history"] },
+          (history) =>
+            history && {
+              ...history,
+              pages: history.pages.map((page) =>
+                page.messages.some((message) => message.id === id)
+                  ? {
+                      ...page,
+                      messages: page.messages.map((message) =>
+                        message.id === id ? { ...message, reaction } : message
+                      ),
+                    }
+                  : page
+              ),
+            }
+        );
+        setMessageReaction(id, reaction);
+      };
+
+      const pending = reactionWrites.current.get(id);
+      const seq = (pending?.seq ?? 0) + 1;
+      show(emoji);
+      setChatError("");
+      const tail = (pending?.tail ?? Promise.resolve())
+        .then(async () => {
+          const response = await fetchWithAuth("/api/talent/messages", {
+            method: "PATCH",
+            body: JSON.stringify({ conversationId, messageId: id, reaction: emoji }),
+          });
+          if (!response.ok) throw new Error("reaction not saved");
+        })
+        .catch(() => {
+          // A newer choice already replaced this one on screen; only the newest is put back.
+          if (reactionWrites.current.get(id)?.seq !== seq) return;
+          show(previous);
+          setChatError(
+            t("career.dots.chat.reaction_failed", "반응을 저장하지 못했어요.")
+          );
+        })
+        .finally(() => {
+          if (reactionWrites.current.get(id)?.seq === seq) reactionWrites.current.delete(id);
+        });
+      reactionWrites.current.set(id, { seq, tail });
+      return tail;
     }
   );
 
@@ -2122,6 +2187,7 @@ export const CareerFlowProvider = ({
       onRunSessionReengagement: handleRunSessionReengagement,
       onUpdateHistoryOpportunityFeedback,
       onDeleteMessage: conversationId ? handleDeleteMessage : undefined,
+      onReactToMessage: conversationId ? handleReactToMessage : undefined,
       onLoadOlderMessages: handleLoadOlderMessages,
       onRegenerateOnboardingWrapup: regenerateOnboardingWrapup,
       forceCompletePending,
@@ -2190,6 +2256,7 @@ export const CareerFlowProvider = ({
       loadingOlderMessages,
       onUpdateHistoryOpportunityFeedback,
       handleDeleteMessage,
+      handleReactToMessage,
       regenerateOnboardingWrapup,
       onboardingBeginPending,
       callStartPending,

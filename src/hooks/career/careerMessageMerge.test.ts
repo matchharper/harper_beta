@@ -171,3 +171,20 @@ test("doubling overlapping history and local messages keeps identifier work line
     `identifier reads grew from ${small} to ${large}`,
   );
 });
+
+test("a reaction changed on this screen survives an older history page, and a local copy without one keeps the saved reaction", () => {
+  const merge = createCareerMessageMerger();
+  const saved = message("42", { reaction: "👍" });
+  // The local copy of a saved reply carries no reaction of its own.
+  assert.equal(merge([saved], [message("42")])[0].reaction, "👍");
+  // Replaced, then removed, here: the history page was read before either was saved.
+  assert.equal(merge([saved], [message("42", { reaction: "❤️" })])[0].reaction, "❤️");
+  assert.equal(merge([saved], [message("42", { reaction: null })])[0].reaction, null);
+  // A queued user message keeps both its queue state and the reaction.
+  const queued = merge([message("43", { role: "user" })], [message("43", { role: "user", inputPending: true, reaction: "🙏" })])[0];
+  assert.equal(queued.inputPending, true);
+  assert.equal(queued.reaction, "🙏");
+  // Once history agrees, the saved row is used as it is.
+  const agreed = message("42", { reaction: "❤️" });
+  assert.equal(merge([agreed], [message("42", { reaction: "❤️" })])[0], agreed);
+});

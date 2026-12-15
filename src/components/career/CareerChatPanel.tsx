@@ -93,6 +93,7 @@ const CareerChatPanelContent = ({
   homeContent,
   mobilePage,
   showMobileChat = false,
+  docked = false,
   onMessageSubmit,
 }: {
   pendingAction?: CareerComposerPendingAction | null;
@@ -100,6 +101,8 @@ const CareerChatPanelContent = ({
   homeContent?: React.ReactNode;
   mobilePage?: "home" | "chat" | "history" | null;
   showMobileChat?: boolean;
+  /** Under another page (theme B on a phone): the composer alone, the conversation out of view. */
+  docked?: boolean;
   onMessageSubmit?: () => void;
 } = {}) => {
   const t = useCareerT();
@@ -325,6 +328,19 @@ const CareerChatPanelContent = ({
   );
 
   const callSessionActive = callStartPending || inputMode === "call";
+
+  // The chat's composer with the conversation out of view: it stays mounted while the person moves between pages,
+  // takes 질문하기's context in place, and a message sent from here brings the chat forward (onMessageSubmit).
+  if (docked && !callSessionActive)
+    return (
+      <section className="career-chat-dock" data-career-mobile-composer data-career-workspace-swipe-ignore>
+        <CareerComposerSection
+          showConversationActions={false}
+          onMessageSubmit={onMessageSubmit}
+          onPendingActionHandlerChange={handlePendingActionHandlerChange}
+        />
+      </section>
+    );
 
   return (
     <section className="career-chat-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-chat">

@@ -47,6 +47,8 @@ export async function isTalentAccountEmailAvailable(
 export async function syncVerifiedTalentAccountEmail(args: {
   admin: UntypedAdminClient;
   user: User;
+  /** The caller made sure the talent_users row exists just before. */
+  recordEnsured?: boolean;
 }) {
   const { admin, user } = args;
   const email = normalizeTalentAccountEmail(user.email);
@@ -60,7 +62,7 @@ export async function syncVerifiedTalentAccountEmail(args: {
     throw new Error("Authenticated user does not have a valid email");
   }
 
-  await ensureTalentUserRecord({ admin, user });
+  if (!args.recordEnsured) await ensureTalentUserRecord({ admin, user });
 
   const { data: currentProfile, error: currentProfileError } = await admin
     .from("talent_users")

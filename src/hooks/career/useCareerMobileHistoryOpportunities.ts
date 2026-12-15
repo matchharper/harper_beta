@@ -265,7 +265,8 @@ export function useCareerMobileHistoryOpportunities(args: {
   ]);
 
   return {
-    hasMore: pages.some((page) => page.hasMore),
+    // 더 보기 is for what a loaded page says is left; a first page still on its way is loading, not "more".
+    hasMore: pages.some((page) => page.hasMore && !page.needsInitialPage),
     isLoading:
       enabled &&
       (historyLoading ||

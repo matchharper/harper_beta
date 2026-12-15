@@ -294,11 +294,23 @@ async function claimTalentUserFromMailAlias(args: {
   return Boolean(data);
 }
 
+/** The talent_users columns ensureTalentUserRecord reads; a caller that read them already passes the row. */
+export const TALENT_USER_RECORD_COLUMNS =
+  "user_id, email, name, profile_picture, current_location";
+
 export async function ensureTalentUserRecord(args: {
   admin: TalentAdminClient;
   user: User;
   mail?: string | null;
   currentLocation?: string | null;
+  /** The row as the caller just read it with TALENT_USER_RECORD_COLUMNS (null: there is none). Omitted: read here. */
+  existing?: {
+    user_id: string;
+    email: string | null;
+    name: string | null;
+    profile_picture: string | null;
+    current_location: string | null;
+  } | null;
 }) {
   const { admin, user, mail, currentLocation } = args;
   const email = normalizeComparableString(user.email);
@@ -308,15 +320,20 @@ export async function ensureTalentUserRecord(args: {
   );
   const normalizedCurrentLocation =
     normalizeComparableString(currentLocation)?.slice(0, 200) ?? null;
-  const { data: existing, error: existingError } = await admin
-    .from("talent_users")
-    .select("user_id, email, name, profile_picture, current_location")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (existingError) {
-    throw new Error(existingError.message ?? "Failed to read talent_users");
-  }
+  const existing =
+    args.existing !== undefined
+      ? args.existing
+      : await (async () => {
+          const { data, error } = await admin
+            .from("talent_users")
+            .select(TALENT_USER_RECORD_COLUMNS)
+            .eq("user_id", user.id)
+            .maybeSingle();
+          if (error) {
+            throw new Error(error.message ?? "Failed to read talent_users");
+          }
+          return data;
+        })();
 
   if (!existing) {
     const claimed = await claimTalentUserFromMailAlias({

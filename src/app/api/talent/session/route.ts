@@ -317,20 +317,28 @@ export async function GET(req: NextRequest) {
       });
     let talentDocumentsRead = readTalentDocuments();
     await ensureTalentUserRecord({ admin, user });
-    await syncVerifiedTalentAccountEmail({ admin, user }).catch((error) => {
-      console.warn("[TalentSession] verified email sync skipped", {
-        error: error instanceof Error ? error.message : "Unknown error",
+    // The row exists now. The email check, the login stamp and the profile read touch it independently; the profile
+    // is read again only if the email check wrote a new address.
+    const [emailSync, , profileRead] = await Promise.all([
+      syncVerifiedTalentAccountEmail({ admin, user, recordEnsured: true }).catch(
+        (error) => {
+          console.warn("[TalentSession] verified email sync skipped", {
+            error: error instanceof Error ? error.message : "Unknown error",
+            userId: user.id,
+          });
+          return null;
+        }
+      ),
+      markTalentUserLoggedIn({
+        admin,
+        // 브라우저가 알려 준 시간대가 먼저, 없으면 Vercel이 IP로 추정한 시간대.
+        timeZone:
+          validTimeZone(req.nextUrl.searchParams.get("timeZone")) ??
+          validTimeZone(req.headers.get("x-vercel-ip-timezone")),
         userId: user.id,
-      });
-    });
-    await markTalentUserLoggedIn({
-      admin,
-      // 브라우저가 알려 준 시간대가 먼저, 없으면 Vercel이 IP로 추정한 시간대.
-      timeZone:
-        validTimeZone(req.nextUrl.searchParams.get("timeZone")) ??
-        validTimeZone(req.headers.get("x-vercel-ip-timezone")),
-      userId: user.id,
-    });
+      }),
+      fetchTalentUserProfile({ admin, userId: user.id }),
+    ]);
     const initialTalentSetting = await initialTalentSettingRead;
     const { data: existing, error: existingError } = unwrapSettled(
       await existingConversationRead
@@ -370,7 +378,9 @@ export async function GET(req: NextRequest) {
       conversation = inserted as TalentConversationRow;
     }
 
-    let profile = await fetchTalentUserProfile({ admin, userId: user.id });
+    let profile = emailSync?.changed
+      ? await fetchTalentUserProfile({ admin, userId: user.id })
+      : profileRead;
     const continuingCareerContact = !initialTalentSetting?.is_onboarding_done &&
       await hasDeliveredCareerContact({ admin, userId: user.id, conversationId: conversation.id });
     if (conversation.stage === "profile" && !conversation.profile_ingestion_status && !continuingCareerContact) {

@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import {
   ActionDropdown,
   ActionDropdownItem,
+  ActionDropdownSeparator,
 } from "@/components/ui/action-dropdown";
 import { GroupedList } from "@/components/ui/grouped-list";
 import {
@@ -267,6 +268,15 @@ const CareerProfileMenu = ({
 
   const menuRowClassName =
     "min-h-9 gap-2.5 rounded-lg px-2.5 py-0 text-sm font-normal [&>svg]:size-4 [&>svg]:stroke-[1.75]";
+  // Theme A groups rows on tinted cards with lines between them; theme B's menu is one white sheet whose groups
+  // are split by a single hairline, rows evenly spaced.
+  const menuGroup = (children: React.ReactNode) =>
+    dots ? (
+      <div role="group">{children}</div>
+    ) : (
+      <GroupedList className="px-1 py-0.5">{children}</GroupedList>
+    );
+  const groupBreak = dots ? <ActionDropdownSeparator /> : null;
 
   return (
     <>
@@ -276,7 +286,10 @@ const CareerProfileMenu = ({
         align={isSidebar ? "start" : "end"}
         side={isSidebar ? "top" : "bottom"}
         sideOffset={isMobile ? 8 : 12}
-        contentClassName="w-[354px] space-y-1.5 bg-bg-basement bg-none p-1.5"
+        contentClassName={cn(
+          "bg-bg-basement bg-none p-1.5",
+          dots ? "w-[300px]" : "w-[354px] space-y-1.5"
+        )}
         trigger={
           isSidebar ? (
             <MuteButton
@@ -339,8 +352,12 @@ const CareerProfileMenu = ({
               </span>
             </span>
           </DropdownMenuLabel>
-        {onNavigate && (
-          <GroupedList className="px-1 py-0.5">
+        {groupBreak}
+        {(onNavigate || onOpenSettings) &&
+          menuGroup(
+            <>
+            {onNavigate && (
+              <>
             {(
               [
                 {
@@ -387,6 +404,8 @@ const CareerProfileMenu = ({
               <Building2 />
               {t("career.sky.companies", "관심 회사")}
             </ActionDropdownItem>
+              </>
+            )}
             {onOpenSettings ? (
               <ActionDropdownItem
                 className={menuRowClassName}
@@ -400,9 +419,11 @@ const CareerProfileMenu = ({
                 {t("career.common.career.1338q8i", "설정")}
               </ActionDropdownItem>
             ) : null}
-          </GroupedList>
-        )}
-        <GroupedList className="px-1 py-0.5">
+            </>
+          )}
+        {(onNavigate || onOpenSettings) && groupBreak}
+        {menuGroup(
+          <>
           <ActionDropdownItem
             onSelect={() => handleOpenSupport()}
             className={menuRowClassName}
@@ -466,7 +487,8 @@ const CareerProfileMenu = ({
             <LogOut />
             {t("career.profile.career_profile_menu.1k7ppv0", "로그아웃")}
           </ActionDropdownItem>
-        </GroupedList>
+          </>
+        )}
       </ActionDropdown>
     </>
   );

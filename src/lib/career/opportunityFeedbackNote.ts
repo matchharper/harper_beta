@@ -8,6 +8,7 @@ import {
   formatCareerOpportunityMentionsForLlm,
 } from "@/lib/career/opportunityMentionText";
 import { formatCareerMessageAttachmentsForLlm } from "@/lib/career/messageAttachments";
+import { readMessageReplyTo, readViewedDocument } from "@/lib/career/chatMessageContext";
 import {
   formatCareerPromptMessageTimeLabel,
   sanitizeCareerPromptDateValues,
@@ -265,6 +266,14 @@ export function formatTalentMessageContentForLlmPrompt(
       Number.isSafeInteger((viewedForm as { formId?: unknown }).formId)) {
     const form = viewedForm as { formId: number; revision?: number; title?: unknown };
     formattedContent += `\n\n[Form open beside the chat when this message was sent; viewing is not an answer or approval]\nForm ${form.formId}${form.revision ? `, revision ${form.revision}` : ""}${typeof form.title === "string" && form.title ? `: ${form.title}` : ""}`;
+  }
+  const viewedDocument = message.role === "user" ? readViewedDocument(payload) : null;
+  if (viewedDocument) {
+    formattedContent += `\n\n[Document open on screen when this message was sent]\n${viewedDocument.title} (document ${viewedDocument.documentId}, revision ${viewedDocument.revision}, kind ${viewedDocument.kind}${viewedDocument.origin ? `, origin ${viewedDocument.origin}` : ""})`;
+  }
+  const replyTo = message.role === "user" ? readMessageReplyTo(payload) : null;
+  if (replyTo) {
+    formattedContent += `\n\n[Sent as a reply to ${replyTo.role === "assistant" ? "Harper's" : "their own"} earlier message ${replyTo.messageId}]${replyTo.excerpt ? `\n"${replyTo.excerpt}"` : ""}`;
   }
 
   if (isCareerTurnStopped(payload))

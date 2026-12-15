@@ -45,7 +45,7 @@ export const getMyOpportunityActiveTabs = (t: CareerTLike) => [
   },
 ];
 
-// Theme B's progress tiles still show 종료/보관 as one tile.
+// The mobile jobs view still shows 종료/보관 as one tab.
 export const getMyOpportunityTabs = (t: CareerTLike) => [
   ...getMyOpportunityActiveTabs(t),
   {

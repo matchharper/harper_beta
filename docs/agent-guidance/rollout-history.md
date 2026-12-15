@@ -1672,3 +1672,7 @@ Worker는 기존 호스트의 불변 release artifact를 준비하고 해당 rel
 ## 2026-12-10 /network 팀 차례 칸 (운영 DB 선반영·웹 미배포)
 
 사용자 승인("필요하면 해")으로 로컬 정본 `supabase/migrations/20261210200000_network_team_next.sql`을 MCP `apply_migration`으로 적용했다(이름 `network_team_next`). `network_threads`에 `team_next`(Harper가 팀에 넘긴 다음 일)와 `team_next_at`(그렇게 된 때) 두 칸만 더했고 기존 데이터는 바꾸지 않았다. 이 칸을 쓰는 웹 코드(Harper 답장의 teamNext, /ops 'Part-time 테스트' 탭의 '팀 차례', Slack 채널 알림)는 아직 배포하지 않았다. 로컬 코드는 답장마다 이 칸을 쓰므로 적용 전 DB에서는 답장이 실패한다.
+
+## 2026-12-14 Career 피드 표 (운영 DB 선반영·웹 미배포)
+
+사용자 승인("설정 다 해 직접")으로 로컬 정본 `supabase/migrations/20261214130000_career_feed.sql`을 MCP `apply_migration`으로 운영 DB에 적용했다(이름 `career_feed`). 새 표 `career_feed_items`·`career_feed_picks`·`career_feed_visits`만 더했고 기존 표는 바꾸지 않았다. 셋 다 RLS를 켜고 service_role만 쓴다. 이어서 로컬에서 `scripts/careerFeed/refresh.ts --save`로 공개 목록과 시장 숫자 920개(Luma 813, Dev-Event 40, Devpost 41, 시장 26)를 넣었고, `scripts/careerFeed/add.ts`로 직접 찾은 소식 3개를 넣었다. 사람별 표(`career_feed_picks`·`career_feed_visits`)에는 아무것도 쓰지 않았다. 웹 코드는 커밋·배포하지 않아 운영 화면에는 피드가 없고, `vercel.json`의 수집 cron도 아직 돌지 않는다. 그동안 찾아 넣는 일은 이 Mac의 Claude 예약 실행 `career-feed-editor`(매일 아침)가 한다.

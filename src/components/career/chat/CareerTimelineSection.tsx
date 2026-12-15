@@ -208,6 +208,10 @@ type TimelineMessageListProps = {
     activity: CareerCoachingActivity;
   }) => boolean | Promise<boolean>;
   onDeleteMessage?: (messageId: string | number) => boolean | Promise<boolean>;
+  onReactToMessage?: (
+    messageId: string | number,
+    emoji: string | null
+  ) => void | Promise<void>;
   onRegenerateOnboardingWrapup?: () => void | Promise<void>;
   onCancelActiveRecommendationSearch?: () => void;
   onboardingWrapupPending: boolean;
@@ -274,6 +278,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
   onUpdateCareerCoachingActivity,
   onSimulationAction,
   onDeleteMessage,
+  onReactToMessage,
 }: TimelineMessageRowProps) {
   const t = useCareerT();
   const isUser = message.role === "user";
@@ -336,6 +341,8 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
           ...message,
           content: recommendationSearchPreambleContent,
           typing: false,
+          // One reaction per message, shown on its last bubble.
+          reaction: recommendationSearchResultContent.length > 0 ? undefined : message.reaction,
         }
       : message;
   const recommendationSearchResultMessage: CareerMessage =
@@ -350,6 +357,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
   const messageNode = (
     <div
       data-career-message-container="true"
+      data-career-message-id={String(message.id)}
       data-career-message-role={message.role}
       data-career-input-pending={isUser ? Boolean(message.inputPending) : undefined}
       aria-busy={isUser && message.inputPending ? true : undefined}
@@ -467,6 +475,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
             choiceActionsDisabled={disableAssistantChoiceActions}
             hideAssistantChoices={isSimulationMode}
             isCallStartPending={isStartingCall}
+            onReactToMessage={onReactToMessage}
             onSelectAssistantChoice={onSelectAssistantChoice}
             onSelectReengagementAction={onSelectReengagementAction}
             onStartCallMode={onStartCallMode}
@@ -488,6 +497,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
               choiceActionsDisabled={disableAssistantChoiceActions}
               hideAssistantChoices={isSimulationMode}
               isCallStartPending={isStartingCall}
+              onReactToMessage={onReactToMessage}
               onSelectAssistantChoice={onSelectAssistantChoice}
               onSelectReengagementAction={onSelectReengagementAction}
               onStartCallMode={onStartCallMode}
@@ -510,6 +520,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
           choiceActionsDisabled={disableAssistantChoiceActions}
           hideAssistantChoices={isSimulationMode}
           isCallStartPending={isStartingCall}
+          onReactToMessage={onReactToMessage}
           onSelectAssistantChoice={onSelectAssistantChoice}
           onSelectReengagementAction={onSelectReengagementAction}
           onStartCallMode={onStartCallMode}
@@ -565,6 +576,7 @@ const TimelineMessageRow = memo(function TimelineMessageRow({
           ? displayEvents?.map(event => event.text).join("\n\n") || textLogs.join("\n\n") || (stopDisplay === "failed" ? failedLabel : stopDisplay ? stoppedLabel : message.content)
           : undefined}
         onDeleteMessage={onDeleteMessage}
+        onReactToMessage={onReactToMessage}
       />
     </div>
   );
@@ -595,6 +607,7 @@ export const TimelineMessageList = memo(function TimelineMessageList({
   onUpdateCareerCoachingActivity,
   onSimulationAction,
   onDeleteMessage,
+  onReactToMessage,
 }: TimelineMessageListProps) {
   const t = useCareerT();
   const { locale } = useMessages();
@@ -729,6 +742,7 @@ export const TimelineMessageList = memo(function TimelineMessageList({
         onUpdateCareerCoachingActivity={onUpdateCareerCoachingActivity}
         onSimulationAction={onSimulationAction}
         onDeleteMessage={onDeleteMessage}
+        onReactToMessage={onReactToMessage}
       />
     );
   }
@@ -817,6 +831,7 @@ const CareerTimelineSection = ({
     onAddProfileLink,
     onProfileSubmit,
     onDeleteMessage,
+    onReactToMessage,
     onLoadOlderMessages,
     onRegenerateOnboardingWrapup,
     onSendChatMessage,
@@ -1466,6 +1481,7 @@ const CareerTimelineSection = ({
             thinkingLogsByMessageId={thinkingLogsByMessageId}
             assistantChoiceActionsDisabled={assistantChoiceActionsDisabled}
             onDeleteMessage={onDeleteMessage ? handleDeleteTimelineMessage : undefined}
+            onReactToMessage={onReactToMessage}
             onSelectAssistantChoice={handleSelectAssistantChoice}
             onSelectReengagementAction={handleSelectReengagementAction}
             onRegenerateOnboardingWrapup={onRegenerateOnboardingWrapup}

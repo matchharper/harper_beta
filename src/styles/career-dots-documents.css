@@ -1,0 +1,814 @@
+/* Career theme B (dev controls), 자료: the library, a document's page and the resume outline.
+   Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
+   or to career-dots-* classes that only theme B renders. */
+
+/* The library in the desktop panel. Its cards read better in a wider column than the 760px reading width, so
+   the page that holds it (the panel scroll area's direct child) and the library itself go up to 1040px. */
+@media (min-width: 768px) {
+  .career-workspace[data-career-rail] .career-right-scroll > :has(.career-dots-library) {
+    max-width: 1040px;
+  }
+}
+.career-dots-library {
+  max-width: 1040px;
+}
+/* With its tools in the panel bar the library has no header of its own, and the kind tabs start the page. */
+.career-dots-library:not(:has(> .career-dots-library-head)) > .career-dots-library-kinds {
+  margin-top: 0;
+}
+/* The library's tools in the panel bar take the room the title leaves; in a narrow panel search gives way first. */
+.career-dots-panel-actions:has(> .career-dots-library-tools) {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.career-dots-panel-actions > .career-dots-library-tools {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.career-dots-panel-actions .career-dots-library-search {
+  flex: 0 1 200px;
+  width: auto;
+}
+
+/* A document's page: the title, one quiet meta line, then the sheet. Call notes use the same frame. */
+.career-dots-doc {
+  container: career-dots-doc / inline-size;
+  max-width: 760px;
+  margin-inline: auto;
+  padding-bottom: 96px;
+  --career-dots-doc-flash: color-mix(in srgb, var(--career-dots-blue) 14%, transparent);
+}
+.career-dots-doc-head {
+  padding-top: 8px;
+}
+.career-dots-doc-head h1 {
+  color: var(--career-dots-ink);
+  font-size: 22px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 30px;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+}
+.career-dots-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 20px;
+  margin-top: 4px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-dots-doc-meta > span + span::before {
+  content: "·";
+  margin: 0 6px;
+  color: var(--career-dots-tertiary);
+}
+/* "방금 수정됨": takes the place of the edit time for a few seconds after Harper changes the open document. */
+.career-dots-doc-changed {
+  color: var(--career-dots-blue);
+  font-weight: var(--career-dots-weight-medium);
+  animation: career-dots-rise var(--career-dots-base) var(--career-dots-ease) both;
+}
+/* The page's tools: in the panel bar on desktop, under the title elsewhere. */
+.career-dots-doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.career-dots-panel-actions > .career-dots-doc-actions {
+  flex-wrap: nowrap;
+  margin-top: 0;
+}
+.career-dots-doc-sheet {
+  margin-top: 20px;
+  padding: 44px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 20px;
+  background: var(--career-surface-raised);
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  line-height: 24px;
+}
+/* A resume kept only as a PDF: one line saying so and the button that shows it. */
+.career-dots-doc-sheet[data-compact] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 20px 24px;
+}
+.career-dots-doc-sheet[data-call-note] > section:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.career-dots-doc-preview {
+  margin-top: 20px;
+}
+.career-dots-doc-frame {
+  display: block;
+  width: 100%;
+  height: 75svh;
+  min-height: 480px;
+  margin-top: 20px;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 20px;
+  background: var(--career-surface-raised);
+}
+.career-dots-doc-notice {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+@container career-dots-doc (max-width: 560px) {
+  .career-dots-doc-sheet {
+    padding: 28px 22px;
+  }
+  .career-dots-doc-sheet[data-compact] {
+    padding: 18px 20px;
+  }
+}
+
+/* The resume outline: the PDF's order and wording in the app's own type. A hairline opens each section. */
+.career-dots-resume {
+  display: grid;
+  gap: 28px;
+}
+.career-dots-resume-head h2 {
+  width: fit-content;
+  font-size: 24px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 32px;
+  letter-spacing: -0.4px;
+  overflow-wrap: anywhere;
+}
+.career-dots-resume-contact {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  margin-top: 6px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.career-dots-resume-contact > span + span::before {
+  content: "·";
+  margin: 0 6px;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-resume a {
+  text-decoration: underline;
+  text-decoration-color: var(--career-dots-border-heavy);
+  text-underline-offset: 3px;
+}
+.career-dots-resume-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--career-dots-border);
+}
+.career-dots-resume-section > h3 {
+  width: fit-content;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 20px;
+}
+.career-dots-resume-entry {
+  margin-top: 12px;
+}
+.career-dots-resume-entry + .career-dots-resume-entry {
+  margin-top: 20px;
+}
+.career-dots-resume-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.career-dots-resume-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.career-dots-resume-row h4 {
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-resume-row[data-secondary] {
+  margin-top: 1px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-resume-aside {
+  flex: 0 1 auto;
+  max-width: 45%;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+}
+.career-dots-resume-text,
+.career-dots-resume-entry li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.career-dots-resume-text {
+  margin-top: 6px;
+}
+.career-dots-resume-entry ul {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.career-dots-resume-entry li {
+  position: relative;
+  padding-left: 16px;
+}
+.career-dots-resume-entry li::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--career-dots-tertiary);
+}
+.career-dots-resume-url {
+  width: fit-content;
+  margin-top: 6px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.career-dots-resume-skills {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.career-dots-resume-skills > div {
+  display: flex;
+  gap: 8px;
+  width: fit-content;
+}
+.career-dots-resume-skills dt {
+  flex: none;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-resume-skills dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The person's own text, edited where it is read (a resume field, a document block): a faint wash on hover, a
+   firmer one while it is typed in. The ring gives the wash room without moving the text. */
+:is(.career-dots-doc, .career-resume-review-document) [data-editable],
+.career-dots-doc-block {
+  border-radius: 6px;
+  outline: none;
+  cursor: text;
+  transition:
+    background-color var(--career-dots-fast) var(--career-dots-ease),
+    box-shadow var(--career-dots-fast) var(--career-dots-ease);
+}
+@media (hover: hover) {
+  :is(.career-dots-doc, .career-resume-review-document) [data-editable]:hover,
+  .career-dots-doc-block:hover {
+    background-color: var(--career-dots-fill-faint);
+    box-shadow: 0 0 0 4px var(--career-dots-fill-faint);
+  }
+}
+:is(.career-dots-doc, .career-resume-review-document) [data-editable]:focus {
+  background-color: var(--career-dots-fill);
+  box-shadow: 0 0 0 4px var(--career-dots-fill);
+}
+/* An empty field being written (a new bullet) still shows where the caret is. */
+:is(.career-dots-doc, .career-resume-review-document) [data-editable]:empty::after {
+  content: "\200b";
+}
+/* A document block opened to edit: its Markdown in the sheet's own type. */
+.career-dots-doc-block-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background-color: var(--career-dots-fill);
+  box-shadow: 0 0 0 4px var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font: inherit;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 14px;
+  line-height: 22px;
+}
+.career-dots-doc-block + .career-dots-doc-block,
+.career-dots-doc-block + .career-dots-doc-block-input,
+.career-dots-doc-block-input + .career-dots-doc-block {
+  margin-top: 12px;
+}
+.career-dots-doc-save-failed {
+  color: var(--career-dots-attention);
+}
+
+/* What Harper just changed in the open document: a blue tint that fades. data-flash alternates between "a" and
+   "b" so a block changed twice in a row plays again; the ring gives the tint a little room without moving text. */
+.career-dots-doc [data-flash] {
+  border-radius: 6px;
+  animation: career-dots-doc-flash-a 1600ms var(--career-dots-ease-in-out) both;
+}
+.career-dots-doc [data-flash="b"] {
+  animation-name: career-dots-doc-flash-b;
+}
+@keyframes career-dots-doc-flash-a {
+  0%,
+  30% {
+    background-color: var(--career-dots-doc-flash);
+    box-shadow: 0 0 0 4px var(--career-dots-doc-flash);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+@keyframes career-dots-doc-flash-b {
+  0%,
+  30% {
+    background-color: var(--career-dots-doc-flash);
+    box-shadow: 0 0 0 4px var(--career-dots-doc-flash);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+/* Without motion the tint simply stays until the page clears the mark. */
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-doc [data-flash] {
+    animation: none;
+    background-color: var(--career-dots-doc-flash);
+    box-shadow: 0 0 0 4px var(--career-dots-doc-flash);
+  }
+  .career-dots-doc-changed {
+    animation: none;
+  }
+}
+
+/* ---- Harper's changes to a resume, laid out as the resume reads (ResumeChangesDocument): each changed line with
+   its keep-or-drop box in the margin, the old words struck through, the new ones marked, the reason under it. ---- */
+.career-resume-changes-lines {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.career-resume-change {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.career-resume-change-control {
+  flex: none;
+  padding-top: 2px;
+}
+.career-resume-change-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  transition: opacity var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-resume-change[data-dropped] .career-resume-change-body {
+  opacity: 0.45;
+}
+/* A bullet keeps the resume's dot; the struck and marked words sit where the bullet's text would. */
+.career-resume-change[data-bullet] .career-resume-change-body {
+  position: relative;
+  padding-left: 16px;
+}
+.career-resume-change[data-bullet] .career-resume-change-body::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--career-dots-tertiary);
+}
+.career-resume-change-field {
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.career-resume-change-text {
+  font-size: 14px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.career-resume-change-why {
+  margin-top: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--career-dots-border);
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ---- A form's resume (ResumeReview): the card that opens it, with the resume itself small in it, and the whole
+   resume with Harper's changes marked on their lines, opened as a page of the panel (CareerPanelPage). Nothing but the
+   buttons floats over it, each on its own white, so the resume keeps the panel's whole height. A change's name, box and
+   reason stand in a margin at the right when the panel is wide, and under the line when it is not. ---- */
+.career-resume-review-card {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--career-dots-border);
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+  transition: border-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-resume-review-thumb {
+  display: block;
+  height: 196px;
+  overflow: hidden;
+  padding: 20px 24px 0;
+  background: var(--career-dots-wash);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.career-resume-review-thumb > * {
+  zoom: 0.6;
+  min-height: 400px;
+  padding: 32px 36px;
+  border-radius: 4px 4px 0 0;
+  background: #fff;
+  box-shadow: 0 1px 12px rgb(0 0 0 / 0.06);
+}
+.career-resume-review-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+}
+.career-resume-review-card-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 20px;
+}
+.career-resume-review-card-name > :last-child {
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.career-resume-review-card-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-resume-review-card-open > svg {
+  width: 16px;
+  height: 16px;
+}
+@media (hover: hover) {
+  .career-resume-review-card:hover {
+    border-color: var(--career-dots-border-heavy);
+  }
+}
+
+.career-resume-review-page {
+  --review-mark: 1px;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 100%;
+  container: resume-review / inline-size;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  line-height: 24px;
+}
+/* The row of buttons takes no press and shows nothing of its own: the resume reads through between them. */
+.career-resume-review-float {
+  position: sticky;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.career-resume-review-float > * {
+  pointer-events: auto;
+}
+.career-resume-review-float[data-edge="top"] {
+  top: calc(12px - var(--career-dots-scroll-top, 0px));
+  margin: 12px 0 20px;
+}
+.career-resume-review-float[data-edge="bottom"] {
+  bottom: calc(16px - var(--career-dots-scroll-bottom, 0px));
+  justify-content: center;
+  margin: auto 0 16px;
+}
+.career-resume-review-float > .career-dots-segment,
+.career-resume-review-back,
+.career-resume-review-jump {
+  height: 36px;
+  border-radius: 9999px;
+  box-shadow: var(--career-resume-review-lift);
+}
+.career-resume-review-float {
+  --career-resume-review-lift: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 10px rgb(0 0 0 / 0.08);
+}
+.career-resume-review-back {
+  display: grid;
+  flex: none;
+  width: 36px;
+  place-items: center;
+  background: #fff;
+}
+.career-resume-review-back > svg {
+  width: 18px;
+  height: 18px;
+}
+.career-resume-review-jump {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 0 4px 0 14px;
+  background: #fff;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.career-resume-review-jump > span {
+  margin-right: 4px;
+}
+.career-resume-review-jump > button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9999px;
+  color: var(--career-dots-ink);
+}
+.career-resume-review-jump svg {
+  width: 18px;
+  height: 18px;
+}
+.career-resume-review-float[data-edge="bottom"] > button {
+  height: 40px;
+  padding-inline: 24px;
+  border-radius: 9999px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  font-size: 15px;
+}
+.career-resume-review-sheet {
+  padding-bottom: 32px;
+}
+.career-resume-review-about {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 20px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-resume-review-about > p {
+  min-width: 0;
+  flex: 1;
+}
+.career-resume-review-about > button {
+  flex: none;
+  color: var(--career-dots-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.career-resume-review-row,
+.career-resume-review-entry {
+  position: relative;
+}
+.career-resume-review-body {
+  min-width: 0;
+}
+.career-resume-review-text {
+  display: contents;
+}
+.career-resume-review-when {
+  flex: none;
+  max-width: 45%;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+}
+.career-resume-review-document .career-dots-resume-contact > .career-resume-review-text:not(:first-child) > *::before {
+  content: "·";
+  margin: 0 6px;
+  color: var(--career-dots-tertiary);
+}
+/* Each text there has its dot on the text itself (above), not on the wrapper that has no box. */
+.career-resume-review-document .career-dots-resume-contact > .career-resume-review-text::before {
+  content: none;
+}
+.career-resume-review-bullets {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.career-resume-review-bullet > .career-resume-review-body {
+  position: relative;
+  padding-left: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.career-resume-review-bullet > .career-resume-review-body::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--career-dots-tertiary);
+}
+.career-resume-review-skills {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.career-resume-review-skill {
+  display: flex;
+  gap: 8px;
+}
+.career-resume-review-skill > .career-resume-review-text > * {
+  flex: none;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-resume-review-skill > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The marks: new in green, gone in red, the person's own words in blue. */
+.career-resume-review-document del,
+.career-resume-review-document [data-state="removed"] .career-resume-review-text > *,
+.career-resume-review-text[data-state="removed"] > *,
+.career-resume-review-skill[data-state="removed"] > p {
+  color: var(--color-critical);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--color-critical) 60%, transparent);
+}
+.career-resume-review-document del {
+  border-radius: 2px;
+  background: var(--color-critical-faded);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.career-resume-review-document ins,
+.career-resume-review-text[data-state="added"] > * {
+  border-radius: 2px;
+  background: var(--color-positive-faded);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: none;
+}
+.career-resume-review-document ins[data-mark="own"] {
+  background: rgb(0 136 255 / 0.12);
+}
+.career-resume-review-entry[data-state="added"],
+.career-resume-review-skill[data-state="added"] {
+  border-radius: var(--review-mark);
+  background: var(--color-positive-faded);
+  box-shadow: 0 0 0 8px var(--color-positive-faded);
+}
+/* The mark ends where the words do. */
+.career-resume-review-bullet .career-resume-review-text[data-state="added"] > * {
+  width: fit-content;
+}
+/* A line in another place: its words are the same, so only a faint wash says it moved. */
+.career-resume-review-row[data-moved] > .career-resume-review-body,
+.career-resume-review-entry[data-moved] {
+  border-radius: var(--review-mark);
+  background: var(--career-dots-fill);
+  box-shadow: 0 0 0 4px var(--career-dots-fill);
+}
+/* A change they leave out stays readable, so it can be taken back in. */
+.career-resume-review-document [data-state="left-out"] .career-resume-review-text > *,
+.career-resume-review-text[data-state="left-out"] > *,
+.career-resume-review-skill[data-state="left-out"] > p {
+  color: var(--career-dots-tertiary);
+  text-decoration: line-through;
+  text-decoration-color: var(--career-dots-border-heavy);
+}
+
+/* A change's note: its name and box on one line, the reason under them in lighter ink. */
+.career-resume-review-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+label.career-resume-review-change {
+  cursor: pointer;
+}
+.career-resume-review-op {
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-resume-review-change[data-op="add"] > .career-resume-review-op {
+  color: var(--color-positive);
+}
+.career-resume-review-change[data-op="remove"] > .career-resume-review-op {
+  color: var(--color-critical);
+}
+.career-resume-review-why {
+  color: var(--career-dots-secondary);
+}
+.career-resume-review-change[data-dropped] > :is(.career-resume-review-op, .career-resume-review-why) {
+  opacity: 0.5;
+}
+.career-resume-review-undo {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  color: var(--career-dots-ink);
+}
+.career-resume-review-undo > svg {
+  width: 16px;
+  height: 16px;
+}
+.career-resume-review-aside {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 18px;
+}
+.career-resume-review-bullet > .career-resume-review-aside {
+  padding-left: 16px;
+}
+.career-resume-review-document [data-editable] {
+  border-radius: var(--review-mark);
+}
+[data-change][data-here] > .career-resume-review-body,
+.career-resume-review-entry[data-change][data-here] {
+  border-radius: var(--review-mark);
+  animation: career-dots-doc-flash-a 1600ms var(--career-dots-ease-in-out);
+}
+@container resume-review (min-width: 680px) {
+  .career-resume-review-document[data-mode] {
+    padding-right: 232px;
+  }
+  /* The line takes its note's height, so the notes of lines next to each other don't run into one another. */
+  .career-resume-review-row:has(> .career-resume-review-aside) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    align-items: start;
+    gap: 32px;
+    margin-right: -232px;
+  }
+  .career-resume-review-aside {
+    margin: 0;
+    padding: 2px 0 8px;
+  }
+  .career-resume-review-entry > .career-resume-review-aside {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 32px);
+    width: 200px;
+  }
+  .career-resume-review-bullet > .career-resume-review-aside {
+    padding-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-change][data-here] > .career-resume-review-body,
+  .career-resume-review-entry[data-change][data-here] {
+    animation: none;
+  }
+}

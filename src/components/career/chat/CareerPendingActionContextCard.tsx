@@ -9,9 +9,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
 import { CompanyLogo } from "@/components/career/watchlist/CompanyLogo";
-import { CardButton, MuteButton } from "@/components/ui/button";
+import { BareButton, CardButton, MuteButton } from "@/components/ui/button";
+import type { CareerComposerReplyTarget } from "@/components/career/types";
 import type { CareerHighlightedAction } from "@/lib/career/actionItems";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getDisplayableCompanyLogoUrl } from "@/lib/imageUrl";
@@ -21,6 +23,194 @@ import type {
   CareerPendingCompanyRequestAction,
   CareerPendingFitQuestionAction,
 } from "@/lib/career/pendingActions";
+
+/** Who a quoted message is from, as the reply UI names them. */
+export function useCareerReplyAuthorLabel() {
+  const t = useCareerT();
+  return (role: "user" | "assistant") =>
+    role === "assistant" ? "Harper" : t("career.dots.chat.reply_author_me", "나");
+}
+
+/**
+ * Theme B: what the next message answers, inside the composer above the input, as muse.ai draws a reply. A grey
+ * box says in a quiet line what is being answered, the passage itself sits under it, and a round X at its corner
+ * lets it go; the X's hover and its press are the same circle. A long passage can open in place.
+ */
+export function CareerComposerQuote({
+  label,
+  children,
+  lines = 1,
+  footer,
+  dismissLabel,
+  onDismiss,
+  ...rest
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  /** How many lines the passage shows before it can be opened. */
+  lines?: 1 | 2 | 3;
+  /** Something to do about it, under the passage (an upload a company asked for). */
+  footer?: ReactNode;
+  dismissLabel: string;
+  onDismiss: () => void;
+} & Record<`data-${string}`, string | undefined>) {
+  const [open, setOpen] = useState(false);
+  const labelId = useId();
+  return (
+    <section
+      className="career-dots-quote"
+      aria-labelledby={labelId}
+      // The quote is part of the composer: pressing it keeps the cursor in the input. On a phone a press that took
+      // the focus away would close the keyboard, and the screen growing back would carry the X out from under the
+      // finger before the tap landed.
+      onMouseDown={(event) => event.preventDefault()}
+      {...rest}
+    >
+      <p id={labelId} className="career-dots-quote-label">
+        {label}
+      </p>
+      <BareButton
+        type="button"
+        className="career-dots-quote-body"
+        data-lines={open ? undefined : lines}
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {children}
+      </BareButton>
+      {footer ? <div className="career-dots-quote-footer">{footer}</div> : null}
+      <BareButton
+        type="button"
+        className="career-dots-quote-dismiss"
+        aria-label={dismissLabel}
+        onClick={(event) => {
+          event.stopPropagation();
+          onDismiss();
+        }}
+      >
+        <Cancel01 size={14} />
+      </BareButton>
+    </section>
+  );
+}
+
+/**
+ * What the next message is about (theme B): the message 답장하기 was chosen on (who wrote it and its words), the
+ * opportunity (회사 · 직무) or document (its name) 질문하기 was chosen on, or the criteria 수정 was chosen on.
+ */
+export function CareerReplyTargetCard({
+  target,
+  onDismiss,
+}: {
+  target: CareerComposerReplyTarget;
+  onDismiss: () => void;
+}) {
+  const t = useCareerT();
+  const label =
+    target.kind === "opportunity"
+      ? t("career.dots.chat.asking_about", "이 기회에 대해 묻는 중")
+      : target.kind === "document"
+        ? t("career.dots.chat.asking_about_document", "이 자료에 대해 묻는 중")
+        : target.kind === "brief"
+          ? t("career.dots.chat.editing_brief", "선호 기준 수정")
+          : target.role === "assistant"
+          ? t("career.dots.chat.replying_to_harper", "Harper에게 답장하는 중")
+          : t("career.dots.chat.replying_to_self", "내 메시지에 답장하는 중");
+  return (
+    <CareerComposerQuote
+      data-career-reply-target={target.kind}
+      label={label}
+      dismissLabel={t("career.dots.chat.reply_target_dismiss", "답장 대상 지우기")}
+      onDismiss={onDismiss}
+    >
+      {target.kind === "opportunity"
+        ? target.mention.label
+        : target.kind === "document" || target.kind === "brief"
+          ? target.title
+          : target.excerpt}
+    </CareerComposerQuote>
+  );
+}
+
+/**
+ * A card being answered, in theme B's composer: a 할 일 or 둘러보기 item, or what a company asked. Same box as a reply,
+ * its label naming what is answered and the company's ask openable in place.
+ */
+export function CareerPendingActionQuote({
+  action,
+  onDismiss,
+  onUploadResume,
+  resumeUploadPending = false,
+}: {
+  action: PendingQuestionAction;
+  onDismiss: () => void;
+  onUploadResume?: () => void;
+  resumeUploadPending?: boolean;
+}) {
+  const t = useCareerT();
+  const dismissLabel = t(
+    "career.chat.pending_action_context.dismiss_aria",
+    "선택한 항목 닫기"
+  );
+  if (action.kind === "action_item" || action.kind === "explore_card") {
+    return (
+      <CareerComposerQuote
+        label={
+          action.kind === "action_item"
+            ? t("career.dots.chat.answering_task", "할 일에 답하는 중")
+            : t("career.dots.chat.answering_explore", "둘러보기에서 고른 일")
+        }
+        lines={2}
+        dismissLabel={dismissLabel}
+        onDismiss={onDismiss}
+      >
+        {action.title}
+        {action.description ? (
+          <span className="career-dots-quote-quiet"> {action.description}</span>
+        ) : null}
+      </CareerComposerQuote>
+    );
+  }
+  const label =
+    action.kind === "internal_fit_question"
+      ? t("career.chat.pending_action_context.fit_question_label", "정보가 필요합니다")
+      : action.requestMode === "resume"
+        ? t("career.chat.pending_action_context.resume_request_label", "회사 요청 · 이력서")
+        : t("career.chat.pending_action_context.company_request_label", "회사에서 온 요청");
+  return (
+    <CareerComposerQuote
+      label={
+        action.kind === "company_request"
+          ? `${label} · ${action.companyName} · ${action.roleTitle}`
+          : label
+      }
+      lines={3}
+      dismissLabel={dismissLabel}
+      onDismiss={onDismiss}
+      footer={
+        action.kind === "company_request" &&
+        action.requestMode === "resume" &&
+        onUploadResume ? (
+          <BareButton
+            type="button"
+            className="career-dots-quote-action"
+            disabled={resumeUploadPending}
+            onClick={onUploadResume}
+          >
+            {resumeUploadPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Upload className="size-3.5" />
+            )}
+            {t("career.chat.pending_action_context.upload_resume", "이력서 업로드")}
+          </BareButton>
+        ) : undefined
+      }
+    >
+      {action.prompt}
+    </CareerComposerQuote>
+  );
+}
 
 type PendingQuestionAction =
   | CareerExploreReplyAction

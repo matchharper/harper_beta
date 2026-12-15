@@ -43,7 +43,7 @@ export function CareerMobileBackButton({
       {...props}
       className={cn(
         // Centered in the mobile top bar's content row (its height minus 8px padding above and below), as the tabs are.
-        "fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+(var(--career-topbar-height)-1rem-var(--career-topbar-control-height))/2)] left-2 z-40",
+        "career-mobile-back fixed top-[calc(max(0.5rem,env(safe-area-inset-top))+(var(--career-topbar-height)-1rem-var(--career-topbar-control-height))/2)] left-2 z-40",
         className
       )}
       iconClassName={cn("size-5", iconClassName)}

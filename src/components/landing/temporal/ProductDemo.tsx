@@ -72,7 +72,7 @@ function useDemoCopy() {
       "I’m thinking about changing jobs. What should I do now?"
     ),
     placeholder: c(
-      "원하는 방향을 편하게 말해주세요. @로 기회를 골라 물어볼 수 있어요.",
+      "원하는 방향을 편하게 말해 주세요. @로 기회를 골라 물어볼 수 있어요.",
       "Tell me what you’re looking for. Use @ to ask about an opportunity."
     ),
     chips: [
@@ -191,7 +191,7 @@ function useDemoCopy() {
       counts: [
         { key: "recommended", label: c("추천", "Recommended"), value: 24 },
         { key: "saved", label: c("저장함", "Saved"), value: 5 },
-        { key: "inProgress", label: c("진행중", "In progress"), value: 2 },
+        { key: "inProgress", label: c("진행 중", "In progress"), value: 2 },
       ],
     },
     // 둘러보기 카드 문구는 운영 career_explore_cards에서 가져왔다(12/8).
@@ -207,7 +207,7 @@ function useDemoCopy() {
             "I’ll check Stripe, Figma, or any company you like for new roles every day"
           ),
           description: c(
-            "관심 회사에 맞는 자리가 열리면 그날 알려 드려요. 맞지 않는 공고로는 연락하지 않아요.",
+            "관심 회사에 맞는 자리가 열리면 그날 알려 드려요. 맞지 않는 공고로는 연락하지 않아요",
             "When a role that fits opens, you hear the same day. No pings for roles that don’t fit."
           ),
           category: c("지켜보기", "Watch"),
@@ -219,7 +219,7 @@ function useDemoCopy() {
             "Tell me where you want to apply. I’ll tailor your resume too"
           ),
           description: c(
-            "원티드, 링크드인, 회사 채용 페이지 어디서 본 공고든 링크만 주시면 돼요.",
+            "원티드, 링크드인, 회사 채용 페이지 어디서 본 공고든 링크만 주시면 돼요",
             "Wherever you saw the posting, just send me the link."
           ),
           category: c("지원", "Apply"),
@@ -227,11 +227,11 @@ function useDemoCopy() {
         {
           icon: "🛤️",
           title: c(
-            "원하는 회사를 알려주세요. 이직 가능한 경로를 전부 찾아볼게요.",
+            "원하는 회사를 알려 주세요. 이직 가능한 경로를 전부 찾아볼게요",
             "Name a company. I’ll find every way in."
           ),
           description: c(
-            "열린 공고만 보지 않아요. 다른 팀의 자리, 소개해 줄 사람, 채용을 정하는 사람에게 직접 연락하는 길까지 모두 찾아요.",
+            "열린 공고만 보지 않아요. 다른 팀의 자리, 소개해 줄 사람, 채용을 정하는 사람에게 직접 연락하는 길까지 모두 찾아요",
             "Not just open postings: other teams, people who can introduce you, and the person who makes the hiring call."
           ),
           category: c("기회 찾기", "Find opportunities"),

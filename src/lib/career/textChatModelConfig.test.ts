@@ -9,6 +9,7 @@ import {
   OPENROUTER_GEMINI_38_FLASH_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
   OPENROUTER_MUSE_SPARK_13_MODEL,
+  chatApiModel,
 } from "@/lib/llm/modelConfig";
 import {
   DEFAULT_CAREER_TEXT_CHAT_MODEL,
@@ -119,6 +120,11 @@ test("the newer picker models resolve with their own reasoning efforts", () => {
     chatCompletionReasoningEffort: "xhigh",
     model: "meta/muse-wonder",
   });
+  assert.deepEqual(resolveCareerTextChatModel("meta/muse-ember-1.1:free-high"), {
+    chatCompletionReasoningEffort: "high",
+    model: "meta/muse-ember-1.1:free-high",
+  });
+  assert.equal(chatApiModel("meta/muse-ember-1.1:free-high"), "meta/muse-ember-1.1:free");
   // Saved turns on the models the picker replaced still replay.
   assert.equal(isCareerTextChatModelId(GPT_61_SOL_MODEL), true);
   assert.equal(isCareerTextChatModelId(OPENROUTER_MUSE_SPARK_13_MODEL), true);

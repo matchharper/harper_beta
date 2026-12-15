@@ -79,6 +79,11 @@ function sampleEvents(): HarperEvent[] {
   return [
     buildChatMessageEvent({ messageId: 10, uploads: [{ documentId: "doc-1", fileName: "cv.pdf", contentType: "application/pdf", sizeBytes: 1200 }], viewedOpportunity: { roleId: "role-9", label: "Cedar · Platform" } }),
     buildChatMessageEvent({ selectedMatchingId: "matching-1" }),
+    buildChatMessageEvent({
+      messageId: 11,
+      viewedDocument: { documentId: "doc-7", revision: 3, title: "김하퍼 이력서", kind: "resume", origin: "harper_generated_resume" },
+      replyTo: { messageId: 8, role: "assistant", excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" },
+    }),
     buildChatMessageEvent({ internalOpportunity: { roleId: "role-1", companyName: "Cedar", title: "Platform Engineer" } }),
     buildChatMessageEvent({ arrivedWhileWorking: true }),
     buildChatMessageEvent({ applyRequest: true, mentionedOpportunities: [{ roleId: "role-2", label: "Cedar · Data" }] }),
@@ -516,4 +521,35 @@ test("a 둘러보기 card tells Harper what the card promised and whose words th
   assert.ok(reply.refs?.includes("explore card apply_link"));
   const message = buildChatMessageEvent({ exploreCard: { ...card, action: "message" } });
   assert.match(message.summary, /sent its request as their message/);
+});
+
+test("a reply and an open document reach Harper as facts beside the open opportunity, without changing what the work is", () => {
+  const event = buildChatMessageEvent({
+    messageId: 11,
+    viewedDocument: { documentId: "doc-7", revision: 3, title: "김하퍼 이력서", kind: "resume", origin: "harper_generated_resume" },
+    replyTo: { messageId: 8, role: "assistant", excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" },
+  });
+  assert.equal(event.scenario, "chat");
+  assert.deepEqual(event.facts, [
+    'Open on their screen when they sent it: the document "김하퍼 이력서" (document doc-7@3, kind resume, origin harper_generated_resume).',
+    'They sent it as a reply to your earlier message 8: "다음 주 화요일 오후 2시에 통화 어떠세요?".',
+  ]);
+  assert.deepEqual(event.refs, ["message 11", "document doc-7@3"]);
+  assert.equal(event.targets, undefined);
+
+  const own = buildChatMessageEvent({
+    viewedDocument: { documentId: "doc-8", revision: 1, title: "portfolio.pdf", kind: "document", origin: null },
+    replyTo: { messageId: 5, role: "user", excerpt: "" },
+  });
+  assert.deepEqual(own.facts, [
+    'Open on their screen when they sent it: the document "portfolio.pdf" (document doc-8@1, kind document).',
+    "They sent it as a reply to their own earlier message 5.",
+  ]);
+
+  // 수정 on 원하는 조건: the message is about their criteria.
+  const brief = buildChatMessageEvent({ messageId: 12, aboutBrief: true });
+  assert.equal(brief.scenario, "chat");
+  assert.deepEqual(brief.facts, [
+    "They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER.md.",
+  ]);
 });

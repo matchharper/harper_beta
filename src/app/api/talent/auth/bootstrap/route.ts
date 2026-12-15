@@ -9,6 +9,7 @@ import {
 } from "@/lib/slackActivity";
 import { getRequestUser } from "@/lib/supabaseServer";
 import {
+  TALENT_USER_RECORD_COLUMNS,
   ensureTalentUserRecord,
   getTalentSupabaseAdmin,
   markTalentUserLoggedIn,
@@ -241,7 +242,7 @@ export async function POST(req: NextRequest) {
     const { data: existingTalentUser, error: existingTalentUserError } =
       await admin
         .from("talent_users")
-        .select("user_id")
+        .select(TALENT_USER_RECORD_COLUMNS)
         .eq("user_id", user.id)
         .maybeSingle();
 
@@ -409,30 +410,48 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    await ensureTalentUserRecord({
-      admin,
-      currentLocation,
-      user,
-      mail: emailOnboardingClaim ? null : mail || null,
-    });
-    const claim =
-      inviteToken.length > 0
-        ? await claimTalentNetworkInvite({
-            admin,
-            inviteToken,
-            preferredLocale,
-            user,
-          })
-        : null;
-    await markTalentUserLoggedIn({
-      admin,
-      userId: user.id,
-    });
-    await upsertTalentSetting({
-      admin,
-      preferredLocale,
-      userId: user.id,
-    });
+    let claim: Awaited<ReturnType<typeof claimTalentNetworkInvite>> | null =
+      null;
+    if (existingTalentUser && !emailOnboardingToken && !inviteToken) {
+      // Someone who already has an account: the row is there, so these three touch it independently.
+      await Promise.all([
+        ensureTalentUserRecord({
+          admin,
+          currentLocation,
+          existing: existingTalentUser,
+          user,
+          mail: mail || null,
+        }),
+        markTalentUserLoggedIn({ admin, userId: user.id }),
+        upsertTalentSetting({ admin, preferredLocale, userId: user.id }),
+      ]);
+    } else {
+      // A new account, or a link that claims one, goes in order: the row first, then what refers to it.
+      await ensureTalentUserRecord({
+        admin,
+        currentLocation,
+        user,
+        mail: emailOnboardingClaim ? null : mail || null,
+      });
+      claim =
+        inviteToken.length > 0
+          ? await claimTalentNetworkInvite({
+              admin,
+              inviteToken,
+              preferredLocale,
+              user,
+            })
+          : null;
+      await markTalentUserLoggedIn({
+        admin,
+        userId: user.id,
+      });
+      await upsertTalentSetting({
+        admin,
+        preferredLocale,
+        userId: user.id,
+      });
+    }
 
     // Opened from a #5 mail (/career?gtm=…): why they came, and the mail conversation when the account is its recipient.
     // Awaited, so the chat row it may create is the one /api/talent/session reads next. landingPath is cut at 500

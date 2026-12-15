@@ -10,11 +10,21 @@ const actionSchema = z.object({
   label: z.string(),
   message: z.string(),
 });
+/**
+ * The answer of a resume item the person also typed into (forms/resumeItem.ts): the changes they kept, and their own
+ * wording by place. Without wording of their own the answer is the list of kept changes alone.
+ */
+export const resumeAnswerSchema = z.object({
+  kept: z.array(z.string()),
+  edits: z.record(z.string(), z.string()),
+}).strict();
+export type ResumeAnswer = z.infer<typeof resumeAnswerSchema>;
 export const careerFormValueSchema = z.union([
   z.string(),
   z.number(),
   z.boolean(),
   z.array(z.string()),
+  resumeAnswerSchema,
   z.null(),
 ]);
 export type CareerFormValue = z.infer<typeof careerFormValueSchema>;

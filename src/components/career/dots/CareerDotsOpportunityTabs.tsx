@@ -1,118 +1,114 @@
-import { Archive } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowLeft01 } from "@/components/animate-ui/icons/hugeicons/arrow-left-01";
+import { SlidersHorizontal } from "@/components/animate-ui/icons/hugeicons/sliders-horizontal";
 import { BareButton } from "@/components/ui/button";
-import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
-import { OpportunitySearchSpinner } from "../CareerInitialOpportunitySearchStatus";
-import type { CareerHistoryOpportunity } from "../types";
 import { DotsSegment } from "./CareerDotsControls";
-import CareerDotsProgressBoard from "./CareerDotsProgressBoard";
+import { CareerPageBack, CareerPanelActions } from "./CareerDotsPanelChrome";
+import { getDotsPlaceLabels } from "./opportunities/labels";
 
-type MineTab = "saved" | "applied" | "hidden";
-type Group = "recommended" | "mine" | "all";
+/** What theme B's opportunity panel shows when no single opportunity is open. */
+export type DotsOpportunityView =
+  | "new"
+  | "reviewed"
+  | "passed"
+  | "progress"
+  | "ended";
+type ListView = Exclude<DotsOpportunityView, "progress">;
+type Place = "recommended" | "progress";
 
 /**
- * Theme B's opportunity tabs.
- * - 추천: Harper's current picks, the ones still waiting for an answer (today's 새 기회).
- * - 진행 상황: what waits on the person first, then 저장 · 지원·연결 · 종료/보관 as tiles that pick the list.
- * - 전체: every posting and company Harper's searches looked at, searchable, opened as a tab
- *   instead of a page behind a button.
+ * Theme B's opportunity pages keep nothing of their own at the top: the panel bar names the page, and this puts the
+ * page's switch or tools at the bar's right.
+ * - 추천: 추천 (what waits for an answer) | 전체 보기 (everything Harper's searches looked at), and at the far
+ *   right the criteria recommendations follow (내 기준, /career/brief).
+ * - 진행 상황: the page's tools (`progressTools`, 보관 among them).
+ * - 보관, opened from 진행 상황: the way back there, and 끝난 기회 | 넘긴 추천.
+ * Where there is no panel bar (theme B on a phone) the same controls sit in the page; its drawer moves between
+ * 추천 and 진행 상황, as the rail does.
  */
 export default function CareerDotsOpportunityTabs({
-  activeTab,
-  allOpen,
-  counts,
-  onApply,
-  onOpenDetail,
-  onSelectRecommended,
-  onSelectMine,
-  onSelectAll,
-  onSelectArchived,
-  searching = false,
+  view,
+  newCount,
+  onSelectView,
+  onBackToProgress,
+  onOpenCriteria,
+  progressTools,
 }: {
-  activeTab: "new" | MineTab | "archived";
-  allOpen: boolean;
-  counts?: { new?: number; saved?: number; applied: number; hidden: number };
-  onApply?: (item: CareerHistoryOpportunity) => unknown;
-  onOpenDetail?: (item: CareerHistoryOpportunity) => unknown;
-  onSelectRecommended: () => void;
-  onSelectMine: (tab: MineTab) => void;
-  onSelectAll: () => void;
-  onSelectArchived: () => void;
-  searching?: boolean;
+  view: DotsOpportunityView;
+  newCount?: number;
+  onSelectView: (view: ListView) => void;
+  onBackToProgress: () => void;
+  /** Opens 내 기준, what Harper looks for and weighs: where recommendations are tuned. */
+  onOpenCriteria?: () => void;
+  progressTools?: ReactNode;
 }) {
   const t = useCareerT();
-  const title = t("career.workspace.opportunities", "기회");
-  const archived = t(
-    "career.history.saved_opportunity_status.archived",
-    "숨긴 포지션"
-  );
-  const group: Group | null =
-    activeTab === "archived"
-      ? null
-      : allOpen
-        ? "all"
-        : activeTab === "new"
-          ? "recommended"
-          : "mine";
-  const mineCount =
-    counts?.saved === undefined
-      ? undefined
-      : counts.saved + counts.applied + counts.hidden;
+  const places = getDotsPlaceLabels(t);
+  const archive = view === "ended" || view === "passed";
+  const place: Place =
+    view === "progress" || archive ? "progress" : "recommended";
 
   return (
-    <div className="career-dots-opportunity-nav">
-      <header className="career-dots-opportunity-head">
-        <h1 className="inline-flex items-center gap-2">
-          {title}
-          {searching && <OpportunitySearchSpinner />}
-        </h1>
-        <DotsSegment<Group>
-          label={title}
-          value={group}
-          items={[
-            {
-              value: "recommended",
-              label: t("career.dots.opportunities.recommended", "추천"),
-              count: counts?.new,
-            },
-            {
-              value: "mine",
-              label: t("career.dots.opportunities.mine", "진행 상황"),
-              count: mineCount,
-            },
-            {
-              value: "all",
-              label: t("career.dots.opportunities.all", "전체"),
-            },
-          ]}
-          onChange={(next) => {
-            if (next === group) return;
-            if (next === "recommended") onSelectRecommended();
-            else if (next === "mine") onSelectMine("saved");
-            else onSelectAll();
-          }}
-        />
-        <Tooltips text={archived} side="bottom">
+    <div className="career-dots-opp-nav">
+      {archive ? (
+        <CareerPageBack label={places.progress} onBack={onBackToProgress}>
           <BareButton
             type="button"
-            aria-label={archived}
-            aria-pressed={activeTab === "archived"}
-            className="career-dots-icon-button"
-            onClick={onSelectArchived}
+            className="career-dots-button"
+            data-variant="ghost"
+            onClick={onBackToProgress}
           >
-            <Archive aria-hidden />
+            <ArrowLeft01 size={18} />
+            {places.progress}
           </BareButton>
-        </Tooltips>
-      </header>
-      {group === "mine" ? (
-        <CareerDotsProgressBoard
-          activeTab={activeTab}
-          counts={counts}
-          onApply={onApply}
-          onOpenDetail={onOpenDetail}
-          onSelect={onSelectMine}
-        />
+        </CareerPageBack>
       ) : null}
+      <CareerPanelActions>
+        {place === "recommended" ? (
+          <>
+            <DotsSegment<ListView>
+              size="sm"
+              className="career-dots-panel-tabs"
+              label={places.recommended}
+              value={view === "reviewed" ? view : "new"}
+              items={[
+                { value: "new", label: places.fresh, count: newCount },
+                { value: "reviewed", label: places.reviewed },
+              ]}
+              onChange={(next) => {
+                if (next !== view) onSelectView(next);
+              }}
+            />
+            {onOpenCriteria ? (
+              <BareButton
+                type="button"
+                className="career-dots-icon-button career-dots-opp-criteria"
+                aria-label={t("career.dots.recommended.criteria", "추천 기준")}
+                onClick={onOpenCriteria}
+              >
+                <SlidersHorizontal size={20} />
+              </BareButton>
+            ) : null}
+          </>
+        ) : archive ? (
+          // 보관 is a page opened from 진행 상황, so its bar holds the way back; its two lists stay beside it.
+          <DotsSegment<ListView>
+            size="sm"
+            label={places.archive}
+            value={view}
+            items={[
+              { value: "ended", label: places.ended },
+              { value: "passed", label: places.passed },
+            ]}
+            onChange={(next) => {
+              if (next !== view) onSelectView(next);
+            }}
+          />
+        ) : (
+          progressTools
+        )}
+      </CareerPanelActions>
     </div>
   );
 }

@@ -59,6 +59,9 @@ import OpportunitySharedMaterials from "./OpportunitySharedMaterials";
 import OpportunityAgentMessages from "./OpportunityAgentMessages";
 import HistoryOpportunityDetailActions from "./HistoryOpportunityDetailActions";
 import OpportunityCompanyTab from "./OpportunityCompanyTab";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import CareerDotsOpportunityDetail from "../dots/opportunities/detail/CareerDotsOpportunityDetail";
 
 const EMPTY_COMPANY_OPPORTUNITIES: readonly CareerHistoryOpportunity[] = [];
 
@@ -533,27 +536,7 @@ export const HistoryOpportunityAdditionalDetails = ({
   );
 };
 
-export const HistoryOpportunityInlinePage = ({
-  className,
-  item,
-  onBack,
-  backLabel,
-  timelineError,
-  onOpenCompanyInfo,
-  onOpenChat,
-  onOpenLink,
-  onOpenSimilar,
-  onApply,
-  onInternalDecisionAction,
-  onSavedStatusChange,
-  onUpdateTalentMemo,
-  onStartMockInterview,
-  pending,
-  onKeepDecision,
-  decisionActions,
-  roleActionsOnDesktop = true,
-  savedStatus,
-}: {
+type HistoryOpportunityInlinePageProps = {
   /** Opens one of the similar opportunities shown with the posting. */
   onOpenSimilar?: (item: CareerHistoryOpportunity) => void;
   /** Replaces the status actions for an opportunity the talent has not answered yet. */
@@ -582,7 +565,74 @@ export const HistoryOpportunityInlinePage = ({
   onKeepDecision?: (action: "accept" | "decline") => void;
   roleActionsOnDesktop?: boolean;
   savedStatus?: CareerOpportunityManagementStatus;
-}) => {
+};
+
+/**
+ * An opportunity the person kept, answered or passed, as its own page. Theme B draws it with the one design every
+ * state of an opportunity shares (CareerDotsOpportunityDetail); theme A keeps the tabbed page below.
+ */
+export const HistoryOpportunityInlinePage = (
+  props: HistoryOpportunityInlinePageProps
+) => {
+  const t = useCareerT();
+  const dots = useCareerDotsSkin();
+  if (!dots) return <ClassicHistoryOpportunityInlinePage {...props} />;
+  const backLabel =
+    props.backLabel ?? t("career.history.back_to_list", "전체 목록");
+  return (
+    <CareerDotsOpportunityDetail
+      key={props.item.id}
+      className={props.className}
+      item={props.item}
+      back={
+        <CareerPageBack toParent label={backLabel} onBack={props.onBack}>
+          <div className="mb-2 flex items-center">
+            <MuteButton variant="transparent" onClick={props.onBack}>
+              <ArrowLeft aria-hidden className="size-4" />
+              {backLabel}
+            </MuteButton>
+          </div>
+        </CareerPageBack>
+      }
+      pending={props.pending}
+      legacyActions={props.decisionActions}
+      savedStatus={props.savedStatus}
+      timelineError={props.timelineError}
+      onApply={props.onApply}
+      onInternalDecisionAction={props.onInternalDecisionAction}
+      onKeepDecision={props.onKeepDecision}
+      onOpenChat={props.onOpenChat}
+      onOpenCompany={props.onOpenCompanyInfo}
+      onOpenLink={props.onOpenLink}
+      onOpenSimilar={props.onOpenSimilar}
+      onSavedStatusChange={props.onSavedStatusChange}
+      onStartMockInterview={props.onStartMockInterview}
+      onUpdateTalentMemo={props.onUpdateTalentMemo}
+    />
+  );
+};
+
+const ClassicHistoryOpportunityInlinePage = ({
+  className,
+  item,
+  onBack,
+  backLabel,
+  timelineError,
+  onOpenCompanyInfo,
+  onOpenChat,
+  onOpenLink,
+  onOpenSimilar,
+  onApply,
+  onInternalDecisionAction,
+  onSavedStatusChange,
+  onUpdateTalentMemo,
+  onStartMockInterview,
+  pending,
+  onKeepDecision,
+  decisionActions,
+  roleActionsOnDesktop = true,
+  savedStatus,
+}: HistoryOpportunityInlinePageProps) => {
   const t = useCareerT();
   const pageRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -625,10 +675,15 @@ export const HistoryOpportunityInlinePage = ({
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-3">
-        <MuteButton variant="transparent" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {backLabel ?? t("career.history.back_to_list", "전체 목록")}
-        </MuteButton>
+        <CareerPageBack
+          label={backLabel ?? t("career.history.back_to_list", "전체 목록")}
+          onBack={onBack}
+        >
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel ?? t("career.history.back_to_list", "전체 목록")}
+          </MuteButton>
+        </CareerPageBack>
         {savedStatus ? (
           <OpportunityStatusDropdown
             includeArchive={!archived && external}

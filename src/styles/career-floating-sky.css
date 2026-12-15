@@ -1684,6 +1684,12 @@
   bottom: calc(var(--career-space-card) + 16px);
   translate: 0 50%;
 }
+/* Close is a small word, so a press a little off it still lands on it rather than on the card under it. */
+.career-followup-close::before {
+  content: "";
+  position: absolute;
+  inset: -10px -12px;
+}
 .career-followup-item:has(.career-followup-close) .career-followup-action {
   padding-right: 56px;
 }

@@ -126,6 +126,12 @@ export type ChatMessageEventInput = TimeOption & {
   viewedOpportunity?: { roleId: string; label: string } | null;
   /** The form open beside the chat when they sent it. */
   viewedForm?: { formId: number; revision: number; title: string; typed?: Array<{ id: string; label: string; value: unknown }> } | null;
+  /** The document open on screen when they sent it. */
+  viewedDocument?: { documentId: string; revision: number; title: string; kind: string; origin?: string | null } | null;
+  /** They wrote it from 수정 on their 원하는 조건 page. */
+  aboutBrief?: boolean;
+  /** The earlier message of this conversation they sent it as a reply to, as that message read on screen. */
+  replyTo?: { messageId: number; role: "user" | "assistant"; excerpt: string } | null;
   /** They wrote from a search results card. */
   selectedMatchingId?: string | null;
   /** Opportunities picked into the message. */
@@ -214,6 +220,13 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
         ? `Open beside the chat when they sent it: form ${args.viewedForm.formId}, revision ${args.viewedForm.revision}${args.viewedForm.title ? ` ("${args.viewedForm.title}")` : ""}.${args.viewedForm.typed?.length
           ? ` They had typed into it, not sent: ${args.viewedForm.typed.map(answer => `${answer.label} [${answer.id}]: ${formatCareerFormValue(answer.value)}`).join("; ")}.` : ""} Viewing or typing into it is not an answer, an approval or consent.`
         : "",
+      args.viewedDocument
+        ? `Open on their screen when they sent it: the document "${args.viewedDocument.title}" (document ${args.viewedDocument.documentId}@${args.viewedDocument.revision}, kind ${args.viewedDocument.kind}${args.viewedDocument.origin ? `, origin ${args.viewedDocument.origin}` : ""}).`
+        : "",
+      args.aboutBrief ? "They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER.md." : "",
+      args.replyTo
+        ? `They sent it as a reply to ${args.replyTo.role === "assistant" ? "your" : "their own"} earlier message ${args.replyTo.messageId}${args.replyTo.excerpt ? `: "${args.replyTo.excerpt}"` : ""}.`
+        : "",
       args.selectedMatchingId ? `They wrote from the results card of matching ${args.selectedMatchingId}.` : "",
       mentions.length
         ? `Opportunities they picked into the message: ${mentions.map(item => `${item.label} (role ${item.roleId})`).join("; ")}.`
@@ -248,6 +261,7 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
     refs: [
       args.messageId != null ? `message ${args.messageId}` : "",
       args.viewedForm ? `form ${args.viewedForm.formId}@${args.viewedForm.revision}` : "",
+      args.viewedDocument ? `document ${args.viewedDocument.documentId}@${args.viewedDocument.revision}` : "",
       ...uploads.map(upload => `document ${upload.documentId}`),
       args.pastedDocument ? `document ${args.pastedDocument.documentId}` : "",
       args.selectedMatchingId ? `matching ${args.selectedMatchingId}` : "",

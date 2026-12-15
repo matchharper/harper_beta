@@ -83,6 +83,11 @@ import CareerInlineUi, {
   CareerInlineUiUnavailable,
 } from "./inline/CareerInlineUi";
 import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import { CareerMessageReaction } from "./CareerMessageReaction";
+import {
+  CareerMessageAboutOpportunity,
+  CareerMessageReplyQuote,
+} from "./CareerMessageReplyQuote";
 
 const HIGHLIGHT_PATTERN = /<<([\s\S]+?)>>/g;
 const CALL_ACTION_MARKER = "[[CALL]]";
@@ -119,6 +124,11 @@ type Props = {
   hideAssistantChoices?: boolean;
   selectedAssistantChoice?: string;
   isCallStartPending?: boolean;
+  /** Theme B: clicking the reaction shown on the bubble takes it off. */
+  onReactToMessage?: (
+    messageId: string | number,
+    emoji: string | null
+  ) => void | Promise<void>;
   onSelectAssistantChoice?: (
     selection: CareerAssistantChoiceSelection
   ) => void | Promise<void>;
@@ -329,6 +339,7 @@ const CareerMessageBubbleContent = ({
   hideAssistantChoices = false,
   selectedAssistantChoice,
   isCallStartPending = false,
+  onReactToMessage,
   onSelectAssistantChoice,
   onSelectReengagementAction,
   onStartCallMode,
@@ -443,6 +454,254 @@ const CareerMessageBubbleContent = ({
       />
     );
 
+  // The answers Harper suggests. Theme B keeps them inside the bubble, in the size of the message's own words.
+  const choiceList =
+    !isUser && !hideAssistantChoices && assistantChoices.length > 0 ? (
+        <ChatChoiceList
+          choices={assistantChoices}
+          className={dotsSkin ? "career-dots-choices" : undefined}
+          selectedValue={selectedAssistantChoice}
+          disabled={choiceActionsDisabled || !onSelectAssistantChoice}
+          hint={t(
+            "career.chat.career_message_bubble.1xpjlib",
+            "채팅으로 대답할 수 있어요."
+          )}
+          keyPrefix={`${message.id}-choice`}
+          onSelect={(_choice, index) =>
+            onSelectAssistantChoice?.({
+              assistantMessageId: String(message.id),
+              choice: assistantChoices[index].value,
+              choiceCount: assistantChoices.length,
+              choiceIndex: index,
+            })
+          }
+          typographyClassName={
+            dotsSkin ? careerTimelineMessageTextClassName : careerTimelineMetaTextClassName
+          }
+        />
+    ) : null;
+
+  // What a Harper message carries besides its words: its form, the browser or background work it started, a
+  // document, the answers it suggests (theme B: inside the bubble), a call it proposes.
+  const carried = (
+    <>
+      {!isUser && !message.typing && message.careerForm ? (
+        <CareerChatForms formIds={[message.careerForm.formId]} />
+      ) : null}
+      {!isUser &&
+        browserExtraction.sessionIds.map((id) => (
+          <BrowserSessionAnchor key={id} sessionId={id} />
+        ))}
+      {!isUser &&
+      !message.typing &&
+      integrationExtraction.showGmailIntegration ? (
+        <GmailIntegrationAction />
+      ) : null}
+      {!isUser && !message.typing && integrationExtraction.showGmailReadIntegration && (
+        <GmailIntegrationAction capability="read" />
+      )}
+      {!isUser && !message.typing && message.applicationReviewMessageId && (
+        <ApplicationReviewEntry
+          messageId={message.applicationReviewMessageId}
+          inline
+        />
+      )}
+      {!isUser && (
+        <DocumentPreviewCards documents={documentLinks.documents} />
+      )}
+      {!isUser && !message.typing && message.messageType === "chat" && message.workReplyId ? (
+        <CareerBackgroundWorkCard replyId={message.workReplyId} />
+      ) : null}
+      {dotsSkin ? null : choiceList}
+      {!isUser && !message.typing && reengagementActions.length > 0 && (
+        <div className="mt-4 flex flex-col max-w-[640px] flex-wrap gap-2">
+          {reengagementActions.map((item, index) => {
+            const pendingActionKind =
+              item.action.type === "open_pending_action"
+                ? readCareerPendingActionKindForDisplay(item.action.ref)
+                : null;
+            const ActionIcon =
+              item.action.type === "start_call" ? (
+                <Phone aria-hidden="true" className="size-4" />
+              ) : item.action.type === "send_message" ? (
+                <Image
+                  src="/svgs/face.svg"
+                  alt=""
+                  aria-hidden="true"
+                  width={14}
+                  height={14}
+                />
+              ) : pendingActionKind === "company_request" ? (
+                <Mail aria-hidden="true" className="size-4" />
+              ) : pendingActionKind === "internal_opportunity" ? (
+                <Handshake aria-hidden="true" className="size-4" />
+              ) : pendingActionKind === "meeting_schedule" ? (
+                <CalendarClock aria-hidden="true" className="size-4" />
+              ) : pendingActionKind === "internal_fit_question" ? (
+                <CircleHelp aria-hidden="true" className="size-4" />
+              ) : item.action.type === "open_pending_action" ? (
+                <MessageCircleMore aria-hidden="true" className="size-4" />
+              ) : (
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              );
+            const actionKey =
+              item.action.type === "start_call"
+                ? "internalCallRequestId" in item.action
+                  ? item.action.internalCallRequestId
+                  : item.action.starterId
+                : item.action.type === "send_message"
+                  ? item.action.message
+                  : item.action.type === "open_path"
+                    ? item.action.path
+                    : item.action.ref;
+
+            return (
+              <button
+                type="button"
+                key={`${message.id}-reengagement-${index}-${actionKey}`}
+                className="flex flex-row items-center gap-2 max-w-full text-sm text-neutral-primary/50 hover:text-neutral-primary py-0.5  min-w-0 justify-start"
+                disabled={
+                  choiceActionsDisabled || !onSelectReengagementAction
+                }
+                onClick={() =>
+                  void onSelectReengagementAction?.({
+                    action: item,
+                    actionCount: reengagementActions.length,
+                    actionIndex: index,
+                    assistantMessageId: String(message.id),
+                  })
+                }
+              >
+                {ActionIcon}
+                <span className="min-w-0 whitespace-normal text-left">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {hasCallAction && (
+        <BareButton
+          type="button"
+          onClick={() =>
+            void onStartCallMode?.({
+              openingText: callActionOpeningText,
+            })
+          }
+          disabled={!onStartCallMode || isCallStartPending}
+          className={cn(
+            "mt-3 inline-flex h-9 items-center gap-2 rounded-md border border-neutral-1000-a10 bg-bg-floating px-3 font-medium text-neutral-primary transition-colors hover:border-neutral-400 hover:bg-bg-weak disabled:cursor-not-allowed disabled:opacity-60",
+            careerTimelineMetaTextClassName
+          )}
+        >
+          <Phone className="h-4 w-4" />
+          {isCallStartPending
+            ? t("career.call.career_call_card.1vn8y3k", "연결 중...")
+            : t("career.chat.career_message_bubble.0o5swvp", "전화하기")}
+        </BareButton>
+      )}
+      {internalCallRequestMarkers.map((marker) => (
+        <CareerCallProposalCard
+          key={marker.callId}
+          title={
+            <>
+              Call for {'"'}
+              {marker.companyName} - {marker.roleTitle}
+              {'"'}
+            </>
+          }
+          description={
+            <span
+              dangerouslySetInnerHTML={{
+                __html: t(
+                  "career.chat.career_message_bubble.optional_call_notice",
+                  "꼭 해야하는 대화는 아니고, 연결 시에 도움이될 정보를 몇가지 여쭤보기 위한 통화에요. 진행하지 않으셔도 {companyName} 측과의 연결은 제가 계속 진행할게요.",
+                  { values: { companyName: marker.companyName } }
+                ),
+              }}
+            />
+          }
+        >
+          <InternalCallWriteButton
+            callId={marker.callId}
+            disabled={isCallStartPending}
+          />
+          <BareButton
+            type="button"
+            onClick={() =>
+              void onStartCallMode?.({
+                internalCallRequestId: marker.callId,
+                openingText: formatCareerMessageByKey(
+                  m,
+                  "career.internal_opportunity.call_opening",
+                  "",
+                  {
+                    companyName: marker.companyName,
+                    roleTitle: marker.roleTitle,
+                  }
+                ),
+              })
+            }
+            disabled={
+              !onStartCallMode ||
+              isCallStartPending ||
+              internalCallAnswers.submitting ||
+              internalCallAnswers.completed.has(marker.callId)
+            }
+            className="h-9 min-w-0 flex-1 text-center inline-flex items-center justify-center gap-1.5 rounded-md border border-neutral-1000-a10 bg-primary px-2.5 py-1.5 text-sm text-neutral-00 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <PhoneOutgoing strokeWidth={1.9} size={14} />
+            {isCallStartPending
+              ? t("career.call.career_call_card.1vn8y3k", "연결 중...")
+              : t("career.chat.career_message_bubble.0whsa78", "통화하기")}
+          </BareButton>
+        </CareerCallProposalCard>
+      ))}
+      {!isUser &&
+        !message.typing &&
+        message.mockInterviewOffers?.map((offer) => (
+          <CareerCallProposalCard
+            key={`mock-${offer.id}`}
+            title={
+              <>
+                {offer.companyName} · {offer.title}
+              </>
+            }
+            description={t(
+              "career.chat.mock_interview.description",
+              "이 포지션의 면접을 Harper와 음성으로 연습해 보세요. 개인 연습이며 기업에 전달되지 않습니다."
+            )}
+          >
+            <MockInterviewStart
+              item={offer}
+              disabled={isCallStartPending}
+              onStart={onStartCallMode}
+              renderTrigger={(props) => (
+                <MuteButton
+                  {...props}
+                  variant="primary"
+                  size="lg"
+                  className="w-full min-w-0 whitespace-normal"
+                >
+                  <PhoneOutgoing size={14} className="shrink-0" />
+                  {t(
+                    "career.history.mock_interview.action",
+                    "모의 인터뷰 해보기"
+                  )}
+                </MuteButton>
+              )}
+            />
+          </CareerCallProposalCard>
+        ))}
+    </>
+  );
+  // Theme B keeps the bubble for the words and attaches what the message carries under it, so a running task or a
+  // form reads as its own thing rather than part of the text. A message that is only such things has no bubble.
+  const carriedBelow = dotsSkin && !isUser;
+  const bubble = !carriedBelow || Boolean(message.typing) || Boolean(assistantContent.trim()) || isCallTranscript;
+  const choicesInBubble = carriedBelow && bubble && choiceList !== null;
+
   return (
     <>
       {isUser && (message.attachments?.length ?? 0) > 0 ? (
@@ -451,7 +710,7 @@ const CareerMessageBubbleContent = ({
           className="mb-1"
         />
       ) : null}
-      <ChatMessageBubbleFrame
+      {bubble ? <ChatMessageBubbleFrame
         animateEntrance={isUser && !message.inputPending && String(message.id).startsWith("temp-user-")}
         active={isAssistantSpeaking}
         className={cn(
@@ -464,7 +723,8 @@ const CareerMessageBubbleContent = ({
             : "max-w-[min(700px,100%)] md:max-w-[min(670px,87%)]",
           friendly && "md:max-w-[min(640px,92%)]",
           // !isUser && !useAssistantBubble && !isOpportunityFeedbackNote &&
-          !isUser && (message.browserSession || message.careerForm) && "w-full",
+          !isUser && !carriedBelow && (message.browserSession || message.careerForm) && "w-full",
+          choicesInBubble && "w-full",
           isOpportunityFeedbackNote
             ? cn(
                 "ml-auto px-1 py-0 text-right text-neutral-soft",
@@ -501,13 +761,33 @@ const CareerMessageBubbleContent = ({
         ) : isUser && message.formResponse ? (
           <CareerFormResponseHistory response={message.formResponse} />
         ) : isUser ? (
-          <div className="whitespace-pre-wrap wrap-break-word">
-            {renderUserContent(
-              displayContent,
-              message.opportunityMentions ?? [],
-              handleHarperLinkClick
-            )}
-          </div>
+          <>
+            {dotsSkin && message.replyTo ? (
+              <CareerMessageReplyQuote replyTo={message.replyTo} />
+            ) : null}
+            {/* An opportunity the message was sent about (질문하기) is not named in its text. */}
+            {dotsSkin
+              ? (message.opportunityMentions ?? [])
+                  .filter(
+                    (mention) =>
+                      mention.label && !displayContent.includes(mention.label)
+                  )
+                  .map((mention) => (
+                    <CareerMessageAboutOpportunity
+                      key={mention.roleId}
+                      mention={mention}
+                      onOpen={handleHarperLinkClick}
+                    />
+                  ))
+              : null}
+            <div className="whitespace-pre-wrap wrap-break-word">
+              {renderUserContent(
+                displayContent,
+                message.opportunityMentions ?? [],
+                handleHarperLinkClick
+              )}
+            </div>
+          </>
         ) : message.typing && !assistantContent.trim() ? (
           <ChatAssistantPending
             className={careerTimelineMetaTextClassName}
@@ -533,236 +813,27 @@ const CareerMessageBubbleContent = ({
             )}
           </>
         )}
-        {!isUser && !message.typing && message.careerForm ? (
-          <CareerChatForms formIds={[message.careerForm.formId]} />
-        ) : null}
-        {!isUser &&
-          browserExtraction.sessionIds.map((id) => (
-            <BrowserSessionAnchor key={id} sessionId={id} />
-          ))}
-        {!isUser &&
-        !message.typing &&
-        integrationExtraction.showGmailIntegration ? (
-          <GmailIntegrationAction />
-        ) : null}
-        {!isUser && !message.typing && integrationExtraction.showGmailReadIntegration && (
-          <GmailIntegrationAction capability="read" />
-        )}
-        {!isUser && !message.typing && message.applicationReviewMessageId && (
-          <ApplicationReviewEntry
-            messageId={message.applicationReviewMessageId}
-            inline
+        {carriedBelow ? null : carried}
+        {choicesInBubble ? choiceList : null}
+        {dotsSkin && !isOpportunityFeedbackNote ? (
+          <CareerMessageReaction
+            reaction={message.reaction ?? null}
+            isUser={isUser}
+            onRemove={
+              onReactToMessage
+                ? () => void onReactToMessage(message.id, null)
+                : undefined
+            }
           />
-        )}
-        {!isUser && (
-          <DocumentPreviewCards documents={documentLinks.documents} />
-        )}
-        {!isUser && !message.typing && message.messageType === "chat" && message.workReplyId ? (
-          <CareerBackgroundWorkCard replyId={message.workReplyId} />
         ) : null}
-        {!isUser && !hideAssistantChoices && assistantChoices.length > 0 && (
-          <ChatChoiceList
-            choices={assistantChoices}
-            selectedValue={selectedAssistantChoice}
-            disabled={choiceActionsDisabled || !onSelectAssistantChoice}
-            hint={t(
-              "career.chat.career_message_bubble.1xpjlib",
-              "채팅으로 대답할 수 있어요."
-            )}
-            keyPrefix={`${message.id}-choice`}
-            onSelect={(_choice, index) =>
-              onSelectAssistantChoice?.({
-                assistantMessageId: String(message.id),
-                choice: assistantChoices[index].value,
-                choiceCount: assistantChoices.length,
-                choiceIndex: index,
-              })
-            }
-            typographyClassName={careerTimelineMetaTextClassName}
-          />
-        )}
-        {!isUser && !message.typing && reengagementActions.length > 0 && (
-          <div className="mt-4 flex flex-col max-w-[640px] flex-wrap gap-2">
-            {reengagementActions.map((item, index) => {
-              const pendingActionKind =
-                item.action.type === "open_pending_action"
-                  ? readCareerPendingActionKindForDisplay(item.action.ref)
-                  : null;
-              const ActionIcon =
-                item.action.type === "start_call" ? (
-                  <Phone aria-hidden="true" className="size-4" />
-                ) : item.action.type === "send_message" ? (
-                  <Image
-                    src="/svgs/face.svg"
-                    alt=""
-                    aria-hidden="true"
-                    width={14}
-                    height={14}
-                  />
-                ) : pendingActionKind === "company_request" ? (
-                  <Mail aria-hidden="true" className="size-4" />
-                ) : pendingActionKind === "internal_opportunity" ? (
-                  <Handshake aria-hidden="true" className="size-4" />
-                ) : pendingActionKind === "meeting_schedule" ? (
-                  <CalendarClock aria-hidden="true" className="size-4" />
-                ) : pendingActionKind === "internal_fit_question" ? (
-                  <CircleHelp aria-hidden="true" className="size-4" />
-                ) : item.action.type === "open_pending_action" ? (
-                  <MessageCircleMore aria-hidden="true" className="size-4" />
-                ) : (
-                  <ArrowUpRight aria-hidden="true" className="size-4" />
-                );
-              const actionKey =
-                item.action.type === "start_call"
-                  ? "internalCallRequestId" in item.action
-                    ? item.action.internalCallRequestId
-                    : item.action.starterId
-                  : item.action.type === "send_message"
-                    ? item.action.message
-                    : item.action.type === "open_path"
-                      ? item.action.path
-                      : item.action.ref;
-
-              return (
-                <button
-                  type="button"
-                  key={`${message.id}-reengagement-${index}-${actionKey}`}
-                  className="flex flex-row items-center gap-2 max-w-full text-sm text-neutral-primary/50 hover:text-neutral-primary py-0.5  min-w-0 justify-start"
-                  disabled={
-                    choiceActionsDisabled || !onSelectReengagementAction
-                  }
-                  onClick={() =>
-                    void onSelectReengagementAction?.({
-                      action: item,
-                      actionCount: reengagementActions.length,
-                      actionIndex: index,
-                      assistantMessageId: String(message.id),
-                    })
-                  }
-                >
-                  {ActionIcon}
-                  <span className="min-w-0 whitespace-normal text-left">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {hasCallAction && (
-          <BareButton
-            type="button"
-            onClick={() =>
-              void onStartCallMode?.({
-                openingText: callActionOpeningText,
-              })
-            }
-            disabled={!onStartCallMode || isCallStartPending}
-            className={cn(
-              "mt-3 inline-flex h-9 items-center gap-2 rounded-md border border-neutral-1000-a10 bg-bg-floating px-3 font-medium text-neutral-primary transition-colors hover:border-neutral-400 hover:bg-bg-weak disabled:cursor-not-allowed disabled:opacity-60",
-              careerTimelineMetaTextClassName
-            )}
-          >
-            <Phone className="h-4 w-4" />
-            {isCallStartPending
-              ? t("career.call.career_call_card.1vn8y3k", "연결 중...")
-              : t("career.chat.career_message_bubble.0o5swvp", "전화하기")}
-          </BareButton>
-        )}
-        {internalCallRequestMarkers.map((marker) => (
-          <CareerCallProposalCard
-            key={marker.callId}
-            title={
-              <>
-                Call for {'"'}
-                {marker.companyName} - {marker.roleTitle}
-                {'"'}
-              </>
-            }
-            description={
-              <span
-                dangerouslySetInnerHTML={{
-                  __html: t(
-                    "career.chat.career_message_bubble.optional_call_notice",
-                    "꼭 해야하는 대화는 아니고, 연결 시에 도움이될 정보를 몇가지 여쭤보기 위한 통화에요. 진행하지 않으셔도 {companyName} 측과의 연결은 제가 계속 진행할게요.",
-                    { values: { companyName: marker.companyName } }
-                  ),
-                }}
-              />
-            }
-          >
-            <InternalCallWriteButton
-              callId={marker.callId}
-              disabled={isCallStartPending}
-            />
-            <BareButton
-              type="button"
-              onClick={() =>
-                void onStartCallMode?.({
-                  internalCallRequestId: marker.callId,
-                  openingText: formatCareerMessageByKey(
-                    m,
-                    "career.internal_opportunity.call_opening",
-                    "",
-                    {
-                      companyName: marker.companyName,
-                      roleTitle: marker.roleTitle,
-                    }
-                  ),
-                })
-              }
-              disabled={
-                !onStartCallMode ||
-                isCallStartPending ||
-                internalCallAnswers.submitting ||
-                internalCallAnswers.completed.has(marker.callId)
-              }
-              className="h-9 min-w-0 flex-1 text-center inline-flex items-center justify-center gap-1.5 rounded-md border border-neutral-1000-a10 bg-primary px-2.5 py-1.5 text-sm text-neutral-00 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <PhoneOutgoing strokeWidth={1.9} size={14} />
-              {isCallStartPending
-                ? t("career.call.career_call_card.1vn8y3k", "연결 중...")
-                : t("career.chat.career_message_bubble.0whsa78", "통화하기")}
-            </BareButton>
-          </CareerCallProposalCard>
-        ))}
-        {!isUser &&
-          !message.typing &&
-          message.mockInterviewOffers?.map((offer) => (
-            <CareerCallProposalCard
-              key={`mock-${offer.id}`}
-              title={
-                <>
-                  {offer.companyName} · {offer.title}
-                </>
-              }
-              description={t(
-                "career.chat.mock_interview.description",
-                "이 포지션의 면접을 Harper와 음성으로 연습해 보세요. 개인 연습이며 기업에 전달되지 않습니다."
-              )}
-            >
-              <MockInterviewStart
-                item={offer}
-                disabled={isCallStartPending}
-                onStart={onStartCallMode}
-                renderTrigger={(props) => (
-                  <MuteButton
-                    {...props}
-                    variant="primary"
-                    size="lg"
-                    className="w-full min-w-0 whitespace-normal"
-                  >
-                    <PhoneOutgoing size={14} className="shrink-0" />
-                    {t(
-                      "career.history.mock_interview.action",
-                      "모의 인터뷰 해보기"
-                    )}
-                  </MuteButton>
-                )}
-              />
-            </CareerCallProposalCard>
-          ))}
-      </ChatMessageBubbleFrame>
+      </ChatMessageBubbleFrame> : null}
+      {carriedBelow ? (
+        <div className="career-dots-bubble-carried">
+          {carried}
+          {/* A message that is only answers to pick has no bubble to hold them. */}
+          {choicesInBubble ? null : choiceList}
+        </div>
+      ) : null}
     </>
   );
 };
@@ -830,6 +901,9 @@ const CareerMessagePresentation = (props: Props) => {
                 ? message.applicationReviewMessageId
                 : undefined,
               simulation: last ? message.simulation : undefined,
+              // One reaction per message, shown on its last bubble.
+              reaction:
+                index === parts.length - 1 ? message.reaction : undefined,
             }}
           />
         );
@@ -842,6 +916,7 @@ const CareerMessagePresentation = (props: Props) => {
 /** UI references keep their position in the message, outside the text bubble's surface. */
 const CareerMessageBubble = (props: Props) => {
   const { message, isUser } = props;
+  const dotsSkin = useCareerDotsSkin();
   if (isUser || message.simulation)
     return <CareerMessagePresentation {...props} />;
   const parts = parseCareerInlineUi(message.content, Boolean(message.typing));
@@ -867,6 +942,12 @@ const CareerMessageBubble = (props: Props) => {
     message.applicationReviewMessageId ||
     message.mockInterviewOffers?.length
   );
+  // One reaction per message, shown on its last bubble. Theme B draws the tail under the words without a bubble of
+  // its own, so there the reaction stays on the last words.
+  const reactionOnTail = hasTail && !dotsSkin;
+  const reactionPartIndex = reactionOnTail
+    ? -1
+    : parts.findLastIndex((part) => part.kind === "text");
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-3">
       {parts.map((part, index) =>
@@ -883,6 +964,8 @@ const CareerMessageBubble = (props: Props) => {
               careerForm: undefined,
               applicationReviewMessageId: undefined,
               mockInterviewOffers: undefined,
+              reaction:
+                index === reactionPartIndex ? message.reaction : undefined,
             }}
           />
         ) : webChat ? (
@@ -904,7 +987,11 @@ const CareerMessageBubble = (props: Props) => {
       {hasTail ? (
         <CareerMessagePresentation
           {...props}
-          message={{ ...message, content: "" }}
+          message={{
+            ...message,
+            content: "",
+            reaction: reactionOnTail ? message.reaction : undefined,
+          }}
         />
       ) : null}
     </div>

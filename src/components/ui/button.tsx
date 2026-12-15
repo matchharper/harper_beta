@@ -82,6 +82,9 @@ const muteButtonVariants = cva(
         ],
         transparent:
           "border-transparent bg-transparent text-neutral-muted shadow-none hover:border-transparent hover:bg-button-hover hover:text-button-foreground active:bg-button-pressed",
+        // The action color: a step the person takes themselves, set apart from asking Harper (직접 수정).
+        action:
+          "border-action bg-action text-on-inverse hover:border-action/90 hover:bg-action/90 active:border-action/80 active:bg-action/80",
         warn: "border-critical/25 bg-critical-faded text-critical hover:border-critical/40 hover:bg-critical-faded/70 active:border-critical/50 active:bg-critical-faded",
         // A chip that is on but can't be changed (aria-disabled) shows no hover.
         neutral:

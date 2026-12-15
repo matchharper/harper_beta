@@ -352,8 +352,6 @@ export default function CareerLandingFooter({
                 <>
                   <span className={strongTextStyle}>원하던 자리</span>에{" "}
                   <span className={strongTextStyle}>소개</span>받으세요.
-                  <br />
-                  <span className={strongTextStyle}>Harper</span>와 함께.
                 </>
               ) : (
                 <>
