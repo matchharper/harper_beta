@@ -501,3 +501,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ### 2026-12-15 — 주소 찾기 정리 (12/1 배포 2주 확인 뒤)
 - Exa 이메일 찾기는 모두 low로 해요(12/2~12/14: low 23%·medium 21% 찾음, 주소 1개 비용 $0.11 대 $0.47). 사람 id로 반반 나누던 것은 끝났어요.
 - 첫 메일 대상의 LinkedIn 프로필에서 주소 읽기(treg 앞 단계)를 뺐어요(3,298번 읽어 4개). 이제 treg 이메일 찾기가 먼저예요. 고객사 공고 LinkedIn 프로필 시험(고르기 전 프로필 읽기)은 그대로예요.
+- **2026-12-15** — 12/15 오후 시드 시험에서 수신 거부 헤더(List-Unsubscribe)만 뺀 메일이 개인 Gmail 시드 6/6 받은편지함으로 갔다(헤더가 있으면 프로모션 5~6/6, 갓 만든 메일함도 같음). 사용자가 "오늘 한번 확인해보자"고 해서 그날 오후 메일함 3개를 한 번 더 점검했다: ashleykim@은 헤더 없음(다른 메일함에서 재확인), ashleyk@은 헤더에 메일 주소만(List-Unsubscribe-Post 없음), kim.ashley@은 헤더에 웹 링크만(한 번 클릭 없음). 12/16–12/18 라틴 방격에서도 헤더를 둔 채 바꾸던 두 갈래(링크 대신 답장, 공고 목록 없음)를 이 두 가벼운 헤더로 바꿨다. 두 가벼운 헤더 갈래는 점검마다 한 통을 GTM_SEED_PREVIEW_TO(사용자 개인 Gmail, Vercel 환경 변수)로도 보내, Gmail이 자체 "구독 취소" 링크를 보여 주는지 사람이 본다(시드 점수에는 안 들어감). [시드 시험](src/lib/gtmPlays/agent/seedChecks.ts)

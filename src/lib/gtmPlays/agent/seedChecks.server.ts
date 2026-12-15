@@ -15,7 +15,7 @@ import { agentMailLinkUrls } from "./linkHost";
 import { MailReachError, createSpamTest, mailreachConfigured, readSpamTest } from "./mailreach.server";
 import { agentLeadLine, agentSubject, renderAgentMail, type AgentMailLanguage } from "./render";
 import {
-  checksForDue, SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
+  SEED_PREVIEW_ARMS, checksForDue, SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
   seedArmRender, seedCheckVariant, seedCounts, seedListUnsubscribeHeaders, seedRecipients, type SeedCheckStatus, type SeedCheckSummary,
   type SeedResult, type SeedShape, type SeedVariant,
 } from "./seedChecks";
@@ -361,6 +361,15 @@ async function sendSeeds(row: SeedRow, settings: AgentSettings, deadline: number
     return;
   }
   await saveRow(row.id, { status: left ? "sending" : "waiting", results, sentCount, lastSentAt: sentNow > 0 });
+  // The lighter-header arms: one copy to Shaun's own Gmail (GTM_SEED_PREVIEW_TO, Vercel) once the seeds are out, so he
+  // can see whether Gmail shows its own unsubscribe. Not a seed: not in the results, not scored.
+  const previewTo = process.env.GTM_SEED_PREVIEW_TO?.trim();
+  if (!left && sentNow > 0 && previewTo && SEED_PREVIEW_ARMS.has(variant)) {
+    const mailId = randomUUID();
+    const { mail, links } = seedMail(sample, sender, row.shape, row.public_full_id, mailId, variant);
+    await sendSeedMail({ sender, to: previewTo, ref: `seed-${row.id}-preview`, mail, unsubscribeUrl: links.unsubscribeUrl, variant })
+      .catch((error) => result.problems.push(`${row.mailbox} 미리보기 메일을 보내지 못했어요 · ${errorText(error).slice(0, 200)}`));
+  }
 }
 
 /** A check waiting for MailReach: where the copies landed; closed when all read, waited long enough, or too old. */

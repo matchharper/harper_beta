@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SEED_SHAPE, controlCheck, isPersonalGmail, kstParts, nextSeedlist, passesInARow, restartReady, retiredMayReturn,
-  SEED_ARMS, SEED_ARM_ORDER, checksForDue, seedArmLabel, seedArmRender, seedArmResults, seedArmSquare, seedBodyOptOutUrl,
+  SEED_ARMS, SEED_ARM_ORDER, SEED_PREVIEW_ARMS, checksForDue, seedArmLabel, seedArmRender, seedArmResults, seedArmSquare, seedBodyOptOutUrl,
   seedCheckClosesNow, seedCheckDue, seedCheckLine, seedCheckPassed, seedCheckVariant, seedCounts,
   seedListUnsubscribeHeaders, seedPlacement, seedRecipients, seedSpamAlarm, seedVerdicts, seedWeekdays,
   type SeedCheckSummary, type SeedResult,
@@ -229,19 +229,36 @@ test("arm mails: which headers, which opt-out link, which parts of the body", ()
     "List-Unsubscribe": `<${url}>, <mailto:ashley@talentharper.com?subject=unsubscribe>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
   };
-  const expect: Record<string, { headers: boolean; link: boolean; render: { postings: boolean; link: boolean } | null }> = {
-    control: { headers: true, link: true, render: null },
-    no_list_unsubscribe: { headers: false, link: true, render: null },
-    optout_by_reply: { headers: true, link: false, render: null },
-    no_unsubscribe: { headers: false, link: false, render: null },
-    no_postings: { headers: true, link: true, render: { postings: false, link: true } },
-    no_links: { headers: false, link: false, render: { postings: false, link: false } },
+  const mailtoOnly = { "List-Unsubscribe": "<mailto:ashley@talentharper.com?subject=unsubscribe>" };
+  const webOnly = { "List-Unsubscribe": `<${url}>` };
+  const expect: Record<string, { headers: Record<string, string>; link: boolean; render: { postings: boolean; link: boolean } | null }> = {
+    control: { headers: full, link: true, render: null },
+    no_list_unsubscribe: { headers: {}, link: true, render: null },
+    optout_by_reply: { headers: full, link: false, render: null },
+    no_unsubscribe: { headers: {}, link: false, render: null },
+    no_postings: { headers: full, link: true, render: { postings: false, link: true } },
+    no_links: { headers: {}, link: false, render: { postings: false, link: false } },
+    header_mailto_only: { headers: mailtoOnly, link: true, render: null },
+    header_no_one_click: { headers: webOnly, link: true, render: null },
   };
-  for (const arm of SEED_ARM_ORDER) {
-    assert.deepEqual(seedListUnsubscribeHeaders(arm, url, "ashley@talentharper.com"), expect[arm].headers ? full : {}, arm);
-    assert.equal(seedBodyOptOutUrl(arm, url), expect[arm].link ? url : null, arm);
-    assert.deepEqual(seedArmRender(arm), expect[arm].render, arm);
+  for (const arm of Object.keys(expect) as Array<keyof typeof expect & string>) {
+    const variant = arm as Parameters<typeof seedArmRender>[0];
+    assert.deepEqual(seedListUnsubscribeHeaders(variant, url, "ashley@talentharper.com"), expect[arm].headers, arm);
+    assert.equal(seedBodyOptOutUrl(variant, url), expect[arm].link ? url : null, arm);
+    assert.deepEqual(seedArmRender(variant), expect[arm].render, arm);
   }
+  for (const arm of SEED_ARM_ORDER) assert.ok(arm in expect, arm);
+});
+
+test("12/15 afternoon (Shaun: 오늘 한번 확인): three more checks — no header again, and the two lighter headers", () => {
+  assert.equal(seedCheckVariant("ashleykim@talentharper.com", "2026-12-15T06:40:00Z"), "no_list_unsubscribe");
+  assert.equal(seedCheckVariant("ashleyk@talentharper.com", "2026-12-15T06:40:00Z"), "header_mailto_only");
+  assert.equal(seedCheckVariant("kim.ashley@talentharper.com", "2026-12-15T06:40:00Z"), "header_no_one_click");
+  // Their 14:50 KST checks were control mails.
+  assert.equal(seedCheckVariant("ashleyk@talentharper.com", "2026-12-15T05:50:00Z"), "control");
+  const earlier = { createdAt: "2026-12-15T05:50:00Z", status: "done" as const, sentCount: 6 };
+  assert.deepEqual(checksForDue("ashleyk@talentharper.com", [earlier]), []);
+  assert.ok(SEED_PREVIEW_ARMS.has("header_mailto_only") && !SEED_PREVIEW_ARMS.has("no_list_unsubscribe"));
 });
 
 test("results by arm: read checks since the start, summed per arm, in the arms' order", () => {
