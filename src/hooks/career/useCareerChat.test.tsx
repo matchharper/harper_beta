@@ -30,8 +30,8 @@ type CareerChatTestApi = {
 const createSseEvent = (event: string, data: unknown) =>
   `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-async function verifyStop(search: boolean, early = false, deferred = false, options: { failFirst?: boolean; switchDuringStop?: boolean; serverStopped?: boolean } = {}) {
-  const { failFirst, switchDuringStop, serverStopped } = options;
+async function verifyStop(search: boolean, early = false, deferred = false, options: { failFirst?: boolean; dropFirst?: boolean; switchDuringStop?: boolean; serverStopped?: boolean } = {}) {
+  const { failFirst, dropFirst, switchDuringStop, serverStopped } = options;
   let successfulReplies = 0;
   const previousSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const previousSupabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -89,6 +89,7 @@ async function verifyStop(search: boolean, early = false, deferred = false, opti
       stoppedRequests.push(body);
       if (switchDuringStop) await stopGate;
       if (failFirst && stoppedRequests.length === 1) return Response.json({ error: "Stop could not be saved" }, { status: 500 });
+      if (dropFirst && stoppedRequests.length === 1) throw new TypeError("Failed to fetch");
       if (early) {
         assert.equal(body.userMessageId, undefined);
         assert.ok((body as any).clientRequestId);
@@ -251,8 +252,12 @@ async function verifyStop(search: boolean, early = false, deferred = false, opti
       assert.ok(chatRef.current?.messages.every(message => !message.turnStopped));
       await act(async () => { chatRef.current?.cancelActiveChat(); });
     }
+    if (dropFirst) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+      assert.equal(chatRef.current?.chatError, "", "a Stop that got no answer is sent again without an error");
+    }
     await waitFor(
-      () => stoppedRequests.length === (failFirst ? 2 : 1) && !chatRef.current?.chatPending
+      () => stoppedRequests.length === (failFirst || dropFirst ? 2 : 1) && !chatRef.current?.chatPending
     );
 
     const assistantMessage = chatRef.current?.messages.find(
@@ -320,6 +325,8 @@ test("Stop before the first SSE event persists the client request identity", () 
 test("a queued continuation remains stoppable after the HTTP response ends", () => verifyStop(false, false, true));
 
 test("a failed Stop stays retryable and does not claim that the active request stopped", () => verifyStop(false, false, false, { failFirst: true }));
+
+test("a Stop whose connection dropped is sent again and stops the request", () => verifyStop(false, false, false, { dropFirst: true }));
 
 test("a delayed Stop response cannot mark a newer request stopped", () => verifyStop(false, false, false, { switchDuringStop: true }));
 

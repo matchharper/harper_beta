@@ -3,10 +3,12 @@ import type { SimulationCardRequest } from "@/lib/career/simulation/session";
 import type { User } from "@supabase/supabase-js";
 import React, { createContext, useContext, useMemo, useState } from "react";
 import { BrowserSessionProvider } from "./BrowserSessionDock";
+import { CareerComposerReplyContext } from "./CareerComposerReplyContext";
 import type {
   CallLiveTranscriptPlacement,
   CallTranscriptEntry,
   CareerCallStartRequest,
+  CareerComposerReplyTarget,
   CareerMockInterviewCallDisplay,
   CareerInputMode,
   CareerHistoryOpportunity,
@@ -25,6 +27,7 @@ import type {
 } from "@/lib/career/prompts/conversationStarters";
 import type { TalentUserChatMessageType } from "@/lib/talentOnboarding/onboarding";
 import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
+import type { CareerMessageReplyTo } from "@/lib/career/chatMessageContext";
 import type {
   CareerPendingAction,
   CareerPendingActionReference,
@@ -120,12 +123,20 @@ export type CareerChatPanelContextValue = {
     exploreCard?: { id: string; surface: "home" | "all"; title: string };
     viewedRoleId?: string;
     viewedFormId?: number;
+    /** The document page open when the message was sent. */
+    viewedDocumentId?: string;
+    /** Written about their criteria, from 수정 on 원하는 조건. */
+    aboutBrief?: boolean;
+    /** The earlier message this one is sent as a reply to. */
+    replyTo?: CareerMessageReplyTo;
     selectedMatchingId?: string;
     pendingAction?: CareerPendingActionReference;
     actionItem?: { id: string; revision: number };
     onSuccess?: () => void;
     onError?: () => void;
   }) => void | Promise<void>;
+  /** Sets or replaces the person's emoji on a saved message; null removes it. */
+  onReactToMessage?: (messageId: string | number, emoji: string | null) => void | Promise<void>;
   onPrepareChatDraft?: (args: {
     opportunityMention: CareerOpportunityMention;
     text: string;
@@ -260,6 +271,7 @@ export const CareerChatPanelProvider = ({
     conversationId: value.conversationId,
     key: 0,
   });
+  const [replyTarget, setReplyTarget] = useState<CareerComposerReplyTarget | null>(null);
   // Resolving the initial ID must not remount the composer and erase its draft.
   // Keep the reset boundary for account changes and actual conversation switches.
   if (
@@ -268,6 +280,8 @@ export const CareerChatPanelProvider = ({
       scope.conversationId !== value.conversationId)
   ) {
     setScope({ userId, conversationId: value.conversationId, key: scope.key + 1 });
+    // A reply target names a message or opportunity of the conversation that was on screen.
+    setReplyTarget(null);
   } else if (!scope.conversationId && value.conversationId) {
     setScope({ ...scope, conversationId: value.conversationId });
   }
@@ -318,18 +332,22 @@ export const CareerChatPanelProvider = ({
     ]
   );
 
+  const replyValue = useMemo(() => ({ replyTarget, setReplyTarget }), [replyTarget]);
+
   return (
     <CareerChatPanelContext.Provider value={value}>
       <CareerChatActivityContext.Provider value={activityValue}>
         <CareerCallContext.Provider value={resolvedCallValue}>
-          <BrowserSessionProvider
-            key={scope.key}
-            conversationId={value.conversationId}
-            enabled={Boolean(value.user)}
-            messages={value.messages}
-          >
-            {children}
-          </BrowserSessionProvider>
+          <CareerComposerReplyContext.Provider value={replyValue}>
+            <BrowserSessionProvider
+              key={scope.key}
+              conversationId={value.conversationId}
+              enabled={Boolean(value.user)}
+              messages={value.messages}
+            >
+              {children}
+            </BrowserSessionProvider>
+          </CareerComposerReplyContext.Provider>
         </CareerCallContext.Provider>
       </CareerChatActivityContext.Provider>
     </CareerChatPanelContext.Provider>

@@ -39,11 +39,15 @@ export const MAIL_KINDS = {
   "reply-company-request": { stream: "reply", label: "회사 요청 스레드 답장" },
   // /network: Harper's answers to a company's request or reply (network/outreach/turn.server.ts).
   "reply-network": { stream: "reply", label: "/network 답장" },
+  // AI headhunter (headhunter/): Harper's mail on the thread of a company that asked for a search.
+  "reply-headhunter": { stream: "reply", label: "헤드헌터 회사 스레드" },
   // The contact queue's notices (runtime/contact.ts) and other service mail.
   "service-onboarding": { stream: "service", label: "온보딩" },
   "service-company-request": { stream: "service", label: "회사 요청 전달" },
   "service-notice": { stream: "service", label: "연결·일정 안내" },
   "service-other": { stream: "service", label: "그 밖의 서비스 메일" },
+  // AI headhunter: the email that introduces a candidate and a company to each other.
+  "service-headhunter-intro": { stream: "service", label: "헤드헌터 소개 메일" },
   // Ops-written mail to many people.
   "crm-broadcast": { stream: "crm", label: "단체 메일" },
   // GTM agent (Ashley).
@@ -54,8 +58,13 @@ export const MAIL_KINDS = {
   "gtm-other": { stream: "gtm", label: "그 밖의 GTM 메일" },
   // /network: Harper's first mail to the author of a LinkedIn post that looks for a person.
   "gtm-network": { stream: "gtm", label: "/network 첫 메일" },
+  // AI headhunter: Harper's mail to a candidate, and to a company the Harper team pointed it at.
+  "gtm-headhunter": { stream: "gtm", label: "헤드헌터 후보 메일" },
+  "gtm-headhunter-company": { stream: "gtm", label: "헤드헌터 회사 첫 연락" },
   // Sign-in and address codes.
   "auth-code": { stream: "auth", label: "인증 코드" },
+  // AI headhunter: the link that confirms a company's address before its request opens a search.
+  "auth-headhunter-intake": { stream: "auth", label: "헤드헌터 요청 확인" },
 } as const;
 
 export type MailKind = keyof typeof MAIL_KINDS;

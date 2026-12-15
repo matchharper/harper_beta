@@ -1,4 +1,8 @@
-import { CompanyWaitlistLanding } from "@/components/landing/CompanyWaitlistLanding";
+import {
+  CompanyLandingVariantSwitch,
+  CompanyWaitlistLanding,
+  type CompanyLandingVariant,
+} from "@/components/landing/CompanyWaitlistLanding";
 import { MuteButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -1311,7 +1315,18 @@ function ContactSalesSection({
 export type CompanyPageProps = {
   locale: Locale;
   previewConcept?: CompanyConcept;
+  /** 랜딩 안. 주소의 `?v=a|b`로 고르고, 없으면 기본 안이다. */
+  variant?: CompanyLandingVariant;
+  /** A/B 전환 버튼을 보일지. 개발 서버이거나 주소에 `v`가 있을 때만 보인다. */
+  showVariantSwitch?: boolean;
 };
+
+/** `?v`가 없을 때 보이는 안. A로 되돌리려면 이 값만 바꾼다. */
+const DEFAULT_COMPANY_LANDING_VARIANT: CompanyLandingVariant = "b";
+
+function readCompanyLandingVariant(value: unknown) {
+  return value === "a" || value === "b" ? value : null;
+}
 
 function CompanyPageVisitLog() {
   usePublicPageVisitLog();
@@ -1321,6 +1336,8 @@ function CompanyPageVisitLog() {
 export default function CompanyPage({
   locale,
   previewConcept,
+  variant = DEFAULT_COMPANY_LANDING_VARIANT,
+  showVariantSwitch = false,
 }: CompanyPageProps) {
   const router = useRouter();
   const companyLocale = locale;
@@ -1332,6 +1349,13 @@ export default function CompanyPage({
   const closingCopy = previewConcept
     ? getConceptClosing(companyLocale)
     : copy.closing;
+  // 탭 제목과 공유 미리보기 제목은 첫 화면 제목과 맞춘다.
+  const metaTitle =
+    variant === "b" && !previewConcept
+      ? companyLocale === "ko"
+        ? "Harper for Companies | 이력서 말고, 소개를 받으세요"
+        : "Harper for Companies | Skip the resumes. Get introduced."
+      : copy.meta.title;
   const canonicalUrl = getCompanyLocaleUrl(companyLocale);
   const structuredData = buildCompanyPageStructuredData(copy, canonicalUrl);
 
@@ -1365,7 +1389,7 @@ export default function CompanyPage({
           <title>
             {previewConcept
               ? `Harper · Company Concept 0${previewConcept}`
-              : copy.meta.title}
+              : metaTitle}
           </title>
           <meta
             key="description"
@@ -1403,13 +1427,13 @@ export default function CompanyPage({
           <meta property="og:type" content="website" />
           <meta property="og:site_name" content="Harper" />
           <meta property="og:locale" content={copy.meta.ogLocale} />
-          <meta property="og:title" content={copy.meta.title} />
+          <meta property="og:title" content={metaTitle} />
           <meta property="og:description" content={copy.meta.description} />
           <meta property="og:url" content={canonicalUrl} />
           <meta property="og:image" content={COMPANY_OG_IMAGE_URL} />
           <meta property="og:image:alt" content={copy.meta.title} />
           <meta name="twitter:card" content="summary_large_image" />
-          <meta name="twitter:title" content={copy.meta.title} />
+          <meta name="twitter:title" content={metaTitle} />
           <meta name="twitter:description" content={copy.meta.description} />
           <meta name="twitter:image" content={COMPANY_OG_IMAGE_URL} />
           <meta name="twitter:image:alt" content={copy.meta.title} />
@@ -1424,6 +1448,7 @@ export default function CompanyPage({
         {!previewConcept ? (
           <CompanyWaitlistLanding
             locale={companyLocale}
+            variant={variant}
             candidateCard={
               <CandidateProfileMockup copy={copy.candidateProfile} standalone />
             }
@@ -1739,6 +1764,12 @@ export default function CompanyPage({
             locale={companyLocale}
           />
         )}
+        {!previewConcept && showVariantSwitch && (
+          <CompanyLandingVariantSwitch
+            locale={companyLocale}
+            variant={variant}
+          />
+        )}
       </>
     </MessagesProvider>
   );
@@ -1747,18 +1778,29 @@ export default function CompanyPage({
 export function getCompanyPageServerSideProps(
   routeLocale: Locale
 ): GetServerSideProps<CompanyPageProps> {
-  return async () => ({
-    props: {
-      locale: routeLocale,
-    },
-  });
+  return async ({ query }) => {
+    const requested = readCompanyLandingVariant(query.v);
+    return {
+      props: {
+        locale: routeLocale,
+        variant: requested ?? DEFAULT_COMPANY_LANDING_VARIANT,
+        showVariantSwitch:
+          process.env.NODE_ENV !== "production" || requested !== null,
+      },
+    };
+  };
 }
 
-export const getServerSideProps: GetServerSideProps = async ({ req }) => ({
-  redirect: {
-    destination: getCompanyLocalePath(
-      resolveOfficialJobsLocaleFromRequest(req)
-    ),
-    permanent: false,
-  },
-});
+export const getServerSideProps: GetServerSideProps = async ({
+  req,
+  query,
+}) => {
+  const requested = readCompanyLandingVariant(query.v);
+  const path = getCompanyLocalePath(resolveOfficialJobsLocaleFromRequest(req));
+  return {
+    redirect: {
+      destination: requested ? `${path}?v=${requested}` : path,
+      permanent: false,
+    },
+  };
+};

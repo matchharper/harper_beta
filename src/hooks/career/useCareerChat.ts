@@ -39,6 +39,7 @@ import { useCareerPromptVariantStore } from "@/store/useCareerPromptVariantStore
 import { getCareerBrowserTimeZone } from "@/lib/career/requestTimeZone";
 import { flushCareerFormDraftSaves } from "@/components/career/chat/formDraftSync";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
+import type { CareerMessageReplyTo } from "@/lib/career/chatMessageContext";
 
 type SendChatArgs = {
   formResponseMessageId?: number;
@@ -67,6 +68,12 @@ type SendChatArgs = {
   viewedRoleId?: string;
   /** The form open beside the chat when this was sent. */
   viewedFormId?: number;
+  /** The document page open when this was sent. */
+  viewedDocumentId?: string;
+  /** Written about their criteria, from 수정 on 원하는 조건. */
+  aboutBrief?: boolean;
+  /** The earlier message this is sent as a reply to. The request carries its ID; the route reads the message again. */
+  replyTo?: CareerMessageReplyTo;
   selectedMatchingId?: string;
   pendingAction?: CareerPendingActionReference;
   actionItem?: { id: string; revision: number };
@@ -239,6 +246,10 @@ const toRecommendationStatusAnchor = (value: unknown) => {
 const isAbortLikeError = (error: unknown) =>
   (error instanceof DOMException && error.name === "AbortError") ||
   (error instanceof Error && error.name === "AbortError");
+
+/** fetch rejects with a TypeError only when no response arrived: a dropped connection or a restarting server. */
+const isUnreachableError = (error: unknown) => error instanceof TypeError;
+const STOP_RESEND_DELAYS_MS = [500, 1000, 2000, 4000];
 
 export const useCareerChat = ({
   isOnboardingDone,
@@ -515,21 +526,29 @@ export const useCareerChat = ({
     const stopping = (async () => {
       let confirmed = false;
       try {
-        const response = await fetchWithAuth("/api/talent/chat/stop", {
-          method: "POST",
-          body: JSON.stringify({
-            conversationId,
-            stopAll: true,
-            clientRequestIds: [...pendingAdmissions.map(([id]) => id), ...failedRequests.map(([, value]) => value.requestId)],
-            clientRequestId: requestId,
-            assistantMessage: assistantSnapshot ? {
-              content: assistantSnapshot.content,
-              recommendationStatusAfterCharCount: assistantSnapshot.recommendationStatusAfterCharCount,
-              thinkingLogs: assistantSnapshot.thinkingLogs,
-            } : undefined,
-            userMessageId: sourceMessage?.id,
-          }),
+        const stopBody = JSON.stringify({
+          conversationId,
+          stopAll: true,
+          clientRequestIds: [...pendingAdmissions.map(([id]) => id), ...failedRequests.map(([, value]) => value.requestId)],
+          clientRequestId: requestId,
+          assistantMessage: assistantSnapshot ? {
+            content: assistantSnapshot.content,
+            recommendationStatusAfterCharCount: assistantSnapshot.recommendationStatusAfterCharCount,
+            thinkingLogs: assistantSnapshot.thinkingLogs,
+          } : undefined,
+          userMessageId: sourceMessage?.id,
         });
+        // A Stop that got no answer is sent again: stopping the conversation twice is harmless, and the person's
+        // Stop should not be lost to a dropped connection. Any answer from the server is final.
+        let response: Response | undefined;
+        for (let attempt = 0; !response; attempt += 1) {
+          try {
+            response = await fetchWithAuth("/api/talent/chat/stop", { method: "POST", body: stopBody });
+          } catch (error) {
+            if (!isUnreachableError(error) || attempt >= STOP_RESEND_DELAYS_MS.length) throw error;
+            await new Promise((resolve) => setTimeout(resolve, STOP_RESEND_DELAYS_MS[attempt]));
+          }
+        }
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(getErrorMessage(payload, tCareer(H.messageSendFailed)));
         confirmed = true;
@@ -577,7 +596,8 @@ export const useCareerChat = ({
         ])).catch(() => undefined);
       } catch (error) {
         if (mountedRef.current && currentConversationRef.current === conversationId && activeClientRequestIdRef.current === requestId)
-          setChatError(error instanceof Error ? error.message : tCareer(H.messageSendUnexpected));
+          setChatError(isUnreachableError(error) ? tCareer(H.chatStopUnreachable)
+            : error instanceof Error ? error.message : tCareer(H.messageSendUnexpected));
       } finally {
         cancellationSavePendingRef.current = false;
         setStopPending(false);
@@ -644,6 +664,17 @@ export const useCareerChat = ({
 
   const replaceMessage = useCallback((targetId: string | number, message: CareerMessage) => {
     setLocalMessages((prev) => replaceMessageById(prev, targetId, message));
+  }, []);
+
+  /** The person's reaction on a message held here (a reply this session received); history rows are patched in their cache. */
+  const setMessageReaction = useCallback((messageId: string | number, reaction: string | null) => {
+    setLocalMessages((current) =>
+      current.some((message) => String(message.id) === String(messageId))
+        ? current.map((message) =>
+            String(message.id) === String(messageId) ? { ...message, reaction } : message
+          )
+        : current
+    );
   }, []);
 
   const removeMessages = useCallback((messageIds: Array<string | number>) => {
@@ -747,7 +778,7 @@ export const useCareerChat = ({
         // Exact failed transport envelopes retain identity on an explicit retry.
         // This does not deduplicate new successful messages by their wording.
         const draftKey = JSON.stringify([user.id, conversationId, args.text, args.link, args.messageType,
-          args.opportunityMentions, args.applyRequest, args.exploreCard, args.viewedRoleId, args.viewedFormId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
+          args.opportunityMentions, args.applyRequest, args.exploreCard, args.viewedRoleId, args.viewedFormId, args.viewedDocumentId, args.aboutBrief, args.replyTo?.messageId, args.selectedMatchingId, args.actionItem, args.formResponseMessageId, args.conversationStarterId, args.coachingActivityAction, args.internalCallAnswerSubmission, args.pendingAction, args.devSkill, fileIds]);
         const admission = failedAdmissions.current.get(draftKey) ?? { requestId: queued?.clientRequestId ?? crypto.randomUUID(), body: undefined };
         const clientRequestId = admission.requestId;
         const pendingAdmission = { conversationId, stopped: false };
@@ -756,7 +787,8 @@ export const useCareerChat = ({
         const inputPending = Boolean(queued) || hasActiveInputTurn;
         if (!queued) {
           setLocalMessages(prev => [...prev, { id: tempId, clientRequestId, role: "user", content: args.text, inputPending,
-            opportunityMentions: args.opportunityMentions, messageType: args.messageType ?? "chat", createdAt: new Date().toISOString() }]);
+            opportunityMentions: args.opportunityMentions, ...(args.replyTo ? { replyTo: args.replyTo } : {}),
+            messageType: args.messageType ?? "chat", createdAt: new Date().toISOString() }]);
         }
         setChatError("");
         setAdmissions(current => ({ ...current, [conversationId]: (current[conversationId] ?? 0) + 1 }));
@@ -774,7 +806,8 @@ export const useCareerChat = ({
           }
           const body = admission.body ?? JSON.stringify({ durable: true, conversationId, clientRequestId, message: args.text,
             link: args.link, messageType: args.messageType, opportunityMentions: args.opportunityMentions, applyRequest: args.applyRequest, exploreCard: args.exploreCard,
-            viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
+            viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, viewedDocumentId: args.viewedDocumentId, aboutBrief: args.aboutBrief, replyToMessageId: args.replyTo?.messageId,
+            selectedMatchingId: args.selectedMatchingId, uploadedDocumentIds, formResponseMessageId: args.formResponseMessageId,
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
             devSkill: args.devSkill,
             coachingActivityAction: args.coachingActivityAction, internalCallAnswerSubmission: args.internalCallAnswerSubmission, pendingAction: args.pendingAction,
@@ -909,6 +942,7 @@ export const useCareerChat = ({
           role: "user",
           content: composed,
           opportunityMentions: args.opportunityMentions,
+          ...(args.replyTo ? { replyTo: args.replyTo } : {}),
           messageType,
           createdAt: nowIso,
         },
@@ -961,6 +995,7 @@ export const useCareerChat = ({
             messageType,
             opportunityMentions: args.opportunityMentions,
             viewedRoleId: args.viewedRoleId, viewedFormId: args.viewedFormId, selectedMatchingId: args.selectedMatchingId,
+            viewedDocumentId: args.viewedDocumentId, aboutBrief: args.aboutBrief, replyToMessageId: args.replyTo?.messageId,
             pendingAction: args.pendingAction,
             actionItem: args.actionItem,
             textChatModel,
@@ -1736,7 +1771,8 @@ export const useCareerChat = ({
         setLocalMessages(current => [...current, { id: queuedMessage.tempId, clientRequestId, role: "user", inputPending: true,
           content: args.link?.trim() ? `${text}\n\n${tCareer(H.referenceLink, { link: args.link.trim() })}` : text,
           attachments: args.files?.map(file => ({ name: file.name, mime: file.type || undefined, size: file.size })),
-          messageType: args.messageType ?? "chat", opportunityMentions: args.opportunityMentions, createdAt: queuedMessage.createdAt }]);
+          messageType: args.messageType ?? "chat", opportunityMentions: args.opportunityMentions,
+          ...(args.replyTo ? { replyTo: args.replyTo } : {}), createdAt: queuedMessage.createdAt }]);
       }
     }
     const run = async () => {
@@ -1800,6 +1836,7 @@ export const useCareerChat = ({
     appendMessage,
     replaceMessage,
     removeMessages,
+    setMessageReaction,
     chatPending,
     chatAdmissionPending: queuedMessagePending || Boolean(conversationId && admissions[conversationId]),
     canStopChat: chatPending || queuedMessagePending || continuationPending || hasDurableWork || messages.some(message => String(message.id).startsWith("live:") && message.workPending !== false) || Boolean(conversationId && admissions[conversationId]) || stopPending,

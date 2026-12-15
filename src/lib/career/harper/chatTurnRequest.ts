@@ -19,6 +19,7 @@ import { CAREER_CONVERSATION_STARTER_IDS, type CareerConversationStarterId } fro
 import { parseCareerFormResponses } from "@/lib/career/forms/schema";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 import { extractCareerOpportunityMentions } from "@/lib/career/opportunityMentionText";
+import { readMessageReplyTo, readViewedDocument } from "@/lib/career/chatMessageContext";
 import { exploreCardSnapshotSchema } from "@/lib/career/explore/types";
 import {
   buildBackgroundRunEvent,
@@ -146,6 +147,10 @@ function chatMessageInput(row: TalentMessageRow, timeZone: string, arrivedWhileW
       ? { roleId: viewed.roleId, label: typeof viewed.label === "string" ? viewed.label : viewed.roleId }
       : null,
     viewedForm: viewedFormOf(payload),
+    // What the chat route stored with the message: the document open on screen, the message it replies to.
+    viewedDocument: readViewedDocument(payload),
+    aboutBrief: payload.aboutBrief === true,
+    replyTo: readMessageReplyTo(payload),
     // Postings they named in the message (the /jobs draft, the composer's @-mention) are what the message is about.
     mentionedOpportunities: extractCareerOpportunityMentions(String(row.content ?? ""))
       .flatMap(mention => mention.roleId && !mention.targetKind ? [{ roleId: mention.roleId, label: mention.label || mention.roleId }] : []),

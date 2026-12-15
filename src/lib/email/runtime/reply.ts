@@ -7,6 +7,7 @@ import {
 import { processExternalCandidateReply } from "./externalReply";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
 import { networkReplyAddresses } from "@/lib/network/outreach/address";
+import { headhunterReplyAddresses } from "@/lib/headhunter/address";
 import { runCareerChatTurn } from "@/lib/career/chatTurn";
 import { dispatchCareerCheckpoint } from "@/lib/career/agentContinuation";
 import { emailAssistantModel } from "./model";
@@ -138,8 +139,13 @@ export async function processEmailReply(
     (networkReplyAddresses(recipients).length > 0 || Boolean(metadata.networkEmail)) &&
     !companyReplyAddresses(recipients).length && !metadata.companyEmail &&
     !externalCandidateReplyAddresses(recipients).length && !metadata.externalCandidateEmail;
+  // AI 헤드헌터(headhunter/)의 대화: 수신거부 버튼 메일까지 그쪽에서 받는다.
+  const toHeadhunter =
+    (headhunterReplyAddresses(recipients).length > 0 || Boolean(metadata.headhunterEmail)) && !toNetworkThread &&
+    !companyReplyAddresses(recipients).length && !metadata.companyEmail &&
+    !externalCandidateReplyAddresses(recipients).length && !metadata.externalCandidateEmail;
   const automated = automaticEmailReason(received, getDefaultResendFromEmail());
-  if (automated && !toNetworkThread) throw new EmailPermanentError(automated);
+  if (automated && !toNetworkThread && !toHeadhunter) throw new EmailPermanentError(automated);
   const special = {
     admin,
     job,
@@ -155,6 +161,10 @@ export async function processEmailReply(
     return processCompanyEmailReply({ ...special, fullBody });
   if (externalCandidateReplyAddresses(recipients).length || metadata.externalCandidateEmail)
     return processExternalCandidateReply(special);
+  if (toHeadhunter) {
+    const { processHeadhunterEmailReply } = await import("@/lib/headhunter/inbound.server");
+    return processHeadhunterEmailReply({ ...special, automated });
+  }
   if (toNetworkThread) {
     // Loaded only for a /network reply: its modules are server-only, and the rest of this runtime stays importable without them.
     const { processNetworkEmailReply } = await import("@/lib/network/outreach/inbound.server");

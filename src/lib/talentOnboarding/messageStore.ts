@@ -376,8 +376,10 @@ export async function fetchVisibleMessagesPage(args: {
   conversationId: string;
   limit?: number;
   beforeMessageId?: number | null;
+  /** Reads only this person's rows, for a read that starts before the conversation is known to be theirs. */
+  userId?: string;
 }) {
-  const { admin, conversationId, limit = 20, beforeMessageId } = args;
+  const { admin, conversationId, limit = 20, beforeMessageId, userId } = args;
   const pageSize = Math.max(1, Math.min(limit, 100));
   const visibleRows: TalentMessageRow[] = [];
   const batchSize = Math.min(Math.max(pageSize + 1, 40), 100);
@@ -396,6 +398,9 @@ export async function fetchVisibleMessagesPage(args: {
 
     if (cursor) {
       query = query.lt("id", cursor);
+    }
+    if (userId) {
+      query = query.eq("user_id", userId);
     }
 
     const { data, error } = await query;

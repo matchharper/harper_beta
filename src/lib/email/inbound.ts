@@ -1,6 +1,7 @@
 import { companyReplyAddresses } from "./companyAlias";
 import { externalCandidateReplyAddresses } from "@/lib/org/agent/externalInvite";
 import { networkReplyAddresses } from "@/lib/network/outreach/address";
+import { headhunterReplyAddresses } from "@/lib/headhunter/address";
 import { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/server";
 import { normalizeAddressList, normalizeEmailAddress } from "@/lib/email/parse";
 import { createReplyToken, hashReplyToken } from "@/lib/email/security";
@@ -138,6 +139,9 @@ export function classifyInboundEmailJob(args: {
   // Replies in a /network conversation (network+<token>@reply domain): answered by the /network Harper, never by Career.
   if (networkReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
     return { kind: "reply", metadata: { networkEmail: true } };
+  // Replies to the AI headhunter (hh+<token>@reply domain): handled by src/lib/headhunter/inbound.server.ts, never by Career.
+  if (headhunterReplyAddresses([...args.toAddresses, ...args.ccAddresses]).length)
+    return { kind: "reply", metadata: { headhunterEmail: true } };
   const orgIntroCaptureAddresses = getMatchedOrgIntroCaptureAddresses(args);
   if (orgIntroCaptureAddresses.length > 0) {
     return {

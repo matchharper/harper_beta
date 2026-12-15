@@ -1,5 +1,5 @@
 import { TOOL_DESCRIPTIONS } from "@/lib/llm/toolDescriptions";
-import { RESUME_ITEM_TYPE, keptResumeChanges, resumeItemChangeIds } from "./resumeItem";
+import { RESUME_ITEM_TYPE, keptResumeChanges, readResumeAnswer, resumeItemChangeIds, resumePersonChanges } from "./resumeItem";
 import { z } from "zod";
 import type { getTalentSupabaseAdmin } from "@/lib/talentOnboarding/admin";
 import {
@@ -517,8 +517,11 @@ function validateResponse(
     if ((item.type === "checkbox" || item.type === "consent") && typeof value !== "boolean") throw new CareerFormError("invalid_answer", "Checkbox value must be boolean");
     if (item.type === RESUME_ITEM_TYPE) {
       const ids = new Set(resumeItemChangeIds(item));
-      if (!Array.isArray(value) || value.some(id => !ids.has(id))) throw new CareerFormError("invalid_answer", "Unknown resume change");
-    }
+      if (!value || typeof value !== "object") throw new CareerFormError("invalid_answer", "A resume answer lists the kept changes");
+      const answer = readResumeAnswer(item, value);
+      if (answer.kept.some(id => !ids.has(id)) || Object.keys(answer.edits).some(place => !place.startsWith("/") && !ids.has(place.split("/")[0])))
+        throw new CareerFormError("invalid_answer", "Unknown resume change");
+    } else if (value && typeof value === "object" && !Array.isArray(value)) throw new CareerFormError("invalid_answer", "Only a resume takes edits by place");
     if (["select", "multiselect"].includes(item.type)) {
       const options = getCareerFormContent(item).options;
       const ids = new Set((Array.isArray(options) ? options : []).map(option => typeof option === "string" ? option : option?.id));
@@ -652,20 +655,24 @@ export async function prepareCareerFormResponse(args: Scope & { input: unknown; 
     if (baseError) throw new Error(baseError.message);
     if (!base) throw new CareerFormError("file_unavailable", `${item.label}: the resume it starts from is no longer there`);
     let kept: ReturnType<typeof keptResumeChanges>;
+    let typed: ReturnType<typeof resumePersonChanges>;
     try {
-      kept = keptResumeChanges(item, answer.values[item.id], (base.structured_content as { content?: unknown } | null)?.content);
+      const content = (base.structured_content as { content?: unknown } | null)?.content;
+      kept = keptResumeChanges(item, answer.values[item.id], content);
+      typed = resumePersonChanges(item, answer.values[item.id], content);
     } catch (cause) {
       throw new CareerFormError("invalid_answer", `${item.label}: ${cause instanceof Error ? cause.message : String(cause)}`);
     }
     let documentId = content.documentId;
     let revision = typeof content.revision === "number" ? content.revision : undefined;
-    if (kept.length) {
+    if (kept.length || typed.length) {
       const { generateResume } = await import("@/lib/resumes/service");
       // Named for the posting it goes to, so their documents tell this version from the one it came from.
       const target = await applicationTargetRole(args, form);
       const person = (base.structured_content as { content?: { basics?: { name?: unknown } } } | null)?.content?.basics?.name;
       const made = await generateResume({
         admin: args.admin, userId: args.userId, userMessageId: input.requestId, requestId: `${input.requestId}:${item.id}`,
+        personChanges: typed,
         input: {
           action: "copy", document_id: content.documentId, expected_revision: revision, changes: kept,
           document_name: target && typeof person === "string" && person.trim()

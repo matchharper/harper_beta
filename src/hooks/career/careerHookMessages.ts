@@ -179,6 +179,10 @@ export const CAREER_HOOK_MESSAGES = {
     "career.common.career.1clmbsb",
     "요청한 검색을 중지했습니다."
   ),
+  chatStopUnreachable: t(
+    "new",
+    "연결이 끊겨 멈추지 못했어요. 다시 눌러 주세요."
+  ),
   opportunityListLoadFailed: t(
     "career.common.career_hook_messages.0r1cfx7",
     "기회 목록을 불러오지 못했습니다."

@@ -1,7 +1,6 @@
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
 import { getMetaItems } from "../CareerHistoryPanel";
@@ -17,6 +16,10 @@ import {
 } from "@/lib/career/companyJobs";
 import CareerOpportunityPreviewCard from "../history/CareerOpportunityPreviewCard";
 import CareerOpportunityPreviewModal from "../history/CareerOpportunityPreviewModal";
+import {
+  OpportunityCardsSkeleton,
+  OpportunityRowsSkeleton,
+} from "../history/OpportunitySkeletons";
 import type { CareerHistoryOpportunity } from "../types";
 
 export default function CompanyJobsList({
@@ -142,6 +145,11 @@ export default function CompanyJobsList({
               item.titleSimilarity !== null)
         )
         .slice(0, previewLimit);
+  const jobsSkeleton = bare ? (
+    <OpportunityRowsSkeleton count={previewLimit} />
+  ) : (
+    <OpportunityCardsSkeleton count={previewLimit} />
+  );
   return (
     <section
       className={
@@ -280,15 +288,7 @@ export default function CompanyJobsList({
             ))}
         </div>
       )}
-      {loading && (
-        <div
-          className="flex justify-center py-6"
-          role="status"
-          aria-label={t("career.company.jobs.loading", "포지션 불러오는 중")}
-        >
-          <Loader2 className="h-5 w-5 animate-spin" />
-        </div>
-      )}
+      {loading ? jobsSkeleton : null}
       {query.isError && (
         <div role="alert" className="mt-4 text-sm text-critical">
           <p>
@@ -331,15 +331,7 @@ export default function CompanyJobsList({
         </p>
       )}
       <div ref={sentinel} className="h-1" />
-      {isFetchingNextPage && (
-        <div
-          role="status"
-          className="flex justify-center py-4"
-          aria-label={t("career.company.jobs.loading", "포지션 불러오는 중")}
-        >
-          <Loader2 className="h-5 w-5 animate-spin" />
-        </div>
-      )}
+      {isFetchingNextPage ? <div className="mt-3">{jobsSkeleton}</div> : null}
       <CareerOpportunityPreviewModal
         item={selected}
         onClose={() => setSelected(null)}

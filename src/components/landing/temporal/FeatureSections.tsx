@@ -448,7 +448,7 @@ function FeatureRow({
   children: ReactNode;
 }) {
   return (
-    <div id={id} className="scroll-mt-24 py-14 md:py-24">
+    <div id={id} className="scroll-mt-24 py-8 md:py-16">
       <div
         className={cn(
           tw.shell,

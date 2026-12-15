@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
 import { useCareerCompanyFollowContext } from "@/components/career/CareerSidebarContext";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import type { SimilarOpportunity } from "@/lib/career/similarOpportunities.server";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import type { CareerHistoryOpportunity } from "../types";
 import CareerOpportunityPreviewCard from "./CareerOpportunityPreviewCard";
+import { OpportunityCardsSkeleton } from "./OpportunitySkeletons";
 import { postingDetailQueryKey } from "./postingDetail";
 
 /** Starts loading as soon as a detail opens, so the list is ready by the time the person reaches it. */
@@ -49,23 +50,29 @@ export default function SimilarOpportunities({
   const { user } = useCareerCompanyFollowContext();
   const logCareerEvent = useCareerLogEvent();
   const queryClient = useQueryClient();
+  // Theme B's opportunity page draws it as its last section: the same heading as the others, no rule above.
+  const dots = useCareerDotsSkin();
   const query = useSimilarOpportunities(item);
   const items = query.data ?? [];
   if (!query.isPending && !query.isError && items.length === 0) return null;
 
   return (
-    <section className="mt-10 border-t border-neutral-1000-a05 pt-6">
-      <h2 className="mb-4 text-[16px] font-medium">
+    <section
+      className={
+        dots
+          ? "career-dots-detail-similar"
+          : "mt-10 border-t border-neutral-1000-a05 pt-6"
+      }
+    >
+      <h2
+        className={
+          dots ? "career-dots-detail-heading" : "mb-4 text-[16px] font-medium"
+        }
+      >
         {t("career.history.similar.title", "비슷한 기회")}
       </h2>
       {query.isPending ? (
-        <div
-          className="flex justify-center py-6"
-          role="status"
-          aria-label={t("career.company.jobs.loading", "포지션 불러오는 중")}
-        >
-          <Loader2 className="h-5 w-5 animate-spin" />
-        </div>
+        <OpportunityCardsSkeleton />
       ) : query.isError ? (
         <p role="alert" className="text-sm text-critical">
           {t("career.company.jobs.load_failed", "포지션을 불러오지 못했어요.")}

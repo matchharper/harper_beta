@@ -11,6 +11,11 @@ import { formatCareerLocation } from "@/lib/career/locationDisplay";
 import { OpportunityType } from "@/lib/opportunityType";
 import { CareerMobileBackButton } from "../CareerBackButton";
 import { getMetaItems } from "../CareerHistoryPanel";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import CareerDotsOpportunityDetail, {
+  type CareerDotsOpportunityDecision,
+} from "../dots/opportunities/detail/CareerDotsOpportunityDetail";
 import { getCareerOpportunityTypeLabel } from "../opportunityTypeMeta";
 import type { CareerHistoryOpportunity } from "../types";
 import CompanyFactsGrid from "../company/CompanyFactsGrid";
@@ -47,12 +52,102 @@ function Row({ children, label }: { children: ReactNode; label: string }) {
   );
 }
 
+type OpportunityDetailPageProps = {
+  actions?: ReactNode;
+  backLabel: string;
+  /**
+   * Theme B: the answers to an opportunity the person has not kept yet, drawn in the page's own action bar.
+   * Without it the bar shows `actions` as it is.
+   */
+  decision?: CareerDotsOpportunityDecision;
+  /** Theme B: an answer that could not be saved, shown under the action bar. */
+  error?: string;
+  item: CareerHistoryOpportunity;
+  mobileBackTarget?: HTMLElement | null;
+  onBack: () => void;
+  onOpenCompany?: (item: CareerHistoryOpportunity) => void;
+  onOpenLink: (url: string) => void;
+  /** Opens one of the similar opportunities shown under the posting. */
+  onOpenSimilar?: (item: CareerHistoryOpportunity) => void;
+  /** Theme B: keeps the person's memo on it. Without it the page offers none. */
+  onUpdateTalentMemo?: (
+    item: CareerHistoryOpportunity,
+    talentMemo: string | null
+  ) => void | Promise<void>;
+  /** Theme B: a posting opened on its own, which is not the person's until they keep it. */
+  posting?: boolean;
+};
+
+/**
+ * The page's one way back. Theme B's panel shows it in the panel bar; everywhere else it is the page's own
+ * control (the mobile header's on a phone).
+ */
+function OpportunityDetailBack({
+  backLabel,
+  mobileBackTarget,
+  onBack,
+}: Pick<
+  OpportunityDetailPageProps,
+  "backLabel" | "mobileBackTarget" | "onBack"
+>) {
+  return (
+    <CareerPageBack label={backLabel} onBack={onBack}>
+      {mobileBackTarget ? (
+        createPortal(
+          <CareerMobileBackButton aria-label={backLabel} onClick={onBack} />,
+          mobileBackTarget
+        )
+      ) : (
+        <div className="mb-2 flex items-center">
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel}
+          </MuteButton>
+        </div>
+      )}
+    </CareerPageBack>
+  );
+}
+
+/**
+ * One opportunity as its own page. Theme B draws every state of an opportunity with one design
+ * (CareerDotsOpportunityDetail); theme A keeps the page below.
+ */
+export default function OpportunityDetailPage(
+  props: OpportunityDetailPageProps
+) {
+  const dots = useCareerDotsSkin();
+  if (!dots) return <ClassicOpportunityDetailPage {...props} />;
+  const { backLabel, item, mobileBackTarget, onBack } = props;
+  return (
+    <CareerDotsOpportunityDetail
+      key={item.id}
+      item={item}
+      back={
+        <OpportunityDetailBack
+          backLabel={backLabel}
+          mobileBackTarget={mobileBackTarget}
+          onBack={onBack}
+        />
+      }
+      posting={props.posting}
+      decision={props.decision}
+      legacyActions={props.actions}
+      onUpdateTalentMemo={props.onUpdateTalentMemo}
+      error={props.error}
+      onOpenCompany={props.onOpenCompany}
+      onOpenLink={props.onOpenLink}
+      onOpenSimilar={props.onOpenSimilar}
+    />
+  );
+}
+
 /**
  * One opportunity as its own page: the role at its company, why Harper picked
  * it, the actions, then the company at a glance and the posting. Following
  * the company lives on the company page.
  */
-export default function OpportunityDetailPage({
+function ClassicOpportunityDetailPage({
   actions,
   backLabel,
   item,
@@ -61,17 +156,7 @@ export default function OpportunityDetailPage({
   onOpenCompany,
   onOpenLink,
   onOpenSimilar,
-}: {
-  actions?: ReactNode;
-  backLabel: string;
-  item: CareerHistoryOpportunity;
-  mobileBackTarget?: HTMLElement | null;
-  onBack: () => void;
-  onOpenCompany?: (item: CareerHistoryOpportunity) => void;
-  onOpenLink: (url: string) => void;
-  /** Opens one of the similar opportunities shown under the posting. */
-  onOpenSimilar?: (item: CareerHistoryOpportunity) => void;
-}) {
+}: OpportunityDetailPageProps) {
   const t = useCareerT();
   const { locale } = useMessages();
   const pageRef = useRef<HTMLElement>(null);
@@ -158,19 +243,11 @@ export default function OpportunityDetailPage({
       data-career-wide-page=""
       className="min-w-0 pb-24 text-neutral-primary outline-none md:pb-10"
     >
-      {mobileBackTarget ? (
-        createPortal(
-          <CareerMobileBackButton aria-label={backLabel} onClick={onBack} />,
-          mobileBackTarget
-        )
-      ) : (
-        <div className="mb-2 flex items-center">
-          <MuteButton variant="transparent" onClick={onBack}>
-            <ArrowLeft aria-hidden className="size-4" />
-            {backLabel}
-          </MuteButton>
-        </div>
-      )}
+      <OpportunityDetailBack
+        backLabel={backLabel}
+        mobileBackTarget={mobileBackTarget}
+        onBack={onBack}
+      />
 
       <header className="flex min-w-0 items-start gap-3.5">
         <CompanyLogo

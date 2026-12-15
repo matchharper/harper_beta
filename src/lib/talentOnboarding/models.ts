@@ -23,6 +23,11 @@ import {
   parseCareerCoachingActivity,
   type CareerCoachingActivity,
 } from "@/lib/career/careerCoachingActivitySchema";
+import {
+  readMessageReaction,
+  readMessageReplyTo,
+  type CareerMessageReplyTo,
+} from "@/lib/career/chatMessageContext";
 
 export type TalentConversationRow = {
   career_coaching_activity_message_id?: number | null;
@@ -163,6 +168,10 @@ export type TalentMessageResponse = {
   turnFailed?: boolean;
   turnPending?: boolean;
   clientRequestId?: string;
+  /** The emoji the person left on this message. */
+  reaction?: string | null;
+  /** The earlier message this one was sent as a reply to. */
+  replyTo?: CareerMessageReplyTo;
 };
 
 export function normalizeTalentMessageThinkingLogs(value: unknown): string[] {
@@ -193,6 +202,8 @@ export function toTalentMessageResponse(
   const opportunityMentions = item.role === "user"
     ? extractCareerOpportunityMentions(visibleContent)
     : [];
+  const reaction = readMessageReaction(payload);
+  const replyTo = item.role === "user" ? readMessageReplyTo(payload) : null;
   return {
     artifactReplyId: typeof payload.artifactReplyId === "string"
       ? payload.artifactReplyId
@@ -235,6 +246,8 @@ export function toTalentMessageResponse(
     clientRequestId: item.payload && typeof item.payload === "object" && !Array.isArray(item.payload) && typeof item.payload.clientRequestId === "string" ? item.payload.clientRequestId : undefined,
     turnStopped: isCareerTurnStopped(item.payload),
     turnFailed: isCareerTurnFailed(item.payload),
+    ...(reaction ? { reaction } : {}),
+    ...(replyTo ? { replyTo } : {}),
   };
 }
 

@@ -11,7 +11,7 @@ import type {
   CareerOpportunityMeeting,
   CareerTalentRoleActivity,
 } from "../types";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
 import RichText from "@/components/ui/rich-text";
 import { Textarea } from "@/components/ui/textarea";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -21,6 +21,7 @@ import {
   formatCareerMeetingDateTimeRange,
 } from "@/lib/career/meetingDisplay";
 import { cn } from "@/lib/utils";
+import { getDotsStageLabel } from "../dots/opportunities/labels";
 import { getSavedOpportunityStatusLabel } from "./savedOpportunityStatus";
 
 type TimelineEntry =
@@ -61,31 +62,23 @@ export function buildTimelineEntries(item: CareerHistoryOpportunity) {
   );
 }
 
-export default function TalentRoleActivityTimeline({
-  item,
-  showMemo = false,
-  loadError,
-  onAddTalentMemo,
-  pending,
-}: {
-  item: CareerHistoryOpportunity;
-  onAddTalentMemo?: (
-    item: CareerHistoryOpportunity,
-    talentMemo: string
-  ) => void | Promise<void>;
-  loadError?: ReactNode;
-  pending: boolean;
-  showMemo?: boolean;
-}) {
+type AddTalentMemo = (
+  item: CareerHistoryOpportunity,
+  talentMemo: string
+) => void | Promise<void>;
+
+/** The memo being written for one opportunity, and saving it. The draft belongs to the opportunity it was typed on. */
+function useTalentMemoDraft(
+  item: CareerHistoryOpportunity,
+  onAddTalentMemo: AddTalentMemo | undefined,
+  pending: boolean
+) {
   const t = useCareerT();
-  const { locale } = useMessages();
   const [draftState, setDraftState] = useState({ draft: "", itemId: item.id });
-  const [renderedAt] = useState(Date.now);
   const [saveError, setSaveError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const draft = draftState.itemId === item.id ? draftState.draft : "";
   const disabled = pending || submitting;
-  const timelineEntries = buildTimelineEntries(item);
 
   const handleSubmit = async () => {
     const content = draft.trim();
@@ -107,6 +100,37 @@ export default function TalentRoleActivityTimeline({
       setSubmitting(false);
     }
   };
+
+  return {
+    draft,
+    setDraft: (value: string) =>
+      setDraftState({ draft: value, itemId: item.id }),
+    disabled,
+    submitting,
+    saveError,
+    handleSubmit,
+  };
+}
+
+export default function TalentRoleActivityTimeline({
+  item,
+  showMemo = false,
+  loadError,
+  onAddTalentMemo,
+  pending,
+}: {
+  item: CareerHistoryOpportunity;
+  onAddTalentMemo?: AddTalentMemo;
+  loadError?: ReactNode;
+  pending: boolean;
+  showMemo?: boolean;
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const [renderedAt] = useState(Date.now);
+  const { draft, setDraft, disabled, submitting, saveError, handleSubmit } =
+    useTalentMemoDraft(item, onAddTalentMemo, pending);
+  const timelineEntries = buildTimelineEntries(item);
 
   return (
     <section className="mt-6">
@@ -149,9 +173,7 @@ export default function TalentRoleActivityTimeline({
               )}
               disabled={disabled}
               maxLength={10_000}
-              onChange={(event) =>
-                setDraftState({ draft: event.target.value, itemId: item.id })
-              }
+              onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                   event.preventDefault();
@@ -370,5 +392,235 @@ export default function TalentRoleActivityTimeline({
           ))}
       </div>
     </section>
+  );
+}
+
+/**
+ * Theme B's 기록: what happened with one opportunity, newest first, one line each (meetings, changes of state, what
+ * the company did). The person's own memos are under 메모.
+ */
+export function TalentRoleActivityLog({
+  item,
+  loadError,
+}: {
+  item: CareerHistoryOpportunity;
+  loadError?: ReactNode;
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const [renderedAt] = useState(Date.now);
+  // Memos have their own section; a record with nothing to say (no known kind, no text) is not a row.
+  const entries = buildTimelineEntries(item).filter(
+    (entry) =>
+      entry.type === "meeting" ||
+      entry.activity.kind === "saved_stage_changed" ||
+      entry.activity.kind === "company_profile_viewed" ||
+      (entry.activity.kind !== "memo" && Boolean(entry.activity.content))
+  );
+  const label = t("career.dots.detail.log.title", "기록");
+
+  if (loadError) return <div className="career-dots-detail-log">{loadError}</div>;
+  // Nothing while it loads: a section that showed a spinner and then turned out empty would flash on the page.
+  if (item.activityTimelineLoaded === false || entries.length === 0) return null;
+
+  return (
+    <div className="career-dots-detail-log">
+      <h3 className="career-dots-detail-sub">{label}</h3>
+      <ol aria-label={label}>
+        {entries.map((entry) => {
+          if (entry.type === "meeting") {
+            const dateTime = formatCareerMeetingDateTimeRange({
+              endAt: entry.meeting.endAt,
+              locale,
+              startAt: entry.meeting.startAt,
+            });
+            const past = new Date(entry.meeting.endAt).getTime() < renderedAt;
+            return (
+              <li key={entry.id} className="career-dots-detail-log-row">
+                <span className="career-dots-detail-log-what">
+                  {entry.meeting.title ??
+                    (past
+                      ? t(
+                          "career.history.talent_role_activity_timeline.past_meeting",
+                          "지난 미팅"
+                        )
+                      : t(
+                          "career.history.talent_role_activity_timeline.upcoming_meeting",
+                          "예정된 미팅"
+                        ))}
+                </span>
+                {dateTime ? (
+                  <span className="career-dots-detail-log-detail">
+                    {dateTime}
+                  </span>
+                ) : null}
+                {entry.meeting.confirmedAt ? (
+                  <time
+                    className="career-dots-detail-log-time"
+                    dateTime={entry.meeting.confirmedAt}
+                  >
+                    {formatCareerActivityRelativeTime(
+                      entry.meeting.confirmedAt,
+                      locale,
+                      new Date(renderedAt)
+                    )}
+                  </time>
+                ) : null}
+              </li>
+            );
+          }
+
+          const { activity } = entry;
+          const stageChange = activity.kind === "saved_stage_changed";
+          return (
+            <li key={entry.id} className="career-dots-detail-log-row">
+              {stageChange ? (
+                <>
+                  <span className="career-dots-detail-log-what">
+                    {t("career.dots.detail.log.stage_changed", "상태 변경")}
+                  </span>
+                  {activity.savedStage ? (
+                    <span className="career-dots-detail-log-detail">
+                      {activity.previousStage
+                        ? t(
+                            "career.dots.detail.log.stage_from_to",
+                            "{from} → {to}",
+                            {
+                              values: {
+                                from: getDotsStageLabel(
+                                  activity.previousStage,
+                                  t
+                                ),
+                                to: getDotsStageLabel(activity.savedStage, t),
+                              },
+                            }
+                          )
+                        : getDotsStageLabel(activity.savedStage, t)}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <span className="career-dots-detail-log-what" data-wrap="">
+                  {activity.kind === "company_profile_viewed"
+                    ? t(
+                        "career.history.talent_role_activity_timeline.company_profile_viewed",
+                        "회사가 프로필을 열어봤어요"
+                      )
+                    : activity.content}
+                </span>
+              )}
+              <time
+                className="career-dots-detail-log-time"
+                dateTime={activity.createdAt}
+              >
+                {formatCareerActivityRelativeTime(
+                  activity.createdAt,
+                  locale,
+                  new Date(renderedAt)
+                )}
+              </time>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** Theme B's 메모: the person's own notes on one opportunity, the field first, then what they wrote, newest first. */
+export function TalentRoleMemo({
+  item,
+  onAddTalentMemo,
+  pending,
+}: {
+  item: CareerHistoryOpportunity;
+  onAddTalentMemo: AddTalentMemo;
+  pending: boolean;
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const [renderedAt] = useState(Date.now);
+  const { draft, setDraft, disabled, submitting, saveError, handleSubmit } =
+    useTalentMemoDraft(item, onAddTalentMemo, pending);
+  const memos = (item.talentRoleActivities ?? [])
+    .filter((activity) => activity.kind === "memo" && activity.content)
+    .sort(
+      (left, right) =>
+        new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+    );
+  // A memo saved before memos were kept one by one has no record of its own.
+  const legacyMemo =
+    item.talentMemo && !memos.some((memo) => memo.content === item.talentMemo)
+      ? item.talentMemo
+      : null;
+  const fieldLabel = t(
+    "career.history.talent_role_activity_timeline.add_memo_aria",
+    "메모 추가"
+  );
+
+  return (
+    <div className="career-dots-detail-memo">
+      <div className="career-dots-detail-memo-field">
+        <Textarea
+          unstyled
+          aria-label={fieldLabel}
+          rows={1}
+          autoResize
+          className="career-dots-detail-memo-input"
+          disabled={disabled}
+          maxLength={10_000}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              void handleSubmit();
+            }
+          }}
+          placeholder={t(
+            "career.dots.detail.memo.placeholder",
+            "기억해 둘 내용을 적어 두세요"
+          )}
+          value={draft}
+        />
+        <BareButton
+          type="button"
+          className="career-dots-button"
+          data-size="sm"
+          disabled={disabled || !draft.trim()}
+          onClick={() => void handleSubmit()}
+        >
+          {submitting ? (
+            <Loader2 aria-hidden className="animate-spin" />
+          ) : null}
+          {t("career.dots.detail.memo.save", "저장")}
+        </BareButton>
+      </div>
+      {saveError ? (
+        <p className="career-dots-detail-error" role="alert">
+          {saveError}
+        </p>
+      ) : null}
+      {legacyMemo || memos.length ? (
+        <ul className="career-dots-detail-memo-list">
+          {legacyMemo ? (
+            <li>
+              <p>{legacyMemo}</p>
+            </li>
+          ) : null}
+          {memos.map((memo) => (
+            <li key={memo.id}>
+              <p>{memo.content}</p>
+              <time dateTime={memo.createdAt}>
+                {formatCareerActivityRelativeTime(
+                  memo.createdAt,
+                  locale,
+                  new Date(renderedAt)
+                )}
+              </time>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }

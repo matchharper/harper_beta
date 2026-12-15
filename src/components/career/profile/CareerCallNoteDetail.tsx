@@ -8,8 +8,15 @@ import type {
   CareerCallNote,
   CareerTalentDocument,
 } from "@/components/career/types";
+import { PhoneCallIcon } from "@/components/animate-ui/icons/hugeicons/phone-call";
 import { Badge } from "@/components/ui/badge";
 import { BareButton, MuteButton } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  CareerPageBack,
+  CareerPanelActions,
+} from "@/components/career/dots/CareerDotsPanelChrome";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerDate } from "@/lib/career/dateFormat";
@@ -28,6 +35,7 @@ const CareerCallNoteDetail = ({
   onBack,
 }: CareerCallNoteDetailProps) => {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const { locale } = useMessages();
   const { onReadTalentCallNote } = useCareerProfileContext();
   const { callStartPending, onStartCallMode } = useCareerSidebarContext();
@@ -115,8 +123,9 @@ const CareerCallNoteDetail = ({
     void onStartCallMode?.({ resumeCallNoteId: documentId });
   };
 
-  return (
-    <section className="pb-24 pt-4 md:pt-0">
+  // Theme B's desktop panel shows the way back in its bar; everywhere else the page keeps this trail.
+  const back = (
+    <CareerPageBack label={t("career.sky.documents", "자료")} onBack={onBack}>
       <div className="mb-4 flex min-h-8 items-center justify-between gap-3 md:mt-4">
         <nav className="flex min-w-0 items-center gap-1 text-[13px] leading-5 text-neutral-muted">
           <BareButton
@@ -135,6 +144,139 @@ const CareerCallNoteDetail = ({
           </span>
         </nav>
       </div>
+    </CareerPageBack>
+  );
+  const summary =
+    keyPoints.length > 0 ? (
+      <section className="mt-6 rounded-card bg-bg-weak p-4 font-normal">
+        <h2 className="text-sm text-neutral-primary">
+          {t("career.profile.documents.call_note_key_points", "요약")}
+        </h2>
+        <ul className="mt-3 grid gap-2 text-sm leading-6 text-neutral-primary">
+          {keyPoints.map((point, index) => (
+            <li key={`${index}-${point}`} className="flex gap-2.5">
+              <span
+                aria-hidden="true"
+                className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-primary"
+              />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+  const transcript = callNote ? (
+    <section className="mt-6 border-t border-neutral-1000-a05 pt-6">
+      <h2 className="text-sm font-medium text-neutral-muted">
+        {t("career.profile.documents.call_note_transcript", "대화 내용")}
+      </h2>
+      <div className="mt-6 font-normal">
+        {callNote.entries.map((entry, index) => (
+          <div
+            key={`${entry.timestamp ?? "entry"}-${index}`}
+            className="grid gap-1.5 py-2 first:pt-0 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4"
+          >
+            <p className="text-xs text-neutral-soft mt-0.5">
+              {entry.role === "harper" ? (
+                <>
+                  <Image
+                    src="/svgs/face.svg"
+                    alt="Harper"
+                    width={12}
+                    height={12}
+                    className="mt-1"
+                  />
+                </>
+              ) : (
+                t("career.profile.documents.call_note_me", "나")
+              )}
+            </p>
+            <p className="whitespace-pre-wrap text-[13px] leading-[1.4rem] text-neutral-muted">
+              {entry.text}
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  ) : null;
+
+  if (dots) {
+    // Theme B: the same page frame as a document (title, one meta line, a sheet); the call button sits with the
+    // page's tools.
+    return (
+      <section className="career-dots-doc">
+        {back}
+        <header className="career-dots-doc-head">
+          <h1>{title}</h1>
+          <p className="career-dots-doc-meta">
+            <span>{t("career.dots.library.kind.call_note", "통화 기록")}</span>
+            {dateLabel ? <span>{dateLabel}</span> : null}
+            {durationLabel ? <span>{durationLabel}</span> : null}
+          </p>
+        </header>
+        {callNote ? (
+          <CareerPanelActions>
+            <div className="career-dots-doc-actions">
+              <BareButton
+                type="button"
+                className="career-dots-button"
+                data-variant="primary"
+                disabled={!onStartCallMode || callStartPending}
+                aria-busy={callStartPending || undefined}
+                onClick={handleResumeCall}
+              >
+                <PhoneCallIcon size={18} />
+                {t(
+                  "career.profile.documents.call_note_resume",
+                  "콜 이어서 하기"
+                )}
+              </BareButton>
+            </div>
+          </CareerPanelActions>
+        ) : null}
+        {loading ? (
+          <div className="career-dots-doc-sheet" role="status" aria-busy="true">
+            <span className="sr-only">
+              {t(
+                "career.dots.call_note.loading",
+                "통화 기록을 불러오고 있어요."
+              )}
+            </span>
+            <Skeleton className="h-4 w-1/4" />
+            <Skeleton className="mt-4 h-4 w-full" />
+            <Skeleton className="mt-2 h-4 w-11/12" />
+            <Skeleton className="mt-2 h-4 w-4/5" />
+          </div>
+        ) : error ? (
+          <div role="alert" className="career-dots-doc-notice">
+            <p>
+              {t(
+                "career.dots.call_note.load_failed",
+                "통화 기록을 불러오지 못했어요."
+              )}
+            </p>
+            <BareButton
+              type="button"
+              className="career-dots-button"
+              data-size="sm"
+              onClick={handleRetry}
+            >
+              {t("career.dots.document.retry", "다시 시도")}
+            </BareButton>
+          </div>
+        ) : callNote ? (
+          <div className="career-dots-doc-sheet" data-call-note="">
+            {summary}
+            {transcript}
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section className="pb-24 pt-4 md:pt-0">
+      {back}
 
       <article className="relative min-h-[480px] career-glass career-work-surface px-5 py-6 sm:px-6 sm:py-6 md:min-h-[calc(100svh-180px)]">
         {loading ? (
@@ -202,60 +344,9 @@ const CareerCallNoteDetail = ({
               </div>
             </header>
 
-            {keyPoints.length > 0 ? (
-              <section className="mt-6 rounded-card bg-bg-weak p-4 font-normal">
-                <h2 className="text-sm text-neutral-primary">
-                  {t("career.profile.documents.call_note_key_points", "요약")}
-                </h2>
-                <ul className="mt-3 grid gap-2 text-sm leading-6 text-neutral-primary">
-                  {keyPoints.map((point, index) => (
-                    <li key={`${index}-${point}`} className="flex gap-2.5">
-                      <span
-                        aria-hidden="true"
-                        className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-primary"
-                      />
-                      <span>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+            {summary}
 
-            <section className="mt-6 border-t border-neutral-1000-a05 pt-6">
-              <h2 className="text-sm font-medium text-neutral-muted">
-                {t(
-                  "career.profile.documents.call_note_transcript",
-                  "대화 내용"
-                )}
-              </h2>
-              <div className="mt-6 font-normal">
-                {callNote.entries.map((entry, index) => (
-                  <div
-                    key={`${entry.timestamp ?? "entry"}-${index}`}
-                    className="grid gap-1.5 py-2 first:pt-0 sm:grid-cols-[72px_minmax(0,1fr)] sm:gap-4"
-                  >
-                    <p className="text-xs text-neutral-soft mt-0.5">
-                      {entry.role === "harper" ? (
-                        <>
-                          <Image
-                            src="/svgs/face.svg"
-                            alt="Harper"
-                            width={12}
-                            height={12}
-                            className="mt-1"
-                          />
-                        </>
-                      ) : (
-                        t("career.profile.documents.call_note_me", "나")
-                      )}
-                    </p>
-                    <p className="whitespace-pre-wrap text-[13px] leading-[1.4rem] text-neutral-muted">
-                      {entry.text}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </section>
+            {transcript}
           </div>
         ) : null}
       </article>

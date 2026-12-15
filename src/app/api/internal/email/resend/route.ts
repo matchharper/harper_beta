@@ -23,6 +23,7 @@ import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { ingestGtmMailDeliveryEvent } from "@/lib/gtmPlays/delivery.server";
 import { dispatchInboundEmailReply } from "@/lib/email/runtime/queue";
 import { recordMailDelivery, recordMailOpened } from "@/lib/network/outreach/track.server";
+import { recordHeadhunterDelivery } from "@/lib/headhunter/delivery.server";
 
 export const runtime = "nodejs";
 
@@ -164,6 +165,10 @@ export async function POST(req: Request) {
     }
     if (await handledAsNetworkMail(() => recordMailDelivery(event as ResendDeliveryEventPayload), svixId)) {
       return NextResponse.json({ ok: true, network: true }, { status: 200 });
+    }
+    // AI 헤드헌터의 메일(같은 보내는 주소, provider id로 찾는다). 실패는 기록하고 다음 분기로 넘긴다.
+    if (await handledAsNetworkMail(() => recordHeadhunterDelivery(event as ResendDeliveryEventPayload), svixId)) {
+      return NextResponse.json({ ok: true, headhunter: true }, { status: 200 });
     }
     if (await handledAsGtmMail(event as ResendDeliveryEventPayload, svixId)) {
       return NextResponse.json({ ok: true, gtmMail: true }, { status: 200 });

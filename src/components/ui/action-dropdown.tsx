@@ -21,6 +21,7 @@ type ActionDropdownProps = {
   sideOffset?: number;
   contentClassName?: string;
   modal?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
 export function ActionDropdown({
@@ -33,6 +34,7 @@ export function ActionDropdown({
   sideOffset = 6,
   contentClassName,
   modal,
+  onCloseAutoFocus,
 }: ActionDropdownProps) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} modal={modal}>
@@ -41,6 +43,7 @@ export function ActionDropdown({
         align={align}
         side={side}
         sideOffset={sideOffset}
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn(
           "rounded-menu border-(length:--menu-border-width) border-menu-border bg-menu bg-menu-image text-menu-foreground  backdrop-blur-menu p-1",
           contentClassName

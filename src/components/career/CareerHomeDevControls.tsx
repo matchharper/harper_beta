@@ -215,7 +215,7 @@ export default function CareerHomeDevControls({
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
   const designTheme = useCareerWorkspaceUiStore((state) => state.designTheme);
   const setDesignTheme = useCareerWorkspaceUiStore((state) => state.setDesignTheme);
-  const setDotsPanelWidth = useCareerWorkspaceUiStore((state) => state.setDotsPanelWidth);
+  const setDotsPanelRatio = useCareerWorkspaceUiStore((state) => state.setDotsPanelRatio);
   const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
   const setDecisionsModel = useCareerWorkspaceUiStore((state) => state.setDecisionsModel);
   const setRecommendationPace = useCareerWorkspaceUiStore(
@@ -824,11 +824,11 @@ export default function CareerHomeDevControls({
             variant={designTheme === "dots" ? "dark" : "default"}
             onClick={() => setDesignTheme("dots")}
           >
-            B. Dots 기반
+            B. Muse 기반
           </MuteButton>
           <MuteButton
             onClick={() => {
-              if (designTheme === "dots") return setDotsPanelWidth(null);
+              if (designTheme === "dots") return setDotsPanelRatio(null);
               setPanelWidth("small", null);
               setPanelWidth("large", null);
             }}
@@ -837,7 +837,7 @@ export default function CareerHomeDevControls({
           </MuteButton>
         </div>
         <p className="text-[12px] leading-5 text-neutral-muted">
-          이 브라우저에서만 바뀌어요. B는 왼쪽 레일 구조와 Dots 화면에서 잰 색·간격·말풍선을 씁니다. 오른쪽 패널 가장자리를 끌면 너비가 바뀌어요.
+          이 브라우저에서만 바뀌어요. B는 왼쪽 탭, 채팅과 패널을 나란히 여닫는 구조에 muse.ai에서 잰 색·간격·말풍선을 씁니다. 패널 가장자리를 끌면 너비가 바뀌어요.
         </p>
       </fieldset>
       <fieldset className="mt-4 min-w-0 space-y-2">

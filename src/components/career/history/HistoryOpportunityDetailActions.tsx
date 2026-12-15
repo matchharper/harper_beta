@@ -54,6 +54,37 @@ export function OpportunityActionGrid({
   );
 }
 
+/**
+ * What the person can do with an opportunity they kept or passed, read from its own records. Theme A's buttons
+ * below and theme B's action bar (dots/opportunities/detail) follow the same rules.
+ */
+export function getHistoryOpportunityActionRules(
+  item: CareerHistoryOpportunity
+) {
+  const isInternal = item.isInternal || item.sourceType === "internal";
+  const status = getCareerOpportunityManagementStatus(item);
+  const expired =
+    isCareerHistoryOpportunityExpired(item) || item.status === "deleted";
+  const { canRevert, canStopProcess } =
+    getInternalOpportunityDecisionAvailability(item);
+  // 보관 or 넘김: out of the way, and able to come back to 저장함.
+  const setAside = status === "hidden" || status === "archived";
+  return {
+    isInternal,
+    status,
+    expired,
+    canRevert,
+    canStopProcess,
+    /** A Harper connection kept for later still waits for the person's answer. */
+    awaitsKeepDecision: isInternal && item.feedback === "keep",
+    canAcceptKeep:
+      !expired && isInternalRoleCandidateDecisionAvailable(item.status),
+    setAside,
+    canMarkApplied: status === "saved" || setAside,
+    canApply: !isInternal && !expired && (status === "saved" || setAside),
+  };
+}
+
 export default function HistoryOpportunityDetailActions({
   item,
   pending,
@@ -72,15 +103,19 @@ export default function HistoryOpportunityDetailActions({
   ) => void;
 }) {
   const t = useCareerT();
-  const isInternal = item.isInternal || item.sourceType === "internal";
-  const status = getCareerOpportunityManagementStatus(item);
-  const expired =
-    isCareerHistoryOpportunityExpired(item) || item.status === "deleted";
-  const { canRevert, canStopProcess } =
-    getInternalOpportunityDecisionAvailability(item);
+  const {
+    isInternal,
+    awaitsKeepDecision,
+    canAcceptKeep,
+    canApply,
+    canMarkApplied,
+    canRevert,
+    canStopProcess,
+    setAside,
+  } = getHistoryOpportunityActionRules(item);
 
   if (isInternal) {
-    if (item.feedback === "keep" && onKeepDecision) {
+    if (awaitsKeepDecision && onKeepDecision) {
       return (
         <div className="space-y-2">
           <OpportunityActionGrid>
@@ -92,8 +127,7 @@ export default function HistoryOpportunityDetailActions({
               <ThumbsDown aria-hidden className="size-3.5" />
               {t("career.history.keep.decline", "거절")}
             </MuteButton>
-            {!expired &&
-            isInternalRoleCandidateDecisionAvailable(item.status) ? (
+            {canAcceptKeep ? (
               <MuteButton
                 disabled={pending}
                 className={opportunityActionClass}
@@ -143,15 +177,12 @@ export default function HistoryOpportunityDetailActions({
     );
   }
 
-  const canApply =
-    !expired &&
-    (status === "saved" || status === "hidden" || status === "archived");
   if (!onSavedStatusChange && !canApply) return null;
 
   return (
     <OpportunityActionGrid>
       {onSavedStatusChange ? (
-        status === "hidden" || status === "archived" ? (
+        setAside ? (
           <MuteButton
             disabled={pending}
             className={opportunityActionClass}
@@ -178,8 +209,7 @@ export default function HistoryOpportunityDetailActions({
           </MuteButton>
         )
       ) : null}
-      {onSavedStatusChange &&
-      (status === "saved" || status === "hidden" || status === "archived") ? (
+      {onSavedStatusChange && canMarkApplied ? (
         <MuteButton
           disabled={pending}
           className={opportunityActionClass}

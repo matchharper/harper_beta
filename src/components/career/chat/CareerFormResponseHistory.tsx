@@ -1,6 +1,7 @@
 import { useCareerT } from "@/i18n/useCareerT";
 import { findCareerFormAction, getCareerFormContent, type CareerFormResponse } from "@/lib/career/forms/schema";
 import { formatCareerFormValue } from "@/lib/career/forms/format";
+import { readResumeAnswer } from "@/lib/career/forms/resumeItem";
 
 // The immutable response remains available to the agent. The timeline shows
 // the user's choice first, with the exact submitted values available on demand.
@@ -43,7 +44,7 @@ export function CareerFormResponseHistory({ response }: { response: CareerFormRe
                   display = [
                     file?.fileName ?? (typeof content.fileName === "string" ? content.fileName : t("career.forms.response.file", "첨부 파일")),
                     total ? t("career.forms.response.resume_kept", "바뀐 곳 {total}곳 중 {kept}곳 넣음", {
-                      values: { total: String(total), kept: String(Array.isArray(value) ? value.length : 0) },
+                      values: { total: String(total), kept: String(readResumeAnswer(item, value).kept.length) },
                     }) : "",
                   ].filter(Boolean).join(" · ");
                 } else if (item?.type === "select" || item?.type === "multiselect") {

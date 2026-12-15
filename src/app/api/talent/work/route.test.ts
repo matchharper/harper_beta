@@ -162,6 +162,8 @@ function harness({
         return { toTalentMessageResponse };
       if (name === "@/lib/career/forms/schema")
         return { parseCareerForm };
+      if (name === "@/lib/career/backgroundWork/server")
+        return { readCareerBackgroundWork: async () => [] };
       if (name === "@/lib/career/applicationProgress/read.server")
         return {
           readCareerApplicationProgress: async (args: { userId: string; conversationId: string; openForms: PromiseLike<unknown>; turnStartedAt: PromiseLike<unknown>;
@@ -200,11 +202,13 @@ test("work projection includes durable completion, keeps active work, and exclud
   assert.equal(result.body.latestMessageId, 42);
 });
 
-test("unknown status returns an error and unauthorized conversations are never read", async () => {
+test("unknown status returns an error and another person's conversation is never read", async () => {
   assert.equal((await harness({ completionError: true }).get()).status, 503);
   const missing = harness({ owned: false });
   assert.equal((await missing.get()).status, 404);
-  assert.equal(missing.calls.length, 1);
+  // The ownership check and the caller's own watermark read together; nothing else is read, and every read is the
+  // caller's (the harness fails any read without their user_id).
+  assert.deepEqual(missing.calls.map((call) => call.table), ["talent_conversations", "talent_messages"]);
   const anonymous = harness({ anonymous: true });
   assert.equal((await anonymous.get()).status, 401);
   assert.equal(anonymous.calls.length, 0);

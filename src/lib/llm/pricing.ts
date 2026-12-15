@@ -231,6 +231,12 @@ const STATIC_MODEL_PRICING_USD_PER_MTOK: Record<string, LlmModelPricing> = {
     outputUsdPerMtok: 20,
     pricingSource: "openrouter_pricing_2026_12_02",
   },
+  "meta/muse-ember-1.1:free": {
+    cacheReadUsdPerMtok: 0,
+    inputUsdPerMtok: 0,
+    outputUsdPerMtok: 0,
+    pricingSource: "openrouter_pricing_2026_12_15",
+  },
   "meta/muse-spark-1.3": {
     cacheReadUsdPerMtok: 0.15,
     inputUsdPerMtok: 1.25,

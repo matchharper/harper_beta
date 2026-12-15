@@ -1,0 +1,1696 @@
+/* Career theme B (dev controls), opportunities: 추천, 진행 상황 and an opportunity's own page.
+   Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
+   or to career-dots-* classes that only theme B renders.
+   This first part is the list pages and the apply dialog (dots/CareerDotsRecommendedList, CareerDotsOpportunityCard,
+   CareerDotsProgressBoard, dots/opportunities/*); an opportunity's own page follows below its own heading. */
+
+/* Orange as text: the attention token is tuned for dots and fills, so text takes it a step darker to stay legible. */
+.career-dots-recommended,
+.career-dots-progress {
+  --career-dots-attention-text: color-mix(
+    in srgb,
+    var(--career-dots-attention) 76%,
+    var(--career-dots-ink)
+  );
+  min-width: 0;
+  padding-bottom: 24px;
+  color: var(--career-dots-ink);
+}
+/* Cards lay themselves out by the width of the list they are in, not the window's: one set of sizes, narrowed
+   below 440px to the density of theme A's list on a phone. 진행 상황's rows share the logo. */
+.career-dots-recommended,
+.career-dots-progress {
+  --career-dots-opp-logo: 42px;
+  --career-dots-opp-logo-radius: 12px;
+  --career-dots-opp-gap: 14px;
+  --career-dots-opp-title: 17px;
+  --career-dots-opp-title-line: 24px;
+  --career-dots-opp-facts: 14px;
+  --career-dots-opp-facts-line: 21px;
+  --career-dots-opp-why: 15px;
+  --career-dots-opp-why-line: 22px;
+  --career-dots-opp-why-lines: 4;
+  --career-dots-opp-action: 14px;
+}
+.career-dots-recommended,
+.career-dots-progress {
+  container-type: inline-size;
+}
+.career-dots-recommended[aria-busy="true"] {
+  display: grid;
+  gap: 12px;
+}
+
+/* Where there is no panel bar (theme B on a phone) the page's switch and tools sit here; in the panel it is empty. */
+.career-dots-opp-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+.career-dots-opp-nav:empty {
+  display: none;
+}
+
+/* An item of a list closes its height when it leaves, so its spacing lives inside it and its focus ring is inset. */
+.career-dots-opp-list,
+.career-dots-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* It clips while its height opens or closes; the clip reaches 16px past the content on each side, so a hover fill
+   that rounds out past the text's edge (the ⋯ button) is not cut. */
+/* Theme A zeroes the margin of opportunity rows in the right column (career-floating-sky.css); these keep theirs. */
+.career-right-column .career-dots-list-item[data-opportunity-id],
+.career-dots-list-item {
+  overflow: hidden;
+  margin-inline: -16px;
+  padding-inline: 16px;
+}
+
+/* ---- 추천: items of a feed, as muse.ai draws one. No card: the logo at the left, and beside it the title with
+   when it came, one line of facts, Harper's reason as text, then a row of answers. ---- */
+.career-dots-opp-searching {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-opp-quiet-line {
+  padding: 20px 0;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  word-break: keep-all;
+}
+.career-dots-opp {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--career-dots-opp-gap);
+  padding: 16px 0 24px;
+}
+/* 추천 in a panel with room beside the page: the words start at the page's left edge, under its large name, and the
+   logo hangs in the margin. In a narrower panel (the chat open beside it, a phone) the logo stays inside. */
+@media (min-width: 768px) {
+  .career-workspace[data-career-rail]
+    .career-right-scroll:has(.career-dots-recommended) {
+    container: career-dots-panel / inline-size;
+  }
+  @container career-dots-panel (min-width: 880px) {
+    .career-dots-recommended {
+      margin-left: calc(
+        -1 * (var(--career-dots-opp-logo) + var(--career-dots-opp-gap))
+      );
+    }
+    /* What is not an item of the list keeps to the page's own edge. */
+    .career-dots-recommended > .career-dots-opp-searching {
+      margin-left: calc(
+        var(--career-dots-opp-logo) + var(--career-dots-opp-gap)
+      );
+    }
+  }
+}
+.career-dots-opp-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.career-dots-opp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.career-dots-opp-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--career-dots-logo-border);
+  background: #fff;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-opp-logo[data-size="card"] {
+  width: var(--career-dots-opp-logo, 44px);
+  height: var(--career-dots-opp-logo, 44px);
+  margin-top: 2px;
+  border-radius: var(--career-dots-opp-logo-radius, 12px);
+}
+.career-dots-opp-logo[data-size="row"] {
+  width: var(--career-dots-opp-logo, 44px);
+  height: var(--career-dots-opp-logo, 44px);
+  border-radius: var(--career-dots-opp-logo-radius, 12px);
+}
+.career-dots-opp-logo[data-size="bar"] {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.career-dots-opp-logo[data-size="bar"] > svg {
+  width: 13px;
+  height: 13px;
+}
+.career-dots-opp-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.career-dots-opp-logo > svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: var(--career-dots-icon-stroke);
+}
+/* The title opens the opportunity. Its hit area is the whole item; every other control sits above it. */
+.career-dots-opp-open {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  text-align: left;
+}
+.career-dots-opp-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+/* The press nudge every Career button gets (career-floating-sky.css) would make the button the box its hit area is
+   measured from, shrinking it to the title between press and release: this one stays put. */
+:root .career-dots-opp .career-dots-opp-open:active:not(:disabled) {
+  translate: none;
+}
+.career-dots-opp-open:focus-visible .career-dots-opp-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.career-dots-opp :is(button, a):not(.career-dots-opp-open) {
+  position: relative;
+  z-index: 1;
+}
+.career-dots-opp-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--career-dots-opp-title, 17px);
+  font-weight: var(--career-dots-weight-medium);
+  line-height: var(--career-dots-opp-title-line, 24px);
+  letter-spacing: -0.2px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.career-dots-opp-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin-right: -8px;
+}
+.career-dots-opp-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.career-dots-opp-unread {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 9999px;
+  background: var(--career-dots-blue);
+  vertical-align: 0.1em;
+}
+/* Who, then what rules it in or out, on one line; a deadline takes a color only when it matters. */
+.career-dots-opp-facts {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--career-dots-secondary);
+  font-size: var(--career-dots-opp-facts, 14px);
+  line-height: var(--career-dots-opp-facts-line, 21px);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.career-dots-opp-facts > * + *::before {
+  color: var(--career-dots-tertiary);
+  font-weight: 400;
+  white-space: pre-wrap;
+  content: " · ";
+}
+.career-dots-opp-company {
+  display: inline;
+  color: var(--career-dots-ink);
+  font-weight: var(--career-dots-weight-medium);
+  text-align: left;
+}
+.career-dots-opp-type {
+  color: var(--career-dots-secondary);
+}
+/* What comes through Harper (a company asked, or Harper introduces) is marked apart from a posting anyone can open. */
+.career-dots-opp-type[data-internal] {
+  color: var(--career-focus);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-opp-facts > span[data-tone="critical"] {
+  color: var(--color-critical);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-opp-facts > span[data-tone="attention"] {
+  color: var(--career-dots-attention-text);
+  font-weight: var(--career-dots-weight-medium);
+}
+/* Harper's reason: the body of the item, as plain text. */
+.career-dots-opp-why {
+  display: grid;
+  gap: 8px;
+  font-weight: 400;
+  margin-top: 8px;
+  font-size: var(--career-dots-opp-why, 15px);
+  line-height: var(--career-dots-opp-why-line, 22px);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.career-dots-opp-why > p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--career-dots-opp-why-lines, 4);
+}
+.career-dots-opp-why ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-dots-opp-why > ul > li {
+  position: relative;
+  padding-left: 12px;
+}
+.career-dots-opp-why > ul > li::before {
+  position: absolute;
+  left: 0;
+  color: var(--career-dots-tertiary);
+  content: "·";
+}
+.career-dots-opp-why > ul > li:nth-child(n + 4),
+.career-dots-opp-concerns li:nth-child(n + 3) {
+  display: none;
+}
+.career-dots-opp-concerns {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 19px;
+}
+.career-dots-opp-concerns > span {
+  flex: none;
+  font-weight: var(--career-dots-weight-medium);
+}
+/* The answers, in one row from the left: the one that moves it forward, then the quiet ones as an icon and a word. */
+.career-dots-opp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin-top: 14px;
+}
+.career-dots-opp-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--career-dots-secondary);
+  font-size: var(--career-dots-opp-action, 14px);
+  font-weight: var(--career-dots-weight-medium);
+  white-space: nowrap;
+  transition: color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-opp-action > svg {
+  flex: none;
+  stroke-width: var(--career-dots-icon-stroke);
+}
+/* On 추천, 질문하기 keeps to the far right of the row, apart from the ways to decide. */
+.career-dots-opp-ask {
+  margin-left: auto;
+}
+.career-dots-opp-action:disabled {
+  opacity: 0.4;
+}
+@media (hover: hover) {
+  .career-dots-opp-action:not(:disabled):hover,
+  .career-dots-opp-company:is(button):hover {
+    color: var(--career-dots-ink);
+  }
+  .career-dots-opp-company:is(button):hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+@container (max-width: 439px) {
+  .career-dots-opp {
+    --career-dots-opp-logo: 32px;
+    --career-dots-opp-logo-radius: 9px;
+    --career-dots-opp-gap: 12px;
+    --career-dots-opp-title: 15px;
+    --career-dots-opp-title-line: 22px;
+    --career-dots-opp-facts: 13px;
+    --career-dots-opp-facts-line: 19px;
+    --career-dots-opp-why: 14px;
+    --career-dots-opp-why-line: 19px;
+    --career-dots-opp-why-lines: 3;
+    --career-dots-opp-action: 13px;
+    padding: 14px 0 18px;
+  }
+  .career-dots-opp-actions {
+    gap: 2px 12px;
+    margin-top: 10px;
+  }
+  .career-dots-opp-action {
+    gap: 4px;
+  }
+  .career-dots-opp-action > svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.career-dots-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+
+/* Nothing to show: Harper's face, one line, and what to do next. */
+.career-dots-opp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 72px 24px 40px;
+  text-align: center;
+  animation: career-dots-rise var(--career-dots-base) var(--career-dots-ease)
+    both;
+}
+.career-dots-opp-empty > h2 {
+  margin-top: 12px;
+  font-size: 17px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 24px;
+  word-break: keep-all;
+}
+.career-dots-opp-empty > p {
+  max-width: 360px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 21px;
+  word-break: keep-all;
+}
+.career-dots-opp-empty > .career-dots-button,
+.career-dots-opp-suggestions {
+  margin-top: 12px;
+}
+.career-dots-opp-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ⋯ menus: where a link leads, said beside it. */
+.career-dots-menu-note {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--career-dots-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---- 진행 상황: the pipeline at a glance, then the opportunities as items of the feed. ---- */
+.career-dots-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+/* The stages in a row, each a count over its name, joined by a chevron; a stage filters the feed below. */
+/* The pipeline at a glance: four tiles in a row, each a count over its stage's name, with a chevron centered in
+   the gap between two tiles. A tile filters the list below; the chosen one is outlined in ink. */
+.career-dots-stages {
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--career-dots-border);
+}
+.career-dots-stages > ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.career-dots-stages > ol > li {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.career-dots-stages > ol > li + li::before {
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid var(--career-dots-tertiary);
+  border-right: 1.5px solid var(--career-dots-tertiary);
+  translate: -70% -50%;
+  rotate: 45deg;
+  content: "";
+}
+.career-dots-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--career-dots-wash);
+  text-align: left;
+  transition:
+    background-color var(--career-dots-fast) var(--career-dots-ease),
+    box-shadow var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-stage-count {
+  color: var(--career-dots-ink);
+  font-size: 24px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 30px;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+.career-dots-stage-label {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-stage[data-final] {
+  align-items: center;
+  justify-content: center;
+}
+.career-dots-stage[data-final] .career-dots-stage-label {
+  color: var(--career-dots-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+.career-dots-stage[aria-pressed="true"] {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--career-dots-ink);
+}
+.career-dots-stage[aria-pressed="true"] .career-dots-stage-label {
+  color: var(--career-dots-ink);
+}
+@container (max-width: 559px) {
+  .career-dots-stages > ol {
+    gap: 16px;
+  }
+  .career-dots-stages > ol > li + li::before {
+    left: -8px;
+  }
+  .career-dots-stage {
+    padding: 10px 12px;
+  }
+}
+/* A phone-wide list: the tiles close up and lose their chevrons, so every stage keeps its whole name. */
+@container (max-width: 439px) {
+  .career-dots-stages {
+    padding-bottom: 20px;
+  }
+  .career-dots-stages > ol {
+    gap: 6px;
+  }
+  .career-dots-stages > ol > li + li::before {
+    display: none;
+  }
+  .career-dots-stage {
+    padding: 10px;
+    border-radius: 14px;
+  }
+  .career-dots-stage-count {
+    font-size: 20px;
+    line-height: 26px;
+  }
+  .career-dots-stage-label {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .career-dots-stage[data-final] .career-dots-stage-label {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+
+/* Where an opportunity stands now: one tag, the stage's name on a light tint of its status's color with a dot. */
+.career-dots-status-tag {
+  --career-dots-tag-color: var(--career-dots-secondary);
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  margin-top: 10px;
+  padding: 4px 12px 4px 10px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--career-dots-tag-color) 10%, transparent);
+  color: color-mix(
+    in srgb,
+    var(--career-dots-tag-color) 85%,
+    var(--career-dots-ink)
+  );
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.career-dots-status-tag[data-tone="attention"] {
+  --career-dots-tag-color: var(--career-dots-attention);
+}
+.career-dots-status-tag[data-tone="working"] {
+  --career-dots-tag-color: var(--career-dots-blue);
+}
+.career-dots-status-tag[data-tone="positive"] {
+  --career-dots-tag-color: var(--career-dots-positive);
+}
+.career-dots-status-tag-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--career-dots-tag-color);
+}
+.career-dots-status-tag[data-live] .career-dots-status-tag-dot {
+  animation: career-dots-row-live 1.6s var(--career-dots-ease-in-out) infinite;
+}
+/* What is happening now, in one sentence. */
+.career-dots-progress-body {
+  margin-top: 8px;
+  color: var(--career-dots-ink);
+  font-size: var(--career-dots-opp-why, 15px);
+  line-height: var(--career-dots-opp-why-line, 22px);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.career-dots-progress-body[data-tone="attention"] {
+  color: var(--career-dots-attention-text);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-progress-body[data-tone="critical"] {
+  color: var(--color-critical);
+  font-weight: var(--career-dots-weight-medium);
+}
+/* Harper's reason, then the person's own memo: two lines of each, enough to tell one opportunity from another. */
+.career-dots-progress-why,
+.career-dots-progress-memo {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 21px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.career-dots-progress-memo > span {
+  margin-right: 8px;
+  color: var(--career-dots-secondary);
+  font-weight: var(--career-dots-weight-medium);
+}
+
+/* ---- 끝난 기회, 넘긴 추천: sections of one kind of row. ---- */
+.career-dots-rows-loading {
+  display: grid;
+}
+.career-dots-progress > .career-dots-opp-quiet-line {
+  padding-block: 0;
+}
+.career-dots-row-section {
+  min-width: 0;
+}
+.career-dots-row-heading {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 2px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 20px;
+}
+/* A row is an item of the same feed, shorter: the logo, who and what, where it stands, and at most one button. */
+.career-dots-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+}
+.career-dots-row-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+/* The name opens the opportunity; its hit area is the whole row, under the button and the menu. */
+.career-dots-row-open {
+  display: block;
+  min-width: 0;
+  outline: none;
+  text-align: left;
+}
+.career-dots-row-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.career-dots-row-open:focus-visible .career-dots-row-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.career-dots-row-name {
+  display: block;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 23px;
+  letter-spacing: -0.1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Where it stands: a dot in the status's color, the status in words, then one fact. */
+.career-dots-row-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-row-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--career-dots-tertiary);
+}
+.career-dots-row-dot[data-tone="attention"] {
+  background: var(--career-dots-attention);
+}
+.career-dots-row-dot[data-tone="working"] {
+  background: var(--career-dots-blue);
+}
+.career-dots-row-dot[data-tone="positive"] {
+  background: var(--career-dots-positive);
+}
+.career-dots-row-dot[data-tone="ended"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--career-dots-tertiary);
+}
+.career-dots-row-dot[data-live] {
+  animation: career-dots-row-live 1.6s var(--career-dots-ease-in-out) infinite;
+}
+@keyframes career-dots-row-live {
+  50% {
+    opacity: 0.3;
+  }
+}
+.career-dots-row-status-text,
+.career-dots-row-fact {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-row-status-text {
+  flex: none;
+  max-width: 100%;
+  color: var(--career-dots-ink);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-row-status-text[data-critical] {
+  color: var(--color-critical);
+}
+.career-dots-row-fact::before {
+  margin-right: 6px;
+  color: var(--career-dots-tertiary);
+  content: "·";
+}
+.career-dots-row-fact[data-tone="critical"] {
+  color: var(--color-critical);
+}
+.career-dots-row-fact[data-tone="attention"] {
+  color: var(--career-dots-attention-text);
+}
+.career-dots-row-side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.career-dots-row-section > .career-dots-load-more {
+  padding-top: 8px;
+}
+@media (hover: hover) {
+  /* An item with no card around it answers the pointer on its title. */
+  .career-dots-opp-open:hover .career-dots-opp-title,
+  .career-dots-row-open:hover .career-dots-row-name {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .career-dots-stage:not([aria-pressed="true"]):hover {
+    background: var(--career-dots-fill-strong);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-stage {
+    transition: none;
+  }
+  .career-dots-opp-empty,
+  .career-dots-row-dot[data-live],
+  .career-dots-status-tag[data-live] .career-dots-status-tag-dot {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   An opportunity's own page in theme B (career-dots-detail-*)
+   dots/opportunities/detail/CareerDotsOpportunityDetail.tsx and the parts of history/ it draws.
+   One design for every state: a header, one bar of actions that stays in reach, then one scroll of
+   sections (메모 · 진행 · Harper가 추천한 이유 · 회사 · 역할 · 비슷한 기회) separated by space, not boxes.
+   Every rule of this page lives below this line.
+
+   Spacing: the four distances below are the only ones between sections, headings and blocks; nothing on the page
+   sets its own. They are measured between lines of text, and a line carries some empty room above and below its
+   letters. What has an edge of its own (a filled row, a field, cards, a chart) has no such room, so it adds
+   --detail-edge on the sides that meet a neighbor. Then every pair of neighbors looks equally far apart.
+   ========================================================================== */
+.career-dots-detail {
+  --detail-section: 36px;
+  --detail-heading: 10px;
+  --detail-block: 20px;
+  --detail-sub: 6px;
+  --detail-edge: 6px;
+  min-width: 0;
+  padding-bottom: 96px;
+  color: var(--career-dots-ink);
+  outline: none;
+}
+.career-workspace[data-career-rail] .career-dots-detail {
+  padding-bottom: 8px;
+}
+
+/* Header: what it is, where it stands. */
+.career-dots-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 12px;
+}
+.career-dots-detail-logo {
+  flex: none;
+}
+.career-dots-detail-logo > * {
+  border-color: var(--career-dots-logo-border);
+  border-radius: 14px;
+}
+.career-dots-detail-headline {
+  min-width: 0;
+  flex: 1;
+}
+.career-dots-detail-company {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 2px;
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-detail-company:empty {
+  display: none;
+}
+.career-dots-detail-company-link {
+  border-radius: 4px;
+  text-align: left;
+}
+.career-dots-detail-type {
+  color: var(--career-dots-secondary);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-type::before {
+  margin-right: 8px;
+  color: var(--career-dots-tertiary);
+  font-weight: 400;
+  content: "·";
+}
+.career-dots-detail-company:not(
+    :has(> :first-child:not(.career-dots-detail-type))
+  )
+  > .career-dots-detail-type::before {
+  display: none;
+}
+.career-dots-detail-type[data-internal] {
+  color: var(--career-focus);
+}
+.career-dots-detail-title {
+  font-size: 26px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 34px;
+  letter-spacing: -0.5px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.career-dots-detail-lede {
+  margin-top: 4px;
+  color: var(--career-dots-secondary);
+  font-size: 15px;
+  line-height: 24px;
+  word-break: keep-all;
+}
+.career-dots-detail-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+.career-dots-detail-facts > li:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-detail-facts > li[data-tone="attention"] {
+  color: var(--career-dots-attention);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-facts > li[data-tone="critical"] {
+  color: var(--color-critical);
+  font-weight: var(--career-dots-weight-medium);
+}
+/* Where it stands, as the rows of 진행 상황 say it: a dot in the status's color and the status in words. */
+.career-dots-detail-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 20px;
+  transform-origin: left center;
+}
+.career-dots-detail-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.career-dots-detail-status-by {
+  padding-left: 7px;
+  border-left: 1px solid var(--career-dots-border-heavy);
+  color: var(--career-dots-secondary);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-status[data-tone="attention"] {
+  color: var(--career-dots-attention-text);
+}
+.career-dots-detail-status[data-tone="attention"]
+  .career-dots-detail-status-dot {
+  background: var(--career-dots-attention);
+}
+.career-dots-detail-status[data-tone="live"] .career-dots-detail-status-dot,
+.career-dots-detail-live-dot {
+  background: var(--career-dots-blue);
+  animation: career-dots-detail-pulse 1.6s var(--career-dots-ease-in-out)
+    infinite;
+}
+.career-dots-detail-status[data-tone="positive"]
+  .career-dots-detail-status-dot {
+  background: var(--career-dots-positive);
+}
+.career-dots-detail-status[data-tone="quiet"] {
+  color: var(--career-dots-secondary);
+}
+.career-dots-detail-status[data-tone="quiet"] .career-dots-detail-status-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--career-dots-tertiary);
+}
+@keyframes career-dots-detail-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--career-dots-blue) 40%, transparent);
+  }
+  60% {
+    box-shadow: 0 0 0 5px
+      color-mix(in srgb, var(--career-dots-blue) 0%, transparent);
+  }
+}
+
+/* The action bar and the section links: in the panel they stay at the top of its scroll once the header has gone. */
+.career-dots-detail-sticky {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  /* Its own padding is inside the distance to the first section, not on top of it; its buttons have an edge. */
+  margin-bottom: calc(var(--detail-edge) - 8px);
+  padding-block: 8px;
+}
+.career-dots-detail-sticky:empty {
+  display: none;
+}
+.career-workspace[data-career-rail] .career-dots-detail-sticky {
+  position: sticky;
+  /* Flush under the panel bar: the scroller's top padding is taken back (career-dots.css). */
+  top: calc(-1 * var(--career-dots-scroll-top, 0px));
+  z-index: 5;
+  /* A little wider than the column, so nothing scrolling under it shows at its sides. */
+  margin-inline: -8px;
+  padding-inline: 8px;
+  background: #fff;
+}
+/* No line under the bar: what scrolls beneath it thins out over a few pixels instead. */
+.career-workspace[data-career-rail] .career-dots-detail-sticky::after {
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 12px;
+  background: linear-gradient(#fff, transparent);
+  opacity: 0;
+  pointer-events: none;
+  content: "";
+  transition: opacity var(--career-dots-base) var(--career-dots-ease);
+}
+.career-workspace[data-career-rail]
+  .career-dots-detail-sticky[data-stuck]::after {
+  opacity: 1;
+}
+/* The answers, as in 추천: the one that moves it forward in black, then the quiet ones as an icon and a word. */
+.career-dots-detail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  min-height: 36px;
+}
+.career-dots-detail-bar
+  > .career-dots-button[data-variant="primary"]
+  + .career-dots-button[data-variant="primary"] {
+  margin-left: -10px;
+}
+.career-dots-detail-more {
+  margin-left: auto;
+}
+/* The menu's place in the head's top right corner is a phone's: there the answers fill the bar's width and the menu
+   would otherwise wrap onto a row of its own. */
+.career-dots-detail-head-more {
+  display: none;
+  flex: none;
+}
+@media (max-width: 767px) {
+  .career-dots-detail-head-more {
+    display: block;
+    margin-right: -6px;
+  }
+  .career-dots-detail-bar > .career-dots-detail-more {
+    display: none;
+  }
+}
+.career-dots-detail-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-right: 4px;
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 20px;
+}
+.career-dots-detail-live-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 9999px;
+}
+.career-dots-detail-error {
+  color: var(--color-critical);
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Buttons a caller built for theme A, drawn in the bar as theme B's pills (the black one first). */
+.career-dots-detail-legacy {
+  display: contents;
+}
+.career-dots-detail-legacy > * {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.career-dots-detail-legacy button {
+  width: auto;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  box-shadow: none;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-legacy button.bg-primary {
+  order: -1;
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+
+/* The ⋯ menu. */
+.career-dots-detail-menu {
+  min-width: 216px;
+}
+.career-dots-detail-menu-label {
+  padding: 6px 8px 4px;
+  color: var(--career-dots-secondary);
+  font-size: 12px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 16px;
+}
+.career-dots-detail-menu-text {
+  display: grid;
+  min-width: 0;
+}
+.career-dots-detail-menu-text > span {
+  overflow: hidden;
+  color: var(--career-dots-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sections: a quiet label, then content. A section whose body turned out empty takes no room. */
+.career-dots-detail-section,
+.career-dots-detail-similar,
+.career-dots-detail-dev {
+  margin-top: var(--detail-section);
+}
+.career-dots-detail-section {
+  scroll-margin-top: 16px;
+}
+.career-workspace[data-career-rail] .career-dots-detail-section {
+  scroll-margin-top: 72px;
+}
+.career-dots-detail-section:not(:has(> .career-dots-detail-body > *)) {
+  display: none;
+}
+.career-dots-detail-heading {
+  margin-bottom: var(--detail-heading);
+  color: var(--career-dots-secondary);
+  font-size: 16px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-detail-body {
+  display: grid;
+  gap: var(--detail-block);
+  min-width: 0;
+  font-size: 15px;
+  line-height: 24px;
+}
+.career-dots-detail-body > * {
+  min-width: 0;
+  margin-block: 0;
+}
+/* A block with an edge of its own. */
+.career-dots-detail-body
+  > :is(.career-dots-detail-row-link, .career-dots-detail-facts-grid),
+.career-dots-detail-memo-field:first-child {
+  margin-top: var(--detail-edge);
+}
+.career-dots-detail-body
+  > :is(.career-dots-detail-row-link, .career-dots-detail-facts-grid),
+.career-dots-detail-memo-field:last-child {
+  margin-bottom: var(--detail-edge);
+}
+.career-dots-detail-similar > .career-dots-detail-heading {
+  margin-bottom: calc(var(--detail-heading) + var(--detail-edge));
+}
+/* Parts shared with theme A bring headings of their own (할 일, 전달한 자료, 채용 공고): here they are all one kind. */
+.career-dots-detail-body > section :is(h2, h3) {
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-detail-body > section:not(.rounded-xl) {
+  padding-top: 0;
+}
+.career-dots-detail-body > section:not(.rounded-xl) > :first-child {
+  margin-block: 0 var(--detail-sub);
+}
+.career-dots-detail-body > section:not(.rounded-xl) > :nth-child(2) {
+  margin-top: 0;
+}
+.career-dots-detail-sub {
+  margin-bottom: var(--detail-sub);
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-detail-prose {
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  line-height: 24px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 진행: Harper's three steps, what it prepared, then the log. */
+.career-dots-detail-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.career-dots-detail-step:last-child {
+  padding-bottom: 0;
+}
+.career-dots-detail-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  bottom: 4px;
+  left: 11.5px;
+  width: 1px;
+  background: var(--career-dots-border);
+}
+.career-dots-detail-step-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-secondary);
+  font-size: 12px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.career-dots-detail-step[data-tone="done"] .career-dots-detail-step-mark {
+  background: var(--career-dots-ink);
+  color: #fff;
+}
+.career-dots-detail-step[data-tone="working"] .career-dots-detail-step-mark {
+  background: var(--career-dots-blue);
+  color: #fff;
+  animation: career-dots-detail-pulse 1.6s var(--career-dots-ease-in-out)
+    infinite;
+}
+.career-dots-detail-step[data-tone="you"] .career-dots-detail-step-mark {
+  background: var(--career-dots-attention);
+  color: #fff;
+}
+.career-dots-detail-step[data-tone="failed"] .career-dots-detail-step-mark {
+  background: color-mix(in srgb, var(--color-critical) 12%, transparent);
+  color: var(--color-critical);
+}
+.career-dots-detail-step[data-tone="skipped"] .career-dots-detail-step-mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--career-dots-border-heavy);
+}
+.career-dots-detail-step-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 24px;
+}
+.career-dots-detail-step:is([data-tone="todo"], [data-tone="skipped"])
+  .career-dots-detail-step-title {
+  color: var(--career-dots-secondary);
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-step-state {
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-step[data-tone="you"] .career-dots-detail-step-state {
+  color: var(--career-dots-attention);
+}
+.career-dots-detail-step[data-tone="failed"] .career-dots-detail-step-state {
+  color: var(--color-critical);
+}
+.career-dots-detail-step-line {
+  margin-top: 2px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 22px;
+  word-break: keep-all;
+}
+.career-dots-detail-step-line[data-critical] {
+  color: var(--color-critical);
+}
+.career-dots-detail-substeps {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+.career-dots-detail-substeps > li {
+  display: flex;
+  gap: 8px;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-dots-detail-substeps > li > span {
+  color: var(--career-dots-tertiary);
+}
+.career-dots-detail-substeps > li[data-state="current"] {
+  color: var(--career-dots-ink);
+}
+.career-dots-detail-substeps > li[data-state="failed"] > span {
+  color: var(--color-critical);
+}
+.career-dots-detail-material {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.career-dots-detail-material + .career-dots-detail-material {
+  border-top: 1px solid var(--career-dots-border);
+}
+.career-dots-detail-material-name {
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-material-status {
+  margin-right: auto;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+}
+.career-dots-detail-material-status[data-complete],
+.career-dots-detail-material-next > p[data-complete] {
+  color: var(--career-dots-positive);
+}
+.career-dots-detail-material-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.career-dots-detail-material-next > p {
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+.career-dots-detail-log-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-block: 7px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.career-dots-detail-log-row + .career-dots-detail-log-row {
+  border-top: 1px solid var(--career-dots-border);
+}
+.career-dots-detail-log-row:first-child {
+  padding-top: 0;
+}
+.career-dots-detail-log-row:last-child {
+  padding-bottom: 0;
+}
+.career-dots-detail-log-what {
+  flex: none;
+  max-width: 100%;
+  font-weight: var(--career-dots-weight-medium);
+}
+.career-dots-detail-log-what[data-wrap] {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-weight: 400;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.career-dots-detail-log-detail {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--career-dots-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-detail-log-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Harper가 추천한 이유: the reason reads a step larger than the rest of the page. */
+.career-dots-detail-why {
+  display: grid;
+  gap: 10px;
+}
+.career-dots-detail-why .career-dots-detail-prose {
+  font-size: 16px;
+  line-height: 26px;
+}
+.career-dots-detail-why > ul,
+.career-dots-detail-check > ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 20px;
+  list-style: disc;
+}
+.career-dots-detail-why > ul > li::marker,
+.career-dots-detail-check > ul > li::marker {
+  color: var(--career-dots-tertiary);
+}
+.career-dots-detail-fit {
+  display: grid;
+  gap: 10px;
+}
+.career-dots-detail-fit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.career-dots-detail-fit dt {
+  display: flex;
+  flex: 0 0 132px;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+}
+.career-dots-detail-fit dd {
+  min-width: 0;
+  flex: 1 1 260px;
+  word-break: keep-all;
+}
+.career-dots-detail-fit-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.career-dots-detail-fit-mark > svg {
+  width: 14px;
+  height: 14px;
+}
+.career-dots-detail-fit
+  > [data-status="Satisfied"]
+  .career-dots-detail-fit-mark {
+  color: var(--career-dots-positive);
+}
+.career-dots-detail-fit > [data-status="Neutral"] .career-dots-detail-fit-mark {
+  color: var(--career-dots-attention);
+}
+.career-dots-detail-fit
+  > [data-status="Dissatisfied"]
+  .career-dots-detail-fit-mark {
+  color: var(--color-critical);
+}
+
+/* 역할: the labeled summary, the posting itself (COLLAPSED_HEIGHT in the component is the 320px here), its source. */
+.career-dots-detail-summary {
+  font-size: 15px;
+  line-height: 24px;
+}
+.career-dots-detail-summary:is(dl) {
+  display: grid;
+  gap: 14px;
+}
+.career-dots-detail-summary:is(dl) > div {
+  margin-block: 0;
+}
+.career-dots-detail-summary dt {
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 18px;
+}
+.career-dots-detail-summary dd {
+  margin-top: 2px;
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  line-height: 24px;
+}
+.career-dots-detail-expandable-clip[data-clipped] {
+  max-height: 320px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+}
+.career-dots-detail-text-button {
+  height: 32px;
+  margin: 6px 0 0 -12px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  font-weight: var(--career-dots-weight-medium);
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-detail-posting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+.career-dots-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  color: var(--career-dots-ink);
+  font-weight: var(--career-dots-weight-medium);
+  text-decoration: underline;
+  text-decoration-color: var(--career-dots-border-heavy);
+  text-underline-offset: 3px;
+}
+
+/* 회사: what it is at a glance, then the way to its own page. */
+.career-dots-detail-company-about {
+  word-break: keep-all;
+}
+.career-dots-detail-contacts {
+  display: grid;
+  gap: 6px;
+}
+.career-dots-detail-contacts > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.career-dots-detail-contacts > li > span + span {
+  color: var(--career-dots-secondary);
+  font-size: 14px;
+}
+.career-dots-detail-contacts > li > [data-checked]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 9999px;
+  background: var(--career-dots-positive);
+  vertical-align: 2px;
+}
+.career-dots-detail-row-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px 0 16px;
+  border-radius: 14px;
+  background: var(--career-dots-fill);
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  text-align: left;
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-detail-row-link > svg {
+  flex: none;
+  color: var(--career-dots-secondary);
+}
+
+/* 메모: the field first, then what the person wrote. */
+.career-dots-detail-memo {
+  display: grid;
+  gap: 14px;
+}
+.career-dots-detail-memo-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 20px;
+  background: var(--career-dots-fill);
+  transition:
+    background-color var(--career-dots-fast) var(--career-dots-ease),
+    box-shadow var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-detail-memo-field:focus-within {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--career-dots-border-heavy);
+}
+.career-dots-detail-memo-input {
+  min-width: 0;
+  flex: 1;
+  padding: 4px 0;
+  background: transparent;
+  color: var(--career-dots-ink);
+  font-size: 15px;
+  line-height: 24px;
+  outline: none;
+  resize: none;
+}
+.career-dots-detail-memo-input::placeholder {
+  color: var(--career-dots-tertiary);
+}
+.career-dots-detail-memo-list {
+  display: grid;
+  gap: 12px;
+}
+.career-dots-detail-memo-list p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.career-dots-detail-memo-list time {
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* 비슷한 기회 closes the page under the same kind of label. */
+.career-dots-detail-similar {
+  animation: career-dots-rise var(--career-dots-base) var(--career-dots-ease)
+    both;
+}
+
+@media (hover: hover) {
+  .career-dots-detail-company-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .career-dots-detail-anchor:not([aria-current="true"]):hover {
+    color: var(--career-dots-ink);
+  }
+  .career-dots-detail-legacy button:not(:disabled):not(.bg-primary):hover,
+  .career-dots-detail-row-link:hover {
+    background: var(--career-dots-fill-hover);
+  }
+  .career-dots-detail-legacy button.bg-primary:not(:disabled):hover {
+    opacity: 0.86;
+  }
+  .career-dots-detail-text-button:hover {
+    background: var(--career-dots-fill);
+  }
+  .career-dots-detail-link:hover {
+    text-decoration-color: currentColor;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-detail-status-dot,
+  .career-dots-detail-live-dot,
+  .career-dots-detail-step-mark,
+  .career-dots-detail-similar {
+    animation: none;
+  }
+}
+
+/* 피드 (feed/CareerFeedPage): the list of 추천 with feed items in it. An event's cover fills its mark. A title opens
+   another site in a new tab, so only the title is the link: nothing covers the rest of the item. */
+.career-dots-feed-tabs {
+  padding: 4px 0 8px;
+}
+/* The kinds stay under the panel bar while the list scrolls, like 둘러보기's categories (career-dots.css). */
+@media (min-width: 768px) {
+  .career-workspace[data-career-rail] .career-dots-feed-tabs {
+    position: sticky;
+    top: calc(-1 * var(--career-dots-scroll-top, 0px));
+    z-index: 2;
+    margin-inline: -28px;
+    padding: 8px 28px 4px;
+    /* The panel's own white (career-dots.css, .career-right-column), so no band shows behind the tabs. */
+    background: #fff;
+  }
+}
+.career-dots-feed .career-dots-opp-logo[data-feed-mark="cover"] > img {
+  object-fit: cover;
+}
+.career-dots-feed .career-dots-opp-open::after {
+  content: none;
+}
+@media (hover: hover) {
+  .career-dots-feed a.career-dots-opp-open:hover .career-dots-opp-title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* 추천's settings icon (to 내 기준) stands at the far right of the tabs row. */
+.career-dots-opp-criteria {
+  margin-left: auto;
+}

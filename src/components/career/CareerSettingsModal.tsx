@@ -36,11 +36,12 @@ import {
 import CareerOpportunitySettingsSection from "./settings/CareerOpportunitySettingsSection";
 import CareerLanguageSetting from "./settings/CareerLanguageSetting";
 import CareerCrmBroadcastSetting from "./settings/CareerCrmBroadcastSetting";
-import CareerEmailSetting from "./settings/CareerEmailSetting";
 import { CareerSettingRow as SettingRow } from "./settings/CareerSettingRow";
 import { GroupedList, GroupedListRow } from "@/components/ui/grouped-list";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
+import { cn } from "@/lib/utils";
+import { useResolveCareerDotsSkin } from "./dots/CareerDotsSkin";
 import CareerEmailChangeModal from "./account/CareerEmailChangeModal";
 import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
@@ -78,12 +79,28 @@ const SettingsTabPanel = ({
   children: React.ReactNode;
   title: React.ReactNode;
 }) => (
-  <div className="relative min-h-full px-4 pb-6 pt-4 md:px-8 md:py-7">
+  <div className="career-settings-panel relative min-h-full px-4 pb-6 pt-4 md:px-8 md:py-7">
     <h2 className="hidden text-base font-medium text-neutral-primary md:block">
       {title}
     </h2>
     <div className="md:mt-5">{children}</div>
   </div>
+);
+
+/** Rows that belong together, under a small name, with hairlines between them. */
+const SettingsGroup = ({
+  children,
+  title,
+}: {
+  children: React.ReactNode;
+  title?: React.ReactNode;
+}) => (
+  <section className="career-settings-group">
+    {title ? (
+      <h3 className="mb-1 text-[13px] font-normal text-neutral-muted">{title}</h3>
+    ) : null}
+    <div className="divide-y divide-neutral-1000-a05">{children}</div>
+  </section>
 );
 
 const getSettingsTabs = (t: ReturnType<typeof useCareerT>): SettingsTabDefinition[] => [
@@ -664,7 +681,7 @@ const AccountSectionContent = ({
       <form
         id="career-settings-account-form"
         className={[
-          isMobile ? "space-y-4" : "divide-y divide-neutral-1000-a05",
+          isMobile ? "space-y-4" : "space-y-8",
           hasAccountChanges ? "pb-14" : "",
         ].join(" ")}
         onSubmit={handleSaveAccount}
@@ -706,7 +723,6 @@ const AccountSectionContent = ({
                 </button>
               </GroupedListRow>
               <CareerLanguageSetting grouped />
-              <CareerEmailSetting grouped />
               <CareerCrmBroadcastSetting grouped />
             </GroupedList>
             {saveFeedback}
@@ -722,6 +738,7 @@ const AccountSectionContent = ({
           </>
         ) : (
           <>
+            <SettingsGroup title={t("career.settings.group.profile", "프로필")}>
             <SettingRow
               title={accountNameLabel}
               action={
@@ -754,13 +771,14 @@ const AccountSectionContent = ({
               }
             />
 
+            </SettingsGroup>
             {saveFeedback}
-            <CareerLanguageSetting />
+            <SettingsGroup title={t("career.settings.group.preferences", "언어와 메일")}>
+              <CareerLanguageSetting />
+              <CareerCrmBroadcastSetting />
+            </SettingsGroup>
 
-            <CareerEmailSetting />
-
-            <CareerCrmBroadcastSetting />
-
+            <SettingsGroup>
             <SettingRow
               title={logoutLabel}
               action={
@@ -798,6 +816,7 @@ const AccountSectionContent = ({
                 </div>
               }
             />
+            </SettingsGroup>
           </>
         )}
       </form>
@@ -1260,6 +1279,8 @@ const CareerSettingsModal = ({
   const { account, onLogout, onUpdateAccountProfile, user } =
     useCareerSettingsAccount();
   const settingsTabs = getSettingsTabs(t);
+  // The window opens outside the workspace, so it reads the theme the way the workspace does.
+  const dots = useResolveCareerDotsSkin(user?.email);
   const [activeTab, setActiveTab] = useState<CareerSettingsTab>("profile");
 
   const handleClose = useCallback(() => {
@@ -1298,19 +1319,35 @@ const CareerSettingsModal = ({
       onClose={handleClose}
       ariaLabel={"커리어 설정"}
       overlayClassName="items-start pt-14"
-      panelClassName="max-w-none h-[80svh] max-h-[860px] px-0 w-[min(1040px,90vw)]"
+      panelClassName={
+        dots
+          ? "max-w-none h-[min(600px,85svh)] px-0 w-[min(780px,92vw)]"
+          : "max-w-none h-[80svh] max-h-[860px] px-0 w-[min(1040px,90vw)]"
+      }
       bodyClassName="h-full rounded-[inherit] p-0"
       closeButtonAriaLabel={t("career.common.career.16x7oad", "설정 닫기")}
     >
       <section className="h-full">
-        <div className="grid h-full grid-cols-[260px_minmax(0,1fr)]">
+        <div
+          className={cn(
+            "grid h-full",
+            dots
+              ? "grid-cols-[208px_minmax(0,1fr)]"
+              : "grid-cols-[260px_minmax(0,1fr)]"
+          )}
+        >
           <aside className="border-r border-neutral-1000-a05 bg-bg-basement p-2">
-            <nav className="mt-2 space-y-1">
+            {dots ? (
+              <p className="career-settings-nav-title">
+                {t("career.common.career.1338q8i", "설정")}
+              </p>
+            ) : null}
+            <nav className={cn("space-y-1", !dots && "mt-2")}>
               <MuteButton
                 type="button"
                 variant="transparent"
                 onClick={handleClose}
-                className="gap-1 text-[13px]"
+                className="career-settings-back gap-1 text-[13px]"
               >
                 <ArrowLeft className="h-4 w-4" />
                 {t("career.settings.career_settings_modal.0poe6eq", "뒤로")}

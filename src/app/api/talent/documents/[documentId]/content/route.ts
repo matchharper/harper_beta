@@ -1,5 +1,5 @@
 import { RESUME_RENDER_VERSION } from "@/lib/resumes/template";
-import { AUTHORED_DOCUMENT_ORIGIN } from "@/lib/documents/authoring";
+import { AUTHORED_DOCUMENT_ORIGIN, upsertDocument } from "@/lib/documents/authoring";
 import {
   DOCUMENT_RENDER_VERSION,
   documentTemplate,
@@ -67,6 +67,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
       return noStoreJson({ error: "Document not found" }, { status: 404 });
     }
 
+    // An open page reads the content again while Harper works on it; only the first read is the person opening it.
+    const opening = req.nextUrl.searchParams.get("refresh") !== "1";
+
     if (document.origin_type === AUTHORED_DOCUMENT_ORIGIN) {
       const template = await documentTemplate(
         document.file_name,
@@ -75,6 +78,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       return noStoreJson({
         documentId: document.id,
         fileName: document.file_name,
+        kind: document.kind,
         originType: document.origin_type,
         updatedAt: document.updated_at,
         revision: document.revision,
@@ -87,10 +91,11 @@ export async function GET(req: NextRequest, context: RouteContext) {
     if (document.origin_type === GENERATED_RESUME_ORIGIN) {
       try {
         const resume = readResumeContent(document.structured_content);
-        console.info("[ResumeDocument]", { event: "open" });
+        if (opening) console.info("[ResumeDocument]", { event: "open" });
         return noStoreJson({
           documentId: document.id,
           fileName: document.file_name,
+          kind: document.kind,
           updatedAt: document.updated_at,
           revision: document.revision,
           format: "resume",
@@ -119,10 +124,11 @@ export async function GET(req: NextRequest, context: RouteContext) {
       ]);
       if (preview.error || download.error)
         throw new Error("PDF URL unavailable");
-      console.info("[ResumeDocument]", { event: "open" });
+      if (opening) console.info("[ResumeDocument]", { event: "open" });
       return noStoreJson({
         documentId: document.id,
         fileName: document.file_name,
+        kind: document.kind,
         updatedAt: document.updated_at,
         revision: document.revision,
         format: "pdf",
@@ -134,6 +140,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       content: document.extracted_text ?? "",
       documentId: document.id,
       fileName: document.file_name,
+      kind: document.kind,
       originType: document.origin_type,
       updatedAt: document.updated_at,
     });
@@ -246,6 +253,80 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       { error: "Failed to update document content" },
       { status: 500 }
     );
+  }
+}
+
+const EDIT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The person's own edit to a resume or a document Harper wrote, typed on its page. It goes through the writer
+ * Harper's upsert_document uses, so the same revision check keeps the two from overwriting each other: a resume
+ * takes field changes (`changes`, as resume paths), a document passage replacements (`edits`). `editId` makes a
+ * retried request land once. A revision that moved on answers 409 with the current one, and the page retries.
+ */
+export async function PUT(req: NextRequest, context: RouteContext) {
+  const user = await getRequestUser(req);
+  if (!user) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
+  const body = (await req.json().catch(() => null)) as {
+    revision?: unknown;
+    editId?: unknown;
+    changes?: unknown;
+    edits?: unknown;
+  } | null;
+  const revision = Number(body?.revision);
+  if (
+    !body ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    typeof body.editId !== "string" ||
+    !EDIT_ID.test(body.editId) ||
+    (Array.isArray(body.changes) === Array.isArray(body.edits))
+  )
+    return noStoreJson({ error: "revision, editId and changes or edits are required" }, { status: 400 });
+  const { documentId } = await context.params;
+  const admin = getTalentSupabaseAdmin();
+  const document = await fetchTalentDocument({
+    admin,
+    documentId: String(documentId ?? "").trim(),
+    userId: user.id,
+  });
+  const resume = document?.origin_type === GENERATED_RESUME_ORIGIN;
+  if (
+    !document ||
+    (!resume && document.origin_type !== AUTHORED_DOCUMENT_ORIGIN) ||
+    resume !== Array.isArray(body.changes)
+  )
+    return noStoreJson({ error: "Document not found" }, { status: 404 });
+  try {
+    const saved = (await upsertDocument({
+      admin,
+      userId: user.id,
+      userMessageId: body.editId,
+      requestId: body.editId,
+      byPerson: true,
+      input: {
+        action: "update",
+        document_id: document.id,
+        expected_revision: revision,
+        ...(resume
+          ? { changes: body.changes }
+          : {
+              edits: (body.edits as Array<{ old?: unknown; new?: unknown }>).map((edit) => ({
+                old_text: String(edit?.old ?? ""),
+                new_text: String(edit?.new ?? ""),
+              })),
+            }),
+      },
+    })) as { revision?: number; documentId?: string };
+    return noStoreJson({ ok: true, documentId: document.id, revision: saved.revision ?? null });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    // Saved by someone else (Harper) since the page read it: the page reads again and retries.
+    const current = await fetchTalentDocument({ admin, documentId: document.id, userId: user.id }).catch(() => null);
+    if (current && current.revision !== revision)
+      return noStoreJson({ error: message, revision: current.revision }, { status: 409 });
+    console.error("[TalentDocumentContent] failed to save edit", { message });
+    return noStoreJson({ error: message }, { status: 422 });
   }
 }
 

@@ -6,6 +6,7 @@ import { useEventCallback } from "@/hooks/useEventCallback";
 import type { CareerInternalOpportunityDecisionAction } from "@/lib/career/internalOpportunityDecision";
 import { isPostingRoleId } from "@/lib/career/postingLinks";
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   BriefcaseBusiness,
@@ -32,6 +33,7 @@ import { useRouter } from "next/router";
 import {
   useCareerHistoryContext,
   useCareerSidebarContext,
+  useOptionalCareerProfileContext,
 } from "./CareerSidebarContext";
 import { useCareerChatPanelContext } from "./CareerChatPanelContext";
 import CareerOpportunityTabs from "./history/CareerOpportunityTabs";
@@ -79,7 +81,6 @@ import React from "react";
 import {
   canChangeCareerOpportunityManagementStatus,
   getEndedOpportunityTabs,
-  getMyOpportunityTab,
   getMyOpportunityTabs,
   getOpportunityListStage,
   getOpportunityListTab,
@@ -107,16 +108,31 @@ import { useCareerDotsSkin } from "./dots/CareerDotsSkin";
 import CareerInitialOpportunitySearchStatus, {
   useInitialOpportunitySearchStatus,
 } from "./CareerInitialOpportunitySearchStatus";
-import CareerDotsOpportunityTabs from "./dots/CareerDotsOpportunityTabs";
+import CareerDotsOpportunityTabs, {
+  type DotsOpportunityView,
+} from "./dots/CareerDotsOpportunityTabs";
+import CareerDotsProgressBoard from "./dots/CareerDotsProgressBoard";
 import CareerDotsRecommendedList, {
   CareerDotsRecommendedEmpty,
 } from "./dots/CareerDotsRecommendedList";
+import { CareerPageBack } from "./dots/CareerDotsPanelChrome";
+import {
+  DotsEndedList,
+  DotsPassedList,
+} from "./dots/opportunities/DotsKeptLists";
+import { getDotsPlaceLabels } from "./dots/opportunities/labels";
+import { holdKeptSave } from "./dots/opportunities/keptNotice";
 import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
+import { showToast } from "@/components/toast/toast";
 type HistoryTabId = "new" | "saved" | "archived";
-type DotsHistoryDisplayTabId = "new" | "saved" | "applied" | "hidden" | "archived";
-// The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon.
+// The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon; theme B lists 종료 and 보관
+// together ("hidden") as 끝난 기회.
 type HistoryDisplayTabId =
-  | DotsHistoryDisplayTabId
+  | "new"
+  | "saved"
+  | "applied"
+  | "hidden"
+  | "archived"
   | "closed"
   | "kept"
   | "disliked";
@@ -526,7 +542,7 @@ const CareerHistoryPanel = ({
   mobileBackTarget?: HTMLElement | null;
 }) => {
   const t = useCareerT();
-  // Theme B (dev controls): 추천 · 진행 상황 · 전체 tabs and a shortlist-shaped 추천 list.
+  // Theme B (dev controls): 추천 (새 추천 · 살펴본 공고 · 넘긴 추천) and 진행 상황 (with 끝난 기회 under it).
   const dots = useCareerDotsSkin();
   const logCareerEvent = useCareerLogEvent();
   const router = useRouter();
@@ -615,6 +631,18 @@ const CareerHistoryPanel = ({
   const activeSavedStatus = getSavedOpportunityStatusFromQuery(
     currentSavedStageQuery
   );
+  // Theme B's page, read from the same URL: 넘긴 추천 is historyTab=archived, 살펴본 공고 is reviewed=…, and 끝난 기회
+  // is 진행 상황 with savedStage=closed|hidden.
+  const dotsView: DotsOpportunityView =
+    activeTab === "archived"
+      ? "passed"
+      : activeTab === "saved"
+        ? activeSavedStatus === "closed" || activeSavedStatus === "hidden"
+          ? "ended"
+          : "progress"
+        : requestedReviewedTab !== null
+          ? "reviewed"
+          : "new";
 
   const workspaceNavigation = useCareerWorkspaceNavigation();
   const openChatTab = useCallback(
@@ -1190,6 +1218,7 @@ const CareerHistoryPanel = ({
       item: CareerHistoryOpportunity,
       feedback: CareerHistoryOpportunityFeedback | null,
       options?: {
+        beforeCommit?: () => Promise<boolean>;
         feedbackReason?: string | null;
         savedStage?: CareerOpportunitySavedStage | null;
         promptImmediately?: boolean;
@@ -1201,6 +1230,7 @@ const CareerHistoryPanel = ({
         feedbackRoleQueryIgnoreRef.current = roleId;
       }
       return onUpdateHistoryOpportunityFeedback(item.id, feedback, {
+        beforeCommit: options?.beforeCommit,
         fallbackOpportunity: item,
         feedbackReason: options?.feedbackReason ?? null,
         interactionSource: "position_tab",
@@ -1225,12 +1255,24 @@ const CareerHistoryPanel = ({
   );
 
   const applyWithHarper = useApplyWithHarper();
-  const openChatAfterHarperRequest = useEventCallback(() => {
-    feedbackRoleQueryIgnoreRef.current = null;
-    updateHistoryLocation("saved", "saved", {
-      roleId: requestedRoleId,
-    });
-  });
+  // After asking Harper to apply: theme B opens that opportunity's page with the chat beside it, where Harper's
+  // work on it shows; theme A goes to the saved list (or the open opportunity there).
+  const openChatAfterHarperRequest = useEventCallback(
+    (item?: CareerHistoryOpportunity) => {
+      feedbackRoleQueryIgnoreRef.current = null;
+      if (dots && item) {
+        updateHistoryLocation("saved", "all", {
+          postingRoleId: null,
+          roleId: getOpportunityUrlRoleId(item),
+        });
+        workspaceNavigation?.openChat();
+        return;
+      }
+      updateHistoryLocation("saved", "saved", {
+        roleId: requestedRoleId,
+      });
+    }
+  );
   const handleApplyOpportunity = useEventCallback(
     (item: CareerHistoryOpportunity) => {
       logCareerEvent("click_history_external_apply", {
@@ -1250,14 +1292,17 @@ const CareerHistoryPanel = ({
           });
           return onUpdateHistoryOpportunitySavedStage(item.id, "saved", item);
         },
-        onOpenChat: openChatAfterHarperRequest,
+        onOpenChat: () => openChatAfterHarperRequest(item),
         requestText: (opportunity) => getCompanyJoinRequestText(opportunity, t),
       });
     },
   );
+  // Theme B's 저장 on a recommendation is held while its notice is up, so 취소하기 sends nothing (keptNotice.ts).
+  const keptNoticeHold = (item: CareerHistoryOpportunity) =>
+    dots && item.feedback === null ? { beforeCommit: () => holdKeptSave(item) } : undefined;
   const handleKeepOpportunity = useEventCallback(
     (item: CareerHistoryOpportunity) => {
-      return updateFeedbackForItem(item, "keep");
+      return updateFeedbackForItem(item, "keep", keptNoticeHold(item));
     },
   );
   const handleInternalDecisionAction = useCallback(
@@ -1267,14 +1312,124 @@ const CareerHistoryPanel = ({
     ) => setInternalDecisionChangeRequest({ action, item }),
     [],
   );
+  // 이미 지원했어요 on a recommendation (⋯): they applied outside Harper. The same record as 직접 지원했어요 in the
+  // apply dialog; it moves to 진행 상황 as 지원함, and an open page stays open there.
+  const markAppliedMyself = useEventCallback(
+    async (item: CareerHistoryOpportunity) => {
+      logCareerEvent("click_history_external_apply_directly", {
+        roleId: item.roleId,
+        opportunityId: item.id,
+        source: "menu",
+      });
+      const saved = await onUpdateHistoryOpportunitySavedStage(item.id, "applied", item);
+      if (saved !== true) return;
+      if (getNormalizedQueryValue(currentRoleQuery)) {
+        updateHistoryLocation("saved", "applied", {
+          mode: "replace",
+          roleId: getOpportunityUrlRoleId(item),
+        });
+        return;
+      }
+      showToast({
+        message: t("career.dots.menu.applied_myself_done", "진행 상황에 지원함으로 옮겼어요."),
+      });
+    }
+  );
+  // 이 회사 추천 안 받기 (⋯): the company goes on the excluded companies, the same list as 설정 > 제외 회사, which
+  // search and recommendations skip by name; this recommendation is passed with that as its reason. 되돌리기 undoes both.
+  const profile = useOptionalCareerProfileContext();
+  const blockCompany = useEventCallback(
+    async (item: CareerHistoryOpportunity) => {
+      const company = item.companyName.trim();
+      if (!profile || !company) return;
+      logCareerEvent("click_history_block_company", {
+        roleId: item.roleId,
+        opportunityId: item.id,
+      });
+      if ((await profile.onAddBlockedCompany(company)) !== true) {
+        showToast({
+          message: t("career.dots.menu.block_company_failed", "저장하지 못했어요. 다시 시도해 주세요."),
+          variant: "error",
+        });
+        return;
+      }
+      await updateFeedbackForItem(item, "negative", {
+        feedbackReason: serializeNegativeFeedbackReason({
+          customReason: t(
+            "career.dots.menu.block_company_reason",
+            "이 회사의 기회는 추천받지 않기로 했어요."
+          ),
+          item,
+          selectedOptions: [],
+        }),
+      });
+      showToast({
+        message: t("career.dots.menu.block_company_done", "앞으로 {company}의 기회는 추천하지 않아요.", {
+          values: { company },
+        }),
+        actions: [
+          {
+            label: t("career.dots.menu.block_company_undo", "되돌리기"),
+            onClick: () => {
+              void profile.onRemoveBlockedCompany(company);
+              void updateFeedbackForItem(item, null);
+            },
+          },
+        ],
+      });
+    }
+  );
+  // 저장 on a passed posting: the person takes it after all, and it moves to 진행 상황.
+  const savePassedOpportunity = useEventCallback(
+    async (item: CareerHistoryOpportunity) => {
+      logCareerEvent("click_history_passed_save", {
+        roleId: item.roleId,
+        opportunityId: item.id,
+      });
+      const saved = await onUpdateHistoryOpportunitySavedStage(
+        item.id,
+        "saved",
+        item
+      );
+      if (saved === true)
+        showToast({
+          message: t("career.dots.passed.saved", "저장한 기회로 옮겼어요."),
+        });
+    }
+  );
 
   const handleSavedStatusChange = useOpportunityStatusChange({
     update: onUpdateHistoryOpportunitySavedStage,
     navigate: (status, item) => {
-      const target = dots
-        ? getMyOpportunityTab(status)
-        : getOpportunityListStage(status);
-      updateHistoryLocation("saved", target, {mode: "replace", roleId: getNormalizedQueryValue(currentRoleQuery) ? item.roleId : null});
+      const detailOpen = Boolean(getNormalizedQueryValue(currentRoleQuery));
+      if (dots) {
+        // Theme B keeps the person where they are: a row moves between the page's sections in place, and an open
+        // opportunity stays open under its new status. A row that leaves the page says where it went.
+        if (detailOpen) {
+          updateHistoryLocation("saved", status, {
+            mode: "replace",
+            roleId: item.roleId,
+          });
+          return;
+        }
+        const ended = status === "closed" || status === "hidden";
+        if (dotsView === "progress" && ended)
+          showToast({
+            message: t(
+              "career.dots.progress.moved_to_ended",
+              "끝난 기회로 옮겼어요."
+            ),
+          });
+        if (dotsView === "ended" && !ended)
+          showToast({
+            message: t(
+              "career.dots.progress.moved_to_progress",
+              "진행 상황으로 옮겼어요."
+            ),
+          });
+        return;
+      }
+      updateHistoryLocation("saved", getOpportunityListStage(status), {mode: "replace", roleId: detailOpen ? item.roleId : null});
     },
     openChat: () => openChatTab("click_history_offer"),
   });
@@ -1289,6 +1444,7 @@ const CareerHistoryPanel = ({
       }
 
       return updateFeedbackForItem(item, "positive", {
+        ...keptNoticeHold(item),
         savedStage: getDefaultSavedStage(item),
       });
     },
@@ -1300,6 +1456,9 @@ const CareerHistoryPanel = ({
       requestNegativeFeedback(item);
     },
   );
+  // The way forward from a kept opportunity: accepting what came through Harper, or the apply dialog for a posting.
+  const forwardKeptOpportunity = (item: CareerHistoryOpportunity) =>
+    item.isInternal ? handlePositiveAction(item) : handleApplyOpportunity(item);
 
   const handleSubmitNegativePrompt = useCallback(() => {
     if (!negativePromptOpportunity) return;
@@ -1325,11 +1484,15 @@ const CareerHistoryPanel = ({
     updateFeedbackForItem,
   ]);
 
-  const dotsDisplayTab: DotsHistoryDisplayTabId = activeTab === "saved"
-    ? getMyOpportunityTab(activeSavedStatus)
-    : activeTab;
   const activeDisplayTab: HistoryDisplayTabId = dots
-    ? dotsDisplayTab
+    ? // 넘긴 추천 is what the person passed on; 끝난 기회 is 종료 and 보관 together. 진행 상황 loads its own lists.
+      dotsView === "passed"
+      ? "disliked"
+      : dotsView === "ended"
+        ? "hidden"
+        : dotsView === "progress"
+          ? "saved"
+          : "new"
     : activeTab === "saved"
       ? getOpportunityListTab(activeSavedStatus)
       : activeTab === "archived"
@@ -1450,7 +1613,9 @@ const CareerHistoryPanel = ({
       scroller.scrollTop +=
         card.getBoundingClientRect().top - careerScrollerTop(scroller) - origin.offset;
       card
-        .querySelector<HTMLElement>('[role="button"]')
+        .querySelector<HTMLElement>(
+          '[role="button"], .career-dots-opp-open, .career-dots-row-open'
+        )
         ?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
@@ -1514,7 +1679,8 @@ const CareerHistoryPanel = ({
   } = useCareerMobileHistoryOpportunities({
     loadAllProgress: true,
     historyUpdateError,
-    enabled: isActive && activeTab !== "new",
+    enabled:
+      isActive && activeTab !== "new" && !(dots && dotsView === "progress"),
     activeTab: activeDisplayTab,
     historyLoading,
     historyOpportunities,
@@ -1559,42 +1725,69 @@ const CareerHistoryPanel = ({
   const historyCountsReady =
     historyOpportunityCounts.total > 0 ||
     (!historyLoading && !historyUpdateError);
-  const historyCounts = historyCountsReady
-    ? {
-        new: historyOpportunityCounts.new,
-        applied: getJobsTabTotal("applied", historyOpportunityCounts),
-        saved: getJobsTabTotal("saved", historyOpportunityCounts),
-        hidden: getJobsTabTotal("hidden", historyOpportunityCounts),
-      }
-    : undefined;
+  const openDotsProgress = () =>
+    updateHistoryLocation("saved", "all", { mode: "replace", roleId: null });
   const historyNavigation = dots ? (
     <CareerDotsOpportunityTabs
-      searching={isOpportunitySearchActive}
-      activeTab={dotsDisplayTab}
-      allOpen={activeTab === "new" && requestedReviewedTab !== null}
-      counts={historyCounts}
-      onApply={(item) =>
-        item.isInternal ? handlePositiveAction(item) : handleApplyOpportunity(item)
+      view={dotsView}
+      newCount={historyCountsReady ? historyOpportunityCounts.new : undefined}
+      onSelectView={(view) => {
+        logCareerEvent(
+          view === "reviewed"
+            ? "click_reviewed_open"
+            : view === "ended"
+              ? "click_history_tab_hidden"
+              : `click_history_tab_${view === "passed" ? "archived" : "new"}`
+        );
+        // The lists of one page are its views: switching replaces the URL, so back leaves the page.
+        if (view === "passed") {
+          updateHistoryLocation("archived", "all", {
+            mode: "replace",
+            roleId: null,
+          });
+          return;
+        }
+        if (view === "ended") {
+          updateHistoryLocation("saved", "hidden", {
+            mode: "replace",
+            roleId: null,
+          });
+          return;
+        }
+        updateHistoryLocation("new", "all", {
+          mode: "replace",
+          reviewed: view === "reviewed" ? "roles" : null,
+          roleId: null,
+        });
+      }}
+      onBackToProgress={openDotsProgress}
+      onOpenCriteria={() => {
+        logCareerEvent("click_dots_recommended_criteria");
+        if (workspaceNavigation) workspaceNavigation.navigate("brief");
+        else void router.push("/career/brief");
+      }}
+      progressTools={
+        <>
+          {/* 보관: what ended and what was passed on, one page away from 진행 상황. */}
+          <BareButton
+            type="button"
+            className="career-dots-button"
+            data-variant="ghost"
+            onClick={() => {
+              logCareerEvent("click_history_tab_hidden");
+              // Pushed: 보관 opens over 진행 상황, and back returns there.
+              updateHistoryLocation("saved", "hidden", {
+                mode: "push",
+                roleId: null,
+              });
+            }}
+          >
+            <Archive aria-hidden size={18} />
+            {getDotsPlaceLabels(t).archive}
+          </BareButton>
+          <CareerJobLinkImportButton />
+        </>
       }
-      onOpenDetail={openModalForItem}
-      onSelectRecommended={() => {
-        logCareerEvent("click_history_tab_new");
-        updateHistoryLocation("new", activeSavedStatus, {
-          mode: "replace",
-          reviewed: null,
-          roleId: null,
-        });
-      }}
-      onSelectMine={(tab) => handleDisplayTabChange(tab)}
-      onSelectAll={() => {
-        logCareerEvent("click_reviewed_open");
-        updateHistoryLocation("new", activeSavedStatus, {
-          mode: "replace",
-          reviewed: "roles",
-          roleId: null,
-        });
-      }}
-      onSelectArchived={() => handleDisplayTabChange("archived")}
     />
   ) : (
     <CareerOpportunityTabs
@@ -1673,15 +1866,39 @@ const CareerHistoryPanel = ({
       </div>
     ) : null;
 
+  const dotsPlaces = getDotsPlaceLabels(t);
+  // Where closing an opportunity leads: the list it belongs to. Theme B names its own pages.
+  const opportunityBackLabel = dots
+    ? dotsView === "passed" || dotsView === "ended"
+      ? dotsPlaces.archive
+      : dotsView === "progress"
+          ? dotsPlaces.progress
+          : dotsView === "reviewed"
+            ? dotsPlaces.reviewed
+            : dotsPlaces.recommended
+    : ([...getMyOpportunityTabs(t), ...getEndedOpportunityTabs(t)].find(
+        ({ id }) => id === activeDisplayTab
+      )?.label ??
+      (activeTab === "new"
+        ? t("career.common.career_history_panel.02i826z", "새 기회")
+        : activeTab === "archived"
+          ? t("career.history.saved_opportunity_status.archived", "숨긴 포지션")
+          : t("career.history.back_to_list", "전체 목록")));
+
   const missingDetail =
     detailQuery.isSuccess && detailQuery.data === null && !requestedOpportunity && !requestedPostingNotTheirs;
   if (requestedRoleId && (!requestedOpportunity || missingDetail)) {
     return (
       <section className="space-y-4" aria-busy={detailQuery.isFetching}>
-        <MuteButton variant="transparent" onClick={closeOpportunityModal}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {t("career.resources.back", "기회 목록")}
-        </MuteButton>
+        <CareerPageBack
+          label={opportunityBackLabel}
+          onBack={closeOpportunityModal}
+        >
+          <MuteButton variant="transparent" onClick={closeOpportunityModal}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {t("career.resources.back", "기회 목록")}
+          </MuteButton>
+        </CareerPageBack>
         {detailError ??
           (missingDetail ? (
             <p role="status" className="text-sm text-neutral-muted">
@@ -1697,25 +1914,35 @@ const CareerHistoryPanel = ({
     );
   }
 
-  if (historyLoading && activeTab === "new") {
+  // 살펴본 공고 reads its own data, so in theme B it does not wait for the recommendations.
+  const dotsReviewedView = dots && dotsView === "reviewed";
+  if (historyLoading && activeTab === "new" && !dotsReviewedView) {
     return (
       <div className="flex min-h-full flex-col">
         {historyNavigation}
-        <section className="px-5 py-6">
-          <div className="flex items-center gap-2 text-[15px] leading-6 text-neutral-muted">
-            <Loader2 className="h-4 w-4 animate-spin text-neutral-primary" />
-            {t(
-              "career.common.career_history_panel.0s3czqf",
-              "저장된 정보를 불러오는 중입니다..."
-            )}
+        {dots ? (
+          <div className="career-dots-recommended" aria-busy="true">
+            <Skeleton className="h-[196px] w-full rounded-[20px]" />
+            <Skeleton className="h-[196px] w-full rounded-[20px]" />
+            <Skeleton className="h-[196px] w-full rounded-[20px]" />
           </div>
-        </section>
+        ) : (
+          <section className="px-5 py-6">
+            <div className="flex items-center gap-2 text-[15px] leading-6 text-neutral-muted">
+              <Loader2 className="h-4 w-4 animate-spin text-neutral-primary" />
+              {t(
+                "career.common.career_history_panel.0s3czqf",
+                "저장된 정보를 불러오는 중입니다..."
+              )}
+            </div>
+          </section>
+        )}
       </div>
     );
   }
 
   // A posting or company page opened by link shows even before this person has any opportunity.
-  if (activeTab === "new" && !hasKnownHistoryOpportunities && !historyUpdateError && !requestedPostingRoleId && companyDetailCompanyDbId === null && process.env.NODE_ENV !== "development") {
+  if (activeTab === "new" && !dotsReviewedView && !hasKnownHistoryOpportunities && !historyUpdateError && !requestedPostingRoleId && companyDetailCompanyDbId === null && process.env.NODE_ENV !== "development") {
     return (
       <div className="flex min-h-full flex-col">
         {historyNavigation}
@@ -1730,9 +1957,12 @@ const CareerHistoryPanel = ({
         ) : (
           <HistoryEmptyStatePanel onOpenChat={openChatTab} variant={emptyStateVariant} />
         )}
-        <div className="my-4 flex justify-end">
-          <CareerJobLinkImportButton />
-        </div>
+        {/* Theme B adds a posting by link from 진행 상황, where it lands. */}
+        {dots ? null : (
+          <div className="my-4 flex justify-end">
+            <CareerJobLinkImportButton />
+          </div>
+        )}
       </div>
     );
   }
@@ -1756,16 +1986,6 @@ const CareerHistoryPanel = ({
           !isArchivedOpportunity(item)
       )
     : [];
-  const opportunityBackLabel =
-    [...getMyOpportunityTabs(t), ...getEndedOpportunityTabs(t)].find(
-      ({ id }) => id === activeDisplayTab
-    )?.label ??
-    (activeTab === "new"
-      ? t("career.common.career_history_panel.02i826z", "새 기회")
-      : activeTab === "archived"
-        ? t("career.history.saved_opportunity_status.archived", "숨긴 포지션")
-        : t("career.history.back_to_list", "전체 목록"));
-
   return (
     <div ref={listRoot} className="flex min-h-full flex-col">
       {(!showInlineOpportunityPage || (dots && showReviewedPage)) && (
@@ -1789,10 +2009,13 @@ const CareerHistoryPanel = ({
               loadingMore={historyLoadingMore}
               notStarted={emptyStateVariant === "onboarding"}
               onApply={handleApplyOpportunity}
+              onAppliedMyself={markAppliedMyself}
+              onBlockCompany={profile ? blockCompany : undefined}
               onLoadMore={isActive ? loadMoreNewOpportunities : undefined}
               onNegative={handleNegativeAction}
               onKeep={handleKeepOpportunity}
               onOpenCompanyInfo={openHistoryCompanyInfo}
+              onOpenLink={openHistoryLink}
               onPositive={handlePositiveAction}
               onToggleOpportunity={openModalForItem}
               pendingOpportunityIds={pendingOpportunityIds}
@@ -1838,7 +2061,11 @@ const CareerHistoryPanel = ({
               userId={user?.id}
               tab={requestedReviewedTab}
               embedded={dots}
-              backLabel={t("career.workspace.new_opportunities", "새 기회")}
+              backLabel={
+                dots
+                  ? dotsPlaces.recommended
+                  : t("career.workspace.new_opportunities", "새 기회")
+              }
               onBack={() => {
                 if (reviewedPagePushedRef.current) {
                   reviewedPagePushedRef.current = false;
@@ -1908,8 +2135,9 @@ const CareerHistoryPanel = ({
             />
           ) : null}
 
-          {/* Mobile details have no composer, so asking Harper about this one sits fixed at the bottom right. */}
-          {mobileBackTarget && !showCompanyPage && !showPostingPage && modalOpportunity
+          {/* Theme A's mobile details have no composer, so asking Harper about this one sits fixed at the bottom
+              right. Theme B keeps its composer under every page. */}
+          {mobileBackTarget && !dots && !showCompanyPage && !showPostingPage && modalOpportunity
             ? createPortal(
                 <CareerMobileOpportunityAskBar
                   key={modalOpportunity.id}
@@ -1930,6 +2158,18 @@ const CareerHistoryPanel = ({
               onOpenCompany={openHistoryCompanyInfo}
               onOpenLink={(url) => openHistoryLink(modalOpportunity, url)}
               onOpenSimilar={openPostingPage}
+              onUpdateTalentMemo={(item, talentMemo) =>
+                onUpdateHistoryOpportunityTalentMemo(item.id, talentMemo)
+              }
+              decision={{
+                pending: pendingOpportunityIds.has(modalOpportunity.id),
+                onApply: handleApplyOpportunity,
+                onAppliedMyself: markAppliedMyself,
+                onBlockCompany: profile ? blockCompany : undefined,
+                onKeep: handleKeepOpportunity,
+                onNegative: handleNegativeAction,
+                onPositive: handlePositiveAction,
+              }}
               actions={
                 <NewOpportunityDecisionActions
                   item={modalOpportunity}
@@ -1987,7 +2227,113 @@ const CareerHistoryPanel = ({
             />
           )}
 
-          {activeTab !== "new" && !showInlineOpportunityPage && (
+          {dots && dotsView === "progress" && !showInlineOpportunityPage ? (
+            <CareerDotsProgressBoard
+              stage={
+                activeSavedStatus === "saved" ||
+                activeSavedStatus === "applied" ||
+                activeSavedStatus === "connected" ||
+                activeSavedStatus === "offer"
+                  ? activeSavedStatus
+                  : "all"
+              }
+              onStageChange={(stage) =>
+                // A filter of the same page: replaced, so back still leaves 진행 상황.
+                updateHistoryLocation("saved", stage, {
+                  mode: "replace",
+                  roleId: null,
+                })
+              }
+              pendingOpportunityIds={pendingOpportunityIds}
+              onForward={forwardKeptOpportunity}
+              onOpenDetail={openModalForItem}
+              onOpenRole={(roleId) =>
+                updateHistoryLocation("saved", "all", {
+                  companyDbId: null,
+                  mode: "push",
+                  postingRoleId: null,
+                  roleId,
+                })
+              }
+              onOpenRecommended={() => {
+                logCareerEvent("click_history_tab_new");
+                updateHistoryLocation("new", "all", {
+                  mode: "push",
+                  reviewed: null,
+                  roleId: null,
+                });
+              }}
+              onStatusChange={handleSavedStatusChange}
+              onInternalDecisionAction={handleInternalDecisionAction}
+              onOpenLink={openHistoryLink}
+            />
+          ) : null}
+
+          {dots &&
+          (dotsView === "passed" || dotsView === "ended") &&
+          !showInlineOpportunityPage ? (
+            <div className="career-dots-progress">
+              {listInitialLoading ? (
+                <div className="career-dots-rows-loading" aria-busy="true">
+                  <Skeleton className="h-[68px] w-full rounded-[12px]" />
+                  <Skeleton className="h-[68px] w-full rounded-[12px]" />
+                  <Skeleton className="h-[68px] w-full rounded-[12px]" />
+                </div>
+              ) : dotsView === "passed" ? (
+                <DotsPassedList
+                  items={listItems}
+                  pendingOpportunityIds={pendingOpportunityIds}
+                  onOpenDetail={openModalForItem}
+                  onSave={savePassedOpportunity}
+                  onRevert={(item) =>
+                    handleInternalDecisionAction(item, "revert")
+                  }
+                />
+              ) : (
+                <DotsEndedList
+                  items={listItems}
+                  pendingOpportunityIds={pendingOpportunityIds}
+                  onOpenDetail={openModalForItem}
+                  onStatusChange={handleSavedStatusChange}
+                  onInternalDecisionAction={handleInternalDecisionAction}
+                  onOpenLink={openHistoryLink}
+                />
+              )}
+              {!listItems.length &&
+              !listInitialLoading &&
+              !historyUpdateError ? (
+                <p className="career-dots-opp-quiet-line">
+                  {dotsView === "passed"
+                    ? t("career.dots.passed.empty", "넘긴 추천이 없어요.")
+                    : t(
+                        "career.dots.progress.ended_empty",
+                        "끝난 기회가 없어요."
+                      )}
+                </p>
+              ) : null}
+              {hasMoreListItems ? (
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="career-dots-load-more"
+                >
+                  <BareButton
+                    type="button"
+                    className="career-dots-button"
+                    data-variant="ghost"
+                    disabled={listLoading}
+                    onClick={loadMoreListItems}
+                  >
+                    {listLoading ? (
+                      <Loader2 aria-hidden className="animate-spin" />
+                    ) : null}
+                    {t("career.dots.opportunities.more", "더 보기")}
+                  </BareButton>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!dots && activeTab !== "new" && !showInlineOpportunityPage && (
             <div className="space-y-4">
               {listInitialLoading && activeDisplayTab !== "applied" ? (
                 <div className="grid grid-cols-1 gap-3" aria-busy="true">
@@ -2015,14 +2361,6 @@ const CareerHistoryPanel = ({
                     />
                   ))}
                 </div>
-              ) : !listInitialLoading && !historyUpdateError && dots ? (
-                <p className="career-dots-board-empty">
-                  {activeDisplayTab === "saved"
-                    ? t("career.dots.progress.saved_empty", "저장한 기회가 없어요. 추천에서 마음에 드는 기회를 저장해 두세요.")
-                    : activeDisplayTab === "archived"
-                      ? t("career.dots.progress.archived_empty", "숨긴 기회가 없어요.")
-                      : t("career.dots.progress.closed_empty", "끝났거나 보관한 기회가 없어요.")}
-                </p>
               ) : !listInitialLoading && !historyUpdateError ? (
                 <InlinePanel className="px-5 py-5">
                   <div className="text-[14px] leading-6 text-neutral-muted">
@@ -2056,11 +2394,14 @@ const CareerHistoryPanel = ({
           pending={pendingOpportunityIds.has(externalApplyOpportunity.id)}
           error={historyUpdateError}
           onClose={() => setExternalApplyOpportunity(null)}
-          onSave={(savedStage) => {
+          onSave={(savedStage, via) => {
             logCareerEvent(
               savedStage === "applied"
                 ? "click_history_external_apply_directly"
-                : "click_history_external_apply_with_harper",
+                : via === "direct"
+                  ? // Theme B's 직접 지원하기: the posting opened and the opportunity was kept; nothing says they applied.
+                    "click_history_external_apply_open_posting"
+                  : "click_history_external_apply_with_harper",
               {
                 roleId: externalApplyOpportunity.roleId,
                 opportunityId: externalApplyOpportunity.id,
@@ -2077,12 +2418,7 @@ const CareerHistoryPanel = ({
             roleId: getOpportunityUrlRoleId(externalApplyOpportunity),
           })}
           onOpenLink={(url) => openHistoryLink(externalApplyOpportunity, url)}
-          onOpenChat={() => {
-            feedbackRoleQueryIgnoreRef.current = null;
-            updateHistoryLocation("saved", "saved", {
-              roleId: requestedRoleId,
-            });
-          }}
+          onOpenChat={() => openChatAfterHarperRequest(externalApplyOpportunity)}
         />
       ) : null}
 

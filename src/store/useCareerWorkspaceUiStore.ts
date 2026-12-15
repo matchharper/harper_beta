@@ -13,6 +13,14 @@ export type CareerPanelWidths = Record<CareerPanelSize, number | null>;
 const readPanelWidth = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
+/** Theme B's panel beside the chat: its share of the two columns. The panel never goes under 45%. */
+export const CAREER_DOTS_PANEL_MIN_RATIO = 0.45;
+export const CAREER_DOTS_PANEL_DEFAULT_RATIO = 0.5;
+const readPanelRatio = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= CAREER_DOTS_PANEL_MIN_RATIO && value < 1
+    ? value
+    : null;
+
 export const CAREER_CHAT_PANEL_MIN_WIDTH_PCT = 34;
 export const CAREER_CHAT_PANEL_MAX_WIDTH_PCT = 62;
 export const CAREER_CHAT_PANEL_DEFAULT_WIDTH_PCT = 52;
@@ -57,9 +65,9 @@ type CareerWorkspaceUiStoreState = {
   /** Dev only: A is the current Floating Sky; B is the Dots-based structure and tokens. */
   designTheme: CareerDesignTheme;
   setDesignTheme: (theme: CareerDesignTheme) => void;
-  /** Width the person dragged the right panel to in theme B; null keeps the default width. */
-  dotsPanelWidth: number | null;
-  setDotsPanelWidth: (width: number | null) => void;
+  /** The share of the chat-and-panel width the person dragged theme B's panel to; null keeps the default. */
+  dotsPanelRatio: number | null;
+  setDotsPanelRatio: (ratio: number | null) => void;
   /** Widths the person dragged theme A's right panel to, one per size; null keeps that size's default. */
   panelWidths: CareerPanelWidths;
   setPanelWidth: (size: CareerPanelSize, width: number | null) => void;
@@ -103,8 +111,8 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
       setFirstSearchPreview: (firstSearchPreview) => set({ firstSearchPreview }),
       designTheme: "current",
       setDesignTheme: (designTheme) => set({ designTheme }),
-      dotsPanelWidth: null,
-      setDotsPanelWidth: (dotsPanelWidth) => set({ dotsPanelWidth }),
+      dotsPanelRatio: null,
+      setDotsPanelRatio: (dotsPanelRatio) => set({ dotsPanelRatio }),
       panelWidths: { small: null, large: null },
       setPanelWidth: (size, width) =>
         set((state) => ({ panelWidths: { ...state.panelWidths, [size]: width } })),
@@ -141,7 +149,7 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
         replyNoticePreview: state.replyNoticePreview,
         firstSearchPreview: state.firstSearchPreview,
         designTheme: state.designTheme,
-        dotsPanelWidth: state.dotsPanelWidth,
+        dotsPanelRatio: state.dotsPanelRatio,
         panelWidths: state.panelWidths,
       }),
       merge: (persistedState, currentState) => {
@@ -169,7 +177,7 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
           replyNoticePreview: state?.replyNoticePreview === true,
           firstSearchPreview: state?.firstSearchPreview === true,
           designTheme: state?.designTheme === "dots" ? "dots" : "current",
-          dotsPanelWidth: readPanelWidth(state?.dotsPanelWidth),
+          dotsPanelRatio: readPanelRatio(state?.dotsPanelRatio),
           panelWidths: {
             small: readPanelWidth(state?.panelWidths?.small),
             large: readPanelWidth(state?.panelWidths?.large),

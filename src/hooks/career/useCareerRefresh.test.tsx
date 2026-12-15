@@ -228,6 +228,57 @@ test("session refresh reads session data without repeating successful bootstrap"
   });
 });
 
+test("an account this browser bootstrapped before reads its session alongside bootstrap; a first visit or a link waits", async () => {
+  const load = async (args: { remembered: boolean; inviteToken?: string }) => {
+    const requests: string[] = [];
+    let releaseBootstrap!: () => void;
+    const bootstrapHeld = new Promise<void>((resolve) => {
+      releaseBootstrap = resolve;
+    });
+    let remembered = false;
+    await fixture(async ({ render, settle }) => {
+      if (args.remembered) window.localStorage.setItem("career-bootstrapped:fixture", "1");
+      const fetchWithAuth = async (url: string) => {
+        requests.push(url.endsWith("/bootstrap") ? "bootstrap" : url.startsWith("/api/talent/session?") ? "session" : url);
+        if (url.endsWith("/bootstrap")) await bootstrapHeld;
+        return Response.json({ created: false, conversation: { id: "conversation" }, messages: [], historyOpportunities: [] });
+      };
+      let hook!: ReturnType<typeof useCareerSession>;
+      function Harness() {
+        hook = useCareerSession({
+          enabled: true,
+          fetchWithAuth,
+          inviteToken: args.inviteToken,
+          locale: "ko",
+          opportunityLimit: 0,
+          userId: "fixture",
+        });
+        return null;
+      }
+      await render(<Harness />);
+      await settle();
+      const beforeBootstrap = [...requests];
+      releaseBootstrap();
+      await settle();
+      await settle();
+      assert.equal(hook.conversationId, "conversation");
+      remembered = window.localStorage.getItem("career-bootstrapped:fixture") === "1";
+      requests.splice(0, requests.length, ...beforeBootstrap);
+    });
+    return { beforeBootstrap: requests, remembered };
+  };
+
+  const first = await load({ remembered: false });
+  assert.deepEqual(first.beforeBootstrap, ["bootstrap"]);
+  assert.equal(first.remembered, true);
+
+  const returning = await load({ remembered: true });
+  assert.deepEqual(returning.beforeBootstrap, ["bootstrap", "session"]);
+
+  const invited = await load({ remembered: true, inviteToken: "invite" });
+  assert.deepEqual(invited.beforeBootstrap, ["bootstrap"]);
+});
+
 test("work fetch errors preserve known activity, and show unavailable when no activity was loaded", async () => {
   const { CareerWorkActivity } =
     await import("@/components/career/chat/CareerWorkActivity");

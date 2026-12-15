@@ -17,6 +17,7 @@ import type { CareerConversationStarterId } from "@/lib/career/prompts/conversat
 import type { CareerMessageAttachment } from "@/lib/career/messageAttachments";
 import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
 import type { CareerCoachingActivity } from "@/lib/career/careerCoachingActivitySchema";
+import type { CareerMessageReplyTo } from "@/lib/career/chatMessageContext";
 export {
   CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER,
   CAREER_OPPORTUNITY_FEEDBACK_FOLLOW_UP_TRIGGER_VALUES,
@@ -547,6 +548,10 @@ export type CareerMessage = {
   turnFailed?: boolean;
   turnPending?: boolean;
   clientRequestId?: string;
+  /** The emoji the person left on this message; null once they removed it on this screen. */
+  reaction?: string | null;
+  /** The earlier message this one was sent as a reply to. */
+  replyTo?: CareerMessageReplyTo;
   typing?: boolean;
   /** UI projection: waiting for an existing turn to consume this input. */
   inputPending?: boolean;
@@ -599,7 +604,21 @@ export type CareerMessagePayload = {
   turnFailed?: boolean;
   turnPending?: boolean;
   clientRequestId?: string;
+  reaction?: string | null;
+  replyTo?: CareerMessageReplyTo;
 };
+
+/**
+ * What the next message is about, quoted in theme B's composer: an earlier message (답장하기), an opportunity or a
+ * saved document (질문하기), or their criteria (수정 on 원하는 조건). One at a time; choosing another replaces it. A
+ * document goes with the message as the document it was written about (viewedDocumentId); the criteria as
+ * aboutBrief.
+ */
+export type CareerComposerReplyTarget =
+  | { kind: "message"; messageId: number; role: MessageRole; excerpt: string }
+  | { kind: "opportunity"; mention: CareerOpportunityMention }
+  | { kind: "document"; documentId: string; title: string }
+  | { kind: "brief"; title: string };
 
 export type CareerInternalOpportunityCallRequest = {
   companyLogoUrl: string | null;

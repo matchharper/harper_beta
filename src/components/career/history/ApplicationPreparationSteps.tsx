@@ -12,25 +12,17 @@ import {
   FileText,
   Loader2,
 } from "lucide-react";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getCareerDocumentHref } from "@/lib/career/documentLinks";
 import type { ApplicationReviewView } from "@/lib/career/simulation/applicationReviewView";
 import { ApplicationReviewPanel } from "../chat/ApplicationReviewPanel";
 import { useCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import type { CareerHistoryOpportunity } from "../types";
 
-/** Present saved materials separately from the action that continues the application. */
-export function ApplicationPreparationRows({
-  application: a,
-  continuationDisabled,
-  onContinue,
-  onDocument,
-  onReview,
-  onOpenChat,
-  onOpenLink,
-}: {
+type ApplicationPreparationRowsProps = {
   application: ApplicationReviewView;
   continuationDisabled?: boolean;
   onContinue: () => void;
@@ -38,7 +30,17 @@ export function ApplicationPreparationRows({
   onReview: () => void;
   onOpenChat: () => void;
   onOpenLink: (url: string) => void;
-}) {
+};
+
+/** What the saved materials and the one way to go on say, read from the application's records. */
+function useApplicationPreparationModel({
+  application: a,
+  onDocument,
+  onReview,
+}: Pick<
+  ApplicationPreparationRowsProps,
+  "application" | "onDocument" | "onReview"
+>) {
   const t = useCareerT();
   const analyzing = a.analysisStatus === "running";
   const inspecting =
@@ -101,6 +103,41 @@ export function ApplicationPreparationRows({
             ? t("career.application.steps.stopped", "지원 중단")
             : null;
   const resultAvailable = Boolean(a.browser?.result || a.review);
+  return {
+    rows,
+    status,
+    confirmed,
+    running,
+    uncertain,
+    direct,
+    openChat,
+    resultAvailable,
+  };
+}
+
+/** Present saved materials separately from the action that continues the application. */
+export function ApplicationPreparationRows(
+  props: ApplicationPreparationRowsProps
+) {
+  const {
+    application: a,
+    continuationDisabled,
+    onContinue,
+    onReview,
+    onOpenChat,
+    onOpenLink,
+  } = props;
+  const t = useCareerT();
+  const {
+    rows,
+    status,
+    confirmed,
+    running,
+    uncertain,
+    direct,
+    openChat,
+    resultAvailable,
+  } = useApplicationPreparationModel(props);
   return (
     <section
       className="my-6 w-full min-w-0"
@@ -207,28 +244,139 @@ export function ApplicationPreparationRows({
   );
 }
 
-export default function ApplicationPreparationSteps({
-  item,
-  onOpenChat,
-  onOpenLink,
-}: {
-  item: CareerHistoryOpportunity;
-  onOpenChat?: () => void;
-  onOpenLink: (url: string) => void;
-}) {
+/**
+ * Theme B's rows for the same materials, inside the opportunity page's 진행 section: quiet buttons only, since the
+ * page's one primary action lives in its action bar.
+ */
+function DotsApplicationPreparationRows(
+  props: ApplicationPreparationRowsProps
+) {
+  const {
+    application: a,
+    continuationDisabled,
+    onContinue,
+    onReview,
+    onOpenChat,
+    onOpenLink,
+  } = props;
+  const t = useCareerT();
+  const {
+    rows,
+    status,
+    confirmed,
+    running,
+    uncertain,
+    direct,
+    openChat,
+    resultAvailable,
+  } = useApplicationPreparationModel(props);
+  const title = t("career.dots.detail.materials.title", "Harper가 준비한 자료");
+  return (
+    <div className="career-dots-detail-materials">
+      <h3 className="career-dots-detail-sub">{title}</h3>
+      <ul aria-label={title}>
+        {rows.map((row) => (
+          <li key={row.title} className="career-dots-detail-material">
+            <span className="career-dots-detail-material-name">
+              {row.title}
+            </span>
+            <span
+              className="career-dots-detail-material-status"
+              data-busy={row.busy || undefined}
+              data-complete={row.complete || undefined}
+              role="status"
+            >
+              {row.status}
+            </span>
+            {row.action ? (
+              <BareButton
+                type="button"
+                className="career-dots-button"
+                data-variant="ghost"
+                data-size="sm"
+                onClick={row.action}
+              >
+                {row.label}
+              </BareButton>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <div className="career-dots-detail-material-next">
+        {status ? (
+          <p
+            role="status"
+            data-busy={running || undefined}
+            data-complete={confirmed || undefined}
+          >
+            {status}
+          </p>
+        ) : null}
+        {confirmed || uncertain ? (
+          <BareButton
+            type="button"
+            className="career-dots-button"
+            data-size="sm"
+            onClick={resultAvailable ? onReview : onOpenChat}
+          >
+            {resultAvailable
+              ? t("career.application.steps.result", "결과 보기")
+              : t("career.application.steps.open_chat", "대화로 이동")}
+          </BareButton>
+        ) : (
+          <BareButton
+            type="button"
+            className="career-dots-button"
+            data-size="sm"
+            disabled={!direct && !openChat && continuationDisabled}
+            onClick={
+              direct
+                ? () => onOpenLink(direct)
+                : openChat
+                  ? onOpenChat
+                  : onContinue
+            }
+          >
+            {direct
+              ? t("career.application.review.direct", "지원 사이트 열기")
+              : openChat
+                ? t("career.application.steps.open_chat", "대화로 이동")
+                : a.ready
+                  ? t(
+                      "career.application.steps.continue_application",
+                      "이어서 지원하기"
+                    )
+                  : t(
+                      "career.application.steps.continue_preparation",
+                      "지원 준비 이어서 하기"
+                    )}
+            {direct ? (
+              <ExternalLink aria-hidden data-trailing="" />
+            ) : (
+              <ArrowRight aria-hidden data-trailing="" />
+            )}
+          </BareButton>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What Harper prepared and sent for one Role, from its application records. Every reader of one Role shares the
+ * request (the opportunity page reads it for its status as well as for these rows).
+ */
+export function useApplicationReviewByRole(roleId: string, enabled = true) {
   const { fetchWithAuth } = useCareerApi();
   const chat = useCareerChatPanelContext();
-  const router = useRouter();
-  const t = useCareerT();
   const userId = useAuthStore((state) => state.session?.user.id);
-  const client = useQueryClient();
-  const queryKey = ["career-application-review-by-role", userId, item.roleId];
+  const queryKey = ["career-application-review-by-role", userId, roleId];
   const query = useQuery({
     queryKey,
-    enabled: Boolean(userId && userId === chat.user?.id),
+    enabled: enabled && Boolean(userId && userId === chat.user?.id),
     queryFn: async ({ signal }): Promise<ApplicationReviewView | null> => {
       const response = await fetchWithAuth(
-        `/api/talent/application-review?roleId=${encodeURIComponent(item.roleId)}`,
+        `/api/talent/application-review?roleId=${encodeURIComponent(roleId)}`,
         { signal }
       );
       if (!response.ok) throw new Error("Application review unavailable");
@@ -239,6 +387,24 @@ export default function ApplicationPreparationSteps({
     refetchInterval: (query) => (query.state.status === "error" ? false : 5000),
     retry: false,
   });
+  return { query, queryKey };
+}
+
+export default function ApplicationPreparationSteps({
+  item,
+  onOpenChat,
+  onOpenLink,
+}: {
+  item: CareerHistoryOpportunity;
+  onOpenChat?: () => void;
+  onOpenLink: (url: string) => void;
+}) {
+  const chat = useCareerChatPanelContext();
+  const router = useRouter();
+  const t = useCareerT();
+  const dots = useCareerDotsSkin();
+  const client = useQueryClient();
+  const { query, queryKey } = useApplicationReviewByRole(item.roleId);
   const application = query.data;
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
@@ -291,7 +457,11 @@ export default function ApplicationPreparationSteps({
   const readError = query.isError && (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-2 text-sm text-neutral-muted"
+      className={
+        dots
+          ? "career-dots-detail-load-error"
+          : "flex flex-wrap items-center gap-2 text-sm text-neutral-muted"
+      }
     >
       {t(
         "career.history.application_load_failed",
@@ -307,10 +477,11 @@ export default function ApplicationPreparationSteps({
     </div>
   );
   if (!application) return readError || null;
+  const Rows = dots ? DotsApplicationPreparationRows : ApplicationPreparationRows;
   return (
     <>
       {readError}
-      <ApplicationPreparationRows
+      <Rows
         application={application}
         continuationDisabled={
           sending || chat.chatPending || chat.assistantTyping || !chat.user

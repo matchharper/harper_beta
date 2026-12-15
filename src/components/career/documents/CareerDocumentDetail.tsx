@@ -1,34 +1,26 @@
-import { RESUME_RENDER_VERSION } from "@/lib/resumes/template";
 import { ResumePreview } from "./ResumePreview";
-import type { ResumeContent } from "@/lib/resumes/schema";
+import { CareerDotsDocument } from "./CareerDotsDocument";
 import { ChevronRight, Copy, Download, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BareButton, MuteButton } from "@/components/ui/button";
 import RichText from "@/components/ui/rich-text";
 import { showToast } from "@/components/toast/toast";
 import { useCareerT } from "@/i18n/useCareerT";
-import {
-  fetchWithInternalAuth,
-  fetchResponseWithInternalAuth,
-} from "@/lib/internalApiClient";
+import { fetchResponseWithInternalAuth } from "@/lib/internalApiClient";
 import type { CareerDocumentLink } from "@/lib/career/documentLinks";
+import { useCareerDocumentContent } from "@/hooks/career/useCareerDocumentContent";
+import { useCareerHarperWorking } from "@/hooks/career/useCareerHarperWorking";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
-type DocumentContent = {
-  content: string;
-  format?: "pdf" | "resume" | "authored";
-  documentHtml?: string;
-  resume?: ResumeContent;
-  revision?: number;
-  renderVersion?: string;
-  previewUrl?: string;
-  downloadUrl?: string;
-  documentId: string;
-  fileName: string;
-  originType: string | null;
-  updatedAt: string;
-};
+const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
 
+/**
+ * A saved document's page (/career/documents?documentId=...). It reads the content, keeps it current while
+ * Harper works on it (useCareerDocumentContent), and owns copy, Markdown export and PDF download. Theme B draws
+ * it with CareerDotsDocument: an outline first, the PDF one switch away. Theme A keeps the PDF preview.
+ */
 export function CareerDocumentDetail({
   document,
   onBack,
@@ -39,6 +31,7 @@ export function CareerDocumentDetail({
   onBack: () => void;
 }) {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const logCareerEvent = useCareerLogEvent();
   const openedDocumentId = useRef<string | null>(null);
   useEffect(() => {
@@ -50,11 +43,22 @@ export function CareerDocumentDetail({
       source: "document_detail",
     });
   }, [document.id, logCareerEvent]);
-  const [loadedResult, setResult] = useState<DocumentContent | null>(null);
-  const [failedDocumentId, setFailedDocumentId] = useState<string | null>(null);
-  const result = loadedResult?.documentId === document.id ? loadedResult : null;
-  const failed = failedDocumentId === document.id;
-  const [attempt, setAttempt] = useState(0);
+
+  const working = useCareerHarperWorking();
+  const {
+    data: result,
+    failed: loadFailed,
+    fresh,
+    refetch,
+  } = useCareerDocumentContent({ documentId: document.id, updatedAt, live: working });
+  const reload = useCallback(async () => (await refetch()).data, [refetch]);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const failed = loadFailed || previewFailed;
+  const retry = () => {
+    setPreviewFailed(false);
+    void refetch();
+  };
+
   const [downloading, setDownloading] = useState(false);
   const downloadController = useRef<AbortController | null>(null);
   useEffect(
@@ -64,56 +68,10 @@ export function CareerDocumentDetail({
     [document.id]
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchWithInternalAuth<DocumentContent>(
-      `/api/talent/documents/${encodeURIComponent(document.id)}/content`,
-      { cache: "no-store", signal: controller.signal }
-    )
-      .then((payload) => {
-        if (
-          payload.format === "resume" &&
-          payload.renderVersion !== RESUME_RENDER_VERSION
-        )
-          throw new Error("Resume preview version changed. Reload the page.");
-        if (!controller.signal.aborted) {
-          setFailedDocumentId(null);
-          setResult((previous) => {
-            // A background resume refresh still checks access and revision, but
-            // unchanged content keeps its iframe and completed page layout.
-            if (
-              payload.format === "resume" &&
-              previous?.format === "resume" &&
-              previous.documentId === payload.documentId &&
-              previous.revision === payload.revision &&
-              previous.renderVersion === payload.renderVersion
-            ) {
-              return { ...payload, resume: previous.resume };
-            }
-            return payload;
-          });
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailedDocumentId(document.id);
-      });
-    return () => controller.abort();
-  }, [document.id, attempt, updatedAt]);
-
-  useEffect(() => {
-    const refresh = () => setAttempt((value) => value + 1);
-    window.addEventListener("focus", refresh);
-    const timer = window.setInterval(refresh, 10 * 60_000);
-    return () => {
-      window.removeEventListener("focus", refresh);
-      window.clearInterval(timer);
-    };
-  }, []);
-
   const copy = async () => {
     if (!result) return;
     try {
-      await navigator.clipboard.writeText(result.content);
+      await navigator.clipboard.writeText(result.content ?? "");
       showToast({
         message: t(
           "career.profile.documents.copy_success",
@@ -139,10 +97,10 @@ export function CareerDocumentDetail({
       source: "document_detail",
     });
     const url = URL.createObjectURL(
-      new Blob([result.content], { type: "text/markdown;charset=utf-8" })
+      new Blob([result.content ?? ""], { type: "text/markdown;charset=utf-8" })
     );
     const anchor = window.document.createElement("a");
-    const name = result.fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
+    const name = safeFileName(result.fileName);
     anchor.href = url;
     anchor.download = /\.md$/i.test(name) ? name : `${name}.md`;
     window.document.body.appendChild(anchor);
@@ -168,6 +126,7 @@ export function CareerDocumentDetail({
     downloadController.current = controller;
     setDownloading(true);
     try {
+      // The PDF is made from the revision on screen; a newer one on the server answers 409.
       const response = await fetchResponseWithInternalAuth(
         `/api/talent/documents/${encodeURIComponent(result.documentId)}/pdf`,
         {
@@ -182,7 +141,7 @@ export function CareerDocumentDetail({
       );
       if (!response.ok) {
         if (response.status === 409) {
-          setAttempt((value) => value + 1);
+          void refetch();
           throw new Error("conflict");
         }
         throw new Error("download");
@@ -194,10 +153,7 @@ export function CareerDocumentDetail({
       const url = URL.createObjectURL(blob);
       const anchor = window.document.createElement("a");
       anchor.href = url;
-      anchor.download = result.fileName.replace(
-        /[\\/:*?"<>|\u0000-\u001f]/g,
-        "_"
-      );
+      anchor.download = safeFileName(result.fileName);
       window.document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -230,9 +186,9 @@ export function CareerDocumentDetail({
   };
 
   const title = result?.fileName ?? document.title;
-
-  return (
-    <section className="pb-24 pt-4 md:pt-0">
+  // Theme B's desktop panel shows the way back in its bar; everywhere else the page keeps this trail.
+  const back = (
+    <CareerPageBack label={t("career.sky.documents", "자료")} onBack={onBack}>
       <nav className="mb-4 flex min-h-8 min-w-0 items-center gap-1 text-[13px] leading-5 md:mt-4">
         <BareButton
           onClick={onBack}
@@ -248,6 +204,32 @@ export function CareerDocumentDetail({
           {title}
         </span>
       </nav>
+    </CareerPageBack>
+  );
+
+  if (dots) {
+    return (
+      <CareerDotsDocument
+        back={back}
+        title={title}
+        content={result}
+        fresh={fresh}
+        loadFailed={loadFailed}
+        previewFailed={previewFailed}
+        downloading={downloading}
+        onRetry={retry}
+        onPreviewError={() => setPreviewFailed(true)}
+        onDownloadPdf={() => void downloadPdf()}
+        onCopy={() => void copy()}
+        onExportMarkdown={exportMarkdown}
+        onReload={reload}
+      />
+    );
+  }
+
+  return (
+    <section className="pb-24 pt-4 md:pt-0">
+      {back}
       <article className="min-h-[480px] career-glass career-work-surface px-5 py-6 sm:px-6 md:min-h-[calc(100svh-180px)]">
         <div className="mx-auto w-full max-w-[800px]">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-neutral-1000-a05 pb-5">
@@ -291,12 +273,7 @@ export function CareerDocumentDetail({
                   "문서를 불러오지 못했습니다. 삭제되었거나 접근할 수 없는 문서일 수 있습니다."
                 )}
               </p>
-              <MuteButton
-                onClick={() => {
-                  setFailedDocumentId(null);
-                  setAttempt((value) => value + 1);
-                }}
-              >
+              <MuteButton onClick={retry}>
                 {t("career.profile.documents.gmail_history_retry", "다시 시도")}
               </MuteButton>
             </div>
@@ -310,7 +287,7 @@ export function CareerDocumentDetail({
                 trackOpen={result.format === "resume"}
                 title={title}
                 documentId={result.documentId}
-                onError={() => setFailedDocumentId(result.documentId)}
+                onError={() => setPreviewFailed(true)}
               />
             ) : result.format === "pdf" ? (
               <iframe
@@ -322,7 +299,7 @@ export function CareerDocumentDetail({
             ) : (
               <RichText
                 variant="career"
-                content={result.content}
+                content={result.content ?? ""}
                 referenceLinks={result.originType === "company_research"}
               />
             )

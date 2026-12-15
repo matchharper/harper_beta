@@ -8,6 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
+import { useCareerComposerReply } from "../CareerComposerReplyContext";
+import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import type {
   CareerTalentContext,
   CareerTalentContextChange,
@@ -49,6 +53,14 @@ export default function CareerTalentContextSection({
   const [label, setLabel] = useState("");
   const [content, setContent] = useState("");
   const [briefEditMode, setBriefEditMode] = useState(false);
+  // Theme B: 수정 asks Harper first. The chat opens beside with the criteria as what the next message is about,
+  // and the button becomes 직접 수정, which opens the fields for editing by hand.
+  const dots = useCareerDotsSkin();
+  const logCareerEvent = useCareerLogEvent();
+  const { setReplyTarget } = useCareerComposerReply();
+  const navigation = useCareerWorkspaceNavigation();
+  const [askedHarper, setAskedHarper] = useState(false);
+  const briefTitle = t("career.profile.context.brief_title", "원하는 조건");
   const [briefDrafts, setBriefDrafts] = useState<Record<number, string>>({});
   const [memoryListOpen, setMemoryListOpen] = useState(false);
   const [pendingDelete, setPendingDelete] =
@@ -112,6 +124,14 @@ export default function CareerTalentContextSection({
   const cancelBriefEdit = () => {
     setBriefDrafts({});
     setBriefEditMode(false);
+    setAskedHarper(false);
+  };
+
+  const askHarperToEditBrief = () => {
+    logCareerEvent("click_brief_edit_ask_harper");
+    setReplyTarget({ kind: "brief", title: briefTitle });
+    navigation?.openChat();
+    setAskedHarper(true);
   };
 
   const saveBrief = async () => {
@@ -180,7 +200,7 @@ export default function CareerTalentContextSection({
       <div>
         <div className="flex items-center justify-between gap-4">
           <h3 className="flex items-center gap-2 text-[14px] font-medium text-neutral-primary">
-            {t("career.profile.context.brief_title", "원하는 조건")}
+            {briefTitle}
             <Tooltips
               text={t(
                 "career.profile.context.brief_description",
@@ -225,17 +245,36 @@ export default function CareerTalentContextSection({
                 <Plus className="h-3.5 w-3.5" />
                 {t("career.profile.context.add", "추가")}
               </MuteButton>
-              <MuteButton
-                className="gap-1.5"
-                disabled={!mutate || pending || brief.length === 0}
-                onClick={beginBriefEdit}
-                size="sm"
-                type="button"
-                variant="transparent"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {t("career.profile.context.edit", "수정")}
-              </MuteButton>
+              {dots && askedHarper ? (
+                <MuteButton
+                  className="gap-1.5"
+                  disabled={!mutate || pending}
+                  onClick={() => {
+                    logCareerEvent("click_brief_edit_direct", { empty: brief.length === 0 });
+                    // With nothing written yet, editing by hand starts with the first line.
+                    if (brief.length === 0) openEditor("brief", null);
+                    else beginBriefEdit();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="action"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t("career.profile.context.edit_direct", "직접 수정")}
+                </MuteButton>
+              ) : (
+                <MuteButton
+                  className="gap-1.5"
+                  disabled={dots ? pending : !mutate || pending || brief.length === 0}
+                  onClick={dots ? askHarperToEditBrief : beginBriefEdit}
+                  size="sm"
+                  type="button"
+                  variant="transparent"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {t("career.profile.context.edit", "수정")}
+                </MuteButton>
+              )}
             </div>
           )}
         </div>

@@ -19,6 +19,7 @@ import CareerMessageBubble from "./CareerMessageBubble";
 import { choiceRepliesByMessageId } from "@/lib/career/latestChoiceMessage";
 import { extractPostingRoleIdsFromText } from "@/lib/career/postingLinks";
 import { CareerChatPanelProvider, type CareerChatPanelContextValue } from "../CareerChatPanelContext";
+import { CareerDotsSkinContext } from "../dots/CareerDotsSkin";
 
 const router: NextRouter = {
   query: {},
@@ -545,5 +546,111 @@ test("a Role's name linked as role:<id> opens its page, and a role: posting line
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else Reflect.deleteProperty(globalThis, key);
     }
+  }
+});
+
+test("theme B: a reply shows what it answers, a question about an opportunity names it, and a reaction sits on the last bubble", async () => {
+  const mention = { label: "Acme · Product Engineer", roleId: "role-1" };
+  const replyTo = { messageId: 8, role: "assistant" as const, excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" };
+  const restored = toUiMessage(toTalentMessageResponse({
+    id: 31,
+    conversation_id: "conversation",
+    user_id: "user",
+    role: "user",
+    content: appendCareerOpportunityMentionMetadata("연봉은 어느 정도인가요?", [mention]),
+    message_type: "chat",
+    created_at: "2026-12-13T09:58:00.000Z",
+    payload: { replyTo, reaction: { emoji: "👍", at: "2026-12-13T10:00:00.000Z" }, clientRequestId: "request-1" },
+  }));
+  // The saved reply and reaction come back with the message; the model-facing payload keys stay out of the text.
+  assert.deepEqual(restored.replyTo, replyTo);
+  assert.equal(restored.reaction, "👍");
+  assert.equal(restored.content, "연봉은 어느 정도인가요?");
+
+  const page = (dots: boolean, message: CareerMessage) => new JSDOM(renderToStaticMarkup(
+    <RouterContext.Provider value={router}>
+      <MessagesProvider locale="ko">
+        <CareerDotsSkinContext.Provider value={dots}>
+          <CareerMessageBubble isUser={message.role === "user"} message={message} />
+        </CareerDotsSkinContext.Provider>
+      </MessagesProvider>
+    </RouterContext.Provider>
+  )).window.document;
+
+  const sent = page(true, restored);
+  const quotes = [...sent.querySelectorAll("[data-career-reply-quote]")];
+  assert.deepEqual(
+    quotes.map((quote) => [quote.getAttribute("data-career-reply-quote"), quote.textContent]),
+    [["message", "Harper 다음 주 화요일 오후 2시에 통화 어떠세요?"], ["opportunity", "Acme · Product Engineer"]]
+  );
+  // Both stand above the text, inside the bubble; the reaction is the person's own, at the bubble's left.
+  const sentBubble = sent.querySelector("[data-chat-message-bubble]");
+  assert.ok(sentBubble?.textContent?.endsWith("연봉은 어느 정도인가요?👍"));
+  assert.equal(sentBubble?.querySelector("[data-career-message-reaction]")?.getAttribute("data-career-message-reaction"), "user");
+  assert.equal(sentBubble?.querySelector(".career-dots-reaction-pill")?.textContent, "👍");
+  // An opportunity the text already names is not named twice.
+  assert.equal(
+    page(true, { ...restored, content: `${mention.label} 연봉은 어느 정도인가요?` })
+      .querySelectorAll('[data-career-reply-quote="opportunity"]').length,
+    0
+  );
+  // Theme A draws none of it.
+  const plain = page(false, restored);
+  assert.equal(plain.querySelector("[data-career-reply-quote]"), null);
+  assert.equal(plain.querySelector("[data-career-message-reaction]"), null);
+  assert.equal(plain.querySelector("[data-chat-message-bubble]")?.textContent, "연봉은 어느 정도인가요?");
+
+  const reply: CareerMessage = {
+    id: 9,
+    role: "assistant",
+    messageType: "chat",
+    createdAt: "2026-12-13T09:59:00.000Z",
+    reaction: "❤️",
+    content: '화요일로 잡을게요.[[bubble]]시간은 어떻게 할까요?[[CAREER_CHOICE_BUTTONS]]{"choices":["오후 2시","오후 4시"]}[[/CAREER_CHOICE_BUTTONS]]',
+  };
+  // Suggested answers carry theme B's dashed look by class; theme A keeps its own.
+  assert.equal(page(true, reply).querySelectorAll(".career-dots-choices > button").length, 2);
+  assert.equal(page(false, reply).querySelector(".career-dots-choices"), null);
+
+  const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/career" });
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
+    IS_REACT_ACT_ENVIRONMENT: true })) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  const root = createRoot(dom.window.document.getElementById("root")!);
+  const removed: Array<[string | number, string | null]> = [];
+  try {
+    // One reaction per message: of several bubbles, the last one carries it, at Harper's right.
+    useCareerWorkspaceUiStore.setState({ conversationVersion: "friendly" });
+    await act(async () => root.render(<RouterContext.Provider value={router}><MessagesProvider locale="ko">
+      <CareerDotsSkinContext.Provider value={true}>
+        <CareerMessageBubble isUser={false} message={reply}
+          onReactToMessage={(id, emoji) => { removed.push([id, emoji]); }} />
+      </CareerDotsSkinContext.Provider>
+    </MessagesProvider></RouterContext.Provider>));
+    const bubbles = [...dom.window.document.querySelectorAll("[data-chat-message-bubble]")];
+    assert.equal(bubbles.length, 2);
+    assert.deepEqual(
+      bubbles.map((bubble) => bubble.querySelector("[data-career-message-reaction]")?.getAttribute("data-career-message-reaction") ?? null),
+      [null, "assistant"]
+    );
+    // Clicking the reaction takes it off.
+    const pill = dom.window.document.querySelector<HTMLButtonElement>(".career-dots-reaction-pill");
+    assert.equal(pill?.getAttribute("aria-label"), "❤️ 반응 지우기");
+    // A reaction that was already there is drawn still: nothing floats up on load.
+    assert.equal(dom.window.document.querySelector(".career-dots-reaction-burst"), null);
+    await act(async () => pill?.click());
+    assert.deepEqual(removed, [[9, null]]);
+  } finally {
+    await act(async () => root.unmount());
+    useCareerWorkspaceUiStore.setState({ conversationVersion: "professional" });
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    dom.window.close();
   }
 });

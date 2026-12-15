@@ -1,5 +1,4 @@
 import {
-  ArrowDownUp,
   ChevronDown,
   Ellipsis,
   Eye,
@@ -12,10 +11,9 @@ import {
   FileType2,
   FileUp,
   Globe2,
-  LayoutGrid,
   Link2,
-  List,
   Loader2,
+  MessageCircleMore,
   NotebookText,
   Pencil,
   PhoneCall,
@@ -24,9 +22,9 @@ import {
   RefreshCw,
   Star,
   Trash2,
-  UserRound,
   type LucideIcon,
 } from "lucide-react";
+import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/router";
 import {
@@ -40,6 +38,10 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUpDown } from "@/components/animate-ui/icons/hugeicons/arrow-up-down";
+import { LayoutDashboard } from "@/components/animate-ui/icons/hugeicons/layout-dashboard";
+import { List } from "@/components/animate-ui/icons/hugeicons/list";
+import { PlusSign } from "@/components/animate-ui/icons/hugeicons/plus-sign";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { showToast } from "@/components/toast/toast";
 import {
@@ -62,16 +64,23 @@ import { CAREER_PROFILE_LINK_SOURCES } from "@/lib/career/profileSources";
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
 import { MAX_TALENT_DOCUMENT_FILE_SIZE_BYTES } from "@/lib/talentOnboarding/documentUploadLimits";
 import { cn } from "@/lib/utils";
+import { useCareerComposerReply } from "../CareerComposerReplyContext";
 import { useCareerProfileContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { getCareerLinkLabels } from "../constants";
 import type { CareerTalentDocument } from "../types";
 import { DotsPillTabs, DotsSearchField } from "./CareerDotsControls";
+import {
+  CareerPanelActions,
+  useCareerDotsPanelChrome,
+} from "./CareerDotsPanelChrome";
+import { dotsRise } from "./motion";
 
 /**
- * Theme B's 자료: everything Harper reads about the person in one Dots-style library. Pill tabs pick the kind, the
- * header holds sort, the grid/list toggle, search and 추가, and every item is a card with its type icon, its name and a
- * large preview. The profile, files, call notes and links share one grid; connected accounts sit under it.
+ * Theme B's 자료: everything Harper reads about the person in one Dots-style library. Pill tabs pick the kind, and
+ * every item is a card with its type icon, its name and a large preview. Files, call notes and links share one
+ * grid; connected accounts sit under it. Sort, the grid/list toggle, search and 추가 are the page's tools: in the
+ * desktop panel they sit in the panel bar beside the page title, elsewhere in the library's own header.
  * Same data and actions as theme A's sections (CareerResumeLinksSettingsSection owns the dialogs for both).
  */
 
@@ -97,7 +106,6 @@ type ResumeCompanyRequest = {
 };
 
 type LibraryItem =
-  | { type: "profile"; key: string; name: string }
   | {
       type: "document";
       key: string;
@@ -258,11 +266,10 @@ export default function CareerDotsLibrary({
   const { locale } = useMessages();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const navigation = useCareerWorkspaceNavigation();
+  const inPanel = useCareerDotsPanelChrome();
   const logCareerEvent = useCareerLogEvent();
   const {
     talentDocuments,
-    talentProfile,
     profileLinks,
     savedProfileLinks,
     profileSavePending,
@@ -287,6 +294,14 @@ export default function CareerDotsLibrary({
 
   const [view, setView] = useState<View>("grid");
   const [sort, setSort] = useState<Sort>("recent");
+  // 질문하기 on a document: the next message is about it, with the composer ready to type in.
+  const { setReplyTarget } = useCareerComposerReply();
+  const navigation = useCareerWorkspaceNavigation();
+  const askAbout = (document: CareerTalentDocument, title: string) => {
+    logCareerEvent("click_document_ask", { documentId: document.id, kind: document.kind });
+    setReplyTarget({ kind: "document", documentId: document.id, title });
+    navigation?.openChat();
+  };
   const [search, setSearch] = useState("");
   const [linkEditor, setLinkEditor] = useState<{
     index: number;
@@ -390,20 +405,7 @@ export default function CareerDotsLibrary({
     }
     return false;
   };
-  const showProfile =
-    (kind === "all" && !query) ||
-    (Boolean(query) &&
-      t("career.dots.library.profile", "프로필").includes(query));
   const visibleItems: LibraryItem[] = [
-    ...(showProfile
-      ? [
-          {
-            type: "profile" as const,
-            key: "profile",
-            name: t("career.dots.library.profile", "프로필"),
-          },
-        ]
-      : []),
     ...items.filter((item) => inKind(item) && matchesSearch(item)),
     // Known sources not added yet show only under 링크, as places to add one.
     ...(kind === "link" && !query
@@ -573,17 +575,6 @@ export default function CareerDotsLibrary({
   const addLabel = t("career.dots.library.add", "추가");
 
   const renderItem = (item: LibraryItem) => {
-    if (item.type === "profile") {
-      return (
-        <ProfileCard
-          key={item.key}
-          view={view}
-          name={item.name}
-          onOpen={() => navigation?.navigate("profile")}
-          person={talentProfile}
-        />
-      );
-    }
     if (item.type === "empty_link") {
       return (
         <LibraryCard
@@ -748,6 +739,10 @@ export default function CareerDotsLibrary({
               />
             }
           >
+            <ActionDropdownItem onSelect={() => askAbout(document, item.name)}>
+              <MessageCircleMore className="h-4 w-4" />
+              {t("career.history.job_actions.ask", "질문하기")}
+            </ActionDropdownItem>
             {document.kind === "call_note" ? (
               <ActionDropdownItem onSelect={() => onOpenCallNote(document)}>
                 <Eye className="h-4 w-4" />
@@ -858,120 +853,131 @@ export default function CareerDotsLibrary({
   );
   const editingLabel = linkEditor ? labelOfLink(linkEditor.index) : "";
 
-  return (
-    <div className="career-dots-library">
-      <header className="career-dots-library-head">
-        <h1>{title}</h1>
-        <div className="career-dots-library-tools">
-          <ActionDropdown
-            align="end"
-            trigger={
-              <BareButton
-                type="button"
-                aria-label={sortLabel}
-                className="career-dots-icon-button"
-              >
-                <ArrowDownUp aria-hidden />
-              </BareButton>
-            }
-          >
-            <ActionDropdownItem
-              selected={sort === "recent"}
-              onSelect={() => setSort("recent")}
-            >
-              {t("career.dots.library.sort_recent", "최근 순")}
-            </ActionDropdownItem>
-            <ActionDropdownItem
-              selected={sort === "name"}
-              onSelect={() => setSort("name")}
-            >
-              {t("career.dots.library.sort_name", "이름 순")}
-            </ActionDropdownItem>
-          </ActionDropdown>
-          <div
-            className="career-dots-view-toggle"
-            role="group"
-            aria-label={t("career.dots.library.view", "보기")}
-          >
-            <Tooltips
-              text={t("career.dots.library.view_grid", "카드로 보기")}
-              side="bottom"
-            >
-              <BareButton
-                type="button"
-                aria-label={t("career.dots.library.view_grid", "카드로 보기")}
-                aria-pressed={view === "grid"}
-                className="career-dots-icon-button"
-                onClick={() => setView("grid")}
-              >
-                <LayoutGrid aria-hidden />
-              </BareButton>
-            </Tooltips>
-            <Tooltips
-              text={t("career.dots.library.view_list", "목록으로 보기")}
-              side="bottom"
-            >
-              <BareButton
-                type="button"
-                aria-label={t("career.dots.library.view_list", "목록으로 보기")}
-                aria-pressed={view === "list"}
-                className="career-dots-icon-button"
-                onClick={() => setView("list")}
-              >
-                <List aria-hidden />
-              </BareButton>
-            </Tooltips>
-          </div>
-          <DotsSearchField
-            compact
-            className="career-dots-library-search"
-            value={search}
-            onChange={setSearch}
-            placeholder={t("career.dots.library.search", "자료 검색")}
-            label={t("career.dots.library.search", "자료 검색")}
-            clearLabel={t("career.dots.library.search_clear", "검색어 지우기")}
-          />
-        </div>
+  const viewLabel = t("career.dots.library.view", "보기");
+  const viewGridLabel = t("career.dots.library.view_grid", "카드로 보기");
+  const viewListLabel = t("career.dots.library.view_list", "목록으로 보기");
+  const tools = (
+    <>
+      <div className="career-dots-library-tools">
         <ActionDropdown
           align="end"
           trigger={
             <BareButton
               type="button"
-              className="career-dots-button"
-              data-variant="primary"
-              disabled={profileSavePending}
+              aria-label={sortLabel}
+              className="career-dots-icon-button"
             >
-              <Plus aria-hidden />
-              {addLabel}
-              <ChevronDown aria-hidden data-trailing="" />
+              <ArrowUpDown size={20} animateOnHover />
             </BareButton>
           }
         >
-          <ActionDropdownItem onSelect={pickResume}>
-            <FileUp className="h-4 w-4" />
-            {hasSavedResume
-              ? t("career.common.career.0j3w14l", "대표 이력서 바꾸기")
-              : t("career.dots.library.upload_resume", "이력서 올리기")}
+          <ActionDropdownItem
+            selected={sort === "recent"}
+            onSelect={() => setSort("recent")}
+          >
+            {t("career.dots.library.sort_recent", "최근 순")}
           </ActionDropdownItem>
-          <ActionDropdownItem onSelect={() => onAddDocument("document")}>
-            <FilePlus2 className="h-4 w-4" />
-            {t("career.dots.library.upload_document", "다른 문서 올리기")}
-          </ActionDropdownItem>
-          <ActionDropdownItem onSelect={addLink}>
-            <Link2 className="h-4 w-4" />
-            {t("career.chat.career_timeline_section.1gvzqes", "링크 추가")}
+          <ActionDropdownItem
+            selected={sort === "name"}
+            onSelect={() => setSort("name")}
+          >
+            {t("career.dots.library.sort_name", "이름 순")}
           </ActionDropdownItem>
         </ActionDropdown>
-        <input
-          ref={resumeInputRef}
-          type="file"
-          accept={RESUME_ACCEPT}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
-          onChange={handleResumeInput}
+        <ActionDropdown
+          align="end"
+          trigger={
+            <BareButton
+              type="button"
+              aria-label={viewLabel}
+              className="career-dots-icon-button"
+            >
+              {view === "grid" ? (
+                <LayoutDashboard size={20} />
+              ) : (
+                <List size={20} />
+              )}
+            </BareButton>
+          }
+        >
+          <ActionDropdownItem
+            selected={view === "grid"}
+            onSelect={() => setView("grid")}
+          >
+            <LayoutDashboard size={16} />
+            {viewGridLabel}
+          </ActionDropdownItem>
+          <ActionDropdownItem
+            selected={view === "list"}
+            onSelect={() => setView("list")}
+          >
+            <List size={16} />
+            {viewListLabel}
+          </ActionDropdownItem>
+        </ActionDropdown>
+        <DotsSearchField
+          compact
+          className="career-dots-library-search"
+          value={search}
+          onChange={setSearch}
+          placeholder={t("career.dots.library.search", "자료 검색")}
+          label={t("career.dots.library.search", "자료 검색")}
+          clearLabel={t("career.dots.library.search_clear", "검색어 지우기")}
         />
-      </header>
+      </div>
+      <ActionDropdown
+        align="end"
+        trigger={
+          <BareButton
+            type="button"
+            className="career-dots-button"
+            data-variant="primary"
+            disabled={profileSavePending}
+          >
+            <PlusSign size={18} animateOnHover />
+            {addLabel}
+            <ChevronDown aria-hidden data-trailing="" />
+          </BareButton>
+        }
+      >
+        <ActionDropdownItem onSelect={pickResume}>
+          <FileUp className="h-4 w-4" />
+          {hasSavedResume
+            ? t("career.common.career.0j3w14l", "대표 이력서 바꾸기")
+            : t("career.dots.library.upload_resume", "이력서 올리기")}
+        </ActionDropdownItem>
+        <ActionDropdownItem onSelect={() => onAddDocument("document")}>
+          <FilePlus2 className="h-4 w-4" />
+          {t("career.dots.library.upload_document", "다른 문서 올리기")}
+        </ActionDropdownItem>
+        <ActionDropdownItem onSelect={addLink}>
+          <Link2 className="h-4 w-4" />
+          {t("career.chat.career_timeline_section.1gvzqes", "링크 추가")}
+        </ActionDropdownItem>
+      </ActionDropdown>
+    </>
+  );
+
+  return (
+    <div className="career-dots-library">
+      {inPanel ? (
+        // The panel bar already names the page; the tools join it there.
+        <CareerPanelActions>{tools}</CareerPanelActions>
+      ) : (
+        <header className="career-dots-library-head">
+          <h1>{title}</h1>
+          {tools}
+        </header>
+      )}
+      <input
+        ref={resumeInputRef}
+        type="file"
+        accept={RESUME_ACCEPT}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={handleResumeInput}
+      />
 
       <DotsPillTabs<Kind>
         label={title}
@@ -1239,9 +1245,12 @@ function LibraryCard({
       </>
     );
   return (
-    <article
+    <motion.article
       className={view === "grid" ? "career-dots-file" : "career-dots-file-row"}
       data-dashed={dashed || undefined}
+      variants={dotsRise}
+      initial="initial"
+      animate="animate"
     >
       {onOpen ? (
         <BareButton
@@ -1256,61 +1265,7 @@ function LibraryCard({
         <div className="career-dots-file-open">{body}</div>
       )}
       {menu ? <div className="career-dots-file-menu-slot">{menu}</div> : null}
-    </article>
-  );
-}
-
-/** The person's profile as a page: name, headline and the latest roles, the way a document's first page previews it. */
-function ProfileCard({
-  view,
-  name,
-  person,
-  onOpen,
-}: {
-  view: View;
-  name: string;
-  person: ReturnType<typeof useCareerProfileContext>["talentProfile"];
-  onOpen: () => void;
-}) {
-  const t = useCareerT();
-  const user = person.talentUser;
-  const roles = person.talentExperiences
-    .slice(0, 3)
-    .map((experience) =>
-      [experience.role, experience.company_name].filter(Boolean).join(" · ")
-    )
-    .filter(Boolean);
-  return (
-    <LibraryCard
-      view={view}
-      icon={<UserRound aria-hidden className="career-dots-file-icon" />}
-      name={name}
-      kindLabel={t("career.dots.library.profile_kind", "Harper가 정리")}
-      meta={
-        view === "list"
-          ? t("career.dots.library.profile_roles", "경력 {count}개", {
-              values: { count: person.talentExperiences.length },
-            })
-          : null
-      }
-      ariaLabel={name}
-      onOpen={onOpen}
-      preview={
-        <span className="career-dots-file-text">
-          <span className="career-dots-file-text-title">
-            {user?.name ?? t("career.dots.library.profile", "프로필")}
-          </span>
-          {user?.headline ? (
-            <span className="career-dots-file-text-lead">{user.headline}</span>
-          ) : null}
-          {roles.map((role, index) => (
-            <span key={index} className="career-dots-file-text-line">
-              {role}
-            </span>
-          ))}
-        </span>
-      }
-    />
+    </motion.article>
   );
 }
 
