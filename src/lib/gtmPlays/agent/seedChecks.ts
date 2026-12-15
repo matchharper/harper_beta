@@ -42,13 +42,26 @@ export const SEED_SHAPE: SeedShape = "plain";
  * - no_postings: no posting list (headers, the Harper link line and the opt-out link stay).
  * - no_links: no link at all and no headers: the posting list and the link line give way to a reply ask; the reply
  *   opt-out line. Diagnostic: whether any link or list is what files the mail under Promotions.
+ * - header_mailto_only (Shaun 12/15 afternoon, after no_list_unsubscribe went 6/6 to the inbox): List-Unsubscribe with
+ *   the mailto address only, no List-Unsubscribe-Post (one-click) header; the body opt-out link stays.
+ * - header_no_one_click: List-Unsubscribe with the web link only, no List-Unsubscribe-Post; the body opt-out link stays.
+ *   Both ask whether a lighter header keeps Gmail's own unsubscribe while the mail reaches the inbox.
  */
-export type SeedVariant = "control" | "no_list_unsubscribe" | "optout_by_reply" | "no_unsubscribe" | "no_postings" | "no_links";
+export type SeedVariant =
+  | "control" | "no_list_unsubscribe" | "optout_by_reply" | "no_unsubscribe" | "no_postings" | "no_links"
+  | "header_mailto_only" | "header_no_one_click";
 
-/** The arms in their Latin-square order (SEED_ARMS 12/16–12/18). */
+/**
+ * The arms in their Latin-square order (SEED_ARMS 12/16–12/18). 12/15 afternoon: optout_by_reply (header kept: 1/6
+ * inbox, as control) and no_postings (header kept) gave way to the two lighter headers (Shaun 12/15).
+ */
 export const SEED_ARM_ORDER: readonly SeedVariant[] = [
-  "control", "no_list_unsubscribe", "optout_by_reply", "no_unsubscribe", "no_postings", "no_links",
+  "control", "no_list_unsubscribe", "header_mailto_only", "no_unsubscribe", "header_no_one_click", "no_links",
 ];
+/** Every arm the experiment ran, for its report (the square's, then the two that left it). */
+const ALL_ARMS: readonly SeedVariant[] = [...SEED_ARM_ORDER, "optout_by_reply", "no_postings"];
+/** The arms whose mail also goes, once a check, to GTM_SEED_PREVIEW_TO (Shaun's own Gmail: does Gmail show its unsubscribe?). */
+export const SEED_PREVIEW_ARMS: ReadonlySet<SeedVariant> = new Set(["header_mailto_only", "header_no_one_click"]);
 
 /** A day's arm for a mailbox; `from` (that day only): checks that day started before it are control (an extra check). */
 export type SeedArmEntry = { arm: SeedVariant; from?: string };
@@ -73,15 +86,18 @@ export function seedArmSquare(days: readonly string[], mailboxes: readonly strin
 }
 
 /**
- * The seed-only experiment (Shaun 12/15). 12/15 from 14:00 KST: two arms, and ashleykim@ (un-retired that day) one more
- * control check that afternoon; checks before `from` (12/14, 12/15 morning) were control mails. 12/16–12/18: every arm
+ * The seed-only experiment (Shaun 12/15). 12/15 from 14:00 KST: two arms; then (Shaun: "오늘 한번 확인해보자") one more
+ * check that afternoon on three mailboxes: no_list_unsubscribe again on another mailbox and the two lighter headers.
+ * Checks before `from` (12/14, 12/15 morning, the new mailboxes' 14:50 control) were control mails. 12/16–12/18: every arm
  * on three mailboxes (seedArmSquare). From 12/19 every check is control again. Real mail is unchanged throughout.
  */
 export const SEED_ARMS: SeedArmSchedule = {
   "2026-12-15": {
     "ashley@talentharper.com": { arm: "no_list_unsubscribe", from: "2026-12-15T05:00:00Z" },
     "ashley.kim@talentharper.com": { arm: "optout_by_reply", from: "2026-12-15T05:00:00Z" },
-    "ashleykim@talentharper.com": { arm: "control", from: "2026-12-15T06:10:00Z" },
+    "ashleykim@talentharper.com": { arm: "no_list_unsubscribe", from: "2026-12-15T06:10:00Z" },
+    "ashleyk@talentharper.com": { arm: "header_mailto_only", from: "2026-12-15T06:30:00Z" },
+    "kim.ashley@talentharper.com": { arm: "header_no_one_click", from: "2026-12-15T06:30:00Z" },
   },
   ...seedArmSquare(["2026-12-16", "2026-12-17", "2026-12-18"]),
 };
@@ -92,6 +108,8 @@ const VARIANT_LABEL: Record<Exclude<SeedVariant, "control">, string> = {
   no_unsubscribe: "시험: 수신 거부 헤더·링크 없음",
   no_postings: "시험: 공고 목록 없음",
   no_links: "시험: 링크 없음",
+  header_mailto_only: "시험: 헤더는 메일 주소만",
+  header_no_one_click: "시험: 헤더에 한 번 클릭 없음",
 };
 
 /** An arm's /ops label ("기준" for control). */
@@ -139,6 +157,8 @@ const REPLY_OPT_OUT: ReadonlySet<SeedVariant> = new Set(["optout_by_reply", "no_
 /** The seed mail's List-Unsubscribe headers for an arm (none for the arms without them), as a real first mail has them. */
 export function seedListUnsubscribeHeaders(variant: SeedVariant, unsubscribeUrl: string, senderEmail: string): Record<string, string> {
   if (NO_HEADERS.has(variant)) return {};
+  if (variant === "header_mailto_only") return { "List-Unsubscribe": `<mailto:${senderEmail}?subject=unsubscribe>` };
+  if (variant === "header_no_one_click") return { "List-Unsubscribe": `<${unsubscribeUrl}>` };
   return {
     "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${senderEmail}?subject=unsubscribe>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
@@ -177,7 +197,7 @@ export function seedArmResults(
     row.checks += 1; row.total += check.total; row.inbox += check.inbox; row.tabs += check.tabs; row.spam += check.spam; row.missing += check.missing;
     byArm.set(arm, row);
   }
-  return SEED_ARM_ORDER.flatMap((arm) => byArm.get(arm) ?? []);
+  return ALL_ARMS.flatMap((arm) => byArm.get(arm) ?? []);
 }
 
 export type SeedPlacement = "inbox" | "tab" | "spam" | "missing";
