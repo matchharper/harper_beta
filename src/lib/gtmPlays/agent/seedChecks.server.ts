@@ -15,8 +15,9 @@ import { agentMailLinkUrls } from "./linkHost";
 import { MailReachError, createSpamTest, mailreachConfigured, readSpamTest } from "./mailreach.server";
 import { agentLeadLine, agentSubject, renderAgentMail, type AgentMailLanguage } from "./render";
 import {
-  SEEDS_PER_TICK, SEED_SCOPE, kstParts, nextSeedShape, nextSeedlist, seedCheckClosesNow, seedCheckDue, seedCounts,
-  seedRecipients, type SeedCheckStatus, type SeedCheckSummary, type SeedResult, type SeedShape,
+  SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
+  seedCheckVariant, seedCounts, seedListUnsubscribeHeaders, seedRecipients, type SeedCheckStatus, type SeedCheckSummary,
+  type SeedResult, type SeedShape, type SeedVariant,
 } from "./seedChecks";
 import { cleanSenderEmail, coldState, senderBraked, senderProvider, type AgentSender, type SenderBrake } from "./senders";
 import { sendThroughGmail } from "./senderSend.server";
@@ -199,26 +200,29 @@ function withTestId(mail: { subject: string; html: string; text: string }, publi
   return { subject: mail.subject, html, text: `${mail.text}\n\n${publicFullId}` };
 }
 
-function seedMail(sample: SeedSample, sender: AgentSender, shape: SeedShape, publicFullId: string, mailId: string) {
+function seedMail(
+  sample: SeedSample, sender: AgentSender, shape: SeedShape, publicFullId: string, mailId: string, variant: SeedVariant,
+) {
   const { language, postings } = sample;
   const links = seedLinks(mailId, sender);
-  // As a real first mail goes (F, agent/copySlots.ts): a hash pick of the sentence slots per seed mail, in the check's shape.
+  // As a real first mail goes (F, agent/copySlots.ts): a hash pick of the sentence slots per seed mail, in the check's
+  // shape; an optout_by_reply check's opt-out line asks for a reply instead of linking (SEED_VARIANTS).
   const rendered = renderAgentMail({
     language, subject: agentSubject({ language, name: SAMPLE_NAME[language], count: postings.length }),
     body: agentLeadLine(language, SAMPLE_FOCUS[language]), name: SAMPLE_NAME[language], harperUrl: links.harperUrl,
-    postings, senderName: sender.name, senderEmail: sender.email, unsubscribeUrl: links.unsubscribeUrl, copy: "a", form: "a",
-    slots: { ...firstMailPicks(mailId), shape },
+    postings, senderName: sender.name, senderEmail: sender.email, unsubscribeUrl: seedBodyOptOutUrl(variant, links.unsubscribeUrl),
+    copy: "a", form: "a", slots: { ...firstMailPicks(mailId), shape },
   });
   return { mail: withTestId(rendered, publicFullId), links };
 }
 
-/** One seed mail from the mailbox, as agent/send.server.ts callProvider sends an agent first mail. */
-async function sendSeedMail(args: { sender: AgentSender; to: string; ref: string; mail: { subject: string; html: string; text: string }; unsubscribeUrl: string }) {
-  const { sender, to, ref, mail, unsubscribeUrl } = args;
-  const headers = {
-    "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${sender.email}?subject=unsubscribe>`,
-    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-  };
+/** One seed mail from the mailbox, as agent/send.server.ts callProvider sends an agent first mail (but a variant's headers). */
+async function sendSeedMail(args: {
+  sender: AgentSender; to: string; ref: string; mail: { subject: string; html: string; text: string }; unsubscribeUrl: string;
+  variant: SeedVariant;
+}) {
+  const { sender, to, ref, mail, unsubscribeUrl, variant } = args;
+  const headers = seedListUnsubscribeHeaders(variant, unsubscribeUrl, sender.email);
   if (senderProvider(sender.email, gmailSenderDomains()) === "gmail") {
     await sendThroughGmail({
       mailId: null, ref, messageId: agentGmailMessageId(ref, sender.email), to, subject: mail.subject, html: mail.html, text: mail.text,
@@ -291,7 +295,7 @@ async function startDueChecks(settings: AgentSettings, now: Date, deadline: numb
     });
     if (!due) continue;
     const last = checks.find((check) => check.status !== "failed") ?? null;
-    const shape = nextSeedShape(last);
+    const shape = SEED_SHAPE;
     const seedlist = nextSeedlist(last);
     const [row] = await gtmWrite((sql) => sql<Array<{ id: string }>>`
       insert into public.gtm_seed_checks (mailbox, check_day, attempt, shape, seedlist, status)
@@ -330,14 +334,15 @@ async function sendSeeds(row: SeedRow, settings: AgentSettings, deadline: number
   const recipients = new Set(seedRecipients(results, SEED_SCOPE).map((seed) => seed.email));
   const todo = results.filter((seed) => recipients.has(seed.email) && !seed.sent).slice(0, SEEDS_PER_TICK);
   const sample = await seedSample(row.mailbox);
+  const variant = seedCheckVariant(row.mailbox, iso(row.created_at) ?? new Date().toISOString());
   let sentNow = 0;
   let problem: string | null = null;
   for (const seed of todo) {
     if (Date.now() > deadline) break;
     const mailId = randomUUID();
-    const { mail, links } = seedMail(sample, sender, row.shape, row.public_full_id, mailId);
+    const { mail, links } = seedMail(sample, sender, row.shape, row.public_full_id, mailId, variant);
     try {
-      await sendSeedMail({ sender, to: seed.email, ref: `seed-${row.id}-${mailId}`, mail, unsubscribeUrl: links.unsubscribeUrl });
+      await sendSeedMail({ sender, to: seed.email, ref: `seed-${row.id}-${mailId}`, mail, unsubscribeUrl: links.unsubscribeUrl, variant });
       seed.sent = true;
       sentNow += 1;
     } catch (error) {

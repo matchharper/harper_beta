@@ -16,8 +16,13 @@
  *   mailbox Tue/Thu (its way back, agent/senders.ts); a mailbox without a plan every weekday while first mails are off
  *   and Mon/Wed/Fri once they are on. One check a mailbox a day; a check that failed before any seed went out may be
  *   tried once more an hour later.
- * - Each check alternates the HTML shape (F: "styled" = today's mail, "plain" = the same words and links without the
- *   inline styles) and MailReach's seedlist (1–4), so both shapes and all lists are seen over time.
+ * - Every check is in the plain shape (② since 12/15, as every first mail: SEED_SHAPE; "styled" only on older rows) and
+ *   takes MailReach's next seedlist (1–4), so all lists are seen over time.
+ * - A seed-only experiment (SEED_VARIANTS, Shaun 12/15): for a few days a mailbox's checks go out changed (no
+ *   List-Unsubscribe header, or the opt-out line asking for a reply instead of a link) to see what puts the plain mail in
+ *   Gmail's tabs. Real mail is unchanged. A variant check never counts for turning a mailbox on (the 콜드 한도 일정's
+ *   start, resume, raise and a retired mailbox's return read control checks only: seedVerdicts, passesInARow); its spam
+ *   alarm may still stop one (agent/healthGate.ts reads the latest check, whatever it is: stopping is safe).
  * - The seeds get one mail each (one recipient per message, as a real first mail), SEEDS_PER_TICK a tick, so a
  *   check's mails are spread over a few ticks rather than sent at once.
  */
@@ -25,6 +30,55 @@
 import type { ColdState, SeedVerdict } from "./coldPlan";
 
 export type SeedShape = "styled" | "plain";
+/** The shape every check is sent in since 12/15 (② plain, as every first mail: agent/copySlots.ts SHAPES). */
+export const SEED_SHAPE: SeedShape = "plain";
+
+/** A seed-only experiment's change to the seed mail (SEED_VARIANTS); "control" is the mail as real first mails go. */
+export type SeedVariant = "control" | "no_list_unsubscribe" | "optout_by_reply";
+
+/**
+ * Seed-only experiments (Shaun 12/15): mailbox → the variant its checks use until the Korea-time day `until` (that day
+ * and after: control again). ashley@matchharper.com stays control as the comparison.
+ * - no_list_unsubscribe: sent without the List-Unsubscribe / List-Unsubscribe-Post headers (the body opt-out link stays).
+ * - optout_by_reply: the body opt-out line asks for a reply, no link (the headers stay): the Harper link is the only one.
+ */
+export const SEED_VARIANTS: Readonly<Record<string, { variant: Exclude<SeedVariant, "control">; until: string }>> = {
+  "ashley@talentharper.com": { variant: "no_list_unsubscribe", until: "2026-12-19" },
+  "ashley.kim@talentharper.com": { variant: "optout_by_reply", until: "2026-12-19" },
+};
+
+const VARIANT_LABEL: Record<Exclude<SeedVariant, "control">, string> = {
+  no_list_unsubscribe: "시험: 수신 거부 헤더 없음",
+  optout_by_reply: "시험: 수신 거부 링크 대신 답장",
+};
+
+/** A check's variant: the mailbox's experiment when the check started before its `until` day (Korea time). */
+export function seedCheckVariant(
+  mailbox: string, startedAt: string | Date, variants: typeof SEED_VARIANTS = SEED_VARIANTS,
+): SeedVariant {
+  const planned = variants[mailbox.trim().toLowerCase()];
+  if (!planned) return "control";
+  return kstParts(new Date(startedAt)).day < planned.until ? planned.variant : "control";
+}
+
+/** Whether a check is control (counts for turning a mailbox on); a variant check does not. */
+export function controlCheck(check: Pick<SeedCheckSummary, "mailbox" | "createdAt">, variants: typeof SEED_VARIANTS = SEED_VARIANTS): boolean {
+  return seedCheckVariant(check.mailbox, check.createdAt, variants) === "control";
+}
+
+/** The seed mail's List-Unsubscribe headers for a variant (none for no_list_unsubscribe), as a real first mail has them. */
+export function seedListUnsubscribeHeaders(variant: SeedVariant, unsubscribeUrl: string, senderEmail: string): Record<string, string> {
+  if (variant === "no_list_unsubscribe") return {};
+  return {
+    "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${senderEmail}?subject=unsubscribe>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}
+
+/** The opt-out link the seed mail's body carries: none for optout_by_reply (the line then asks for a reply). */
+export function seedBodyOptOutUrl(variant: SeedVariant, unsubscribeUrl: string): string | null {
+  return variant === "optout_by_reply" ? null : unsubscribeUrl;
+}
 export type SeedPlacement = "inbox" | "tab" | "spam" | "missing";
 export type SeedCheckStatus = "starting" | "sending" | "waiting" | "done" | "failed";
 /** Every seed of the check (MailReach's docs: send to all), or the personal Gmail ones alone (not tried yet). */
@@ -127,24 +181,23 @@ export function seedSpamAlarm(check: Pick<SeedCheckSummary, "status" | "total" |
  * and a retired mailbox's way back. Fewer than `n` read checks: not yet.
  */
 export function passesInARow(checks: readonly SeedCheckSummary[], n = PASSES_IN_A_ROW): boolean {
-  const read = checks.filter(seedCheckRead).slice(0, n);
+  const read = checks.filter((check) => seedCheckRead(check) && controlCheck(check)).slice(0, n);
   return read.length === n && read.every(seedCheckPassed);
 }
 
-/** The read checks (newest first) as the 콜드 한도 일정's rules see them (agent/coldPlan.ts SeedVerdict). */
+/**
+ * The read control checks (newest first) as the 콜드 한도 일정's rules see them (agent/coldPlan.ts SeedVerdict): a
+ * variant check (SEED_VARIANTS) never starts, resumes, raises or brings back a mailbox.
+ */
 export function seedVerdicts(checks: readonly SeedCheckSummary[]): SeedVerdict[] {
-  return checks.filter(seedCheckRead).map((check) => ({
+  return checks.filter((check) => seedCheckRead(check) && controlCheck(check)).map((check) => ({
     at: check.completedAt ?? check.createdAt, personalGmailTotal: check.total, personalGmailInbox: check.inbox, personalGmailSpam: check.spam,
+    personalGmailTabs: check.tabs,
   }));
 }
 
 export const restartReady = (checks: readonly SeedCheckSummary[]): boolean => passesInARow(checks);
 export const retiredMayReturn = (checks: readonly SeedCheckSummary[]): boolean => passesInARow(checks);
-
-/** The other shape than the last check's (the first check: styled, today's mail). */
-export function nextSeedShape(last: Pick<SeedCheckSummary, "shape"> | null | undefined): SeedShape {
-  return last?.shape === "styled" ? "plain" : "styled";
-}
 
 /** MailReach's next seedlist after the last check's (1 → 2 → 3 → 4 → 1). */
 export function nextSeedlist(last: Pick<SeedCheckSummary, "seedlist"> | null | undefined): number {
@@ -207,7 +260,6 @@ function kstShortDate(iso: string): string {
   return `${kst.getUTCMonth() + 1}/${kst.getUTCDate()}`;
 }
 
-const SHAPE_LABEL: Record<SeedShape, string> = { styled: "모양 ①", plain: "모양 ②" };
 
 /**
  * /ops, a mailbox's row: its latest check ("시드 점검 · 개인 Gmail 5/6 받은편지함 · 12/15"), alert when the spam folder
@@ -222,8 +274,11 @@ export function seedCheckLine(check: SeedCheckSummary | null | undefined): { tex
   const extra = [
     check.tabs ? `탭 ${check.tabs}` : "", check.spam ? `스팸함 ${check.spam}` : "", check.missing ? `안 옴 ${check.missing}` : "",
   ].filter(Boolean).join(" · ");
+  // What the check sent, when it is not today's plain first mail: a seed-only experiment, or the old styled shape.
+  const variant = seedCheckVariant(check.mailbox, check.createdAt);
+  const sent = variant !== "control" ? VARIANT_LABEL[variant] : check.shape === "styled" ? "모양 ①" : "";
   return {
-    text: `시드 점검 · 개인 Gmail ${check.inbox}/${check.total} 받은편지함${extra ? ` (${extra})` : ""} · ${SHAPE_LABEL[check.shape]} · ${when}`,
+    text: `시드 점검${sent ? ` · ${sent}` : ""} · 개인 Gmail ${check.inbox}/${check.total} 받은편지함${extra ? ` (${extra})` : ""} · ${when}`,
     alert: check.spam >= SPAM_ALARM || !seedCheckPassed(check),
   };
 }

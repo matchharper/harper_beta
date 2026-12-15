@@ -25,9 +25,15 @@ export const WARMUP_RAISE = 1.2;
 export const DOMAIN_DAY_GROWTH = 1.3;
 
 export type ColdPlan =
-  | { kind: "taper"; start: string | null; zeroUntil?: string | null }
+  | {
+    kind: "taper"; start: string | null; zeroUntil?: string | null;
+    /** When it last became 시드 대기 (ISO): the 14일 막힘 알림 counts from it (coldStuck). */
+    waitingSince?: string | null;
+  }
   | {
     kind: "warmup"; start: string | null;
+    /** When it last became 시드 대기 (ISO): the 14일 막힘 알림 counts from it (coldStuck). */
+    waitingSince?: string | null;
     /** Past the first two weeks: today's level (WARMUP_BASE..WARMUP_MAX). */
     level?: number;
     /** The Korea-time day the level last changed (a week's raise happens once). */
@@ -42,11 +48,15 @@ export function cleanColdPlan(raw: unknown): ColdPlan | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const record = raw as Record<string, unknown>;
   const day = (value: unknown) => (typeof value === "string" && DAY.test(value) ? value : null);
-  if (record.kind === "taper") return { kind: "taper", start: day(record.start), ...(day(record.zeroUntil) ? { zeroUntil: day(record.zeroUntil) } : {}) };
+  const moment = (value: unknown) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null);
+  const start = day(record.start);
+  // Only a waiting plan keeps when it began waiting.
+  const waiting = !start && moment(record.waitingSince) ? { waitingSince: moment(record.waitingSince) } : {};
+  if (record.kind === "taper") return { kind: "taper", start, ...(day(record.zeroUntil) ? { zeroUntil: day(record.zeroUntil) } : {}), ...waiting };
   if (record.kind === "warmup") {
     const level = typeof record.level === "number" && Number.isFinite(record.level)
       ? Math.min(WARMUP_MAX, Math.max(WARMUP_BASE, Math.round(record.level))) : undefined;
-    return { kind: "warmup", start: day(record.start), ...(level ? { level } : {}), ...(day(record.levelOn) ? { levelOn: day(record.levelOn) } : {}) };
+    return { kind: "warmup", start, ...(level ? { level } : {}), ...(day(record.levelOn) ? { levelOn: day(record.levelOn) } : {}), ...waiting };
   }
   return undefined;
 }
@@ -110,7 +120,11 @@ export type ColdState = "waiting" | "sending" | "auto_stopped";
 export const SEED_PASSES_TO_GO = 3;
 
 /** A read seed check as these rules see it (agent/seedChecks.ts summarizes a check to this): when it finished, its counts. */
-export type SeedVerdict = { at: string; personalGmailTotal: number; personalGmailInbox: number; personalGmailSpam: number };
+export type SeedVerdict = {
+  at: string; personalGmailTotal: number; personalGmailInbox: number; personalGmailSpam: number;
+  /** Seeds in Gmail's tabs (not the inbox); the 14일 막힘 알림 says it. */
+  personalGmailTabs?: number;
+};
 
 const SEED_PASS_SHARE = 0.8;
 
@@ -140,9 +154,42 @@ export function seedStreak(checks: readonly SeedVerdict[], after: string | null 
   return streak;
 }
 
-/** A waiting plan started on `day` (a taper's old zero week does not carry over). */
+/** A waiting plan started on `day` (a taper's old zero week and the time it began waiting do not carry over). */
 export function startedPlan(plan: ColdPlan, day: string): ColdPlan {
-  return plan.kind === "taper" ? { kind: "taper", start: day } : { ...plan, start: day };
+  if (plan.kind === "taper") return { kind: "taper", start: day };
+  const started: ColdPlan = { ...plan, start: day };
+  delete started.waitingSince;
+  return started;
+}
+
+/** Days a mailbox may stay 시드 대기 or 자동 정지 without 3 passing seed checks before Ops is told (Shaun 12/15). */
+export const COLD_STUCK_DAYS = 14;
+
+/**
+ * 14일 막힘 알림 (Shaun 12/15): a mailbox 시드 대기 or 자동 정지 for COLD_STUCK_DAYS or more (`since`: when it began
+ * waiting, or the automatic stop's time) whose seed checks since have not passed SEED_PASSES_TO_GO times in a row. It
+ * only tells Ops: nothing turns on by itself after this. `seeds`: its read control checks, newest first. Null: not stuck.
+ */
+export function coldStuck(args: {
+  state: ColdState | null; since: string | null; now: Date; seeds: readonly SeedVerdict[];
+}): { days: number; latest: SeedVerdict | null } | null {
+  if (args.state !== "waiting" && args.state !== "auto_stopped") return null;
+  const since = args.since ? Date.parse(args.since) : Number.NaN;
+  if (!Number.isFinite(since)) return null;
+  const days = Math.floor((args.now.getTime() - since) / DAY_MS);
+  if (days < COLD_STUCK_DAYS) return null;
+  if (seedStreak(args.seeds, args.since) >= SEED_PASSES_TO_GO) return null;
+  return { days, latest: args.seeds[0] ?? null };
+}
+
+/** The Slack line of a stuck mailbox (no person in it). */
+export function coldStuckLine(mailbox: string, stuck: { days: number; latest: SeedVerdict | null }): string {
+  const latest = stuck.latest;
+  const when = latest ? new Date(Date.parse(latest.at) + 9 * 3_600_000) : null;
+  const recent = latest && when
+    ? `최근 ${when.getUTCMonth() + 1}/${when.getUTCDate()} 받은편지함 ${latest.personalGmailInbox}/${latest.personalGmailTotal} · 탭 ${latest.personalGmailTabs ?? 0} · 스팸 ${latest.personalGmailSpam}`
+    : "최근 읽은 시드 점검 없음";
+  return `${mailbox}: ${stuck.days}일째 시드 점검을 통과하지 못했어요 (${recent}). 저절로는 다시 시작하지 않아요. 원인을 확인해 주세요.`;
 }
 
 /**
