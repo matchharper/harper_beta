@@ -4,6 +4,7 @@ import { agentCronAuthorized } from "@/lib/gtmPlays/agent/cronAuth";
 import { runAshleyReplies } from "@/lib/gtmPlays/agent/ashleyReply.server";
 import { recordUnmatchedSkipped } from "@/lib/gtmPlays/agent/conversationViews.server";
 import { syncAgentReplies } from "@/lib/gtmPlays/agent/replies.server";
+import { syncReplyCards } from "@/lib/gtmPlays/agent/replyCards.server";
 import { runAgentSendTick } from "@/lib/gtmPlays/agent/run.server";
 import { runSeedChecks } from "@/lib/gtmPlays/agent/seedChecks.server";
 
@@ -31,11 +32,13 @@ export async function GET(req: NextRequest) {
   // agent/replyTiming.ts says (any hour while fresh), everything else inside the sending hours; at most ~60 s, so the
   // sending below keeps the rest of the tick; it never throws, so it can never fail the tick.
   const ashley = await runAshleyReplies({ budgetMs: 60_000, startedAt });
+  // Slack's card of everyone who wrote or was answered just now (agent/replyCards.server.ts); it never throws.
+  const cards = await syncReplyCards({ budgetMs: 20_000 });
   // 시드 점검 (E, Shaun 12/14, agent/seedChecks.server.ts): a few seed mails a tick through MailReach, on its own
   // days and hours; at most ~15 s, and it never throws (no key, no table yet: skipped with a note on /ops).
   const seeds = await runSeedChecks({ budgetMs: 15_000 });
   try {
-    return NextResponse.json({ ok: true, replies, ashley, seeds, ...(await runAgentSendTick({ startedAt, sendLeaseKilled: ashley.sendLeaseKilled })) });
+    return NextResponse.json({ ok: true, replies, ashley, cards, seeds, ...(await runAgentSendTick({ startedAt, sendLeaseKilled: ashley.sendLeaseKilled })) });
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "42P01") return NextResponse.json({ ok: true, ran: false, reason: "not_migrated" });
