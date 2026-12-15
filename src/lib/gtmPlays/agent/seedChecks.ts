@@ -61,10 +61,14 @@ const SQUARE_MAILBOXES = [
   "ashleykim@talentharper.com", "ashleyk@talentharper.com", "kim.ashley@talentharper.com",
 ] as const;
 
-/** Day d of the square (0, 1, 2): M[i] → R[(i + 2d) % 6]. Each arm runs on three mailboxes; each day has one control. */
+/**
+ * Day d of the square (0, 1, 2): M[i] → R[(i + d) % 6]. Each arm runs on three mailboxes, each day has one control, and
+ * no fixed group of mailboxes keeps the same arms (a shift of 1, not 2: with 6 mailboxes a shift of 2 split them into
+ * two groups that never swapped arms, so an arm's result could not be told from its mailboxes').
+ */
 export function seedArmSquare(days: readonly string[], mailboxes: readonly string[] = SQUARE_MAILBOXES): Record<string, Record<string, SeedArmEntry>> {
   return Object.fromEntries(days.map((day, d) => [
-    day, Object.fromEntries(mailboxes.map((mailbox, i) => [mailbox, { arm: SEED_ARM_ORDER[(i + 2 * d) % SEED_ARM_ORDER.length] }])),
+    day, Object.fromEntries(mailboxes.map((mailbox, i) => [mailbox, { arm: SEED_ARM_ORDER[(i + d) % SEED_ARM_ORDER.length] }])),
   ]));
 }
 

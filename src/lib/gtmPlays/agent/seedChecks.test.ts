@@ -213,8 +213,11 @@ test("the 12/16–12/18 square: every arm on three mailboxes, one control a day,
   }
   for (const mailbox of mailboxes) assert.equal(new Set(Object.values(square).map((day) => day[mailbox].arm)).size, 3);
   assert.equal(square["2026-12-16"]["ashley@matchharper.com"].arm, "control");
-  assert.equal(square["2026-12-17"]["ashleyk@talentharper.com"].arm, "control");
-  assert.equal(square["2026-12-18"]["ashley.kim@talentharper.com"].arm, "control");
+  assert.equal(square["2026-12-17"]["kim.ashley@talentharper.com"].arm, "control");
+  assert.equal(square["2026-12-18"]["ashleyk@talentharper.com"].arm, "control");
+  // No two mailboxes share the same three arms (the groups mix).
+  const sets = mailboxes.map((mailbox) => Object.values(square).map((day) => day[mailbox].arm).sort().join(","));
+  assert.equal(new Set(sets).size, 6);
   // The shipped schedule: the square, then control from 12/19.
   assert.deepEqual(SEED_ARMS["2026-12-17"], square["2026-12-17"]);
   assert.equal(seedCheckVariant("kim.ashley@talentharper.com", "2026-12-19T00:30:00Z"), "control");
