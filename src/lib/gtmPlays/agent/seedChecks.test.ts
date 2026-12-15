@@ -8,6 +8,7 @@ import {
   type SeedCheckSummary, type SeedResult,
 } from "./seedChecks";
 import { MailReachError, mailreachConfigured, parseMailReachTest } from "./mailreach";
+import { realMailUnsubscribeHeaders } from "./unsubscribeHeader";
 
 const check = (over: Partial<SeedCheckSummary> = {}): SeedCheckSummary => ({
   id: "c", mailbox: "ashley@matchharper.com", shape: "styled", seedlist: 1, status: "done", sentCount: 28, error: null,
@@ -55,15 +56,15 @@ test("a pass is 80% or more in the inbox (5 of 6); tabs do not count; spam alarm
   assert.equal(seedSpamAlarm(null), false);
 });
 
-test("restart and a retired mailbox's way back: the last 3 read checks all passed", () => {
+test("restart and a retired mailbox's way back (12/15): the last 2 read checks all passed", () => {
   const pass = check({ inbox: 5 });
   const fail = check({ inbox: 3, spam: 3 });
   const unread = check({ status: "failed", total: 0, inbox: 0 });
-  assert.equal(passesInARow([pass, pass, pass]), true);
-  assert.equal(passesInARow([pass, unread, pass, pass]), true, "a check that read nothing is skipped, not a fail");
-  assert.equal(passesInARow([pass, pass, fail, pass]), false);
-  assert.equal(passesInARow([pass, pass]), false, "fewer than 3: not yet");
-  assert.equal(restartReady([pass, pass, pass]), true);
+  assert.equal(passesInARow([pass, pass]), true);
+  assert.equal(passesInARow([pass, unread, pass]), true, "a check that read nothing is skipped, not a fail");
+  assert.equal(passesInARow([pass, fail, pass]), false);
+  assert.equal(passesInARow([pass]), false, "fewer than 2: not yet");
+  assert.equal(restartReady([pass, pass]), true);
   assert.equal(retiredMayReturn([fail, pass, pass]), false);
 });
 
@@ -232,7 +233,8 @@ test("arm mails: which headers, which opt-out link, which parts of the body", ()
   const mailtoOnly = { "List-Unsubscribe": "<mailto:ashley@talentharper.com?subject=unsubscribe>" };
   const webOnly = { "List-Unsubscribe": `<${url}>` };
   const expect: Record<string, { headers: Record<string, string>; link: boolean; render: { postings: boolean; link: boolean } | null }> = {
-    control: { headers: full, link: true, render: null },
+    // control: the real mail as it goes now (agent/unsubscribeHeader.ts REAL_MAIL_UNSUBSCRIBE_HEADER).
+    control: { headers: realMailUnsubscribeHeaders(url, "ashley@talentharper.com"), link: true, render: null },
     no_list_unsubscribe: { headers: {}, link: true, render: null },
     optout_by_reply: { headers: full, link: false, render: null },
     no_unsubscribe: { headers: {}, link: false, render: null },

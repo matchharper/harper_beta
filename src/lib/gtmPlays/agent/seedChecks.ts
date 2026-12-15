@@ -28,6 +28,7 @@
  */
 
 import type { ColdState, SeedVerdict } from "./coldPlan";
+import { REAL_MAIL_UNSUBSCRIBE_HEADER, realMailUnsubscribeHeaders, unsubscribeHeaders, type UnsubscribeHeaderForm } from "./unsubscribeHeader";
 
 export type SeedShape = "styled" | "plain";
 /** The shape every check is sent in since 12/15 (② plain, as every first mail: agent/copySlots.ts SHAPES). */
@@ -154,15 +155,17 @@ const NO_HEADERS: ReadonlySet<SeedVariant> = new Set(["no_list_unsubscribe", "no
 /** Whether an arm's opt-out line asks for a reply (no link). */
 const REPLY_OPT_OUT: ReadonlySet<SeedVariant> = new Set(["optout_by_reply", "no_unsubscribe", "no_links"]);
 
-/** The seed mail's List-Unsubscribe headers for an arm (none for the arms without them), as a real first mail has them. */
-export function seedListUnsubscribeHeaders(variant: SeedVariant, unsubscribeUrl: string, senderEmail: string): Record<string, string> {
+/** The seed mail's List-Unsubscribe headers for an arm: control as the real mail goes now, the others their own. */
+export function seedListUnsubscribeHeaders(
+  variant: SeedVariant, unsubscribeUrl: string, senderEmail: string, realForm: UnsubscribeHeaderForm = REAL_MAIL_UNSUBSCRIBE_HEADER,
+): Record<string, string> {
   if (NO_HEADERS.has(variant)) return {};
-  if (variant === "header_mailto_only") return { "List-Unsubscribe": `<mailto:${senderEmail}?subject=unsubscribe>` };
-  if (variant === "header_no_one_click") return { "List-Unsubscribe": `<${unsubscribeUrl}>` };
-  return {
-    "List-Unsubscribe": `<${unsubscribeUrl}>, <mailto:${senderEmail}?subject=unsubscribe>`,
-    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-  };
+  if (variant === "header_mailto_only") return unsubscribeHeaders("mailto_only", unsubscribeUrl, senderEmail);
+  if (variant === "header_no_one_click") return unsubscribeHeaders("web_only", unsubscribeUrl, senderEmail);
+  // control: the real mail as it goes now (agent/unsubscribeHeader.ts). The arms that change something else
+  // (optout_by_reply, no_postings) kept the full headers when they ran (12/15).
+  if (variant === "control") return realMailUnsubscribeHeaders(unsubscribeUrl, senderEmail, realForm);
+  return unsubscribeHeaders("full", unsubscribeUrl, senderEmail);
 }
 
 /** The opt-out link the seed mail's body carries: none for the arms whose line asks for a reply. */
@@ -238,7 +241,8 @@ export const SEED_MAX_AGE_MS = 3 * 60 * 60_000;
 export const SEED_RETRY_MS = 60 * 60_000;
 export const SEED_ATTEMPTS_A_DAY = 2;
 export const PASS_SHARE = 0.8;
-export const PASSES_IN_A_ROW = 3;
+/** Passes in a row for a retired mailbox's return and the restart (12/15: 2, as coldPlan.ts SEED_PASSES_TO_RESUME). */
+export const PASSES_IN_A_ROW = 2;
 export const SPAM_ALARM = 2;
 export const SEEDLISTS = 4;
 
