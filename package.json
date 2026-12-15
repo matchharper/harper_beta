@@ -19,8 +19,6 @@
     "build": "node --max-old-space-size=4096 node_modules/next/dist/bin/next build --webpack",
     "start": "next start",
     "lint": "eslint .",
-    "growth:ga-slack-report": "pnpm growth:talent-gtm-report",
-    "growth:talent-gtm-report": "node --env-file=.env.local --import tsx scripts/sendTalentGtmSlackReport.ts",
     "growth:linkedin-jobs-slack": "node --import tsx scripts/sendLinkedinJobsGtmSlack.ts",
     "ops:auto-intro:list": "tsx --tsconfig scripts/tsconfig.json scripts/autoIntroToCompanyCodexScheduled.ts list",
     "ops:auto-intro:send": "tsx --tsconfig scripts/tsconfig.json scripts/autoIntroToCompanyCodexScheduled.ts send",

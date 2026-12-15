@@ -5,9 +5,7 @@ import {
   agentSourcingAccounts,
   buildTalentGtmReportFromRows,
   classifyTalentGtmChannel,
-  formatTalentGtmCountDelta,
-  formatTalentGtmSlackMessages,
-  type SlackTableBlock,
+  type TalentGtmReport,
 } from "@/lib/growthTalentGtmReport";
 
 test("uses same-weekday date arithmetic across month boundaries", () => {
@@ -39,11 +37,20 @@ test("classifies broad GTM channels without losing legacy content sources", () =
   assert.equal(classifyTalentGtmChannel({ source: "career" }), "other");
 });
 
-test("formats zero baselines without infinite percentages", () => {
-  assert.equal(formatTalentGtmCountDelta(3, 0), "▲신규 3");
-  assert.equal(formatTalentGtmCountDelta(0, 0), "→");
-  assert.equal(formatTalentGtmCountDelta(5, 10), "▼50.0%");
-});
+/** Signups by row on the report's day (or another day of its 14). */
+function signupRows(report: TalentGtmReport, date = report.date) {
+  const rows: Record<string, number> = {};
+  for (const signup of report.signups) {
+    if (signup.date === date) rows[signup.row] = (rows[signup.row] ?? 0) + 1;
+  }
+  return rows;
+}
+
+function visitorRows(report: TalentGtmReport) {
+  return Object.fromEntries(
+    Object.entries(report.visitors).filter(([, count]) => count > 0)
+  );
+}
 
 test("builds one-channel-per-metric daily report with job and UTM details", () => {
   const report = buildTalentGtmReportFromRows({
@@ -115,14 +122,6 @@ test("builds one-channel-per-metric daily report with job and UTM details", () =
         user_id: "user-prev",
       },
     ],
-    onboardingEvents: [
-      {
-        created_at: "2026-09-14T16:00:00.000Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "user-threads",
-      },
-    ],
     officialJobIntentEvents: [],
     talentUsers: [
       { email: "threads@example.com", user_id: "user-threads" },
@@ -157,145 +156,105 @@ test("builds one-channel-per-metric daily report with job and UTM details", () =
     ],
   });
 
-  assert.deepEqual(report.overall.current, {
-    onboardingCompleted: 1,
-    signups: 2,
-    uniqueUsers: 4,
+  assert.deepEqual(signupRows(report), { jobs: 1, threads: 1 });
+  assert.deepEqual(signupRows(report, "2026-09-08"), { threads: 1 });
+  assert.deepEqual(visitorRows(report), {
+    instagram_content: 1,
+    jobs: 1,
+    threads: 1,
+    unknown: 1,
   });
-  assert.deepEqual(report.overall.yesterday, {
-    onboardingCompleted: 0,
-    signups: 0,
-    uniqueUsers: 0,
-  });
-  assert.deepEqual(report.overall.lastWeek, {
-    onboardingCompleted: 0,
+  assert.equal(report.jobRows.length, 2);
+  assert.deepEqual(report.jobRows[0], {
+    companyName: "Acme",
+    isPublished: true,
+    roleTitle: "AI Engineer",
     signups: 1,
+    slug: "linkedin-role",
     uniqueUsers: 1,
   });
-  assert.deepEqual(
-    report.channels.map((row) => [row.key, row.current]),
-    [
-      ["linkedin", { onboardingCompleted: 0, signups: 0, uniqueUsers: 0 }],
-      ["jobs", { onboardingCompleted: 0, signups: 1, uniqueUsers: 1 }],
-      ["threads", { onboardingCompleted: 1, signups: 1, uniqueUsers: 1 }],
-      [
-        "instagram_content",
-        { onboardingCompleted: 0, signups: 0, uniqueUsers: 1 },
-      ],
-      ["seo", { onboardingCompleted: 0, signups: 0, uniqueUsers: 0 }],
-      [
-        "agent_sourcing",
-        { onboardingCompleted: 0, signups: 0, uniqueUsers: 0 },
-      ],
-      ["other", { onboardingCompleted: 0, signups: 0, uniqueUsers: 1 }],
-    ]
-  );
-  assert.equal(report.contentRows[0]?.content, "contents06");
-  assert.equal(report.jobRows.length, 2);
-  assert.equal(report.jobRows[0]?.slug, "linkedin-role");
-
-  const insight =
-    "Threads에서 방문자 1명, 가입 1명, 온보딩 완료 1명이 기록됐습니다.";
-  const messages = formatTalentGtmSlackMessages(report, { insight });
-  assert.equal(messages.main.text.split("\n")[0], insight);
-  assert.deepEqual(messages.main.blocks?.[0], {
-    text: { text: insight, type: "plain_text" },
-    type: "section",
-  });
-  assert.match(messages.main.text, /방문자/);
-  assert.doesNotMatch(messages.main.text, /Unique|퍼널|최근 7일|집계 기준/);
-  assert.doesNotMatch(messages.jobs.text, /상태|상담 클릭|CTA/);
-  assert.match(messages.main.text, /지난주 대비/);
-  assert.match(messages.main.text, /Jobs/);
-  assert.match(messages.jobs.text, /Acme · AI Engineer/);
-  assert.match(messages.content.text, /contents06/);
-  assert.match(messages.notes.text, /직접 방문·출처 미확인/);
-  assert.equal(
-    messages.main.blocks?.some((block) => block.type === "table"),
-    true
-  );
 });
 
-test("shows yesterday deltas in every channel metric and only visitor deltas for last week", () => {
+test("keeps the signups of the 14 days ending on the report's day, one per person and day", () => {
+  const signupLogs = [
+    { created_at: "2026-09-15T14:59:00.000Z", user_id: "last" },
+    { created_at: "2026-09-15T01:00:00.000Z", user_id: "twice" },
+    { created_at: "2026-09-15T02:00:00.000Z", user_id: "twice" },
+    { created_at: "2026-09-01T15:00:00.000Z", user_id: "first" },
+    { created_at: "2026-09-01T14:59:59.000Z", user_id: "before" },
+  ];
   const report = buildTalentGtmReportFromRows({
     targetDate: "2026-09-15",
     excludedEmails: [],
     excludedUserIds: new Set<string>(),
-    entryLogs: [
-      {
-        created_at: "2026-09-14T15:10:00.000Z",
-        local_id: "threads-current",
-        type: "new_visit:threads",
-      },
-      {
-        created_at: "2026-09-13T15:10:00.000Z",
-        local_id: "threads-yesterday",
-        type: "new_visit:threads",
-      },
-      {
-        created_at: "2026-09-07T15:10:00.000Z",
-        local_id: "threads-last-week",
-        type: "new_visit:threads",
-      },
-    ],
-    identityLogs: [
-      {
-        created_at: "2026-09-14T15:20:00.000Z",
-        local_id: "threads-current",
-        type: "login_email:current@example.com:threads",
-      },
-      {
-        created_at: "2026-09-13T15:20:00.000Z",
-        local_id: "threads-yesterday",
-        type: "login_email:yesterday@example.com:threads",
-      },
-    ],
+    entryLogs: [],
+    identityLogs: [],
     utmLogs: [],
-    signupLogs: [
-      { created_at: "2026-09-14T15:30:00.000Z", user_id: "current" },
-      { created_at: "2026-09-13T15:30:00.000Z", user_id: "yesterday" },
-    ],
-    onboardingEvents: [
-      {
-        created_at: "2026-09-14T16:00:00.000Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "current",
-      },
-      {
-        created_at: "2026-09-13T16:00:00.000Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "yesterday",
-      },
-    ],
+    signupLogs,
     officialJobIntentEvents: [],
-    talentUsers: [
-      { email: "current@example.com", user_id: "current" },
-      { email: "yesterday@example.com", user_id: "yesterday" },
-    ],
+    talentUsers: [...new Set(signupLogs.map((row) => row.user_id))].map(
+      (user_id) => ({ email: `${user_id}@example.com`, user_id })
+    ),
     jobEventLogs: [],
     jobs: [],
   });
-
-  assert.equal(report.yesterdayDate, "2026-09-14");
-  assert.equal(report.weekComparisonDate, "2026-09-08");
-
-  const messages = formatTalentGtmSlackMessages(report);
-  const table = messages.main.blocks?.find(
-    (block): block is SlackTableBlock => block.type === "table"
-  );
-  assert.ok(table && "rows" in table);
-  if (!table || !("rows" in table)) throw new Error("Channel table is missing");
-
-  const threads = table.rows.find((row) => row[0]?.text === "Threads");
   assert.deepEqual(
-    threads?.map((cell) => cell.text),
-    ["Threads", "1 →", "1 →", "1 →", "→"]
+    report.signups.map((row) => [row.date, row.userId]).sort(),
+    [
+      ["2026-09-02", "first"],
+      ["2026-09-15", "last"],
+      ["2026-09-15", "twice"],
+    ]
   );
+});
+
+// Shaun 12/15: the browser's sign-in record often comes after the server's signup record.
+test("reads the sign-in record written up to 10 minutes after the signup, and nothing the browser did later", () => {
+  const build = (signInAt: string, later: string | null = null) =>
+    buildTalentGtmReportFromRows({
+      targetDate: "2026-09-15",
+      excludedEmails: [],
+      excludedUserIds: new Set<string>(),
+      entryLogs: [],
+      identityLogs: [
+        {
+          created_at: signInAt,
+          local_id: "late",
+          type: "login_email:late@example.com:official_jobs",
+        },
+      ],
+      officialJobEvents: [
+        {
+          anonymous_id: "late",
+          created_at: "2026-09-15T00:55:00Z",
+          path: "/jobs/a",
+          referrer: later ? null : "https://www.linkedin.com/",
+        },
+        ...(later
+          ? [
+              {
+                anonymous_id: "late",
+                created_at: later,
+                path: "/jobs/b",
+                referrer: "https://www.linkedin.com/",
+              },
+            ]
+          : []),
+      ],
+      utmLogs: [],
+      signupLogs: [{ created_at: "2026-09-15T01:00:00Z", user_id: "late" }],
+      officialJobIntentEvents: [],
+      talentUsers: [{ email: "late@example.com", user_id: "late" }],
+      jobEventLogs: [],
+      jobs: [],
+    });
+  assert.deepEqual(signupRows(build("2026-09-15T01:00:37Z")), { linkedin: 1 });
+  assert.deepEqual(signupRows(build("2026-09-15T01:10:00Z")), { linkedin: 1 });
+  assert.deepEqual(signupRows(build("2026-09-15T01:10:01Z")), { unknown: 1 });
+  // A LinkedIn visit after the signup does not change where the signup came from.
   assert.deepEqual(
-    table.rows[0]?.map((cell) => cell.text),
-    ["채널", "방문자", "회원가입", "온보딩 완료", "지난주 방문자 대비"]
+    signupRows(build("2026-09-15T01:05:00Z", "2026-09-15T01:02:00Z")),
+    { jobs: 1 }
   );
 });
 
@@ -328,24 +287,14 @@ test("uses an attached UTM source when the entry row still says career", () => {
     signupLogs: [
       { created_at: "2026-09-14T15:30:00.000Z", user_id: "linkedin" },
     ],
-    onboardingEvents: [
-      {
-        created_at: "2026-09-14T16:00:00.000Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "linkedin",
-      },
-    ],
     officialJobIntentEvents: [],
     talentUsers: [{ email: "linkedin@example.com", user_id: "linkedin" }],
     jobEventLogs: [],
     jobs: [],
   });
 
-  assert.deepEqual(
-    report.channels.find((row) => row.key === "linkedin")?.current,
-    { onboardingCompleted: 1, signups: 1, uniqueUsers: 1 }
-  );
+  assert.deepEqual(signupRows(report), { linkedin: 1 });
+  assert.deepEqual(visitorRows(report), { linkedin: 1 });
 });
 
 test("attributes Jobs arrivals and conversions to recorded sources across all comparison days", () => {
@@ -358,7 +307,6 @@ test("attributes Jobs arrivals and conversions to recorded sources across all co
     identityLogs: [],
     utmLogs: [],
     signupLogs: [],
-    onboardingEvents: [],
     officialJobIntentEvents: [],
     officialJobEvents: [],
     talentUsers: [],
@@ -462,12 +410,6 @@ test("attributes Jobs arrivals and conversions to recorded sources across all co
         type: "utm:utm_source=official_jobs",
       });
       input.signupLogs.push({ created_at: `${date}T00:41:00Z`, user_id: id });
-      input.onboardingEvents.push({
-        created_at: `${date}T02:00:00Z`,
-        talent_id: id,
-        source: "chat",
-        event_type: "onboarding_completed",
-      });
       input.talentUsers.push({ email: `${id}@example.com`, user_id: id });
       input.jobEventLogs.push({
         created_at: `${date}T00:00:01Z`,
@@ -477,38 +419,20 @@ test("attributes Jobs arrivals and conversions to recorded sources across all co
     }
   }
   const report = buildTalentGtmReportFromRows(input);
-  for (const row of report.channels) {
-    const count = cases.filter((item) => item.channel === row.key).length;
-    const expected = {
-      uniqueUsers: count,
-      signups: count,
-      onboardingCompleted: count,
-    };
-    assert.deepEqual(row.current, expected, row.key);
-    assert.deepEqual(row.yesterday, expected, row.key);
-    assert.equal(row.lastWeekUniqueUsers, count, row.key);
+  const expected: Record<string, number> = {};
+  for (const item of cases) {
+    expected[item.channel] = (expected[item.channel] ?? 0) + 1;
   }
-  assert.deepEqual(report.overall.current, {
-    uniqueUsers: cases.length,
-    signups: cases.length,
-    onboardingCompleted: cases.length,
-  });
-  assert.deepEqual(
-    report.channels.reduce(
-      (sum, row) => ({
-        uniqueUsers: sum.uniqueUsers + row.current.uniqueUsers,
-        signups: sum.signups + row.current.signups,
-        onboardingCompleted:
-          sum.onboardingCompleted + row.current.onboardingCompleted,
-      }),
-      { uniqueUsers: 0, signups: 0, onboardingCompleted: 0 }
-    ),
-    report.overall.current
+  assert.deepEqual(visitorRows(report), expected);
+  for (const date of ["2026-09-15", "2026-09-14", "2026-09-08"]) {
+    assert.deepEqual(signupRows(report, date), expected, date);
+  }
+  assert.equal(
+    report.signups.find((row) => row.row === "other")?.source,
+    "newsletter"
   );
   assert.equal(report.jobRows[0]?.uniqueUsers, cases.length);
   assert.equal(report.jobRows[0]?.signups, cases.length);
-  assert.equal(report.jobRows[0]?.onboardingCompleted, cases.length);
-  assert.equal(report.contentRows[0]?.content, "contents99");
 });
 
 test("does not carry a LinkedIn visit into a later direct Jobs session or an earlier conversion", () => {
@@ -552,21 +476,13 @@ test("does not carry a LinkedIn visit into a later direct Jobs session or an ear
     ],
     utmLogs: [],
     signupLogs: [{ created_at: "2026-09-15T02:03:00Z", user_id: "returning" }],
-    onboardingEvents: [],
     officialJobIntentEvents: [],
     jobEventLogs: [],
     jobs: [],
     talentUsers: [{ email: "returning@example.com", user_id: "returning" }],
   });
-  assert.deepEqual(report.channels.find((row) => row.key === "jobs")?.current, {
-    uniqueUsers: 1,
-    signups: 1,
-    onboardingCompleted: 0,
-  });
-  assert.deepEqual(
-    report.channels.find((row) => row.key === "linkedin")?.current,
-    { uniqueUsers: 0, signups: 0, onboardingCompleted: 0 }
-  );
+  assert.deepEqual(signupRows(report), { jobs: 1 });
+  assert.deepEqual(visitorRows(report), { jobs: 1 });
 });
 
 test("does not replace a Jobs acquisition with the Google OAuth referrer", () => {
@@ -611,32 +527,17 @@ test("does not replace a Jobs acquisition with the Google OAuth referrer", () =>
     signupLogs: [
       { created_at: "2026-09-15T00:02:00Z", user_id: "oauth-user" },
     ],
-    onboardingEvents: [
-      {
-        created_at: "2026-09-15T00:10:00Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "oauth-user",
-      },
-    ],
     officialJobIntentEvents: [],
     jobEventLogs: [],
     jobs: [],
     talentUsers: [{ email: "oauth@example.com", user_id: "oauth-user" }],
   });
 
-  assert.deepEqual(
-    report.channels.find((row) => row.key === "linkedin")?.current,
-    { uniqueUsers: 1, signups: 1, onboardingCompleted: 1 }
-  );
-  assert.deepEqual(report.channels.find((row) => row.key === "seo")?.current, {
-    uniqueUsers: 0,
-    signups: 0,
-    onboardingCompleted: 0,
-  });
+  assert.deepEqual(signupRows(report), { linkedin: 1 });
+  assert.deepEqual(visitorRows(report), { linkedin: 1 });
 });
 
-test("에이전트 소싱: #5 mail arrivals and signups leave 기타, visitors shown as n/a", () => {
+test("에이전트 소싱: #5 mail arrivals and signups leave 출처 모름", () => {
   assert.equal(
     classifyTalentGtmChannel({ source: "career", utmSource: "harper_gtm" }),
     "agent_sourcing"
@@ -674,14 +575,6 @@ test("에이전트 소싱: #5 mail arrivals and signups leave 기타, visitors s
     agentSourcingAccounts: [
       { mailSentAt: "2026-09-14T15:00:00.000Z", userId: "mail" },
     ],
-    onboardingEvents: [
-      {
-        created_at: "2026-09-14T16:00:00.000Z",
-        event_type: "onboarding_completed",
-        source: "chat",
-        talent_id: "mail",
-      },
-    ],
     officialJobIntentEvents: [],
     talentUsers: [
       { email: "mail@example.com", user_id: "mail" },
@@ -691,29 +584,8 @@ test("에이전트 소싱: #5 mail arrivals and signups leave 기타, visitors s
     jobs: [],
   });
 
-  assert.deepEqual(
-    report.channels.find((row) => row.key === "agent_sourcing")?.current,
-    { onboardingCompleted: 1, signups: 1, uniqueUsers: 1 }
-  );
-  // Not in 기타 nor its 출처 미확인 line; the overall total still has every arrival.
-  assert.deepEqual(
-    report.channels.find((row) => row.key === "other")?.current,
-    { onboardingCompleted: 0, signups: 1, uniqueUsers: 0 }
-  );
-  assert.ok(!report.otherSourceRows.some((row) => row.source === "harper_gtm"));
-  assert.equal(report.overall.current.uniqueUsers, 1);
-  assert.equal(report.overall.current.signups, 2);
-
-  const table = formatTalentGtmSlackMessages(report).main.blocks?.find(
-    (block): block is SlackTableBlock => block.type === "table"
-  );
-  const row = table?.rows.find((cells) => cells[0]?.text === "에이전트 소싱");
-  assert.deepEqual(
-    row?.map((cell) => cell.text),
-    ["에이전트 소싱", "n/a", "1 ▲신규 1", "1 ▲신규 1", "n/a"]
-  );
-  const labels = table?.rows.map((cells) => cells[0]?.text);
-  assert.ok(labels && labels.indexOf("에이전트 소싱") === labels.indexOf("기타") - 1);
+  assert.deepEqual(signupRows(report), { agent_sourcing: 1, unknown: 1 });
+  assert.deepEqual(visitorRows(report), { agent_sourcing: 1 });
 });
 
 // Shaun 11/22 (/ops와 같게): 에이전트 소싱 is the set /ops #5 counts as 가입, made after its mail went out.
@@ -810,11 +682,6 @@ test("에이전트 소싱 signups: login seconds after the account, a later clai
       { created_at: "2026-11-20T04:00:00.000Z", user_id: "tester" },
     ],
     agentSourcingAccounts: agentSourcing,
-    onboardingEvents: [
-      { created_at: "2026-11-20T02:30:00.000Z", event_type: "onboarding_completed", source: "chat", talent_id: "plus22" },
-      // The older account finishes onboarding after the mail: still its own channel.
-      { created_at: "2026-11-20T05:00:00.000Z", event_type: "onboarding_completed", source: "chat", talent_id: "older" },
-    ],
     officialJobIntentEvents: [],
     talentUsers: [
       { created_at: "2026-11-20T02:00:00.000Z", email: "a@example.com", user_id: "plus22" },
@@ -825,28 +692,7 @@ test("에이전트 소싱 signups: login seconds after the account, a later clai
     jobEventLogs: [],
     jobs: [],
   });
-  const current = (key: string) =>
-    report.channels.find((row) => row.key === key)?.current;
-
-  assert.deepEqual(current("agent_sourcing"), {
-    onboardingCompleted: 1,
-    signups: 2,
-    uniqueUsers: 0,
-  });
-  assert.deepEqual(current("linkedin"), {
-    onboardingCompleted: 1,
-    signups: 0,
-    uniqueUsers: 0,
-  });
-  assert.equal(report.channels.find((row) => row.key === "linkedin")?.yesterday.signups, 1);
-  // The test person's harper_gtm link is not /ops #5's 가입: 기타, with its source in the detail lines.
-  assert.deepEqual(current("other"), {
-    onboardingCompleted: 0,
-    signups: 1,
-    uniqueUsers: 0,
-  });
-  assert.deepEqual(
-    report.otherSourceRows.map((row) => [row.source, row.signups]),
-    [["harper_gtm", 1]]
-  );
+  // The test person's harper_gtm link is not /ops #5's 가입, so nothing says where they came from.
+  assert.deepEqual(signupRows(report), { agent_sourcing: 2, unknown: 1 });
+  assert.deepEqual(signupRows(report, "2026-11-19"), { linkedin: 1 });
 });
