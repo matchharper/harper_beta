@@ -1,0 +1,639 @@
+/* Career theme B (dev controls), the chat: message menu, reactions, replies and the composer's reply target.
+   Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
+   or to career-dots-* classes that only theme B renders. The menu is drawn in a portal on <body>, outside the
+   skin's element, so its rules are by class alone; the tokens they read are set on :root while B is on. */
+
+/* The three buttons of a message (react, reply, more) stand beside its last bubble and show on hover, holding no
+   row of their own. Bubbles inside a wrapper (several bubbles of one reply, text around a card) name the anchor
+   too; the last one in the row is the one the buttons follow. Without anchor positioning they stand at the far
+   end of the row. */
+[data-career-skin="dots"] [data-career-message-container] > .career-dots-message-actions[data-career-message-actions] {
+  position: absolute;
+  bottom: 9px;
+  z-index: 1;
+  align-items: center;
+  transition: opacity var(--career-dots-fast) var(--career-dots-ease);
+}
+[data-career-skin="dots"]
+  [data-career-message-container][data-career-message-role="assistant"]
+  > .career-dots-message-actions[data-career-message-actions] {
+  right: 0;
+}
+[data-career-skin="dots"]
+  [data-career-message-container][data-career-message-role="user"]
+  > .career-dots-message-actions[data-career-message-actions] {
+  left: 0;
+}
+@supports (anchor-name: --a) and (anchor-scope: --a) {
+  [data-career-skin="dots"] [data-career-message-container] [data-chat-message-bubble] {
+    anchor-name: --career-dots-bubble;
+  }
+  [data-career-skin="dots"]
+    [data-career-message-container][data-career-message-role="assistant"]:has([data-chat-message-bubble])
+    > .career-dots-message-actions[data-career-message-actions] {
+    position-anchor: --career-dots-bubble;
+    bottom: calc(anchor(bottom) + 9px);
+    left: calc(anchor(right) + 8px);
+    right: auto;
+  }
+  [data-career-skin="dots"]
+    [data-career-message-container][data-career-message-role="user"]:has([data-chat-message-bubble])
+    > .career-dots-message-actions[data-career-message-actions] {
+    position-anchor: --career-dots-bubble;
+    bottom: calc(anchor(bottom) + 9px);
+    left: auto;
+    right: calc(anchor(left) + 8px);
+  }
+}
+.career-dots-icon-button.career-dots-message-action {
+  width: 32px;
+  height: 32px;
+  color: var(--career-dots-tertiary);
+}
+/* The message whose menu is open stays marked while the menu covers part of the chat. */
+[data-career-skin="dots"] [data-career-message-container] {
+  --color-message-selected: #dddfe1;
+}
+@media (min-width: 768px) {
+  [data-career-skin="dots"]
+    [data-career-message-container][data-career-message-role="user"]:has(> [data-career-message-actions-open])
+    [data-chat-message-bubble].bg-message-user {
+    background-color: #b8dcff;
+  }
+}
+
+/* The menu: a white sheet with the time, a row of emoji, then the actions. From the react button it is the row
+   of emoji alone, a pill; behind "+" it is the grid. */
+.career-dots-message-menu {
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--career-dots-elevation);
+  color: var(--career-dots-ink);
+  transform-origin: var(--radix-popover-content-transform-origin);
+  user-select: none;
+}
+.career-dots-message-menu[data-view="reactions"] {
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 9999px;
+}
+.career-dots-message-menu[data-view="picker"] {
+  padding: 4px 4px 4px 8px;
+}
+.career-dots-message-menu-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-emoji-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.career-dots-message-menu[data-view="menu"] .career-dots-emoji-row {
+  margin-bottom: 6px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid rgb(0 0 0 / 0.06);
+}
+.career-dots-emoji-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 20px;
+  line-height: 1;
+  /* Opaque: a color emoji is drawn at its text color's alpha, so a translucent ink washes it out. */
+  color: #111112;
+  transition:
+    background-color var(--career-dots-fast) var(--career-dots-ease),
+    scale var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-emoji-button > svg {
+  stroke-width: var(--career-dots-icon-stroke);
+}
+.career-dots-emoji-button[aria-pressed="true"] {
+  background: var(--career-dots-fill-strong);
+}
+.career-dots-emoji-button:focus-visible,
+.career-dots-message-menu-item:focus-visible {
+  outline: none;
+  background: var(--career-dots-fill);
+}
+@media (hover: hover) {
+  .career-dots-emoji-button:hover {
+    background: var(--career-dots-fill);
+    scale: 1.12;
+  }
+  .career-dots-emoji-button[aria-pressed="true"]:hover {
+    background: var(--career-dots-fill-strong);
+  }
+}
+.career-dots-emoji-button:active {
+  scale: 0.94;
+}
+.career-dots-message-menu-items {
+  display: flex;
+  flex-direction: column;
+}
+.career-dots-message-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: left;
+  color: var(--career-dots-ink);
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-message-menu-item > svg {
+  flex: none;
+  stroke-width: var(--career-dots-icon-stroke);
+  color: var(--career-dots-secondary);
+}
+.career-dots-message-menu-item[data-tone="critical"],
+.career-dots-message-menu-item[data-tone="critical"] > svg {
+  color: var(--color-critical);
+}
+.career-dots-message-menu-item[data-armed] {
+  background: color-mix(in srgb, var(--color-critical) 8%, transparent);
+}
+.career-dots-message-menu-item:disabled {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .career-dots-message-menu-item:not(:disabled):hover {
+    background: var(--career-dots-fill);
+  }
+  .career-dots-message-menu-item[data-armed]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--color-critical) 12%, transparent);
+  }
+}
+/* The grid behind "+": 8 to a row, a few named groups, scrolling inside the sheet. */
+.career-dots-emoji-picker {
+  max-height: 324px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+.career-dots-emoji-picker-label {
+  padding: 8px 6px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: var(--career-dots-weight-medium);
+  color: var(--career-dots-tertiary);
+}
+.career-dots-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 36px);
+  gap: 2px;
+}
+
+/* A reaction: a white pill over the bubble's bottom edge, at the right of Harper's bubble and the left of the
+   person's. The bubble keeps room below it so the pill never covers what follows. */
+[data-career-skin="dots"] [data-chat-message-bubble]:has([data-career-message-reaction]) {
+  position: relative;
+  margin-bottom: 15px;
+}
+.career-dots-reaction {
+  position: absolute;
+  bottom: -13px;
+  z-index: 1;
+  display: block;
+}
+.career-dots-reaction[data-career-message-reaction="assistant"] {
+  right: 12px;
+}
+.career-dots-reaction[data-career-message-reaction="user"] {
+  left: 12px;
+}
+.career-dots-reaction-pill {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: var(--career-dots-elevation-1);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 15px;
+  line-height: 1;
+  color: #111112;
+  transition: scale var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-reaction-pill:not(:disabled) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .career-dots-reaction-pill:not(:disabled):hover {
+    scale: 1.06;
+  }
+}
+.career-dots-reaction-pill:not(:disabled):active {
+  scale: 0.94;
+}
+/* Newly set or changed: three small copies float up beside the pill and fade, once. */
+.career-dots-reaction-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.career-dots-reaction-burst > span {
+  position: absolute;
+  left: 50%;
+  bottom: 60%;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 13px;
+  line-height: 1;
+  color: #111112;
+  opacity: 0;
+  animation: career-dots-reaction-float 520ms var(--career-dots-ease) both;
+}
+.career-dots-reaction-burst > span:nth-child(1) {
+  --career-dots-float-x: -16px;
+  --career-dots-float-y: -32px;
+  --career-dots-float-turn: -14deg;
+}
+.career-dots-reaction-burst > span:nth-child(2) {
+  --career-dots-float-x: 3px;
+  --career-dots-float-y: -44px;
+  --career-dots-float-turn: 6deg;
+  font-size: 15px;
+  animation-delay: 40ms;
+}
+.career-dots-reaction-burst > span:nth-child(3) {
+  --career-dots-float-x: 18px;
+  --career-dots-float-y: -28px;
+  --career-dots-float-turn: 16deg;
+  font-size: 11px;
+  animation-delay: 80ms;
+}
+@keyframes career-dots-reaction-float {
+  from {
+    opacity: 0;
+    translate: -50% 0;
+    scale: 0.6;
+    rotate: 0deg;
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: calc(-50% + var(--career-dots-float-x)) var(--career-dots-float-y);
+    scale: 1;
+    rotate: var(--career-dots-float-turn);
+  }
+}
+
+/* A reply in the person's sent bubble: who it answers and one line of it, quiet, above the text. A message sent
+   about an opportunity names the opportunity the same way. */
+.career-dots-reply-quote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(260px, 100%);
+  margin-bottom: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--career-dots-secondary);
+}
+.career-dots-reply-quote > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--career-dots-tertiary);
+}
+.career-dots-reply-quote-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-reply-quote-author {
+  font-weight: var(--career-dots-weight-medium);
+  color: var(--career-dots-ink);
+}
+button.career-dots-reply-quote {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  button.career-dots-reply-quote:hover {
+    color: var(--career-dots-ink);
+  }
+}
+/* The quoted message, once scrolled to, is ringed for a moment. */
+[data-career-skin="dots"] [data-career-message-flash] [data-chat-message-bubble] {
+  animation: career-dots-message-flash 1.2s var(--career-dots-ease-in-out);
+}
+@keyframes career-dots-message-flash {
+  from {
+    box-shadow: 0 0 0 0 rgb(0 136 255 / 0);
+  }
+  18% {
+    box-shadow: 0 0 0 4px rgb(0 136 255 / 0.3);
+  }
+  60% {
+    box-shadow: 0 0 0 4px rgb(0 136 255 / 0.3);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgb(0 136 255 / 0);
+  }
+}
+
+/* What the next message answers, inside the composer above the input (muse.ai's reply): a grey box with a quiet
+   line saying what is answered, the passage under it at the body weight, and a white round X in its corner. */
+[data-career-skin="dots"] .chat-composer-context {
+  display: grid;
+  gap: 8px;
+  padding: 10px 10px 0;
+}
+.career-dots-quote {
+  position: relative;
+  min-width: 0;
+  padding: 10px 48px 12px 16px;
+  border-radius: 18px;
+  background: var(--career-dots-fill);
+  animation: career-dots-rise var(--career-dots-base) var(--career-dots-ease) both;
+}
+.career-dots-quote-label {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--career-dots-secondary);
+  overflow-wrap: anywhere;
+}
+.career-dots-quote-body {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-body);
+  line-height: 22px;
+  color: var(--career-dots-ink);
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.career-dots-quote-body[data-lines] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+.career-dots-quote-body[data-lines="1"] {
+  -webkit-line-clamp: 1;
+}
+.career-dots-quote-body[data-lines="2"] {
+  -webkit-line-clamp: 2;
+}
+.career-dots-quote-body[data-lines="3"] {
+  -webkit-line-clamp: 3;
+}
+.career-dots-quote-body:not([data-lines]) {
+  max-height: min(240px, 28dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.career-dots-quote-quiet {
+  color: var(--career-dots-secondary);
+}
+.career-dots-quote-footer {
+  margin-top: 8px;
+}
+.career-dots-quote-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium);
+  color: var(--career-dots-ink);
+}
+/* The X: one 28px circle, the same for where it reacts to the pointer and what a press takes. */
+.career-dots-quote-dismiss {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: #fff;
+  color: var(--career-dots-ink);
+  transition:
+    box-shadow var(--career-dots-fast) var(--career-dots-ease),
+    scale var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-quote-dismiss > svg {
+  stroke-width: var(--career-dots-icon-stroke);
+}
+.career-dots-quote-dismiss:active {
+  scale: 0.92;
+}
+@media (hover: hover) {
+  .career-dots-quote-dismiss:hover {
+    box-shadow: var(--career-dots-elevation-1);
+  }
+}
+
+/* Suggested answers, as muse.ai draws them: dashed outlines the person can fill in by tapping. They sit inside the
+   bubble, across its width, in the size of its words (set by the message's text class). */
+.career-dots-choices {
+  min-width: 0;
+  max-width: none;
+}
+.career-dots-choices > button {
+  padding: 10px 16px;
+  border: 1px dashed var(--career-dots-border-heavy);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--career-dots-ink);
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-choices > button[aria-pressed="true"] {
+  border-style: solid;
+  background: var(--career-dots-fill);
+}
+@media (hover: hover) {
+  .career-dots-choices > button:not(:disabled):hover {
+    background: var(--career-dots-fill);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-reaction-burst {
+    display: none;
+  }
+  .career-dots-emoji-button,
+  .career-dots-reaction-pill,
+  .career-dots-quote,
+  .career-dots-quote-dismiss {
+    transition: none;
+    animation: none;
+  }
+  @media (hover: hover) {
+    .career-dots-emoji-button:hover,
+    .career-dots-reaction-pill:not(:disabled):hover {
+      scale: 1;
+    }
+  }
+  [data-career-skin="dots"] [data-career-message-flash] [data-chat-message-bubble] {
+    animation: none;
+    box-shadow: 0 0 0 4px rgb(0 136 255 / 0.3);
+  }
+}
+
+/* ---- A form opened beside the chat (CareerFormPanelView) or in the mobile sheet. Its title and X stay at the
+   top over a hairline; the buttons that answer sit on the bottom edge, full size, over what scrolls under them. Both
+   bars are the panel's own white, so neither reads as a band of its own. ---- */
+.career-workspace[data-career-rail] .career-form-panel > .career-panel-heading {
+  position: sticky;
+  top: calc(-1 * var(--career-dots-scroll-top, 0px));
+  z-index: 3;
+  margin: calc(-1 * var(--career-dots-scroll-top, 0px)) -24px 16px;
+  min-height: 0;
+  padding: 6px 12px 6px 24px;
+  border-bottom: 1px solid var(--career-dots-border);
+  background: #fff;
+}
+.career-workspace[data-career-rail] .career-form-panel > .career-panel-heading h1 {
+  font-size: 16px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 24px;
+}
+:root:has([data-career-skin="dots"]) [data-career-form-fill] {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+/* In the mobile sheet too, a short form's buttons sit on the sheet's bottom edge. */
+:root:has([data-career-skin="dots"]) .career-form-sheet-body:has(> [data-career-form-fill]) {
+  display: flex;
+  flex-direction: column;
+}
+:root:has([data-career-skin="dots"]) .career-form-actions {
+  margin-top: auto;
+  padding-block: 12px;
+  background: #fff;
+}
+.career-workspace[data-career-rail] .career-form-panel .career-form-actions {
+  bottom: calc(-1 * var(--career-dots-scroll-bottom, 0px));
+  margin-inline: -24px;
+  margin-bottom: calc(-1 * var(--career-dots-scroll-bottom, 0px));
+  padding-inline: 24px;
+  padding-bottom: 16px;
+}
+/* Each button is as wide as its words ask, so a long one stays on one line on a phone. */
+:root:has([data-career-skin="dots"]) .career-form-actions > button {
+  flex: 1 1 auto;
+  height: 44px;
+  padding-inline: 14px;
+  border-radius: 9999px;
+  font-size: 15px;
+}
+
+/* ---- Under 'Harper 후보 요약 링크 넣기': the page the company opens, small (CareerShareLinkPreview). Theme A reads
+   the fallbacks. ---- */
+.career-share-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--career-dots-secondary, rgb(0 0 0 / 0.6));
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-share-preview-toggle:hover {
+  color: var(--career-dots-ink, #111);
+}
+.career-share-preview-page {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--career-dots-wash, #f4f5f6);
+  color: var(--career-dots-ink, #111);
+}
+.career-share-preview-intro {
+  margin-bottom: 8px;
+  color: var(--career-dots-secondary, rgb(0 0 0 / 0.6));
+  font-size: 12px;
+  line-height: 18px;
+}
+.career-share-preview-name {
+  font-size: 17px;
+  font-weight: var(--career-dots-weight-medium, 500);
+  line-height: 24px;
+}
+.career-share-preview-sub {
+  color: var(--career-dots-secondary, rgb(0 0 0 / 0.6));
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-share-preview-block {
+  margin-top: 12px;
+}
+.career-share-preview-label {
+  font-size: 13px;
+  font-weight: var(--career-dots-weight-medium, 500);
+  line-height: 20px;
+}
+.career-share-preview-pending {
+  color: var(--career-dots-tertiary, rgb(0 0 0 / 0.42));
+  font-size: 13px;
+  line-height: 20px;
+}
+.career-share-preview-block ul {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* What a Harper message carries besides its words (a form, browser or background work it started, a document, the
+   answers it suggests, a call it proposes) hangs under its bubble instead of inside it, each piece at its own width
+   and no wider than the bubble may grow. The pieces' own top margins were for sitting under text in the bubble. */
+.career-dots-bubble-carried {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  max-width: 85%;
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  .career-dots-bubble-carried {
+    max-width: 90%;
+  }
+}
+.career-dots-bubble-carried:empty {
+  display: none;
+}
+.career-dots-bubble-carried > * {
+  margin-top: 0;
+  min-width: 0;
+  max-width: 100%;
+}

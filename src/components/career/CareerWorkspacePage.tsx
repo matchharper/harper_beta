@@ -14,6 +14,8 @@ import { useIsMobile } from "@/hooks/useMediaQuery";
 import { CareerFlowProvider } from "@/components/career/CareerFlowProvider";
 import CareerSettingsModal from "@/components/career/CareerSettingsModal";
 import CareerReferralModal from "@/components/career/referral/CareerReferralModal";
+import { CareerShareOpportunityDialogHost } from "@/components/career/share/CareerShareOpportunity";
+import { useOpportunityShareArrival } from "@/components/career/share/useOpportunityShareArrival";
 import CareerWorkspaceScreen, {
   CareerLoadingState,
 } from "@/components/career/CareerWorkspaceScreen";
@@ -789,6 +791,11 @@ const CareerWorkspacePage = ({
     locale: locale === "en" ? "en" : "ko",
     onImported: (roleId) => handleChangeTab("history", { historyTarget: { historyTab: "new", roleId } }),
   });
+  // A shared opportunity's page (/o/<token>): after its button and sign-up, the opportunity opens here.
+  useOpportunityShareArrival({
+    user: user ?? null,
+    ready: !authLoading && isRouterReady && isOnboardingStatusReady && !needsOnboarding,
+  });
 
   let pageContent: ReactNode;
 
@@ -837,6 +844,7 @@ const CareerWorkspacePage = ({
               open={settingsModalOpen}
               onClose={handleCloseSettings}
             />
+            <CareerShareOpportunityDialogHost />
             {(isReferralModalOpen || legacyReferralPanel) && (
               <CareerReferralModal
                 open

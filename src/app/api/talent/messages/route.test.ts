@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 function harness(anonymous = false, assistant = false) {
-  const writes: { table: string; filters: Record<string, unknown> }[] = [];
+  const writes: { table: string; filters: Record<string, unknown>; values?: Record<string, unknown> }[] = [];
   const rows = [
     { id: 42, user_id: "owner", conversation_id: "own-chat", role: assistant ? "assistant" : "user", message_type: "chat", payload: assistant ? { careerTextReplyId: "invocation:a" } : {} },
     ...[41, 43, 44, 45].map(id => ({ id, user_id: id === 44 ? "other" : "owner", conversation_id: id === 45 ? "other-chat" : "own-chat", role: "assistant", message_type: "career_turn_activity", payload: { careerTextReplyId: id === 43 ? "invocation:b" : "invocation:a" } })),
@@ -19,6 +19,7 @@ function harness(anonymous = false, assistant = false) {
     from(table: string) {
       const filters: Record<string, unknown> = {};
       let deleting = false;
+      let updates: Record<string, unknown> | null = null;
       const matches = (row: typeof rows[number]) => Object.entries(filters).every(([field, expected]) => {
         const actual = field.startsWith("payload->>")
           ? (row.payload as Record<string, unknown>)[field.slice("payload->>".length)]
@@ -41,8 +42,9 @@ function harness(anonymous = false, assistant = false) {
           writes.push({ table, filters });
           return query;
         },
-        update() {
-          writes.push({ table, filters });
+        update(values: Record<string, unknown>) {
+          updates = values;
+          writes.push({ table, filters, values });
           return query;
         },
         async maybeSingle() {
@@ -54,6 +56,7 @@ function harness(anonymous = false, assistant = false) {
         then(resolve: (value: unknown) => unknown) {
           const data = table === "talent_messages" ? rows.filter(matches) : [];
           if (deleting) for (const row of data) rows.splice(rows.indexOf(row), 1);
+          if (updates) for (const row of data) Object.assign(row, updates);
           return Promise.resolve(resolve({ data, error: null }));
         },
       };
@@ -95,6 +98,9 @@ function harness(anonymous = false, assistant = false) {
       DELETE: (request: {
         json: () => Promise<unknown>;
       }) => Promise<{ status: number; body: { deletedMessageIds?: number[] } }>;
+      PATCH: (request: {
+        json: () => Promise<unknown>;
+      }) => Promise<{ status: number; body: { messageId?: number; reaction?: string | null } }>;
     },
   };
   vm.runInNewContext(source, {
@@ -107,7 +113,7 @@ function harness(anonymous = false, assistant = false) {
       return dependencies[name];
     },
   });
-  return { remove: loaded.exports.DELETE, writes, rows };
+  return { remove: loaded.exports.DELETE, react: loaded.exports.PATCH, writes, rows };
 }
 
 test("ordinary users can delete their own message, with ownership retained on the final delete", async () => {
@@ -156,6 +162,47 @@ test("anonymous, foreign-message, wrong-conversation and invalid-ID requests nev
     const response = await app.remove({
       json: async () => ({ conversationId, messageId }),
     });
+    assert.equal(response.status, status);
+    assert.equal(app.writes.length, 0);
+  }
+});
+
+test("a reaction is saved into the message's payload beside what was already there, and null removes it", async () => {
+  const app = harness(false, true);
+  const set = await app.react({ json: async () => ({ conversationId: "own-chat", messageId: 42, reaction: "👍" }) });
+  assert.equal(set.status, 200);
+  assert.equal(set.body.reaction, "👍");
+  assert.deepEqual(app.writes.map(write => [write.table, write.filters]), [
+    ["talent_messages", { id: 42, user_id: "owner", conversation_id: "own-chat" }],
+  ]);
+  const saved = app.rows.find(row => row.id === 42)?.payload as { careerTextReplyId?: string; reaction?: { emoji: string; at: string } };
+  assert.equal(saved.careerTextReplyId, "invocation:a");
+  assert.equal(saved.reaction?.emoji, "👍");
+  assert.ok(!Number.isNaN(Date.parse(saved.reaction?.at ?? "")));
+
+  const replaced = await app.react({ json: async () => ({ messageId: 42, reaction: "❤️" }) });
+  assert.equal(replaced.status, 200);
+  assert.equal((app.rows.find(row => row.id === 42)?.payload as { reaction?: { emoji: string } }).reaction?.emoji, "❤️");
+
+  const cleared = await app.react({ json: async () => ({ conversationId: "own-chat", messageId: 42, reaction: null }) });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.reaction, null);
+  assert.deepEqual({ ...app.rows.find(row => row.id === 42)?.payload }, { careerTextReplyId: "invocation:a" });
+});
+
+test("anonymous, foreign-message, wrong-conversation and malformed reaction requests never write", async () => {
+  for (const [anonymous, body, status] of [
+    [true, { conversationId: "own-chat", messageId: 42, reaction: "👍" }, 401],
+    [false, { conversationId: "own-chat", messageId: 44, reaction: "👍" }, 404],
+    [false, { messageId: 44, reaction: "👍" }, 404],
+    [false, { conversationId: "other-chat", messageId: 42, reaction: "👍" }, 404],
+    [false, { conversationId: "own-chat", messageId: -1, reaction: "👍" }, 400],
+    [false, { conversationId: "own-chat", messageId: 42 }, 400],
+    [false, { conversationId: "own-chat", messageId: 42, reaction: "" }, 400],
+    [false, { conversationId: "own-chat", messageId: 42, reaction: "x".repeat(33) }, 400],
+  ] as const) {
+    const app = harness(anonymous);
+    const response = await app.react({ json: async () => body });
     assert.equal(response.status, status);
     assert.equal(app.writes.length, 0);
   }

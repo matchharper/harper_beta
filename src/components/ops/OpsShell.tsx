@@ -324,6 +324,12 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
         label: "대기",
         matchPrefix: "/ops/company/waiting",
       },
+      {
+        description: "AI 헤드헌터의 건·후보·보류 메시지·팀 질문",
+        href: "/ops/headhunter",
+        label: "헤드헌터",
+        matchPrefix: "/ops/headhunter",
+      },
     ],
   },
   {

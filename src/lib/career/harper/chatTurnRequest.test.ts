@@ -75,6 +75,22 @@ test("a chat message carries what the person selected with it as facts", async (
   assert.match(text, /Opportunity feedback since last reply/);
 });
 
+test("a queued chat message reads the message it replies to and the open document from its stored payload", async () => {
+  const request = await buildHarperChatTurnRequest(facts({
+    sourceMessage: row({ payload: {
+      viewedDocument: { documentId: "doc-7", revision: 3, title: "김하퍼 이력서", kind: "resume", origin: "harper_generated_resume" },
+      replyTo: { messageId: 8, role: "assistant", excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" },
+      aboutBrief: true,
+    } }),
+  }));
+  const text = request.event.facts.join("\n");
+  assert.match(text, /They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER\.md\./);
+  assert.match(text, /Open on their screen when they sent it: the document "김하퍼 이력서" \(document doc-7@3, kind resume, origin harper_generated_resume\)\./);
+  assert.match(text, /They sent it as a reply to your earlier message 8: "다음 주 화요일 오후 2시에 통화 어떠세요\?"\./);
+  assert.ok(request.event.refs?.includes("document doc-7@3"));
+  assert.equal(request.event.scenario, "chat");
+});
+
 test("a conversation-starter press is a button event, and a form answer is a form event", async () => {
   const starter = await buildHarperChatTurnRequest(facts({
     sourceMessage: row({ payload: { careerInputAction: { conversationStarterId: "match_quality" } } }),

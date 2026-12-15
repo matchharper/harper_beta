@@ -303,9 +303,16 @@ export async function buildWorkBundle(args: {
   return [skills, roleFacts, companyFacts, resume, ...sections].filter(Boolean).join("\n\n");
 }
 
-/** Their primary resume as `read` shows it, for application work on a role the turn is about. */
+/**
+ * Whether the turn names what the application work is for: a role, a recommendation, or a company from its card's
+ * button (연락하기 / 지원하기), whose note to the people there is written from the same resume (2026-12-13).
+ */
+export const namesApplicationTarget = (targets: readonly HarperWorkTarget[]) =>
+  targets.some(target => target.kind === "role" || target.kind === "recommendation" || target.kind === "company");
+
+/** Their primary resume as `read` shows it, for application work on a role or company the turn is about. */
 async function primaryResumeText(scope: WorkspaceScope, targets: HarperWorkTarget[]) {
-  if (!targets.some(target => target.kind === "role" || target.kind === "recommendation")) return "";
+  if (!namesApplicationTarget(targets)) return "";
   const { documentPath, documentsAdapter, readDocumentRows } = await import("@/lib/career/workspace/adapters/profile");
   const rows = await readDocumentRows(scope, { limit: 20 });
   const primary = rows.find(row => row.is_primary && row.kind === "resume") ?? rows.find(row => row.kind === "resume");

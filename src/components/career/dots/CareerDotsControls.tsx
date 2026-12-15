@@ -1,27 +1,39 @@
 import { Search, X } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { BareButton } from "@/components/ui/button";
+import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export type DotsSegmentItem<T extends string> = {
   value: T;
   label: ReactNode;
+  /** Drawn alone when the segment is icon-only; the label then names the tab to screen readers and in a tooltip. */
+  icon?: ReactNode;
   count?: number;
 };
 
-/** Theme B's tabs: a gray track with the selected tab raised in white, as in ChatGPT and Dots. */
+/**
+ * Theme B's tabs: a light track with the selected tab in white, flat (no shadow), its ink carrying the choice.
+ * Icon-only tabs say their name in a tooltip.
+ */
 export function DotsSegment<T extends string>({
   items,
   value,
   onChange,
   label,
   className,
+  size,
+  iconOnly = false,
 }: {
   items: readonly DotsSegmentItem<T>[];
   value: T | null;
   onChange: (value: T) => void;
   label: string;
   className?: string;
+  /** sm: the 36px track used inside the panel bar. */
+  size?: "sm";
+  /** Each tab shows its icon alone. */
+  iconOnly?: boolean;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -39,27 +51,45 @@ export function DotsSegment<T extends string>({
     <div
       role="tablist"
       aria-label={label}
+      data-size={size}
+      data-icon-only={iconOnly || undefined}
       className={cn("career-dots-segment", className)}
       onKeyDown={handleKeyDown}
     >
       {items.map((item) => {
         const selected = item.value === value;
-        return (
+        const name = typeof item.label === "string" ? item.label : undefined;
+        const tab = (
           <BareButton
             key={item.value}
             type="button"
             role="tab"
             data-neutral-tab=""
             aria-selected={selected}
+            aria-label={iconOnly ? name : undefined}
             tabIndex={selected || (value === null && item === items[0]) ? 0 : -1}
             className="career-dots-segment-item"
             onClick={() => onChange(item.value)}
           >
-            {item.label}
+            {iconOnly ? (
+              item.icon
+            ) : (
+              <>
+                {item.icon}
+                {item.label}
+              </>
+            )}
             {item.count ? (
               <span className="career-dots-count">{item.count.toLocaleString()}</span>
             ) : null}
           </BareButton>
+        );
+        return iconOnly && name ? (
+          <Tooltips key={item.value} text={name} side="bottom">
+            {tab}
+          </Tooltips>
+        ) : (
+          tab
         );
       })}
     </div>

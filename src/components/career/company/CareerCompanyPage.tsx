@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   ChevronDown,
-  Loader2,
 } from "lucide-react";
 import {
   useEffect,
@@ -34,7 +33,9 @@ import {
   getFaviconUrlForWebsite,
   getSchoolDisplayName,
 } from "@/lib/career/schoolDisplay";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
 import type { CareerHistoryOpportunity } from "../types";
 import CompanyJobsList from "../watchlist/CompanyJobsList";
 import { CompanyLogo } from "../watchlist/CompanyLogo";
@@ -848,11 +849,13 @@ export function CompanyProfileSections({
       ) : null}
 
       {profileQuery.isLoading ? (
-        <div className="flex justify-center py-10">
-          <Loader2
-            aria-hidden
-            className="size-5 animate-spin text-neutral-soft"
-          />
+        <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4" aria-hidden>
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="space-y-2">
+              <Skeleton className="h-3 w-12" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+          ))}
         </div>
       ) : profile ? (
         <>
@@ -978,12 +981,15 @@ export default function CareerCompanyPage({
       data-career-wide-page=""
       className="min-w-0 pb-10 text-neutral-primary outline-none"
     >
-      <div className="mb-2 flex items-center">
-        <MuteButton variant="transparent" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {backLabel}
-        </MuteButton>
-      </div>
+      {/* Theme B's panel shows the way back in its bar, so the page itself starts at the company. */}
+      <CareerPageBack label={backLabel} onBack={onBack}>
+        <div className="mb-2 flex items-center">
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel}
+          </MuteButton>
+        </div>
+      </CareerPageBack>
       <CompanyHeader
         fallback={{
           name,

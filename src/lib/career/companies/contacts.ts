@@ -16,7 +16,6 @@ export type CompanyContact = {
   linkedinUrl: string | null;
   email: string | null;
   emailVerdict: string | null;
-  emailCheckedAt: string | null;
 };
 
 type Row = Record<string, any>;
@@ -30,7 +29,7 @@ export async function readCompanyContacts(admin: TalentAdminClient, companyWorks
   const byCompany = new Map<string, CompanyContact[]>();
   if (!ids.length) return byCompany;
   const { data, error } = await (admin.from("company_contacts" as never) as any)
-    .select("company_workspace_id,name,title,role,linkedin_url,email,email_verdict,email_checked_at")
+    .select("company_workspace_id,name,title,role,linkedin_url,email,email_verdict")
     .in("company_workspace_id", ids);
   if (error) {
     if (MISSING_TABLE.test(`${error.code ?? ""} ${error.message ?? ""}`)) return byCompany;
@@ -48,7 +47,6 @@ export async function readCompanyContacts(admin: TalentAdminClient, companyWorks
       linkedinUrl: row.linkedin_url ?? null,
       email: row.email ?? null,
       emailVerdict: row.email_verdict ?? null,
-      emailCheckedAt: row.email_checked_at ?? null,
     });
     byCompany.set(id, list);
   }
@@ -59,12 +57,16 @@ export async function readCompanyContacts(admin: TalentAdminClient, companyWorks
 export const contactEmailUsable = (contact: Pick<CompanyContact, "email" | "emailVerdict">) =>
   Boolean(contact.email) && contact.emailVerdict === "valid";
 
-/** One line for Harper: who, their title and LinkedIn, and the address with when its mailbox was checked. */
+/**
+ * One line for Harper: who, their title and LinkedIn, and the address with what the mailbox check said, which is what
+ * Harper picks an address by. When the check ran stays in the record (email_checked_at) and out of Harper's input
+ * (2026-12-13).
+ */
 export function formatCompanyContacts(contacts: readonly CompanyContact[] | undefined) {
   if (!contacts?.length) return "";
   const people = contacts.map((contact) => {
     const address = contact.email
-      ? `${contact.email} (mailbox ${contact.emailVerdict ?? "not checked"}${contact.emailCheckedAt ? ` ${contact.emailCheckedAt.slice(0, 10)}` : ""})`
+      ? `${contact.email} (mailbox ${contact.emailVerdict ?? "not checked"})`
       : "no address found";
     return [contact.name, contact.title, contact.linkedinUrl, address].filter(Boolean).join(" · ");
   });

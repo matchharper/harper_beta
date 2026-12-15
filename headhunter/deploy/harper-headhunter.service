@@ -1,0 +1,24 @@
+# The AI headhunter runner: wakes desks as they come due and sends what they wrote.
+# Install: copy to /etc/systemd/system/, fill /etc/harper-headhunter.env (see
+# docs/headhunter-harness-ko.md "운영에 붙이기"), then `systemctl enable --now harper-headhunter`.
+# Several runners may share one database: desks are leased, so a desk never wakes twice at once.
+[Unit]
+Description=Harper AI headhunter runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=harper
+WorkingDirectory=/opt/harper/harper_beta/headhunter
+EnvironmentFile=/etc/harper-headhunter.env
+ExecStart=/usr/bin/node --import tsx src/cli.ts serve
+# A wake in flight finishes or times out (15 min) before the process exits; its messages are
+# already in the outbox, and an unfinished send is retried with the same idempotency key.
+KillSignal=SIGTERM
+TimeoutStopSec=1000
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

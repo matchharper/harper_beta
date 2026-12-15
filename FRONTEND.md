@@ -83,7 +83,7 @@ grandfathered 상태로 보되, 수정한 코드 주변에서 합리적으로 �
 - **CSS**: Tailwind CSS 4 (`tailwindcss@^4.3`) + `@tailwindcss/postcss` + `tailwind-merge` + `tw-animate-css` + `tailwind-scrollbar`
 - **컴포넌트**: shadcn/ui (`new-york` preset) + Radix UI primitives
   - `src/components/ui/` — shadcn 기본
-- **아이콘**: `lucide-react` (신규 코드는 lucide만)
+- **아이콘**: `lucide-react` (신규 코드는 lucide만). 예외: Career 테마 B의 왼쪽 레일은 hover 때 움직이는 animate-ui Hugeicons(`src/components/animate-ui/icons/hugeicons/`, `@animate-ui/react`)를 쓴다.
 - **애니메이션**: Motion (`motion/react`) + Tailwind keyframes (`upDown`, `shake`, `textGlow`)
 - **폰트**: `PretendardVariable` (sans 기본), `Instrument Serif` (serif) — `src/globals.css`의 `@theme`에 `--font-*` 변수로 등록
 

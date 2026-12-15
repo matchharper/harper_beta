@@ -1,0 +1,264 @@
+/* Career theme B (dev controls), Harper's own panel: scheduled work, activity and written-up work.
+   Tokens, motion and shared controls are in career-dots.css; rules here apply only under [data-career-skin="dots"]
+   or to career-dots-* classes that only theme B renders. */
+
+/* The panel sits in the narrow column beside the chat (data-career-layout="aside"), as muse.ai's avatar panel. */
+.career-dots-harper {
+  color: var(--career-dots-ink);
+}
+
+/* Who it is: the face on a round tile, the name, and one line about what it is doing now. */
+.career-dots-harper-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 0 24px;
+  text-align: center;
+}
+.career-dots-harper-avatar {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  border-radius: 9999px;
+  background: var(--career-dots-wash);
+}
+.career-dots-harper-name {
+  margin-top: 16px;
+  font-size: 22px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 28px;
+  letter-spacing: -0.3px;
+}
+.career-dots-harper-status {
+  margin-top: 4px;
+  color: var(--career-dots-secondary);
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+/* The three tabs, centered under the name: icons alone, each named in a tooltip. */
+.career-dots-harper-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+/* On a phone the tabs share the panel's whole width. */
+@media (max-width: 767px) {
+  .career-dots-harper-tabs {
+    width: 100%;
+  }
+  .career-dots-harper-tabs > .career-dots-segment-item {
+    flex: 1 1 0;
+    width: auto;
+  }
+}
+.career-dots-harper-tabpanel {
+  margin-top: 28px;
+}
+
+/* A small heading over its rows ("예약된 작업 1개", "오늘"). */
+.career-dots-harper-section + .career-dots-harper-section {
+  margin-top: 28px;
+}
+.career-dots-harper-heading {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 6px;
+  padding: 0 12px;
+  color: var(--career-dots-secondary);
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+}
+.career-dots-harper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* A row: the 3D picture on a tile, what happened and one quiet line about it, the time at the right edge. */
+.career-dots-harper-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 16px;
+  color: var(--career-dots-ink);
+  text-align: left;
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-harper-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--career-dots-wash);
+  transition:
+    background-color var(--career-dots-fast) var(--career-dots-ease),
+    scale var(--career-dots-base) var(--career-dots-ease);
+}
+.career-dots-harper-row-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+}
+/* The title and its time share the first line; the detail under them runs to the row's end. */
+.career-dots-harper-row-line {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.career-dots-harper-row-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: var(--career-dots-weight-medium);
+  line-height: 22px;
+  letter-spacing: -0.1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.career-dots-harper-row-aside {
+  flex: none;
+  color: var(--career-dots-tertiary);
+  font-size: 13px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.career-dots-harper-row-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--career-dots-secondary);
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.career-dots-harper-row-detail[data-lines="2"] {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.career-dots-harper-row-note {
+  color: var(--career-dots-ink);
+}
+/* A row with a control of its own: the row's button and the control side by side, the control centered. The row's
+   wash covers both, so hovering or pressing it never leaves the control outside. */
+.career-dots-harper-list > [data-trailing] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 16px;
+  transition: background-color var(--career-dots-fast) var(--career-dots-ease);
+}
+.career-dots-harper-list > [data-trailing] > .career-dots-harper-row {
+  background: transparent;
+}
+.career-dots-harper-list > [data-trailing]:has(> .career-dots-harper-row:active) {
+  background: var(--career-dots-fill-hover);
+}
+.career-dots-harper-list > [data-trailing] > .career-dots-harper-row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.career-dots-harper-row-trailing {
+  display: flex;
+  flex: none;
+  padding-right: 8px;
+}
+/* Something that no longer runs (paused, ended) steps back. */
+.career-dots-harper-list > [data-muted] .career-dots-harper-tile > * {
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+.career-dots-harper-list > [data-muted] .career-dots-harper-row-title {
+  color: var(--career-dots-secondary);
+}
+/* Rows that lead somewhere. */
+:is(button, a).career-dots-harper-row:active {
+  background: var(--career-dots-fill-hover);
+}
+:is(button, a).career-dots-harper-row:focus-visible {
+  outline: 2px solid var(--career-focus);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  :is(button, a).career-dots-harper-row:hover {
+    background: var(--career-dots-fill);
+  }
+  :is(button, a).career-dots-harper-row:hover .career-dots-harper-tile {
+    background: var(--career-surface-raised);
+    scale: 1.06;
+  }
+  .career-dots-harper-list > [data-trailing]:hover {
+    background: var(--career-dots-fill);
+  }
+  .career-dots-harper-list > [data-trailing]:hover .career-dots-harper-tile {
+    background: var(--career-surface-raised);
+    scale: 1.06;
+  }
+}
+
+/* A list with nothing in it, one that did not load, and the next page. */
+.career-dots-harper-empty {
+  padding: 28px 12px;
+  color: var(--career-dots-tertiary);
+  font-size: 15px;
+  line-height: 22px;
+  text-align: center;
+}
+.career-dots-harper-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 16px;
+  background: var(--career-dots-wash);
+  color: var(--career-dots-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.career-dots-harper-more {
+  display: flex;
+  margin: 16px auto 0;
+}
+
+/* What waits on the person, above what Harper did: the home screen's to-do cards and coming meetings. */
+.career-dots-harper-now > .career-dots-harper-section {
+  margin-bottom: 28px;
+}
+.career-dots-harper-now > .career-appointments:empty {
+  display: none;
+}
+.career-dots-harper-now > .career-appointments > section {
+  margin-top: 0;
+  margin-bottom: 28px;
+  padding: 0 12px;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-harper-row,
+  .career-dots-harper-tile {
+    transition: none;
+  }
+  :is(button, a).career-dots-harper-row:hover .career-dots-harper-tile {
+    scale: none;
+  }
+}

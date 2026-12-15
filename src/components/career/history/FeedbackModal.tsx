@@ -34,8 +34,9 @@ const isInteractiveTarget = (target: EventTarget | null) => {
   );
 };
 
+/** The key that submits, inside the dark submit button: a chip a shade lighter than the button. */
 const EnterShortcutHint = () => (
-  <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-bg-default/10 px-1.5 py-0.5 text-[12px] font-normal text-current">
+  <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[12px] font-normal text-current">
     <span>Enter</span>
     <CornerDownLeft className="h-3 w-3" strokeWidth={2} />
   </span>

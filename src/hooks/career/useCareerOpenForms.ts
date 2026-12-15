@@ -67,9 +67,27 @@ export function useCareerOpenForms(conversationId?: string | null) {
       lastObserved.current?.conversationId === conversationId
         ? lastObserved.current
         : undefined;
+    const latestMessageId = query.data.latestMessageId;
+    // On the first snapshot there is nothing to compare with; the history the page just loaded is current when it
+    // already holds the newest message.
+    const historyHasLatest =
+      !prior &&
+      latestMessageId !== null &&
+      queryClient
+        .getQueriesData<{ pages?: { messages?: { id?: unknown }[] }[] }>({
+          queryKey: ["career-message-history", conversationId],
+        })
+        .some(([, data]) =>
+          data?.pages?.some((page) =>
+            page.messages?.some(
+              (message) => typeof message.id === "number" && message.id >= latestMessageId
+            )
+          )
+        );
     if (
-      query.data.latestMessageId !== prior?.messageId ||
-      query.data.completionCursor !== prior?.completionCursor
+      !historyHasLatest &&
+      (latestMessageId !== prior?.messageId ||
+        query.data.completionCursor !== prior?.completionCursor)
     ) {
       void queryClient.invalidateQueries(
         { queryKey: ["career-message-history", conversationId] },

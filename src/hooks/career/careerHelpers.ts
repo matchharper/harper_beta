@@ -97,7 +97,12 @@ export const toUiMessage = (message: {
   turnFailed?: boolean;
   turnPending?: boolean;
   clientRequestId?: string;
+  reaction?: string | null;
+  replyTo?: CareerMessage["replyTo"];
 }): CareerMessage => ({
+  // Omitted when absent, so a local copy without them does not hide the saved ones when the two are merged.
+  ...(message.reaction !== undefined ? { reaction: message.reaction } : {}),
+  ...(message.replyTo ? { replyTo: message.replyTo } : {}),
   artifactReplyId: message.artifactReplyId,
   workEvents: message.workEvents,
   workPlan: message.workPlan,

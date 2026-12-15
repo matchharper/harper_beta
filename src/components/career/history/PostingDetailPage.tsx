@@ -11,6 +11,7 @@ import {
   getCareerPositiveActionIcon,
   getCareerPositiveActionLabel,
 } from "../opportunityTypeMeta";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
 import type { CareerHistoryOpportunity } from "../types";
 import { getExternalOpportunityApplyLabel } from "./hiringPost";
 import {
@@ -18,6 +19,7 @@ import {
   opportunityActionClass,
 } from "./HistoryOpportunityDetailActions";
 import OpportunityDetailPage from "./OpportunityDetailPage";
+import { OpportunityPageSkeleton } from "./OpportunitySkeletons";
 import { postingDetailQueryKey } from "./postingDetail";
 import { useSavePosting } from "./useSavePosting";
 
@@ -100,21 +102,38 @@ export default function PostingDetailPage({
     }
   };
 
+  /**
+   * A memo needs a place the person can find it again, so writing one keeps the posting (저장함). The memo is saved
+   * first: if that fails, nothing has changed and the draft is still in the field.
+   */
+  const addMemo = async (
+    current: CareerHistoryOpportunity,
+    talentMemo: string | null
+  ) => {
+    const response = await fetchWithAuth("/api/talent/opportunities", {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: "memo",
+        opportunityId: current.id,
+        talentMemo,
+        locale,
+      }),
+    });
+    if (!response.ok) throw new Error("Failed to save memo");
+    await savePosting(current.roleId);
+  };
+
   if (!item) {
     return (
       <section className="min-w-0 pb-10">
-        <MuteButton variant="transparent" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {backLabel}
-        </MuteButton>
+        <CareerPageBack toParent label={backLabel} onBack={onBack}>
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel}
+          </MuteButton>
+        </CareerPageBack>
         {query.isPending ? (
-          <div
-            className="flex justify-center py-10"
-            role="status"
-            aria-label={t("career.company.jobs.loading", "포지션 불러오는 중")}
-          >
-            <Loader2 className="h-5 w-5 animate-spin" />
-          </div>
+          <OpportunityPageSkeleton />
         ) : (
           <p role="alert" className="mt-6 text-sm text-critical">
             {t("career.company.jobs.load_failed", "포지션을 불러오지 못했어요.")}
@@ -132,6 +151,20 @@ export default function PostingDetailPage({
       onOpenCompany={onOpenCompany}
       onOpenLink={onOpenLink}
       onOpenSimilar={onOpenSimilar}
+      posting
+      // Theme B draws the same two answers in its own action bar; `actions` below is theme A's.
+      decision={
+        item.sourceType === "external"
+          ? {
+              pending: pending !== null,
+              saved: liked,
+              onApply: () => void run("apply"),
+              onPositive: () => void run("like"),
+            }
+          : undefined
+      }
+      error={error}
+      onUpdateTalentMemo={item.sourceType === "external" ? addMemo : undefined}
       actions={
         item.sourceType === "external" ? (
           <PostingActions

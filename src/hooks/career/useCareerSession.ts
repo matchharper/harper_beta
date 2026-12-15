@@ -74,6 +74,28 @@ export const careerBootstrapKey = (
     locale ?? null,
   ] as const;
 
+/** Set after this browser's first successful bootstrap for the account: its rows exist from then on. */
+const careerBootstrappedStorageKey = (userId: string) =>
+  `career-bootstrapped:${userId}`;
+
+const readBootstrapped = (userId: string | null) => {
+  if (!userId || typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(careerBootstrappedStorageKey(userId)) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const rememberBootstrapped = (userId: string | null) => {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(careerBootstrappedStorageKey(userId), "1");
+  } catch {
+    // Without storage every visit waits for bootstrap, as the first one does.
+  }
+};
+
 export const useCareerSession = ({
   emailOnboardingToken,
   enabled,
@@ -117,7 +139,9 @@ export const useCareerSession = ({
   );
 
   const fetchSession = useCallback(async () => {
-    await queryClient.ensureQueryData({
+    const attribution = getCareerSignupAttributionPayload();
+    const pendingGtmSignup = readPendingGtmInviteSignup();
+    const bootstrap = queryClient.ensureQueryData({
       queryKey: careerBootstrapKey(
         userId,
         requestLocale,
@@ -131,8 +155,8 @@ export const useCareerSession = ({
         const bootstrapRes = await fetchWithAuth("/api/talent/auth/bootstrap", {
           method: "POST",
           body: JSON.stringify({
-            ...getCareerSignupAttributionPayload(),
-            ...readPendingGtmInviteSignup(),
+            ...attribution,
+            ...pendingGtmSignup,
             emailOnboardingToken: normalizedEmailOnboardingToken || undefined,
             inviteToken: normalizedInviteToken || undefined,
             locale: requestLocale,
@@ -153,9 +177,22 @@ export const useCareerSession = ({
           });
         }
 
+        rememberBootstrapped(userId);
         return true;
       },
     });
+    // The session reads what bootstrap writes on a first visit (the account rows, and whether it is a new sign-up is
+    // decided before them), and an invite, a mail, an email onboarding link or a Harper mail can change it. Those
+    // wait for bootstrap. An account this browser has bootstrapped before has its rows, so both start together; a
+    // failed bootstrap still fails the load.
+    const startsWithBootstrap =
+      readBootstrapped(userId) &&
+      !normalizedInviteToken &&
+      !normalizedMail &&
+      !normalizedEmailOnboardingToken &&
+      !pendingGtmSignup.gtmMailId &&
+      !(attribution.landingPath ?? "").includes("gtm=");
+    if (!startsWithBootstrap) await bootstrap;
     const sessionParams = new URLSearchParams({
       locale: requestLocale,
       messageLimit: "20",
@@ -169,6 +206,7 @@ export const useCareerSession = ({
     const payload = (await sessionRes
       .json()
       .catch(() => ({}))) as SessionPayload;
+    if (startsWithBootstrap) await bootstrap;
     if (!sessionRes.ok) {
       throw new Error(getErrorMessage(payload, tCareer(H.sessionLoadFailed)));
     }

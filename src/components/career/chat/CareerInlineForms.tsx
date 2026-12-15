@@ -8,12 +8,14 @@ import { Radio } from "@/components/ui/radio";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 import { CareerFormCheckboxRow, CareerFormField, isCareerFormCheckbox } from "./CareerFormCard";
 import { CareerChecklistRows } from "./CareerChecklistRows";
 import { careerFormDraftsKey, useApplicationComposerDraft } from "./useApplicationComposerDraft";
 import { formatCareerDocumentLink } from "@/lib/career/documentLinks";
 import type { CareerFormErrorCode } from "@/lib/career/forms/responseError";
-import { approvalSubmitsApplication } from "@/lib/shareLinks/formGuard";
+import { approvalSubmitsApplication, isProfileLinkBox } from "@/lib/shareLinks/formGuard";
+import { CareerShareLinkPreview } from "./CareerShareLinkPreview";
 import { carryCareerFormDraft } from "@/lib/career/forms/carryDraft";
 import { scheduleCareerFormDraftSave } from "./formDraftSync";
 import { emptyRequiredItems, getCareerFormContent, getCareerFormInitialValues, getCareerSuggestionAnswers, isCareerActionChecklist, parseCareerForm, parseCareerFormResponse, type CareerForm, type CareerFormValue, type CareerFormResponse } from "@/lib/career/forms/schema";
@@ -75,6 +77,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const context = useOptionalCareerChatPanelContext();
   const { fetchWithAuth } = useCareerApi();
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const client = useQueryClient();
   const id = useId();
   const [open, setOpen] = useState(!grouped || sheet);
@@ -282,11 +285,14 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   };
   const closedText = t("career.forms.closed", "종료된 질문이에요.");
   // In a sheet the answering buttons stay at its bottom edge, over what scrolls under them.
-  const stickyBar = "sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3";
+  // career-form-actions lets a theme place the bar (theme B puts it on the panel's bottom edge, career-dots-chat.css).
+  const stickyBar = "career-form-actions sticky bottom-0 z-10 -mx-4 flex gap-2 bg-modal px-4 py-3";
   if (originChanged) return <MuteButton onClick={onOriginChange}>
     {t("career.forms.load_latest", "최신 질문 확인")}
   </MuteButton>;
-  return <section ref={formReferenceRef} className="w-full min-w-0 space-y-3" data-career-form-group={formIds.join(",")}>
+  // In a sheet or panel every level down to the form fills the height, so the answering buttons can sit at the bottom.
+  const fill = sheet ? "" : undefined;
+  return <section ref={formReferenceRef} className="w-full min-w-0 space-y-3" data-career-form-group={formIds.join(",")} data-career-form-fill={fill}>
     {allEntries.filter(entry => !ownsForm(entry.form.formId)).map(({ form }) =>
       <MuteButton key={form.formId} onClick={() => revealForm(form.formId)}>
         {form.title ?? t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", "1")}<ArrowDown className="size-4" />
@@ -294,7 +300,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
     {grouped && !sheet && ownedIds.length > 0 && <MuteButton aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
       {t("career.forms.open_group", "질문 {count}개 보기").replace("{count}", String(ownedIds.length))}
     </MuteButton>}
-    {open && ownedIds.length > 0 && <div id={id} className={cn("space-y-3", sheet && "[&>[role=alert]]:px-4 [&>[role=status]]:px-4")}>
+    {open && ownedIds.length > 0 && <div id={id} data-career-form-fill={fill} className={cn("space-y-3", sheet && "[&>[role=alert]]:px-4 [&>[role=status]]:px-4")}>
       {conversationId && queries.some(query => query.isPending) && <p role="status">{t("career.forms.loading", "질문을 불러오는 중이에요.")}</p>}
       {(!conversationId || queries.some(query => query.isError)) && <div role="alert">{t("career.forms.unavailable", "질문을 불러오지 못했어요.")}
         <MuteButton onClick={() => queries.forEach(query => void query.refetch())}>{t("career.forms.retry", "다시 불러오기")}</MuteButton></div>}
@@ -304,7 +310,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
           if (element) carousel.current?.scrollTo({ left: element.offsetLeft - (carousel.current?.offsetLeft ?? 0), behavior: "smooth" });
         }}>{form.title ?? String(index + 1)}</MuteButton>)}
       </nav>}
-      <div ref={carousel} className={grouped ? "flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2" : "space-y-4"}>
+      <div ref={carousel} data-career-form-fill={grouped ? undefined : fill} className={grouped ? "flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2" : "space-y-4"}>
         {shown.map((form, index) => {
           const current = latest[index];
           const draft = current.state === "open" ? drafts[form.formId] : undefined;
@@ -317,6 +323,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
           const actions = [form.negative, form.positive].filter(Boolean);
           const checklist = isCareerActionChecklist(form);
           return <div key={form.formId} data-career-form-id={form.formId} data-career-form-revision={form.revision}
+            data-career-form-fill={grouped || checklist ? undefined : fill}
             className={sheet && !checklist ? "shrink-0 snap-start w-full space-y-4 px-4 pt-1"
               : `career-glass shrink-0 snap-start scroll-mt-20 w-full max-w-[640px] ${checklist ? "self-start space-y-1 px-4 pt-4 pb-1 sm:px-5" : "space-y-4 p-4"}`}>
             {form.title && !(sheet && !grouped) && <h3 className={checklist ? "text-base font-semibold leading-6" : "text-base font-medium"}>{form.title}</h3>}
@@ -330,11 +337,16 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
               : form.items.map(item => {
               const fieldId = `${id}-${form.formId}-${item.id}`;
               const required = item.required && <span className="ml-1.5 text-xs font-normal text-critical">{t("career.forms.required", "필수")}</span>;
-              const description = item.description && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
+              // Theme B reads a resume's note where the resume opens (ResumeReview), not over its card.
+              const description = item.description && !(dots && item.type === "resume") && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
               const field = { item, id: fieldId, value: values[item.id], disabled, readOnly: current.state !== "open",
                 onChange: (value: CareerFormValue) => update(form, { ...values, [item.id]: value }, draft?.actionId) };
               return isCareerFormCheckbox(item)
-                ? <CareerFormCheckboxRow key={item.id} {...field} badge={required}>{description}</CareerFormCheckboxRow>
+                ? <CareerFormCheckboxRow key={item.id} {...field} badge={required}>
+                  {description}
+                  {/* What the company would open: the box is easier to decide with the page in view. */}
+                  {isProfileLinkBox(item) ? <CareerShareLinkPreview /> : null}
+                </CareerFormCheckboxRow>
                 : <div key={item.id} className="space-y-2">
                   <label htmlFor={fieldId} className="block text-sm font-medium">{item.label}{required}</label>
                   {description}

@@ -353,6 +353,7 @@ async function renderReview(t: TestContext, answer: () => Response, origin?: { c
   const posts: any[] = [], sent: any[] = [];
   let reads = 0;
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/changes")) return new Response(null, { status: 404 });
     if (String(url).startsWith("/api/talent/documents")) return Response.json({ documents: [] });
     if (init?.method !== "POST") { reads++; return Response.json({ form, responses: [] }); }
     posts.push(JSON.parse(String(init.body)));

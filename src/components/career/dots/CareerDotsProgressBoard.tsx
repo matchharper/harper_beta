@@ -1,61 +1,87 @@
-import { CalendarClock, Clock3, FileQuestion } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { HarperFace } from "@/components/career/face/HarperFace";
 import { BareButton } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCareerMobileHistoryOpportunities } from "@/hooks/career/useCareerMobileHistoryOpportunities";
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
-import { formatCareerMeetingDateTimeRange } from "@/lib/career/meetingDisplay";
+import { formatRelativeTime } from "@/lib/utils";
+import { AnimatePresence } from "motion/react";
+import { useBrowserSessionOpener } from "../BrowserSessionDock";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
 import { useCareerHistoryContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
-import {
-  applicationName,
-  careerApplicationsOf,
-  statusLine,
-} from "../chat/CareerApplicationProgressPanel";
+import { careerApplicationsOf } from "../chat/CareerApplicationProgressPanel";
 import { careerFormSeenKey, useCareerFormPanel } from "../chat/CareerFormPanel";
-import { getExternalOpportunityApplyLabel } from "../history/hiringPost";
-import {
-  getOpportunityDeadlineLabel,
-  isCareerHistoryOpportunityExpired,
-} from "../history/opportunityPostingStatus";
-import { getMyOpportunityTabs } from "../history/savedOpportunityStatus";
+import { isCompanyOpportunity } from "../history/hiringPost";
 import type { CareerHistoryOpportunity } from "../types";
+import {
+  DotsKeptOpportunityMenu,
+  type DotsKeptOpportunityActions,
+} from "./opportunities/DotsKeptOpportunityMenu";
+import { DotsProgressItem } from "./opportunities/DotsProgressItem";
+import { getDotsForwardLabel, getDotsStageLabel } from "./opportunities/labels";
+import {
+  getLatestMemo,
+  getOpportunityFacts,
+  getOpportunityWhy,
+} from "./opportunities/opportunityCardText";
+import { getCardDeadline } from "./opportunities/opportunityFacts";
+import { describeProgressRow } from "./opportunities/progressRowText";
+import {
+  buildProgressSections,
+  getProgressRowStatus,
+  getProgressStage,
+  PROGRESS_STAGES,
+  type ProgressNextAction,
+  type ProgressRow,
+  type ProgressStage,
+} from "./opportunities/progressStatus";
 
-type MineTab = "saved" | "applied" | "hidden";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** A saved opportunity closing within this many days is something to act on now. */
-const DEADLINE_SOON_DAYS = 7;
-
-type Turn = {
-  key: string;
-  icon: ReactNode;
-  title: string;
-  detail: string | null;
-  critical?: boolean;
-  action: { label: string; onSelect: () => void } | null;
-  onOpen?: () => void;
+type Props = DotsKeptOpportunityActions & {
+  pendingOpportunityIds?: ReadonlySet<string>;
+  /** Moves an opportunity forward: the apply dialog for a posting, the acceptance for one that came through Harper. */
+  onForward: (item: CareerHistoryOpportunity) => unknown;
+  onOpenDetail: (item: CareerHistoryOpportunity) => unknown;
+  /** Opens the page of a role Harper is applying to when the lists here have not loaded it. */
+  onOpenRole: (roleId: string) => unknown;
+  onOpenRecommended: () => void;
+  /** The stage the list is filtered to; "all" shows every stage. */
+  stage: ProgressStage | "all";
+  onStageChange: (stage: ProgressStage | "all") => void;
 };
 
+/** While Harper works on an application its line counts minutes ("3분째"); the page follows every half minute. */
+function useNow(ticking: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [ticking]);
+  return now;
+}
+
 /**
- * Theme B's 진행 상황: what waits on the person first (an application asking something, a meeting, a saved posting
- * about to close), then 저장 · 지원·연결 · 종료 as three tiles that pick the list below.
+ * Theme B's 진행 상황: every opportunity the person kept, as a pipeline and a feed. At the top, how many sit at each
+ * stage (저장함 › 지원함 › 진행 중, then 완료 without a count), each stage a filter; what ended is in 보관. Below, the
+ * opportunities as items of the same feed as 추천: what asks something of the person now first (확인이 필요해요:
+ * answer Harper, a meeting, a saved posting about to close), then Harper's applications in the making, then the
+ * rest (전체) from the furthest along. Each item shows a tag with where it stands now and what is happening,
+ * with the facts of 추천, the person's latest memo and Harper's reason to tell one from another.
  */
 export default function CareerDotsProgressBoard({
-  activeTab,
-  counts,
-  onApply,
+  pendingOpportunityIds,
+  onForward,
   onOpenDetail,
-  onSelect,
-}: {
-  activeTab: MineTab | "new" | "archived";
-  counts?: { saved?: number; applied: number; hidden: number };
-  onApply?: (item: CareerHistoryOpportunity) => unknown;
-  onOpenDetail?: (item: CareerHistoryOpportunity) => unknown;
-  onSelect: (tab: MineTab) => void;
-}) {
+  onOpenRole,
+  onOpenRecommended,
+  stage,
+  onStageChange,
+  ...menuActions
+}: Props) {
   const t = useCareerT();
   const { locale } = useMessages();
   const navigation = useCareerWorkspaceNavigation();
@@ -68,25 +94,56 @@ export default function CareerDotsProgressBoard({
     historyOpportunities: history.historyOpportunities,
     historyOpportunityCounts: history.historyOpportunityCounts,
     onLoadMoreHistoryOpportunities: history.onLoadMoreHistoryOpportunities,
-    onLoadSavedStageHistoryOpportunityPages: history.onLoadSavedStageHistoryOpportunityPages,
-    getHistoryOpportunityPageFilterState: history.getHistoryOpportunityPageFilterState,
+    onLoadSavedStageHistoryOpportunityPages:
+      history.onLoadSavedStageHistoryOpportunityPages,
+    getHistoryOpportunityPageFilterState:
+      history.getHistoryOpportunityPageFilterState,
   };
-  // The list below already loads the tab it shows; these load the other one's first page.
   const saved = useCareerMobileHistoryOpportunities({
     ...historyArgs,
     activeTab: "saved",
-    enabled: activeTab !== "saved",
   });
-  const progress = useCareerMobileHistoryOpportunities({
+  const applied = useCareerMobileHistoryOpportunities({
     ...historyArgs,
     activeTab: "applied",
-    enabled: activeTab !== "applied",
   });
   const work = useCareerOpenForms(chat?.conversationId ?? null);
-  const applications = careerApplicationsOf(work.data);
+  const applications = useMemo(
+    () => careerApplicationsOf(work.data),
+    [work.data]
+  );
   const openForms = work.data?.forms ?? [];
-  // Deadlines and meetings are read against the time the board opened.
-  const [now] = useState(() => Date.now());
+  const now = useNow(
+    applications.some(
+      (app) => app.status === "running" || app.status === "needs_you"
+    )
+  );
+
+  const sections = useMemo(() => {
+    // An application's opportunity may sit in a list this page does not load (one still among the recommendations,
+    // say): whatever the session already holds gives its row a logo and a page to open.
+    const listed = [...applied.opportunities, ...saved.opportunities];
+    const applying = new Map(applications.map((app) => [app.id, app]));
+    const elsewhere = history.historyOpportunities.filter((item) => {
+      const application = applying.get(item.roleId) ?? applying.get(item.id);
+      return (
+        application !== undefined &&
+        !listed.some((other) => other.id === item.id) &&
+        getProgressRowStatus({ item: null, application, now }) !== null
+      );
+    });
+    return buildProgressSections({
+      items: [...listed, ...elsewhere],
+      applications,
+      now,
+    });
+  }, [
+    applications,
+    applied.opportunities,
+    history.historyOpportunities,
+    now,
+    saved.opportunities,
+  ]);
 
   const openChat = () => navigation?.openChat();
   const answer = (formId: number) => {
@@ -102,159 +159,368 @@ export default function CareerDotsProgressBoard({
     openChat();
   };
 
-  const asked: Turn[] = applications
-    .filter((app) => app.status === "needs_you")
-    .map((app) => {
-      const line = statusLine(app, now, t, locale === "en" ? "en" : "ko");
-      const formId = app.action?.kind === "answer_form" ? app.action.formId : null;
-      return {
-        key: `application:${app.id}`,
-        icon: <FileQuestion aria-hidden />,
-        title: applicationName(app, t),
-        detail: line.text,
-        critical: line.critical,
-        action:
-          formId !== null && openForms.some((form) => form.formId === formId)
-            ? { label: t("career.dots.progress.answer", "답하기"), onSelect: () => answer(formId) }
-            : { label: t("career.dots.progress.see_in_chat", "채팅에서 보기"), onSelect: openChat },
-      };
-    });
-  const meetings: Turn[] = [...progress.opportunities, ...saved.opportunities]
-    .filter((item) => item.upcomingMeeting && Date.parse(item.upcomingMeeting.startAt) >= now - DAY_MS)
-    .sort(
-      (left, right) =>
-        Date.parse(left.upcomingMeeting?.startAt ?? "") - Date.parse(right.upcomingMeeting?.startAt ?? "")
-    )
-    .map((item) => ({
-      key: `meeting:${item.id}`,
-      icon: <CalendarClock aria-hidden />,
-      title: `${item.companyName} · ${item.upcomingMeeting?.title?.trim() || item.title}`,
-      detail: item.upcomingMeeting
-        ? formatCareerMeetingDateTimeRange({ ...item.upcomingMeeting, locale: locale === "en" ? "en" : "ko" })
-        : null,
-      action: null,
-      onOpen: onOpenDetail ? () => onOpenDetail(item) : undefined,
-    }));
-  const closing: Turn[] = saved.opportunities
-    .filter((item) => {
-      if (!item.expiresAt || isCareerHistoryOpportunityExpired(item)) return false;
-      return Date.parse(item.expiresAt) - now <= DEADLINE_SOON_DAYS * DAY_MS;
-    })
-    .sort((left, right) => Date.parse(left.expiresAt ?? "") - Date.parse(right.expiresAt ?? ""))
-    .map((item) => ({
-      key: `deadline:${item.id}`,
-      icon: <Clock3 aria-hidden />,
-      title: `${item.companyName} · ${item.title}`,
-      detail: getOpportunityDeadlineLabel(item, locale, t),
-      critical: Date.parse(item.expiresAt ?? "") - now <= 2 * DAY_MS,
-      action: onApply
-        ? { label: getExternalOpportunityApplyLabel(item, t), onSelect: () => onApply(item) }
-        : null,
-      onOpen: onOpenDetail ? () => onOpenDetail(item) : undefined,
-    }));
-  const turns = [...asked, ...meetings, ...closing];
+  const counts = history.historyOpportunityCounts;
 
-  const tabs = getMyOpportunityTabs(t);
-  const tileLabel = (id: MineTab, label: string) =>
-    // "진행 상황 › 진행중" says the same thing twice; this group holds applied, connected and offer.
-    id === "applied" ? t("career.dots.opportunities.applied_or_connected", "지원·연결") : label;
-  const tileNote = (id: MineTab) =>
-    id === "saved" && closing.length
-      ? t("career.dots.progress.closing_count", "곧 마감 {count}", { values: { count: closing.length } })
-      : id === "applied" && meetings.length
-        ? t("career.dots.progress.meeting_count", "일정 {count}", { values: { count: meetings.length } })
+  // What asks something of the person first, then Harper's applications in the making, then the rest from the
+  // furthest along. Within a stage the sections' own order (newest first) holds.
+  const rows = useMemo(() => {
+    const staged = (list: ProgressRow[]) =>
+      list.map((row) => ({ row, stage: getProgressStage(row) }));
+    const furthestFirst = [...sections.applied, ...sections.saved]
+      .map((row) => ({ row, stage: getProgressStage(row) }))
+      .sort(
+        (a, b) =>
+          PROGRESS_STAGES.indexOf(b.stage) - PROGRESS_STAGES.indexOf(a.stage)
+      );
+    return [
+      ...staged(sections.needs_you),
+      ...staged(sections.preparing),
+      ...furthestFirst,
+    ];
+  }, [sections]);
+  // A stage's count is what this page shows in it, or the server's count while its list has more to load.
+  const stageCount = (key: ProgressStage) => {
+    const loaded = rows.filter((entry) => entry.stage === key).length;
+    const more = key === "saved" ? saved.hasMore : applied.hasMore;
+    return more ? Math.max(loaded, counts.savedStages[key] ?? 0) : loaded;
+  };
+  const shown =
+    stage === "all" ? rows : rows.filter((entry) => entry.stage === stage);
+  // 더 보기 only where the list behind the shown stage has more: 저장함 is one list, the later stages another.
+  const savedMore = saved.hasMore && (stage === "all" || stage === "saved");
+  const appliedMore = applied.hasMore && stage !== "saved";
+  const needsYou = shown.filter(
+    (entry) => entry.row.state.section === "needs_you"
+  );
+  const rest = shown.filter((entry) => entry.row.state.section !== "needs_you");
+
+  const renderRow = ({ row, stage: rowStage }: (typeof rows)[number]) => {
+    const { item, application, state } = row;
+    const text = describeProgressRow(row, { t, locale, now });
+    const pending = Boolean(item && pendingOpportunityIds?.has(item.id));
+    const open = item
+      ? () => void onOpenDetail(item)
+      : application && application.kind !== "opportunity"
+        ? () => void onOpenRole(application.id)
+        : undefined;
+    const companyOpportunity = item ? isCompanyOpportunity(item) : false;
+    const preparingNow =
+      state.status === "application" &&
+      application !== null &&
+      (application.status === "running" ||
+        application.status === "waiting" ||
+        application.status === "needs_you");
+    const movedAt =
+      application?.updatedAt ??
+      (state.status === "meeting" || state.status === "closing"
+        ? null
+        : state.at) ??
+      item?.feedbackAt ??
+      item?.recommendedAt ??
+      null;
+    const deadline =
+      state.status === "saved" && item
+        ? getCardDeadline(item, locale, t, now)
         : null;
-  const selectedIndex = tabs.findIndex(({ id }) => id === activeTab);
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
-    const step = event.key === "ArrowRight" ? 1 : -1;
-    const next = tabs[(Math.max(selectedIndex, 0) + step + tabs.length) % tabs.length];
-    onSelect(next.id);
-    requestAnimationFrame(() =>
-      event.currentTarget
-        .querySelector<HTMLElement>(`[data-tab="${next.id}"]`)
-        ?.focus()
+    const body =
+      state.status === "application"
+        ? text.status
+        : state.status === "meeting" ||
+            state.status === "harper_submitted" ||
+            state.status === "marked_applied"
+          ? [text.status, text.fact].filter(Boolean).join(" · ")
+          : state.status === "closing"
+            ? text.status
+            : null;
+    const bodyTone = text.critical
+      ? "critical"
+      : state.section === "needs_you"
+        ? "attention"
+        : null;
+    return (
+      <DotsProgressItem
+        key={row.key}
+        opportunityId={item?.id}
+        item={item}
+        logoUrl={item?.companyLogoUrl ?? null}
+        title={
+          item
+            ? companyOpportunity || !item.title.trim()
+              ? item.companyName
+              : item.title
+            : text.name
+        }
+        company={item && !companyOpportunity ? item.companyName : null}
+        deadline={deadline}
+        facts={item ? getOpportunityFacts(item, locale, t) : []}
+        memo={item ? getLatestMemo(item) : null}
+        why={item ? getOpportunityWhy(item) : null}
+        movedAgo={formatRelativeTime(movedAt, locale)}
+        stage={rowStage}
+        preparing={preparingNow ? { step: state.step?.number ?? null } : null}
+        tone={state.tone}
+        live={text.live}
+        body={body}
+        bodyTone={bodyTone}
+        onOpen={open}
+        action={
+          state.next ? (
+            <RowAction
+              next={state.next}
+              pending={pending}
+              applyLabel={item ? getDotsForwardLabel(item, t) : ""}
+              onAnswer={answer}
+              onOpenChat={openChat}
+              onApply={() => (item ? void onForward(item) : undefined)}
+            />
+          ) : null
+        }
+        menu={
+          item ? (
+            <DotsKeptOpportunityMenu
+              item={item}
+              pending={pending}
+              {...menuActions}
+            />
+          ) : null
+        }
+      />
     );
   };
 
+  const loading =
+    history.historyLoading || saved.isLoading || applied.isLoading;
+
+  if (!rows.length && loading) {
+    return (
+      <div className="career-dots-progress" aria-busy="true">
+        {/* Items still loading take the items' own shape: a logo, a title, a line and the track. */}
+        <div className="career-dots-rows-loading">
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="career-dots-opp">
+              <Skeleton className="size-11 shrink-0 rounded-[12px]" />
+              <div className="grid flex-1 gap-2.5 pt-1">
+                <Skeleton className="h-4 w-1/2 rounded-full" />
+                <Skeleton className="h-3.5 w-1/4 rounded-full" />
+                <Skeleton className="h-3.5 w-2/3 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!rows.length) {
+    return (
+      <div className="career-dots-progress">
+        <section className="career-dots-opp-empty">
+          <HarperFace state="idle" size={56} />
+          <h2>
+            {t(
+              "career.dots.progress.empty",
+              "저장하거나 지원한 기회가 아직 없어요"
+            )}
+          </h2>
+          <BareButton
+            type="button"
+            className="career-dots-button"
+            data-variant="primary"
+            onClick={onOpenRecommended}
+          >
+            {t("career.dots.progress.open_recommended", "추천 보기")}
+          </BareButton>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="career-dots-progress">
-      {turns.length ? (
-        <section className="career-dots-turns" aria-labelledby="career-dots-turns-title">
-          <h2 id="career-dots-turns-title">
-            {t("career.dots.progress.your_turn", "내 차례")}
-            <span className="career-dots-count">{turns.length.toLocaleString()}</span>
-          </h2>
-          <ul>
-            {turns.map((turn) => (
-              <li key={turn.key} className="career-dots-turn">
-                <span className="career-dots-turn-icon">{turn.icon}</span>
-                {turn.onOpen ? (
-                  <BareButton type="button" className="career-dots-turn-text" onClick={turn.onOpen}>
-                    <span className="career-dots-turn-title">{turn.title}</span>
-                    {turn.detail ? (
-                      <span className="career-dots-turn-detail" data-critical={turn.critical || undefined}>
-                        {turn.detail}
-                      </span>
-                    ) : null}
-                  </BareButton>
-                ) : (
-                  <span className="career-dots-turn-text">
-                    <span className="career-dots-turn-title">{turn.title}</span>
-                    {turn.detail ? (
-                      <span className="career-dots-turn-detail" data-critical={turn.critical || undefined}>
-                        {turn.detail}
-                      </span>
-                    ) : null}
+      {/* The pipeline at a glance: how many opportunities sit at each stage. A stage filters the list below. */}
+      <nav
+        className="career-dots-stages"
+        aria-label={t("career.dots.progress.stages", "단계별로 보기")}
+      >
+        <ol>
+          {PROGRESS_STAGES.map((key) => (
+            <li key={key}>
+              <BareButton
+                type="button"
+                className="career-dots-stage"
+                data-final={key === "offer" || undefined}
+                aria-pressed={stage === key}
+                onClick={() => onStageChange(stage === key ? "all" : key)}
+              >
+                {/* 완료 is where the pipeline ends: its name alone, in the middle of the tile. */}
+                {key === "offer" ? null : (
+                  <span className="career-dots-stage-count">
+                    {stageCount(key).toLocaleString()}
                   </span>
                 )}
-                {turn.action ? (
-                  <BareButton
-                    type="button"
-                    className="career-dots-button"
-                    data-variant="primary"
-                    onClick={turn.action.onSelect}
-                  >
-                    {turn.action.label}
-                  </BareButton>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
+                <span className="career-dots-stage-label">
+                  {getDotsStageLabel(key, t)}
+                </span>
+              </BareButton>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      {needsYou.length ? (
+        <DotsFeedSection
+          id="career-dots-progress-needs-you"
+          title={t("career.dots.progress.needs_you", "확인이 필요해요")}
+          count={needsYou.length}
+        >
+          {needsYou.map(renderRow)}
+        </DotsFeedSection>
       ) : null}
-      <div
-        className="career-dots-board"
-        role="tablist"
-        aria-label={t("career.dots.opportunities.mine", "진행 상황")}
-        onKeyDown={handleKeyDown}
+      {rest.length ? (
+        <DotsFeedSection
+          id="career-dots-progress-rest"
+          title={
+            needsYou.length
+              ? t("career.dots.progress.all", "전체")
+              : undefined
+          }
+        >
+          {rest.map(renderRow)}
+        </DotsFeedSection>
+      ) : null}
+      {!shown.length ? (
+        <p className="career-dots-opp-quiet-line">
+          {t(
+            "career.dots.progress.stage_empty",
+            "이 단계에 있는 기회가 없어요."
+          )}
+        </p>
+      ) : null}
+      {savedMore || appliedMore ? (
+        <MoreRows
+          loading={saved.isLoading || applied.isLoading}
+          onLoadMore={() => {
+            if (savedMore) saved.loadMore();
+            if (appliedMore) applied.loadMore();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Items of the feed under an optional small heading with its count. */
+function DotsFeedSection({
+  id,
+  title,
+  count,
+  children,
+}: {
+  id: string;
+  title?: string;
+  count?: number;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="career-dots-row-section"
+      aria-labelledby={title ? id : undefined}
+    >
+      {title ? (
+        <h2 id={id} className="career-dots-row-heading">
+          {title}
+          {count !== undefined ? (
+            <span className="career-dots-count">{count.toLocaleString()}</span>
+          ) : null}
+        </h2>
+      ) : null}
+      <ul className="career-dots-opp-list">
+        <AnimatePresence initial={false}>{children}</AnimatePresence>
+      </ul>
+    </section>
+  );
+}
+
+/** The thing to do next on an item, in black. */
+function RowAction({
+  next,
+  pending,
+  applyLabel,
+  onAnswer,
+  onOpenChat,
+  onApply,
+}: {
+  next: ProgressNextAction;
+  pending: boolean;
+  applyLabel: string;
+  onAnswer: (formId: number) => void;
+  onOpenChat: () => void;
+  onApply: () => void;
+}) {
+  const t = useCareerT();
+  // Harper's browser shows in the chat beside this page; opening the chat brings it into view.
+  const openBrowser = useBrowserSessionOpener(
+    next.kind === "open_browser" ? next.sessionId : null
+  );
+  const button = (label: ReactNode, onClick: () => void) => (
+    <BareButton
+      type="button"
+      className="career-dots-button"
+      data-size="sm"
+      data-variant="primary"
+      disabled={pending}
+      onClick={onClick}
+    >
+      {label}
+    </BareButton>
+  );
+  switch (next.kind) {
+    case "answer_form":
+      return button(t("career.dots.progress.answer", "답하기"), () =>
+        onAnswer(next.formId)
+      );
+    case "open_browser":
+      return button(
+        t("career.dots.progress.open_browser", "브라우저 열기"),
+        () => {
+          onOpenChat();
+          openBrowser?.();
+        }
+      );
+    case "reply_in_chat":
+      return button(
+        t("career.dots.progress.reply_in_chat", "채팅에서 답하기"),
+        onOpenChat
+      );
+    case "see_chat":
+      return button(
+        t("career.dots.progress.see_in_chat", "채팅에서 보기"),
+        onOpenChat
+      );
+    case "apply":
+      return button(applyLabel, onApply);
+  }
+}
+
+function MoreRows({
+  loading,
+  onLoadMore,
+}: {
+  loading: boolean;
+  onLoadMore: () => void;
+}) {
+  const t = useCareerT();
+  return (
+    <div className="career-dots-load-more">
+      <BareButton
+        type="button"
+        className="career-dots-button"
+        data-variant="ghost"
+        disabled={loading}
+        onClick={onLoadMore}
       >
-        {tabs.map(({ id, label }) => {
-          const selected = id === activeTab;
-          const count = counts?.[id];
-          const note = tileNote(id);
-          return (
-            <BareButton
-              key={id}
-              type="button"
-              role="tab"
-              data-tab={id}
-              data-neutral-tab=""
-              aria-selected={selected}
-              tabIndex={selected || (selectedIndex < 0 && id === "saved") ? 0 : -1}
-              className="career-dots-board-tile"
-              onClick={() => onSelect(id)}
-            >
-              <span className="career-dots-board-label">{tileLabel(id, label)}</span>
-              <span className="career-dots-board-count">
-                {count === undefined ? "–" : count.toLocaleString()}
-              </span>
-              <span className="career-dots-board-note">{note}</span>
-            </BareButton>
-          );
-        })}
-      </div>
+        {loading ? <Loader2 aria-hidden className="animate-spin" /> : null}
+        {t("career.dots.opportunities.more", "더 보기")}
+      </BareButton>
     </div>
   );
 }

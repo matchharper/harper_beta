@@ -33,6 +33,7 @@ export type CareerWorkspaceTab =
   | "work"
   | "background"
   | "explore"
+  | "feed"
   | "me";
 
 export const isCareerWorkspaceTab = (
@@ -49,6 +50,8 @@ export const isCareerWorkspaceTab = (
   value === "work" ||
   value === "background" ||
   value === "explore" ||
+  // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
+  // value === "feed" ||
   value === "me";
 
 export const getCareerWorkspaceHref = (tab: CareerWorkspaceTab) =>

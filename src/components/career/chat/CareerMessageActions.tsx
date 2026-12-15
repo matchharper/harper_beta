@@ -5,8 +5,9 @@ import { useChatMessageFocus } from "@/components/chat/useChatMessageFocus";
 import { ChatComposerSurface } from "@/components/chat/ChatComposer";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { Check, Copy, Trash2 } from "lucide-react";
+import { Reply } from "@/components/animate-ui/icons/hugeicons/reply";
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CareerMessage } from "@/components/career/types";
 import { showToast } from "@/components/toast/toast";
 import {
@@ -19,15 +20,24 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerMessageTime } from "@/lib/career/messageTime";
 import { cn } from "@/lib/utils";
+import { useCareerComposerReply } from "../CareerComposerReplyContext";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
+import { careerMessageExcerpt } from "@/lib/career/messageExcerpt";
+import { CareerDotsMessageActions } from "./CareerDotsMessageActions";
 
 export const CareerMessageActions = ({
   message,
   copyText = message.content,
   onDeleteMessage,
+  onReactToMessage,
 }: {
   message: CareerMessage;
   copyText?: string;
   onDeleteMessage?: (messageId: string | number) => boolean | Promise<boolean>;
+  onReactToMessage?: (
+    messageId: string | number,
+    emoji: string | null
+  ) => void | Promise<void>;
 }) => {
   const t = useCareerT();
   const friendly = useCareerWorkspaceUiStore(
@@ -36,7 +46,11 @@ export const CareerMessageActions = ({
   const cardOnly =
     message.messageType === "career_turn_activity" ||
     Boolean(message.browserSession);
-  const contextMenu = friendly && !cardOnly;
+  // Theme B: a message's bubble gets its own buttons and menu on desktop (react, reply, more). A card keeps
+  // today's row, and a long press on a phone keeps today's menu.
+  const dotsActions = useCareerDotsSkin() && !cardOnly;
+  const { setReplyTarget } = useCareerComposerReply();
+  const contextMenu = friendly && !cardOnly && !dotsActions;
   const isUser = message.role === "user";
   const { locale } = useMessages();
   const [copied, setCopied] = useState(false);
@@ -50,6 +64,7 @@ export const CareerMessageActions = ({
     y: number;
   } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const disarmDelete = useCallback(() => setDeleteArmed(false), []);
   const logCareerEvent = useCareerLogEvent();
   const messageId = Number(message.id);
   const enabled =
@@ -126,7 +141,7 @@ export const CareerMessageActions = ({
   }, [contextPoint]);
 
   useEffect(() => {
-    if (contextMenu || !deleteArmed || focusedMessage) return;
+    if (contextMenu || dotsActions || !deleteArmed || focusedMessage) return;
 
     const actions = actionsRef.current;
     const ownerDocument = actions?.ownerDocument;
@@ -161,7 +176,7 @@ export const CareerMessageActions = ({
         handleOutsidePointerDown,
         true
       );
-  }, [contextMenu, deleteArmed, focusedMessage]);
+  }, [contextMenu, deleteArmed, dotsActions, focusedMessage]);
 
   useEffect(() => {
     if (!dismissedUntilPointerLeaves) return;
@@ -182,7 +197,7 @@ export const CareerMessageActions = ({
   // Optimistic messages need the same footer space as persisted messages.
   // Enabling actions after admission must not push the following work row down.
   if (!enabled) {
-    return friendly || cardOnly ? null : (
+    return friendly || cardOnly || dotsActions ? null : (
       <div aria-hidden="true" className="hidden md:block h-7 shrink-0" />
     );
   }
@@ -203,6 +218,7 @@ export const CareerMessageActions = ({
       setCopied(true);
       if (copyResetTimer.current) clearTimeout(copyResetTimer.current);
       copyResetTimer.current = setTimeout(() => setCopied(false), 2000);
+      return true;
     } catch {
       showToast({
         message: t(
@@ -211,6 +227,7 @@ export const CareerMessageActions = ({
         ),
         variant: "white",
       });
+      return false;
     }
   };
 
@@ -242,6 +259,20 @@ export const CareerMessageActions = ({
     if (!deleted) setDeleteArmed(false);
   };
 
+  const handleReply = async () => {
+    logCareerEvent("click_chat_message_reply", {
+      messageId,
+      messageRole: message.role,
+    });
+    await closeFocus();
+    setReplyTarget({
+      kind: "message",
+      messageId,
+      role: message.role,
+      excerpt: careerMessageExcerpt(message),
+    });
+  };
+
   const gmailIcon =
     message.messageType === "mail" ? (
       <Image
@@ -267,6 +298,17 @@ export const CareerMessageActions = ({
         </time>
         {gmailIcon}
       </div>
+      {/* Theme B's long press answers like its desktop menu: 답장하기, then 복사, 삭제. */}
+      {dotsActions ? (
+        <button
+          type="button"
+          className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm text-neutral-primary transition-colors hover:bg-bg-floating/20 active:bg-neutral-1000-a05 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-1000-a10"
+          onClick={() => void handleReply()}
+        >
+          <Reply size={20} className="shrink-0" aria-hidden />
+          {t("career.dots.chat.reply", "답장하기")}
+        </button>
+      ) : null}
       <button
         type="button"
         aria-label={t("career.chat.message.copy", "메시지 복사")}
@@ -371,7 +413,19 @@ export const CareerMessageActions = ({
           {menu}
         </div>
       </TalentCareerModal>
-      {contextMenu ? (
+      {dotsActions ? (
+        <CareerDotsMessageActions
+          message={message}
+          actionsRef={actionsRef}
+          timeAdornment={gmailIcon}
+          deleteArmed={deleteArmed}
+          deleting={deleting}
+          onCopy={handleCopy}
+          onDelete={onDeleteMessage ? handleDelete : undefined}
+          onDisarmDelete={disarmDelete}
+          onReactToMessage={onReactToMessage}
+        />
+      ) : contextMenu ? (
         <div
           ref={actionsRef}
           hidden

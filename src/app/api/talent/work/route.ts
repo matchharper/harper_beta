@@ -23,12 +23,25 @@ export async function GET(req: NextRequest) {
       { status: 400 }
     );
   const admin = getTalentSupabaseAdmin();
-  const owned = await admin
-    .from("talent_conversations")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("id", conversationId.data)
-    .maybeSingle();
+  // Read the history watermark before the delivery snapshot. A message admitted
+  // during these reads must not be marked delivered by an older inbox result.
+  // It names the user too, so it reads alongside the ownership check.
+  const [owned, latest] = await Promise.all([
+    admin
+      .from("talent_conversations")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("id", conversationId.data)
+      .maybeSingle(),
+    admin
+      .from("talent_messages")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("conversation_id", conversationId.data)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
   if (owned.error)
     return NextResponse.json(
       { error: "Conversation unavailable" },
@@ -39,16 +52,6 @@ export async function GET(req: NextRequest) {
       { error: "Conversation unavailable" },
       { status: 404 }
     );
-  // Read the history watermark before the delivery snapshot. A message admitted
-  // during these reads must not be marked delivered by an older inbox result.
-  const latest = await admin
-    .from("talent_messages")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("conversation_id", conversationId.data)
-    .order("id", { ascending: false })
-    .limit(1)
-    .maybeSingle();
   // The open forms and the running turns are read once and also feed the application progress.
   const openForms = Promise.resolve((admin.rpc as any)("read_open_career_forms", {
     p_user_id: user.id,

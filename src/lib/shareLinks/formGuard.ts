@@ -13,6 +13,11 @@ export const PROFILE_LINK_BOX_LABEL = "Harper 후보 요약 링크 넣기";
 export const PROFILE_LINK_BOX_DESCRIPTION =
   "회사가 가입 없이 볼 수 있는 내 요약 링크(경력·이 공고에 맞는 이유, 희망 연봉 제외)를 지원서에 넣어요. 메일이면 서명 아래 P.S. 한 줄로 붙어요. 하퍼 링크와 함께 지원하면 합격 가능성이 높아져요.";
 
+/** The 'Harper 후보 요약 링크 넣기' box, however the writer worded it: told apart by its label. */
+export function isProfileLinkBox(item: { label: string }): boolean {
+  return item.label.includes("후보 요약 링크") || /candidate summary link/i.test(item.label);
+}
+
 /** Mailbox providers people use for themselves: an address there is never a company's. */
 const PERSONAL_DOMAINS = new Set([
   "gmail.com", "googlemail.com", "naver.com", "daum.net", "hanmail.net", "kakao.com", "nate.com", "outlook.com",
@@ -91,7 +96,7 @@ export function withProfileLinkBox<T extends Pick<CareerFormDraft, "kind" | "tit
   if (form.kind !== "form" || !(looksLikeApplicationMail(form) || looksLikeWebApplication(form) || looksLikeApplicationStart(form)))
     return { form, added: false };
   if (options.startFormOffersLink && looksLikeWebApplicationReview(form)) return { form, added: false };
-  if (form.items.some((item) => item.label.includes("후보 요약 링크") || /candidate summary link/i.test(item.label))) return { form, added: false };
+  if (form.items.some(isProfileLinkBox)) return { form, added: false };
   const ids = new Set(form.items.map((item) => item.id));
   let id = "harper_candidate_link";
   for (let n = 2; ids.has(id); n += 1) id = `harper_candidate_link_${n}`;

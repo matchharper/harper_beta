@@ -1,10 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronRight, Loader2, ThumbsUp } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight } from "lucide-react";
+import { Bookmark } from "@/components/animate-ui/icons/hugeicons/bookmark";
 import { showToast } from "@/components/toast/toast";
 import { MuteButton } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TabBoxes } from "@/components/ui/tab-boxes";
 import { DotsChip, DotsSearchField } from "../dots/CareerDotsControls";
+import { CareerPageBack } from "../dots/CareerDotsPanelChrome";
 import {
   Table,
   TableBody,
@@ -29,11 +32,12 @@ import type {
 import { formatSignedPercent } from "../company/CompanyFactsGrid";
 import { formatMonthLabel } from "../company/CompanyProfileCharts";
 import { formatEmployeeCountRange, formatFoundedYear } from "../watchlist/watchlistFormatters";
+import { OpportunityRowsSkeleton } from "./OpportunitySkeletons";
 import { useSavePosting } from "./useSavePosting";
 
 // A person's searches evaluate about 600 options at the median; rows render in pages to keep the page light.
 const PAGE_ROWS = 200;
-// 관심 있어요 is saved when this window passes, so 되돌리기 leaves no recommendation or chat note behind.
+// 저장 is sent when this window passes, so 되돌리기 leaves no recommendation or chat note behind.
 const LIKE_UNDO_MS = 5000;
 
 export type EvaluatedTab = "roles" | "companies";
@@ -83,7 +87,7 @@ export default function EvaluatedOptionsButton({
       <span>{t("career.history.evaluated.open", "Harper가 검토한 기회 전체 보기")}</span>
       <span className="flex items-center gap-1 text-neutral-muted">
         {query.isPending ? (
-          <Loader2 aria-hidden className="size-4 animate-spin" />
+          <Skeleton className="h-4 w-8" />
         ) : (
           <span className="tabular-nums">{total.toLocaleString()}</span>
         )}
@@ -182,10 +186,10 @@ function RoleCompany({ row, lang }: { row: EvaluatedRole; lang: "ko" | "en" }) {
   );
 }
 
-/** 관심 있어요 on a row; the row opens the posting, so the button keeps its click and Enter to itself. */
-function LikeButton({ liked, onLike }: { liked: boolean; onLike: () => void }) {
+/** 저장 on a row; the row opens the posting, so the button keeps its click and Enter to itself. */
+function SaveButton({ liked, onLike }: { liked: boolean; onLike: () => void }) {
   const t = useCareerT();
-  const label = t("career.common.opportunity_type_meta.external_positive_action", "관심 있어요");
+  const label = t("career.dots.opportunities.keep", "저장");
   return (
     <MuteButton
       variant="transparent"
@@ -200,7 +204,7 @@ function LikeButton({ liked, onLike }: { liked: boolean; onLike: () => void }) {
       }}
       onKeyDown={(event) => event.stopPropagation()}
     >
-      <ThumbsUp aria-hidden className={cn("size-4 transition-transform", liked && "scale-110 fill-current")} />
+      <Bookmark aria-hidden size={18} className={cn(liked && "fill-current")} />
     </MuteButton>
   );
 }
@@ -231,7 +235,7 @@ export function RolesTable({
           {showStatus ? <TableHead className="w-14" /> : null}
           <TableHead className="w-10 md:w-12">
             <span className="sr-only">
-              {t("career.common.opportunity_type_meta.external_positive_action", "관심 있어요")}
+              {t("career.dots.opportunities.keep", "저장")}
             </span>
           </TableHead>
         </TableRow>
@@ -261,7 +265,7 @@ export function RolesTable({
               {/* Mobile keeps the icon at the row's bottom right, under the wrapped text. */}
               <TableCell className="py-1 pr-1 pl-0 align-bottom md:pr-2 md:align-middle">
                 <span className="flex justify-end">
-                  <LikeButton liked={liked} onLike={() => onLike(row)} />
+                  <SaveButton liked={liked} onLike={() => onLike(row)} />
                 </span>
               </TableCell>
             </TableRow>
@@ -507,12 +511,14 @@ export function EvaluatedOptionsPage({
         </div>
       ) : (
       <>
-      <div className="mb-2 flex items-center">
-        <MuteButton variant="transparent" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {backLabel}
-        </MuteButton>
-      </div>
+      <CareerPageBack label={backLabel} onBack={onBack}>
+        <div className="mb-2 flex items-center">
+          <MuteButton variant="transparent" onClick={onBack}>
+            <ArrowLeft aria-hidden className="size-4" />
+            {backLabel}
+          </MuteButton>
+        </div>
+      </CareerPageBack>
       <h2 className="mb-4 px-2 text-[20px] font-medium">
         {t("career.history.evaluated.title", "Harper가 검토한 기회")}
       </h2>
@@ -553,9 +559,7 @@ export function EvaluatedOptionsPage({
       </>
       )}
       {query.isPending ? (
-        <div className="flex justify-center py-10" role="status">
-          <Loader2 aria-hidden className="size-5 animate-spin" />
-        </div>
+        <OpportunityRowsSkeleton count={8} className="px-2" />
       ) : query.isError ? (
         <div role="alert" className="space-y-2 px-2 py-4 text-sm text-neutral-muted">
           <p>{t("career.matchings.load_failed", "목록을 불러오지 못했어요.")}</p>

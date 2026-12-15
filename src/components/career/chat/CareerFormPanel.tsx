@@ -6,6 +6,7 @@ import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerForm } from "@/lib/career/forms/schema";
 import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { CareerPanelPageHost } from "../CareerPanelPage";
 import { CareerFormReferenceProvider } from "./CareerFormReferenceProvider";
 import { CareerInlineForms, fetchCareerFormEntry, formKey } from "./CareerInlineForms";
 
@@ -105,7 +106,7 @@ function OpenedFormView({ opened, close }: { opened: CareerOpenedForm; close: ()
   const t = useCareerT();
   const forms = useCloseWhenAnswered(opened, close);
   const title = useCareerFormTitle(forms, opened.formIds.length);
-  // Escape closes it, as a sheet would, unless a dialog over it (a resume's changes) is the one being closed.
+  // Escape closes it, as a sheet would, unless a dialog over it or a page in it (a resume) is the one being closed.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[role='dialog']")) return;
@@ -116,8 +117,8 @@ function OpenedFormView({ opened, close }: { opened: CareerOpenedForm; close: ()
   }, [close]);
   return (
     <section aria-label={title} className="career-form-panel flex min-h-full flex-col" data-career-wide-page>
-      {/* Scrolls with the form, as the right column's other pages do: the column scrolls under the top bar, so a
-          heading held at the top would leave a band of the form showing above it. Escape still closes it. */}
+      {/* Theme B holds this heading at the top over a hairline, flush with the column's edge (career-dots-chat.css);
+          theme A lets it scroll with the form, as its other pages do. Escape closes it either way. */}
       <header className="career-panel-heading">
         <h1 className="me-auto truncate">{title}</h1>
         <button
@@ -153,14 +154,17 @@ function OpenedFormSheet({ opened, close }: { opened: CareerOpenedForm; close: (
       onClose={close}
       mobileBottomSheet
       title={title}
+      headerClassName="pb-0"
       panelClassName="h-[calc(100dvh-env(safe-area-inset-top)-24px)]"
       // What scrolls up fades out under the title instead of being cut at the edge. The top padding is the fade's
       // height, so nothing is faded until the person scrolls.
-      bodyClassName="flex-1 pt-6 [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)]"
+      bodyClassName="career-form-sheet-body flex-1 pt-6 [-webkit-mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)] [mask-image:linear-gradient(to_bottom,transparent,black_1.5rem)]"
     >
-      <CareerFormReferenceProvider>
-        <CareerInlineForms formIds={opened.formIds} grouped={opened.grouped} sheet />
-      </CareerFormReferenceProvider>
+      <CareerPanelPageHost>
+        <CareerFormReferenceProvider>
+          <CareerInlineForms formIds={opened.formIds} grouped={opened.grouped} sheet />
+        </CareerFormReferenceProvider>
+      </CareerPanelPageHost>
     </TalentCareerModal>
   );
 }

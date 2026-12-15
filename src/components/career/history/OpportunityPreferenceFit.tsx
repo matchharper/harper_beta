@@ -60,10 +60,32 @@ const OpportunityPreferenceFit = ({
 }: {
   className?: string;
   items?: CareerPreferenceFitItem[];
-  variant?: "compact" | "detail" | "icons";
+  /** plain: theme B's opportunity page, each condition as its name, a small mark and the note, with no tiles. */
+  variant?: "compact" | "detail" | "icons" | "plain";
 }) => {
   const visibleItems = (items ?? []).filter((item) => item.note.trim());
   if (visibleItems.length === 0) return null;
+
+  if (variant === "plain") {
+    return (
+      <dl className={cn("career-dots-detail-fit", className)}>
+        {visibleItems.map((item) => (
+          <div
+            key={`${item.key}-${item.status}-${item.note}`}
+            data-status={item.status}
+          >
+            <dt>
+              <span className="career-dots-detail-fit-mark" aria-hidden>
+                {PREFERENCE_FIT_STATUS_META[item.status].label}
+              </span>
+              {item.label}
+            </dt>
+            <dd>{item.note}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
 
   if (variant === "icons") {
     return (

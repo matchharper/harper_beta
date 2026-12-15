@@ -136,6 +136,8 @@ import {
   normalizeCareerOpportunityMentions,
 } from "@/lib/career/opportunityMentionText";
 import { appendCareerMessageAttachmentMetadata } from "@/lib/career/messageAttachments";
+import type { CareerMessageReplyTo, CareerViewedDocument } from "@/lib/career/chatMessageContext";
+import { careerMessageExcerpt } from "@/lib/career/messageExcerpt";
 import { getCareerConversationStarter } from "@/lib/career/prompts/conversationStarters";
 import { getCareerToolStartThinkingLog } from "@/lib/career/toolThinkingLog";
 import {
@@ -209,6 +211,12 @@ type Body = {
   viewedRoleId?: unknown;
   /** The form open beside the chat (desktop panel, mobile sheet) when the message was sent. */
   viewedFormId?: unknown;
+  /** The document page open (/career/documents?documentId=) when the message was sent. */
+  viewedDocumentId?: unknown;
+  /** Written about their criteria, from 수정 on 원하는 조건 (/career/brief). */
+  aboutBrief?: unknown;
+  /** The earlier message of this conversation the person chose 답장하기 on. */
+  replyToMessageId?: unknown;
   selectedMatchingId?: unknown;
   pendingAction?: unknown;
   actionItem?: { id?: unknown; revision?: unknown };
@@ -856,6 +864,30 @@ export async function POST(req: NextRequest) {
       const typed = careerFormTypedAnswers(form, draft?.values);
       return { formId: form.formId, revision: form.revision, title: form.title ?? "", ...(typed.length ? { typed } : {}) };
     })() : null;
+    // The open document and the message replied to, each read from the person's own rows; one that is not theirs
+    // (or is gone) is left out and the message is stored without it.
+    const viewedDocumentId = typeof body.viewedDocumentId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.viewedDocumentId)
+      ? body.viewedDocumentId : null;
+    const replyToMessageId = typeof body.replyToMessageId === "number" && Number.isSafeInteger(body.replyToMessageId) && body.replyToMessageId > 0
+      ? body.replyToMessageId : null;
+    const aboutBrief = body.aboutBrief === true;
+    const [viewedDocument, replyTo] = await Promise.all([
+      viewedDocumentId ? (async (): Promise<CareerViewedDocument | null> => {
+        const { data } = await admin.from("talent_documents").select("id,file_name,kind,origin_type,revision")
+          .eq("id", viewedDocumentId).eq("talent_id", user.id).eq("is_deleted", false).maybeSingle();
+        return data ? { documentId: data.id, revision: data.revision, title: data.file_name, kind: data.kind, origin: data.origin_type } : null;
+      })() : null,
+      replyToMessageId ? (async (): Promise<CareerMessageReplyTo | null> => {
+        const { data } = await admin.from("talent_messages").select("id,role,content")
+          .eq("id", replyToMessageId).eq("user_id", user.id).eq("conversation_id", conversationId).maybeSingle();
+        return data ? {
+          messageId: data.id,
+          role: data.role === "user" ? "user" : "assistant",
+          excerpt: careerMessageExcerpt({ role: data.role, content: data.content }),
+        } : null;
+      })() : null,
+    ]);
     const effectiveOpportunityMentions = selectedInternalOpportunity
       ? normalizeCareerOpportunityMentions([
           ...opportunityMentions.filter(
@@ -908,6 +940,9 @@ export async function POST(req: NextRequest) {
           ...(selectedMatchingId ? { selectedMatchingId } : {}),
           ...(viewedOpportunity ? { viewedOpportunity: { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } } : {}),
           ...(viewedForm ? { viewedForm } : {}),
+          ...(viewedDocument ? { viewedDocument } : {}),
+          ...(aboutBrief ? { aboutBrief } : {}),
+          ...(replyTo ? { replyTo } : {}),
         },
       };
       const existing = savedFormResponse ?? savedInternalCallAnswers?.message;
@@ -1127,6 +1162,9 @@ export async function POST(req: NextRequest) {
                 label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}`,
               } } : {}),
               ...(viewedForm ? { viewedForm } : {}),
+              ...(viewedDocument ? { viewedDocument } : {}),
+              ...(aboutBrief ? { aboutBrief } : {}),
+              ...(replyTo ? { replyTo } : {}),
               ...(body.clientRequestId ? { clientRequestId: body.clientRequestId } : {}),
               ...(promptExperiment ? { careerPromptExperiment: promptExperiment } : {}),
             },
@@ -1458,6 +1496,9 @@ export async function POST(req: NextRequest) {
           link: link || null,
           viewedOpportunity: viewedOpportunity ? { roleId: viewedOpportunity.roleId, label: `${viewedOpportunity.companyName} · ${viewedOpportunity.title}` } : null,
           viewedForm,
+          viewedDocument,
+          aboutBrief,
+          replyTo,
           selectedMatchingId,
           mentionedOpportunities: effectiveOpportunityMentions.filter((mention) => mention.targetKind !== "company"),
           mentionedCompanies: effectiveOpportunityMentions.flatMap((mention) =>

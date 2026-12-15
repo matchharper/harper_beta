@@ -1,4 +1,6 @@
 import { useCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
+import { useCareerComposerReply } from "@/components/career/CareerComposerReplyContext";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
@@ -8,12 +10,15 @@ import { isCompanyOpportunity } from "./hiringPost";
 
 /**
  * Asking Harper about one opportunity: send "tell me more" now, or open the chat with it @-mentioned. On a company's
- * page, or for a company recommended itself, it is about the company.
+ * page, or for a company recommended itself, it is about the company. In theme B the question is a reply about the
+ * opportunity: it sits above an empty input and goes with the message as its mention.
  */
 export function useOpportunityAsk(item: CareerHistoryOpportunity, aboutCompany = false) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
   const { onPrepareChatDraft, onSendChatMessage } = useCareerChatPanelContext();
+  const dotsSkin = useCareerDotsSkin();
+  const { setReplyTarget } = useCareerComposerReply();
   const company = aboutCompany || isCompanyOpportunity(item);
   // The @-mention reads as part of the sentence: the company's name when the question is about the company.
   const mention = {
@@ -46,6 +51,10 @@ export function useOpportunityAsk(item: CareerHistoryOpportunity, aboutCompany =
   const ask = () => {
     if (!onPrepareChatDraft) return false;
     logCareerEvent("click_history_role_action_ask", metadata);
+    if (dotsSkin) {
+      setReplyTarget({ kind: "opportunity", mention });
+      return true;
+    }
     onPrepareChatDraft({ opportunityMention: mention, text: `${mention.label} ` });
     return true;
   };

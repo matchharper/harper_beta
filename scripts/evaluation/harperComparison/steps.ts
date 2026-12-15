@@ -182,13 +182,18 @@ export async function runStep(ctx: StepContext, step: Row): Promise<any> {
       return chatTurn(ctx, addUserMessage(ctx, appendCareerOpportunityMentionMetadata(draft,
         [{ label: buildOfficialJobsInitialChatMentionLabel(role.name, companyName, "ko"), roleId: role.role_id }])));
     }
+    // The button on a company recommended without a posting (연락하기 / 지원하기; getCompanyJoinRequestText): the
+    // sentence it sends and the action the chat route keeps on the message. Without applyRequest the turn is an
+    // ordinary message that names the company: the event doesn't say it came from the button and the join_company
+    // skills (opportunity-access, application, outreach) are not in the input.
     case "join_company": {
       const company = ctx.admin.tables.company_workspace.find((row: Row) => row.company_workspace_id === step.company);
       if (!company) throw new Error(`No company ${step.company}`);
       const { appendCareerOpportunityMentionMetadata } = await import("@/lib/career/opportunityMentionText");
       return chatTurn(ctx, addUserMessage(ctx, appendCareerOpportunityMentionMetadata(
-        `${company.company_name}에 연락하고 싶어요.`,
-        [{ label: company.company_name, roleId: company.company_workspace_id, targetKind: "company" }])));
+        `${company.company_name}에 합류할 방법 찾아줘`,
+        [{ label: company.company_name, roleId: company.company_workspace_id, targetKind: "company" }]),
+      { payload: { careerInputAction: { applyRequest: true } } }));
     }
     // 소개 요청 on a Harper-connected card: the decision is saved and admit_career_request queues the request.
     case "request_intro": {

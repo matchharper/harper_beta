@@ -337,7 +337,9 @@ export function resumeEntries(content: ResumeContent): Array<{ id?: string }> {
 
 export function structureResume(
   input: GenerateResumeInput,
-  previous?: StructuredResume
+  previous?: StructuredResume,
+  /** The person typed this edit on the page: their own words are not Harper's changes and stay out of the log. */
+  byPerson = false
 ): StructuredResume {
   if (input.action !== "create" && !previous)
     throw new Error("Resume edits and copies require the current saved JSON.");
@@ -350,7 +352,10 @@ export function structureResume(
           content: applied!.result,
         });
   // A copy starts its own log; an edit adds to the one it has.
-  const changeLog = [...(input.action === "update" ? previous?.change_log ?? [] : []), ...(applied?.records ?? [])];
+  const changeLog = [
+    ...(input.action === "update" ? previous?.change_log ?? [] : []),
+    ...(byPerson ? [] : applied?.records ?? []),
+  ];
   const previousIds = new Set(
     previous ? resumeEntries(previous.content).map((x) => x.id) : []
   );

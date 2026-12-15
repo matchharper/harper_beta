@@ -85,6 +85,21 @@ export async function GET(req: NextRequest) {
       req.nextUrl.searchParams.get("locale") ??
       req.cookies.get("NEXT_LOCALE")?.value ??
       null;
+    const readPage = (id: string) =>
+      fetchVisibleMessagesPage({
+        admin,
+        beforeMessageId,
+        conversationId: id,
+        limit: messageLimit,
+        userId: user.id,
+      });
+    // A named conversation's messages are read alongside the check that it is theirs, and used only if it is.
+    const namedPage = conversationId
+      ? readPage(conversationId).then(
+          (page) => ({ page }),
+          (error: unknown) => ({ error })
+        )
+      : null;
     const conversation = await fetchConversation({
       admin,
       conversationId,
@@ -100,12 +115,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const { messages, nextBeforeMessageId } = await fetchVisibleMessagesPage({
-      admin,
-      beforeMessageId,
-      conversationId: conversation.id,
-      limit: messageLimit,
-    });
+    const named = namedPage && conversation.id === conversationId ? await namedPage : null;
+    if (named && "error" in named) throw named.error;
+    const { messages, nextBeforeMessageId } = named
+      ? named.page
+      : await readPage(conversation.id);
     const visibleMessages = messages.filter(
       (message) => !(message.message_type ?? "").startsWith("mock_interview") &&
         !(message.payload && typeof message.payload === "object" && !Array.isArray(message.payload) && message.payload.hidden === true)
@@ -246,6 +260,88 @@ export async function GET(req: NextRequest) {
     const message =
       error instanceof Error ? error.message : "Failed to load messages";
     return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+/** A ZWJ family emoji is 11 UTF-16 units; anything longer is not one emoji. */
+const MAX_REACTION_LENGTH = 32;
+
+/** The person's emoji on one of their conversation's messages: `reaction` sets or replaces it, null removes it. */
+export async function PATCH(req: NextRequest) {
+  try {
+    const user = await getRequestUser(req);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => ({}))) as {
+      conversationId?: unknown;
+      messageId?: unknown;
+      reaction?: unknown;
+    };
+    const conversationId = String(body.conversationId ?? "").trim();
+    const messageId = parsePositiveMessageId(body.messageId);
+    const reaction =
+      body.reaction === null
+        ? null
+        : typeof body.reaction === "string"
+          ? body.reaction.trim()
+          : undefined;
+    if (
+      messageId === null ||
+      reaction === undefined ||
+      (reaction !== null && (!reaction || reaction.length > MAX_REACTION_LENGTH))
+    ) {
+      return NextResponse.json(
+        { error: "messageId and reaction are required" },
+        { status: 400 }
+      );
+    }
+
+    const admin = getTalentSupabaseAdmin();
+    const ownMessage = () => {
+      const query = admin
+        .from("talent_messages")
+        .select("id,payload")
+        .eq("id", messageId)
+        .eq("user_id", user.id);
+      return conversationId ? query.eq("conversation_id", conversationId) : query;
+    };
+    const { data: message, error: messageError } = await ownMessage().maybeSingle();
+    if (messageError) {
+      throw new Error(messageError.message ?? "Failed to read talent message");
+    }
+    if (!message) {
+      return NextResponse.json({ error: "Message not found" }, { status: 404 });
+    }
+
+    // The rest of the payload is kept as stored; only the reaction key changes.
+    const payload: Record<string, unknown> =
+      message.payload && typeof message.payload === "object" && !Array.isArray(message.payload)
+        ? { ...message.payload }
+        : {};
+    if (reaction === null) delete payload.reaction;
+    else payload.reaction = { emoji: reaction, at: new Date().toISOString() };
+
+    const update = admin
+      .from("talent_messages")
+      .update({ payload: payload as TalentMessageRow["payload"] })
+      .eq("id", messageId)
+      .eq("user_id", user.id);
+    const { error: updateError } = await (conversationId
+      ? update.eq("conversation_id", conversationId)
+      : update);
+    if (updateError) {
+      throw new Error(updateError.message ?? "Failed to save the reaction");
+    }
+
+    return NextResponse.json({ ok: true, messageId, reaction });
+  } catch (error) {
+    console.error("[career] Failed to save a message reaction", error);
+    return NextResponse.json(
+      { error: "Failed to save the reaction" },
+      { status: 500 }
+    );
   }
 }
 

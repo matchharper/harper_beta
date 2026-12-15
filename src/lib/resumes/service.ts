@@ -16,6 +16,7 @@ import {
   structureResume,
   type StructuredResume,
 } from "./schema";
+import { applyResumeChanges, type ResumeChange } from "./changes";
 import { resumePlainText } from "./template";
 
 const hash = (s: string | Buffer) =>
@@ -39,6 +40,10 @@ export async function generateResume(args: {
   // Application preparation supplies a canonical role name. Allocate its suffix
   // only after the idempotency read, so retries keep the already saved name.
   deduplicateName?: boolean;
+  /** The person edited the resume on its page; not recorded as Harper's change. */
+  byPerson?: boolean;
+  /** What the person typed over a resume being copied: applied before the changes, and not recorded as Harper's. */
+  personChanges?: ResumeChange[];
 }) {
   const started = Date.now();
   const input = parseResumeInput(args.input);
@@ -134,7 +139,9 @@ export async function generateResume(args: {
     throw new Error("Generated resume has no editable JSON.");
   if (previous && previous.schema_version !== 1)
     throw new Error("Unsupported resume schema version.");
-  const structured = structureResume(input, previous ?? undefined);
+  const from = previous && args.personChanges?.length
+    ? { ...previous, content: applyResumeChanges(previous.content, args.personChanges) } : previous;
+  const structured = structureResume(input, from ?? undefined, args.byPerson);
   const metadata = prepareTalentDocumentMetadataUpdate(
     input.action === "update" ? original! : {
       kind: "resume", origin_type: GENERATED_RESUME_ORIGIN, origin_id: null,

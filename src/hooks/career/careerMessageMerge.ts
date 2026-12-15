@@ -7,6 +7,13 @@ type MergedMessage = {
   result: CareerMessage;
 };
 
+/** The reaction as last changed on this screen, when the local copy carries one. */
+function localReaction(persisted: CareerMessage, local: CareerMessage) {
+  return local.reaction !== undefined && local.reaction !== (persisted.reaction ?? null)
+    ? { reaction: local.reaction }
+    : {};
+}
+
 /** Merge immutable history and local messages, preserving local insertion order. */
 export function createCareerMessageMerger() {
   // Keep only the current source pair for each overlapping message.
@@ -79,7 +86,15 @@ export function createCareerMessageMerger() {
           const cached = previous.get(id);
           const entry = cached?.persisted === persisted && cached.local === local
             ? cached
-            : { persisted, local, result: { ...persisted, inputPending: local.inputPending } };
+            : { persisted, local, result: { ...persisted, inputPending: local.inputPending, ...localReaction(persisted, local) } };
+          existing.message = entry.result;
+          current.set(id, entry);
+        } else if (local.reaction !== undefined && local.reaction !== (persisted.reaction ?? null)) {
+          // A reaction set on this screen is newer than a history page read before it was saved.
+          const cached = previous.get(id);
+          const entry = cached?.persisted === persisted && cached.local === local
+            ? cached
+            : { persisted, local, result: { ...persisted, reaction: local.reaction } };
           existing.message = entry.result;
           current.set(id, entry);
         }

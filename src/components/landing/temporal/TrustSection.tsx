@@ -39,9 +39,9 @@ function useTrustCopy() {
   const c = useC();
   return {
     title: [
-      c("안심하고 맡기세요.", "Hand it over."),
+      c("안심하고 맡기세요", "Hand it over."),
       c(
-        "중요한 일은 꼭 물어보고 해요.",
+        "중요한 일은 꼭 물어보고 해요",
         "Harper asks before anything important."
       ),
     ],
@@ -71,7 +71,7 @@ function useTrustCopy() {
         ),
         plain: [
           c("결제 백엔드 4년", "4 yrs payments backend"),
-          c("희망 연봉 1억 2천", "Target pay ₩120M"),
+          c("희망 연봉 1억 2천만 원", "Target pay ₩120M"),
           c("지금 회사엔 비밀", "Hidden from current employer"),
         ],
       },
@@ -95,7 +95,7 @@ function useTrustCopy() {
           "Get the offer first, if you want"
         ),
         body: c(
-          "정말 좋은 기회라면 Harper가 먼저 회원님을 회사에 소개해, 오퍼를 받아 본 뒤에 결정할 수 있게 해요. 직접 설정한 경우에만 이렇게 합니다.",
+          "정말 좋은 기회라면 Harper가 먼저 회원님을 회사에 소개해, 오퍼를 받아 본 뒤에 결정할 수 있게 해요. 직접 설정한 경우에만 이렇게 해요.",
           "For truly great opportunities, Harper can introduce you first so you see an offer before deciding. Only if you turn this on."
         ),
         toggle: c(

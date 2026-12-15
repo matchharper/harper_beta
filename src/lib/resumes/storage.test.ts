@@ -169,6 +169,17 @@ test("direct document storage: duplicates, revisions, deletion, lost responses a
     assert.equal(copied.revision, 1);
     assert.equal(copied.isPrivate, true);
     assert.equal((await run(copyInput, "copy")).documentId, copied.documentId);
+    // Their own wording goes into the copy under Harper's changes, and only Harper's are recorded as Harper's.
+    const typed = await generateResume({
+      admin, userId: user, userMessageId: "message", requestId: "typed-copy",
+      personChanges: [{ op: "set", path: "/basics/name", value: "직접 쓴 이름" }],
+      input: { ...copyInput, changes: [{ op: "set", path: "/basics/location", value: "서울" }] },
+    });
+    const typedContent = (
+      await db.query("select structured_content from talent_documents where id=$1", [typed.documentId])
+    ).rows[0] as { structured_content: { content: { basics: unknown }; change_log?: { field?: string }[] } };
+    assert.deepEqual(typedContent.structured_content.content.basics, { name: "직접 쓴 이름", location: "서울" });
+    assert.deepEqual(typedContent.structured_content.change_log?.map((change) => change.field), ["location"]);
     const copiedRow = (
       await db.query("select * from talent_documents where id=$1", [
         copied.documentId,
@@ -256,7 +267,7 @@ test("direct document storage: duplicates, revisions, deletion, lost responses a
     assert.notEqual(resumeDocumentId(user, "x"), resumeDocumentId(other, "x"));
     assert.equal(
       (await db.query("select * from talent_documents")).rows.length,
-      3
+      4
     );
     assert.equal(
       (

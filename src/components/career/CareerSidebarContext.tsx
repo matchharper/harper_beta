@@ -492,6 +492,9 @@ export const useCareerHistoryContext = () => {
   return context;
 };
 
+/** The profile where the workspace provides it; null in a form or card drawn outside it. */
+export const useOptionalCareerProfileContext = () => useContext(CareerProfileContext);
+
 export const useCareerProfileContext = () => {
   const context = useContext(CareerProfileContext);
   if (!context) {

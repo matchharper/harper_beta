@@ -215,8 +215,9 @@ function ExploreRow({
       transition={{ duration: reduced ? 0 : 0.5, ease: "easeInOut" }}
       className="border-b border-neutral-1000-a05 last:border-b-0"
     >
-      {/* The whole row opens the card: the title button and 시작 open it by their clicks reaching this row. A press that
-          starts on a button and ends beside it (Career buttons move 1px while pressed) still reaches it. */}
+      {/* The whole row opens the card: the title button opens it by its click reaching this row. A press that starts on
+          a button and ends beside it (Career buttons move 1px while pressed) still reaches it. 시작 starts the card
+          itself, without opening it, on a phone as on a desktop. */}
       <div className="cursor-pointer py-4" onClick={onToggle}>
         <button type="button" aria-expanded={expanded} className="flex w-full items-start gap-3 text-left">
           <ExploreCardIcon emoji={card.icon} size={28} started={started} />
@@ -231,11 +232,23 @@ function ExploreRow({
           <div className="mt-2 flex items-center justify-between gap-3 ps-10">
             <span className="min-w-0 text-[13px] text-neutral-soft">{meta}</span>
             {!expanded && (
-              <MuteButton variant="dark" size="sm" className="shrink-0">
+              <MuteButton
+                variant="dark"
+                size="sm"
+                className="shrink-0"
+                disabled={actions.needsChat(card) && !actions.ready}
+                onClick={event => {
+                  event.stopPropagation();
+                  actions.start(card, surface);
+                }}
+              >
                 {t("career.explore.open", "시작")}
               </MuteButton>
             )}
           </div>
+        )}
+        {!expanded && actions.error?.cardId === card.id && (
+          <p className="mt-2 ps-10 text-[13px] text-feedback-danger">{actions.error.message}</p>
         )}
       </div>
       <CareerAnimatedRegion open={expanded}>

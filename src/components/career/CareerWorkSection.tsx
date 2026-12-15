@@ -14,6 +14,7 @@ import { TabBoxes } from "@/components/ui/tab-boxes";
 import { journalDisplayText } from "@/lib/career/journalDisplay";
 import type { JournalListEntry } from "@/lib/career/workspace/adapters/journal";
 import { careerPanelScroller } from "./careerPanelScroller";
+import { CareerPageBack } from "./dots/CareerDotsPanelChrome";
 import {
   CareerScheduleDetail,
   CareerSchedulesView,
@@ -24,7 +25,7 @@ import {
 type WorkTab = "schedules" | "journal";
 
 /** What Harper's nightly review wrote down about each piece of work (harness 4.6). */
-function useCareerJournal() {
+export function useCareerJournal() {
   const t = useCareerT();
   const query = useCareerJournalQuery();
   const pages = query.data?.pages ?? [];
@@ -122,7 +123,9 @@ export function CareerJournalDetail({
   const body = journalDisplayText(entry.content);
   return (
     <article className="space-y-5">
-      <WorkBackButton label={backLabel} onClick={onBack} />
+      <CareerPageBack label={backLabel} onBack={onBack}>
+        <WorkBackButton label={backLabel} onClick={onBack} />
+      </CareerPageBack>
       <header className="px-1">
         <p className="text-[13px] leading-5 text-neutral-600">
           <time dateTime={entry.day}>{dayLabel(entry.day)}</time>
@@ -205,7 +208,9 @@ export function CareerWorkSection() {
           <CareerJournalDetail entry={entry} backLabel={doneLabel} onBack={back} />
         ) : (
           <div className="space-y-4">
-            <WorkBackButton label={tab === "schedules" ? scheduledLabel : doneLabel} onClick={back} />
+            <CareerPageBack label={tab === "schedules" ? scheduledLabel : doneLabel} onBack={back}>
+              <WorkBackButton label={tab === "schedules" ? scheduledLabel : doneLabel} onClick={back} />
+            </CareerPageBack>
             <p className="py-6 text-center text-sm text-neutral-muted">
               {t("career.work.not_found", "이 작업을 찾을 수 없어요.")}
             </p>

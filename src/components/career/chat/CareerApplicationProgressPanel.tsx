@@ -19,6 +19,7 @@ import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionTe
 // The timeline's own time format ("오늘 오후 4:52"), so the panel and the conversation read the same.
 import { formatChatDateDividerLabel } from "@/lib/chat/dateDivider";
 import { cn } from "@/lib/utils";
+import { CareerPanelPageHost } from "../CareerPanelPage";
 import { CareerAnimatedRegion } from "../CareerAnimatedRegion";
 import { CareerFormReferenceProvider, useCareerFormRevealer } from "./CareerFormReferenceProvider";
 import { CareerInlineForms } from "./CareerInlineForms";
@@ -676,12 +677,15 @@ function ApplicationFormSheet({ form, onClose, t }: { form: { formId: number; na
       onClose={onClose}
       mobileBottomSheet
       panelClassName="max-w-[560px]"
+      bodyClassName="career-form-sheet-body"
       title={t("career.applicationProgress.answer_label", "{name} 답하기", { values: { name: form.name } })}
     >
       {/* Its own references, so the sheet neither takes the form from the timeline nor counts as on screen. */}
-      <CareerFormReferenceProvider>
-        <CareerInlineForms formIds={[form.formId]} />
-      </CareerFormReferenceProvider>
+      <CareerPanelPageHost>
+        <CareerFormReferenceProvider>
+          <CareerInlineForms formIds={[form.formId]} />
+        </CareerFormReferenceProvider>
+      </CareerPanelPageHost>
     </TalentCareerModal>
   );
 }

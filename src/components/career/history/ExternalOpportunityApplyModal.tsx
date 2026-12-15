@@ -13,7 +13,30 @@ import {
   isHiringPostOpportunity,
 } from "./hiringPost";
 
-export default function ExternalOpportunityApplyModal({
+type Props = {
+  item: CareerHistoryOpportunity;
+  pending: boolean;
+  error: string | null;
+  onClose: () => void;
+  /** `via`: which choice saved it, when the caller wants to know. */
+  onSave: (
+    stage: "saved" | "applied",
+    via?: "harper" | "direct"
+  ) => boolean | void | Promise<boolean | void>;
+  onApplied: () => void;
+  onOpenLink: (url: string) => void;
+  onOpenChat: () => void;
+};
+
+/**
+ * What 지원하기 on an external posting opens, in both themes: the posting's page, Harper applying, or saying the
+ * person applied themselves. Theme B draws the same dialog in its own tokens.
+ */
+export default function ExternalOpportunityApplyModal(props: Props) {
+  return <FloatingSkyApplyModal {...props} />;
+}
+
+function FloatingSkyApplyModal({
   item,
   pending,
   error,
@@ -22,18 +45,7 @@ export default function ExternalOpportunityApplyModal({
   onApplied,
   onOpenLink,
   onOpenChat,
-}: {
-  item: CareerHistoryOpportunity;
-  pending: boolean;
-  error: string | null;
-  onClose: () => void;
-  onSave: (
-    stage: "saved" | "applied"
-  ) => boolean | void | Promise<boolean | void>;
-  onApplied: () => void;
-  onOpenLink: (url: string) => void;
-  onOpenChat: () => void;
-}) {
+}: Props) {
   const t = useCareerT();
   const applyingRef = useRef(false);
   const [applying, setApplying] = useState(false);

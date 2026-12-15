@@ -162,6 +162,8 @@ function harness({
         return { toTalentMessageResponse };
       if (name === "@/lib/career/forms/schema")
         return { parseCareerForm };
+      if (name === "@/lib/career/backgroundWork/server")
+        return { readCareerBackgroundWork: async () => [] };
       if (name === "@/lib/career/applicationProgress/read.server")
         return {
           readCareerApplicationProgress: async (args: { userId: string; conversationId: string; openForms: PromiseLike<unknown>; turnStartedAt: PromiseLike<unknown>;
@@ -188,6 +190,12 @@ function harness({
   };
 }
 
+// The Stop records come with the person's application drops in one read (applicationProgress/read.server.ts).
+const STOP_TYPES = ["career_turn_stop", "career_application_drop"];
+const readsStops = (filters: Record<string, unknown>) =>
+  filters.message_type === "career_turn_stop" ||
+  (Array.isArray(filters["message_type:in"]) && (filters["message_type:in"] as unknown[]).includes("career_turn_stop"));
+
 test("work projection includes durable completion, keeps active work, and excludes waiting and cleanup", async () => {
   const result = await harness().get();
   assert.equal(result.status, 200);
@@ -200,11 +208,13 @@ test("work projection includes durable completion, keeps active work, and exclud
   assert.equal(result.body.latestMessageId, 42);
 });
 
-test("unknown status returns an error and unauthorized conversations are never read", async () => {
+test("unknown status returns an error and another person's conversation is never read", async () => {
   assert.equal((await harness({ completionError: true }).get()).status, 503);
   const missing = harness({ owned: false });
   assert.equal((await missing.get()).status, 404);
-  assert.equal(missing.calls.length, 1);
+  // The ownership check and the caller's own watermark read together; nothing else is read, and every read is the
+  // caller's (the harness fails any read without their user_id).
+  assert.deepEqual(missing.calls.map((call) => call.table), ["talent_conversations", "talent_messages"]);
   const anonymous = harness({ anonymous: true });
   assert.equal((await anonymous.get()).status, 401);
   assert.equal(anonymous.calls.length, 0);
@@ -365,7 +375,7 @@ test("progress reads narrow queries: this conversation, the last 7 days, selecte
   // Why a form was closed: a Stop's closing leaves its step to do.
   assert.ok(calls[0].columns.split(",").includes("reason:payload->>reason"));
   assert.deepEqual(calls[1].filters["kind:in"], ["browser_session", "browser_run", "email_send"]);
-  assert.equal(calls[2].filters.message_type, "career_turn_stop");
+  assert.deepEqual(calls[2].filters["message_type:in"], STOP_TYPES);
   assert.deepEqual(calls[3].filters["role_id:in"], [roleId]);
 
   // No application, no role lookup; a failed read rejects so the route can leave the list empty.
@@ -401,7 +411,7 @@ test("only the person's own Stop reads as stopped: its Stop record or a work it 
       const result = () => {
         if (table === "company_roles") return [];
         if (table === "talent_messages") {
-          if (call.filters.message_type === "career_turn_stop")
+          if (readsStops(call.filters))
             return [{ createdAt: "2026-11-26T09:03:00Z", sourceMessageIds: [301] }, { createdAt: "2026-11-26T08:00:00Z", sourceMessageIds: null }];
           // The flag alone, as both the person's Stop and Harper's cancellation leave it.
           return call.columns.includes("careerTurnStopped") ? [{ id: 301, stopped: true }, { id: 302, stopped: true }] : [];
@@ -436,9 +446,9 @@ test("only the person's own Stop reads as stopped: its Stop record or a work it 
   assert.deepEqual(byRole.get(roleIds[4])?.failure, { reason: "error" }, "Harper cancelled that work; the person did not stop it");
 
   // The person's Stops of this conversation's week, only their time and the requests each ended.
-  const stops = calls.find((call) => call.filters.message_type === "career_turn_stop");
-  assert.equal(stops?.columns, "createdAt:created_at,sourceMessageIds:payload->sourceMessageIds");
-  assert.deepEqual(stops?.filters, { user_id: userId, conversation_id: conversationId, message_type: "career_turn_stop",
+  const stops = calls.find((call) => readsStops(call.filters));
+  assert.equal(stops?.columns, "messageType:message_type,createdAt:created_at,sourceMessageIds:payload->sourceMessageIds,applicationId:payload->>applicationId");
+  assert.deepEqual(stops?.filters, { user_id: userId, conversation_id: conversationId, "message_type:in": STOP_TYPES,
     "created_at:gte": "2026-11-19T10:00:00.000Z" });
   assert.ok(stops?.limit && stops.limit <= 100);
   assert.equal(calls.filter((call) => call.columns.includes("careerTurnStopped")).length, 0, "the flag is not read");
@@ -518,13 +528,13 @@ test("a login browser a Stop's cleanup closed stays the person's Stop once that 
         const query: any = {
           select() { return query; },
           eq(column: string, value: unknown) { filters[column] = value; return query; },
-          in(column: string, values: unknown) { call.within[column] = values; return query; },
+          in(column: string, values: unknown) { call.within[column] = values; if (column === "message_type") filters["message_type:in"] = values; return query; },
           like(...args: unknown[]) { call.like = args; return query; },
           gte() { return query; }, gt() { return query; }, not() { return query; }, order() { return query; }, limit() { return query; },
           then(resolve: (value: unknown) => unknown) {
             if (filters.kind === "career_invocation") asked.push(call);
             const data = table === "company_roles" ? []
-              : table === "talent_messages" ? (filters.message_type === "career_turn_stop"
+              : table === "talent_messages" ? (readsStops(filters)
                 ? [{ createdAt: "2026-11-26T09:19:00Z", sourceMessageIds: [399] }] : [])
               : filters.kind === "career_invocation" ? (cleanupDone ? [{ sessionId }] : [])
               : operations;
@@ -573,7 +583,7 @@ test("while an application is stopped, the person's messages naming it during th
       const result = () => {
         if (table === "company_roles") return [];
         if (table === "talent_messages")
-          return call.filters.message_type === "career_turn_stop" ? (stopped ? stops : []) : call.filters.role === "user" ? requests : [];
+          return readsStops(call.filters) ? (stopped ? stops : []) : call.filters.role === "user" ? requests : [];
         return operations.map((row) => (stopped ? row : { ...row, sourceMessageId: null }));
       };
       const query: any = {
@@ -640,6 +650,7 @@ test("a go-on a finishing turn handed to the next one counts while that turn hol
         eq(column: string, value: unknown) { filters[column] = value; return query; },
         in(column: string, values: unknown[]) {
           if (column === "id") keep.push((row) => values.map(String).includes(String(row.id)));
+          if (column === "message_type") filters["message_type:in"] = values;
           return query;
         },
         gte(_: string, value: string) { keep.push((row) => Date.parse(String(row.createdAt)) >= Date.parse(value)); return query; },
@@ -648,7 +659,7 @@ test("a go-on a finishing turn handed to the next one counts while that turn hol
         not() { return query; }, order() { return query; }, limit() { return query; },
         then(resolve: (value: unknown) => unknown) {
           const rows: Row[] = table === "company_roles" ? [] : table === "talent_messages"
-            ? filters.message_type === "career_turn_stop" ? [{ createdAt: "2026-11-26T09:03:00Z", sourceMessageIds: [301] }]
+            ? readsStops(filters) ? [{ createdAt: "2026-11-26T09:03:00Z", sourceMessageIds: [301] }]
               : filters.role === "user" ? messages : []
             : filters.kind === "delegated_work" ? [] : operations;
           return Promise.resolve(resolve({ data: rows.filter((row) => keep.every((test) => test(row))), error: null }));
@@ -697,7 +708,7 @@ test("a stopped application asked to go on stays while that turn runs: a day pas
       const query: any = {
         select() { return query; },
         eq(column: string, value: unknown) { filters[column] = value; return query; },
-        in() { return query; },
+        in(column: string, values: unknown[]) { if (column === "message_type") filters["message_type:in"] = values; return query; },
         gte(_: string, value: string) { keep.push((row) => Date.parse(String(row.createdAt)) >= Date.parse(value)); return query; },
         gt(_: string, value: string) { keep.push((row) => Date.parse(String(row.createdAt)) > Date.parse(value)); return query; },
         like(_: string, value: string) { keep.push((row) => String(row.content ?? "").includes(value.replaceAll("%", ""))); return query; },
@@ -706,7 +717,7 @@ test("a stopped application asked to go on stays while that turn runs: a day pas
         limit() { return query; },
         then(resolve: (value: unknown) => unknown) {
           const rows = table === "company_roles" ? [] : table === "talent_messages"
-            ? filters.message_type === "career_turn_stop" ? stops : filters.role === "user" ? requests : []
+            ? readsStops(filters) ? stops : filters.role === "user" ? requests : []
             : filters.kind === "delegated_work" ? [] : operations;
           return Promise.resolve(resolve({ data: rows.filter((row) => keep.every((test) => test(row))), error: null }));
         },

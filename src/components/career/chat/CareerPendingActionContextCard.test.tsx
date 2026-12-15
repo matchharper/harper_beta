@@ -3,7 +3,10 @@ import test from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MessagesProvider } from "@/i18n/useMessage";
-import { CareerPendingActionContextCard } from "./CareerPendingActionContextCard";
+import {
+  CareerPendingActionContextCard,
+  CareerReplyTargetCard,
+} from "./CareerPendingActionContextCard";
 
 const handlers = {
   onDismiss: () => undefined,
@@ -137,4 +140,41 @@ test("company request context uses English visible and accessibility copy", () =
   assert.match(markup, /Show more request details/);
   assert.match(markup, /Dismiss selected item/);
   assert.doesNotMatch(markup, /[가-힣]/);
+});
+
+test("a reply target names who wrote the message or which opportunity the next message is about", () => {
+  // What is answered, above the words it is about.
+  const card = (target: Parameters<typeof CareerReplyTargetCard>[0]["target"]) => {
+    const markup = renderCard(<CareerReplyTargetCard target={target} onDismiss={() => undefined} />).replace(
+      /<svg[\s\S]*?<\/svg>/g,
+      ""
+    );
+    const text = (name: string) =>
+      markup
+        .match(new RegExp(`class="[^"]*\\b${name}\\b[^"]*"[^>]*>([\\s\\S]*?)</(?:p|button)>`))?.[1]
+        .replace(/<[^>]+>/g, "") ?? null;
+    return { label: text("career-dots-quote-label"), body: text("career-dots-quote-body") };
+  };
+
+  assert.deepEqual(
+    card({ kind: "message", messageId: 8, role: "assistant", excerpt: "다음 주 화요일 오후 2시에 통화 어떠세요?" }),
+    { label: "Harper에게 답장하는 중", body: "다음 주 화요일 오후 2시에 통화 어떠세요?" }
+  );
+  assert.deepEqual(card({ kind: "message", messageId: 5, role: "user", excerpt: "연봉이 궁금해요" }), {
+    label: "내 메시지에 답장하는 중",
+    body: "연봉이 궁금해요",
+  });
+  // An opportunity shows its name: the question is still to be typed.
+  assert.deepEqual(card({ kind: "opportunity", mention: { label: "Acme · Product Engineer", roleId: "role-1" } }), {
+    label: "이 기회에 대해 묻는 중",
+    body: "Acme · Product Engineer",
+  });
+  const markup = renderCard(
+    <CareerReplyTargetCard
+      target={{ kind: "opportunity", mention: { label: "Acme", roleId: "company-1", targetKind: "company" } }}
+      onDismiss={() => undefined}
+    />
+  );
+  assert.match(markup, /data-career-reply-target="opportunity"/);
+  assert.match(markup, /aria-label="답장 대상 지우기"/);
 });
