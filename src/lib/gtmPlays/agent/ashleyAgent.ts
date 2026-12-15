@@ -64,6 +64,7 @@ import { theySentOf, type TheirMail, type TheySent } from "./ashleyTheySent";
 import type { AshleyDecisionKind, ConversationMessage, ConversationStore, HistoryEntry, InterestSignal } from "./conversation";
 import { agreedNow, COMPANY_MEMBERS_WAIT_MS, COMPANY_MAIL_WONT_GO, companyWaitLabel, type CompanyAsk } from "./companyMail";
 import { agentPersonLink } from "./replies";
+import type { ReplyCardLine } from "./replyCard";
 import { REQUEST_FOUND_BY, requestContextLine } from "./request";
 import type { AgentEvent, AgentPerson, AgentPosting } from "./types";
 import type { MailAttachment } from "../inviteResume";
@@ -267,8 +268,12 @@ export type AshleyIO = {
   recordSpend(usd: number, person: Pick<AshleyPerson, "id" | "isTest"> | null): Promise<void>;
   /** Resend. Missing in the replay: nothing can go out. */
   send?: (mail: OutgoingMail) => Promise<{ providerMessageId: string | null; rfcMessageId: string | null }>;
-  /** A line in the reply alert's Slack thread of this person (or the day's thread). */
-  slack(text: string, personId: string | null): Promise<void>;
+  /**
+   * Slack hears of it on this person's reply card (replyCard.ts), or as a line under the daily report when it is about
+   * no one person. `line` says what the card needs instead of the text: a mail to the candidate is in the card's
+   * conversation already, and a hand-off changes its state.
+   */
+  slack(text: string, personId: string | null, line?: ReplyCardLine): Promise<void>;
   /** The opt-out path (the mail's own unsubscribe; a person ended). */
   stopContact(args: { personId: string | null; mailId: string | null; email: string; note: string }): Promise<void>;
   /** A line on the person's timeline (postings: the URLs it is about, Ashley's similar roles). */
@@ -1230,7 +1235,7 @@ async function deliver(io: AshleyIO, args: {
     });
     return "failed";
   }
-  await io.slack(sentReplySlackText({ who: args.who, text: parts.body, link: parts.link }), args.slackPersonId).catch(() => undefined);
+  await io.slack(sentReplySlackText({ who: args.who, text: parts.body, link: parts.link }), args.slackPersonId, { kind: "sent" }).catch(() => undefined);
   return "sent";
 }
 
@@ -1278,7 +1283,7 @@ async function sendExtra(
   const parts = partsOf(item);
   const sent = await sendOnce(io, outgoing(io, parts, key));
   await recordSent(io, parts, item.to, sent);
-  await io.slack(sentReplySlackText({ who: item.who, text: item.body, link: item.link }), item.slackPersonId).catch(() => undefined);
+  await io.slack(sentReplySlackText({ who: item.who, text: item.body, link: item.link }), item.slackPersonId, { kind: "sent" }).catch(() => undefined);
   return { providerId: sent.providerMessageId ?? "" };
 }
 
@@ -1338,7 +1343,7 @@ export async function flushQueuedReplies(io: AshleyIO, limit: number, now = new 
 
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Hand-off in the reply alert's Slack thread: @mention, the reason, /ops, the Gmail thread, the signup link. */
+/** Hand-off on the person's reply card in Slack: @mention, the reason, /ops, the Gmail thread, the signup link. */
 export async function handOff(
   io: AshleyIO, message: Pick<ConversationMessage, "personId" | "counterpartEmail" | "rfcMessageId">, reason: string,
   extra: { draft?: string; link?: { label: string; url: string } | null; root?: AshleyMail | null; who?: string; personId?: string | null } = {},
@@ -1348,14 +1353,14 @@ export async function handOff(
   const personId = extra.personId !== undefined ? extra.personId : message.personId;
   const opsUrl = personId ? agentPersonLink(io.settings.origin, { id: personId, email: message.counterpartEmail })
     : new URL("/ops/gtm-plays?tab=5", io.settings.origin).toString();
+  const gmailUrl = gmailThreadSearchLink(root?.fromEmail || io.settings.mailbox, message.rfcMessageId);
   const text = handoffSlackText({
-    mentionUserId: io.settings.handoffSlackUserId, reason, who: extra.who ?? message.counterpartEmail, opsUrl,
-    gmailUrl: gmailThreadSearchLink(root?.fromEmail || io.settings.mailbox, message.rfcMessageId), signupUrl,
+    mentionUserId: io.settings.handoffSlackUserId, reason, who: extra.who ?? message.counterpartEmail, opsUrl, gmailUrl, signupUrl,
   });
   const draft = extra.draft?.trim()
     ? `\nAshley가 쓴 답장 (보내지 않음):\n${extra.draft.trim().split("\n").map((line) => `> ${line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}`).join("\n")}${extra.link ? `\n링크: ${extra.link.url}` : ""}`
     : "";
-  await io.slack(`${text}${draft}`, personId);
+  await io.slack(`${text}${draft}`, personId, { kind: "handoff", reason, gmailUrl, signupUrl, draft: extra.draft?.trim() || null });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1832,7 +1837,7 @@ async function tellCompanyIntroAsk(io: AshleyIO, ask: CompanyIntroAsk, now: Date
   await io.relays.claim({ companyEmail: companyMail.toEmail, personId: person.id, kind: "wants_more", companyMailId: companyMail.id, inboundMessageId: null });
   await io.closeCompanyIntroAsk?.(ask.id, { told: true, providerId: sent.providerMessageId });
   await io.notePerson(person.id, `${ASHLEY_NOTE.companyIntro}${company || "회사"}`);
-  await io.slack(sentReplySlackText({ who, text: body, link }), person.id).catch(() => undefined);
+  await io.slack(sentReplySlackText({ who, text: body, link }), person.id, { kind: "sent" }).catch(() => undefined);
   return "sent";
 }
 
@@ -2438,7 +2443,7 @@ async function tellAskFollowup(io: AshleyIO, follow: AskFollowupIo, notice: AskN
   await recordSent(io, parts, { email: candidateRoot.toEmail, kind: "candidate", personId: person.id, rootMailId: candidateRoot.id }, sent);
   await follow.end(notice.keys, { how: "mail", providerId: sent.providerMessageId, claimId });
   await io.notePerson(person.id, `${notice.step === "told" ? ASHLEY_NOTE.askFollowedUp : ASHLEY_NOTE.askEnded}${companies}`);
-  await io.slack(sentReplySlackText({ who, text: mail.body, link: mail.link }), person.id).catch(() => undefined);
+  await io.slack(sentReplySlackText({ who, text: mail.body, link: mail.link }), person.id, { kind: "sent" }).catch(() => undefined);
   if (member) await copyToHarper(io, candidateRoot.toEmail);
   return "sent";
 }

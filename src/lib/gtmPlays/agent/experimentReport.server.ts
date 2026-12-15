@@ -7,7 +7,8 @@ import {
 } from "./experimentReport";
 import { kstClock } from "./people";
 import { gtmSignupsCte } from "./signups.server";
-import { postToGtmTalent, GTM_REPORT_MENTION } from "./slack.server";
+import { postNotice } from "./alerts.server";
+import { GTM_REPORT_MENTION } from "./slack.server";
 import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 
 /**
@@ -124,10 +125,10 @@ export async function postDueExperimentReports(now: Date): Promise<{ posted: str
     try {
       if (await reportPosted(test.key)) continue;
       const { text, blocks } = await experimentReportMessage(test);
-      const sent = await postToGtmTalent(text, blocks);
-      if (!sent.ok) throw new Error(sent.error);
+      const sent = await postNotice({ at: now.toISOString(), group: "report", title: `${test.title} 결과`, detail: "" }, { details: { text, blocks } });
+      if (!sent) throw new Error("Slack did not take the report");
       const { error } = await getSupabaseAdmin().from("logs").insert({
-        type: REPORT_LOG, user_id: null, meta_data: { key: test.key, ts: sent.ts, reportOn: test.reportOn },
+        type: REPORT_LOG, user_id: null, meta_data: { key: test.key, reportOn: test.reportOn },
       });
       if (error) throw error;
       posted.push(test.key);

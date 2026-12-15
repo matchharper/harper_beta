@@ -16,14 +16,12 @@ import { settleAnsweredByHuman, storeInbound, threadMessagesFor } from "./conver
 import {
   addressSearches, autoReplyReason, cutQuotedText, isUnsubscribeSubject, mailboxKey, matchAgentBounce, matchAgentUnsubscribe,
   matchHumanReply, matchInboundReply, maybeDeliveryReport, normalizeMessageId, OTHER_ADDRESS_NOTE, referencedMessageIds,
-  REPLY_ALERT_CHARS, REPLY_WINDOW_DAYS, replyAlertText, replyExcerpt, replyMailboxes, replyReadingTroubles, threadMailIdOf,
+  REPLY_WINDOW_DAYS, replyMailboxes, replyReadingTroubles, threadMailIdOf,
   type AgentSentMail, type InboundMatch, type ReplyReadingTrouble,
 } from "./replies";
-import { rememberReplyAlertThread } from "./ashleyHandoff.server";
 import { sentByAgent } from "./gmailMime";
 import { effectiveSenders } from "./senders";
 import { recentSenderAddresses } from "./senders.server";
-import { latestDailyReportTs, postToGtmTalent } from "./slack.server";
 import { readAgentPerson, readAgentSettings, updateAgentPerson } from "./store.server";
 import type { AgentPerson, AgentSettings } from "./types";
 
@@ -44,8 +42,7 @@ import type { AgentPerson, AgentSettings } from "./types";
  *   "답장 옴" (follow-up stopped, counts in 답장), and a timeline line "답장 옴 · 자동 (<mailbox>)". A reply from
  *   another address than the mail's recipient (their personal address, a forwarded colleague) is stored on the
  *   recipient's address with its own in from_email: Ashley judges whether it is the same person.
- * - the reply that made the person replied is posted to Slack #gtm-talent right away (alertReply); a Slack failure is logged and reading goes on. What a reply means (stop, not
- *   interested) is Ashley's decide, not a word list.
+ * - what a reply means (stop, not interested) is Ashley's decide, not a word list.
  * - a mail sent from the mailbox (SENT) in one of our threads: a person on the team answered. Stored with author human;
  *   the thread is human-owned from then on, and the inbound mails it answers get no Ashley decision
  *   (settleAnsweredByHuman). The agent's own mails from a Gmail mailbox (12/2: first mails, follow-ups and Ashley's
@@ -57,7 +54,7 @@ import type { AgentPerson, AgentSettings } from "./types";
  *   address on the shared opt-out list, the person ended.
  * Applying is idempotent: a Gmail message is stored once (unique gmail_message_id), a person moves to replied once
  * (from sent or ended) and gets one opt-out line, so the same Gmail message read again, or read in two mailboxes,
- * changes nothing and posts nothing. The service account reads with domain-wide delegation and the Gmail read-only
+ * changes nothing. The service account reads with domain-wide delegation and the Gmail read-only
  * scope; without it configured, or on any Gmail error, the tick goes on (kept on the mailbox row, shown on /ops by
  * agentHealth), and follow-ups wait until every mailbox reads again (followUpsOnHold).
  */
@@ -491,7 +488,8 @@ async function matchBatch(items: readonly Inbound[], kind: "reply" | "sent"): Pr
 /**
  * A reply in one of our threads: stored once in full, on the address we wrote to (a reply from another address keeps
  * its own in fromEmail, and Ashley judges whether it is the same person), and the candidate replied (once, from sent
- * or ended). A company mail's reply has no person row to change. Slack hears of it when the person changed.
+ * or ended). A company mail's reply has no person row to change. Slack shows every stored mail on the person's card
+ * (replyCards.server.ts).
  */
 async function recordReply(match: InboundMatch, parsed: ParsedGmailMessage, mailbox: string) {
   const { mail, otherSender } = match;
@@ -507,8 +505,6 @@ async function recordReply(match: InboundMatch, parsed: ParsedGmailMessage, mail
   const person = await updateAgentPerson(mail.personId, {
     status: "replied", repliedAt: parsed.receivedAt, followupDueAt: null,
   }, { kind: "replied", by: AGENT, note: `답장 옴 · 자동 (${mailbox})${otherSender ? ` · ${OTHER_ADDRESS_NOTE} ${parsed.fromEmail ?? ""}`.trimEnd() : ""}` }, ["sent", "ended"]);
-  // The same message read again (a failed tick, the backfill) posts nothing.
-  if (person) await alertReply(person, mail, parsed, otherSender ? parsed.fromEmail : null);
   return { replied: Boolean(person), stored: saved.created };
 }
 
@@ -527,31 +523,6 @@ async function recordHumanReply(mail: AgentSentMail, parsed: ParsedGmailMessage,
   });
   await settleAnsweredByHuman(mail.mailId, parsed.receivedAt);
   return saved.created;
-}
-
-/**
- * The reply in Slack #gtm-talent right away, as a comment under the latest daily numbers post (on its own before the
- * first one). `otherSender`: the address it came from when that is not the mail's recipient. A Slack or read failure
- * never stops reply reading: logged and skipped.
- */
-async function alertReply(changed: AgentPerson | null, mail: AgentSentMail, parsed: ParsedGmailMessage, otherSender: string | null) {
-  if (!mail.personId) return;
-  try {
-    const person = changed ?? await readAgentPerson(mail.personId);
-    const threadTs = await latestDailyReportTs().catch((error) => {
-      console.warn("[gtm-agent] daily report post not read", errorText(error).slice(0, 300));
-      return null;
-    });
-    const posted = await postToGtmTalent(replyAlertText({
-      personId: mail.personId, name: person?.name ?? null, email: mail.toEmail, source: person?.source ?? null,
-      isTest: person?.isTest ?? false, reply: replyExcerpt(parsed.body, REPLY_ALERT_CHARS), otherSender, origin: GTM_HARPER_ORIGIN,
-    }), undefined, { threadTs });
-    if (!posted.ok) console.warn("[gtm-agent] reply not posted to Slack", mail.personId, posted.error);
-    // Ashley's lines (hand-offs, sent replies) go in this thread (agent/ashleyHandoff.server.ts).
-    else await rememberReplyAlertThread(mail.personId, threadTs ?? posted.ts);
-  } catch (error) {
-    console.warn("[gtm-agent] reply not posted to Slack", mail.personId, errorText(error).slice(0, 300));
-  }
 }
 
 /**
