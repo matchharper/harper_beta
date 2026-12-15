@@ -4,7 +4,7 @@ import { gtmRead, gtmWrite } from "../db.server";
 import { GTM_HARPER_ORIGIN } from "../shared";
 import { ASHLEY_SLACK_TITLE } from "./ashleyMail";
 import { readConversationMessages } from "./conversationViews.server";
-import { cardAction, replyCard, type ReplyCardLine, type ReplyCardNote, type ReplyCardPerson, type ReplyCardState } from "./replyCard";
+import { CARD_FRESH_MS, cardAction, replyCard, type ReplyCardLine, type ReplyCardNote, type ReplyCardPerson, type ReplyCardState } from "./replyCard";
 import { deleteFromGtmTalent, latestDailyReportTs, postToGtmTalent, updateInGtmTalent } from "./slack.server";
 import { readAgentSettings } from "./store.server";
 
@@ -64,7 +64,11 @@ export async function addReplyCardLine(text: string, personId: string | null, li
 
 type Candidate = ReplyCardPerson & { state: ReplyCardState; stamp: string };
 
-/** Everyone whose card may have to change, with a stamp of the rows it is made from; the oldest news first. */
+/**
+ * Everyone whose card may have to change, with a stamp of the rows it is made from; the oldest news first. Someone
+ * without a card is here only while their last mail is fresh enough for one (replyCard.ts CARD_FRESH_MS): the others
+ * would be read on every tick for nothing, before the new ones, until the tick's time is gone (12/15).
+ */
 async function candidates(): Promise<Candidate[]> {
   const rows = await gtmRead((sql) => sql<Array<{
     id: string; name: string | null; email: string; source: string | null; is_test: boolean | null; reply_card: ReplyCardState | null; rows: string;
@@ -76,6 +80,8 @@ async function candidates(): Promise<Candidate[]> {
     group by p.id
     having bool_or(c.direction = 'inbound')
       and (max(greatest(c.created_at, c.decided_at)) > now() - make_interval(days => ${LOOK_BACK_DAYS}) or p.reply_card ->> 'waiting' = 'true')
+      and (p.reply_card ->> 'ts' is not null
+        or max(c.occurred_at) filter (where c.direction = 'inbound' or c.send_status = 'sent') > now() - make_interval(secs => ${CARD_FRESH_MS / 1000}::int))
     order by max(c.created_at)
   `);
   return rows.map((row) => {
