@@ -1,7 +1,7 @@
 /**
  * #5 first mail in sentence slots (F, Shaun and Chris approved the copy 12/14; doc 'F 문구 초안'): an external posting's
  * first mail picks, per person, a subject (1 of 7), one sentence for each of six body slots (1 of 3 each) and an HTML
- * shape (1 of 2), so the frame every mail shares (subject, intro, lead, link line, closing, HTML) is not one fixed text
+ * shape (② plain only since 12/15), so the frame every mail shares (subject, intro, lead, link line, closing, HTML) is not one fixed text
  * Gmail can group (the postings and their fit lines already differ per person). Pure: the renderer, the sender and the
  * tests share it.
  *
@@ -24,11 +24,15 @@ export type CopySlot = (typeof COPY_SLOTS)[number];
 /** What a first mail took: each slot's option (1-based, as the doc numbers them) and its HTML shape. */
 export type FirstMailPicks = Record<CopySlot, number> & { shape: CopyShape };
 
-/** Today's mail: every ①, styled (the Ops preview, other offers, tests). */
-export const ALL_FIRST: FirstMailPicks = { subject: 1, intro: 1, lead: 1, why: 1, link: 1, ask: 1, close: 1, shape: "styled" };
+/** Today's mail: every ①, plain (the Ops preview, other offers, tests). */
+export const ALL_FIRST: FirstMailPicks = { subject: 1, intro: 1, lead: 1, why: 1, link: 1, ask: 1, close: 1, shape: "plain" };
 
 const KEY = "first_mail_copy_v2";
-export const SHAPES: readonly CopyShape[] = ["styled", "plain"];
+/**
+ * The shapes a first mail is picked from: only ② "plain" since 12/15 (Shaun). Seed checks 12/14–12/15: ① "styled" put
+ * personal-Gmail seeds in spam 6/6, 6/6 and 3/6, ② none. "styled" stays a CopyShape so mails sent in it still read.
+ */
+export const SHAPES: readonly CopyShape[] = ["plain"];
 
 const KO_COUNT = ["", "한", "두", "세", "네", "다섯"];
 const EN_COUNT = ["", "one", "two", "three", "four", "five"];

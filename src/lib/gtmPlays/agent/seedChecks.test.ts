@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  isPersonalGmail, kstParts, nextSeedShape, nextSeedlist, passesInARow, restartReady, retiredMayReturn, seedCheckClosesNow,
-  seedCheckDue, seedCheckLine, seedCheckPassed, seedCounts, seedPlacement, seedRecipients, seedSpamAlarm, seedWeekdays,
+  SEED_SHAPE, controlCheck, isPersonalGmail, kstParts, nextSeedlist, passesInARow, restartReady, retiredMayReturn,
+  seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue, seedCheckLine, seedCheckPassed, seedCheckVariant, seedCounts,
+  seedListUnsubscribeHeaders, seedPlacement, seedRecipients, seedSpamAlarm, seedVerdicts, seedWeekdays,
   type SeedCheckSummary, type SeedResult,
 } from "./seedChecks";
 import { MailReachError, mailreachConfigured, parseMailReachTest } from "./mailreach";
 
 const check = (over: Partial<SeedCheckSummary> = {}): SeedCheckSummary => ({
-  id: "c", mailbox: "ashley@talentharper.com", shape: "styled", seedlist: 1, status: "done", sentCount: 28, error: null,
+  id: "c", mailbox: "ashley@matchharper.com", shape: "styled", seedlist: 1, status: "done", sentCount: 28, error: null,
   createdAt: "2026-12-15T01:00:00.000Z", completedAt: "2026-12-15T02:00:00.000Z",
   total: 6, inbox: 6, tabs: 0, spam: 0, missing: 0, ...over,
 });
@@ -65,10 +66,8 @@ test("restart and a retired mailbox's way back: the last 3 read checks all passe
   assert.equal(retiredMayReturn([fail, pass, pass]), false);
 });
 
-test("shapes alternate from styled, seedlists go 1 to 4 and round", () => {
-  assert.equal(nextSeedShape(null), "styled");
-  assert.equal(nextSeedShape({ shape: "styled" }), "plain");
-  assert.equal(nextSeedShape({ shape: "plain" }), "styled");
+test("every check is plain (12/15), seedlists go 1 to 4 and round", () => {
+  assert.equal(SEED_SHAPE, "plain");
   assert.deepEqual([null, 1, 2, 3, 4, 9].map((last) => nextSeedlist(last === null ? null : { seedlist: last })), [1, 2, 3, 4, 1, 1]);
 });
 
@@ -119,10 +118,10 @@ test("a waiting check closes when MailReach says so, all seeds arrived, 30 minut
 
 test("the /ops line says the inbox count, what else happened, the shape and the day", () => {
   assert.deepEqual(seedCheckLine(check({ inbox: 5, tabs: 1 })), {
-    text: "시드 점검 · 개인 Gmail 5/6 받은편지함 (탭 1) · 모양 ① · 12/15", alert: false,
+    text: "시드 점검 · 모양 ① · 개인 Gmail 5/6 받은편지함 (탭 1) · 12/15", alert: false,
   });
   const spam = seedCheckLine(check({ shape: "plain", inbox: 3, spam: 2, missing: 1 }));
-  assert.equal(spam?.text, "시드 점검 · 개인 Gmail 3/6 받은편지함 (스팸함 2 · 안 옴 1) · 모양 ② · 12/15");
+  assert.equal(spam?.text, "시드 점검 · 개인 Gmail 3/6 받은편지함 (스팸함 2 · 안 옴 1) · 12/15");
   assert.equal(spam?.alert, true);
   assert.equal(seedCheckLine(check({ status: "sending", sentCount: 7, completedAt: null }))?.text, "시드 점검 중 (7통 보냄) · 12/15");
   assert.equal(seedCheckLine(check({ status: "failed", error: "MailReach가 점검을 거절했어요" }))?.alert, true);
@@ -151,4 +150,54 @@ test("MailReach: a test is read with or without a data wrapper; no id is an erro
   assert.equal(mailreachConfigured({}), false);
   assert.equal(mailreachConfigured({ MAILREACH_API_KEY: "  " }), false);
   assert.equal(mailreachConfigured({ MAILREACH_API_KEY: "k" }), true);
+});
+
+// Seed-only experiments (12/15): a variant by mailbox until its Korea-time day (exclusive).
+const VARIANTS = {
+  "ashley@talentharper.com": { variant: "no_list_unsubscribe" as const, until: "2026-12-19" },
+  "ashley.kim@talentharper.com": { variant: "optout_by_reply" as const, until: "2026-12-19" },
+};
+
+test("variant: by mailbox, until its Korea-time day (12/18 23:59 KST still the experiment, 12/19 00:00 KST control)", () => {
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-16T00:30:00Z", VARIANTS), "no_list_unsubscribe");
+  assert.equal(seedCheckVariant(" Ashley.Kim@talentharper.com ", "2026-12-16T00:30:00Z", VARIANTS), "optout_by_reply");
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-18T14:59:00Z", VARIANTS), "no_list_unsubscribe");
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-18T15:00:00Z", VARIANTS), "control");
+  assert.equal(seedCheckVariant("ashley@matchharper.com", "2026-12-16T00:30:00Z", VARIANTS), "control");
+  assert.equal(controlCheck({ mailbox: "ashley@talentharper.com", createdAt: "2026-12-16T00:30:00Z" }, VARIANTS), false);
+});
+
+test("variant mails: no_list_unsubscribe drops the headers only; optout_by_reply drops the body link only", () => {
+  const url = "https://jobs.talentharper.com/u/m1/t1";
+  assert.deepEqual(seedListUnsubscribeHeaders("control", url, "ashley@talentharper.com"), {
+    "List-Unsubscribe": `<${url}>, <mailto:ashley@talentharper.com?subject=unsubscribe>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  });
+  assert.deepEqual(seedListUnsubscribeHeaders("no_list_unsubscribe", url, "ashley@talentharper.com"), {});
+  assert.equal(Object.keys(seedListUnsubscribeHeaders("optout_by_reply", url, "ashley@talentharper.com")).length, 2);
+  assert.equal(seedBodyOptOutUrl("control", url), url);
+  assert.equal(seedBodyOptOutUrl("no_list_unsubscribe", url), url);
+  assert.equal(seedBodyOptOutUrl("optout_by_reply", url), null);
+});
+
+test("a variant check never counts for turning a mailbox on: passes and the 콜드 한도 일정's verdicts read control only", () => {
+  // The fixture's mailbox (ashley@matchharper.com) is control; ashley@talentharper.com on 12/16–12/18 is a variant.
+  const variantPass = (createdAt: string) => check({ mailbox: "ashley@talentharper.com", createdAt, completedAt: createdAt, inbox: 6 });
+  const days = ["2026-12-18T01:00:00Z", "2026-12-17T01:00:00Z", "2026-12-16T01:00:00Z"].map(variantPass);
+  assert.equal(passesInARow(days), false);
+  assert.equal(restartReady(days), false);
+  assert.equal(retiredMayReturn(days), false);
+  assert.deepEqual(seedVerdicts(days), []);
+  // From 12/19 it is control again: three passes count.
+  const back = ["2026-12-23T01:00:00Z", "2026-12-22T01:00:00Z", "2026-12-21T01:00:00Z"].map(variantPass);
+  assert.equal(passesInARow([...back, ...days]), true);
+  assert.equal(seedVerdicts([...back, ...days]).length, 3);
+  // Its spam alarm still stands (the health gate reads the latest check: stopping is safe).
+  assert.equal(seedSpamAlarm(check({ mailbox: "ashley@talentharper.com", createdAt: "2026-12-16T01:00:00Z", inbox: 1, spam: 3 })), true);
+});
+
+test("the /ops line names a running experiment", () => {
+  const line = seedCheckLine(check({ mailbox: "ashley@talentharper.com", shape: "plain", createdAt: "2026-12-16T01:00:00Z",
+    completedAt: "2026-12-16T02:00:00Z", inbox: 1, tabs: 5 }));
+  assert.equal(line?.text, "시드 점검 · 시험: 수신 거부 헤더 없음 · 개인 Gmail 1/6 받은편지함 (탭 5) · 12/16");
 });

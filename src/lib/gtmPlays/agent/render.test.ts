@@ -301,3 +301,18 @@ test("form B (12/9 A/B): the first posting with what it does, the others on one 
   // One posting: nothing to tell apart.
   assert.equal(firstMail({ form: "b", postings: postings.slice(0, 1) }).text, firstMail({ postings: postings.slice(0, 1) }).text);
 });
+
+test("first mails go plain by default (12/15): a mail written in Gmail, no styles or Harper layout", () => {
+  const mail = firstMail();
+  assert.match(mail.html, /^<div dir="ltr">/);
+  assert.doesNotMatch(mail.html, /style=|class=|data-harper-email|<style/);
+  assert.match(mail.html, /<a href="[^"]+">/);
+});
+
+test("an opt-out by reply (the seed experiment optout_by_reply): the Harper link is the only link", () => {
+  const mail = firstMail({ unsubscribeUrl: null });
+  assert.equal((mail.html.match(/<a href=/g) ?? []).length, 1);
+  assert.match(mail.html, /<a href="https:\/\/matchharper\.com\/jobs\/invite\/abc">/);
+  assert.match(mail.text, /이런 메일을 더 받지 않으시려면 답장으로 알려 주세요\./);
+  assert.equal((firstMail().html.match(/<a href=/g) ?? []).length, 2);
+});

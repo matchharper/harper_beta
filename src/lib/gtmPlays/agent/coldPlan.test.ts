@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  autoColdStep, cleanColdPlan, coldCapToday, coldPlanLabel, coldStateLine, dailyCapHoldsCold, domainColdRoom, healthLetsRaise,
-  nextWarmupLevel, owesStepDown, resumedPlan, scheduledColdCap, seedStreak, stepDownWarmup, taperZeroWeek, type ColdPlan, type SeedVerdict,
+  autoColdStep, cleanColdPlan, coldCapToday, coldPlanLabel, coldStateLine, coldStuck, coldStuckLine, dailyCapHoldsCold, domainColdRoom,
+  healthLetsRaise, nextWarmupLevel, owesStepDown, resumedPlan, scheduledColdCap, seedStreak, startedPlan, stepDownWarmup, taperZeroWeek,
+  type ColdPlan, type SeedVerdict,
 } from "./coldPlan";
+import { ALERT_EVERY_MS } from "./alerts";
 
 const pass = { seedsPass: true, visitsPass: true, unsubscribesPass: true, postmasterPass: null } as const;
 
@@ -123,4 +125,44 @@ test("/ops: the state line, and a daily max that holds the schedule", () => {
   assert.equal(dailyCapHoldsCold({ coldPlan: warm, dailyCap: 150 }, "2026-12-17"), null);
   assert.equal(dailyCapHoldsCold({ coldPlan: { kind: "taper", start: "2026-12-15" }, dailyCap: 150 }, "2026-12-17"), null);
   assert.equal(dailyCapHoldsCold({ dailyCap: 10 }, "2026-12-17"), null);
+});
+
+// 14일 막힘 알림 (Shaun 12/15).
+const stuckVerdict = (at: string, inbox: number, tabs = 6 - inbox, spam = 0) => ({
+  at, personalGmailTotal: 6, personalGmailInbox: inbox, personalGmailSpam: spam, personalGmailTabs: tabs,
+});
+
+test("stuck: 13 days waiting no alert, 14 days alert with the latest check; 3 passes since: no alert", () => {
+  const since = "2026-12-15T01:00:00.000Z";
+  const failing = [stuckVerdict("2026-12-28T02:00:00Z", 1, 5), stuckVerdict("2026-12-25T02:00:00Z", 1, 5)];
+  assert.equal(coldStuck({ state: "waiting", since, now: new Date("2026-12-28T00:59:00Z"), seeds: failing }), null, "13 days and 23h");
+  const stuck = coldStuck({ state: "waiting", since, now: new Date("2026-12-29T01:00:00Z"), seeds: failing });
+  assert.deepEqual(stuck, { days: 14, latest: failing[0] });
+  assert.equal(
+    coldStuckLine("ashley@matchharper.com", stuck as NonNullable<typeof stuck>),
+    "ashley@matchharper.com: 14일째 시드 점검을 통과하지 못했어요 (최근 12/28 받은편지함 1/6 · 탭 5 · 스팸 0). 저절로는 다시 시작하지 않아요. 원인을 확인해 주세요.",
+  );
+  const passing = [stuckVerdict("2026-12-28T02:00:00Z", 6), stuckVerdict("2026-12-25T02:00:00Z", 5), stuckVerdict("2026-12-24T02:00:00Z", 6)];
+  assert.equal(coldStuck({ state: "waiting", since, now: new Date("2026-12-29T01:00:00Z"), seeds: passing }), null);
+  // Passes from before it began waiting (or before the stop) do not count.
+  assert.ok(coldStuck({ state: "auto_stopped", since: "2026-12-26T00:00:00Z", now: new Date("2027-01-10T00:00:00Z"), seeds: passing }));
+  // Sending, no plan, or no start time: never stuck.
+  assert.equal(coldStuck({ state: "sending", since, now: new Date("2027-02-01T00:00:00Z"), seeds: [] }), null);
+  assert.equal(coldStuck({ state: null, since, now: new Date("2027-02-01T00:00:00Z"), seeds: [] }), null);
+  assert.equal(coldStuck({ state: "waiting", since: null, now: new Date("2027-02-01T00:00:00Z"), seeds: [] }), null);
+  assert.match(coldStuckLine("a@talentharper.com", { days: 20, latest: null }), /최근 읽은 시드 점검 없음/);
+});
+
+test("waitingSince: kept on a waiting plan, dropped once it starts", () => {
+  assert.deepEqual(cleanColdPlan({ kind: "warmup", start: null, waitingSince: "2026-12-15T01:00:00Z" }), {
+    kind: "warmup", start: null, waitingSince: "2026-12-15T01:00:00.000Z",
+  });
+  assert.deepEqual(cleanColdPlan({ kind: "taper", start: "2026-12-16", waitingSince: "2026-12-15T01:00:00Z" }), { kind: "taper", start: "2026-12-16" });
+  assert.deepEqual(startedPlan({ kind: "warmup", start: null, waitingSince: "2026-12-15T01:00:00.000Z" }, "2026-12-20"), {
+    kind: "warmup", start: "2026-12-20",
+  });
+});
+
+test("the stuck alert is sent at most once a week a mailbox", () => {
+  assert.equal(ALERT_EVERY_MS.cold_stuck, 7 * 24 * 3_600_000);
 });

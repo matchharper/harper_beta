@@ -403,7 +403,7 @@ export function renderAgentMail(input: {
   copy?: AgentCopyArm; form?: AgentFormArm;
   /**
    * An external posting's first mail's picks (F, agent/copySlots.ts firstMailPicks): its subject, frame sentences and
-   * HTML shape. None: the one form (all ①, styled), as the Ops preview and every other mail.
+   * HTML shape. None: the one form (all ①, plain since 12/15), as the Ops preview and every other mail.
    */
   slots?: FirstMailPicks | null;
 }): { subject: string; html: string; text: string } {
@@ -544,8 +544,9 @@ export function eventBulletMarkdown(event: AgentOfferEvent, language: AgentMailL
 }
 
 /**
- * A #5 mail's markdown as HTML and as text. `styled` (the default): Harper's mail layout. `plain` (F, Shaun 12/14): the
- * same words and links with no styles, fonts or layout, as a mail written in Gmail is (agent/copySlots.ts).
+ * A #5 mail's markdown as HTML and as text. `plain` (the default since 12/15, Shaun): the words and links with no styles,
+ * fonts or layout, as a mail written in Gmail is; every first mail, follow-up and offer goes so (seed checks 12/14–12/15:
+ * the styled layout put personal-Gmail seeds in spam, plain did not). `styled`: Harper's mail layout, only when asked.
  */
 export function agentMailHtml(markdown: string, options: { shape?: CopyShape } = {}): { html: string; text: string } {
   const rendered = renderReplyEmail(markdown, { audience: "talent" });
@@ -554,7 +555,7 @@ export function agentMailHtml(markdown: string, options: { shape?: CopyShape } =
     .replace('data-harper-email-body-container="true" style="', `data-harper-email-body-container="true" style="font-family:${MAIL_FONT};`)
     // A list of one posting is a tight list (no <p> inside): its item keeps the line break between head and summary too.
     .replace(/<li style="margin:4px 0">(?!\s*<p)/g, '<li style="margin:4px 0;white-space:pre-line">');
-  return { html: options.shape === "plain" ? plainMailHtml(html) : html, text: rendered.text };
+  return { html: (options.shape ?? "plain") === "plain" ? plainMailHtml(html) : html, text: rendered.text };
 }
 
 /**

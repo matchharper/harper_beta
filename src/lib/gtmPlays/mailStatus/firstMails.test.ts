@@ -66,13 +66,13 @@ test("seed checks show under their mailbox's day, latest of the day, none on a s
   const view = buildFirstMailsView([], ["a@talentharper.com", "b@talentharper.com", "c@matchharper.com"], "2026-12-20", [
     { email: "a@talentharper.com", day: "2026-12-18", at: "2026-12-18T01:00:00Z", inbox: 3, total: 6, spam: 3, shape: "styled" },
     { email: "a@talentharper.com", day: "2026-12-18", at: "2026-12-18T05:00:00Z", inbox: 5, total: 6, spam: 1, shape: "plain" },
-    { email: "c@matchharper.com", day: "2026-12-19", at: "2026-12-19T05:00:00Z", inbox: 2, total: 6, spam: 2, shape: "styled" },
+    { email: "c@matchharper.com", day: "2026-12-19", at: "2026-12-19T05:00:00Z", inbox: 2, total: 6, spam: 2, shape: "plain", experiment: true },
   ]);
   const at = (key: string) => view.rows.find((row) => row.key === key)!;
   const i18 = view.days.indexOf("2026-12-18");
   const i19 = view.days.indexOf("2026-12-19");
-  assert.deepEqual(at("first:a@talentharper.com").seeds[i18], { text: "시드 5/6 ②", alert: false });
+  assert.deepEqual(at("first:a@talentharper.com").seeds[i18], { text: "시드 5/6", alert: false });
   assert.equal(at("first:talentharper.com").seeds.every((cell) => cell === null), true);
-  assert.deepEqual(at("first:matchharper.com").seeds[i19], { text: "시드 2/6 ①", alert: true });
+  assert.deepEqual(at("first:matchharper.com").seeds[i19], { text: "시드 2/6 시험", alert: true });
   assert.equal(at("first:b@talentharper.com").seeds[i18], null);
 });

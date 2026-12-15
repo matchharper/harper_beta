@@ -8,7 +8,7 @@ import { readDomainGmailSpam, rememberedPostmasterReaders } from "../agent/postm
 import { REPLY_WINDOW_DAYS } from "../agent/replies";
 import { effectiveSenders, senderDomain, senderProvider } from "../agent/senders";
 import { recentSenderAddresses } from "../agent/senders.server";
-import { seedCheckRead } from "../agent/seedChecks";
+import { controlCheck, seedCheckRead } from "../agent/seedChecks";
 import { latestSeedChecksByMailbox } from "../agent/seedChecks.server";
 import { readAgentSettings } from "../agent/store.server";
 import { FIRST_MAIL_DAYS, GMAIL_RECIPIENT_DOMAINS, WEBMAIL_RECIPIENT_DOMAINS, type RecipientKind } from "./firstMails";
@@ -146,7 +146,10 @@ export async function readMailStatus(input: AgentPeriodInput, now = new Date()):
   const seedsByBox = await latestSeedChecksByMailbox(emails, 30).catch(() => new Map<string, never[]>());
   const seedChecks = [...seedsByBox.values()].flat().filter(seedCheckRead).map((check) => {
     const at = check.completedAt ?? check.createdAt;
-    return { email: check.mailbox, day: kstDay(new Date(at)), at, inbox: check.inbox, total: check.total, spam: check.spam, shape: check.shape };
+    return {
+      email: check.mailbox, day: kstDay(new Date(at)), at, inbox: check.inbox, total: check.total, spam: check.spam, shape: check.shape,
+      experiment: !controlCheck(check),
+    };
   });
 
   const all: MailStatusFacts = {
