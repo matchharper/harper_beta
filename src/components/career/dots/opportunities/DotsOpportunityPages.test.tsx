@@ -248,9 +248,9 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
       recommendationSummary: "최근에 한 일과 맞닿아 있어요.",
       recommendationConcerns: ["영어 면접이 있어요."],
       roleSummarySections: [
-        { title: "회사", content: "Example은 개발 도구를 만들어요." },
-        { title: "역할", content: "제품을 처음부터 만들어요." },
-        { title: "근무", content: "근무 형태는 원격이지만 상세 설명에는 주 3일 출근이라고 적혀 있어요." },
+        { label: "회사", content: "Example은 개발 도구를 만들어요." },
+        { label: "역할", content: "제품을 처음부터 만들어요." },
+        { label: "근무", content: "근무 형태는 원격이지만 상세 설명에는 주 3일 출근이라고 적혀 있어요." },
       ],
       companyEmployeeCountRange: "51-200",
     });

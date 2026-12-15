@@ -456,7 +456,8 @@
 }
 .career-dots-stages > ol {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 완료 holds its name alone, so its tile is narrower than the three that carry a count. */
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.6fr);
   gap: 24px;
   margin: 0;
   padding: 0;
