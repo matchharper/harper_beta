@@ -17,7 +17,7 @@ import {
   JOINED_CLAIM_STALE_MS, JOINED_PENDING, JOINED_TELL_DAYS, processAshleyReplies, type AshleyIO, type AshleyMail, type AshleyPerson, type AshleyTick, type CompanyIntroAsk,
   type CompanyIntroEnd, type JoinedPair, type OutgoingMail, type QueuedReply, type RelayMark, type RelayRow,
 } from "./ashleyAgent";
-import { postInReplyThread } from "./ashleyHandoff.server";
+import { addReplyCardLine } from "./replyCards.server";
 import { UNREACHABLE_NOTICE_GAVE_UP, UNREACHABLE_NOTICE_TRIES_KEY } from "./ashleyMember";
 import {
   closeAshleyIntroForJoinedLink, finishAshleyMemberIntro, giveUpAshleyMemberIntro, placeAshleyMember,
@@ -662,7 +662,7 @@ export async function ashleyServerIO(deps: AshleyDeps = {}): Promise<AshleyIO> {
     llm: ashleyLlm,
     recordSpend: (usd, person) => recordAgentSpend({ step: "reply", usd, personId: person?.id ?? null, isTest: person?.isTest ?? false }),
     send,
-    slack: (text, personId) => postInReplyThread(text, personId),
+    slack: addReplyCardLine,
     stopContact,
     notePerson: async (personId, note, postings) => {
       await updateAgentPerson(personId, {}, { kind: "note", by: AGENT, note: note.slice(0, 300), postings: postings?.slice(0, 4) });

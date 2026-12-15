@@ -1,14 +1,16 @@
 import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { dailyReportMessage, reportLink, reportPeriod } from "@/lib/gtmPlays/agent/dailyReport";
+import { getDefaultTalentGtmReportDate } from "@/lib/growthTalentGtmReport";
+import { agentAlert } from "@/lib/gtmPlays/agent/alerts.server";
+import { dailyReportMessages, type SlackMessage } from "@/lib/gtmPlays/agent/dailyReport";
+import { readDailyReport } from "@/lib/gtmPlays/agent/dailyReport.server";
 import { AGENT_EXPERIMENTS } from "@/lib/gtmPlays/agent/experiments";
 import { experimentReportMessage, postDueExperimentReports } from "@/lib/gtmPlays/agent/experimentReport.server";
-import { kstClock } from "@/lib/gtmPlays/agent/people";
+import { syncReplyCards } from "@/lib/gtmPlays/agent/replyCards.server";
 import { postToGtmTalent, rememberDailyReport } from "@/lib/gtmPlays/agent/slack.server";
-import { agentDaily } from "@/lib/gtmPlays/agent/views.server";
-import { GTM_HARPER_ORIGIN } from "@/lib/gtmPlays/shared";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 export const runtime = "nodejs";
 
 function authorized(req: NextRequest) {
@@ -20,10 +22,11 @@ function authorized(req: NextRequest) {
 }
 
 /**
- * Cron (daily, 09:00 KST): the #5 agent's numbers for the last 7 days as a table in #gtm-talent, with a link that opens
- * /ops 하루별 성능 on the same days (agent/dailyReport.ts). Candidates' replies are posted under it as comments. Then
- * any A/B result due today (agent/experimentReport.server.ts), once each.
- * ?dryRun=1 returns the message without posting; ?experiment=<key>&dryRun=1 returns that test's result as it is now.
+ * Cron (daily, 09:00 KST): the talent GTM report of the day before in #gtm-talent (agent/dailyReport.ts), its tables as
+ * comments, then the reply cards still waiting for a person moved under it. Then any A/B result due today
+ * (agent/experimentReport.server.ts), once each.
+ * ?dryRun=1 returns the messages without posting (&date=YYYY-MM-DD for another day);
+ * ?experiment=<key>&dryRun=1 returns that test's result as it is now.
  */
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -33,19 +36,38 @@ export async function GET(req: NextRequest) {
     if (!test) return NextResponse.json({ error: "Unknown experiment" }, { status: 404 });
     return NextResponse.json({ ok: true, posted: false, ...(await experimentReportMessage(test)) });
   }
-  const period = reportPeriod(kstClock(new Date()).day);
-  const daily = await agentDaily({ ...period, includeTest: false });
-  if (!daily.available) return NextResponse.json({ ok: true, posted: false, reason: "not_migrated" });
-  const { text, blocks } = dailyReportMessage({ days: daily.days, total: daily.total, link: reportLink(GTM_HARPER_ORIGIN, period) });
   const dryRun = ["1", "true"].includes(req.nextUrl.searchParams.get("dryRun") ?? "");
-  if (dryRun) return NextResponse.json({ ok: true, posted: false, text, blocks });
-  const posted = await postToGtmTalent(text, blocks);
-  if (!posted.ok) {
-    console.error("[gtm-agent] daily report not posted", posted.error);
-    return NextResponse.json({ error: posted.error }, { status: posted.status });
+  const asked = dryRun ? req.nextUrl.searchParams.get("date") : null;
+  const date = asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : getDefaultTalentGtmReportDate();
+
+  let report: { posted: boolean; error?: string };
+  try {
+    const { main, comments } = dailyReportMessages(await readDailyReport(date));
+    if (dryRun) return NextResponse.json({ ok: true, posted: false, main, comments });
+    report = await post(main, comments, date);
+  } catch (error) {
+    if (dryRun) throw error;
+    report = { posted: false, error: error instanceof Error ? error.message : String(error) };
   }
-  // Replies go under this post (agent/replies.server.ts); if it is not kept, they go under the previous one.
-  if (posted.ts) await rememberDailyReport(posted.ts, period).catch((error) => console.error("[gtm-agent] daily report not kept", error));
+  if (report.error) {
+    console.error("[gtm-agent] daily report", report.error);
+    await agentAlert("daily_report", report.error);
+  }
+  const cards = await syncReplyCards({ budgetMs: 60_000 });
   const experiments = await postDueExperimentReports(new Date());
-  return NextResponse.json({ ok: true, posted: true, experiments });
+  return NextResponse.json({ ok: !report.error, ...report, cards, experiments }, { status: report.error ? 500 : 200 });
+}
+
+/** The message, then its comments in order. A comment Slack refuses does not hold the others. */
+async function post(main: SlackMessage, comments: SlackMessage[], date: string): Promise<{ posted: boolean; error?: string }> {
+  const posted = await postToGtmTalent(main.text, main.blocks);
+  if (!posted.ok || !posted.ts) return { posted: false, error: posted.ok ? "Slack gave no ts" : posted.error };
+  // The reply cards go under this message; if it is not kept, they go under the previous one.
+  await rememberDailyReport(posted.ts, date).catch((error) => console.error("[gtm-agent] daily report not kept", error));
+  const failed: string[] = [];
+  for (const comment of comments) {
+    const sent = await postToGtmTalent(comment.text, comment.blocks, { threadTs: posted.ts });
+    if (!sent.ok) failed.push(`${comment.text}: ${sent.error}`);
+  }
+  return { posted: true, ...(failed.length ? { error: `댓글을 올리지 못했어요 · ${failed.join(" · ")}` } : {}) };
 }

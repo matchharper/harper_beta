@@ -6,7 +6,6 @@ import {
   AGENT_PEOPLE_MAX, agentFunnelBySource, excludeBucket, inFunnelColumn, tallyAgentPeople, type AgentExcludeBucket,
   type AgentFunnelNumbers, type AgentFunnelRow,
 } from "./funnel";
-import type { AgentDayRow } from "./daily";
 import {
   agentNumbersRows, allTimeEarliest, allTimeFrom, channelOfPerson, NO_QUERY, numbersRunOf, senderKeyOf, type NumbersAllTime, type NumbersRow,
   type NumbersRows,
@@ -413,22 +412,6 @@ export async function agentNumbers(args: AgentPeriodInput & {
     if (!isMissing(error)) throw error;
     return empty(false);
   }
-}
-
-/**
- * 하루별 성능 (agent/daily.ts; the Slack daily table and agent.daily read it): 수치 · 후보's 날짜 rows (agentNumbers), as
- * days. With `source`, only the people found there and that site's searches; with `configId`, only that 설정 묶음's.
- */
-export async function agentDaily(args: AgentPeriodInput & { includeTest: boolean; source?: string | null; configId?: string | null }): Promise<{
-  period: AgentPeriod; source: string | null; configId: string | null; total: AgentDayRow; days: AgentDayRow[]; available: boolean;
-}> {
-  // 지금까지 is not part of 하루별 성능: not read.
-  const numbers = await agentNumbers({ ...args, rows: "day" }, { withAllTime: false });
-  const asDay = ({ key, sources: _sources, ...row }: NumbersRow): AgentDayRow => ({ day: key, ...row });
-  return {
-    period: numbers.period, source: numbers.source, configId: numbers.configId,
-    total: asDay(numbers.total), days: numbers.rows.map(asDay), available: numbers.available,
-  };
 }
 
 /**
