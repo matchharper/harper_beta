@@ -13,7 +13,7 @@ import { EXPLORE_SOURCE, signalSourceInfo } from "./signals";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** No card for a conversation whose last mail is older than this (a new mailbox's first read brings old mails). */
-const CARD_FRESH_MS = 3 * DAY_MS;
+export const CARD_FRESH_MS = 3 * DAY_MS;
 /** A card waiting for a person moves to each morning's report this long; after that it stays where it is. */
 const CARD_CARRY_MS = 7 * DAY_MS;
 const LINES_MAX = 8;
