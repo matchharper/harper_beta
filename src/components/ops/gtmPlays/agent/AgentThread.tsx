@@ -111,7 +111,7 @@ function OfferContent({ person, stages, onPerson, postings = null }: {
 /** The email lookup, when there was one: still running, or how it ended, what it cost and the page the address was on. */
 function LookupLine({ lookup }: { lookup: AgentEmailLookup | null }) {
   if (!lookup) return null;
-  // treg before any Exa run (run.server.ts tryProfileRead, tryVendorLookup): its profile read and its email find.
+  // treg before any Exa run (run.server.ts tryVendorLookup): its email find (the profile read before it was dropped 12/15).
   if (lookup.vendorFirst) {
     const { profile, vendor } = lookup;
     const parts = [
