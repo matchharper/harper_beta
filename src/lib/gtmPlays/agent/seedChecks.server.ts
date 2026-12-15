@@ -15,7 +15,7 @@ import { agentMailLinkUrls } from "./linkHost";
 import { MailReachError, createSpamTest, mailreachConfigured, readSpamTest } from "./mailreach.server";
 import { agentLeadLine, agentSubject, renderAgentMail, type AgentMailLanguage } from "./render";
 import {
-  SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
+  checksForDue, SEEDS_PER_TICK, SEED_SCOPE, SEED_SHAPE, kstParts, nextSeedlist, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue,
   seedCheckVariant, seedCounts, seedListUnsubscribeHeaders, seedRecipients, type SeedCheckStatus, type SeedCheckSummary,
   type SeedResult, type SeedShape, type SeedVariant,
 } from "./seedChecks";
@@ -291,7 +291,7 @@ async function startDueChecks(settings: AgentSettings, now: Date, deadline: numb
     const today = checks.filter((check) => kstParts(new Date(check.createdAt)).day === day);
     const due = seedCheckDue({
       now, retired: Boolean(sender.retired), firstMailsOn: firstMailsOn(settings), cold: coldState(sender, brakes[sender.email]),
-      window: { startHour: settings.sendStartHour, endHour: settings.sendEndHour }, today,
+      window: { startHour: settings.sendStartHour, endHour: settings.sendEndHour }, today: checksForDue(sender.email, today),
     });
     if (!due) continue;
     const last = checks.find((check) => check.status !== "failed") ?? null;

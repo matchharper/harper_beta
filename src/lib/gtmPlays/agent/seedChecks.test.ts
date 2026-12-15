@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SEED_SHAPE, controlCheck, isPersonalGmail, kstParts, nextSeedlist, passesInARow, restartReady, retiredMayReturn,
-  seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue, seedCheckLine, seedCheckPassed, seedCheckVariant, seedCounts,
+  checksForDue, seedBodyOptOutUrl, seedCheckClosesNow, seedCheckDue, seedCheckLine, seedCheckPassed, seedCheckVariant, seedCounts,
   seedListUnsubscribeHeaders, seedPlacement, seedRecipients, seedSpamAlarm, seedVerdicts, seedWeekdays,
   type SeedCheckSummary, type SeedResult,
 } from "./seedChecks";
@@ -154,9 +154,31 @@ test("MailReach: a test is read with or without a data wrapper; no id is an erro
 
 // Seed-only experiments (12/15): a variant by mailbox until its Korea-time day (exclusive).
 const VARIANTS = {
-  "ashley@talentharper.com": { variant: "no_list_unsubscribe" as const, until: "2026-12-19" },
-  "ashley.kim@talentharper.com": { variant: "optout_by_reply" as const, until: "2026-12-19" },
+  "ashley@talentharper.com": { variant: "no_list_unsubscribe" as const, from: "2026-12-15T05:00:00Z", until: "2026-12-19" },
+  "ashley.kim@talentharper.com": { variant: "optout_by_reply" as const, from: "2026-12-15T05:00:00Z", until: "2026-12-19" },
 };
+
+test("variant: checks started before the experiment's start instant were control mails (12/15 morning, 12/14)", () => {
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-15T00:02:00Z", VARIANTS), "control");
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-14T10:35:00Z", VARIANTS), "control");
+  assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-15T05:30:00Z", VARIANTS), "no_list_unsubscribe");
+});
+
+test("one more check on the experiment's first day: only checks since it began count toward the day's one", () => {
+  const morning = { createdAt: "2026-12-15T00:02:00Z", status: "done" as const, sentCount: 6 };
+  const afternoon = { createdAt: "2026-12-15T05:40:00Z", status: "sending" as const, sentCount: 0 };
+  assert.deepEqual(checksForDue("ashley@talentharper.com", [morning], VARIANTS), []);
+  assert.deepEqual(checksForDue("ashley@talentharper.com", [afternoon, morning], VARIANTS), [afternoon]);
+  // A mailbox with no experiment keeps every check of the day.
+  assert.deepEqual(checksForDue("ashley@matchharper.com", [morning], VARIANTS), [morning]);
+  const due = (today: readonly { createdAt: string; status: "done" | "sending" | "failed"; sentCount: number }[]) => seedCheckDue({
+    now: new Date("2026-12-15T05:45:00Z"), retired: false, firstMailsOn: true, cold: "auto_stopped",
+    window: { startHour: 9, endHour: 21 }, today,
+  });
+  assert.equal(due(checksForDue("ashley@talentharper.com", [morning], VARIANTS)), true);
+  assert.equal(due(checksForDue("ashley@talentharper.com", [afternoon, morning], VARIANTS)), false);
+  assert.equal(due(checksForDue("ashley@matchharper.com", [morning], VARIANTS)), false);
+});
 
 test("variant: by mailbox, until its Korea-time day (12/18 23:59 KST still the experiment, 12/19 00:00 KST control)", () => {
   assert.equal(seedCheckVariant("ashley@talentharper.com", "2026-12-16T00:30:00Z", VARIANTS), "no_list_unsubscribe");
