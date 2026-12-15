@@ -245,7 +245,10 @@ test("C, Korean, word for word, and with one new posting", () => {
   assert.match(one.text, /지난번에 소개드린 예시데이터웍스, 데모핀테크랩, 테스트러닝 자리는 그사이 마감됐어요\./);
   assert.match(one.text, new RegExp(`자세한 내용은 여기에 모아뒀어요\\.\\n자세히 보기 \\(${URL_PAGE}\\)`));
   // One bullet keeps its two lines in the HTML part too.
-  assert.match(one.html, /<li style="margin:4px 0;white-space:pre-line">샘플모빌리티 · 플랫폼 엔지니어 · 서울\n차량 공유/);
+  // Plain (12/15): a follow-up goes as a mail written in Gmail is, the item's line break as <br>, no styles or layout.
+  assert.match(one.html, /<li>샘플모빌리티 · 플랫폼 엔지니어 · 서울<br>차량 공유/);
+  assert.match(one.html, /^<div dir="ltr">/);
+  assert.doesNotMatch(one.html, /style=|data-harper-email/);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@
  */
 import { renderReplyEmail } from "@/lib/email/runtime/format";
 import { gtmOptOutMarkdown } from "../shared";
+import { plainMailHtml } from "./render";
 
 export type CompanyMailLanguage = "ko" | "en";
 export type CompanyMailVariant = "S0" | "S1" | "S2" | "S3";
@@ -261,12 +262,16 @@ export function companyMailMarkdown(input: CompanyMailCopyInput): string {
 
 const MAIL_FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Apple SD Gothic Neo','Noto Sans KR',sans-serif";
 
-/** Markdown in Harper's mail layout, with the same sans font as the first mail (render.ts). */
-function layout(markdown: string): { html: string; text: string } {
+/**
+ * Markdown as a mail written in Gmail is (plain, 12/15 Shaun: the first mail's shape ②, render.ts plainMailHtml): the
+ * styled layout put personal-Gmail seeds in spam on 12/14–12/15. `styled`: Harper's mail layout with the first mail's
+ * sans font, only when asked.
+ */
+function layout(markdown: string, shape: "plain" | "styled" = "plain"): { html: string; text: string } {
   const rendered = renderReplyEmail(markdown, { audience: "company" });
   const html = rendered.html
     .replace('data-harper-email-body-container="true" style="', `data-harper-email-body-container="true" style="font-family:${MAIL_FONT};`);
-  return { html, text: rendered.text };
+  return { html: shape === "plain" ? plainMailHtml(html) : html, text: rendered.text };
 }
 
 /** The fixed company mail, ready to send. */

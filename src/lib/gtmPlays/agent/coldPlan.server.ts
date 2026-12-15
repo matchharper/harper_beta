@@ -4,8 +4,8 @@ import { gtmRead } from "../db.server";
 import { GTM_SENDER_DOMAIN } from "../shared";
 import { agentAlert } from "./alerts.server";
 import {
-  autoColdStep, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek, WARMUP_MAX,
-  type ColdPlan, type SeedVerdict, type WarmupHealth,
+  autoColdStep, coldStuck, coldStuckLine, lastSeedsPass, nextWarmupLevel, owesStepDown, planDay, stepDownWarmup, taperZeroWeek,
+  WARMUP_MAX, type ColdPlan, type SeedVerdict, type WarmupHealth,
 } from "./coldPlan";
 import { kstClock } from "./people";
 import { seedVerdicts } from "./seedChecks";
@@ -29,6 +29,9 @@ import { firstMailsOn } from "./switches";
  *   turned on again, one step lower.
  * - 은퇴 auto-return (H, 12/14): a retired mailbox whose last 3 seed checks passed comes back on warmup day 1, unless
  *   marked 자동 복귀 안 함.
+ * - 14일 막힘 알림 (Shaun 12/15): while the agent is on, a mailbox 시드 대기 or 자동 정지 for 14 days or more (since its
+ *   plan's waitingSince, or the stop's time) without 3 passing control seed checks since is told to Slack once a week
+ *   (agent/coldPlan.ts coldStuck); nothing else changes. A waiting plan without waitingSince gets it now (saved once).
  * Each change goes out as one save of the list and one Slack line per mailbox. Never throws (the tick goes on).
  */
 
@@ -116,6 +119,7 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
     let turnedOn = false;
     const nextBrakes: Record<string, SenderBrake> = { ...brakes };
     const next: AgentSender[] = [];
+    const stuck: Array<{ mailbox: string; line: string }> = [];
     for (const sender of settings.senders) {
       let item: AgentSender = sender;
       const domain = sender.email.split("@")[1] ?? "";
@@ -123,18 +127,28 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
       const state = coldState(sender, brake);
       if (state === "waiting" || state === "auto_stopped") {
         // 자동 재개 and 자동 시작 (agent/coldPlan.ts autoColdStep).
+        const checks = await seeds(sender.email, SEEDS_LOOKED_AT);
         const move = autoColdStep({
-          sender, state, brakeAt: brake?.at ?? null, seeds: await seeds(sender.email, SEEDS_LOOKED_AT),
+          sender, state, brakeAt: brake?.at ?? null, seeds: checks,
           agentOn: settings.enabled, firstMailsOn: firstMailsOn(settings), day,
         });
         if (move) {
-          item = { ...sender, coldPlan: move.coldPlan, ...(move.enable ? { enabled: true } : {}) };
+          // Back from a stop but still waiting for its start: its wait (the 14일 막힘 알림) counts from now.
+          const coldPlan = move.enable && move.coldPlan && !move.coldPlan.start ? { ...move.coldPlan, waitingSince: nowIso } : move.coldPlan;
+          item = { ...sender, coldPlan, ...(move.enable ? { enabled: true } : {}) };
           if (move.enable) {
             // As when Ops turns it on (agent/senders.ts brakesAfterSave): its counts start now.
             nextBrakes[sender.email] = { ...(brake as SenderBrake), since: nowIso };
             turnedOn = true;
           }
           lines.push(move.line);
+        } else {
+          // 14일 막힘 알림: since it began waiting (stamped now the first time) or since the automatic stop.
+          const plan = sender.coldPlan;
+          if (state === "waiting" && plan && !plan.waitingSince) item = { ...sender, coldPlan: { ...plan, waitingSince: nowIso } };
+          const since = state === "auto_stopped" ? brake?.at ?? null : plan?.waitingSince ?? null;
+          const stuckNow = coldStuck({ state, since, now, seeds: checks });
+          if (stuckNow) stuck.push({ mailbox: sender.email, line: coldStuckLine(sender.email, stuckNow) });
         }
       } else if (sender.retired) {
         // 은퇴 auto-return: 3 passing seed checks in a row (checked twice a week by the seed checks).
@@ -142,7 +156,7 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
           // Back on the list as a mailbox that sends (on, with a daily max that lets the warmup grow), its warmup
           // 시드 대기: the same passes start it once first mails are on (autoColdStep), warmup day 1 (10 a day).
           const dailyCap = sender.dailyCap && sender.dailyCap > 0 ? sender.dailyCap : WARMUP_MAX;
-          item = { ...sender, retired: undefined, enabled: true, dailyCap, coldPlan: { kind: "warmup", start: null } };
+          item = { ...sender, retired: undefined, enabled: true, dailyCap, coldPlan: { kind: "warmup", start: null, waitingSince: nowIso } };
           lines.push(`${sender.email}: 시드 점검 3번 연속 통과해서 은퇴를 풀었어요. 첫 메일이 켜져 있으면 워밍업 1일째(하루 10통)부터 보내요`);
         }
       } else if (sender.coldPlan?.kind === "taper" && sender.coldPlan.start && !(sender.coldPlan.zeroUntil && day <= sender.coldPlan.zeroUntil)) {
@@ -182,11 +196,18 @@ export async function runColdPlanStep(now: Date, deps: ColdPlanDeps = {}): Promi
       next.push(item);
     }
     const saved = changed && await saveSenderPlans(next, settings.version, turnedOn ? { brakes: nextBrakes, dailyMailCap: settings.dailyMailCap } : undefined);
+    // 14일 막힘 알림: only while the agent is on, once a week a mailbox (alerts.ts cold_stuck), whatever was saved.
+    const told: string[] = [];
+    if (settings.enabled) {
+      for (const item of stuck) {
+        if (await agentAlert("cold_stuck", item.line, { key: item.mailbox, mentionUserId: settings.handoffSlackUserId })) told.push(item.line);
+      }
+    }
     if (saved) {
       for (const line of lines) await agentAlert("cold_plan", line, { key: line.split(":")[0] });
-      return lines;
+      return [...lines, ...told];
     }
-    return [];
+    return told;
   } catch (error) {
     console.warn("[gtm-agent] cold plan step", error instanceof Error ? error.message : String(error));
     ranOn.delete("step");

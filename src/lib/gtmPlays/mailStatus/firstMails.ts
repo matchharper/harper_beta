@@ -54,7 +54,11 @@ function add(a: FirstMailCounts, b: FirstMailCounts) {
 }
 
 /** A mailbox's read seed check (agent/seedChecks.ts, E): its Korea-time day and the personal Gmail seeds' placements. */
-export type FirstMailSeed = { email: string; day: string; at: string; inbox: number; total: number; spam: number; shape: "styled" | "plain" };
+export type FirstMailSeed = {
+  email: string; day: string; at: string; inbox: number; total: number; spam: number; shape: "styled" | "plain";
+  /** A seed-only experiment's check (agent/seedChecks.ts SEED_VARIANTS): tagged "시험", it is not the mail as sent. */
+  experiment?: boolean;
+};
 /** A day's seed line under the cell ("시드 5/6 ①"); alert: 2 or more personal Gmail seeds in spam. */
 export type FirstMailSeedCell = { text: string; alert: boolean } | null;
 
@@ -103,7 +107,9 @@ export function firstMailTotal(row: FirstMailCounts[], days: string[], today: st
  */
 export function seedCell(seed: FirstMailSeed | undefined): FirstMailSeedCell {
   if (!seed || !seed.total) return null;
-  return { text: `시드 ${seed.inbox}/${seed.total} ${seed.shape === "plain" ? "②" : "①"}`, alert: seed.spam >= 2 };
+  // Tag what was not today's plain first mail: a seed-only experiment, or the old styled shape (①, before 12/15).
+  const tag = seed.experiment ? " 시험" : seed.shape === "styled" ? " ①" : "";
+  return { text: `시드 ${seed.inbox}/${seed.total}${tag}`, alert: seed.spam >= 2 };
 }
 
 export function buildFirstMailsView(

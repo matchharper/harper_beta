@@ -246,3 +246,11 @@ test("the nudge EN: questions from several people; interest only; the poster by 
 
   assert.match(renderCompanyNudge({ ...nudgeInput, recipientName: "지훈" }).text, /안녕하세요, 지훈님\./);
 });
+
+test("company mails go plain (12/15): no styles, fonts or Harper layout, links and lines kept", () => {
+  const mail = renderCompanyMail(base);
+  assert.match(mail.html, /^<div dir="ltr">/);
+  assert.doesNotMatch(mail.html, /style=|class=|data-harper-email|<style/);
+  assert.match(mail.html, /<a href="[^"]+">/);
+  assert.match(mail.html, /Company A/);
+});
