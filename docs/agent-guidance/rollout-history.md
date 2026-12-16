@@ -2,6 +2,17 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-16 Career 테마 B 진행 상황·내 선호 정리, 회사 팔로우 즉시 반영, AI 헤드헌터 기록표 (웹 release #686, 새 표 2개·뷰 2개)
+
+사용자가 "전부 로컬의 것들 커밋하고 배포해"라고 했고, 운영에 헤드헌터 기록표가 없다는 보고에 "migration 적용하고 배포"로 따로 승인했다. harper_incidents 사건에는 연결하지 않았다.
+
+- **웹**: 로컬 변경 전부를 `claude/local-release-1216`에 커밋하고(`88343d79` 다른 세션의 AI 헤드헌터, `68ddff72` Career), origin/dev를 merge해 `AGENTS.md` 지침 이력 충돌은 양쪽 항목을 모두 남겼다. #685로 `dev`에 머지하고 release #686을 머지해(`d72ad5c2`) 운영 Production 배포가 12:25 KST에 success였다. 운영에서 `/api/feedback/career`가 404(이번에 지운 경로), `/hire`가 200이다. Worker는 로컬 변경이 없고 서버가 이미 origin/main(`78d77e0`)이라 내보내지 않았다.
+- **먼저 적용한 DB 변경(12/16)**: `20261215160000_headhunter_ledger`(`headhunter_ledger`, `headhunter_team_threads`, 뷰 `headhunter_connections`·`headhunter_connection_counts`, RLS 켜짐, service_role만). 기존 표는 바꾸지 않는다. MCP `apply_migration`으로 적용한 뒤 `schema_migrations` 버전을 파일 버전으로 고쳐 기록했다.
+- **번역**: `pnpm translation:sync`(DB push)는 돌리지 않았다. 한국어는 코드 원문으로 새 문구가 보인다. 영어 화면은 바뀐 키 일부가 옛 영어(넘긴 기회 제목이 "Archive")이고, 새 키(만료된 공고, 관심 회사 목록)는 한국어로 나온다. 테마 B는 팀원 계정에만 보인다.
+- **Notion**: 확인했지만 고칠 곳이 없었다. 테마 B는 팀원 전용이고, 'Career Harper — 현재 가능한 기능과 한계'에는 문의 입구 설명이 없다.
+- **포함되지 않은 것**: 커밋 뒤 다른 세션이 고친 파일(텍스트 모델 선택, `modelConfig`·`pricing`, 기회 상세 등)은 이번 배포에 없다.
+- **되돌리기**: Vercel에서 `c959e4fd`(release #683)로 되돌린다. 새 표·뷰는 이전 코드가 읽지 않으므로 둬도 된다.
+
 ## 2026-12-15 Slack GTM: Talent GTM 리포트, 답장 카드, Ashley 알림 하루 하나 (웹 release #681·#683, 새 칸 2개)
 
 사용자가 "지금까지 수정사항 모두 반영해서 배포하자"라고 했고, 마이그레이션은 "적용하고 배포"로 따로 승인했다. 수정분(#683)은 "배포까지 진행해"로 승인했다. harper_incidents 사건에는 연결하지 않았다. 동작은 [문서](../talent-gtm-daily-slack-report-ko.md)에 있다.
