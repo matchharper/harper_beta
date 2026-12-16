@@ -786,7 +786,7 @@ export default function CareerJoinPage() {
                 </div>
                 <BareButton
                   type="button"
-                  disabled={authPending}
+                  pending={authPending}
                   onClick={() =>
                     void handleGoogleLogin(buildPrivacyPolicyAcknowledgement(lang), {
                       nextPath: `/career/join${typeof window === "undefined" ? "" : window.location.search}`,
@@ -794,7 +794,9 @@ export default function CareerJoinPage() {
                   }
                   className="mt-6 flex h-12 w-full items-center justify-center gap-2.5 rounded-button border border-neutral-1000-a10 bg-bg-floating text-[15px] font-medium text-neutral-primary shadow-(--shadow-button) transition-[background-color,border-color,transform] duration-150 hover:border-neutral-1000-a50 active:scale-[0.99] disabled:opacity-60"
                 >
-                  <Image src="/images/logos/google.png" alt="" width={18} height={18} aria-hidden className="size-[18px]" />
+                  {authPending ? null : (
+                    <Image src="/images/logos/google.png" alt="" width={18} height={18} aria-hidden className="size-[18px]" />
+                  )}
                   {copy.google}
                 </BareButton>
               </div>

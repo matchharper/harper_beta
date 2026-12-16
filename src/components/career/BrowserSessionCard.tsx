@@ -57,6 +57,8 @@ export function BrowserSessionView({
     "handoff" | "close" | null
   >(null);
   const [pendingSavedLogin, setPendingSavedLogin] = useState(false);
+  const [pressedAction, setPressedAction] = useState<BrowserSessionAction | null>(null);
+  const pressedPending = (action: BrowserSessionAction) => Boolean(busy) && pressedAction === action;
   const human = view?.session.status === "human";
   const closed = view?.session.status === "closed";
   const stopped =
@@ -144,6 +146,7 @@ export function BrowserSessionView({
               size="md"
               className="w-full rounded-pill"
               disabled={busy || preview || view.session.status === "closing"}
+              pending={pressedPending("close")}
               onClick={() => setPendingAction("close")}
             >
               {["idle", "ready"].includes(view.session.status)
@@ -153,6 +156,7 @@ export function BrowserSessionView({
             <BrowserPreviewAction
               type="button"
               disabled={busy || preview || view.session.status === "closing"}
+              pending={pressedPending("handoff")}
               onClick={() => setPendingAction("handoff")}
             >
               {t("career.browser.handoff", "직접 조작")}
@@ -183,6 +187,7 @@ export function BrowserSessionView({
             size="md"
             className="w-full rounded-pill"
             disabled={busy || preview}
+            pending={pressedPending("close")}
             onClick={() => setPendingAction("close")}
           >
             {t("career.application.review.stop", "중단하기")}
@@ -190,7 +195,15 @@ export function BrowserSessionView({
         ) : null}
         {/* A stopped browser has nothing to finish: Done would hand Harper a page that is gone. */}
         {human && !stopped ? (
-          <BrowserPreviewAction type="button" disabled={busy || preview} onClick={() => void onAction("resume")}>
+          <BrowserPreviewAction
+            type="button"
+            disabled={busy || preview}
+            pending={pressedPending("resume")}
+            onClick={() => {
+              setPressedAction("resume");
+              void onAction("resume");
+            }}
+          >
             {t("career.browser.done", "완료")}
           </BrowserPreviewAction>
         ) : null}
@@ -254,6 +267,7 @@ export function BrowserSessionView({
                 if (!pendingAction || busy) return;
                 const action = pendingAction;
                 setPendingAction(null);
+                setPressedAction(action);
                 void onAction(action);
               }}
             >

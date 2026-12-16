@@ -1110,7 +1110,7 @@ export function OrgRoleSettingsContent({
               {c("취소", "Cancel")}
             </MuteButton>
             <MuteButton
-              disabled={updateCompanyFirstSearch.isPending}
+              pending={updateCompanyFirstSearch.isPending}
               onClick={() => void saveSchedule()}
               variant="dark"
             >

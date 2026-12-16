@@ -143,8 +143,8 @@ function FloatingSkyApplyModal({
               className="w-full"
               size="lg"
               variant="transparent"
-              disabled={busy}
-              aria-busy={applying}
+              disabled={pending}
+              pending={applying}
               onClick={() =>
                 void apply(async () => {
                   if ((await onSave("applied")) !== true) return false;
@@ -193,8 +193,8 @@ function FloatingSkyApplyModal({
                 className="w-full"
                 size="lg"
                 variant="transparent"
-                disabled={busy}
-                aria-busy={applying}
+                disabled={pending}
+                pending={applying}
                 onClick={() =>
                   void apply(async () => {
                     if ((await onSave("applied")) !== true) return false;

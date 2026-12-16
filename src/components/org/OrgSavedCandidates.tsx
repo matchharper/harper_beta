@@ -93,6 +93,11 @@ export function OrgSavedCandidates({
                         name,
                       })}
                       disabled={save.isPending}
+                      pending={
+                        save.isPending &&
+                        save.variables?.roleId === item.roleId &&
+                        save.variables?.talentId === item.talentId
+                      }
                       onClick={() => {
                         setError("");
                         save.mutate(
@@ -110,7 +115,11 @@ export function OrgSavedCandidates({
                       title={c("저장 해제", "Unsave")}
                       variant="transparent"
                     >
-                      <BookmarkMinus className="size-4" />
+                      {save.isPending &&
+                      save.variables?.roleId === item.roleId &&
+                      save.variables?.talentId === item.talentId ? null : (
+                        <BookmarkMinus className="size-4" />
+                      )}
                     </MuteButton>
                   ) : null
                 }

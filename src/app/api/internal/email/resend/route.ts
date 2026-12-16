@@ -23,7 +23,7 @@ import { getSupabaseAdmin } from "@/lib/server/candidateAccess";
 import { ingestGtmMailDeliveryEvent } from "@/lib/gtmPlays/delivery.server";
 import { dispatchInboundEmailReply } from "@/lib/email/runtime/queue";
 import { recordMailDelivery, recordMailOpened } from "@/lib/network/outreach/track.server";
-import { recordHeadhunterDelivery } from "@/lib/headhunter/delivery.server";
+import { recordHeadhunterDelivery, recordHeadhunterOpened } from "@/lib/headhunter/delivery.server";
 
 export const runtime = "nodejs";
 
@@ -139,6 +139,9 @@ export async function POST(req: Request) {
     }
     if (await handledAsNetworkMail(() => recordMailOpened(event as ResendEmailOpenedEventPayload), svixId)) {
       return NextResponse.json({ ok: true, network: true }, { status: 200 });
+    }
+    if (await handledAsNetworkMail(() => recordHeadhunterOpened(event as ResendEmailOpenedEventPayload), svixId)) {
+      return NextResponse.json({ ok: true, headhunter: true }, { status: 200 });
     }
     try {
       const result = await recordResendEmailOpenedEvent({

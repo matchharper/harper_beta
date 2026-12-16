@@ -71,7 +71,8 @@ export function OrgTalentNotes({
           <div className="mt-2 flex justify-end">
             <MuteButton
               type="submit"
-              disabled={!draft.trim() || create.isPending}
+              disabled={!draft.trim()}
+              pending={create.isPending}
             >
               {c("메모 저장", "Save note")}
             </MuteButton>

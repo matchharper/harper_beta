@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
 import { useOrgLocale } from "@/i18n/org/OrgLocaleProvider";
 import { localizedOrgErrorMessage } from "@/i18n/org/errorMessage";
 import { useOrgMessageTemplates } from "@/hooks/org/useOrgMessageTemplates";
@@ -175,6 +175,7 @@ export function OrgTemplatePicker<K extends OrgMessageTemplateKind>({
           <MuteButton
             disabled={busy}
             onClick={saveDraft}
+            pending={save.isPending}
             size="sm"
             type="button"
             variant="dark"
@@ -199,6 +200,7 @@ export function OrgTemplatePicker<K extends OrgMessageTemplateKind>({
           {changed ? (
             <MuteButton
               disabled={busy}
+              pending={save.isPending}
               onClick={() =>
                 current &&
                 save.mutate(
@@ -213,9 +215,10 @@ export function OrgTemplatePicker<K extends OrgMessageTemplateKind>({
               {c("‘{p0}’에 저장", "Save to ‘{p0}’", { p0: selected.name })}
             </MuteButton>
           ) : null}
-          <button
+          <BareButton
             className="underline-offset-2 hover:text-critical hover:underline"
             disabled={busy}
+            pending={remove.isPending}
             onClick={() =>
               remove.mutate(selected.id, {
                 onError: fail,
@@ -225,7 +228,7 @@ export function OrgTemplatePicker<K extends OrgMessageTemplateKind>({
             type="button"
           >
             {c("‘{p0}’ 삭제", "Delete ‘{p0}’", { p0: selected.name })}
-          </button>
+          </BareButton>
         </div>
       ) : null}
       {message ? (

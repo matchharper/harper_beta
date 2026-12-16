@@ -34,7 +34,7 @@ export function ApplicationDraftProgress({ runId }: { runId?: string } = {}) {
             )}
           </span>
           <MuteButton
-            disabled={pending}
+            pending={pending}
             onClick={() => void command({ operation: "generate" })}
           >
             {t("career.prep.retryDraft", "초안 다시 만들기")}

@@ -4,6 +4,7 @@
 // so "I'll follow up in four days" takes seconds. Nothing leaves the machine.
 import fs from "node:fs";
 import path from "node:path";
+import { docsOf, saveDoc } from "../../src/lib/headhunter/shared.js";
 import { type Clock, fmt } from "./clock.js";
 import { TIME_ZONE } from "./config.js";
 import { ingest } from "./harness.js";
@@ -22,7 +23,7 @@ export type WorldFile = {
 
 // Someone who has been written to and has not yet been played.
 type Unplayed = { id: string; desk: DeskId; party: Party; at: Date };
-type Arrival = { at: Date; desk: DeskId; party: Party; who: string; text: string };
+type Arrival = { at: Date; desk: DeskId; party: Party; who: string; text: string; doc?: { id: string; version: number } };
 
 export class SimWorld implements World {
   readonly file: WorldFile;
@@ -57,6 +58,11 @@ export class SimWorld implements World {
   }
   async careerAccount() {
     return null;
+  }
+
+  // Whoever plays someone answers in writing, so there is nobody to talk with in a call.
+  async openMeetRoom(): Promise<string> {
+    throw new Error("calls cannot be held in this setting");
   }
 
   get sources() {
@@ -100,11 +106,15 @@ export class SimWorld implements World {
     // An introduction is filed under the search but is part of the person's thread too.
     const thread = threadText((await store.messages(desk)).filter((m) => m.party === party || (party === "person" && m.introFor === desk)));
     const waiting = this.arrivals.filter((a) => a.desk === desk && a.party === party);
+    const docs = party === "team" ? [] : (await docsOf(store.query, desk)).filter((d) => thread.includes(`{doc:${d.id}}`));
 
     return [
-      "You are playing a person in a closed simulation that tests an AI headhunter called Harper. Everyone in it is invented. Stay in character and react the way this person really would, including by ignoring the message, answering curtly, asking for what is missing, or saying no. Do not be more cooperative, articulate or forthcoming than this person would be. Write in the language this person would write in.",
+      "You are playing a person in a closed simulation that tests an AI called Harper, which connects people with companies. Everyone in it is invented. Stay in character and react the way this person really would, including by ignoring the message, answering curtly, asking for what is missing, or saying no. Do not be more cooperative, articulate or forthcoming than this person would be. Write in the language this person would write in.",
       `# Who you are\n\n${(await this.persona(store, desk, party))!.text}`,
       "# How to answer\n\nThe first line is either `NO REPLY` or `REPLY AFTER <number><m|h|d>` (how long this person would take to answer, e.g. `REPLY AFTER 5h`). If you reply, leave a blank line and then write only the text of the message this person sends. This person speaks again only when someone writes to them, so when they would check something and come back, let the time cover the checking and write the message they send once they know.",
+      docs.length
+        ? `# Documents you were sent\n\nWhere a message says {doc:…} there is a link to a plain page this person can open, edit and save. If they would do that, end your answer with a line \`=== <id>\` and below it the whole document as they leave it. They can do it with a message, or with no message: then the first line is still \`REPLY AFTER …\` and the line \`=== <id>\` follows directly.\n\n${docs.map((d) => `=== ${d.id} (${d.title})\n${d.body}`).join("\n\n")}`
+        : "",
       "# Now",
       `It is ${fmt(at)}, ${TIME_ZONE}. The conversation so far, oldest first:`,
       thread,
@@ -120,7 +130,15 @@ export class SimWorld implements World {
     if (!reply) return null;
     const ms = Number(reply[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[reply[2].toLowerCase() as "m" | "h" | "d"];
     const at = new Date(u.at.getTime() + ms);
-    this.arrivals.push({ at, desk: u.desk, party: u.party, who: (await this.persona(store, u.desk, u.party))!.who, text: reply[3].trim() });
+    const who = (await this.persona(store, u.desk, u.party))!.who;
+    const [message, ...edits] = `\n${reply[3]}`.split(/\n=== /);
+    const docs = await docsOf(store.query, u.desk);
+    for (const e of edits) {
+      const doc = docs.find((d) => d.id === e.split(/\s/)[0]);
+      if (!doc) throw new Error(`There is no document ${e.split(/\s/)[0]} in this conversation.`);
+      this.arrivals.push({ at, desk: u.desk, party: u.party, who, text: e.slice(e.indexOf("\n") + 1).trim(), doc: { id: doc.id, version: doc.version } });
+    }
+    if (message.trim()) this.arrivals.push({ at, desk: u.desk, party: u.party, who, text: message.trim() });
     return at;
   }
 
@@ -133,7 +151,10 @@ export class SimWorld implements World {
     const now = this.clock.now().getTime();
     const due = this.arrivals.filter((a) => a.at.getTime() <= now).sort((a, b) => a.at.getTime() - b.at.getTime());
     this.arrivals = this.arrivals.filter((a) => a.at.getTime() > now);
-    for (const a of due) await ingest(h, a.desk, a.party, a.who, a.text, a.at);
+    for (const a of due) {
+      if (a.doc) await h.store.inTx((query) => saveDoc(query, a.doc!.id, { body: a.text, version: a.doc!.version, shared: false }, a.at));
+      else await ingest(h, a.desk, a.party, a.who, a.text, a.at);
+    }
     return due.length;
   }
 }

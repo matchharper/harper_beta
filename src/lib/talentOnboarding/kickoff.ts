@@ -26,7 +26,6 @@ import {
   toTalentDisplayName,
 } from "@/lib/talentOnboarding/server";
 import { withIsMobile } from "@/lib/requestDevice";
-import { careerT } from "@/lib/career/translatedCareerMessage";
 import { buildFirstContactEvent } from "@/lib/career/events";
 import { runHarperEventTurn } from "@/lib/career/harper/turn";
 import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
@@ -370,14 +369,9 @@ export async function autoStartClaimedTalentConversation(args: {
   };
 }
 
+/** The first message the screen sends for them, shown as theirs (as /api/talent/onboarding/start does). */
 function claimedProfileSubmitContent(preferredLocale: string | null) {
-  return preferredLocale === "en"
-    ? "Started the career workspace with previously submitted information."
-    : careerT(
-        "ko",
-        "career.chat.career_timeline_section.0akm24y",
-        "기존에 제출한 정보로 커리어 워크스페이스를 시작했습니다."
-      );
+  return preferredLocale === "en" ? "Hi." : "안녕하세요.";
 }
 
 /**

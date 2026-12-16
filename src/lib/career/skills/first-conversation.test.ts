@@ -40,7 +40,7 @@ test("the legacy block stays as it was while conversationPlan.ts still has it", 
 // and the first search's results come in a message of their own; an email that finishes signup stays one message.
 test("after signup in chat, the first message says Harper is looking and the results come in a message of their own", () => {
   const skill = findSkill("first-conversation")!;
-  assert.ok(skill.body.includes("this message says you are looking now and will send what you find shortly"));
+  assert.ok(skill.body.includes("this message says what you are looking for now, the direction you read from their profile, so they can correct it, and that you will send what you find shortly"));
   assert.ok(skill.body.includes("it doesn't list or promise opportunities you don't have yet, and it doesn't search itself"));
   assert.ok(skill.body.includes("The message with the search's results follows the first one."));
   assert.ok(skill.body.includes("a reply to them answers what they said and leaves the options to it"));

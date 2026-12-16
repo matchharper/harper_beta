@@ -1,4 +1,5 @@
 import { Plus, X } from "lucide-react";
+import { useState } from "react";
 import { RoleSectionHeading } from "@/components/org/role-overview/RoleOverviewShared";
 import { ReferenceCards } from "@/components/org/role-start/RoleReferenceList";
 import { MuteButton } from "@/components/ui/button";
@@ -78,6 +79,8 @@ export function RoleReferenceInput({
   recorded: RoleStartBriefView["references"];
 }) {
   const { c } = useOrgLocale();
+  // Which of this field's requests is running: "submit" or a removed person's id.
+  const [pressed, setPressed] = useState<string | null>(null);
   const recordedLinks = new Set(
     recorded.map((item) => referenceLink(item.url)).filter(Boolean)
   );
@@ -94,7 +97,15 @@ export function RoleReferenceInput({
       <RoleSectionHeading
         title={c("참고 프로필 (선택)", "Reference profiles (optional)")}
       />
-      <ReferenceCards busy={busy} onRemove={onRemove} references={recorded} />
+      <ReferenceCards
+        busy={busy}
+        onRemove={(referenceId) => {
+          setPressed(referenceId);
+          onRemove(referenceId);
+        }}
+        references={recorded}
+        removingId={pressed}
+      />
       {drafts.map((draft, index) => (
         <div className="flex items-start gap-2" key={draft.key}>
           <Textarea
@@ -159,7 +170,12 @@ export function RoleReferenceInput({
         {onSubmit && drafts.some((draft) => draft.input.trim()) ? (
           <MuteButton
             disabled={busy || !rows?.length || room < 0}
-            onClick={() => rows && onSubmit(rows)}
+            pending={busy && pressed === "submit"}
+            onClick={() => {
+              if (!rows) return;
+              setPressed("submit");
+              onSubmit(rows);
+            }}
             variant="dark"
           >
             {c("참고 프로필 보내기", "Send reference profiles")}

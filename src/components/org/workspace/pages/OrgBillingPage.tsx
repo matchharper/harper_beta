@@ -753,6 +753,7 @@ function WorkspaceBillingContent({
               disabled={
                 busy || !assignedRole || assignedRole === assignSlot?.roleId
               }
+              pending={busy}
               onClick={() =>
                 assignSlot &&
                 handle(

@@ -40,6 +40,8 @@ const cases: [string, string, string][] = [
   ["searches/acme", "playbook/LESSONS.md", "r"],
   ["searches/acme", "harper/review/STATUS.md", "none"],
   ["people/kim", "searches/other/PITCH.md", "none"],
+  ["people/kim", "searches/other/MATCHING.md", "r"],
+  ["searches/acme", "searches/other/MATCHING.md", "none"],
   ["people/kim", "people/lee/PERSON.md", "none"],
   ["people/lee", "searches/acme/PITCH.md", "none"],
 ];

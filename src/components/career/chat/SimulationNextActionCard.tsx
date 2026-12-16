@@ -36,6 +36,7 @@ export function SimulationNextActionCard({
   const actionLock = useRef(false);
   const [loaded, setLoaded] = useState<SimulationSession>();
   const [pending, setPending] = useState(false);
+  const [pressed, setPressed] = useState<SimulationCardRequest["action"] | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     fetchWithAuth(
@@ -74,6 +75,7 @@ export function SimulationNextActionCard({
     if (!onAction || !actionable || disabled || pending || actionLock.current)
       return;
     actionLock.current = true;
+    setPressed(action);
     setPending(true);
     try {
       await onAction(
@@ -187,6 +189,7 @@ export function SimulationNextActionCard({
               <div className="mt-3 flex flex-wrap gap-2">
                 <MuteButton
                   disabled={disabled || pending}
+                  pending={pending && pressed === "select"}
                   onClick={() =>
                     void act("select", proposal!.request, suggestion.id)
                   }
@@ -196,6 +199,7 @@ export function SimulationNextActionCard({
                 <MuteButton
                   variant="transparent"
                   disabled={disabled || pending}
+                  pending={pending && pressed === "skip"}
                   onClick={() =>
                     void act(
                       "skip",
@@ -227,6 +231,7 @@ export function SimulationNextActionCard({
           <MuteButton
             variant="transparent"
             disabled={disabled || pending}
+            pending={pending && pressed === "end"}
             onClick={() =>
               void act(
                 "end",

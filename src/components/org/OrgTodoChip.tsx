@@ -2,7 +2,7 @@ import { ArrowRight, ListTodo, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
 import {
   Popover,
   PopoverAnchor,
@@ -519,6 +519,8 @@ function TodoRow({
 /** One thing a To-do line lets the team do. */
 export type OrgTodoAct = {
   disabled?: boolean;
+  /** This act's own request is running. */
+  pending?: boolean;
   href?: string;
   key: string;
   label: string;
@@ -548,14 +550,15 @@ export function OrgTodoGo({ act }: { act: OrgTodoAct }) {
       {body}
     </Link>
   ) : (
-    <button
+    <BareButton
       className="org-todo-go"
       disabled={act.disabled}
       onClick={act.onClick}
+      pending={act.pending}
       type="button"
     >
       {body}
-    </button>
+    </BareButton>
   );
 }
 
@@ -566,14 +569,15 @@ export function OrgTodoQuiet({ act }: { act: OrgTodoAct }) {
       {act.label}
     </Link>
   ) : (
-    <button
+    <BareButton
       className="career-card-close"
       disabled={act.disabled}
       onClick={act.onClick}
+      pending={act.pending}
       type="button"
     >
       {act.label}
-    </button>
+    </BareButton>
   );
 }
 
@@ -616,6 +620,13 @@ export function useOrgTodoActions({
   const [cancelIssues, setCancelIssues] = useState<Record<string, CancelIssue>>({});
   const markRead = useMarkOrgTodoRead({ roleId, workspaceId });
   const answerProposal = useAnswerOrgCriteriaProposal({ roleId, workspaceId });
+  const deciding = (
+    item: OrgTodoItem,
+    decision: "approve" | "dismiss" | "mute"
+  ) =>
+    decide.isPending &&
+    decide.variables?.decision === decision &&
+    decide.variables?.suggestionId === item.suggestionId;
   const answer = (
     item: OrgTodoItem,
     decision: "approve" | "dismiss" | "mute"
@@ -649,12 +660,14 @@ export function useOrgTodoActions({
           key: "dismiss",
           label: c("괜찮아요", "Not now"),
           onClick: () => answer(item, "dismiss"),
+          pending: deciding(item, "dismiss"),
         },
         {
           disabled: decide.isPending,
           key: "approve",
           label: c("진행하기", "Go ahead"),
           onClick: () => answer(item, "approve"),
+          pending: deciding(item, "approve"),
           primary: true,
         },
       ];
@@ -667,6 +680,9 @@ export function useOrgTodoActions({
       return [
         {
           disabled: cancelSchedule.isPending || issue === "stale_again",
+          pending:
+            cancelSchedule.isPending &&
+            cancelSchedule.variables?.scheduleId === scheduleId,
           key: "cancel",
           label: c("취소", "Cancel"),
           onClick: () =>
@@ -694,18 +710,24 @@ export function useOrgTodoActions({
       const proposalId = item.id.slice("criteria:".length);
       const answerWith = (action: "accept" | "dismiss") => () =>
         answerProposal.mutate({ action, proposalId }, { onSettled: onChanged });
+      const answering = (action: "accept" | "dismiss") =>
+        answerProposal.isPending &&
+        answerProposal.variables?.action === action &&
+        answerProposal.variables?.proposalId === proposalId;
       return [
         {
           disabled: answerProposal.isPending,
           key: "dismiss",
           label: c("괜찮아요", "Not now"),
           onClick: answerWith("dismiss"),
+          pending: answering("dismiss"),
         },
         {
           disabled: answerProposal.isPending,
           key: "accept",
           label: c("반영하기", "Apply"),
           onClick: answerWith("accept"),
+          pending: answering("accept"),
           primary: true,
         },
       ];
@@ -780,6 +802,7 @@ export function useOrgTodoActions({
               disabled={act.disabled}
               key={act.key}
               onClick={act.onClick}
+              pending={act.pending}
               size="sm"
               type="button"
               variant="dark"
@@ -809,6 +832,7 @@ export function useOrgTodoActions({
               key: "mute",
               label: c("이런 제안 그만", "Stop suggesting this"),
               onClick: () => answer(item, "mute"),
+              pending: deciding(item, "mute"),
             }}
           />
         ) : undefined,
@@ -820,14 +844,15 @@ export function useOrgTodoActions({
   const detail = (item: OrgTodoItem) => {
     if (item.kind === "suggestion") {
       return (
-        <button
+        <BareButton
           className="underline-offset-2 hover:underline"
           disabled={decide.isPending}
           onClick={() => answer(item, "mute")}
+          pending={deciding(item, "mute")}
           type="button"
         >
           {c("이런 제안 그만", "Stop suggesting this")}
-        </button>
+        </BareButton>
       );
     }
     const owner = scheduleOwner(item, c);

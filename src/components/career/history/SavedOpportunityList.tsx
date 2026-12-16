@@ -32,7 +32,8 @@ const SavedOpportunityRow = memo(function SavedOpportunityRow({
       collapsedActions={
         <MuteButton
           variant="dark"
-          disabled={pending || expired}
+          disabled={expired}
+          pending={pending}
           onClick={() => onApply(item)}
         >
           {getExternalOpportunityApplyLabel(item, t)}

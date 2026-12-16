@@ -23,6 +23,9 @@ const AppHeader = ({ topClassName = "top-0" }: AppHeaderProps) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authPending, setAuthPending] = useState(false);
+  const [authAction, setAuthAction] = useState<"google" | "email" | null>(
+    null
+  );
   const [authError, setAuthError] = useState("");
   const [authInfo, setAuthInfo] = useState("");
 
@@ -211,7 +214,7 @@ const AppHeader = ({ topClassName = "top-0" }: AppHeaderProps) => {
                 <BareButton
                   type="button"
                   onClick={() => void handleLogout()}
-                  disabled={authPending}
+                  pending={authPending}
                   className="h-10 w-full rounded-md border border-neutral-400 bg-bg-default text-sm font-medium text-neutral-primary transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   로그아웃
@@ -221,8 +224,12 @@ const AppHeader = ({ topClassName = "top-0" }: AppHeaderProps) => {
               <>
                 <BareButton
                   type="button"
-                  onClick={() => void handleGoogleLogin()}
-                  disabled={authPending}
+                  onClick={() => {
+                    setAuthAction("google");
+                    void handleGoogleLogin();
+                  }}
+                  disabled={authPending && authAction !== "google"}
+                  pending={authPending && authAction === "google"}
                   className="mt-4 h-11 w-full rounded-md border border-neutral-1000-a05 bg-bg-basement text-sm font-normal text-neutral-primary transition-colors hover:bg-bg-weak"
                 >
                   Google 로그인
@@ -231,7 +238,13 @@ const AppHeader = ({ topClassName = "top-0" }: AppHeaderProps) => {
                 <p className="mt-4 text-xs font-medium uppercase tracking-widest text-neutral-soft">
                   이메일 {authMode === "signup" ? "회원가입" : "로그인"}
                 </p>
-                <form onSubmit={handleEmailAuth} className="mt-2 space-y-2">
+                <form
+                  onSubmit={(event) => {
+                    setAuthAction("email");
+                    void handleEmailAuth(event);
+                  }}
+                  className="mt-2 space-y-2"
+                >
                   <UiInput
                     unstyled
                     value={email}
@@ -252,7 +265,8 @@ const AppHeader = ({ topClassName = "top-0" }: AppHeaderProps) => {
                   />
                   <BareButton
                     type="submit"
-                    disabled={authPending}
+                    disabled={authPending && authAction !== "email"}
+                    pending={authPending && authAction === "email"}
                     className="h-10 w-full rounded-md border border-primary bg-primary text-sm font-medium text-neutral-00 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {authMode === "signup" ? "회원가입" : "로그인"}

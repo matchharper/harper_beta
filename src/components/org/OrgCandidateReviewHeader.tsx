@@ -50,6 +50,7 @@ export function OrgCandidateReviewHeader(props: OrgCandidateReviewHeaderProps) {
   const { detail, navigation, pending, canManage } = props;
   const [passOpen, setPassOpen] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [saving, setSaving] = useState(false);
   const actionable = Boolean(
     detail &&
     (detail.companyIntro
@@ -60,6 +61,7 @@ export function OrgCandidateReviewHeader(props: OrgCandidateReviewHeaderProps) {
   );
   const save = async () => {
     setActionError("");
+    setSaving(true);
     try {
       await props.onSave();
     } catch (error) {
@@ -68,6 +70,8 @@ export function OrgCandidateReviewHeader(props: OrgCandidateReviewHeaderProps) {
           ? error.message
           : c("저장하지 못했습니다.", "Could not save candidate.")
       );
+    } finally {
+      setSaving(false);
     }
   };
   useEffect(() => {
@@ -179,6 +183,7 @@ export function OrgCandidateReviewHeader(props: OrgCandidateReviewHeaderProps) {
               <MuteButton
                 onClick={() => void save()}
                 disabled={pending}
+                pending={saving}
                 aria-keyshortcuts="s"
                 variant="neutral"
               >

@@ -246,7 +246,7 @@ function PersonalSettingsContent({
             {c("프로필을 저장하지 못했어요.", "Couldn't save your profile.")}
             <MuteButton
               onClick={() => void saveProfile()}
-              disabled={updateProfile.isPending}
+              pending={updateProfile.isPending}
             >
               {c("다시 시도", "Try again")}
             </MuteButton>

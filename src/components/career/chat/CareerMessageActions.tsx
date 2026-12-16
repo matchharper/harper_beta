@@ -1,5 +1,5 @@
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
 import { CAREER_BUBBLE_BREAK } from "@/lib/career/conversationVersion";
 import { useChatMessageFocus } from "@/components/chat/useChatMessageFocus";
 import { ChatComposerSurface } from "@/components/chat/ChatComposer";
@@ -341,7 +341,7 @@ export const CareerMessageActions = ({
         </span>
       </button>
       {onDeleteMessage && (
-        <button
+        <BareButton
           type="button"
           aria-label={
             dismissedUntilPointerLeaves
@@ -353,18 +353,18 @@ export const CareerMessageActions = ({
                   )
                 : t("career.chat.message.delete", "메시지 삭제")
           }
-          disabled={deleting}
+          pending={deleting}
           className="flex min-h-12 w-full items-center gap-3 border-t border-neutral-1000-a05 px-4 text-left text-sm text-critical transition-colors disabled:opacity-50 hover:bg-bg-floating/20 active:bg-neutral-1000-a05 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-1000-a10"
           onClick={() => void handleDelete()}
         >
-          <Trash2 className="size-5" />
+          {deleting ? null : <Trash2 className="size-5" />}
           {deleteArmed
             ? t(
                 "career.common.internal_connection_onboarding_modal.0z48n2w",
                 "확인"
               )
             : t("career.profile.context.delete", "삭제")}
-        </button>
+        </BareButton>
       )}
     </ChatComposerSurface>
   );
@@ -506,7 +506,7 @@ export const CareerMessageActions = ({
                     )
                   : t("career.chat.message.delete", "메시지 삭제")
               }
-              disabled={deleting}
+              pending={deleting}
               size="sm"
               title={
                 deleteArmed

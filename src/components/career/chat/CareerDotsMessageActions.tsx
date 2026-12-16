@@ -466,10 +466,10 @@ export function CareerDotsMessageActions({
                                   )
                                 : t("career.chat.message.delete", "메시지 삭제")
                             }
-                            disabled={deleting}
+                            pending={deleting}
                             onClick={() => void onDelete()}
                           >
-                            {deleteArmed ? (
+                            {deleting ? null : deleteArmed ? (
                               <Check size={18} />
                             ) : (
                               <Delete02 size={18} />

@@ -94,7 +94,12 @@ export async function headhunterDesk(desk: string) {
     [id],
   );
   const lookups = kind === "people" ? await hhQuery("select * from public.headhunter_lookups where ref = any($1::text[]) order by at", [record.refs ?? []]) : [];
-  return { desk, kind, record, files, messages, events, wakes, links, slack, lookups, ledger };
+  const docs = await hhQuery("select id, title, body, version, seen_version, shared, updated_by, updated_at from public.headhunter_docs where desk = $1 order by updated_at desc", [desk]);
+  const calls = await hhQuery(
+    "select id, with_whom, goal, brief, questions, ending, minutes, planned_at, meet_url, status, transcript, started_at, ended_at, end_reason, created_at from public.headhunter_calls where desk = $1 order by created_at desc",
+    [desk],
+  );
+  return { desk, kind, record, files, messages, events, wakes, links, slack, lookups, ledger, docs, calls };
 }
 
 /** 보류된 메시지를 내보낸다(실행기가 다음 차례에 보낸다). 고친 글이 있으면 그 글로 보내고, 원래 글은 돌아보기가 읽게 남긴다. */

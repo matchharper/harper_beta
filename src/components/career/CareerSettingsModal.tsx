@@ -264,7 +264,7 @@ const AccountDeleteConfirmDialog = ({
         className="absolute inset-0 bg-surface-inverse/45"
         onClick={pending ? undefined : onClose}
       />
-      <div className="relative font-normal z-[81] max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-xl border border-critical/30 bg-bg-floating p-5 shadow-(--shadow-modal)">
+      <div className="relative font-normal z-[81] max-h-[calc(100dvh-2rem)] w-full max-w-[440px] overflow-y-auto rounded-xl border border-critical/30 bg-modal bg-modal-image p-5 text-modal-foreground shadow-(--shadow-modal) backdrop-blur-modal">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-critical-faded text-critical">
             <AlertTriangle className="h-5 w-5" strokeWidth={1.5} />

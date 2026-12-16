@@ -33,9 +33,12 @@ export function ReferenceCards({
   busy,
   onRemove,
   references,
+  removingId,
 }: {
   busy?: boolean;
   onRemove?: (referenceId: string) => void;
+  /** The person whose 빼기 is running. */
+  removingId?: string | null;
   references: RoleStartBriefView["references"];
 }) {
   const { c } = useOrgLocale();
@@ -67,6 +70,7 @@ export function ReferenceCards({
                 className="ml-auto"
                 disabled={busy}
                 onClick={() => onRemove(reference.id)}
+                pending={Boolean(busy) && removingId === reference.id}
                 size="sm"
                 variant="transparent"
               >

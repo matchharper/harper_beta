@@ -873,6 +873,7 @@ const CareerTimelineSection = ({
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [authPressed, setAuthPressed] = useState<"google" | "email" | null>(null);
   const [stickToBottom, setStickToBottom] = useState(true);
   const historyStartRef = useRef<HTMLDivElement>(null);
   const olderPageRequestRef = useRef<HTMLDivElement | null>(null);
@@ -929,6 +930,7 @@ const CareerTimelineSection = ({
 
   const handleEmailAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setAuthPressed("email");
     const ok = await onEmailAuth({
       mode: authMode,
       email: authEmail,
@@ -1061,20 +1063,13 @@ const CareerTimelineSection = ({
     }
     return Boolean(deleted);
   }, [onDeleteMessage, projectedMessages]);
-  // The signup receipt records what the form submitted; the person did not say it in chat.
-  const timelineMessages = useMemo(
-    () =>
-      projectedMessages.filter(
-        (message) =>
-          !(message.role === "user" && message.messageType === "profile_submit")
-      ),
-    [projectedMessages]
-  );
+  // The signup screen's first message (profile_submit, a greeting sent for them) opens the conversation like any of theirs.
+  const timelineMessages = projectedMessages;
   const hasTimelineMessages = timelineMessages.length > 0;
   // Signed up, and Harper's first message has not arrived yet.
   const awaitingFirstMessage =
-    !hasTimelineMessages &&
-    projectedMessages.some((message) => message.messageType === "profile_submit");
+    projectedMessages.some((message) => message.messageType === "profile_submit") &&
+    !projectedMessages.some((message) => message.role === "assistant");
   const latestTimelineMessage = timelineMessages[timelineMessages.length - 1];
   const latestTimelineMessageKey = latestTimelineMessage
     ? [
@@ -1343,7 +1338,10 @@ const CareerTimelineSection = ({
 
           <TimelinePanel>
             <SecondaryButton
-              onClick={() => void onGoogleLogin()}
+              onClick={() => {
+                setAuthPressed("google");
+                void onGoogleLogin();
+              }}
               disabled={authPending}
               className="w-full justify-center px-4"
             >
@@ -1383,6 +1381,7 @@ const CareerTimelineSection = ({
               <PrimaryButton
                 type="submit"
                 disabled={authPending}
+                pending={authPending && authPressed === "email"}
                 className="w-full justify-center"
               >
                 {authMode === "signup"

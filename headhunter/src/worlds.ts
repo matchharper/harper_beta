@@ -5,13 +5,17 @@
 // world for end-to-end tests.
 import { lookupContact } from "./live/contacts.js";
 import { careerAccount, optedOut, personRecords, priorContact } from "./live/history.js";
+import { withLinks } from "../../src/lib/headhunter/shared.js";
 import { sendMail } from "./live/mail.js";
+import { publishedAddress } from "./live/page.js";
+import { openMeetRoom } from "./live/meet.js";
 import { postSlack, postTeamThread } from "./live/slack.js";
 import type { DispatchResult } from "./outbox.js";
 import type { Message, PersonRec, Store } from "./store.js";
 import type { World } from "./tools.js";
 
-const deskLink = (desk: string) => desk.startsWith("harper/") ? `${process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com"}/ops/headhunter` : `${process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com"}/ops/headhunter?desk=${encodeURIComponent(desk)}`;
+const site = () => process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com";
+const deskLink = (desk: string) => `${site()}/ops/headhunter${desk.startsWith("harper/") ? "" : `?desk=${encodeURIComponent(desk)}`}`;
 
 export class LiveWorld implements World {
   readonly holdsOutbound: boolean;
@@ -30,8 +34,9 @@ export class LiveWorld implements World {
       });
       return { delivery: "sent", providerId: posted?.ts };
     }
+    const text = msg.introFor ? msg.text : await withLinks(this.store.query, msg.desk, msg.text, site());
     if (msg.channel === "slack") {
-      const posted = await postSlack(msg.to![0], msg.text);
+      const posted = await postSlack(msg.to![0], text);
       return { delivery: "sent", providerId: posted.ts };
     }
     const [kind, id] = msg.desk.split("/");
@@ -43,7 +48,7 @@ export class LiveWorld implements World {
     // candidate, and mail to a company the team pointed Harper at.
     const unsubscribe = !msg.introFor && (Boolean(person) || search!.origin === "team");
     const sent = await sendMail({
-      id: msg.id, to: msg.to ?? [], subject: msg.subject ?? "", text: msg.text, replyToken: token, kind: mailKind,
+      id: msg.id, to: msg.to ?? [], subject: msg.subject ?? "", text, replyToken: token, kind: mailKind,
       inReplyTo: msg.meta?.inReplyTo, references: msg.meta?.references, unsubscribe,
       replyAlso: msg.introFor ? msg.to : undefined,
     });
@@ -55,8 +60,15 @@ export class LiveWorld implements World {
     await postTeamThread(this.store, msg.desk, `:mailbox: ${msg.who}에게 보낼 메시지가 검토를 기다립니다. 고칠 점은 여기 답해 주시면 Harper가 다시 쓰고, 그대로 보내려면 링크에서 보내 주세요.\n\n${why}>>> ${msg.text.slice(0, 2500)}\n\n${deskLink(msg.desk)}`, deskLink);
   }
 
+  openMeetRoom() {
+    return openMeetRoom();
+  }
+
   lookupContact(name: string, profile: string, store: Store, at: Date) {
     return lookupContact(name, profile, store, at);
+  }
+  checkAddress(email: string, page: string) {
+    return publishedAddress(email, page);
   }
   optedOut(emails: string[]) {
     return optedOut(emails);

@@ -104,7 +104,7 @@ test("one page serves every state: the status line says where it stands and the 
       bar: Array.from(document.querySelectorAll(".career-dots-detail-bar button")).map((button) =>
         button.textContent?.trim() || (button.getAttribute("aria-label")?.endsWith("더 보기") ? "⋯" : "")
       ),
-      salary: document.querySelector('[data-detail-section="why"] .career-dots-detail-salary')?.textContent ?? null,
+      salary: document.querySelector('[data-detail-section="summary"] .career-dots-detail-salary')?.textContent ?? null,
       sections: Array.from(document.querySelectorAll("[data-detail-section]"))
         .filter((section) => section.querySelector(".career-dots-detail-body")?.childElementCount)
         .map((section) => section.getAttribute("data-detail-section")),
@@ -118,6 +118,11 @@ test("one page serves every state: the status line says where it stands and the 
   assert.equal(recommended.status, null);
   assert.deepEqual(recommended.bar, ["지원하기", "저장", "질문", "넘기기", "⋯"]);
   assert.deepEqual(recommended.sections, ["why", "role"]);
+  // The role's summary has its own 요약 block, right under why Harper picked it.
+  const summarized = page(opportunity({ roleSummarySections: [{ label: "하는 일", content: "결제 API를 만듭니다." }] }), {
+    decision: { pending: false, onApply: noop, onPositive: noop, onNegative: noop },
+  });
+  assert.deepEqual(summarized.sections, ["why", "summary", "role"]);
 
   // Kept: the same page, with the stage in the status line and nothing left to keep.
   const saved = page(opportunity({ feedback: "positive", savedStage: "saved" }), {

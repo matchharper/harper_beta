@@ -21,7 +21,7 @@ export type DeskView = {
 function readablePrefixes(desk: DeskId, linked: Set<string>) {
   const kind = desk.split("/")[0];
   const others = [...linked].map((l) => `${kind === "searches" ? "people" : "searches"}/${l}/`);
-  return [`${desk}/`, "playbook/", ...others];
+  return [`${desk}/`, "playbook/", ...(kind === "searches" ? ["library/"] : []), ...others];
 }
 
 export async function openView(store: Store, desk: DeskId, now: Date, root?: string): Promise<DeskView> {
@@ -35,7 +35,7 @@ export async function openView(store: Store, desk: DeskId, now: Date, root?: str
     desk.startsWith("people/") ? (await store.linksOfPerson(id)).map((l) => l.search) : desk.startsWith("searches/") ? (await store.linksOfSearch(id)).map((l) => l.person) : [],
   );
   const snapshot = new Map<string, string>();
-  const known = desk.startsWith("searches/") ? await store.matchingFiles() : desk === REVIEW_DESK ? await store.filesChangedSince(await lastReview(store)) : [];
+  const known = desk.startsWith("searches/") ? await store.matchingFiles() : desk.startsWith("people/") ? await store.openingFiles() : desk === REVIEW_DESK ? await store.filesChangedSince(await lastReview(store)) : [];
   for (const files of [...(await Promise.all(readablePrefixes(desk, linked).map((p) => store.filesUnder(p)))), known]) {
     for (const f of files) {
       if (fileAccess(linked, desk, f.path) === "none") continue;

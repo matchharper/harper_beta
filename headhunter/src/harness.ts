@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type DeskId, newToken, type Party, REVIEW_DESK, slug, type Store, type WakeEvent } from "./store.js";
+import { RecallMeetClient } from "../../src/lib/career/meet/providers.js";
+import { closeLostCalls } from "../../src/lib/headhunter/shared.js";
 import type { Harness } from "./wake.js";
 
 export const runnerName = () => `${os.hostname()}:${process.pid}`;
@@ -24,9 +26,8 @@ export async function openSearch(
     const who = `${input.contacts[0]?.name || input.contacts[0]?.email.split("@")[0]} (${input.company})`;
     const msg = await store.addMessage({ ts: now, desk, dir: "in", party: "client", who, channel: "email", text: input.request, fromEmail: input.contacts[0]?.email });
     await store.enqueue({ desk, at: now, kind: "request", from: who, text: input.request, messageId: msg?.id }, now);
-  } else {
-    await store.enqueue({ desk, at: now, kind: "note", from: "the Harper team", text: input.teamNote ?? "" }, now);
   }
+  if (!input.request || input.teamNote) await store.enqueue({ desk, at: now, kind: "note", from: "the Harper team", text: input.teamNote ?? "" }, now);
   return desk;
 }
 
@@ -60,6 +61,15 @@ export function dueByDesk(pending: WakeEvent[], at: Date) {
 export async function nextDue(store: Store) {
   const times = (await store.pending()).filter((e) => !e.quiet).map((e) => new Date(e.at).getTime());
   return times.length ? new Date(Math.min(...times)) : null;
+}
+
+// Calls whose page inside the meeting stopped reporting are over, whatever happened to it.
+export async function closeCalls(h: Pick<Harness, "store" | "clock">) {
+  const closed = await h.store.inTx((query) => closeLostCalls(query, h.clock.now()));
+  const key = process.env.RECALL_API_KEY?.trim();
+  // Whatever silenced the page, Harper should not stay sitting in the meeting.
+  if (key) for (const call of closed) if (call.bot_id) await new RecallMeetClient(key, process.env.RECALL_REGION?.trim() || "ap-northeast-1").leave(call.bot_id).catch((error) => console.error(`${call.id}: could not take Harper out of the meeting:`, (error as Error).message));
+  return closed;
 }
 
 // The review wakes every Monday morning in Seoul once there has been work to look back on.

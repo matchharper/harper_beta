@@ -440,7 +440,8 @@ function CodeStep({
       <div className="mt-2 flex items-center justify-between gap-3 text-[12px] leading-5">
         <BareButton
           type="button"
-          disabled={disabled || emailCode.sending || emailCode.resendInSeconds > 0}
+          disabled={disabled || emailCode.resendInSeconds > 0}
+          pending={emailCode.sending}
           onClick={() => void emailCode.send()}
           className="font-medium text-neutral-primary underline underline-offset-4 disabled:cursor-default disabled:text-neutral-primary/45 disabled:no-underline"
         >

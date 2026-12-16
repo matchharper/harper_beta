@@ -273,7 +273,7 @@ export function CareerWorkSection() {
             {journal.hasMore && (
               <Button
                 size="sm"
-                disabled={journal.loadingMore}
+                pending={journal.loadingMore}
                 onClick={journal.loadMore}
               >
                 {t("career.automation.more", "더 보기")}

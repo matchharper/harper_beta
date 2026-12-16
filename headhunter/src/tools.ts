@@ -2,18 +2,24 @@
 // a boundary is enforced (who a desk may write to, opt-outs, recorded agreement) and where the
 // facts other wakes rely on are recorded (what the company was told about whom, what came of it).
 // Everything else Harper does is reading and writing its own files.
+import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
+import { isPersonalMailAddress } from "../../src/lib/gtmPlays/personalMail.js";
+import { badLinks, cancelCall, planCall, writeDoc } from "../../src/lib/headhunter/shared.js";
 import { type Clock, fmt, parseWhen } from "./clock.js";
-import { config, TIME_ZONE } from "./config.js";
+import { config, DESK_SRC, TIME_ZONE } from "./config.js";
 import { type HarperTool, tool } from "./define.js";
 import { type DeskView, writeThrough } from "./files.js";
 import { type Channels, deliver, threading } from "./outbox.js";
 import { deskKind, type ExtraRecord } from "./render.js";
-import { ANSWERS, assessed, type DeskId, DISCLOSURES, type LedgerKind, type Message, newToken, normalizeRef, OUTCOMES, type Party, type PersonRec, slug, type Store } from "./store.js";
+import { ANSWERS, assessed, type DeskId, DISCLOSURES, type LedgerKind, type Message, newToken, normalizeRef, OUTCOMES, type Party, personRef, type PersonRec, refsIn, slug, type Store } from "./store.js";
 
 // The outside world as the harness sees it: channels and people data.
 export interface World extends Channels {
   lookupContact(name: string, profile: string, store: Store, at: Date): Promise<string[]>;
+  // Why an address they are said to have published can't be used, or null when it can.
+  checkAddress?(email: string, page: string): Promise<string | null>;
   // A Harper-wide "stop writing to me" for any of these addresses, from outside this harness.
   optedOut(emails: string[]): Promise<{ at: string; reason: string } | null>;
   // What Harper knows about this person from its other services, for their desk.
@@ -21,6 +27,8 @@ export interface World extends Channels {
   // One line for a search opening a conversation: whether other Harper services know them.
   priorContact(person: PersonRec): Promise<string | null>;
   careerAccount(emails: string[]): Promise<string | null>;
+  // A meeting room Harper and a guest can both enter with nobody there to admit them.
+  openMeetRoom(): Promise<string>;
   // Where a session looks things up when it is not the open web (simulations).
   readonly sources?: string;
 }
@@ -30,7 +38,11 @@ export type ToolContext = { store: Store; view: DeskView; desk: DeskId; wakeId: 
 type ShownPerson = { name: string; profile: string; purpose: (typeof DISCLOSURES)[number]; told: string; forecast?: string };
 
 const ASSESSMENT =
-  "How good this person really is and at what, as you would tell a colleague in private, in Korean: what stands out and against whom, what is weaker than it looks, what you could not tell, which work they would be right and wrong for, and how sure you are given how much you read. See the guide on judging a person.";
+  "How good this person really is and at what, as you would tell a colleague in private, in Korean: where they stand among people of their field and years, what stands out and against whom, what is weaker than it looks, what you could not tell, which work they would be right and wrong for, and how sure you are given how much you read. See the guide on judging a person.";
+
+// The same person is the same wherever they are named: their page, and their name where the
+// page is shared with others.
+const told = <T extends { name: string; profile: string }>(p: T): T => ({ ...p, profile: personRef(p.profile, p.name) });
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const refused = (t: string) => ({ content: [{ type: "text" as const, text: t }], isError: true });
@@ -122,10 +134,13 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       : "Send a message to the person this desk is for. One call is one message, to them only.",
     sendArgs,
     async (args: { text: string; subject?: string; channel?: "email" | "slack"; for_team?: string; replaces_held?: boolean; people?: ShownPerson[] }) => {
+      const bad = await badLinks(store.query, desk, args.text);
+      if (bad.length) return refused(`Not sent: ${bad.join(", ")} is not a document of this desk, or not a call that can still start.`);
       const before = await store.messages(desk);
       const first = !before.some((m) => m.dir === "out" && m.party === (kind === "person" ? "person" : "client") && !m.introFor && m.delivery !== "discarded");
+      const shown = (args.people ?? []).map(told);
       const known = async (messageId: string) => {
-        for (const p of args.people ?? []) {
+        for (const p of shown) {
           const person = await store.findPerson(p.profile, p.name);
           await store.addLedger({ at: clock.now().toISOString(), search: id, person: person?.id, ref: p.profile, name: p.name, kind: p.purpose, text: p.told, forecast: p.forecast, messageId }, wakeId);
         }
@@ -149,10 +164,20 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       const search = (await store.search(id))!;
       const who = search.contacts.map((c) => c.name).join(", ");
       if (search.suppressed) return refused(`Not sent: ${search.company} asked Harper to stop writing on ${fmt(search.suppressed.at)}.`);
-      for (const p of args.people ?? []) {
+      for (const p of shown) {
         const person = await store.findPerson(p.profile, p.name);
         if (p.purpose === "recommendation" && !p.forecast?.trim()) return refused(`Not sent: recommending ${p.name} needs a forecast of whether a meeting would really happen if the company says yes.`);
-        if (!person) continue;
+        if (!person) {
+          // A page shared by several, and a name written another way: it may be someone whose word
+          // is needed first.
+          const near = (await store.peopleAt(p.profile)).filter((x) => !x.suppressed);
+          for (const x of near) {
+            const link = await store.link(id, x.id);
+            if (link && !link.consent?.named && (await store.messages(`people/${x.id}`)).some((m) => m.dir === "in" && m.party === "person"))
+              return refused(`Not sent: ${p.name} is given with a page that is on record for ${x.name}, who has answered Harper and has not agreed to be named. If they are the same person, that agreement comes first; if not, give a page that is only ${p.name}'s.`);
+          }
+          continue;
+        }
         // Once someone has answered Harper, naming them to the company tells it something they
         // said in confidence, so it waits for their word. Before that there is nothing of theirs to tell.
         const answered = (await store.messages(`people/${person.id}`)).some((m) => m.dir === "in" && m.party === "person");
@@ -213,11 +238,71 @@ export function toolList(ctx: ToolContext): HarperTool[] {
     async (args) => ((await store.cancel(desk, args.id)) ? text(`Wake ${args.id} cancelled.`) : refused(`No pending wake ${args.id} on this desk.`)),
   );
 
+  const writeDocument = tool(
+    "write_document",
+    "Write a document they can open from a link and edit themselves, or write a new version of one. Use it when it is easier for them to correct or fill in something than to answer in a message: your description of who they need, the conditions as you understood them, questions to answer at their own pace, a text about them that has to be right. They see a plain page with your text and change it in place, and you are woken five minutes after they stop saving, with what changed. Only the people this desk writes to can open it unless they widen that themselves. It reaches nobody until you put its link in a message.",
+    {
+      title: z.string().describe("What it is, in their language."),
+      text: z.string().describe("The whole document in markdown (headings, bold, italics, lists, links), written for them to read and change. It is theirs to see, so nothing the other side told you in confidence."),
+      document: z.string().optional().describe("To write a new version: the document's id, such as d12. Leave it out to start one."),
+      version: z.number().int().optional().describe("With `document`: the version you read. If someone saved after it, nothing is written."),
+    },
+    async (args) => {
+      const { doc, conflict } = await store.inTx((query) => writeDoc(query, desk, { id: args.document, version: args.version, title: args.title.trim(), body: args.text.trim() }, clock.now()));
+      if (conflict) return refused(`Not written: ${conflict.id} is at version ${conflict.version}, last saved by ${conflict.updated_by} on ${fmt(conflict.updated_at)}, and you gave ${args.version ?? "no version"}. It now reads:\n\n${conflict.body}`);
+      if (!doc) return refused(`There is no document ${args.document} on this desk.`);
+      return text(`${doc.id} is at version ${doc.version}. Write {doc:${doc.id}} in a message where the link should stand.`);
+    },
+  );
+
+  const setUpCall = tool(
+    "set_up_call",
+    "Set up a voice call that Harper holds itself, in Google Meet. It opens the room and stores what the Harper in the room will have; then you send the link in a message. They press it whenever it suits them, or at a time you agreed, and Harper joins and talks with them. You are woken with everything that was said when it ends, when it breaks off, and when nobody came by the time you agreed. The Harper in the room can look nothing up and knows only what you write here. Use it when talking gets further than writing would. With `call` it rewrites the preparation of one that has not started.",
+    {
+      with: z.string().describe("Who will come, as they should be addressed."),
+      language: z.string().describe("The language to talk in."),
+      goal: z.string().describe("What should be true or known when the call ends, and why it matters now."),
+      brief: z.string().describe("Everything the Harper in the room needs: who they are and what was said so far, the company and the role, what they are likely to ask with the answers, and by name what must not be said or promised."),
+      questions: z.string().describe("What to find out, most important first, with what a good answer contains and what to follow up on."),
+      ending: z.string().describe("When the call has done its work, how to close it, what to tell them happens next, and what to do if they are short of time or don't want to go on."),
+      minutes: z.number().int().min(5).max(60).describe("How long it should take. They are told this."),
+      at: z.string().optional().describe(`A time you agreed with them, in ${TIME_ZONE}, such as "2026-12-17 15:00". Leave it out when they can come whenever they like.`),
+      call: z.string().optional().describe("To change one you set up: its id, such as c12."),
+    },
+    async (args) => {
+      const at = args.at ? parseWhen(args.at, clock.now()) : null;
+      if (args.at && (!at || at <= clock.now())) return refused(`"${args.at}" is not a time to come that this tool understands. Use "2026-12-17 15:00".`);
+      const plan = {
+        with_whom: args.with.trim(), language: args.language.trim(), goal: args.goal.trim(), brief: args.brief.trim(), questions: args.questions.trim(), ending: args.ending.trim(),
+        minutes: args.minutes, planned_at: at, guide: fs.readFileSync(path.join(DESK_SRC, "CALL.md"), "utf8").trim(),
+      };
+      let where: { id: string } | { meetUrl: string };
+      if (args.call) where = { id: args.call };
+      else {
+        try {
+          where = { meetUrl: await world.openMeetRoom() };
+        } catch (error) {
+          return refused(`No call was set up: ${(error as Error).message}. Harper cannot hold calls until the team has fixed this, so don't offer one.`);
+        }
+      }
+      const call = await store.inTx((query) => planCall(query, desk, plan, where, clock.now()));
+      if (!call) return refused(`${args.call} is not a call of this desk that has yet to start.`);
+      return text(`${call.id} is ready${at ? ` for ${fmt(at)}` : ""}. Write {call:${call.id}} in a message where the link should stand. Nobody has it until then.`);
+    },
+  );
+
+  const dropCall = tool(
+    "cancel_call",
+    "Withdraw a call that has not started. Its link then says that it was cancelled.",
+    { call: z.string().describe("The call's id, such as c12.") },
+    async (args) => ((await store.inTx((query) => cancelCall(query, desk, args.call))) ? text(`${args.call} is cancelled.`) : refused(`${args.call} is not a call of this desk that has yet to start.`)),
+  );
+
   const tell = tool(
     "tell",
     kind === "search"
       ? "Leave a note for the Harper of a person you have opened a conversation with. Use it when something changed that they should know: the company wants to meet, an answer to the person's question, an updated ask. They can read your files; write there what should last, and here what is new."
-      : "Leave a note for a search that asked you to talk with this person. The search can read their record and conversation. Use it when the search should act: they agreed to something, set a condition, asked what only the company can answer, or it is over, with your read of where this goes.",
+      : "Leave a note for a search that asked you to talk with this person. The search can read their record and conversation. Use it when the search should act: they agreed to something, set a condition, asked what only the company can answer, or it is over, with your read of where this goes. Another open search can be told too, when what they want is what it offers: it sees only your note and their MATCHING.md, so leave out what they said in confidence and which company you were talking about.",
     {
       desk: z.string().describe(kind === "search" ? "people/<person>" : "searches/<search>"),
       note: z.string(),
@@ -228,7 +313,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
     async (args) => {
       const [targetKind, targetId] = args.desk.split("/");
       const linked =
-        kind === "search" ? targetKind === "people" && (await store.link(id, targetId)) : targetKind === "searches" && (await store.link(targetId, id));
+        kind === "search" ? targetKind === "people" && (await store.link(id, targetId)) : targetKind === "searches" && ((await store.link(targetId, id)) || (await store.searches()).some((s) => s.id === targetId && !s.closedAt && !s.suppressed));
       if (!linked) return refused(`${args.desk} is not a desk this one is connected to.`);
       const now = clock.now().toISOString();
       const from = kind === "search" ? `the search desk ${desk}` : `the Harper of ${(await store.person(id))!.name} (${desk})`;
@@ -315,7 +400,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
         return text(`Recorded. Messages to ${(await store.person(id))!.name} are now refused.`);
       },
     );
-    return [send, askTeam, tell, recordConsent, recordAnswer, assess, stopContact, wake, cancelWake];
+    return [send, writeDocument, setUpCall, dropCall, askTeam, tell, recordConsent, recordAnswer, assess, stopContact, wake, cancelWake];
   }
 
   const openConversation = tool(
@@ -325,21 +410,30 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       name: z.string(),
       profile: z.string().describe("Where their public profile is: the link or reference the research gave."),
       ask: z.string().describe("For their Harper: why this person, what you would like to learn, anything about how to approach them. "),
+      address: z.object({ email: z.string(), page: z.string().describe("The public page or paper that shows it.") }).optional().describe("An address they published themselves, when you came across one: on their own site, their lab's page, or a paper. It is used when Harper has no personal one; the page is checked. A personal or university one, not an employer's."),
       known: z.string().optional().describe("Public facts about them worth starting their record with, with sources."),
     },
-    async (args) => {
+    async (given) => {
+      const args = told(given);
       const now = clock.now();
       const at = now.toISOString();
       let person = await store.findPerson(args.profile, args.name);
       if (!person) {
-        const emails = await world.lookupContact(args.name, args.profile, store, now);
-        if (!emails.length) return refused(`Not opened: no address was found for ${args.name}. The Harper team may know another way to reach them.`);
+        let emails = await world.lookupContact(args.name, given.profile, store, now);
+        // A school address on file may be from a school they have left; one they publish is current.
+        if (args.address && !emails.some(isPersonalMailAddress)) {
+          const bad = world.checkAddress ? await world.checkAddress(args.address.email, args.address.page) : "this setting has no web to check it on";
+          if (bad && !emails.length) return refused(`Not opened: no other address was found for ${args.name}, and the one you gave can't be used: ${bad}.`);
+          if (!bad) emails = [args.address.email.trim().toLowerCase()];
+          if (!bad) await store.recordLookup({ ref: args.profile, name: args.name, source: "published", found: true, costUsd: 0, detail: { email: emails[0], page: args.address.page }, at });
+        }
+        if (!emails.length) return refused(`Not opened: no address was found for ${args.name}. If they give one on their own site, their lab's page or a paper, pass it as \`address\`. The Harper team may know another way to reach them.`);
         // The same address means the same person, however the profile was written this time.
         person = await store.findPersonByEmail(emails);
         if (person) await store.updatePerson(person.id, { refs: [...person.refs, args.profile] });
         else {
           // Folder name: the handle in the profile link, else the name, else a number.
-          const handle = slug(args.profile.replace(/[/?#]+$/, "").split("/").pop() ?? "");
+          const handle = slug(given.profile.split("#")[0].replace(/[/?#]+$/, "").split("/").pop() ?? "");
           let pid = handle || slug(args.name) || (await store.nextId("p"));
           while (await store.hasPersonId(pid)) pid = `${pid}-${await store.nextId("")}`;
           const rec: PersonRec = {
@@ -394,6 +488,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       forecast: z.string().optional().describe("Never sent. Needed when you have not recommended them to this company before: how likely a meeting really happens, on what grounds, and what could stop it."),
     },
     async (args) => {
+      if (/\{(doc|call):/.test(args.text)) return refused("Not sent: a document or a call belongs to one side, and both would receive this link.");
       const pid = args.person.replace(/^people\//, "");
       const link = await store.link(id, pid);
       const person = await store.person(pid);
@@ -425,7 +520,8 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       why: z.string().describe("The reason, as they gave it, and what you make of it."),
       for_team: z.string().describe("One to three lines in Korean for the Harper team's Slack."),
     },
-    async (args) => {
+    async (given) => {
+      const args = told(given);
       const person = await store.findPerson(args.profile, args.name);
       await store.addLedger({ at: clock.now().toISOString(), search: id, person: person?.id, ref: args.profile, name: args.name, kind: args.what as LedgerKind, text: args.why }, wakeId);
       await report(args.for_team);
@@ -436,21 +532,23 @@ export function toolList(ctx: ToolContext): HarperTool[] {
 
   const savePeople = tool(
     "save_people",
-    "Keep what you found out about people and what you make of them, so that every later search can start from it. Each person is kept once, by their public profile: your assessment takes the place of the earlier one, and the evidence is added to what was there. Public facts and your reading of them only: nothing a person or a company told Harper in confidence, and no mention of which company is looking.",
+    "Keep what you found out about people and what you make of them, so that every later search can start from it. Each person is kept once, whichever of their public pages you found them by: your assessment takes the place of the earlier one, and the evidence is added to what was there. Public facts and your reading of them only: nothing a person or a company told Harper in confidence, and no mention of which company is looking.",
     {
       people: z.array(
         z.object({
           name: z.string(),
-          profile: z.string().describe("Their public profile link."),
+          profile: z.string().describe("The public page that is most surely theirs: LinkedIn, their own site, Google Scholar, their OpenAlex or ORCID record, their entry on a lab's page."),
+          also: z.array(z.string()).optional().describe("Other public pages that are theirs."),
           assessment: z.string().describe(ASSESSMENT),
-          evidence: z.string().describe("What you read and what it shows: what they did, where and when, papers, code, talks, products, with links; signs of whether they would move."),
+          would_move: z.string().optional().describe("Whether they would move, apart from how good they are: when they finish a degree or a contract, how long they have been where they are, what is happening there, what level of company and role they could get and would move for, and what you only guess. It is kept with today's date."),
+          evidence: z.string().describe("What you read and what it shows: what they did, where and when, papers, code, talks, products, with links."),
         }),
       ),
     },
     async (args) => {
       const now = clock.now();
-      for (const p of args.people) {
-        const old = await store.poolFile(p.profile);
+      for (const p of args.people.map(told)) {
+        const old = await store.poolFileFor(p.name, [p.profile, ...(p.also ?? [])]);
         await store.writeFile(old.path, assessed(old.body, p, fmt(now), p), now.toISOString(), wakeId);
       }
       return text(`Saved ${args.people.length}.`);
@@ -459,7 +557,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
 
   const knownPeople = tool(
     "known_people",
-    "Search everyone Harper has looked up or talked with before, for any company: Harper's assessment of them, what it rests on, and what they said they would want to hear about. Give words that would appear there: employers, products, skills, kinds of work, in Korean and English. People matching more of them come first.",
+    "Search everyone Harper has looked up or talked with before, for any company: Harper's assessment of them, what it rests on, and what they said they would want to hear about. It also finds the lines in `library/` that hold the words: labs, teams and fields Harper has gone through, with people not yet looked at closely. Give words that would appear there: employers, products, skills, kinds of work, in Korean and English. People matching more of them come first.",
     { words: z.array(z.string().min(2)).min(1) },
     async (args) => {
       const people = await store.people();
@@ -473,16 +571,17 @@ export function toolList(ctx: ToolContext): HarperTool[] {
         if (person) wishes.delete(person.id);
       };
       for (const h of await store.searchPool(args.words, 25)) {
-        const ref = normalizeRef(h.body.match(/^Profile: (.+)$/m)?.[1] ?? "");
-        add(h.body, people.find((p) => p.refs.some((r) => normalizeRef(r) === ref)));
+        const refs = refsIn(h.body);
+        add(h.body, people.find((p) => p.refs.some((r) => refs.includes(normalizeRef(r)))));
       }
       // People found only by what they said they would want.
       for (const [pid, wish] of [...wishes]) {
         const person = matches(wish) ? people.find((p) => p.id === pid) : undefined;
         if (person) add((await store.poolFileOf(person)).body ?? `# ${person.name}`, person);
       }
-      if (!rows.length) return text("Nobody on file matches any of these.");
-      return text(rows.sort((a, b) => b.hits - a.hits).slice(0, 25).map((r) => r.text).join("\n\n---\n\n"));
+      const library = (await store.searchLibrary(args.words, 12)).map((f) => `${f.path}:\n${f.lines.slice(0, 12).map((l) => l.trim().slice(0, 400)).join("\n")}${f.lines.length > 12 ? `\n(${f.lines.length - 12} more lines there)` : ""}`);
+      if (!rows.length && !library.length) return text("Nobody on file matches any of these.");
+      return text([...rows.sort((a, b) => b.hits - a.hits).slice(0, 25).map((r) => r.text), ...(library.length ? [`In the library:\n\n${library.join("\n\n")}`] : [])].join("\n\n---\n\n"));
     },
   );
 
@@ -497,5 +596,5 @@ export function toolList(ctx: ToolContext): HarperTool[] {
     },
   );
 
-  return [send, askTeam, knownPeople, savePeople, openConversation, tell, introduce, recordOutcome, closeSearch, wake, cancelWake];
+  return [send, writeDocument, setUpCall, dropCall, askTeam, knownPeople, savePeople, openConversation, tell, introduce, recordOutcome, closeSearch, wake, cancelWake];
 }

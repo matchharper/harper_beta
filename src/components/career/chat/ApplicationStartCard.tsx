@@ -253,12 +253,12 @@ export function ApplicationStartCard({
             className="w-full mt-2"
             disabled={
               disabled ||
-              pending ||
               uploading ||
               started ||
               !onAction ||
               !hasSelectedResume
             }
+            pending={pending}
             onClick={() => void start()}
           >
             {started

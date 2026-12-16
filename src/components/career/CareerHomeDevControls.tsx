@@ -88,6 +88,9 @@ const CareerAgentRunDevModal = dynamic(
 );
 const CareerPersonaDevModal = dynamic(() => import("./CareerPersonaDevModal"));
 const CareerWebPushDevModal = dynamic(() => import("./CareerWebPushDevModal"));
+const CareerHarperBallDevModal = dynamic(
+  () => import("./CareerHarperBallDevModal")
+);
 
 const devVoiceModelOptions: Array<{
   label: string;
@@ -290,6 +293,7 @@ export default function CareerHomeDevControls({
   const harperResetSubmitting = React.useRef(false);
   const [uiPreviewOpen, setUiPreviewOpen] = React.useState(false);
   const [webPushOpen, setWebPushOpen] = React.useState(false);
+  const [harperBallOpen, setHarperBallOpen] = React.useState(false);
   const [externalFitsOpen, setExternalFitsOpen] = React.useState(false);
   const [backgroundRun, setBackgroundRun] = React.useState<{
     id: string;
@@ -835,6 +839,11 @@ export default function CareerHomeDevControls({
           >
             패널 너비 처음대로
           </MuteButton>
+          {designTheme === "dots" ? (
+            <MuteButton onClick={() => setHarperBallOpen(true)}>
+              구체 아바타
+            </MuteButton>
+          ) : null}
         </div>
         <p className="text-[12px] leading-5 text-neutral-muted">
           이 브라우저에서만 바뀌어요. B는 왼쪽 탭, 채팅과 패널을 나란히 여닫는 구조에 muse.ai에서 잰 색·간격·말풍선을 씁니다. 패널 가장자리를 끌면 너비가 바뀌어요.
@@ -1118,6 +1127,9 @@ export default function CareerHomeDevControls({
       </div>
       {webPushOpen ? (
         <CareerWebPushDevModal onClose={() => setWebPushOpen(false)} />
+      ) : null}
+      {harperBallOpen ? (
+        <CareerHarperBallDevModal onClose={() => setHarperBallOpen(false)} />
       ) : null}
       {browserUseOpen ? (
         <CareerBrowserUseDevModal onClose={() => setBrowserUseOpen(false)} />

@@ -326,9 +326,14 @@ export const OPS_NAV_GROUPS: OpsNavGroup[] = [
       },
       {
         description: "AI 헤드헌터의 건·후보·보류 메시지·팀 질문",
+        exact: true,
         href: "/ops/headhunter",
         label: "헤드헌터",
-        matchPrefix: "/ops/headhunter",
+      },
+      {
+        description: "AI 헤드헌터가 한 일을 회사·사람·메시지·깨우기·파일로 점검",
+        href: "/ops/headhunter/watch",
+        label: "헤드헌터 점검",
       },
     ],
   },

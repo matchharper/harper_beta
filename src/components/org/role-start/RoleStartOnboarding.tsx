@@ -404,6 +404,7 @@ export function RoleStartOnboarding({
               className="mt-3"
               disabled={busy}
               onClick={() => run({ action: "retry" })}
+              pending={mutation.isPending && mutation.variables?.action === "retry"}
             >
               {c("다시 시도", "Try again")}
             </MuteButton>

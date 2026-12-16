@@ -391,7 +391,7 @@ export function OrgRoleCandidateCard({
             {canSave ? (
               <MuteButton
                 aria-pressed={Boolean(item.savedAt)}
-                disabled={saveCandidate.isPending}
+                pending={saveCandidate.isPending}
                 onClick={() =>
                   saveCandidate.mutate({
                     recommendationId: item.recommendationId,
@@ -404,7 +404,7 @@ export function OrgRoleCandidateCard({
                 size="sm"
                 variant="transparent"
               >
-                {item.savedAt ? (
+                {saveCandidate.isPending ? null : item.savedAt ? (
                   <BookmarkCheck aria-hidden className="size-4" />
                 ) : (
                   <Bookmark aria-hidden className="size-4" />

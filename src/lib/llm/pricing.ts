@@ -249,6 +249,51 @@ const STATIC_MODEL_PRICING_USD_PER_MTOK: Record<string, LlmModelPricing> = {
     outputUsdPerMtok: 0.87,
     pricingSource: "openrouter_pricing_2026_09_22",
   },
+  // OpenRouter model list prices, 2026-12-16. The provider a request is routed to can charge differently.
+  // Weekday peak rate; off-peak hours and weekends are half.
+  "deepseek/deepseek-v4.1-flash-1214": {
+    cacheReadUsdPerMtok: 0.006,
+    inputUsdPerMtok: 0.3,
+    outputUsdPerMtok: 1.2,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "google/gemini-3.8-flash": {
+    cacheReadUsdPerMtok: 0.0825,
+    inputUsdPerMtok: 0.825,
+    outputUsdPerMtok: 4.125,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "google/gemini-4-neon": {
+    cacheReadUsdPerMtok: 0.15,
+    inputUsdPerMtok: 3,
+    outputUsdPerMtok: 15,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "meta/muse-ember": {
+    cacheReadUsdPerMtok: 0.004,
+    inputUsdPerMtok: 0.1,
+    outputUsdPerMtok: 0.5,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "z-ai/glm-5.4": {
+    cacheReadUsdPerMtok: 0.26,
+    inputUsdPerMtok: 1.4,
+    outputUsdPerMtok: 4.4,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "moonshotai/kimi-k3.1-pro": {
+    cacheReadUsdPerMtok: 0.18,
+    inputUsdPerMtok: 0.21,
+    outputUsdPerMtok: 8.1,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
+  "qwen/qwen4-max": {
+    cacheReadUsdPerMtok: 0.07125,
+    cacheWriteUsdPerMtok: 1.78125,
+    inputUsdPerMtok: 1.425,
+    outputUsdPerMtok: 4.275,
+    pricingSource: "openrouter_pricing_2026_12_16",
+  },
   "openrouter:z-ai/glm-5.3-flash": {
     cacheReadUsdPerMtok: 0.015,
     effectiveModel: "z-ai/glm-5.3-flash",

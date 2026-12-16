@@ -425,6 +425,7 @@ function EmailChoicePrompt({
   disabled: boolean;
   onSelect: (value: boolean) => void;
 }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
   return (
     <motion.div
       layout
@@ -441,7 +442,11 @@ function EmailChoicePrompt({
           size="sm"
           variant="primary"
           disabled={disabled}
-          onClick={() => onSelect(true)}
+          pending={disabled && chosen === true}
+          onClick={() => {
+            setChosen(true);
+            onSelect(true);
+          }}
           className="h-8 rounded-button px-3 text-[12px]"
         >
           {copy.emailYes}
@@ -451,7 +456,11 @@ function EmailChoicePrompt({
           size="sm"
           variant="secondary"
           disabled={disabled}
-          onClick={() => onSelect(false)}
+          pending={disabled && chosen === false}
+          onClick={() => {
+            setChosen(false);
+            onSelect(false);
+          }}
           className="h-8 rounded-button px-3 text-[12px]"
         >
           {copy.emailNo}
