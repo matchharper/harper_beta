@@ -1,21 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ALERT_EVERY_MS, alertText, alertWebhook } from "./alerts";
+import { ALERT_EVERY_MS, alertMention, alertNotice, digestMessage, type AgentNotice } from "./alerts";
 
-test("alerts go only to a Slack incoming webhook, and nowhere when none is set", () => {
-  assert.equal(alertWebhook({}), null);
-  assert.equal(alertWebhook({ GTM_AGENT_ALERT_WEBHOOK: "  " }), null);
-  assert.equal(alertWebhook({ GTM_AGENT_ALERT_WEBHOOK: "https://example.com/hook" }), null);
-  assert.equal(alertWebhook({ GTM_AGENT_ALERT_WEBHOOK: "http://hooks.slack.com/services/T/B/x" }), null);
-  assert.equal(alertWebhook({ GTM_AGENT_ALERT_WEBHOOK: " https://hooks.slack.com/services/T0/B0/abc " }), "https://hooks.slack.com/services/T0/B0/abc");
-});
-
-test("an alert names the problem, one line of detail and the ops page", () => {
-  const text = alertText("send_paused", "Resend 503\n  다시 시도", "https://matchharper.com/ops/gtm-plays");
-  assert.equal(text, "[gtm agent] 메일 보내기가 멈췄어요\nResend 503 다시 시도\nhttps://matchharper.com/ops/gtm-plays");
-  assert.equal(alertText("brake", "", "u").split("\n").length, 2);
-});
+const OPS = "https://matchharper.com/ops/gtm-plays";
+const at = (time: string) => new Date(`2026-12-15T${time}:00+09:00`);
 
 test("a lasting problem is not sent on every 5-minute tick", () => {
   for (const every of Object.values(ALERT_EVERY_MS)) assert.ok(every >= 10 * 60_000);
+});
+
+test("the day's only alert is the message, in full", () => {
+  const { text, blocks } = digestMessage({ day: "2026-12-11", ts: null, notices: [alertNotice("tick_error", "400 Invalid\n  prompt", at("07:02"))] }, OPS);
+  assert.equal(text, "[Ashley 알림] 12/11 (금) · 1건 · 실행 중 오류가 났어요");
+  assert.deepEqual(blocks[0], {
+    type: "section", text: { type: "mrkdwn", text: "*[Ashley 알림] 12/11 (금) · 1건*\n*[오류]* 실행 중 오류가 났어요\n400 Invalid prompt" },
+  });
+});
+
+test("from the second on, the message lists them by group, the newest first, a repeated one once with its times", () => {
+  const report: AgentNotice = { at: at("10:42").toISOString(), group: "report", title: "첫 메일 문구 A/B 결과", detail: "" };
+  const { text, blocks } = digestMessage({
+    day: "2026-12-15", ts: "1.2",
+    notices: [
+      alertNotice("tick_killed", "시간 초과 등", at("09:22")), report, alertNotice("tick_killed", "시간 초과 등", at("12:40")),
+      alertNotice("domain_stop", "talentharper.com", at("14:51")), alertNotice("sender_brake", "x".repeat(200), at("14:56")),
+    ],
+  }, OPS);
+  assert.equal(text, "[Ashley 알림] 12/15 (화) · 5건");
+  const sections = blocks.slice(1, -1).map((block) => (block.text as { text: string }).text.split("\n"));
+  assert.deepEqual(sections.map((lines) => lines[0]), ["*확인 필요 2*", "*오류 2*", "*보고 1*"]);
+  assert.equal(sections[0][1], `• 14:56 보내는 메일함 하나를 껐어요 · ${"x".repeat(79)}…`);
+  assert.equal(sections[0][2], "• 14:51 도메인 하나의 메일함을 모두 멈췄어요 · talentharper.com");
+  assert.deepEqual(sections[1].slice(1), ["• 실행이 끝까지 가지 못하고 멈췄어요 · 2번 (09:22, 12:40)"]);
+  assert.deepEqual(sections[2].slice(1), ["• 10:42 첫 메일 문구 A/B 결과"]);
+});
+
+test("only a kind that turned something off tags a person, and only a Slack user id", () => {
+  assert.equal(alertMention("brake", "U0C8E9KPMSA"), "<@U0C8E9KPMSA> ");
+  assert.equal(alertMention("tick_error", "U0C8E9KPMSA"), "");
+  assert.equal(alertMention("brake", "!channel"), "");
+  assert.equal(alertMention("brake", null), "");
 });

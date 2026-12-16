@@ -3,7 +3,7 @@ import "server-only";
 import { gmailSenderDomains, gmailServiceAccountConfigured } from "@/lib/contentsEngine/gmail";
 import type { GmailSpam } from "./postmaster";
 import { readDomainGmailSpam, rememberedPostmasterReaders } from "./postmaster.server";
-import { coldCapToday, coldStateLine, seedStreak } from "./coldPlan";
+import { coldCapToday, coldStateLine, pooledPass, seedStreak } from "./coldPlan";
 import { kstClock } from "./people";
 import { SEED_ARMS_SINCE, seedArmResults, seedCheckLine, seedVerdicts, type SeedArmResult, type SeedCheckSummary } from "./seedChecks";
 import { latestSeedChecksByMailbox, seedChecksNote } from "./seedChecks.server";
@@ -75,12 +75,15 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
     seedChecksNote().catch(() => null),
   ]);
   const day = kstClock(now).day;
+  // Each mailbox's read control checks; a waiting one may start on one clean pass when another passed lately (pooledPass).
+  const verdictsOf = new Map(emails.map((email) => [email, seedVerdicts(seeds.get(email) ?? [])] as const));
+  const pooledFor = (email: string) => pooledPass([...verdictsOf].filter(([other]) => other !== email).flatMap(([, list]) => list), now);
   const senders: AgentSenderFacts[] = emails.map((email) => {
     const brake = brakes[email];
     const braked = senderBraked(brake);
     const saved = settings.senders.find((sender) => sender.email === email);
     const state = saved ? coldState(saved, brake) : null;
-    const verdicts = seedVerdicts(seeds.get(email) ?? []);
+    const verdicts = verdictsOf.get(email) ?? [];
     return {
       email,
       provider: senderProvider(email, gmailDomains),
@@ -93,7 +96,7 @@ export async function agentSendersView(now = new Date()): Promise<AgentSendersVi
       seed: seedCheckLine(seeds.get(email)?.[0]),
       cold: saved && state ? coldStateLine(state, {
         streak: seedStreak(verdicts, state === "auto_stopped" ? brake?.at ?? null : null),
-        capToday: coldCapToday(saved, day), firstMailsOn: firstMailsOn(settings),
+        capToday: coldCapToday(saved, day), firstMailsOn: firstMailsOn(settings), pooled: pooledFor(email),
       }) : null,
     };
   });

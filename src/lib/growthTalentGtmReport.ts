@@ -36,6 +36,14 @@ const VALUE_CHUNK_CONCURRENCY = 4;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const ATTRIBUTION_LOOKBACK_DAYS = 365;
 const UTM_ATTRIBUTION_MAX_GAP_MS = CAREER_LANDING_SESSION_GAP_MS;
+/**
+ * How long after the signup its sign-in record may still be written (Shaun 12/15). The browser writes it, the server
+ * writes the signup: in 12/1~12/14 it came after the signup for 93 people (median 37 s, at most 9 min 38 s), and they
+ * were counted as 출처 모름.
+ */
+const LATE_SIGN_IN_MS = 10 * 60 * 1000;
+/** This week and the week before it. */
+export const TALENT_GTM_REPORT_DAYS = 14;
 const ANALYTICS_TEST_FIXTURE_TALENT_LOG_TYPE =
   "analytics_excluded_test_fixture_talent";
 
@@ -49,13 +57,24 @@ export const TALENT_GTM_CHANNEL_KEYS = [
   "other",
 ] as const;
 
+/** The daily report's rows, in its order. */
+export const TALENT_GTM_ROW_KEYS = [
+  "linkedin",
+  "agent_sourcing",
+  "jobs",
+  "seo",
+  "threads",
+  "instagram_content",
+  "other",
+  "unknown",
+] as const satisfies readonly TalentGtmRowKey[];
+
 /**
  * 에이전트 소싱: the #5 candidate-sourcing agent's mails (Shaun 11/19). Their links land on /career with
- * utm_source=harper_gtm and gtm=<mail id>. A signup, and that person's onboarding, is 에이전트 소싱 exactly when /ops #5
+ * utm_source=harper_gtm and gtm=<mail id>. A signup is 에이전트 소싱 exactly when /ops #5
  * counts the person as 가입 (Shaun 11/22: /ops와 같게), see agentSourcingAccounts: the account was made from a #5
  * mail's link or claimed a #5 mail, and was made after that mail went out. The login record the other channels read
  * comes seconds after the account (or minutes, for someone who claims the mail later), so it cannot decide this.
- * Its visitors are shown as n/a (their /career arrivals still count in the overall total).
  */
 const AGENT_SOURCING_UTM_SOURCE = "harper_gtm";
 const AGENT_SOURCING_LANDING_PATH = "%gtm=%";
@@ -64,60 +83,38 @@ const AGENT_SOURCING_MAIL_ID = /gtm=([0-9a-f-]{36})/i;
 const AGENT_SOURCING_LOG_SLACK_MS = 24 * 60 * 60 * 1000;
 
 export type TalentGtmChannelKey = (typeof TALENT_GTM_CHANNEL_KEYS)[number];
-export type TalentGtmMetricKey =
-  | "uniqueUsers"
-  | "signups"
-  | "onboardingCompleted";
+export type TalentGtmMetricKey = "uniqueUsers" | "signups";
 
-export type TalentGtmCounts = {
-  onboardingCompleted: number;
-  signups: number;
-  uniqueUsers: number;
-};
+/** The report's rows: the channels, with 출처 모름 apart from the sources named in 기타. */
+export type TalentGtmRowKey = TalentGtmChannelKey | "unknown";
 
-export type TalentGtmChannelRow = {
-  current: TalentGtmCounts;
-  lastWeekUniqueUsers: number;
-  key: TalentGtmChannelKey;
-  label: string;
-  yesterday: TalentGtmCounts;
+export type TalentGtmSignup = {
+  at: string;
+  /** KST day. */
+  date: string;
+  row: TalentGtmRowKey;
+  /** The recorded source (linkedin, jackandjill …); "career" or "unknown" when nothing names one. */
+  source: string;
+  userId: string;
 };
 
 export type TalentGtmJobRow = {
   companyName: string;
   isPublished: boolean;
-  onboardingCompleted: number;
   roleTitle: string;
   signups: number;
   slug: string;
   uniqueUsers: number;
 };
 
-export type TalentGtmContentRow = TalentGtmCounts & {
-  campaign: string;
-  content: string;
-  medium: string;
-  source: string;
-};
-
-export type TalentGtmSourceRow = TalentGtmCounts & {
-  source: string;
-};
-
 export type TalentGtmReport = {
-  channels: TalentGtmChannelRow[];
-  contentRows: TalentGtmContentRow[];
   date: string;
-  generatedAt: string;
+  /** Each posting's visitors and signups on `date`, most visitors first. */
   jobRows: TalentGtmJobRow[];
-  otherSourceRows: TalentGtmSourceRow[];
-  overall: {
-    current: TalentGtmCounts;
-    lastWeek: TalentGtmCounts;
-    yesterday: TalentGtmCounts;
-  };
-  weekComparisonDate: string;
-  yesterdayDate: string;
+  /** Every signup of the TALENT_GTM_REPORT_DAYS days ending on `date`, one per person and day. */
+  signups: TalentGtmSignup[];
+  /** Visitors on `date`, by row. */
+  visitors: Record<TalentGtmRowKey, number>;
 };
 
 type LandingLogRow = Pick<
@@ -221,7 +218,6 @@ type ReportInput = {
   identityLogs: LandingLogRow[];
   jobEventLogs: LandingLogRow[];
   jobs: OfficialJobRow[];
-  onboardingEvents: TalentActivityRow[];
   officialJobIntentEvents: TalentActivityRow[];
   officialJobEvents?: OfficialJobEventRow[];
   signupLogs: SignupLogRow[];
@@ -229,42 +225,6 @@ type ReportInput = {
   talentUsers: TalentUserRow[];
   utmLogs: LandingLogRow[];
 };
-
-type SlackRawTextCell = { text: string; type: "raw_text" };
-export type SlackTableBlock = {
-  column_settings: Array<{
-    align?: "left" | "right";
-    is_wrapped?: boolean;
-  } | null>;
-  rows: SlackRawTextCell[][];
-  type: "table";
-};
-
-export type TalentGtmSlackMessage = {
-  blocks?: Array<Record<string, unknown> | SlackTableBlock>;
-  text: string;
-};
-
-export type TalentGtmSlackMessages = {
-  content: TalentGtmSlackMessage;
-  jobs: TalentGtmSlackMessage;
-  main: TalentGtmSlackMessage;
-  notes: TalentGtmSlackMessage;
-};
-
-const CHANNEL_LABELS: Record<TalentGtmChannelKey, string> = {
-  agent_sourcing: "에이전트 소싱",
-  instagram_content: "Instagram·콘텐츠",
-  jobs: "Jobs",
-  linkedin: "LinkedIn",
-  other: "기타",
-  seo: "SEO",
-  threads: "Threads",
-};
-
-function emptyCounts(): TalentGtmCounts {
-  return { onboardingCompleted: 0, signups: 0, uniqueUsers: 0 };
-}
 
 function normalizeDateOnly(value: unknown) {
   const date = String(value ?? "").trim();
@@ -640,14 +600,20 @@ function buildIdentityLogsByEmail(logs: LandingLogRow[]) {
   return result;
 }
 
-function findLatestIdentityLog(rows: LandingLogRow[] | undefined, at: string) {
+/** The sign-in record of a signup: the last one before it, else the first one written right after it. */
+function findSignupIdentityLog(rows: LandingLogRow[] | undefined, at: string) {
   if (!rows?.length) return null;
-  let result: LandingLogRow | null = null;
+  const timestamp = Date.parse(at);
+  let before: LandingLogRow | null = null;
   for (const row of rows) {
-    if (row.created_at > at) break;
-    result = row;
+    const gap = Date.parse(row.created_at) - timestamp;
+    if (gap <= 0) {
+      before = row;
+      continue;
+    }
+    return before ?? (gap <= LATE_SIGN_IN_MS ? row : null);
   }
-  return result;
+  return before;
 }
 
 function buildExcludedLocalIds(args: {
@@ -836,11 +802,7 @@ function buildMetricRecords(input: ReportInput) {
     });
   }
 
-  const addUserEvent = (
-    userId: string | null | undefined,
-    at: string,
-    kind: "onboardingCompleted" | "signups"
-  ) => {
+  const addSignup = (userId: string | null | undefined, at: string) => {
     const normalizedUserId = String(userId ?? "").trim();
     const user = userById.get(normalizedUserId);
     const email = normalizeEmail(user?.email);
@@ -852,8 +814,8 @@ function buildMetricRecords(input: ReportInput) {
     ) {
       return;
     }
-    // Shaun 11/22 (/ops와 같게): an account /ops #5 counts as 가입 that was made after its #5 mail went out, and that
-    // person's onboarding, are 에이전트 소싱 whatever the login record says. An account older than the mail is a
+    // Shaun 11/22 (/ops와 같게): an account /ops #5 counts as 가입 that was made after its #5 mail went out is
+    // 에이전트 소싱 whatever the login record says. An account older than the mail is a
     // member who took its postings: it keeps the channel it signed up from.
     const mailSentAt = agentMailSentAt.get(normalizedUserId);
     const accountAt = Date.parse(user?.created_at ?? at);
@@ -864,22 +826,24 @@ function buildMetricRecords(input: ReportInput) {
         date: toKstDateKey(at),
         entityId: normalizedUserId,
         jobSlug: null,
-        kind,
+        kind: "signups",
         localId: null,
         source: AGENT_SOURCING_UTM_SOURCE,
         utm: null,
       });
       return;
     }
-    const identity = findLatestIdentityLog(identityByEmail.get(email), at);
+    const identity = findSignupIdentityLog(identityByEmail.get(email), at);
     const localId = String(identity?.local_id ?? "").trim() || null;
     const source =
       normalizeCareerUtmSource(getLandingLogSource(identity?.type)) ??
       "unknown";
+    // A record written after the signup says which browser it was; what that browser did after it does not count.
+    const identityAt = identity?.created_at ?? at;
     const acquisition = resolveAcquisition(
       source,
       localId,
-      identity?.created_at ?? at,
+      Date.parse(identityAt) > Date.parse(at) ? at : identityAt,
       false
     );
     const jobSlug =
@@ -898,123 +862,33 @@ function buildMetricRecords(input: ReportInput) {
       date: toKstDateKey(at),
       entityId: normalizedUserId,
       jobSlug,
-      kind,
+      kind: "signups",
       localId,
       ...acquisition,
     });
   };
 
   for (const signup of input.signupLogs) {
-    addUserEvent(signup.user_id, signup.created_at, "signups");
-  }
-  for (const event of input.onboardingEvents) {
-    addUserEvent(event.talent_id, event.created_at, "onboardingCompleted");
+    addSignup(signup.user_id, signup.created_at);
   }
 
   return { excludedLocalIds, jobTouchesByLocalId, records };
 }
 
-function countRecords(
-  records: MetricRecord[],
-  args: {
-    channel?: TalentGtmChannelKey;
-    endDate: string;
-    startDate: string;
-  }
-) {
-  const sets: Record<TalentGtmMetricKey, Set<string>> = {
-    onboardingCompleted: new Set(),
-    signups: new Set(),
-    uniqueUsers: new Set(),
-  };
-  for (const record of records) {
-    if (record.date < args.startDate || record.date > args.endDate) continue;
-    if (args.channel && record.channel !== args.channel) continue;
-    sets[record.kind].add(record.entityId);
-  }
-  return {
-    onboardingCompleted: sets.onboardingCompleted.size,
-    signups: sets.signups.size,
-    uniqueUsers: sets.uniqueUsers.size,
-  };
-}
-
-function buildContentRows(records: MetricRecord[], date: string) {
-  const groups = new Map<
-    string,
-    {
-      campaign: string;
-      content: string;
-      medium: string;
-      sets: Record<TalentGtmMetricKey, Set<string>>;
-      source: string;
-    }
-  >();
-  for (const record of records) {
-    if (record.date !== date || record.channel !== "instagram_content")
-      continue;
-    const source = record.utm?.utm_source ?? record.source;
-    const medium = record.utm?.utm_medium ?? "-";
-    const campaign = record.utm?.utm_campaign ?? "-";
-    const content =
-      record.utm?.utm_content ?? (source.match(/^contents?\d+/) ? source : "-");
-    const key = [source, medium, campaign, content].join("\u0000");
-    const group = groups.get(key) ?? {
-      campaign,
-      content,
-      medium,
-      sets: {
-        onboardingCompleted: new Set<string>(),
-        signups: new Set<string>(),
-        uniqueUsers: new Set<string>(),
-      },
-      source,
-    };
-    group.sets[record.kind].add(record.entityId);
-    groups.set(key, group);
-  }
-  return Array.from(groups.values())
-    .map((group) => ({
-      campaign: group.campaign,
-      content: group.content,
-      medium: group.medium,
-      onboardingCompleted: group.sets.onboardingCompleted.size,
-      signups: group.sets.signups.size,
-      source: group.source,
-      uniqueUsers: group.sets.uniqueUsers.size,
-    }))
-    .sort(
-      (left, right) =>
-        right.uniqueUsers - left.uniqueUsers ||
-        right.signups - left.signups ||
-        left.content.localeCompare(right.content)
-    );
-}
-
-function buildOtherSourceRows(records: MetricRecord[], date: string) {
-  const groups = new Map<string, Record<TalentGtmMetricKey, Set<string>>>();
-  for (const record of records) {
-    if (record.date !== date || record.channel !== "other") continue;
-    const source = record.utm?.utm_source ?? record.source ?? "unknown";
-    const sets = groups.get(source) ?? {
-      onboardingCompleted: new Set<string>(),
-      signups: new Set<string>(),
-      uniqueUsers: new Set<string>(),
-    };
-    sets[record.kind].add(record.entityId);
-    groups.set(source, sets);
-  }
-  return Array.from(groups, ([source, sets]) => ({
-    onboardingCompleted: sets.onboardingCompleted.size,
-    signups: sets.signups.size,
-    source,
-    uniqueUsers: sets.uniqueUsers.size,
-  })).sort(
-    (left, right) =>
-      right.uniqueUsers - left.uniqueUsers ||
-      right.signups - left.signups ||
-      left.source.localeCompare(right.source)
+/** A signup or visit no record names a source for: no source at all, or only the page it came in on. */
+function isUnknownSource(record: MetricRecord) {
+  const source = record.utm?.utm_source ?? record.source;
+  return (
+    source === "career" ||
+    source === "unknown" ||
+    source === AGENT_SOURCING_UTM_SOURCE
   );
+}
+
+function reportRowOf(record: MetricRecord): TalentGtmRowKey {
+  return record.channel === "other" && isUnknownSource(record)
+    ? "unknown"
+    : record.channel;
 }
 
 function buildJobRows(args: {
@@ -1038,23 +912,18 @@ function buildJobRows(args: {
   }
 
   const signupSets = new Map<string, Set<string>>();
-  const onboardingSets = new Map<string, Set<string>>();
   for (const record of args.records) {
     if (record.date !== args.date || !record.jobSlug) continue;
-    if (record.kind !== "signups" && record.kind !== "onboardingCompleted") {
-      continue;
-    }
-    const map = record.kind === "signups" ? signupSets : onboardingSets;
-    const set = map.get(record.jobSlug) ?? new Set<string>();
+    if (record.kind !== "signups") continue;
+    const set = signupSets.get(record.jobSlug) ?? new Set<string>();
     set.add(record.entityId);
-    map.set(record.jobSlug, set);
+    signupSets.set(record.jobSlug, set);
   }
 
   const activitySlugs = new Set([
     ...viewSets.keys(),
     ...clickSets.keys(),
     ...signupSets.keys(),
-    ...onboardingSets.keys(),
   ]);
   const jobsBySlug = new Map(args.jobs.map((job) => [job.slug, job] as const));
   const slugs = new Set([
@@ -1067,7 +936,6 @@ function buildJobRows(args: {
     return {
       companyName: job?.company_name ?? "-",
       isPublished: job?.is_published === true,
-      onboardingCompleted: onboardingSets.get(slug)?.size ?? 0,
       roleTitle: job?.role_title ?? slug,
       signups: signupSets.get(slug)?.size ?? 0,
       slug,
@@ -1086,45 +954,34 @@ export function buildTalentGtmReportFromRows(
   input: ReportInput
 ): TalentGtmReport {
   const date = resolveTalentGtmReportDate(input.targetDate);
-  const yesterdayDate = addTalentGtmDateDays(date, -1);
-  const weekComparisonDate = addTalentGtmDateDays(date, -7);
+  const firstDate = addTalentGtmDateDays(date, 1 - TALENT_GTM_REPORT_DAYS);
   const { excludedLocalIds, jobTouchesByLocalId, records } =
     buildMetricRecords(input);
 
-  const current = countRecords(records, { endDate: date, startDate: date });
-  const yesterday = countRecords(records, {
-    endDate: yesterdayDate,
-    startDate: yesterdayDate,
-  });
-  const lastWeek = countRecords(records, {
-    endDate: weekComparisonDate,
-    startDate: weekComparisonDate,
-  });
-  const channels = TALENT_GTM_CHANNEL_KEYS.map((key) => ({
-    current: countRecords(records, {
-      channel: key,
-      endDate: date,
-      startDate: date,
-    }),
-    key,
-    label: CHANNEL_LABELS[key],
-    lastWeekUniqueUsers: countRecords(records, {
-      channel: key,
-      endDate: weekComparisonDate,
-      startDate: weekComparisonDate,
-    }).uniqueUsers,
-    yesterday: countRecords(records, {
-      channel: key,
-      endDate: yesterdayDate,
-      startDate: yesterdayDate,
-    }),
-  }));
+  const visitors = Object.fromEntries(
+    TALENT_GTM_ROW_KEYS.map((key) => [key, 0])
+  ) as Record<TalentGtmRowKey, number>;
+  const signups = new Map<string, TalentGtmSignup>();
+  for (const record of records) {
+    if (record.kind === "uniqueUsers") {
+      // One record per visitor and day already.
+      if (record.date === date) visitors[reportRowOf(record)] += 1;
+      continue;
+    }
+    if (record.date < firstDate || record.date > date) continue;
+    const key = `${record.date}:${record.entityId}`;
+    if (signups.has(key)) continue;
+    signups.set(key, {
+      at: record.at,
+      date: record.date,
+      row: reportRowOf(record),
+      source: record.utm?.utm_source ?? record.source,
+      userId: record.entityId,
+    });
+  }
 
   return {
-    channels,
-    contentRows: buildContentRows(records, date),
     date,
-    generatedAt: new Date().toISOString(),
     jobRows: buildJobRows({
       date,
       excludedLocalIds,
@@ -1132,10 +989,8 @@ export function buildTalentGtmReportFromRows(
       jobTouchesByLocalId,
       records,
     }),
-    otherSourceRows: buildOtherSourceRows(records, date),
-    overall: { current, lastWeek, yesterday },
-    weekComparisonDate,
-    yesterdayDate,
+    signups: [...signups.values()],
+    visitors,
   };
 }
 
@@ -1172,6 +1027,9 @@ async function loadAttributionRows(args: {
   userIds: Iterable<string>;
 }): Promise<AttributionRows> {
   const { supabaseServer } = await import("@/lib/supabaseServer");
+  const signInEndIso = new Date(
+    Date.parse(args.endIso) + LATE_SIGN_IN_MS
+  ).toISOString();
   const [jobs, excludedTalentLogs] = await Promise.all([
     fetchAllRows<OfficialJobRow>((from, to) =>
       supabaseServer
@@ -1228,7 +1086,7 @@ async function loadAttributionRows(args: {
       identityLogs = (
         await args.readAccountSignIns({
           emails,
-          endIso: args.endIso,
+          endIso: signInEndIso,
           startIso: args.startIso,
         })
       ).sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -1257,7 +1115,7 @@ async function loadAttributionRows(args: {
             .select("created_at,local_id,type")
             .like("type", "login_email:%")
             .gte("created_at", args.startIso)
-            .lt("created_at", args.endIso)
+            .lt("created_at", signInEndIso)
             .order("id", { ascending: true })
             .range(from, to)
         ),
@@ -1405,8 +1263,10 @@ export async function buildTalentGtmReport(
 ) {
   const { supabaseServer } = await import("@/lib/supabaseServer");
   const targetDate = resolveTalentGtmReportDate(args.date);
-  const analysisStartDate = addTalentGtmDateDays(targetDate, -7);
-  const analysisRange = getKstRange(analysisStartDate, 8);
+  const signupRange = getKstRange(
+    addTalentGtmDateDays(targetDate, 1 - TALENT_GTM_REPORT_DAYS),
+    TALENT_GTM_REPORT_DAYS
+  );
   const reportEndRange = getKstRange(targetDate, 1);
   const attributionStartDate = addTalentGtmDateDays(
     targetDate,
@@ -1417,8 +1277,7 @@ export async function buildTalentGtmReport(
     ATTRIBUTION_LOOKBACK_DAYS + 1
   );
 
-  const [entryLogs, signupLogs, onboardingEvents, agentSourcing] =
-    await Promise.all([
+  const [entryLogs, signupLogs, agentSourcing] = await Promise.all([
     fetchAllRows<LandingLogRow>((from, to) =>
       supabaseServer
         .from("landing_logs")
@@ -1426,8 +1285,8 @@ export async function buildTalentGtmReport(
         .or(
           "type.eq.new_visit,type.like.new_visit:%,type.eq.new_session,type.like.new_session:%"
         )
-        .gte("created_at", analysisRange.startIso)
-        .lt("created_at", analysisRange.endIso)
+        .gte("created_at", reportEndRange.startIso)
+        .lt("created_at", reportEndRange.endIso)
         .order("id", { ascending: true })
         .range(from, to)
     ),
@@ -1436,19 +1295,9 @@ export async function buildTalentGtmReport(
         .from("logs")
         .select("created_at,user_id")
         .eq("type", "career_signup_completed")
-        .gte("created_at", analysisRange.startIso)
-        .lt("created_at", analysisRange.endIso)
+        .gte("created_at", signupRange.startIso)
+        .lt("created_at", signupRange.endIso)
         .order("id", { ascending: true })
-        .range(from, to)
-    ),
-    fetchAllRows<TalentActivityRow>((from, to) =>
-      supabaseServer
-        .from("talent_activity_events")
-        .select("created_at,event_type,source,talent_id")
-        .eq("event_type", "onboarding_completed")
-        .gte("created_at", analysisRange.startIso)
-        .lt("created_at", analysisRange.endIso)
-        .order("created_at", { ascending: true })
         .range(from, to)
     ),
     loadAgentSourcingAccounts({
@@ -1461,10 +1310,7 @@ export async function buildTalentGtmReport(
     endIso: reportEndRange.endIso,
     entryLogs,
     startIso: attributionRange.startIso,
-    userIds: [
-      ...signupLogs.map((row) => String(row.user_id ?? "")),
-      ...onboardingEvents.map((row) => String(row.talent_id ?? "")),
-    ],
+    userIds: signupLogs.map((row) => String(row.user_id ?? "")),
   });
   const excludedEmails = normalizeExcludedEmails([
     ...DEFAULT_ADMIN_EXCLUDED_EMAILS,
@@ -1476,7 +1322,6 @@ export async function buildTalentGtmReport(
     agentSourcingAccounts: agentSourcing,
     entryLogs,
     excludedEmails,
-    onboardingEvents,
     signupLogs,
     targetDate,
   });
@@ -1528,7 +1373,6 @@ export async function attributeTalentSignups(args: {
       ...DEFAULT_ADMIN_EXCLUDED_EMAILS,
       ...(args.excludedEmails ?? []),
     ]),
-    onboardingEvents: [],
     signupLogs: args.signups.map((signup) => ({
       created_at: signup.at,
       user_id: signup.userId,
@@ -1543,276 +1387,4 @@ export async function attributeTalentSignups(args: {
     });
   }
   return result;
-}
-
-export function talentGtmChannelLabel(channel: TalentGtmChannelKey) {
-  return CHANNEL_LABELS[channel];
-}
-
-function formatInteger(value: number) {
-  return Math.round(value).toLocaleString("ko-KR");
-}
-
-export function formatTalentGtmCountDelta(current: number, previous: number) {
-  if (current === previous) return "→";
-  if (previous === 0)
-    return current > 0 ? `▲신규 ${formatInteger(current)}` : "→";
-  const percent = ((current - previous) / previous) * 100;
-  const arrow = percent > 0 ? "▲" : "▼";
-  return `${arrow}${Math.abs(percent).toFixed(1)}%`;
-}
-
-function rawCell(text: string): SlackRawTextCell {
-  return { text, type: "raw_text" };
-}
-
-function tableBlock(
-  rows: string[][],
-  options: { leftAlignedColumns?: number[]; wrappedColumns?: number[] } = {}
-): SlackTableBlock {
-  const columnCount = rows[0]?.length ?? 0;
-  return {
-    column_settings: Array.from({ length: columnCount }, (_, index) =>
-      index === 0 || options.leftAlignedColumns?.includes(index)
-        ? {
-            align: "left",
-            is_wrapped: index === 0 || options.wrappedColumns?.includes(index),
-          }
-        : {
-            align: "right",
-            is_wrapped: options.wrappedColumns?.includes(index),
-          }
-    ),
-    rows: rows.map((row) => row.map(rawCell)),
-    type: "table",
-  };
-}
-
-function metricLine(label: string, current: number, previous: number) {
-  return `${label}  *${formatInteger(current)}*  ${formatTalentGtmCountDelta(
-    current,
-    previous
-  )}`;
-}
-
-function metricCell(current: number, previous: number) {
-  return `${formatInteger(current)} ${formatTalentGtmCountDelta(
-    current,
-    previous
-  )}`;
-}
-
-function formatFallbackTable(rows: string[][]) {
-  if (rows.length === 0) return "";
-  const widths = rows[0].map((_, column) =>
-    Math.min(
-      42,
-      Math.max(...rows.map((row) => String(row[column] ?? "").length))
-    )
-  );
-  return rows
-    .map((row) =>
-      row
-        .map((value, column) =>
-          String(value ?? "")
-            .slice(0, widths[column])
-            .padEnd(widths[column], " ")
-        )
-        .join("  ")
-    )
-    .join("\n");
-}
-
-function formatChannelRows(report: TalentGtmReport) {
-  return [
-    ["채널", "방문자", "회원가입", "온보딩 완료", "지난주 방문자 대비"],
-    ...report.channels.map((row) => {
-      // 에이전트 소싱 has no visitor count of its own (Shaun 11/19).
-      const visitors = row.key !== "agent_sourcing";
-      return [
-        row.label,
-        visitors
-          ? metricCell(row.current.uniqueUsers, row.yesterday.uniqueUsers)
-          : "n/a",
-        metricCell(row.current.signups, row.yesterday.signups),
-        metricCell(
-          row.current.onboardingCompleted,
-          row.yesterday.onboardingCompleted
-        ),
-        visitors
-          ? formatTalentGtmCountDelta(
-              row.current.uniqueUsers,
-              row.lastWeekUniqueUsers
-            )
-          : "n/a",
-      ];
-    }),
-  ];
-}
-
-function formatJobRows(report: TalentGtmReport) {
-  return [
-    ["공고", "방문자", "회원가입", "온보딩 완료"],
-    ...report.jobRows.map((row) => [
-      `${row.companyName} · ${row.roleTitle}`,
-      formatInteger(row.uniqueUsers),
-      formatInteger(row.signups),
-      formatInteger(row.onboardingCompleted),
-    ]),
-  ];
-}
-
-function formatContentRows(report: TalentGtmReport) {
-  return [
-    ["소스", "매체", "캠페인", "콘텐츠", "방문자", "회원가입", "온보딩 완료"],
-    ...report.contentRows.map((row) => [
-      row.source,
-      row.medium,
-      row.campaign,
-      row.content,
-      formatInteger(row.uniqueUsers),
-      formatInteger(row.signups),
-      formatInteger(row.onboardingCompleted),
-    ]),
-  ];
-}
-
-function formatOtherSourceLabel(source: string) {
-  if (source === "career") return "직접 방문·출처 미확인";
-  if (source === "unknown") return "출처 미확인";
-  return source;
-}
-
-function formatOtherRows(report: TalentGtmReport) {
-  return [
-    ["유입 경로", "방문자", "회원가입", "온보딩 완료"],
-    ...report.otherSourceRows.map((row) => [
-      formatOtherSourceLabel(row.source),
-      formatInteger(row.uniqueUsers),
-      formatInteger(row.signups),
-      formatInteger(row.onboardingCompleted),
-    ]),
-  ];
-}
-
-export function formatTalentGtmSlackMessages(
-  report: TalentGtmReport,
-  options: { insight?: string } = {}
-): TalentGtmSlackMessages {
-  const insight = options.insight?.trim();
-  const current = report.overall.current;
-  const yesterday = report.overall.yesterday;
-  const lastWeek = report.overall.lastWeek;
-  const channelRows = formatChannelRows(report);
-  const summary = [
-    "*전체*",
-    metricLine("방문자", current.uniqueUsers, yesterday.uniqueUsers),
-    `지난주 대비 방문자  ${formatTalentGtmCountDelta(
-      current.uniqueUsers,
-      lastWeek.uniqueUsers
-    )}`,
-    metricLine("회원가입", current.signups, yesterday.signups),
-    metricLine(
-      "온보딩 완료",
-      current.onboardingCompleted,
-      yesterday.onboardingCompleted
-    ),
-  ].join("\n");
-  const mainText = [
-    ...(insight ? [insight, ""] : []),
-    `Talent GTM · ${report.date}`,
-    summary.replace(/\*/g, "").replace(/_/g, ""),
-    "",
-    formatFallbackTable(channelRows),
-  ].join("\n");
-
-  const main: TalentGtmSlackMessage = {
-    blocks: [
-      ...(insight
-        ? [{ text: { text: insight, type: "plain_text" }, type: "section" }]
-        : []),
-      {
-        text: { text: `Talent GTM · ${report.date}`, type: "plain_text" },
-        type: "header",
-      },
-      { text: { text: summary, type: "mrkdwn" }, type: "section" },
-      tableBlock(channelRows, {
-        leftAlignedColumns: [4],
-        wrappedColumns: [4],
-      }),
-    ],
-    text: mainText,
-  };
-
-  const jobRows = formatJobRows(report);
-  const jobs: TalentGtmSlackMessage = {
-    ...(report.jobRows.length > 0
-      ? {
-          blocks: [
-            {
-              text: {
-                text: `*공고별 유입* · ${report.jobRows.length}개`,
-                type: "mrkdwn",
-              },
-              type: "section",
-            },
-            tableBlock(jobRows),
-          ],
-        }
-      : {}),
-    text:
-      report.jobRows.length > 0
-        ? `공고별 유입 · ${report.jobRows.length}개\n\`\`\`\n${formatFallbackTable(
-            jobRows
-          )}\n\`\`\``
-        : "공고별 유입 · 표시할 공고가 없습니다.",
-  };
-
-  const contentRows = formatContentRows(report);
-  const content: TalentGtmSlackMessage = {
-    ...(report.contentRows.length > 0
-      ? {
-          blocks: [
-            {
-              text: {
-                text: "*Instagram·콘텐츠별 유입*",
-                type: "mrkdwn",
-              },
-              type: "section",
-            },
-            tableBlock(contentRows),
-          ],
-        }
-      : {}),
-    text:
-      report.contentRows.length > 0
-        ? `Instagram·콘텐츠별 유입\n\`\`\`\n${formatFallbackTable(
-            contentRows
-          )}\n\`\`\``
-        : "Instagram·콘텐츠별 유입 · 해당 일자 유입이 없습니다.",
-  };
-
-  const otherRows = formatOtherRows(report);
-  const notesText = [
-    "기타 유입 상세",
-    report.otherSourceRows.length > 0
-      ? `\`\`\`\n${formatFallbackTable(otherRows)}\n\`\`\``
-      : "해당 일자 유입이 없습니다.",
-  ].join("\n");
-  const notes: TalentGtmSlackMessage = {
-    ...(report.otherSourceRows.length > 0
-      ? {
-          blocks: [
-            {
-              text: { text: "*기타 유입 상세*", type: "mrkdwn" },
-              type: "section",
-            },
-            tableBlock(otherRows),
-          ],
-        }
-      : {}),
-    text: notesText,
-  };
-
-  return { content, jobs, main, notes };
 }

@@ -4,13 +4,15 @@
  * Nothing about a person (no name, no address) goes into an alert.
  */
 
+import { dayTitle, type SlackBlock } from "./dailyReport";
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 export type AgentAlertKind =
   | "brake" | "channel_brake" | "sender_brake" | "complaint" | "send_paused" | "sender_paused" | "tick_error" | "tick_killed"
   | "reply_reading" | "cost_cap_early" | "search_gave_up" | "vendor_refused" | "cold_plan" | "domain_stop" | "seed_check"
-  | "source_blocked" | "cold_stuck";
+  | "source_blocked" | "cold_stuck" | "daily_report";
 
 /** The same kind is sent at most once in this long (a problem that lasts is not repeated every 5-minute tick). */
 export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
@@ -38,8 +40,10 @@ export const ALERT_EVERY_MS: Record<AgentAlertKind, number> = {
   seed_check: 12 * HOUR_MS,
   // Per source (the key carries it): a blocked address source lasts until its 30 days move on; once a day is enough.
   source_blocked: 24 * HOUR_MS,
-  // Per mailbox (the key carries it): 14 days without 3 passing seed checks (agent/coldPlan.ts coldStuck); once a week.
+  // Per mailbox (the key carries it): 14 days without starting or coming back (2 passing seed checks in a row; 12/15) (agent/coldPlan.ts coldStuck); once a week.
   cold_stuck: 7 * 24 * HOUR_MS,
+  // The morning's cron, once a day.
+  daily_report: 12 * HOUR_MS,
 };
 
 const TITLES: Record<AgentAlertKind, string> = {
@@ -60,6 +64,7 @@ const TITLES: Record<AgentAlertKind, string> = {
   seed_check: "시드 점검을 하지 못하고 있어요 (MailReach 키·점검 횟수 확인)",
   source_blocked: "주소 출처 하나를 막았어요 (그 출처 주소로는 보내지 않아요)",
   cold_stuck: "메일함 하나가 오래 시드 점검을 통과하지 못하고 있어요 (저절로는 다시 시작하지 않아요)",
+  daily_report: "오늘 Talent GTM 리포트를 다 올리지 못했어요",
 };
 
 /** Cost cap reached before this Korea-time hour: worth a look (a big upload, or a step costing more than it should). */
@@ -68,14 +73,67 @@ export const COST_CAP_EARLY_BEFORE_HOUR = 15;
 /** The alerts that @mention the person Ops set to hand replies to (Shaun 11/23: a channel or the agent turned off). */
 export const MENTION_KINDS: ReadonlySet<AgentAlertKind> = new Set(["brake", "channel_brake", "sender_brake", "domain_stop", "source_blocked", "cold_stuck"]);
 
-export function alertText(kind: AgentAlertKind, detail: string, opsUrl: string, mentionUserId: string | null = null): string {
-  const line = detail.replace(/\s+/g, " ").trim().slice(0, 400);
-  const mention = mentionUserId && MENTION_KINDS.has(kind) && /^[UW][A-Z0-9]{2,}$/.test(mentionUserId) ? `<@${mentionUserId}> ` : "";
-  return `${mention}[gtm agent] ${TITLES[kind]}${line ? `\n${line}` : ""}\n${opsUrl}`;
+export type NoticeGroup = "check" | "error" | "report";
+
+const GROUP_LABEL: Record<NoticeGroup, string> = { check: "확인 필요", error: "오류", report: "보고" };
+
+/** A failed run is an error; a step of the schedule is news; everything else stopped something a person may have to fix. */
+export function alertGroup(kind: AgentAlertKind): NoticeGroup {
+  if (kind === "tick_error" || kind === "tick_killed" || kind === "search_gave_up" || kind === "daily_report") return "error";
+  return kind === "cold_plan" ? "report" : "check";
 }
 
-/** The webhook, when it is a Slack incoming webhook (else alerts.server.ts posts as the Harper Slack app to #gtm-talent). */
-export function alertWebhook(env: Record<string, string | undefined>): string | null {
-  const url = env.GTM_AGENT_ALERT_WEBHOOK?.trim() ?? "";
-  return /^https:\/\/hooks\.slack\.com\/services\/\S+$/.test(url) ? url : null;
+/** One line of the day's alert message. `detail` is kept short: what does not fit is on /ops. */
+export type AgentNotice = { at: string; group: NoticeGroup; title: string; detail: string };
+
+export function alertNotice(kind: AgentAlertKind, detail: string, at: Date): AgentNotice {
+  return { at: at.toISOString(), group: alertGroup(kind), title: TITLES[kind], detail: detail.replace(/\s+/g, " ").trim().slice(0, 400) };
+}
+
+/** Whom an alert tags, as Slack writes it; "" when the kind tags no one. */
+export function alertMention(kind: AgentAlertKind, userId: string | null | undefined): string {
+  return userId && MENTION_KINDS.has(kind) && /^[UW][A-Z0-9]{2,}$/.test(userId) ? `<@${userId}> ` : "";
+}
+
+/**
+ * The day's alerts in one message (Shaun 12/15: "하나의 메세지 (두개 이상이면 쓰레드 답글로)"): the first alert of a Korea-time
+ * day is the message, every later one is a comment under it, and the message becomes the list of them.
+ * gtm_agent_settings.alert_digest; `ts` is null until the message is up.
+ */
+export type AlertDigest = { day: string; ts: string | null; notices: AgentNotice[] };
+
+const LINE_DETAIL_CHARS = 80;
+const GROUP_LINES_MAX = 10;
+
+/** One alert in full: the day's first message, and every comment. */
+export function noticeText(notice: AgentNotice, mention = ""): string {
+  return `${mention}*[${GROUP_LABEL[notice.group]}]* ${notice.title}${notice.detail ? `\n${notice.detail}` : ""}`;
+}
+
+/** The day's message: its only alert in full, or the list of them by group, the same alert told once with its times. */
+export function digestMessage(digest: AlertDigest, opsUrl: string, mention = ""): { text: string; blocks: SlackBlock[] } {
+  const { notices } = digest;
+  const title = `[Ashley 알림] ${dayTitle(digest.day)} · ${notices.length}건`;
+  const section = (text: string): SlackBlock => ({ type: "section", text: { type: "mrkdwn", text: text.slice(0, 2_900) } });
+  const foot = (text: string): SlackBlock => ({ type: "context", elements: [{ type: "mrkdwn", text }] });
+  const link = `<${opsUrl}|/ops에서 보기>`;
+  if (notices.length === 1) {
+    return { text: `${title} · ${notices[0].title}`, blocks: [section(`*${title}*\n${noticeText(notices[0], mention)}`), foot(link)] };
+  }
+  const time = (at: string) => new Date(Date.parse(at) + 9 * 3_600_000).toISOString().slice(11, 16);
+  const groups = (Object.keys(GROUP_LABEL) as NoticeGroup[]).flatMap((group) => {
+    const own = notices.filter((notice) => notice.group === group);
+    if (!own.length) return [];
+    const same = new Map<string, AgentNotice[]>();
+    for (const notice of own) same.set(notice.title, [...(same.get(notice.title) ?? []), notice]);
+    const lines = [...same.values()].reverse().map((each) => {
+      if (each.length > 1) return `• ${each[0].title} · ${each.length}번 (${each.map((notice) => time(notice.at)).join(", ")})`;
+      const [{ at, title: what, detail }] = each;
+      const short = detail.length > LINE_DETAIL_CHARS ? `${detail.slice(0, LINE_DETAIL_CHARS - 1)}…` : detail;
+      return `• ${time(at)} ${what}${short ? ` · ${short}` : ""}`;
+    });
+    const more = lines.length - GROUP_LINES_MAX;
+    return [section([`*${GROUP_LABEL[group]} ${own.length}*`, ...lines.slice(0, GROUP_LINES_MAX), ...(more > 0 ? [`• 그 밖에 ${more}가지는 댓글에 있어요`] : [])].join("\n"))];
+  });
+  return { text: title, blocks: [section(`*${title}*`), ...groups, foot(`자세한 내용은 댓글 · ${link}`)] };
 }

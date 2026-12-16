@@ -21,9 +21,7 @@
  * REPLY_READ_STALE_MS), so /ops shows it and follow-ups wait (a follow-up could otherwise go to someone who already
  * answered or asked to stop).
  */
-import { applicantListCompany } from "./applicantList";
 import { isLikelyAutomatedEmail, normalizeEmailAddress } from "@/lib/email/parse";
-import { EXPLORE_SOURCE, signalSourceInfo } from "./signals";
 
 export const REPLY_WINDOW_DAYS = 60;
 export const REPLY_EXCERPT_CHARS = 500;
@@ -481,10 +479,7 @@ export function replyReadingTroubles(args: {
 }
 
 /** Slack's own escapes, so a name or a reply never becomes a link or a mention. */
-const slackText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-/** The reply alert's first line (Shaun 11/19). */
-export const REPLY_ALERT_TITLE = "[gtm agent · 답장]";
+export const slackText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** The /ops #5 link that opens this person in 로그 · 사람 (AgentTab.tsx ?open=person). */
 export function agentPersonLink(origin: string, person: { id: string; email: string | null }): string {
@@ -494,37 +489,4 @@ export function agentPersonLink(origin: string, person: { id: string; email: str
   url.searchParams.set("person", person.id);
   if (person.email) url.searchParams.set("q", person.email);
   return url.toString();
-}
-
-/**
- * The #gtm-talent message for a candidate's reply, posted as it is read (Shaun 11/18: "메일답장은 on the fly") under
- * the latest daily numbers post: the title, who (name when known, the address, where they were found), the start of the
- * reply quoted, and a link that opens the person on /ops #5. `otherSender`: the reply came from another address
- * (Ashley judges whether it is the same person).
- */
-export function replyAlertText(args: {
-  personId: string; name: string | null; email: string; source: string | null; isTest: boolean; reply: string;
-  otherSender?: string | null; origin: string;
-}): string {
-  const marks = [
-    args.otherSender ? `${OTHER_ADDRESS_NOTE} ${slackText(args.otherSender)}` : "",
-    args.isTest ? "테스트" : "",
-  ].filter(Boolean);
-  const name = args.name?.trim() && args.name.trim().toLowerCase() !== args.email.trim().toLowerCase() ? args.name.trim() : "";
-  let where = args.source ?? "";
-  try {
-    const list = applicantListCompany(args.source);
-    where = args.source === EXPLORE_SOURCE ? "열린 웹" : list ? `${list} 지원자` : args.source ? signalSourceInfo(args.source).label : "";
-  } catch {
-    // An older source id: shown as it is.
-  }
-  const reply = args.reply.trim()
-    ? args.reply.trim().split("\n").map((line) => `> ${slackText(line)}`).join("\n")
-    : "> (새로 쓴 글 없이 답장만 왔어요)";
-  return [
-    `*${REPLY_ALERT_TITLE}*${marks.length ? ` (${marks.join(", ")})` : ""}`,
-    [slackText(name), slackText(args.email), slackText(where)].filter(Boolean).join(" · "),
-    reply,
-    `<${agentPersonLink(args.origin, { id: args.personId, email: args.email })}|/ops에서 이 사람 보기>`,
-  ].join("\n");
 }
