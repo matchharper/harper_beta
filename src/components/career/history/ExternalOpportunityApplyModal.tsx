@@ -4,6 +4,7 @@ import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
 import { CompanyLogo } from "@/components/career/watchlist/CompanyLogo";
 import { useCareerT } from "@/i18n/useCareerT";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import { getDisplayableCompanyLogoUrl } from "@/lib/imageUrl";
 import type { CareerHistoryOpportunity } from "../types";
 import ApplyWithHarperButton from "./ApplyWithHarperButton";
@@ -47,6 +48,7 @@ function FloatingSkyApplyModal({
   onOpenChat,
 }: Props) {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
   const applyingRef = useRef(false);
   const [applying, setApplying] = useState(false);
   const busy = pending || applying;
@@ -185,23 +187,26 @@ function FloatingSkyApplyModal({
                 "Harper와 지원하기"
               )}
             </ApplyWithHarperButton>
-            <MuteButton
-              className="w-full"
-              size="lg"
-              variant="transparent"
-              disabled={busy}
-              aria-busy={applying}
-              onClick={() =>
-                void apply(async () => {
-                  if ((await onSave("applied")) !== true) return false;
-                  onClose();
-                  onApplied();
-                  return true;
-                })
-              }
-            >
-              {t("career.history.external_application.applied_myself", "직접 지원했어요")}
-            </MuteButton>
+            {/* Theme B has no '직접 지원했어요' here (사용자 12/15). */}
+            {dots ? null : (
+              <MuteButton
+                className="w-full"
+                size="lg"
+                variant="transparent"
+                disabled={busy}
+                aria-busy={applying}
+                onClick={() =>
+                  void apply(async () => {
+                    if ((await onSave("applied")) !== true) return false;
+                    onClose();
+                    onApplied();
+                    return true;
+                  })
+                }
+              >
+                {t("career.history.external_application.applied_myself", "직접 지원했어요")}
+              </MuteButton>
+            )}
           </div>
         )
       }

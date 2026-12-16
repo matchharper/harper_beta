@@ -1,9 +1,4 @@
 import { ActionDropdownItem } from "@/components/ui/action-dropdown";
-import {
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useCareerT } from "@/i18n/useCareerT";
 import {
   getInternalOpportunityDecisionAvailability,
@@ -28,9 +23,9 @@ export type DotsKeptOpportunityActions = {
 };
 
 /**
- * ⋯ on a kept opportunity. 상태 바꾸기 is where the person says what happened outside Harper (they applied
- * themselves, it moved on, it ended); 보관 puts it away. An opportunity that came through Harper offers what its
- * own process allows instead (taking the request back, stopping it).
+ * ⋯ on a kept opportunity: the stages, right in the menu, where the person says what happened outside Harper (they
+ * applied themselves, it moved on, it ended). An opportunity that came through Harper also offers what its own
+ * process allows (taking the request back, stopping it). One kept away earlier (hidden) reads as 종료.
  */
 export function DotsKeptOpportunityMenu({
   item,
@@ -57,27 +52,17 @@ export function DotsKeptOpportunityMenu({
         values: { name: getDotsOpportunityName(item) },
       })}
     >
-      {canChange ? (
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>{t("career.dots.menu.change_status", "상태 바꾸기")}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="min-w-[168px]">
-            {DOTS_SETTABLE_STAGES.map((value) => (
-              <ActionDropdownItem
-                key={value}
-                selected={value === stage}
-                onSelect={() => void onStatusChange?.(item, value)}
-              >
-                {getDotsStageLabel(value, t)}
-              </ActionDropdownItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      ) : null}
-      {canChange && stage !== "hidden" ? (
-        <ActionDropdownItem onSelect={() => void onStatusChange?.(item, "hidden")}>
-          {getDotsStageLabel("hidden", t)}
-        </ActionDropdownItem>
-      ) : null}
+      {canChange
+        ? DOTS_SETTABLE_STAGES.map((value) => (
+            <ActionDropdownItem
+              key={value}
+              selected={value === stage || (value === "closed" && stage === "hidden")}
+              onSelect={() => void onStatusChange?.(item, value)}
+            >
+              {getDotsStageLabel(value, t)}
+            </ActionDropdownItem>
+          ))
+        : null}
       {decision.canRevert ? (
         <ActionDropdownItem onSelect={() => void onInternalDecisionAction?.(item, "revert")}>
           {t("career.history.internal_decision_actions.revert", "새 기회로 되돌리기")}

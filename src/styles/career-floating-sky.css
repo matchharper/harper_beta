@@ -1222,12 +1222,6 @@
   .career-top-tabs [role="tab"]:not([aria-selected="true"]):hover {
     background-color: var(--career-surface-inset);
   }
-  .career-followup-card:hover .career-followup-action svg {
-    translate: 2px 0;
-  }
-}
-.career-followup-action svg {
-  transition: translate var(--career-duration-state) var(--career-ease);
 }
 .career-composer-width {
   max-width: var(--career-chat-width);

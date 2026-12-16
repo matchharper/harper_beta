@@ -1,4 +1,4 @@
-# Source from harper_beta/ before headhunter/e2e/web.ts and `npm run hh -- tick`. Everything stays
+# Source from harper_beta/ before headhunter/e2e/web.ts and the `hh` commands. Everything stays
 # on this machine: a throwaway Postgres on 55432 (`npm run hh -- migrate` sets up the tables) and
 # `node headhunter/e2e/mail-stub.mjs "$MAIL_STUB_FILE"` on 55025 standing in for Resend.
 export HEADHUNTER_DATABASE_URL=postgres://postgres@127.0.0.1:55432/hh

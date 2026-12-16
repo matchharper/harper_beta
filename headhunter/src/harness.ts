@@ -4,10 +4,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { config } from "./config.js";
-import { flushOutbox } from "./outbox.js";
-import { type DeskId, newToken, type Party, slug, type Store, type WakeEvent } from "./store.js";
-import { type Harness, runWake } from "./wake.js";
+import { type DeskId, newToken, type Party, REVIEW_DESK, slug, type Store, type WakeEvent } from "./store.js";
+import type { Harness } from "./wake.js";
 
 export const runnerName = () => `${os.hostname()}:${process.pid}`;
 
@@ -64,36 +62,21 @@ export async function nextDue(store: Store) {
   return times.length ? new Date(Math.min(...times)) : null;
 }
 
-type WakeResult = Awaited<ReturnType<typeof runWake>>;
-
-// Released messages go out, then every desk with something due is woken, a few at a time.
-// A desk another runner is holding is left to it.
-export async function tick(h: Harness, onWake?: (r: WakeResult) => void | Promise<void>) {
-  await flushOutbox(h.store, h.world, h.clock);
-  const due = dueByDesk(await h.store.pending(), h.clock.now());
-  const queue = [...due.keys()];
-  const results: WakeResult[] = [];
-  const worker = async () => {
-    for (let desk = queue.shift(); desk; desk = queue.shift()) {
-      if (!(await h.store.claimDesk(desk, h.runner, config.wake.maxMinutes + 5))) continue;
-      try {
-        // Read again under the lease: another runner may have handled some of them.
-        const events = dueByDesk(await h.store.pendingFor(desk), h.clock.now()).get(desk);
-        if (!events) continue;
-        const r = await runWake(h, desk, events);
-        results.push(r);
-        await onWake?.(r);
-      } finally {
-        await h.store.releaseDesk(desk, h.runner);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: config.runner.concurrency }, worker));
-  return results;
+// The review wakes every Monday morning in Seoul once there has been work to look back on.
+export async function ensureReview(h: Pick<Harness, "store" | "clock">) {
+  const now = h.clock.now();
+  const last = (await h.store.lastWake(REVIEW_DESK))?.at;
+  const worked = await h.store.db.query("select 1 from public.headhunter_wakes where finished_at is not null and desk <> $1 and at > $2 limit 1", [REVIEW_DESK, last ?? new Date(0).toISOString()]);
+  if (!worked.length) return;
+  const seoul = new Date(now.getTime() + 9 * 3_600_000);
+  const days = (8 - seoul.getUTCDay()) % 7 || 7;
+  const at = new Date(Date.UTC(seoul.getUTCFullYear(), seoul.getUTCMonth(), seoul.getUTCDate() + days, 1)); // 10:00 in Seoul
+  await h.store.ensurePending(REVIEW_DESK, at.toISOString(), "The weekly review: look back on what came of the work since the last one, and change what should change.", now.toISOString());
 }
 
 // One process per embedded database: PGlite keeps its files open and two processes would
 // corrupt them. A shared Postgres needs no lock; desks are leased.
+const locks = new Set<string>();
 export function lockDirectory(dir: string) {
   const file = path.join(dir, "runner.pid");
   fs.mkdirSync(dir, { recursive: true });
@@ -107,6 +90,8 @@ export function lockDirectory(dir: string) {
     if (alive && pid !== process.pid) throw new Error(`Another runner (pid ${pid}) is using ${dir}. Stop it first.`);
   }
   fs.writeFileSync(file, String(process.pid));
+  if (locks.has(file)) return;
+  locks.add(file);
   process.on("exit", () => fs.rmSync(file, { force: true }));
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(1));
 }

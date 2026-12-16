@@ -103,7 +103,7 @@ export function HarperScheduledTab({
         </HarperSection>
       ) : null}
       {ended.length ? (
-        <HarperSection title={t("career.dots.harper.scheduled.ended", "끝난 작업")}>
+        <HarperSection title={t("career.dots.harper.scheduled.ended", "종료된 작업")}>
           {rows(ended)}
         </HarperSection>
       ) : null}

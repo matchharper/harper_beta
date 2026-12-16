@@ -10,7 +10,7 @@ type T = ReturnType<typeof useCareerT>;
 export type DotsStage = Exclude<SavedOpportunityManagementStatus, "all">;
 
 /**
- * Theme B's words for where a kept opportunity stands. A row's status, the 상태 바꾸기 menu and an opportunity's
+ * Theme B's words for where a kept opportunity stands. A row's status, the ⋯ menu and an opportunity's
  * own page all read these, so one stage never has two names.
  */
 export function getDotsStageLabel(stage: DotsStage, t: T) {
@@ -26,26 +26,25 @@ export function getDotsStageLabel(stage: DotsStage, t: T) {
     case "closed":
       return t("career.dots.status.closed", "종료");
     case "hidden":
-      return t("career.dots.status.kept", "보관");
+      // Kept away earlier: it ended without a word on how, and reads as 종료.
+      return t("career.dots.status.closed", "종료");
   }
 }
 
-/** The stages a person can set by hand, in the order an application moves through them. 보관 is its own menu item. */
+/** The stages a person can set by hand, in the order an application moves through them. */
 export const DOTS_SETTABLE_STAGES = ["saved", "applied", "connected", "offer", "closed"] as const satisfies readonly DotsStage[];
 
 /**
  * The places of theme B's opportunity pages, named the same in the panel bar, the segment and every way back.
  * 추천 holds 추천 (what waits for an answer) and 전체 보기 (everything Harper's searches looked at);
- * 진행 상황 opens 보관, which holds 끝난 기회 (종료 and 보관) and 넘긴 추천.
+ * 진행 상황 keeps what ended under 완료 and opens 넘긴 기회, the recommendations the person passed on.
  */
 export const getDotsPlaceLabels = (t: T) => ({
   recommended: t("career.dots.nav.recommended", "추천"),
   fresh: t("career.dots.nav.new_tab", "추천"),
   reviewed: t("career.dots.nav.all_tab", "전체 보기"),
   progress: t("career.dots.nav.progress", "진행 상황"),
-  archive: t("career.dots.nav.archive", "보관"),
-  ended: t("career.dots.nav.ended", "끝난 기회"),
-  passed: t("career.dots.nav.passed", "넘긴 추천"),
+  passed: t("career.dots.nav.archive", "넘긴 기회"),
 });
 
 /** How a row names an opportunity: company and role on one line; the company alone when it was recommended itself. */

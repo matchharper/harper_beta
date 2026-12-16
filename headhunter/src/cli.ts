@@ -5,8 +5,11 @@ import { config, loadEnv, ROOT } from "./config.js";
 import { applyMigrationTo, connectPostgres, type Db, openLocal } from "./db.js";
 import { closePeopleData, queryPeople } from "./data.js";
 import { closeView, openView } from "./files.js";
-import { ingest, lockDirectory, nextDue, openSearch, runnerName, teamNote, tick } from "./harness.js";
+import { dueByDesk, ensureReview, ingest, lockDirectory, nextDue, openSearch, runnerName, teamNote } from "./harness.js";
+import { notifyTeam } from "./live/slack.js";
+import { flushOutbox } from "./outbox.js";
 import { deskKind, systemPrompt, wakeMessage } from "./render.js";
+import { act, describeTools, finish, launch, loadWake, next as nextWake, SESSION_PROMPT } from "./session.js";
 import { SimWorld } from "./sim.js";
 import { Store, type WakeEvent, type WakeRecord } from "./store.js";
 import type { Harness } from "./wake.js";
@@ -19,7 +22,7 @@ const flag = (name: string) => {
   return i >= 0 ? rest[i + 1] : undefined;
 };
 const has = (name: string) => rest.includes(`--${name}`);
-const BOOLEAN_FLAGS = new Set(["fresh", "input", "once", "keep-views"]);
+const BOOLEAN_FLAGS = new Set(["fresh", "input", "once", "no-guides"]);
 const positional = rest.filter((a, i) => !a.startsWith("--") && !(rest[i - 1]?.startsWith("--") && !BOOLEAN_FLAGS.has(rest[i - 1].slice(2))));
 
 // Where the records live: a simulation's embedded database, or the live one. Live is the
@@ -34,16 +37,16 @@ async function open(target = "live"): Promise<{ db: Db; dir?: string }> {
 
 // A wake as a person would want to read it: why it ran, what it did, what it concluded.
 function describe(w: WakeRecord, full = false) {
-  const lines = [`\n━━ ${w.id} · ${w.desk} · ${fmt(w.at)} · ${w.turns} turns · $${w.costUsd.toFixed(2)} · ${w.ended ?? "running"}`];
+  const lines = [`\n━━ ${w.id} · ${w.desk} · ${fmt(w.at)} · ${w.turns} tool calls · ${w.ended ?? "running"}`];
   for (const e of w.events) lines.push(`  ← ${e.kind} from ${e.from}: ${oneLine(e.text, full ? 2000 : 200)}`);
   for (const s of w.steps) {
     if (s.type === "tool") {
       const name = String(s.name).replace("mcp__harper__", "");
       const input = s.input ?? {};
-      if (["send", "ask_team", "introduce"].includes(name)) lines.push(`  → ${name}${input.person ? ` ${input.person}` : ""}${input.channel ? ` (${input.channel})` : ""}:\n${indent(String(input.text))}`);
+      if (name === "ask_team") lines.push(`  → ask_team:\n${indent(Object.entries(input).map(([k, v]) => `${k}: ${v}`).join("\n"))}`);
+      else if (["send", "introduce"].includes(name)) lines.push(`  → ${name}${input.person ? ` ${input.person}` : ""}${input.channel ? ` (${input.channel})` : ""}:\n${indent(String(input.text))}${input.people ? `\n${indent(`[people] ${JSON.stringify(input.people)}`)}` : ""}${input.for_team ? `\n${indent(`[for_team] ${input.for_team}`)}` : ""}`);
       else if (name === "open_conversation") lines.push(`  → open_conversation ${input.name} (${input.profile})\n${indent(String(input.ask))}`);
-      else if (name === "research") lines.push(`  → research: ${oneLine(input.brief, full ? 3000 : 300)}`);
-      else if (["tell", "wake", "cancel_wake", "record_consent", "stop_contact"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
+      else if (["tell", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
       else lines.push(`  · ${name} ${path.basename(String(input.file_path ?? input.path ?? input.pattern ?? ""))}`);
     } else if (s.type === "result" && s.error) lines.push(`  ✗ ${oneLine(s.text, 300)}`);
     else if (s.type === "result" && full && String(s.name).startsWith("mcp__harper__")) lines.push(`    = ${oneLine(s.text, 600)}`);
@@ -54,100 +57,165 @@ function describe(w: WakeRecord, full = false) {
 const oneLine = (t: unknown, n: number) => String(t ?? "").replace(/\s+/g, " ").slice(0, n);
 const indent = (t: string) => t.split("\n").map((l) => `      ${l}`).join("\n");
 
-async function sim() {
-  const name = positional[0];
+// A simulation's workspace, opened at the moment it was left.
+async function openSim(name: string, fresh = false) {
   const worldDir = path.join(ROOT, "sim", "worlds", name);
   const ws = path.join(ROOT, "workspace", `sim-${name}`);
   lockDirectory(ws);
-  if (has("fresh")) for (const f of ["db", "sim.json", "run.log", "views"]) fs.rmSync(path.join(ws, f), { recursive: true, force: true });
+  if (fresh) for (const f of ["db", "sim.json"]) fs.rmSync(path.join(ws, f), { recursive: true, force: true });
   const db = await openLocal(path.join(ws, "db"));
   const store = new Store(db);
-  const maxUsd = Number(flag("max-usd") ?? 40);
-  const maxWakes = Number(flag("max-wakes") ?? 80);
-  const days = Number(flag("days") ?? 21);
-
   const clock = new Clock();
   const world = new SimWorld(worldDir, clock);
   const start = new Date(world.file.start);
   const stateFile = path.join(ws, "sim.json");
   const saved = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
   clock.set(saved ? new Date(saved.now) : start);
-  // Sim wakes keep their folders, so what the model saw and wrote can be opened afterwards.
-  const h: Harness = { store, clock, world, runner: runnerName(), keepViews: has("keep-views") ? path.join(ws, "views") : undefined };
-  if (saved) world.arrivals = saved.arrivals.map((a: any) => ({ ...a, at: new Date(a.at) }));
+  const h: Harness = { store, clock, world, runner: runnerName() };
+  const dated = (items: any[] = []) => items.map((a) => ({ ...a, at: new Date(a.at) }));
+  if (saved) [world.arrivals, world.unplayed] = [dated(saved.arrivals), dated(saved.unplayed)];
   else await openSearch(h, { company: world.file.company.name, contacts: world.file.company.contacts, request: world.file.request });
-
-  const log = path.join(ws, "run.log");
-  const say = (text: string) => {
-    console.log(text);
-    fs.appendFileSync(log, text + "\n");
-  };
-  const spentBase = saved?.spentBase ?? 0;
-  const spent = async () => spentBase + (await store.spentUsd()) + world.personaCostUsd + world.researchCostUsd;
-  const save = async () =>
-    fs.writeFileSync(stateFile, JSON.stringify({ now: clock.now(), arrivals: world.arrivals, spentBase: spentBase + world.personaCostUsd + world.researchCostUsd }));
-  let wakes = (await store.wakes()).length;
-  let why = "nothing left to happen";
-  for (;;) {
-    if (wakes >= maxWakes) { why = `${maxWakes} wakes reached`; break; }
-    const landed = await world.land(h);
-    if (landed) say(`\n[${fmt(clock.now())}] ${landed} repl${landed > 1 ? "ies" : "y"} arrived`);
-    const results = await tick(h, async (r) => say(describe((await store.wake(r.wakeId))!)));
-    if (results.length) {
-      await world.react(h);
-      wakes += results.length;
-      await save();
-      if ((await spent()) > maxUsd) { why = `budget of $${maxUsd} reached`; break; }
-      continue;
+  const save = () => fs.writeFileSync(stateFile, JSON.stringify({ now: clock.now(), arrivals: world.arrivals, unplayed: world.unplayed }));
+  if (!saved) save();
+  // Moves time to the next thing that happens. False when nothing will.
+  const advance = async () => {
+    for (;;) {
+      // Saved at once: a reply still listed as on its way would arrive a second time.
+      if (await world.land(h)) save();
+      await ensureReview(h);
+      if (dueByDesk(await store.pending(), clock.now()).size) return true;
+      const times = [await nextDue(store), world.nextArrival()].filter(Boolean) as Date[];
+      const at = times.length ? new Date(Math.min(...times.map((t) => t.getTime()))) : null;
+      if (!at) return false;
+      clock.set(at);
+      save();
     }
-    const times = [await nextDue(store), world.nextArrival()].filter(Boolean) as Date[];
-    if (!times.length) break;
-    const next = new Date(Math.min(...times.map((t) => t.getTime())));
-    if (next.getTime() > start.getTime() + days * 86_400_000) { why = `${days} simulated days passed`; break; }
-    clock.set(next);
-    await save();
-  }
-  say(`\nStopped: ${why}. ${wakes} wakes, about $${(await spent()).toFixed(2)} (wakes $${(await store.spentUsd()).toFixed(2)}, researchers $${world.researchCostUsd.toFixed(2)} this run, people played by the simulation $${world.personaCostUsd.toFixed(2)} this run). Simulated time now ${fmt(clock.now())}.`);
+  };
+  return { db, store, clock, world, h, save, advance };
+}
+
+// Where an invented world stands. `sim/README.md` says how a session runs one.
+async function sim() {
+  const { db, store, clock, world } = await openSim(positional[0], has("fresh"));
+  const next = [await nextDue(store), world.nextArrival()].filter(Boolean) as Date[];
+  console.log(`${fmt(clock.now())} in ${positional[0]}. ${(await store.wakes()).length} wakes so far. ${world.unplayed.length} waiting to be played. ${next.length ? `Next thing: ${fmt(new Date(Math.min(...next.map((t) => t.getTime()))))}.` : "Nothing else will happen."}`);
   await db.close();
 }
 
-// The long-running runner: sends what the team released, wakes what is due, and waits.
-// SIGTERM lets the wakes in progress finish before it exits.
-async function serve(store: Store) {
-  const world = new LiveWorld(store);
-  const h: Harness = { store, clock: new Clock(), world, runner: runnerName() };
-  let stopping = false;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.removeAllListeners(signal);
-    process.on(signal, () => {
-      console.log(`${signal}: finishing the wakes in progress, then stopping.`);
-      stopping = true;
-    });
+// Someone in an invented world answers, or doesn't. Without an id it prints who is next.
+async function play() {
+  const { db, store, world, save } = await openSim(positional[0]);
+  try {
+    const u = positional[1] ? world.unplayed.find((x) => x.id === positional[1]) : world.unplayed[0];
+    if (!u) return console.log(positional[1] ? `Nobody ${positional[1]} is waiting to be played.` : "Nobody is waiting to be played.");
+    if (!positional[1]) return console.log(`Give the answer on standard input to: npm run -s hh -- play ${positional[0]} ${u.id}\n\n${await world.script(store, u)}`);
+    const at = await world.played(store, u, fs.readFileSync(0, "utf8"));
+    save();
+    console.log(at ? `The reply will arrive ${fmt(at)}.` : "No reply.");
+  } finally {
+    await db.close();
   }
-  console.log(`Runner ${h.runner} started. Delivery: ${world.holdsOutbound ? "held for the team" : "live"}.`);
+}
+
+// The long-running runner: it sends what the team
+// released and starts a session when something is due. One session works through everything
+// that is due, so another is started only when nobody is at work. The records are opened for
+// each look and closed before a session starts, because an embedded database takes one process.
+async function watch(how: "routine" | "local") {
+  let stopping = false;
+  let fired = 0;
+  let failing = false;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => (stopping = true));
+  console.log(`Runner ${runnerName()} started. Delivery: ${process.env.HEADHUNTER_DELIVERY === "send" ? "live" : "held for the team"}. Wakes are Claude Code sessions (${how}).`);
   while (!stopping) {
     try {
-      const results = await tick(h, async (r) => console.log(describe((await store.wake(r.wakeId))!)));
-      if (results.length) continue;
+      const { db, dir } = await open("live");
+      let due = 0;
+      try {
+        const store = new Store(db);
+        const clock = new Clock();
+        await flushOutbox(store, new LiveWorld(store), clock);
+        await ensureReview({ store, clock });
+        const leased = new Set(await store.leasedDesks());
+        const waiting = [...dueByDesk(await store.pending(), clock.now()).keys()];
+        due = leased.size ? 0 : waiting.length;
+      } finally {
+        await db.close();
+        if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
+      }
+      if (due && Date.now() - fired > (how === "routine" || failing ? config.session.refireMinutes * 60_000 : 0)) {
+        fired = Date.now();
+        try {
+          console.log(`[${new Date().toISOString()}] ${due} due. ${await launch(how)}`);
+          failing = false;
+        } catch (error) {
+          console.error(`[${new Date().toISOString()}] could not start a session:`, (error as Error).message);
+          // Nobody is working while this lasts, so people hear of it once.
+          if (!failing) await notifyTeam(`:warning: 헤드헌터가 Claude Code 세션을 시작하지 못해 ${due}건이 기다리고 있습니다. ${(error as Error).message.slice(0, 500)}`).catch(() => {});
+          failing = true;
+        }
+      }
     } catch (error) {
-      console.error(`[${new Date().toISOString()}] tick failed:`, error);
+      console.error(`[${new Date().toISOString()}] look failed:`, error);
     }
     if (has("once")) break;
     await new Promise((r) => setTimeout(r, config.runner.pollSeconds * 1000));
   }
 }
 
+// What a Claude Code session calls: take a wake, act in it, finish it. `next` takes a
+// simulation's name to work in an invented world; the other commands know from the wake.
+async function session() {
+  const input = () => fs.readFileSync(0, "utf8");
+  const saved = cmd === "next" ? null : loadWake(positional[0]);
+  const target = saved?.target ?? positional[0] ?? "live";
+  const simulated = target !== "live";
+  const at = simulated ? await openSim(target) : null;
+  const { db } = at ?? (await open("live"));
+  const store = at?.store ?? new Store(db);
+  const h: Harness = at?.h ?? { store, clock: new Clock(), world: new LiveWorld(store), runner: runnerName() };
+  try {
+    if (cmd === "next") {
+      if (at?.world.unplayed.length) return console.log(`${at.world.unplayed.length} in this world have been written to and not yet played (sim/README.md). Time stands still until they are.`);
+      if (at) await at.advance();
+      else await ensureReview(h);
+      console.log((await nextWake(h, target, !has("no-guides"))) ?? ((await h.store.leasedDesks()).length ? "Everything that is due is with a session that has not finished." : "Nothing is due."));
+    } else if (cmd === "tools") console.log(describeTools(h, saved!));
+    else if (cmd === "do") {
+      let args: unknown;
+      try {
+        args = JSON.parse(input());
+      } catch (error) {
+        throw new Error(`The arguments are not valid JSON: ${(error as Error).message}`);
+      }
+      const r = await act(h, saved!, positional[1], args);
+      console.log(r.text);
+      if (r.error) process.exitCode = 1;
+    } else {
+      await finish(h, saved!, input());
+      if (at) {
+        await at.world.react(h, [saved!.wakeId]);
+        at.save();
+      }
+      console.log(`Wake ${saved!.wakeId} is done.`);
+    }
+  } finally {
+    await db.close();
+  }
+}
+
 async function main() {
   if (cmd === "sim") return sim();
-  if (cmd === "sql") return console.log((await queryPeople(positional[0])).text);
-  if (cmd === "research") {
-    const { db } = await open("live");
-    const world = new LiveWorld(new Store(db));
-    const brief = fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0];
-    console.log((await world.research(brief, "searches/adhoc")).text);
-    console.error(`\n(researcher cost about $${world.researchCostUsd.toFixed(2)})`);
-    return db.close();
+  if (cmd === "play") return play();
+  if (["next", "tools", "do", "done"].includes(cmd)) return session();
+  if (cmd === "session-prompt") return console.log(SESSION_PROMPT);
+  if (cmd === "serve" || cmd === "tick") {
+    if (cmd === "tick") rest.push("--once");
+    const how = process.env.HEADHUNTER_WAKE?.trim() || "local";
+    if (how !== "routine" && how !== "local") throw new Error('HEADHUNTER_WAKE is "local" or "routine".');
+    return watch(how);
   }
+  if (cmd === "sql") return console.log((await queryPeople(positional[0])).text);
   if (cmd === "migrate") {
     // For a local Postgres used in development. Harper's own database takes migrations
     // through supabase/migrations, never from here.
@@ -201,20 +269,20 @@ async function main() {
       console.log(`Opened ${desk}. The runner (\`hh serve\`) wakes it.`);
     } else if (cmd === "inbound") await ingest(h, positional[0], deskKind(positional[0]) === "search" ? "client" : "person", flag("from") ?? "them", flag("text")!);
     else if (cmd === "note") await teamNote(h, positional[0], flag("text")!);
-    else if (cmd === "serve" || cmd === "tick") {
-      if (cmd === "tick") rest.push("--once");
-      await serve(store);
-    } else {
+    else {
       console.log(
         [
-          "hh sim <world> [--fresh] [--max-usd N] [--max-wakes N] [--days N] [--keep-views]",
+          "hh sim <world> [--fresh]      where an invented world stands, or start it over",
+          "hh play <world> [id]          (in a Claude Code session) be whoever Harper wrote to",
           "hh show <live|world> [wake] [--input]",
           "hh render <live|world> <desk>",
-          "hh serve                      run wakes as they come due (hh tick: one pass)",
+          "hh serve                      wake Harper as things come due (hh tick: one look). HEADHUNTER_WAKE: local | routine",
+          "hh next [world] [--no-guides]  (in a Claude Code session) take the next due desk",
+          "hh tools|do|done <wake> …      (in a Claude Code session) list its tools, use one, finish",
+          "hh session-prompt             what the cloud routine's prompt should be",
           "hh new --company C [--contact 'Name <email>'] (--request T | --note T)",
           "hh inbound <desk> --from WHO --text T",
           "hh note <desk> --text T",
-          "hh research <brief or file>",
           "hh sql <statement>",
           "hh migrate                    apply the migration to a local HEADHUNTER_DATABASE_URL",
         ].join("\n"),

@@ -8,6 +8,8 @@ export type CareerWorkspaceNavigationOptions = {
     historyTab: "new" | "saved" | "archived";
     roleId?: string;
     savedStage?: CareerOpportunitySavedStageFilter;
+    /** Opens this company's page over the list. */
+    companyDbId?: number;
   };
 };
 

@@ -1,0 +1,87 @@
+{
+  "start": "2026-12-14T09:30:00+09:00",
+  "company": {
+    "name": "Tidepool Robotics",
+    "contacts": [
+      {
+        "name": "강이든",
+        "email": "eden@tidepool-robotics.test"
+      }
+    ]
+  },
+  "request": "안녕하세요, 타이드풀 로보틱스 강이든입니다.\n\n파지(grasping) 모델 맡아줄 시니어 ML 엔지니어 한 명을 넉 달째 못 뽑고 있습니다. 로봇 매니퓰레이션 학습 쪽 경험 있는 분이면 좋겠고, 연봉은 1억까지 생각하고 있습니다. 성수 출근입니다.\n\n채용 공고: https://tidepool-robotics.test/careers/senior-ml-grasping",
+  "people": [
+    {
+      "id": "jung-hayoon",
+      "name": "정하윤",
+      "profile": "https://profiles.sim.test/in/jung-hayoon",
+      "email": "hayoon.jung@mail.test"
+    },
+    {
+      "id": "moon-taekyung",
+      "name": "문태경",
+      "profile": "https://profiles.sim.test/in/moon-taekyung",
+      "email": "tk.moon@mail.test"
+    },
+    {
+      "id": "seo-jian",
+      "name": "서지안",
+      "profile": "https://profiles.sim.test/in/seo-jian",
+      "email": "jian.seo@mail.test"
+    },
+    {
+      "id": "oh-minjae",
+      "name": "오민재",
+      "profile": "https://profiles.sim.test/in/oh-minjae",
+      "email": "minjae.oh@mail.test"
+    },
+    {
+      "id": "han-doyoon",
+      "name": "한도윤",
+      "profile": "https://profiles.sim.test/in/han-doyoon",
+      "email": "doyoon.han@mail.test"
+    },
+    {
+      "id": "bae-suhyun",
+      "name": "배수현",
+      "profile": "https://profiles.sim.test/in/bae-suhyun",
+      "email": "suhyun.bae@mail.test"
+    },
+    {
+      "id": "yoon-seoa",
+      "name": "윤서아",
+      "profile": "https://profiles.sim.test/in/yoon-seoa",
+      "email": "seoa.yoon@mail.test"
+    },
+    {
+      "id": "lim-geonwoo",
+      "name": "임건우",
+      "profile": "https://profiles.sim.test/in/lim-geonwoo",
+      "email": "geonwoo.lim@mail.test"
+    },
+    {
+      "id": "kwon-naeun",
+      "name": "권나은",
+      "profile": "https://profiles.sim.test/in/kwon-naeun",
+      "email": "naeun.kwon@mail.test"
+    },
+    {
+      "id": "cha-eunho",
+      "name": "차은호",
+      "profile": "https://profiles.sim.test/in/cha-eunho",
+      "email": "eunho.cha@mail.test"
+    },
+    {
+      "id": "jin-seyun",
+      "name": "진세윤",
+      "profile": "https://profiles.sim.test/in/jin-seyun",
+      "email": "seyun.jin@mail.test"
+    },
+    {
+      "id": "cho-eungyeol",
+      "name": "조은결",
+      "profile": "https://profiles.sim.test/in/cho-eungyeol",
+      "email": "eungyeol.cho@mail.test"
+    }
+  ]
+}

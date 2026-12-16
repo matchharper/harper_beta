@@ -1,12 +1,10 @@
 import { useRouter } from "next/router";
-import { useCareerActionItems } from "@/hooks/career/useCareerActionItems";
 import { getHistoryOpportunityBucket } from "@/hooks/career/careerSessionData";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerApplicationProgress } from "@/lib/career/applicationProgress/types";
 import type { CareerBackgroundWork } from "@/lib/career/backgroundWork/types";
 import { getCareerDocumentHref } from "@/lib/career/documentLinks";
 import type { HarperActivityItem } from "@/lib/career/harperActivity";
-import { CareerActionItemsPanel } from "../../CareerActionItemsPanel";
 import {
   useCareerChatActivityContext,
   useOptionalCareerChatPanelContext,
@@ -48,7 +46,7 @@ type ActivityRow = {
 };
 
 /**
- * 활동: what waits on the person now (the to-do cards and the coming meetings, as the home screen shows them), then
+ * 활동: the coming meetings (as the home screen shows them), then
  * what Harper did, newest first under each day. A row that leads somewhere opens it.
  */
 export function HarperActivityTab({
@@ -216,28 +214,16 @@ export function HarperActivityTab({
   );
 }
 
-/** What waits on the person: the same to-do cards and coming meetings the home screen shows. */
+/** The coming meetings, as the home screen shows them. 지금 할 일 stays on the home screen only (사용자 12/15). */
 function HarperNow() {
-  const t = useCareerT();
   const navigation = useCareerWorkspaceNavigation();
   const chat = useOptionalCareerChatPanelContext();
   const { isOnboardingDone, stage } = useCareerSidebarContext();
   const { tasksOverride } = useCareerChatActivityContext();
-  const actions = useCareerActionItems();
-  // Both are read only once onboarding is done, as on the home screen.
+  // Read only once onboarding is done, as on the home screen.
   if (!navigation || !(isOnboardingDone || stage === "completed")) return null;
-  const count = actions.data?.length ?? 0;
   return (
     <div className="career-dots-harper-now">
-      {actions.isPending || actions.isError || count > 0 ? (
-        <section className="career-dots-harper-section">
-          <h2 className="career-dots-harper-heading">
-            {t("career.sky.followups", "지금 할 일")}
-            {count > 0 ? <span className="career-dots-count">{count}</span> : null}
-          </h2>
-          <CareerActionItemsPanel onOpenChatAction={navigation.openChatAction} />
-        </section>
-      ) : null}
       <div className="career-appointments">
         <UpcomingAppointments
           enabled={tasksOverride === undefined || Boolean(tasksOverride.appointments?.length)}

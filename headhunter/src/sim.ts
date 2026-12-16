@@ -1,18 +1,17 @@
 // A closed world for end-to-end tests: an invented company, invented people with `.test`
-// addresses, and a model playing each of them. Time is virtual, so "I'll follow up in
-// four days" takes seconds. Nothing leaves the machine.
+// addresses. A Claude Code session is Harper (`hh next <world>`), and another one, that has
+// never seen Harper's work, plays whoever was written to (`hh play <world>`). Time is virtual,
+// so "I'll follow up in four days" takes seconds. Nothing leaves the machine.
 import fs from "node:fs";
 import path from "node:path";
-import { runAgent } from "./agent.js";
 import { type Clock, fmt } from "./clock.js";
-import { config, TIME_ZONE } from "./config.js";
+import { TIME_ZONE } from "./config.js";
 import { ingest } from "./harness.js";
 import type { DispatchResult } from "./outbox.js";
-import { threadText } from "./render.js";
+import { isReport, threadText } from "./render.js";
 import type { DeskId, Message, Party, Store } from "./store.js";
 import type { World } from "./tools.js";
 import type { Harness } from "./wake.js";
-import { researchInDirectory } from "./worlds.js";
 
 export type WorldFile = {
   start: string;
@@ -21,22 +20,21 @@ export type WorldFile = {
   people: { id: string; name: string; profile: string; email: string }[];
 };
 
+// Someone who has been written to and has not yet been played.
+type Unplayed = { id: string; desk: DeskId; party: Party; at: Date };
 type Arrival = { at: Date; desk: DeskId; party: Party; who: string; text: string };
 
 export class SimWorld implements World {
   readonly file: WorldFile;
   readonly holdsOutbound = false;
-  private sent: Message[] = [];
   arrivals: Arrival[] = [];
-  personaCostUsd = 0;
-  researchCostUsd = 0;
+  unplayed: Unplayed[] = [];
 
   constructor(readonly dir: string, private clock: Clock) {
     this.file = JSON.parse(fs.readFileSync(path.join(dir, "world.json"), "utf8"));
   }
 
   async dispatch(msg: Message): Promise<DispatchResult> {
-    this.sent.push(msg);
     return { delivery: "sent", rfcMessageId: `<${msg.id}@sim.test>` };
   }
 
@@ -61,29 +59,30 @@ export class SimWorld implements World {
     return null;
   }
 
-  async research(brief: string) {
-    const sources = [
+  get sources() {
+    return [
       "# What you can use",
       `A directory of public material: company pages, news, and public professional profiles under \`people/\`. It is everything that is publicly known in this setting; there is no other web. Start with \`${path.join(this.dir, "public")}\` (Glob and Grep take it as \`path\`).`,
       "Each profile gives the person's public profile link. Report that link for anyone you name, so Harper can refer to them.",
     ].join("\n\n");
-    const run = await researchInDirectory(brief, path.join(this.dir, "public"), sources);
-    this.researchCostUsd += run.costUsd;
-    return { text: run.text, costUsd: run.costUsd };
   }
 
-  // After wakes: everyone who was written to decides whether and when to answer.
-  async react(h: Harness) {
-    const batch = this.sent.splice(0);
+  // After a wake: everyone who was written to is waiting to be played.
+  async react(h: Harness, wakeIds: string[]) {
+    const batch = (await Promise.all(wakeIds.map((id) => h.store.messagesOfWake(id)))).flat().filter((m) => m.delivery === "sent" && !isReport(m));
     const targets = new Map<string, { desk: DeskId; party: Party; at: Date }>();
     for (const m of batch) {
       targets.set(`${m.desk}|${m.party}`, { desk: m.desk, party: m.party, at: new Date(m.ts) });
       if (m.introFor) targets.set(`${m.introFor}|person`, { desk: m.introFor, party: "person", at: new Date(m.ts) });
     }
-    await Promise.all([...targets.values()].map((t) => this.reply(h.store, t.desk, t.party, t.at)));
+    for (const t of targets.values()) {
+      if (!(await this.persona(h.store, t.desk, t.party))) continue;
+      this.unplayed = this.unplayed.filter((u) => u.desk !== t.desk || u.party !== t.party);
+      this.unplayed.push({ id: await h.store.nextId("p"), ...t });
+    }
   }
 
-  private async reply(store: Store, desk: DeskId, party: Party, sentAt: Date) {
+  private async persona(store: Store, desk: DeskId, party: Party) {
     const id = desk.split("/")[1];
     const search = party === "client" ? await store.search(id) : undefined;
     const person = party === "person" ? await store.person(id) : undefined;
@@ -91,30 +90,38 @@ export class SimWorld implements World {
     const worldPerson = person ? this.file.people.find((p) => person.emails.includes(p.email)) : undefined;
     const personaFile = party === "client" ? "private/client.md" : party === "team" ? "private/team.md" : `private/people/${worldPerson?.id}.md`;
     const personaPath = path.join(this.dir, personaFile);
-    if (!fs.existsSync(personaPath)) return;
+    if (!fs.existsSync(personaPath)) return null;
     const who = party === "client" ? `${search!.contacts[0].name} (${search!.company})` : party === "team" ? "Harper team" : person!.name;
+    return { who, text: fs.readFileSync(personaPath, "utf8").trim() };
+  }
+
+  // What whoever plays this person reads: who they are and the conversation, nothing of Harper's.
+  async script(store: Store, { desk, party, at }: Unplayed) {
     // An introduction is filed under the search but is part of the person's thread too.
     const thread = threadText((await store.messages(desk)).filter((m) => m.party === party || (party === "person" && m.introFor === desk)));
     const waiting = this.arrivals.filter((a) => a.desk === desk && a.party === party);
 
-    const system = [
+    return [
       "You are playing a person in a closed simulation that tests an AI headhunter called Harper. Everyone in it is invented. Stay in character and react the way this person really would, including by ignoring the message, answering curtly, asking for what is missing, or saying no. Do not be more cooperative, articulate or forthcoming than this person would be. Write in the language this person would write in.",
-      `# Who you are\n\n${fs.readFileSync(personaPath, "utf8").trim()}`,
-      "# How to answer\n\nThe first line is either `NO REPLY` or `REPLY AFTER <number><m|h|d>` (how long this person would take to answer, e.g. `REPLY AFTER 5h`). If you reply, leave a blank line and then write only the text of the message this person sends.",
-    ].join("\n\n");
-    const prompt = [
-      `It is ${fmt(sentAt)}, ${TIME_ZONE}. The conversation so far, oldest first:`,
+      `# Who you are\n\n${(await this.persona(store, desk, party))!.text}`,
+      "# How to answer\n\nThe first line is either `NO REPLY` or `REPLY AFTER <number><m|h|d>` (how long this person would take to answer, e.g. `REPLY AFTER 5h`). If you reply, leave a blank line and then write only the text of the message this person sends. This person speaks again only when someone writes to them, so when they would check something and come back, let the time cover the checking and write the message they send once they know.",
+      "# Now",
+      `It is ${fmt(at)}, ${TIME_ZONE}. The conversation so far, oldest first:`,
       thread,
       waiting.length ? `You have already written this reply, which is on its way and will arrive ${fmt(waiting[0].at)}:\n${waiting[0].text}\nAnswer NO REPLY unless the newest message changes what you would say.` : "",
       "Decide how this person reacts to the newest message.",
     ].filter(Boolean).join("\n\n");
+  }
 
-    const run = await runAgent({ system, prompt, model: config.models.persona, cwd: this.dir, tools: [], maxTurns: 2, maxBudgetUsd: 1, maxMinutes: 5 });
-    this.personaCostUsd += run.costUsd;
-    const match = run.final.trim().match(/^REPLY AFTER\s+(\d+)\s*([mhd])\s*\n+([\s\S]+)$/i);
-    if (!match) return;
-    const ms = Number(match[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2].toLowerCase() as "m" | "h" | "d"];
-    this.arrivals.push({ at: new Date(sentAt.getTime() + ms), desk, party, who, text: match[3].trim() });
+  async played(store: Store, u: Unplayed, answer: string) {
+    const reply = answer.trim().match(/^REPLY AFTER\s+(\d+)\s*([mhd])\s*\n+([\s\S]+)$/i);
+    if (!reply && !/^NO REPLY\b/i.test(answer.trim())) throw new Error("Not taken: the first line is `NO REPLY` or `REPLY AFTER <number><m|h|d>`, then a blank line and the message.");
+    this.unplayed = this.unplayed.filter((x) => x.id !== u.id);
+    if (!reply) return null;
+    const ms = Number(reply[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[reply[2].toLowerCase() as "m" | "h" | "d"];
+    const at = new Date(u.at.getTime() + ms);
+    this.arrivals.push({ at, desk: u.desk, party: u.party, who: (await this.persona(store, u.desk, u.party))!.who, text: reply[3].trim() });
+    return at;
   }
 
   nextArrival() {

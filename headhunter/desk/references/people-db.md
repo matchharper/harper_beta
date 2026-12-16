@@ -24,6 +24,10 @@ Other tables are not available to you.
 
 ## Reading a person
 
+**Publications** come from profiles and Google Scholar lists. `published_at` is usually the venue and year as one string. `citation_num` is null or -1 when unknown, so leave those out before adding up. The list mixes papers with patents, theses, domestic abstracts and the same work twice, and it does not say where the person stands among the authors. For that, open the paper: `https://arxiv.org/abs/<id>` and `https://arxiv.org/html/<id>` read well, PDFs often don't; a project page or the repository's contributors show who did what. Searching `publications.title` for one paper also finds its co-authors here, which is a way to find similar people.
+
+The same person can appear twice, sometimes without a profile link. Long values are cut at 600 characters; use `substr` for the rest. The data was gathered around the first half of 2026.
+
 `summary` and the list of their jobs with dates tell you most of what a profile says. The profile link is `linkedin_url`. The data is a snapshot: a current job may have changed since, so say when a fact would be worth checking on the web.
 
 Contact details are not available to you: a query that reads them, including `select *` on `candid`, is refused, so name the columns you need. Harper's system looks up how to reach someone when they are to be approached.

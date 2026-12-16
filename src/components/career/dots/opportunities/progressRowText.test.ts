@@ -51,7 +51,7 @@ test("a row is named by its company and role, and a stage has one word everywher
   assert.equal(describe(opportunity({ savedStage: "connected" })).status, "진행 중");
   assert.equal(describe(opportunity({ savedStage: "offer" })).status, "완료");
   assert.equal(describe(opportunity({ savedStage: "closed" })).status, "종료");
-  assert.equal(describe(opportunity({ savedStage: "hidden" })).status, "보관");
+  assert.equal(describe(opportunity({ savedStage: "hidden" })).status, "종료");
 });
 
 test("a saved posting leads with its deadline once it is close, and says when it has closed", () => {

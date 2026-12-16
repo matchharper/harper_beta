@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { BareButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
@@ -7,57 +6,10 @@ import { formatRelativeTime } from "@/lib/utils";
 import { parseNegativeFeedbackReason } from "../../history/FeedbackModal";
 import { getCareerNegativeFeedbackOptions } from "../../opportunityTypeMeta";
 import type { CareerHistoryOpportunity } from "../../types";
-import { DotsKeptOpportunityMenu, type DotsKeptOpportunityActions } from "./DotsKeptOpportunityMenu";
 import { DotsOpportunityRow, DotsRowSection } from "./DotsOpportunityRow";
 import { getDotsOpportunityName } from "./labels";
-import { describeProgressRow } from "./progressRowText";
-import { getProgressRowStatus } from "./progressStatus";
 
 type T = ReturnType<typeof useCareerT>;
-
-/**
- * 끝난 기회, one of 보관's two lists (opened from 진행 상황): what the person marked 종료 and what they put away. A row
- * says only which of the two it is; why it ended is not something a record here tells. The segment above names the
- * list, so it has no heading of its own.
- */
-export function DotsEndedList({
-  items,
-  pendingOpportunityIds,
-  onOpenDetail,
-  ...menuActions
-}: DotsKeptOpportunityActions & {
-  items: readonly CareerHistoryOpportunity[];
-  pendingOpportunityIds?: ReadonlySet<string>;
-  onOpenDetail: (item: CareerHistoryOpportunity) => unknown;
-}) {
-  const t = useCareerT();
-  const { locale } = useMessages();
-  const [now] = useState(() => Date.now());
-  return (
-    <DotsRowSection id="career-dots-ended">
-      {items.flatMap((item) => {
-        const state = getProgressRowStatus({ item, application: null, now });
-        if (!state) return [];
-        const text = describeProgressRow({ key: item.id, item, application: null, state }, { t, locale, now });
-        const pending = Boolean(pendingOpportunityIds?.has(item.id));
-        return [
-          <DotsOpportunityRow
-            key={item.id}
-            opportunityId={item.id}
-            logoUrl={item.companyLogoUrl}
-            name={text.name}
-            tone={state.tone}
-            status={text.status}
-            fact={text.fact}
-            factTone={text.factTone}
-            onOpen={() => void onOpenDetail(item)}
-            menu={<DotsKeptOpportunityMenu item={item} pending={pending} {...menuActions} />}
-          />,
-        ];
-      })}
-    </DotsRowSection>
-  );
-}
 
 /** Why the person passed on a recommendation, when they said: the reasons they picked, then their own words. */
 function passReason(item: CareerHistoryOpportunity, t: T) {
@@ -72,7 +24,7 @@ function passReason(item: CareerHistoryOpportunity, t: T) {
 }
 
 /**
- * 넘긴 추천: the recommendations the person passed on, with when and, if they said, why. A posting can still be
+ * 넘긴 기회: the recommendations the person passed on, with when and, if they said, why. A posting can still be
  * kept from here (저장 moves it to 진행 상황); one that came through Harper can be taken back while its role is open
  * (되돌리기 returns it to 새 추천).
  */

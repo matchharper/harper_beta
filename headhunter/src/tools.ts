@@ -1,19 +1,19 @@
 // The effect tools. Each one is a place where something leaves the desk, so each is where
-// a boundary is enforced: who a desk may write to, opt-outs, recorded agreement.
+// a boundary is enforced (who a desk may write to, opt-outs, recorded agreement) and where the
+// facts other wakes rely on are recorded (what the company was told about whom, what came of it).
 // Everything else Harper does is reading and writing its own files.
-import { createSdkMcpServer, type SdkMcpToolDefinition, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { type Clock, fmt, parseWhen } from "./clock.js";
 import { config, TIME_ZONE } from "./config.js";
+import { type HarperTool, tool } from "./define.js";
 import { type DeskView, writeThrough } from "./files.js";
 import { type Channels, deliver, threading } from "./outbox.js";
 import { deskKind, type ExtraRecord } from "./render.js";
-import { type DeskId, type Message, newToken, type Party, type PersonRec, slug, type Store } from "./store.js";
+import { ANSWERS, assessed, type DeskId, DISCLOSURES, type LedgerKind, type Message, newToken, normalizeRef, OUTCOMES, type Party, type PersonRec, slug, type Store } from "./store.js";
 
-// The outside world as the harness sees it: channels, people data, researchers.
+// The outside world as the harness sees it: channels and people data.
 export interface World extends Channels {
   lookupContact(name: string, profile: string, store: Store, at: Date): Promise<string[]>;
-  research(brief: string, desk: DeskId): Promise<{ text: string; costUsd: number }>;
   // A Harper-wide "stop writing to me" for any of these addresses, from outside this harness.
   optedOut(emails: string[]): Promise<{ at: string; reason: string } | null>;
   // What Harper knows about this person from its other services, for their desk.
@@ -21,17 +21,19 @@ export interface World extends Channels {
   // One line for a search opening a conversation: whether other Harper services know them.
   priorContact(person: PersonRec): Promise<string | null>;
   careerAccount(emails: string[]): Promise<string | null>;
+  // Where a session looks things up when it is not the open web (simulations).
+  readonly sources?: string;
 }
 
-// `spent` collects what the wake paid for besides its own model calls (researchers).
-export type ToolContext = { store: Store; view: DeskView; desk: DeskId; wakeId: string; clock: Clock; world: World; spent: { researchUsd: number } };
+export type ToolContext = { store: Store; view: DeskView; desk: DeskId; wakeId: string; clock: Clock; world: World };
+
+type ShownPerson = { name: string; profile: string; purpose: (typeof DISCLOSURES)[number]; told: string; forecast?: string };
+
+const ASSESSMENT =
+  "How good this person really is and at what, as you would tell a colleague in private, in Korean: what stands out and against whom, what is weaker than it looks, what you could not tell, which work they would be right and wrong for, and how sure you are given how much you read. See the guide on judging a person.";
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const refused = (t: string) => ({ content: [{ type: "text" as const, text: t }], isError: true });
-
-export function harperTools(ctx: ToolContext) {
-  return createSdkMcpServer({ name: "harper", alwaysLoad: true, tools: toolList(ctx) });
-}
 
 // The address a person is written to: the one they last wrote from, else the first on file.
 function personAddress(person: PersonRec, history: Message[]) {
@@ -39,25 +41,39 @@ function personAddress(person: PersonRec, history: Message[]) {
   return wrote?.fromEmail ?? person.emails[0];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
+export function toolList(ctx: ToolContext): HarperTool[] {
   const { store, view, desk, clock, world, wakeId } = ctx;
   const kind = deskKind(desk);
   const id = desk.split("/")[1];
 
-  type Outbound = { party: Party; who: string; channel: string; text: string; subject?: string; to: string[]; introFor?: string; meta?: Record<string, unknown> };
-  const post = async (out: Outbound) => {
+  type Outbound = { party: Party; who: string; channel: string; text: string; subject?: string; to: string[]; introFor?: string; meta?: Record<string, unknown>; forTeam?: string };
+  // A line in the team's Slack thread for this search, about something that mattered. It never
+  // holds up the thing it reports, and a channel that is down doesn't undo it.
+  const report = async (line: string) => {
+    const msg = (await store.addMessage({
+      ts: clock.now().toISOString(), desk, dir: "out", party: "team", who: "Harper team", channel: "team", text: line, wakeId, delivery: "queued", to: [], meta: { kind: "report" },
+    }))!;
+    await deliver(store, world, msg.id, clock.now());
+  };
+  const needsTeamLine = (what: string) => refused(`Not sent: ${what}, so the team needs a line about it. Send it again with \`for_team\`.`);
+
+  const post = async (out: Outbound, after?: (messageId: string) => Promise<void>) => {
     const at = clock.now();
     const internal = out.party === "team";
     const held = !internal && world.holdsOutbound;
     const msg = (await store.addMessage({
       ts: at.toISOString(), desk, dir: "out", party: out.party, who: out.who, channel: out.channel, subject: out.subject, text: out.text,
-      wakeId, delivery: held ? "held" : "queued", introFor: out.introFor, to: out.to, meta: out.meta,
+      wakeId, delivery: held ? "held" : "queued", introFor: out.introFor, to: out.to, meta: { ...out.meta, ...(out.forTeam ? { forTeam: out.forTeam } : {}) },
     }))!;
-    if (held) await world.held?.(msg).catch(() => {});
-    if (held) return text(`Held: messages are in review mode, so this is waiting for the Harper team to release it. It has not reached ${out.who}.`);
+    if (held) {
+      await after?.(msg.id);
+      await world.held?.(msg).catch(() => {});
+      return text(`Held: messages are in review mode, so this is waiting for the Harper team to release it. It has not reached ${out.who}.`);
+    }
     const result = await deliver(store, world, msg.id, at);
     if (result.delivery !== "sent") return refused(`Not delivered to ${out.who}: ${result.detail ?? "the channel refused it"}.`);
+    await after?.(msg.id);
+    if (out.forTeam) await report(out.forTeam);
     return text(internal ? `Sent to the Harper team at ${fmt(at)}. Their answer arrives in a later wake.` : `Sent to ${out.who} at ${fmt(at)}.`);
   };
 
@@ -69,7 +85,34 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
 
   const sendArgs = {
     text: z.string().describe("The message as they will read it."),
-    subject: z.string().optional().describe("For email: the subject of a new thread. Leave it out to continue the thread you already have."),
+    subject: z.string().optional().describe("For email: the subject of a new thread. Your first email to them starts one, even when they wrote to Harper first. Leave it out to continue a thread you have already written in."),
+    for_team: z
+      .string()
+      .optional()
+      .describe(
+        kind === "search"
+          ? "One to three lines in Korean for the Harper team's Slack: who, why now, what you expect. Needed when this is the first message to the company or it shows or recommends people. Leave it out for ordinary exchanges."
+          : "One to three lines in Korean for the Harper team's Slack: who this is, why them, what you expect. Needed for the first message to someone. Leave it out for ordinary exchanges.",
+      ),
+    replaces_held: z.boolean().optional().describe("true when this takes the place of a message of yours that is still waiting for the team to release. The waiting one is dropped."),
+    ...(kind === "search"
+      ? {
+          people: z
+            .array(
+              z.object({
+                name: z.string(),
+                profile: z.string().describe("Their public profile link, as research or the record gave it."),
+                purpose: z
+                  .enum(DISCLOSURES)
+                  .describe('"calibration": a public profile shown as an example, to learn which direction is right. "recommendation": someone you are proposing they meet. "status": news about someone they already know of.'),
+                told: z.string().describe("In a line: what this message lets the company know about this person, and where it says they stand. The Harper who talks with them relies on it to say truthfully what the company knows."),
+                forecast: z.string().optional().describe("For a recommendation, required and never sent: if the company says yes, how likely a meeting really happens, on what grounds, and what could stop it."),
+              }),
+            )
+            .optional()
+            .describe("Every person this message tells the company about, named or recognisable. Leave it out when there are none."),
+        }
+      : {}),
     ...(kind === "search" ? { channel: z.enum(["email", "slack"]).optional().describe('Where to write when Slack is connected: "slack" posts in the shared channel. Email when left out.') } : {}),
   };
   const send = tool(
@@ -78,7 +121,17 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       ? "Send a message to the company you are running this search for. Email goes to the company's contacts on this search; Slack goes to the channel shared with them, when there is one. One call is one message."
       : "Send a message to the person this desk is for. One call is one message, to them only.",
     sendArgs,
-    async (args: { text: string; subject?: string; channel?: "email" | "slack" }) => {
+    async (args: { text: string; subject?: string; channel?: "email" | "slack"; for_team?: string; replaces_held?: boolean; people?: ShownPerson[] }) => {
+      const before = await store.messages(desk);
+      const first = !before.some((m) => m.dir === "out" && m.party === (kind === "person" ? "person" : "client") && !m.introFor && m.delivery !== "discarded");
+      const known = async (messageId: string) => {
+        for (const p of args.people ?? []) {
+          const person = await store.findPerson(p.profile, p.name);
+          await store.addLedger({ at: clock.now().toISOString(), search: id, person: person?.id, ref: p.profile, name: p.name, kind: p.purpose, text: p.told, forecast: p.forecast, messageId }, wakeId);
+        }
+        if (args.replaces_held) for (const m of before) if (m.desk === desk && m.delivery === "held" && m.party !== "team" && m.id !== messageId && (await store.claimDelivery(m.id, "held", "discarded"))) await store.setDelivery(m.id, { delivery: "discarded", detail: "Harper wrote another in its place." });
+      };
+      const forTeam = args.for_team?.trim() || undefined;
       if (kind === "person") {
         const person = (await store.person(id))!;
         if (person.suppressed) return refused(`Not sent: ${person.name} asked not to be contacted on ${fmt(person.suppressed.at)}.`);
@@ -88,44 +141,54 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
           await store.updatePerson(id, { suppressed: stop });
           return refused(`Not sent: ${person.name} asked Harper not to write to them (${stop.reason}, ${fmt(stop.at)}). This now holds for every search.`);
         }
+        if (first && !args.for_team?.trim()) return needsTeamLine("this is the first message to them");
         const thread = await emailThread("person", args.subject);
         if (!thread) return refused("Not sent: the first email to someone needs a subject.");
-        return post({ party: "person", who: person.name, channel: "email", text: args.text, subject: thread.subject, to: [personAddress(person, await store.messages(desk))], meta: thread.meta });
+        return post({ party: "person", who: person.name, channel: "email", text: args.text, subject: thread.subject, to: [personAddress(person, before)], meta: thread.meta, forTeam }, known);
       }
       const search = (await store.search(id))!;
       const who = search.contacts.map((c) => c.name).join(", ");
       if (search.suppressed) return refused(`Not sent: ${search.company} asked Harper to stop writing on ${fmt(search.suppressed.at)}.`);
+      for (const p of args.people ?? []) {
+        const person = await store.findPerson(p.profile, p.name);
+        if (p.purpose === "recommendation" && !p.forecast?.trim()) return refused(`Not sent: recommending ${p.name} needs a forecast of whether a meeting would really happen if the company says yes.`);
+        if (!person) continue;
+        // Once someone has answered Harper, naming them to the company tells it something they
+        // said in confidence, so it waits for their word. Before that there is nothing of theirs to tell.
+        const answered = (await store.messages(`people/${person.id}`)).some((m) => m.dir === "in" && m.party === "person");
+        const consent = (await store.link(id, person.id))?.consent;
+        if (answered && !consent?.named) return refused(`Not sent: ${p.name} has answered Harper and there is no record that they agreed the company may learn who they are. Tell the company what you can without pointing to them, or ask them first.`);
+      }
+      const shows = (args.people ?? []).some((p) => p.purpose !== "status");
+      if ((first || shows) && !args.for_team?.trim()) return needsTeamLine(first ? "this is the first message to this company" : "it shows people to the company");
       if (args.channel === "slack") {
         const channels = await store.slackChannelsOf(id);
         if (!channels.length) return refused("Not sent: no Slack channel is connected to this search. Email reaches them.");
         const c = channels.at(-1)!;
-        return post({ party: "client", who: `${search.company} on Slack`, channel: "slack", text: args.text, to: [c.channel_id], meta: { slackTeam: c.team_id } });
+        return post({ party: "client", who: `${search.company} on Slack`, channel: "slack", text: args.text, to: [c.channel_id], meta: { slackTeam: c.team_id }, forTeam }, known);
       }
       if (!search.contacts.length) return refused(`Not sent: there is no email address on file for ${search.company}.`);
       const thread = await emailThread("client", args.subject);
       if (!thread) return refused("Not sent: the first email to someone needs a subject.");
-      return post({ party: "client", who, channel: "email", text: args.text, subject: thread.subject, to: search.contacts.map((c) => c.email), meta: { ...thread.meta, unsolicited: search.origin === "team" } });
+      return post({ party: "client", who, channel: "email", text: args.text, subject: thread.subject, to: search.contacts.map((c) => c.email), meta: { ...thread.meta, unsolicited: search.origin === "team" }, forTeam }, known);
     },
   );
 
   const askTeam = tool(
     "ask_team",
-    "Write to the Harper team (people). Use it for what only a person can do or decide: a call, commercial terms, an exception, another way to reach someone. Their answer arrives in a later wake.",
-    { text: z.string().describe("What you need and the context they need to act on it.") },
-    async (args) => post({ party: "team", who: "Harper team", channel: "team", text: args.text, to: [] }),
-  );
-
-  const research = tool(
-    "research",
-    "Send a researcher to find things out: about a company, a market, or people who fit a description. The researcher cannot see your files or this conversation, so the brief must contain everything it needs: what to find, what you already know, and what a useful answer looks like. It returns a written report with sources, which is also saved in your folder. Calls made together run at the same time.",
-    { brief: z.string() },
-    async (args) => {
-      const { text: report, costUsd } = await world.research(args.brief, desk);
-      ctx.spent.researchUsd += costUsd;
-      const rel = `${desk}/research/${await store.nextId("r")}.md`;
-      await writeThrough(store, view, rel, `<!-- Researcher's report. Brief:\n${args.brief}\n-->\n\n${report}\n`, clock.now().toISOString(), wakeId);
-      return text(`${report}\n\n(Saved as ${rel}.)`);
+    "Ask the Harper team (people, in Slack) to decide or do something only a person can: a call, commercial terms, an exception, another way to reach someone, a change to how Harper works. Written in Korean. They have not followed the search, so this is all they know. Their answer arrives in a later wake.",
+    {
+      decide: z.string().describe("What you need them to decide or do, in one sentence. It is the headline."),
+      read: z.string().describe("What they must know to answer: the situation in a few lines, quoting the sentences that matter, with links."),
+      give_back: z.string().describe("What you need back and in what form: a yes or no, a line to pass on, an evaluation, notes from a call and the questions it should answer."),
+      suggestion: z.string().describe("The options, the one you would choose, and why."),
+      by: z.string().describe("By when, and what you will do if nobody has answered by then."),
     },
+    async (args) =>
+      post({
+        party: "team", who: "Harper team", channel: "team", to: [],
+        text: [`*${args.decide.trim()}*`, `*읽을 것*\n${args.read.trim()}`, `*답으로 주실 것*\n${args.give_back.trim()}`, `*제 생각*\n${args.suggestion.trim()}`, `*기한*\n${args.by.trim()}`].join("\n\n"),
+      }),
   );
 
   const wake = tool(
@@ -153,8 +216,8 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
   const tell = tool(
     "tell",
     kind === "search"
-      ? "Leave a note for the Harper of a person you have opened a conversation with. Use it when something changed that they should know: the company wants to meet, an answer to the person's question, an updated ask. They can read your ask.md and PITCH.md; write there what should last, and here what is new."
-      : "Leave a note for a search that asked you to talk with this person. Use it when your report changed in a way the search should know, or when you need something from the company.",
+      ? "Leave a note for the Harper of a person you have opened a conversation with. Use it when something changed that they should know: the company wants to meet, an answer to the person's question, an updated ask. They can read your files; write there what should last, and here what is new."
+      : "Leave a note for a search that asked you to talk with this person. The search can read their record and conversation. Use it when the search should act: they agreed to something, set a condition, asked what only the company can answer, or it is over, with your read of where this goes.",
     {
       desk: z.string().describe(kind === "search" ? "people/<person>" : "searches/<search>"),
       note: z.string(),
@@ -182,6 +245,19 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
     },
   );
 
+  if (kind === "review") {
+    const tellTeam = tool(
+      "report",
+      "Post in the Harper team's Slack what this review found and changed. In Korean.",
+      { text: z.string() },
+      async (args) => {
+        await report(args.text);
+        return text("Posted for the Harper team.");
+      },
+    );
+    return [tellTeam, askTeam, wake, cancelWake];
+  }
+
   if (kind === "person") {
     const recordConsent = tool(
       "record_consent",
@@ -199,6 +275,37 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         return text(`Recorded on ${fmt(clock.now())}: ${name} ${args.name_may_be_shared ? "agreed that the company may learn who they are" : "agreed to this being passed on without their name"}. The search can see the record.`);
       },
     );
+    const recordAnswer = tool(
+      "record_answer",
+      "Record where this person came down on meeting the company, or that Harper will not connect them although they wanted it. Call it each time this changes. Harper counts from it how often someone who said yes got to meet, and why not. It stays inside Harper and changes nothing about what the company may be told; that is `record_consent`.",
+      {
+        search: z.string().describe("The search id."),
+        what: z
+          .enum(ANSWERS)
+          .describe('"wants_in": they want to meet the company, outright or if a condition is met. "turned_down": they don\'t and you are done asking, also when they had said yes before. "not_brought": they wanted to and it ends on Harper\'s side, because it turned out not to be right or the search is over.'),
+        why: z.string().describe("The reason as they gave it, or yours, and what would have changed it."),
+      },
+      async (args) => {
+        const searchId = args.search.replace(/^searches\//, "");
+        if (!(await store.link(searchId, id))) return refused(`searches/${searchId} has not asked about this person.`);
+        const person = (await store.person(id))!;
+        const company = (await store.ledgerOfPerson(person)).filter((l) => l.search === searchId && ["wants_to_meet", "passed"].includes(l.kind)).at(-1);
+        await store.addLedger({ at: clock.now().toISOString(), search: searchId, person: id, ref: person.refs[0] ?? id, name: person.name, kind: args.what, text: args.why }, wakeId);
+        return text(`Recorded.${company ? ` On ${fmt(company.at)} the company ${company.kind === "passed" ? "passed on them" : "said it wants to meet them"}.` : " The company has given no answer about them yet."}`);
+      },
+    );
+    const assess = tool(
+      "save_assessment",
+      "Keep Harper's assessment of this person up to date after talking with them or reading their work. Every later search finds it. It takes the place of the earlier assessment. It is your judgment of what they can do and how they are to work with, for Harper alone. Searches for other companies read it, so it says nothing of which company asked or how that went, nothing they asked you to keep, no pay or terms, no reasons for leaving, no private circumstances. What they would move for goes in `MATCHING.md`, as far as they would let it be used.",
+      { assessment: z.string().describe(ASSESSMENT), evidence: z.string().optional().describe("What you learned since the last one that it rests on, with where it comes from. Added to what was there.") },
+      async (args) => {
+        const person = (await store.person(id))!;
+        const now = clock.now();
+        const old = await store.poolFileOf(person);
+        await store.writeFile(old.path, assessed(old.body, { name: person.name, profile: person.refs[0] ?? id }, fmt(now), args), now.toISOString(), wakeId);
+        return text("Saved.");
+      },
+    );
     const stopContact = tool(
       "stop_contact",
       "Record that this person asked not to be contacted again. From then on the system refuses every message to them, from any search.",
@@ -208,16 +315,16 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
         return text(`Recorded. Messages to ${(await store.person(id))!.name} are now refused.`);
       },
     );
-    return [send, askTeam, research, tell, recordConsent, stopContact, wake, cancelWake];
+    return [send, askTeam, tell, recordConsent, recordAnswer, assess, stopContact, wake, cancelWake];
   }
 
   const openConversation = tool(
     "open_conversation",
-    "Ask for a person to be approached. The system finds how to reach them, gives them a Harper of their own, and hands that Harper your ask together with PITCH.md. That Harper writes to them and reports back in people/<person>/report.md in your folder. Calling it again for the same person replaces the ask.",
+    "Ask for a person to be approached. The system finds how to reach them, gives them a Harper of their own, and hands that Harper your ask. They can read the brief and the pitch. That Harper writes to them and reports back through its notes; you can read their conversation and record in people/<person>/. Calling it again for the same person replaces the ask.",
     {
       name: z.string(),
       profile: z.string().describe("Where their public profile is: the link or reference the research gave."),
-      ask: z.string().describe("For their Harper: why this person, what you would like to learn, anything about how to approach them. It may reach the person, so only what the company agreed can be shared."),
+      ask: z.string().describe("For their Harper: why this person, what you would like to learn, anything about how to approach them. "),
       known: z.string().optional().describe("Public facts about them worth starting their record with, with sources."),
     },
     async (args) => {
@@ -256,6 +363,7 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       const history = (await store.messages(`people/${person.id}`)).filter((m) => m.party === "person");
       const others = (await store.linksOfPerson(person.id)).filter((l) => l.search !== id).length;
       const existing = await store.link(id, person.id);
+      await store.attachLedger(person);
       if (!existing) await store.addLink({ search: id, person: person.id, openedAt: at });
       await writeThrough(store, view, `${desk}/people/${person.id}/ask.md`, `<!-- From searches/${id}, ${fmt(now)} -->\n\n${args.ask}\n`, at, wakeId);
       await store.enqueue(
@@ -282,6 +390,8 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       person: z.string().describe("people/<person>"),
       text: z.string().describe("The introduction, as both will read it."),
       subject: z.string().describe("The subject of the introduction email."),
+      for_team: z.string().describe("One to three lines in Korean for the Harper team's Slack: who is meeting whom, and what you expect."),
+      forecast: z.string().optional().describe("Never sent. Needed when you have not recommended them to this company before: how likely a meeting really happens, on what grounds, and what could stop it."),
     },
     async (args) => {
       const pid = args.person.replace(/^people\//, "");
@@ -293,10 +403,99 @@ export function toolList(ctx: ToolContext): SdkMcpToolDefinition<any>[] {
       const search = (await store.search(id))!;
       if (search.suppressed) return refused(`Not sent: ${search.company} asked Harper to stop writing on ${fmt(search.suppressed.at)}.`);
       if (!search.contacts.length) return refused(`Not sent: there is no email address on file for ${search.company}.`);
-      const to =[...search.contacts.map((c) => c.email), personAddress(person, await store.messages(`people/${pid}`))];
-      return post({ party: "client", who: `${search.contacts.map((c) => c.name).join(", ")} and ${person.name}`, channel: "email", text: args.text, subject: args.subject, to, introFor: `people/${pid}` });
+      const shown = (await store.ledgerOfSearch(id)).some((l) => l.person === pid && l.forecast);
+      if (!shown && !args.forecast?.trim()) return refused(`Not sent: ${person.name} was never recommended to this company, so this is where the company learns of them. Send it again with \`forecast\`.`);
+      const to = [...search.contacts.map((c) => c.email), personAddress(person, await store.messages(`people/${pid}`))];
+      return post({ party: "client", who: `${search.contacts.map((c) => c.name).join(", ")} and ${person.name}`, channel: "email", text: args.text, subject: args.subject, to, introFor: `people/${pid}`, forTeam: args.for_team }, async (messageId) => {
+        if (shown) return;
+        await store.addLedger({ at: clock.now().toISOString(), search: id, person: pid, ref: person.refs[0] ?? pid, name: person.name, kind: "recommendation", text: "Introduced to the company by name in an email both received.", forecast: args.forecast, messageId }, wakeId);
+      });
     },
   );
 
-  return [send, askTeam, research, openConversation, tell, introduce, wake, cancelWake];
+  const recordOutcome = tool(
+    "record_outcome",
+    "Record what the company decided about a person, or what became of a meeting. Call it each time one of these happens. It is how Harper learns whether its recommendations lead to meetings.",
+    {
+      name: z.string(),
+      profile: z.string().describe("Their public profile link, as you gave it when you showed them."),
+      what: z
+        .enum(OUTCOMES)
+        .describe('"wants_to_meet" and "passed": the company\'s answer about someone you recommended or they asked for; liking an example profile is neither. "meeting_set": a time is agreed. "met": the meeting took place. "fell_through": the company wanted to meet and it will not happen.'),
+      why: z.string().describe("The reason, as they gave it, and what you make of it."),
+      for_team: z.string().describe("One to three lines in Korean for the Harper team's Slack."),
+    },
+    async (args) => {
+      const person = await store.findPerson(args.profile, args.name);
+      await store.addLedger({ at: clock.now().toISOString(), search: id, person: person?.id, ref: args.profile, name: args.name, kind: args.what as LedgerKind, text: args.why }, wakeId);
+      await report(args.for_team);
+      const before = (await store.ledgerOfSearch(id)).filter((l) => l.forecast && (l.ref === normalizeRef(args.profile) || (person && l.person === person.id))).at(-1);
+      return text(`Recorded.${before ? ` Your forecast when you recommended them: ${before.forecast}` : ""}`);
+    },
+  );
+
+  const savePeople = tool(
+    "save_people",
+    "Keep what you found out about people and what you make of them, so that every later search can start from it. Each person is kept once, by their public profile: your assessment takes the place of the earlier one, and the evidence is added to what was there. Public facts and your reading of them only: nothing a person or a company told Harper in confidence, and no mention of which company is looking.",
+    {
+      people: z.array(
+        z.object({
+          name: z.string(),
+          profile: z.string().describe("Their public profile link."),
+          assessment: z.string().describe(ASSESSMENT),
+          evidence: z.string().describe("What you read and what it shows: what they did, where and when, papers, code, talks, products, with links; signs of whether they would move."),
+        }),
+      ),
+    },
+    async (args) => {
+      const now = clock.now();
+      for (const p of args.people) {
+        const old = await store.poolFile(p.profile);
+        await store.writeFile(old.path, assessed(old.body, p, fmt(now), p), now.toISOString(), wakeId);
+      }
+      return text(`Saved ${args.people.length}.`);
+    },
+  );
+
+  const knownPeople = tool(
+    "known_people",
+    "Search everyone Harper has looked up or talked with before, for any company: Harper's assessment of them, what it rests on, and what they said they would want to hear about. Give words that would appear there: employers, products, skills, kinds of work, in Korean and English. People matching more of them come first.",
+    { words: z.array(z.string().min(2)).min(1) },
+    async (args) => {
+      const people = await store.people();
+      const wishes = new Map((await store.matchingFiles()).map((f) => [f.path.split("/")[1], f.body.trim()]));
+      const matches = (body: string) => args.words.filter((w) => body.toLowerCase().includes(w.toLowerCase())).length;
+      const rows: { hits: number; text: string }[] = [];
+      const add = (body: string, person?: PersonRec) => {
+        const wish = person && wishes.get(person.id);
+        const standing = !person ? "" : person.suppressed ? "(Asked not to be contacted.)" : `(Harper has a conversation with them: people/${person.id}.)`;
+        rows.push({ hits: matches(`${body}\n${wish ?? ""}`), text: [body.trim().slice(0, 3000), wish && `What they would want to hear about:\n${wish.slice(0, 1200)}`, standing].filter(Boolean).join("\n\n") });
+        if (person) wishes.delete(person.id);
+      };
+      for (const h of await store.searchPool(args.words, 25)) {
+        const ref = normalizeRef(h.body.match(/^Profile: (.+)$/m)?.[1] ?? "");
+        add(h.body, people.find((p) => p.refs.some((r) => normalizeRef(r) === ref)));
+      }
+      // People found only by what they said they would want.
+      for (const [pid, wish] of [...wishes]) {
+        const person = matches(wish) ? people.find((p) => p.id === pid) : undefined;
+        if (person) add((await store.poolFileOf(person)).body ?? `# ${person.name}`, person);
+      }
+      if (!rows.length) return text("Nobody on file matches any of these.");
+      return text(rows.sort((a, b) => b.hits - a.hits).slice(0, 25).map((r) => r.text).join("\n\n---\n\n"));
+    },
+  );
+
+  const closeSearch = tool(
+    "close_search",
+    "Record that this search is over: filled, withdrawn, or ended because the people it needs can't be had on its terms. Close with everyone involved first; the desk can still write after this.",
+    { why: z.string(), for_team: z.string().describe("One to three lines in Korean for the Harper team's Slack: how it ended and what it taught.") },
+    async (args) => {
+      await store.updateSearch(id, { closedAt: clock.now().toISOString() });
+      await report(args.for_team);
+      return text(`Closed: ${args.why}`);
+    },
+  );
+
+  return [send, askTeam, knownPeople, savePeople, openConversation, tell, introduce, recordOutcome, closeSearch, wake, cancelWake];
 }

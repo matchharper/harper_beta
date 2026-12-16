@@ -180,11 +180,7 @@ export function getProgressRowStatus({
   }
 
   const closesAt = item.expiresAt ? Date.parse(item.expiresAt) : Number.NaN;
-  // The posting's own closed mark, then its deadline read against `now` like every other time on the page.
-  const closed =
-    isCareerHistoryOpportunityExpired({ expiresAt: null, isExpired: item.isExpired, status: item.status }) ||
-    (Number.isFinite(closesAt) && closesAt < now);
-  if (closed) return row("saved", "saved", "idle");
+  if (isProgressPostingExpired(item, now)) return row("saved", "saved", "idle");
   if (Number.isFinite(closesAt) && closesAt - now <= PROGRESS_CLOSING_SOON_DAYS * DAY_MS) {
     return row("needs_you", "closing", "attention", { next: { kind: "apply" }, at: item.expiresAt ?? null });
   }
@@ -272,6 +268,21 @@ export function buildProgressSections({
     (left, right) => (APPLIED_ORDER[left.state.status] ?? 2) - (APPLIED_ORDER[right.state.status] ?? 2)
   );
   return sections;
+}
+
+/**
+ * A saved posting that can no longer be applied to: its own closed mark, then its deadline read against `now` like
+ * every other time on the page. 진행 상황 keeps these under 완료 › 만료된 공고 instead of 저장함.
+ */
+export function isProgressPostingExpired(
+  item: Pick<CareerHistoryOpportunity, "expiresAt" | "isExpired" | "status">,
+  now: number
+) {
+  const closesAt = item.expiresAt ? Date.parse(item.expiresAt) : Number.NaN;
+  return (
+    isCareerHistoryOpportunityExpired({ expiresAt: null, isExpired: item.isExpired, status: item.status }) ||
+    (Number.isFinite(closesAt) && closesAt < now)
+  );
 }
 
 /** The stages 진행 상황 lays an opportunity along, in order. Being prepared by Harper sits between 저장 and 지원. */

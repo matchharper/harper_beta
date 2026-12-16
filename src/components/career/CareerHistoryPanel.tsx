@@ -1,4 +1,5 @@
 import { useCareerWorkspaceNavigation } from "./CareerWorkspaceNavigationContext";
+import { useCareerComposerReply } from "./CareerComposerReplyContext";
 import { createPortal } from "react-dom";
 import ProgressOpportunityList from "./history/ProgressOpportunityList";
 import { useOpportunityStatusChange } from "@/hooks/career/useOpportunityStatusChange";
@@ -38,6 +39,7 @@ import {
 import { useCareerChatPanelContext } from "./CareerChatPanelContext";
 import CareerOpportunityTabs from "./history/CareerOpportunityTabs";
 import { PrimaryButton, BareButton, MuteButton } from "@/components/ui/button";
+import { Tooltips } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InlinePanel } from "@/components/ui/panel";
 import { cn } from "@/lib/utils";
@@ -117,7 +119,6 @@ import CareerDotsRecommendedList, {
 } from "./dots/CareerDotsRecommendedList";
 import { CareerPageBack } from "./dots/CareerDotsPanelChrome";
 import {
-  DotsEndedList,
   DotsPassedList,
 } from "./dots/opportunities/DotsKeptLists";
 import { getDotsPlaceLabels } from "./dots/opportunities/labels";
@@ -125,8 +126,8 @@ import { holdKeptSave } from "./dots/opportunities/keptNotice";
 import { careerPanelScroller, careerScrollerTop } from "./careerPanelScroller";
 import { showToast } from "@/components/toast/toast";
 type HistoryTabId = "new" | "saved" | "archived";
-// The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon; theme B lists 종료 and 보관
-// together ("hidden") as 끝난 기회.
+// The default skin splits 종료/보관 out of 내 기회 and shows 싫어요 under the trash icon; theme B keeps 종료 and 보관
+// ("hidden") together under 진행 상황's 완료 › 종료.
 type HistoryDisplayTabId =
   | "new"
   | "saved"
@@ -542,7 +543,7 @@ const CareerHistoryPanel = ({
   mobileBackTarget?: HTMLElement | null;
 }) => {
   const t = useCareerT();
-  // Theme B (dev controls): 추천 (새 추천 · 살펴본 공고 · 넘긴 추천) and 진행 상황 (with 끝난 기회 under it).
+  // Theme B (dev controls): 추천 (추천 · 전체 보기) and 진행 상황 (완료 › 종료 · 만료된 공고, and 넘긴 기회 one page away).
   const dots = useCareerDotsSkin();
   const logCareerEvent = useCareerLogEvent();
   const router = useRouter();
@@ -631,20 +632,19 @@ const CareerHistoryPanel = ({
   const activeSavedStatus = getSavedOpportunityStatusFromQuery(
     currentSavedStageQuery
   );
-  // Theme B's page, read from the same URL: 넘긴 추천 is historyTab=archived, 살펴본 공고 is reviewed=…, and 끝난 기회
-  // is 진행 상황 with savedStage=closed|hidden.
+  // Theme B's page, read from the same URL: 넘긴 기회 is historyTab=archived, 살펴본 공고 is reviewed=…, and what ended
+  // is 진행 상황's 완료 (savedStage=closed|hidden opens it on 종료).
   const dotsView: DotsOpportunityView =
     activeTab === "archived"
       ? "passed"
       : activeTab === "saved"
-        ? activeSavedStatus === "closed" || activeSavedStatus === "hidden"
-          ? "ended"
-          : "progress"
+        ? "progress"
         : requestedReviewedTab !== null
           ? "reviewed"
           : "new";
 
   const workspaceNavigation = useCareerWorkspaceNavigation();
+  const { setReplyTarget: setComposerReplyTarget } = useCareerComposerReply();
   const openChatTab = useCallback(
     (eventName = "click_history_empty_open_chat") => {
       logCareerEvent(eventName);
@@ -1417,14 +1417,7 @@ const CareerHistoryPanel = ({
           showToast({
             message: t(
               "career.dots.progress.moved_to_ended",
-              "끝난 기회로 옮겼어요."
-            ),
-          });
-        if (dotsView === "ended" && !ended)
-          showToast({
-            message: t(
-              "career.dots.progress.moved_to_progress",
-              "진행 상황으로 옮겼어요."
+              "완료로 옮겼어요."
             ),
           });
         return;
@@ -1485,14 +1478,12 @@ const CareerHistoryPanel = ({
   ]);
 
   const activeDisplayTab: HistoryDisplayTabId = dots
-    ? // 넘긴 추천 is what the person passed on; 끝난 기회 is 종료 and 보관 together. 진행 상황 loads its own lists.
+    ? // 넘긴 기회 is what the person passed on. 진행 상황 loads its own lists.
       dotsView === "passed"
       ? "disliked"
-      : dotsView === "ended"
-        ? "hidden"
-        : dotsView === "progress"
-          ? "saved"
-          : "new"
+      : dotsView === "progress"
+        ? "saved"
+        : "new"
     : activeTab === "saved"
       ? getOpportunityListTab(activeSavedStatus)
       : activeTab === "archived"
@@ -1735,20 +1726,11 @@ const CareerHistoryPanel = ({
         logCareerEvent(
           view === "reviewed"
             ? "click_reviewed_open"
-            : view === "ended"
-              ? "click_history_tab_hidden"
-              : `click_history_tab_${view === "passed" ? "archived" : "new"}`
+            : `click_history_tab_${view === "passed" ? "archived" : "new"}`
         );
         // The lists of one page are its views: switching replaces the URL, so back leaves the page.
         if (view === "passed") {
           updateHistoryLocation("archived", "all", {
-            mode: "replace",
-            roleId: null,
-          });
-          return;
-        }
-        if (view === "ended") {
-          updateHistoryLocation("saved", "hidden", {
             mode: "replace",
             roleId: null,
           });
@@ -1763,28 +1745,37 @@ const CareerHistoryPanel = ({
       onBackToProgress={openDotsProgress}
       onOpenCriteria={() => {
         logCareerEvent("click_dots_recommended_criteria");
-        if (workspaceNavigation) workspaceNavigation.navigate("brief");
-        else void router.push("/career/brief");
+        // 내 선호 opens with the chat beside it, set to change the criteria: whatever they write next goes to Harper as
+        // a change to USER.md's search brief (aboutBrief), as 수정 on 원하는 조건 does.
+        if (workspaceNavigation) {
+          setComposerReplyTarget({
+            kind: "brief",
+            title: t("career.profile.context.brief_title", "원하는 조건"),
+          });
+          workspaceNavigation.navigate("brief");
+          workspaceNavigation.openChat();
+        } else void router.push("/career/brief");
       }}
       progressTools={
         <>
-          {/* 보관: what ended and what was passed on, one page away from 진행 상황. */}
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-variant="ghost"
-            onClick={() => {
-              logCareerEvent("click_history_tab_hidden");
-              // Pushed: 보관 opens over 진행 상황, and back returns there.
-              updateHistoryLocation("saved", "hidden", {
-                mode: "push",
-                roleId: null,
-              });
-            }}
-          >
-            <Archive aria-hidden size={18} />
-            {getDotsPlaceLabels(t).archive}
-          </BareButton>
+          {/* 넘긴 기회: the recommendations passed on, one page away from 진행 상황. An icon, named in its tooltip. */}
+          <Tooltips text={getDotsPlaceLabels(t).passed} side="bottom">
+            <BareButton
+              type="button"
+              className="career-dots-icon-button"
+              aria-label={getDotsPlaceLabels(t).passed}
+              onClick={() => {
+                logCareerEvent("click_history_tab_archived");
+                // Pushed: 넘긴 기회 opens over 진행 상황, and back returns there.
+                updateHistoryLocation("archived", "all", {
+                  mode: "push",
+                  roleId: null,
+                });
+              }}
+            >
+              <Archive aria-hidden size={20} />
+            </BareButton>
+          </Tooltips>
           <CareerJobLinkImportButton />
         </>
       }
@@ -1869,8 +1860,8 @@ const CareerHistoryPanel = ({
   const dotsPlaces = getDotsPlaceLabels(t);
   // Where closing an opportunity leads: the list it belongs to. Theme B names its own pages.
   const opportunityBackLabel = dots
-    ? dotsView === "passed" || dotsView === "ended"
-      ? dotsPlaces.archive
+    ? dotsView === "passed"
+      ? dotsPlaces.passed
       : dotsView === "progress"
           ? dotsPlaces.progress
           : dotsView === "reviewed"
@@ -2236,7 +2227,10 @@ const CareerHistoryPanel = ({
                 activeSavedStatus === "connected" ||
                 activeSavedStatus === "offer"
                   ? activeSavedStatus
-                  : "all"
+                  : // An older address for what ended opens 완료 on 종료.
+                    activeSavedStatus === "closed" || activeSavedStatus === "hidden"
+                    ? "offer"
+                    : "all"
               }
               onStageChange={(stage) =>
                 // A filter of the same page: replaced, so back still leaves 진행 상황.
@@ -2271,7 +2265,7 @@ const CareerHistoryPanel = ({
           ) : null}
 
           {dots &&
-          (dotsView === "passed" || dotsView === "ended") &&
+          dotsView === "passed" &&
           !showInlineOpportunityPage ? (
             <div className="career-dots-progress">
               {listInitialLoading ? (
@@ -2280,7 +2274,7 @@ const CareerHistoryPanel = ({
                   <Skeleton className="h-[68px] w-full rounded-[12px]" />
                   <Skeleton className="h-[68px] w-full rounded-[12px]" />
                 </div>
-              ) : dotsView === "passed" ? (
+              ) : (
                 <DotsPassedList
                   items={listItems}
                   pendingOpportunityIds={pendingOpportunityIds}
@@ -2290,26 +2284,12 @@ const CareerHistoryPanel = ({
                     handleInternalDecisionAction(item, "revert")
                   }
                 />
-              ) : (
-                <DotsEndedList
-                  items={listItems}
-                  pendingOpportunityIds={pendingOpportunityIds}
-                  onOpenDetail={openModalForItem}
-                  onStatusChange={handleSavedStatusChange}
-                  onInternalDecisionAction={handleInternalDecisionAction}
-                  onOpenLink={openHistoryLink}
-                />
               )}
               {!listItems.length &&
               !listInitialLoading &&
               !historyUpdateError ? (
                 <p className="career-dots-opp-quiet-line">
-                  {dotsView === "passed"
-                    ? t("career.dots.passed.empty", "넘긴 추천이 없어요.")
-                    : t(
-                        "career.dots.progress.ended_empty",
-                        "끝난 기회가 없어요."
-                      )}
+                  {t("career.dots.passed.empty", "넘긴 기회가 없어요.")}
                 </p>
               ) : null}
               {hasMoreListItems ? (

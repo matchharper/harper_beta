@@ -84,7 +84,7 @@ test("a queued chat message reads the message it replies to and the open documen
     } }),
   }));
   const text = request.event.facts.join("\n");
-  assert.match(text, /They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER\.md\./);
+  assert.match(text, /They wrote it from a button that asks you to change their criteria: the search brief in USER\.md/);
   assert.match(text, /Open on their screen when they sent it: the document "김하퍼 이력서" \(document doc-7@3, kind resume, origin harper_generated_resume\)\./);
   assert.match(text, /They sent it as a reply to your earlier message 8: "다음 주 화요일 오후 2시에 통화 어떠세요\?"\./);
   assert.ok(request.event.refs?.includes("document doc-7@3"));
