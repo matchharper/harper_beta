@@ -2,6 +2,19 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-16 저녁 가입 첫 인사 표시, 첫 메시지 예시, AI 헤드헌터 문서·통화 (웹 release #689, DB 변경 없음)
+
+사용자가 "로컬 전체 코드 커밋해서 배포해"라고 했다. harper_incidents 사건에는 연결하지 않았다. Worker는 미커밋 변경이 없고 origin/main과 같아 내보내지 않았다.
+
+- **웹**: 로컬 변경 전부를 `claude/local-release-1216b`에 커밋하고(`969ac537`, 다른 세션의 AI 헤드헌터·Career·org 화면 변경 포함) #688로 `dev`에 머지했다. release #689를 머지해(`8ee40bd3`) 운영 Production 배포가 18:35 KST에 success였다. 운영에서 새 화면 `/doc/[key]`가 200으로 응답한다.
+- **Career**: 타임라인이 `profile_submit`을 숨기던 11/24 필터를 지웠다. 12/10부터 이 메시지는 가입 화면이 대신 보내는 인사("안녕하세요.")다. 기존 정보로 이어 시작하는 가입(`kickoff.ts`)도 같은 인사를 쓴다. first-conversation skill의 첫 예시(이력서만, 공고 없음)를 Notion 정답지 순서로 바꿨다. 배포 전 재생 1번(sonnet-5-5)에서 찾는 방향·맡길 일·선택지 버튼이 나왔다.
+- **DB**: `20261216140000_headhunter_docs_calls`는 이미 운영에 있다. `20261216180000_headhunter_message_opened`(`headhunter_messages.opened_at`)와 `20261216200000_headhunter_scores`(`headhunter_scores`)는 적용하지 않았다. 웹은 칸·표가 없으면 넘어가고(42703/42P01), `headhunter_scores`는 CLI만 쓴다. 메일 열람률과 점수 기록은 적용 전까지 쌓이지 않는다.
+- **확인한 것**: `tsc` 저장소 코드 오류 0, 변경 파일 eslint 오류 0, 로컬 `next build` 컴파일 성공(타입 검사 단계는 로컬 메모리 부족), 운영 프로젝트 미리보기 빌드와 Production 빌드 success.
+- **번역**: `pnpm translation:sync`는 돌리지 않았다.
+- **Notion**: 'Career Harper — 현재 가능한 기능과 한계'에 가입 직후 첫 화면 절과 변경 이력 한 줄.
+- **포함되지 않은 것**: 커밋 뒤 다른 세션이 고친 파일(`AGENTS.md`, 헤드헌터 desk 문서 등)은 이번 배포에 없다.
+- **되돌리기**: Vercel에서 `d72ad5c2`(release #686)로 되돌린다.
+
 ## 2026-12-16 Career 테마 B 진행 상황·내 선호 정리, 회사 팔로우 즉시 반영, AI 헤드헌터 기록표 (웹 release #686, 새 표 2개·뷰 2개)
 
 사용자가 "전부 로컬의 것들 커밋하고 배포해"라고 했고, 운영에 헤드헌터 기록표가 없다는 보고에 "migration 적용하고 배포"로 따로 승인했다. harper_incidents 사건에는 연결하지 않았다.
