@@ -13,6 +13,7 @@ import CareerTalentProfilePanel from "./CareerTalentProfilePanel";
 import CareerProfileSettingsSection, {
   CareerPreferencesSettingsSection,
 } from "../CareerProfileSettingsSection";
+import { CareerFollowedCompanies } from "./CareerFollowedCompanies";
 import { CareerDocumentDetail } from "@/components/career/documents/CareerDocumentDetail";
 import CareerCallNoteDetail from "./CareerCallNoteDetail";
 import CareerResumeLinksSettingsSection from "../settings/CareerResumeLinksSettingsSection";
@@ -181,6 +182,11 @@ const CareerProfileWorkspace = ({
           mutate={mutateTalentContexts}
           pending={talentContextsSavePending}
         />
+        {dots ? (
+          <div className="mt-8 md:px-1">
+            <CareerFollowedCompanies />
+          </div>
+        ) : null}
         <div className="mt-8 md:px-1">
           <CareerPreferencesSettingsSection />
         </div>

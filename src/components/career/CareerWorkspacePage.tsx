@@ -731,6 +731,7 @@ const CareerWorkspacePage = ({
           historyTab: "new" | "saved" | "archived";
           roleId?: string;
           savedStage?: CareerOpportunitySavedStageFilter;
+          companyDbId?: number;
         };
       }
     ) => {
@@ -746,6 +747,9 @@ const CareerWorkspacePage = ({
         }
         if (historyTarget.savedStage) {
           query.savedStage = historyTarget.savedStage;
+        }
+        if (historyTarget.companyDbId) {
+          query.company = String(historyTarget.companyDbId);
         }
       }
 

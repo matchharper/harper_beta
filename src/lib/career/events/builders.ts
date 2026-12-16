@@ -223,7 +223,7 @@ export function buildChatMessageEvent(args: ChatMessageEventInput): HarperEvent 
       args.viewedDocument
         ? `Open on their screen when they sent it: the document "${args.viewedDocument.title}" (document ${args.viewedDocument.documentId}@${args.viewedDocument.revision}, kind ${args.viewedDocument.kind}${args.viewedDocument.origin ? `, origin ${args.viewedDocument.origin}` : ""}).`
         : "",
-      args.aboutBrief ? "They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER.md." : "",
+      args.aboutBrief ? "They wrote it from a button that asks you to change their criteria: the search brief in USER.md, which their 원하는 조건 page shows." : "",
       args.replyTo
         ? `They sent it as a reply to ${args.replyTo.role === "assistant" ? "your" : "their own"} earlier message ${args.replyTo.messageId}${args.replyTo.excerpt ? `: "${args.replyTo.excerpt}"` : ""}.`
         : "",

@@ -550,6 +550,6 @@ test("a reply and an open document reach Harper as facts beside the open opportu
   const brief = buildChatMessageEvent({ messageId: 12, aboutBrief: true });
   assert.equal(brief.scenario, "chat");
   assert.deepEqual(brief.facts, [
-    "They wrote it from the 수정 button of their 원하는 조건 page, which shows the search brief in USER.md.",
+    "They wrote it from a button that asks you to change their criteria: the search brief in USER.md, which their 원하는 조건 page shows.",
   ]);
 });

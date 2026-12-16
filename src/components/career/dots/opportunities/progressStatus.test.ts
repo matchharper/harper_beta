@@ -234,7 +234,7 @@ test("a meeting ahead and a saved posting about to close wait on the person", ()
   assert.equal(status(opportunity({ status: "closed" }))?.section, "saved");
 });
 
-test("ended opportunities say 종료 or 보관 and nothing about why", () => {
+test("ended opportunities say they ended and nothing about why", () => {
   assert.deepEqual(status(opportunity({ savedStage: "closed" })), {
     section: "ended",
     status: "closed",

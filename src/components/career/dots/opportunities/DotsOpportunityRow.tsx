@@ -6,7 +6,7 @@ import { DotsLogo } from "./DotsLogo";
 import type { ProgressTone } from "./progressStatus";
 
 /**
- * The one row of theme B's opportunity lists (진행 상황, 끝난 기회, 넘긴 추천): who and what on one line, then where
+ * The one row of theme B's opportunity lists (진행 상황, 넘긴 기회): who and what on one line, then where
  * it stands, said with a colored dot, the status in words and one fact beside it. At most one button and the ⋯ menu
  * sit on the right; the rest of the row opens the opportunity. Rows live in a DotsRowSection, whose list animates
  * a row that joins or leaves it.

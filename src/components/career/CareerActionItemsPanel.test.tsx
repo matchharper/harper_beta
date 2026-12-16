@@ -55,7 +55,7 @@ test("a to-do card's button row runs its step, Close closes it, and the rest of 
     revision: 1,
     title: "스텔라AI에 답하기",
     description: "11월 18일에 만나고 싶다고 연락이 왔어요.",
-    buttonText: "첫 통화 잡기",
+    buttonText: "요청하기",
     action: { type: "send_message", text: "스텔라AI와 첫 통화를 잡아 주세요" },
     priority: 1,
     urgency: "normal",
@@ -80,7 +80,7 @@ test("a to-do card's button row runs its step, Close closes it, and the rest of 
       )
     );
     const run = doc.querySelector<HTMLElement>("[data-career-followup-run]")!;
-    assert.equal(run.textContent, "첫 통화 잡기");
+    assert.equal(run.textContent, "요청하기");
     assert.ok(run.matches(".bg-surface-inverse"));
     assert.equal(run.querySelector("svg"), null);
 
@@ -100,8 +100,9 @@ test("a to-do card's button row runs its step, Close closes it, and the rest of 
     };
     let choices = await openMenu();
     assert.equal(selected.length, 1);
-    assert.deepEqual(choices.map((button) => button.textContent?.trim()), ["첫 통화 잡기", "답장", "닫기"]);
-    assert.ok(choices[0].querySelector("svg.lucide-arrow-right"));
+    assert.deepEqual(choices.map((button) => button.textContent?.trim()), ["요청하기", "답장", "닫기"]);
+    // The menu choice keeps an icon for what it does: a send-message card sends.
+    assert.ok(choices[0].querySelector("svg.lucide-arrow-up"));
 
     // The first choice runs the same step as the card's button.
     await act(async () => choices[0].click());

@@ -222,13 +222,23 @@ function CareerWorkspaceLayout({
       document.getElementById("career-chat-composer")?.focus()
     );
   }, []);
+  // Theme B: the chat opening beside a page showing alone starts at the default width; a width dragged to lasts
+  // while the chat stays open.
+  const chatBeside = beside.chat;
+  const showChatBeside = useCallback(
+    (show: boolean) => {
+      if (show && !chatBeside) setDotsPanelRatio(null);
+      setBeside((current) => (current.chat === show ? current : { ...current, chat: show }));
+    },
+    [chatBeside, setDotsPanelRatio]
+  );
   // 질문하기 and the like. On a theme B phone the composer is already under the page, so it is focused in place.
   const openChat = useCallback(() => {
     if (mobile && !dots) navigate("chat");
     // Theme B: a page showing alone makes room for the chat.
-    setBeside((current) => (current.chat ? current : { ...current, chat: true }));
+    showChatBeside(true);
     focusComposer();
-  }, [dots, focusComposer, mobile, navigate]);
+  }, [dots, focusComposer, mobile, navigate, showChatBeside]);
   const openChatAction = useCallback(
     (action: CareerComposerPendingAction) => {
       setPendingAction(action);
@@ -516,17 +526,16 @@ function CareerWorkspaceLayout({
     />
   ) : null;
 
-  // 내 정보's three pages: in the desktop panel's bar, at the top of the page on a phone.
+  // 내 정보's two pages: in the desktop panel's bar, at the top of the page on a phone. 관심 회사 is a list on 내 선호.
   const meTabs = dots && dotsPlace === "me" ? (
-    <DotsSegment<"profile" | "brief" | "watchlist">
+    <DotsSegment<"profile" | "brief">
       size="sm"
       className="career-dots-panel-tabs"
       label={t("career.workspace.my_information", "내 정보")}
-      value={activeTab === "brief" || activeTab === "watchlist" ? activeTab : "profile"}
+      value={activeTab === "brief" || activeTab === "watchlist" ? "brief" : "profile"}
       items={[
         { value: "profile", label: t("career.dots.nav.profile", "프로필") },
-        { value: "brief", label: t("career.dots.nav.criteria", "내 기준") },
-        { value: "watchlist", label: t("career.sky.companies", "관심 회사") },
+        { value: "brief", label: t("career.dots.nav.criteria", "내 선호") },
       ]}
       onChange={(tab) => void navigate(tab)}
     />
@@ -678,7 +687,7 @@ function CareerWorkspaceLayout({
               <CareerDotsPanelHeader
                 title={dotsPanelTitle}
                 chatOpen={beside.chat}
-                onToggleChat={() => setBeside((current) => ({ ...current, chat: !current.chat }))}
+                onToggleChat={() => showChatBeside(!beside.chat)}
                 onBackTarget={setPanelBackTarget}
                 onIdentityTarget={setPanelIdentityTarget}
                 onActionsTarget={setPanelActionsTarget}
@@ -726,7 +735,8 @@ function CareerWorkspaceLayout({
                 ) : activeTab === "feed" ? (
                   <CareerFeedPage />
                   */
-                ) : activeTab === "watchlist" ? (
+                ) : activeTab === "watchlist" && !dots ? (
+                  // Theme B has no 관심 회사 page: its list is on 내 선호, shown below for this address too.
                   <CareerCompanyWatchlistPanel />
                 ) : activeTab === "work" ? (
                   dots ? <CareerDotsHarperPanel /> : <CareerWorkSection />
@@ -758,7 +768,7 @@ function CareerWorkspaceLayout({
                     view={
                       activeTab === "documents"
                         ? "documents"
-                        : activeTab === "brief"
+                        : activeTab === "brief" || (dots && activeTab === "watchlist")
                           ? "brief"
                           : "profile"
                     }

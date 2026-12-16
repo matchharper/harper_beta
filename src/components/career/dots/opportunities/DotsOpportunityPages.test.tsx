@@ -100,7 +100,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
   };
   const { default: CareerDotsRecommendedList } = require("../CareerDotsRecommendedList");
   const { default: CareerDotsProgressBoard } = require("../CareerDotsProgressBoard");
-  const { DotsEndedList, DotsPassedList } = require("./DotsKeptLists");
+  const { DotsPassedList } = require("./DotsKeptLists");
   const { CareerChatPanelProvider } = require("../../CareerChatPanelContext");
   const { CareerSidebarProvider } = require("../../CareerSidebarContext");
   const { CareerOpenFormsSnapshotContext } = require("@/hooks/career/useCareerOpenForms");
@@ -129,6 +129,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     opportunity("interview", "Interviewing", { savedStage: "connected" }),
     opportunity("closed", "Closed", { savedStage: "closed" }),
     opportunity("put-away", "Put Away", { savedStage: "hidden" }),
+    opportunity("gone", "Gone Posting", { expiresAt: iso(-1) }),
   ];
   const steps = (current: number) =>
     (["fill", "confirm", "submit"] as const).map((key, index) => ({
@@ -372,7 +373,8 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
       ]
     );
     const text = body().textContent ?? "";
-    for (const gone of ["내 차례", "직접 지원했어요", "불합격", "서류 탈락", "Closed", "Put Away"])
+    // What ended, and a saved posting that closed, wait under 완료.
+    for (const gone of ["내 차례", "직접 지원했어요", "불합격", "서류 탈락", "Closed", "Put Away", "Gone Posting"])
       assert.ok(!text.includes(gone), gone);
 
     // Each item: a tag with where it stands now, what is happening, and the thing to do next beside 질문.
@@ -391,20 +393,15 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.deepEqual(labels(itemOf("Applied").querySelector(".career-dots-opp-actions")!), ["질문"]);
     assert.equal(itemOf("Applied").querySelector(".career-dots-opp-company")?.textContent, "Example");
 
-    // Behind ⋯ on a kept opportunity: what the person says happened outside Harper, and putting it away.
+    // Behind ⋯ on a kept opportunity: the stages, where the person says what happened outside Harper.
     assert.deepEqual(
-      await menuOf(itemOf("Just Saved").querySelector('button[aria-label$="더 보기"]'), "상태 바꾸기"),
-      {
-        items: ["상태 바꾸기", "보관"],
-        sub: ["저장함", "지원함", "진행 중", "완료", "종료"],
-      }
+      (await menuOf(itemOf("Just Saved").querySelector('button[aria-label$="더 보기"]'))).items,
+      ["저장함", "지원함", "진행 중", "완료", "종료"]
     );
 
     await press(itemOf("Just Saved").querySelector(".career-dots-opp-open"));
     await press(all("button", itemOf("Closing Soon")).find((el) => el.textContent === "지원하기"));
     await press(all(".career-dots-stage")[1]);
-    // What ended is not among the stages: it is in 보관.
-    assert.equal(body().querySelector(".career-dots-stages .career-dots-progress-ended"), null);
     assert.deepEqual(events, ["open:saved", "forward:closing", "stage:applied"]);
 
     // A stage filters the feed; pressing it again shows every stage.
@@ -420,21 +417,26 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     await press(all(".career-dots-stage")[1]);
     assert.deepEqual(events, ["stage:all"]);
 
-    // ---- 끝난 기회: 종료 or 보관, and nothing about why.
-    await render(
-      <DotsEndedList
-        items={kept.filter((item) => item.savedStage === "closed" || item.savedStage === "hidden")}
-        onOpenDetail={() => {}}
-        onStatusChange={() => {}}
-      />
+    // ---- 완료: two tabs, 종료 first. 종료 holds what ended and what was put away earlier, both named 종료.
+    await render(null);
+    await render(progress("offer"));
+    const doneTabs = body().querySelector(".career-dots-progress-done-tabs");
+    assert.deepEqual(all('[role="tab"]', doneTabs!).map((el) => [el.textContent, el.getAttribute("aria-selected")]), [
+      ["종료", "true"],
+      ["만료된 공고", "false"],
+    ]);
+    assert.deepEqual(
+      all(".career-dots-opp-title").map((el) => el.textContent),
+      ["Closed", "Put Away"]
     );
-    // The segment above names the list: no heading of its own.
-    assert.equal(body().querySelector("h2"), null);
-    assert.deepEqual(rowStatus("Example · Closed"), ["종료"]);
-    assert.deepEqual(rowStatus("Example · Put Away"), ["보관"]);
-    assert.equal(rowOf("Example · Closed").querySelector(".career-dots-row-dot")?.getAttribute("data-tone"), "ended");
+    assert.equal(track("Closed"), "종료");
+    assert.equal(track("Put Away"), "종료");
+    assert.equal(tag("Closed")?.getAttribute("data-tone"), "ended");
+    // 만료된 공고: the saved posting that closed.
+    await press(all('[role="tab"]', doneTabs!)[1]);
+    assert.ok(all(".career-dots-opp-title").some((el) => el.textContent === "Gone Posting"));
 
-    // ---- 넘긴 추천: when and why it was passed, and one way to take it after all.
+    // ---- 넘긴 기회: when and why it was passed, and one way to take it after all.
     events.length = 0;
     const passed = opportunity("passed", "Passed Role", {
       feedback: "negative",

@@ -35,6 +35,7 @@
 | Career 정보 저장·조회·추천, Memory·Brief | [Career Memory 계약](docs/agent-guidance/career-memory.md), [통합 Memory 설계](docs/talent-unified-memory-implementation-plan-ko.md) |
 | Role Hiring Brief/Request 생성·수정·리뷰·DB 직접 쓰기 | [Hiring Brief 작성 정본](docs/company/company-role-hiring-brief-authoring-guide-ko.md), [회사 작업 계약](docs/agent-guidance/company-workflows.md)의 authoring 절 |
 | 회사 추천·연락·설정·진행 이력, company-first 검색/선정 | [회사 작업 계약](docs/agent-guidance/company-workflows.md)의 해당 절 |
+| AI 헤드헌터(`headhunter/`, `/hire`, `/ops/headhunter`) | [호진이 직접 말한 기준](headhunter/desk/PRINCIPLES.md)을 먼저 읽고, 구조는 [AI 헤드헌터 하네스](docs/headhunter-harness-ko.md) |
 | Wonderful Role non-fit·missing-fit·fit recovery audit | [회사 작업 계약의 recovery audit 절](docs/agent-guidance/company-workflows.md#company-role-fit-recovery-audit)에 연결된 정본 3개 |
 | `official_jobs`·LinkedIn 게시물·정기 LinkedIn Jobs GTM | [회사 작업 계약의 LinkedIn GTM 절](docs/agent-guidance/company-workflows.md#linkedin-jobs-marketplace-gtm) |
 | UI·문구·디자인·Slack/web 대화 E2E | [UI 작업 계약](docs/agent-guidance/ui-and-writing.md), [Design.md](src/styles/Design.md) |
@@ -514,3 +515,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Exa 이메일 찾기는 모두 low로 해요(12/2~12/14: low 23%·medium 21% 찾음, 주소 1개 비용 $0.11 대 $0.47). 사람 id로 반반 나누던 것은 끝났어요.
 - 첫 메일 대상의 LinkedIn 프로필에서 주소 읽기(treg 앞 단계)를 뺐어요(3,298번 읽어 4개). 이제 treg 이메일 찾기가 먼저예요. 고객사 공고 LinkedIn 프로필 시험(고르기 전 프로필 읽기)은 그대로예요.
 - **2026-12-15** — 12/15 오후 시드 시험에서 수신 거부 헤더(List-Unsubscribe)만 뺀 메일이 개인 Gmail 시드 6/6 받은편지함으로 갔다(헤더가 있으면 프로모션 5~6/6, 갓 만든 메일함도 같음). 사용자가 "오늘 한번 확인해보자"고 해서 그날 오후 메일함 3개를 한 번 더 점검했다: ashleykim@은 헤더 없음(다른 메일함에서 재확인), ashleyk@은 헤더에 메일 주소만(List-Unsubscribe-Post 없음), kim.ashley@은 헤더에 웹 링크만(한 번 클릭 없음). 12/16–12/18 라틴 방격에서도 헤더를 둔 채 바꾸던 두 갈래(링크 대신 답장, 공고 목록 없음)를 이 두 가벼운 헤더로 바꿨다. 두 가벼운 헤더 갈래는 점검마다 한 통을 GTM_SEED_PREVIEW_TO(사용자 개인 Gmail, Vercel 환경 변수)로도 보내, Gmail이 자체 "구독 취소" 링크를 보여 주는지 사람이 본다(시드 점수에는 안 들어감). [시드 시험](src/lib/gtmPlays/agent/seedChecks.ts)
+- **2026-12-15** (AI 헤드헌터) "내가 말한 중요한 사항들은 어딘가에 기록하고 스스로 참고할 수 있게 해." 기준의 정본은 `headhunter/desk/PRINCIPLES.md`다. 무엇으로 풀지(하네스·프롬프트·skill·예시·도구·리서치) 고르는 것이 가장 중요한 역할이라는 것, 뛰어난 사람에게는 그 사람에게 통하는 방식으로 다가갈 것, 회사의 60%와 함께 후보가 원했는데 못 만난 비율도 셀 것, 한쪽이 거절하면 비슷한 사람을 먼저 설득해 함께 가져갈 것, 사람 평가는 현실적으로 쌓아 다시 쓸 것을 담았다.
+- **2026-12-15** (`/career` 문의) "chat with us를 없애고, 문의하기를 남기되 눌렀을 때 열리는건 현재의 Chat with us가 되게 해." 데스크탑 프로필 메뉴와 모바일 `/career/me`의 문의 입구는 '문의하기' 하나이고, 누르면 문의 채팅창(`openCustomCrispWidget`)이 열린다. 이메일과 내용을 적어 보내던 문의 모달과 `/api/feedback/career`는 지웠다. 클릭 기록 이름은 `career_click_profile_menu_support` 그대로다.

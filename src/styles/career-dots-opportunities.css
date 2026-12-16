@@ -93,7 +93,7 @@
   display: flex;
   align-items: flex-start;
   gap: var(--career-dots-opp-gap);
-  padding: 16px 0 24px;
+  padding: 17px 0 25px;
 }
 /* 추천 in a panel with room beside the page: the words start at the page's left edge, under its large name, and the
    logo hangs in the margin. In a narrower panel (the chat open beside it, a phone) the logo stays inside. */
@@ -327,7 +327,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 18px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .career-dots-opp-action {
   display: inline-flex;
@@ -383,11 +383,11 @@
     --career-dots-opp-why-line: 19px;
     --career-dots-opp-why-lines: 3;
     --career-dots-opp-action: 13px;
-    padding: 14px 0 18px;
+    padding: 15px 0 19px;
   }
   .career-dots-opp-actions {
     gap: 2px 12px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
   .career-dots-opp-action {
     gap: 4px;
@@ -454,6 +454,10 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+/* 완료's two tabs (종료 | 만료된 공고), as wide as their names. */
+.career-dots-progress-done-tabs {
+  align-self: flex-start;
 }
 /* The stages in a row, each a count over its name, joined by a chevron; a stage filters the feed below. */
 /* The pipeline at a glance: four tiles in a row, each a count over its stage's name, with a chevron centered in
@@ -679,7 +683,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 0;
+  padding: 13px 0;
 }
 .career-dots-row-text {
   display: grid;
@@ -1109,13 +1113,6 @@
 /* The ⋯ menu. */
 .career-dots-detail-menu {
   min-width: 216px;
-}
-.career-dots-detail-menu-label {
-  padding: 6px 8px 4px;
-  color: var(--career-dots-secondary);
-  font-size: 12px;
-  font-weight: var(--career-dots-weight-medium);
-  line-height: 16px;
 }
 .career-dots-detail-menu-text {
   display: grid;

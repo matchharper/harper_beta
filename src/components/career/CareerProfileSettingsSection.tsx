@@ -231,7 +231,7 @@ export const CareerProfileSharingSettingsSection = ({
               icon={<ShieldAlert className="h-4 w-4" />}
               hint={t(
                 "career.common.career.1v4kit0",
-                "여기에 등록된 회사와는 매칭이 일어나지 않고 프로필도 절대 공유되지 않습니다."
+                "여기에 등록된 회사는 추천되지 않고 프로필도 절대 공유되지 않습니다."
               )}
             >
               <div className="space-y-2">

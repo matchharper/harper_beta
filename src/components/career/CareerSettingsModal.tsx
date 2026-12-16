@@ -11,7 +11,6 @@ import {
   Landmark,
   Loader2,
   LogOut,
-  MessageCircle,
   ScrollText,
   SlidersHorizontal,
   TextSelect,
@@ -43,7 +42,6 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { cn } from "@/lib/utils";
 import { useResolveCareerDotsSkin } from "./dots/CareerDotsSkin";
 import CareerEmailChangeModal from "./account/CareerEmailChangeModal";
-import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
 import type { CareerWorkspaceTab } from "./CareerWorkspaceNav";
 import {
   getAuthenticatedUserProfileImageUrl,
@@ -934,7 +932,6 @@ const MobileSettingsMenu = ({
 }) => {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
-  const [inquiryOpen, setInquiryOpen] = useState(false);
   const profileInitial =
     account.name
       .trim()
@@ -995,15 +992,6 @@ const MobileSettingsMenu = ({
       label: t("career.profile.career_profile_menu.1vjbdm5", "문의하기"),
       onSelect: () => {
         logCareerEvent("click_profile_menu_support");
-        setInquiryOpen(true);
-      },
-    },
-    {
-      key: "chat",
-      Icon: MessageCircle,
-      label: "Chat with us",
-      onSelect: () => {
-        logCareerEvent("click_profile_menu_about_talk_to_founder");
         openCustomCrispWidget();
       },
     },
@@ -1118,13 +1106,6 @@ const MobileSettingsMenu = ({
           </BareButton>
         </div>
       </nav>
-
-      {inquiryOpen && (
-        <CareerSupportInquiryModal
-          onClose={() => setInquiryOpen(false)}
-          defaultEmail={account.email}
-        />
-      )}
     </>
   );
 };

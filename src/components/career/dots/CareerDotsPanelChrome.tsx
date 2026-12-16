@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { AnimateIcon } from "@animate-ui/react/icons";
 import { useRouter } from "next/router";
 import { ArrowLeft01 } from "@/components/animate-ui/icons/hugeicons/arrow-left-01";
 import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
-import { PanelLeftClose } from "@/components/animate-ui/icons/hugeicons/panel-left-close";
+import { PanelLeftOpen } from "@/components/animate-ui/icons/hugeicons/panel-left-open";
 import { MessageCircle } from "@/components/animate-ui/icons/hugeicons/message-circle";
 import { BareButton } from "@/components/ui/button";
 import { Tooltips } from "@/components/ui/tooltip";
@@ -53,20 +54,22 @@ export function CareerDotsPanelHeader({
     <header className="career-dots-panel-head">
       <div className="career-dots-panel-bar">
         <Tooltips text={toggleLabel} side="bottom">
-          <BareButton
-            type="button"
-            className="career-dots-icon-button"
-            aria-label={toggleLabel}
-            aria-pressed={chatOpen}
-            onClick={onToggleChat}
-          >
-            {/* Closed, it shows what it opens (the chat); open, the panel edge that folds it away. */}
-            {chatOpen ? (
-              <PanelLeftClose size={20} />
-            ) : (
-              <MessageCircle size={20} />
-            )}
-          </BareButton>
+          <AnimateIcon animateOnHover asChild>
+            <BareButton
+              type="button"
+              className="career-dots-icon-button"
+              aria-label={toggleLabel}
+              aria-pressed={chatOpen}
+              onClick={onToggleChat}
+            >
+              {/* Closed, it shows what it opens (the chat); open, the panel edge with an arrow pointing the way it folds. */}
+              {chatOpen ? (
+                <PanelLeftOpen size={20} />
+              ) : (
+                <MessageCircle size={20} />
+              )}
+            </BareButton>
+          </AnimateIcon>
         </Tooltips>
         <div ref={onBackTarget} className="career-dots-panel-back-slot" />
         <p className="career-dots-panel-bar-title" aria-hidden>
@@ -177,13 +180,8 @@ function usePlaceLabel() {
       return t("career.sky.chat", "채팅");
     if (tab === "history") {
       const historyTab = query.get("historyTab");
-      if (historyTab === "saved") {
-        const stage = query.get("savedStage");
-        return stage === "closed" || stage === "hidden"
-          ? t("career.dots.nav.archive", "보관")
-          : t("career.dots.nav.progress", "진행 상황");
-      }
-      if (historyTab === "archived") return t("career.dots.nav.archive", "보관");
+      if (historyTab === "saved") return t("career.dots.nav.progress", "진행 상황");
+      if (historyTab === "archived") return t("career.dots.nav.archive", "넘긴 기회");
       return query.has("reviewed")
         ? t("career.dots.nav.all_tab", "전체 보기")
         : t("career.dots.nav.recommended", "추천");
@@ -191,8 +189,8 @@ function usePlaceLabel() {
     if (tab === "documents") return t("career.sky.documents", "자료");
     if (tab === "profile")
       return t("career.workspace.my_information", "내 정보");
-    if (tab === "brief") return t("career.dots.nav.criteria", "내 기준");
-    if (tab === "watchlist") return t("career.sky.companies", "관심 회사");
+    if (tab === "brief") return t("career.dots.nav.criteria", "내 선호");
+    if (tab === "watchlist") return t("career.dots.nav.criteria", "내 선호");
     if (tab === "explore") return t("career.explore.title", "둘러보기");
     if (tab === "feed") return t("career.feed.title", "피드");
     if (tab === "work") return "Harper";
