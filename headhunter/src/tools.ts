@@ -435,6 +435,11 @@ export function toolList(ctx: ToolContext): HarperTool[] {
   // An error means nobody could look, which says nothing about the person.
   const findAddresses = async (name: string, profile: string) =>
     world.lookupContact(name, profile, store, clock.now()).then((emails) => ({ emails, down: null as string | null }), (error: Error) => ({ emails: [] as string[], down: error.message }));
+  // An address the service gave that is not used is not the same as none: one of theirs may be out there.
+  const notUsed = async (profile: string) => {
+    const why = (await store.lookups(profile.trim()))[0]?.detail?.refused;
+    return typeof why === "string" ? `the address service gave one, but ${why}` : null;
+  };
 
   const canReach = tool(
     "can_reach",
@@ -447,7 +452,8 @@ export function toolList(ctx: ToolContext): HarperTool[] {
         const person = await store.findPerson(p.profile, p.name);
         const { emails, down } = person ? { emails: person.emails, down: null } : await findAddresses(p.name, given.profile);
         const stop = person?.suppressed ?? (emails.length ? await world.optedOut(emails) : null);
-        lines.push(`- ${p.name}: ${stop ? "asked not to be contacted" : emails.length ? `can be written to${person ? " (Harper already has a desk for them)" : ""}` : down ? `not known, because ${down}` : "no address found"}`);
+        const none = stop || emails.length || down ? null : await notUsed(given.profile);
+        lines.push(`- ${p.name}: ${stop ? "asked not to be contacted" : emails.length ? `can be written to${person ? " (Harper already has a desk for them)" : ""}` : down ? `not known, because ${down}` : none ? `no address of theirs found: ${none}` : "no address found"}`);
       }
       return text(lines.join("\n"));
     },
@@ -460,7 +466,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
       name: z.string(),
       profile: z.string().describe("Where their public profile is: the link or reference the research gave."),
       ask: z.string().describe("For their Harper: why this person, what you would like to learn, anything about how to approach them. "),
-      address: z.object({ email: z.string(), page: z.string().describe("The public page or paper that shows it.") }).optional().describe("An address they published themselves, when you came across one: on their own site, their lab's page, or a paper. It is used when Harper has no personal one; the page is checked. A personal or university one, not an employer's."),
+      address: z.object({ email: z.string(), page: z.string().describe("The public page or paper that shows it. For a commit, its .patch page: the commit page itself does not show the address.") }).optional().describe("An address they published themselves, when you came across one: on their own site, their lab's page, a paper, or their commits. It is used when Harper has no personal one; the page is checked. A personal or university one, not an employer's."),
       known: z.string().optional().describe("Public facts about them worth starting their record with, with sources."),
     },
     async (given) => {
@@ -478,7 +484,7 @@ export function toolList(ctx: ToolContext): HarperTool[] {
           if (!bad) await store.recordLookup({ ref: args.profile, name: args.name, source: "published", found: true, costUsd: 0, detail: { email: emails[0], page: args.address.page }, at });
         }
         if (!emails.length && down) return refused(`Not opened: ${down}. That says nothing about whether ${args.name} can be reached. Your \`ask\` was not kept: put it in this search's records, and set a wake to try again.`);
-        if (!emails.length) return refused(`Not opened: no address was found for ${args.name}. Your \`ask\` was not kept: put it in this search's records if you mean to come back to them. If they give an address on their own site, their lab's page or a paper, pass it as \`address\`. The Harper team may know another way to reach them.`);
+        if (!emails.length) return refused(`Not opened: no address was found for ${args.name}${await notUsed(given.profile).then((why) => (why ? ` (${why})` : ""))}. Your \`ask\` was not kept: put it in this search's records if you mean to come back to them. If they give an address on their own site, their lab's page, a paper or their commits, pass it as \`address\`. The Harper team may know another way to reach them.`);
         // The same address means the same person, however the profile was written this time.
         person = await store.findPersonByEmail(emails);
         if (person) await store.updatePerson(person.id, { refs: [...person.refs, args.profile] });

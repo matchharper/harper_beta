@@ -7,7 +7,7 @@ import {
   eligibilitySql,
   expiredExternalRoleSql,
 } from "@/lib/externalRecommendationsV2/roleSql";
-import { companyStandingFacts, rankByCompany, type CompanyStanding, type CompanyWeight } from "./companyStanding";
+import { companyStandingFacts, rankByCompany, type CompanyStanding } from "./companyStanding";
 
 export const EXTERNAL_EVALUATION_PAGE_SIZE = 30;
 
@@ -25,8 +25,6 @@ export type ExternalEvaluationResult = {
     description: string | null; open_role_count: number | null } | null;
   publicEmployerName?: string;
   /** When read one company at a time: the company's other options not yet recommended, its weight in the order, and those facts in a line. */
-  company_options?: number;
-  company_weight?: CompanyWeight;
   company_facts?: string;
   is_recommended: boolean;
   ranking_score?: number | null;
@@ -330,7 +328,7 @@ async function readByCompany(args: ReadArgs & { byCompany: NonNullable<ReadArgs[
     const facts = companyStandingFacts(group.lead.company ? standing.get(group.lead.company) : undefined, group.weight);
     const listed = others.map(other => `${other.role_id ? `${names[other.role_id] ?? "role"} (role:${other.role_id})` : "the company itself"} ${other.score === null ? "not scored" : Math.round(scoreForLlm(Number(other.score)))}`);
     const line = [facts, listed.length ? `Other options here: ${listed.join("; ")}.` : ""].filter(Boolean).join(" ");
-    return { ...item, company_options: others.length, company_weight: group.weight, ...(line ? { company_facts: line } : {}) };
+    return line ? { ...item, company_facts: line } : item;
   });
   const remaining = ranked.length - start - chosen.length;
   return {

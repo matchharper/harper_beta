@@ -187,7 +187,9 @@ export function byCompany(open: readonly PoolOption[], standing: ReadonlyMap<str
       const line = option.text.split("\n")[0];
       const name = option.ref?.companyName || "?";
       const prefix = /^\[\d+\] /.exec(line)?.[0] ?? "";
-      return line.startsWith(`${prefix}${name} · `) ? prefix + line.slice(prefix.length + name.length + 3) : line;
+      const own = line.startsWith(`${prefix}${name} · `) ? prefix + line.slice(prefix.length + name.length + 3) : line;
+      // Its number, title and score are enough here; the rest is on its own entry when it leads.
+      return own.replace(/ · scored .*$/, "");
     }).join("; ");
     const line = [facts, others ? `Other options here: ${others}` : ""].filter(Boolean).join(" ");
     return line ? { ...lead, company: line } : lead;

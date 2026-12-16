@@ -358,6 +358,9 @@ expect("the person desk is told where the address came from", !/people data/.tes
 r = await call("searches/acme", "can_reach", { people: [{ name: "Choi", profile: "https://p.test/in/choi" }, { name: "Nobody", profile: "https://p.test/in/none" }, { name: "Park", profile: "https://p.test/in/park" }] });
 expect("can_reach tells who can be written to, without addresses", !r.error && /Choi: can be written to/.test(r.text) && /Nobody: no address found/.test(r.text) && /Park: asked not to be contacted/.test(r.text) && !/@/.test(r.text));
 expect("can_reach opens nothing", !(await store.findPerson("https://p.test/in/choi", "Choi")));
+await store.recordLookup({ ref: "https://www.linkedin.com/in/yoo-test", name: "Yoo", source: "treg", found: false, costUsd: 0.04, detail: { status: 200, verdict: "valid", refused: "the address does not look like this person's" }, at: clock.now().toISOString() });
+r = await call("searches/acme", "can_reach", { people: [{ name: "Yoo", profile: "https://www.linkedin.com/in/yoo-test" }] });
+expect("can_reach says an address was found but not used, without showing it", /Yoo: no address of theirs found: the address service gave one, but the address does not look like this person's/.test(r.text) && !/@/.test(r.text));
 const { lookupContact: find } = await import("../src/live/contacts.js");
 const [realFetch, realKey, realDb] = [globalThis.fetch, process.env.TREG_API_KEY, process.env.DATABASE_URL];
 delete process.env.DATABASE_URL;

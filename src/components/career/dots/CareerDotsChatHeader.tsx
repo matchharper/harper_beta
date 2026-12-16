@@ -28,7 +28,7 @@ export function CareerDotsChatHeader({
         onClick={onToggle}
       >
         <span className="career-dots-chat-avatar" aria-hidden>
-          <CareerDotsAvatar state={working ? "thinking" : "idle"} size={52} faceSize={34} />
+          <CareerDotsAvatar state={working ? "thinking" : "idle"} size={48} faceSize={34} />
         </span>
         <span className="career-dots-chat-name">Harper</span>
       </BareButton>

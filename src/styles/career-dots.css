@@ -689,8 +689,8 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   border-radius: 9999px;
   /* A little of what scrolls under the face shows through its circle. */
   background: rgb(255 255 255 / 0.82);

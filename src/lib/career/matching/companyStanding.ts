@@ -195,13 +195,13 @@ const factor = (value: number) => `×${(Math.round(value * 100) / 100).toFixed(2
 export function companyStandingFacts(standing: CompanyStanding | undefined, weight: CompanyWeight) {
   const parts: string[] = [];
   if (standing?.recommended && standing.lastAt) {
-    const earlier = `${standing.priorBest !== null ? `the best of what you recommended here scored ${shortScore(standing.priorBest)}` : "what you recommended here was not scored"}, ${standing.opened ? "opened" : "not opened"}`;
-    if (weight.higher) parts.push(`${earlier}; this option scores higher, so it is listed at full weight`);
+    const earlier = `recommended here ${day(standing.lastAt)} (${standing.priorBest !== null ? `best ${shortScore(standing.priorBest)}` : "not scored"}, ${standing.opened ? "opened" : "not opened"})`;
+    if (weight.higher) parts.push(`${earlier}; this one scores higher, so full weight`);
     else if (weight.recent < 1) {
       const full = new Date(new Date(standing.lastAt).getTime() + RECENT_COMPANY_DAYS * DAY_MS);
-      parts.push(`${earlier}; listed lower (${factor(weight.recent)}) since your recommendation ${day(standing.lastAt)}, full weight again ${day(full.toISOString())}`);
+      parts.push(`${earlier}: weight ${factor(weight.recent)}, full again ${day(full.toISOString())}`);
     }
   }
-  if (standing?.set) parts.push(`you lowered this company to ${factor(standing.set.weight)} on ${day(standing.set.updatedAt)}${standing.set.reason ? ` (${standing.set.reason})` : ""}, company_weights.md`);
-  return parts.length ? `In this list: ${parts.join("; ")}.` : "";
+  if (standing?.set) parts.push(`you lowered it to ${factor(standing.set.weight)} on ${day(standing.set.updatedAt)}${standing.set.reason ? ` (${standing.set.reason})` : ""}`);
+  return parts.length ? `${parts.join("; ")}.` : "";
 }

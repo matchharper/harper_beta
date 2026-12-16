@@ -42,7 +42,7 @@ test("a list goes one company per entry, at its best option, ordered by score ti
 test("the facts say why a company sits where it does", () => {
   const lower = standing({ lastAt: "2026-12-09T00:00:00Z", priorBest: 81.7, opened: true });
   assert.equal(companyStandingFacts(lower, companyWeight(lower, 70, now)),
-    "In this list: the best of what you recommended here scored 82, opened; listed lower (×0.63) since your recommendation 2026-12-09, full weight again 2027-01-06.");
-  assert.match(companyStandingFacts(lower, companyWeight(lower, 90, now)), /this option scores higher, so it is listed at full weight/);
+    "recommended here 2026-12-09 (best 82, opened): weight ×0.63, full again 2027-01-06.");
+  assert.match(companyStandingFacts(lower, companyWeight(lower, 90, now)), /this one scores higher, so full weight/);
   assert.equal(companyStandingFacts(undefined, companyWeight(undefined, 90, now)), "");
 });

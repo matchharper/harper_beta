@@ -20,7 +20,7 @@ const ID_PATTERN = /^w[0-9a-f]{8}$/;
 const FIELDS = ["weight", "reason"] as const;
 const PREAMBLE = [
   `# ${PATH}`,
-  "Companies you lowered in their opportunity lists. Each list shows a company once, at its best option not yet recommended, ordered by that option's score times the company's weight, so a lowered company comes up later and less often. It is not left out: an option good enough still comes up.",
+  "Companies you lowered in their opportunity lists: they come up later, not never.",
 ];
 const SECTION = { key: "lowered", heading: "## Lowered" };
 const NOTE = "A new row is the company (name, official site, LinkedIn company page or companyWorkspaceId), then indented weight (above 0, below 1) and reason lines. Rows are added or changed only in a run without them; removing a row puts the company back at full weight in any run.";
