@@ -54,7 +54,6 @@ type CareerMobileJobsViewProps = {
   profileCurrentLocation?: string | null;
   preferredLocale?: string | null;
   onOpenSettings?: () => void;
-  onOpenSupport?: () => void;
   onLogout?: () => void | Promise<void>;
   activeJobsTab?: JobsDisplayTab;
   onChangeJobsTab?: (tab: JobsDisplayTab) => void;
@@ -109,7 +108,6 @@ export default function CareerMobileJobsView({
   profileCurrentLocation,
   preferredLocale,
   onOpenSettings,
-  onOpenSupport,
   onLogout,
   activeJobsTab,
   onChangeJobsTab,
@@ -168,7 +166,6 @@ export default function CareerMobileJobsView({
           profileCurrentLocation={profileCurrentLocation}
           preferredLocale={preferredLocale}
           onOpenSettings={onOpenSettings}
-          onOpenSupport={onOpenSupport}
           onLogout={onLogout}
         />
       }

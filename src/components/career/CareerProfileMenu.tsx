@@ -12,7 +12,6 @@ import {
   Info,
   Landmark,
   LogOut,
-  MessageCircle,
   Rotate3D,
   ScrollText,
   Settings,
@@ -54,7 +53,6 @@ const CareerProfileMenu = ({
   profileName,
   profileEmail,
   onLogout,
-  onSuggestUpdate,
   variant = "desktop",
   sidebarCollapsed = false,
   onNavigate,
@@ -65,7 +63,6 @@ const CareerProfileMenu = ({
   profileName: string;
   profileEmail: string;
   onLogout: () => void | Promise<void>;
-  onSuggestUpdate: () => void;
   variant?: CareerProfileMenuVariant;
   sidebarCollapsed?: boolean;
   onNavigate?: (tab: CareerWorkspaceTab) => void;
@@ -110,12 +107,6 @@ const CareerProfileMenu = ({
 
   const handleOpenSupport = () => {
     logCareerEvent("click_profile_menu_support");
-    closeMenu();
-    onSuggestUpdate();
-  };
-
-  const handleTalkToFounder = () => {
-    logCareerEvent("click_profile_menu_about_talk_to_founder");
     closeMenu();
     window.setTimeout(openCustomCrispWidget, 0);
   };
@@ -180,13 +171,6 @@ const CareerProfileMenu = ({
 
   const aboutMenuItems = (
     <>
-      <DropdownMenuItem
-        onSelect={handleTalkToFounder}
-        className={aboutMenuItemClassName}
-      >
-        <MessageCircle className="h-4 w-4" />
-        <span className="min-w-0 flex-1">Chat with us</span>
-      </DropdownMenuItem>
       <DropdownMenuItem asChild className={aboutMenuItemClassName}>
         <a
           href="/update-notes"
@@ -425,7 +409,7 @@ const CareerProfileMenu = ({
         {menuGroup(
           <>
           <ActionDropdownItem
-            onSelect={() => handleOpenSupport()}
+            onSelect={handleOpenSupport}
             className={menuRowClassName}
           >
             <HelpCircle />

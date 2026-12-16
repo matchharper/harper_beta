@@ -109,27 +109,37 @@ function useCompanyFollow(item: CompanyWatchlistItem | null) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const isFollowing = following ?? item?.following ?? false;
+  // The button turns at the click; the request follows, and a failure turns it back.
   const toggle = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
-    if (!item) return;
+    if (!item || pending) return;
+    const next = !isFollowing;
+    setFollowing(next);
     setPending(true);
     setError("");
     try {
       const result = await onUpdateCompanyFollow({
-        action: isFollowing ? "unfollow" : "follow",
+        action: next ? "follow" : "unfollow",
         companyDbId: item.companyDbId,
         companyWorkspaceId: item.companyWorkspaceId,
         source: "company_page",
       });
       if (!result) throw new Error();
-      setFollowing(!isFollowing);
-      await queryClient.invalidateQueries({
+      if (result.item) {
+        queryClient.setQueriesData<CompanyDetailPayload>(
+          { queryKey: [COMPANY_DETAIL_QUERY_KEY] },
+          (current) =>
+            current?.item?.companyDbId === item.companyDbId
+              ? { ...current, item: { ...current.item, ...result.item } }
+              : current
+        );
+      }
+      // Lists that show follows catch up in the background.
+      void queryClient.invalidateQueries({
         queryKey: ["career-company-watchlist"],
       });
-      await queryClient.invalidateQueries({
-        queryKey: [COMPANY_DETAIL_QUERY_KEY],
-      });
     } catch {
+      setFollowing(!next);
       setError(
         t(
           "career.common.career_flow_provider.19x0zaz",
@@ -245,7 +255,8 @@ export function CompanyHeader({
         {item ? (
           <div className="shrink-0 pt-0.5">
             <FollowButton
-              disabled={follow.pending}
+              // Already turned at the click: no spinner while the request goes out.
+              disabled={false}
               following={follow.isFollowing}
               onClick={follow.toggle}
             />

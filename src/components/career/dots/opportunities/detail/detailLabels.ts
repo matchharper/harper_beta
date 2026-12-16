@@ -6,7 +6,7 @@ type CareerT = ReturnType<typeof useCareerT>;
 
 /**
  * Where an opportunity stands, for the chip on its own page. A state that is a stage reads the stage's word
- * (getDotsStageLabel), so the page, the lists and the 상태 바꾸기 menu never name one thing two ways.
+ * (getDotsStageLabel), so the page, the lists and the ⋯ menu never name one thing two ways.
  */
 export function getDetailStatusLabel(status: OpportunityDetailStatus, t: CareerT) {
   switch (status) {

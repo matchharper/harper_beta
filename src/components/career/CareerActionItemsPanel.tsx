@@ -277,7 +277,6 @@ export function CareerActionItemList({
                   className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere py-1.5"
                 >
                   <span data-career-followup-run>
-                    <ButtonIcon item={item} />
                     {item.buttonText.trim() || t("career.followup.reply", "답장")}
                   </span>
                 </Button>

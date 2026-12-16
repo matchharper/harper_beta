@@ -1,11 +1,10 @@
-import React, { useState } from "react";
+import React from "react";
 import Image from "next/image";
 import {
   useCareerProfileContext,
   useCareerSidebarContext,
 } from "./CareerSidebarContext";
 import CareerProfileMenu from "./CareerProfileMenu";
-import CareerSupportInquiryModal from "./CareerSupportInquiryModal";
 import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
 import { TabBoxes, type TabBoxItem } from "@/components/ui/tab-boxes";
 import { cn } from "@/lib/utils";
@@ -143,7 +142,6 @@ const CareerWorkspaceNav = ({
   const t = useCareerT();
   const { onLogout, onOpenSettings } = useCareerSidebarContext();
   const { talentProfile, user } = useCareerProfileContext();
-  const [inquiryOpen, setInquiryOpen] = useState(false);
   const profileName = String(
     talentProfile.talentUser?.name ??
       user?.user_metadata?.full_name ??
@@ -245,19 +243,12 @@ const CareerWorkspaceNav = ({
             profileName={profileName}
             profileEmail={profileEmail}
             onLogout={onLogout}
-            onSuggestUpdate={() => setInquiryOpen(true)}
             onNavigate={onChangeTab}
             onOpenSettings={onOpenSettings}
             onOpenProfile={isMobile ? () => onChangeTab("me") : undefined}
           />
         </div>
       </header>
-      {inquiryOpen && (
-        <CareerSupportInquiryModal
-          onClose={() => setInquiryOpen(false)}
-          defaultEmail={profileEmail}
-        />
-      )}
     </>
   );
 };

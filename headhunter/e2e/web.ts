@@ -1,7 +1,7 @@
 // Local end-to-end check of the web side against a throwaway Postgres and a loopback mail stub
 // (e2e/mail-stub.mjs). Run from harper_beta/ with e2e/env.example.sh sourced, in this order:
 //   node --import tsx headhunter/e2e/web.ts intake   form → confirmation mail → link → search opened
-//   (cd headhunter && npm run hh -- tick)            the search desk wakes; its first mail is held
+//   a Claude Code session takes `hh next`            the search desk wakes; its first mail is held
 //   node --import tsx headhunter/e2e/web.ts after    the team screen reads the desk and releases it
 //   (cd headhunter && npm run hh -- tick)            the runner sends it through the stub
 //   node --import tsx headhunter/e2e/web.ts reply    reply, bounce, Slack, team actions, unsubscribe
@@ -31,6 +31,44 @@ const ok = (label: string) => console.log(`ok   ${label}`);
 
 const { hhQuery } = await import("@/lib/headhunter/db.server");
 const phase = process.argv[2];
+
+// The team's Slack thread for a search: a reply wakes the desk that is waiting for an answer.
+async function teamThread(id: string) {
+  const { ingestTeamThreadReply } = await import("@/lib/headhunter/slackInbound.server");
+  const desk = `searches/${id}`;
+  const now = () => new Date().toISOString();
+  const run = Date.now();
+  const add = (mid: string, d: string, kind: string, body: string) =>
+    hhQuery("insert into public.headhunter_messages (id, ts, desk, dir, party, who, channel, body, delivery, meta) values ($1, $2, $3, 'out', 'team', 'Harper team', 'team', $4, 'sent', $5)", [`${mid}-${run}`, now(), d, body, JSON.stringify({ kind })]);
+  const last = async () => (await hhQuery("select desk, body from public.headhunter_messages where party = 'team' and dir = 'in' order by ts desc, id desc limit 1"))[0];
+  let n = Date.now();
+  let later = 0;
+  const reply = (text: string, threadTs = "1700000000.000100") => {
+    n += 1;
+    later += 1;
+    return ingestTeamThreadReply({ eventId: `EvTeam${n}`, channel: "C0TEAM", user: "U9", text, ts: `${Math.floor(Date.now() / 1000) + later}.000200`, threadTs });
+  };
+  await hhQuery("insert into public.headhunter_team_threads (desk, channel, ts) values ($1, 'C0TEAM', '1700000000.000100') on conflict (desk) do update set channel = excluded.channel, ts = excluded.ts", [desk]);
+  assert.equal(await reply("다른 이야기", "1600000000.000100"), false);
+  await add("tt-report", desk, "report", "보고");
+  assert.equal(await reply("확인했습니다"), true);
+  assert.equal((await last()).desk, desk);
+  ok("a reply in another thread is ignored; with nothing waiting the search desk wakes");
+  await hhQuery("insert into public.headhunter_people (id, name, refs, emails, reply_token, created_at) values ('tt-kim', 'Kim', '{}', '{}', 'tt-kim-token', now()) on conflict do nothing");
+  await hhQuery("insert into public.headhunter_links (search_id, person_id, opened_at) values ($1, 'tt-kim', now()) on conflict do nothing", [id]);
+  await add("tt-ask1", "people/tt-kim", "ask", "통화해 주세요");
+  assert.equal(await reply("제가 통화할게요"), true);
+  assert.equal((await last()).desk, "people/tt-kim");
+  ok("an answer goes to the one desk that asked, even a person's");
+  await new Promise((r) => setTimeout(r, 5000)); // past the replies' own timestamps
+  await add("tt-ask2", "people/tt-kim", "ask", "메모를 주세요");
+  await add("tt-ask3", desk, "ask", "수수료를 정해 주세요");
+  assert.equal(await reply("둘 다 좋습니다"), true);
+  const both = await last();
+  assert.equal(both.desk, desk);
+  assert.match(both.body, /메모를 주세요[\s\S]*수수료를 정해/);
+  ok("with two waiting, the search desk gets the answer and the list of what was waiting");
+}
 
 if (phase === "intake") {
   const intake = await import("@/app/api/headhunter/intake/route");
@@ -77,6 +115,12 @@ if (phase === "intake") {
   assert.equal(events.length, 1);
   assert.equal(events[0].kind, "request");
   ok(`confirmed: searches/${searches[0].id} opened once with a request event (${confirmed.email})`);
+  process.exit(0);
+}
+
+if (phase === "team-thread") {
+  const [search] = await hhQuery("select id from public.headhunter_searches limit 1");
+  await teamThread(search.id);
   process.exit(0);
 }
 
@@ -180,6 +224,8 @@ if (phase === "reply") {
   assert.equal(await ingestSlackMessage(event), true);
   assert.equal((await hhQuery("select count(*)::int n from public.headhunter_messages where channel = 'slack' and dir = 'in'"))[0].n, 1);
   ok("Slack channel bound from the team screen; its message taken once");
+
+  await teamThread(search.id);
 
   // Team screen: a note to the desk, a failed event retried, a proposal accepted.
   await ops.teamMessageToDesk(desk, "회사 쪽은 메일이 편하다고 합니다.", "e2e@matchharper.com");

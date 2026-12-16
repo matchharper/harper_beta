@@ -7,9 +7,9 @@ import { useOpportunityAsk } from "../../history/OpportunityAskActions";
 import type { CareerHistoryOpportunity } from "../../types";
 import { DotsListItem } from "./DotsListItem";
 import { DotsLogo } from "./DotsLogo";
-import { getDotsStageLabel } from "./labels";
+import { getDotsStageLabel, type DotsStage } from "./labels";
 import type { CardDeadline } from "./opportunityFacts";
-import type { ProgressStage, ProgressTone } from "./progressStatus";
+import type { ProgressTone } from "./progressStatus";
 
 /**
  * One opportunity on 진행 상황, drawn as an item of the same feed as 추천: the logo, then the title with when it
@@ -53,7 +53,7 @@ export function DotsProgressItem({
   why?: string | null;
   /** When it last moved: saved, applied, Harper's last step. */
   movedAgo: string | null;
-  stage: ProgressStage;
+  stage: DotsStage;
   /** Harper is preparing the application: the track is on its way from 저장 to 지원. `step` is 1 to 3. */
   preparing: { step: number | null } | null;
   tone: ProgressTone;
@@ -170,7 +170,7 @@ export function DotsStatusTag({
   tone,
   live,
 }: {
-  stage: ProgressStage;
+  stage: DotsStage;
   preparing: { step: number | null } | null;
   tone: ProgressTone;
   live: boolean;

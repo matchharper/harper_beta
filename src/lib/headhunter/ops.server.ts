@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { enqueueHeadhunterEvent, headhunterSlug, hhQuery, hhTransaction, ingestHeadhunterMessage, nextHeadhunterId, type Query } from "./db.server";
 
 /**
@@ -27,21 +27,28 @@ export async function headhunterOverview() {
     hhQuery("select id, ts, desk, party, who, channel, subject, body, to_emails, intro_for from public.headhunter_messages where delivery = 'held' order by ts"),
     hhQuery(
       `select m.id, m.ts, m.desk, m.body from public.headhunter_messages m
-        where m.party = 'team' and m.dir = 'out'
+        where m.party = 'team' and m.dir = 'out' and coalesce(m.meta->>'kind', 'ask') <> 'report'
           and not exists (select 1 from public.headhunter_messages a where a.desk = m.desk and a.party = 'team' and a.dir = 'in' and a.ts > m.ts)
         order by m.ts desc limit 100`,
     ),
     hhQuery("select id, desk, due_at, kind, from_label, body, attempts, wake_id from public.headhunter_events where status = 'failed' order by due_at desc limit 100"),
     hhQuery(
-      `select coalesce(sum(cost_usd), 0)::numeric as wakes, count(*)::int as n,
-              coalesce(sum((usage->>'research_usd')::numeric), 0)::numeric as research
-         from public.headhunter_wakes where at > now() - interval '7 days'`,
+      "select count(*)::int as n from public.headhunter_wakes where at > now() - interval '7 days'",
     ),
     hhQuery("select max(finished_at) as last_finished, max(started_at) as last_started from public.headhunter_wakes"),
   ]);
   const [lookups] = await hhQuery("select coalesce(sum(cost_usd), 0)::numeric as usd, count(*)::int as n from public.headhunter_lookups where at > now() - interval '7 days'");
-  return { searches, people, held, asks, failed, spend: { ...spend[0], lookups: lookups.usd, lookupCount: lookups.n }, runner: runner[0] };
+  // 만나자고 한 쪽이 실제로 만났는지를 회사 쪽과 후보 쪽으로 따로 센다(뷰: 20261215160000_headhunter_ledger.sql).
+  const [connections] = await hhQuery("select * from public.headhunter_connection_counts");
+  return { searches, people, held, asks, failed, connections, spend: { ...spend[0], lookups: lookups.usd, lookupCount: lookups.n }, runner: runner[0] };
 }
+
+/** 사람 평가 파일(pool/)은 프로필 주소의 해시로 끝난다. headhunter/src/store.ts의 normalizeRef·poolPath와 같은 계산이다. */
+const poolSuffixes = (refs: unknown) =>
+  (Array.isArray(refs) ? refs : []).map((ref) => {
+    const norm = String(ref).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www\.|[a-z]{1,2}\.(?=linkedin\.com))/, "").replace(/[/?#]+$/, "");
+    return `${createHash("sha256").update(norm).digest("hex").slice(0, 10)}.md`;
+  });
 
 /** 책상 하나: 파일, 대화, 사건, 깨우기 기록(최근 30번). */
 export async function headhunterDesk(desk: string) {
@@ -56,8 +63,9 @@ export async function headhunterDesk(desk: string) {
       `select path, body, updated_at, wake_id from public.headhunter_files where path like $1
           or ($2 and path like 'searches/%/people/' || $3 || '/%')
           or ($2 and path in (select 'searches/' || search_id || '/PITCH.md' from public.headhunter_links where person_id = $3))
+          or ($2 and path like 'pool/%' and right(path, 13) = any($4::text[]))
         order by path`,
-      [`${prefix.replace(/[%_\\]/g, "\\$&")}%`, kind === "people", id],
+      [`${prefix.replace(/[%_\\]/g, "\\$&")}%`, kind === "people", id, poolSuffixes(record.refs)],
     ),
     hhQuery("select * from public.headhunter_messages where desk = $1 or intro_for = $1 order by ts, id", [desk]),
     hhQuery("select * from public.headhunter_events where desk = $1 order by due_at desc limit 100", [desk]),
@@ -79,16 +87,23 @@ export async function headhunterDesk(desk: string) {
         ),
     kind === "searches" ? hhQuery("select * from public.headhunter_slack_channels where search_id = $1", [id]) : Promise.resolve([]),
   ]);
+  // 회사가 이 사람(들)에 대해 무엇을 들었고 그 뒤에 어떻게 됐는지.
+  const ledger = await hhQuery(
+    `select l.*, m.delivery from public.headhunter_ledger l left join public.headhunter_messages m on m.id = l.message_id
+      where ${kind === "searches" ? "l.search_id = $1" : "l.person_id = $1"} order by l.at desc, l.id desc limit 200`,
+    [id],
+  );
   const lookups = kind === "people" ? await hhQuery("select * from public.headhunter_lookups where ref = any($1::text[]) order by at", [record.refs ?? []]) : [];
-  return { desk, kind, record, files, messages, events, wakes, links, slack, lookups };
+  return { desk, kind, record, files, messages, events, wakes, links, slack, lookups, ledger };
 }
 
-/** 보류된 메시지를 내보낸다(실행기가 다음 차례에 보낸다). 고친 글이 있으면 그 글로 보낸다. */
+/** 보류된 메시지를 내보낸다(실행기가 다음 차례에 보낸다). 고친 글이 있으면 그 글로 보내고, 원래 글은 돌아보기가 읽게 남긴다. */
 export async function releaseHeldMessage(id: string, by: string, edited?: { text?: string; subject?: string }) {
   const rows = await hhQuery(
     `update public.headhunter_messages
         set delivery = 'queued', released_by = $2, body = coalesce($3, body), subject = coalesce($4, subject),
             meta = meta || jsonb_build_object('releasedBy', $2::text, 'editedByTeam', $3::text is not null or $4::text is not null)
+                   || case when $3::text is not null and $3 <> body then jsonb_build_object('original', body) else '{}'::jsonb end
       where id = $1 and delivery = 'held' returning id`,
     [id, by, edited?.text?.trim() || null, edited?.subject?.trim() || null],
   );

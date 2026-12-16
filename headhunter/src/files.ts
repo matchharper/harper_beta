@@ -6,22 +6,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DESK_SRC } from "./config.js";
-import { fileAccess, PERSON_SYSTEM_FILES, SEARCH_SYSTEM_FILES } from "./guard.js";
-import { writeSystemFiles } from "./render.js";
-import type { DeskId, Store } from "./store.js";
+import { fileAccess, PERSON_SYSTEM_FILES, REVIEW_SYSTEM_FILES, SEARCH_SYSTEM_FILES } from "./guard.js";
+import { writeLinkedThreads, writeSystemFiles } from "./render.js";
+import { type DeskId, REVIEW_DESK, type Store } from "./store.js";
 
 export type DeskView = {
   root: string;
   desk: DeskId;
-  linked: Set<string>; // searches that asked about this person (person desks)
+  linked: Set<string>; // a person: searches that asked about them; a search: people it is talking with
   snapshot: Map<string, string>; // the files as they were taken out
 };
 
 // What a desk can see, as path prefixes in the database.
 function readablePrefixes(desk: DeskId, linked: Set<string>) {
-  const [kind, id] = desk.split("/");
-  if (kind === "searches") return [`searches/${id}/`, "playbook/"];
-  return [`people/${id}/`, "playbook/", ...[...linked].flatMap((s) => [`searches/${s}/PITCH.md`, `searches/${s}/people/${id}/`])];
+  const kind = desk.split("/")[0];
+  const others = [...linked].map((l) => `${kind === "searches" ? "people" : "searches"}/${l}/`);
+  return [`${desk}/`, "playbook/", ...others];
 }
 
 export async function openView(store: Store, desk: DeskId, now: Date, root?: string): Promise<DeskView> {
@@ -30,11 +30,15 @@ export async function openView(store: Store, desk: DeskId, now: Date, root?: str
   fs.mkdirSync(path.join(dir, desk), { recursive: true });
   // The guides are copied in so that Harper reads them by the paths they use for themselves.
   fs.cpSync(DESK_SRC, path.join(dir, "desk"), { recursive: true });
-  const linked = desk.startsWith("people/") ? new Set((await store.linksOfPerson(desk.split("/")[1])).map((l) => l.search)) : new Set<string>();
+  const id = desk.split("/")[1];
+  const linked = new Set<string>(
+    desk.startsWith("people/") ? (await store.linksOfPerson(id)).map((l) => l.search) : desk.startsWith("searches/") ? (await store.linksOfSearch(id)).map((l) => l.person) : [],
+  );
   const snapshot = new Map<string, string>();
-  const known = desk.startsWith("searches/") ? await store.matchingFiles() : [];
+  const known = desk.startsWith("searches/") ? await store.matchingFiles() : desk === REVIEW_DESK ? await store.filesChangedSince(await lastReview(store)) : [];
   for (const files of [...(await Promise.all(readablePrefixes(desk, linked).map((p) => store.filesUnder(p)))), known]) {
     for (const f of files) {
+      if (fileAccess(linked, desk, f.path) === "none") continue;
       const file = path.join(dir, f.path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, f.body);
@@ -46,7 +50,13 @@ export async function openView(store: Store, desk: DeskId, now: Date, root?: str
   }
   const view = { root: dir, desk, linked, snapshot };
   await writeSystemFiles(store, view, now);
+  await writeLinkedThreads(store, view);
   return view;
+}
+
+// The start of what a review looks back on: the last one, or everything.
+export async function lastReview(store: Store) {
+  return (await store.lastWake(REVIEW_DESK))?.at ?? new Date(0).toISOString();
 }
 
 function walk(root: string, rel = ""): string[] {
@@ -61,7 +71,7 @@ function walk(root: string, rel = ""): string[] {
 function isSystemFile(desk: DeskId, rel: string) {
   const segs = rel.split(path.sep);
   if (segs.length !== 3) return false;
-  return desk.startsWith("searches/") ? SEARCH_SYSTEM_FILES.has(segs[2]) : PERSON_SYSTEM_FILES.has(segs[2]);
+  return (desk.startsWith("searches/") ? SEARCH_SYSTEM_FILES : desk === REVIEW_DESK ? REVIEW_SYSTEM_FILES : PERSON_SYSTEM_FILES).has(segs[2]);
 }
 
 // Puts back what the wake changed among the files this desk may write. Returns the paths.

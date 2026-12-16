@@ -1,29 +1,19 @@
-// The real world a desk lives in: researchers use the web and Harper's people data, email
+// The real world a desk lives in: email
 // goes through Resend and comes back through the web app, Slack goes through Harper's own
 // workspace. Until the team turns sending on (HEADHUNTER_DELIVERY=send), every message to
 // someone outside waits on the team screen to be released. `SimWorld` (sim.ts) is a closed
 // world for end-to-end tests.
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { runAgent } from "./agent.js";
-import { config, DESK_SRC } from "./config.js";
-import { dataTools } from "./data.js";
-import { readOnlyGuard } from "./guard.js";
 import { lookupContact } from "./live/contacts.js";
 import { careerAccount, optedOut, personRecords, priorContact } from "./live/history.js";
 import { sendMail } from "./live/mail.js";
-import { notifyTeam, postSlack } from "./live/slack.js";
+import { postSlack, postTeamThread } from "./live/slack.js";
 import type { DispatchResult } from "./outbox.js";
-import type { DeskId, Message, PersonRec, Store } from "./store.js";
+import type { Message, PersonRec, Store } from "./store.js";
 import type { World } from "./tools.js";
 
-const deskLink = (desk: string) => `${process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com"}/ops/headhunter?desk=${encodeURIComponent(desk)}`;
-
-const researcherPrompt = () => fs.readFileSync(path.join(DESK_SRC, "RESEARCHER.md"), "utf8").trim();
+const deskLink = (desk: string) => desk.startsWith("harper/") ? `${process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com"}/ops/headhunter` : `${process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://matchharper.com"}/ops/headhunter?desk=${encodeURIComponent(desk)}`;
 
 export class LiveWorld implements World {
-  researchCostUsd = 0;
   readonly holdsOutbound: boolean;
 
   constructor(private store: Store, delivery = process.env.HEADHUNTER_DELIVERY) {
@@ -32,7 +22,12 @@ export class LiveWorld implements World {
 
   async dispatch(msg: Message): Promise<DispatchResult> {
     if (msg.party === "team") {
-      const posted = await notifyTeam(`헤드헌터 ${msg.desk}에서 팀에 묻습니다.\n\n${msg.text.slice(0, 2500)}\n\n${deskLink(msg.desk)}`).catch(() => null);
+      const ask = msg.meta?.kind !== "report";
+      const from = msg.desk.startsWith("people/") ? `${(await this.store.person(msg.desk.split("/")[1]))?.name ?? msg.desk} 님 건: ` : "";
+      const posted = await postTeamThread(this.store, msg.desk, `${ask ? ":raising_hand: " : ""}${from}${msg.text.slice(0, 3500)}${ask ? `\n\n${deskLink(msg.desk)}` : ""}`, deskLink).catch((error) => {
+        console.error(`[team slack] ${msg.desk}: ${(error as Error).message}`);
+        return null;
+      });
       return { delivery: "sent", providerId: posted?.ts };
     }
     if (msg.channel === "slack") {
@@ -56,7 +51,8 @@ export class LiveWorld implements World {
   }
 
   async held(msg: Message) {
-    await notifyTeam(`헤드헌터 ${msg.desk}에서 ${msg.who}에게 쓴 메시지가 검토를 기다립니다.\n\n${msg.text.slice(0, 600)}\n\n${deskLink(msg.desk)}`);
+    const why = msg.meta?.forTeam ? `${msg.meta.forTeam}\n\n` : "";
+    await postTeamThread(this.store, msg.desk, `:mailbox: ${msg.who}에게 보낼 메시지가 검토를 기다립니다. 고칠 점은 여기 답해 주시면 Harper가 다시 쓰고, 그대로 보내려면 링크에서 보내 주세요.\n\n${why}>>> ${msg.text.slice(0, 2500)}\n\n${deskLink(msg.desk)}`, deskLink);
   }
 
   lookupContact(name: string, profile: string, store: Store, at: Date) {
@@ -74,43 +70,4 @@ export class LiveWorld implements World {
   careerAccount(emails: string[]) {
     return careerAccount(emails);
   }
-
-  async research(brief: string, _desk: DeskId) {
-    const sources = [
-      "# What you can use",
-      "- The open web, through search and page fetch.",
-      "- Harper's people data, through `query_people_db`.",
-      fs.readFileSync(path.join(DESK_SRC, "references", "people-db.md"), "utf8").trim(),
-    ].join("\n\n");
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "harper-research-"));
-    try {
-      const run = await runAgent({
-        system: `${researcherPrompt()}\n\n${sources}`,
-        prompt: brief,
-        model: config.models.researcher,
-        cwd,
-        tools: ["WebSearch", "WebFetch"],
-        mcpServers: { data: dataTools() },
-        guard: readOnlyGuard(null),
-        ...config.research,
-      });
-      this.researchCostUsd += run.costUsd;
-      return { text: run.final || `The researcher ended without a report (${run.ended}).`, costUsd: run.costUsd };
-    } finally {
-      fs.rmSync(cwd, { recursive: true, force: true });
-    }
-  }
-}
-
-export async function researchInDirectory(brief: string, root: string, sources: string) {
-  const run = await runAgent({
-    system: `${researcherPrompt()}\n\n${sources}`,
-    prompt: brief,
-    model: config.models.researcher,
-    cwd: root,
-    tools: ["Read", "Glob", "Grep"],
-    guard: readOnlyGuard(root),
-    ...config.research,
-  });
-  return { text: run.final || `The researcher ended without a report (${run.ended}).`, costUsd: run.costUsd };
 }

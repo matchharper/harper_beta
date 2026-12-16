@@ -1,4 +1,4 @@
-import React, { useEffect, useState, type ReactNode } from "react";
+import React, { useEffect, type ReactNode } from "react";
 import { AnimateIcon } from "@animate-ui/react/icons";
 import { Compass } from "@/components/animate-ui/icons/hugeicons/compass";
 import { FolderOpen } from "@/components/animate-ui/icons/hugeicons/folder-open";
@@ -19,7 +19,6 @@ import {
   useCareerSidebarContext,
 } from "../CareerSidebarContext";
 import CareerProfileMenu from "../CareerProfileMenu";
-import CareerSupportInquiryModal from "../CareerSupportInquiryModal";
 import {
   backgroundWorkTabCount,
   useBackgroundWorkTab,
@@ -121,7 +120,6 @@ export function useDotsPlaces({
 export function DotsProfileMenu({ collapsed }: { collapsed: boolean }) {
   const { onLogout, onOpenSettings } = useCareerSidebarContext();
   const { talentProfile, user } = useCareerProfileContext();
-  const [inquiryOpen, setInquiryOpen] = useState(false);
   const profileName = String(
     talentProfile.talentUser?.name ??
       user?.user_metadata?.full_name ??
@@ -135,26 +133,17 @@ export function DotsProfileMenu({ collapsed }: { collapsed: boolean }) {
     talentProfileImageUrl: talentProfile.talentUser?.profile_picture,
   });
   return (
-    <>
-      <div className="career-dots-rail-profile" data-collapsed={collapsed || undefined}>
-        <CareerProfileMenu
-          profileImageUrl={profileImageUrl}
-          profileName={profileName}
-          profileEmail={profileEmail}
-          onLogout={onLogout}
-          onSuggestUpdate={() => setInquiryOpen(true)}
-          onOpenSettings={onOpenSettings}
-          variant="sidebar"
-          sidebarCollapsed={collapsed}
-        />
-      </div>
-      {inquiryOpen && (
-        <CareerSupportInquiryModal
-          onClose={() => setInquiryOpen(false)}
-          defaultEmail={profileEmail}
-        />
-      )}
-    </>
+    <div className="career-dots-rail-profile" data-collapsed={collapsed || undefined}>
+      <CareerProfileMenu
+        profileImageUrl={profileImageUrl}
+        profileName={profileName}
+        profileEmail={profileEmail}
+        onLogout={onLogout}
+        onOpenSettings={onOpenSettings}
+        variant="sidebar"
+        sidebarCollapsed={collapsed}
+      />
+    </div>
   );
 }
 

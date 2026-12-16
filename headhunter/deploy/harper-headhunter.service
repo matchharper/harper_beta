@@ -13,8 +13,8 @@ User=harper
 WorkingDirectory=/opt/harper/harper_beta/headhunter
 EnvironmentFile=/etc/harper-headhunter.env
 ExecStart=/usr/bin/node --import tsx src/cli.ts serve
-# A wake in flight finishes or times out (15 min) before the process exits; its messages are
-# already in the outbox, and an unfinished send is retried with the same idempotency key.
+# A session it started gets time to finish. One that is cut off leaves its desk leased for an
+# hour; then its events are opened once more, and after that set aside for the team.
 KillSignal=SIGTERM
 TimeoutStopSec=1000
 Restart=on-failure

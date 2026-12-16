@@ -15,12 +15,13 @@ import { fetchWithInternalAuth } from "@/lib/internalApiClient";
 type Row = Record<string, any>;
 type Overview = {
   searches: Row[]; people: Row[]; held: Row[]; asks: Row[]; failed: Row[]; playbook: Row[]; unbound: Row[];
-  spend: { wakes: number; n: number; research: number; lookups: number; lookupCount: number };
+  spend: { n: number; lookups: number; lookupCount: number };
   runner: { last_finished: string | null; last_started: string | null };
+  connections: Record<string, number>;
 };
 type Desk = {
   desk: string; kind: "searches" | "people"; record: Row; files: Row[]; messages: Row[]; events: Row[]; wakes: Row[]; links: Row[];
-  slack: Row[]; lookups: Row[];
+  slack: Row[]; lookups: Row[]; ledger: Row[];
 };
 type Tab = "searches" | "people" | "held" | "asks" | "failed" | "playbook";
 
@@ -33,6 +34,11 @@ const when = (value: string | null | undefined) => {
 };
 const usd = (value: unknown) => `$${Number(value ?? 0).toFixed(2)}`;
 
+const LEDGER: Record<string, string> = {
+  calibration: "방향 맞추기", recommendation: "소개", status: "상황 알림", wants_to_meet: "만나고 싶어 함", passed: "회사가 거절",
+  meeting_set: "만남 잡힘", met: "만남", fell_through: "무산",
+  wants_in: "후보가 만나고 싶어 함", turned_down: "후보가 거절", not_brought: "Harper가 잇지 않음",
+};
 const DELIVERY: Record<string, string> = {
   held: "보류", queued: "보낼 차례", sending: "보내는 중", sent: "보냄", failed: "실패", bounced: "반송", discarded: "버림",
 };
@@ -168,8 +174,7 @@ function WakeRow({ wake }: { wake: Row }) {
         <span className="text-neutral-muted">{when(wake.at)}</span>
         <Badge tone={wake.ended === "success" ? "default" : wake.ended ? "critical" : "strong"}>{wake.ended ?? "실행 중"}</Badge>
         <span className="text-neutral-muted">
-          {wake.turns}턴 · {usd(wake.cost_usd)}
-          {Number(wake.usage?.research_usd ?? 0) > 0 ? ` + 조사 ${usd(wake.usage.research_usd)}` : ""}
+          도구 {wake.turns}번
         </span>
         <span className="truncate text-neutral-muted">{tools.join(" · ")}</span>
       </button>
@@ -248,6 +253,23 @@ function DeskView({ desk, onOpenDesk, reload }: { desk: Desk; onOpenDesk: (desk:
           ))}
         </div>
       </Section>
+
+      {desk.ledger.length ? (
+        <Section title={`회사에 알린 것과 양쪽의 답 ${desk.ledger.length}`}>
+          <div className="space-y-1.5">
+            {desk.ledger.map((l) => (
+              <div key={l.id} className="text-[12.5px]">
+                <span className="mr-2 text-neutral-muted">{when(l.at)}</span>
+                <Badge tone={["met", "meeting_set", "wants_to_meet", "wants_in"].includes(l.kind) ? "positive" : ["fell_through", "turned_down"].includes(l.kind) ? "critical" : "default"}>{LEDGER[l.kind] ?? l.kind}</Badge>
+                <span className="mx-2 font-medium">{l.name}</span>
+                <span>{l.body}</span>
+                {l.delivery && l.delivery !== "sent" ? <span className="ml-2 text-neutral-muted">({DELIVERY[l.delivery] ?? l.delivery})</span> : null}
+                {l.forecast ? <div className="text-neutral-muted">만남 예상: {l.forecast}</div> : null}
+              </div>
+            ))}
+          </div>
+        </Section>
+      ) : null}
 
       <Section title={`대화 ${desk.messages.length}`}>
         <div className="space-y-2">
@@ -378,6 +400,31 @@ function NewSearch({ onOpened }: { onOpened: (desk: string) => void }) {
   );
 }
 
+/** 만나자고 한 쪽이 실제로 만났는지. 두 쪽은 나쁜 경험이 달라 따로 센다. */
+function Connections({ c }: { c: Overview["connections"] }) {
+  const personLost = c.person_yes_passed + c.person_yes_not_brought + c.person_yes_fell_through;
+  const row = (label: string, yes: number, met: number, lost: number, why: string) => {
+    const decided = met + lost;
+    return (
+      <div>
+        <div className="flex items-baseline justify-between gap-3">
+          <span>{label} {yes}명</span>
+          <span className="font-medium text-neutral-primary">
+            만남 {met}명{decided ? ` · 끝난 ${decided}명 중 ${Math.round((met / decided) * 100)}%` : ""}
+          </span>
+        </div>
+        {lost ? <div className="text-neutral-muted">못 만남 {lost}명{why}</div> : null}
+      </div>
+    );
+  };
+  return (
+    <div className={cx(opsTheme.panel, "space-y-2 p-3 text-[12.5px]")}>
+      {row("회사가 만나자고 함", c.company_yes, c.company_yes_met, c.company_yes_lost, "")}
+      {row("후보가 만나고 싶어 함", c.person_yes, c.person_yes_met, personLost, `: 회사 거절 ${c.person_yes_passed}, Harper 판단 ${c.person_yes_not_brought}, 무산 ${c.person_yes_fell_through}`)}
+    </div>
+  );
+}
+
 export default function OpsHeadhunterPage() {
   const router = useRouter();
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -448,11 +495,11 @@ export default function OpsHeadhunterPage() {
           <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
             <div className="space-y-3">
               <div className={cx(opsTheme.panel, "flex flex-wrap gap-x-4 gap-y-1 p-3 text-[12.5px] text-neutral-muted")}>
-                <span>최근 7일 깨우기 {overview.spend.n}번 {usd(overview.spend.wakes)}</span>
-                <span>조사 {usd(overview.spend.research)}</span>
+                <span>최근 7일 깨우기 {overview.spend.n}번</span>
                 <span>주소 찾기 {overview.spend.lookupCount}번 {usd(overview.spend.lookups)}</span>
                 <span>마지막 실행 {when(overview.runner?.last_finished)}</span>
               </div>
+              <Connections c={overview.connections} />
               {overview.unbound.length ? (
                 <div className={cx(opsTheme.panel, "space-y-2 p-3")}>
                   {overview.unbound.map((c) => (

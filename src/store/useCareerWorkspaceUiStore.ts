@@ -13,9 +13,12 @@ export type CareerPanelWidths = Record<CareerPanelSize, number | null>;
 const readPanelWidth = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-/** Theme B's panel beside the chat: its share of the two columns. The panel never goes under 45%. */
+/**
+ * Theme B's panel beside the chat: its share of the two columns. The panel never goes under 45%; the chat opens
+ * beside a page a little narrower than the page (사용자 12/15).
+ */
 export const CAREER_DOTS_PANEL_MIN_RATIO = 0.45;
-export const CAREER_DOTS_PANEL_DEFAULT_RATIO = 0.5;
+export const CAREER_DOTS_PANEL_DEFAULT_RATIO = 0.6;
 const readPanelRatio = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= CAREER_DOTS_PANEL_MIN_RATIO && value < 1
     ? value

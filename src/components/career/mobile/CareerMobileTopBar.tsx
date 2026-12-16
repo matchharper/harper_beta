@@ -27,7 +27,6 @@ type CareerMobileTopBarProps = {
   profileCurrentLocation?: string | null;
   preferredLocale?: string | null;
   onOpenSettings?: () => void;
-  onOpenSupport?: () => void;
   onLogout?: () => void | Promise<void>;
   className?: string;
 };
@@ -40,7 +39,6 @@ export default function CareerMobileTopBar({
   userName,
   userEmail,
   onOpenSettings,
-  onOpenSupport,
   onLogout,
   className,
 }: CareerMobileTopBarProps) {
@@ -109,7 +107,6 @@ export default function CareerMobileTopBar({
             profileName={userName ?? "Candidate"}
             profileEmail={userEmail ?? ""}
             onLogout={onLogout}
-            onSuggestUpdate={() => onOpenSupport?.()}
           />
         )}
       </div>

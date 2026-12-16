@@ -29,7 +29,7 @@ const handlers: Record<string, Handler> = {
     return { ok: await discardHeldMessage(input.id, by, input.reason.trim()) };
   },
   tell: async (data, by) => {
-    const input = z.object({ desk, text: z.string().trim().min(1).max(20_000) }).parse(data);
+    const input = z.object({ desk: desk.or(z.literal("harper/review")), text: z.string().trim().min(1).max(20_000) }).parse(data);
     return { id: await teamMessageToDesk(input.desk, input.text, by) };
   },
   retry: async (data) => ({ count: await retryFailedEvents(z.object({ ids }).parse(data).ids) }),

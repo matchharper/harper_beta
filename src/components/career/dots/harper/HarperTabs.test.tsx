@@ -97,7 +97,7 @@ test("예약된 작업 lists what waits by its next run, then what ended, and op
         onOpen={(item) => opened.push(item.id)}
       />
     );
-    assert.deepEqual(texts(page.doc, ".career-dots-harper-heading"), ["예약된 작업 3개", "끝난 작업"]);
+    assert.deepEqual(texts(page.doc, ".career-dots-harper-heading"), ["예약된 작업 3개", "종료된 작업"]);
     assert.deepEqual(texts(page.doc, ".career-dots-harper-row-title"), [
       "작업 weekly",
       "작업 paused",

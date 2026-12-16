@@ -884,9 +884,16 @@ export async function updateTalentCompanyFollow(args: {
       company_workspace_id: args.companyWorkspaceId ?? existingDetail.companyWorkspaceId,
       source: args.source ?? "watchlist" },
   });
-  const item = await fetchTalentCompanyWatchlistDetail({ admin: args.admin, companyDbId,
-    preferredLocale: args.preferredLocale, userId: args.userId });
+  const following = Boolean(follow.id && !follow.unfollowed_at);
+  // The follow row is the only thing the write changed: the detail read above, with its follow fields, is the item.
+  const item = {
+    ...existingDetail,
+    companyWorkspaceId: follow.company_workspace_id ?? existingDetail.companyWorkspaceId,
+    followedAt: following ? follow.followed_at : existingDetail.followedAt,
+    following,
+    id: String(follow.id ?? existingDetail.id),
+  };
   return { assistantMessage: null, userMessage: null,
-    changed: existingDetail.following !== Boolean(follow.id && !follow.unfollowed_at),
-    item: item ?? existingDetail };
+    changed: existingDetail.following !== following,
+    item };
 }

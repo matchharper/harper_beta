@@ -2,7 +2,7 @@ import { Menu } from "lucide-react";
 import { AnimateIcon } from "@animate-ui/react/icons";
 import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
 import { MessageCircle } from "@/components/animate-ui/icons/hugeicons/message-circle";
-import { PanelLeftClose } from "@/components/animate-ui/icons/hugeicons/panel-left-close";
+import { PanelLeftOpen } from "@/components/animate-ui/icons/hugeicons/panel-left-open";
 import { HarperFace } from "@/components/career/face/HarperFace";
 import { BareButton } from "@/components/ui/button";
 import { Dialog, DialogTitle } from "@/components/ui/dialog";
@@ -118,7 +118,7 @@ export function CareerDotsMobileNav({
                 aria-label={t("career.dots.mobile.close_menu", "메뉴 닫기")}
                 onClick={() => setOpen(false)}
               >
-                <PanelLeftClose size={22} />
+                <PanelLeftOpen size={22} />
               </BareButton>
             </AnimateIcon>
           </div>

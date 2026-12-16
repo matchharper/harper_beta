@@ -14,7 +14,6 @@ import {
   ActionDropdownSeparator,
 } from "@/components/ui/action-dropdown";
 import { BareButton } from "@/components/ui/button";
-import { DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import RichText from "@/components/ui/rich-text";
 import { useCareerCompanyContacts } from "@/hooks/career/useCareerCompanyContacts";
 import { useCareerCompanyProfile } from "@/hooks/career/useCareerCompanyProfile";
@@ -602,12 +601,6 @@ export default function CareerDotsOpportunityDetail({
     managed && canChangeStatus && status !== "passed"
       ? DOTS_SETTABLE_STAGES
       : [];
-  const canShelve =
-    managed &&
-    !rules.isInternal &&
-    Boolean(onSavedStatusChange) &&
-    !rules.setAside &&
-    (status === "saved" || status === "needs_you" || status === "preparing");
   const canRevertInMenu =
     managed &&
     rules.canRevert &&
@@ -615,8 +608,8 @@ export default function CareerDotsOpportunityDetail({
     status !== "passed";
   const canStop =
     managed && rules.canStopProcess && Boolean(onInternalDecisionAction);
-  const manageItems = canShelve || canRevertInMenu || canStop;
-  // 이미 지원했어요 on a recommendation; a kept opportunity says it with 상태 바꾸기.
+  const manageItems = canRevertInMenu || canStop;
+  // 이미 지원했어요 on a recommendation; a kept opportunity says it with its stages in ⋯.
   const appliedItem =
     status === "recommended" && canMarkDotsApplied(item, decision?.onAppliedMyself);
   // 공유하기 makes a public page of the posting, so a posting that is not the person's yet can be shared too.
@@ -702,13 +695,14 @@ export default function CareerDotsOpportunityDetail({
     >
       {statusOptions.length > 0 ? (
         <>
-          <DropdownMenuLabel className="career-dots-detail-menu-label">
-            {t("career.dots.menu.change_status", "상태 바꾸기")}
-          </DropdownMenuLabel>
+          {/* The stages, right in the menu; one put away earlier (hidden) reads as 종료. */}
           {statusOptions.map((stage) => (
             <ActionDropdownItem
               key={stage}
-              selected={managementStatus === stage}
+              selected={
+                managementStatus === stage ||
+                (stage === "closed" && managementStatus === "hidden")
+              }
               disabled={busy}
               onSelect={() => {
                 if (managementStatus !== stage) onSavedStatusChange?.(stage);
@@ -721,19 +715,6 @@ export default function CareerDotsOpportunityDetail({
       ) : null}
       {statusOptions.length > 0 && (manageItems || memoItem || linkItems) ? (
         <ActionDropdownSeparator />
-      ) : null}
-      {canShelve ? (
-        <ActionDropdownItem
-          disabled={busy}
-          onSelect={() => onSavedStatusChange?.("hidden")}
-        >
-          <span className="career-dots-detail-menu-text">
-            {getDotsStageLabel("hidden", t)}
-            <span>
-              {t("career.dots.detail.shelve_hint", "끝난 기회로 옮겨요")}
-            </span>
-          </span>
-        </ActionDropdownItem>
       ) : null}
       {canRevertInMenu ? (
         <ActionDropdownItem

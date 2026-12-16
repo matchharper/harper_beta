@@ -1,10 +1,11 @@
 // System records. Harper cannot read or write any of this directly; it sees these facts only
 // through tool results and the files the runner puts in front of a wake. The web app writes
 // the same tables (supabase/migrations/20261214120500_headhunter.sql).
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Db, Row } from "./db.js";
 
-export type DeskId = string; // "searches/<id>" | "people/<id>"
+export type DeskId = string; // "searches/<id>" | "people/<id>" | "harper/review"
+export const REVIEW_DESK: DeskId = "harper/review";
 
 export type WakeEvent = {
   id: string;
@@ -75,6 +76,19 @@ export type PersonRec = {
 };
 
 export type Consent = { at: string; agreed: string; named: boolean };
+
+// One line of what happened between a search and a person, kept by the system: what the
+// company was shown or told about them, and what came of it. A line tied to a message counts
+// as known to the company only once that message went out.
+export const DISCLOSURES = ["calibration", "recommendation", "status"] as const;
+export const OUTCOMES = ["wants_to_meet", "passed", "meeting_set", "met", "fell_through"] as const;
+// The person's own answer, and Harper's decision not to connect someone who wanted it.
+export const ANSWERS = ["wants_in", "turned_down", "not_brought"] as const;
+export type LedgerKind = (typeof DISCLOSURES)[number] | (typeof OUTCOMES)[number] | (typeof ANSWERS)[number];
+export type LedgerLine = {
+  at: string; search: string; person?: string; ref: string; name: string; kind: LedgerKind; text: string; forecast?: string; messageId?: string; delivery?: Delivery;
+};
+
 export type Link = { search: string; person: string; openedAt: string; consent?: Consent };
 
 export type WakeStep = { type: string; name?: string; input?: any; text?: string; error?: boolean };
@@ -126,6 +140,10 @@ const toWake = (r: Row): WakeRecord => ({
   id: r.id, desk: r.desk, at: iso(r.at), model: r.model, system: opt(r.system_hash), events: r.events ?? [], prompt: r.prompt ?? "",
   steps: r.steps ?? [], conclusion: r.conclusion ?? "", ended: opt(r.ended), turns: r.turns ?? 0, costUsd: Number(r.cost_usd ?? 0),
   usage: r.usage, startedAt: iso(r.started_at), finishedAt: r.finished_at ? iso(r.finished_at) : undefined,
+});
+const toLedger = (r: Row): LedgerLine => ({
+  at: iso(r.at), search: r.search_id, person: opt(r.person_id), ref: r.ref, name: r.name, kind: r.kind, text: r.body, forecast: opt(r.forecast),
+  messageId: opt(r.message_id), delivery: opt(r.delivery),
 });
 const byIdNumber = (a: { id: string }, b: { id: string }) => Number(a.id.slice(1)) - Number(b.id.slice(1));
 
@@ -240,7 +258,83 @@ export class Store {
     await this.db.query("update public.headhunter_links set consent = $3 where search_id = $1 and person_id = $2", [search, person, JSON.stringify(consent)]);
   }
 
+  // --- ledger
+  async addLedger(line: Omit<LedgerLine, "delivery">, wakeId?: string) {
+    await this.db.query(
+      `insert into public.headhunter_ledger (at, search_id, person_id, ref, name, kind, body, forecast, message_id, wake_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [line.at, line.search, line.person ?? null, normalizeRef(line.ref), line.name, line.kind, line.text, line.forecast ?? null, line.messageId ?? null, wakeId ?? null],
+    );
+  }
+  // Lines written before a conversation opened with this person become theirs.
+  async attachLedger(person: PersonRec) {
+    await this.db.query("update public.headhunter_ledger set person_id = $1 where person_id is null and ref = any($2::text[])", [person.id, person.refs.map(normalizeRef)]);
+  }
+  private async ledger(where: string, params: unknown[]) {
+    return (
+      await this.db.query(
+        `select l.*, m.delivery from public.headhunter_ledger l left join public.headhunter_messages m on m.id = l.message_id where ${where} order by l.at, l.id`,
+        params,
+      )
+    ).map(toLedger);
+  }
+  async ledgerOfSearch(search: string) {
+    return this.ledger("l.search_id = $1", [search]);
+  }
+  // Lines about someone shown to a company before Harper ever wrote to them carry only the
+  // profile they were shown by.
+  async ledgerOfPerson(person: PersonRec) {
+    return this.ledger("l.person_id = $1 or l.ref = any($2::text[])", [person.id, person.refs.map(normalizeRef)]);
+  }
+  async ledgerAll() {
+    return this.ledger("true", []);
+  }
+  // How often a yes led to a meeting, counted for each side, across all searches.
+  async connectionCounts() {
+    return (await this.db.query<Record<string, number>>("select * from public.headhunter_connection_counts"))[0];
+  }
+
+  // --- everyone looked at in any search: one file per public profile, outside every desk
+  async poolFile(ref: string) {
+    const path = poolPath(ref);
+    return { path, body: await this.readFile(path) };
+  }
+  // Under whichever of their profile links it was first written.
+  async poolFileOf(person: PersonRec) {
+    for (const ref of person.refs) {
+      const file = await this.poolFile(ref);
+      if (file.body) return file;
+    }
+    return this.poolFile(person.refs[0] ?? person.id);
+  }
+  async searchPool(words: string[], limit: number) {
+    return this.db.query<{ path: string; body: string; hits: number }>(
+      `select path, body, hits from (
+         select path, body, (select count(*)::int from unnest($1::text[]) w where body ilike '%' || w || '%') as hits
+           from public.headhunter_files where path like 'pool/%') f
+        where hits > 0 order by hits desc, path limit $2`,
+      [words.map((w) => w.replace(/[%_\\]/g, "\\$&")), limit],
+    );
+  }
+
+  // --- the team's Slack thread for a desk
+  async teamThread(desk: DeskId) {
+    const [r] = await this.db.query<{ channel: string; ts: string }>("select channel, ts from public.headhunter_team_threads where desk = $1", [desk]);
+    return r;
+  }
+  async setTeamThread(desk: DeskId, channel: string, ts: string) {
+    await this.db.query("insert into public.headhunter_team_threads (desk, channel, ts) values ($1, $2, $3) on conflict (desk) do nothing", [desk, channel, ts]);
+  }
+
   // --- events
+  // One pending wake for a desk that should always have one, however many runners ask.
+  async ensurePending(desk: DeskId, at: string, text: string, createdAt: string) {
+    await this.db.tx(async (db) => {
+      await db.query("select pg_advisory_xact_lock(hashtext('headhunter_ensure_' || $1))", [desk]);
+      const rows = await db.query("select 1 from public.headhunter_events where desk = $1 and status = 'pending' and not quiet limit 1", [desk]);
+      if (!rows.length) await new Store(db).enqueue({ desk, at, kind: "timer", from: "yourself", text }, createdAt);
+    });
+  }
   async enqueue(ev: Omit<WakeEvent, "id" | "status" | "createdAt">, createdAt: string) {
     const id = await this.nextId("e");
     await this.db.query(
@@ -266,9 +360,15 @@ export class Store {
       `update public.headhunter_events set attempts = attempts + 1,
          status = case when attempts + 1 >= 2 then 'failed' else status end,
          wake_id = case when attempts + 1 >= 2 then $2 else wake_id end
-       where id = any($1::text[])`,
+       where id = any($1::text[]) and status = 'pending'`,
       [ids, wakeId],
     );
+  }
+  // Wakes of this desk whose session never finished. Asked while holding the desk, so none of
+  // them can still be at work.
+  async closeBrokenWakes(desk: DeskId) {
+    const rows = await this.db.query("update public.headhunter_wakes set finished_at = now(), ended = 'the session stopped before it was done' where desk = $1 and finished_at is null returning id, events", [desk]);
+    for (const r of rows) await this.retryOrFail((r.events as WakeEvent[]).map((e) => e.id), r.id);
   }
   async failed() {
     return (await this.db.query("select * from public.headhunter_events where status = 'failed' order by created_at")).map(toEvent);
@@ -306,6 +406,18 @@ export class Store {
       : await this.db.query("select * from public.headhunter_messages");
     return rows.map(toMessage).sort((a, b) => a.ts.localeCompare(b.ts) || byIdNumber(a, b));
   }
+  async messagesOfWake(wakeId: string) {
+    return (await this.db.query("select * from public.headhunter_messages where wake_id = $1", [wakeId])).map(toMessage).sort(byIdNumber);
+  }
+  // Messages the team changed or threw away since a time: what they saw that Harper didn't.
+  async teamEdits(since: string) {
+    return (
+      await this.db.query(
+        "select * from public.headhunter_messages where ts >= $1 and dir = 'out' and (delivery = 'discarded' or meta ? 'original') order by ts",
+        [since],
+      )
+    ).map(toMessage);
+  }
   async messagesByDelivery(delivery: Delivery) {
     return (await this.db.query("select * from public.headhunter_messages where delivery = $1", [delivery])).map(toMessage).sort((a, b) => a.ts.localeCompare(b.ts));
   }
@@ -335,6 +447,12 @@ export class Store {
     return this.db.query<{ path: string; body: string; updated_at: Date }>(
       "select path, body, updated_at from public.headhunter_files where path like $1 order by path",
       [`${prefix.replace(/[%_\\]/g, "\\$&")}%`],
+    );
+  }
+  async filesChangedSince(since: string) {
+    return this.db.query<{ path: string; body: string; updated_at: Date }>(
+      "select path, body, updated_at from public.headhunter_files where updated_at >= $1 and path not like 'pool/%' order by path",
+      [since],
     );
   }
   // Every reachable person's MATCHING.md: what they would want to hear about, for searches.
@@ -374,6 +492,12 @@ export class Store {
     );
     return rows.length > 0;
   }
+  async passDesk(desk: DeskId, from: string, to: string, minutes: number) {
+    await this.db.query("update public.headhunter_desks set lease_holder = $3, lease_until = now() + make_interval(mins => $4) where desk = $1 and lease_holder = $2", [desk, from, to, minutes]);
+  }
+  async deskHeldBy(desk: DeskId, holder: string) {
+    return (await this.db.query("select 1 from public.headhunter_desks where desk = $1 and lease_holder = $2 and lease_until > now()", [desk, holder])).length > 0;
+  }
   async releaseDesk(desk: DeskId, holder: string) {
     await this.db.query("update public.headhunter_desks set lease_holder = null, lease_until = null where desk = $1 and lease_holder = $2", [desk, holder]);
   }
@@ -411,6 +535,10 @@ export class Store {
       : await this.db.query("select * from public.headhunter_wakes");
     return rows.map(toWake).sort((a, b) => a.at.localeCompare(b.at) || byIdNumber(a, b));
   }
+  // Desks with a lease now: somebody is working there.
+  async leasedDesks() {
+    return (await this.db.query<{ desk: string }>("select desk from public.headhunter_desks where lease_until > now()")).map((r) => r.desk);
+  }
   // Past finished wakes of a desk, oldest first: when, why, what went out, how it ended.
   async wakeLog(desk: DeskId) {
     return (await this.wakes(desk)).filter((w) => w.finishedAt);
@@ -424,10 +552,6 @@ export class Store {
       [desk, currentWake],
     );
     return rows.map(toMessage).sort((a, b) => a.ts.localeCompare(b.ts));
-  }
-  async spentUsd() {
-    const [r] = await this.db.query<{ usd: string }>("select coalesce(sum(cost_usd), 0)::text as usd from public.headhunter_wakes");
-    return Number(r.usd);
   }
 
   // --- contact lookups: what was paid for, so the same profile is not paid for twice
@@ -457,6 +581,23 @@ export function normalizeRef(ref: string) {
   // kr.linkedin.com, m.linkedin.com and www.linkedin.com are the same profile.
   return ref.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www\.|[a-z]{1,2}\.(?=linkedin\.com))/, "").replace(/[/?#]+$/, "");
 }
+
+// One person, one file, whoever looked them up and however the link was written.
+export function poolPath(ref: string) {
+  const norm = normalizeRef(ref);
+  return `pool/${[slug(norm.split("/").pop() ?? ""), createHash("sha256").update(norm).digest("hex").slice(0, 10)].filter(Boolean).join("-")}.md`;
+}
+
+// A person's file: Harper's assessment of them as it is now, then what it rests on, oldest
+// first. A new assessment takes the place of the earlier one; evidence only grows.
+const EVIDENCE = "\n## What it rests on\n";
+export function assessed(old: string | null | undefined, who: { name: string; profile: string }, at: string, add: { assessment: string; evidence?: string }) {
+  const cut = old?.indexOf(EVIDENCE) ?? -1;
+  const kept = cut < 0 ? "" : old!.slice(cut + EVIDENCE.length).trim();
+  const evidence = [kept, add.evidence?.trim() ? `### ${at}\n\n${add.evidence.trim()}` : ""].filter(Boolean).join("\n\n");
+  return `# ${who.name}\n\nProfile: ${who.profile}\n\n## Harper's assessment, ${at}\n\n${add.assessment.trim()}\n${EVIDENCE}\n${evidence || "(nothing noted)"}\n`;
+}
+export const assessmentOf = (body?: string | null) => body?.match(/\n## Harper's assessment, [^\n]*\n\n([\s\S]*?)\n\n## What it rests on\n/)?.[1]?.trim();
 
 export function slug(text: string) {
   const ascii = text

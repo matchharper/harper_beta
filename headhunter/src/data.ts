@@ -1,14 +1,12 @@
-// Read-only access to Harper's people data. Researchers query it through `query_people_db`;
+// Read-only access to Harper's people data. Sessions query it with `hh sql`;
 // the system reads it to find an address or a person's history. Every statement runs in a
 // read-only transaction with a time limit.
 //
-// Researchers connect as HEADHUNTER_RESEARCH_DATABASE_URL when it is set: a database role
+// Those queries connect as HEADHUNTER_RESEARCH_DATABASE_URL when it is set: a database role
 // that can SELECT only the listed tables and columns
 // (supabase/migrations/20261214121000_headhunter_researcher_role.sql). The plan check below
 // stays as a second wall, and is the only one on a developer machine.
-import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import pg from "pg";
-import { z } from "zod";
 
 const TABLES = new Set(["candid", "experience_user", "edu_user", "publications", "extra_experience", "company_db"]);
 const MAX_ROWS = 60;
@@ -119,17 +117,4 @@ function cell(value: unknown) {
   if (value === null || value === undefined) return "—";
   const text = value instanceof Date ? value.toISOString().slice(0, 10) : typeof value === "object" ? JSON.stringify(value) : String(value);
   return text.length > CELL ? `${text.slice(0, CELL)}… (${text.length} chars)` : text.replace(/\s+/g, " ");
-}
-
-export function dataTools() {
-  const query = tool(
-    "query_people_db",
-    "Run one read-only SQL statement against Harper's people data. The schema and what is fast are described in your instructions.",
-    { sql: z.string() },
-    async (args) => {
-      const result = await queryPeople(args.sql);
-      return { content: [{ type: "text" as const, text: result.text }], isError: !result.ok };
-    },
-  );
-  return createSdkMcpServer({ name: "data", alwaysLoad: true, tools: [query] });
 }

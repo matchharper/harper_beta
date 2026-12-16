@@ -21,8 +21,9 @@ import {
   DotsKeptOpportunityMenu,
   type DotsKeptOpportunityActions,
 } from "./opportunities/DotsKeptOpportunityMenu";
+import { DotsSegment } from "./CareerDotsControls";
 import { DotsProgressItem } from "./opportunities/DotsProgressItem";
-import { getDotsForwardLabel, getDotsStageLabel } from "./opportunities/labels";
+import { getDotsForwardLabel, getDotsStageLabel, type DotsStage } from "./opportunities/labels";
 import {
   getLatestMemo,
   getOpportunityFacts,
@@ -34,6 +35,7 @@ import {
   buildProgressSections,
   getProgressRowStatus,
   getProgressStage,
+  isProgressPostingExpired,
   PROGRESS_STAGES,
   type ProgressNextAction,
   type ProgressRow,
@@ -66,7 +68,8 @@ function useNow(ticking: boolean) {
 
 /**
  * Theme B's 진행 상황: every opportunity the person kept, as a pipeline and a feed. At the top, how many sit at each
- * stage (저장함 › 지원함 › 진행 중, then 완료 without a count), each stage a filter; what ended is in 보관. Below, the
+ * stage (저장함 › 지원함 › 진행 중, then 완료 without a count), each stage a filter. 완료 holds what is over, in two
+ * tabs: 종료 (an offer, and what ended or was put away) and 만료된 공고 (saved postings that closed). Below, the
  * opportunities as items of the same feed as 추천: what asks something of the person now first (확인이 필요해요:
  * answer Harper, a meeting, a saved posting about to close), then Harper's applications in the making, then the
  * rest (전체) from the furthest along. Each item shows a tag with where it stands now and what is happening,
@@ -107,6 +110,13 @@ export default function CareerDotsProgressBoard({
     ...historyArgs,
     activeTab: "applied",
   });
+  // 완료 › 종료 lists what the person marked 종료 or put away; read once 완료 is opened.
+  const ended = useCareerMobileHistoryOpportunities({
+    ...historyArgs,
+    enabled: stage === "offer",
+    activeTab: "hidden",
+  });
+  const [doneTab, setDoneTab] = useState<"ended" | "expired">("ended");
   const work = useCareerOpenForms(chat?.conversationId ?? null);
   const applications = useMemo(
     () => careerApplicationsOf(work.data),
@@ -162,22 +172,37 @@ export default function CareerDotsProgressBoard({
   const counts = history.historyOpportunityCounts;
 
   // What asks something of the person first, then Harper's applications in the making, then the rest from the
-  // furthest along. Within a stage the sections' own order (newest first) holds.
-  const rows = useMemo(() => {
+  // furthest along. Within a stage the sections' own order (newest first) holds. A saved posting that closed is
+  // not among them: it waits under 완료 › 만료된 공고.
+  const { rows, expiredRows } = useMemo(() => {
     const staged = (list: ProgressRow[]) =>
-      list.map((row) => ({ row, stage: getProgressStage(row) }));
-    const furthestFirst = [...sections.applied, ...sections.saved]
-      .map((row) => ({ row, stage: getProgressStage(row) }))
-      .sort(
-        (a, b) =>
-          PROGRESS_STAGES.indexOf(b.stage) - PROGRESS_STAGES.indexOf(a.stage)
-      );
-    return [
-      ...staged(sections.needs_you),
-      ...staged(sections.preparing),
-      ...furthestFirst,
-    ];
-  }, [sections]);
+      list.map((row): ProgressEntry => ({ row, stage: getProgressStage(row) }));
+    const expired = (row: ProgressRow) =>
+      row.state.section === "saved" &&
+      row.item !== null &&
+      isProgressPostingExpired(row.item, now);
+    const furthestFirst = staged([...sections.applied, ...sections.saved].filter((row) => !expired(row))).sort(
+      (a, b) =>
+        PROGRESS_STAGES.indexOf(b.stage as ProgressStage) - PROGRESS_STAGES.indexOf(a.stage as ProgressStage)
+    );
+    return {
+      rows: [
+        ...staged(sections.needs_you),
+        ...staged(sections.preparing),
+        ...furthestFirst,
+      ],
+      expiredRows: staged(sections.saved.filter(expired)),
+    };
+  }, [now, sections]);
+  // 종료 and what was put away earlier, both shown as 종료.
+  const endedRows = useMemo(
+    () =>
+      ended.opportunities.flatMap((item): ProgressEntry[] => {
+        const state = getProgressRowStatus({ item, application: null, now });
+        return state ? [{ row: { key: item.id, item, application: null, state }, stage: "closed" }] : [];
+      }),
+    [ended.opportunities, now]
+  );
   // A stage's count is what this page shows in it, or the server's count while its list has more to load.
   const stageCount = (key: ProgressStage) => {
     const loaded = rows.filter((entry) => entry.stage === key).length;
@@ -185,16 +210,25 @@ export default function CareerDotsProgressBoard({
     return more ? Math.max(loaded, counts.savedStages[key] ?? 0) : loaded;
   };
   const shown =
-    stage === "all" ? rows : rows.filter((entry) => entry.stage === stage);
-  // 더 보기 only where the list behind the shown stage has more: 저장함 is one list, the later stages another.
-  const savedMore = saved.hasMore && (stage === "all" || stage === "saved");
-  const appliedMore = applied.hasMore && stage !== "saved";
+    stage === "all"
+      ? rows
+      : stage !== "offer"
+        ? rows.filter((entry) => entry.stage === stage)
+        : doneTab === "expired"
+          ? expiredRows
+          : [...rows.filter((entry) => entry.stage === "offer"), ...endedRows];
+  // 더 보기 only where the list behind the shown stage has more: 저장함 is one list, the later stages another, and
+  // 완료 › 종료 its own.
+  const savedMore =
+    saved.hasMore && (stage === "all" || stage === "saved" || (stage === "offer" && doneTab === "expired"));
+  const appliedMore = applied.hasMore && stage !== "saved" && !(stage === "offer" && doneTab === "expired");
+  const endedMore = ended.hasMore && stage === "offer" && doneTab === "ended";
   const needsYou = shown.filter(
     (entry) => entry.row.state.section === "needs_you"
   );
   const rest = shown.filter((entry) => entry.row.state.section !== "needs_you");
 
-  const renderRow = ({ row, stage: rowStage }: (typeof rows)[number]) => {
+  const renderRow = ({ row, stage: rowStage }: ProgressEntry) => {
     const { item, application, state } = row;
     const text = describeProgressRow(row, { t, locale, now });
     const pending = Boolean(item && pendingOpportunityIds?.has(item.id));
@@ -291,7 +325,9 @@ export default function CareerDotsProgressBoard({
   const loading =
     history.historyLoading || saved.isLoading || applied.isLoading;
 
-  if (!rows.length && loading) {
+  const anyRows = rows.length > 0 || expiredRows.length > 0 || endedRows.length > 0;
+
+  if (!anyRows && loading) {
     return (
       <div className="career-dots-progress" aria-busy="true">
         {/* Items still loading take the items' own shape: a logo, a title, a line and the track. */}
@@ -311,7 +347,7 @@ export default function CareerDotsProgressBoard({
     );
   }
 
-  if (!rows.length) {
+  if (!anyRows && stage !== "offer") {
     return (
       <div className="career-dots-progress">
         <section className="career-dots-opp-empty">
@@ -366,6 +402,19 @@ export default function CareerDotsProgressBoard({
           ))}
         </ol>
       </nav>
+      {stage === "offer" ? (
+        <DotsSegment<"ended" | "expired">
+          size="sm"
+          className="career-dots-progress-done-tabs"
+          label={getDotsStageLabel("offer", t)}
+          value={doneTab}
+          items={[
+            { value: "ended", label: getDotsStageLabel("closed", t) },
+            { value: "expired", label: t("career.dots.progress.expired_tab", "만료된 공고") },
+          ]}
+          onChange={setDoneTab}
+        />
+      ) : null}
       {needsYou.length ? (
         <DotsFeedSection
           id="career-dots-progress-needs-you"
@@ -387,26 +436,32 @@ export default function CareerDotsProgressBoard({
           {rest.map(renderRow)}
         </DotsFeedSection>
       ) : null}
-      {!shown.length ? (
+      {!shown.length && !(stage === "offer" && doneTab === "ended" && ended.isLoading) ? (
         <p className="career-dots-opp-quiet-line">
-          {t(
-            "career.dots.progress.stage_empty",
-            "이 단계에 있는 기회가 없어요."
-          )}
+          {stage === "offer" && doneTab === "expired"
+            ? t("career.dots.progress.expired_empty", "만료된 공고가 없어요.")
+            : t(
+                "career.dots.progress.stage_empty",
+                "이 단계에 있는 기회가 없어요."
+              )}
         </p>
       ) : null}
-      {savedMore || appliedMore ? (
+      {savedMore || appliedMore || endedMore ? (
         <MoreRows
-          loading={saved.isLoading || applied.isLoading}
+          loading={saved.isLoading || applied.isLoading || ended.isLoading}
           onLoadMore={() => {
             if (savedMore) saved.loadMore();
             if (appliedMore) applied.loadMore();
+            if (endedMore) ended.loadMore();
           }}
         />
       ) : null}
     </div>
   );
 }
+
+/** A row of the feed and the stage its tag names: 완료 › 종료 rows are 종료, a stage the pipeline does not count. */
+type ProgressEntry = { row: ProgressRow; stage: DotsStage };
 
 /** Items of the feed under an optional small heading with its count. */
 function DotsFeedSection({

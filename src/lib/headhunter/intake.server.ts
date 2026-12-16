@@ -101,9 +101,15 @@ export async function confirmHeadhunterIntake(token: string): Promise<{ ok: true
     return { ok: true as const, company: intake.company as string, email: intake.email as string, fresh: true, desk };
   });
   if (result.ok && result.fresh) {
-    await postHeadhunterTeamSlack(`:inbox_tray: *헤드헌터 새 요청* · ${result.company} (${result.email})\n확인된 주소로 들어온 요청이에요. Harper가 곧 읽고 답장합니다.`).catch((error) =>
-      console.error("[headhunter/intake] slack failed", error),
-    );
+    // 이 글이 건의 스레드가 된다. 뒤의 질문과 보고가 여기 이어지고, 팀의 답도 여기서 읽는다.
+    try {
+      const root = await postHeadhunterTeamSlack(
+        `:inbox_tray: *헤드헌터 새 요청* · ${result.company} (${result.email})\n확인된 주소로 들어온 요청이에요. Harper가 곧 읽고 답장합니다. 이 스레드에 답하면 Harper가 읽고 이어서 일합니다.`,
+      );
+      if (root) await hhQuery("insert into public.headhunter_team_threads (desk, channel, ts) values ($1, $2, $3) on conflict (desk) do nothing", [result.desk, root.channel, root.ts]);
+    } catch (error) {
+      console.error("[headhunter/intake] slack failed", error);
+    }
   }
   return result;
 }
