@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
 import { motion, type HTMLMotionProps } from "motion/react";
 
 import { GLASS_CONTROL_SURFACE_CLASS_NAME } from "@/components/ui/glass-control-surface";
@@ -40,22 +41,63 @@ const buttonVariants = cva(
   }
 );
 
+/**
+ * `pending`: the action this button started is still running. The button is disabled, says it is busy, and shows a
+ * spinner before its label (in place of the icon on an icon button). Give it only to the button that was pressed;
+ * other buttons that must wait stay `disabled`.
+ */
+type PendingProps = {
+  pending?: boolean;
+};
+
+export function ButtonSpinner({ className }: { className?: string }) {
+  // In a button without flex (a bare one), the spinner sits in the text line: align it and leave a space.
+  return (
+    <Loader2
+      aria-hidden
+      className={cn(
+        "inline-block size-[1.15em] shrink-0 animate-spin align-[-0.2em] [*:not(.flex):not(.inline-flex)>&]:mr-[0.35em]",
+        className
+      )}
+    />
+  );
+}
+
 export interface ButtonProps
   extends
     React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+    VariantProps<typeof buttonVariants>,
+    PendingProps {
   asChild?: boolean;
 }
 
-export interface BareButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export interface BareButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, PendingProps {
   asChild?: boolean;
 }
 
 const BareButton = React.forwardRef<HTMLButtonElement, BareButtonProps>(
-  ({ asChild = false, className, ...props }, ref) => {
+  ({ asChild = false, className, pending = false, disabled, children, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
+    const showSpinner = pending && !asChild;
 
-    return <Comp ref={ref} className={className} {...props} />;
+    return (
+      <Comp
+        ref={ref}
+        className={className}
+        disabled={disabled || pending || undefined}
+        aria-busy={pending || undefined}
+        {...props}
+      >
+        {showSpinner ? (
+          <>
+            <ButtonSpinner />
+            {children}
+          </>
+        ) : (
+          children
+        )}
+      </Comp>
+    );
   }
 );
 BareButton.displayName = "BareButton";
@@ -202,16 +244,13 @@ const MuteButton = React.forwardRef<HTMLButtonElement, MuteButtonProps>(
 MuteButton.displayName = "MuteButton";
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button";
-    return (
-      <Comp
-        className={cn(buttonVariants({ variant, size, className }))}
-        ref={ref}
-        {...props}
-      />
-    );
-  }
+  ({ className, variant, size, ...props }, ref) => (
+    <BareButton
+      className={cn(buttonVariants({ variant, size, className }))}
+      ref={ref}
+      {...props}
+    />
+  )
 );
 Button.displayName = "Button";
 
@@ -222,14 +261,16 @@ export type IconButtonProps = Omit<ButtonProps, "children" | "size"> & {
 };
 
 const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ className, icon, size = "icon", ...props }, ref) => (
+  ({ className, icon, size = "icon", pending = false, disabled, ...props }, ref) => (
     <Button
       ref={ref}
       size={size === "icon" ? "icon" : size}
       className={cn(size !== "icon" && "aspect-square px-0", className)}
+      disabled={disabled || pending}
+      aria-busy={pending || undefined}
       {...props}
     >
-      {icon}
+      {pending ? <ButtonSpinner /> : icon}
     </Button>
   )
 );
@@ -386,7 +427,7 @@ export type AnimatedButtonProps = Omit<
   label?: React.ReactNode;
   size?: AnimatedButtonSize;
   variant?: AnimatedButtonVariant;
-};
+} & PendingProps;
 
 const animatedButtonVariantClassNames: Record<AnimatedButtonVariant, string> = {
   default:
@@ -422,8 +463,9 @@ const AnimatedButton = React.forwardRef<HTMLButtonElement, AnimatedButtonProps>(
       children,
       className,
       disabled,
-      icon,
+      icon: iconProp,
       label,
+      pending = false,
       size = "md",
       type = "button",
       variant = "primary",
@@ -431,6 +473,8 @@ const AnimatedButton = React.forwardRef<HTMLButtonElement, AnimatedButtonProps>(
     },
     ref
   ) => {
+    const icon = pending ? <ButtonSpinner className="size-4" /> : iconProp;
+    const isDisabled = disabled || pending;
     const rowHeightClassName = getAnimatedButtonRowClassName(size);
     const content = label ?? children;
     const renderContent = () => (
@@ -446,9 +490,10 @@ const AnimatedButton = React.forwardRef<HTMLButtonElement, AnimatedButtonProps>(
       <motion.button
         ref={ref}
         type={type}
-        disabled={disabled}
-        whileHover={disabled ? undefined : { y: -1 }}
-        whileTap={disabled ? undefined : { scale: 0.985 }}
+        disabled={isDisabled}
+        aria-busy={pending || undefined}
+        whileHover={isDisabled ? undefined : { y: -1 }}
+        whileTap={isDisabled ? undefined : { scale: 0.985 }}
         className={cn(
           "group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-button border-(length:--button-border-width) shadow-(--shadow-button) backdrop-blur-button font-button tracking-normal outline-none transition-[background-color,border-color,opacity] duration-200 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg-basement disabled:cursor-not-allowed disabled:opacity-60",
           animatedButtonVariantClassNames[variant],
@@ -499,7 +544,7 @@ AnimatedButton.displayName = "AnimatedButton";
 
 const PrimaryButton = React.forwardRef<
   HTMLButtonElement,
-  React.ButtonHTMLAttributes<HTMLButtonElement>
+  React.ButtonHTMLAttributes<HTMLButtonElement> & PendingProps
 >(({ className, type = "button", ...props }, ref) => (
   <Button
     ref={ref}
@@ -513,7 +558,7 @@ PrimaryButton.displayName = "PrimaryButton";
 
 const SecondaryButton = React.forwardRef<
   HTMLButtonElement,
-  React.ButtonHTMLAttributes<HTMLButtonElement>
+  React.ButtonHTMLAttributes<HTMLButtonElement> & PendingProps
 >(({ className, type = "button", ...props }, ref) => (
   <Button
     ref={ref}

@@ -180,6 +180,11 @@ const nextConfig = {
         source: "/email-action/:path*",
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
+      {
+        // So do the headhunter's documents and calls.
+        source: "/:kind(doc|call)/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
   turbopack: {

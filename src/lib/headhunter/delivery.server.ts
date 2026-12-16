@@ -1,8 +1,9 @@
 import "server-only";
 
 import { parseGtmResendDeliveryEvent, type ResendDeliveryEventPayload } from "@/lib/contentsEngine/resendDelivery";
+import { parseResendEmailOpenedEvent, type ResendEmailOpenedEventPayload } from "@/lib/email/openTracking";
 import { mailKindTag } from "@/lib/email/resendEvents";
-import { enqueueHeadhunterEvent, hhTransaction } from "./db.server";
+import { enqueueHeadhunterEvent, hhQuery, hhTransaction } from "./db.server";
 
 /**
  * 헤드헌터가 보낸 메일의 반송·스팸 신고(Resend 웹훅). provider id로 메시지를 찾아 배달 상태를 고치고, 보낸 책상에
@@ -61,4 +62,23 @@ export async function recordHeadhunterDelivery(payload: ResendDeliveryEventPaylo
     if (error?.code === "42P01") return { handled: false };
     throw error;
   });
+}
+
+/** 헤드헌터가 보낸 메일을 처음 연 때(Resend의 email.opened). 책상은 깨우지 않는다. 점검 화면의 열람률이 읽는다. */
+export async function recordHeadhunterOpened(payload: ResendEmailOpenedEventPayload): Promise<{ handled: boolean }> {
+  const kind = mailKindTag((payload as { data?: { tags?: unknown } }).data?.tags);
+  if (!kind?.includes("headhunter")) return { handled: false };
+  const parsed = parseResendEmailOpenedEvent(payload);
+  try {
+    const rows = await hhQuery(
+      "update public.headhunter_messages set opened_at = least(coalesce(opened_at, $2::timestamptz), $2::timestamptz) where provider_id = $1 and dir = 'out' returning id",
+      [parsed.resendEmailId, parsed.openedAt],
+    );
+    return { handled: rows.length > 0 };
+  } catch (error) {
+    // 표나 칸이 아직 없는 DB(migration 적용 전)에서는 다른 처리기에 넘긴다.
+    const code = (error as { code?: string })?.code;
+    if (code === "42P01" || code === "42703") return { handled: false };
+    throw error;
+  }
 }

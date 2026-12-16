@@ -318,6 +318,7 @@ export function CandidateRating(props: {
         )}
         <MuteButton
           disabled={disabled || props.submitDisabled}
+          pending={submitting}
           size="lg"
           type="submit"
           variant="primary"

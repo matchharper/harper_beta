@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { CalendarClock } from "@/components/animate-ui/icons/hugeicons/calendar-clock";
@@ -48,6 +48,8 @@ export function CareerDotsHarperPanel() {
   const journal = useCareerJournal();
   const work = useCareerOpenForms(chat?.conversationId ?? null);
   const root = useRef<HTMLDivElement>(null);
+  // The face drops in once when the panel opens, not again when an opened item goes back to the tabs.
+  const [faceArrives, setFaceArrives] = useState(true);
 
   const tab: HarperTab =
     HARPER_TABS.find((value) => value === router.query.harperTab) ?? "activity";
@@ -139,7 +141,12 @@ export function CareerDotsHarperPanel() {
   return (
     <MotionConfig reducedMotion="user">
       <div ref={root} className="career-dots-harper">
-        <HarperHeader works={works} schedules={schedules.schedules} />
+        <HarperHeader
+          works={works}
+          schedules={schedules.schedules}
+          arrive={faceArrives}
+          onArrived={() => setFaceArrives(false)}
+        />
         <DotsSegment<HarperTab>
           className="career-dots-harper-tabs"
           label={PANEL_NAME}

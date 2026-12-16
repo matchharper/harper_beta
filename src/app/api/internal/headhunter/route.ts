@@ -5,6 +5,7 @@ import {
   acceptProposal, bindSlackChannel, discardHeldMessage, dismissFailedEvents, dismissProposal, headhunterDesk, headhunterOverview,
   openTeamSearch, playbookFiles, releaseHeldMessage, retryFailedEvents, teamMessageToDesk, unboundSlackChannels,
 } from "@/lib/headhunter/ops.server";
+import { localWorlds, watchFileHistory, watchSnapshot, watchWake, worldQuery } from "@/lib/headhunter/watch.server";
 
 export const runtime = "nodejs";
 
@@ -14,7 +15,16 @@ const ids = z.array(z.string().min(1)).min(1).max(200);
 type Handler = (data: unknown, by: string) => Promise<unknown>;
 
 /** 팀 화면(/ops/headhunter)의 읽기와 조작. 무엇을 하는지는 lib/headhunter/ops.server.ts에 있다. */
+// 점검 화면은 실제 건 대신 개발 중인 가상 세계나 시험 저장소를 읽을 수 있다(개발 서버에서만).
+const source = async (data: unknown) => {
+  const world = z.object({ world: z.string().regex(/^[\w-]+$/).optional() }).passthrough().parse(data ?? {}).world;
+  return world ? worldQuery(world) : undefined;
+};
+
 const handlers: Record<string, Handler> = {
+  watch: async (data) => ({ ...(await watchSnapshot(await source(data))), worlds: localWorlds() }),
+  watchWake: async (data) => ({ wake: await watchWake(await source(data), z.object({ id: z.string().min(1) }).passthrough().parse(data).id) }),
+  watchFile: async (data) => ({ history: await watchFileHistory(await source(data), z.object({ path: z.string().min(1).max(500) }).passthrough().parse(data).path) }),
   overview: async () => {
     const [overview, playbook, unbound] = await Promise.all([headhunterOverview(), playbookFiles(), unboundSlackChannels()]);
     return { ...overview, playbook, unbound };

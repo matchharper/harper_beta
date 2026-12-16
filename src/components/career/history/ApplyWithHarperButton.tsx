@@ -119,8 +119,8 @@ export default function ApplyWithHarperButton({
       className={className}
       size={size}
       variant="primary"
-      disabled={pending || sending || unavailable}
-      aria-busy={sending}
+      disabled={pending || unavailable}
+      pending={sending}
       onClick={() =>
         void start(item, {
           save,

@@ -172,7 +172,7 @@ export type CareerDotsOpportunityDetailProps = {
 
 /** A long posting or company overview shows this much before 더보기. */
 const COLLAPSED_HEIGHT = 320;
-const SECTION_IDS = ["progress", "why", "company", "role"] as const;
+const SECTION_IDS = ["progress", "why", "summary", "company", "role"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
 /** The page's blocks rise in one after another; six of them take 100ms in all. */
@@ -794,6 +794,7 @@ export default function CareerDotsOpportunityDetail({
   const sectionLabels: Record<SectionId, string> = {
     progress: t("career.dots.detail.section.progress", "진행"),
     why: t("career.dots.detail.section.why_short", "추천 이유"),
+    summary: t("career.dots.detail.section.summary", "요약"),
     role: t("career.dots.detail.section.role", "역할"),
     company: t("career.dots.detail.section.company", "회사"),
   };
@@ -805,34 +806,10 @@ export default function CareerDotsOpportunityDetail({
       content={description}
     />
   ) : null;
-  const summaryAndDescription = (
-    <>
-      {hasSummary ? (
-        <RoleSummaryBody
-          className="career-dots-detail-summary"
-          sections={item.roleSummarySections}
-          text={item.roleSummary}
-        />
-      ) : null}
-      {description ? (
-        <div>
-          {hasSummary ? (
-            <h3 className="career-dots-detail-sub">
-              {companyOpportunity
-                ? t("career.dots.detail.company.about", "회사 소개")
-                : t("career.dots.detail.role.posting_body", "공고 내용")}
-            </h3>
-          ) : null}
-          {/* Deciding on it (from 추천), the whole posting is there to read; kept already, it opens on 더보기. */}
-          {kept ? (
-            <DetailExpandable>{postingBody}</DetailExpandable>
-          ) : (
-            postingBody
-          )}
-        </div>
-      ) : null}
-    </>
-  );
+  // Deciding on it (from 추천), the whole posting is there to read; kept already, it opens on 더보기.
+  const descriptionBlock = description ? (
+    kept ? <DetailExpandable>{postingBody}</DetailExpandable> : postingBody
+  ) : null;
 
   return (
     <motion.section
@@ -1041,6 +1018,17 @@ export default function CareerDotsOpportunityDetail({
             ) : null}
           </div>
         ) : null}
+      </DetailSection>
+
+      {/* What the role is in a few lines, under why Harper picked it; the full posting stays in 역할. */}
+      <DetailSection id="summary" title={sectionLabels.summary}>
+        {hasSummary ? (
+          <RoleSummaryBody
+            className="career-dots-detail-summary career-dots-detail-prose"
+            sections={item.roleSummarySections}
+            text={item.roleSummary}
+          />
+        ) : null}
         {item.estimatedAnnualSalary ? (
           <div className="career-dots-detail-salary">
             <h3 className="career-dots-detail-sub">
@@ -1092,7 +1080,7 @@ export default function CareerDotsOpportunityDetail({
       {/* The company comes before its posting: who they are, then what the role is. */}
       <DetailSection id="company" title={sectionLabels.company}>
         {companyOpportunity ? (
-          summaryAndDescription
+          descriptionBlock
         ) : companyDescription ? (
           <p className="career-dots-detail-company-about">
             {companyDescription}
@@ -1191,7 +1179,7 @@ export default function CareerDotsOpportunityDetail({
             ) : null}
           </p>
         ) : null}
-        {companyOpportunity ? null : summaryAndDescription}
+        {companyOpportunity ? null : descriptionBlock}
         {companyOpportunity ? null : <OpportunityAgentMessages item={item} />}
       </DetailSection>
 

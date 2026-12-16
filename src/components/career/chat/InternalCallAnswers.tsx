@@ -279,7 +279,7 @@ function InternalCallQuestionComposer({
           )}
           <MuteButton
             variant="primary"
-            disabled={ctx.submitting}
+            pending={ctx.submitting}
             onClick={() =>
               void ctx.save?.(responses).then((ok) => {
                 if (ok) clear();

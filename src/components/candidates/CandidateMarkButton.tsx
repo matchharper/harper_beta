@@ -93,7 +93,8 @@ export default function CandidateMarkButton({
       type="button"
       onMouseDown={handleClickCapture}
       onClick={handleClickCapture}
-      disabled={!userId || isPending}
+      disabled={!userId}
+      pending={isPending}
       className={[
         "inline-flex flex-row gap-2 items-center justify-center rounded-md border transition-colors duration-200 disabled:opacity-60",
         compact ? "h-[32px] px-2 text-sm" : "h-[32px] px-2 text-sm",
@@ -102,7 +103,7 @@ export default function CandidateMarkButton({
           : "border-neutral-1000-a05 bg-bg-floating text-neutral-primary hover:bg-bg-default hover:text-neutral-primary",
       ].join(" ")}
     >
-      {meta ? (
+      {isPending ? null : meta ? (
         <MarkIcon
           iconKey={meta.iconKey}
           className={meta.shortLabel === "보류" ? "h-3 w-3" : "h-4 w-4"}

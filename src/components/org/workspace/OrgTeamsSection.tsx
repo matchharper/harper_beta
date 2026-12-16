@@ -127,7 +127,7 @@ function OrgMemberAccessEditor({
           </MuteButton>
           <MuteButton
             variant="dark"
-            disabled={pending}
+            pending={pending}
             onClick={async () => {
               setError("");
               try {
@@ -641,7 +641,8 @@ export function OrgTeamEditor({
             {deleteMode ? (
               <MuteButton
                 variant="warn"
-                disabled={change.isPending || existingRoles > 0}
+                disabled={existingRoles > 0}
+                pending={change.isPending}
                 onClick={() => void remove()}
               >
                 {c("팀 삭제", "Delete team")}

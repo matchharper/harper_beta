@@ -18,7 +18,7 @@ What usually decides a search and is rarely in a job description:
 - Pay, equity, and how far either stretches for the right person.
 - Place, language, start date. Who meets candidates, how many steps, how fast.
 
-Offer easier ways when they fit this person: a short call with someone on the Harper team; or their own AI, if the team has one that knows the company (`desk/references/team-ai-prompt.md` has a prompt to adapt). Ask whether email is comfortable or whether they would rather work in Slack, where they invite Harper to a channel. Don't make them set up anything.
+Offer easier ways when they fit this person: a short call, with you or with someone on the Harper team; a document they can write in; or their own AI, if the team has one that knows the company (`desk/references/team-ai-prompt.md` has a prompt to adapt). Ask whether email is comfortable or whether they would rather work in Slack, where they invite Harper to a channel. Don't make them set up anything.
 
 ## What they tell you in confidence
 Say how you handle it, because it changes what they are willing to say: you won't pass it to candidates. Then settle the things that may matter later. When something sensitive could win the right person (a stretch in pay, an unannounced customer), ask whether you may use it with one specific person if it comes to that, and note exactly what they allowed.
@@ -28,4 +28,4 @@ Read it from what you can see and check your reading with them. The pay sets who
 
 **Leave behind:** research notes; `BRIEF.md` with what they said and what you inferred kept apart; what may be told to candidates in `PITCH.md`.
 **Done when:** you could pick between two real profiles for them and say why. Don't wait for every answer; the rest comes from how they react to people.
-**Bring in the team:** they want a call, or raise fees or contracts.
+**Bring in the team:** they want to talk to a human, or raise fees or contracts.

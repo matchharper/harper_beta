@@ -196,7 +196,7 @@ export default function ShortlistMemoEditor({
               e.stopPropagation();
               void commit();
             }}
-            disabled={isPending}
+            pending={isPending}
             className={cn(
               "absolute -bottom-px right-0.5 text-xs transition-all duration-200 disabled:opacity-60",
               isChanged ? "text-primary" : "text-neutral-soft"

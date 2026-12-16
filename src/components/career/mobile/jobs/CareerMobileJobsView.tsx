@@ -266,7 +266,7 @@ export default function CareerMobileJobsView({
                   {opportunities.length === 0 && (
                     <MuteButton
                       size="sm"
-                      disabled={isLoading}
+                      pending={isLoading}
                       onClick={onLoadMoreOpportunities}
                     >
                       {t("career.tasks.retry", "다시 불러오기")}

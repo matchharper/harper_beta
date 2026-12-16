@@ -100,8 +100,8 @@ export function GmailIntegrationActionContent({
               type="button"
               size="sm"
               variant="dark"
-              disabled={disabled || pending}
-              aria-busy={pending}
+              disabled={disabled}
+              pending={pending}
               onClick={onConnect}
             >
               {t("career.integrations.gmail.chat_connect", "연결")}

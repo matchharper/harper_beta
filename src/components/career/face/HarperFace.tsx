@@ -168,7 +168,7 @@ const FACE_CSS = `.harper-face {
   }
 }`;
 
-function ensureFaceStyles() {
+export function ensureFaceStyles() {
   if (typeof document === "undefined" || document.getElementById("harper-face-styles")) return;
   const style = document.createElement("style");
   style.id = "harper-face-styles";
@@ -183,7 +183,7 @@ const SPRINGS = {
   glasses: [210, 12], laptop: [190, 13], headset: [210, 14], lj: [1300, 26], dots: [140, 22], zzz: [120, 22], spark: [180, 16],
   sweat: [140, 22], waves: [200, 24],
 } as const;
-type Channel = keyof typeof SPRINGS;
+export type FaceChannel = keyof typeof SPRINGS;
 type Spring = { x: number; v: number; t: number; k: number; c: number };
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -192,7 +192,7 @@ const f2 = (v: number) => Math.round(v * 100) / 100;
 
 const pointer = { x: 0, y: 0, t: -1e9 };
 let pointerListening = false;
-function listenToPointer() {
+export function listenToPointer() {
   if (pointerListening || typeof window === "undefined") return;
   pointerListening = true;
   window.addEventListener("pointermove", (event) => {
@@ -204,8 +204,22 @@ function listenToPointer() {
 
 type Parts = Record<"root" | "bL" | "bR" | "eyes" | "eL" | "eR" | "happy" | "gl" | "nose" | "mouth" | "lap" | "hs" | "waves" | "dots" | "zzz" | "spark" | "sweat", SVGElement>;
 
-class FaceRig {
-  private p = {} as Record<Channel, Spring>;
+/** The face at one moment, handed to whatever draws it: the flat drawing below, or the ball (HarperOrb). */
+export type FacePose = {
+  now: number;
+  /** Seconds since the last frame. */
+  dt: number;
+  reduced: boolean;
+  state: HarperFaceState;
+  /** Where a channel is now, on its spring. */
+  at: (key: FaceChannel) => number;
+  /** Where a channel is heading. */
+  target: (key: FaceChannel) => number;
+};
+
+/** What Harper is doing turned into motion: picks each channel's target and moves it there on its spring. */
+export class FaceRig {
+  private p = {} as Record<FaceChannel, Spring>;
   private state: HarperFaceState = "idle";
   private since = performance.now();
   private next = { blink: 0, sacc: 0, syll: 0, key: 0, nod: 0, glance: 0, speak: 0 };
@@ -220,9 +234,9 @@ class FaceRig {
   private rect: DOMRect | null = null;
   private rectAt = 0;
 
-  constructor(private svg: SVGSVGElement, private parts: Parts, private reduced: boolean, private followCursor: boolean) {
+  constructor(private box: Element, private paint: (pose: FacePose) => void, private reduced: boolean, private followCursor: boolean) {
     const now = performance.now();
-    for (const key of Object.keys(SPRINGS) as Channel[]) {
+    for (const key of Object.keys(SPRINGS) as FaceChannel[]) {
       const value = key === "sx" || key === "sy" || key === "curve" ? 1 : 0;
       this.p[key] = { x: value, v: 0, t: value, k: SPRINGS[key][0], c: SPRINGS[key][1] };
     }
@@ -245,14 +259,14 @@ class FaceRig {
     if (state === "done") { this.p.hy.v -= 60; this.p.sy.v += 3; } // little hop
   }
 
-  private blinkNow(now: number) {
+  blinkNow(now: number) {
     this.p.lid.t = 1;
     this.blinkRelease = now + 85;
   }
 
   private gaze(now: number) {
     if (this.followCursor && now - pointer.t < 2500) {
-      if (now - this.rectAt > 400) { this.rect = this.svg.getBoundingClientRect(); this.rectAt = now; }
+      if (now - this.rectAt > 400) { this.rect = this.box.getBoundingClientRect(); this.rectAt = now; }
       const r = this.rect!;
       const dx = (pointer.x - (r.left + r.width / 2)) / 380;
       const dy = (pointer.y - (r.top + r.height / 2)) / 380;
@@ -267,7 +281,7 @@ class FaceRig {
     return this.saccade;
   }
 
-  private talk(now: number, T: Record<Channel, number>) {
+  private talk(now: number, T: Record<FaceChannel, number>) {
     if (now > this.next.syll) {
       const pause = Math.random() < 0.12;
       this.next.syll = now + (pause ? rnd(170, 320) : rnd(70, 150));
@@ -281,7 +295,7 @@ class FaceRig {
   tick(now: number, dt: number) {
     const p = this.p;
     const elapsed = (now - this.since) / 1000;
-    const T: Record<Channel, number> = {
+    const T: Record<FaceChannel, number> = {
       hx: 0, hy: 0, hr: 0, sx: 1, sy: 1, ex: 0, ey: 0, lid: p.lid.t, happy: 0, bLy: 0, bLr: 0, bRy: 0, bRr: 0, open: 0, curve: 1,
       glasses: 0, laptop: 0, headset: 0, lj: 0, dots: 0, zzz: 0, spark: 0, sweat: 0, waves: 0,
     };
@@ -342,21 +356,51 @@ class FaceRig {
       if (this.blinkRelease && now > this.blinkRelease) { p.lid.t = 0; this.blinkRelease = 0; }
       T.lid = this.reduced ? 0 : p.lid.t;
     }
-    for (const key of Object.keys(T) as Channel[]) p[key].t = T[key];
+    for (const key of Object.keys(T) as FaceChannel[]) p[key].t = T[key];
     const steps = dt > 1 / 90 ? 2 : 1;
     const h = dt / steps;
-    for (const key of Object.keys(p) as Channel[]) {
+    for (const key of Object.keys(p) as FaceChannel[]) {
       const spring = p[key];
       if (this.reduced) { spring.x = spring.t; spring.v = 0; continue; }
       for (let i = 0; i < steps; i++) { spring.v += (spring.k * (spring.t - spring.x) - spring.c * spring.v) * h; spring.x += spring.v * h; }
     }
-    this.render(now);
+    this.paint({ now, dt, reduced: this.reduced, state: this.state, at: (key) => p[key].x, target: (key) => p[key].t });
   }
+}
 
-  private render(now: number) {
-    const P = (key: Channel) => this.p[key].x;
-    const e = this.parts;
-    const breath = this.reduced ? 0 : Math.sin((now / 3600) * Math.PI * 2) * 0.3;
+/** Runs a rig every frame while its element is on screen; returns what stops it. */
+export function runFaceRig(element: Element, rig: FaceRig) {
+  let last = performance.now();
+  let frame = 0;
+  const loop = (now: number) => {
+    rig.tick(now, Math.min(0.05, (now - last) / 1000));
+    last = now;
+    frame = requestAnimationFrame(loop);
+  };
+  // Only a face on screen moves: a chat can hold many cards with a face each, scrolled far away.
+  const start = () => {
+    if (frame) return;
+    last = performance.now();
+    frame = requestAnimationFrame(loop);
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  const visibility = typeof IntersectionObserver === "undefined" ? null
+    : new IntersectionObserver(([entry]) => (entry?.isIntersecting ? start() : stop()));
+  if (visibility) visibility.observe(element);
+  else start();
+  return () => {
+    visibility?.disconnect();
+    stop();
+  };
+}
+
+/** Draws a pose as the flat face, by moving the parts of the drawing above. */
+function flatPainter(e: Parts) {
+  return ({ now, reduced, at: P }: FacePose) => {
+    const breath = reduced ? 0 : Math.sin((now / 3600) * Math.PI * 2) * 0.3;
     const ex = P("ex"), ey = P("ey"), lid = clamp(P("lid"), 0, 1), happy = clamp(P("happy"), 0, 1);
     e.root.setAttribute("transform", `translate(${f2(P("hx"))} ${f2(P("hy") + breath)}) rotate(${f2(P("hr"))} 23 26) translate(23 26) scale(${f2(P("sx"))} ${f2(P("sy"))}) translate(-23 -26)`);
     const ry = String(f2(Math.max(0.45, 4.5 * (1 - lid))));
@@ -380,7 +424,7 @@ class FaceRig {
     e.hs.setAttribute("transform", `translate(${f2(ex * 0.25)} ${f2(-(1 - headset) * 10)})`);
     e.hs.setAttribute("opacity", String(f2(clamp(headset * 1.5, 0, 1))));
     for (const key of ["dots", "zzz", "spark", "sweat", "waves"] as const) e[key].setAttribute("opacity", String(f2(clamp(P(key), 0, 1))));
-  }
+  };
 }
 
 type HarperFaceProps = {
@@ -419,32 +463,11 @@ export function HarperFace({ state, size = 48, followCursor = false, compact, cl
     };
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (followCursor) listenToPointer();
-    const rig = new FaceRig(svg, parts, reduced, followCursor);
+    const rig = new FaceRig(svg, flatPainter(parts), reduced, followCursor);
     rig.set(stateRef.current);
     rigRef.current = rig;
-    let last = performance.now();
-    let frame = 0;
-    const loop = (now: number) => {
-      rig.tick(now, Math.min(0.05, (now - last) / 1000));
-      last = now;
-      frame = requestAnimationFrame(loop);
-    };
-    // Only a face on screen moves: a chat can hold many cards with a face each, scrolled far away.
-    const start = () => {
-      if (frame) return;
-      last = performance.now();
-      frame = requestAnimationFrame(loop);
-    };
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    };
-    const visibility = typeof IntersectionObserver === "undefined" ? null
-      : new IntersectionObserver(([entry]) => (entry?.isIntersecting ? start() : stop()));
-    if (visibility) visibility.observe(svg);
-    else start();
+    const stop = runFaceRig(svg, rig);
     return () => {
-      visibility?.disconnect();
       stop();
       rigRef.current = null;
     };

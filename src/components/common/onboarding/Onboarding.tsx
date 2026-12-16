@@ -348,7 +348,8 @@ export function OnboardingFooter({
           variant="primary"
           size="lg"
           onClick={onNext}
-          disabled={disabled || pending}
+          disabled={disabled}
+          pending={pending}
           className="w-full px-4 font-normal bg-neutral-950"
         >
           {nextLabel}

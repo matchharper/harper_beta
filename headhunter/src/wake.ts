@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { docsRead } from "../../src/lib/headhunter/shared.js";
 import type { Clock } from "./clock.js";
 import { type DeskView, openView, saveView } from "./files.js";
 import { deskKind, systemPrompt, wakeMessage } from "./render.js";
@@ -33,5 +34,6 @@ export async function endWake(h: Harness, w: OpenWake, run: { steps: WakeStep[];
   const at = w.now.toISOString();
   await saveView(store, w.view, at, w.wakeId);
   await store.finish(w.eventIds, w.wakeId);
+  await store.inTx((query) => docsRead(query, w.desk, w.now, h.clock.now()));
   await store.finishWake({ id: w.wakeId, desk: w.desk, at, steps: run.steps, conclusion: run.final, ended: "success", turns: run.steps.filter((s) => s.type === "tool").length, costUsd: 0 });
 }

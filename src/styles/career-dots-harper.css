@@ -23,6 +23,23 @@
   border-radius: 9999px;
   background: var(--career-dots-wash);
 }
+/* When the panel opens on a desktop, the face drops in from above just as the chat's face leaves upward. */
+@media (min-width: 768px) {
+  .career-dots-harper-avatar[data-arrive] {
+    animation: career-dots-harper-face-drop 180ms var(--career-dots-ease) 60ms backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .career-dots-harper-avatar[data-arrive] {
+    animation: none;
+  }
+}
+@keyframes career-dots-harper-face-drop {
+  from {
+    opacity: 0;
+    translate: 0 -48px;
+  }
+}
 .career-dots-harper-name {
   margin-top: 16px;
   font-size: 22px;

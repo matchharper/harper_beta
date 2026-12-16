@@ -63,9 +63,8 @@ export function ApplicationDraftReview({
           <div className="flex flex-wrap gap-2">
             <MuteButton
               variant="primary"
-              disabled={
-                pending || !usable || p?.approvedVersion === draft.draftVersion
-              }
+              disabled={!usable || p?.approvedVersion === draft.draftVersion}
+              pending={pending && p?.approvedVersion !== draft.draftVersion}
               onClick={() =>
                 void command({
                   operation: "approve",

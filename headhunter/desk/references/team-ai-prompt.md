@@ -5,7 +5,7 @@ Some teams keep an assistant (Claude, ChatGPT, an internal tool) that already ha
 Adapt this to the search: remove what you already know, add what is specific to this role, and write it in the company's language. Tell them that they should read what comes back before sending it and take out anything they would not want to share.
 
 ```
-We are working with a headhunter to hire a [role]. Using what you know about our company, answer the questions below as specifically as you can. Where you don't know, say so instead of guessing.
+We are working with Harper, an AI that connects outstanding people and companies, to hire a [role]. Using what you know about our company, answer the questions below as specifically as you can. Where you don't know, say so instead of guessing.
 
 1. What will this person be responsible for in their first 6 to 12 months? What is the hardest part of the job?
 2. Who on the current team will they work with most closely, and what are those people's backgrounds?

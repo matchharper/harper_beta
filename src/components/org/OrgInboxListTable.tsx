@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useMutationState } from "@tanstack/react-query";
 import { formatKstRelativeDate } from "@/components/ops/dateUtils";
+import { ButtonSpinner } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResponsiveLightTooltip } from "@/components/ui/tooltip";
@@ -360,11 +361,19 @@ export function OrgInboxListTable({
                 p0: column.label,
               })}
               className="shrink-0 rounded-sm p-0.5 text-neutral-soft opacity-0 transition hover:text-neutral-primary focus-visible:opacity-100 group-hover/col:opacity-100"
+              aria-busy={
+                (remove.isPending && remove.variables === column.id) ||
+                undefined
+              }
               disabled={remove.isPending}
               onClick={() => remove.mutate(column.id)}
               type="button"
             >
-              <X aria-hidden className="size-3" />
+              {remove.isPending && remove.variables === column.id ? (
+                <ButtonSpinner className="size-3" />
+              ) : (
+                <X aria-hidden className="size-3" />
+              )}
             </button>
           ) : null}
         </span>

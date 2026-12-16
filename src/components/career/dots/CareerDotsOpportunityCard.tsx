@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { Bookmark } from "@/components/animate-ui/icons/hugeicons/bookmark";
 import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
 import { MessageCircleMore } from "@/components/animate-ui/icons/hugeicons/message-circle-more";
@@ -87,6 +87,11 @@ export default memo(function CareerDotsOpportunityCard({
   const { locale } = useMessages();
   const navigation = useCareerWorkspaceNavigation();
   const { ask, canAsk } = useOpportunityAsk(item);
+  // `pending` covers the whole card; remember which answer was pressed so only that one spins.
+  const [pressed, setPressed] = useState<"save" | "pass" | null>(null);
+  useEffect(() => {
+    if (!pending) setPressed(null);
+  }, [pending]);
   const isInternal = item.isInternal || item.sourceType === "internal";
   const companyOpportunity = isCompanyOpportunity(item);
 
@@ -244,9 +249,15 @@ export default memo(function CareerDotsOpportunityCard({
             data-variant="primary"
             data-size="sm"
             disabled={pending || (!isInternal && expired)}
-            onClick={() => (isInternal ? onPositive(item) : onApply(item))}
+            onClick={() => {
+              setPressed(null);
+              if (isInternal) onPositive(item);
+              else onApply(item);
+            }}
           >
-            {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+            {pending && pressed === null ? (
+              <Loader2 aria-hidden className="animate-spin" />
+            ) : null}
             {getDotsForwardLabel(item, t)}
           </BareButton>
           {/* 저장 and 넘기기 are icons; their names show on hover. */}
@@ -263,9 +274,14 @@ export default memo(function CareerDotsOpportunityCard({
               data-icon-only=""
               aria-label={saveLabel}
               disabled={pending}
-              onClick={() => (isInternal ? onKeep(item) : onPositive(item))}
+              pending={pending && pressed === "save"}
+              onClick={() => {
+                setPressed("save");
+                if (isInternal) onKeep(item);
+                else onPositive(item);
+              }}
             >
-              <Bookmark size={18} />
+              {pending && pressed === "save" ? null : <Bookmark size={18} />}
             </BareButton>
           </Tooltips>
           <Tooltips text={passLabel}>
@@ -275,9 +291,13 @@ export default memo(function CareerDotsOpportunityCard({
               data-icon-only=""
               aria-label={passLabel}
               disabled={pending}
-              onClick={() => onNegative(item)}
+              pending={pending && pressed === "pass"}
+              onClick={() => {
+                setPressed("pass");
+                onNegative(item);
+              }}
             >
-              <Cancel01 size={18} />
+              {pending && pressed === "pass" ? null : <Cancel01 size={18} />}
             </BareButton>
           </Tooltips>
           {canAsk ? (

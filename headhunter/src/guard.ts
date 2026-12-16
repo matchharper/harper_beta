@@ -40,12 +40,18 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
     // confidence (PERSON.md), so that a later search can find people Harper already knows.
     if (segs[0] === "people" && segs.length === 3 && segs[2] === "MATCHING.md") return "r";
     if (segs[0] === "people") return segs[1] !== undefined && linked.has(segs[1]) ? "r" : "none";
+    // What Harper learned about a field, a lab or a team while looking, for every later search.
+    if (segs[0] === "library") return "rw";
     if (segs[0] !== "searches" || segs[1] !== id) return "none";
-    return segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2]) ? "r" : "rw";
+    return segs[2] === "docs" || (segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2])) ? "r" : "rw";
   }
   if (segs[0] === "people" && segs[1] === id) {
+    if (segs[2] === "docs") return "r";
     return segs.length === 3 && PERSON_SYSTEM_FILES.has(segs[2]) ? "r" : "rw";
   }
+  // What every open search offers and to whom, in a few lines kept free of confidences, so that
+  // Harper can weigh the opening it talks about against the others it knows.
+  if (segs[0] === "searches" && segs.length === 3 && segs[2] === "MATCHING.md") return "r";
   if (segs[0] === "searches" && linked.has(segs[1])) {
     // Everything about the opportunity but the other candidates' folders and system records.
     if (segs[2] === "conversations.md" || segs[2] === "log.md") return "none";

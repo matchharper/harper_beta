@@ -258,7 +258,7 @@ function ActionRequest({
       <MuteButton
         variant="primary"
         size="lg"
-        disabled={mutation.isPending}
+        pending={mutation.isPending}
         onClick={() => void run().catch(() => undefined)}
       >
         {action.label}

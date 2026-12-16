@@ -158,7 +158,7 @@ export function HarperMoreButton({ loading, onClick }: { loading: boolean; onCli
       type="button"
       className="career-dots-button career-dots-harper-more"
       data-size="sm"
-      disabled={loading}
+      pending={loading}
       onClick={onClick}
     >
       {t("career.automation.more", "더 보기")}
