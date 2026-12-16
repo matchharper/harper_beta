@@ -53,6 +53,44 @@ export async function bindJoinedChannel(channel: string, team: string | null) {
   return searchId;
 }
 
+/**
+ * 팀 채널에서 건의 스레드에 단 답. 그 스레드에서 답을 기다리는 책상이 하나면 그 책상을(사람 책상이 물었을 수 있다),
+ * 없거나 여럿이면 건 책상을 깨운다. 여럿일 때는 무엇이 답을 기다리는지 함께 적어 Harper가 나눠 전하게 한다.
+ * 스레드 밖의 글이나 다른 스레드는 받지 않는다.
+ */
+export async function ingestTeamThreadReply(args: { eventId: string; channel: string; user: string; text: string; ts: string; threadTs: string; files?: { name?: string }[] }) {
+  const [thread] = await hhQuery("select desk from public.headhunter_team_threads where channel = $1 and ts = $2", [args.channel, args.threadTs]);
+  if (!thread) return false;
+  const home = String(thread.desk);
+  const files = (args.files ?? []).map((f) => f.name).filter(Boolean);
+  const text = [args.text.trim(), files.length ? `[Attached in Slack: ${files.join(", ")}]` : ""].filter(Boolean).join("\n\n");
+  if (!text) return false;
+  const name = displayName(await slackUser(args.user), "a teammate");
+  // 이 건에 속한 책상: 건 자신과, 이 건이 마지막으로 찾은 사람들(headhunter/src/live/slack.ts teamThreadDesk와 같다).
+  const waiting = await hhQuery(
+    `with desks as (
+       select $1::text as desk
+       union select 'people/' || person_id from (
+         select distinct on (person_id) person_id, search_id from public.headhunter_links order by person_id, opened_at desc) last
+        where 'searches/' || last.search_id = $1)
+     select m.desk, m.body from public.headhunter_messages m join desks d on d.desk = m.desk
+      where m.party = 'team' and m.dir = 'out' and coalesce(m.meta->>'kind', 'ask') <> 'report'
+        and not exists (select 1 from public.headhunter_messages a where a.desk = m.desk and a.party = 'team' and a.dir = 'in' and a.ts > m.ts)
+      order by m.ts`,
+    [home],
+  );
+  const desks = [...new Set(waiting.map((w) => String(w.desk)))];
+  const desk = desks.length === 1 ? desks[0] : home;
+  const open = desks.length > 1 ? `\n\n(In this search's Slack thread, where these were waiting for an answer:\n${waiting.map((w) => `- ${w.desk}: ${String(w.body).split("\n")[0].slice(0, 200)}`).join("\n")}\nPass on what belongs to another desk.)` : "";
+  await hhTransaction((query) =>
+    ingestHeadhunterMessage(query, {
+      desk, party: "team", who: `${name} (Harper team)`, channel: "team", text: `${name}: ${text}${open}`, dedupeKey: `slack:${args.eventId}`, providerId: args.ts,
+      meta: { slackChannel: args.channel, slackUser: args.user }, at: new Date(Number(args.ts) * 1000).toISOString(),
+    }),
+  );
+  return true;
+}
+
 /** 이어진 채널에서 회사 사람이 쓴 메시지. 봇 자신의 메시지와 편집·삭제 같은 하위 종류는 받지 않는다. */
 export async function ingestSlackMessage(args: { eventId: string; channel: string; user: string; text: string; ts: string; files?: { name?: string }[] }) {
   const [bound] = await hhQuery(

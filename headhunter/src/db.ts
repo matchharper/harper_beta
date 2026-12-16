@@ -16,7 +16,7 @@ export interface Db {
   close(): Promise<void>;
 }
 
-const MIGRATION = path.resolve(ROOT, "..", "supabase", "migrations", "20261214120500_headhunter.sql");
+const MIGRATIONS = ["20261214120500_headhunter.sql", "20261215160000_headhunter_ledger.sql"].map((f) => path.resolve(ROOT, "..", "supabase", "migrations", f));
 
 // Text arrays and json come back parsed from both drivers; numbers stored as numeric come
 // back as strings from pg, and are read with Number() where they are used.
@@ -67,26 +67,20 @@ export async function connectPostgres(url: string): Promise<Db> {
   return new PgDb(pool);
 }
 
-// An embedded database in `dir`, created with the headhunter migration the first time.
+// An embedded database in `dir`, with the headhunter migrations applied.
 export async function openLocal(dir: string): Promise<Db> {
-  const fresh = !fs.existsSync(path.join(dir, "PG_VERSION"));
   fs.mkdirSync(dir, { recursive: true });
   const lite = await PGlite.create(dir);
-  if (fresh) await applyMigration(lite);
-  return new LiteDb(lite);
+  const db = new LiteDb(lite);
+  // Written to be applied again, so a workspace made before the latest one catches up.
+  await applyMigrationTo(db, (sql) => lite.exec(sql).then(() => undefined));
+  return db;
 }
 
-// The migration grants to Supabase's roles; an empty database needs them to exist.
-async function applyMigration(lite: PGlite) {
+// The migrations grant to Supabase's roles; an empty database needs them to exist.
+export async function applyMigrationTo(db: Db, run: (sql: string) => Promise<void> = async (sql) => void (await db.query(sql))) {
   for (const role of ["anon", "authenticated", "service_role"]) {
-    await lite.exec(`do $$ begin create role ${role}; exception when duplicate_object then null; end $$;`);
+    await run(`do $$ begin create role ${role}; exception when duplicate_object then null; end $$;`);
   }
-  await lite.exec(fs.readFileSync(MIGRATION, "utf8"));
-}
-
-export async function applyMigrationTo(db: Db) {
-  for (const role of ["anon", "authenticated", "service_role"]) {
-    await db.query(`do $$ begin create role ${role}; exception when duplicate_object then null; end $$;`);
-  }
-  await db.query(fs.readFileSync(MIGRATION, "utf8"));
+  for (const file of MIGRATIONS) await run(fs.readFileSync(file, "utf8"));
 }
