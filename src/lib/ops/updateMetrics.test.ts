@@ -128,6 +128,34 @@ test("mail and unseen-reply rows become counts and rates per day", () => {
   assert.equal(updateMetricChartValue(result.metrics.unseenEmailActionRate?.[0]), null);
 });
 
+test("정기 메일: reactions are read per mail on one row and per run, mailed or not, on the other", () => {
+  const result = buildOpsUpdateMetrics({
+    ...empty,
+    from: "2026-11-20",
+    nowMs,
+    periodicMail: [
+      {
+        day: "2026-11-21", inHours: 6, mailed: 8, mailReplied: 1, mailReturned: 3, mailVisited: 2, opened: 4, ran: 10,
+        runReplied: 1, runReturned: 4, runVisited: 3,
+      },
+    ],
+    to: "2026-11-23",
+  });
+  const value = (key: keyof typeof UPDATE_METRICS, day = 1) => updateMetricChartValue(result.metrics[key]?.[day]);
+  assert.equal(value("periodicRuns"), 10);
+  assert.equal(value("periodicMails"), 8);
+  assert.equal(value("periodicMailRate"), 0.8);
+  assert.equal(value("periodicMailDaytimeRate"), 0.75);
+  assert.equal(value("periodicMailOpenRate"), 0.5);
+  assert.equal(value("periodicMailVisitRate"), 0.25);
+  assert.equal(value("periodicMailReplyRate"), 0.125);
+  assert.equal(value("periodicMailReturnRate"), 0.375);
+  assert.equal(value("periodicRunVisitRate"), 0.3);
+  assert.equal(value("periodicRunReplyRate"), 0.1);
+  assert.equal(value("periodicRunReturnRate"), 0.4);
+  assert.equal(value("periodicRunReturnRate", 0), null);
+});
+
 test("landing visits convert to signup and to finished onboarding within a day of the visit", () => {
   const result = buildOpsUpdateMetrics({
     ...empty,
@@ -716,7 +744,12 @@ test("/jobs 공고 카드 가입: the /jobs path is read from the posting visit,
   assert.deepEqual(byKey.get("userflow-onboarding")?.lines, ["landingSignupOnboardedRate"]);
   assert.deepEqual(byKey.get("userflow-onboarding")?.bars, ["landingSignups"]);
   // Not deployed rows sit at the top, above the 12/10 rows.
-  assert.deepEqual(OPS_TRACKED_CHANGES.slice(0, 2).map((change) => change.key), ["userflow-in-app-browser", card.key]);
+  assert.deepEqual(OPS_TRACKED_CHANGES.slice(0, 4).map((change) => change.key), [
+    "userflow-in-app-browser",
+    "periodic-mail-hours",
+    "periodic-mail-sent",
+    card.key,
+  ]);
 });
 
 test("/jobs 공고 카드 가입: the card's steps count each visitor once on the visit day, from the card's deploy day", () => {

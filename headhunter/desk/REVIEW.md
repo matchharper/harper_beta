@@ -9,7 +9,7 @@ Start from what happened to people, not from how busy the work was:
 - **After a no.** When one side said yes and the other no, what did the side that said yes get? News only, or someone else who already wanted to meet?
 - **Told something that wasn't so.** Read what people on each side were told against what the records show. Any promise broken, any name that travelled early, anyone left without an answer.
 - **No reply, or annoyance.** What did the mails that got answers have that the others lacked? Each person's `STATUS.md` says which way in was chosen and why. Compare it across similar people, and don't mistake people who would have answered anyway for the effect of a sentence.
-- **Judgments of people.** Read a few assessments against what came out later. Who was praised on paper and turned out otherwise, or the reverse? Any that only praise, or that a later search could not use?
+- **Judgments of people.** Read a few assessments against what came out later. Who was praised on paper and turned out otherwise, or the reverse? Any that only praise, or that a later search could not use? Set where people stood on their search's criteria beside what the company then said: which criteria told its yes from its no, which never did, what was missing from them until a reaction showed it?
 - **What the team changed.** Messages they edited or discarded, and answers they gave. What did they see that the guide doesn't say?
 - **Stalled.** Open searches and people with nothing scheduled, questions nobody answered.
 - **The way Harper works.** Information looked for and not found, steps done by hand each time, a guide that pulled two ways, something no tool could do.

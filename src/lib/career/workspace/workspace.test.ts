@@ -443,9 +443,9 @@ test("candidates.md attaches company cards, and says so when cards cannot be rea
   assert.match(search, /## Searches, newest first\n- 2026-11-30 16:04 · named "Acme" → 1 evaluated/);
   assert.doesNotMatch(search, /section=pool/);
   const candidates = await session.read({ path: `${goal}/candidates.md` });
-  assert.match(candidates, /4 options evaluated: 2 not yet recommended, 1 recommended to them, 1 postings closed since/);
+  assert.match(candidates, /4 options evaluated: 2 not yet recommended at 2 companies, 1 recommended to them, 1 postings closed since/);
   // A leading option shows what a search result shows in place of its own short line; one without details keeps it.
-  assert.match(candidates, /## Not yet recommended, best first \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul · Payments software for banks · team 120 \(\+20% in 12 months\)\n  Posting: Owns the payments roadmap\.\n\[3\] Acme · Data PM/);
+  assert.match(candidates, /## Not yet recommended, one company per entry, first in the list's order \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul · Payments software for banks · team 120 \(\+20% in 12 months\)\n  Posting: Owns the payments roadmap\.\n\[3\] Acme · Data PM/);
   assert.match(candidates, /## Recommended to them, newest first \(1\)\n\[2\] Acme · Lead PM/);
   assert.match(candidates, /## Postings closed since they were evaluated \(1\)\n\[4\] Acme · Ops PM/);
   // The starting input says the goal's search is there and how large, without listing its options.
@@ -479,7 +479,7 @@ test("candidates.md attaches company cards, and says so when cards cannot be rea
   }))).search({ query: "Acme", path: "goals/" });
   assert.match(found, /goals\/fintech-move--eeeeeeee\/candidates\.md · 2026-11-30 · an evaluated option: \[3\] Acme · Data PM \(role r3\) · score 70 · not yet recommended/);
   const failing = await sessionFor(scopeFor(admin, { poolOptions, poolOptionDetails: async () => { throw new Error("not ready"); } }));
-  assert.match(await failing.read({ path: `${goal}/candidates.md` }), /could not be read this time; their lines are short\.\n\n## Not yet recommended, best first \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul\n/);
+  assert.match(await failing.read({ path: `${goal}/candidates.md` }), /could not be read this time; their lines are short\.\n\n## Not yet recommended, one company per entry, first in the list's order \(2\)\n\[1\] Acme · PM \(role r1\) · score 82\n  Seoul\n/);
 });
 
 test("folders list newest first two levels deep, and the root lists the workspace", async () => {

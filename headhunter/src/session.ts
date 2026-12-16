@@ -38,7 +38,9 @@ const opened = (s: Saved): OpenWake => ({
   view: { root: s.root, desk: s.desk, linked: new Set(s.linked), snapshot: new Map(s.snapshot) },
 });
 
-// Takes one due desk and returns everything the session should read, or null.
+// Takes one due desk and returns where everything the session should read is, or null. It goes in
+// the wake's own folder and not on the screen: it is longer than a command may print, and a copy
+// saved elsewhere was taken for another wake's by a session running beside it (12/16).
 export async function next(h: Harness, target: string, withGuides = true) {
   for (const [desk] of dueByDesk(await h.store.pending(), h.clock.now())) {
     const claim = `opening:${process.pid}`;
@@ -57,7 +59,21 @@ export async function next(h: Harness, target: string, withGuides = true) {
     await h.store.passDesk(desk, claim, holder(w.wakeId), config.session.leaseMinutes);
     save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], snapshot: [...w.view.snapshot], steps: [] });
     const session = fs.readFileSync(path.join(DESK_SRC, "SESSION.md"), "utf8").trim();
-    return [...(withGuides ? [w.system, "---", session, "---"] : []), ...(h.world.sources ? [`This setting is invented, and so is everyone in it. Use this instead of the web and of Harper's people data, and nothing next to it.\n\n${h.world.sources}`] : []), `Wake id: ${called(target, w.wakeId)}`, w.prompt].join("\n\n");
+    const dir = path.dirname(w.view.root);
+    const name = called(target, w.wakeId);
+    const write = (file: string, parts: string[]) => {
+      fs.writeFileSync(path.join(dir, file), `${parts.join("\n\n")}\n`);
+      return path.join(dir, file);
+    };
+    const files = [
+      ...(withGuides ? [write("guides.md", [w.system, "---", session])] : []),
+      write("wake.md", [...(h.world.sources ? [`This setting is invented, and so is everyone in it. Use this instead of the web and of Harper's people data, and nothing next to it.\n\n${h.world.sources}`] : []), `Wake id: ${name}`, w.prompt]),
+    ];
+    return [
+      `Wake id: ${name}. Desk: ${desk}.`,
+      `Read ${files.length > 1 ? "these from beginning to end, in this order" : "this from beginning to end"}, in parts where one read doesn't reach:\n${files.map((f) => `- ${f}`).join("\n")}`,
+      `This wake's folder is ${dir}. Everything you write for this wake goes in it.`,
+    ].join("\n\n");
   }
   return null;
 }
@@ -69,6 +85,13 @@ async function held(h: Harness, s: Saved) {
 
 const sessionTools = (h: Harness, w: OpenWake) =>
   toolList({ store: h.store, view: w.view, desk: w.desk, wakeId: w.wakeId, clock: h.clock, world: h.world });
+
+// A file of arguments from anywhere else may be another wake's, for another company.
+export function ownFile(s: Saved, file: string) {
+  const dir = path.dirname(s.root);
+  if (!path.resolve(file).startsWith(dir + path.sep)) throw new Error(`Nothing was done. Give a file in this wake's own folder, ${dir}.`);
+  return file;
+}
 
 export function describeTools(h: Harness, s: Saved) {
   return sessionTools(h, opened(s))

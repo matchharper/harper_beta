@@ -134,10 +134,11 @@ export async function group(ref: string, o: { since?: string } = {}) {
 export async function paper(refs: string[]) {
   const out: string[] = [];
   for (const ref of refs) {
-    const doi = ref.match(/10\.\d{4,9}\/[^\s?#]+/)?.[0] ?? (/arxiv\.org\/\w+\/([\d.]+?)(v\d+)?$/i.test(ref) ? `10.48550/arXiv.${ref.match(/arxiv\.org\/\w+\/([\d.]+?)(v\d+)?$/i)![1]}` : undefined);
+    const arxiv = ref.match(/(?:arxiv\.org\/\w+\/|^(?:arxiv:)?)(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$/i)?.[1];
+    const doi = ref.match(/10\.\d{4,9}\/[^\s?#]+/)?.[0] ?? (arxiv && `10.48550/arXiv.${arxiv}`);
     const id = doi ? `doi:${doi}` : ref.match(/W\d+$/i)?.[0];
     if (!id) {
-      out.push(`${ref}: give a DOI, an arXiv link or a DOI link.`);
+      out.push(`${ref}: give a DOI, a DOI link, or an arXiv link or number.`);
       continue;
     }
     try {

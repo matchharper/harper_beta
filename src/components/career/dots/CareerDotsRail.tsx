@@ -4,7 +4,7 @@ import { Compass } from "@/components/animate-ui/icons/hugeicons/compass";
 import { FolderOpen } from "@/components/animate-ui/icons/hugeicons/folder-open";
 // 2026-12-14: the feed is switched off (collection stopped, no way in). Uncomment to bring it back.
 // import { LayoutDashboard } from "@/components/animate-ui/icons/hugeicons/layout-dashboard";
-import { Layers01 } from "@/components/animate-ui/icons/hugeicons/layers-01";
+import { GalleryVerticalEnd } from "@/components/animate-ui/icons/hugeicons/gallery-vertical-end";
 import { Message01 } from "@/components/animate-ui/icons/hugeicons/message-01";
 import { SquareKanban } from "@/components/animate-ui/icons/hugeicons/square-kanban";
 import { UserRound } from "@/components/animate-ui/icons/hugeicons/user-round";
@@ -88,7 +88,7 @@ export function useDotsPlaces({
     {
       place: "recommended",
       label: t("career.dots.nav.recommended", "추천"),
-      Icon: Layers01,
+      Icon: GalleryVerticalEnd,
       mark: recommendedCount > 0 ? "new" : undefined,
     },
     {

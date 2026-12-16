@@ -3,13 +3,13 @@
 // workspace. Until the team turns sending on (HEADHUNTER_DELIVERY=send), every message to
 // someone outside waits on the team screen to be released. `SimWorld` (sim.ts) is a closed
 // world for end-to-end tests.
-import { lookupContact } from "./live/contacts.js";
+import { lookupContact, LookupDown } from "./live/contacts.js";
 import { careerAccount, optedOut, personRecords, priorContact } from "./live/history.js";
 import { withLinks } from "../../src/lib/headhunter/shared.js";
 import { sendMail } from "./live/mail.js";
 import { publishedAddress } from "./live/page.js";
 import { openMeetRoom } from "./live/meet.js";
-import { postSlack, postTeamThread } from "./live/slack.js";
+import { notifyTeam, postSlack, postTeamThread } from "./live/slack.js";
 import type { DispatchResult } from "./outbox.js";
 import type { Message, PersonRec, Store } from "./store.js";
 import type { World } from "./tools.js";
@@ -64,8 +64,19 @@ export class LiveWorld implements World {
     return openMeetRoom();
   }
 
-  lookupContact(name: string, profile: string, store: Store, at: Date) {
-    return lookupContact(name, profile, store, at);
+  private toldTeam = "";
+  async lookupContact(name: string, profile: string, store: Store, at: Date) {
+    try {
+      return await lookupContact(name, profile, store, at);
+    } catch (error) {
+      // Every ask fails until someone fixes it. Once a day is enough to hear it.
+      const day = at.toISOString().slice(0, 10);
+      if (error instanceof LookupDown && error.needsTeam && this.toldTeam !== day && (await store.lookupsRefused(new Date(at.getTime() - 86_400_000))) <= 1) {
+        this.toldTeam = day;
+        await notifyTeam(`:warning: 후보 연락처를 찾지 못하고 있습니다. ${error.message}. treg 열쇠(TREG_API_KEY)와 잔액을 확인해 주세요.`).catch(() => {});
+      }
+      throw error;
+    }
   }
   checkAddress(email: string, page: string) {
     return publishedAddress(email, page);

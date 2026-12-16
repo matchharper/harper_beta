@@ -16,7 +16,7 @@ export const REVIEW_SYSTEM_FILES = new Set(["thread.md", "log.md"]);
 export function alwaysShown(rel: string) {
   const segs = rel.split(path.sep).filter(Boolean);
   const name = segs.at(-1) ?? "";
-  if (segs.length === 3 && segs[0] === "searches") return ["STATUS.md", "BRIEF.md", "PITCH.md"].includes(name);
+  if (segs.length === 3 && segs[0] === "searches") return ["STATUS.md", "BRIEF.md", "CRITERIA.md", "PITCH.md"].includes(name);
   if (segs.length === 3 && segs[0] === "people") return ["STATUS.md", "PERSON.md"].includes(name);
   if (segs.join("/") === "playbook/LESSONS.md" || segs.join("/") === "harper/review/STATUS.md") return true;
   return segs.length === 5 && segs[0] === "searches" && segs[2] === "people" && name === "ask.md";
@@ -43,7 +43,7 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
     // What Harper learned about a field, a lab or a team while looking, for every later search.
     if (segs[0] === "library") return "rw";
     if (segs[0] !== "searches" || segs[1] !== id) return "none";
-    return segs[2] === "docs" || (segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2])) ? "r" : "rw";
+    return segs[2] === "docs" || segs[2] === "scores" || (segs.length === 3 && SEARCH_SYSTEM_FILES.has(segs[2])) ? "r" : "rw";
   }
   if (segs[0] === "people" && segs[1] === id) {
     if (segs[2] === "docs") return "r";
@@ -53,9 +53,11 @@ export function fileAccess(linked: ReadonlySet<string>, desk: DeskId, rel: strin
   // Harper can weigh the opening it talks about against the others it knows.
   if (segs[0] === "searches" && segs.length === 3 && segs[2] === "MATCHING.md") return "r";
   if (segs[0] === "searches" && linked.has(segs[1])) {
-    // Everything about the opportunity but the other candidates' folders and system records.
-    if (segs[2] === "conversations.md" || segs[2] === "log.md") return "none";
-    return segs[2] !== "people" || segs[3] === id ? "r" : "none";
+    // What is about the opportunity, named one by one: a search keeps its list of candidates
+    // under whatever name it likes, so anything not named here may tell of other people.
+    if (segs[2] === "people") return segs[3] === id ? "r" : "none";
+    if (segs[2] === "docs") return "r";
+    return ["BRIEF.md", "PITCH.md", "thread.md", "research/company.md"].includes(segs.slice(2).join("/")) ? "r" : "none";
   }
   return "none";
 }

@@ -10,6 +10,7 @@ import { actionItemsAdapter, appointmentsAdapter, followsAdapter, formsAdapter, 
 import { activityAdapter, applicationsAdapter, messagesAdapter, recommendationsAdapter } from "./adapters/records";
 import { documentsAdapter, profileAdapter, profilesAdapter } from "./adapters/profile";
 import { sharedCompaniesAdapter } from "./adapters/shared";
+import { companyWeightsAdapter } from "./adapters/companyWeights";
 import { calendarAdapter, mailAdapter } from "./adapters/external";
 import { docsAdapter, skillsAdapter, toolResultsAdapter } from "./adapters/static";
 import { asFolder } from "./paths";
@@ -26,6 +27,7 @@ export const WORKSPACE_ADAPTERS: WorkspaceAdapter[] = [
   homeAdapter,
   appointmentsAdapter,
   followsAdapter,
+  companyWeightsAdapter,
   goalsAdapter,
   searchesAdapter,
   workNotesAdapter,

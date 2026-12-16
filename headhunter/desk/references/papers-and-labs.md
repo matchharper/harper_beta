@@ -21,4 +21,4 @@ What the record gets wrong:
 
 Labs list members under names like Members, People, Team, 구성원, 졸업생, Alumni. Alumni entries often say where each went. A professor's news page says who defended and who won what, with dates.
 
-An address someone put on their own page, their lab's page or a paper can be given to `open_conversation` as `address`, with the page that shows it. arXiv's HTML version (`https://arxiv.org/html/<id>`) shows the authors' addresses; a PDF can't be checked. Personal and university addresses are used, an employer's is not.
+An address someone put on their own page, their lab's page or a paper can be given to `open_conversation` as `address`, with the page that shows it. A paper's first page shows its authors' addresses, and `hh page` reads PDFs (`https://arxiv.org/pdf/<id>`) as well as arXiv's HTML version. The latest paper has the address most likely to be open: a school one may close after they graduate. Personal and university addresses are used, an employer's is not.

@@ -5,6 +5,7 @@ import { readCompanyCards, type CompanyCard, type KnownCompanies } from "../comp
 import { leaveOutClosed, readExternalEvaluationResults } from "./externalEvaluationResults";
 import type { PostingRef } from "./postingLiveness";
 import { evaluationEmployerId } from "./formatters";
+import { readCompanyStanding } from "./companyStanding";
 import {
   formatLedger, formatPoolOptionLines, formatRouteHistory, MATCHING_CANDIDATE_COLUMNS, readPoolOptionFacts, readRouteHistory,
   recordSearchInPool, type Ledger,
@@ -105,8 +106,11 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   // The page, its counts and cursor come from the stored evaluation reader; this adds option numbers, the
   // ledger and decision facts. The reader needs only the run's ID, so it starts with the run's read; it is
   // used once the run is known to have finished.
+  // One option per company, ordered by its score times the company's weight (companyStanding.ts): a company with many
+  // similar postings fills one line, and one recommended lately sits lower unless something there scores higher.
   const reading = readExternalEvaluationResults({ admin, userId: args.userId, runId: args.runId, cursor: args.cursor,
-    limit: args.limit ?? SEARCH_PAGE_OPTIONS, excludePreviouslyRecommended: true, includeCompanyResearch: false })
+    limit: args.limit ?? SEARCH_PAGE_OPTIONS, excludePreviouslyRecommended: true, includeCompanyResearch: false,
+    byCompany: { standing: readCompanyStanding(admin, args.userId) } })
     .then(value => ({ value: value as Row, failure: undefined }), (failure: unknown) => ({ value: undefined, failure }));
   // The run's ID lists are read inside the database where they are used, so they are not part of this read.
   const { data: run, error } = await db(admin, "external_recommendation_runs").select(RUN_COLUMNS)
@@ -182,7 +186,8 @@ export async function renderSearch(admin: TalentAdminClient, args: {
   const options = formatPoolOptionLines(optionFacts, page.map(e => {
     const p = poolOf.get(key(e)) as Row | undefined;
     return { key: { roleId: e.role_id, companyWorkspaceId: e.role_id ? null : e.company_workspace_id },
-      number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles };
+      number: p?.number, score: scoreOf(e.assessment), fresh: p ? p.first_run_id === run.id : undefined, angles: p?.angles,
+      note: typeof e.company_facts === "string" ? e.company_facts : undefined };
   }), { locale: args.locale, companyOnce: true });
   const lines = withEmployerCards(options, employers, cards);
   // Employers whose overview this result showed; publishing them later in the request doesn't show the card again.
@@ -209,7 +214,9 @@ export async function renderSearch(admin: TalentAdminClient, args: {
     page.some(e => e.role_id) ? "Options (roles are hiring; Harper checks postings against their sources and drops closed ones):" : "",
     ...lines,
     "",
-    page.length ? `Showing ${page.length} of ${listed}, highest score first.${structured.evaluationCursor ? ` Next: cursor ${structured.evaluationCursor}.` : ""}` : "No options to list.",
+    page.length ? structured.companyView
+      ? `Showing ${page.length} of ${listed} companies, one option each (its best not yet recommended), ordered by score times the company's weight; ${Number(structured.optionCount ?? listed).toLocaleString("en-US")} options not yet recommended across them.${structured.evaluationCursor ? ` Next: cursor ${structured.evaluationCursor}.` : ""}`
+      : `Showing ${page.length} of ${listed}, highest score first.${structured.evaluationCursor ? ` Next: cursor ${structured.evaluationCursor}.` : ""}` : "No options to list.",
     `Search run ${run.id}.`,
   ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
   return { ...structured, runId: run.id, matchingId, status: run.status, failures: run.metrics?.errors ?? [], companiesShown, ...(ledger ? { ledger } : {}),

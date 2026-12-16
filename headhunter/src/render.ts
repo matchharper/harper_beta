@@ -6,7 +6,8 @@ import { type Call, CALL_ENDS, callsOf, docChanges, docsOf, docVersion } from ".
 import { ago, fmt } from "./clock.js";
 import { config, DESK_SRC, TIME_ZONE } from "./config.js";
 import { type DeskView, lastReview } from "./files.js";
-import { ANSWERS, assessmentOf, type Consent, type DeskId, DISCLOSURES, type LedgerLine, type Message, normalizeRef, OUTCOMES, type PersonRec, type Store, type WakeEvent } from "./store.js";
+import { criteriaIn, type Criterion, type Placing, scoreFiles, spread, stoodThen } from "../../src/lib/headhunter/scores.js";
+import { ANSWERS, assessmentOf, type Consent, type DeskId, DISCLOSURES, type LedgerLine, type Message, normalizeRef, OUTCOMES, type PersonRec, type Store, TAKEN_BACK, VERDICTS, type WakeEvent } from "./store.js";
 
 export type DeskKind = "search" | "person" | "review";
 export const deskKind = (desk: DeskId): DeskKind => (desk.startsWith("searches/") ? "search" : desk.startsWith("people/") ? "person" : "review");
@@ -54,7 +55,7 @@ function companyThread(messages: Message[], desk: DeskId, now: Date) {
 }
 
 // A message that went out, or is on its way: not one the team discarded or that failed.
-const reached = (m: Message) => !m.delivery || ["sent", "queued", "sending"].includes(m.delivery);
+export const reached = (m: Message) => !m.delivery || ["sent", "queued", "sending"].includes(m.delivery);
 
 function fileIndex(root: string, dir: string, now: Date) {
   const rows: string[] = [];
@@ -92,7 +93,8 @@ export function threadText(messages: Message[]) {
     .filter((m) => !isReport(m))
     .map((m) => {
       const who = m.dir === "out" ? `Harper → ${m.who}` : m.who;
-      const tags = [m.channel, m.subject ? `subject: ${m.subject}` : "", m.delivery && deliveryNote[m.delivery] ? deliveryNote[m.delivery] : ""];
+      const note = m.delivery === "discarded" && m.deliveryDetail?.startsWith(TAKEN_BACK) ? `never sent. ${m.deliveryDetail}` : m.delivery && deliveryNote[m.delivery];
+      const tags = [m.channel, m.subject ? `subject: ${m.subject}` : "", note || ""];
       return quote(who, m.ts, m.text, ` via="${tags.filter(Boolean).join("; ")}"`);
     })
     .join("\n\n");
@@ -107,6 +109,7 @@ export async function writeSystemFiles(store: Store, view: Pick<DeskView, "root"
   await writeDocs(store, view.root, view.desk);
   if (deskKind(view.desk) === "search") {
     fs.writeFileSync(path.join(dir, "conversations.md"), header + (await conversations(store, view.desk.split("/")[1], now)) + "\n");
+    await writeScores(store, view);
   }
   fs.writeFileSync(path.join(dir, "log.md"), header + ((await wakeLog(store, view.desk)) || "(no earlier wakes)") + "\n");
 }
@@ -135,6 +138,44 @@ async function writeDocs(store: Store, root: string, desk: DeskId) {
   }
 }
 
+// Where everyone stands on the criteria of a search: written for each wake, and again after
+// `score_people`.
+export async function writeScores(store: Store, view: Pick<DeskView, "root" | "desk">) {
+  const id = view.desk.split("/")[1];
+  const dir = path.join(view.root, view.desk, "scores");
+  const rows = await store.placings(id);
+  const said = await verdicts(store, id, rows);
+  const answers = new Map(said.map((v) => [v.ref, `${TOLD[v.line.kind]} (${fmt(v.line.at)})`]));
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const [name, body] of scoreFiles(criteriaNow(view), rows, answers)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), `<!-- System record, written by \`score_people\`; edits are discarded. -->\n\n${body}`);
+  }
+}
+
+const criteriaNow = (view: Pick<DeskView, "root" | "desk">) => {
+  const file = path.join(view.root, view.desk, "CRITERIA.md");
+  return criteriaIn(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+};
+
+// What the company made of each person, oldest first, with who they are among those placed.
+async function verdicts(store: Store, id: string, placed: Placing[]) {
+  const lines = (await store.ledgerOfSearch(id)).filter((l) => VERDICTS.includes(l.kind));
+  const refs = await store.placedRefs(placed, lines.map((l) => ({ name: l.name, profile: l.ref })));
+  return lines.map((line, i) => ({ line, ref: refs[i]! }));
+}
+
+// The company's answers beside where Harper had placed each person: where the liked and the
+// passed over part on a criterion it matters here, and where they don't it may not.
+const VERDICTS_SHOWN = 40;
+async function verdictLines(store: Store, id: string, criteria: Criterion[], rows: Placing[]) {
+  const said = await verdicts(store, id, rows);
+  return [
+    ...(said.length > VERDICTS_SHOWN ? [`(the latest ${VERDICTS_SHOWN} of ${said.length})`] : []),
+    ...said.slice(-VERDICTS_SHOWN).map(({ line, ref }) => `- ${line.name}, ${fmt(line.at)}. ${TOLD[line.kind]}: ${line.text.replace(/\s+/g, " ").trim()}\n  Placed by then: ${stoodThen(criteria, rows, ref, line.at)}.`),
+  ].join("\n");
+}
+
 // Documents the other side can edit: who saved last, and what changed since Harper read it.
 async function sharedDocs(store: Store, desk: DeskId, now: Date) {
   const rows: string[] = [];
@@ -158,7 +199,7 @@ async function callList(store: Store, desk: DeskId) {
 
 // The desk's history, newest first, so that STATUS.md only has to hold the present.
 async function wakeLog(store: Store, desk: DeskId) {
-  const outward = new Set(["send", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
+  const outward = new Set(["send", "take_back", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
   return (await store.wakeLog(desk))
     .reverse()
     .map((w) => {
@@ -226,6 +267,9 @@ const TOLD: Record<string, string> = {
   status: "told",
   wants_to_meet: "The company wants to meet them",
   passed: "The company passed",
+  example_liked: "The company liked this example",
+  example_maybe: "The company would talk to someone like this, but not first",
+  example_not_it: "The company said this example isn't it",
   meeting_set: "A meeting was set",
   met: "They met",
   fell_through: "It fell through",
@@ -285,13 +329,16 @@ async function conversations(store: Store, search: string, now: Date) {
     const person = (await store.person(l.person))!;
     const about = ledger.filter((x) => x.person === person.id || person.refs.some((r) => normalizeRef(r) === x.ref));
     about.forEach((x) => told.add(x));
-    const msgs = (await store.messages(`people/${l.person}`)).filter((m) => m.party === "person" && (m.dir === "in" || reached(m)));
+    const every = (await store.messages(`people/${l.person}`)).filter((m) => m.party === "person");
+    const waiting = every.filter((m) => m.delivery === "held").at(-1);
+    const msgs = every.filter((m) => m.dir === "in" || reached(m));
     const last = (dir: "in" | "out") => msgs.filter((m) => m.dir === dir).at(-1);
     const out = last("out");
     const inn = last("in");
     const facts = [
       `opened ${fmt(l.openedAt)}`,
-      out ? `Harper last wrote ${fmt(out.ts)} (${ago(out.ts, now)})` : "Harper has not written yet",
+      out ? `Harper last wrote ${fmt(out.ts)} (${ago(out.ts, now)})` : waiting ? "nothing has reached them yet" : "Harper has not written yet",
+      waiting ? `a message written ${fmt(waiting.ts)} waits for the team to release (\`take_back\` if it should not go out now)` : "",
       inn ? `they last wrote ${fmt(inn.ts)} (${ago(inn.ts, now)})` : "no reply yet",
       consentLine(l.consent),
       ownAnswer(about) ? `their answer, inside Harper only: ${ownAnswer(about)}` : "",
@@ -320,6 +367,7 @@ export async function wakeMessage(
   now: Date,
   wakeId = "",
   extra: ExtraRecord[] = [],
+  reviewed = false,
 ) {
   const desk = view.desk;
   const kind = deskKind(desk);
@@ -332,7 +380,8 @@ export async function wakeMessage(
       `Now: ${fmt(now)}, ${TIME_ZONE}`,
       `Your desk: ${desk}`,
       `Workspace root: ${view.root} (file tools take absolute paths; paths in the guides are relative to this root)`,
-      "This is an unattended wake. Nobody is watching in real time or waiting to approve anything.",
+      "This is an unattended wake. Nobody is watching in real time.",
+      ...(reviewed ? ["What you write to a company or a person waits for the Harper team to read and release it, so it has reached nobody when this wake ends, and may go out later or not at all. Say so in your files, and count a follow-up from the day it went out, not from today. When the hour matters, write it now and say in `for_team` when it should go."] : []),
       "",
       "Why you were woken:",
       ...events.map((e, i) => `${i + 1}. ${reason(e)}`),
@@ -363,6 +412,11 @@ export async function wakeMessage(
     const stopped = rec.closedAt ? ` The search was closed ${fmt(rec.closedAt)}.` : rec.suppressed ? ` They asked Harper to stop writing (${fmt(rec.suppressed.at)}); messages to them are refused.` : "";
     deskParts.unshift(record("company", `${rec.company}. Contacts: ${rec.contacts.map((c) => c.name).join(", ")}. Reached by ${channels.join(" and ")}.${stopped}`));
     deskParts.push(core(view.root, `${desk}/BRIEF.md`));
+    deskParts.push(core(view.root, `${desk}/CRITERIA.md`));
+    const placed = await store.placings(id);
+    if (placed.length) deskParts.push(record(`how many people stand where on these criteria, ${new Set(placed.map((r) => r.ref)).size} in all (who and why: ${desk}/scores/)`, spread(criteriaNow(view), placed).join("\n") || "(the criteria they were placed on are no longer in CRITERIA.md)"));
+    const answered = await verdictLines(store, id, criteriaNow(view), placed);
+    if (answered) deskParts.push(record("what the company made of people, beside where you had placed them", answered));
     deskParts.push(record("conversation with the company", companyThread(messages, desk, now)));
     deskParts.push(record("conversations with people", await conversations(store, id, now)));
     const shelf = fileIndex(view.root, "library", now).split("\n");
@@ -455,14 +509,26 @@ async function reviewRecords(store: Store, now: Date) {
   ];
   const told = new Set<string>(DISCLOSURES);
   const came = new Set<string>([...OUTCOMES, ...ANSWERS]);
-  const cases = pairs
-    .filter((p) => p.some((l) => l.at >= since))
-    .map((p) =>
-      [
-        `- ${p[0].name} at searches/${p[0].search}${p.find((l) => l.person) ? ` (people/${p.find((l) => l.person)!.person})` : ""}`,
-        ...p.filter((l) => told.has(l.kind) || came.has(l.kind)).map((l) => `  - ${ledgerText([l]) || `${fmt(l.at)} ${TOLD[l.kind]}, never delivered`}${l.forecast ? `\n    Forecast then: ${l.forecast}` : ""}`),
-      ].join("\n"),
-    );
+  const recent = pairs.filter((p) => p.some((l) => l.at >= since));
+  // Where each stood on their search's criteria when the company first answered about them.
+  const stood = new Map<string, string>();
+  for (const id of new Set(recent.map((p) => p[0].search))) {
+    const rows = await store.placings(id);
+    if (!rows.length) continue;
+    const criteria = criteriaIn(await store.readFile(`searches/${id}/CRITERIA.md`));
+    for (const { line, ref } of await verdicts(store, id, rows)) {
+      const key = `${id} · ${line.person ?? line.ref}`;
+      if (!stood.has(key)) stood.set(key, stoodThen(criteria, rows, ref, line.at));
+    }
+  }
+  const cases = recent.map((p) => {
+    const placed = stood.get(`${p[0].search} · ${p[0].person ?? p[0].ref}`);
+    return [
+      `- ${p[0].name} at searches/${p[0].search}${p.find((l) => l.person) ? ` (people/${p.find((l) => l.person)!.person})` : ""}`,
+      ...p.filter((l) => told.has(l.kind) || came.has(l.kind)).map((l) => `  - ${ledgerText([l]) || `${fmt(l.at)} ${TOLD[l.kind]}, never delivered`}${l.forecast ? `\n    Forecast then: ${l.forecast}` : ""}`),
+      ...(placed ? [`  - On the search's criteria when the company answered: ${placed}`] : []),
+    ].join("\n");
+  });
   const people = await store.people();
   const messages = (await store.messages()).filter((m) => m.party === "person" && !m.introFor);
   const wrote = people.filter((p) => messages.some((m) => m.desk === `people/${p.id}` && m.dir === "out" && reached(m)));

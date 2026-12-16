@@ -211,6 +211,7 @@ LLM이 긴 요약을 통째로 다시 쓰면 내용이 줄거나 어긋나는 �
 | `notes/` | work note(4.1). 목표의 검색에 붙은 것은 `goals/<목표>/notes/`에 보인다 | 읽기만(2026-11-27). 한 일은 일지가 남긴다(4.6) |
 | `companies/<회사>.md` | 그 회사에 연결한 Memory 행과 그 회사 note의 경로(4.2) | 행 단위. 행 단위 파일에 `write`가 오면 코드가 줄마다 행으로 읽는다. 경로만 주면 행을 더하고, `경로@revision`이면 쓴 행이 파일 전체가 된다(2026-11-26). 그 전에는 거절했고, 돌아보기가 거절을 받고 회사 파일을 포기했다 |
 | `action_items.md` | 홈 할 일 목록(`career_action_items`의 열린 카드) | 행 단위. 기존 할 일 실행기를 거친다(4.8) |
+| `company_weights.md` | Harper가 낮춘 회사와 가중치·이유(`talent_company_weights`, 2026-12-16 새 표, 운영 미적용) | 행 단위. 더하거나 바꾸기는 백그라운드 실행에서만, 지우기(되돌리기)는 대화에서도. 후보 목록의 순서에 곱해진다([추천 문서](career-good-opportunity-recommendation-ko.md) 2.22) |
 | `records/` | 추천과 반응, 지원 단계와 바꾼 사람, 지원에 쓴 브라우저 세션과 마지막 실행, 회사와 주고받은 메시지, 검색·실행 영수증 | 읽기만. 항목마다 파일 하나, 최신부터 |
 | `profile.md`, `profiles/`, `documents/` | 기본 프로필, 역할별 프로필 사본, 문서 | 읽기만 |
 | `shared/companies/<회사>/` | 공용 회사 자료와 회사 카드(4.4) | 읽기만 |
@@ -707,6 +708,7 @@ E·F·G사는 최근 인원을 줄였다는 기사(11/05)가 있어 뺐고, 이 
 - 밤 돌아보기: 그날 대화와 기록에 비춰 목록을 고친다. 꺼냈거나 답이 나온 것과 그날 의미가 없어진 것은 빼고, 그날 미뤄졌는데 아무 데도 없는 것은 더한다(memory-review). 사람이 없는 실행이 고칠 수 없는 사용자 사실(`USER.md`, `PREFERENCES.md`)의 수정도 여기에 적어 다음 대화에서 확인한다.
 - 정해진 시각에 할 일은 이 목록만으로는 Harper를 깨우지 않는다. 예약이 따로 있어야 한다.
 - 크기 예산은 1,500토큰이다(`CORE_BUDGET.bringUp`). 넘기는 쓰기는 실패하고 무엇을 줄일지 돌려준다(3.5).
+- 한 번 꺼냈는데 그 사람이 답하지 않고 넘어간 질문은 그것으로 지금의 답이 된다(2026-12-16, 사용자 결정). 다시 꺼내는 것은 새 일이 이유를 줄 때뿐이다. 공고 마감이 다가오거나, 회사가 연락하거나, 비슷한 기회가 생긴 경우다. 그 전에는 정기 실행이 매번 같은 미승인 지원과 같은 질문을 꺼냈다. 원인은 입력 네 곳이었다. 기본 지침은 꺼낸 항목을 빼라고만 했다. memory-review는 '그 사람이 미뤄 둔 질문'을 더할 것으로 적었고, proactive-contact는 연락마다 '그 사람의 답에 달린 것'을 한 줄 말하게 했다. follow-through는 승인되지 않은 지원을 다시 보이거나 무엇이 막는지 묻게 했다. 기본 지침에 위 문장을 넣고, 나머지 셋의 그 말은 지웠다. 일지의 쉬는 상태에도 '그 사람이 넘김'을 더했다. 이미 쌓인 사용자들의 `TO_BRING_UP.md`는 일괄로 고치지 않았다. 다음 밤 돌아보기가 새 기준으로 고친다.
 
 **미리 정하는 팔로업과의 관계.** 코드는 멈춘 일을 기록과 시간으로 찾아 정기 실행 입력에 사실로 넣는다(5절 13번). 멈춘 일은 서버가 아는 사실이고, `TO_BRING_UP.md`는 Harper가 정한 것이다. 둘은 겹치지 않는다.
 
@@ -949,6 +951,7 @@ E·F·G사는 최근 인원을 줄였다는 기사(11/05)가 있어 뺐고, 이 
 - **2026-12-13** — 메시지를 보낼 때 열어 둔 자료와 답장 대상을 턴의 사실로 넣었다(로컬, 미배포). 지금까지는 열어 둔 기회와 폼만 들어갔다. 자료 화면(`/career/documents?documentId=`)에서 "여기 두 번째 줄 고쳐 줘"라고 하면 Harper는 어느 문서인지 알 수 없었다. 이제 채팅 요청이 `viewedDocumentId`와 `replyToMessageId`를 받는다. 서버는 그 사람의 문서와 메시지인지 확인해 `talent_messages.payload`의 `viewedDocument`·`replyTo`에 남기고, 사건 사실에 한 줄씩 쓴다: `Open on their screen when they sent it: the document "…" (document ID@revision, kind …, origin …).`, `They sent it as a reply to your earlier message N: "…".` 대화 이력의 그 사용자 메시지 아래에도 같은 내용이 붙는다. 큐로 도는 턴은 payload에서 같은 값을 읽는다([builders.ts](../src/lib/career/events/builders.ts), [chatTurnRequest.ts](../src/lib/career/harper/chatTurnRequest.ts), [opportunityFeedbackNote.ts](../src/lib/career/opportunityFeedbackNote.ts)). 읽기는 ID를 보낸 메시지에서만 한 번 더 생긴다. 기회의 '질문하기'도 테마 B에서는 같은 답장 자리에 기회를 올려 보내고, 모델에는 기존 기회 언급 경로로 간다. 이모지 반응(`payload.reaction`)은 모델이 읽지 않는다. 단위 테스트로 확인했다. 12/14 로컬에서 페르소나 계정으로 실제 턴도 한 번씩 보냈다. 답장으로 보낸 메시지에는 `payload.replyTo`(대상 메시지 ID와 발췌)가, 이력서를 열어 두고 보낸 메시지에는 `payload.viewedDocument`(문서 ID · revision 1 · kind resume · origin harper_generated_resume)가 저장됐다. 뒤 메시지는 "여기 Harper 항목 설명을 바꿔줘"였고, Harper는 문서를 되묻지 않고 그 이력서를 고쳤다.
 - **2026-12-13** — 연락처 줄에서 메일함을 점검한 날짜를 뺐다(로컬, 미배포. 사용자: "이메일 유효 점검 시점 언제인지 LLM에 넣지마"). 줄은 `… · 주소 (mailbox valid)`처럼 판정만 남긴다. `find_contacts` 결과의 "looked up just now"도 뺐다. `email_checked_at`은 저장만 한다. 회사 카드의 버튼(연락하기 · 지원하기)으로 시작한 턴에도 대표 이력서 본문을 넣는다. 전에는 대상이 공고나 추천일 때만 들어가, 회사에 보낼 글을 쓰는 턴에 이력서가 없었다([input.ts](../src/lib/career/harper/input.ts) `namesApplicationTarget`).
 
+- **2026-12-16** — 사용자가 Career 품질 점검에서 고칠 것을 정해 구현했다(로컬, 미배포). (1) 후보 목록은 회사마다 하나, 최근 추천한 회사는 4주에 걸쳐 제자리, Harper가 백그라운드에서 회사를 낮추는 `company_weights.md`(3.5 표, [추천 문서](career-good-opportunity-recommendation-ko.md) 2.22). 새 표 `talent_company_weights`가 필요해 '새 테이블은 없다'의 예외다. 낮춘 회사는 다른 기록에서 다시 만들 수 없는 Harper의 결정이고, 후보 순서를 정하는 코드가 읽는다. (2) 넘어간 질문을 다시 꺼내지 않는다(4.7). (3) 지원 확인 폼은 그 사람이 답할 것, 읽고 승인할 것, 기록에서 채운 것 순서로 놓고 채운 것이 넷 이상이면 접는다(`forms/arrange.ts`). 채용 담당자에게 직접 보내는 메일은 지원 폼에서 빼서, 실행이 초안을 `GOAL.md`에 두고 지원을 넣었다는 답에 따로 폼으로 낸다(application skill). (4) 연락 메일은 받는 사람이 묻지 않은 약점이나 이직 사유를 먼저 말하지 않는다(outreach skill).
 
 ### 2026-11-30 · 웹 답장의 입력과 완료 저장
 

@@ -20,7 +20,7 @@ export async function beginWake(h: Harness, desk: DeskId, events: WakeEvent[], m
   const view = await openView(store, desk, now, root(wakeId));
   const system = systemPrompt(kind);
   const extra = kind === "person" ? await h.world.personRecords((await store.person(desk.split("/")[1]))!) : [];
-  const prompt = await wakeMessage(store, view, events, now, wakeId, extra);
+  const prompt = await wakeMessage(store, view, events, now, wakeId, extra, h.world.holdsOutbound);
   // The system prompt is stored once per distinct text; the wake record points to it.
   const hash = createHash("sha256").update(system).digest("hex").slice(0, 12);
   await store.startWake({ id: wakeId, desk, at: now.toISOString(), model, system: hash, systemText: system, events, prompt, runner: h.runner });

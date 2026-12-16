@@ -4,6 +4,7 @@ import { sqlLiteral } from "@/lib/sqlLiteral";
 import { resolveCompanyLogoUrl } from "@/lib/imageUrl";
 import { parseCrunchbaseRounds, parseLastRound, parseNpsHeadcount, usableFunding } from "@/lib/career/companyProfile";
 import { chooseCompanyHeadcount } from "@/lib/career/companyProfileTypes";
+import { companyNamesSql } from "./opportunitySearch.server";
 
 /**
  * Every option Harper's searches scored for one person, best first: the postings and the companies
@@ -23,6 +24,8 @@ export type EvaluatedRole = {
   companyDbId: number | null;
   companyFoundedYear: number | null;
   companyHeadcount: EvaluatedHeadcount | null;
+  /** Every name the company is listed under (LinkedIn, job sites), so a search in either language finds it. */
+  companyNames: string | null;
   location: string | null;
   recommended: boolean;
   feedback: string | null;
@@ -37,6 +40,8 @@ export type EvaluatedCompany = {
   companyWorkspaceId: string;
   companyDbId: number | null;
   name: string | null;
+  /** Every name the company is listed under (LinkedIn, job sites), so a search in either language finds it. */
+  names: string | null;
   logoUrl: string | null;
   headcount: EvaluatedHeadcount | null;
   /** The latest round as research recorded it, else the total raised. */
@@ -63,6 +68,7 @@ type Row = {
 
 type CompanyRow = {
   company_workspace_id: string;
+  names: string | null;
   location: string | null;
   founded_year: number | null;
   employee_count_range: unknown;
@@ -101,7 +107,7 @@ async function readCompanyFacts(admin: TalentAdminClient, workspaceIds: string[]
   const rows = await executeSql<CompanyRow>(
     admin,
     `
-    select w.company_workspace_id, cd.location, cd.founded_year, cd.employee_count_range,
+    select w.company_workspace_id, ${companyNamesSql()} as names, cd.location, cd.founded_year, cd.employee_count_range,
       case when jsonb_typeof(cd.harvestapi_information->'employeeCount') = 'number'
         then (cd.harvestapi_information->>'employeeCount')::float end as employee_count,
       (select d.content from public.company_datas d
@@ -185,6 +191,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       companyDbId: row.company_db_id,
       companyFoundedYear: Number(fact?.founded_year) || null,
       companyHeadcount: headcountOf(fact),
+      companyNames: fact?.names ?? null,
       location: row.location_text,
       recommended: Boolean(row.recommendation_id),
       feedback: row.feedback ?? null,
@@ -196,6 +203,7 @@ export async function readEvaluatedOptions(admin: TalentAdminClient, userId: str
       companyWorkspaceId: row.company_workspace_id,
       companyDbId: row.company_db_id,
       name: row.company_name,
+      names: fact?.names ?? null,
       logoUrl: logoOf(row),
       headcount: headcountOf(fact),
       funding: fundingOf(fact),

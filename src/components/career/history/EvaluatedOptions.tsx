@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, ChevronRight } from "lucide-react";
 import { Bookmark } from "@/components/animate-ui/icons/hugeicons/bookmark";
@@ -21,6 +21,8 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
+import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
+import { matchesOpportunitySearch, opportunitySearchTokens } from "@/lib/career/opportunitySearchText";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/store/useToastStore";
 import type {
@@ -29,6 +31,13 @@ import type {
   EvaluatedOptions,
   EvaluatedRole,
 } from "@/lib/career/matching/evaluatedOptions.server";
+import type {
+  OpportunitySearchCompany,
+  OpportunitySearchResult,
+  OpportunitySearchRole,
+} from "@/lib/career/matching/opportunitySearch.server";
+import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { formatSignedPercent } from "../company/CompanyFactsGrid";
 import { formatMonthLabel } from "../company/CompanyProfileCharts";
 import { formatEmployeeCountRange, formatFoundedYear } from "../watchlist/watchlistFormatters";
@@ -435,9 +444,209 @@ function useLikeWithUndo(userId: string | null | undefined, onOpenSaved: () => v
   };
 }
 
+/** Open postings and companies matching the search that Harper has not reviewed for this person yet. */
+function useUnreviewedOpportunities(userId: string | null | undefined, query: string) {
+  const { fetchWithAuth } = useCareerApi();
+  return useQuery({
+    queryKey: ["career-opportunity-search", userId, query] as const,
+    enabled: Boolean(userId && query),
+    staleTime: 60_000,
+    queryFn: async ({ signal }): Promise<OpportunitySearchResult> => {
+      const response = await fetchWithAuth(
+        `/api/talent/matchings/search?q=${encodeURIComponent(query)}`,
+        { signal }
+      );
+      if (!response.ok) throw new Error("Failed to search opportunities");
+      return response.json();
+    },
+  });
+}
+
+/**
+ * Asks Harper to review an option the way the person would: their own chat message, with the option mentioned so
+ * Harper reads that posting or company.
+ */
+function useReviewRequest() {
+  const chat = useOptionalCareerChatPanelContext();
+  const navigation = useCareerWorkspaceNavigation();
+  const logCareerEvent = useCareerLogEvent();
+  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const send = (id: string, text: string, mention: CareerOpportunityMention) => {
+    if (!chat || requested.has(id)) return;
+    setRequested((ids) => new Set(ids).add(id));
+    logCareerEvent(
+      "click_reviewed_search_request",
+      mention.targetKind === "company" ? { companyWorkspaceId: id } : { roleId: id }
+    );
+    void chat.onSendChatMessage({ text, opportunityMentions: [mention] });
+    navigation?.openChat();
+  };
+  return { available: Boolean(chat?.user), requested, send };
+}
+
+function RequestButton({ requested, onRequest }: { requested: boolean; onRequest: () => void }) {
+  const t = useCareerT();
+  return (
+    <MuteButton
+      variant="neutral"
+      size="sm"
+      disabled={requested}
+      onClick={(event) => {
+        event.stopPropagation();
+        onRequest();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {requested
+        ? t("career.history.evaluated.review_requested", "요청함")
+        : t("career.history.evaluated.request_review", "검토 요청")}
+    </MuteButton>
+  );
+}
+
+/**
+ * Under the reviewed matches of a search: the open postings (or companies, on that tab) that also match, which
+ * Harper has not reviewed for this person. Each can be opened, or sent to Harper to review.
+ */
+function UnreviewedSearchResults({
+  tab,
+  roles,
+  companies,
+  pending,
+  failed,
+  onRetry,
+  onOpenPosting,
+  onOpenCompany,
+}: {
+  tab: "roles" | "companies";
+  roles: readonly OpportunitySearchRole[];
+  companies: readonly OpportunitySearchCompany[];
+  pending: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  onOpenPosting: (roleId: string) => void;
+  onOpenCompany: (companyDbId: number) => void;
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const lang = locale === "en" ? "en" : "ko";
+  const review = useReviewRequest();
+  const rows = tab === "roles" ? roles : companies;
+  if (!pending && !failed && !rows.length) return null;
+
+  return (
+    <section className="mt-8">
+      <h3 className="mb-2 px-2 text-[15px] font-medium">
+        {tab === "roles"
+          ? t("career.history.evaluated.unreviewed_roles", "아직 검토하지 않은 공고")
+          : t("career.history.evaluated.unreviewed_companies", "아직 검토하지 않은 회사")}
+      </h3>
+      {pending ? (
+        <OpportunityRowsSkeleton count={3} className="px-2" />
+      ) : failed ? (
+        <div role="alert" className="space-y-2 px-2 py-4 text-sm text-neutral-muted">
+          <p>{t("career.matchings.load_failed", "목록을 불러오지 못했어요.")}</p>
+          <MuteButton size="sm" onClick={onRetry}>
+            {t("career.matchings.retry", "다시 시도")}
+          </MuteButton>
+        </div>
+      ) : tab === "roles" ? (
+        <Table className="table-fixed text-[13px]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>{t("career.history.evaluated.role", "역할")}</TableHead>
+              <TableHead className="w-[38%]">{t("career.history.evaluated.company", "회사")}</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {roles.map((row) => (
+              <TableRow key={row.roleId} {...rowProps(() => onOpenPosting(row.roleId))}>
+                <TableCell>
+                  <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
+                  <SubLine className="truncate">{formatCareerLocation(row.location, lang) ?? row.location}</SubLine>
+                </TableCell>
+                <TableCell>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Logo url={row.companyLogoUrl} />
+                    <span className="truncate text-neutral-primary">{row.companyName}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="py-1 pr-1 pl-0 text-right">
+                  {review.available ? (
+                    <RequestButton
+                      requested={review.requested.has(row.roleId)}
+                      onRequest={() =>
+                        review.send(
+                          row.roleId,
+                          t("career.history.evaluated.request_review_role", "{company} {title} 공고도 검토해 줘", {
+                            values: { company: row.companyName ?? "", title: row.title ?? "" },
+                          }),
+                          { roleId: row.roleId, label: [row.companyName, row.title].filter(Boolean).join(" · ") }
+                        )
+                      }
+                    />
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <Table className="table-fixed text-[13px]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>{t("career.history.evaluated.company", "회사")}</TableHead>
+              <TableHead className="w-28">{t("career.history.evaluated.open_roles", "열린 공고")}</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {companies.map((row) => (
+              <TableRow
+                key={row.companyWorkspaceId}
+                {...rowProps(row.companyDbId !== null ? () => onOpenCompany(row.companyDbId!) : null)}
+              >
+                <TableCell>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Logo url={row.logoUrl} />
+                    <span className="truncate text-neutral-primary">{row.name}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="tabular-nums text-neutral-muted">
+                  {t("career.history.evaluated.open_roles_count", "{count}개", {
+                    values: { count: row.openRoles.toLocaleString() },
+                  })}
+                </TableCell>
+                <TableCell className="py-1 pr-1 pl-0 text-right">
+                  {review.available ? (
+                    <RequestButton
+                      requested={review.requested.has(row.companyWorkspaceId)}
+                      onRequest={() =>
+                        review.send(
+                          row.companyWorkspaceId,
+                          t("career.history.evaluated.request_review_company", "{company}도 검토해 줘", {
+                            values: { company: row.name ?? "" },
+                          }),
+                          { roleId: row.companyWorkspaceId, label: row.name ?? row.companyWorkspaceId, targetKind: "company" }
+                        )
+                      }
+                    />
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
 /**
  * A page in the opportunities panel: every option Harper's searches evaluated, postings and companies
  * on separate tabs, best first. Options already recommended are left out until the filter is turned off.
+ * A search (theme B) shows every reviewed match, then the open postings and companies Harper has not reviewed.
  */
 export function EvaluatedOptionsPage({
   userId,
@@ -469,18 +678,44 @@ export function EvaluatedOptionsPage({
   const [hideRecommended, setHideRecommended] = useState(true);
   const [shown, setShown] = useState(PAGE_ROWS);
   const [search, setSearch] = useState("");
+  const tokens = useMemo(() => opportunitySearchTokens(search), [search]);
+  const searchKey = tokens.join(" ");
+  const searching = tokens.length > 0;
+  // The server search runs once typing pauses.
+  const [settledKey, setSettledKey] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledKey(searchKey), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchKey]);
+  const unreviewed = useUnreviewedOpportunities(userId, embedded ? settledKey : "");
   const { roles, companies } = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase();
-    const matches = (...values: (string | null)[]) =>
-      !needle || values.some((value) => value?.toLocaleLowerCase().includes(needle));
+    // A search shows every reviewed match, recommended or not: hiding one would read as Harper not having it.
     const keep = <T extends { recommended: boolean }>(rows: readonly T[] = []) =>
-      hideRecommended ? rows.filter((row) => !row.recommended) : [...rows];
+      hideRecommended && !searching ? rows.filter((row) => !row.recommended) : [...rows];
     return {
-      roles: keep(query.data?.roles).filter((row) => matches(row.title, row.companyName, row.location)),
-      companies: keep(query.data?.companies).filter((row) => matches(row.name, row.hq)),
+      roles: keep(query.data?.roles).filter((row) =>
+        matchesOpportunitySearch(tokens, [row.title, row.companyName, row.companyNames, row.location])
+      ),
+      companies: keep(query.data?.companies).filter((row) =>
+        matchesOpportunitySearch(tokens, [row.name, row.names, row.hq])
+      ),
     };
-  }, [hideRecommended, query.data, search]);
+  }, [hideRecommended, query.data, searching, tokens]);
+  // What the server found beyond the reviewed list, for the words now in the field.
+  const extra = useMemo(() => {
+    if (!searching || settledKey !== searchKey || !unreviewed.data) return { roles: [], companies: [] };
+    const reviewedRoles = new Set(query.data?.roles.map((row) => row.roleId));
+    const reviewedCompanies = new Set(query.data?.companies.map((row) => row.companyWorkspaceId));
+    return {
+      roles: unreviewed.data.roles.filter((row) => !reviewedRoles.has(row.roleId)),
+      companies: unreviewed.data.companies.filter((row) => !reviewedCompanies.has(row.companyWorkspaceId)),
+    };
+  }, [query.data, searchKey, searching, settledKey, unreviewed.data]);
+  const extraPending = searching && (settledKey !== searchKey || unreviewed.isPending);
   const rows = tab === "roles" ? roles : companies;
+  const extraRows = tab === "roles" ? extra.roles : extra.companies;
+  const nothingFound =
+    searching && query.isSuccess && !rows.length && !extraPending && !unreviewed.isError && !extraRows.length;
 
   return (
     <section data-career-wide-page="" className="min-w-0 pb-10 text-neutral-primary">
@@ -492,21 +727,26 @@ export function EvaluatedOptionsPage({
               setSearch(value);
               setShown(PAGE_ROWS);
             }}
-            label={t("career.dots.opportunities.search_label", "Harper가 검토한 기회에서 찾기")}
+            label={t("career.dots.opportunities.search_label", "기회 찾기")}
             placeholder={t("career.dots.opportunities.search_placeholder", "회사, 포지션, 지역으로 찾기")}
             clearLabel={t("career.dots.opportunities.search_clear", "검색어 지우기")}
           />
           <div className="career-dots-chip-row">
-            <DotsChip selected={tab === "roles"} count={roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
+            <DotsChip selected={tab === "roles"} count={roles.length + extra.roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
               {t("career.history.evaluated.roles_tab", "기회")}
             </DotsChip>
-            <DotsChip selected={tab === "companies"} count={companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
+            <DotsChip selected={tab === "companies"} count={companies.length + extra.companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
               {t("career.history.evaluated.companies_tab", "회사")}
             </DotsChip>
-            <span className="career-dots-chip-divider" aria-hidden />
-            <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
-              {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
-            </DotsChip>
+            {/* A search shows recommended options too, so the filter has nothing to do then. */}
+            {searching ? null : (
+              <>
+                <span className="career-dots-chip-divider" aria-hidden />
+                <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
+                  {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
+                </DotsChip>
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -567,10 +807,16 @@ export function EvaluatedOptionsPage({
             {t("career.matchings.retry", "다시 시도")}
           </MuteButton>
         </div>
-      ) : tab === "roles" ? (
+      ) : nothingFound ? (
+        <p className="px-2 py-4 text-sm text-neutral-muted">
+          {t("career.history.evaluated.search_empty", "‘{query}’에 맞는 기회를 찾지 못했어요.", {
+            values: { query: search.trim() },
+          })}
+        </p>
+      ) : searching && !rows.length ? null : tab === "roles" ? (
         <RolesTable
           rows={roles.slice(0, shown)}
-          showStatus={!hideRecommended}
+          showStatus={!hideRecommended || searching}
           onOpen={(row) => {
             // /ops/update-metrics attributes a later 관심·지원 on this posting to this page by roleId.
             logCareerEvent("click_reviewed_role_open", { roleId: row.roleId });
@@ -581,7 +827,7 @@ export function EvaluatedOptionsPage({
       ) : (
         <CompaniesTable
           rows={companies.slice(0, shown)}
-          showStatus={!hideRecommended}
+          showStatus={!hideRecommended || searching}
           onOpen={(row) => {
             if (row.companyDbId === null) return;
             // A later follow of this company counts as a reaction from this page (companyId, as the follow log has it).
@@ -595,6 +841,24 @@ export function EvaluatedOptionsPage({
           {t("career.history.opportunity_recommendation_preview.show_more", "더보기")}
           <span className="ml-1 tabular-nums text-neutral-muted">{(rows.length - shown).toLocaleString()}</span>
         </MuteButton>
+      ) : null}
+      {searching && query.isSuccess ? (
+        <UnreviewedSearchResults
+          tab={tab}
+          roles={extra.roles}
+          companies={extra.companies}
+          pending={extraPending}
+          failed={unreviewed.isError}
+          onRetry={() => void unreviewed.refetch()}
+          onOpenPosting={(roleId) => {
+            logCareerEvent("click_reviewed_role_open", { roleId });
+            onOpenPosting(roleId);
+          }}
+          onOpenCompany={(companyDbId) => {
+            logCareerEvent("click_reviewed_company_open", { companyId: companyDbId });
+            onOpenCompany(companyDbId);
+          }}
+        />
       ) : null}
     </section>
   );

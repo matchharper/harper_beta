@@ -35,7 +35,7 @@ const when = (value: string | null | undefined) => {
 const usd = (value: unknown) => `$${Number(value ?? 0).toFixed(2)}`;
 
 const LEDGER: Record<string, string> = {
-  calibration: "방향 맞추기", recommendation: "소개", status: "상황 알림", wants_to_meet: "만나고 싶어 함", passed: "회사가 거절",
+  calibration: "방향 맞추기", recommendation: "소개", status: "상황 알림", wants_to_meet: "만나고 싶어 함", passed: "회사가 거절", example_liked: "예시가 맞다고 함", example_maybe: "만나 볼 수는 있다고 함", example_not_it: "예시가 아니라고 함",
   meeting_set: "만남 잡힘", met: "만남", fell_through: "무산",
   wants_in: "후보가 만나고 싶어 함", turned_down: "후보가 거절", not_brought: "Harper가 잇지 않음",
 };

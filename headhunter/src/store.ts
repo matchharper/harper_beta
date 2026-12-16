@@ -3,6 +3,7 @@
 // the same tables (supabase/migrations/20261214120500_headhunter.sql).
 import { createHash, randomBytes } from "node:crypto";
 import type { Db, Row } from "./db.js";
+import type { Placing } from "../../src/lib/headhunter/scores.js";
 
 export type DeskId = string; // "searches/<id>" | "people/<id>" | "harper/review"
 export const REVIEW_DESK: DeskId = "harper/review";
@@ -25,6 +26,9 @@ export type WakeEvent = {
 
 export type Party = "client" | "person" | "team";
 export type Delivery = "held" | "queued" | "sending" | "sent" | "failed" | "bounced" | "discarded";
+
+// How `delivery_detail` starts when Harper itself, and not the team, dropped a waiting message.
+export const TAKEN_BACK = "Taken back by Harper.";
 
 export type Message = {
   id: string;
@@ -81,7 +85,9 @@ export type Consent = { at: string; agreed: string; named: boolean };
 // company was shown or told about them, and what came of it. A line tied to a message counts
 // as known to the company only once that message went out.
 export const DISCLOSURES = ["calibration", "recommendation", "status"] as const;
-export const OUTCOMES = ["wants_to_meet", "passed", "meeting_set", "met", "fell_through"] as const;
+export const OUTCOMES = ["wants_to_meet", "passed", "meeting_set", "met", "fell_through", "example_liked", "example_maybe", "example_not_it"] as const;
+// What the company made of someone, whether they were brought to it or shown as an example.
+export const VERDICTS: readonly LedgerKind[] = ["wants_to_meet", "passed", "example_liked", "example_maybe", "example_not_it"];
 // The person's own answer, and Harper's decision not to connect someone who wanted it.
 export const ANSWERS = ["wants_in", "turned_down", "not_brought"] as const;
 export type LedgerKind = (typeof DISCLOSURES)[number] | (typeof OUTCOMES)[number] | (typeof ANSWERS)[number];
@@ -599,12 +605,54 @@ export class Store {
     return rows.map(toMessage).sort((a, b) => a.ts.localeCompare(b.ts));
   }
 
+  // --- where people stand on a search's criteria (scores.ts), every placing, oldest first
+  async placings(search: string): Promise<Placing[]> {
+    const rows = await this.db.query("select at, ref, name, criterion, scale, score, reason, basis from public.headhunter_scores where search_id = $1 order by id", [search]);
+    return rows.map((r) => ({ at: iso(r.at), ref: r.ref, name: r.name, criterion: r.criterion, scale: r.scale, score: r.score, reason: r.reason, basis: r.basis }));
+  }
+  async addPlacings(search: string, rows: Placing[], wakeId?: string) {
+    await this.db.query(
+      `insert into public.headhunter_scores (at, search_id, ref, name, criterion, scale, score, reason, basis, wake_id)
+       select at, $2, ref, name, criterion, scale, score, reason, basis, $3
+         from jsonb_to_recordset($1::jsonb) as x(at timestamptz, ref text, name text, criterion text, scale text, score smallint, reason text, basis text)`,
+      [JSON.stringify(rows), search, wakeId ?? null],
+    );
+  }
+  // Who each of these is among the people already placed: the same page, another page of theirs
+  // that their file names, or, with no page given, the only one of that name. Someone new is
+  // their own page; no page and no such person is null.
+  async placedRefs(placed: Placing[], people: { name: string; profile?: string }[]) {
+    const names = new Map(placed.map((r) => [r.ref, r.name]));
+    const own = people.map((p) => (p.profile ? normalizeRef(personRef(p.profile, p.name)) : null));
+    const fresh = people.flatMap((p, i) => (names.size && own[i] && !names.has(own[i]!) ? [pageOf(p.profile!)] : []));
+    const files = fresh.length
+      ? (await this.db.query<{ body: string }>("select body from public.headhunter_files where path like 'pool/%' and exists (select 1 from unnest($1::text[]) p where position(p in lower(body)) > 0)", [fresh])).map((f) => ({ name: nameIn(f.body), refs: refsIn(f.body) }))
+      : [];
+    return people.map((p, i) => {
+      if (!p.profile) {
+        const same = [...names].filter(([, n]) => sameName(n, p.name));
+        return same.length === 1 ? same[0][0] : null;
+      }
+      if (names.has(own[i]!)) return own[i];
+      const file = files.find((f) => f.refs.some((r) => pageOf(r) === pageOf(p.profile!)) && (ownPage(p.profile!) || sameName(f.name, p.name)));
+      return file?.refs.find((r) => names.has(r)) ?? own[i];
+    });
+  }
+
   // --- contact lookups: what was paid for, so the same profile is not paid for twice
   async recordLookup(rec: { ref: string; name: string; source: string; found: boolean; costUsd: number; detail?: Row; at: string }) {
     await this.db.query(
       "insert into public.headhunter_lookups (ref, name, source, found, cost_usd, detail, at) values ($1, $2, $3, $4, $5, $6, $7)",
       [normalizeRef(personRef(rec.ref, rec.name)), rec.name, rec.source, rec.found, rec.costUsd, JSON.stringify(rec.detail ?? {}), rec.at],
     );
+  }
+  // How often the address service turned Harper itself away (a wrong key, no balance).
+  async lookupsRefused(since: Date) {
+    const [row] = await this.db.query<{ n: string }>(
+      "select count(*) as n from public.headhunter_lookups where at > $1 and detail->>'status' in ('401', '402', '403') and detail->>'error' is not null",
+      [since.toISOString()],
+    );
+    return Number(row.n);
   }
   async lookups(ref: string) {
     return this.db.query<{ source: string; found: boolean; cost_usd: string; at: Date; detail: Row }>(

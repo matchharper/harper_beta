@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { HarperFace } from "@/components/career/face/HarperFace";
 import { useCareerT } from "@/i18n/useCareerT";
 import {
   careerBackgroundFace,
@@ -9,6 +8,7 @@ import {
 import type { CareerSchedule } from "@/lib/career/schedules/server";
 import { useCareerScheduleText } from "../../CareerAutomationSettingsSection";
 import { useCareerChatActivityContext } from "../../CareerChatPanelContext";
+import { CareerDotsAvatar } from "../CareerDotsAvatar";
 
 /**
  * The top of Harper's panel (theme B): the face in the state Harper is in now, the name, and one line saying what
@@ -67,9 +67,10 @@ export function HarperHeader({
           if (event.target === event.currentTarget) onArrived?.();
         }}
       >
-        <HarperFace
+        <CareerDotsAvatar
           state={workFace !== "idle" ? workFace : replying ? "thinking" : "idle"}
-          size={84}
+          size={112}
+          faceSize={84}
         />
       </span>
       <h1 className="career-dots-harper-name">Harper</h1>

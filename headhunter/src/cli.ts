@@ -3,7 +3,7 @@ import path from "node:path";
 import { Clock, fmt } from "./clock.js";
 import { config, loadEnv, ROOT } from "./config.js";
 import { applyMigrationTo, connectPostgres, type Db, openLocal } from "./db.js";
-import { closePeopleData, queryPeople } from "./data.js";
+import { closePeopleData, histories, queryPeople } from "./data.js";
 import { author, group, paper, papers } from "./papers.js";
 import { readPage } from "./live/page.js";
 import { closeView, openView } from "./files.js";
@@ -11,7 +11,7 @@ import { closeCalls, dueByDesk, ensureReview, ingest, lockDirectory, nextDue, op
 import { notifyTeam } from "./live/slack.js";
 import { flushOutbox } from "./outbox.js";
 import { deskKind, systemPrompt, wakeMessage } from "./render.js";
-import { act, describeTools, finish, launch, loadWake, next as nextWake, SESSION_PROMPT } from "./session.js";
+import { act, describeTools, finish, launch, loadWake, next as nextWake, ownFile, SESSION_PROMPT } from "./session.js";
 import { SimWorld } from "./sim.js";
 import { Store, type WakeEvent, type WakeRecord } from "./store.js";
 import type { Harness } from "./wake.js";
@@ -25,6 +25,15 @@ const flag = (name: string) => {
 };
 const has = (name: string) => rest.includes(`--${name}`);
 const BOOLEAN_FLAGS = new Set(["fresh", "input", "once", "no-guides"]);
+// What a command prints, or, with --to, where it was put: a whole list goes into the folder of the
+// wake that asked for it, never over anything else.
+function orFile(text: string, head: string) {
+  const to = flag("to");
+  if (!to) return text;
+  if (!path.resolve(to).startsWith(path.join(ROOT, ".runtime", "wakes") + path.sep)) throw new Error("Give --to a file in the wake's own folder.");
+  fs.writeFileSync(to, `${text}\n`);
+  return `${head} In ${to}.`;
+}
 const positional = rest.filter((a, i) => !a.startsWith("--") && !(rest[i - 1]?.startsWith("--") && !BOOLEAN_FLAGS.has(rest[i - 1].slice(2))));
 
 // Where the records live: a simulation's embedded database, or the live one. Live is the
@@ -49,7 +58,8 @@ function describe(w: WakeRecord, full = false) {
       if (name === "ask_team") lines.push(`  → ask_team:\n${indent(Object.entries(input).map(([k, v]) => `${k}: ${v}`).join("\n"))}`);
       else if (["send", "introduce"].includes(name)) lines.push(`  → ${name}${input.person ? ` ${input.person}` : ""}${input.channel ? ` (${input.channel})` : ""}:\n${indent(String(input.text))}${input.people ? `\n${indent(`[people] ${JSON.stringify(input.people)}`)}` : ""}${input.for_team ? `\n${indent(`[for_team] ${input.for_team}`)}` : ""}`);
       else if (name === "open_conversation") lines.push(`  → open_conversation ${input.name} (${input.profile})\n${indent(String(input.ask))}`);
-      else if (["tell", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report", "write_document", "set_up_call", "cancel_call"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
+      else if (name === "score_people") lines.push(`  → score_people\n${indent((input.placings ?? []).map((p: any) => `${p.criterion}: ${(p.people ?? []).map((x: any) => `${x.name} ${x.score ?? "?"}`).join(", ")}`).join("\n"))}`);
+      else if (["tell", "take_back", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report", "write_document", "set_up_call", "cancel_call"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
       else lines.push(`  · ${name} ${path.basename(String(input.file_path ?? input.path ?? input.pattern ?? ""))}`);
     } else if (s.type === "result" && s.error) lines.push(`  ✗ ${oneLine(s.text, 300)}`);
     else if (s.type === "result" && full && String(s.name).startsWith("mcp__harper__")) lines.push(`    = ${oneLine(s.text, 600)}`);
@@ -202,7 +212,7 @@ async function session() {
       console.log((await nextWake(h, target, !has("no-guides"))) ?? ((await h.store.leasedDesks()).length ? "Everything that is due is with a session that has not finished." : "Nothing is due."));
     } else if (cmd === "tools") console.log(describeTools(h, saved!));
     else if (cmd === "do") {
-      const text = input(positional[2]);
+      const text = input(ownFile(saved!, positional[2]));
       let args: unknown;
       try {
         args = JSON.parse(text);
@@ -213,7 +223,7 @@ async function session() {
       console.log(r.text);
       if (r.error) process.exitCode = 1;
     } else {
-      await finish(h, saved!, input(positional[1]));
+      await finish(h, saved!, input(ownFile(saved!, positional[1])));
       if (at) {
         await at.world.react(h, [saved!.wakeId]);
         at.save();
@@ -236,7 +246,15 @@ async function main() {
     if (how !== "routine" && how !== "local") throw new Error('HEADHUNTER_WAKE is "local" or "routine".');
     return watch(how);
   }
-  if (cmd === "sql") return console.log((await queryPeople(fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0])).text);
+  if (cmd === "sql") {
+    const r = await queryPeople(fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0], Boolean(flag("to")));
+    return console.log(r.ok ? orFile(r.text, r.text.split("\n")[0]) : r.text);
+  }
+  if (cmd === "histories") {
+    const named = positional.flatMap((p) => (fs.existsSync(p) ? (fs.readFileSync(p, "utf8").match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[^\s)\]|"',;]+|candid:[0-9a-f-]{36}/gi) ?? []) : [p]));
+    if (!named.length) throw new Error("Give profile links, candid:<id>, or a file that holds them.");
+    return console.log(orFile(await histories(named), `${new Set(named).size} people.`));
+  }
   if (cmd === "papers") return console.log(await papers(positional.join(" "), { since: flag("since"), country: flag("country"), most: Number(flag("most")) || undefined }));
   if (cmd === "paper") return console.log(await paper(positional));
   if (cmd === "group") return console.log(await group(positional.join(" "), { since: flag("since") }));
@@ -289,6 +307,11 @@ async function main() {
   const store = new Store(db);
   const h = { store, clock: new Clock() };
   try {
+    if (cmd === "inbound" || cmd === "note") {
+      const id = positional[0]?.split("/")[1] ?? "";
+      const there = positional[0]?.startsWith("searches/") ? await store.search(id) : positional[0]?.startsWith("people/") ? await store.person(id) : positional[0] === "harper/review";
+      if (!there) throw new Error(`Nothing was written: these records have no ${positional[0]}. Is HEADHUNTER_WORKSPACE the one you meant?`);
+    }
     if (cmd === "new") {
       const [name, email] = (flag("contact") ?? "").split(/[<>]/).map((s) => s.trim());
       const desk = await openSearch(h, { company: flag("company")!, contacts: email ? [{ name, email }] : [], request: flag("request"), teamNote: flag("note") });
@@ -309,7 +332,8 @@ async function main() {
           "hh new --company C [--contact 'Name <email>'] (--request T | --note T)",
           "hh inbound <desk> --from WHO --text T",
           "hh note <desk> --text T",
-          "hh sql <statement>",
+          "hh sql <statement | file> [--to <file in the wake's folder>]   Harper's people data; --to keeps up to 3,000 rows instead of 60",
+          "hh histories <profile link | candid:<id> | file holding them> ... [--to <file>]   whole profiles, many at once",
           "hh papers <words> [--since 2021] [--country KR|any] [--most 100]   who writes about it, heads of labs and first authors",
           "hh paper <doi | arxiv link> ...   who wrote it in what order, and its abstract",
           "hh group <author id> [--since 2018]   everyone who published with the head of a lab",

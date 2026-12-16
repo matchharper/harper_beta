@@ -1,7 +1,7 @@
 # Settling the direction with real examples
 
 **When:** you have a picture of who they want, and you aren't sure it is theirs. Reactions to concrete people surface criteria no question will.
-**Look at:** what is least certain in the brief, and public profiles that differ exactly there.
+**Look at:** what is least certain in the brief and in what you wrote the company wants on each criterion, and public profiles that stand in different places exactly there.
 
 This is not bringing candidates. You are asking "is this the kind of person?", so that a profile the company likes is an answer about direction and not a promise you may have to take back. That only holds if the company reads it that way, so say it before the first name, in plain words:
 - you guessed they would like people of this kind and brought a few to check the direction;
@@ -15,9 +15,9 @@ This is not bringing candidates. You are asking "is this the kind of person?", s
 
 **Do**
 - Choose a few who differ where you are unsure: more senior, from an adjacent field, strong on one thing and weak on another. Say in a line what each one tests.
-- Write only what their public profile shows. Your guess about whether someone is unhappy at work is not the company's to know.
+- Say first what the company would look for first: where this person is now and since when, then what they did that matters here. A current employer left out looks hidden once they open the link. Write only what their public profile shows. Your guess about whether someone is unhappy at work is not the company's to know.
 - Think of the person in the example. If someone at the company used to work with them, a casual question to an old colleague can hurt them; use a similar person elsewhere, or ask the company not to ask around.
 - When the company says "I want to meet this one", be glad and exact: you will approach them, you can't say yet whether they'd talk, and if they reply you will speak about it once they are comfortable with that. Saying so now keeps you from having to reveal or hide someone's interest later. "The founder asked about you" is also a good reason to write to them.
 
-**Leave behind:** pass `people` with purpose `calibration` when you send, so every later wake knows what the company has seen. Put the reactions and what they changed in the brief.
+**Leave behind:** pass `people` with purpose `calibration` when you send, so every later wake knows what the company has seen. Record each reaction with `record_outcome` (`example_liked`, `example_maybe`, `example_not_it`), and put what it changed in the criteria and the brief.
 **Done when:** you know what separates a yes from a no for them.

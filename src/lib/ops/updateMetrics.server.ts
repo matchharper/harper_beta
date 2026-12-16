@@ -2,6 +2,7 @@ import "server-only";
 
 import { attributeTalentSignups } from "@/lib/growthTalentGtmReport";
 import { listTestTalentAccountEmails } from "@/lib/testAccounts";
+import { fetchPeriodicMailDays } from "@/lib/ops/periodicMailMetrics.server";
 import {
   NOT_SUBMITTED_SENTENCE,
   readOnly,
@@ -168,6 +169,8 @@ export async function fetchOpsUpdateMetrics(args: {
     readOnly<UpdateMetricsCompanyContactRow>(UPDATE_METRICS_COMPANY_CONTACT_SQL, withPeople),
     readOnly<UpdateMetricsLandingRow>(UPDATE_METRICS_GOOGLE_JOBS_SQL, window),
   ]);
+  // After both batches: the visits after every 정기 메일 are the widest read of the activity logs here.
+  const periodicMail = await fetchPeriodicMailDays(withPeople);
   const stepsByUser = new Map(connections.map((row) => [row.userId, row]));
 
   return buildOpsUpdateMetrics({
@@ -190,6 +193,7 @@ export async function fetchOpsUpdateMetrics(args: {
     landing,
     landingUserIds,
     nowMs,
+    periodicMail,
     recommendations,
     recommendationTurns,
     signups: signups.map((row) => ({

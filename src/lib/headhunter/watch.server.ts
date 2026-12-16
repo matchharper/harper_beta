@@ -41,7 +41,8 @@ const STEPS_BRIEF = `(
       'input', jsonb_strip_nulls(jsonb_build_object(
         ${INPUT_KEYS.map((k) => `'${k}', left(s->'input'->>'${k}', 400)`).join(", ")},
         'words', s->'input'->'words',
-        'people', (select jsonb_agg(jsonb_build_object('name', p->>'name')) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'people') = 'array' then s->'input'->'people' else '[]'::jsonb end) p)
+        'people', (select jsonb_agg(jsonb_build_object('name', p->>'name')) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'people') = 'array' then s->'input'->'people' else '[]'::jsonb end) p),
+        'placings', (select jsonb_agg(jsonb_build_object('criterion', p->>'criterion', 'n', jsonb_array_length(p->'people'))) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'placings') = 'array' then s->'input'->'placings' else '[]'::jsonb end) p)
       )))
     else jsonb_build_object('type', 'result', 'name', s->>'name', 'by', s->'by', 'error', s->'error') end
     order by i), '[]'::jsonb)
@@ -119,6 +120,11 @@ export async function watchSnapshot(q: Query = hhQuery) {
 export async function watchWake(q: Query = hhQuery, id: string) {
   const [w] = await q("select * from public.headhunter_wakes where id = $1", [id]);
   return w ?? null;
+}
+
+/** 한 건의 기준에 사람들이 어디 서 있는지. 잰 것을 모두, 오래된 것부터. 300명이면 수백 KB라 평가표를 열 때만 읽는다. */
+export async function watchScores(q: Query = hhQuery, search: string) {
+  return tryRows(q, "select at, ref, name, criterion, scale, score, reason, basis from public.headhunter_scores where search_id = $1 order by id", [search]);
 }
 
 /** 파일의 지난 글. */

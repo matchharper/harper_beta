@@ -1,7 +1,7 @@
-import { HarperFace } from "@/components/career/face/HarperFace";
 import { BareButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useCareerHarperWorking } from "@/hooks/career/useCareerHarperWorking";
+import { CareerDotsAvatar } from "./CareerDotsAvatar";
 
 /**
  * The top of theme B's chat, as muse.ai shows who you are talking to: a round avatar in the middle of the top
@@ -28,7 +28,7 @@ export function CareerDotsChatHeader({
         onClick={onToggle}
       >
         <span className="career-dots-chat-avatar" aria-hidden>
-          <HarperFace state={working ? "thinking" : "idle"} size={34} compact />
+          <CareerDotsAvatar state={working ? "thinking" : "idle"} size={52} faceSize={34} />
         </span>
         <span className="career-dots-chat-name">Harper</span>
       </BareButton>

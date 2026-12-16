@@ -40,6 +40,7 @@ const role = (
   location,
   recommended,
   feedback: null,
+  companyNames: null,
 });
 
 const ROLES: EvaluatedRole[] = [

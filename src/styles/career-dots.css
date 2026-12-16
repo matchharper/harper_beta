@@ -18,6 +18,8 @@
   --career-dots-border-heavy: rgb(0 0 0 / 0.16);
   /* The edge of a company's logo: just enough to keep a white logo off a white page. */
   --career-dots-logo-border: rgb(0 0 0 / 0.04);
+  /* In a list the logos stack one under another, so the edge goes lighter still. */
+  --career-dots-list-logo-border: rgb(0 0 0 / 0.025);
   --career-dots-page: #fcfcfc;
   --career-dots-wash: #f3f4f5;
   --career-dots-blue: #0088ff;
@@ -81,7 +83,7 @@
   --career-ease: var(--career-dots-ease);
   --career-followup-title-size: 16px;
   --career-body-size: 15px;
-  --career-dots-rail-width: 76px;
+  --career-dots-rail-width: 72px;
   --career-dots-elevation-1: 0 2px 8px 0 #11111214, 0 2px 16px 0 #1111120a;
   --career-dots-elevation: 0 4px 12px 0 #1111121f, 0 6px 24px 0 #11111214;
   --career-dots-elevation-3: 0 6px 16px 0 #11111229, 0 8px 32px 0 #1111121f;
@@ -335,6 +337,8 @@
   align-items: center;
   justify-content: center;
   gap: 16px;
+  /* Centered 28px above the middle: the profile at the foot stays put. */
+  padding-bottom: 56px;
 }
 .career-dots-rail-foot {
   display: flex;
@@ -350,7 +354,8 @@
   height: 48px;
   flex: none;
   border-radius: 9999px;
-  color: var(--career-dots-secondary);
+  /* Darker than --career-dots-secondary (0.59): the rail's icons are all there is to read in it. */
+  color: rgb(0 4 9 / 0.7);
   transition:
     background-color var(--career-dots-fast) var(--career-dots-ease),
     color var(--career-dots-fast) var(--career-dots-ease),

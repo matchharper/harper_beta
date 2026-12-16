@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, ChevronDown } from "lucide-react";
 import { useCareerFormReference } from "./CareerFormReferenceProvider";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { MuteButton } from "@/components/ui/button";
@@ -18,7 +18,8 @@ import { approvalSubmitsApplication, isProfileLinkBox } from "@/lib/shareLinks/f
 import { CareerShareLinkPreview } from "./CareerShareLinkPreview";
 import { carryCareerFormDraft } from "@/lib/career/forms/carryDraft";
 import { scheduleCareerFormDraftSave } from "./formDraftSync";
-import { emptyRequiredItems, getCareerFormContent, getCareerFormInitialValues, getCareerSuggestionAnswers, isCareerActionChecklist, parseCareerForm, parseCareerFormResponse, type CareerForm, type CareerFormValue, type CareerFormResponse } from "@/lib/career/forms/schema";
+import { emptyRequiredItems, getCareerFormContent, getCareerFormInitialValues, getCareerSuggestionAnswers, isCareerActionChecklist, parseCareerForm, parseCareerFormResponse, type CareerForm, type CareerFormItem, type CareerFormValue, type CareerFormResponse } from "@/lib/career/forms/schema";
+import { arrangeCareerFormItems } from "@/lib/career/forms/arrange";
 
 /** draft: what they typed and haven't sent, saved on the server as they type (forms/drafts.ts), from any device. */
 export type FormEntry = { form: CareerForm; responses: CareerFormResponse[]; draft?: { revision: number; values: Record<string, CareerFormValue> } };
@@ -93,6 +94,8 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const notifyLock = useRef(false);
   // Approving with required answers empty: the first press names them, the next press with the same answers sends.
   const [emptyRequiredNotice, setEmptyRequiredNotice] = useState<{ signature: string; labels: string[] } | null>(null);
+  // Forms whose folded answers (filled from their record) the person opened; folded until they do.
+  const [unfoldedForms, setUnfoldedForms] = useState<ReadonlySet<number>>(() => new Set());
   const lock = useRef(false);
   const request = useRef<{ signature: string; id: string } | undefined>(undefined);
   const carousel = useRef<HTMLDivElement>(null);
@@ -335,25 +338,59 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
             {checklist ? <CareerChecklistRows key={form.revision} form={form} responses={recorded}
               unavailable={!conversationId || !!form.hidden || queries[formIds.indexOf(form.formId)].isError}
               apply={(itemId, actionId, requestId) => submitChecklistRow(form, itemId, actionId, requestId)} />
-              : form.items.map(item => {
-              const fieldId = `${id}-${form.formId}-${item.id}`;
-              const required = item.required && <span className="ml-1.5 text-xs font-normal text-critical">{t("career.forms.required", "필수")}</span>;
-              // Theme B reads a resume's note where the resume opens (ResumeReview), not over its card.
-              const description = item.description && !(dots && item.type === "resume") && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
-              const field = { item, id: fieldId, value: values[item.id], disabled, readOnly: current.state !== "open",
-                onChange: (value: CareerFormValue) => update(form, { ...values, [item.id]: value }, draft?.actionId) };
-              return isCareerFormCheckbox(item)
-                ? <CareerFormCheckboxRow key={item.id} {...field} badge={required}>
-                  {description}
-                  {/* What the company would open: the box is easier to decide with the page in view. */}
-                  {isProfileLinkBox(item) ? <CareerShareLinkPreview /> : null}
-                </CareerFormCheckboxRow>
-                : <div key={item.id} className="space-y-2">
-                  <label htmlFor={fieldId} className="block text-sm font-medium">{item.label}{required}</label>
-                  {description}
-                  <CareerFormField {...field} />
-                </div>;
-            })}
+              : (() => {
+              // An open form with many answers filled from their record shows first what only they can answer, then what
+              // to read, and folds the short filled answers. Grouped by the revision's own starting values, so an item
+              // stays put while they type; display only, the same values are sent.
+              const arrangement = current.state === "open" ? arrangeCareerFormItems(form, getCareerFormInitialValues(form)) : undefined;
+              const arranged = arrangement?.fold ? arrangement : undefined;
+              const emptyNow = new Set(emptyRequiredItems(form, values).map(item => item.id));
+              const foldId = `${id}-${form.formId}-filled`;
+              const unfolded = unfoldedForms.has(form.formId);
+              const renderItem = (item: CareerFormItem) => {
+                const fieldId = `${id}-${form.formId}-${item.id}`;
+                // Arranged, only an answer still missing carries the mark; a filled one needs nothing from them.
+                const required = item.required && (!arranged || emptyNow.has(item.id))
+                  && <span className="ml-1.5 text-xs font-normal text-critical">{t("career.forms.required", "필수")}</span>;
+                // Theme B reads a resume's note where the resume opens (ResumeReview), not over its card.
+                const description = item.description && !(dots && item.type === "resume") && <p className="text-sm text-neutral-muted whitespace-pre-wrap">{item.description}</p>;
+                const field = { item, id: fieldId, value: values[item.id], disabled, readOnly: current.state !== "open",
+                  onChange: (value: CareerFormValue) => update(form, { ...values, [item.id]: value }, draft?.actionId) };
+                return isCareerFormCheckbox(item)
+                  ? <CareerFormCheckboxRow key={item.id} {...field} badge={required}>
+                    {description}
+                    {/* What the company would open: the box is easier to decide with the page in view. */}
+                    {isProfileLinkBox(item) ? <CareerShareLinkPreview /> : null}
+                  </CareerFormCheckboxRow>
+                  : <div key={item.id} className="space-y-2">
+                    <label htmlFor={fieldId} className="block text-sm font-medium">{item.label}{required}</label>
+                    {description}
+                    <CareerFormField {...field} />
+                  </div>;
+              };
+              if (!arranged) return form.items.map(renderItem);
+              return <>
+                {arranged.ask.length > 0 && <p className="text-sm text-neutral-muted">
+                  {t("career.forms.arranged.ask_count", "직접 답할 질문이 {count}개 있어요.").replace("{count}", String(arranged.ask.length))}
+                </p>}
+                {arranged.ask.map(renderItem)}
+                {arranged.read.map(renderItem)}
+                <MuteButton className="self-start" aria-expanded={unfolded} aria-controls={foldId}
+                  onClick={() => setUnfoldedForms(current => {
+                    const next = new Set(current);
+                    if (unfolded) next.delete(form.formId); else next.add(form.formId);
+                    return next;
+                  })}>
+                  {unfolded ? t("career.forms.arranged.filled_hide", "접기")
+                    : t("career.forms.arranged.filled_show", "기록에서 채운 답 {count}개 보기").replace("{count}", String(arranged.filled.length))}
+                  <ChevronDown aria-hidden className={cn("size-4 transition-transform", unfolded && "rotate-180")} />
+                </MuteButton>
+                {/* Folded, an answer they emptied stays in view: it is now one only they can give. */}
+                <div id={foldId} className="space-y-4">
+                  {arranged.filled.filter(item => unfolded || emptyNow.has(item.id)).map(renderItem)}
+                </div>
+              </>;
+            })()}
             {current.state !== "open" && selectedAction && <p className="text-sm">{actions.find(action => action?.id === selectedAction)?.label}</p>}
             {/* Approving an application form is the decision to submit: said here whatever Harper named the button. */}
             {current.state === "open" && form.positive && approvalSubmitsApplication(form) && <p className="text-xs text-neutral-muted">
