@@ -5,7 +5,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AnimatedHandshake } from "@/components/ui/animated-handshake";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
@@ -103,6 +103,9 @@ export default function HistoryOpportunityDetailActions({
   ) => void;
 }) {
   const t = useCareerT();
+  // The shared `pending` covers the whole opportunity; this remembers which button started it.
+  const [pressed, setPressed] = useState<string | null>(null);
+  const pressedPending = (key: string) => pending && pressed === key;
   const {
     isInternal,
     awaitsKeepDecision,
@@ -121,20 +124,31 @@ export default function HistoryOpportunityDetailActions({
           <OpportunityActionGrid>
             <MuteButton
               disabled={pending}
+              pending={pressedPending("decline")}
               className={opportunityActionClass}
-              onClick={() => onKeepDecision("decline")}
+              onClick={() => {
+                setPressed("decline");
+                onKeepDecision("decline");
+              }}
             >
-              <ThumbsDown aria-hidden className="size-3.5" />
+              {pressedPending("decline") ? null : (
+                <ThumbsDown aria-hidden className="size-3.5" />
+              )}
               {t("career.history.keep.decline", "거절")}
             </MuteButton>
             {canAcceptKeep ? (
               <MuteButton
                 disabled={pending}
+                pending={pressedPending("accept")}
                 className={opportunityActionClass}
                 variant="primary"
-                onClick={() => onKeepDecision("accept")}
+                onClick={() => {
+                  setPressed("accept");
+                  onKeepDecision("accept");
+                }}
               >
-                {getCareerPositiveActionIcon(item.opportunityType) ? (
+                {!pressedPending("accept") &&
+                getCareerPositiveActionIcon(item.opportunityType) ? (
                   <AnimatedHandshake className="size-3.5" />
                 ) : null}
                 {getCareerPositiveActionLabel(item.opportunityType, t)}
@@ -185,11 +199,17 @@ export default function HistoryOpportunityDetailActions({
         setAside ? (
           <MuteButton
             disabled={pending}
+            pending={pressedPending("saved")}
             className={opportunityActionClass}
             variant="neutral"
-            onClick={() => onSavedStatusChange("saved")}
+            onClick={() => {
+              setPressed("saved");
+              onSavedStatusChange("saved");
+            }}
           >
-            <ThumbsUp aria-hidden className="size-3.5" />
+            {pressedPending("saved") ? null : (
+              <ThumbsUp aria-hidden className="size-3.5" />
+            )}
             {t(
               "career.common.opportunity_type_meta.external_positive_action",
               "관심 있어요"
@@ -198,10 +218,16 @@ export default function HistoryOpportunityDetailActions({
         ) : (
           <MuteButton
             disabled={pending}
+            pending={pressedPending("hidden")}
             className={opportunityActionClass}
-            onClick={() => onSavedStatusChange("hidden")}
+            onClick={() => {
+              setPressed("hidden");
+              onSavedStatusChange("hidden");
+            }}
           >
-            <Archive aria-hidden className="size-3.5" />
+            {pressedPending("hidden") ? null : (
+              <Archive aria-hidden className="size-3.5" />
+            )}
             {t(
               "career.history.saved_opportunity_status.hide_action",
               "보관하기"
@@ -212,10 +238,16 @@ export default function HistoryOpportunityDetailActions({
       {onSavedStatusChange && canMarkApplied ? (
         <MuteButton
           disabled={pending}
+          pending={pressedPending("applied")}
           className={opportunityActionClass}
-          onClick={() => onSavedStatusChange("applied")}
+          onClick={() => {
+            setPressed("applied");
+            onSavedStatusChange("applied");
+          }}
         >
-          <ArrowRight aria-hidden className="size-3.5" />
+          {pressedPending("applied") ? null : (
+            <ArrowRight aria-hidden className="size-3.5" />
+          )}
           {t(
             "career.history.detail_actions.move_to_applied",
             "지원함으로 이동"

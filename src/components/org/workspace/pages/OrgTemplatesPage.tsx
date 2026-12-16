@@ -330,6 +330,9 @@ function TemplateSection<K extends OrgMessageTemplateKind>({
                     onClick={() =>
                       remove.mutate(template.id, { onError: fail })
                     }
+                    pending={
+                      remove.isPending && remove.variables === template.id
+                    }
                     size="sm"
                     type="button"
                     variant="transparent"

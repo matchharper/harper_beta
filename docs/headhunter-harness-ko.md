@@ -40,6 +40,7 @@
 | 회사를 이해하고 되묻기 | `02-understand-the-company.md` |
 | 기준과 제안 정리 | `03-brief-and-pitch.md` |
 | 사람 찾기 | `04-find-people.md` |
+| 논문과 연구실에서 찾기 | `finding-through-papers-and-labs.md` |
 | 방향 맞추기 | `05-settle-the-direction.md` |
 | 후보에게 첫 메일 | `06-first-mail-to-a-person.md` |
 | 후보와 이야기 | `07-talk-with-a-person.md` |
@@ -51,6 +52,7 @@
 | 사람 평가하기 | `judge-a-person.md` |
 | 팀과 일하기 | `the-team.md` |
 | 누구에게 무엇을 말할지 | `what-to-say-to-whom.md` |
+| 함께 고치는 문서와 통화 | `documents-and-calls.md` |
 
 **지금 자리를 떠날 생각이 없는 사람.** 그 사람에게 통할 길을 하나, 많아야 둘 고른다. 하고 싶던 문제, 다시 오지 않을 기회, 이 자리에 맞는 사람이 드물다는 것, Harper의 네트워크, 당신 편이라는 것, 낮은 부담, 먼저 짚어 주는 걱정, 존경할 만한 사람. 모두 사실이어야 한다. 고른 이유를 그 사람의 `STATUS.md`에 적고 돌아보기가 결과를 비교한다. 얼마나 세게 권할지는 반대쪽이 수락할 가능성에 달려 있다.
 
@@ -79,14 +81,15 @@
     research/                조사 보고
   people/<사람>/
     STATUS.md, PERSON.md, thread.md, log.md
-    MATCHING.md              어떤 기회라면 듣고 싶은지 (모든 건이 읽는다)
+    MATCHING.md              어떤 기회라면 듣고 싶은지 (모든 건이 읽는다). 건 폴더에도 같은 이름의 파일이 있다: 이 자리가 누구에게 가장 좋은지 (모든 사람 책상이 읽는다)
+  library/labs/, library/fields/  지나간 연구실·팀·분야와 거기서 본 사람 전부. 모든 건이 읽고 쓴다
   playbook/LESSONS.md        돌아보기가 고쳐 쓰는 교훈. 모든 책상이 깰 때마다 읽는다
   harper/review/             돌아보기의 자리
 ```
 
 | 깨어난 자리 | 쓸 수 있는 상대 | 읽을 수 있는 것 |
 | --- | --- | --- |
-| 건 책상 | 그 회사, 팀 | 자기 건, 그 건의 후보들 기록과 대화, 모든 사람의 `MATCHING.md` |
+| 건 책상 | 그 회사, 팀 | 자기 건, 그 건의 후보들 기록과 대화, 모든 사람의 `MATCHING.md`, `library/`(쓰기도 한다) |
 | 사람 책상 | 그 사람, 팀 | 자기 기록, 이 사람을 찾는 건의 기준과 회사 대화. 같은 건의 다른 후보는 못 읽음 |
 | 돌아보기 | 팀 | 전부. 쓰는 곳은 `playbook/`과 자기 폴더뿐 |
 
@@ -107,10 +110,12 @@
 | --- | --- |
 | `hh next` | 때가 된 책상 하나를 잡고 지침·상태·새 글을 모두 보여 준다 |
 | `hh tools <깨우기>` | 쓸 수 있는 도구와 인자 |
-| `hh do <깨우기> <도구>` | 도구 하나를 쓴다. 인자는 JSON으로 표준 입력에 넣는다 |
+| `hh do <깨우기> <도구>` | 도구 하나를 쓴다. 인자는 JSON 파일로 넘긴다(무인 세션은 명령 줄에 JSON이 있으면 거절한다) |
 | `hh done <깨우기>` | 파일을 저장하고 결론을 남기고 책상을 놓는다 |
 
-세션이 중간에 멈추면 60분 뒤 책상이 풀리고 다음 세션이 같은 일을 다시 연다. 두 번 멈춘 일은 다시 열지 않고 팀 화면에 실패로 남긴다.
+조사는 깨우기 한 번에 한 시간까지 할 수 있다(`config.session.researchMinutes`). 무인 Claude Code는 하위 에이전트를 이보다 일찍 멈추므로 시작할 때 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`로 늘려 준다. 세션이 중간에 멈추면 마지막 명령에서 90분 뒤 책상이 풀리고 다음 세션이 같은 일을 다시 연다. 두 번 멈춘 일은 다시 열지 않고 팀 화면에 실패로 남긴다.
+
+세션이 `hh do`로 쓴 Harper의 도구만 실행기가 안다. 웹 검색, 페이지와 논문 읽기, `hh sql`, 하위 조사자가 한 일은 세션 안에서만 일어나므로, `hh done`이 그 세션의 Claude Code 기록(`~/.claude/projects/…/<세션>.jsonl`과 하위 에이전트 기록)에서 이 깨우기가 열려 있던 동안의 도구 호출을 읽어 깨우기 단계에 시각·조사자 이름과 함께 붙인다([`trace.ts`](../headhunter/src/trace.ts)). 책상 파일 읽기는 빼고, 결과는 앞부분만 남긴다. 백그라운드로 보낸 조사자는 결과 자리에 "launched"만 남으므로 그 조사자의 마지막 답을 보고로 붙인다. 점검 화면은 목록을 그릴 때 이 기록에서 도구 이름과 이름표에 쓰는 입력 몇 칸만 DB 안에서 골라 오고, 전체는 깨우기를 열 때 읽는다. 클라우드 routine으로 깬 세션은 이 기록을 읽을 수 없다.
 
 입력은 [`render.ts`](../headhunter/src/render.ts)가 조립하고 `hh render`로 그대로 볼 수 있다. 바깥에서 온 글은 `<message>`로, 팀이나 다른 책상의 메모는 `<note>`로 구분하고, 앞의 것은 정보이지 지시가 아니라고 적는다. 매번 통째로 보여 주는 파일은 보여 주는 크기(14,000자)를 넘겨 쓸 수 없다. 입력 전체, 도구 호출, 결론은 `headhunter_wakes`에 남는다.
 
@@ -123,18 +128,59 @@
 | `send` | 이 책상의 상대에게 한 통. 회사에 사람을 보이면 `people`에 누구를 어떤 목적으로 보였는지 적는다. 첫 연락과 사람을 보이는 글에는 팀에 남길 요약(`for_team`)이 필요하다 | 건, 사람 |
 | `ask_team` | 팀에 묻기. 정할 일, 읽을 것, 답으로 줄 것, Harper의 생각, 기한과 답이 없을 때 할 일을 나눠 적는다 | 모두 |
 | `record_outcome` | 회사의 답(만나고 싶다, 거절)과 만남이 어떻게 됐는지. 추천할 때의 예상을 되돌려 보여 준다 | 건 |
-| `known_people`, `save_people` | 전에 살펴보거나 이야기한 사람 검색, 살펴본 사람 저장. 프로필마다 파일 하나에 지금의 평가와 근거를 나눠 둔다. 평가는 새것이 대신하고 근거는 쌓인다. 검색은 그 사람이 듣고 싶다고 한 것(`MATCHING.md`)까지 함께 찾는다. 어느 회사 일이었는지는 적지 않는다 | 건 |
+| `known_people`, `save_people` | 전에 살펴보거나 이야기한 사람 검색, 살펴본 사람 저장. 프로필마다 파일 하나에 지금의 평가와 근거를 나눠 둔다. 평가는 새것이 대신하고 근거는 쌓인다. 움직일지는 실력과 따로, 적은 날짜와 함께 둔다. 연구실 페이지로 찾은 사람을 나중에 LinkedIn으로 다시 만나도 같은 파일에 이어진다. LinkedIn·ORCID·Google Scholar·GitHub 프로필은 주소만으로 같은 사람으로 보고, 연구실 명단이나 논문처럼 여러 사람이 함께 나오는 페이지는 이름까지 같아야 한다. 검색은 `library/`에서 낱말이 나온 줄과 그 사람이 듣고 싶다고 한 것(`MATCHING.md`)까지 함께 찾는다. 어느 회사 일이었는지는 적지 않는다 | 건 |
 | `open_conversation` | 한 사람에게 다가가게 한다. 연락처는 시스템이 찾는다 | 건 |
 | `introduce` | 회사와 후보에게 함께 가는 소개 메일 | 건 |
 | `close_search` | 건을 닫는다 | 건 |
 | `save_assessment` | 이야기하거나 작업물을 읽고 달라진 평가를 같은 파일에 쓴다. 결론만 적고 들은 말, 연봉, 이직 이유는 적지 않는다 | 사람 |
 | `record_answer` | 후보의 답(만나고 싶다, 안 하겠다)과, 후보는 원했지만 Harper가 잇지 않기로 한 것. 회사에 알려지지 않는다 | 사람 |
 | `record_consent`, `stop_contact` | 후보가 동의한 내용, 다시 연락하지 말라는 요청 | 사람 |
+| `write_document` | 상대가 열어서 고칠 수 있는 문서를 쓰거나 고쳐 쓴다. 메시지에 `{doc:d12}`를 쓰면 링크가 된다 | 건, 사람 |
+| `set_up_call`, `cancel_call` | Harper가 직접 할 통화를 준비한다. Google Meet을 열고 목적, 아는 것, 물을 것, 끝내는 법을 함께 적어 둔다. 메시지에 `{call:c12}`를 쓰면 링크가 된다 | 건, 사람 |
 | `tell` | 이어진 다른 책상에 메모 | 건, 사람 |
 | `wake`, `cancel_wake` | 나중 시각에 자신을 깨운다 | 모두 |
 | `report` | 돌아보기 결과를 팀 Slack에 | 돌아보기 |
 
+#### 함께 고치는 문서
+
+[`/doc/<링크>`](../src/app/doc/[key]/DocumentEditor.tsx)는 문서 편집 창만 있는 화면이고 저장을 눌러야 저장된다. 글은 markdown으로 `headhunter_docs`에 있다.
+
+- 처음에는 메일을 받은 사람만 연다. 처음 연 브라우저를 그 사람 것으로 기억하고, 다른 브라우저에서 열면 그 사람의 메일로 확인 링크를 보낸다. 받은 메일이 전달되어도 남이 열 수 없다. 받은 사람이 "링크가 있으면 누구나"로 넓히면 따로 만든 공유 링크가 열리고, 닫았다가 다시 열면 링크가 바뀐다.
+- 저장하면 그 책상을 5분 뒤에 깨우고, 그 사이에 또 저장하면 마지막 저장부터 다시 5분이다. 입력에는 Harper가 마지막으로 읽은 뒤 바뀐 줄만 들어간다. 답할지는 Harper가 정한다.
+- 열어 둔 사이 남이 저장했으면 덮어쓰지 않고 어느 쪽을 남길지 묻는다.
+
+#### 통화
+
+1. Harper가 `set_up_call`로 Meet을 열고 준비한 글을 적는다. 통화 중에는 이것 말고 볼 수 있는 것이 없다. 말하는 방법은 [`CALL.md`](../headhunter/desk/CALL.md)에 있다.
+2. 상대가 [`/call/<링크>`](../src/app/call/[key]/JoinCall.tsx)에서 들어가기를 누르면 Recall 봇이 Harper로 Meet에 들어가고 상대도 그 방으로 간다. 미리 들어가 기다리지 않으므로 언제 눌러도 된다.
+3. 봇은 [`/call/room/<방>`](../src/app/call/room/[key]/holdCall.ts)을 띄운다. 이 화면이 GPT-Live에 바로 연결해 듣고 말한다. 목소리는 `gpt-live-1`, 깊은 생각과 끊기는 `gpt-6.1-terra` medium이다. 나눈 말은 5초마다 저장하고 녹음은 남기지 않는다.
+4. Harper가 할 말을 다 했거나 상대가 그만하자고 하면 인사를 나누고 끊는다. 약속한 시간의 80%가 지났을 때와 다 됐을 때 Harper에게 알리고, 10분을 넘기면 끊는다.
+
+| 어떻게 끝났나 | 언제 깨우나 |
+| --- | --- |
+| 할 말을 마침, 시간이 다 됨 | 바로 |
+| 상대가 나감, 연결이 끊김, 들어왔지만 말이 없었음, Harper가 못 들어감 | 5분 뒤. 그 안에 상대가 같은 링크로 돌아오면 하던 이야기를 잇고 깨우지 않는다 |
+| 약속한 시간에 아무도 오지 않음 | 약속 15분 뒤 |
+
+통화는 헤드헌터에서 모델 API를 쓰는 유일한 곳이다. 비용은 `llm_logs`에 `headhunter/call:*`로 남는다. 필요한 것은 `OPENAI_API_KEY`, `RECALL_API_KEY`, `RECALL_REGION`, 그리고 Meet을 여는 Google 서비스 계정이다(`HEADHUNTER_MEET_USER`와 권한 `meetings.space.created`).
+
 사람 데이터는 세션에서 `hh sql`로 읽는다. 읽기 전용 한 문장만 실행하고 정한 표와 열 밖이면 거절한다. 빠른 조회 방법은 [`people-db.md`](../headhunter/desk/references/people-db.md)에 있다.
+
+### 우리 DB 밖에서 찾기
+
+논문에 흔적이 남는 일이면 사람 찾기는 논문과 연구실에서 시작한다([`finding-through-papers-and-labs.md`](../headhunter/desk/steps/finding-through-papers-and-labs.md)). 풀어야 할 문제로 논문을 찾고, 늘 마지막 저자인 사람으로 연구실을 알아내고, 그 연구실의 구성원과 졸업생을 전부 모은 뒤 한 사람씩 무엇을 했는지 본다. 공개 기록을 읽는 명령이 다섯 있고 하위 에이전트도 쓴다([`papers.ts`](../headhunter/src/papers.ts), [`live/page.ts`](../headhunter/src/live/page.ts)).
+
+| 명령 | 주는 것 |
+| --- | --- |
+| `hh papers <낱말>` | 그 주제의 논문, 늘 마지막 저자인 사람(대개 연구실 책임자), 1저자들과 소속 |
+| `hh paper <DOI>` | 한 논문의 저자 순서와 초록, 무료로 읽을 수 있는 곳. 유료 학술지라 본문이 막힌 논문도 초록은 대개 나온다 |
+| `hh group <책임자 id>` | 그 사람과 함께 쓴 사람 전부. 몇 년부터 몇 년까지, 1저자 몇 편, 마지막 소속. 논문이 끊긴 사람은 졸업했을 가능성이 크다 |
+| `hh author <이름·id>` | 한 사람의 논문마다 저자 순서, 학회, 인용, 그때의 소속, 자주 함께 쓴 사람 |
+| `hh page <주소>` | 페이지 전체 글과 링크. 요약하는 웹 도구는 명단에서 사람을 빠뜨린다. 안쪽 네트워크 주소는 열지 않는다 |
+
+앞의 넷은 OpenAlex를 쓴다. 열쇠 없이 이 네트워크에 하루 $0.10어치가 무료이고(검색 하나가 $0.001, 같은 질문은 14일 동안 저장해 둔 답을 쓴다) `OPENALEX_API_KEY`가 있으면 하루 $1까지 무료다. 돈을 내는 호출은 없다.
+
+A를 찾다가 알게 된 B는 두 곳에 남는다. 작업물을 들여다본 사람은 `save_people`로 한 사람씩, 훑고 지나간 명단은 `library/`에 통째로 둔다. 조사자는 자기 파일에 본 사람을 전부 적고 보고에는 맞는 사람만 쓴다. 다음 건의 `known_people`은 둘을 함께 찾는다. 공개된 사실만 적고 어느 회사가 찾고 있었는지는 적지 않는다.
 
 ### 돌아보기
 
@@ -144,7 +190,7 @@
 
 ### 저장소
 
-책상의 파일, 메시지, 사건, 깨우기 기록은 모두 Postgres 표 `headhunter_*`에 있다([처음 표](../supabase/migrations/20261214120500_headhunter.sql), [알린 사람과 팀 스레드](../supabase/migrations/20261215160000_headhunter_ledger.sql)). 운영 실행기는 `HEADHUNTER_DATABASE_URL`의 Postgres를 쓰고, 그 값이 없으면 `workspace/live/db`에 내장 Postgres(PGlite)를 만든다. 가상 실행은 `workspace/sim-<세계>/db`를 쓴다. 웹은 `HEADHUNTER_DATABASE_URL`, 없으면 `DATABASE_URL`로 같은 표에 쓴다.
+책상의 파일, 메시지, 사건, 깨우기 기록은 모두 Postgres 표 `headhunter_*`에 있다([처음 표](../supabase/migrations/20261214120500_headhunter.sql), [알린 사람과 팀 스레드](../supabase/migrations/20261215160000_headhunter_ledger.sql), [문서와 통화](../supabase/migrations/20261216140000_headhunter_docs_calls.sql)). 운영 실행기는 `HEADHUNTER_DATABASE_URL`의 Postgres를 쓰고, 그 값이 없으면 `workspace/live/db`에 내장 Postgres(PGlite)를 만든다. 가상 실행은 `workspace/sim-<세계>/db`를 쓴다. 웹은 `HEADHUNTER_DATABASE_URL`, 없으면 `DATABASE_URL`로 같은 표에 쓴다.
 
 | 표 | 담는 것 |
 | --- | --- |
@@ -156,6 +202,8 @@
 | `headhunter_team_threads` | 건마다 하나인 팀 Slack 스레드 |
 | `headhunter_wakes`, `headhunter_prompts` | 깨우기마다 입력·도구 호출·결론·비용, 시스템 프롬프트 |
 | `headhunter_desks` | 책상 임대(한 책상은 한 번에 한 실행기만) |
+| `headhunter_docs`, `headhunter_doc_versions` | 상대와 함께 고치는 문서와 저장할 때마다의 판 |
+| `headhunter_calls` | 통화마다 준비한 글, 상태, 나눈 말 |
 | `headhunter_intakes`, `headhunter_lookups`, `headhunter_slack_channels` | `/hire` 접수, 주소 찾기 기록, 건과 이어진 Slack 채널 |
 
 ### 메일
@@ -176,11 +224,23 @@ Harper 내부 워크스페이스의 헤드헌터 봇 하나로 두 곳에 쓴다
 
 `open_conversation`이 사람을 열 때 시스템이 주소를 찾는다([`live/contacts.ts`](../headhunter/src/live/contacts.ts)). Harper 사람 데이터(`candid.email`)를 먼저 보고, 없으면 treg의 개인 메일 찾기(건당 최대 $0.12, 확인된 주소만)를 쓴다. 찾은 주소의 이름 부분이 그 사람 이름과 맞지 않으면 버린다. 30일 안에 찾은 적이 있으면 다시 돈을 쓰지 않는다. 모든 시도는 `headhunter_lookups`에 남는다. 주소는 모델에게 보이지 않는다.
 
-개인 메일함(gmail.com, naver.com 등 [`personalMail.ts`](../src/lib/gtmPlays/personalMail.ts)의 목록)에만 쓴다. GTM 후보 메일과 같은 팀 결정(11/16)이다. 회사 주소로 간 헤드헌터 메일은 그 회사가 볼 수 있다. 12/15 운영 사람 데이터에서 현재 재직 회사의 사이트를 아는 사람 중 약 28%의 주소가 그 회사 도메인이었다. 대학 주소도 쓰지 않는다. 사람 데이터에 회사 주소만 있으면 treg로 개인 주소를 찾는다.
+개인 메일함(gmail.com, naver.com 등 [`personalMail.ts`](../src/lib/gtmPlays/personalMail.ts)의 목록)과 대학 메일에 쓴다. 대학 메일은 12/16에 호진이 정했다. 개인 주소를 먼저 찾고, 없을 때 대학 주소를 쓴다. GTM 후보 메일은 여전히 개인 메일함만 쓴다. 회사 주소로 간 헤드헌터 메일은 그 회사가 볼 수 있다. 12/15 운영 사람 데이터에서 현재 재직 회사의 사이트를 아는 사람 중 약 28%의 주소가 그 회사 도메인이었다. 사람 데이터에 회사 주소만 있으면 treg로 개인 주소를 찾는다.
 
 `candid.email`은 글자 열이고 대부분 JSON 배열(`["a@gmail.com"]`, 없으면 `[]`)이다. 12/15 전에는 이 값을 그대로 주소로 써서, 사람 데이터로 찾은 사람에게는 메일이 나갈 수 없었다. 지금은 배열·쉼표 목록을 풀어 주소 모양인 것만 쓴다.
 
-사람 책상은 주소가 어디서 왔는지(사람 데이터인지 treg인지, 개인 주소라는 것)를 입력의 사람 기록 줄에서 본다. 받는 사람이 "제 메일은 어디서 아셨나요?"라고 묻기 전에 첫 메일에서 밝히게 하려는 사실이다.
+논문이나 연구실에서 찾은 사람은 LinkedIn이 없어 위 두 길로는 주소가 나오지 않는다. 그 사람이 자기 홈페이지나 연구실 페이지, 논문에 직접 적은 주소가 있으면 Harper가 `open_conversation`에 그 페이지와 함께 넘긴다. 시스템은 그 페이지를 열어 주소가 정말 있는지 확인하고, 회사 주소는 거절한다. 개인 주소를 이미 알면 그것을 쓰고, 대학 주소만 알 때는 본인이 지금 공개한 주소가 앞선다.
+
+사람 책상은 주소가 어디서 왔는지(사람 데이터인지 treg인지 본인이 공개한 것인지, 개인 주소라는 것)를 입력의 사람 기록 줄에서 본다. 받는 사람이 "제 메일은 어디서 아셨나요?"라고 물었을 때 사실대로 답하기 위한 것이고, 먼저 꺼내지는 않는다(12/16 호진 결정).
+
+### 자기소개와 추천의 근거 (2026-12-16)
+
+Harper는 사람에게 헤드헌터가 아니라 "정말 좋은 사람들끼리만 연결하는 AI 슈퍼 커넥터"라고 소개한다(`HARPER.md`, `06-first-mail-to-a-person.md`). 첫 메일은 자리가 아니라 그 사람에게서 발견한 것으로 시작하고, 회사 안쪽에서 들은 사정으로 추천한다. 질문은 관심 여부가 아니라 무엇이면 움직일 만한지다.
+
+"정말 나에게 좋은 기회냐"는 질문에 답하는 법은 `07-talk-with-a-person.md`에 있다. 견주려면 재료가 필요해서, 건마다 `MATCHING.md`에 이 자리가 무엇을 주고 누구에게 가장 좋은지 몇 줄로 적는다. 사람 책상은 열려 있는 다른 건의 이 파일을 입력에서 읽는다. 비밀로 들은 것과 후보 이름은 적지 않고, 다른 회사의 이름은 본인에게 말하지 않는다. 더 맞는 자리가 있으면 사람 책상이 그 건에 `tell`로 알린다.
+
+첫 메일은 더 알고 싶게 만드는 일만 한다. 어려운 점은 나중에 속았다고 느낄 만한 것 하나만 적고, 회사 사정이나 연봉을 뺀 이유는 관심이 생긴 뒤로 미룬다. 쓰기 전에는 언급할 논문이나 작업을 직접 연다. 얼마나 읽었는지, 무엇을 못 열었는지는 내부 기록에만 남기고 메일에는 쓰지 않는다. 읽지 않은 것을 읽었다고 하지도 않는다.
+
+`trial-diden-4`에서 확인했다. 디든이 의뢰했다고 가정하고, 담당자의 말과 비교할 두 회사는 지어냈다. 김윤호·윤찬영 두 사람의 첫 메일과, 의심하는 답장(지어냄)에 대한 답 한 통을 봤다. 실제 답장률은 모른다.
 
 ### 이미 있는 이력과 Career
 
@@ -197,7 +257,9 @@ Harper 내부 워크스페이스의 헤드헌터 봇 하나로 두 곳에 쓴다
 
 ### 팀 화면
 
-[`/ops/headhunter`](../src/pages/ops/headhunter.tsx)에서 팀은 건과 사람의 책상(파일, 대화, 사건, 깨우기 기록)을 읽고, 보류된 메일을 고쳐 보내거나 이유를 적어 버리고, 책상이 물은 말에 답하고, 실패한 사건을 다시 돌리거나 치우고, Slack 채널을 건에 잇고, 책상들이 남긴 일하는 방법 제안(`playbook/proposals/`)을 정본으로 옮긴다. 회사가 요청하기 전에 팀이 먼저 건을 열 수도 있다. 최근 7일 비용(깨우기, 조사, 주소 찾기)이 맨 위에 보인다.
+[`/ops/headhunter`](../src/pages/ops/headhunter.tsx)에서 팀은 건과 사람의 책상(파일, 대화, 함께 고치는 문서, 통화, 사건, 깨우기 기록)을 읽고, 보류된 메일을 고쳐 보내거나 이유를 적어 버리고, 책상이 물은 말에 답하고, 실패한 사건을 다시 돌리거나 치우고, Slack 채널을 건에 잇고, 책상들이 남긴 일하는 방법 제안(`playbook/proposals/`)을 정본으로 옮긴다. 회사가 요청하기 전에 팀이 먼저 건을 열 수도 있다. 최근 7일 비용(깨우기, 조사, 주소 찾기)이 맨 위에 보인다.
+
+[`/ops/headhunter/watch`](../src/pages/ops/headhunter/watch.tsx)는 Harper가 혼자 한 일을 점검하는 화면이고 쓰지 않는다. ops 틀을 쓰지 않는 독립 화면이다. 왼쪽에서 회사·역할(건)과 그 건의 사람을 고르면 가운데에 시간순 흐름이 나온다. 깨우기 한 번이 한 줄이고, 그 깨우기가 무엇을 했는지 먼저 보인다. 메시지를 보냈으면 파랑, 회사에 사람을 보였으면 초록, 방향 맞추기는 청록, 팀에 물었으면 주황, 사람을 찾았으면 보라 카드다. 찾기 카드에는 아는 사람 검색, 조사자별 웹 검색·논문·페이지·Harper DB 횟수와 검색어, 저장한 사람, 연락을 시작한 사람과 못 한 사람이 들어간다. 글을 썼지만 보류되거나 나가지 않았으면 빨강이고 "보냄"으로 세지 않는다. 안에서 정리만 했으면 회색 한 줄로 접는다. 받은 메시지와 회사의 결정(만나겠다·거절 등)도 같은 흐름에 끼운다. 줄을 누르면 오른쪽에 깨운 것, 보낸 것, 한 일(파일 읽기는 한 줄로 접음), 결론, 읽은 입력이 열린다. 건 화면과 전체 흐름 맨 위에는 여섯 지표가 있다. 첫 메일이 나간 후보를 분모로 한 열람·응답·회사에 전달(방향 맞추기 제외), 회사가 답한 추천 중 수락, 회사가 만나겠다고 한 사람 중 결과가 난 경우의 실제 만남(기준 60%), 만나고 싶다고 한 후보 중 회사가 거절했거나 Harper가 잇지 않은 비율이다. 열람은 Resend의 `email.opened`를 `headhunter_messages.opened_at`에 처음 연 때로 적은 것이라, 메일 앱이 이미지를 미리 받거나 막으면 실제와 다르다. 건마다 후보 단계표와 기준·조사·자료 파일, 전체 흐름과 파일 트리도 있다. 개발 서버에서는 위에서 `headhunter/workspace`의 가상 세계와 시험 저장소를 골라 같은 화면으로 볼 수 있다(DB 폴더를 복사해 연다). 조회는 [`watch.server.ts`](../src/lib/headhunter/watch.server.ts)다.
 
 ## 코드가 막는 것
 
@@ -208,13 +270,13 @@ Harper 내부 워크스페이스의 헤드헌터 봇 하나로 두 곳에 쓴다
 | 책상별 파일 접근 | 다른 회사의 비밀이나 다른 후보의 일이 새는 것 | [`guard.ts`](../headhunter/src/guard.ts) (도구 호출 전 훅, 실패하면 차단) |
 | 받는 사람 고정 | 엉뚱한 사람에게 발송, 주입된 주소로 발송 | `send`에 주소 인자가 없음 |
 | 수신거부 | 그만하라는 사람에게 다시 연락 | `send`, `open_conversation`, `introduce` |
-| 동의 기록 | Harper에게 답한 후보의 이름이 동의 없이 회사에 나가는 것 | `send`의 `people`, `introduce` (이름 없이 조건만 전해도 된다는 동의로는 열리지 않음). Harper가 `people`에 적지 않고 본문에 쓴 이름은 코드가 알아채지 못한다 |
+| 동의 기록 | Harper에게 답한 후보의 이름이 동의 없이 회사에 나가는 것 | `send`의 `people`, `introduce` (이름 없이 조건만 전해도 된다는 동의로는 열리지 않음). 같은 페이지에 다른 이름으로 적힌 사람이 답한 적이 있고 동의하지 않았으면 막고 확인하게 한다. Harper가 `people`에 적지 않고 본문에 쓴 이름은 코드가 알아채지 못한다 |
 | 만남 예상 | 만날 수 있을지 모르는 사람을 추천하는 것 | `send`의 추천과, 추천한 적 없는 사람의 `introduce`: 예상과 근거가 있어야 함 |
 | 팀 요약 | 중요한 일이 나갔는데 팀이 모르는 것 | `send`, `introduce`, `record_outcome`, `close_search`의 `for_team` |
-| 사람당 책상 하나 | 같은 사람에게 여러 건이 따로 연락 | `open_conversation` (프로필 주소와 메일 주소로 같은 사람 판정) |
+| 사람당 책상 하나 | 같은 사람에게 여러 건이 따로 연락 | `open_conversation` (프로필 주소와 메일 주소로 같은 사람 판정, 여럿이 함께 쓰는 페이지는 이름까지) |
 | 하루 새 연락 한도 | 폭주해서 메일 도메인 평판을 잃는 것 | `open_conversation` (기본 30명, `config.ts`) |
 | 연락처 비노출 | 모델이 주소를 알고 본문이나 다른 건에 옮기는 것 | 조회 거절, 도구 결과에 주소 없음 |
-| 개인 메일함만 | 재직 회사 주소로 헤드헌터 메일이 가서 회사가 보는 것 | [`live/contacts.ts`](../headhunter/src/live/contacts.ts) `writableAddress` |
+| 개인·대학 메일만 | 재직 회사 주소로 헤드헌터 메일이 가서 회사가 보는 것 | [`live/contacts.ts`](../headhunter/src/live/contacts.ts) `writableAddress` |
 | 조사자 읽기 전용 | 조사 중에 데이터를 바꾸거나 다른 표를 읽는 것 | [`data.ts`](../headhunter/src/data.ts) |
 | 책상 임대 | 실행기가 여럿일 때 같은 책상이 두 번 깨어 같은 일을 두 번 하는 것 | `claimDesk` (Postgres), 내장 DB는 폴더당 실행기 하나 |
 | 보내기 한 번 | 같은 메일이 두 번 나가는 것 | 보내기 전에 `queued → sending`으로 잡고 잡은 시각을 남김. 20분 넘게 멈춘 메일만 다시 보내며 Resend 멱등 키(`headhunter-mail:<id>`)가 같아 두 번 가지 않음. Slack은 다시 보내지 않고 실패로 남김 |
@@ -224,7 +286,9 @@ Harper 내부 워크스페이스의 헤드헌터 봇 하나로 두 곳에 쓴다
 | 수신거부 링크 | 원하지 않는 메일을 끊을 방법이 없는 것 | 먼저 연락한 메일에 `List-Unsubscribe`와 한 번 누르기(POST). 링크를 열기만 해서는 끊기지 않음 |
 | Slack 서명 | 남이 Slack인 척 메시지를 넣는 것 | 서명(v0) 확인, 5분 넘은 요청 거절 |
 | 조사자 DB 역할 | 코드 검사를 우회해 연락처나 다른 표를 읽는 것 | `headhunter_researcher` 역할: 여섯 표의 정한 열만 SELECT |
-| 중단된 깨우기 | 끝내지 못하는 일을 끝없이 다시 여는 것 | 두 번 멈추면 `failed`로 빼 둔다([`store.ts`](../headhunter/src/store.ts) `closeBrokenWakes`) |
+| 문서와 통화 링크 | 다른 책상의 문서나 통화를 엉뚱한 사람에게 보내는 것 | `send`는 그 책상의 것만, `introduce`는 거절. 주소는 보낼 때 시스템이 넣는다([`shared.ts`](../src/lib/headhunter/shared.ts) `withLinks`) |
+| 통화 한도 | 끝나지 않는 통화로 비용이 나가는 것 | 약속한 시간 + 10분, 통화마다 음성 연결 12번, 화면이 멎으면 Recall이 + 15분에 내보냄 |
+| 중단된 깨우기 | 끝내지 못하는 일을 끝없이 다시 여는 것 | 두 번 멈추면 `failed`로 빼 둔다([`store.ts`](../headhunter/src/store.ts) `closeBrokenWakes`). 네트워크가 끊겨 세션이 죽으면 실행기가 그 세션이 잡은 책상을 바로 놓는다(`releaseSessions`) |
 | 로그인 확인 | 구독이 아니라 API 요금으로 도는 것 | 세션을 시작할 때 API 키를 환경에서 빼고 `claude auth status`가 claude.ai 로그인이 아니면 시작하지 않음([`session.ts`](../headhunter/src/session.ts)) |
 | 항상 보여 주는 파일의 크기 | 상태 파일이 일지처럼 자라 읽는 쪽이 잘린 내용으로 판단하는 것 | [`guard.ts`](../headhunter/src/guard.ts) |
 | 검토 모드 | 팀이 지켜보기 전에 실제 사람에게 나가는 것 | `HEADHUNTER_DELIVERY=send`가 아니면 회사·후보에게 가는 글은 보류하고 팀 채널에 알림. 팀이 `/ops/headhunter`에서 내보내거나 버림 |
@@ -280,9 +344,44 @@ cd headhunter && npm install
 
 ## 확인한 것
 
+### 논문과 연구실에서 찾기 (2026-12-16, 실제 공고 하나)
+
+디든로보틱스의 공개 공고만 주고 `hh tick`으로 첫 메일까지 돌렸다(`HEADHUNTER_WORKSPACE=trial-diden`). 메일은 모두 보류했고 실제 사람에게는 아무것도 보내지 않았다.
+
+- 조사자 넷이 약 20분 만에 연구실 23곳과 분야 2개를 `library/`에 적었고, 17명의 평가가 `pool/`에 남았다. KAIST 황보제민 연구실 명단은 실제 페이지와 전원 일치했다.
+- 여섯 명을 골라 다섯 명의 첫 메일을 썼다. 메일에 쓴 논문 내용과 수치를 원문과 대조했고 틀린 곳은 없었다. 대학 쪽 1순위는 공개된 주소가 없어 팀에 물었다.
+- 다섯 명 가운데 두 명은 대학 주소뿐이다. 당시에는 시험에서만 허용했고, 12/16부터 운영에서도 쓴다.
+- 유료 비용 $0.07(연락처 조회 한 번).
+- 돌리며 고친 것: 같은 연구실 페이지에 나온 두 사람이 한 파일로 합쳐짐, 네트워크가 끊겨 실패한 연락처 조회가 "없음"으로 남아 30일 막힘, 죽은 세션이 책상을 계속 잡고 있음, 본문이 막힌 논문의 초록을 읽을 길이 없음(`hh paper`). 마지막 것은 한 사람의 책상을 다시 깨워, 초록을 읽고 메일을 새로 쓰는 것까지 확인했다.
+- 모르는 것: 답장률. 석사 학위논문(RISS), UNIST·GIST·한국기계연구원 명단은 이번에 보지 못했다.
+
+### 수준과 연결 가능성으로 고르기 (2026-12-16)
+
+위 시험의 명단은 쓸 수 없었다. 요건을 채웠는지로만 골라, 디든이 만나고 싶어 할 수준인지를 보지 않았다. 원인은 지침이었다. `04-find-people.md`는 한 일의 근거와 이직 가능성 둘로만 순위를 매기게 했고, `03-brief-and-pitch.md`는 프로필에서 가르는 사실 서너 개를 완료 기준으로 삼아 합격표를 만들게 했다.
+
+| 고친 것 | 자리 |
+| --- | --- |
+| 회사가 이 사람을 만나고 싶어 할지와 이 사람이 이 회사를 원할지를 각각 수준으로 보고, 둘이 만날 가능성으로 순위를 매긴다 | `04-find-people.md` |
+| 의뢰서에 회사가 뽑아 온 수준과 데려올 수 있는 수준을 적는다 | `03-brief-and-pitch.md` |
+| 논문이 있다는 사실과 얼마나 잘하는지를 나누고, 같은 분야·연차에서 어디쯤인지 적는다 | `judge-a-person.md`, `RESEARCHER.md`, `save_people` 설명 |
+| 고르기 전에 상위권일 수 있는 사람의 작업을 모두 연다. 명단 한 줄에도 출신, 대표 작업, 본인 몫을 적는다 | `04-find-people.md`, `finding-through-papers-and-labs.md`, `RESEARCHER.md` |
+| `hh new`에 의뢰와 팀 메모를 함께 주면 메모가 사라지던 것 | `harness.ts` |
+
+같은 공고로 이전 평가 없이 두 번 다시 돌렸다(`trial-diden-2`, `trial-diden-3`). 두 번째는 명단 한 줄만 보고 1분 만에 골라, 작업을 먼저 열라는 문장을 더했다. 세 번째는 첫 시험에 없던 한양대 연구자를 1순위로 찾았고, 평가마다 또래와 견준 위치와 과장하면 안 되는 부분이 적혔다.
+
+- 남은 문제: 아래 자리를 채울 때 여전히 주제가 가까운 약한 사람을 넣는다(5·6위). 읽고도 이유 없이 빠뜨린 사람이 한 명 있다.
+- 모델도 달랐다. 두 번째는 모델을 지정하지 않아 Opus 5.5로, 첫 번째와 세 번째는 Fable 5.2로 돌았다. 그래서 두 번째와 세 번째의 차이가 지침 덕분인지 모델 덕분인지는 나눌 수 없다.
+
+### 문서와 통화 (2026-12-16, 이 컴퓨터에서)
+
+- 문서: 브라우저에서 고치고 저장하기, 공유 넓히기, 다른 브라우저에서 메일로 확인하고 열기, 남이 먼저 저장했을 때, 휴대전화 너비. 그 뒤 깨우기 하나에서 바뀐 줄을 받아 새 판을 쓰기까지.
+- 통화: 합성한 한국어 목소리로 `/call/room`과 실제 GPT-Live를 이어 통화했다. 먼저 인사하고, 말하지 말라고 적어 둔 것을 물었을 때 말하지 않았고, 상대가 가야 한다고 하자 되짚고 끊었다. 중간에 연결을 끊으면 3초 뒤 이어 말했다. 말없이 나간 사람, Harper가 못 들어간 경우도 깨우기까지 맞았다.
+- Recall: 봇 요청을 예약으로 만들어 형식이 받아들여지고 녹화가 꺼지는 것을 확인하고 지웠다.
+- 아직 안 해 본 것: 실제 Google Meet 방 만들기와 그 안에서의 통화. 이 컴퓨터에는 Google 서비스 계정 키가 없다.
+
 ### 경계 점검 (모델 없이)
 
-`npm run check`가 타입 검사와 함께 아래를 돌린다. 2026-12-15 현재 모두 통과한다.
+`npm run check`가 타입 검사와 함께 아래를 돌린다. 2026-12-16 현재 모두 통과한다.
 
 - 파일 벽 29사례: 다른 회사 건과 다른 후보의 파일, `..` 경로, 시스템 기록 쓰기, 자기 자리 밖에 쓰기.
 - 도구 호출 전 훅 22사례: Bash·WebFetch 거절, 경로 없는 Glob·Grep은 자기 폴더로, 항상 보여 주는 파일의 크기 한도.
@@ -297,7 +396,7 @@ cd headhunter && npm install
 - 도착한 답장이 "오는 중" 목록에 남아 다음 깨우기에 한 번 더 들어갈 수 있었다. 도착하면 바로 저장한다.
 - 가상 21일이 지나면 할 일이 있어도 "Nothing is due."라고 했다. 혼자 도는 실행의 비용을 막던 제한이라 지웠다.
 
-`local` 시작은 claude.ai로 로그인돼 있지 않으면 거절하는 것까지 확인했다. 로그인된 상태에서 세션이 시작되는 것은 아직 못 봤다.
+`local` 시작은 claude.ai로 로그인돼 있지 않으면 거절하는 것까지 확인했다. 12/16에는 로그인한 뒤 `hh tick`이 이 컴퓨터의 Claude Code를 실제로 깨워 일을 끝내는 것을 보았다. 첫 시도에서는 `do`가 막혔다. 명령 줄에 JSON을 붙이면 무인 세션의 안전 검사가 거절하기 때문이라 파일로 넘기게 바꿨다. 세션은 `--safe-mode`로 띄워 로그인한 사람의 메모리, 플러그인, 연결된 메일·Slack이 섞이지 않는다.
 
 ### 거절 뒤와 움직이지 않는 사람 (12/15 밤, 두 번째)
 
@@ -452,17 +551,19 @@ cd headhunter && npm install
 
 코드는 모두 로컬에 있고 운영에는 아무것도 적용하지 않았다. 붙이는 순서는 아래와 같다.
 
-1. **표와 역할.** 운영 DB에 [`20261214120500_headhunter.sql`](../supabase/migrations/20261214120500_headhunter.sql), [`20261215160000_headhunter_ledger.sql`](../supabase/migrations/20261215160000_headhunter_ledger.sql), [`20261214121000_headhunter_researcher_role.sql`](../supabase/migrations/20261214121000_headhunter_researcher_role.sql)을 적용한다. 모두 다시 적용해도 된다.
+1. **표와 역할.** 운영 DB에 [`20261214120500_headhunter.sql`](../supabase/migrations/20261214120500_headhunter.sql), [`20261215160000_headhunter_ledger.sql`](../supabase/migrations/20261215160000_headhunter_ledger.sql), [`20261214121000_headhunter_researcher_role.sql`](../supabase/migrations/20261214121000_headhunter_researcher_role.sql), [`20261216140000_headhunter_docs_calls.sql`](../supabase/migrations/20261216140000_headhunter_docs_calls.sql)을 적용한다. 모두 다시 적용해도 된다.
 2. **조사자 로그인.** migration에는 비밀번호를 둘 수 없어 따로 만든다. `create role headhunter_research_login login password '<비밀번호>' in role headhunter_researcher;` Supabase pooler로 붙으면 사용자 이름은 `headhunter_research_login.<프로젝트 ref>`다. 이 주소가 실행기의 `HEADHUNTER_RESEARCH_DATABASE_URL`이다.
 3. **Slack 앱.** 헤드헌터용 앱을 Harper 워크스페이스에 새로 만든다(이벤트 주소가 앱마다 하나라 기존 앱과 나눈다). 봇 권한은 `chat:write`, `channels:read`, `groups:read`, `channels:history`, `groups:history`, `users:read`, `users:read.email`. 이벤트 주소는 `https://matchharper.com/api/internal/headhunter/slack`, 봇 이벤트는 `member_joined_channel`, `message.channels`, `message.groups`. 팀 채널을 하나 정해 봇을 넣는다. 회사와 채널을 공유할 때는 팀이 Slack Connect 초대를 받고 봇을 넣는다.
 4. **웹 환경 변수(Vercel).** `HEADHUNTER_TEAM_SLACK_CHANNEL`, `HEADHUNTER_SLACK_BOT_TOKEN`, `HEADHUNTER_SLACK_SIGNING_SECRET`. 표를 운영 DB와 다른 곳에 두면 `HEADHUNTER_DATABASE_URL`. 메일 수신·발송은 기존 `EMAIL_REPLY_DOMAIN`, `RESEND_API_KEY`를 그대로 쓴다.
 5. **실행기.** 상시 켜 둔 서버에서 `hh serve`를 돌린다. [systemd 유닛](../headhunter/deploy/harper-headhunter.service)이 있다. 환경 변수는 `HEADHUNTER_DATABASE_URL`, `DATABASE_URL`(사람 데이터 읽기·이력), `HEADHUNTER_RESEARCH_DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_REPLY_DOMAIN`, `NEXT_PUBLIC_SITE_URL`, `HEADHUNTER_SLACK_BOT_TOKEN`, `HEADHUNTER_TEAM_SLACK_CHANNEL`, `TREG_API_KEY`. 실행기를 여럿 띄워도 된다. 누가 깨울지는 `HEADHUNTER_WAKE`로 정한다(위 "깨우기"). `local`이면 그 서버의 `claude`에 로그인해 둬야 하고, `routine`이면 routine을 만들어 `HEADHUNTER_ROUTINE_URL`·`HEADHUNTER_ROUTINE_TOKEN`을 넣는다.
 6. **검토 모드로 시작.** `HEADHUNTER_DELIVERY`를 비워 두면 회사·후보에게 가는 글은 모두 보류되고, 팀이 `/ops/headhunter`에서 읽고 내보낸다. 보류 없이 보내려면 `HEADHUNTER_DELIVERY=send`.
+7. **통화.** 회의실은 Meet 전용 서비스 계정 `harper-headhunter-meet@ornate-shape-481512-j9.iam.gserviceaccount.com`(Gmail 계정과 따로 둠)이 `HEADHUNTER_MEET_USER`(daniel@matchharper.com) 이름으로 만든다. Workspace 관리 콘솔의 도메인 전체 위임에는 이 계정에 `https://www.googleapis.com/auth/meetings.space.created` 하나만 주었고, 같은 Cloud 프로젝트에서 Google Meet API를 켰다(12/16). 실행기는 `HEADHUNTER_GOOGLE_SERVICE_ACCOUNT_EMAIL`, `HEADHUNTER_GOOGLE_PRIVATE_KEY`, `HEADHUNTER_MEET_USER`, `RECALL_API_KEY`, `RECALL_REGION`을 `harper_beta/.env.meet.local`에서 읽는다(git 제외). 웹(Vercel)에는 `RECALL_API_KEY`, `RECALL_REGION`, `OPENAI_API_KEY`를 넣는다. 없으면 Harper가 통화를 제안하지 않는다. 붙인 뒤 팀원이 먼저 한 번 통화해 본다.
 
 남은 것:
 
-- 위 1~6은 사람이 결정하고 적용할 일이라 하지 않았다.
-- `local` 깨우기는 끝까지 확인하지 못했다. 개발 컴퓨터의 터미널 `claude`가 로그인되어 있지 않다. 세션이 쓰는 명령(`hh next`·`do`·`done`)은 따로 확인했다. routine은 만들지 않았다.
+- 12/16: 1의 표는 운영 DB에 모두 들어갔다(`20261216140000`은 psql로 적용하고 migration 기록에 더함). 7의 Google 쪽은 끝났고, 이 컴퓨터에서 `openMeetRoom()`이 실제 회의실(접근 OPEN)을 만들었다. Vercel의 Recall 키와 웹 배포는 남았다. 2~6은 아직 하지 않았다.
+- `local` 깨우기는 12/16에 개발 컴퓨터에서 끝까지 확인했다. routine은 만들지 않았다.
+- 실제 Google Meet 안에서의 통화는 아직 해 보지 않았다.
 - `/ops/headhunter`에 새로 넣은 "회사에 알린 것과 양쪽의 답"과 만난 비율은 브라우저로 보지 않았다. 조회는 임시 Postgres에서 확인했다.
 - 첫 연락 메일은 12/15 지침을 고친 뒤에도 1,000자 남짓이다(위 "받는 사람 입장에서 다시 본 것"). 처음 몇 줄로 판단할 수 있게 순서는 바뀌었지만, 회사 소개와 어려운 점을 함께 담는다.
 - 발송 시각은 따로 예약하지 않는다. 먼저 쓰는 글은 상대의 일하는 시간에 가도록 지침이 깨우기를 맞추게 한다. 12/15 실행에서 30통 중 밤 10시~아침 8시에 나간 것은 2통이었고, 하나는 막 온 답장에 대한 회신, 하나는 후보의 답을 회사에 전한 밤 11시 메일이었다.

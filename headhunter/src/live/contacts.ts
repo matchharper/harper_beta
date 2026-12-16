@@ -4,9 +4,9 @@
 // agent asks it (src/lib/gtmPlays/agent/vendorEmail.server.ts). Every ask is recorded, and a
 // profile that came back empty is not paid for again for a month.
 //
-// Only personal mailboxes are written to, as with the GTM agent (team decision, 11/16): a work
-// address belongs to the employer, and a headhunter's mail there can cost the person their
-// privacy. 12/15: of people in the people data with a current employer whose site is known,
+// Personal mailboxes and university addresses are written to (Hojin, 12/16); a work address
+// belongs to the employer, and a mail about another job there can cost the person their
+// privacy. A personal one comes first: a school address may outlive its owner's time there. 12/15: of people in the people data with a current employer whose site is known,
 // about 28% had an address at that employer.
 import { createHash } from "node:crypto";
 import { isPersonalMailAddress, mailboxCanExist } from "../../../src/lib/gtmPlays/personalMail.js";
@@ -39,22 +39,27 @@ export function addressFitsName(email: string, names: string[]) {
   });
 }
 
-export const writableAddress = (email: string) => isPersonalMailAddress(email) && mailboxCanExist(email);
+const UNIVERSITY = /(?:@|\.)(?:[a-z0-9-]+\.(?:edu|ac\.[a-z]{2}|edu\.[a-z]{2})|ethz\.ch|epfl\.ch|tum\.de|mcgill\.ca|utoronto\.ca|ubc\.ca)$/i;
+export const writableAddress = (email: string) => (isPersonalMailAddress(email) || UNIVERSITY.test(email.trim())) && mailboxCanExist(email);
 
 export async function lookupContact(name: string, profile: string, store: Store, at: Date): Promise<string[]> {
   const ref = profile.trim();
-  const own = await lookupEmail(ref).catch(() => [] as string[]);
-  const personal = own.filter(writableAddress);
-  if (personal.length) {
-    await store.recordLookup({ ref, name, source: "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
-    return personal;
-  }
+  const own = (await lookupEmail(ref).catch(() => [] as string[])).filter(writableAddress);
+  const personal = own.filter(isPersonalMailAddress);
+  const asked = personal.length ? [] : await askVendor(name, ref, store, at);
+  if (asked.length || !own.length) return asked;
+  await store.recordLookup({ ref, name, source: "harper-people-data", found: true, costUsd: 0, at: at.toISOString() });
+  return personal.length ? personal : own;
+}
+
+async function askVendor(name: string, ref: string, store: Store, at: Date): Promise<string[]> {
   const li = linkedinProfile(ref);
   if (!li) return [];
   const earlier = await store.lookups(ref);
   const found = earlier.find((l) => l.found && typeof l.detail?.email === "string");
   if (found) return [found.detail.email as string];
-  const recent = earlier.find((l) => l.source === "treg" && at.getTime() - new Date(l.at).getTime() < RETRY_AFTER_DAYS * 86_400_000);
+  // An ask that never got through is not an answer.
+  const recent = earlier.find((l) => l.source === "treg" && !l.detail?.error && at.getTime() - new Date(l.at).getTime() < RETRY_AFTER_DAYS * 86_400_000);
   if (recent) return [];
   const token = process.env.TREG_API_KEY?.trim() || process.env.TREG_TOKEN?.trim();
   if (!token) return [];
@@ -89,7 +94,7 @@ export async function lookupContact(name: string, profile: string, store: Store,
   const verdict = String(body?._treg?.verification?.verdict ?? "").toLowerCase();
   const fitsName = Boolean(email && addressFitsName(email, [name, li.handle.replace(/-[0-9a-z]{6,}$/i, "")]));
   const usable = Boolean(email && TAKES_MAIL.has(verdict) && fitsName && writableAddress(email));
-  const refused = !email || usable ? undefined : !fitsName ? "the address does not look like this person's" : !writableAddress(email) ? "not a personal mailbox" : undefined;
+  const refused = !email || usable ? undefined : !fitsName ? "the address does not look like this person's" : !writableAddress(email) ? "a work address" : undefined;
   await store.recordLookup({
     ref, name, source: "treg", found: usable, costUsd: cost,
     detail: { status, verdict, ...(usable ? { email } : refused ? { refused } : {}) },

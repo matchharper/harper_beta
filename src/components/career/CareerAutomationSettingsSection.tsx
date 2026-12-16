@@ -89,7 +89,7 @@ export function CareerSchedulesView({
       {state.nextOffset !== null && (
         <Button
           size="sm"
-          disabled={state.busy === "more"}
+          pending={state.busy === "more"}
           onClick={() => void state.loadMore()}
         >
           {t("career.automation.more", "더 보기")}
@@ -360,6 +360,7 @@ export function CareerScheduleDetail({
 }) {
   const t = useCareerT();
   const text = useScheduleText();
+  const [cancelPressed, setCancelPressed] = useState(false);
   const rows = [
     {
       label: t("career.work.detail_what", "하는 일"),
@@ -404,9 +405,10 @@ export function CareerScheduleDetail({
               checked={schedule.status === "active"}
               disabled={busy}
               aria-label={t("career.work.detail_switch", "이 작업 실행하기")}
-              onCheckedChange={(on) =>
-                onAction(schedule, on ? "resume" : "pause")
-              }
+              onCheckedChange={(on) => {
+                setCancelPressed(false);
+                onAction(schedule, on ? "resume" : "pause");
+              }}
             />
           </div>
         </GroupedList>
@@ -435,7 +437,11 @@ export function CareerScheduleDetail({
           <BareButton
             type="button"
             disabled={busy}
-            onClick={() => onAction(schedule, "cancel")}
+            pending={Boolean(busy) && cancelPressed}
+            onClick={() => {
+              setCancelPressed(true);
+              onAction(schedule, "cancel");
+            }}
             className="min-h-11 text-sm text-critical disabled:opacity-55"
           >
             {t("career.work.cancel_task", "작업 취소")}

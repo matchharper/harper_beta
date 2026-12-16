@@ -4,8 +4,10 @@ import { Clock, fmt } from "./clock.js";
 import { config, loadEnv, ROOT } from "./config.js";
 import { applyMigrationTo, connectPostgres, type Db, openLocal } from "./db.js";
 import { closePeopleData, queryPeople } from "./data.js";
+import { author, group, paper, papers } from "./papers.js";
+import { readPage } from "./live/page.js";
 import { closeView, openView } from "./files.js";
-import { dueByDesk, ensureReview, ingest, lockDirectory, nextDue, openSearch, runnerName, teamNote } from "./harness.js";
+import { closeCalls, dueByDesk, ensureReview, ingest, lockDirectory, nextDue, openSearch, runnerName, teamNote } from "./harness.js";
 import { notifyTeam } from "./live/slack.js";
 import { flushOutbox } from "./outbox.js";
 import { deskKind, systemPrompt, wakeMessage } from "./render.js";
@@ -29,7 +31,8 @@ const positional = rest.filter((a, i) => !a.startsWith("--") && !(rest[i - 1]?.s
 // Postgres in HEADHUNTER_DATABASE_URL, or an embedded one in workspace/live for local use.
 async function open(target = "live"): Promise<{ db: Db; dir?: string }> {
   if (target === "live" && process.env.HEADHUNTER_DATABASE_URL) return { db: await connectPostgres(process.env.HEADHUNTER_DATABASE_URL) };
-  const dir = path.join(ROOT, "workspace", target === "live" ? "live" : target.startsWith("sim-") ? target : `sim-${target}`);
+  // HEADHUNTER_WORKSPACE keeps a trial with real people apart from the local records.
+  const dir = path.join(ROOT, "workspace", target === "live" ? process.env.HEADHUNTER_WORKSPACE || "live" : target.startsWith("sim-") ? target : `sim-${target}`);
   if (!fs.existsSync(dir) && target !== "live") throw new Error(`No workspace at ${dir}.`);
   lockDirectory(dir);
   return { db: await openLocal(path.join(dir, "db")), dir };
@@ -46,7 +49,7 @@ function describe(w: WakeRecord, full = false) {
       if (name === "ask_team") lines.push(`  → ask_team:\n${indent(Object.entries(input).map(([k, v]) => `${k}: ${v}`).join("\n"))}`);
       else if (["send", "introduce"].includes(name)) lines.push(`  → ${name}${input.person ? ` ${input.person}` : ""}${input.channel ? ` (${input.channel})` : ""}:\n${indent(String(input.text))}${input.people ? `\n${indent(`[people] ${JSON.stringify(input.people)}`)}` : ""}${input.for_team ? `\n${indent(`[for_team] ${input.for_team}`)}` : ""}`);
       else if (name === "open_conversation") lines.push(`  → open_conversation ${input.name} (${input.profile})\n${indent(String(input.ask))}`);
-      else if (["tell", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
+      else if (["tell", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report", "write_document", "set_up_call", "cancel_call"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
       else lines.push(`  · ${name} ${path.basename(String(input.file_path ?? input.path ?? input.pattern ?? ""))}`);
     } else if (s.type === "result" && s.error) lines.push(`  ✗ ${oneLine(s.text, 300)}`);
     else if (s.type === "result" && full && String(s.name).startsWith("mcp__harper__")) lines.push(`    = ${oneLine(s.text, 600)}`);
@@ -135,6 +138,7 @@ async function watch(how: "routine" | "local") {
         const store = new Store(db);
         const clock = new Clock();
         await flushOutbox(store, new LiveWorld(store), clock);
+        await closeCalls({ store, clock });
         await ensureReview({ store, clock });
         const leased = new Set(await store.leasedDesks());
         const waiting = [...dueByDesk(await store.pending(), clock.now()).keys()];
@@ -153,6 +157,14 @@ async function watch(how: "routine" | "local") {
           // Nobody is working while this lasts, so people hear of it once.
           if (!failing) await notifyTeam(`:warning: 헤드헌터가 Claude Code 세션을 시작하지 못해 ${due}건이 기다리고 있습니다. ${(error as Error).message.slice(0, 500)}`).catch(() => {});
           failing = true;
+        } finally {
+          // A session that broke off (the network went, the machine slept) would otherwise keep
+          // its desk until the lease runs out. This runner starts one only when nobody is at work.
+          if (how === "local") {
+            const { db, dir } = await open("live");
+            await new Store(db).releaseSessions().finally(() => db.close());
+            if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
+          }
         }
       }
     } catch (error) {
@@ -166,7 +178,12 @@ async function watch(how: "routine" | "local") {
 // What a Claude Code session calls: take a wake, act in it, finish it. `next` takes a
 // simulation's name to work in an invented world; the other commands know from the wake.
 async function session() {
-  const input = () => fs.readFileSync(0, "utf8");
+  // What a tool is given comes in a file the session wrote: an unattended Claude Code refuses a
+  // command line that carries JSON.
+  const input = (file?: string) => {
+    if (!file || !fs.existsSync(file)) throw new Error(`Not done: ${file ? `there is no file ${file}` : "the command needs the file that holds its text"}.`);
+    return fs.readFileSync(file, "utf8");
+  };
   const saved = cmd === "next" ? null : loadWake(positional[0]);
   const target = saved?.target ?? positional[0] ?? "live";
   const simulated = target !== "live";
@@ -178,13 +195,17 @@ async function session() {
     if (cmd === "next") {
       if (at?.world.unplayed.length) return console.log(`${at.world.unplayed.length} in this world have been written to and not yet played (sim/README.md). Time stands still until they are.`);
       if (at) await at.advance();
-      else await ensureReview(h);
+      else {
+        await closeCalls(h);
+        await ensureReview(h);
+      }
       console.log((await nextWake(h, target, !has("no-guides"))) ?? ((await h.store.leasedDesks()).length ? "Everything that is due is with a session that has not finished." : "Nothing is due."));
     } else if (cmd === "tools") console.log(describeTools(h, saved!));
     else if (cmd === "do") {
+      const text = input(positional[2]);
       let args: unknown;
       try {
-        args = JSON.parse(input());
+        args = JSON.parse(text);
       } catch (error) {
         throw new Error(`The arguments are not valid JSON: ${(error as Error).message}`);
       }
@@ -192,7 +213,7 @@ async function session() {
       console.log(r.text);
       if (r.error) process.exitCode = 1;
     } else {
-      await finish(h, saved!, input());
+      await finish(h, saved!, input(positional[1]));
       if (at) {
         await at.world.react(h, [saved!.wakeId]);
         at.save();
@@ -215,7 +236,12 @@ async function main() {
     if (how !== "routine" && how !== "local") throw new Error('HEADHUNTER_WAKE is "local" or "routine".');
     return watch(how);
   }
-  if (cmd === "sql") return console.log((await queryPeople(positional[0])).text);
+  if (cmd === "sql") return console.log((await queryPeople(fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0])).text);
+  if (cmd === "papers") return console.log(await papers(positional.join(" "), { since: flag("since"), country: flag("country"), most: Number(flag("most")) || undefined }));
+  if (cmd === "paper") return console.log(await paper(positional));
+  if (cmd === "group") return console.log(await group(positional.join(" "), { since: flag("since") }));
+  if (cmd === "author") return console.log(await author(positional.join(" ")));
+  if (cmd === "page") return console.log(await readPage(positional[0], Number(flag("from")) || 0));
   if (cmd === "migrate") {
     // For a local Postgres used in development. Harper's own database takes migrations
     // through supabase/migrations, never from here.
@@ -284,6 +310,11 @@ async function main() {
           "hh inbound <desk> --from WHO --text T",
           "hh note <desk> --text T",
           "hh sql <statement>",
+          "hh papers <words> [--since 2021] [--country KR|any] [--most 100]   who writes about it, heads of labs and first authors",
+          "hh paper <doi | arxiv link> ...   who wrote it in what order, and its abstract",
+          "hh group <author id> [--since 2018]   everyone who published with the head of a lab",
+          "hh author <name | id | orcid>   one person's papers and their place on each",
+          "hh page <url> [--from N]      a public page as text, with its links",
           "hh migrate                    apply the migration to a local HEADHUNTER_DATABASE_URL",
         ].join("\n"),
       );

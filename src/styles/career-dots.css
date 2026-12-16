@@ -711,6 +711,34 @@
   background: var(--career-dots-ink);
   color: #fff;
 }
+/* On a desktop Harper's panel opens beside the chat with the face at its top, so the chat's face and name fly up
+   out of the way: one Harper on screen, moving from the chat to the panel (the panel's face drops in just after,
+   career-dots-harper.css). The panel's X closes it, and the face comes back down. */
+@media (min-width: 768px) {
+  .career-chat-column .career-dots-chat-identity {
+    transition:
+      scale var(--career-dots-fast) var(--career-dots-ease),
+      translate var(--career-dots-base) var(--career-dots-ease),
+      opacity var(--career-dots-base) var(--career-dots-ease);
+  }
+  .career-chat-column .career-dots-chat-identity[aria-pressed="true"] {
+    translate: 0 -80px;
+    opacity: 0;
+    pointer-events: none;
+    /* Out of the tab order once it has gone. */
+    visibility: hidden;
+    transition:
+      translate 140ms cubic-bezier(0.4, 0, 1, 1),
+      opacity 140ms cubic-bezier(0.4, 0, 1, 1),
+      visibility 0s 140ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .career-chat-column .career-dots-chat-identity,
+  .career-chat-column .career-dots-chat-identity[aria-pressed="true"] {
+    transition: none;
+  }
+}
 
 /* Desktop layout: the chat and the panel share the width right of the rail. data-career-layout says which of
    them show: "chat" (the chat alone), "panel" (a page alone) or "split" (both, the panel taking its dragged

@@ -158,7 +158,8 @@ export function OrgPassPopover({
               type="submit"
               variant="dark"
               className="mt-0 w-full"
-              disabled={pending || !reason.trim()}
+              disabled={!reason.trim()}
+              pending={pending}
             >
               {c("이번엔 넘길게요", "Pass for now")}
             </MuteButton>

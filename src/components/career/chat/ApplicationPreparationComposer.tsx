@@ -104,7 +104,7 @@ export function ApplicationPreparationComposerSlot({
         <div role="alert" className="text-sm text-neutral-muted">
           {error}
           <MuteButton
-            disabled={pending}
+            pending={pending}
             onClick={() => void command({ operation: "continue" })}
           >
             {t("career.application.answers.retry", "답변 전송 다시 시도")}
@@ -128,7 +128,7 @@ export function ApplicationPreparationReopen() {
   if (!shouldShowPreparationReopen(record?.state)) return null;
   return (
     <MuteButton
-      disabled={pending}
+      pending={pending}
       onClick={() => void command({ operation: "show" })}
     >
       {t("career.application.questions.reopen", "질문 보기")}

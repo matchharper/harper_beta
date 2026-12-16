@@ -122,6 +122,8 @@ export function OrgRoleStartPanel({
   });
   const run = (body: Record<string, unknown>) =>
     mutation.mutateAsync(body).catch(() => null);
+  // The request in flight, so only the button that sent it spins.
+  const running = mutation.isPending ? (mutation.variables ?? null) : null;
 
   const data = query.data;
   const session = data?.session ?? null;
@@ -184,6 +186,7 @@ export function OrgRoleStartPanel({
             className="mt-3"
             disabled={!canManage || mutation.isPending}
             onClick={() => run({ action: "retry" })}
+            pending={running?.action === "retry"}
           >
             {c("다시 시도", "Try again")}
           </MuteButton>
@@ -206,6 +209,7 @@ export function OrgRoleStartPanel({
             className="mt-3"
             disabled={mutation.isPending}
             onClick={() => run({ action: "start" })}
+            pending={running?.action === "start"}
           >
             {c("다시 시도", "Try again")}
           </MuteButton>
@@ -223,6 +227,7 @@ export function OrgRoleStartPanel({
             className="mt-3"
             disabled={!canManage || mutation.isPending}
             onClick={() => run({ action: "start" })}
+            pending={running?.action === "start"}
           >
             {c("다시 시작", "Start again")}
           </MuteButton>
@@ -241,6 +246,7 @@ export function OrgRoleStartPanel({
           }
           onFinish={() => run({ action: "finish_questions" })}
           question={session.pendingQuestion}
+          running={running}
         />
       ) : session.phase === "questions" ? (
         <OrgSection aria-label={c("질문", "Question")}>
@@ -281,6 +287,7 @@ export function OrgRoleStartPanel({
             })
           }
           readOnly={session.phase === "questions"}
+          running={running}
           session={session}
           roleId={roleId}
           workspaceId={workspaceId}
@@ -303,6 +310,7 @@ export function OrgRoleStartPanel({
             }
           }}
           onReopen={() => run({ action: "reopen_review" })}
+          running={running}
           onWiden={(conditionId) =>
             run({ action: "widen_condition", conditionId })
           }
@@ -418,6 +426,7 @@ function QuestionSection(props: {
   question: RoleStartQuestion;
   onAnswer: (body: { chipId?: string; text?: string; skip?: boolean }) => void;
   onFinish: () => void;
+  running: Record<string, unknown> | null;
 }) {
   const { c } = useOrgLocale();
   const [text, setText] = useState("");
@@ -437,6 +446,7 @@ function QuestionSection(props: {
             disabled={props.busy}
             key={chip.id}
             onClick={() => props.onAnswer({ chipId: chip.id })}
+            pending={props.running?.chipId === chip.id}
           >
             {chip.label}
           </MuteButton>
@@ -472,6 +482,7 @@ function QuestionSection(props: {
           <MuteButton
             disabled={props.busy}
             onClick={() => props.onAnswer({ skip: true })}
+            pending={props.running?.skip === true}
             type="button"
             variant="transparent"
           >
@@ -480,6 +491,7 @@ function QuestionSection(props: {
           <MuteButton
             disabled={props.busy}
             onClick={props.onFinish}
+            pending={props.running?.action === "finish_questions"}
             type="button"
             variant="transparent"
           >
@@ -543,6 +555,7 @@ function BriefReview(props: {
   onSave: (brief: RoleStartBrief) => void;
   onRequest: (request: string) => void;
   onConfirm: () => void;
+  running: Record<string, unknown> | null;
 }) {
   const { c } = useOrgLocale();
   const serverBrief = JSON.stringify(props.session.brief);
@@ -635,6 +648,7 @@ function BriefReview(props: {
           <MuteButton
             disabled={props.busy || dirty || conflicts.length > 0}
             onClick={props.onConfirm}
+            pending={props.running?.action === "confirm"}
             size="lg"
             variant="primary"
           >
@@ -664,6 +678,7 @@ function FirstThree(props: {
   onRegister: () => void;
   onReopen: () => void;
   onWiden: (conditionId: string) => void;
+  running: Record<string, unknown> | null;
 }) {
   const { c } = useOrgLocale();
   const { session } = props;
@@ -729,6 +744,7 @@ function FirstThree(props: {
                       props.busy || Object.keys(session.evaluations).length > 0
                     }
                     onClick={() => props.onWiden(condition.id)}
+                    pending={props.running?.conditionId === condition.id}
                     size="sm"
                     variant="transparent"
                   >
@@ -770,6 +786,7 @@ function FirstThree(props: {
           <MuteButton
             disabled={props.busy}
             onClick={props.onReopen}
+            pending={props.running?.action === "reopen_review"}
             variant="transparent"
           >
             {c("이전", "Back")}
@@ -777,6 +794,7 @@ function FirstThree(props: {
           <MuteButton
             disabled={props.busy || !allRated}
             onClick={props.onRegister}
+            pending={props.running?.action === "register"}
             size="lg"
             variant="primary"
           >

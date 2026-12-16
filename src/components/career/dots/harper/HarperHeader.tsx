@@ -18,9 +18,14 @@ import { useCareerChatActivityContext } from "../../CareerChatPanelContext";
 export function HarperHeader({
   works,
   schedules,
+  arrive = false,
+  onArrived,
 }: {
   works: CareerBackgroundWork[];
   schedules: CareerSchedule[];
+  /** Drop the face in from above, as the chat's face leaves upward when the panel opens. */
+  arrive?: boolean;
+  onArrived?: () => void;
 }) {
   const t = useCareerT();
   const text = useCareerScheduleText();
@@ -54,7 +59,14 @@ export function HarperHeader({
 
   return (
     <header className="career-dots-harper-head">
-      <span className="career-dots-harper-avatar" aria-hidden>
+      <span
+        className="career-dots-harper-avatar"
+        aria-hidden
+        data-arrive={arrive || undefined}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) onArrived?.();
+        }}
+      >
         <HarperFace
           state={workFace !== "idle" ? workFace : replying ? "thinking" : "idle"}
           size={84}

@@ -112,6 +112,7 @@ const LoginModal = ({
   const [info, setInfo] = useState("");
   const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitAction, setSubmitAction] = useState<"login" | "reset">("login");
 
   if (!open) return null;
 
@@ -185,6 +186,7 @@ const LoginModal = ({
 
     setError("");
     setInfo("");
+    setSubmitAction("login");
     setIsSubmitting(true);
     try {
       if (isSignUp) {
@@ -222,6 +224,7 @@ const LoginModal = ({
 
     setError("");
     setInfo("");
+    setSubmitAction("reset");
     setIsSubmitting(true);
 
     const redirectTo =
@@ -366,7 +369,8 @@ const LoginModal = ({
                       <BareButton
                         type="button"
                         onClick={handleForgotPassword}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting && submitAction !== "reset"}
+                        pending={isSubmitting && submitAction === "reset"}
                         className="text-xs text-neutral-soft underline underline-offset-2 hover:text-neutral-primary disabled:opacity-60"
                       >
                         {copy.forgotPassword}
@@ -413,7 +417,8 @@ const LoginModal = ({
                 )}
                 <BareButton
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting && submitAction !== "login"}
+                  pending={isSubmitting && submitAction === "login"}
                   className="w-full py-2.5 text-sm rounded-md bg-surface-inverse text-neutral-00 font-medium hover:bg-surface-inverse/90 transition duration-300 mt-6 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isSignUp ? messages.auth.signup : messages.auth.login}

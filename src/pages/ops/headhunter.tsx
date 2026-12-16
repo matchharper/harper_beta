@@ -21,7 +21,7 @@ type Overview = {
 };
 type Desk = {
   desk: string; kind: "searches" | "people"; record: Row; files: Row[]; messages: Row[]; events: Row[]; wakes: Row[]; links: Row[];
-  slack: Row[]; lookups: Row[]; ledger: Row[];
+  slack: Row[]; lookups: Row[]; ledger: Row[]; docs: Row[]; calls: Row[];
 };
 type Tab = "searches" | "people" | "held" | "asks" | "failed" | "playbook";
 
@@ -38,6 +38,10 @@ const LEDGER: Record<string, string> = {
   calibration: "방향 맞추기", recommendation: "소개", status: "상황 알림", wants_to_meet: "만나고 싶어 함", passed: "회사가 거절",
   meeting_set: "만남 잡힘", met: "만남", fell_through: "무산",
   wants_in: "후보가 만나고 싶어 함", turned_down: "후보가 거절", not_brought: "Harper가 잇지 않음",
+};
+const CALL: Record<string, string> = {
+  ready: "기다리는 중", joining: "들어가는 중", joined: "방에서 기다리는 중", live: "통화 중", ended: "끝남", cancelled: "취소",
+  finished: "마침", time_limit: "시간이 다 됨", they_left: "상대가 나감", connection_lost: "연결이 끊김", nobody_spoke: "들어왔지만 말이 없었음", could_not_join: "Harper가 못 들어감",
 };
 const DELIVERY: Record<string, string> = {
   held: "보류", queued: "보낼 차례", sending: "보내는 중", sent: "보냄", failed: "실패", bounced: "반송", discarded: "버림",
@@ -266,6 +270,50 @@ function DeskView({ desk, onOpenDesk, reload }: { desk: Desk; onOpenDesk: (desk:
                 {l.delivery && l.delivery !== "sent" ? <span className="ml-2 text-neutral-muted">({DELIVERY[l.delivery] ?? l.delivery})</span> : null}
                 {l.forecast ? <div className="text-neutral-muted">만남 예상: {l.forecast}</div> : null}
               </div>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+
+      {desk.calls.length ? (
+        <Section title={`통화 ${desk.calls.length}`}>
+          <div className="space-y-2">
+            {desk.calls.map((c) => (
+              <details key={c.id} className={cx(opsTheme.panelSoft, "p-3")}>
+                <summary className="cursor-pointer text-[12.5px]">
+                  <Badge tone={c.status === "live" ? "strong" : "default"}>{CALL[c.end_reason ?? c.status] ?? c.status}</Badge> <span className="font-medium">{c.with_whom}</span>{" "}
+                  <span className="text-neutral-muted">· {c.minutes}분 · {c.started_at ? `${when(c.started_at)} 시작` : c.planned_at ? `${when(c.planned_at)} 약속` : "편할 때"} · {c.goal}</span>
+                </summary>
+                <div className="mt-2 space-y-2">
+                  {[["알고 있는 것", c.brief], ["물을 것", c.questions], ["끝내는 법", c.ending], ["나눈 말", c.transcript.map((t: Row) => `${t.who === "harper" ? "Harper" : "상대"}: ${t.text}`).join("\n")]].map(([title, text]) =>
+                    text ? (
+                      <div key={title}>
+                        <div className="text-[12px] text-neutral-muted">{title}</div>
+                        <Pre text={text} max={3000} />
+                      </div>
+                    ) : null
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+
+      {desk.docs.length ? (
+        <Section title={`공유한 문서 ${desk.docs.length}`}>
+          <div className="space-y-2">
+            {desk.docs.map((d) => (
+              <details key={d.id} className={cx(opsTheme.panelSoft, "p-3")}>
+                <summary className="cursor-pointer text-[12.5px]">
+                  <span className="font-medium">{d.title}</span>{" "}
+                  <span className="text-neutral-muted">· {d.version}번째 판 · {d.updated_by}, {when(d.updated_at)} · {d.shared ? "링크가 있으면 누구나" : "받은 사람만"}</span>
+                  {d.version > d.seen_version ? <Badge tone="strong">Harper가 아직 안 읽음</Badge> : null}
+                </summary>
+                <div className="mt-2">
+                  <Pre text={d.body} />
+                </div>
+              </details>
             ))}
           </div>
         </Section>

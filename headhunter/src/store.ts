@@ -11,7 +11,7 @@ export type WakeEvent = {
   id: string;
   desk: DeskId;
   at: string; // ISO time the event becomes due
-  kind: "request" | "message" | "note" | "timer";
+  kind: "request" | "message" | "note" | "timer" | "document" | "call";
   from: string; // who caused it, in words the model can read
   text: string;
   status: "pending" | "done" | "cancelled" | "failed";
@@ -33,7 +33,7 @@ export type Message = {
   dir: "in" | "out";
   party: Party;
   who: string;
-  channel: string; // "email" | "slack" | "team"
+  channel: string; // "email" | "slack" | "team" | "call"
   subject?: string;
   text: string;
   wakeId?: string;
@@ -91,7 +91,8 @@ export type LedgerLine = {
 
 export type Link = { search: string; person: string; openedAt: string; consent?: Consent };
 
-export type WakeStep = { type: string; name?: string; input?: any; text?: string; error?: boolean };
+// `at` is when it happened and `by` which researcher did it, for steps read from the session (trace.ts).
+export type WakeStep = { type: string; name?: string; input?: any; text?: string; error?: boolean; at?: string; by?: string };
 export type WakeRecord = {
   id: string;
   desk: DeskId;
@@ -157,6 +158,12 @@ function seoulDay(now: Date) {
 export class Store {
   constructor(readonly db: Db) {}
 
+  // The shared rules for documents and calls (src/lib/headhunter/shared.ts) take one of these.
+  readonly query = (text: string, params?: unknown[]) => this.db.query(text, params);
+  inTx<T>(fn: (query: Store["query"]) => Promise<T>) {
+    return this.db.tx((db) => fn((text, params) => db.query(text, params)));
+  }
+
   async nextId(prefix: string) {
     const [row] = await this.db.query<{ n: string }>("select nextval('public.headhunter_seq')::text as n");
     return `${prefix}${row.n}`;
@@ -193,7 +200,12 @@ export class Store {
   async findPerson(ref: string, name: string) {
     const norm = normalizeRef(ref);
     const rows = (await this.db.query("select * from public.headhunter_people order by created_at")).map(toPerson);
-    return rows.find((p) => (norm && p.refs.some((r) => normalizeRef(r) === norm)) || (!norm && p.name === name));
+    if (!norm) return rows.find((p) => p.name === name);
+    return rows.find((p) => p.refs.some((r) => normalizeRef(r) === norm)) ?? rows.find((p) => p.refs.some((r) => pageOf(r) === pageOf(ref)) && (ownPage(ref) || sameName(p.name, name)));
+  }
+  // Everyone on record with this page, whatever their name.
+  async peopleAt(ref: string) {
+    return (await this.people()).filter((p) => p.refs.some((r) => pageOf(r) === pageOf(ref)));
   }
   async findPersonByEmail(emails: string[]) {
     const wanted = emails.map((e) => e.trim().toLowerCase());
@@ -299,13 +311,34 @@ export class Store {
     const path = poolPath(ref);
     return { path, body: await this.readFile(path) };
   }
-  // Under whichever of their profile links it was first written.
   async poolFileOf(person: PersonRec) {
-    for (const ref of person.refs) {
-      const file = await this.poolFile(ref);
+    return this.poolFileFor(person.name, person.refs.length ? person.refs : [person.id]);
+  }
+  // Someone first found on a lab page and later on LinkedIn is one person, so any of their
+  // pages leads to their file. A lab's page or a paper is also other people's: there the name
+  // has to agree.
+  async poolFileFor(name: string, refs: string[]) {
+    for (const ref of refs) {
+      const file = await this.poolFile(personRef(ref, name));
       if (file.body) return file;
     }
-    return this.poolFile(person.refs[0] ?? person.id);
+    for (const ref of refs) {
+      const page = pageOf(ref);
+      const rows = page ? await this.db.query<{ path: string; body: string }>("select path, body from public.headhunter_files where path like 'pool/%' and position($1 in lower(body)) > 0 order by path", [page]) : [];
+      const hit = rows.find((r) => refsIn(r.body).some((x) => pageOf(x) === page) && (ownPage(ref) || sameName(nameIn(r.body), name)));
+      if (hit) return hit;
+    }
+    return this.poolFile(personRef(refs[0], name));
+  }
+  // Lines in the library that hold any of the words, file by file.
+  async searchLibrary(words: string[], most: number) {
+    const low = words.map((w) => w.toLowerCase());
+    const files = await this.filesUnder("library/");
+    return files
+      .map((f) => ({ path: f.path, lines: f.body.split("\n").filter((l) => low.some((w) => l.toLowerCase().includes(w))) }))
+      .filter((f) => f.lines.length)
+      .sort((a, b) => b.lines.length - a.lines.length)
+      .slice(0, most);
   }
   async searchPool(words: string[], limit: number) {
     return this.db.query<{ path: string; body: string; hits: number }>(
@@ -463,6 +496,14 @@ export class Store {
         where p.suppressed_at is null order by f.path`,
     );
   }
+  // Every open search's MATCHING.md: what it offers and to whom, for the people's desks.
+  async openingFiles() {
+    return this.db.query<{ path: string; body: string; updated_at: Date }>(
+      `select f.path, f.body, f.updated_at from public.headhunter_files f
+         join public.headhunter_searches s on f.path = 'searches/' || s.id || '/MATCHING.md'
+        where s.closed_at is null and s.suppressed_at is null order by f.path`,
+    );
+  }
   async writeFile(p: string, body: string, at: string, wakeId?: string) {
     await this.db.tx(async (db) => {
       const [old] = await db.query<{ body: string }>("select body from public.headhunter_files where path = $1 for update", [p]);
@@ -491,6 +532,10 @@ export class Store {
       [desk, holder, minutes],
     );
     return rows.length > 0;
+  }
+  // A session on this machine is over: whatever it still held is free for the next one.
+  async releaseSessions() {
+    await this.db.query("update public.headhunter_desks set lease_until = now() where lease_holder like 'session:%' and lease_until > now()");
   }
   async passDesk(desk: DeskId, from: string, to: string, minutes: number) {
     await this.db.query("update public.headhunter_desks set lease_holder = $3, lease_until = now() + make_interval(mins => $4) where desk = $1 and lease_holder = $2", [desk, from, to, minutes]);
@@ -558,12 +603,12 @@ export class Store {
   async recordLookup(rec: { ref: string; name: string; source: string; found: boolean; costUsd: number; detail?: Row; at: string }) {
     await this.db.query(
       "insert into public.headhunter_lookups (ref, name, source, found, cost_usd, detail, at) values ($1, $2, $3, $4, $5, $6, $7)",
-      [normalizeRef(rec.ref), rec.name, rec.source, rec.found, rec.costUsd, JSON.stringify(rec.detail ?? {}), rec.at],
+      [normalizeRef(personRef(rec.ref, rec.name)), rec.name, rec.source, rec.found, rec.costUsd, JSON.stringify(rec.detail ?? {}), rec.at],
     );
   }
   async lookups(ref: string) {
     return this.db.query<{ source: string; found: boolean; cost_usd: string; at: Date; detail: Row }>(
-      "select source, found, cost_usd, at, detail from public.headhunter_lookups where ref = $1 order by at desc",
+      "select source, found, cost_usd, at, detail from public.headhunter_lookups where ref = $1 order by at desc, id desc",
       [normalizeRef(ref)],
     );
   }
@@ -582,6 +627,16 @@ export function normalizeRef(ref: string) {
   return ref.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www\.|[a-z]{1,2}\.(?=linkedin\.com))/, "").replace(/[/?#]+$/, "");
 }
 
+const pageOf = (ref: string) => normalizeRef(ref.split("#")[0]);
+// Pages that are one person's and nobody else's. Others (a lab's members, a paper, a record a
+// program put together) can be several people's.
+const ownPage = (ref: string) => /^(linkedin\.com\/in\/|orcid\.org\/|scholar\.google\.[a-z.]+\/.*user=|github\.com\/[^/]+$)/.test(pageOf(ref));
+const hangul = (name: string) => name.match(/[가-힣]{2,5}/)?.[0];
+const latin = (name: string) => name.replace(/\([^)]*\)/g, " ").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/-/g, "").match(/[a-z]+/g)?.sort().join("-") ?? "";
+export const sameName = (a: string, b: string) => (hangul(a) && hangul(b) ? hangul(a) === hangul(b) : latin(a) ? latin(a) === latin(b) : a.trim() === b.trim());
+// How a person is told apart everywhere: their own page, or a shared page with their name.
+export const personRef = (ref: string, name: string) => (ownPage(ref) || !/[./]/.test(ref) ? ref : `${ref.trim().split("#")[0]}#${hangul(name) ?? (latin(name) || name.trim())}`);
+
 // One person, one file, whoever looked them up and however the link was written.
 export function poolPath(ref: string) {
   const norm = normalizeRef(ref);
@@ -591,13 +646,25 @@ export function poolPath(ref: string) {
 // A person's file: Harper's assessment of them as it is now, then what it rests on, oldest
 // first. A new assessment takes the place of the earlier one; evidence only grows.
 const EVIDENCE = "\n## What it rests on\n";
-export function assessed(old: string | null | undefined, who: { name: string; profile: string }, at: string, add: { assessment: string; evidence?: string }) {
+const MOVE = "\n## Would they move";
+// Every public link that is this person's, from the head of their file.
+const nameIn = (body: string) => body.match(/^# (.+)$/m)?.[1] ?? "";
+export const refsIn = (body: string) => [...(body.split("\n## ")[0] ?? "").matchAll(/^(?:Profile|Also): (.+)$/gm)].map((m) => normalizeRef(personRef(m[1], nameIn(body))));
+export function assessed(old: string | null | undefined, who: { name: string; profile: string; also?: string[] }, at: string, add: { assessment: string; evidence?: string; would_move?: string }) {
   const cut = old?.indexOf(EVIDENCE) ?? -1;
   const kept = cut < 0 ? "" : old!.slice(cut + EVIDENCE.length).trim();
   const evidence = [kept, add.evidence?.trim() ? `### ${at}\n\n${add.evidence.trim()}` : ""].filter(Boolean).join("\n\n");
-  return `# ${who.name}\n\nProfile: ${who.profile}\n\n## Harper's assessment, ${at}\n\n${add.assessment.trim()}\n${EVIDENCE}\n${evidence || "(nothing noted)"}\n`;
+  // How good someone is holds for years; whether they would move goes stale in months, so it
+  // stands apart with its own date and stays as it was until something newer is known.
+  const before = old?.slice(0, cut < 0 ? undefined : cut);
+  const moveAt = before?.indexOf(MOVE) ?? -1;
+  const move = add.would_move?.trim() ? `${MOVE}, ${at}\n\n${add.would_move.trim()}\n` : moveAt >= 0 ? `${before!.slice(moveAt).trimEnd()}\n` : "";
+  const first = old?.match(/^Profile: (.+)$/m)?.[1] ?? who.profile;
+  const links = [first, ...[...(old?.split("\n## ")[0] ?? "").matchAll(/^Also: (.+)$/gm)].map((m) => m[1]), who.profile, ...(who.also ?? [])];
+  const also = links.filter((l, i) => links.findIndex((x) => pageOf(x) === pageOf(l)) === i).slice(1);
+  return `# ${who.name}\n\nProfile: ${first}\n${also.map((l) => `Also: ${l}\n`).join("")}\n## Harper's assessment, ${at}\n\n${add.assessment.trim()}\n${move}${EVIDENCE}\n${evidence || "(nothing noted)"}\n`;
 }
-export const assessmentOf = (body?: string | null) => body?.match(/\n## Harper's assessment, [^\n]*\n\n([\s\S]*?)\n\n## What it rests on\n/)?.[1]?.trim();
+export const assessmentOf = (body?: string | null) => body?.match(/\n## Harper's assessment, [^\n]*\n\n([\s\S]*?)\n\n## (?:Would they move|What it rests on)/)?.[1]?.trim();
 
 export function slug(text: string) {
   const ascii = text

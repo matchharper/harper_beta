@@ -1486,7 +1486,7 @@ export function TalentDetailSimpleView({
                 <div className="flex min-w-0 items-center gap-1 [&_button]:whitespace-nowrap [&_button]:px-2 [&_button]:text-[13px] max-[360px]:[&_button]:px-1!">
                   <MuteButton
                     variant="neutral"
-                    disabled={saveCandidate.isPending}
+                    pending={saveCandidate.isPending}
                     onClick={() => {
                       if (!detail) return;
                       saveCandidate.mutate({

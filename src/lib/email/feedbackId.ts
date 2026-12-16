@@ -65,6 +65,8 @@ export const MAIL_KINDS = {
   "auth-code": { stream: "auth", label: "인증 코드" },
   // AI headhunter: the link that confirms a company's address before its request opens a search.
   "auth-headhunter-intake": { stream: "auth", label: "헤드헌터 요청 확인" },
+  // AI headhunter: the link that opens a shared document on another device of the person it was sent to.
+  "auth-headhunter-doc": { stream: "auth", label: "헤드헌터 문서 열기" },
 } as const;
 
 export type MailKind = keyof typeof MAIL_KINDS;

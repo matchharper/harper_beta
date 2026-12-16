@@ -6,11 +6,13 @@ import {
   GPT_6_LUNA_MODEL,
   GPT_61_SOL_MODEL,
   GPT_61_SOL_ULTRAFAST_MODEL,
+  OPENROUTER_CHAT_PRESETS,
   OPENROUTER_GEMINI_38_FLASH_MODEL,
   OPENROUTER_GLM_53_FLASH_MODEL,
   OPENROUTER_MUSE_SPARK_13_MODEL,
   chatApiModel,
 } from "@/lib/llm/modelConfig";
+import { getLlmModelPricing } from "@/lib/llm/pricing";
 import {
   DEFAULT_CAREER_TEXT_CHAT_MODEL,
   careerTextChatModelFromEnv,
@@ -128,6 +130,15 @@ test("the newer picker models resolve with their own reasoning efforts", () => {
   // Saved turns on the models the picker replaced still replay.
   assert.equal(isCareerTextChatModelId(GPT_61_SOL_MODEL), true);
   assert.equal(isCareerTextChatModelId(OPENROUTER_MUSE_SPARK_13_MODEL), true);
+});
+
+test("every OpenRouter chat model has its own price, not a similarly named model's", () => {
+  for (const { tierModel } of OPENROUTER_CHAT_PRESETS) {
+    assert.ok(getLlmModelPricing(tierModel), tierModel);
+  }
+  assert.equal(getLlmModelPricing("deepseek/deepseek-v4.1-flash-1214")?.outputUsdPerMtok, 1.2);
+  assert.equal(getLlmModelPricing("meta/muse-ember")?.outputUsdPerMtok, 0.5);
+  assert.equal(getLlmModelPricing("meta/muse-ember-1.1:free")?.outputUsdPerMtok, 0);
 });
 
 test("ignores a per-request model override without dev-control access", () => {

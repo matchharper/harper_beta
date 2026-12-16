@@ -125,7 +125,9 @@ export function JoinLinkedinFinder({
       description={copy.finderDescription}
       // The page under it is large type: the Career glass at 64% lets it read through, so this panel is nearly opaque.
       panelClassName="sm:max-w-[480px] bg-[rgb(255_255_255/0.9)]"
-      bodyClassName="px-4 pb-5 sm:px-5"
+      // The body scrolls, which clips the input's focus ring at its top edge: 4px moves from the header into the body.
+      headerClassName="pb-4"
+      bodyClassName="px-4 pb-5 pt-1 sm:px-5"
     >
       <form onSubmit={search} className="flex items-center gap-2">
         <Input

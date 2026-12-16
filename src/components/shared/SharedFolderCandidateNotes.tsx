@@ -278,7 +278,8 @@ export default function SharedFolderCandidateNotes({
               <BareButton
                 type="button"
                 onClick={() => void handleSave()}
-                disabled={isSaving || !viewer}
+                disabled={!viewer}
+                pending={isSaving}
                 className="rounded-xl bg-accent-300 px-3 py-1.5 text-xs text-neutral-primary disabled:opacity-60"
               >
                 저장

@@ -142,7 +142,7 @@ function More({ pending, onClick }: { pending: boolean; onClick: () => void }) {
     <MuteButton
       className="mt-3 w-full"
       variant="transparent"
-      disabled={pending}
+      pending={pending}
       onClick={onClick}
     >
       {t(
@@ -168,15 +168,18 @@ function SaveAction({
   )
     return null;
   const saved = item.savedStage === "saved";
+  const saving = runtime.pendingIds.includes(item.id);
   return (
     <MuteButton
       variant="transparent"
-      disabled={runtime.pendingIds.includes(item.id)}
+      pending={saving}
       aria-label={`${item.companyName} ${saved ? t("career.chat.inline_ui.unsave", "저장 취소") : t("career.company.jobs.save", "저장하기")}`}
       aria-pressed={saved}
       onClick={() => void runtime.onSave(item)}
     >
-      <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
+      {saving ? null : (
+        <Bookmark className={`size-4 ${saved ? "fill-current" : ""}`} />
+      )}
     </MuteButton>
   );
 }

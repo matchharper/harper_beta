@@ -50,7 +50,7 @@ export default function UnsubscribeForm({
         ko="Harper가 먼저 보내는 메일을 그만 받으시겠어요?"
         en="Stop the emails Harper sends you on its own?"
       />
-      <Button type="submit" variant="black" size="md" disabled={pending}>
+      <Button type="submit" variant="black" size="md" pending={pending}>
         수신거부 · Unsubscribe
       </Button>
     </form>

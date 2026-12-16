@@ -66,13 +66,19 @@ export function getOpenAIChatPreset(selection: string) {
 
 export const OPENROUTER_DEEPSEEK_V4_1_FLASH_MODEL =
   "deepseek/deepseek-v4.1-flash" as const;
+export const OPENROUTER_DEEPSEEK_V41_FLASH_1214_MODEL = "deepseek/deepseek-v4.1-flash-1214" as const;
 
 export const OPENROUTER_GEMINI_38_FLASH_MODEL = "google/gemini-3.8-flash" as const;
 export const OPENROUTER_GEMINI_4_HYDROGEN_MODEL = "google/gemini-4-hydrogen" as const;
+export const OPENROUTER_GEMINI_4_NEON_MODEL = "google/gemini-4-neon" as const;
 export const OPENROUTER_GLM_53_FLASH_MODEL = "z-ai/glm-5.3-flash" as const;
+export const OPENROUTER_GLM_54_MODEL = "z-ai/glm-5.4" as const;
+export const OPENROUTER_KIMI_K31_PRO_MODEL = "moonshotai/kimi-k3.1-pro" as const;
+export const OPENROUTER_QWEN_4_MAX_MODEL = "qwen/qwen4-max" as const;
 export const OPENROUTER_MIMO_V26_PRO_MODEL = "xiaomi/mimo-v2.6-pro" as const;
 export const OPENROUTER_MUSE_SPARK_13_MODEL = "meta/muse-spark-1.3" as const;
 export const OPENROUTER_MUSE_WONDER_MODEL = "meta/muse-wonder" as const;
+export const OPENROUTER_MUSE_EMBER_MODEL = "meta/muse-ember" as const;
 // OpenRouter serves Muse Ember 1.1 only as the free variant (no paid provider for meta/muse-ember-1.1, 2026-12-15).
 export const OPENROUTER_MUSE_EMBER_11_MODEL = "meta/muse-ember-1.1:free" as const;
 export const OPENROUTER_ZAI_PROVIDER_SLUG = "z-ai" as const;
@@ -102,6 +108,13 @@ export const OPENROUTER_CHAT_PRESETS = [
   ...chatEffortPresets(OPENROUTER_GEMINI_4_HYDROGEN_MODEL, ["low", "medium", "high", "xhigh"] as const, "high"),
   ...chatEffortPresets(OPENROUTER_MUSE_WONDER_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
   ...chatEffortPresets(OPENROUTER_MUSE_EMBER_11_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
+  ...chatEffortPresets(OPENROUTER_MUSE_EMBER_MODEL, ["low", "medium", "high", "xhigh"] as const, "xhigh"),
+  ...chatEffortPresets(OPENROUTER_GEMINI_4_NEON_MODEL, ["low", "medium", "high", "xhigh"] as const, "high"),
+  // These take only the efforts their OpenRouter model pages list (2026-12-16).
+  ...chatEffortPresets(OPENROUTER_DEEPSEEK_V41_FLASH_1214_MODEL, ["low", "high", "max"] as const, "high"),
+  ...chatEffortPresets(OPENROUTER_GLM_54_MODEL, ["low", "high", "max"] as const, "high"),
+  ...chatEffortPresets(OPENROUTER_KIMI_K31_PRO_MODEL, ["low", "high", "max"] as const, "high"),
+  ...chatEffortPresets(OPENROUTER_QWEN_4_MAX_MODEL, ["low", "high", "xhigh"] as const, "high"),
 ];
 
 export function getOpenRouterChatPreset(selection: string) {

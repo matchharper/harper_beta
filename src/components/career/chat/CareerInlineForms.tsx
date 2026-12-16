@@ -85,6 +85,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
   const { ref: formReferenceRef, owns: ownsForm, reveal: revealForm } = useCareerFormReference(formIds, reveal);
   const ownedIds = formIds.filter(ownsForm);
   const [pending, setPending] = useState(false);
+  const [pressed, setPressed] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const lastFailure = useRef<{ key: string; repeats: number } | undefined>(undefined);
   const [notified, setNotified] = useState<string>();
@@ -362,7 +363,7 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
               {actions.map(action => grouped
                 ? <Radio key={action!.id} name={`${id}-${form.formId}-action`} value={action!.id} label={action!.label}
                     disabled={disabled} checked={selectedAction === action!.id} onChange={() => update(form, values, action!.id)} />
-                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={cn(action === form.positive && "bg-black text-white", sheet && "flex-1")} disabled={disabled || unavailable} onClick={() => void submit(action!.id)}>{action!.label}</MuteButton>)}
+                : <MuteButton key={action!.id} variant={action === form.positive ? "dark" : "default"} className={cn(action === form.positive && "bg-black text-white", sheet && "flex-1")} disabled={disabled || unavailable} pending={pending && pressed === `action:${action!.id}`} onClick={() => { setPressed(`action:${action!.id}`); void submit(action!.id); }}>{action!.label}</MuteButton>)}
             </div>}
           </div>;
         })}
@@ -374,16 +375,16 @@ export function CareerInlineForms({ formIds, grouped = false, origin, onOriginCh
       {failed && <div className={cn("space-y-2", sheet && "px-4")}>
         <p role="alert" className="text-sm text-critical">{failed.refusal ? errorText[failed.refusal.code]
           : t("career.forms.batch_failed", "답변 전송을 확인하지 못했어요. 최신 질문을 확인한 뒤 다시 보내 주세요. 작성 내용은 유지돼요.")}</p>
-        {notice && notified !== failed.key && <MuteButton disabled={notifying} onClick={() => void notify(failed, notice)}>
+        {notice && notified !== failed.key && <MuteButton pending={notifying} onClick={() => void notify(failed, notice)}>
           {t("career.forms.error.notify", "Harper에게 알리기")}
         </MuteButton>}
       </div>}
       {editable.length > 0 && (grouped || !shown[0]?.positive && !shown[0]?.negative) && <div className={sheet ? cn(stickyBar, "mx-0") : "flex flex-wrap gap-2"}>
-        <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable} onClick={() => void submit()}>
+        <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable} pending={pending && pressed === "send"} onClick={() => { setPressed("send"); void submit(); }}>
           {t("career.forms.send_answers", "답변 보내기")}
         </MuteButton>
         {grouped && approvable.length > 1 &&
-          <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable || !approving} onClick={() => void submit(undefined, true)}>
+          <MuteButton variant="dark" className={sheet ? "flex-1" : undefined} disabled={pending || changed || unavailable || !approving} pending={pending && pressed === "approveAll"} onClick={() => { setPressed("approveAll"); void submit(undefined, true); }}>
             {t("career.forms.approve_all", "모두 승인 ({count})").replace("{count}", String(approving))}
           </MuteButton>}
       </div>}

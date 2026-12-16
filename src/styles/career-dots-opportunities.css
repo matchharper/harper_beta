@@ -1402,12 +1402,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Harper가 추천한 이유: the reason reads a step larger than the rest of the page. */
+/* Harper가 추천한 이유 and 요약 under it read the same, a step larger than the rest of the page. */
 .career-dots-detail-why {
   display: grid;
   gap: 10px;
 }
-.career-dots-detail-why .career-dots-detail-prose {
+.career-dots-detail-why .career-dots-detail-prose,
+.career-dots-detail-summary,
+.career-dots-detail-summary dd {
+  color: var(--career-dots-ink);
   font-size: 16px;
   line-height: 26px;
 }
@@ -1477,11 +1480,7 @@
   color: var(--color-critical);
 }
 
-/* 역할: the labeled summary, the posting itself (COLLAPSED_HEIGHT in the component is the 320px here), its source. */
-.career-dots-detail-summary {
-  font-size: 15px;
-  line-height: 24px;
-}
+/* 요약's labeled lines (their text is set with 추천 이유 above); 역할: the posting (COLLAPSED_HEIGHT in the component is the 320px here), its source. */
 .career-dots-detail-summary:is(dl) {
   display: grid;
   gap: 14px;
@@ -1497,9 +1496,6 @@
 }
 .career-dots-detail-summary dd {
   margin-top: 2px;
-  color: var(--career-dots-ink);
-  font-size: 15px;
-  line-height: 24px;
 }
 .career-dots-detail-expandable-clip[data-clipped] {
   max-height: 320px;

@@ -73,7 +73,7 @@ export function DotsPassedList({
                   type="button"
                   className="career-dots-button"
                   data-size="sm"
-                  disabled={pending}
+                  pending={pending}
                   onClick={() => void action.run(item)}
                 >
                   {action.label}

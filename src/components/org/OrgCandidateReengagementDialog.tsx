@@ -1,5 +1,5 @@
+import { useState } from "react";
 import { useOrgLocale } from "@/i18n/org/OrgLocaleProvider";
-import { LoaderCircle } from "lucide-react";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { MuteButton } from "@/components/ui/button";
 
@@ -21,6 +21,7 @@ export function OrgCandidateReengagementDialog({
   roleName: string;
 }) {
   const { c } = useOrgLocale();
+  const [pressed, setPressed] = useState<"confirm" | "ask">("ask");
   return (
     <TalentCareerModal
       bodyClassName="bg-bg-floating px-5 pb-2 sm:px-6"
@@ -32,7 +33,11 @@ export function OrgCandidateReengagementDialog({
           </MuteButton>
           <MuteButton
             disabled={pending}
-            onClick={() => void onConfirmCompanyChecked()}
+            pending={pending && pressed === "confirm"}
+            onClick={() => {
+              setPressed("confirm");
+              void onConfirmCompanyChecked();
+            }}
             size="lg"
             variant="default"
           >
@@ -40,11 +45,14 @@ export function OrgCandidateReengagementDialog({
           </MuteButton>
           <MuteButton
             disabled={pending}
-            onClick={() => void onRequestCandidateCheck()}
+            pending={pending && pressed === "ask"}
+            onClick={() => {
+              setPressed("ask");
+              void onRequestCandidateCheck();
+            }}
             size="lg"
             variant="primary"
           >
-            {pending ? <LoaderCircle className="size-4 animate-spin" /> : null}
             {c("Harper가 먼저 물어보기", "Have Harper ask")}
           </MuteButton>
         </div>

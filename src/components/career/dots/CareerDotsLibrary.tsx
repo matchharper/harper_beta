@@ -1293,6 +1293,15 @@ function LinkEditorForm({
   onSave: () => Promise<void>;
 }) {
   const t = useCareerT();
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await onRemove();
+    } finally {
+      setRemoving(false);
+    }
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void onSave();
@@ -1340,10 +1349,11 @@ function LinkEditorForm({
             type="button"
             size="sm"
             variant="transparent"
-            onClick={() => void onRemove()}
+            onClick={() => void remove()}
             disabled={pending}
+            pending={pending && removing}
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            {pending && removing ? null : <Trash2 className="h-3.5 w-3.5" />}
             {t(
               "career.settings.career_resume_links_settings_section.114mcb5",
               "링크 삭제"
@@ -1357,7 +1367,7 @@ function LinkEditorForm({
           className="ml-auto"
           disabled={pending || !dirty}
         >
-          {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          {pending && !removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           {t("career.profile.context.save", "저장")}
         </MuteButton>
       </div>

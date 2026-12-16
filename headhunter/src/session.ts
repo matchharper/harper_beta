@@ -15,9 +15,11 @@ import { tooLong } from "./guard.js";
 import { dueByDesk } from "./harness.js";
 import type { DeskId, WakeStep } from "./store.js";
 import { toolList } from "./tools.js";
+import { sessionTrace } from "./trace.js";
 import { beginWake, endWake, type Harness, type OpenWake } from "./wake.js";
 
-const DIR = path.join(ROOT, ".runtime", "wakes");
+// A trial workspace numbers its wakes from one again, so its folders stand apart.
+const DIR = path.join(ROOT, ".runtime", "wakes", process.env.HEADHUNTER_WORKSPACE ?? "");
 const holder = (wakeId: string) => `session:${wakeId}`;
 
 type Saved = { target: string; wakeId: string; desk: DeskId; now: string; eventIds: string[]; root: string; linked: string[]; snapshot: [string, string][]; steps: WakeStep[] };
@@ -42,11 +44,15 @@ export async function next(h: Harness, target: string, withGuides = true) {
     const claim = `opening:${process.pid}`;
     if (!(await h.store.claimDesk(desk, claim, config.session.leaseMinutes))) continue;
     await h.store.closeBrokenWakes(desk);
-    const events = dueByDesk(await h.store.pendingFor(desk), h.clock.now()).get(desk);
-    if (!events) {
+    const pending = await h.store.pendingFor(desk);
+    const due = dueByDesk(pending, h.clock.now()).get(desk);
+    if (!due) {
       await h.store.releaseDesk(desk, claim);
       continue;
     }
+    // A document being edited or a call that broke off waits a few minutes before it wakes
+    // anyone. A desk that is awake for something else sees it already.
+    const events = [...due, ...pending.filter((e) => (e.kind === "document" || e.kind === "call") && !due.includes(e))];
     const w = await beginWake(h, desk, events, "claude-code session", (id) => path.join(path.dirname(stateFile(called(target, id))), "files"));
     await h.store.passDesk(desk, claim, holder(w.wakeId), config.session.leaseMinutes);
     save({ target, wakeId: w.wakeId, desk, now: w.now.toISOString(), eventIds: w.eventIds, root: w.view.root, linked: [...w.view.linked], snapshot: [...w.view.snapshot], steps: [] });
@@ -81,7 +87,8 @@ export async function act(h: Harness, s: Saved, name: string, args: unknown) {
   await saveView(h.store, w.view, s.now, s.wakeId);
   const r = await t.handler(parsed.data);
   const text = r.content.map((c) => c.text).join("\n");
-  s.steps.push({ type: "tool", name: `mcp__harper__${name}`, input: parsed.data }, { type: "result", name: `mcp__harper__${name}`, text: text.slice(0, 4000), error: r.isError || undefined });
+  const at = new Date().toISOString();
+  s.steps.push({ type: "tool", name: `mcp__harper__${name}`, input: parsed.data, at }, { type: "result", name: `mcp__harper__${name}`, text: text.slice(0, 4000), error: r.isError || undefined, at });
   s.snapshot = [...w.view.snapshot];
   save(s);
   return { error: Boolean(r.isError), text };
@@ -95,20 +102,26 @@ export async function finish(h: Harness, s: Saved, conclusion: string) {
     const long = fs.statSync(full).isFile() ? tooLong(file, fs.readFileSync(full, "utf8").length) : null;
     if (long) throw new Error(`The wake is still open. ${long}`);
   }
-  if (!conclusion.trim()) throw new Error("The wake is still open: write its conclusion for the team on standard input.");
-  await endWake(h, w, { steps: s.steps, final: conclusion.trim() });
+  if (!conclusion.trim()) throw new Error("The wake is still open: its conclusion for the team is empty.");
+  // Searches, pages, papers and researchers the session used while it held this wake.
+  const startedAt = (await h.store.wake(s.wakeId))?.startedAt;
+  const trace = startedAt ? sessionTrace(new Date(startedAt)) : [];
+  const steps = [...s.steps, ...trace].sort((a, b) => String(a.at ?? "").localeCompare(String(b.at ?? "")));
+  await endWake(h, w, { steps, final: conclusion.trim() });
   await h.store.releaseDesk(s.desk, holder(s.wakeId));
   closeView(w.view);
   fs.rmSync(path.dirname(stateFile(called(s.target, s.wakeId))), { recursive: true, force: true });
 }
 
-const ASK = "Work as Harper, the AI headhunter. In the folder `headhunter` of this repository run `npm run -s hh -- next` and follow what it prints. When that wake is done, run it again, and keep going until it says nothing is due. Don't change or commit anything in the repository.";
+const ASK = "Work as Harper. In the folder `headhunter` of this repository run `npm run -s hh -- next` and follow what it prints. When that wake is done, run it again, and keep going until it says nothing is due. Don't change or commit anything in the repository.";
 
 // Claude Code bills whatever it is given: with an API key in its environment, or signed in to the
 // Console, the same command would be paid by the token. A session starts only on a claude.ai plan.
 function planEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[name];
+  // An unattended session otherwise stops its subagents much earlier than this.
+  env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = String(config.session.researchMinutes * 60_000);
   return env;
 }
 async function signedInToPlan(bin: string, env: NodeJS.ProcessEnv) {
@@ -145,8 +158,10 @@ export async function launch(how: "routine" | "local") {
   const bin = process.env.HEADHUNTER_CLAUDE_BIN || (fs.existsSync(installed) ? installed : "claude");
   const env = planEnv();
   await signedInToPlan(bin, env);
-  const tools = ["Bash(npm run -s hh -- next:*)", "Bash(npm run -s hh -- do:*)", "Bash(npm run -s hh -- done:*)", "Bash(npm run -s hh -- tools:*)", "Bash(npm run -s hh -- sql:*)", "Read", "Glob", "Grep", "Write", "Edit", "WebSearch", "WebFetch", "Task"];
-  const child = spawn(bin, ["-p", ASK, ...(process.env.HEADHUNTER_CLAUDE_MODEL ? ["--model", process.env.HEADHUNTER_CLAUDE_MODEL] : []), "--allowedTools", ...tools], { cwd: ROOT, env, stdio: ["ignore", "inherit", "inherit"] });
+  const tools = ["Bash(npm run -s hh -- next:*)", "Bash(npm run -s hh -- do:*)", "Bash(npm run -s hh -- done:*)", "Bash(npm run -s hh -- tools:*)", "Bash(npm run -s hh -- sql:*)", "Bash(npm run -s hh -- papers:*)", "Bash(npm run -s hh -- paper:*)", "Bash(npm run -s hh -- group:*)", "Bash(npm run -s hh -- author:*)", "Bash(npm run -s hh -- page:*)", "Read", "Glob", "Grep", "Write", "Edit", "WebSearch", "WebFetch", "Task", "Agent"];
+  // Safe mode leaves out whatever this person has set up for themselves: their memory, plugins and
+  // connected mail and Slack are not Harper's. Anything outside the list above is refused, not asked.
+  const child = spawn(bin, ["-p", ASK, ...(process.env.HEADHUNTER_CLAUDE_MODEL ? ["--model", process.env.HEADHUNTER_CLAUDE_MODEL] : []), "--safe-mode", "--permission-mode", "dontAsk", "--allowedTools", ...tools], { cwd: ROOT, env, stdio: ["ignore", "inherit", "inherit"] });
   const code = await new Promise<number | null>((resolve, reject) => child.on("error", reject).on("exit", resolve));
   if (code) throw new Error(`The Claude Code session on this machine ended with code ${code}; its output is in the runner's log. If it says to log in, run \`claude\` here and use /login.`);
   return "The session ended.";
