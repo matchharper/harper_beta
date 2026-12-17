@@ -2,6 +2,18 @@
 
 기존 AGENTS.md에 있던 날짜별 기록을 원문 그대로 옮겼다. 각 항목은 작성 당시의 관측·로컬 변경·DB 적용·배포 범위를 뜻하며 현재 운영 상태를 자동으로 보증하지 않는다. 기존 후속 기록의 우선순위와 재적용·재발송 금지는 유지한다. 배포·migration·관련 정책 작업에서 해당 항목과 현재 코드·운영 근거를 대조한다. 기록 안의 상대 경로는 출처 AGENTS.md가 있던 디렉토리 기준이다.
 
+## 2026-12-18 신규 가입자 절반 테마 B, 연락 설정 통합, 회사 가중치 (웹 release #692, DB 백필·표 1개·함수 2개)
+
+사용자가 "전부 커밋하고, 필요한건 운영 DB에도 반영해", "배포해"라고 했다. harper_incidents 사건에는 연결하지 않았다.
+
+- **웹**: 로컬 변경 전부를 `career/theme-ab-1217`에 커밋하고 #691로 `dev`에 머지했다. 첫 미리보기 빌드가 `src/lib/email/runtime/model.ts`의 `EMAIL_ASSISTANT_MODEL: string` 때문에 타입 검사에서 실패했다(로컬 `tsc`는 통과). `CareerTextChatModelId`로 고쳤다(`d271cf61`). release #692를 머지해(`f6f7758f`) 운영 Production 배포가 12/18 00:38 KST에 success였다. `/api/internal/debug/ab-tests/career-theme`가 401(인증 필요)로 응답한다.
+- **테마 A/B**: `CAREER_THEME_AB_START`(12/17 23:30 KST) 이후 계정 중 id 마지막 자리가 홀수면 테마 B. 팀원은 개발 메뉴 선택 그대로. 노출은 `logs.type='career_theme_ab_exposure'`(meta `arm`), 집계는 /ops/debugging/ab-tests 맨 위 카드(`careerThemeExperiment.sql.ts`). 첫 노출 시각보다 먼저 만든 계정은 세지 않는다.
+- **먼저 적용한 DB 변경(12/17 23:3x KST, 배포 전)**: `20261216210000_talent_company_weights`(MCP `apply_migration`). `20261217120000_unify_career_contact_settings`의 백필 두 개만 실행: 추천 끄기·수신 거부·Stopped의 정기 실행 정지(`write_career_schedule`, request_id `career_contact_settings_unify:v1`, 활성 421명 → 0), 내부 추천을 끈 10명 `profile_visibility='dont_share'`(회사 알림 트리거는 그동안 껐다 켬). 번역 `pnpm translation:sync` 56행.
+- **배포 직후 DB 변경**: 같은 migration의 `count_crm_email_broadcast_recipients`·`queue_crm_email_broadcast`(정기 실행이 멈춘 사람 제외)와 백필 재실행(`career_contact_crm_recipients_by_periodic_run`). 확인: 옵트아웃 활성 0, 단체 메일 수신자 4,299명.
+- **남은 것**: `20261217120000`의 나머지(열 여섯 개 삭제, `sync_career_external_discovery_setting` 트리거 삭제, 정기 실행 함수 교체, `set_career_periodic_contact`)는 운영 Worker가 옛 열을 읽어 적용하지 않았다. Worker 변경은 `harper_worker` `career/unify-contact-settings-1217`(`737d257`)에 커밋만 했다(push·배포 안 함). Worker를 반영한 뒤 남은 부분을 적용한다. 백필은 다시 돌려도 된다.
+- **Notion**: 'Career Harper — 현재 가능한 기능과 한계'에 12/18 절과 변경 이력 한 줄.
+- **되돌리기**: Vercel에서 `8ee40bd3`(release #689)로 되돌린다. 정지한 정기 실행은 되돌리지 않는다(사람의 선택을 옮긴 것).
+
 ## 2026-12-16 저녁 가입 첫 인사 표시, 첫 메시지 예시, AI 헤드헌터 문서·통화 (웹 release #689, DB 변경 없음)
 
 사용자가 "로컬 전체 코드 커밋해서 배포해"라고 했다. harper_incidents 사건에는 연결하지 않았다. Worker는 미커밋 변경이 없고 origin/main과 같아 내보내지 않았다.
