@@ -7,7 +7,7 @@ import { runCareerChatTurn } from "../chatTurn";
 import { enqueueCareerAgentReply } from "../agentReplyQueue";
 import { ownsCareerExecution } from "../executionEnvironment";
 import { dispatchCareerCheckpoint, resumeCareerAgentAfterWork } from "../agentContinuation";
-import { CareerAgentReplyUnavailable } from "../agentTurnRuntime.server";
+import { CareerAgentReplyUnavailable, type PrepareCareerAgentTurnArgs } from "../agentTurnRuntime.server";
 import { CareerReplyContinuation } from "../capabilities/runtime";
 import { assertCareerSourceEventsCurrent, finishCareerSourceEvents, CareerSourceChangedError, readCareerScheduleOrigins } from "../schedules/server";
 import { GMAIL_CONNECTED_APPLICATION_EVENT, renderCareerBackgroundInvocation } from "./prompt";
@@ -82,8 +82,15 @@ async function finishCompletedCareerRun(admin: TalentAdminClient, run: CareerBac
   await finishCareerSourceEvents({ admin, run });
 }
 
-export async function processCareerBackgroundRun(args: { admin: TalentAdminClient; userId: string; conversationId: string; runId: string }) {
-  let deadlineAt = Date.now() + 1_150_000;
+type BackgroundRunScope = { admin: TalentAdminClient; userId: string; conversationId: string; runId: string };
+type ReplyClaim = { p_user_id: string; p_conversation_id: string; p_reply_id: string; p_claim_id: string };
+
+/**
+ * One delivery of a run at a time. The run's reply is claimed in the conversation before anything is read or
+ * prepared, so a second delivery of the same run (queue redelivery, a continuation racing the release, a recovery
+ * publish) stops at the claim instead of preparing the run again. Returning false asks the queue to try again shortly.
+ */
+export async function processCareerBackgroundRun(args: BackgroundRunScope): Promise<false | void> {
   let run = await readCareerBackgroundRun(args.admin, args.runId);
   if (run.talent_id !== args.userId || run.conversation_id !== args.conversationId) throw new Error("Background invocation owner mismatch");
   if (run.status === "completed") {
@@ -92,6 +99,30 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
     return;
   }
   if (run.status !== "handed_off") return;
+  const replyId = run.trigger_payload.agentInvocation?.replyId;
+  if (!replyId) throw new Error("Background invocation has not been accepted");
+  const identity = { p_user_id: args.userId, p_conversation_id: args.conversationId, p_reply_id: replyId, p_claim_id: crypto.randomUUID() };
+  const { data: claim, error: claimError } = await (args.admin.rpc as any)("claim_career_agent_turn", identity);
+  if (claimError) throw claimError;
+  if (!claim?.accepted) {
+    // Another reply, or another delivery of this one, holds the conversation.
+    if (!claim?.completed) return false;
+    run = await readCareerBackgroundRun(args.admin, args.runId);
+    if (run.status === "completed") await finishCompletedCareerRun(args.admin, run);
+    return;
+  }
+  try {
+    return await processClaimedCareerBackgroundRun(args, run, identity);
+  } finally {
+    // The turn releases or finishes its own claim; this frees it when the run returned before the turn took it over.
+    const released = await (args.admin.rpc as any)("release_career_agent_turn", identity);
+    if (released.error) console.warn("[career-background] reply claim not released", { runId: run.id, error: released.error.message });
+  }
+}
+
+async function processClaimedCareerBackgroundRun(args: BackgroundRunScope, claimedRun: CareerBackgroundRun, identity: ReplyClaim): Promise<false | void> {
+  let deadlineAt = Date.now() + 1_150_000;
+  let run = claimedRun;
   // The message with the first search's results stands on Harper's runtime (runStart.ts); after a switch back to the
   // legacy runtime there is no search or event for it.
   if (run.trigger === CAREER_FIRST_RECOMMENDATIONS_TRIGGER && !isHarperRuntime()) {
@@ -276,10 +307,18 @@ export async function processCareerBackgroundRun(args: { admin: TalentAdminClien
         history?.length ? `Sent email history (${listCoverage(Math.min(history.length, 5), history.length > 5)}):\n${historyText}` : "",
       ].filter((section): section is string => Boolean(section && section.trim())),
     } : undefined;
+    // Preparation can outlast the claim's lease; the same claim is taken again, with the state the turn starts from.
+    const renewed = await (args.admin.rpc as any)("claim_career_agent_turn", identity);
+    if (renewed.error) throw renewed.error;
+    if (!renewed.data?.accepted) {
+      if (!renewed.data?.completed) return false;
+      throw new CareerAgentReplyUnavailable(identity.p_reply_id, true);
+    }
+    const claimed: NonNullable<PrepareCareerAgentTurnArgs["claimedInbox"]> = { claimId: identity.p_claim_id, state: renewed.data.state };
     const execute = () => runCareerChatTurn({
       admin: args.admin, userId: args.userId, conversationId: args.conversationId, userMessage: null,
       ...(run.trigger === "gmail_connected" ? { applicationEvent: GMAIL_CONNECTED_APPLICATION_EVENT } : {}),
-      agentReplyId: invocation.replyId,
+      agentReplyId: invocation.replyId, claimedInbox: claimed,
       ...(isScheduledCareerRun(run) || emailNotice || memoryReview ? getScheduledCareerModelOptions() : {}),
       backgroundInvocation: {
         runId: run.id,
@@ -337,6 +376,9 @@ export async function recoverCareerBackgroundRuns(admin: TalentAdminClient) {
     if (!replyId || !run.conversation_id) return;
     const state = await (admin.from as any)("talent_agent_runtime").select("state").eq("user_id", run.talent_id).eq("conversation_id", run.conversation_id).maybeSingle();
     if (state.error) throw state.error;
+    // A delivery holds this reply's claim from before it prepares the run until the turn ends: it is running, not lost.
+    const active = state.data?.state?.activeReply;
+    if (active?.replyId === replyId && Date.parse(String(active.expiresAt ?? "")) > Date.now()) return;
     if (state.data?.state?.checkpoints?.[replyId]) {
       await resumeCareerAgentAfterWork({ admin, userId: run.talent_id, conversationId: run.conversation_id, replyId });
     } else if (state.data?.state?.completedReplyIds?.[replyId] === undefined) {
