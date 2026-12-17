@@ -1,4 +1,5 @@
 import {
+  type CareerTextChatModelId,
   isCareerTextChatModelId,
   resolveCareerTextChatModel,
 } from "@/lib/career/textChatModelConfig";
@@ -7,7 +8,7 @@ import { isOpsEmailTest } from "./opsTest";
 import { asObject, type EmailRow } from "./types";
 
 /** Harper's email replies run on Gemini 3.8 Flash low (2026-12-17; Haiku 5.5 at effort high from 2026-11-27). */
-export const EMAIL_ASSISTANT_MODEL: string = `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`;
+export const EMAIL_ASSISTANT_MODEL: CareerTextChatModelId = `${OPENROUTER_GEMINI_38_FLASH_MODEL}-low`;
 
 export function emailAssistantModel(job?: EmailRow) {
   const override = job && isOpsEmailTest(job)
