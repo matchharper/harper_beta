@@ -5,10 +5,6 @@ import type { TalentMessageRow } from "@/lib/talentOnboarding/models";
 import type { TalentChatTool } from "@/lib/talentOnboarding/llm";
 import type { CareerCoachingActivity } from "../careerCoachingActivitySchema";
 import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
-import {
   fetchCurrentCareerCoachingActivity,
   expireCurrentCareerCoachingActivity,
 } from "../careerCoachingActivity";
@@ -340,19 +336,7 @@ export async function createCareerCapabilityTurn(args: {
         promptArgs.currentPreferences = {
           ...promptArgs.currentPreferences,
           preferredLocale: setting?.preferred_locale,
-          getExternalRecommendation: setting?.get_external_recommendation,
           profileVisibility: setting?.profile_visibility,
-          talentSettingStatus: setting?.status,
-          periodicIntervalDays: setting
-            ? normalizeTalentPeriodicIntervalDays(
-                setting.periodic_interval_days
-              )
-            : null,
-          recommendationBatchSize: setting
-            ? normalizeTalentRecommendationBatchSize(
-                setting.recommendation_batch_size
-              )
-            : null,
         };
         refreshedUserContext = {
           profile: promptArgs.profile,

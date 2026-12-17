@@ -181,8 +181,7 @@ export async function inspectApplicationForm(
   ]);
   let driver: ApplicationBrowserRuntimeRef | undefined,
     sessionId: string | undefined;
-  const model =
-    process.env.APPLICATION_FORM_INSPECTION_MODEL || FORM_INSPECTION_MODEL;
+  const model = FORM_INSPECTION_MODEL;
   const usageLog = createAgentUsageLogger(
     "career/application:form_inspection",
     model

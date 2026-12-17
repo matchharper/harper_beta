@@ -18,7 +18,10 @@ function sql() {
     const url = process.env.HEADHUNTER_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
     if (!url) throw new Error("헤드헌터 DB 주소(HEADHUNTER_DATABASE_URL 또는 DATABASE_URL)가 없습니다");
     client = postgres(transactionDatabaseUrl(url), {
-      max: 4,
+      max: 6,
+      // 한 연결에 한 번에 하나씩 보낸다. 여러 문장을 겹쳐 보내면 Supabase 중계기(6543)를 지나 큰 답(headhunter_files
+      // 전체)이 돌아오지 않고 멈춘다(12/16 운영 DB에서 확인). 타입 선언에 없는 설정이다.
+      ...({ max_pipeline: 1 } as object),
       prepare: false,
       connect_timeout: 10,
       idle_timeout: 20,

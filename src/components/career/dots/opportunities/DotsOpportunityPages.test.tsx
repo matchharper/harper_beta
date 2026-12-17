@@ -195,18 +195,20 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
   const body = () => dom.window.document.body;
   const all = <E extends Element = HTMLElement>(selector: string, within: ParentNode = body()) =>
     [...within.querySelectorAll<E>(selector)];
+  /** 진행 상황's stage tiles. */
+  const stages = () => all('nav[aria-label="단계별로 보기"] button');
   const labels = (within: ParentNode) =>
     all<HTMLButtonElement>("button", within).map((el) => el.textContent || el.getAttribute("aria-label"));
   const rowOf = (name: string) => {
-    const found = all(".career-dots-row").find(
-      (row) => row.querySelector(".career-dots-row-name")?.textContent === name
+    const found = all('[data-dots-part="item"]').find(
+      (row) => row.querySelector('[data-dots-part="title"]')?.textContent === name
     );
     assert.ok(found, name);
     return found;
   };
   const rowStatus = (name: string) =>
-    all("span", rowOf(name).querySelector(".career-dots-row-status")!)
-      .filter((el) => !el.classList.contains("career-dots-row-dot"))
+    all("span", rowOf(name).querySelector('[data-dots-part="status"]')!)
+      .filter((el) => !el.hasAttribute("aria-hidden"))
       .map((el) => el.textContent);
   const press = async (el: Element | null | undefined) => {
     assert.ok(el);
@@ -281,20 +283,19 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     await render(recommended());
     assert.match(body().textContent ?? "", /Harper가 새 기회를 찾고 있어요\./);
     assert.ok(!(body().textContent ?? "").includes("아직 답하지 않은 추천"));
-    const cards = all(".career-dots-opp");
+    const cards = all('[data-dots-part="item"]');
     assert.deepEqual(
-      cards.map((el) => el.querySelector(".career-dots-opp-title")?.textContent),
+      cards.map((el) => el.querySelector('[data-dots-part="title"]')?.textContent),
       ["Fresh Role", "Older Role"],
       "an older pick is in the same list, after this week's"
     );
-    assert.equal(body().querySelector(".career-dots-opp-older-toggle"), null);
-    assert.equal(cards[1].querySelector(".career-dots-opp-unread"), null);
+    assert.equal(cards[1].querySelector('[role="img"][aria-label="아직 안 본 추천"]'), null);
     const card = cards[0];
-    assert.equal(card.querySelector(".career-dots-opp-title")?.textContent, "Fresh Role");
-    assert.ok(card.querySelector(".career-dots-opp-unread"), "an unseen pick is marked");
-    assert.equal(card.querySelector(".career-dots-opp-facts > span[data-tone]")?.getAttribute("data-tone"), "attention");
+    assert.equal(card.querySelector('[data-dots-part="title"]')?.textContent, "Fresh Role");
+    assert.ok(card.querySelector('[role="img"][aria-label="아직 안 본 추천"]'), "an unseen pick is marked");
+    assert.equal(card.querySelector('[data-dots-part="facts"] > [data-tone]')?.getAttribute("data-tone"), "attention");
     // The facts are the ones that head the opportunity's own page, not sentences from the posting's summary.
-    const facts = card.querySelector(".career-dots-opp-facts")?.textContent ?? "";
+    const facts = card.querySelector('[data-dots-part="facts"]')?.textContent ?? "";
     assert.match(facts, /서울/);
     assert.match(facts, /대면 \+ 원격/);
     assert.doesNotMatch(facts, /주 3일 출근/);
@@ -302,7 +303,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.match(card.textContent ?? "", /확인할 점/);
     // Outside: the way forward, two quiet answers as icons (named for screen readers), and 질문 at the far right. Behind ⋯: that they applied already,
     // that they want nothing from the company, and passing it on. The company opens from its name.
-    assert.deepEqual(labels(card.querySelector(".career-dots-opp-actions")!), [
+    assert.deepEqual(labels(card.querySelector('[data-dots-part="actions"]')!), [
       "지원하기",
       "저장",
       "넘기기",
@@ -316,7 +317,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
         "공유하기",
       ]
     );
-    await press(card.querySelector(".career-dots-opp-open"));
+    await press(card.querySelector('[data-dots-part="open"]'));
     await press(card.querySelector('button[aria-label="저장"]'));
     await press(card.querySelector('button[aria-label="넘기기"]'));
     await press(all("button", card).find((el) => el.textContent === "지원하기"));
@@ -340,32 +341,29 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     await render(progress("all"));
     // How many sit at each stage. Harper's applications in the making have not been sent, so they are still 저장함.
     assert.deepEqual(
-      all(".career-dots-stage").map((el) => [
-        el.querySelector(".career-dots-stage-count")?.textContent,
-        el.querySelector(".career-dots-stage-label")?.textContent,
-      ]),
+      stages().map((el) => all("span", el).map((span) => span.textContent)),
       [
         ["4", "저장함"],
         ["1", "지원함"],
         ["1", "진행 중"],
-        [undefined, "완료"],
+        ["완료"],
       ]
     );
     const itemOf = (title: string) => {
-      const found = all(".career-dots-opp").find(
-        (el) => el.querySelector(".career-dots-opp-title")?.textContent === title
+      const found = all('[data-dots-part="item"]').find(
+        (el) => el.querySelector('[data-dots-part="title"]')?.textContent === title
       );
       assert.ok(found, title);
       return found;
     };
-    const tag = (title: string) => itemOf(title).querySelector(".career-dots-status-tag");
+    const tag = (title: string) => itemOf(title).querySelector('[data-dots-part="status-tag"]');
     const track = (title: string) => tag(title)?.textContent ?? null;
-    const said = (title: string) => itemOf(title).querySelector(".career-dots-progress-body")?.textContent ?? null;
+    const said = (title: string) => itemOf(title).querySelector('[data-dots-part="progress-body"]')?.textContent ?? null;
     // What asks something of the person first; then Harper's application in the making; then the furthest along.
     assert.deepEqual(
-      all(".career-dots-row-section").map((section) => ({
+      all('[data-dots-part="section"]').map((section) => ({
         heading: section.querySelector("h2")?.textContent,
-        items: all(".career-dots-opp-title", section).map((el) => el.textContent),
+        items: all('[data-dots-part="title"]', section).map((el) => el.textContent),
       })),
       [
         { heading: "확인이 필요해요2", items: ["Asked", "Closing Soon"] },
@@ -379,10 +377,10 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
 
     // Each item: a tag with where it stands now, what is happening, and the thing to do next beside 질문.
     assert.equal(track("Asked"), "지원 준비 2/3");
-    assert.deepEqual(labels(itemOf("Asked").querySelector(".career-dots-opp-actions")!), ["답하기", "질문"]);
+    assert.deepEqual(labels(itemOf("Asked").querySelector('[data-dots-part="actions"]')!), ["답하기", "질문"]);
     assert.equal(said("Closing Soon"), "3일 뒤 마감");
     assert.equal(track("Closing Soon"), "저장함");
-    assert.deepEqual(labels(itemOf("Closing Soon").querySelector(".career-dots-opp-actions")!), ["지원하기", "질문"]);
+    assert.deepEqual(labels(itemOf("Closing Soon").querySelector('[data-dots-part="actions"]')!), ["지원하기", "질문"]);
     const runningStep = tag("Running");
     assert.equal(runningStep?.textContent, "지원 준비 1/3");
     assert.equal(runningStep?.getAttribute("data-tone"), "working");
@@ -390,8 +388,8 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.equal(track("Applied"), "지원함");
     assert.equal(tag("Applied")?.getAttribute("data-tone"), "positive");
     assert.equal(track("Interviewing"), "진행 중");
-    assert.deepEqual(labels(itemOf("Applied").querySelector(".career-dots-opp-actions")!), ["질문"]);
-    assert.equal(itemOf("Applied").querySelector(".career-dots-opp-company")?.textContent, "Example");
+    assert.deepEqual(labels(itemOf("Applied").querySelector('[data-dots-part="actions"]')!), ["질문"]);
+    assert.equal(itemOf("Applied").querySelector('[data-dots-part="company"]')?.textContent, "Example");
 
     // Behind ⋯ on a kept opportunity: the stages, where the person says what happened outside Harper.
     assert.deepEqual(
@@ -399,9 +397,9 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
       ["저장함", "지원함", "진행 중", "완료", "종료"]
     );
 
-    await press(itemOf("Just Saved").querySelector(".career-dots-opp-open"));
+    await press(itemOf("Just Saved").querySelector('[data-dots-part="open"]'));
     await press(all("button", itemOf("Closing Soon")).find((el) => el.textContent === "지원하기"));
-    await press(all(".career-dots-stage")[1]);
+    await press(stages()[1]);
     assert.deepEqual(events, ["open:saved", "forward:closing", "stage:applied"]);
 
     // A stage filters the feed; pressing it again shows every stage.
@@ -409,24 +407,24 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     // From an empty page: items leaving a list stay while they animate out, and jsdom never finishes the animation.
     await render(null);
     await render(progress("applied"));
-    assert.equal(all(".career-dots-stage")[1].getAttribute("aria-pressed"), "true");
+    assert.equal(stages()[1].getAttribute("aria-pressed"), "true");
     assert.deepEqual(
-      all(".career-dots-opp-title").map((el) => el.textContent),
+      all('[data-dots-part="title"]').map((el) => el.textContent),
       ["Applied"]
     );
-    await press(all(".career-dots-stage")[1]);
+    await press(stages()[1]);
     assert.deepEqual(events, ["stage:all"]);
 
     // ---- 완료: two tabs, 종료 first. 종료 holds what ended and what was put away earlier, both named 종료.
     await render(null);
     await render(progress("offer"));
-    const doneTabs = body().querySelector(".career-dots-progress-done-tabs");
+    const doneTabs = body().querySelector('[role="tablist"][aria-label="완료"]');
     assert.deepEqual(all('[role="tab"]', doneTabs!).map((el) => [el.textContent, el.getAttribute("aria-selected")]), [
       ["종료", "true"],
       ["만료된 공고", "false"],
     ]);
     assert.deepEqual(
-      all(".career-dots-opp-title").map((el) => el.textContent),
+      all('[data-dots-part="title"]').map((el) => el.textContent),
       ["Closed", "Put Away"]
     );
     assert.equal(track("Closed"), "종료");
@@ -434,7 +432,7 @@ test("theme B shows 추천 as a feed to answer and 진행 상황 as stages over 
     assert.equal(tag("Closed")?.getAttribute("data-tone"), "ended");
     // 만료된 공고: the saved posting that closed.
     await press(all('[role="tab"]', doneTabs!)[1]);
-    assert.ok(all(".career-dots-opp-title").some((el) => el.textContent === "Gone Posting"));
+    assert.ok(all('[data-dots-part="title"]').some((el) => el.textContent === "Gone Posting"));
 
     // ---- 넘긴 기회: when and why it was passed, and one way to take it after all.
     events.length = 0;

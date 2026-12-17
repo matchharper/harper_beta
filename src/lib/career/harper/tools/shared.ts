@@ -81,20 +81,26 @@ const defaultDeps = {
   /** Whether the email being answered sits in a thread their account already wrote in (reads Gmail; authority.ts). */
   replyContinuesTheirThread: async (context: HarperToolContext, replyTo: { kind: "email_message"; id: string }) =>
     (await import("./authority")).replyContinuesTheirThread(context, replyTo),
-  /**
-   * The default run's cadence. With a message of theirs behind the turn, its schedule's interval and their setting
-   * change together; without one it is Harper's own call, so only the interval changes and their setting stays what
-   * they chose (schedules/server.ts). /ops reads the same line: a change without a source message is Harper's.
-   */
-  saveCadence: async (context: HarperToolContext, days: number) => {
-    const { setCareerPeriodicCadence, formatCareerSchedules } = await import("@/lib/career/schedules/server");
-    const sourceMessageId = Number(context.userMessageId) > 0 ? Number(context.userMessageId) : undefined;
-    const saved = await setCareerPeriodicCadence({
-      ...owner(context), everyDays: days, conversationId: context.conversationId, actor: "career_agent",
-      requestId: `${context.resumeRequestId ?? context.userMessageId ?? context.toolCallId}:periodic-cadence:${days}`,
-      sourceMessageId, backgroundRunId: context.backgroundInvocation?.runId, keepSetting: !sourceMessageId,
+  /** Profile sharing and blocked companies, as the account settings screen saves them. */
+  saveSettings: async (context: HarperToolContext, next: { profileVisibility?: "open_to_matches" | "exceptional_only" | "dont_share"; blockedCompanies?: string[] }) => {
+    const { upsertTalentSetting } = await import("@/lib/talentOnboarding/stateStore");
+    const { insertTalentActivityEvent } = await import("@/lib/talentOnboarding/activityEvents");
+    const { admin, userId } = owner(context);
+    const { data: before } = await (admin as any).from("talent_setting").select("profile_visibility,blocked_companies").eq("user_id", userId).maybeSingle();
+    const saved = await upsertTalentSetting({ admin, userId, ...next });
+    const sharingChanged = Boolean(next.profileVisibility && before?.profile_visibility !== saved.profile_visibility);
+    const changes = [
+      sharingChanged ? `profile sharing from "${before?.profile_visibility ?? "unset"}" to "${saved.profile_visibility}"` : "",
+      next.blockedCompanies && JSON.stringify(before?.blocked_companies ?? []) !== JSON.stringify(saved.blocked_companies ?? [])
+        ? `blocked companies to ${(saved.blocked_companies ?? []).join(", ") || "none"}` : "",
+    ].filter(Boolean);
+    if (changes.length) await insertTalentActivityEvent({
+      admin, userId, conversationId: context.conversationId, messageId: context.userMessageId,
+      changedDomains: sharingChanged ? ["preferences", "profile_visibility"] : ["preferences"],
+      eventType: sharingChanged ? "profile_visibility_changed" : "preferences_changed", impactLevel: "medium",
+      source: "career_agent", summary: `Harper changed ${changes.join(" and ")}.`,
     });
-    return { settingDays: saved.periodicIntervalDays, settingKept: !sourceMessageId, schedule: saved.schedule ? formatCareerSchedules([saved.schedule]) : null };
+    return { profileVisibility: String(saved.profile_visibility), blockedCompanies: (saved.blocked_companies ?? []) as string[] };
   },
 };
 export const harperToolDeps = { ...defaultDeps };

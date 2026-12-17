@@ -38,7 +38,7 @@ insert into talent_setting values('00000000-0000-4000-8000-000000000003','open_t
 insert into company_user_workspace(company_workspace_id,company_user_id,authority) values('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004','owner');
 insert into talent_opportunity_recommendation(id,talent_id,role_id,opportunity_type) values('00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000002','intro_request');
 insert into company_intro_candidates(id,company_workspace_id,role_id,talent_id,recommendation_id,status) values('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000005','awaiting_talent');
-update talent_setting set profile_visibility='dont_share',get_internal_recommendation=false;
+update talent_setting set profile_visibility='dont_share';
 `);
 assert.equal((await one('select status from company_intro_candidates')).status,'awaiting_talent');
 assert.equal((await one('select feedback from talent_opportunity_recommendation')).feedback,null);

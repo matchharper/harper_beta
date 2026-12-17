@@ -61,7 +61,7 @@ export function recordLegacyCalls(responses: Record<string, (input: Record<strin
   resolveCompanies?: (refs: string[]) => CompanyResolution;
 } = {}) {
   const calls: LegacyCall[] = [];
-  const cadence: number[] = [];
+  const settings: Array<Record<string, unknown>> = [];
   setHarperToolDeps({
     runLegacy: async (name, input) => {
       calls.push({ name, input: input as Record<string, any> });
@@ -71,9 +71,9 @@ export function recordLegacyCalls(responses: Record<string, (input: Record<strin
     testAccountMaySubmit: async (_userId, input) => options.testRoleSubmission?.(input) ?? false,
     resolveCompanies: async (_context, refs) => options.resolveCompanies?.(refs)
       ?? { ids: [], registered: [], notes: refs.map(ref => `${ref}: not in Harper's company directory; name its official website or LinkedIn page to add it`) },
-    saveCadence: async (context, days) => { cadence.push(days); return { settingDays: Math.min(7, Math.round(days)), settingKept: !(Number(context.userMessageId) > 0), schedule: `Schedule run; every ${days} days` }; },
+    saveSettings: async (_context, next) => { settings.push(next); return { profileVisibility: next.profileVisibility ?? "exceptional_only", blockedCompanies: next.blockedCompanies ?? [] }; },
   });
-  return { calls, cadence };
+  return { calls, settings };
 }
 
 export const USER = "11111111-1111-4111-8111-111111111111";

@@ -26,6 +26,7 @@ import type {
   CareerConversationStarterId,
   CareerConversationStarterMode,
 } from "@/lib/career/prompts/conversationStarters";
+import { useCareerContactSettings } from "@/hooks/career/useCareerContactSettings";
 import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { formatCareerMessage } from "@/i18n/careerMessage";
 import { useMessages } from "@/i18n/useMessage";
@@ -205,7 +206,6 @@ const CareerHomePanel = (props: CareerHomePanelProps) => {
   const { historyOpportunityCounts } = useCareerHistoryContext();
   const {
     talentProfile,
-    talentPreferences,
     profileVisibility,
     savedProfileLinks,
     savedResumeDownloadUrl,
@@ -237,22 +237,20 @@ const CareerHomePanel = (props: CareerHomePanelProps) => {
     "관심·진행 중인 기회"
   );
 
-  const recommendationSettingLabel = talentPreferences
-    ? profileVisibility === "dont_share"
-      ? t(
-          "career.home.career_home_panel.1dfqgdw",
-          "새 기회와 회사 연결 안내를 멈춘 상태예요."
-        )
-      : talentPreferences.getExternalRecommendation
+  const contact = useCareerContactSettings().query.data;
+  // Shown only while Harper's periodic run is paused, the same state as "새 기회 받기" off in settings.
+  const recommendationSettingLabel =
+    contact && !contact.periodicContact.on
+      ? profileVisibility === "dont_share"
         ? t(
-            "career.home.career_home_panel.1dtmpgt",
-            "Harper 연결과 직접 지원 기회를 함께 가져오고 있어요."
+            "career.home.career_home_panel.1dfqgdw",
+            "새 기회와 회사 연결 안내를 멈춘 상태예요."
           )
         : t(
-            "career.home.career_home_panel.1l3sw8y",
-            "지금은 Harper 연결 기회만 가져오고 있어요."
+            "career.home.career_home_panel.periodic_contact_off",
+            "새 기회 받기가 꺼져 있어요."
           )
-    : null;
+      : null;
 
   const isOnboardingCompleted = isOnboardingDone || stage === "completed";
   const hasSavedProfileSource =

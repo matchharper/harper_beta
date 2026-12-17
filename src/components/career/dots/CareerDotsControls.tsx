@@ -1,8 +1,13 @@
-import { Search, X } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, KeyboardEvent, ReactNode } from "react";
+import { forwardRef } from "react";
 import { BareButton } from "@/components/ui/button";
 import { Tooltips } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { Cancel01 } from "@/components/animate-ui/icons/hugeicons/cancel-01";
+import { Search01 } from "@/components/animate-ui/icons/hugeicons/search-01";
+import { DotsIcon } from "./DotsIcon";
+import { dotsButton, type DotsButtonVariants } from "./dotsStyles";
+import { dotsChip, dotsChipCount, dotsCount } from "./dotsStyles";
 
 export type DotsSegmentItem<T extends string> = {
   value: T;
@@ -13,25 +18,53 @@ export type DotsSegmentItem<T extends string> = {
 };
 
 /**
- * Theme B's tabs: a light track with the selected tab in white, flat (no shadow), its ink carrying the choice.
- * Icon-only tabs say their name in a tooltip.
+ * Theme B's tabs, drawn here with Tailwind (no stylesheet): a light track with the selected tab in white, flat (no
+ * shadow), its ink carrying the choice. Change the look in SEGMENT below; every segment in theme B follows.
+ *
+ *   size   md: 40px track, 14px words (a page's own tabs) · sm: 36px track, 13px words (the panel bar)
+ *   fill   the track spans its container and the tabs share it equally (Harper's panel)
+ *   iconOnly  each tab shows its icon alone (a DotsIcon), 88px wide unless `fill`; its name is in a tooltip
+ *
+ * `career-dots-segment` and `career-dots-segment-item` are names only, for tests and the few places that place the
+ * track (ResumeReview's floating bar); they carry no style of their own.
  */
+const SEGMENT = {
+  track: "career-dots-segment inline-flex flex-none gap-0.5 rounded-full bg-dots-wash p-[3px]",
+  trackSize: { md: "h-10", sm: "h-9" },
+  trackFill: "flex w-full",
+  item: cn(
+    "career-dots-segment-item inline-flex items-center justify-center gap-1.5 rounded-full whitespace-nowrap",
+    "font-semibold tracking-[-0.1px]",
+    // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    "!transition-[background-color,color] !duration-(--career-dots-base) !ease-dots",
+    "hover:text-dots-ink not-aria-selected:hover:bg-dots-fill",
+    "aria-selected:bg-white aria-selected:text-dots-ink",
+    "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dots-focus"
+  ),
+  itemSize: { md: "h-[34px] px-3.5 text-sm", sm: "h-[30px] px-3 text-[14px]" },
+  itemIconOnly: "w-22 px-0 text-dots-icon",
+  itemFill: "w-auto min-w-0 flex-1",
+} as const;
+
 export function DotsSegment<T extends string>({
   items,
   value,
   onChange,
   label,
   className,
-  size,
+  size = "md",
+  fill = false,
   iconOnly = false,
 }: {
   items: readonly DotsSegmentItem<T>[];
   value: T | null;
   onChange: (value: T) => void;
   label: string;
+  /** Where the track sits (margins, a marker class); its look is SEGMENT's. */
   className?: string;
-  /** sm: the 36px track used inside the panel bar. */
-  size?: "sm";
+  size?: "md" | "sm";
+  /** Span the container, the tabs sharing it equally. */
+  fill?: boolean;
   /** Each tab shows its icon alone. */
   iconOnly?: boolean;
 }) {
@@ -51,9 +84,7 @@ export function DotsSegment<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      data-size={size}
-      data-icon-only={iconOnly || undefined}
-      className={cn("career-dots-segment", className)}
+      className={cn(SEGMENT.track, SEGMENT.trackSize[size], fill && SEGMENT.trackFill, className)}
       onKeyDown={handleKeyDown}
     >
       {items.map((item) => {
@@ -68,7 +99,12 @@ export function DotsSegment<T extends string>({
             aria-selected={selected}
             aria-label={iconOnly ? name : undefined}
             tabIndex={selected || (value === null && item === items[0]) ? 0 : -1}
-            className="career-dots-segment-item"
+            className={cn(
+              SEGMENT.item,
+              SEGMENT.itemSize[size],
+              iconOnly && SEGMENT.itemIconOnly,
+              fill && SEGMENT.itemFill
+            )}
             onClick={() => onChange(item.value)}
           >
             {iconOnly ? (
@@ -80,7 +116,7 @@ export function DotsSegment<T extends string>({
               </>
             )}
             {item.count ? (
-              <span className="career-dots-count">{item.count.toLocaleString()}</span>
+              <span className={dotsCount}>{item.count.toLocaleString()}</span>
             ) : null}
           </BareButton>
         );
@@ -112,12 +148,12 @@ export function DotsChip({
     <BareButton
       type="button"
       aria-pressed={selected}
-      className="career-dots-chip"
+      className={dotsChip}
       onClick={onClick}
     >
       {children}
       {count !== undefined ? (
-        <span className="career-dots-chip-count">{count.toLocaleString()}</span>
+        <span className={dotsChipCount}>{count.toLocaleString()}</span>
       ) : null}
     </BareButton>
   );
@@ -125,8 +161,21 @@ export function DotsChip({
 
 /**
  * Dots' library tabs: plain text, the selected one on a 5% gray pill. They pick what a list shows, where the
- * segmented control switches between pages.
+ * segmented control switches between pages. Change the look in PILL_TABS; 자료 and the feed follow.
  */
+const PILL_TABS = {
+  list: "flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  tab: cn(
+    "h-9 flex-none rounded-full px-3.5 text-sm font-dots-medium text-dots-secondary",
+    // `!`: theme A's shared rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    "!transition-[background-color,color] !duration-(--career-dots-base) !ease-dots",
+    "aria-selected:bg-dots-fill aria-selected:text-dots-ink",
+    "not-aria-selected:hover:bg-dots-fill not-aria-selected:hover:text-dots-ink",
+    // In a narrow container (자료 on a phone or in a narrow panel) the tabs close up.
+    "@max-[560px]:px-3"
+  ),
+} as const;
+
 export function DotsPillTabs<T extends string>({
   items,
   value,
@@ -156,7 +205,7 @@ export function DotsPillTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className={cn("career-dots-pill-tabs", className)}
+      className={cn(PILL_TABS.list, className)}
       onKeyDown={handleKeyDown}
     >
       {items.map((item) => {
@@ -168,7 +217,7 @@ export function DotsPillTabs<T extends string>({
             role="tab"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            className="career-dots-pill-tab"
+            className={PILL_TABS.tab}
             data-neutral-tab=""
             onClick={() => onChange(item.value)}
           >
@@ -181,9 +230,27 @@ export function DotsPillTabs<T extends string>({
 }
 
 /**
- * The search field Dots puts at the top of a list: a wide pill with the icon inside. `compact` is the 32px field Dots
- * keeps in a page header next to its icon buttons.
+ * The search field Dots puts at the top of a list: a wide pill with the icon inside. `compact` is the field Dots
+ * keeps in a page header: as tall as the icon buttons and the md button beside it (36px), its words as large as
+ * theirs (14px). The words are written in the composer's weight. Change the look in SEARCH.
  */
+const SEARCH = {
+  field: cn(
+    "flex h-12 items-center gap-2 rounded-full border border-dots-border bg-white pl-4 pr-3.5",
+    "transition-[border-color] duration-(--career-dots-base) ease-dots focus-within:border-dots-border-heavy"
+  ),
+  fieldCompact: "h-9 gap-2 pl-3.5 pr-2",
+  icon: "size-[18px] text-dots-icon",
+  iconCompact: "",
+  input: cn(
+    "min-w-0 flex-1 border-0 bg-transparent text-[15px] font-dots-medium text-dots-ink outline-none",
+    "placeholder:font-normal placeholder:text-dots-tertiary [&::-webkit-search-cancel-button]:hidden"
+  ),
+  inputCompact: "text-sm",
+  clear: "grid size-6 flex-none place-items-center rounded-full bg-dots-fill text-dots-secondary",
+  clearCompact: "size-6",
+} as const;
+
 export function DotsSearchField({
   value,
   onChange,
@@ -202,16 +269,18 @@ export function DotsSearchField({
   className?: string;
 }) {
   return (
-    <label
-      className={cn("career-dots-search", className)}
-      data-compact={compact || undefined}
-    >
-      <Search aria-hidden />
+    <label className={cn(SEARCH.field, compact && SEARCH.fieldCompact, className)}>
+      <DotsIcon
+        icon={Search01}
+        variant="control"
+        className={cn(SEARCH.icon, compact && SEARCH.iconCompact)}
+      />
       <input
         type="search"
         aria-label={label}
         placeholder={placeholder}
         value={value}
+        className={cn(SEARCH.input, compact && SEARCH.inputCompact)}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape" && value) {
@@ -224,12 +293,35 @@ export function DotsSearchField({
         <BareButton
           type="button"
           aria-label={clearLabel}
-          className="career-dots-search-clear"
+          className={cn(SEARCH.clear, compact && SEARCH.clearCompact)}
           onClick={() => onChange("")}
         >
-          <X aria-hidden />
+          <DotsIcon icon={Cancel01} variant="control" className="size-3.5" />
         </BareButton>
       ) : null}
     </label>
   );
 }
+
+/**
+ * Theme B's text button. Its look is dotsButton (dotsStyles.ts): variant default · primary · ghost · white, size xs · sm · md · lg.
+ * `data-dots-button` names the variant for the few places that place buttons by kind (career-dots-opportunities.css);
+ * it carries no style.
+ */
+export const DotsButton = forwardRef<
+  HTMLButtonElement,
+  ComponentPropsWithoutRef<typeof BareButton> & {
+    variant?: NonNullable<DotsButtonVariants["variant"]>;
+    size?: NonNullable<DotsButtonVariants["size"]>;
+  }
+>(function DotsButton({ variant = "default", size = "md", className, type = "button", ...props }, ref) {
+  return (
+    <BareButton
+      ref={ref}
+      type={type}
+      data-dots-button={variant}
+      className={cn(dotsButton({ variant, size }), className)}
+      {...props}
+    />
+  );
+});

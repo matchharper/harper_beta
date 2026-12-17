@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CLAUDE_HAIKU_MODEL, GPT_6_LUNA_MODEL } from "@/lib/llm/modelConfig";
+import { CLAUDE_HAIKU_MODEL } from "@/lib/llm/modelConfig";
 import { getScheduledCareerModelOptions, isScheduledCareerRun } from "./scheduledModel";
 
-test("scheduled Career defaults to Haiku and preserves explicit provider overrides", () => {
-  assert.deepEqual(getScheduledCareerModelOptions("  "), {
+test("scheduled Career runs on Haiku at effort high, chosen in code", () => {
+  assert.deepEqual(getScheduledCareerModelOptions(), {
     assistantModel: CLAUDE_HAIKU_MODEL,
     assistantAnthropicEffort: "high",
-    assistantOpenAIResponsesReasoningEffort: "high",
-  });
-  assert.equal(getScheduledCareerModelOptions(undefined).assistantModel, CLAUDE_HAIKU_MODEL);
-  assert.equal(getScheduledCareerModelOptions(` ${CLAUDE_HAIKU_MODEL} `).assistantAnthropicEffort, "high");
-  assert.deepEqual(getScheduledCareerModelOptions(` ${GPT_6_LUNA_MODEL} `), {
-    assistantModel: GPT_6_LUNA_MODEL,
-    assistantAnthropicEffort: undefined,
-    assistantOpenAIResponsesReasoningEffort: "high",
   });
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { formatWithheldClosureNoticeFact, type TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
+import { describeInternalProgress, type TalentOpportunityHistoryItem } from "@/lib/talentOpportunity";
 import type { TalentOpportunityFeedbackActivityItem } from "@/lib/talentOnboarding/activityEvents";
 import { formatLlmDateTime } from "@/lib/llm/promptDateTime";
 import { formatOpportunityOrigin } from "@/lib/agentContacts/introductionContext";
@@ -24,8 +24,7 @@ export function formatOpportunityDecisionReceipt(args: {
       ? args.companyShared === true ? "Company sharing has been confirmed by the executor." : ""
       : "",
     opportunity?.acceptanceMaterial ? `Pinned material ${opportunity.acceptanceMaterial.materialId ?? "default"}; assignment revision ${opportunity.acceptanceMaterial.assignmentRevision}.` : "",
-    opportunity?.internalProgress ? `Current progress: ${opportunity.internalProgress.message}` : "",
-    opportunity ? formatWithheldClosureNoticeFact(opportunity) ?? "" : "",
+    opportunity?.internalProgress ? `Current progress: ${describeInternalProgress(opportunity, formatLlmDateTime)}` : "",
     args.updatedAt ? `Recorded ${formatLlmDateTime(args.updatedAt)} (Asia/Seoul).` : "",
   ].filter(Boolean).join("\n");
 }
@@ -50,7 +49,6 @@ export function formatSavedOpportunityDecision(opportunity: TalentOpportunityHis
     opportunity.feedbackAt ? `Decision time: ${formatLlmDateTime(opportunity.feedbackAt)}.` : "",
     opportunity.feedbackReason ? `User's saved reason (source text): ${opportunity.feedbackReason}` : "",
     opportunity.acceptanceMaterial ? `Accepted material ${opportunity.acceptanceMaterial.materialId}; assignment revision ${opportunity.acceptanceMaterial.assignmentRevision}.` : "",
-    opportunity.internalProgress ? `Introduction progress: ${opportunity.internalProgress.message}` : "",
-    formatWithheldClosureNoticeFact(opportunity) ?? "",
+    opportunity.internalProgress ? `Introduction progress: ${describeInternalProgress(opportunity, formatLlmDateTime)}` : "",
   ].filter(Boolean).join("\n");
 }

@@ -1,15 +1,20 @@
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { CornerDownRight } from "lucide-react";
 import { BareButton } from "@/components/ui/button";
 import type { CareerMessageReplyTo } from "@/lib/career/chatMessageContext";
 import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
 import { getHarperOwnedUrlRoute } from "@/lib/urlDisplay";
+import { cn } from "@/lib/utils";
+import { dotsText } from "../dots/DotsText";
 import { useCareerReplyAuthorLabel } from "./CareerPendingActionContextCard";
 
 const FLASH_ATTRIBUTE = "data-career-message-flash";
 const FLASH_MS = 1400;
 
-/** Brings the quoted message into view and marks it for a moment; a message on a page not loaded yet stays put. */
+/**
+ * Brings the quoted message into view and rings its bubbles for a moment (DOTS_CHAT.bubble); a message on a page not
+ * loaded yet stays put.
+ */
 function showOriginalMessage(event: MouseEvent<HTMLElement>, messageId: number) {
   const timeline: ParentNode =
     event.currentTarget.closest("[data-career-timeline]") ?? document;
@@ -24,12 +29,63 @@ function showOriginalMessage(event: MouseEvent<HTMLElement>, messageId: number) 
     block: "center",
     behavior: reducedMotion ? "auto" : "smooth",
   });
+  const bubbles = [
+    ...original.querySelectorAll<HTMLElement>("[data-chat-message-bubble]"),
+  ];
   // Set again from scratch so a second click replays the mark.
-  original.removeAttribute(FLASH_ATTRIBUTE);
-  void original.offsetWidth;
-  original.setAttribute(FLASH_ATTRIBUTE, "");
-  window.setTimeout(() => original.removeAttribute(FLASH_ATTRIBUTE), FLASH_MS);
+  for (const bubble of bubbles) {
+    bubble.removeAttribute(FLASH_ATTRIBUTE);
+    void bubble.offsetWidth;
+    bubble.setAttribute(FLASH_ATTRIBUTE, "");
+  }
+  window.setTimeout(() => {
+    for (const bubble of bubbles) bubble.removeAttribute(FLASH_ATTRIBUTE);
+  }, FLASH_MS);
 }
+
+/** One quiet line above the words of the person's sent bubble: what the message is about. */
+const QUOTE_LINE = dotsText(
+  "meta",
+  "mb-1 flex max-w-[min(260px,100%)] items-center gap-1.5 text-left"
+);
+
+function QuoteLine({
+  kind,
+  onClick,
+  children,
+}: {
+  kind: "message" | "opportunity";
+  /** Leads to what is quoted; without it the line only names it. */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  children: ReactNode;
+}) {
+  const content = (
+    <>
+      <CornerDownRight
+        aria-hidden="true"
+        className="size-3.5 flex-none text-dots-tertiary"
+      />
+      <span className="min-w-0 truncate">{children}</span>
+    </>
+  );
+  return onClick ? (
+    <BareButton
+      type="button"
+      className={cn(QUOTE_LINE, "cursor-pointer hover:text-dots-ink")}
+      data-career-reply-quote={kind}
+      onClick={onClick}
+    >
+      {content}
+    </BareButton>
+  ) : (
+    <div className={QUOTE_LINE} data-career-reply-quote={kind}>
+      {content}
+    </div>
+  );
+}
+
+/** Who or what is quoted, in the line's ink. */
+const QUOTED = "font-dots-medium text-dots-ink";
 
 /** Theme B, in the person's sent bubble: the message it replies to, as who wrote it and one line of it. */
 export function CareerMessageReplyQuote({
@@ -39,20 +95,13 @@ export function CareerMessageReplyQuote({
 }) {
   const authorLabel = useCareerReplyAuthorLabel();
   return (
-    <BareButton
-      type="button"
-      className="career-dots-reply-quote"
-      data-career-reply-quote="message"
+    <QuoteLine
+      kind="message"
       onClick={(event) => showOriginalMessage(event, replyTo.messageId)}
     >
-      <CornerDownRight aria-hidden="true" />
-      <span className="career-dots-reply-quote-text">
-        <span className="career-dots-reply-quote-author">
-          {authorLabel(replyTo.role)}
-        </span>
-        {replyTo.excerpt ? ` ${replyTo.excerpt}` : null}
-      </span>
-    </BareButton>
+      <span className={QUOTED}>{authorLabel(replyTo.role)}</span>
+      {replyTo.excerpt ? ` ${replyTo.excerpt}` : null}
+    </QuoteLine>
   );
 }
 
@@ -67,27 +116,14 @@ export function CareerMessageAboutOpportunity({
   mention: CareerOpportunityMention;
   onOpen: (href: string) => void;
 }) {
-  const content = (
-    <>
-      <CornerDownRight aria-hidden="true" />
-      <span className="career-dots-reply-quote-text">
-        <span className="career-dots-reply-quote-author">{mention.label}</span>
-      </span>
-    </>
-  );
-  return mention.targetKind !== "posting" &&
-    getHarperOwnedUrlRoute(mention.roleId) ? (
-    <BareButton
-      type="button"
-      className="career-dots-reply-quote"
-      data-career-reply-quote="opportunity"
-      onClick={() => onOpen(mention.roleId)}
+  const opens =
+    mention.targetKind !== "posting" && getHarperOwnedUrlRoute(mention.roleId);
+  return (
+    <QuoteLine
+      kind="opportunity"
+      onClick={opens ? () => onOpen(mention.roleId) : undefined}
     >
-      {content}
-    </BareButton>
-  ) : (
-    <div className="career-dots-reply-quote" data-career-reply-quote="opportunity">
-      {content}
-    </div>
+      <span className={QUOTED}>{mention.label}</span>
+    </QuoteLine>
   );
 }

@@ -8,6 +8,7 @@ import React, {
   type RefObject,
 } from "react";
 import { useRouter } from "next/router";
+import { useEventCallback } from "@/hooks/useEventCallback";
 import { motion, type MotionStyle } from "motion/react";
 import { FaceLoading } from "@/components/ui/face-loading";
 import { CareerPanelPageHost } from "./CareerPanelPage";
@@ -46,6 +47,7 @@ import {
 import {
   CareerDotsSkinContext,
   useResolveCareerDotsSkin,
+  useCareerDotsRootSkin,
 } from "./dots/CareerDotsSkin";
 import CareerDotsRail, { type CareerDotsPlace } from "./dots/CareerDotsRail";
 import { CareerDotsMobileNav } from "./dots/CareerDotsMobileNav";
@@ -57,6 +59,7 @@ import {
   CareerDotsPanelHeader,
   useDotsPanelScroll,
   CareerPanelActions,
+  DOTS_PANEL_TABS,
 } from "./dots/CareerDotsPanelChrome";
 import { CareerDotsPanelResizer } from "./dots/CareerDotsPanelResizer";
 import { DotsSegment } from "./dots/CareerDotsControls";
@@ -76,6 +79,7 @@ import { DocumentEditorPanelProvider } from "@/components/ui/document-editor";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useIsMobile } from "@/hooks/useMediaQuery";
 import { CareerMePanel } from "./CareerSettingsModal";
+import { CareerDotsSettingsPage } from "./dots/CareerDotsSettingsPage";
 import {
   useCareerMobilePager,
   type CareerMobilePage,
@@ -100,7 +104,7 @@ export const CareerLoadingState = () => {
   const t = useCareerT();
   return (
     <main
-      className="career-sky-canvas flex min-h-svh items-center justify-center"
+      className="flex min-h-svh items-center justify-center bg-dots-page"
       aria-busy="true"
     >
       <FaceLoading
@@ -124,6 +128,15 @@ type FormOpenHandler = RefObject<((form: CareerOpenedForm) => void) | null>;
 
 /** How long theme B's columns take to open or close; career-dots.css moves them at --career-dots-layout. */
 const CAREER_DOTS_LAYOUT_MS = 220;
+
+// The right column's pages, kept from re-rendering with the workspace around them (the chat opening beside them, a
+// rail pick, the panel's ratio): they read what they show from contexts, and their props here do not change.
+const ExplorePage = React.memo(CareerExplorePage);
+const HarperPanel = React.memo(CareerDotsHarperPanel);
+const SettingsPage = React.memo(CareerDotsSettingsPage);
+const ResourcePanel = React.memo(CareerResourcePanel);
+const FormPanelView = React.memo(CareerFormPanelView);
+const BackgroundWorkScreen = React.memo(CareerBackgroundWorkScreen);
 
 const isConversationTab = (tab: CareerWorkspaceTab) =>
   tab === "home" || tab === "tasks" || tab === "chat";
@@ -155,7 +168,8 @@ function CareerWorkspaceLayout({
   const { historyOpportunityCounts } = useCareerHistoryContext();
   const { user } = useCareerProfileContext();
   // Theme B (dev controls): Dots-based structure and tokens. Desktop swaps the top tabs for a left rail.
-  const dots = useResolveCareerDotsSkin(user?.email);
+  const dots = useResolveCareerDotsSkin(user);
+  useCareerDotsRootSkin(dots);
   const dotsPanelRatio = useCareerWorkspaceUiStore((state) => state.dotsPanelRatio);
   const setDotsPanelRatio = useCareerWorkspaceUiStore((state) => state.setDotsPanelRatio);
   const panelWidths = useCareerWorkspaceUiStore((state) => state.panelWidths);
@@ -210,12 +224,13 @@ function CareerWorkspaceLayout({
   const [panelBackTarget, setPanelBackTarget] = useState<HTMLElement | null>(null);
   const [panelActionsTarget, setPanelActionsTarget] = useState<HTMLElement | null>(null);
   const [panelIdentityTarget, setPanelIdentityTarget] = useState<HTMLElement | null>(null);
-  const navigate = useCallback(
+  // These keep one identity: they reach every card through the navigation context, so a new one each time the
+  // chat opens or the route changes would re-render all of them in the frame the chat starts to move.
+  const navigate = useEventCallback(
     (tab: CareerWorkspaceTab, options?: CareerWorkspaceNavigationOptions) => {
       if (onChangeTab) return onChangeTab(tab, options);
       setLocalTab(tab);
-    },
-    [onChangeTab]
+    }
   );
   const focusComposer = useCallback(() => {
     requestAnimationFrame(() =>
@@ -225,20 +240,17 @@ function CareerWorkspaceLayout({
   // Theme B: the chat opening beside a page showing alone starts at the default width; a width dragged to lasts
   // while the chat stays open.
   const chatBeside = beside.chat;
-  const showChatBeside = useCallback(
-    (show: boolean) => {
-      if (show && !chatBeside) setDotsPanelRatio(null);
-      setBeside((current) => (current.chat === show ? current : { ...current, chat: show }));
-    },
-    [chatBeside, setDotsPanelRatio]
-  );
+  const showChatBeside = useEventCallback((show: boolean) => {
+    if (show && !chatBeside) setDotsPanelRatio(null);
+    setBeside((current) => (current.chat === show ? current : { ...current, chat: show }));
+  });
   // 질문하기 and the like. On a theme B phone the composer is already under the page, so it is focused in place.
-  const openChat = useCallback(() => {
+  const openChat = useEventCallback(() => {
     if (mobile && !dots) navigate("chat");
     // Theme B: a page showing alone makes room for the chat.
     showChatBeside(true);
     focusComposer();
-  }, [dots, focusComposer, mobile, navigate, showChatBeside]);
+  });
   const openChatAction = useCallback(
     (action: CareerComposerPendingAction) => {
       setPendingAction(action);
@@ -325,8 +337,10 @@ function CareerWorkspaceLayout({
             ? "me"
             : activeTab === "background"
               ? "background"
-              : null;
-  const selectDotsPlace = (place: CareerDotsPlace) => {
+              : activeTab === "me" && !mobile
+                ? "settings"
+                : null;
+  const selectDotsPlace = useEventCallback((place: CareerDotsPlace) => {
     if (place === "chat") return void navigate("home");
     const target: [CareerWorkspaceTab, CareerWorkspaceNavigationOptions?] =
       place === "recommended"
@@ -335,10 +349,12 @@ function CareerWorkspaceLayout({
           ? ["history", { historyTarget: { historyTab: "saved" } }]
           : place === "me"
             ? ["profile"]
-            : [place];
+            : place === "settings"
+              ? ["me"]
+              : [place];
     setBeside((current) => ({ ...current, chat: false, fromRail: target[0] !== activeTab }));
     void navigate(...target);
-  };
+  });
   const closeFormPanel = formPanel?.close;
   useEffect(() => {
     if (!isConversation) closeFormPanel?.();
@@ -374,17 +390,19 @@ function CareerWorkspaceLayout({
     navigate("chat");
   }, [mobile, wantsChatOnEntry, navigate]);
 
+  // One identity each, so 지금 할 일 (memo) does not re-render whenever the workspace does.
+  const openOpportunity = useEventCallback(
+    (...[roleId, historyTab, savedStage]: Parameters<NonNullable<React.ComponentProps<typeof CareerTasksPanel>["onOpenOpportunity"]>>) =>
+      navigate("history", { historyTarget: { roleId, historyTab, savedStage } })
+  );
+  const openProfile = useEventCallback(() => navigate("profile"));
   const followups = (
     <CareerTasksPanel
       showTitle={false}
       onOpenChat={openChat}
       onOpenChatAction={openChatAction}
-      onOpenOpportunity={(roleId, historyTab, savedStage) =>
-        navigate("history", {
-          historyTarget: { roleId, historyTab, savedStage },
-        })
-      }
-      onOpenProfile={() => navigate("profile")}
+      onOpenOpportunity={openOpportunity}
+      onOpenProfile={openProfile}
     />
   );
   const meSectionPushed = useRef(false);
@@ -407,10 +425,10 @@ function CareerWorkspaceLayout({
       ? mainPage
       : null;
   // A message sent from under a page is answered in the chat, so the chat comes forward.
-  const showChatAfterSend = useCallback(() => {
+  const showChatAfterSend = useEventCallback(() => {
     if (dotsMobile && !isConversation) return void navigate("home");
     openChat();
-  }, [dotsMobile, isConversation, navigate, openChat]);
+  });
   // Under a page on a theme B phone, the chat keeps only its composer.
   const chatDocked = dotsMobile && !isConversation;
   const { viewportRef, position, transition } = useCareerMobilePager(
@@ -486,7 +504,9 @@ function CareerWorkspaceLayout({
         ? ""
         : dotsPlace === "me"
           ? t("career.workspace.my_information", "내 정보")
-          : detailTitle;
+          : dotsPlace === "settings"
+            ? t("career.common.career.1338q8i", "설정")
+            : detailTitle;
   // The narrow column has a bar of its own: the way back on the left and a close button, with no page tools.
   const dotsAsidePanel = dotsLayout === "aside" && activeTab === "work";
   const dotsPanelChrome = useMemo(
@@ -530,7 +550,7 @@ function CareerWorkspaceLayout({
   const meTabs = dots && dotsPlace === "me" ? (
     <DotsSegment<"profile" | "brief">
       size="sm"
-      className="career-dots-panel-tabs"
+      className={DOTS_PANEL_TABS}
       label={t("career.workspace.my_information", "내 정보")}
       value={activeTab === "brief" || activeTab === "watchlist" ? "brief" : "profile"}
       items={[
@@ -643,7 +663,11 @@ function CareerWorkspaceLayout({
           </section>
           <section
             id="career-right-panel"
-            className="career-right-column"
+            className={cn(
+              "career-right-column group/panel",
+              // Theme B's settings page sets its white cards on a grey page, as Pickle's My Pickle does.
+              dots && !mobile && activeTab === "me" && "[--career-dots-page:#f7f7f7]"
+            )}
             data-career-mobile-page-surface="history"
             hidden={mobile && isConversation && !showMobileHistory}
             inert={(mobile && isConversation) || dotsLayout === "chat"}
@@ -701,7 +725,7 @@ function CareerWorkspaceLayout({
                 {dotsPanelChrome && !dotsAsidePanel ? (
                   <CareerDotsPageTitle title={dotsPanelTitle} />
                 ) : null}
-                {dotsMobile && meTabs ? <div className="career-dots-mobile-tabs">{meTabs}</div> : null}
+                {dotsMobile && meTabs ? <div className="mb-4">{meTabs}</div> : null}
                 {/* Theme B names the page in its panel bar or, on a phone, its top bar. */}
                 {showWorkspaceHeading && !dots && (
                   <header className="career-panel-heading">
@@ -716,7 +740,7 @@ function CareerWorkspaceLayout({
 
                 {isHistoryPage || showMobileHistory ? (
                   historyContent ?? (isResourceRoute ? (
-                    <CareerResourcePanel />
+                    <ResourcePanel />
                   ) : (
                     <CareerHistoryPanel
                       isActive={isHistoryPage}
@@ -726,11 +750,11 @@ function CareerWorkspaceLayout({
                     />
                   ))
                 ) : isConversation ? (
-                  !mobile && (formOpenBeside ? <CareerFormPanelView /> : followups)
+                  !mobile && (formOpenBeside ? <FormPanelView /> : followups)
                 ) : activeTab === "background" ? (
-                  <CareerBackgroundWorkScreen />
+                  <BackgroundWorkScreen />
                 ) : activeTab === "explore" ? (
-                  <CareerExplorePage onOpenChat={openChat} />
+                  <ExplorePage onOpenChat={openChat} />
                   /* 2026-12-14: the feed is switched off.
                 ) : activeTab === "feed" ? (
                   <CareerFeedPage />
@@ -739,7 +763,9 @@ function CareerWorkspaceLayout({
                   // Theme B has no 관심 회사 page: its list is on 내 선호, shown below for this address too.
                   <CareerCompanyWatchlistPanel />
                 ) : activeTab === "work" ? (
-                  dots ? <CareerDotsHarperPanel /> : <CareerWorkSection />
+                  dots ? <HarperPanel /> : <CareerWorkSection />
+                ) : activeTab === "me" && dots && !mobile ? (
+                  <SettingsPage />
                 ) : activeTab === "me" ? (
                   <CareerMePanel
                     section={meSection}
@@ -789,7 +815,7 @@ function CareerWorkspaceLayout({
     <CareerWorkspaceNavigationContext.Provider value={navContext}>
       {/* The drawer slides the whole screen aside, as /org's does. */}
       {dotsMobile ? (
-        <PushNavigationFrame className="h-dvh" surfaceClassName="career-dots-mobile-surface">
+        <PushNavigationFrame className="h-dvh" surfaceClassName="bg-dots-page">
           {workspace}
         </PushNavigationFrame>
       ) : (

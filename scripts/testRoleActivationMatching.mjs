@@ -90,9 +90,9 @@ try {
         'companyMemoryFingerprint','memory-fingerprint','inputFingerprint','input-fingerprint'),'input-fingerprint')`,[review,child.runId,f.role,talent,delivery]);
     const canDeliver=async()=> (await db.query(`select scheduled_candidate_delivery_is_current_v1($1,$2,$3) as allowed`,[talent,f.role,delivery])).rows[0].allowed;
     assert.equal(await canDeliver(),kind==='paid','activation survives the final candidate-delivery weekday guard; paid entitlement remains required');
-    await db.query(`update talent_setting set get_internal_recommendation=false where user_id=$1`,[talent]);
+    await db.query(`update talent_setting set profile_visibility='dont_share' where user_id=$1`,[talent]);
     assert.equal(await canDeliver(),false,'activation cannot bypass candidate consent');
-    await db.query(`update talent_setting set get_internal_recommendation=true where user_id=$1`,[talent]);
+    await db.query(`update talent_setting set profile_visibility='open_to_matches' where user_id=$1`,[talent]);
     await db.query(`update company_first_search_runs set request_options=request_options-'activationRunId' where id=$1`,[child.runId]);
     const normalDay=(await db.query(`select to_char(now() at time zone 'Asia/Seoul','Dy') in ('Mon','Wed','Fri') as due`)).rows[0].due;
     assert.equal(await canDeliver(),kind==='paid'&&normalDay,'ordinary search retains the calendar guard');

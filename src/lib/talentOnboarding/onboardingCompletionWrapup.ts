@@ -21,7 +21,6 @@ import {
   type TalentAdminClient,
   type TalentMessageRow,
 } from "@/lib/talentOnboarding/server";
-import { normalizeTalentRecommendationBatchSize } from "@/lib/talentOnboarding/recommendationSettings";
 import { fetchRecentMessagesWithSummary } from "@/lib/talentOnboarding/conversationSummary";
 import {
   fetchOnboardingCompletionNextStepsMessage,
@@ -196,12 +195,8 @@ function buildCurrentPreferences(
   setting: Awaited<ReturnType<typeof fetchTalentSetting>>
 ): CareerPromptPreferences {
   return {
-    getExternalRecommendation: setting?.get_external_recommendation ?? null,
     preferredLocale: setting?.preferred_locale ?? null,
     profileVisibility: setting?.profile_visibility ?? null,
-    recommendationBatchSize: normalizeTalentRecommendationBatchSize(
-      setting?.recommendation_batch_size
-    ),
   };
 }
 
@@ -213,11 +208,9 @@ function buildWrapupInstruction(preferredLocale?: string | null) {
     "The user's career onboarding conversation has just completed. This is a persisted assistant-side finalization task, not a normal chat turn.",
     "",
     "First, inspect the onboarding conversation and current profile state.",
-    "- If the user disclosed a clear recommendation/contact subscription action, you may call `update_setting` before writing the wrap-up: stop_external for external/public postings only, stop_all for all Harper matching contact, or resume for recommendation/contact restart.",
-    "- A request to stop Harper email or contact in general (unsubscribe, no more emails) is stop_all unless the user limited it to external/public postings; call `update_setting` before writing the wrap-up.",
-    "- If the user disclosed a clear recommendation batch-size change, use `update_talent_profile.recommendationBatchSize`, not `update_setting`.",
+    "- If the user asked Harper to stop contacting them (unsubscribe, no more emails, stop all contact) or to start again, call `update_setting` before writing the wrap-up: stop_all or resume.",
     "- If the user disclosed clear durable context that is missing from current state, use `write_talent_context` before writing the wrap-up. Put current user-visible search criteria in Brief and other context worth remembering in Memory.",
-    "- Use `update_talent_profile` only for structured profile rows or recommendation batch size.",
+    "- Use `update_talent_profile` only for structured profile rows.",
     "- Tool calls are optional. Skip them when there is no clear new writable information or when the information is already saved.",
     "- For rowMemos, use only exact RowID values visible in the Structured Talent Profile. Do not guess row IDs or attach generic facts to a row.",
     "- For rowMemos, use operation=append for genuinely new detail. Use operation=update only to replace an existing memo with a complete corrected final memo; never send only the changed fragment, and never delete or clear a memo.",

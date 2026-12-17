@@ -162,7 +162,6 @@ test("mock prompt projects only interview blocks despite unrelated assembly inpu
       },
       currentPreferences: {
         preferredLocale: locale,
-        recommendationBatchSize: 9,
       },
       profile: null,
       structuredProfileText: "Built a billing product",

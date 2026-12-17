@@ -5,7 +5,7 @@ import {
   acceptProposal, bindSlackChannel, discardHeldMessage, dismissFailedEvents, dismissProposal, headhunterDesk, headhunterOverview,
   openTeamSearch, playbookFiles, releaseHeldMessage, retryFailedEvents, teamMessageToDesk, unboundSlackChannels,
 } from "@/lib/headhunter/ops.server";
-import { localWorlds, watchFileHistory, watchSnapshot, watchWake, worldQuery } from "@/lib/headhunter/watch.server";
+import { localWorlds, watchFileHistory, watchScores, watchSnapshot, watchWake, worldQuery } from "@/lib/headhunter/watch.server";
 
 export const runtime = "nodejs";
 
@@ -25,6 +25,7 @@ const handlers: Record<string, Handler> = {
   watch: async (data) => ({ ...(await watchSnapshot(await source(data))), worlds: localWorlds() }),
   watchWake: async (data) => ({ wake: await watchWake(await source(data), z.object({ id: z.string().min(1) }).passthrough().parse(data).id) }),
   watchFile: async (data) => ({ history: await watchFileHistory(await source(data), z.object({ path: z.string().min(1).max(500) }).passthrough().parse(data).path) }),
+  watchScores: async (data) => ({ placings: await watchScores(await source(data), z.object({ search: z.string().min(1).max(200) }).passthrough().parse(data).search) }),
   overview: async () => {
     const [overview, playbook, unbound] = await Promise.all([headhunterOverview(), playbookFiles(), unboundSlackChannels()]);
     return { ...overview, playbook, unbound };

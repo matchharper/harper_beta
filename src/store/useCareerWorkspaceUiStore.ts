@@ -68,6 +68,9 @@ type CareerWorkspaceUiStoreState = {
   /** Dev only: A is the current Floating Sky; B is the Dots-based structure and tokens. */
   designTheme: CareerDesignTheme;
   setDesignTheme: (theme: CareerDesignTheme) => void;
+  /** Dev only: theme B's avatar (chat head, Harper's panel) is the ball instead of the flat face. */
+  ballAvatar: boolean;
+  setBallAvatar: (on: boolean) => void;
   /** The share of the chat-and-panel width the person dragged theme B's panel to; null keeps the default. */
   dotsPanelRatio: number | null;
   setDotsPanelRatio: (ratio: number | null) => void;
@@ -114,6 +117,8 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
       setFirstSearchPreview: (firstSearchPreview) => set({ firstSearchPreview }),
       designTheme: "current",
       setDesignTheme: (designTheme) => set({ designTheme }),
+      ballAvatar: false,
+      setBallAvatar: (ballAvatar) => set({ ballAvatar }),
       dotsPanelRatio: null,
       setDotsPanelRatio: (dotsPanelRatio) => set({ dotsPanelRatio }),
       panelWidths: { small: null, large: null },
@@ -152,6 +157,7 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
         replyNoticePreview: state.replyNoticePreview,
         firstSearchPreview: state.firstSearchPreview,
         designTheme: state.designTheme,
+        ballAvatar: state.ballAvatar,
         dotsPanelRatio: state.dotsPanelRatio,
         panelWidths: state.panelWidths,
       }),
@@ -180,6 +186,7 @@ export const useCareerWorkspaceUiStore = create<CareerWorkspaceUiStoreState>()(
           replyNoticePreview: state?.replyNoticePreview === true,
           firstSearchPreview: state?.firstSearchPreview === true,
           designTheme: state?.designTheme === "dots" ? "dots" : "current",
+          ballAvatar: state?.ballAvatar === true,
           dotsPanelRatio: readPanelRatio(state?.dotsPanelRatio),
           panelWidths: {
             small: readPanelWidth(state?.panelWidths?.small),

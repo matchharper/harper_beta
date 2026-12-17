@@ -9,7 +9,8 @@ import { useCareerSidebarContext } from "./CareerSidebarContext";
 import {
   useCareerChatActivityContext,
   useCareerChatPanelContext,
-  useOptionalCareerChatPanelContext,
+  useOptionalCareerChatSession,
+  useOptionalCareerChatActions,
 } from "./CareerChatPanelContext";
 import CareerHomePanel from "./CareerHomePanel";
 import CareerInitialOpportunitySearchStatus, {
@@ -94,7 +95,9 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
   const searchStatus = useInitialOpportunitySearchStatus(opportunityRun);
   const actions = useCareerActionItems();
   const { tasksOverride } = useCareerChatActivityContext();
-  const chat = useOptionalCareerChatPanelContext();
+  // The chat's actions, not the whole chat context, which changes with every streamed word.
+  const openRole = useOptionalCareerChatActions()?.onOpenHistoryOpportunity;
+  const userId = useOptionalCareerChatSession()?.user?.id;
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -142,7 +145,7 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
                 Boolean(tasksOverride.appointments?.length)
               }
               previewSchedules={tasksOverride?.appointments}
-              onOpenRole={chat?.onOpenHistoryOpportunity}
+              onOpenRole={openRole}
             />
           </div>
           <CareerContentSuggestionsPanel />
@@ -163,7 +166,7 @@ const CareerTasksPanel = memo(function CareerTasksPanel({
       )}
       {process.env.NODE_ENV !== "production" &&
         tasksOverride === undefined &&
-        chat?.user?.id && <CareerPersonaReport userId={chat.user.id} />}
+        userId && <CareerPersonaReport userId={userId} />}
     </div>
   );
 });

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { FileText, Plus, UserRound } from "lucide-react";
-import { useCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
+import { useCareerChatActions } from "@/components/career/CareerChatPanelContext";
 import { useCareerProfileContext } from "@/components/career/CareerSidebarContext";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
@@ -98,7 +98,7 @@ function AddSharedMaterialModal({
 }) {
   const t = useCareerT();
   const { talentDocuments } = useCareerProfileContext();
-  const { onSendChatMessage } = useCareerChatPanelContext();
+  const { onSendChatMessage } = useCareerChatActions();
   const [selected, setSelected] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const candidates = talentDocuments.filter(

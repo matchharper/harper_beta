@@ -80,7 +80,7 @@ function recordingAdmin(options: { hold?: string; gate?: Promise<void> } = {}) {
     return query;
   };
   // Raw SQL is either the result page or the run's evaluations, read where their IDs are stored.
-  const label = (name: string, args: any) => name !== "set_timeout_and_execute_raw_sql" || String(args.sql_query).includes("evaluationCount")
+  const label = (name: string, args: any) => name !== "set_timeout_and_execute_raw_sql" || /evaluationCount|optionCount/.test(String(args.sql_query))
     ? name : "talent_external_evaluations";
   const rpc = (name: string, args: any) => request(label(name, args), () => {
     if (name === "career_record_matching_candidates_v1") {
@@ -91,7 +91,7 @@ function recordingAdmin(options: { hold?: string; gate?: Promise<void> } = {}) {
         ({ number, role_id, company_workspace_id, first_run_id, latest_score })), error: null };
     }
     if (label(name, args) === "talent_external_evaluations") return { error: null, data: structuredClone(evaluations) };
-    if (name === "set_timeout_and_execute_raw_sql") return { error: null, data: [{ evaluations: [], evaluationCount: 0, remainingEvaluationCount: 0,
+    if (name === "set_timeout_and_execute_raw_sql") return { error: null, data: [{ evaluations: [], leads: [], optionCount: 0, evaluationCount: 0, remainingEvaluationCount: 0,
       expiredRoleCount: 0, previouslyRecommendedCount: 0, cursorValid: true }] };
     return { data: [], error: null };
   });

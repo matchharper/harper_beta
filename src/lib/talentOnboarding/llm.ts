@@ -263,6 +263,21 @@ function layoutCareerPrompt(
   return out;
 }
 
+/**
+ * Gemini through OpenRouter caches a prompt only when it carries a cache marker (measured 2026-12-17:
+ * without one, a turn's first call read nothing from the cache; with one on the system message, the
+ * whole prompt up to the last message was billed as cached, about a sixth of the input price).
+ * OpenRouter uses one marker for Gemini, so the system message carries it.
+ */
+function withGeminiCacheMarker(messages: any[], model: string) {
+  if (!/^google\/gemini/.test(model)) return messages;
+  const index = messages.findIndex((message) => message.role === "system");
+  const system = messages[index];
+  if (!system || typeof system.content !== "string" || !system.content.trim()) return messages;
+  const marked = { role: "system", content: [{ type: "text", text: system.content, cache_control: { type: "ephemeral" } }] };
+  return messages.map((message, i) => (i === index ? marked : message));
+}
+
 function getOpenAiResponseToolCallNames(response: any) {
   const toolCalls = response?.choices?.[0]?.message?.tool_calls;
   if (!Array.isArray(toolCalls)) return [];
@@ -335,9 +350,9 @@ async function createTalentChatCompletion(args: {
         promptLayout && openAIResponsesReasoningEffort && supportsExplicitPromptCache(model)
       );
       return {
-        messages: (promptLayout
+        messages: withGeminiCacheMarker(promptLayout
           ? layoutCareerPrompt(providerMessages, promptLayout, explicitCache ? { readEnd: args.cacheReadEnd } : null)
-          : providerMessages) as any,
+          : providerMessages, model) as any,
         temperature,
         ...(toolPayload ?? {}),
         ...(explicitCache
@@ -458,12 +473,12 @@ export async function runTalentAssistantCompletion(args: {
             : ({ type: "json_object" } as const)
           : undefined;
       return {
-        messages: (useExplicitPromptCache
+        messages: withGeminiCacheMarker(useExplicitPromptCache
           ? providerMessages
           : providerMessages.map((message, index) => messages[index].careerImages?.length ? message : ({
               ...message,
               content: flattenTalentMessageContent(messages[index].content),
-            }))) as any,
+            })), model) as any,
         temperature,
         ...(maxTokens
           ? usesMaxCompletionTokensForModel(model)

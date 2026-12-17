@@ -110,7 +110,7 @@ async function main() {
   const cutoff = new Date(new Date(message.created_at).getTime() - 1000).toISOString();
   // The button's sentence as it is sent now; the opportunity mention after it stays.
   let content = text ? String(message.content).replace(/^[^\n]*/, text) : message.content;
-  let payload = { ...(message.payload ?? {}), careerTextChatModel: model };
+  let payload = { ...(message.payload ?? {}), careerTextChatModel: model, careerTextChatModelPicked: true };
   const company = option("--company");
   if (company) {
     const [roleId, label] = [company.slice(0, company.indexOf("=")), company.slice(company.indexOf("=") + 1)];

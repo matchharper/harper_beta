@@ -5,10 +5,7 @@ import type { CareerApplicationProgress } from "@/lib/career/applicationProgress
 import type { CareerBackgroundWork } from "@/lib/career/backgroundWork/types";
 import { getCareerDocumentHref } from "@/lib/career/documentLinks";
 import type { HarperActivityItem } from "@/lib/career/harperActivity";
-import {
-  useCareerChatActivityContext,
-  useOptionalCareerChatPanelContext,
-} from "../../CareerChatPanelContext";
+import { useCareerChatActivityContext, useOptionalCareerChatActions } from "../../CareerChatPanelContext";
 import { useCareerSidebarContext } from "../../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../../CareerWorkspaceNavigationContext";
 import UpcomingAppointments from "../../UpcomingAppointments";
@@ -217,18 +214,20 @@ export function HarperActivityTab({
 /** The coming meetings, as the home screen shows them. 지금 할 일 stays on the home screen only (사용자 12/15). */
 function HarperNow() {
   const navigation = useCareerWorkspaceNavigation();
-  const chat = useOptionalCareerChatPanelContext();
+  // The chat's actions, not the whole chat context, which changes with every streamed word.
+  const openRole = useOptionalCareerChatActions()?.onOpenHistoryOpportunity;
   const { isOnboardingDone, stage } = useCareerSidebarContext();
   const { tasksOverride } = useCareerChatActivityContext();
   // Read only once onboarding is done, as on the home screen.
   if (!navigation || !(isOnboardingDone || stage === "completed")) return null;
   return (
-    <div className="career-dots-harper-now">
-      <div className="career-appointments">
+    <div>
+      {/* Hidden while there is no meeting; `!`: .career-appointments > section (career-floating-sky.css) sets its top margin. */}
+      <div className="career-appointments empty:hidden [&>section]:!mt-0 [&>section]:mb-7 [&>section]:px-3">
         <UpcomingAppointments
           enabled={tasksOverride === undefined || Boolean(tasksOverride.appointments?.length)}
           previewSchedules={tasksOverride?.appointments}
-          onOpenRole={chat?.onOpenHistoryOpportunity}
+          onOpenRole={openRole}
         />
       </div>
     </div>

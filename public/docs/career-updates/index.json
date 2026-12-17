@@ -1,5 +1,221 @@
 [
   {
+    "date": "2026-12-16",
+    "tag": "IMPROVED",
+    "ko": "'문의하기'를 누르면 바로 채팅 상담창이 열립니다.",
+    "en": "\"Contact us\" now opens the chat window right away."
+  },
+  {
+    "date": "2026-12-16",
+    "tag": "IMPROVED",
+    "ko": "회사 페이지의 팔로우 버튼이 누르는 즉시 바뀝니다.",
+    "en": "The follow button on a company page now changes the moment you tap it."
+  },
+  {
+    "date": "2026-12-13",
+    "tag": "IMPROVED",
+    "ko": "Harper가 주기적으로 기회를 찾을 때 최근 2주 안에 올라온 공고도 함께 살펴봅니다.",
+    "en": "When Harper looks for opportunities on its regular check-ins, it now also goes through jobs posted in the last two weeks."
+  },
+  {
+    "date": "2026-12-13",
+    "tag": "IMPROVED",
+    "ko": "추천하기 전에 채용 사이트에서 공고가 아직 열려 있는지 확인합니다. Greenhouse, Lever, Ashby, Wanted, Workday, Workable 공고가 대상입니다.",
+    "en": "Before recommending a job, Harper checks the hiring site to make sure it is still open. This works for jobs on Greenhouse, Lever, Ashby, Wanted, Workday and Workable."
+  },
+  {
+    "date": "2026-12-13",
+    "tag": "FIXED",
+    "ko": "둘러보기 카드는 이제 어디를 눌러도 펼쳐집니다. 눌러도 반응이 없는 곳이 있었습니다.",
+    "en": "Explore cards now open wherever you tap them. Some spots on a card used to do nothing."
+  },
+  {
+    "date": "2026-12-11",
+    "tag": "IMPROVED",
+    "ko": "Harper가 먼저 보내는 메일은 받는 분의 현지 시간 오전 8시~오후 8시에 보냅니다. 한동안 답이 없으면 계속 연락해도 될지 먼저 여쭤봅니다.",
+    "en": "Emails Harper sends on its own now go out between 8am and 8pm in your local time. If you have not replied for a while, Harper asks before it keeps writing."
+  },
+  {
+    "date": "2026-12-11",
+    "tag": "NEW",
+    "ko": "기회 상세에서 그 회사에 전달된 내 자료를 볼 수 있습니다. 문서를 지우면 회사 화면에서도 빠집니다.",
+    "en": "On an opportunity page you can see which of your documents that company has. Deleting a document removes it from the company's view as well."
+  },
+  {
+    "date": "2026-12-10",
+    "tag": "IMPROVED",
+    "ko": "Harper와 지원할 때 확인할 내용을 폼 하나로 받습니다. 로그인이 필요한 사이트는 같은 자리에서 로그인하면 되고, 마감된 공고라면 비슷한 열린 공고를 찾아 드립니다.",
+    "en": "Applying with Harper now takes a single form to review. If the site needs you to sign in, you do it in the same place, and if the job has closed, Harper finds similar open ones."
+  },
+  {
+    "date": "2026-12-10",
+    "tag": "IMPROVED",
+    "ko": "설정은 프로필 메뉴로 옮겼고, 휴지통은 종료·보관·싫어요로 나눴습니다. 기회를 더 받고 싶으면 홈과 둘러보기 맨 위의 '기회 더 찾아줘' 카드를 누르면 됩니다.",
+    "en": "Settings now live in the profile menu, and the trash is split into Ended, Archived and Disliked. To get more opportunities, tap the \"Find me more\" card at the top of Home or Explore."
+  },
+  {
+    "date": "2026-12-10",
+    "tag": "NEW",
+    "ko": "Harper 공개 공고 페이지에서 바로 가입할 수 있습니다. 지원을 잠시 멈췄거나 마감된 공고라면 가입 전에 먼저 알려 드립니다.",
+    "en": "You can sign up straight from a job page on Harper. If the company has paused or closed that role, you are told before you sign up."
+  },
+  {
+    "date": "2026-12-10",
+    "tag": "NOTIFICATION",
+    "ko": "가입을 끝내지 못했다면 다음 날 아침과 3일 뒤에 메일을 한 통씩 보내 드립니다. 그 메일에 답장만 해도 가입이 끝납니다.",
+    "en": "If you did not finish signing up, Harper emails you the next morning and again three days later. Replying to either email is enough to finish."
+  },
+  {
+    "date": "2026-12-07",
+    "tag": "FIXED",
+    "ko": "gmail.com 계정인데도 Harper가 Gmail을 연결할 수 없다고 잘못 답하던 문제를 고쳤습니다.",
+    "en": "Harper sometimes told people with a gmail.com address that Gmail could not be connected. That is fixed."
+  },
+  {
+    "date": "2026-12-06",
+    "tag": "IMPROVED",
+    "ko": "Harper가 대신 지원하다가 사이트가 인증 코드를 요구하면, 그 화면이 열린 브라우저에서 바로 이어서 제출할 수 있습니다.",
+    "en": "If a site asks for a verification code while Harper is applying for you, you can finish the submission in the same browser where that screen opened."
+  },
+  {
+    "date": "2026-12-05",
+    "tag": "FIXED",
+    "ko": "채팅에 나오는 입력 폼이 오류 상자로 보이던 문제를 고쳤습니다.",
+    "en": "Forms in chat sometimes showed up as an error box. They now appear as forms."
+  },
+  {
+    "date": "2026-12-03",
+    "tag": "IMPROVED",
+    "ko": "기회를 찾아 추천하기까지 걸리는 시간이 크게 줄었습니다.",
+    "en": "Harper now finds and recommends opportunities much faster."
+  },
+  {
+    "date": "2026-12-03",
+    "tag": "FIXED",
+    "ko": "사진을 붙인 메시지가 전송되지 않던 문제를 고쳤습니다.",
+    "en": "Messages with a photo attached sometimes failed to send. That is fixed."
+  },
+  {
+    "date": "2026-12-01",
+    "tag": "NEW",
+    "ko": "Harper가 먼저 보내는 메일은 메일 아래 링크로 바로 수신을 거부할 수 있습니다. 설정 > 계정에서도 끄고 켤 수 있습니다. 직접 부탁한 일의 결과와 답장은 계속 받습니다.",
+    "en": "You can stop emails Harper sends on its own with one link at the bottom of the email, or from Settings > Account. Results and replies for things you asked Harper to do still arrive."
+  },
+  {
+    "date": "2026-12-01",
+    "tag": "IMPROVED",
+    "ko": "가입하면 Harper의 인사가 바로 오고, 첫 추천은 따로 한 통으로 옵니다. 공고 없이 가입해도 첫날 추천을 받습니다.",
+    "en": "Right after you sign up, Harper says hello straight away and sends your first recommendations in a separate message. You get recommendations on day one even if you did not come from a job post."
+  },
+  {
+    "date": "2026-12-01",
+    "tag": "NOTIFICATION",
+    "ko": "연결을 수락했는데 회사가 아직 결정하지 않았다면 3일째와 7일째에 진행 상황을 알려 드립니다. 회사가 내 프로필을 열어 보면 '내 활동'에 표시되고, 회사가 진행을 멈추면 항상 알려 드립니다.",
+    "en": "If you accepted an introduction and the company has not decided yet, Harper updates you on day 3 and day 7. When the company opens your profile, it shows in My activity, and you always hear if the company stops the process."
+  },
+  {
+    "date": "2026-11-30",
+    "tag": "NEW",
+    "ko": "프로필 메뉴의 '작업'에서 Harper가 예약해 둔 일과 이미 한 일을 볼 수 있습니다. 반복 작업은 스위치로 멈추거나 다시 켤 수 있습니다.",
+    "en": "Tasks in the profile menu shows what Harper has scheduled and what it has already done. Recurring tasks can be paused or turned back on with a switch."
+  },
+  {
+    "date": "2026-11-30",
+    "tag": "IMPROVED",
+    "ko": "회사에 소개될 때 기본으로 공유하는 자료는 대표 이력서 하나입니다. 다른 자료는 따로 정한 경우에만 보냅니다.",
+    "en": "When Harper introduces you to a company, it shares only your main resume by default. Other documents go only if you choose them."
+  },
+  {
+    "date": "2026-11-30",
+    "tag": "IMPROVED",
+    "ko": "Harper가 연결한 회사 제안에 3일 동안 답하지 않으면, 다시 묻는 대신 '지금은 아니에요'나 정중한 거절을 대신 전해 드릴지 여쭤봅니다.",
+    "en": "If a company proposal Harper connected you to sits unanswered for three days, Harper offers to reply for you with \"not right now\" or a polite no instead of asking again."
+  },
+  {
+    "date": "2026-11-30",
+    "tag": "FIXED",
+    "ko": "Harper 메일에 선택 버튼 대신 코드가 그대로 보이던 문제를 고쳤습니다.",
+    "en": "Some Harper emails showed raw code where the choice buttons should be. That is fixed."
+  },
+  {
+    "date": "2026-11-28",
+    "tag": "IMPROVED",
+    "ko": "Harper와 지원하기를 시작하면 공고, 맡길 범위, 공고별 이력서를 한 번에 정합니다. 지원은 다섯 개까지 동시에 준비되고, 진행 중에 채팅을 해도 끊기지 않습니다. 입력창 위에서 지원마다 어디까지 왔는지 볼 수 있습니다.",
+    "en": "When you start Apply with Harper, you choose the jobs, how much Harper should handle and the resume for each job in one go. Up to five applications are prepared at once, chatting does not interrupt them, and you can see how far each one has got just above the message box."
+  },
+  {
+    "date": "2026-11-28",
+    "tag": "NOTIFICATION",
+    "ko": "지원 중 Harper의 질문에 답하지 않고 떠나면 30분 뒤 메일로 한 번 알려 드립니다. 제출이 끝나면 완료 화면을 캡처해 남깁니다.",
+    "en": "If you leave without answering Harper's question during an application, you get one email reminder 30 minutes later. Once an application is submitted, Harper keeps a screenshot of the confirmation screen."
+  },
+  {
+    "date": "2026-11-26",
+    "tag": "IMPROVED",
+    "ko": "채팅에서 연락을 모두 멈춰 달라고 하면 설정의 '모두 멈춤'과 똑같이 공고 추천과 프로필 공유가 함께 멈춥니다.",
+    "en": "Asking Harper in chat to stop all contact now works like Pause all in Settings: job recommendations and profile sharing both stop."
+  },
+  {
+    "date": "2026-11-25",
+    "tag": "NEW",
+    "ko": "기회마다 상세 페이지가 생겼습니다. 공고 내용, 회사의 인원 변화·투자·최근 채용, 비슷한 기회를 한곳에서 봅니다. 회사 정보에는 LinkedIn 기준 출신 학교와 지역 통계도 나옵니다.",
+    "en": "Each opportunity now has its own page with the job details, the company's headcount trend, funding and recent hiring, and similar opportunities. Company details also show where people there studied and where they are based, according to LinkedIn."
+  },
+  {
+    "date": "2026-11-24",
+    "tag": "NOTIFICATION",
+    "ko": "질문해 놓고 Harper를 닫았는데 답이 늦게 나왔다면, 그 답을 메일로도 보내 드립니다.",
+    "en": "If you asked Harper something and closed the page before the answer was ready, the answer is sent to you by email as well."
+  },
+  {
+    "date": "2026-11-24",
+    "tag": "NEW",
+    "ko": "Harper 메일에 선택 버튼이 들어갑니다. 버튼을 누르면 Gmail·Outlook·iCloud에서는 답장 창이 열리고, 다른 메일함에서는 Harper 채팅에 답이 채워집니다.",
+    "en": "Harper emails now come with choice buttons. Tapping one opens a reply in Gmail, Outlook or iCloud, and fills in your answer in Harper chat for other mail apps."
+  },
+  {
+    "date": "2026-11-24",
+    "tag": "IMPROVED",
+    "ko": "'원하는 조건'에 저장된 조건을 모두 보여 줍니다. 채팅에서 말한 조건이 빈칸 아래로 밀려 보이지 않던 문제도 고쳤습니다.",
+    "en": "Preferences now lists every condition Harper has saved. Conditions you mentioned in chat no longer get pushed below empty fields."
+  },
+  {
+    "date": "2026-11-24",
+    "tag": "FIXED",
+    "ko": "아주 긴 글을 붙여 넣으면 대화가 멈추던 문제를 고쳤습니다.",
+    "en": "Pasting a very long text could freeze the conversation. That is fixed."
+  },
+  {
+    "date": "2026-11-23",
+    "tag": "IMPROVED",
+    "ko": "여러 지원을 준비한 뒤 '모두 승인' 한 번으로 보낼 수 있습니다. 확인 폼에는 아는 내용이 미리 채워지고, 필수 칸이 표시됩니다. 제출되지 않은 지원은 다시 제출할 수 있습니다.",
+    "en": "After Harper prepares several applications, one Approve all sends them. Review forms come pre-filled with what Harper already knows and mark the required fields. Applications that failed to submit can be sent again."
+  },
+  {
+    "date": "2026-11-23",
+    "tag": "NEW",
+    "ko": "Harper 브라우저에서 사이트에 로그인할 때 '다음 지원부터 로그인 유지'를 체크하면, 다음 지원부터는 다시 로그인하지 않아도 됩니다.",
+    "en": "When you sign in to a site in Harper's browser, tick \"Stay signed in for future applications\" and you will not need to sign in again next time."
+  },
+  {
+    "date": "2026-11-20",
+    "tag": "NEW",
+    "ko": "이력서나 LinkedIn 없이도 가입하고 Harper와 대화를 시작할 수 있습니다. 자료는 나중에 연결하면 됩니다.",
+    "en": "You can sign up and start talking with Harper without a resume or LinkedIn. You can add them later."
+  },
+  {
+    "date": "2026-11-20",
+    "tag": "IMPROVED",
+    "ko": "Harper가 공고뿐 아니라 회사도 추천합니다. 그 회사가 최근 언제 무엇을 채용했는지 함께 보고 판단합니다.",
+    "en": "Harper now recommends companies as well as jobs, and looks at what each company has been hiring for recently, and when, before suggesting it."
+  },
+  {
+    "date": "2026-11-18",
+    "tag": "IMPROVED",
+    "ko": "지원 중 사이트가 인증 코드를 보내면 Harper가 받아서 직접 입력합니다. 지난 지원에서 답한 근무 자격·거주지·연봉 같은 내용은 미리 채워 두고 확인만 받습니다.",
+    "en": "If a site sends a verification code during an application, Harper picks it up and enters it. Answers from past applications, such as work authorization, location and salary, are filled in for you to confirm."
+  },
+  {
     "date": "2026-11-17",
     "tag": "NEW",
     "ko": "Harper가 보낸 메일을 보고 가입하면, 메일에 있던 공고가 첫 화면과 '내 기회'에 들어 있습니다. 그 공고부터 바로 이야기를 시작할 수 있습니다.",

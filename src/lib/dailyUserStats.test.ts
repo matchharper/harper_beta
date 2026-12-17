@@ -80,7 +80,7 @@ function makeDailyUserStatsReport(
     newVisitorCount: 0,
     onboardingCompletedCount: 0,
     onboardingCompletedNoEmailUserCount: 0,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount: 0,
+    onboardingCompletedNoRecommendationContactOffUserCount: 0,
     onboardingCompletedNoRecommendationUserCount: 0,
     opportunityDiscoveryFailedRunCount: 0,
     periodicRecommendationMailUserCount: 0,
@@ -354,7 +354,7 @@ test("daily Slack stats compare counts by percent and rates by percentage point"
     newSignupSubmittedCount: 87,
     newVisitorCount: 370,
     onboardingCompletedNoEmailUserCount: 8,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount: 1,
+    onboardingCompletedNoRecommendationContactOffUserCount: 1,
     onboardingCompletedNoRecommendationUserCount: 16,
     opportunityDiscoveryFailedRunCount: 19,
     recommendationCount: 1399,
@@ -379,7 +379,7 @@ test("daily Slack stats compare counts by percent and rates by percentage point"
     newSignupSubmittedCount: 103,
     newVisitorCount: 446,
     onboardingCompletedNoEmailUserCount: 10,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount: 3,
+    onboardingCompletedNoRecommendationContactOffUserCount: 3,
     onboardingCompletedNoRecommendationUserCount: 20,
     opportunityDiscoveryFailedRunCount: 12,
     recommendationCount: 1578,
@@ -408,7 +408,7 @@ test("daily Slack stats compare counts by percent and rates by percentage point"
   assert.match(main, /opportunity_discovery_run failed 종료: 12개\(-36\.8%\)/);
   assert.match(
     main,
-    /기간 내 온보딩 완료 후 1시간\+ 추천 0개인 유저 수: 20명 \(내부 기회만 요청: 3명\), 메일을 받지 못한 유저 수: 10명/
+    /기간 내 온보딩 완료 후 1시간\+ 추천 0개인 유저 수: 20명 \(Harper 연락을 끈 유저: 3명\), 메일을 받지 못한 유저 수: 10명/
   );
   assert.doesNotMatch(
     main,
@@ -463,7 +463,7 @@ test("weekly Slack stats compare against the previous week", async () => {
     dateLabel: "2026-07-13 ~ 2026-07-19",
     newVisitorCount: 400,
     onboardingCompletedNoEmailUserCount: 9,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount: 2,
+    onboardingCompletedNoRecommendationContactOffUserCount: 2,
     onboardingCompletedNoRecommendationUserCount: 12,
     period: "weekly",
     returningSubmittedCount: 10,
@@ -474,7 +474,7 @@ test("weekly Slack stats compare against the previous week", async () => {
     dateLabel: "2026-07-20 ~ 2026-07-26",
     newVisitorCount: 500,
     onboardingCompletedNoEmailUserCount: 10,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount: 3,
+    onboardingCompletedNoRecommendationContactOffUserCount: 3,
     onboardingCompletedNoRecommendationUserCount: 20,
     period: "weekly",
     returningSubmittedCount: 15,
@@ -495,11 +495,11 @@ test("weekly Slack stats compare against the previous week", async () => {
   );
   assert.match(
     main,
-    /기간 내 온보딩 완료 후 1시간\+ 추천 0개인 유저 수: 20명 \(내부 기회만 요청: 3명\), 메일을 받지 못한 유저 수: 10명/
+    /기간 내 온보딩 완료 후 1시간\+ 추천 0개인 유저 수: 20명 \(Harper 연락을 끈 유저: 3명\), 메일을 받지 못한 유저 수: 10명/
   );
 });
 
-test("onboarding delivery gaps separate internal-only and missing-email users", async () => {
+test("onboarding delivery gaps separate contact-off and missing-email users", async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-key";
   const { buildOnboardingDeliveryGapStats } =
@@ -507,24 +507,17 @@ test("onboarding delivery gaps separate internal-only and missing-email users", 
 
   const stats = buildOnboardingDeliveryGapStats({
     eligibleUserIds: ["a", "b", "c", "d"],
+    periodicOffUserIds: new Set(["a"]),
     recommendationEmailUserIds: new Set(["b", "c"]),
     recommendationUserIds: new Set(["b"]),
     settings: [
-      {
-        get_external_recommendation: false,
-        profile_visibility: "exceptional_only",
-        user_id: "a",
-      },
-      {
-        get_external_recommendation: true,
-        profile_visibility: "dont_share",
-        user_id: "d",
-      },
+      { profile_visibility: "exceptional_only", user_id: "a" },
+      { profile_visibility: "dont_share", user_id: "d" },
     ],
   });
 
   assert.deepEqual(stats, {
-    internalOnlyUserCount: 2,
+    contactOffUserCount: 2,
     noEmailUserCount: 2,
     noRecommendationUserCount: 3,
   });

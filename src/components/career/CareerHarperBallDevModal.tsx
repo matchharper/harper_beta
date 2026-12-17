@@ -2,10 +2,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useCareerDotsRootSkin } from "./dots/CareerDotsSkin";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import { HarperBall } from "@/components/career/face/HarperBall";
 import { HARPER_FACE_STATES, HarperFace, type HarperFaceState } from "@/components/career/face/HarperFace";
 import { MuteButton } from "@/components/ui/button";
+import { DOTS_CHAT_IDENTITY_CLASS, DotsChatIdentity } from "@/components/career/dots/CareerDotsChatHeader";
+import { DOTS_HARPER_AVATAR_CLASS } from "@/components/career/dots/harper/HarperHeader";
 
 const STATE_LABELS: Record<HarperFaceState, string> = {
   idle: "평소",
@@ -26,11 +29,10 @@ function InPlace({ label, chat, panel }: { label: string; chat: ReactNode; panel
     <div className="flex min-w-0 flex-1 flex-col items-center gap-4">
       <div className="text-[13px] font-medium text-neutral-primary">{label}</div>
       <div className="flex items-center justify-center gap-8">
-        <div className="career-dots-chat-identity">
-          <span className="career-dots-chat-avatar">{chat}</span>
-          <span className="career-dots-chat-name">Harper</span>
+        <div className={DOTS_CHAT_IDENTITY_CLASS}>
+          <DotsChatIdentity avatar={chat} />
         </div>
-        <span className="career-dots-harper-avatar">{panel}</span>
+        <span className={DOTS_HARPER_AVATAR_CLASS}>{panel}</span>
       </div>
     </div>
   );
@@ -41,6 +43,8 @@ export default function CareerHarperBallDevModal({ onClose }: { onClose: () => v
   const [state, setState] = useState<HarperFaceState>("idle");
   const [followCursor, setFollowCursor] = useState(true);
   const [turns, setTurns] = useState(0);
+  // The preview below is drawn in theme B's tokens, which hang on the document.
+  useCareerDotsRootSkin(true);
   return (
     <TalentCareerModal open onClose={onClose} title="구체 아바타" panelClassName="max-w-[640px]">
       <div data-career-i18n-skip="true" className="space-y-6">
@@ -89,12 +93,12 @@ export default function CareerHarperBallDevModal({ onClose }: { onClose: () => v
           <InPlace
             label="지금"
             chat={<HarperFace state={state} size={34} compact />}
-            panel={<HarperFace state={state} size={84} />}
+            panel={<HarperFace state={state} size={60} />}
           />
           <InPlace
             label="구체"
-            chat={<HarperBall state={state} size={52} turns={turns} />}
-            panel={<HarperBall state={state} size={112} turns={turns} />}
+            chat={<HarperBall state={state} size={48} turns={turns} />}
+            panel={<HarperBall state={state} size={96} turns={turns} />}
           />
         </div>
       </div>

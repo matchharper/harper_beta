@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { HarperFace } from "@/components/career/face/HarperFace";
 import { BareButton } from "@/components/ui/button";
@@ -7,10 +6,10 @@ import { useCareerMobileHistoryOpportunities } from "@/hooks/career/useCareerMob
 import { useCareerOpenForms } from "@/hooks/career/useCareerOpenForms";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
-import { formatRelativeTime } from "@/lib/utils";
+import { cn, formatRelativeTime } from "@/lib/utils";
 import { AnimatePresence } from "motion/react";
 import { useBrowserSessionOpener } from "../BrowserSessionDock";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useCareerConversationId, useOptionalCareerChatSession } from "../CareerChatPanelContext";
 import { useCareerHistoryContext } from "../CareerSidebarContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { careerApplicationsOf } from "../chat/CareerApplicationProgressPanel";
@@ -21,7 +20,7 @@ import {
   DotsKeptOpportunityMenu,
   type DotsKeptOpportunityActions,
 } from "./opportunities/DotsKeptOpportunityMenu";
-import { DotsSegment } from "./CareerDotsControls";
+import { DotsSegment, DotsButton } from "./CareerDotsControls";
 import { DotsProgressItem } from "./opportunities/DotsProgressItem";
 import { getDotsForwardLabel, getDotsStageLabel, type DotsStage } from "./opportunities/labels";
 import {
@@ -41,6 +40,15 @@ import {
   type ProgressRow,
   type ProgressStage,
 } from "./opportunities/progressStatus";
+import { DOTS_TEXT } from "./DotsText";
+import {
+  DOTS_FEED_ITEM,
+  DOTS_PROGRESS_PAGE,
+  DOTS_QUIET_LINE,
+  DotsEmpty,
+  DotsListSection,
+  DotsLoadMore,
+} from "./opportunities/DotsFeed";
 
 type Props = DotsKeptOpportunityActions & {
   pendingOpportunityIds?: ReadonlySet<string>;
@@ -88,7 +96,9 @@ export default function CareerDotsProgressBoard({
   const t = useCareerT();
   const { locale } = useMessages();
   const navigation = useCareerWorkspaceNavigation();
-  const chat = useOptionalCareerChatPanelContext();
+  // Not the whole chat context, which changes with every streamed word.
+  const conversationId = useCareerConversationId();
+  const userId = useOptionalCareerChatSession()?.user?.id;
   const formPanel = useCareerFormPanel();
   const history = useCareerHistoryContext();
   const historyArgs = {
@@ -117,7 +127,7 @@ export default function CareerDotsProgressBoard({
     activeTab: "hidden",
   });
   const [doneTab, setDoneTab] = useState<"ended" | "expired">("ended");
-  const work = useCareerOpenForms(chat?.conversationId ?? null);
+  const work = useCareerOpenForms(conversationId);
   const applications = useMemo(
     () => careerApplicationsOf(work.data),
     [work.data]
@@ -162,7 +172,7 @@ export default function CareerDotsProgressBoard({
       formPanel.open({
         formIds: [formId],
         grouped: false,
-        openedFor: [careerFormSeenKey(chat?.user?.id, form)],
+        openedFor: [careerFormSeenKey(userId, form)],
       });
       return;
     }
@@ -286,7 +296,7 @@ export default function CareerDotsProgressBoard({
         }
         company={item && !companyOpportunity ? item.companyName : null}
         deadline={deadline}
-        facts={item ? getOpportunityFacts(item, locale, t) : []}
+        facts={item ? getOpportunityFacts(item, locale, t, undefined, { inList: true }) : []}
         memo={item ? getLatestMemo(item) : null}
         why={item ? getOpportunityWhy(item) : null}
         movedAgo={formatRelativeTime(movedAt, locale)}
@@ -329,11 +339,11 @@ export default function CareerDotsProgressBoard({
 
   if (!anyRows && loading) {
     return (
-      <div className="career-dots-progress" aria-busy="true">
+      <div className={DOTS_PROGRESS_PAGE} aria-busy="true">
         {/* Items still loading take the items' own shape: a logo, a title, a line and the track. */}
-        <div className="career-dots-rows-loading">
+        <div className="grid">
           {[0, 1, 2].map((index) => (
-            <div key={index} className="career-dots-opp">
+            <div key={index} className={DOTS_FEED_ITEM}>
               <Skeleton className="size-11 shrink-0 rounded-[12px]" />
               <div className="grid flex-1 gap-2.5 pt-1">
                 <Skeleton className="h-4 w-1/2 rounded-full" />
@@ -349,63 +359,51 @@ export default function CareerDotsProgressBoard({
 
   if (!anyRows && stage !== "offer") {
     return (
-      <div className="career-dots-progress">
-        <section className="career-dots-opp-empty">
-          <HarperFace state="idle" size={56} />
-          <h2>
-            {t(
-              "career.dots.progress.empty",
-              "저장하거나 지원한 기회가 아직 없어요"
-            )}
-          </h2>
-          <BareButton
-            type="button"
-            className="career-dots-button"
-            data-variant="primary"
-            onClick={onOpenRecommended}
-          >
+      <div className={DOTS_PROGRESS_PAGE}>
+        <DotsEmpty
+          face={<HarperFace state="idle" size={56} />}
+          title={t("career.dots.progress.empty", "저장하거나 지원한 기회가 아직 없어요")}
+        >
+          <DotsButton variant="primary" onClick={onOpenRecommended}>
             {t("career.dots.progress.open_recommended", "추천 보기")}
-          </BareButton>
-        </section>
+          </DotsButton>
+        </DotsEmpty>
       </div>
     );
   }
 
   return (
-    <div className="career-dots-progress">
+    <div className={DOTS_PROGRESS_PAGE}>
       {/* The pipeline at a glance: how many opportunities sit at each stage. A stage filters the list below. */}
       <nav
-        className="career-dots-stages"
+        className="border-b border-dots-border pb-6 @max-[440px]:pb-5"
         aria-label={t("career.dots.progress.stages", "단계별로 보기")}
       >
-        <ol>
-          {PROGRESS_STAGES.map((key) => (
-            <li key={key}>
-              <BareButton
-                type="button"
-                className="career-dots-stage"
-                data-final={key === "offer" || undefined}
-                aria-pressed={stage === key}
-                onClick={() => onStageChange(stage === key ? "all" : key)}
-              >
-                {/* 완료 is where the pipeline ends: its name alone, in the middle of the tile. */}
-                {key === "offer" ? null : (
-                  <span className="career-dots-stage-count">
-                    {stageCount(key).toLocaleString()}
-                  </span>
-                )}
-                <span className="career-dots-stage-label">
-                  {getDotsStageLabel(key, t)}
-                </span>
-              </BareButton>
-            </li>
-          ))}
+        <ol className={STAGES.list}>
+          {PROGRESS_STAGES.map((key) => {
+            // 완료 is where the pipeline ends: its name alone, in the middle of the tile.
+            const final = key === "offer";
+            return (
+              <li key={key} className={STAGES.item}>
+                <BareButton
+                  type="button"
+                  className={cn(STAGES.tile, final && STAGES.tileFinal)}
+                  aria-pressed={stage === key}
+                  onClick={() => onStageChange(stage === key ? "all" : key)}
+                >
+                  {final ? null : <span className={STAGES.count}>{stageCount(key).toLocaleString()}</span>}
+                  <span className={final ? STAGES.finalLabel : STAGES.label}>{getDotsStageLabel(key, t)}</span>
+                </BareButton>
+              </li>
+            );
+          })}
         </ol>
       </nav>
       {stage === "offer" ? (
         <DotsSegment<"ended" | "expired">
           size="sm"
-          className="career-dots-progress-done-tabs"
+          // 완료's two tabs (종료 | 만료된 공고), as wide as their names.
+          className="self-start"
           label={getDotsStageLabel("offer", t)}
           value={doneTab}
           items={[
@@ -416,16 +414,16 @@ export default function CareerDotsProgressBoard({
         />
       ) : null}
       {needsYou.length ? (
-        <DotsFeedSection
+        <DotsListSection
           id="career-dots-progress-needs-you"
           title={t("career.dots.progress.needs_you", "확인이 필요해요")}
           count={needsYou.length}
         >
           {needsYou.map(renderRow)}
-        </DotsFeedSection>
+        </DotsListSection>
       ) : null}
       {rest.length ? (
-        <DotsFeedSection
+        <DotsListSection
           id="career-dots-progress-rest"
           title={
             needsYou.length
@@ -434,10 +432,10 @@ export default function CareerDotsProgressBoard({
           }
         >
           {rest.map(renderRow)}
-        </DotsFeedSection>
+        </DotsListSection>
       ) : null}
       {!shown.length && !(stage === "offer" && doneTab === "ended" && ended.isLoading) ? (
-        <p className="career-dots-opp-quiet-line">
+        <p className={cn(DOTS_QUIET_LINE, "py-0")}>
           {stage === "offer" && doneTab === "expired"
             ? t("career.dots.progress.expired_empty", "만료된 공고가 없어요.")
             : t(
@@ -447,7 +445,7 @@ export default function CareerDotsProgressBoard({
         </p>
       ) : null}
       {savedMore || appliedMore || endedMore ? (
-        <MoreRows
+        <DotsLoadMore
           loading={saved.isLoading || applied.isLoading || ended.isLoading}
           onLoadMore={() => {
             if (savedMore) saved.loadMore();
@@ -462,38 +460,6 @@ export default function CareerDotsProgressBoard({
 
 /** A row of the feed and the stage its tag names: 완료 › 종료 rows are 종료, a stage the pipeline does not count. */
 type ProgressEntry = { row: ProgressRow; stage: DotsStage };
-
-/** Items of the feed under an optional small heading with its count. */
-function DotsFeedSection({
-  id,
-  title,
-  count,
-  children,
-}: {
-  id: string;
-  title?: string;
-  count?: number;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className="career-dots-row-section"
-      aria-labelledby={title ? id : undefined}
-    >
-      {title ? (
-        <h2 id={id} className="career-dots-row-heading">
-          {title}
-          {count !== undefined ? (
-            <span className="career-dots-count">{count.toLocaleString()}</span>
-          ) : null}
-        </h2>
-      ) : null}
-      <ul className="career-dots-opp-list">
-        <AnimatePresence initial={false}>{children}</AnimatePresence>
-      </ul>
-    </section>
-  );
-}
 
 /** The thing to do next on an item, in black. */
 function RowAction({
@@ -517,16 +483,14 @@ function RowAction({
     next.kind === "open_browser" ? next.sessionId : null
   );
   const button = (label: ReactNode, onClick: () => void) => (
-    <BareButton
-      type="button"
-      className="career-dots-button"
-      data-size="sm"
-      data-variant="primary"
+    <DotsButton
+      size="sm"
+      variant="primary"
       disabled={pending}
       onClick={onClick}
     >
       {label}
-    </BareButton>
+    </DotsButton>
   );
   switch (next.kind) {
     case "answer_form":
@@ -556,26 +520,35 @@ function RowAction({
   }
 }
 
-function MoreRows({
-  loading,
-  onLoadMore,
-}: {
-  loading: boolean;
-  onLoadMore: () => void;
-}) {
-  const t = useCareerT();
-  return (
-    <div className="career-dots-load-more">
-      <BareButton
-        type="button"
-        className="career-dots-button"
-        data-variant="ghost"
-        disabled={loading}
-        onClick={onLoadMore}
-      >
-        {loading ? <Loader2 aria-hidden className="animate-spin" /> : null}
-        {t("career.dots.opportunities.more", "더 보기")}
-      </BareButton>
-    </div>
-  );
-}
+/**
+ * The pipeline at a glance: four tiles in a row, each a count over its stage's name, with a chevron centered in the
+ * gap between two tiles. A tile filters the list below; the chosen one is outlined in ink. In a phone-wide list the
+ * tiles close up and lose their chevrons, so every stage keeps its whole name.
+ */
+const STAGES = {
+  // 완료 holds its name alone, so its tile is narrower than the three that carry a count.
+  list: cn(
+    "m-0 grid list-none grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,0.6fr)] gap-6 p-0",
+    "@max-[560px]:gap-4 @max-[440px]:gap-1.5"
+  ),
+  item: cn(
+    "relative flex min-w-0",
+    "not-first:before:absolute not-first:before:top-1/2 not-first:before:-left-3 not-first:before:size-[7px]",
+    "not-first:before:-translate-x-[70%] not-first:before:-translate-y-1/2 not-first:before:rotate-45",
+    "not-first:before:border-t-[1.5px] not-first:before:border-r-[1.5px] not-first:before:border-dots-tertiary",
+    "@max-[560px]:not-first:before:-left-2 @max-[440px]:not-first:before:hidden"
+  ),
+  tile: cn(
+    "group/stage flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-dots-card bg-dots-wash px-4 py-3.5 text-left",
+    // `!`: theme A's rule for every button (career-floating-sky.css) sets transition outside Tailwind's layer.
+    "!transition-[background-color,box-shadow] !duration-(--career-dots-fast) !ease-dots motion-reduce:!transition-none",
+    "not-aria-pressed:hover:bg-dots-fill-strong",
+    "aria-pressed:bg-white aria-pressed:shadow-[inset_0_0_0_1.5px_var(--career-dots-ink)]",
+    "@max-[560px]:px-3 @max-[560px]:py-2.5 @max-[440px]:rounded-dots-item @max-[440px]:p-2.5"
+  ),
+  tileFinal: "items-center justify-center",
+  // A number, not a name: the type scale's sizes without a role.
+  count: "text-dots-heading font-dots-medium tracking-[-0.5px] text-dots-ink tabular-nums @max-[440px]:text-dots-title-lg",
+  label: cn(DOTS_TEXT.overline, "max-w-full truncate group-aria-pressed/stage:text-dots-ink @max-[440px]:text-dots-2xs"),
+  finalLabel: cn(DOTS_TEXT.subtitle, "max-w-full truncate @max-[440px]:text-dots-sm"),
+} as const;

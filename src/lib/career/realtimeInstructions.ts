@@ -33,10 +33,6 @@ import {
   fetchInternalOpportunityCallRequestById,
   isOpenInternalOpportunityCallRequestStatus,
 } from "@/lib/talentOnboarding/internalOpportunityCallRequest";
-import {
-  normalizeTalentPeriodicIntervalDays,
-  normalizeTalentRecommendationBatchSize,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { fetchRecentTalentActivitySummaries } from "@/lib/talentOnboarding/activityEvents";
 import { TALENT_TOOL_NAMES } from "@/lib/talentOnboarding/tools";
 import { shouldUseCareerRealtimeOnboarding } from "@/lib/career/realtimeCallScope";
@@ -291,22 +287,9 @@ export async function buildCareerRealtimeSessionInstructions(args: RealtimeSessi
   });
   const talentContextSection = renderTalentContextPrompt(talentContextSnapshot);
   const currentPreferences = {
-    getExternalRecommendation:
-      talentSetting?.get_external_recommendation ?? true,
-    periodicIntervalDays: talentSetting
-      ? normalizeTalentPeriodicIntervalDays(
-          talentSetting.periodic_interval_days
-        )
-      : null,
     preferredLocale:
       talentSetting?.preferred_locale ?? args.preferredLocale ?? null,
     profileVisibility: talentSetting?.profile_visibility ?? null,
-    recommendationBatchSize: talentSetting
-      ? normalizeTalentRecommendationBatchSize(
-          talentSetting.recommendation_batch_size
-        )
-      : null,
-    talentSettingStatus: talentSetting?.status ?? null,
   };
   const conversationStarter = conversationStarterId
     ? getCareerConversationStarter(

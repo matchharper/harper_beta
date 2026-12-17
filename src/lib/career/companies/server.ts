@@ -179,10 +179,10 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
   let changed = false;
   const events = sourceEvents(args.run);
   const { data: setting, error: settingsError } = await db(args.admin).from('talent_setting')
-    .select('profile_visibility,get_internal_recommendation,get_external_recommendation,status,blocked_companies').eq('user_id', args.run.talent_id).maybeSingle();
+    .select('profile_visibility,blocked_companies').eq('user_id', args.run.talent_id).maybeSingle();
   if (settingsError) throw new Error(settingsError.message);
-  const internalEnabled = setting?.get_internal_recommendation !== false && setting?.profile_visibility !== 'dont_share';
-  const externalEnabled = setting?.get_external_recommendation !== false && setting?.status !== 'stopped';
+  // Whether Harper may reach out at all is the default run's state, checked where mail is sent (background/delivery.ts).
+  const internalEnabled = setting?.profile_visibility !== 'dont_share';
   const blocked = new Set<string>((setting?.blocked_companies ?? []).map((name: string) => name.trim().toLowerCase()));
   const roleIds = [...new Set(events.flatMap(event => event.sourceKind === 'company_follow' ? event.roleIds ?? [] : []))];
   const roleRead = roleIds.length ? await db(args.admin).from('company_roles')
@@ -191,7 +191,7 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
   const rolesById = new Map<string, any>((roleRead.data ?? []).map((role: any) => [role.role_id, role]));
   const eligibleRoles = new Set<string>((roleRead.data ?? []).filter((role: any) =>
     role.status === 'active' && !role.is_expired && (!role.expires_at || new Date(role.expires_at).getTime() > Date.now()) &&
-    !isTestOnlyInternalRole(role) && (role.source_type === 'internal' ? internalEnabled : externalEnabled) &&
+    !isTestOnlyInternalRole(role) && (role.source_type !== 'internal' || internalEnabled) &&
     !blocked.has(String(role.company_workspace_id).toLowerCase()) &&
     ![role.company_workspace?.company_name, role.company_workspace?.published_name].some(name => typeof name === 'string' && blocked.has(name.trim().toLowerCase()))
   ).map((role: any) => role.role_id));
@@ -249,15 +249,11 @@ export async function assertCareerSourceEventsCurrent(args: { admin: TalentAdmin
     }
     // A self-authored future pause keeps this occurrence's directive revision.
     // External pause/cancel increments it in the schedule mutation transaction.
-    // Harper's periodic run stops only for stopped contact; recommendation settings are facts in its input.
-    if (event.sourceKind === 'schedule' && (event as any).scheduleKey === 'career_check_in') {
-      if (setting?.status === 'stopped') { changed = true; continue; }
-      current.push(event); continue;
-    }
+    if (event.sourceKind === 'schedule' && (event as any).scheduleKey === 'career_check_in') { current.push(event); continue; }
     if (event.sourceKind === 'schedule' && (event.targetRefs as any)?.legacySchedulerReview) {
       const targets = event.targetRefs as Record<string, unknown>;
       const allowed = { ...targets, internalRecommendations: targets.internalRecommendations === true && internalEnabled,
-        externalRecommendations: targets.externalRecommendations === true && externalEnabled };
+        externalRecommendations: targets.externalRecommendations === true };
       if (allowed.internalRecommendations !== targets.internalRecommendations || allowed.externalRecommendations !== targets.externalRecommendations) changed = true;
       if (!allowed.internalRecommendations && !allowed.externalRecommendations) continue;
       event = { ...event, targetRefs: allowed };

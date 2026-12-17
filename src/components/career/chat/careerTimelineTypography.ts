@@ -1,4 +1,5 @@
 import type React from "react";
+import { useCareerDotsSkin } from "../dots/CareerDotsSkin";
 
 /**
  * Timeline chat typography controls.
@@ -102,6 +103,26 @@ export const careerTimelineTypographyStyle = {
   "--career-timeline-code-line-height-md":
     CAREER_TIMELINE_TYPOGRAPHY.code.desktop.lineHeight,
 } as React.CSSProperties;
+
+/** Theme B's chat text, as muse.ai sets it: 15px on a 24px line on a phone and a desktop alike. */
+const careerDotsTimelineTypographyStyle = {
+  ...careerTimelineTypographyStyle,
+  "--career-timeline-message-font-size": "15px",
+  "--career-timeline-message-line-height": "24px",
+  "--career-timeline-message-font-size-md": "15px",
+  "--career-timeline-message-line-height-md": "24px",
+} as React.CSSProperties;
+
+/**
+ * The timeline's text sizes for the theme on screen: `style` carries the size variables the classes below read, and
+ * `className` theme B's body weight and smoothing for the text under it.
+ */
+export function useCareerTimelineTypography() {
+  const dots = useCareerDotsSkin();
+  return dots
+    ? { style: careerDotsTimelineTypographyStyle, className: "font-dots-body antialiased" }
+    : { style: careerTimelineTypographyStyle, className: undefined };
+}
 
 export const careerTimelineMessageTextClassName =
   "text-[length:var(--career-timeline-message-font-size)] leading-[var(--career-timeline-message-line-height)] md:text-[length:var(--career-timeline-message-font-size-md)] md:leading-[var(--career-timeline-message-line-height-md)]";

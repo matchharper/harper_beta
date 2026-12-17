@@ -33,16 +33,16 @@ export default function OfficialJobsHeader({
             priority
           />
         </Link>
-        <div className="flex items-center gap-6 text-[14px] text-neutral-700 font-normal">
+        <div className="flex items-center gap-6 text-[14px] text-black font-normal">
           <Link
             href="/jobs"
-            className="hidden transition hover:text-neutral-primary sm:block"
+            className="hidden transition hover:opacity-70 sm:block"
           >
             {copy.header.jobs}
           </Link>
           <Link
             href={getCompanyLocalePath(locale)}
-            className="hidden transition hover:text-neutral-primary sm:block"
+            className="hidden transition hover:opacity-70 sm:block"
           >
             {copy.header.forCompanies}
           </Link>

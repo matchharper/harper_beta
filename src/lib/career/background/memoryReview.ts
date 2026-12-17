@@ -19,7 +19,7 @@ import { conclusionDelivery } from "./conclusions";
 import { formatTime } from "@/lib/career/workspace/paths";
 import { readableFeedbackReason } from "@/lib/career/feedbackReason";
 import { readEmployerCards } from "@/lib/career/harper/roleBundle";
-import { formatCareerSchedules, readCareerSchedule, readPeriodicIntervalSetting } from "@/lib/career/schedules/server";
+import { PERIODIC_RUN_KEY, PERIODIC_RUN_START_DAYS, formatCareerSchedules, readCareerSchedule, readOwnCadence } from "@/lib/career/schedules/server";
 
 type Row = Record<string, any>;
 
@@ -115,23 +115,28 @@ export function reviewDayStart(day: string): string | null {
 }
 
 /**
- * Harper's default run, when it comes at another interval than their own setting gives. Harper may have changed it
- * while they were away (proactive-contact); a day they came back is when that decision meets them again. The
- * schedule's last change says who changed it and in which run.
+ * Harper's default run, when it comes at another interval than the one they set themselves (or, never having set one,
+ * the one it started at). Harper may have changed it while they were away (proactive-contact); a day they came back is
+ * when that decision meets them again. The schedule's last change says who changed it and in which run.
  */
 async function defaultRunSection(admin: TalentAdminClient, userId: string) {
   const { data, error } = await (admin as any).from("talent_agent_schedules").select("id,interval_days,status")
-    .eq("talent_id", userId).eq("schedule_key", "career_check_in").limit(1);
+    .eq("talent_id", userId).eq("schedule_key", PERIODIC_RUN_KEY).limit(1);
   const row = (data ?? [])[0] as Row | undefined;
   if (error || !row || row.status !== "active" || row.interval_days == null) return "";
-  const setting = await readPeriodicIntervalSetting(admin, userId);
-  const usual = setting.days * (setting.passive ? 2 : 1);
+  const own = await readOwnCadence(admin, userId, row.id);
+  // A new run starts at 3 days, 6 for someone searching passively (ensure_career_check_in).
+  const setting = own === null ? (await (admin as any).from("talent_setting").select("status").eq("user_id", userId).maybeSingle()).data : null;
+  const start = PERIODIC_RUN_START_DAYS * (setting?.status === "passive" ? 2 : 1);
+  const usual = own ?? start;
   if (Number(row.interval_days) === usual) return "";
   const schedule = await readCareerSchedule({ admin, userId, scheduleId: row.id });
   return [
     "## Harper's default run",
     formatCareerSchedules([schedule]),
-    `Their own cadence setting is every ${setting.days} days${setting.passive ? `, so the run comes every ${usual} days while their contact setting is passive` : ""}.`,
+    own === null
+      ? `They never set its cadence themselves; it started at every ${start} days.`
+      : `The cadence they last set themselves is every ${own} days.`,
   ].join("\n");
 }
 

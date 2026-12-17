@@ -220,7 +220,7 @@ export default function CareerEmailOnboardingBridgePage() {
           <link rel="icon" href="/images/logo.ico" />
         </Head>
         <main
-          className="career-sky-canvas flex min-h-svh items-center justify-center"
+          className="flex min-h-svh items-center justify-center bg-dots-page"
           aria-busy="true"
         >
           <FaceLoading label={copy.loading} />

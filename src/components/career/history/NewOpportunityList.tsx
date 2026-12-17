@@ -6,7 +6,6 @@ import { Typography } from "@/components/ui/typography";
 import { MuteButton } from "@/components/ui/button";
 import { useCareerT } from "@/i18n/useCareerT";
 import {
-  useCareerProfileContext,
   useCareerSidebarContext,
 } from "../CareerSidebarContext";
 import type { CareerHistoryOpportunity } from "../types";
@@ -56,7 +55,6 @@ export default function NewOpportunityList({
   totalCount,
 }: NewOpportunityListProps) {
   const t = useCareerT();
-  const { talentPreferences } = useCareerProfileContext();
   const { user } = useCareerSidebarContext();
   const showLocalMatchings =
     process.env.NODE_ENV === "development" && Boolean(user?.id);
@@ -210,14 +208,6 @@ export default function NewOpportunityList({
                 "career.history.new_opportunity_list.no_open_positions",
                 "새로 찾은 기회가 없습니다."
               )}
-              {talentPreferences?.getExternalRecommendation === false ? (
-                <span className="mt-2 block">
-                  {t(
-                    "career.history.new_opportunity_list.external_recommendations_off",
-                    "직접 지원 기회 받기가 꺼져 있어요. Harper에게 요청하면 채용 페이지에서 지원할 수 있는 기회도 찾아드려요."
-                  )}
-                </span>
-              ) : null}
             </>
           )}
         </p>

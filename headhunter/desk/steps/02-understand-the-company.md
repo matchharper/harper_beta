@@ -9,7 +9,7 @@ By the end you can describe the person they need better than their job descripti
 Research what they make and who pays for it; how far along it is; rounds, investors, runway signs; who the founders and leads are and where they came from; who joined and left lately; every open role, how long it has been open and what it asks; what they have said about how they work; what changed that makes this hire urgent. Write it down with source and date, what you couldn't find included. A candidate will later ask you the same things, and will trust only what can be checked.
 
 ## The first reply
-Show in a few lines what you already understand, so they can correct you. Tell them it costs little: answer as much as is comfortable, in any form. Then ask the questions whose answers would change who you look for, most important first. A founder answers two or three and skips ten. Never ask what is public.
+Show in a few lines what you already understand, so they can correct you. Tell them it costs little: answer as much as is comfortable, in any form. Then ask the questions whose answers would change who you look for, most important first. A founder answers two or three and skips ten. Never ask what is public. When they asked to see people first, the examples are the questions ("Settling the direction with real examples"): what each one tests goes beside them, and you ask nothing more than which is closest and why, plus at most the one thing no example can show.
 
 What usually decides a search and is rarely in a job description:
 - Why now. What this person owns in the first year, and what goes wrong if the seat stays empty.

@@ -4,15 +4,13 @@ import { testTalentAccountExclusion } from "@/lib/testAccounts";
 type TalentSummary = {
   createdAt: string | null;
   email: string | null;
-  getExternalRecommendation: boolean | null;
-  getExternalRecommendationCurrent: boolean | null;
-  getExternalRecommendationRunSnapshot: boolean | null;
-  getExternalRecommendationUpdatedAt: string | null;
   hasSubmittedMaterial: boolean;
   isOnboardingDone: boolean;
   lastLoginAt: string | null;
   latestActionAt: string | null;
   name: string | null;
+  /** Harper's default periodic run (career_check_in) status now; null when the run does not exist yet. */
+  periodicRunStatus: string | null;
   userId: string;
 };
 
@@ -40,9 +38,8 @@ type RecommendationSummary = {
 };
 
 type TalentSettingSummary = {
-  getExternalRecommendation: boolean | null;
   isOnboardingDone: boolean;
-  updatedAt: string | null;
+  periodicRunStatus: string | null;
 };
 
 type TalentActivitySummary = {
@@ -189,10 +186,6 @@ function getNumber(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function getBoolean(value: unknown) {
-  return typeof value === "boolean" ? value : null;
-}
-
 function normalizeSearchQuery(value: string | null | undefined) {
   return String(value ?? "")
     .replace(/\s+/g, " ")
@@ -311,12 +304,6 @@ function parseTalent(
 ): TalentSummary {
   const talent = getFirstRecord(row.talent);
   const fallbackUserId = getString(row.talent_id) ?? "";
-  const settingsSnapshot = asRecord(row.settings_snapshot);
-  const runSnapshot = getBoolean(
-    settingsSnapshot.getExternalRecommendation ??
-      settingsSnapshot.get_external_recommendation
-  );
-  const current = setting?.getExternalRecommendation ?? null;
   const resumeLinks = coerceStringList(talent.resume_links, 20);
   const hasSubmittedMaterial = Boolean(
     getString(talent.resume_file_name) ||
@@ -327,15 +314,12 @@ function parseTalent(
   return {
     createdAt: getString(talent.created_at),
     email: getString(talent.email),
-    getExternalRecommendation: current ?? runSnapshot,
-    getExternalRecommendationCurrent: current,
-    getExternalRecommendationRunSnapshot: runSnapshot,
-    getExternalRecommendationUpdatedAt: setting?.updatedAt ?? null,
     hasSubmittedMaterial,
     isOnboardingDone: setting?.isOnboardingDone ?? false,
     lastLoginAt: getString(talent.last_logined_at),
     latestActionAt: activity?.latestActionAt ?? null,
     name: getString(talent.name),
+    periodicRunStatus: setting?.periodicRunStatus ?? null,
     userId: getString(talent.user_id) ?? fallbackUserId,
   };
 }
@@ -834,13 +818,6 @@ function buildSearchSummary(plan: Record<string, unknown>) {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function externalRecommendationSearchText(value: boolean | null) {
-  if (value === true) return "getExternalRecommendation true 오픈 포지션 받음";
-  if (value === false)
-    return "getExternalRecommendation false 오픈 포지션 안받음";
-  return "getExternalRecommendation unknown";
-}
-
 function includesSearchQuery(item: OpsDebugOpportunityRunItem, query: string) {
   if (!query) return true;
   const needle = query.toLowerCase();
@@ -864,13 +841,7 @@ function includesSearchQuery(item: OpsDebugOpportunityRunItem, query: string) {
     item.talent.email,
     item.talent.lastLoginAt,
     item.talent.latestActionAt,
-    externalRecommendationSearchText(item.talent.getExternalRecommendation),
-    externalRecommendationSearchText(
-      item.talent.getExternalRecommendationCurrent
-    ),
-    externalRecommendationSearchText(
-      item.talent.getExternalRecommendationRunSnapshot
-    ),
+    item.talent.periodicRunStatus,
     item.talent.name,
     item.trigger,
     ...item.actionLabels,
@@ -1035,24 +1006,34 @@ async function fetchTalentSettings(args: {
   if (userIds.length === 0) return byUserId;
 
   for (const page of chunk(userIds, 200)) {
-    const { data, error } = await args.admin
-      .from("talent_setting")
-      .select(
-        "user_id, get_external_recommendation, is_onboarding_done, updated_at"
-      )
-      .in("user_id", page);
-
+    const [settings, schedules] = await Promise.all([
+      args.admin
+        .from("talent_setting")
+        .select("user_id, is_onboarding_done")
+        .in("user_id", page),
+      args.admin
+        .from("talent_agent_schedules")
+        .select("talent_id, status")
+        .eq("schedule_key", "career_check_in")
+        .in("talent_id", page),
+    ]);
+    const error = settings.error ?? schedules.error;
     if (error) {
       throw new Error(error.message ?? "Failed to load talent settings");
     }
 
-    for (const row of data ?? []) {
+    const runStatus = new Map<string, string>();
+    for (const row of schedules.data ?? []) {
+      const userId = getString(row.talent_id);
+      const status = getString(row.status);
+      if (userId && status) runStatus.set(userId, status);
+    }
+    for (const row of settings.data ?? []) {
       const userId = getString(row.user_id);
       if (!userId) continue;
       byUserId.set(userId, {
-        getExternalRecommendation: getBoolean(row.get_external_recommendation),
         isOnboardingDone: Boolean(row.is_onboarding_done),
-        updatedAt: getString(row.updated_at),
+        periodicRunStatus: runStatus.get(userId) ?? null,
       });
     }
   }

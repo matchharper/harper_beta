@@ -452,6 +452,18 @@ function validProviderCost(value: unknown) {
   return cost !== null && cost >= 0 ? cost : null;
 }
 
+/**
+ * OpenRouter bills each response and returns the amount as usage.cost. Its token fields cannot be priced for Gemini
+ * with an explicit cache marker: the first call reports the whole prompt as both cache write and cache read
+ * (2026-12-17: 20,671 tokens each, billed $0.0024, priced from the tokens $0.0188). On our own key (is_byok false)
+ * the amount is what was charged.
+ */
+function providerCostOf(args: LlmUsageLogArgs) {
+  if (args.providerCostUsd !== undefined && args.providerCostUsd !== null) return validProviderCost(args.providerCostUsd);
+  const usage = args.response?.usage;
+  return usage?.is_byok === false ? validProviderCost(usage.cost) : null;
+}
+
 /** A content-free console receipt for one provider request, including unregistered labels. */
 export function logLlmUsageToConsole(
   args: LlmUsageLogArgs,
@@ -476,7 +488,7 @@ export function logLlmUsageToConsole(
     typeof args.extraEstimatedCostUsd === "number" &&
     Number.isFinite(args.extraEstimatedCostUsd) ? args.extraEstimatedCostUsd : 0;
   const context = getLlmUsageContext();
-  const providerCostUsd = validProviderCost(args.providerCostUsd);
+  const providerCostUsd = providerCostOf(args);
   console.log("[llm-usage]", JSON.stringify({
     label: args.label ?? "unlabeled",
     model,
@@ -516,7 +528,7 @@ export function logLlmTokenUsage(args: LlmUsageLogArgs) {
   if (previewUsage) {
     const usage = extractLlmTokenUsage(args.response);
     const model = resolvePricingModel(args.model, args.response);
-    const providerCost = validProviderCost(args.providerCostUsd);
+    const providerCost = providerCostOf(args);
     const hasUsage = usage.inputTokens !== null && usage.outputTokens !== null;
     const cost = hasUsage ? estimateLlmUsageCost(model, usage) : null;
     previewUsage.push({
@@ -545,7 +557,7 @@ export function logLlmTokenUsage(args: LlmUsageLogArgs) {
       : 0;
   const target = resolveLlmLogTarget(args.label);
   if (!target) return;
-  const providerCostUsd = validProviderCost(args.providerCostUsd);
+  const providerCostUsd = providerCostOf(args);
   const costStatus =
     providerCostUsd !== null ? "provider_reported" :
       cost || extraEstimatedCostUsd > 0 ? "estimated" : "unpriced";

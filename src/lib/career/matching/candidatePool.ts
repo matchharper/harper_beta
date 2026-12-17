@@ -232,7 +232,9 @@ function payText(r: Row) {
   return `pay ${range}${r.salary_is_predicted ? " (model estimate)" : ""}`;
 }
 
-export type PoolOption = { key: PoolKey; number?: number; score: number | null; fresh?: boolean; angles?: string[] };
+export type PoolOption = { key: PoolKey; number?: number; score: number | null; fresh?: boolean; angles?: string[];
+  /** A line under the option, such as its company's standing with the person (companyStanding.ts). */
+  note?: string };
 
 /**
  * What the option lines show about these options: each posting, its employer and each company's facts and this
@@ -315,7 +317,9 @@ export function formatPoolOptionLines({ roleOf, companyOf, facts, personal }: Po
     return first;
   };
   const now = new Date();
-  return options.map(o => {
+  const withNote = (line: string, note: string | undefined) => note ? `${line}\n  ${note}` : line;
+  return options.map(o => withNote(optionLine(o), o.note));
+  function optionLine(o: PoolOption) {
     const head = o.number != null ? `[${o.number}]` : `[${o.key.roleId ?? o.key.companyWorkspaceId}]`;
     const tail = [o.score != null ? String(Math.round(scoreForLlm(o.score))) : "not scored", o.fresh ? "new" : "",
       o.angles?.length ? o.angles.map(a => ANGLE_LABEL[a] ?? a).join("/") : ""].filter(Boolean).join(" · ");
@@ -338,7 +342,7 @@ export function formatPoolOptionLines({ roleOf, companyOf, facts, personal }: Po
     const what = String(c?.company_description ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
     const detail = [what, earlier ? `company as at ${earlier}` : formatCompanyFacts(facts.get(o.key.companyWorkspaceId!) as CompanyFacts | undefined, { now })].filter(Boolean).join(" · ");
     return `${head} ${c?.company_name ?? "?"} · company · ${tail}${detail ? `\n  ${detail}` : ""}${earlier ? "" : personalLine(o.key.companyWorkspaceId!)}`;
-  });
+  }
 }
 
 export function formatLedger(ledger: Ledger) {

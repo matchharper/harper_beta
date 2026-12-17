@@ -134,7 +134,7 @@ type TalentOpportunityDeliveryRow = Pick<
 >;
 type TalentRecommendationSettingRow = Pick<
   Database["public"]["Tables"]["talent_setting"]["Row"],
-  "get_external_recommendation" | "profile_visibility" | "user_id"
+  "profile_visibility" | "user_id"
 >;
 type OpportunityDiscoveryRunRow = Pick<
   Database["public"]["Tables"]["opportunity_discovery_run"]["Row"],
@@ -304,7 +304,7 @@ export type DailyUserStatsReport = {
   newVisitorCount: number;
   onboardingCompletedCount: number;
   onboardingCompletedNoEmailUserCount: number;
-  onboardingCompletedNoRecommendationInternalOnlyUserCount: number;
+  onboardingCompletedNoRecommendationContactOffUserCount: number;
   opportunityDiscoveryFailedRunCount: number;
   period: "daily" | "weekly";
   periodicRecommendationMailUserCount: number;
@@ -1235,6 +1235,8 @@ async function fetchSubmittedResumeProfileStats(userIds: string[]) {
 
 export function buildOnboardingDeliveryGapStats(args: {
   eligibleUserIds: Iterable<string>;
+  /** People whose Harper periodic run is paused: Harper does not contact them first. */
+  periodicOffUserIds: ReadonlySet<string>;
   recommendationEmailUserIds: ReadonlySet<string>;
   recommendationUserIds: ReadonlySet<string>;
   settings: TalentRecommendationSettingRow[];
@@ -1246,19 +1248,18 @@ export function buildOnboardingDeliveryGapStats(args: {
   const noRecommendationUserIds = eligibleUserIds.filter(
     (userId) => !args.recommendationUserIds.has(userId)
   );
-  const internalOnlyUserCount = noRecommendationUserIds.filter((userId) => {
-    const setting = settingByUserId.get(userId);
-    return (
-      setting?.get_external_recommendation === false ||
-      setting?.profile_visibility === "dont_share"
-    );
-  }).length;
+  // Contact off: Harper does not contact them first, or they share their profile with no one.
+  const contactOffUserCount = noRecommendationUserIds.filter(
+    (userId) =>
+      args.periodicOffUserIds.has(userId) ||
+      settingByUserId.get(userId)?.profile_visibility === "dont_share"
+  ).length;
   const noEmailUserCount = eligibleUserIds.filter(
     (userId) => !args.recommendationEmailUserIds.has(userId)
   ).length;
 
   return {
-    internalOnlyUserCount,
+    contactOffUserCount,
     noEmailUserCount,
     noRecommendationUserCount: noRecommendationUserIds.length,
   };
@@ -1270,19 +1271,30 @@ async function fetchOnboardingDeliveryGapContext(args: {
   userIds: string[];
 }) {
   const settings: TalentRecommendationSettingRow[] = [];
+  const periodicOffUserIds = new Set<string>();
   const recommendationEmailUserIds = new Set<string>();
   const recommendationUserIds = new Set<string>();
 
   // Bound identifier filters as well as result pages to keep request URLs small.
   for (const userIdChunk of chunkArray(args.userIds, 100)) {
-    const [settingRows, emailRows, deliveryRows, recommendationRows] =
+    const [settingRows, pausedRows, emailRows, deliveryRows, recommendationRows] =
       await Promise.all([
         fetchAllRows<TalentRecommendationSettingRow>((from, to) =>
           supabaseServer
             .from("talent_setting")
-            .select("user_id,get_external_recommendation,profile_visibility")
+            .select("user_id,profile_visibility")
             .in("user_id", userIdChunk)
             .order("user_id", { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<{ talent_id: string }>((from, to) =>
+          (supabaseServer as any)
+            .from("talent_agent_schedules")
+            .select("talent_id")
+            .in("talent_id", userIdChunk)
+            .eq("schedule_key", "career_check_in")
+            .in("status", ["paused", "cancelled"])
+            .order("talent_id", { ascending: true })
             .range(from, to)
         ),
         fetchAllRows<Pick<CareerEmailMessageRow, "talent_id">>((from, to) =>
@@ -1323,6 +1335,7 @@ async function fetchOnboardingDeliveryGapContext(args: {
       ]);
 
     settings.push(...settingRows);
+    for (const row of pausedRows) addUserId(periodicOffUserIds, row.talent_id);
     for (const row of [...emailRows, ...deliveryRows]) {
       addUserId(recommendationEmailUserIds, row.talent_id);
     }
@@ -1331,7 +1344,12 @@ async function fetchOnboardingDeliveryGapContext(args: {
     }
   }
 
-  return { recommendationEmailUserIds, recommendationUserIds, settings };
+  return {
+    periodicOffUserIds,
+    recommendationEmailUserIds,
+    recommendationUserIds,
+    settings,
+  };
 }
 
 function getInternalOpportunityCompanyName(row: InternalOpportunityRoleRow) {
@@ -2233,12 +2251,14 @@ async function buildUserStatsReport(args: {
           userIds: noRecommendationEligibleUserIds,
         })
       : {
+          periodicOffUserIds: new Set<string>(),
           recommendationEmailUserIds: new Set<string>(),
           recommendationUserIds: new Set<string>(),
           settings: [] as TalentRecommendationSettingRow[],
         };
   const onboardingDeliveryGapStats = buildOnboardingDeliveryGapStats({
     eligibleUserIds: noRecommendationEligibleUserIds,
+    periodicOffUserIds: deliveryGapContext.periodicOffUserIds,
     recommendationEmailUserIds: deliveryGapContext.recommendationEmailUserIds,
     recommendationUserIds: deliveryGapContext.recommendationUserIds,
     settings: deliveryGapContext.settings,
@@ -2307,8 +2327,8 @@ async function buildUserStatsReport(args: {
     chatUniqueTalentCount: chatUserIds.size,
     onboardingCompletedNoEmailUserCount:
       onboardingDeliveryGapStats.noEmailUserCount,
-    onboardingCompletedNoRecommendationInternalOnlyUserCount:
-      onboardingDeliveryGapStats.internalOnlyUserCount,
+    onboardingCompletedNoRecommendationContactOffUserCount:
+      onboardingDeliveryGapStats.contactOffUserCount,
     onboardingCompletedNoRecommendationUserCount:
       onboardingDeliveryGapStats.noRecommendationUserCount,
     cumulativeTalentsCount: cumulativeTalentCount,
@@ -2898,8 +2918,8 @@ export function formatDailyUserStatsSlackMessages(
     )}`,
     `• 기간 내 온보딩 완료 후 1시간+ 추천 0개인 유저 수: ${formatCount(
       report.onboardingCompletedNoRecommendationUserCount
-    )}명 (내부 기회만 요청: ${formatCount(
-      report.onboardingCompletedNoRecommendationInternalOnlyUserCount
+    )}명 (Harper 연락을 끈 유저: ${formatCount(
+      report.onboardingCompletedNoRecommendationContactOffUserCount
     )}명), 메일을 받지 못한 유저 수: ${formatCount(
       report.onboardingCompletedNoEmailUserCount
     )}명`,

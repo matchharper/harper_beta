@@ -9,6 +9,21 @@ import { useCareerT } from "@/i18n/useCareerT";
 import { cn } from "@/lib/utils";
 import { CareerShareOpportunityMenuItem } from "../../share/CareerShareOpportunity";
 import type { CareerHistoryOpportunity } from "../../types";
+import { DotsIcon } from "../DotsIcon";
+import { DotsText } from "../DotsText";
+import { dotsIconButton } from "../dotsStyles";
+
+/** A menu item that says what it will do under its name. */
+function MenuItemText({ label, hint }: { label: string; hint: string }) {
+  return (
+    <span className="grid min-w-0">
+      {label}
+      <DotsText variant="caption" className="truncate">
+        {hint}
+      </DotsText>
+    </span>
+  );
+}
 
 /** The ⋯ button of a card or a row; a dropdown trigger, so it takes the trigger's ref and props. */
 const DotsMenuTrigger = forwardRef<
@@ -20,10 +35,10 @@ const DotsMenuTrigger = forwardRef<
       ref={ref}
       type="button"
       aria-label={label}
-      className={cn("career-dots-icon-button career-dots-opp-menu", className)}
+      className={cn(dotsIconButton(), className)}
       {...props}
     >
-      <MoreHorizontal size={20} />
+      <DotsIcon icon={MoreHorizontal} variant="control" />
     </BareButton>
   );
 });
@@ -91,10 +106,10 @@ export function DotsAppliedMyselfItem({ item, onAppliedMyself, disabled }: {
   if (!canMarkDotsApplied(item, onAppliedMyself)) return null;
   return (
     <ActionDropdownItem disabled={disabled} onSelect={() => void onAppliedMyself?.(item)}>
-      <span className="career-dots-detail-menu-text">
-        {t("career.dots.menu.applied_myself", "이미 지원했어요")}
-        <span>{t("career.dots.menu.applied_myself_hint", "진행 상황에 지원함으로 옮겨요")}</span>
-      </span>
+      <MenuItemText
+        label={t("career.dots.menu.applied_myself", "이미 지원했어요")}
+        hint={t("career.dots.menu.applied_myself_hint", "진행 상황에 지원함으로 옮겨요")}
+      />
     </ActionDropdownItem>
   );
 }
@@ -121,14 +136,12 @@ export function DotsBlockCompanyItem({ item, onBlockCompany, disabled }: {
   if (!canBlockDotsCompany(item, onBlockCompany)) return null;
   return (
     <ActionDropdownItem disabled={disabled} onSelect={() => void onBlockCompany?.(item)}>
-      <span className="career-dots-detail-menu-text">
-        {t("career.dots.menu.block_company", "이 회사 추천 안 받기")}
-        <span>
-          {t("career.dots.menu.block_company_hint", "{company}의 기회는 더 추천하지 않아요", {
-            values: { company: item.companyName.trim() },
-          })}
-        </span>
-      </span>
+      <MenuItemText
+        label={t("career.dots.menu.block_company", "이 회사 추천 안 받기")}
+        hint={t("career.dots.menu.block_company_hint", "{company}의 기회는 더 추천하지 않아요", {
+          values: { company: item.companyName.trim() },
+        })}
+      />
     </ActionDropdownItem>
   );
 }

@@ -16,6 +16,7 @@ import { v5 as uuidv5 } from "uuid";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { sqlLiteral } from "@/lib/sqlLiteral";
+import { readPeriodicContact } from "../schedules/server";
 
 /** True when the person has an active saved search with a finished run: a partial one (stopped at its time limit)
  * kept what it found, so it counts; searching again for it would make a second saved search. */
@@ -54,12 +55,14 @@ function firstSearchOperations(userId: string) {
 
 type FirstSearchNeed = { needed: true; locale: string | null } | { needed: false; reason: "off" | "saved" };
 
-/** Whether their first search is still to run: they want public postings and are looking, and have no saved search. */
+/** Whether their first search is still to run: Harper may reach out to them on its own, and they have no saved search. */
 async function firstSearchNeed(admin: TalentAdminClient, userId: string): Promise<FirstSearchNeed> {
-  const { data: setting, error } = await (admin as any).from("talent_setting")
-    .select("get_external_recommendation,status,preferred_locale").eq("user_id", userId).maybeSingle();
+  const [{ data: setting, error }, contact] = await Promise.all([
+    (admin as any).from("talent_setting").select("preferred_locale").eq("user_id", userId).maybeSingle(),
+    readPeriodicContact(admin, userId),
+  ]);
   if (error) throw new Error(error.message);
-  if (setting?.get_external_recommendation === false || setting?.status === "stopped") return { needed: false, reason: "off" };
+  if (!contact.on) return { needed: false, reason: "off" };
   if (await hasSavedSearch(admin, userId)) return { needed: false, reason: "saved" };
   return { needed: true, locale: setting?.preferred_locale ?? null };
 }
@@ -121,7 +124,7 @@ export async function prepareFirstSearch(args: {
     ]);
   const loaded = await loadExternalContext(admin as any, userId);
   const language = String(need.locale ?? "").startsWith("en") ? "en" : "ko";
-  const planned = await getSearchPlan({ admin: admin as any, userId, surface: "web", language, reuseDefault: true, signal: args.signal }, loaded);
+  const planned = await getSearchPlan({ admin: admin as any, userId, surface: "web", language, signal: args.signal }, loaded);
   const titles = planned.plan.roleTitles.slice(0, 3);
   const brief = (await fetchAllTalentContexts({ admin, userId, collection: "brief" }))
     .map(row => ({ ref: row.ref, label: row.label ?? row.key ?? "", content: row.content }));
@@ -164,7 +167,7 @@ export async function firstRecommendationsInput(args: {
   const need = await firstSearchNeed(args.admin, args.userId).catch(() => null);
   const fact = need && !need.needed
     ? need.reason === "saved" ? saved
-      : "They turned public postings off or said they are not looking, so no search of public postings ran for this message."
+      : "Harper's default run is paused for them, so Harper does not search on its own and no search ran for this message."
     // Nothing back means the search was no longer needed by the time it was to start: one finished meanwhile.
     : (await prepareFirstSearch({ ...args, deadlineAt: Date.now() + FIRST_RECOMMENDATIONS_SEARCH_MS }).catch((error) => {
       console.warn("[career] first search not prepared for the first recommendations", { userId: args.userId, error: String(error) });

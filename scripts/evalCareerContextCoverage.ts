@@ -126,7 +126,7 @@ async function main() {
             structuredProfileText:profile.buildTalentProfileContext({profile:p,structuredProfile:structured,setting}), talentContextSection:memory.renderTalentContextPrompt(mem),
             recentRecommendedOpportunitiesText:recommendations.formatRecentRecommendedOpportunitiesForPrompt(recs), recentActivitySummaries:acts, pendingOpportunityFeedbackContext:pending,
             companyTalentRequestText:company, runtimeInstruction:[renderCareerBackgroundInvocation(run), resources,work.text,`${historyHeading}\n${emailText}`].join("\n\n"),
-            timeZone:"Asia/Seoul", requestTime, currentPreferences:{ preferredLocale:setting?.preferred_locale ?? "ko",getExternalRecommendation:setting?.get_external_recommendation,profileVisibility:setting?.profile_visibility,talentSettingStatus:setting?.status },
+            timeZone:"Asia/Seoul", requestTime, currentPreferences:{ preferredLocale:setting?.preferred_locale ?? "ko",profileVisibility:setting?.profile_visibility,talentSettingStatus:setting?.status },
           }, toolFacts: captured?.[i]?.toolFacts ?? {}, toolErrors:captured?.[i]?.toolErrors ?? {} };
         if (command === "capture") {
           for (const [name,input] of readFixtures) {

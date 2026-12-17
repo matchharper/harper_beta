@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { enqueueHeadhunterEvent, headhunterSlug, hhQuery, hhTransaction, ingestHeadhunterMessage, nextHeadhunterId, type Query } from "./db.server";
 
 /**
@@ -24,7 +24,7 @@ export async function headhunterOverview() {
               (select max(m.ts) from public.headhunter_messages m where m.desk = 'people/' || p.id and m.dir = 'in') as last_reply
          from public.headhunter_people p order by p.created_at desc limit 500`,
     ),
-    hhQuery("select id, ts, desk, party, who, channel, subject, body, to_emails, intro_for from public.headhunter_messages where delivery = 'held' order by ts"),
+    hhQuery("select id, ts, desk, party, who, channel, subject, body, to_emails, intro_for, meta->>'forTeam' as for_team from public.headhunter_messages where delivery = 'held' order by ts"),
     hhQuery(
       `select m.id, m.ts, m.desk, m.body from public.headhunter_messages m
         where m.party = 'team' and m.dir = 'out' and coalesce(m.meta->>'kind', 'ask') <> 'report'
@@ -43,13 +43,6 @@ export async function headhunterOverview() {
   return { searches, people, held, asks, failed, connections, spend: { ...spend[0], lookups: lookups.usd, lookupCount: lookups.n }, runner: runner[0] };
 }
 
-/** 사람 평가 파일(pool/)은 프로필 주소의 해시로 끝난다. headhunter/src/store.ts의 normalizeRef·poolPath와 같은 계산이다. */
-const poolSuffixes = (refs: unknown) =>
-  (Array.isArray(refs) ? refs : []).map((ref) => {
-    const norm = String(ref).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^(www\.|[a-z]{1,2}\.(?=linkedin\.com))/, "").replace(/[/?#]+$/, "");
-    return `${createHash("sha256").update(norm).digest("hex").slice(0, 10)}.md`;
-  });
-
 /** 책상 하나: 파일, 대화, 사건, 깨우기 기록(최근 30번). */
 export async function headhunterDesk(desk: string) {
   const [kind, id] = desk.split("/");
@@ -57,15 +50,18 @@ export async function headhunterDesk(desk: string) {
   const prefix = `${desk}/`;
   const [record] = await hhQuery(`select * from public.headhunter_${kind === "searches" ? "searches" : "people"} where id = $1`, [id]);
   if (!record) return null;
+  // 사람 파일(pool/)은 그 사람의 주소(pages)로 찾는다. 연구실 명단처럼 여럿이 쓰는 주소는 이름도 맞아야 한다.
   // 사람 책상의 연락처는 팀 화면에서 보인다: 팀이 다른 길로 연락하거나 잘못 찾은 주소를 고칠 때 쓴다.
   const [files, messages, events, wakes, links, slack] = await Promise.all([
     hhQuery(
       `select path, body, updated_at, wake_id from public.headhunter_files where path like $1
           or ($2 and path like 'searches/%/people/' || $3 || '/%')
           or ($2 and path in (select 'searches/' || search_id || '/PITCH.md' from public.headhunter_links where person_id = $3))
-          or ($2 and path like 'pool/%' and right(path, 13) = any($4::text[]))
+          or ($2 and path like 'pool/%' and exists (
+               select 1 from unnest(pages) g where g = any($4::text[])
+                 and (g ~ '^(linkedin\\.com/in/|orcid\\.org/|scholar\\.google\\.com/citations|github\\.com/[^/]+$|candid:|talent:)' or position($5 in split_part(body, E'\\n', 1)) > 0)))
         order by path`,
-      [`${prefix.replace(/[%_\\]/g, "\\$&")}%`, kind === "people", id, poolSuffixes(record.refs)],
+      [`${prefix.replace(/[%_\\]/g, "\\$&")}%`, kind === "people", id, record.pages ?? [], record.name],
     ),
     hhQuery("select * from public.headhunter_messages where desk = $1 or intro_for = $1 order by ts, id", [desk]),
     hhQuery("select * from public.headhunter_events where desk = $1 order by due_at desc limit 100", [desk]),
@@ -93,7 +89,7 @@ export async function headhunterDesk(desk: string) {
       where ${kind === "searches" ? "l.search_id = $1" : "l.person_id = $1"} order by l.at desc, l.id desc limit 200`,
     [id],
   );
-  const lookups = kind === "people" ? await hhQuery("select * from public.headhunter_lookups where ref = any($1::text[]) order by at", [record.refs ?? []]) : [];
+  const lookups = kind === "people" ? await hhQuery("select * from public.headhunter_lookups where split_part(ref, '#', 1) = any($1::text[]) order by at", [record.pages ?? []]) : [];
   const docs = await hhQuery("select id, title, body, version, seen_version, shared, updated_by, updated_at from public.headhunter_docs where desk = $1 order by updated_at desc", [desk]);
   const calls = await hhQuery(
     "select id, with_whom, goal, brief, questions, ending, minutes, planned_at, meet_url, status, transcript, started_at, ended_at, end_reason, created_at from public.headhunter_calls where desk = $1 order by created_at desc",

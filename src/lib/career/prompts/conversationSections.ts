@@ -89,73 +89,28 @@ export const ENGAGEMENT_MEANING: Record<string, string> = {
   advisor: "advisory: helping early teams or contributing strategically",
 };
 
-/** 저장된 추천 수신 설정과 profile visibility를 모델이 이해할 수 있는 runtime 블록으로 만든다. */
+/** 저장된 프로필 공유 설정과 일할 형태를 모델이 이해할 수 있는 runtime 블록으로 만든다. Harper가 먼저 연락하는지는 기본 정기 실행 예약이 정한다. */
 export function buildKnownPreferencesSection(
   prefs: CareerPromptPreferences | null | undefined,
   options?: { factsOnly?: boolean }
 ) {
   if (!prefs) return "";
   if (options?.factsOnly) return [
-    "## Recommendation and profile settings",
+    "## Profile settings",
     ...(prefs.engagementTypes?.length ? [`Work they said they are open to (sign-up or settings): ${prefs.engagementTypes.map(type => ENGAGEMENT_MEANING[type] ?? type).join("; ")}`] : []),
-    `Proactive external recommendations: ${prefs.getExternalRecommendation ?? "unknown"}`,
     `Profile visibility: ${prefs.profileVisibility ?? "unknown"}`,
-    `Subscription status: ${prefs.talentSettingStatus ?? "unknown"}`,
   ].join("\n");
 
   const lines: string[] = [];
-  if (typeof prefs.getExternalRecommendation === "boolean") {
-    lines.push(
-      `- getExternalRecommendation: ${prefs.getExternalRecommendation}`
-    );
+  if (prefs.profileVisibility === "open_to_matches") {
+    lines.push("- Proactive profile sharing: Harper may share the profile with fitting companies, which can express interest afterward.");
+  } else if (prefs.profileVisibility === "exceptional_only") {
+    lines.push("- Proactive profile sharing: ask the candidate before introducing them to a company.");
+  } else if (prefs.profileVisibility === "dont_share") {
+    lines.push("- Profile sharing is off: companies hiring through Harper neither see the profile nor propose through Harper.");
   }
-
-  if (typeof prefs.profileVisibility === "string" && prefs.profileVisibility) {
-    if (prefs.profileVisibility === "open_to_matches") {
-      lines.push(
-        "- Proactive profile sharing: Harper may share the profile with fitting companies, which can express interest afterward."
-      );
-    } else if (prefs.profileVisibility === "exceptional_only") {
-      lines.push(
-        "- Proactive profile sharing: ask the candidate before introducing them to a company."
-      );
-    } else if (prefs.profileVisibility === "dont_share") {
-      lines.push(
-        "- Internal opportunity visibility: all matching/profile-sharing contact is disabled."
-      );
-    } else {
-      lines.push(
-        "- Internal opportunity visibility: company-initiated profile-review offers are not enabled."
-      );
-    }
-  }
-  if (prefs.talentSettingStatus === "stopped") {
-    lines.push("- Proactive external recommendations are paused. This is not a global ban on explicit user tasks, scheduled delegated work, or existing company-request obligations. Do not silently change this preference.");
-  }
-  lines.push("- Contact timing comes from the current schedules. Choose agent-managed timing from context; preserve explicit user schedules. Legacy batch size and lifecycle labels do not set a recommendation quota or cadence.");
-  if (prefs.profileVisibility === "dont_share") {
-    lines.push("- recommendationMode: all_matching_contact_disabled");
-    lines.push(
-      "- All Harper matching/profile-sharing contact is disabled. If the user wants recommendations again, use update_setting action=resume before continuing recommendation/contact behavior."
-    );
-  } else if (prefs.getExternalRecommendation === false) {
-    lines.push("- recommendationMode: directly_connectable_opportunities_only");
-    lines.push(
-      "- Proactive external/public posting recommendations are disabled. A direct request to research a posting does not by itself re-enable recurring recommendations."
-    );
-    if (prefs.profileVisibility === "open_to_matches") {
-      lines.push(
-        "- The user may still receive Harper intro opportunities and company-initiated interest after a company reviews the shared profile."
-      );
-    } else {
-      lines.push(
-        "- Harper can suggest intro opportunities privately; the current setting does not allow proactive company profile sharing."
-      );
-    }
-  }
-  if (lines.length === 0) return "";
-
-  return ["## 현재 recommendation/profile settings", ...lines].join("\n");
+  lines.push("- Whether and how often Harper reaches out on its own is the default periodic run in the current schedules.");
+  return ["## 현재 profile settings", ...lines].join("\n");
 }
 
 /** 온보딩 직후 opportunity search 진행 상태를 모델에게 알려주는 runtime 블록을 만든다. */

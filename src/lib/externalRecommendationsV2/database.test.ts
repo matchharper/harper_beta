@@ -31,7 +31,7 @@ async function setup() {
     create table company_db(id bigint primary key,name text,description text,short_description text,location text,founded_year int,employee_count_range jsonb);
     create table company_workspace(company_workspace_id uuid primary key,company_db_id bigint,company_name text,company_description text,test_score numeric,external_roles_enabled boolean default true);
     create table talent_users(user_id uuid primary key,deleted_at timestamptz);
-    create table talent_setting(user_id uuid primary key,get_external_recommendation boolean default true,is_onboarding_done boolean default true,status text default 'active',blocked_companies text[] default '{}');
+    create table talent_setting(user_id uuid primary key,is_onboarding_done boolean default true,status text default 'active',blocked_companies text[] default '{}');
     create table company_roles(role_id uuid primary key,company_workspace_id uuid,name text,description text,source_type text default 'external',source_provider text,is_expired boolean default false,expires_at timestamptz,status text default 'active',information jsonb default '{}',summary jsonb,
       external_jd_url text,country_code text default 'KR',location_text text,work_mode text,type text[],posted_at timestamptz default now(),updated_at timestamptz default now(),salary_min numeric,salary_max numeric,salary_currency text,salary_period text,salary_range text,seniority_level text,opportunity_search_tsv tsvector);
     create table talent_external_fit(talent_id uuid,role_id uuid,meta jsonb default '{}',created_at timestamptz default now(),primary key(talent_id,role_id));
@@ -68,6 +68,13 @@ async function setup() {
         "utf8"
       )
     );
+  // The current definition: contact settings no longer gate saving what a search found (2026-12-17).
+  const unify = await readFile(
+    new URL("../../../supabase/migrations/20261217120000_unify_career_contact_settings.sql", import.meta.url),
+    "utf8"
+  );
+  const start = unify.indexOf("CREATE OR REPLACE FUNCTION public.complete_external_recommendation_run");
+  await db.exec(unify.slice(start, unify.indexOf("end $function$;", start) + "end $function$;".length));
   await db.query("insert into talent_users(user_id) values($1);", [uuid(1)]);
   await db.query("insert into talent_setting(user_id) values($1)", [uuid(1)]);
   await db.query(
@@ -342,14 +349,11 @@ test("daily claims and recommendation commit are idempotent and recheck live set
       "insert into external_recommendation_runs(id,talent_id,experiment,variant,surface) values($1,$2,'test','v2','web')",
       [uuid(103), uuid(1)]
     );
-    await db.exec(
-      "update talent_setting set get_external_recommendation=false"
-    );
-    const disabled = await db.query<any>(
+    const web = await db.query<any>(
       "select complete_external_recommendation_run($1,$2::jsonb) value",
       [uuid(103), JSON.stringify([{ role_id: uuid(11), rank: 1, score: 0.6 }])]
     );
-    assert.deepEqual(disabled.rows[0].value, []);
+    assert.equal(web.rows[0].value[0].role_id, uuid(11));
   } finally {
     await db.close();
   }
@@ -772,19 +776,18 @@ test("original SQL debugging lab still supports the legacy combined-title SQL", 
 });
 
 
-test("daily visits ignore scheduled preferences but still require onboarding", async () => {
+test("daily visits ignore job-search status but still require onboarding", async () => {
   const db = await setup();
   try {
-    for (const [external, status, onboarded, expected] of [
-      [false, "active", true, 1],
-      [true, "stopped", true, 1],
-      [false, "stopped", true, 1],
-      [false, "stopped", false, 0],
+    for (const [status, onboarded, expected] of [
+      ["active", true, 1],
+      ["stopped", true, 1],
+      ["stopped", false, 0],
     ] as const) {
       await db.exec("delete from talent_opportunity_recommendation; delete from external_recommendation_runs;");
-      await db.query("update talent_setting set get_external_recommendation=$1,status=$2,is_onboarding_done=$3", [external, status, onboarded]);
+      await db.query("update talent_setting set status=$1,is_onboarding_done=$2", [status, onboarded]);
       await db.query(
-        "insert into external_recommendation_runs(id,talent_id,experiment,variant,surface,day_key,time_zone) values($1,$2,'test','v2','daily',current_date,'UTC')",
+        "insert into external_recommendation_runs(id,talent_id,experiment,variant,surface,day_key,time_zone) values($1,$2,'test','v2','daily',(now() at time zone 'UTC')::date,'UTC')",
         [uuid(200), uuid(1)]
       );
       await db.query("select claim_daily_external_run($1,$2)", [uuid(200), uuid(201)]);
@@ -792,7 +795,7 @@ test("daily visits ignore scheduled preferences but still require onboarding", a
         "select complete_external_recommendation_run($1,$2::jsonb,$3) value",
         [uuid(200), JSON.stringify([{ role_id: uuid(10), rank: 1, score: 0.6 }]), uuid(201)]
       );
-      assert.equal(result.rows[0].value.length, expected, JSON.stringify({ external, status, onboarded }));
+      assert.equal(result.rows[0].value.length, expected, JSON.stringify({ status, onboarded }));
     }
   } finally {
     await db.close();

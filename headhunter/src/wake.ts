@@ -20,7 +20,7 @@ export async function beginWake(h: Harness, desk: DeskId, events: WakeEvent[], m
   const view = await openView(store, desk, now, root(wakeId));
   const system = systemPrompt(kind);
   const extra = kind === "person" ? await h.world.personRecords((await store.person(desk.split("/")[1]))!) : [];
-  const prompt = await wakeMessage(store, view, events, now, wakeId, extra);
+  const prompt = await wakeMessage(store, view, events, now, wakeId, extra, h.world.holdsOutbound);
   // The system prompt is stored once per distinct text; the wake record points to it.
   const hash = createHash("sha256").update(system).digest("hex").slice(0, 12);
   await store.startWake({ id: wakeId, desk, at: now.toISOString(), model, system: hash, systemText: system, events, prompt, runner: h.runner });
@@ -32,7 +32,8 @@ export async function beginWake(h: Harness, desk: DeskId, events: WakeEvent[], m
 export async function endWake(h: Harness, w: OpenWake, run: { steps: WakeStep[]; final: string }) {
   const { store } = h;
   const at = w.now.toISOString();
-  await saveView(store, w.view, at, w.wakeId);
+  const { notes } = await saveView(store, w.view, at, w.wakeId);
+  if (notes.length) throw new Error(notes.join("\n"));
   await store.finish(w.eventIds, w.wakeId);
   await store.inTx((query) => docsRead(query, w.desk, w.now, h.clock.now()));
   await store.finishWake({ id: w.wakeId, desk: w.desk, at, steps: run.steps, conclusion: run.final, ended: "success", turns: run.steps.filter((s) => s.type === "tool").length, costUsd: 0 });

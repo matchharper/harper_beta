@@ -174,7 +174,7 @@ export type WorkspaceDeps = {
   opportunityHistory(admin: TalentAdminClient, args: { userId: string; locale?: string | null }): Promise<TalentOpportunityHistoryItem[]>;
   /** The same items with their activity timeline. */
   opportunityHistoryByIds(admin: TalentAdminClient, args: { userId: string; ids: string[]; locale?: string | null }): Promise<TalentOpportunityHistoryItem[]>;
-  /** Every option a search evaluated: not yet recommended (best first), recommended (newest first), then closed postings. */
+  /** Every option a search evaluated: not yet recommended (one company per entry), recommended (newest first), then closed postings. */
   poolOptions(admin: TalentAdminClient, args: {
     userId: string;
     matchingId: string;
@@ -183,7 +183,7 @@ export type WorkspaceDeps = {
     locale?: string | null;
     /** Hears the first `count` options not yet recommended once the pool's first page settles them; may never be called. */
     leadingOpen?: { count: number; found: (options: PoolOptionRow[]) => void };
-  }): Promise<{ total: number; options: PoolOptionRow[] }>;
+  }): Promise<{ total: number; openOptions?: number; options: PoolOptionRow[] }>;
   /** One line per search of a goal, newest first: when, what it asked, what it found and what was recommended from it. */
   searchHistory(admin: TalentAdminClient, args: { userId: string; matchingId: string; timeZone: string; currentBrief?: ReadonlyArray<{ ref?: number | null; label?: string | null; content?: string | null; updatedAt?: string | null }> | null }): Promise<{ lines: string[]; latestBrief: unknown }>;
   /** Options of the person's searches whose company or role title holds the query's words. */

@@ -44,7 +44,7 @@ const user={id:actorId,user_metadata:{name:tables.company_users.find((r:any)=>r.
 const conversation=tables.company_conversations.find((r:any)=>r.role_id===roleId);
 if(!actorId||!conversation) throw Error('Actual owner and Role conversation are required; no fabricated identity/context');
 const presented=new Set([...tables.company_intro_candidates,...tables.talent_opportunity_recommendation].filter((r:any)=>r.role_id===roleId).map((r:any)=>r.talent_id));
-const permitted=new Set(tables.talent_setting.filter((r:any)=>r.profile_visibility==='open_to_matches'&&r.get_internal_recommendation!==false).map((r:any)=>r.user_id));
+const permitted=new Set(tables.talent_setting.filter((r:any)=>r.profile_visibility==='open_to_matches').map((r:any)=>r.user_id));
 const pool=tables.talent_users.filter((r:any)=>!r.deleted_at&&permitted.has(r.user_id)&&!presented.has(r.user_id)).sort((a:any,b:any)=>sha(a.user_id).localeCompare(sha(b.user_id)));
 if(pool.length<2) throw Error('Two actual unpresented share-eligible candidates are required');
 const sourceBindings=scoringBaseline?.bindings??{primaryRole:roleId,candidateA:pool[0].user_id,candidateB:pool[1].user_id,criterionLabel:internal.criteria[0]?.name};

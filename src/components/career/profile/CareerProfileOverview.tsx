@@ -28,6 +28,8 @@ import type { Locale } from "@/i18n/useMessage";
 import { useCareerT } from "@/i18n/useCareerT";
 import { getCareerLinkLabels } from "@/components/career/constants";
 import { neutralTabBoxClassName } from "@/components/ui/tab-boxes";
+import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
+import { dotsText } from "@/components/career/dots/DotsText";
 
 export type CareerProfileInsightItem = {
   key: string;
@@ -210,6 +212,8 @@ export const ProfileHeader = ({
   user: CareerTalentUser | null | undefined;
 }) => {
   const t = useCareerT();
+  // Theme B sets the profile in its own text roles: the name, then the headline and dates a step under it.
+  const dots = useCareerDotsSkin();
   const profileSourceIndicators = useMemo<ProfileSourceIndicator[]>(() => {
     const items: ProfileSourceIndicator[] = [];
     const hasSavedResume = Boolean(
@@ -283,7 +287,11 @@ export const ProfileHeader = ({
               )}
             />
           ) : (
-            <h2 className="font-hedvig text-[20px] leading-none text-neutral-primary">
+            <h2
+              className={
+                dots ? dotsText("section") : "font-hedvig text-[20px] leading-none text-neutral-primary"
+              }
+            >
               {displayName}
             </h2>
           )}
@@ -321,7 +329,12 @@ export const ProfileHeader = ({
             />
           </div>
         ) : (
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] leading-5 text-neutral-muted">
+          <div
+            className={cn(
+              "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1",
+              dots ? dotsText("description") : "text-[13.5px] leading-5 text-neutral-muted"
+            )}
+          >
             {user?.headline ? <span>{user.headline}</span> : null}
             {user?.headline && user?.location ? (
               <span className="text-neutral-1000-a10">|</span>
@@ -338,7 +351,7 @@ export const ProfileHeader = ({
         {profileUpdatedText ? (
           <div
             className={cn(
-              "text-[11.5px] leading-5 tracking-[0.02em] text-neutral-soft",
+              dots ? dotsText("meta") : "text-[11.5px] leading-5 tracking-[0.02em] text-neutral-soft",
               isEditing ? "mt-2" : "mt-1"
             )}
           >
@@ -417,6 +430,8 @@ export const ProfileOverviewSection = ({
   summary: string;
 }) => {
   const t = useCareerT();
+  const dots = useCareerDotsSkin();
+  const eyebrowClassName = dots ? dotsText("section-label") : overviewEyebrowClassName;
   const [showAllInsights, setShowAllInsights] = useState(false);
   const canShowAllInsights =
     showAllInsightsButton &&
@@ -435,7 +450,7 @@ export const ProfileOverviewSection = ({
     <section className="px-1">
       {isEditing || summary ? (
         <div className="mb-7">
-          <div className={overviewEyebrowClassName}>Summary</div>
+          <div className={eyebrowClassName}>Summary</div>
           {isEditing ? (
             <Textarea
               value={summary}
@@ -445,7 +460,12 @@ export const ProfileOverviewSection = ({
               className={cn(profileEditTextareaClassName, "mt-2 md:mt-3")}
             />
           ) : (
-            <p className="mt-3 whitespace-pre-line text-[14px] leading-6 text-neutral-primary">
+            <p
+              className={cn(
+                "mt-3 whitespace-pre-line",
+                dots ? dotsText("body") : "text-[14px] leading-6 text-neutral-primary"
+              )}
+            >
               {summary}
             </p>
           )}
@@ -454,7 +474,7 @@ export const ProfileOverviewSection = ({
 
       {showLookingFor ? (
         <>
-          <div className={overviewEyebrowClassName}>
+          <div className={eyebrowClassName}>
             What They Are Looking For
           </div>
           <dl className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-[112px_minmax(0,1fr)]">
@@ -462,7 +482,7 @@ export const ProfileOverviewSection = ({
               <React.Fragment key={item.key}>
                 <dt
                   className={cn(
-                    insightTermClassName,
+                    dots ? dotsText("label", "text-dots-secondary") : insightTermClassName,
                     isEditing ? "pt-2" : "pt-0.5"
                   )}
                 >
@@ -489,10 +509,10 @@ export const ProfileOverviewSection = ({
                   ) : (
                     <div
                       className={cn(
-                        "text-[14px] leading-6 font-normal",
+                        dots ? dotsText("body") : "text-[14px] leading-6 font-normal",
                         item.value
-                          ? "text-neutral-primary"
-                          : "text-neutral-soft"
+                          ? !dots && "text-neutral-primary"
+                          : dots ? "text-dots-tertiary" : "text-neutral-soft"
                       )}
                     >
                       {item.value ||

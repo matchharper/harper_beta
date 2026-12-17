@@ -66,6 +66,7 @@ import {
   ROLE_SELECT,
   ROLE_JOINS,
 } from "./retrieval";
+import { readPeriodicContact } from "../career/schedules/server";
 
 type Admin = TalentAdminClient;
 export type EngineArgs = {
@@ -77,7 +78,6 @@ export type EngineArgs = {
   targetCount?: number;
   provider?: FitProvider;
   dryRun?: boolean;
-  reuseDefault?: boolean;
   cachedOnly?: boolean;
   /** Set only for an explicitly requested reevaluation. */
   refreshFit?: boolean;
@@ -207,37 +207,6 @@ export async function getSearchPlan(
   complete = jsonCall,
   embed = embedSearchTitles
 ) {
-  let saved = loaded.setting?.external_search_default as
-    | SearchDefault
-    | undefined;
-  // Older defaults carried an unused locations array. Do not feed it back to
-  // the planner or return/persist it when reusing their country-based plan.
-  if (saved) {
-    const { locations: _legacyLocations, ...plan } =
-      saved.plan as V2SearchPlan & {
-        locations?: unknown;
-      };
-    saved = { ...saved, plan };
-  }
-  const usable =
-    saved?.version === SEARCH_PLAN_VERSION &&
-    countriesSchema.safeParse(saved.plan?.countries).success &&
-    saved.plan?.roleTitles?.length &&
-    saved.titleVectors?.length === 1
-      ? saved
-      : undefined;
-  if (
-    args.surface !== "worker" &&
-    args.reuseDefault &&
-    usable?.contextFingerprint === loaded.contextFingerprint
-  )
-    return {
-      ...usable,
-      sql: buildHybridSql({ plan: usable.plan, vectors: usable.titleVectors,
-        userId: args.userId, blockedCompanies: loaded.blockedCompanies,
-        limit: SEARCH_RESULT_LIMIT, template: true, targetSalaryKrw: usable.targetSalaryKrw }),
-      defaultAction: "reuse", planCall: false,
-    };
   const decisionSchema =
     args.surface === "worker"
       ? planDecisionSchema.extend({
@@ -254,33 +223,13 @@ export async function getSearchPlan(
         ...(args.surface === "worker"
           ? { worker_search_context: args.workerSearchContext }
           : {}),
-        saved_default: saved
-          ? {
-              revision: saved.revision,
-              plan: saved.plan,
-              sql: saved.sql,
-              contextFingerprint: saved.contextFingerprint,
-              targetSalaryKrw: saved.targetSalaryKrw ?? null,
-              version: saved.version,
-              reusable: Boolean(usable),
-            }
-          : null,
       }),
       "plan",
       args.signal
     )
   );
-  if (result.defaultAction === "reuse" && !usable)
-    throw new Error("Planner reused a nonexistent default");
-  const plan =
-    result.defaultAction === "reuse" ? usable!.plan : parsePlan(result.plan);
-  const titleVectors =
-    saved?.titleVectors?.length === 1 &&
-    (saved.version === SEARCH_PLAN_VERSION ||
-      saved.plan?.roleTitles.length === 1) &&
-    JSON.stringify(plan.roleTitles) === JSON.stringify(saved?.plan?.roleTitles)
-      ? saved.titleVectors
-      : await embed(plan.roleTitles, args.signal);
+  const plan = parsePlan(result.plan);
+  const titleVectors = await embed(plan.roleTitles, args.signal);
   const sql = buildHybridSql({
     plan,
     vectors: titleVectors,
@@ -299,27 +248,12 @@ export async function getSearchPlan(
     targetSalaryKrw: result.targetSalaryKrw,
     version: SEARCH_PLAN_VERSION,
   };
-  if (!args.dryRun && result.defaultAction !== "explore") {
-    // CAS protects another concurrent search's default; a failed CAS does not change this run.
-    let query = (args.admin.from("talent_setting") as any)
-      .update({
-        external_search_default: value,
-      })
-      .eq("user_id", args.userId);
-    query = saved?.revision
-      ? query.eq("external_search_default->>revision", saved.revision)
-      : query.is("external_search_default->>revision", null);
-    const { error } = await query;
-    if (error) throw new Error(error.message);
-  }
-  // Keep a run-specific reuse rationale out of the durable default. It travels in
-  // the returned plan and the existing run history, not in Brief/Memory.
+  // The run-specific rationale travels in the returned plan and the run history, not in Brief/Memory.
   const purpose =
     "searchIntentSummary" in result ? String(result.searchIntentSummary) : null;
   return {
     ...value,
     plan: purpose ? { ...plan, searchIntentSummary: purpose } : plan,
-    defaultAction: result.defaultAction,
     planCall: true,
   };
 }
@@ -649,7 +583,8 @@ export async function runExternalV2(
     diagnostics.frozenInput?.context ??
     (await loadExternalContext(args.admin, args.userId, args.behaviorSnapshot));
   await diagnostics.trace?.("context", loaded);
-  if (args.surface === "daily" ? !loaded.dailyEnabled : !loaded.externalEnabled)
+  // Harper searches on its own (the Worker surface) only while its default periodic run is on; a replay keeps its frozen input.
+  if (args.surface === "daily" ? !loaded.dailyEnabled : args.surface === "worker" && !diagnostics.frozenInput && !(await readPeriodicContact(args.admin, args.userId)).on)
     return { selected: [], plan: null, metrics: { skipped: true }, provider };
   const fitContext = {
     ...loaded.context,
@@ -902,10 +837,7 @@ export async function runExternalV2(
       ...(args.surface === "worker" && plan
         ? { current_search_purpose: plan.plan.searchIntentSummary }
         : {}),
-      current_search_scope:
-        plan?.plan ??
-        (loaded.setting?.external_search_default as SearchDefault | undefined)
-          ?.plan,
+      current_search_scope: plan?.plan,
     },
     ranked,
     diagnostics.complete

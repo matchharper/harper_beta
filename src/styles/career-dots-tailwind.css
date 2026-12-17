@@ -1,0 +1,193 @@
+/* Theme B's tokens under Tailwind names, so a .tsx styles theme B with classes instead of a rule in career-dots*.css.
+   The values stay in career-dots.css (`:root[data-career-skin="dots"]`); these names only point at them, so
+   they read theme B's values wherever B is on.
+
+     text-dots-ink · text-dots-icon (every icon at rest) · text-dots-secondary · text-dots-tertiary
+     bg-dots-page · bg-dots-wash · bg-dots-fill(-hover|-strong|-selected|-faint) · bg-dots-raised
+     border-dots-border · border-dots-border-heavy · border-dots-logo-border · bg-dots-blue · outline-dots-focus
+     bg-dots-attention · text-dots-attention-text (orange as words) · bg-dots-positive
+     font-dots-body (400) · font-dots-medium (500) · font-dots-chat (the chat's words) · ease-dots · ease-dots-in-out
+     text-dots-display|heading|title-lg|title|subtitle|body(-loose)|sm(-loose)|xs|2xs (size with its line height)
+     rounded-dots-card (16px) · rounded-dots-item (14px) · rounded-dots-logo (12px)
+     floating over the page (Harper's panel X, the chat's name tag): DOTS_FLOAT in dots/dotsStyles.ts, plain classes
+     shadow-dots-1 · shadow-dots-2 · shadow-dots-3 · animate-dots-pop · animate-dots-face-drop · animate-dots-rise ·
+     animate-dots-menu-in · animate-dots-pulse · animate-dots-live · animate-dots-reaction-float · animate-dots-message-flash
+     font-dots-emoji (emoji faces) · bg-dots-message-user-selected · variant anchored: (anchor positioning works)
+     durations: duration-(--career-dots-fast) 120ms · duration-(--career-dots-base) 200ms · duration-(--career-dots-slow) 240ms
+
+   And theme A's glass as one class, `glass-card`: the frosted white gradient, the highlight-and-drop shadow, 18px
+   corners, no border and the blur behind it. It reads the glass tokens of design-tokens.css, which theme B leaves as
+   they are (B turns off only --career-glass-*), so it looks the same in both themes. Any part can be overridden
+   beside it: `glass-card rounded-full`, `glass-card shadow-none`.
+
+   Icons and round icon buttons are components, not classes: DotsIcon and DotsIconButton
+   (src/components/career/dots/DotsIcon.tsx). */
+@theme inline {
+  --color-dots-ink: var(--career-dots-ink);
+  --color-dots-icon: var(--career-dots-icon);
+  --color-dots-secondary: var(--career-dots-secondary);
+  --color-dots-tertiary: var(--career-dots-tertiary);
+  --color-dots-page: var(--career-dots-page);
+  --color-dots-wash: var(--career-dots-wash);
+  --color-dots-fill: var(--career-dots-fill);
+  --color-dots-fill-hover: var(--career-dots-fill-hover);
+  --color-dots-fill-strong: var(--career-dots-fill-strong);
+  --color-dots-fill-selected: var(--career-dots-fill-selected);
+  --color-dots-fill-faint: var(--career-dots-fill-faint);
+  --color-dots-raised: var(--career-surface-raised);
+  --color-dots-border: var(--career-dots-border);
+  --color-dots-border-heavy: var(--career-dots-border-heavy);
+  --color-dots-blue: var(--career-dots-blue);
+  --color-dots-attention: var(--career-dots-attention);
+  --color-dots-positive: var(--career-dots-positive);
+  --color-dots-focus: var(--career-focus);
+  /* Orange as text: the attention token is tuned for dots and fills, so text takes it a step darker to stay legible. */
+  --color-dots-attention-text: color-mix(in srgb, var(--career-dots-attention) 76%, var(--career-dots-ink));
+  /* The edge of a company's logo: just enough to keep a white logo off a white page. */
+  --color-dots-logo-border: var(--career-dots-logo-border);
+  /* The person's bubble while its menu is open, a step deeper than its #cbe5ff. */
+  --color-dots-message-user-selected: var(--career-dots-message-user-selected);
+
+  /* Emoji drawn as emoji (a reaction, the picker), never as the text face's glyphs. */
+  --font-dots-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+
+  --font-weight-dots-body: var(--career-dots-weight-body);
+  --font-weight-dots-chat: var(--career-dots-weight-chat);
+  --font-weight-dots-medium: var(--career-dots-weight-medium);
+
+  /* Theme B's type scale: every size goes with its one line height. Pick a role in DotsText (dots/DotsText.tsx);
+     these are for the few places a role does not fit (a number, an icon's label). Reading text is the "-loose"
+     step, a single line the plain one. */
+  --text-dots-display: 28px;
+  --text-dots-display--line-height: 36px;
+  --text-dots-heading: 24px;
+  --text-dots-heading--line-height: 32px;
+  --text-dots-title-lg: 20px;
+  --text-dots-title-lg--line-height: 28px;
+  --text-dots-title: 17px;
+  --text-dots-title--line-height: 24px;
+  --text-dots-subtitle: 16px;
+  --text-dots-subtitle--line-height: 22px;
+  --text-dots-body: 15px;
+  --text-dots-body--line-height: 22px;
+  --text-dots-body-loose: 15px;
+  --text-dots-body-loose--line-height: 24px;
+  --text-dots-sm: 14px;
+  --text-dots-sm--line-height: 20px;
+  --text-dots-sm-loose: 14px;
+  --text-dots-sm-loose--line-height: 22px;
+  --text-dots-xs: 13px;
+  --text-dots-xs--line-height: 20px;
+  --text-dots-2xs: 12px;
+  --text-dots-2xs--line-height: 16px;
+
+  /* Corners: a card or tile 16px, a row or menu item 14px, a company logo 12px; pills are rounded-full. */
+  --radius-dots-card: 16px;
+  --radius-dots-item: 14px;
+  --radius-dots-logo: 12px;
+
+  --ease-dots: var(--career-dots-ease);
+  --ease-dots-in-out: var(--career-dots-ease-in-out);
+
+  --shadow-dots-1: var(--career-dots-elevation-1);
+  --shadow-dots-2: var(--career-dots-elevation);
+  --shadow-dots-3: var(--career-dots-elevation-3);
+
+  /* A mark (a new reply, something waiting) pops in. */
+  --animate-dots-pop: career-dots-pop var(--career-dots-slow) var(--career-dots-ease) both;
+  /* Something new rises 6px into place (a row, a section); a popover sheet grows in from its anchor. The keyframes
+     are in career-dots.css. */
+  --animate-dots-rise: career-dots-rise var(--career-dots-base) var(--career-dots-ease) both;
+  --animate-dots-menu-in: career-dots-menu-in var(--career-dots-base) var(--career-dots-ease);
+  /* Harper's face drops into its panel as the chat's face leaves upward. */
+  --animate-dots-face-drop: career-dots-face-drop 180ms var(--career-dots-ease) 60ms backwards;
+  /* Something under way right now (Harper preparing an application): a blue ring breathes out of its dot. */
+  --animate-dots-pulse: career-dots-pulse 1.6s var(--career-dots-ease-in-out) infinite;
+  /* A status dot of something Harper is working on right now (진행 상황's tag and rows) breathes in place. */
+  --animate-dots-live: career-dots-live 1.6s var(--career-dots-ease-in-out) infinite;
+  /* A reaction just set: three small copies of its emoji float up beside the pill and fade, once. Each copy sets
+     where it goes (--career-dots-float-x, -y, -turn). */
+  --animate-dots-reaction-float: career-dots-reaction-float 520ms var(--career-dots-ease) both;
+  /* The message a reply quotes, once scrolled to, is ringed in blue for a moment. */
+  --animate-dots-message-flash: career-dots-message-flash 1.2s var(--career-dots-ease-in-out);
+
+  @keyframes career-dots-pop {
+    from {
+      opacity: 0;
+      scale: 0.4;
+    }
+    60% {
+      scale: 1.15;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+  @keyframes career-dots-face-drop {
+    from {
+      opacity: 0;
+      translate: 0 -48px;
+    }
+  }
+  @keyframes career-dots-reaction-float {
+    from {
+      opacity: 0;
+      translate: -50% 0;
+      scale: 0.6;
+      rotate: 0deg;
+    }
+    25% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      translate: calc(-50% + var(--career-dots-float-x)) var(--career-dots-float-y);
+      scale: 1;
+      rotate: var(--career-dots-float-turn);
+    }
+  }
+  @keyframes career-dots-message-flash {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--career-dots-blue) 0%, transparent);
+    }
+    18%,
+    60% {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--career-dots-blue) 30%, transparent);
+    }
+    to {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--career-dots-blue) 0%, transparent);
+    }
+  }
+  @keyframes career-dots-live {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @keyframes career-dots-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--career-dots-blue) 40%, transparent);
+    }
+    60% {
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--career-dots-blue) 0%, transparent);
+    }
+  }
+}
+
+/* Where the browser can place an element against a named anchor elsewhere in its row (a message's buttons beside
+   its bubble); without it the element keeps a plain absolute place. */
+@custom-variant anchored {
+  @supports (anchor-name: --a) and (anchor-scope: --a) {
+    @slot;
+  }
+}
+
+@utility glass-card {
+  border: 0;
+  border-radius: 18px;
+  background-image: var(--background-image-glass);
+  box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.6);
+}

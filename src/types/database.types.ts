@@ -12096,18 +12096,12 @@ export type Database = {
       talent_setting: {
         Row: {
           blocked_companies: string[]
-          career_email_unsubscribed_at: string | null
           created_at: string
           crm_broadcast_unsubscribed_at: string | null
           engagement_types: string[]
-          external_search_default: Json | null
-          get_external_recommendation: boolean
-          get_internal_recommendation: boolean
           is_onboarding_done: boolean
-          periodic_interval_days: number
           preferred_locale: string
           profile_visibility: string
-          recommendation_batch_size: number
           recommendation_source_conversation_id: string | null
           setting_locale: string | null
           status: string
@@ -12117,18 +12111,12 @@ export type Database = {
         }
         Insert: {
           blocked_companies?: string[]
-          career_email_unsubscribed_at?: string | null
           created_at?: string
           crm_broadcast_unsubscribed_at?: string | null
           engagement_types?: string[]
-          external_search_default?: Json | null
-          get_external_recommendation?: boolean
-          get_internal_recommendation?: boolean
           is_onboarding_done?: boolean
-          periodic_interval_days?: number
           preferred_locale?: string
           profile_visibility?: string
-          recommendation_batch_size?: number
           recommendation_source_conversation_id?: string | null
           setting_locale?: string | null
           status?: string
@@ -12138,18 +12126,12 @@ export type Database = {
         }
         Update: {
           blocked_companies?: string[]
-          career_email_unsubscribed_at?: string | null
           created_at?: string
           crm_broadcast_unsubscribed_at?: string | null
           engagement_types?: string[]
-          external_search_default?: Json | null
-          get_external_recommendation?: boolean
-          get_internal_recommendation?: boolean
           is_onboarding_done?: boolean
-          periodic_interval_days?: number
           preferred_locale?: string
           profile_visibility?: string
-          recommendation_batch_size?: number
           recommendation_source_conversation_id?: string | null
           setting_locale?: string | null
           status?: string

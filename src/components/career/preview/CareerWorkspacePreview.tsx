@@ -42,12 +42,6 @@ import {
 import { getCareerDefaultSavedStageForOpportunity } from "@/components/career/opportunityTypeMeta";
 import { deriveHistoryOpportunityCounts } from "@/hooks/career/careerSessionData";
 import type { CareerEngagementType } from "@/hooks/career/useCareerTalentSettings";
-import {
-  DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_GET_INTERNAL_RECOMMENDATION,
-  DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
-  DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
-} from "@/lib/talentOnboarding/recommendationSettings";
 import { cn } from "@/lib/utils";
 import { useCareerT } from "@/i18n/useCareerT";
 import type { CareerPendingAction } from "@/lib/career/pendingActions";
@@ -153,11 +147,7 @@ const mockUser = {
 
 const initialTalentPreferences: CareerTalentPreferences = {
   engagementTypes: ["full_time", "fractional"],
-  getExternalRecommendation: DEFAULT_TALENT_GET_EXTERNAL_RECOMMENDATION,
-  getInternalRecommendation: DEFAULT_TALENT_GET_INTERNAL_RECOMMENDATION,
   isOnboardingDone: true,
-  periodicIntervalDays: DEFAULT_TALENT_PERIODIC_INTERVAL_DAYS,
-  recommendationBatchSize: DEFAULT_TALENT_RECOMMENDATION_BATCH_SIZE,
 };
 
 const getInitialTalentInsights = (t: CareerT): CareerTalentInsights => ({
@@ -1956,25 +1946,6 @@ const CareerWorkspacePreview = ({
         setProfileVisibility(savedProfileVisibility);
         setEngagementTypes(savedEngagementTypes);
         setBlockedCompanies(savedBlockedCompanies);
-      },
-      onAccountSubscriptionsUpdated: ({
-        harperEnabled,
-        preferences,
-        preferencesUpdatedAt,
-      }) => {
-        const nextProfileVisibility = harperEnabled
-          ? profileVisibility === "dont_share"
-            ? "exceptional_only"
-            : profileVisibility
-          : "dont_share";
-        setProfileVisibility(nextProfileVisibility);
-        setSavedProfileVisibility(nextProfileVisibility);
-        setTalentPreferences(preferences);
-        setSavedTalentPreferences(preferences);
-        setTalentPreferencesUpdatedAt(
-          preferencesUpdatedAt ?? new Date().toISOString()
-        );
-        setSettingsUpdatedAt(new Date().toISOString());
       },
       onReloadTalentSettings: () => undefined,
     }),

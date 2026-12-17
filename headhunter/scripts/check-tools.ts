@@ -8,13 +8,15 @@ import { config } from "../src/config.js";
 import { addressesIn } from "../src/data.js";
 import { openLocal } from "../src/db.js";
 import { callReport, closeCall, confirmDoc, docsOf, enterCall, openDoc, saveDoc, shareDoc, withLinks } from "../../src/lib/headhunter/shared.js";
-import { closeView, openView } from "../src/files.js";
+import { closeView, openView, saveView } from "../src/files.js";
 import { closeCalls, dueByDesk, ensureReview, ingest, openSearch } from "../src/harness.js";
 import { writableAddress } from "../src/live/contacts.js";
 import { flushOutbox } from "../src/outbox.js";
 import { systemPrompt, wakeMessage } from "../src/render.js";
-import { assessmentOf, type Message, REVIEW_DESK, Store } from "../src/store.js";
+import { type Message, normalizeRef, REVIEW_DESK, Store } from "../src/store.js";
 import { toolList, type World } from "../src/tools.js";
+import { LiveWorld } from "../src/worlds.js";
+import { finish, loadWake, next } from "../src/session.js";
 import { beginWake, endWake, type Harness } from "../src/wake.js";
 
 const ws = fs.mkdtempSync(path.join(os.tmpdir(), "hh-tools-"));
@@ -172,37 +174,135 @@ expect("the desk learns of the release without being woken", (await store.pendin
 r = await call("searches/acme", "send", { text: "first try" });
 r = await call("searches/acme", "send", { text: "better", replaces_held: true });
 expect("a rewritten message takes the place of the waiting one", (await store.messagesByDelivery("held")).map((m) => m.text).join() === "better" && (await store.messagesByDelivery("discarded")).some((m) => m.text === "first try"));
+r = await call("searches/acme", "take_back", { person: "people/nobody", why: "x" });
+expect("a search can't take back what another search's person would get", r.error);
+r = await call("people/kim", "send", { text: "not yet, please" });
+const kimHeld = (await store.messagesByDelivery("held")).find((m) => m.desk === "people/kim");
+r = await call("searches/acme", "take_back", { person: "people/kim", why: "the company asked to wait" });
+expect("a search takes back a message one of its people has not got yet", !r.error && !!kimHeld && (await store.message(kimHeld.id))?.delivery === "discarded");
+expect("their Harper learns why without being woken", (await store.pendingFor("people/kim")).some((e) => e.quiet && /asked to wait/.test(e.text)));
+r = await call("searches/acme", "take_back", { person: "people/kim", why: "x" });
+expect("nothing waiting, nothing taken back", r.error);
+// What changed while a message waited for the team is checked again when it is released.
+r = await call("people/kim", "send", { text: "one more thing" });
+const late = (await store.messagesByDelivery("held")).find((m) => m.desk === "people/kim");
+await store.updatePerson("kim", { suppressed: { at: clock.now().toISOString(), reason: "unsubscribed" } });
+await db.query("update public.headhunter_messages set delivery = 'queued', meta = meta || '{\"releasedBy\":\"teammate\"}' where id = $1", [late!.id]);
+const sentThen = dispatched.length;
+await flushOutbox(store, world, clock);
+expect("a message released after its person asked to stop is not sent", dispatched.length === sentThen && /^Not sent: since it was written/.test((await store.message(late!.id))?.deliveryDetail ?? ""));
+expect("and the desk is woken to hear it", (await store.pendingFor("people/kim")).some((e) => !e.quiet && /released and/.test(e.text)));
+await db.query("update public.headhunter_people set suppressed_at = null, suppressed_reason = null where id = 'kim'");
 world.holdsOutbound = false;
 
 // What came of it
 r = await call("searches/acme", "record_outcome", { name: "Kim", profile: "https://p.test/in/kim", what: "wants_to_meet", why: "맞음", for_team: "만나고 싶어 함" });
 expect("an outcome is recorded with the person it is about", !r.error && (await store.ledgerOfSearch("acme")).at(-1)?.person === "kim");
 
-// Everyone looked at is kept once and found again from another company's search
-await call("searches/acme", "save_people", { people: [{ name: "Choi", profile: "https://kr.linkedin.com/in/choi/", assessment: "배포 경험이 강함", evidence: "파지 정책을 200셀에 배포" }] });
-await call("searches/other", "save_people", { people: [{ name: "Choi", profile: "https://www.linkedin.com/in/choi", assessment: "배포는 강하지만 논문은 둘 다 2저자", evidence: "논문 2편" }] });
+// Everyone Harper read about is a file in pool/, written as Harper likes, read by every search
+const writeAs = async (desk: string, rel: string, body: string) => {
+  const view = await openView(store, desk, clock.now());
+  try {
+    fs.mkdirSync(path.dirname(path.join(view.root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(view.root, rel), body);
+    return await saveView(store, view, clock.now().toISOString(), "w0");
+  } finally {
+    closeView(view);
+  }
+};
+const seenAt = async (desk: string, rel: string) => {
+  const view = await openView(store, desk, clock.now());
+  try {
+    const file = path.join(view.root, rel);
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  } finally {
+    closeView(view);
+  }
+};
+let saved = await writeAs("searches/acme", "pool/choi.md", "# Choi\n\nhttps://kr.linkedin.com/in/choi/\n\n파지 정책을 200셀에 배포했다. 같은 팀 https://www.linkedin.com/in/park 과 함께. 배포 경험이 강함.\n");
+expect("a search writes a person's file as it likes", saved.saved.includes("pool/choi.md") && !saved.notes.length);
+expect("another company's search finds it in its folder", /200셀/.test((await seenAt("searches/other", "pool/choi.md")) ?? ""));
 r = await call("searches/other", "known_people", { words: ["파지", "grasping"] });
-expect("one file per person, found by what was written earlier", /200셀/.test(r.text) && /논문 2편/.test(r.text) && (await store.filesUnder("pool/")).length === 1);
-expect("the newest assessment is the one kept", /2저자/.test(r.text) && !/배포 경험이 강함/.test(r.text));
+expect("and by what was written in it", /200셀/.test(r.text));
+expect("one person, one file, whichever of their pages leads there", (await store.poolFileFor("Choi", ["https://www.linkedin.com/in/choi"])).path === "pool/choi.md");
+expect("a colleague named further down is not taken for the person", !(await store.poolFileFor("Park", ["https://www.linkedin.com/in/park"])).body);
+await writeAs("searches/acme", "pool/yoon.md", "# 윤보행\n\nProfile: https://lab.test.ac.kr/members#yoon\nAlso: https://openalex.org/A1\n- LinkedIn: https://www.linkedin.com/in/yoon\n\n## 판단\n보행 제어 1저자 둘\n");
+await writeAs("searches/other", "pool/chanyoung-yoon.md", "# Chanyoung Yoon (윤찬영)\n\nhttps://openalex.org/A7 https://lab.test.ac.kr/alumni\n\n계단 논문 1저자, 실기 확인\n");
+expect("a lab's page shared by others leads to the one with the name", (await store.poolFileFor("윤보행", ["https://lab.test.ac.kr/members"])).path === "pool/yoon.md" && !(await store.poolFileFor("최태훈", ["https://lab.test.ac.kr/members"])).body);
 
-// Someone first found on a lab's page and later on LinkedIn stays one person; how likely they
-// are to move has its own date and outlives a new assessment
-await call("searches/acme", "save_people", { people: [{ name: "윤보행", profile: "https://lab.test.ac.kr/members#yoon", also: ["https://openalex.org/A1"], assessment: "보행 제어 1저자 둘", would_move: "2월에 박사 졸업", evidence: "논문" }] });
-await call("searches/other", "save_people", { people: [{ name: "윤보행", profile: "https://www.linkedin.com/in/yoon", also: ["https://openalex.org/A1"], assessment: "실기 실험까지 함", evidence: "영상" }] });
-r = await call("searches/other", "known_people", { words: ["실기"] });
-expect("another page of the same person leads to the same file", (await store.filesUnder("pool/")).length === 2 && /linkedin\.com\/in\/yoon/.test(r.text) && /lab\.test/.test(r.text));
-expect("whether they would move is kept apart from how good they are", /## Would they move[^\n]*\n\n2월에 박사 졸업/.test(r.text) && assessmentOf((await store.poolFileFor("윤보행", ["https://openalex.org/A1"])).body) === "실기 실험까지 함");
-await call("searches/acme", "save_people", { people: [
-  { name: "Chanyoung Yoon (윤찬영)", profile: "https://openalex.org/A7", also: ["https://lab.test.ac.kr/alumni"], assessment: "계단 논문 1저자", evidence: "a" },
-  { name: "최태훈", profile: "https://lab.test.ac.kr/alumni", assessment: "근거 없음", evidence: "b" },
-  { name: "Taehun Kim", profile: "https://lab.test.ac.kr/alumni", assessment: "다른 사람", evidence: "c" },
-] });
-await call("searches/other", "save_people", { people: [{ name: "윤찬영", profile: "https://lab.test.ac.kr/alumni", assessment: "계단 논문 1저자, 실기 확인", evidence: "d" }] });
-r = await call("searches/other", "known_people", { words: ["1저자"] });
-expect("people who share a lab's page stay apart, and each is found again by it", (await store.filesUnder("pool/")).length === 5 && /실기 확인/.test(r.text) && !/최태훈/.test(r.text));
+// One person, one file: a second one is not kept, whichever of their pages it carries
+saved = await writeAs("searches/other", "pool/choi-again.md", "# 최 (Choi)\n\nhttps://www.linkedin.com/in/CHOI?utm=x\n\n다른 건에서 본 것\n");
+expect("a second file for the same person is turned back to the first", !saved.saved.length && /pool\/choi\.md is already about/.test(saved.notes.join()) && !(await store.readFile("pool/choi-again.md")));
+saved = await writeAs("searches/other", "pool/other-yoon.md", "# 윤보행\n\nhttps://lab.test.ac.kr/members\n\n같은 사람\n");
+expect("also by a shared page with the same name", /pool\/yoon\.md is already/.test(saved.notes.join()));
+saved = await writeAs("searches/other", "pool/other-kim.md", "# 김다른\n\nhttps://lab.test.ac.kr/members\n\n같은 연구실의 다른 사람\n");
+expect("but a labmate on that page has their own", saved.saved.join() === "pool/other-kim.md");
+saved = await writeAs("searches/other", "pool/nameless.md", "# 누구\n\n페이지를 모른다\n");
+expect("a file nobody could find again by page is kept and said", saved.saved.length === 1 && /no page or id/.test(saved.notes.join()));
+for (const [a, b] of [["https://www.linkedin.com/in/%EA%B9%80-1a/", "linkedin.com/in/김-1a"], ["https://scholar.google.com/citations?hl=ko&user=AbC-1", "https://scholar.google.co.kr/citations?user=AbC-1&hl=en"], ["https://kr.linkedin.com/in/x/details/experience/", "https://linkedin.com/in/X?trk=1"]]) expect(`one page however it is written: ${a}`, normalizeRef(a) === normalizeRef(b));
+
+// Two wakes in the same file: the later one is told, and nothing is lost
+{
+  const [a, b] = [await openView(store, "searches/acme", clock.now()), await openView(store, "searches/other", clock.now())];
+  const at = clock.now().toISOString();
+  const file = (v: typeof a) => path.join(v.root, "pool/choi.md");
+  const first = fs.readFileSync(file(a), "utf8");
+  fs.writeFileSync(file(a), `${first}\nacme에서 알게 된 것\n`);
+  fs.writeFileSync(file(b), `${first}\nother에서 알게 된 것\n`);
+  await saveView(store, a, at, "w1");
+  let second = await saveView(store, b, at, "w2");
+  expect("a file another wake changed is not written over", !second.saved.length && /another wake changed it/.test(second.notes.join()) && /acme에서/.test((await store.readFile("pool/choi.md"))!));
+  expect("and the other text is there to bring together", /acme에서/.test(fs.readFileSync(path.join(b.root, ".changed/pool/choi.md"), "utf8")));
+  fs.writeFileSync(file(b), `${first}\nacme에서 알게 된 것\nother에서 알게 된 것\n`);
+  second = await saveView(store, b, at, "w2");
+  expect("brought together, it is saved", second.saved.join() === "pool/choi.md" && !second.notes.length && /acme에서[\s\S]*other에서/.test((await store.readFile("pool/choi.md"))!));
+  fs.rmSync(file(a));
+  second = await saveView(store, a, at, "w1");
+  expect("a file changed since is not removed either", !second.saved.length && Boolean(await store.readFile("pool/choi.md")) && fs.existsSync(file(a)));
+  closeView(a);
+  closeView(b);
+}
 await store.writeFile("library/labs/walk.md", "# 보행 연구실\n- 서자석, 자석발 접촉 추정, 2023 졸업", clock.now().toISOString());
 r = await call("searches/other", "known_people", { words: ["자석발"] });
 expect("a name in a lab's list is found by another company's search", /서자석/.test(r.text));
+
+// Where people stand on a search's criteria: kept, read back, and never mixed up between people
+const started = clock.now();
+const place = (criterion: string, ...people: Record<string, unknown>[]) => call("searches/other", "score_people", { placings: [{ criterion, people: people.map((p) => ({ reason: "이유", basis: "명단", ...p })) }] });
+const criteria = (text: string) => store.writeFile("searches/other/CRITERIA.md", text, clock.now().toISOString());
+const viewOf = async (desk: string) => {
+  const view = await openView(store, desk, clock.now());
+  const dir = path.join(view.root, desk, "scores");
+  const files = Object.fromEntries((fs.existsSync(dir) ? fs.readdirSync(dir) : []).map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
+  const shown = await wakeMessage(store, view, [], clock.now());
+  closeView(view);
+  return { files, shown };
+};
+r = await place("실기", { name: "윤보행", profile: "https://lab.test.ac.kr/members", score: 6 });
+expect("nobody is placed on a criterion the search hasn't written down", r.error && !(await store.placings("other")).length);
+await criteria("# 기준\n\n## 실기\n로봇을 실물에서 얼마나 돌려 봤나. 2 시뮬레이션만, 8 남의 현장.\n\n### 원하는 정도\n많을수록 좋다\n\n## 연차\n일한 햇수. 2 졸업 전, 8 십 년.\n\n### 원하는 정도\n5~6\n");
+r = await place("실기", { name: "윤보행", profile: "https://lab.test.ac.kr/members", score: 6 }, { name: "윤찬영", profile: "https://lab.test.ac.kr/alumni", score: null, reason: "영상이 없음" }, { name: "최태훈", profile: "https://lab.test.ac.kr/alumni", score: 2 });
+expect("people are placed, and what can't be told is not a low score", !r.error && /실기: 5–6: 1, 1–2: 1; can't tell: 1/.test(r.text));
+r = await place("연차", { name: "윤보행", profile: "https://www.linkedin.com/in/yoon", score: 3 }, { name: "최태훈", score: 4 });
+expect("another page of theirs, or their name alone, is the same person", !r.error && new Set((await store.placings("other")).map((p) => p.ref)).size === 3);
+r = await place("연차", { name: "박처음", score: 4 });
+expect("someone new needs a page", r.error && /박처음/.test(r.text));
+clock.set(new Date(clock.now().getTime() + 60_000));
+await call("searches/other", "record_outcome", { name: "윤보행", profile: "https://openalex.org/A1", what: "example_liked", why: "직접 돌려 봐서", for_team: "좋아함" });
+clock.set(new Date(clock.now().getTime() + 60_000));
+r = await place("실기", { name: "윤보행", score: 9, reason: "현장 영상 확인" });
+expect("a change from the earlier placing is said", /윤보행, 실기: 6 → 9/.test(r.text));
+await criteria((await store.readFile("searches/other/CRITERIA.md"))!.replace("많을수록 좋다", "이제는 중간이면 된다").replace("일한 햇수.", "로봇 일을 한 햇수.").replace("## 연차", "### 눈금이 되는 사람\n9 윤보행\n\n## 연차"));
+let seen = await viewOf("searches/other");
+expect("the company's answer stands beside where they were placed before it", /liked this example[^\n]*직접 돌려 봐서\n  Placed by then: 실기 6, 연차 3\./.test(seen.shown));
+expect("a changed wish leaves placings as they are; a reworded scale marks them", !/reworded/.test(seen.files["1-실기.md"]) && /reworded/.test(seen.files["2-연차.md"]));
+expect("each criterion shows who is not on it yet, and the earlier placing", /Not placed on this yet\n\n- 윤찬영/.test(seen.files["2-연차.md"]) && /Earlier: 6 on/.test(seen.files["1-실기.md"]));
+expect("no total and no order by number", (() => { const names = [...seen.files["people.md"].matchAll(/^## (.+)$/gm)].map((m) => m[1]); return names.join() === [...names].sort((a, b) => a.localeCompare(b, "ko")).join() && !/total|sum|average/i.test(seen.files["people.md"]); })());
+await criteria("## 실기\n로봇을 실물에서 얼마나 돌려 봤나. 2 시뮬레이션만, 8 남의 현장.\n");
+seen = await viewOf("searches/other");
+expect("a dropped criterion keeps what was placed on it", /no longer in CRITERIA/.test(seen.files["dropped-연차.md"]));
+expect("another company's search sees none of it", !Object.keys((await viewOf("searches/acme")).files).length && !(await call("people/kim", "score_people", { placings: [] })).text.includes("Noted"));
+clock.set(started);
 
 // An address they published themselves, when there is no other
 const ask = { name: "Seo", profile: "https://lab.test.ac.kr/members#seo", ask: "보행 제어" };
@@ -212,7 +312,13 @@ r = await call("searches/acme", "open_conversation", { ...ask, address: { email:
 expect("one that holds opens the conversation", !r.error && (await store.findPerson(ask.profile, ask.name))?.emails[0] === "seo@lab.test.ac.kr");
 
 // What Harper learns by talking reaches later searches; the person's own answer stays inside
-await call("people/kim", "save_assessment", { assessment: "학습은 외부 연구실이 했고 본인은 통합을 맡음. 스타트업 속도에 맞음", evidence: "대화" });
+const kimFile = (await store.poolFileOf((await store.person("kim"))!)).path;
+saved = await writeAs("people/kim", kimFile, "# Kim\n\nhttps://p.test/in/kim\n\n학습은 외부 연구실이 했고 본인은 통합을 맡음. 스타트업 속도에 맞음\n");
+expect("a person's desk writes that person's file", saved.saved.includes(kimFile));
+expect("and no one else's", !(await writeAs("people/kim", "pool/choi.md", "# x\n")).saved.length && /200셀/.test((await store.readFile("pool/choi.md")) ?? ""));
+// Met again through another page that only their file names, they are the same person
+saved = await writeAs("searches/acme", kimFile, "# Kim\n\nhttps://p.test/in/kim\nhttps://github.com/kimcodes\n\n통합을 맡음. 스타트업 속도에 맞음\n");
+expect("a page only their file names leads to the same conversation", (await store.findPerson("https://github.com/kimcodes", "K. Codes"))?.id === "kim");
 await store.writeFile("people/kim/MATCHING.md", "휴머노이드 팀 리드 자리", clock.now().toISOString());
 r = await call("searches/other", "known_people", { words: ["휴머노이드"] });
 expect("someone is found by what they would want, with Harper's assessment", /통합을 맡음/.test(r.text) && /휴머노이드/.test(r.text) && /people\/kim/.test(r.text));
@@ -232,8 +338,10 @@ expect("a search sees whom the company still wants to meet and who was approache
 const kimView = await openView(store, "people/kim", clock.now());
 const kimWake = await wakeMessage(store, kimView, [], clock.now());
 closeView(kimView);
+expect("the search sees the person's own answer beside the company's", /The company wants to meet them/.test(acmeWake) && /They said no to meeting: 가족 사정/.test(acmeWake));
 expect("their own answer is not listed as something the company knows", !/What the company knows of this person:[^\n]*가족 사정/.test(kimWake) && /Their answer, as recorded:[^\n]*가족 사정/.test(kimWake));
-expect("a person's Harper sees how likely the company's yes is, without names", /How the company has answered about people in this search so far: wanted to meet 1, passed on 0/.test(kimWake));
+expect("a person's Harper sees how likely the company's yes is, without names", /How the company has answered about the people Harper brought it in this search: wanted to meet 1, passed on 0/.test(kimWake));
+expect("and not the brief or the conversation with the company", !/searches\/acme\/BRIEF\.md|searches\/acme\/thread\.md/.test(kimWake));
 
 // The weekly review
 await store.startWake({ id: "w0", desk: "searches/acme", at: clock.now().toISOString(), model: "t", system: "h", systemText: "s", events: [], prompt: "", runner: "t" });
@@ -252,7 +360,7 @@ expect("the review is set once, for Monday 10:00 in Seoul", reviews.length === 1
 // A channel that fails
 failNext = true;
 r = await call("searches/acme", "send", { text: "will fail" });
-expect("a failed send is reported to the desk and recorded", r.error && /mailbox full/.test(r.text) && (await store.messagesByDelivery("failed")).length === 1);
+expect("a failed send is reported to the desk and recorded", r.error && /mailbox full/.test(r.text) && (await store.messagesByDelivery("failed")).filter((m) => m.text === "will fail").length === 1);
 
 // Opting out
 await call("people/kim", "stop_contact", { reason: "asked to stop" });
@@ -307,18 +415,59 @@ const leeBefore = await leeInput();
 await store.recordLookup({ ref: "https://p.test/in/lee", name: "Lee", source: "harper-people-data", found: true, costUsd: 0, at: clock.now().toISOString() });
 expect("the person desk is told where the address came from", !/people data/.test(leeBefore) && /their own address, not an employer's, from Harper's people data/.test(await leeInput()));
 
+// Whether someone can be reached, and a lookup that failed is not an answer about them
+r = await call("searches/acme", "can_reach", { people: [{ name: "Choi", profile: "https://p.test/in/choi" }, { name: "Nobody", profile: "https://p.test/in/none" }, { name: "Park", profile: "https://p.test/in/park" }] });
+expect("can_reach tells who can be written to, without addresses", !r.error && /Choi: can be written to/.test(r.text) && /Nobody: no address found/.test(r.text) && /Park: asked not to be contacted/.test(r.text) && !/@/.test(r.text));
+expect("can_reach opens nothing", !(await store.findPerson("https://p.test/in/choi", "Choi")));
+await store.recordLookup({ ref: "https://www.linkedin.com/in/yoo-test", name: "Yoo", source: "treg", found: false, costUsd: 0.04, detail: { status: 200, verdict: "valid", refused: "the address does not look like this person's" }, at: clock.now().toISOString() });
+r = await call("searches/acme", "can_reach", { people: [{ name: "Yoo", profile: "https://www.linkedin.com/in/yoo-test" }] });
+expect("can_reach says an address was found but not used, without showing it", /Yoo: no address of theirs found: the address service gave one, but the address does not look like this person's/.test(r.text) && !/@/.test(r.text));
+const { lookupContact: find } = await import("../src/live/contacts.js");
+const [realFetch, realKey, realDb] = [globalThis.fetch, process.env.TREG_API_KEY, process.env.DATABASE_URL];
+delete process.env.DATABASE_URL;
+let [answers, calls] = [[401, {}] as [number, unknown], 0];
+globalThis.fetch = (async () => (calls++, new Response(JSON.stringify(answers[1]), { status: answers[0] }))) as typeof fetch;
+const seek = () => find("Ada Byron", "https://www.linkedin.com/in/ada-byron", store, clock.now()).then((e) => e.join(), (error: Error) => `down: ${error.message}`);
+process.env.TREG_API_KEY = "off";
+expect("a switched-off lookup asks no one", /switched off/.test(await seek()) && calls === 0);
+process.env.TREG_API_KEY = "k";
+expect("a refused lookup is not 'no address', and is asked again", /refused \(401\)/.test(await seek()) && /refused/.test(await seek()) && calls === 2 && (await store.lookupsRefused(new Date(0))) === 2);
+answers = [200, { output: {} }];
+expect("an empty answer is kept and not asked again", (await seek()) === "" && (await seek()) === "" && calls === 3);
+globalThis.fetch = realFetch;
+realKey === undefined ? delete process.env.TREG_API_KEY : (process.env.TREG_API_KEY = realKey);
+if (realDb) process.env.DATABASE_URL = realDb;
+
 // Review mode: the team hears that something waits for them
 const heldFor: string[] = [];
 world.holdsOutbound = true;
 world.held = async (m) => void heldFor.push(m.id);
 r = await call("searches/acme", "send", { text: "held one" });
 expect("a held message is not sent and the team is told", r.error === false && /Held/.test(r.text) && heldFor.length === 1);
+world.held = async () => {
+  throw new Error("no Slack channel is set for the team");
+};
+r = await call("searches/acme", "send", { text: "held two", replaces_held: true });
+expect("when the team could not be told of it, the desk hears so", r.error === false && /Nobody on the team was told of it/.test(r.text));
+world.held = async (m) => void heldFor.push(m.id);
+const teamChannel = process.env.HEADHUNTER_TEAM_SLACK_CHANNEL;
+delete process.env.HEADHUNTER_TEAM_SLACK_CHANNEL;
+const unposted = await new LiveWorld(store, "hold").dispatch({ id: "x", desk: "searches/acme", party: "team", text: "q", meta: {} } as unknown as Message);
+if (teamChannel !== undefined) process.env.HEADHUNTER_TEAM_SLACK_CHANNEL = teamChannel;
+expect("a question for the team that Slack never took is not recorded as sent", unposted.delivery === "failed" && /nobody on the team was told/.test(unposted.detail ?? ""));
+book["https://p.test/in/moon"] = "moon@mail.test";
+const newcomer = { name: "Moon", profile: "https://p.test/in/moon", ask: "x" };
+await call("searches/acme", "open_conversation", newcomer);
+await call("people/moon", "send", { text: "first mail", subject: "x", for_team: "x" });
+await call("searches/acme", "take_back", { person: "people/moon", why: "wait" });
+r = await call("searches/acme", "open_conversation", newcomer);
+expect("a message that never went out is not called contact", !r.error && /Nothing Harper wrote has reached them/.test(r.text) && (await store.messages("people/moon")).some((m) => m.delivery === "discarded"));
 world.holdsOutbound = false;
 
 // A document they can edit
 const later = (minutes: number) => clock.set(new Date(clock.now().getTime() + minutes * 60_000));
 const pendingOn = async (desk: string, kind: string) => (await store.pendingFor(desk)).filter((e) => e.kind === kind);
-const wakeOn = (desk: string) => store.pendingFor(desk).then((events) => beginWake(h as unknown as Harness, desk, events, "check", (id) => path.join(ws, id)));
+const wakeOn = (desk: string) => store.pendingFor(desk).then((events) => beginWake({ ...h, world } as unknown as Harness, desk, events, "check", (id) => path.join(ws, id)));
 const endOn = (w: Awaited<ReturnType<typeof wakeOn>>) => endWake(h as unknown as Harness, w, { steps: [], final: "" });
 for (const e of await store.pendingFor("searches/acme")) await store.finish([e.id], "w0");
 r = await call("searches/acme", "write_document", { title: "찾는 분", text: "# 찾는 분\n\n- 로봇 제어 5년 이상\n- 주 5일 출근" });
@@ -355,6 +504,8 @@ expect("not due before five minutes", !dueByDesk(await store.pending(), clock.no
 later(5);
 expect("due after", dueByDesk(await store.pending(), clock.now()).has("searches/acme"));
 let w = await wakeOn("searches/acme");
+expect("a wake that isn't under review says nothing of one", !/waits for the Harper team to read/.test(w.prompt));
+expect("under review the wake says so at the start", /waits for the Harper team to read/.test(await wakeMessage(store, await openView(store, "searches/acme", clock.now(), path.join(ws, "reviewed")), [], clock.now(), "", [], true)));
 expect("the wake shows what changed and nothing that didn't", /- - 로봇 제어 5년 이상/.test(w.prompt) && /\+ \* 로봇 제어 3년 이상/.test(w.prompt) && /\+ \* 주 3일 출근/.test(w.prompt) && !/- # 찾는 분/.test(w.prompt));
 later(1);
 await edit(3, "# 찾는 분\n\n* 로봇 제어 3년 이상\n* 주 2일 출근");
@@ -414,6 +565,20 @@ const third = await store.inTx((q) => enterCall(q, q2.link_key, clock.now()));
 await store.inTx((q) => callReport(q, third!.call.room_key!, { from: 0, turns: [{ who: "harper", text: "들리세요?", at: clock.now().toISOString() }], live: true }, clock.now()));
 await store.inTx((q) => closeCall(q, quiet, "they_left", clock.now()));
 expect("a call nobody spoke in leaves no message from them", (await store.messages("searches/acme")).filter((m) => m.channel === "call").length === 1 && /nobody spoke/.test((await pendingOn("searches/acme", "call"))[0].text));
+
+// The session that works a person's desk keeps their file in pool/ too
+{
+  const live = { ...h, world, runner: "check:1" } as unknown as Harness;
+  await store.enqueue({ desk: "people/kim", at: clock.now().toISOString(), kind: "note", from: "the Harper team", text: "x" }, clock.now().toISOString());
+  let desk = "";
+  for (let opened = await next(live, `check${process.pid}`, false); opened && desk !== "people/kim"; opened = desk === "people/kim" ? opened : await next(live, `check${process.pid}`, false)) {
+    const s = loadWake(opened.match(/Wake id: (\S+)\./)![1]);
+    desk = s.desk;
+    if (desk === "people/kim") fs.appendFileSync(path.join(s.root, kimFile), "\n통화에서 들은 실력\n");
+    await finish(live, s, "끝");
+  }
+  expect("what a session writes in a person's own file is kept when it finishes", desk === "people/kim" && /통화에서 들은 실력/.test((await store.readFile(kimFile))!));
+}
 
 await db.close();
 fs.rmSync(ws, { recursive: true, force: true });

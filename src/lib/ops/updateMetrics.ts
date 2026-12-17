@@ -135,6 +135,15 @@ const COMPANY_RECOMMENDATION_PATH =
   "정기 실행·예약·리뷰 실행이 도는 동안 저장된 추천은 정기 실행, 나머지는 채팅 추천으로 셉니다. 두 막대를 더하면 '회사 연락하기'(추천 반응 그래프)의 분모입니다.";
 const COMPANY_MAIL =
   "메일은 그 사람의 Gmail에서 발송에 성공한 메일 중 받는 사람·참조 주소의 도메인이 회사 홈페이지 도메인과 같은 것입니다. 홈페이지가 채용 플랫폼·링크 서비스·개인 메일 도메인이면 맞추지 않습니다.";
+/** Which runs and mails the 정기 메일 rows read (fetchPeriodicMailDays, the /ops/metrics/periodic-contact rule). */
+const PERIODIC_RUN =
+  "정기 실행은 Harper의 기본 주기 실행이고, 돌기 전에 취소된 것은 뺍니다. 실행이 만들어진 날로 세며, /ops/metrics/periodic-contact와 같은 정의입니다. 사람이 부탁한 예약과 하루 확인은 세지 않습니다.";
+/** 방문: the activity of the /ops retention logs, as on /ops/metrics/periodic-contact. */
+const PERIODIC_VISIT =
+  "방문은 로그인이나 Career 화면에서 한 행동이고, 메일을 눌러서 왔는지는 가리지 않습니다.";
+const PERIODIC_RUN_REACTION =
+  "메일을 보내지 않은 실행도 분모에 넣어, 메일을 더 보낸 만큼 사람들이 더 반응했는지 봅니다. 메일을 보낸 실행은 메일이 나간 때부터, 보내지 않은 실행은 끝난 때부터 24시간입니다.";
+const PERIODIC_MAIL_SO_FAR = "24시간이 안 지난 메일은 지금까지 한 것으로 세므로 최근 값은 오를 수 있습니다.";
 
 /** How the 둘러보기 rows count (UPDATE_METRICS_EXPLORE_SQL). */
 /** Every metric the screen can draw. Keys are stable: tracked changes and stored snapshots refer to them. */
@@ -756,6 +765,72 @@ export const UPDATE_METRICS = {
     label: "메일 링크 클릭→온보딩 완료",
     unit: "percent",
   },
+  periodicRuns: {
+    better: null,
+    detail: `Harper의 기본 정기 실행이 돈 수입니다. ${PERIODIC_RUN}`,
+    label: "정기 실행",
+    unit: "count",
+  },
+  periodicMails: {
+    better: null,
+    detail: `정기 실행 중 메일을 보낸 수입니다. ${PERIODIC_RUN}`,
+    label: "정기 메일",
+    unit: "count",
+  },
+  periodicMailRate: {
+    better: "up",
+    detail: `정기 실행 중 메일을 보낸 비율입니다. 계산: 정기 메일 ÷ 정기 실행. 맞는 기회가 없거나 프로필이 비어 보내지 않은 실행도 분모에 들어갑니다. ${PERIODIC_RUN}`,
+    label: "정기 실행 중 메일 발송",
+    unit: "percent",
+  },
+  periodicMailDaytimeRate: {
+    better: "up",
+    detail: `정기 메일 중 받는 사람의 현지 시각으로 08~20시에 나간 비율입니다. 시간대는 지금 저장된 브라우저 시간대, 없으면 프로필 위치로 정하고, 둘 다 없으면 서울로 봅니다. 08~20시는 실행이 시작하는 시간이라, 20시 직전에 시작한 실행의 메일은 20시를 조금 넘길 수 있습니다. ${PERIODIC_RUN}`,
+    label: "현지 08~20시 발송",
+    unit: "percent",
+  },
+  periodicMailOpenRate: {
+    better: "up",
+    detail: `정기 메일 중 24시간 안에 열린 비율입니다(Resend 열람 기록). 메일 앱이 대신 연 것도 들어갈 수 있습니다. ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "24시간 안 열람",
+    unit: "percent",
+  },
+  periodicMailVisitRate: {
+    better: "up",
+    detail: `정기 메일 중 받은 사람이 24시간 안에 Harper에 들어온 비율입니다. ${PERIODIC_VISIT} ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "24시간 안 방문",
+    unit: "percent",
+  },
+  periodicMailReplyRate: {
+    better: "up",
+    detail: `정기 메일 중 받은 사람이 24시간 안에 Harper에게 메일로 답장한 비율입니다. '메일 선택지 버튼' 줄의 답장은 72시간 안에 그 메일에 온 것만 세어 값이 다릅니다. ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "24시간 안 답장",
+    unit: "percent",
+  },
+  periodicMailReturnRate: {
+    better: "up",
+    detail: `정기 메일 중 받은 사람이 24시간 안에 Harper에 들어오거나 메일로 답장한 비율입니다. ${PERIODIC_VISIT} ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "메일 뒤 24시간 안 방문·답장",
+    unit: "percent",
+  },
+  periodicRunVisitRate: {
+    better: "up",
+    detail: `정기 실행 중 그 사람이 24시간 안에 Harper에 들어온 비율입니다. ${PERIODIC_RUN_REACTION} ${PERIODIC_VISIT} ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "실행 대비 방문",
+    unit: "percent",
+  },
+  periodicRunReplyRate: {
+    better: "up",
+    detail: `정기 실행 중 그 사람이 24시간 안에 Harper에게 메일로 답장한 비율입니다. ${PERIODIC_RUN_REACTION} ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "실행 대비 답장",
+    unit: "percent",
+  },
+  periodicRunReturnRate: {
+    better: "up",
+    detail: `정기 실행 중 그 사람이 24시간 안에 Harper에 들어오거나 메일로 답장한 비율입니다. ${PERIODIC_RUN_REACTION} ${PERIODIC_VISIT} ${PERIODIC_MAIL_SO_FAR} ${PERIODIC_RUN}`,
+    label: "실행 대비 방문·답장",
+    unit: "percent",
+  },
 } as const satisfies Record<string, UpdateMetricDefinition>;
 
 export type UpdateMetricKey = keyof typeof UPDATE_METRICS;
@@ -827,6 +902,7 @@ export type OpsTrackedChange = UpdateMetricChart & {
   line?: "solid";
 };
 
+const PR_648 = { label: "PR #648", url: "https://github.com/matchharper/harper_beta/pull/648" };
 const PR_618 = { label: "PR #618", url: "https://github.com/matchharper/harper_beta/pull/618" };
 const PR_617 = { label: "PR #617", url: "https://github.com/matchharper/harper_beta/pull/617" };
 const PR_516 = { label: "PR #516", url: "https://github.com/matchharper/harper_beta/pull/516" };
@@ -993,6 +1069,34 @@ export const OPS_TRACKED_CHANGES: OpsTrackedChange[] = [
     primary: "inAppOutsideRate",
     talentCharts: ["signups"],
     title: "Userflow 개선 · 앱 안 브라우저",
+  },
+  {
+    // 정기 실행 개선 (#648): two changes of one deploy, a row each because their denominators differ. What matters is
+    // whether people came back and replied (사용자 2026-12-16); how much was sent in the hours is one line beside it.
+    bars: ["periodicMails"],
+    deployedOn: "2026-12-11",
+    detail:
+      "정기 실행이 받는 사람의 현지 08~20시에만 시작합니다. 밤에 걸린 실행은 12시간 뒤로 옮겨 낮에 고르게 나갑니다.",
+    key: "periodic-mail-hours",
+    links: [PR_648],
+    lines: ["periodicMailVisitRate", "periodicMailReplyRate", "periodicMailOpenRate", "periodicMailDaytimeRate"],
+    primary: "periodicMailReturnRate",
+    talentCharts: [],
+    title: "정기 메일 · 낮에 보내기",
+  },
+  {
+    // Read against runs, not mails: sending more only helps if more of all the people it ran for came back.
+    // Mails are a part of runs, so the bars stand side by side like applySuccessChart.
+    bars: ["periodicRuns", "periodicMails"],
+    deployedOn: "2026-12-11",
+    detail:
+      "'지난 메일에 답이 없다'는 이유로 정기 메일을 거르게 하던 지침을 뺐습니다. Harper는 마지막으로 방문하고 반응한 때와 그 뒤 보낸 메일 수를 보고 정하고, 오래 반응이 없으면 메일로 먼저 알리고 주기를 바꿉니다.",
+    key: "periodic-mail-sent",
+    links: [PR_648],
+    lines: ["periodicRunVisitRate", "periodicRunReplyRate", "periodicMailRate"],
+    primary: "periodicRunReturnRate",
+    talentCharts: ["activeTalents", "dau", "wau"],
+    title: "정기 메일 · 답 없어도 보내기",
   },
   {
     // The /jobs path in one place (2026-12-10): no row fit it. 로그인 is the landing's login screen and 온보딩 the
@@ -1561,6 +1665,26 @@ export type UpdateMetricsEmailRow = {
   plainReplied: number;
 };
 
+/** Harper's default runs of one KST day and the mails they sent (fetchPeriodicMailDays). */
+export type UpdateMetricsPeriodicMailRow = {
+  day: string;
+  /** Runs that were not cancelled. */
+  ran: number;
+  mailed: number;
+  /** Mails sent inside CONTACT_HOURS in the recipient's own time. */
+  inHours: number;
+  /** Mails opened within 24 hours. */
+  opened: number;
+  /** Mails whose recipient came to Harper, replied, or did either, within 24 hours. */
+  mailVisited: number;
+  mailReplied: number;
+  mailReturned: number;
+  /** The same over every run, mailed or not. */
+  runVisited: number;
+  runReplied: number;
+  runReturned: number;
+};
+
 export type UpdateMetricsUnseenReplyRow = {
   acted: number;
   day: string;
@@ -1832,6 +1956,7 @@ export function buildOpsUpdateMetrics(args: {
   /** Browsers that came to a /jobs posting from Google job search (UPDATE_METRICS_GOOGLE_JOBS_SQL). */
   googleJobs?: UpdateMetricsLandingRow[];
   nowMs: number;
+  periodicMail?: UpdateMetricsPeriodicMailRow[];
   recommendations: UpdateMetricsRecommendationRow[];
   recommendationTurns?: UpdateMetricsRecommendationTurnRow[];
   signups: UpdateMetricsSignupRow[];
@@ -2056,7 +2181,31 @@ export function buildOpsUpdateMetrics(args: {
   ]);
   const events = daily(args.events, ["profileViews", "replySignups", "waitingActed", "waitingUpdates"]);
 
+  const periodicMail = daily(args.periodicMail, [
+    "inHours",
+    "mailed",
+    "mailReplied",
+    "mailReturned",
+    "mailVisited",
+    "opened",
+    "ran",
+    "runReplied",
+    "runReturned",
+    "runVisited",
+  ]);
+
   const metrics: Record<UpdateMetricKey, UpdateMetricValue[]> = {
+    periodicRuns: count(periodicMail.map((item) => item.ran)),
+    periodicMails: count(periodicMail.map((item) => item.mailed)),
+    periodicMailRate: periodicMail.map((item) => rate(item.mailed, item.ran)),
+    periodicMailDaytimeRate: periodicMail.map((item) => rate(item.inHours, item.mailed)),
+    periodicMailOpenRate: periodicMail.map((item) => rate(item.opened, item.mailed)),
+    periodicMailVisitRate: periodicMail.map((item) => rate(item.mailVisited, item.mailed)),
+    periodicMailReplyRate: periodicMail.map((item) => rate(item.mailReplied, item.mailed)),
+    periodicMailReturnRate: periodicMail.map((item) => rate(item.mailReturned, item.mailed)),
+    periodicRunVisitRate: periodicMail.map((item) => rate(item.runVisited, item.ran)),
+    periodicRunReplyRate: periodicMail.map((item) => rate(item.runReplied, item.ran)),
+    periodicRunReturnRate: periodicMail.map((item) => rate(item.runReturned, item.ran)),
     recommendationTurns: count(recommendationTurns.map((rows) => rows.length)),
     recommendationTurnMinutes: recommendationTurns.map((rows) => average(sum(rows, (row) => row.minutes), rows.length)),
     recommendationLikeRate: recommendationTurns.map((rows) =>

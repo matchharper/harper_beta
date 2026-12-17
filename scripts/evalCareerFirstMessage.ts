@@ -92,7 +92,7 @@ async function main() {
       talentExtras: scenario.extras.map((row: Row, i: number) => ({ id: `${spec.id}-extra-${i + 1}`, memo: null, ...row })),
     };
     const signupFinished = spec.signupFinished !== false;
-    const setting = { ...scenario.setting, preferred_locale: "ko", is_onboarding_done: signupFinished, status: "active", get_external_recommendation: true };
+    const setting = { ...scenario.setting, preferred_locale: "ko", is_onboarding_done: signupFinished, status: "active" };
     const structuredProfileText = buildTalentProfileContext({ profile: profileRow as any, structuredProfile: structuredProfile as any, setting: setting as any, includeResumeText: true, maxResumeChars: 3000 });
     const talentContextSection = renderTalentContextPrompt({ allBriefs: [], briefs: [], memories: [], memorySelection: "all", memoryTruncated: false } as any);
     const signedUpAt = shifted(spec.signedUpAt ?? fixture.signedUpAt);
@@ -139,8 +139,8 @@ async function main() {
       channel: "chat", backgroundInvocation: scheduled, scheduledWork: scheduled || undefined,
       includePostOnboardingConversationGuide: !scheduled,
       companyTalentRequestText: null, talentContextSection,
-      currentPreferences: { engagementTypes: scenario.setting.engagement_types, getExternalRecommendation: true, periodicIntervalDays: null,
-        preferredLocale: "ko", profileVisibility: scenario.setting.profile_visibility, recommendationBatchSize: null, talentSettingStatus: "active" },
+      currentPreferences: { engagementTypes: scenario.setting.engagement_types,
+        preferredLocale: "ko", profileVisibility: scenario.setting.profile_visibility, talentSettingStatus: "active" },
       gmailCapability: "not_connected", userChatTurnCount: 0,
       isConversationCompletedOpportunityRunActive: !scheduled, isOnboardingDone: true, signupFinished, officialJobSignupIntentPrompt: null,
       opportunityStatus: signupFinished ? { onboardingCompletedAt: signedUpAt } : null,

@@ -9,7 +9,8 @@ import { conversationMailSources, writeNote } from "@/lib/career/notes/store";
 import { db, workspaceDeps } from "../deps";
 import { WorkspaceError, notFound, readOnly } from "../errors";
 import { asFolder, formatDay, formatTime, matchesId, parseRecordName, recordName } from "../paths";
-import { briefDifference, withOptionDetails } from "../candidates";
+import { briefDifference, optionText, withOptionDetails } from "../candidates";
+import { RECENT_COMPANY_DAYS } from "../../matching/companyStanding";
 import { readContextRows } from "./userContext";
 import { fileTokens, ilikeAny, locateMatches, newestFirst, pageEntries } from "../readContract";
 import { applyTextEdits } from "../rows";
@@ -190,21 +191,26 @@ async function candidatesText(scope: WorkspaceScope, matching: MatchingRecord) {
   let details: string[][] = [];
   let detailsNote = "";
   try {
-    details = started?.key === keyOf(leading) ? await started.details : await readDetails(leading);
+    // The entries the first page settled are the start of the leading ones; only those after them are read now.
+    const settled = started ? started.key.split("\n") : [];
+    const count = settled.length && settled.length <= leading.length && keyOf(leading.slice(0, settled.length)) === started!.key ? settled.length : 0;
+    details = count
+      ? [...await started!.details, ...count < leading.length ? await readDetails(leading.slice(count)) : []]
+      : await readDetails(leading);
   } catch {
     detailsNote = "What the first options' postings and companies are could not be read this time; their lines are short.";
   }
   const render = (options: typeof pool.options, withDetails: boolean) => options.map((option, index) => {
-    const lines = (withDetails && details[index] ? withOptionDetails(option, details[index]) : option.text).split("\n");
+    const lines = (withDetails && details[index] ? withOptionDetails(option, details[index]) : optionText(option)).split("\n");
     return [lines[0], ...lines.slice(1).map(line => `  ${line}`)].join("\n");
   });
   const section = (title: string, options: typeof pool.options, withDetails = false) =>
     options.length ? ["", `## ${title} (${options.length.toLocaleString("en-US")})`, ...render(options, withDetails)] : [];
   return [
     `# Options of "${matching.title}"`,
-    `${pool.total.toLocaleString("en-US")} options evaluated: ${open.length.toLocaleString("en-US")} not yet recommended, ${recommended.length.toLocaleString("en-US")} recommended to them, ${closed.length.toLocaleString("en-US")} postings closed since. Each score was given against their search brief as it stood at the search that evaluated the option (search.md). The first ${CANDIDATE_DETAIL_OPTIONS} not yet recommended show what a search result shows: the posting's summary, the company's facts and what has passed between them and the company; the postings after them on the first page show their summary.`,
+    `${pool.total.toLocaleString("en-US")} options evaluated: ${(pool.openOptions ?? open.length).toLocaleString("en-US")} not yet recommended at ${open.length.toLocaleString("en-US")} companies, ${recommended.length.toLocaleString("en-US")} recommended to them, ${closed.length.toLocaleString("en-US")} postings closed since. Each score was given against their search brief as it stood at the search that evaluated the option (search.md). Not yet recommended lists one company per entry, at its best option, ordered by score times the company's weight; a company recommended lately is lower for ${RECENT_COMPANY_DAYS} days, and its line says so. The first ${CANDIDATE_DETAIL_OPTIONS} entries show what a search result shows: the posting's summary, the company's facts and what has passed between them and the company; the postings after them on the first page show their summary.`,
     detailsNote,
-    ...section("Not yet recommended, best first", open, true),
+    ...section("Not yet recommended, one company per entry, first in the list's order", open, true),
     ...section("Recommended to them, newest first", recommended),
     ...section("Postings closed since they were evaluated", closed),
   ].filter((line, index) => line !== "" || index > 0).join("\n") + "\n";
@@ -313,7 +319,7 @@ function folderEntries(state: NotesState, scope: WorkspaceScope, folder: string)
   });
   const matchingFiles = (base: string, matching: MatchingRecord, depth: 1 | 2): WorkspaceListing[] => [
     { path: `${base}search.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "fixed conditions and exploration so far of this search", depth },
-    { path: `${base}candidates.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "every option this search evaluated: not yet recommended (best first, the first with their postings and companies), recommended to them, closed since", depth },
+    { path: `${base}candidates.md`, kind: "file", tokens: -1, updatedAt: matching.updatedAt, description: "every option this search evaluated: not yet recommended (one company per entry in the list's order, the first with their postings and companies), recommended to them, closed since", depth },
   ];
   const notesFolder = (base: string, notes: NoteRecord[], depth: 1 | 2): WorkspaceListing[] => notes.length
     ? [{ path: `${base}notes/`, kind: "folder", tokens: 0, updatedAt: newestFirst(notes)[0].updatedAt, description: "earlier work notes of this search, read-only", count: notes.length, depth }]

@@ -138,7 +138,9 @@ test("row files read back: removed markers delete, changed text updates, plain l
   assert.deepEqual(diffRows(model.sections.flatMap(section => section.rows), emptied.rows, "USER.md").deleted.map(row => row.id), ["m2"]);
   const broken = parseRowText(rendered.text.replace("## Brief\n", ""), { preamble: model.preamble, sections: model.sections, idPattern: /^[bm]\d+$/ });
   assert.match(broken.problems.join(";"), /## Brief/);
-  assert.throws(() => diffRows(model.sections.flatMap(section => section.rows), [{ id: "m9", section: "memory1", text: "x", line: 1 }], "USER.md"), /has no row m9/);
+  // A marker the file never had adds its line as a new row.
+  assert.deepEqual(diffRows(model.sections.flatMap(section => section.rows), [{ id: "m9", section: "memory1", text: "x", line: 1 }], "USER.md").added,
+    [{ text: "x", section: "memory1", line: 1 }]);
 });
 
 test("paths: revisions, slugs, record names and ledger keys", () => {

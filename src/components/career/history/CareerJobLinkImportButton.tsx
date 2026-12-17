@@ -18,6 +18,7 @@ import { useMessages } from "@/i18n/useMessage";
 import { useCareerApi } from "@/hooks/career/useCareerApi";
 import { useCareerHistoryContext } from "@/components/career/CareerSidebarContext";
 import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
+import { DotsButton } from "../dots/CareerDotsControls";
 
 const MAX_IMPORT_ITEMS = 20;
 
@@ -348,14 +349,12 @@ export default function CareerJobLinkImportButton() {
   return (
     <>
       {dots ? (
-        <BareButton
-          type="button"
-          className="career-dots-button"
+        <DotsButton
           onClick={() => setOpen(true)}
         >
           <PlusSign size={18} />
           {t("career.dots.progress.add", "직접 추가")}
-        </BareButton>
+        </DotsButton>
       ) : (
         <MuteButton
           type="button"

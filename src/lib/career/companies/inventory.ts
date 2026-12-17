@@ -3,6 +3,7 @@ import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { eligibilitySql } from "@/lib/externalRecommendationsV2/roleSql";
 import { sqlLiteral } from "@/lib/talentOnboarding/jobPostingRecommendations";
+import { periodicContactOffSql } from "../schedules/server";
 
 export type FollowCompany = {
   id: string;
@@ -55,7 +56,8 @@ export async function readFollowInventory(
       LEFT JOIN public.company_workspace w ON w.company_workspace_id=f.company_workspace_id
       JOIN public.talent_setting s ON s.user_id=f.talent_id
       WHERE f.talent_id=${owner} AND f.unfollowed_at IS NULL
-        AND ((coalesce(s.get_external_recommendation,true) AND s.status IS DISTINCT FROM 'stopped') OR (coalesce(s.get_internal_recommendation,true) AND coalesce(s.profile_visibility,'')<>'dont_share'))
+        -- What follows bring reaches them only while Harper may contact them on its own, so no paid work before that.
+        AND NOT ${periodicContactOffSql("f.talent_id")}
         AND NOT EXISTS(SELECT 1 FROM unnest(coalesce(s.blocked_companies,'{}'::text[])) b(name)
           WHERE lower(btrim(b.name)) IN (lower(btrim(f.company_name)),lower(btrim(c.name)),lower(btrim(w.company_name)),lower(btrim(w.published_name)),w.company_workspace_id::text))
     ), roles AS MATERIALIZED (
@@ -68,8 +70,8 @@ export async function readFollowInventory(
       WHERE coalesce(lower(btrim(cr.information->>'testOnly')),'') NOT IN ('true','1','yes','on')
         AND NOT EXISTS(SELECT 1 FROM unnest(coalesce(s.blocked_companies,'{}'::text[])) b(name)
           WHERE lower(btrim(b.name)) IN (lower(btrim(cw.company_name)),lower(btrim(cw.published_name)),cw.company_workspace_id::text))
-        AND ((coalesce(s.get_external_recommendation,true) AND s.status IS DISTINCT FROM 'stopped' AND ${eligibilitySql({ userId, blockedCompanies: [], includePreviouslyRecommended: true })})
-          OR (coalesce(s.get_internal_recommendation,true) AND coalesce(s.profile_visibility,'')<>'dont_share'
+        AND (${eligibilitySql({ userId, blockedCompanies: [], includePreviouslyRecommended: true })}
+          OR (coalesce(s.profile_visibility,'')<>'dont_share'
             AND cr.source_type='internal'
             AND EXISTS (SELECT 1 FROM public.talent_opportunity_recommendation p
               WHERE p.talent_id=${owner} AND p.role_id=cr.role_id)

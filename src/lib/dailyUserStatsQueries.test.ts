@@ -86,9 +86,10 @@ test("daily report queries preserve onboarding history and count included web ap
             ];
           }
         } else if (table === "talent_setting") {
-          rows = [
-            { user_id: "missing-user", get_external_recommendation: false },
-          ];
+          rows = [{ user_id: "missing-user", profile_visibility: "exceptional_only" }];
+        } else if (table === "talent_agent_schedules") {
+          assert.equal(params.get("schedule_key"), "eq.career_check_in");
+          rows = [{ talent_id: "missing-user" }];
         } else if (table === "talent_simulate_application") {
           assert.ok(params.get("select")?.includes(
             "talent_messages!talent_simulate_application_start_offer_message_id_fkey!inner(message_type)"
@@ -136,7 +137,7 @@ test("daily report queries preserve onboarding history and count included web ap
   ), "starts from older cards remain visible without same-day tool calls");
   assert.equal(report.onboardingCompletedNoRecommendationUserCount, 1);
   assert.equal(
-    report.onboardingCompletedNoRecommendationInternalOnlyUserCount,
+    report.onboardingCompletedNoRecommendationContactOffUserCount,
     1
   );
   assert.equal(report.onboardingCompletedNoEmailUserCount, 2);

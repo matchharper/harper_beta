@@ -95,6 +95,13 @@ function condition(column: string, op: string, raw: unknown): (row: Row) => bool
     case "neq": return row => String(columnValue(row, column)) !== String(value);
     case "is": return row => value === null ? columnValue(row, column) == null : String(columnValue(row, column)) === String(value);
     case "like": case "ilike": return row => likeRegex(String(value)).test(String(columnValue(row, column) ?? ""));
+    case "match": case "imatch": {
+      // PostgREST regex (~ / ~*); a quoted value escapes \\ and \".
+      const quoted = /^"(.*)"$/s.exec(String(value));
+      const source = quoted ? quoted[1].replace(/\\(["\\])/g, "$1") : String(value);
+      const regex = new RegExp(source, op === "imatch" ? "i" : "");
+      return row => regex.test(String(columnValue(row, column) ?? ""));
+    }
     case "gte": return row => compare(columnValue(row, column), value) >= 0;
     case "lte": return row => compare(columnValue(row, column), value) <= 0;
     case "gt": return row => compare(columnValue(row, column), value) > 0;

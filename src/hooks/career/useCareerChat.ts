@@ -1,4 +1,5 @@
 import { MAX_CAREER_MESSAGE_ATTACHMENTS } from "@/lib/career/messageAttachments";
+import { useResolveCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import type { CareerDevSkill } from "@/lib/career/devSkill";
 import { receiveCareerReply } from "./careerReplyStream";
 import { useCareerWorkspaceUiStore } from "@/store/useCareerWorkspaceUiStore";
@@ -275,6 +276,8 @@ export const useCareerChat = ({
   const { locale, setLocale } = useMessages();
   const textChatModel = useCareerTextChatModelStore((state) => state.model);
   const conversationVersion = useCareerWorkspaceUiStore((state) => state.conversationVersion);
+  // Theme B's chat draws a reply's [[bubble]] parts as separate bubbles; the server allows it for its users only.
+  const messageBubbles = useResolveCareerDotsSkin(user);
   const recommendationPace = useCareerWorkspaceUiStore((state) => state.recommendationPace);
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
   const promptVariant = useCareerPromptVariantStore((state) => state.variant);
@@ -811,7 +814,7 @@ export const useCareerChat = ({
             actionItem: args.actionItem, conversationStarterId: args.conversationStarterId,
             devSkill: args.devSkill,
             coachingActivityAction: args.coachingActivityAction, internalCallAnswerSubmission: args.internalCallAnswerSubmission, pendingAction: args.pendingAction,
-            locale, textChatModel, conversationVersion, recommendationPace, decisionsModel, promptVariant, timeZone: getCareerBrowserTimeZone() });
+            locale, textChatModel, conversationVersion, messageBubbles, recommendationPace, decisionsModel, promptVariant, timeZone: getCareerBrowserTimeZone() });
           admission.body = body;
           // Answers typed into a form are saved before the message, so Harper reads them with it.
           await flushCareerFormDraftSaves();
@@ -1001,6 +1004,7 @@ export const useCareerChat = ({
             textChatModel,
             promptVariant,
             conversationVersion,
+            messageBubbles,
             recommendationPace,
             decisionsModel,
             timeZone: getCareerBrowserTimeZone(),
@@ -1051,17 +1055,16 @@ export const useCareerChat = ({
             setLocalMessages((prev) => [...prev, streamAssistant]);
           };
 
-          const appendStreamDelta = (delta: string) => {
-            if (!delta) return;
-            ensureStreamAssistant();
-            const currentAssistant = activeStreamAssistantRef.current;
-            if (currentAssistant) {
-              activeStreamAssistantRef.current = {
-                ...currentAssistant,
-                content: `${currentAssistant.content}${delta}`,
-                typing: true,
-              };
-            }
+          // Words that arrived since the screen last drew are shown together once a frame: tokens come faster than
+          // frames, and each shown update re-renders the chat. The ref above always holds every word at once.
+          let pendingDelta = "";
+          let cancelDeltaFrame: (() => void) | null = null;
+          const flushStreamDelta = () => {
+            cancelDeltaFrame?.();
+            cancelDeltaFrame = null;
+            const delta = pendingDelta;
+            pendingDelta = "";
+            if (!delta || !isCurrentRequest() || cancelRequestedRef.current) return;
             setLocalMessages((prev) =>
               prev.map((item) =>
                 String(item.id) === streamAssistantId
@@ -1073,6 +1076,24 @@ export const useCareerChat = ({
                   : item
               )
             );
+          };
+          const appendStreamDelta = (delta: string) => {
+            if (!delta) return;
+            ensureStreamAssistant();
+            const currentAssistant = activeStreamAssistantRef.current;
+            if (currentAssistant) {
+              activeStreamAssistantRef.current = {
+                ...currentAssistant,
+                content: `${currentAssistant.content}${delta}`,
+                typing: true,
+              };
+            }
+            pendingDelta += delta;
+            if (cancelDeltaFrame) return;
+            // A DOM with no frames (a test's) shows each word as it comes.
+            if (typeof window.requestAnimationFrame !== "function") return flushStreamDelta();
+            const frame = window.requestAnimationFrame(flushStreamDelta);
+            cancelDeltaFrame = () => window.cancelAnimationFrame(frame);
           };
 
           const setStreamAssistantThinkingLogs = (logs: string[]) => {
@@ -1185,6 +1206,8 @@ export const useCareerChat = ({
             event,
           }: CareerChatStreamEvent) => {
             if (!isCurrentRequest() || cancelRequestedRef.current) return;
+            // Anything else that changes the reply lands after the words that came before it.
+            if (event !== "text_delta") flushStreamDelta();
             if (event === "user_message") {
               const payload = isRecord(data)
                 ? toStreamMessagePayload(data.message)
@@ -1541,6 +1564,7 @@ export const useCareerChat = ({
               await handleStreamEvent(parsedEvent);
             }
           }
+          flushStreamDelta();
 
           if (!streamDone) {
             throw new Error(tCareer(H.messageStreamEndedEarly));
@@ -1740,6 +1764,7 @@ export const useCareerChat = ({
       textChatModel,
       promptVariant,
       conversationVersion,
+      messageBubbles,
       recommendationPace,
       decisionsModel,
     ]

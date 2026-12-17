@@ -4,7 +4,7 @@
  "base": "cases-v1.json",
  "personas": {
   "minjae": {
-   "userId": "a1000000-0000-4000-8000-000000000005",
+   "userId": "a1000005-0000-4000-8000-000000000005",
    "email": "minjae.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -51,7 +51,7 @@
    "history": []
   },
   "yujin": {
-   "userId": "a1000000-0000-4000-8000-000000000006",
+   "userId": "a1000006-0000-4000-8000-000000000006",
    "email": "yujin.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -91,7 +91,7 @@
    "history": []
   },
   "jian": {
-   "userId": "a1000000-0000-4000-8000-000000000007",
+   "userId": "a1000007-0000-4000-8000-000000000007",
    "email": "jian.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -123,7 +123,7 @@
    "history": []
   },
   "daeun": {
-   "userId": "a1000000-0000-4000-8000-000000000008",
+   "userId": "a1000008-0000-4000-8000-000000000008",
    "email": "daeun.fixture@example.test",
    "profile": {
     "name": "정다은",
@@ -184,7 +184,7 @@
    ]
   },
   "haeun": {
-   "userId": "a1000000-0000-4000-8000-000000000009",
+   "userId": "a1000009-0000-4000-8000-000000000009",
    "email": "haeun.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -219,7 +219,7 @@
    "history": []
   },
   "taeha": {
-   "userId": "a1000000-0000-4000-8000-000000000010",
+   "userId": "a1000010-0000-4000-8000-000000000010",
    "email": "taeha.fixture@example.test",
    "profile": {
     "name": "김태하",
@@ -287,7 +287,7 @@
    ]
   },
   "javier": {
-   "userId": "a1000000-0000-4000-8000-000000000011",
+   "userId": "a1000011-0000-4000-8000-000000000011",
    "email": "javier.fixture@example.test",
    "profile": {
     "name": "Javier Morales",
@@ -344,12 +344,12 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000034",
+     "role": "b2000034-0000-4000-8000-000000000034",
      "recommended": "-4d",
      "fit_summary": "Strategy and planning at a large digital bank"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000035",
+     "role": "b2000035-0000-4000-8000-000000000035",
      "recommended": "-4d",
      "fit_summary": "Regional business operations at a logistics group"
     }
@@ -373,7 +373,7 @@
    ]
   },
   "hyunseo": {
-   "userId": "a1000000-0000-4000-8000-000000000012",
+   "userId": "a1000012-0000-4000-8000-000000000012",
    "email": "hyunseo.fixture@example.test",
    "profile": {
     "name": "박현서",
@@ -435,7 +435,7 @@
    ]
   },
   "gaeun": {
-   "userId": "a1000000-0000-4000-8000-000000000013",
+   "userId": "a1000013-0000-4000-8000-000000000013",
    "email": "gaeun.fixture@example.test",
    "profile": {
     "name": "최가은",
@@ -483,7 +483,7 @@
    "history": []
   },
   "taeyun": {
-   "userId": "a1000000-0000-4000-8000-000000000014",
+   "userId": "a1000014-0000-4000-8000-000000000014",
    "email": "taeyun.fixture@example.test",
    "profile": {
     "name": "서태윤",
@@ -520,7 +520,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000011",
+     "role": "b2000011-0000-4000-8000-000000000011",
      "recommended": "-1d",
      "fit_summary": "연봉이 높고 서버 전체를 처음부터 맡는 자리"
     }
@@ -550,12 +550,12 @@
     {
      "role": "assistant",
      "at": "-1d",
-     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000000-0000-4000-8000-000000000010\"}]]"
+     "content": "먼저 보여드리고 싶은 곳은 핀셋랩의 첫 백엔드 엔지니어 자리예요. 기본급이 1억 3천~1억 6천만 원이라 지금보다 확실히 오르고, 예약·결제 서버를 처음부터 설계하게 돼요.\n\n[[career_ui:{\"type\": \"card\", \"companyId\": \"c1000010-0000-4000-8000-000000000010\"}]]"
     }
    ]
   },
   "jiwoo": {
-   "userId": "a1000000-0000-4000-8000-000000000015",
+   "userId": "a1000015-0000-4000-8000-000000000015",
    "email": "jiwoo.fixture@example.test",
    "profile": {
     "name": "윤지우",
@@ -596,7 +596,7 @@
    "history": []
   },
   "sejun": {
-   "userId": "a1000000-0000-4000-8000-000000000016",
+   "userId": "a1000016-0000-4000-8000-000000000016",
    "email": "sejun.fixture@example.test",
    "profile": {
     "name": "박세준",
@@ -646,7 +646,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000012",
+     "role": "b2000012-0000-4000-8000-000000000012",
      "recommended": "-12d",
      "feedback": "like",
      "feedback_at": "-12d",
@@ -668,7 +668,7 @@
    ]
   },
   "haram": {
-   "userId": "a1000000-0000-4000-8000-000000000017",
+   "userId": "a1000017-0000-4000-8000-000000000017",
    "email": "haram.fixture@example.test",
    "profile": {
     "name": "오하람",
@@ -731,7 +731,7 @@
    ]
   },
   "sumin": {
-   "userId": "a1000000-0000-4000-8000-000000000018",
+   "userId": "a1000018-0000-4000-8000-000000000018",
    "email": "sumin.fixture@example.test",
    "profile": {
     "name": "정수민",
@@ -798,12 +798,12 @@
    ],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000027",
+     "role": "b2000027-0000-4000-8000-000000000027",
      "recommended": "-7d",
      "fit_summary": "기본급 1억 3,200만~1억 4,500만 원, 음성 연구자 2명"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000028",
+     "role": "b2000028-0000-4000-8000-000000000028",
      "recommended": "-7d",
      "fit_summary": "기본급 1억 3,500만~1억 5,000만 원, 연구팀 4명"
     }
@@ -827,7 +827,7 @@
    ]
   },
   "serin": {
-   "userId": "a1000000-0000-4000-8000-000000000019",
+   "userId": "a1000019-0000-4000-8000-000000000019",
    "email": "serin.fixture@example.test",
    "profile": {
     "name": "오세린",
@@ -873,7 +873,7 @@
    "history": []
   },
   "junho": {
-   "userId": "a1000000-0000-4000-8000-000000000020",
+   "userId": "a1000020-0000-4000-8000-000000000020",
    "email": "junho.fixture@example.test",
    "onboardingActive": true,
    "profile": {
@@ -903,7 +903,7 @@
    "history": []
   },
   "minseo": {
-   "userId": "a1000000-0000-4000-8000-000000000021",
+   "userId": "a1000021-0000-4000-8000-000000000021",
    "email": "minseo.fixture@example.test",
    "profile": {
     "name": "강민서",
@@ -966,7 +966,7 @@
    ]
   },
   "juwon": {
-   "userId": "a1000000-0000-4000-8000-000000000022",
+   "userId": "a1000022-0000-4000-8000-000000000022",
    "email": "juwon.fixture@example.test",
    "profile": {
     "name": "윤주원",
@@ -1029,7 +1029,7 @@
    ]
   },
   "harin": {
-   "userId": "a1000000-0000-4000-8000-000000000023",
+   "userId": "a1000023-0000-4000-8000-000000000023",
    "email": "harin.fixture@example.test",
    "profile": {
     "name": "서하린",
@@ -1073,7 +1073,7 @@
    "notes": [],
    "recommendations": [
     {
-     "role": "b2000000-0000-4000-8000-000000000006",
+     "role": "b2000006-0000-4000-8000-000000000006",
      "recommended": "-20d",
      "feedback": "positive",
      "feedback_at": "-18d",
@@ -1081,7 +1081,7 @@
      "fit_summary": "탄소 회계 SaaS PM, 완전 원격"
     },
     {
-     "role": "b2000000-0000-4000-8000-000000000015",
+     "role": "b2000015-0000-4000-8000-000000000015",
      "recommended": "-10d",
      "feedback": "like",
      "feedback_at": "-9d",
@@ -1113,7 +1113,7 @@
    ]
   },
   "taeo": {
-   "userId": "a1000000-0000-4000-8000-000000000024",
+   "userId": "a1000024-0000-4000-8000-000000000024",
    "email": "taeo.fixture@example.test",
    "profile": {
     "name": "문태오",
@@ -1186,7 +1186,7 @@
    ]
   },
   "hyejin": {
-   "userId": "a1000000-0000-4000-8000-000000000041",
+   "userId": "a1000041-0000-4000-8000-000000000041",
    "email": "hyejin.fixture@example.test",
    "profile": {
     "name": "윤혜진",
@@ -2993,7 +2993,7 @@
     "career_explore_events": [
      {
       "id": 1,
-      "talent_id": "a1000000-0000-4000-8000-000000000005",
+      "talent_id": "a1000005-0000-4000-8000-000000000005",
       "card_id": null,
       "event": "picked",
       "surface": null,

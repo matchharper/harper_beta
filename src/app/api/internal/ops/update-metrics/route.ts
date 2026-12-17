@@ -39,8 +39,8 @@ export async function GET(req: NextRequest) {
         // 가입 row, and the 로그인 and 앱 안 rows counted anew (the login screens landing-only, the card's screens in the
         // in-app row): a v8 result would show their old numbers under the new hints. v12 (12/11) the 둘러보기
         // 시작하기·전체 보기 people in place of its step rates, together with the v9 rows: v9~v11 results hold only
-        // one of the two.
-        key: `update-metrics:v12:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
+        // one of the two. v13 (12/16) the 정기 메일 rows.
+        key: `update-metrics:v13:${range.key}:${opsMetricExclusionKey(excludedEmails)}`,
       })
     );
   } catch (error) {

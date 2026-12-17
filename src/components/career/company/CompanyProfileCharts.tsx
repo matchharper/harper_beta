@@ -195,7 +195,7 @@ export function HeadcountChart({
           <text
             fill={INK}
             fontSize={12}
-            fontWeight={650}
+            style={{ fontWeight: "var(--font-weight-semibold)" }}
             x={last[0] + 7}
             y={last[1] + 4}
           >
@@ -424,7 +424,7 @@ export function FundingRoundLane({
                 <text
                   fill={INK}
                   fontSize={11.5}
-                  fontWeight={600}
+                  style={{ fontWeight: "var(--font-weight-semibold)" }}
                   textAnchor={anchor}
                   x={tx}
                   y={y - 13}

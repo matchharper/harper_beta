@@ -108,6 +108,8 @@ export type ChatComposerFrameProps = Omit<
   actionLayout?: "footer" | "overlay";
   className?: string;
   context?: ReactNode;
+  /** Where the context sits above the input, over the default spacing. */
+  contextClassName?: string;
   maxRows?: number;
   mobileLeadingAction?: ReactNode;
   mobileMinRows?: number;
@@ -125,6 +127,7 @@ export const ChatComposerFrame = forwardRef<
     actionLayout = "overlay",
     className,
     context,
+    contextClassName,
     maxRows = DEFAULT_MAX_ROWS,
     mobileLeadingAction,
     mobileMinRows = 1,
@@ -280,7 +283,7 @@ export const ChatComposerFrame = forwardRef<
       )}
     >
       {context ? (
-        <div className="chat-composer-context relative z-30 px-2 pt-2">{context}</div>
+        <div className={cn("relative z-30 px-2 pt-2", contextClassName)}>{context}</div>
       ) : null}
       <div
         className={cn(

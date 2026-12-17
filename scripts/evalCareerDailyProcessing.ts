@@ -131,7 +131,7 @@ async function main() {
       return response;
     };
     const facts = scenario.facts ??
-      "Candidate 윤서, Korean, Seoul platform engineer, 6 years Kubernetes and deployment automation. Brief: platform roles in Seoul hybrid. status=stopped; get_external_recommendation=false; internal recommendations allowed; profile visibility open_to_matches. Matching list revision list-1. Last candidate-visible contact yesterday: Dune interview preparation pack delivered and candidate said sufficient. No closure or Cedar recommendation has been communicated. No agent schedules. No general discovery delegated. No introduction or new sharing authorization.";
+      "Candidate 윤서, Korean, Seoul platform engineer, 6 years Kubernetes and deployment automation. Brief: platform roles in Seoul hybrid. Periodic check-in paused; profile visibility open_to_matches. Matching list revision list-1. Last candidate-visible contact yesterday: Dune interview preparation pack delivered and candidate said sufficient. No closure or Cedar recommendation has been communicated. No other agent schedules. No general discovery delegated. No introduction or new sharing authorization.";
     const invocation: any = {
       id: "90000000-0000-4000-8000-000000000001",
       talent_id: "90000000-0000-4000-8000-000000000002",
@@ -173,7 +173,6 @@ async function main() {
         timeZone: "Asia/Seoul",
         currentPreferences: {
           preferredLocale: "ko",
-          getExternalRecommendation: scenario.externalEnabled ?? false,
           profileVisibility: "open_to_matches",
           talentSettingStatus: scenario.externalEnabled ? "active" : "stopped",
         },

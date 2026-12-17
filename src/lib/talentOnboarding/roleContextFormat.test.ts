@@ -45,7 +45,7 @@ test("role evidence formats metadata without altering authored text or emptying 
   const output = formatRoleContextForModel(roles);
   for (const fact of ["times: Asia/Seoul", "Posted: 2026-10-30 05:21", "Expires: 2026-11-30 23:59",
     "Recommended: 2026-11-02 12:14", "Company size: 51–200 team members", `Source text: ${timestamp}`,
-    "Your feedback: declined", "Your feedback reason: Different work", "Saved stage: closed", "offset 10, limit 10, hasMore false"])
+    "Their reaction: declined", "Their reason: Different work", "Saved stage: closed", "offset 10, limit 10, hasMore false"])
     assert.ok(output.includes(fact), fact);
   assert.doesNotMatch(output, /\[object Object\]|Fit reasons:|Tradeoffs:|Preference fit:|Employment type:/);
   assert.deepEqual(roles, original);

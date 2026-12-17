@@ -1,6 +1,7 @@
 import "server-only";
 
 import { listTestTalentAccountEmails } from "@/lib/testAccounts";
+import { CONTACT_HOURS } from "@/lib/career/schedules/contactHours";
 import { countryFromLocation, guessTimeZoneFromLocation, validTimeZone } from "@/lib/ops/locationTimeZone";
 import {
   PERIODIC_MAIL_REACTION_WINDOWS,
@@ -15,6 +16,7 @@ import {
   type PeriodicMailSendHour,
 } from "@/lib/ops/periodicMailMetrics";
 import { readOnly } from "@/lib/ops/talentMetricsOverview.server";
+import type { UpdateMetricsPeriodicMailRow } from "@/lib/ops/updateMetrics";
 import { TALENT_MESSAGE_TYPE_OPEN_POSITION_RECOMMENDATION_REQUEST } from "@/lib/talentOnboarding/onboarding";
 import { buildTalentToolUsageLogType } from "@/lib/talentOnboarding/toolUsageLog";
 
@@ -35,6 +37,13 @@ export const CHAT_MESSAGE_TYPES = [
 
 /** Harper가 search_opportunities를 부를 때마다 남는 로그(사람·시각만 있고 실행 ID는 없다). */
 export const SEARCH_LOG_TYPE = buildTalentToolUsageLogType("search_opportunities");
+
+/**
+ * Career 메일 수신 거부: 메일의 수신 거부 링크가 Harper 정기 실행을 일시 중지한 변경(careerEmailSubscription.server.ts).
+ * 별칭 o인 talent_external_operations 줄에 붙이는 조건이다.
+ */
+export const EMAIL_UNSUBSCRIBE_PAUSE_SQL = `o.kind = 'career_schedule_mutation' and o.status = 'completed'
+  and o.request ->> 'action' = 'pause' and o.request ->> 'reason' = 'email unsubscribe'`;
 
 export const INCLUDED_USERS_SQL = `
   select u.user_id
@@ -99,10 +108,10 @@ events as materialized (
   where e.direction = 'inbound' and e.mail_type = 'inbound_reply' and e.occurred_at >= $1::timestamptz
 
   union all
-  select s.user_id, s.career_email_unsubscribed_at, 'unsubscribe'
-  from public.talent_setting s
+  select o.user_id, o.created_at, 'unsubscribe'
+  from public.talent_external_operations o
   join mailed_users using (user_id)
-  where s.career_email_unsubscribed_at >= $1::timestamptz
+  where ${EMAIL_UNSUBSCRIBE_PAUSE_SQL} and o.created_at >= $1::timestamptz
 )`;
 
 const WINDOWS = PERIODIC_MAIL_REACTION_WINDOWS.map(Number);
@@ -496,4 +505,94 @@ export async function fetchPeriodicMailMetrics(args: {
     ),
     ...summarizeSendHours(sendHourRows),
   };
+}
+
+/**
+ * 취소되지 않은 정기 실행마다 보낸 시각(안 보냈으면 null), 시간대 재료, 24시간 안의 열람·방문·답장. 메일을 안 보낸 실행은
+ * 끝난 때부터 센다. 24시간이 안 지난 실행도 넣는다. 방문·답장은 위 events와 같은 정의를 실행이 돈 모든 사람에게 쓴다.
+ */
+const PERIODIC_RUN_REACTIONS_SQL = `
+${PERIODIC_MAIL_BASE_CTES},
+ran as materialized (
+  select runs.id, runs.talent_id, runs.day, runs.location, runs.time_zone, m.sent_at, m.opened_at,
+    coalesce(m.sent_at, runs.completed_at, runs.started_at) as since
+  from runs left join mailed_runs m on m.id = runs.id
+  where runs.status <> 'cancelled'
+),
+ran_users as materialized (select distinct talent_id as user_id from ran),
+activity as materialized (
+  select l.user_id, l.created_at as at, 'visit' as kind
+  from public.logs l
+  join ran_users using (user_id)
+  where l.created_at >= $1::timestamptz
+    and (l.type = 'login_completed' or left(coalesce(l.type, ''), 7) = 'career_')
+    and left(coalesce(l.type, ''), 16) <> 'career_tool_call'
+    and coalesce(l.type, '') <> 'career_provider_usage'
+  union all
+  select e.talent_id, e.occurred_at, 'reply'
+  from public.career_email_messages e
+  join ran_users on ran_users.user_id = e.talent_id
+  where e.direction = 'inbound' and e.mail_type = 'inbound_reply' and e.occurred_at >= $1::timestamptz
+)
+select ran.day::text as day, ran.sent_at, ran.time_zone, ran.location,
+  coalesce(ran.opened_at < ran.sent_at + interval '24 hours', false) as opened,
+  coalesce(bool_or(activity.kind = 'visit'), false) as visited,
+  coalesce(bool_or(activity.kind = 'reply'), false) as replied
+from ran
+left join activity
+  on activity.user_id = ran.talent_id
+  and activity.at >= ran.since and activity.at < ran.since + interval '24 hours'
+group by ran.id, ran.day, ran.sent_at, ran.opened_at, ran.time_zone, ran.location`;
+
+/**
+ * /ops/update-metrics의 정기 메일 줄: 실행이 만들어진 KST 날짜별 정기 실행과 그 메일. parameters는 위 조회와 같은 $1~$3이다.
+ * 현지 시각은 실행이 시작 시간을 정할 때(contactTimeZone)처럼 저장된 시간대, 프로필 위치, 서울 순으로 정한다.
+ */
+export async function fetchPeriodicMailDays(parameters: unknown[]): Promise<UpdateMetricsPeriodicMailRow[]> {
+  const runs = await readOnly<{
+    day: string;
+    location: string;
+    opened: boolean;
+    replied: boolean;
+    sent_at: Date | string | null;
+    time_zone: string | null;
+    visited: boolean;
+    // The planner expects a handful of runs (the jsonb filter) and reads the activity logs once per person; hash joins
+    // read them once. Four days took 50s without this and 6s with it (2026-12-16).
+  }>(PERIODIC_RUN_REACTIONS_SQL, parameters, { enable_nestloop: "off" });
+  const days = new Map<string, UpdateMetricsPeriodicMailRow>();
+  for (const run of runs) {
+    let day = days.get(run.day);
+    if (!day) {
+      day = {
+        day: run.day,
+        inHours: 0,
+        mailed: 0,
+        mailReplied: 0,
+        mailReturned: 0,
+        mailVisited: 0,
+        opened: 0,
+        ran: 0,
+        runReplied: 0,
+        runReturned: 0,
+        runVisited: 0,
+      };
+      days.set(run.day, day);
+    }
+    const returned = run.visited || run.replied;
+    day.ran += 1;
+    if (run.visited) day.runVisited += 1;
+    if (run.replied) day.runReplied += 1;
+    if (returned) day.runReturned += 1;
+    if (!run.sent_at) continue;
+    const zone = validTimeZone(run.time_zone) ?? locationZoneOf(run.location) ?? "Asia/Seoul";
+    const hour = localHour(new Date(run.sent_at), zone);
+    day.mailed += 1;
+    if (hour >= CONTACT_HOURS.from && hour < CONTACT_HOURS.until) day.inHours += 1;
+    if (run.opened) day.opened += 1;
+    if (run.visited) day.mailVisited += 1;
+    if (run.replied) day.mailReplied += 1;
+    if (returned) day.mailReturned += 1;
+  }
+  return Array.from(days.values());
 }

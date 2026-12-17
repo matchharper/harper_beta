@@ -1,7 +1,7 @@
 import "server-only";
 
 import { countryFromLocation } from "@/lib/ops/locationTimeZone";
-import { CHAT_MESSAGE_TYPES, INCLUDED_USERS_SQL } from "@/lib/ops/periodicMailMetrics.server";
+import { CHAT_MESSAGE_TYPES, EMAIL_UNSUBSCRIBE_PAUSE_SQL, INCLUDED_USERS_SQL } from "@/lib/ops/periodicMailMetrics.server";
 import { PERIODIC_MAIL_UNKNOWN_COUNTRY } from "@/lib/ops/periodicMailMetrics";
 import {
   PERIODIC_PROBLEM_ACTIVE_DAYS,
@@ -57,9 +57,16 @@ included as materialized (${INCLUDED_USERS_SQL}),
 people as materialized (
   select u.user_id, u.created_at as signed_up_at, coalesce(u.name, '') as name,
     coalesce(nullif(btrim(u.current_location), ''), nullif(btrim(u.location), ''), '') as location,
-    s.career_email_unsubscribed_at as unsubscribed_at
+    unsubscribe.at as unsubscribed_at
   from public.talent_users u join included using (user_id)
-  left join public.talent_setting s on s.user_id = u.user_id
+  -- 지금 정기 실행이 수신 거부 링크로 멈춰 있으면 그 시각.
+  left join lateral (
+    select o.created_at as at
+    from public.talent_agent_schedules p
+    join public.talent_external_operations o on o.id = p.last_operation_id
+    where p.talent_id = u.user_id and p.schedule_key = 'career_check_in' and p.status in ('paused', 'cancelled')
+      and ${EMAIL_UNSUBSCRIBE_PAUSE_SQL}
+  ) unsubscribe on true
 ),
 runs as materialized (
   select r.id, r.talent_id, r.status, r.created_at, coalesce(r.started_at, r.created_at) as started_at,
@@ -90,7 +97,7 @@ flags as materialized (
   from runs r left join mailed m on m.run_id = r.id::text
   window w as (partition by r.talent_id order by r.created_at)
 ),
--- 메일을 끈 사람에게 안 보낸 것은 맞는 일이라 뺀다(수신 거부 기록은 2026-12-02부터).
+-- 메일을 끈 사람에게 안 보낸 것은 맞는 일이라 뺀다(수신 거부 링크로 정기 실행이 멈춘 사람).
 unsent as materialized (
   select * from flags
   where in_period and status = 'completed' and mailed_at is null

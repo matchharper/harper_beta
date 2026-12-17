@@ -1,9 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronRight } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, CornerDownRight } from "lucide-react";
 import { Bookmark } from "@/components/animate-ui/icons/hugeicons/bookmark";
+import { FilterHorizontal } from "@/components/animate-ui/icons/hugeicons/filter-horizontal";
 import { showToast } from "@/components/toast/toast";
-import { MuteButton } from "@/components/ui/button";
+import { BareButton, MuteButton } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TabBoxes } from "@/components/ui/tab-boxes";
 import { DotsChip, DotsSearchField } from "../dots/CareerDotsControls";
@@ -21,6 +23,17 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { useMessages } from "@/i18n/useMessage";
 import { formatCareerLocation } from "@/lib/career/locationDisplay";
+import type { CareerOpportunityMention } from "@/lib/career/opportunityMentionText";
+import {
+  activeFilterCount,
+  countryOptions,
+  filterOpportunities,
+  NO_FILTERS,
+  POSTED_WINDOWS,
+  type OpportunityFilters,
+  type PostedWindow,
+} from "@/lib/career/opportunityFilters";
+import { matchesOpportunitySearch, opportunitySearchTokens } from "@/lib/career/opportunitySearchText";
 import { cn } from "@/lib/utils";
 import { useToastStore } from "@/store/useToastStore";
 import type {
@@ -29,11 +42,21 @@ import type {
   EvaluatedOptions,
   EvaluatedRole,
 } from "@/lib/career/matching/evaluatedOptions.server";
+import type {
+  OpportunitySearchCompany,
+  OpportunitySearchResult,
+  OpportunitySearchRole,
+} from "@/lib/career/matching/opportunitySearch.server";
+import { useOptionalCareerChatActions, useOptionalCareerChatSession } from "../CareerChatPanelContext";
+import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { formatSignedPercent } from "../company/CompanyFactsGrid";
 import { formatMonthLabel } from "../company/CompanyProfileCharts";
 import { formatEmployeeCountRange, formatFoundedYear } from "../watchlist/watchlistFormatters";
 import { OpportunityRowsSkeleton } from "./OpportunitySkeletons";
 import { useSavePosting } from "./useSavePosting";
+import { dotsChip, dotsChipCount, dotsChipDivider } from "../dots/dotsStyles";
+import { dotsText } from "../dots/DotsText";
+import { DotsIcon } from "../dots/DotsIcon";
 
 // A person's searches evaluate about 600 options at the median; rows render in pages to keep the page light.
 const PAGE_ROWS = 200;
@@ -209,20 +232,77 @@ function SaveButton({ liked, onLike }: { liked: boolean; onLike: () => void }) {
   );
 }
 
+/** A company's postings together, in the list's order: its first (best) posting leads, the rest follow it. */
+export function groupRolesByCompany(rows: readonly EvaluatedRole[]) {
+  const groups = new Map<string, EvaluatedRole[]>();
+  for (const row of rows) {
+    const key = row.companyWorkspaceId ?? `role:${row.roleId}`;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.entries()].map(([key, [lead, ...more]]) => ({ key, lead, more }));
+}
+
 export function RolesTable({
   rows,
   showStatus,
   onOpen,
   onLike,
+  limit,
 }: {
   rows: readonly EvaluatedRole[];
   showStatus: boolean;
   onOpen: (row: EvaluatedRole) => void;
   onLike: (row: EvaluatedRole) => void;
+  /** How many companies to show; the page shows more in steps. */
+  limit?: number;
 }) {
   const t = useCareerT();
   const { locale } = useMessages();
   const lang = locale === "en" ? "en" : "ko";
+  const groups = useMemo(() => groupRolesByCompany(rows), [rows]);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setUnfolded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const columns = 2 + (showStatus ? 1 : 0) + 1;
+  /** `joined`: the next row belongs to the same company, so no line between them; a leading posting sits close to it. */
+  const roleRow = (row: EvaluatedRole, nested: boolean, joined: boolean) => {
+    const liked = row.feedback === "like";
+    const location = formatCareerLocation(row.location, lang) ?? row.location;
+    return (
+      <TableRow
+        key={row.roleId}
+        {...rowProps(() => onOpen(row))}
+        className={cn("cursor-pointer", joined && "border-b-0", joined && !nested && "[&>td]:pb-0.5")}
+      >
+        {/* A company's other postings leave its name to the posting above them. */}
+        <TableCell className="md:hidden">{nested ? null : <RoleCompany row={row} lang={lang} />}</TableCell>
+        <TableCell className={cn(nested && "pl-8")}>
+          <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
+          <SubLine className="truncate">{location}</SubLine>
+        </TableCell>
+        <TableCell className="hidden md:table-cell">{nested ? null : <RoleCompany row={row} lang={lang} />}</TableCell>
+        {showStatus ? (
+          <TableCell>
+            {/* A liked posting shows it on its icon. */}
+            {liked ? null : <Status recommended={row.recommended} feedback={row.feedback} />}
+          </TableCell>
+        ) : null}
+        {/* Mobile keeps the icon at the row's bottom right, under the wrapped text. */}
+        <TableCell className="py-1 pr-1 pl-0 align-bottom md:pr-2 md:align-middle">
+          <span className="flex justify-end">
+            <SaveButton liked={liked} onLike={() => onLike(row)} />
+          </span>
+        </TableCell>
+      </TableRow>
+    );
+  };
   // Fixed widths, so a long location or name is cut in its cell instead of widening the table past the panel.
   return (
     <Table className="table-fixed text-[13px]">
@@ -241,34 +321,33 @@ export function RolesTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row) => {
-          const liked = row.feedback === "like";
-          const location = formatCareerLocation(row.location, lang) ?? row.location;
+        {(limit === undefined ? groups : groups.slice(0, limit)).map(({ key, lead, more }) => {
+          const open = unfolded.has(key);
           return (
-            <TableRow key={row.roleId} {...rowProps(() => onOpen(row))}>
-              <TableCell className="md:hidden">
-                <RoleCompany row={row} lang={lang} />
-              </TableCell>
-              <TableCell>
-                <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
-                <SubLine className="truncate">{location}</SubLine>
-              </TableCell>
-              <TableCell className="hidden md:table-cell">
-                <RoleCompany row={row} lang={lang} />
-              </TableCell>
-              {showStatus ? (
-                <TableCell>
-                  {/* A liked posting shows it on its icon. */}
-                  {liked ? null : <Status recommended={row.recommended} feedback={row.feedback} />}
-                </TableCell>
+            <Fragment key={key}>
+              {roleRow(lead, false, more.length > 0)}
+              {more.length ? (
+                <TableRow className={cn("hover:bg-transparent", open && "border-b-0")}>
+                  {/* The toggle sits right under the leading posting, so it stays where it was clicked. */}
+                  <TableCell colSpan={columns} className="pt-0 pb-1.5">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => toggle(key)}
+                      className="flex items-center gap-1.5 rounded-sm py-0.5 pl-1 pr-2 text-[12px] text-neutral-muted hover:text-neutral-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-action"
+                    >
+                      <CornerDownRight aria-hidden className="size-3.5" />
+                      {open
+                        ? t("career.history.evaluated.fold_company", "접기")
+                        : t("career.history.evaluated.more_at_company", "외 {count}개", {
+                            values: { count: more.length.toLocaleString() },
+                          })}
+                    </button>
+                  </TableCell>
+                </TableRow>
               ) : null}
-              {/* Mobile keeps the icon at the row's bottom right, under the wrapped text. */}
-              <TableCell className="py-1 pr-1 pl-0 align-bottom md:pr-2 md:align-middle">
-                <span className="flex justify-end">
-                  <SaveButton liked={liked} onLike={() => onLike(row)} />
-                </span>
-              </TableCell>
-            </TableRow>
+              {open ? more.map((row, index) => roleRow(row, true, index < more.length - 1)) : null}
+            </Fragment>
           );
         })}
       </TableBody>
@@ -435,10 +514,309 @@ function useLikeWithUndo(userId: string | null | undefined, onOpenSaved: () => v
   };
 }
 
+/** Open postings and companies matching the search that Harper has not reviewed for this person yet. */
+function useUnreviewedOpportunities(userId: string | null | undefined, query: string) {
+  const { fetchWithAuth } = useCareerApi();
+  return useQuery({
+    queryKey: ["career-opportunity-search", userId, query] as const,
+    enabled: Boolean(userId && query),
+    staleTime: 60_000,
+    queryFn: async ({ signal }): Promise<OpportunitySearchResult> => {
+      const response = await fetchWithAuth(
+        `/api/talent/matchings/search?q=${encodeURIComponent(query)}`,
+        { signal }
+      );
+      if (!response.ok) throw new Error("Failed to search opportunities");
+      return response.json();
+    },
+  });
+}
+
+/**
+ * Asks Harper to review an option the way the person would: their own chat message, with the option mentioned so
+ * Harper reads that posting or company.
+ */
+function useReviewRequest() {
+  // Not the whole chat context, which changes with every streamed word.
+  const actions = useOptionalCareerChatActions();
+  const signedIn = Boolean(useOptionalCareerChatSession()?.user);
+  const navigation = useCareerWorkspaceNavigation();
+  const logCareerEvent = useCareerLogEvent();
+  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const send = (id: string, text: string, mention: CareerOpportunityMention) => {
+    if (!actions || requested.has(id)) return;
+    setRequested((ids) => new Set(ids).add(id));
+    logCareerEvent(
+      "click_reviewed_search_request",
+      mention.targetKind === "company" ? { companyWorkspaceId: id } : { roleId: id }
+    );
+    void actions.onSendChatMessage({ text, opportunityMentions: [mention] });
+    navigation?.openChat();
+  };
+  return { available: signedIn, requested, send };
+}
+
+function RequestButton({ requested, onRequest }: { requested: boolean; onRequest: () => void }) {
+  const t = useCareerT();
+  return (
+    <MuteButton
+      variant="neutral"
+      size="sm"
+      disabled={requested}
+      onClick={(event) => {
+        event.stopPropagation();
+        onRequest();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {requested
+        ? t("career.history.evaluated.review_requested", "요청함")
+        : t("career.history.evaluated.request_review", "검토 요청")}
+    </MuteButton>
+  );
+}
+
+/**
+ * Under the reviewed matches of a search: the open postings (or companies, on that tab) that also match, which
+ * Harper has not reviewed for this person. Each can be opened, or sent to Harper to review.
+ */
+function UnreviewedSearchResults({
+  tab,
+  roles,
+  companies,
+  pending,
+  failed,
+  onRetry,
+  onOpenPosting,
+  onOpenCompany,
+}: {
+  tab: "roles" | "companies";
+  roles: readonly OpportunitySearchRole[];
+  companies: readonly OpportunitySearchCompany[];
+  pending: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  onOpenPosting: (roleId: string) => void;
+  onOpenCompany: (companyDbId: number) => void;
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const lang = locale === "en" ? "en" : "ko";
+  const review = useReviewRequest();
+  const rows = tab === "roles" ? roles : companies;
+  if (!pending && !failed && !rows.length) return null;
+
+  return (
+    <section className="mt-8">
+      <h3 className="mb-2 px-2 text-[15px] font-medium">
+        {tab === "roles"
+          ? t("career.history.evaluated.unreviewed_roles", "아직 검토하지 않은 공고")
+          : t("career.history.evaluated.unreviewed_companies", "아직 검토하지 않은 회사")}
+      </h3>
+      {pending ? (
+        <OpportunityRowsSkeleton count={3} className="px-2" />
+      ) : failed ? (
+        <div role="alert" className="space-y-2 px-2 py-4 text-sm text-neutral-muted">
+          <p>{t("career.matchings.load_failed", "목록을 불러오지 못했어요.")}</p>
+          <MuteButton size="sm" onClick={onRetry}>
+            {t("career.matchings.retry", "다시 시도")}
+          </MuteButton>
+        </div>
+      ) : tab === "roles" ? (
+        <Table className="table-fixed text-[13px]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>{t("career.history.evaluated.role", "역할")}</TableHead>
+              <TableHead className="w-[38%]">{t("career.history.evaluated.company", "회사")}</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {roles.map((row) => (
+              <TableRow key={row.roleId} {...rowProps(() => onOpenPosting(row.roleId))}>
+                <TableCell>
+                  <span className="line-clamp-2 break-words text-neutral-primary">{row.title}</span>
+                  <SubLine className="truncate">{formatCareerLocation(row.location, lang) ?? row.location}</SubLine>
+                </TableCell>
+                <TableCell>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Logo url={row.companyLogoUrl} />
+                    <span className="truncate text-neutral-primary">{row.companyName}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="py-1 pr-1 pl-0 text-right">
+                  {review.available ? (
+                    <RequestButton
+                      requested={review.requested.has(row.roleId)}
+                      onRequest={() =>
+                        review.send(
+                          row.roleId,
+                          t("career.history.evaluated.request_review_role", "{company} {title} 공고도 검토해 줘", {
+                            values: { company: row.companyName ?? "", title: row.title ?? "" },
+                          }),
+                          { roleId: row.roleId, label: [row.companyName, row.title].filter(Boolean).join(" · ") }
+                        )
+                      }
+                    />
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <Table className="table-fixed text-[13px]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>{t("career.history.evaluated.company", "회사")}</TableHead>
+              <TableHead className="w-28">{t("career.history.evaluated.open_roles", "열린 공고")}</TableHead>
+              <TableHead className="w-24" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {companies.map((row) => (
+              <TableRow
+                key={row.companyWorkspaceId}
+                {...rowProps(row.companyDbId !== null ? () => onOpenCompany(row.companyDbId!) : null)}
+              >
+                <TableCell>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Logo url={row.logoUrl} />
+                    <span className="truncate text-neutral-primary">{row.name}</span>
+                  </span>
+                </TableCell>
+                <TableCell className="tabular-nums text-neutral-muted">
+                  {t("career.history.evaluated.open_roles_count", "{count}개", {
+                    values: { count: row.openRoles.toLocaleString() },
+                  })}
+                </TableCell>
+                <TableCell className="py-1 pr-1 pl-0 text-right">
+                  {review.available ? (
+                    <RequestButton
+                      requested={review.requested.has(row.companyWorkspaceId)}
+                      onRequest={() =>
+                        review.send(
+                          row.companyWorkspaceId,
+                          t("career.history.evaluated.request_review_company", "{company}도 검토해 줘", {
+                            values: { company: row.name ?? "" },
+                          }),
+                          { roleId: row.companyWorkspaceId, label: row.name ?? row.companyWorkspaceId, targetKind: "company" }
+                        )
+                      }
+                    />
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
 /**
  * A page in the opportunities panel: every option Harper's searches evaluated, postings and companies
  * on separate tabs, best first. Options already recommended are left out until the filter is turned off.
+ * A search (theme B) shows every reviewed match, then the open postings and companies Harper has not reviewed.
  */
+/** The roles tab's filters behind one icon at the end of the chip row: country, and how recently it was posted. */
+/** 전체보기's filter panel: groups of chips under a small label, and 초기화 once something is on. */
+const FILTER = {
+  panel: "flex w-[min(340px,calc(100vw-32px))] flex-col gap-4 p-4",
+  legend: dotsText("overline", "mb-2"),
+  options: "flex flex-wrap gap-1.5",
+  reset: dotsText("meta", "self-start hover:text-dots-ink"),
+} as const;
+
+function RoleFilterButton({
+  filters,
+  onChange,
+  countries,
+}: {
+  filters: OpportunityFilters;
+  onChange: (filters: OpportunityFilters) => void;
+  countries: readonly { code: string; count: number }[];
+}) {
+  const t = useCareerT();
+  const { locale } = useMessages();
+  const regionNames = useMemo(() => {
+    try {
+      return new Intl.DisplayNames([locale === "en" ? "en" : "ko"], { type: "region" });
+    } catch {
+      return null;
+    }
+  }, [locale]);
+  const countryName = (code: string) =>
+    code ? (regionNames?.of(code) ?? code) : t("career.history.evaluated.filter_country_unknown", "기타");
+  const active = activeFilterCount(filters);
+  const label = t("career.history.evaluated.filter", "필터");
+  const windowLabel = (days: PostedWindow) =>
+    days === null
+      ? t("career.history.evaluated.filter_posted_all", "전체")
+      : days === 3
+        ? t("career.history.evaluated.filter_posted_3d", "최근 3일")
+        : days === 7
+          ? t("career.history.evaluated.filter_posted_1w", "1주")
+          : days === 14
+            ? t("career.history.evaluated.filter_posted_2w", "2주")
+            : t("career.history.evaluated.filter_posted_1m", "1개월");
+  const toggleCountry = (code: string) => {
+    const next = new Set(filters.countries);
+    if (next.has(code)) next.delete(code);
+    else next.add(code);
+    onChange({ ...filters, countries: next });
+  };
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <BareButton
+          type="button"
+          aria-label={label}
+          title={label}
+          data-active={active > 0 || undefined}
+          // A chip whose icon is all it shows; filled like a chosen chip while a filter is on (data-active).
+          className={cn(dotsChip, "px-2.5")}
+        >
+          <DotsIcon icon={FilterHorizontal} variant="control" />
+          {active ? <span className={dotsChipCount}>{active}</span> : null}
+        </BareButton>
+      </PopoverTrigger>
+      <PopoverContent align="end" className={FILTER.panel}>
+        <fieldset>
+          <legend className={FILTER.legend}>{t("career.history.evaluated.filter_country", "지역")}</legend>
+          <div className={FILTER.options}>
+            {countries.map(({ code, count }) => (
+              <DotsChip key={code || "unknown"} selected={filters.countries.has(code)} count={count} onClick={() => toggleCountry(code)}>
+                {countryName(code)}
+              </DotsChip>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className={FILTER.legend}>{t("career.history.evaluated.filter_posted", "등록일")}</legend>
+          <div className={FILTER.options}>
+            {[...POSTED_WINDOWS, null].map((days) => (
+              <DotsChip
+                key={days ?? "all"}
+                selected={filters.postedWithinDays === days}
+                onClick={() => onChange({ ...filters, postedWithinDays: days })}
+              >
+                {windowLabel(days)}
+              </DotsChip>
+            ))}
+          </div>
+        </fieldset>
+        {active ? (
+          <BareButton type="button" className={FILTER.reset} onClick={() => onChange(NO_FILTERS)}>
+            {t("career.history.evaluated.filter_reset", "초기화")}
+          </BareButton>
+        ) : null}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function EvaluatedOptionsPage({
   userId,
   tab,
@@ -467,20 +845,54 @@ export function EvaluatedOptionsPage({
   const query = useEvaluatedOptions(userId);
   const like = useLikeWithUndo(userId, onOpenSaved);
   const [hideRecommended, setHideRecommended] = useState(true);
+  const [filters, setFilters] = useState<OpportunityFilters>(NO_FILTERS);
   const [shown, setShown] = useState(PAGE_ROWS);
   const [search, setSearch] = useState("");
-  const { roles, companies } = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase();
-    const matches = (...values: (string | null)[]) =>
-      !needle || values.some((value) => value?.toLocaleLowerCase().includes(needle));
+  const tokens = useMemo(() => opportunitySearchTokens(search), [search]);
+  const searchKey = tokens.join(" ");
+  const searching = tokens.length > 0;
+  // The server search runs once typing pauses.
+  const [settledKey, setSettledKey] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledKey(searchKey), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchKey]);
+  const unreviewed = useUnreviewedOpportunities(userId, embedded ? settledKey : "");
+  const { roles, roleCountries, companies } = useMemo(() => {
+    // A search shows every reviewed match, recommended or not: hiding one would read as Harper not having it.
     const keep = <T extends { recommended: boolean }>(rows: readonly T[] = []) =>
-      hideRecommended ? rows.filter((row) => !row.recommended) : [...rows];
+      hideRecommended && !searching ? rows.filter((row) => !row.recommended) : [...rows];
+    const matched = keep(query.data?.roles).filter((row) =>
+      matchesOpportunitySearch(tokens, [row.title, row.companyName, row.companyNames, row.location])
+    );
     return {
-      roles: keep(query.data?.roles).filter((row) => matches(row.title, row.companyName, row.location)),
-      companies: keep(query.data?.companies).filter((row) => matches(row.name, row.hq)),
+      roles: filterOpportunities(matched, filters, new Date()),
+      // The filter lists the countries of what the other choices leave, so each count is what picking it shows.
+      roleCountries: countryOptions(filterOpportunities(matched, { ...filters, countries: new Set() }, new Date())),
+      companies: keep(query.data?.companies).filter((row) =>
+        matchesOpportunitySearch(tokens, [row.name, row.names, row.hq])
+      ),
     };
-  }, [hideRecommended, query.data, search]);
+  }, [filters, hideRecommended, query.data, searching, tokens]);
+  // What the server found beyond the reviewed list, for the words now in the field.
+  const extra = useMemo(() => {
+    if (!searching || settledKey !== searchKey || !unreviewed.data) return { roles: [], companies: [] };
+    const reviewedRoles = new Set(query.data?.roles.map((row) => row.roleId));
+    const reviewedCompanies = new Set(query.data?.companies.map((row) => row.companyWorkspaceId));
+    return {
+      roles: filterOpportunities(unreviewed.data.roles.filter((row) => !reviewedRoles.has(row.roleId)), filters, new Date()),
+      companies: unreviewed.data.companies.filter((row) => !reviewedCompanies.has(row.companyWorkspaceId)),
+    };
+  }, [filters, query.data, searchKey, searching, settledKey, unreviewed.data]);
+  const extraPending = searching && (settledKey !== searchKey || unreviewed.isPending);
   const rows = tab === "roles" ? roles : companies;
+  // The roles tab pages by company, as it shows them.
+  const roleCompanies = useMemo(() => groupRolesByCompany(roles).length, [roles]);
+  const listed = tab === "roles" ? roleCompanies : companies.length;
+  const extraRows = tab === "roles" ? extra.roles : extra.companies;
+  const nothingFound =
+    searching && query.isSuccess && !rows.length && !extraPending && !unreviewed.isError && !extraRows.length;
+  const filteredEmpty = !searching && tab === "roles" && query.isSuccess && !rows.length && activeFilterCount(filters) > 0;
 
   return (
     <section data-career-wide-page="" className="min-w-0 pb-10 text-neutral-primary">
@@ -492,21 +904,38 @@ export function EvaluatedOptionsPage({
               setSearch(value);
               setShown(PAGE_ROWS);
             }}
-            label={t("career.dots.opportunities.search_label", "Harper가 검토한 기회에서 찾기")}
+            label={t("career.dots.opportunities.search_label", "기회 찾기")}
             placeholder={t("career.dots.opportunities.search_placeholder", "회사, 포지션, 지역으로 찾기")}
             clearLabel={t("career.dots.opportunities.search_clear", "검색어 지우기")}
           />
-          <div className="career-dots-chip-row">
-            <DotsChip selected={tab === "roles"} count={roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <DotsChip selected={tab === "roles"} count={roles.length + extra.roles.length} onClick={() => { onChangeTab("roles"); setShown(PAGE_ROWS); }}>
               {t("career.history.evaluated.roles_tab", "기회")}
             </DotsChip>
-            <DotsChip selected={tab === "companies"} count={companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
+            <DotsChip selected={tab === "companies"} count={companies.length + extra.companies.length} onClick={() => { onChangeTab("companies"); setShown(PAGE_ROWS); }}>
               {t("career.history.evaluated.companies_tab", "회사")}
             </DotsChip>
-            <span className="career-dots-chip-divider" aria-hidden />
-            <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
-              {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
-            </DotsChip>
+            {/* A search shows recommended options too, so the filter has nothing to do then. */}
+            {searching ? null : (
+              <>
+                <span className={dotsChipDivider} aria-hidden />
+                <DotsChip selected={hideRecommended} onClick={() => { setHideRecommended((value) => !value); setShown(PAGE_ROWS); }}>
+                  {t("career.history.evaluated.hide_recommended", "추천된 기회 제외")}
+                </DotsChip>
+              </>
+            )}
+            {tab === "roles" ? (
+              <span className="ml-auto">
+                <RoleFilterButton
+                  filters={filters}
+                  countries={roleCountries}
+                  onChange={(next) => {
+                    setFilters(next);
+                    setShown(PAGE_ROWS);
+                  }}
+                />
+              </span>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -567,10 +996,21 @@ export function EvaluatedOptionsPage({
             {t("career.matchings.retry", "다시 시도")}
           </MuteButton>
         </div>
-      ) : tab === "roles" ? (
+      ) : nothingFound ? (
+        <p className="px-2 py-4 text-sm text-neutral-muted">
+          {t("career.history.evaluated.search_empty", "‘{query}’에 맞는 기회를 찾지 못했어요.", {
+            values: { query: search.trim() },
+          })}
+        </p>
+      ) : filteredEmpty ? (
+        <p className="px-2 py-4 text-sm text-neutral-muted">
+          {t("career.history.evaluated.filter_empty", "조건에 맞는 기회가 없어요.")}
+        </p>
+      ) : searching && !rows.length ? null : tab === "roles" ? (
         <RolesTable
-          rows={roles.slice(0, shown)}
-          showStatus={!hideRecommended}
+          rows={roles}
+          limit={shown}
+          showStatus={!hideRecommended || searching}
           onOpen={(row) => {
             // /ops/update-metrics attributes a later 관심·지원 on this posting to this page by roleId.
             logCareerEvent("click_reviewed_role_open", { roleId: row.roleId });
@@ -581,7 +1021,7 @@ export function EvaluatedOptionsPage({
       ) : (
         <CompaniesTable
           rows={companies.slice(0, shown)}
-          showStatus={!hideRecommended}
+          showStatus={!hideRecommended || searching}
           onOpen={(row) => {
             if (row.companyDbId === null) return;
             // A later follow of this company counts as a reaction from this page (companyId, as the follow log has it).
@@ -590,11 +1030,29 @@ export function EvaluatedOptionsPage({
           }}
         />
       )}
-      {rows.length > shown ? (
+      {listed > shown ? (
         <MuteButton variant="transparent" className="mt-3 w-full" onClick={() => setShown((count) => count + PAGE_ROWS)}>
           {t("career.history.opportunity_recommendation_preview.show_more", "더보기")}
-          <span className="ml-1 tabular-nums text-neutral-muted">{(rows.length - shown).toLocaleString()}</span>
+          <span className="ml-1 tabular-nums text-neutral-muted">{(listed - shown).toLocaleString()}</span>
         </MuteButton>
+      ) : null}
+      {searching && query.isSuccess ? (
+        <UnreviewedSearchResults
+          tab={tab}
+          roles={extra.roles}
+          companies={extra.companies}
+          pending={extraPending}
+          failed={unreviewed.isError}
+          onRetry={() => void unreviewed.refetch()}
+          onOpenPosting={(roleId) => {
+            logCareerEvent("click_reviewed_role_open", { roleId });
+            onOpenPosting(roleId);
+          }}
+          onOpenCompany={(companyDbId) => {
+            logCareerEvent("click_reviewed_company_open", { companyId: companyDbId });
+            onOpenCompany(companyDbId);
+          }}
+        />
       ) : null}
     </section>
   );

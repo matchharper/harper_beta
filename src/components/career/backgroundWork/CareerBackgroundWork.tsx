@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { BrowserLiveGlance } from "../BrowserPreviewFrame";
 import { WorkBackButton } from "../CareerAutomationSettingsSection";
 import { useBrowserSessionLiveUrl, useBrowserSessionOpener } from "../BrowserSessionDock";
-import { useOptionalCareerChatPanelContext } from "../CareerChatPanelContext";
+import { useCareerConversationId } from "../CareerChatPanelContext";
 import { useCareerWorkspaceNavigation } from "../CareerWorkspaceNavigationContext";
 import { careerPanelScroller } from "../careerPanelScroller";
 
@@ -38,8 +38,8 @@ const LEAVE_MS = 420;
 
 /** This conversation's background work, from the work status every Career screen already polls. */
 export function useCareerBackgroundWorks() {
-  const chat = useOptionalCareerChatPanelContext();
-  const conversationId = chat?.conversationId ?? null;
+  // The conversation alone: the rail reads this, and the whole chat context changes with every streamed word.
+  const conversationId = useCareerConversationId();
   const status = useCareerOpenForms(conversationId);
   const works = useMemo(() => status.data?.background ?? [], [status.data?.background]);
   return { works, conversationId, loaded: status.data !== undefined };

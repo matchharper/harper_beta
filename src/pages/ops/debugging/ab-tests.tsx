@@ -26,6 +26,7 @@ import {
 import { Text } from "@/components/ui/text";
 import { Tooltips } from "@/components/ui/tooltip";
 import { useOpsAbTests } from "@/hooks/ops/useOpsAbTests";
+import { CareerThemeAbCard } from "@/components/ops/debugging/CareerThemeAbCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OPS_AB_TESTS } from "@/lib/ops/abTests";
 import type {
@@ -587,13 +588,11 @@ function ExperimentCard({ experiment }: { experiment: OpsAbTestSummary }) {
 function LazyExperimentCard({
   item,
   days,
-  externalSurface,
   excludedEmails,
   canFetch,
 }: {
   item: (typeof OPS_AB_TESTS)[number];
   days: number;
-  externalSurface: "all" | "web" | "worker" | "daily";
   excludedEmails: string[];
   canFetch: boolean;
 }) {
@@ -602,7 +601,6 @@ function LazyExperimentCard({
   const query = useOpsAbTests({
     experiment: item.key,
     days,
-    externalSurface: item.key === "external" ? externalSurface : "all",
     excludedEmails,
     enabled: canFetch && expanded,
   });
@@ -618,8 +616,7 @@ function LazyExperimentCard({
             onClick={() => setExpanded((value) => !value)}
           >
             <ChevronRight className={cx("size-4", expanded && "rotate-90")} />
-            {/* The one-screen card's company name comes from the database once it loads. */}
-            {item.key === "jobs-onescreen" && experiment ? experiment.title : item.title}
+            {item.title}
           </MuteButton>
         </h2>
         {expanded ? (
@@ -665,9 +662,6 @@ export default function OpsAbTestsPage() {
     (state) => state.emailExclusionTerms
   );
   const [days, setDays] = useState(30);
-  const [externalSurface, setExternalSurface] = useState<
-    "all" | "web" | "worker" | "daily"
-  >("all");
   const filters = (
     <div className="mt-4 flex flex-wrap items-center gap-2">
       <Select
@@ -689,32 +683,6 @@ export default function OpsAbTestsPage() {
           ))}
         </SelectContent>
       </Select>
-      <Select
-        value={externalSurface}
-        onValueChange={(v) => setExternalSurface(v as typeof externalSurface)}
-      >
-        <SelectTrigger
-          size="sm"
-          className="w-40"
-          aria-label="외부 추천 비교 경로"
-        >
-          <SelectValue>
-            {externalSurface === "all"
-              ? "외부 · 전체 경로"
-              : externalSurface === "web"
-                ? "외부 · 요청 추천"
-                : externalSurface === "worker"
-                  ? "외부 · Worker 추천"
-                  : "외부 · 매일 추천"}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">외부 · 전체 경로</SelectItem>
-          <SelectItem value="web">외부 · 요청 추천</SelectItem>
-          <SelectItem value="worker">외부 · Worker 추천</SelectItem>
-          <SelectItem value="daily">외부 · 매일 추천</SelectItem>
-        </SelectContent>
-      </Select>
     </div>
   );
 
@@ -726,12 +694,12 @@ export default function OpsAbTestsPage() {
       tab="abTests"
     >
       <div className="space-y-3">
+        <CareerThemeAbCard canFetch={canFetch} excludedEmails={excludedEmails} />
         {OPS_AB_TESTS.map((item) => (
           <LazyExperimentCard
             key={item.key}
             item={item}
             days={days}
-            externalSurface={externalSurface}
             excludedEmails={excludedEmails}
             canFetch={canFetch}
           />

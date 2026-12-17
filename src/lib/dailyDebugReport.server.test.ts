@@ -276,26 +276,20 @@ test("REST reads paginate, use KST boundaries, join receipts, and share daily-st
     if (table === "talent_agent_schedules")
       rows = [
         {
-          id: "stopped",
+          id: "paused",
           talent_id: "real",
+          status: "paused",
           next_run_at: at,
           schedule_key: "career_check_in",
         },
         {
           id: "explicit",
           talent_id: "real",
+          status: "active",
           next_run_at: at,
           schedule_key: "custom",
         },
-      ];
-    if (table === "talent_setting")
-      rows = [
-        {
-          user_id: "real",
-          status: "stopped",
-          get_external_recommendation: false,
-        },
-      ];
+      ].filter((row) => p.get("status") !== "eq.active" || row.status === "active");
     const from = Number(p.get("offset") ?? 0);
     const limit = Number(p.get("limit") ?? 1000);
     return new Response(JSON.stringify(rows.slice(from, from + limit)), {

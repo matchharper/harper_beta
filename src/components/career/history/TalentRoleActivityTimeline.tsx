@@ -23,6 +23,12 @@ import {
 import { cn } from "@/lib/utils";
 import { getDotsStageLabel } from "../dots/opportunities/labels";
 import { getSavedOpportunityStatusLabel } from "./savedOpportunityStatus";
+import { DotsButton } from "../dots/CareerDotsControls";
+import { dotsText } from "../dots/DotsText";
+import {
+  DetailSubheading,
+  detailError,
+} from "../dots/opportunities/detail/DetailParts";
 
 type TimelineEntry =
   | {
@@ -395,6 +401,17 @@ export default function TalentRoleActivityTimeline({
   );
 }
 
+/** One line of 기록: what happened, what it changed, when. */
+const LOG_ROW = cn(
+  dotsText("note"),
+  "flex items-baseline gap-2 border-dots-border py-1.75 first:pt-0 last:pb-0 not-first:border-t"
+);
+const LOG_WHAT = dotsText("label", "max-w-full flex-none");
+/** A line in the company's or Harper's own words: it wraps instead of naming a change. */
+const LOG_TEXT = "min-w-0 flex-auto whitespace-pre-wrap wrap-anywhere";
+const LOG_DETAIL = "min-w-0 flex-auto truncate text-dots-secondary";
+const LOG_TIME = dotsText("meta", "ml-auto flex-none tabular-nums");
+
 /**
  * Theme B's 기록: what happened with one opportunity, newest first, one line each (meetings, changes of state, what
  * the company did). The person's own memos are under 메모.
@@ -419,13 +436,13 @@ export function TalentRoleActivityLog({
   );
   const label = t("career.dots.detail.log.title", "기록");
 
-  if (loadError) return <div className="career-dots-detail-log">{loadError}</div>;
+  if (loadError) return <div>{loadError}</div>;
   // Nothing while it loads: a section that showed a spinner and then turned out empty would flash on the page.
   if (item.activityTimelineLoaded === false || entries.length === 0) return null;
 
   return (
-    <div className="career-dots-detail-log">
-      <h3 className="career-dots-detail-sub">{label}</h3>
+    <div>
+      <DetailSubheading>{label}</DetailSubheading>
       <ol aria-label={label}>
         {entries.map((entry) => {
           if (entry.type === "meeting") {
@@ -436,8 +453,8 @@ export function TalentRoleActivityLog({
             });
             const past = new Date(entry.meeting.endAt).getTime() < renderedAt;
             return (
-              <li key={entry.id} className="career-dots-detail-log-row">
-                <span className="career-dots-detail-log-what">
+              <li key={entry.id} className={LOG_ROW}>
+                <span className={LOG_WHAT}>
                   {entry.meeting.title ??
                     (past
                       ? t(
@@ -450,13 +467,13 @@ export function TalentRoleActivityLog({
                         ))}
                 </span>
                 {dateTime ? (
-                  <span className="career-dots-detail-log-detail">
+                  <span className={LOG_DETAIL}>
                     {dateTime}
                   </span>
                 ) : null}
                 {entry.meeting.confirmedAt ? (
                   <time
-                    className="career-dots-detail-log-time"
+                    className={LOG_TIME}
                     dateTime={entry.meeting.confirmedAt}
                   >
                     {formatCareerActivityRelativeTime(
@@ -473,14 +490,14 @@ export function TalentRoleActivityLog({
           const { activity } = entry;
           const stageChange = activity.kind === "saved_stage_changed";
           return (
-            <li key={entry.id} className="career-dots-detail-log-row">
+            <li key={entry.id} className={LOG_ROW}>
               {stageChange ? (
                 <>
-                  <span className="career-dots-detail-log-what">
+                  <span className={LOG_WHAT}>
                     {t("career.dots.detail.log.stage_changed", "상태 변경")}
                   </span>
                   {activity.savedStage ? (
-                    <span className="career-dots-detail-log-detail">
+                    <span className={LOG_DETAIL}>
                       {activity.previousStage
                         ? t(
                             "career.dots.detail.log.stage_from_to",
@@ -500,7 +517,7 @@ export function TalentRoleActivityLog({
                   ) : null}
                 </>
               ) : (
-                <span className="career-dots-detail-log-what" data-wrap="">
+                <span className={LOG_TEXT}>
                   {activity.kind === "company_profile_viewed"
                     ? t(
                         "career.history.talent_role_activity_timeline.company_profile_viewed",
@@ -510,7 +527,7 @@ export function TalentRoleActivityLog({
                 </span>
               )}
               <time
-                className="career-dots-detail-log-time"
+                className={LOG_TIME}
                 dateTime={activity.createdAt}
               >
                 {formatCareerActivityRelativeTime(
@@ -559,14 +576,26 @@ export function TalentRoleMemo({
   );
 
   return (
-    <div className="career-dots-detail-memo">
-      <div className="career-dots-detail-memo-field">
+    <div className="grid gap-3.5">
+      <div
+        className={cn(
+          "flex items-end gap-2 rounded-dots-card bg-dots-fill py-2 pr-2 pl-4",
+          "transition-[background-color,box-shadow] duration-(--career-dots-fast) ease-dots",
+          "focus-within:bg-white focus-within:inset-ring focus-within:inset-ring-dots-border-heavy",
+          // The field has an edge, so it sits 6px further from the heading and the memos than text would.
+          "first:mt-1.5 last:mb-1.5"
+        )}
+      >
         <Textarea
           unstyled
           aria-label={fieldLabel}
           rows={1}
           autoResize
-          className="career-dots-detail-memo-input"
+          className={dotsText(
+            "body",
+            "min-w-0 flex-1 resize-none bg-transparent py-1 outline-none placeholder:text-dots-tertiary"
+          )}
+          data-detail-memo-input=""
           disabled={disabled}
           maxLength={10_000}
           onChange={(event) => setDraft(event.target.value)}
@@ -582,10 +611,8 @@ export function TalentRoleMemo({
           )}
           value={draft}
         />
-        <BareButton
-          type="button"
-          className="career-dots-button"
-          data-size="sm"
+        <DotsButton
+          size="sm"
           disabled={disabled || !draft.trim()}
           onClick={() => void handleSubmit()}
         >
@@ -593,24 +620,24 @@ export function TalentRoleMemo({
             <Loader2 aria-hidden className="animate-spin" />
           ) : null}
           {t("career.dots.detail.memo.save", "저장")}
-        </BareButton>
+        </DotsButton>
       </div>
       {saveError ? (
-        <p className="career-dots-detail-error" role="alert">
+        <p className={detailError} role="alert">
           {saveError}
         </p>
       ) : null}
       {legacyMemo || memos.length ? (
-        <ul className="career-dots-detail-memo-list">
+        <ul className="grid gap-3">
           {legacyMemo ? (
             <li>
-              <p>{legacyMemo}</p>
+              <p className="whitespace-pre-wrap wrap-anywhere">{legacyMemo}</p>
             </li>
           ) : null}
           {memos.map((memo) => (
             <li key={memo.id}>
-              <p>{memo.content}</p>
-              <time dateTime={memo.createdAt}>
+              <p className="whitespace-pre-wrap wrap-anywhere">{memo.content}</p>
+              <time className={dotsText("meta")} dateTime={memo.createdAt}>
                 {formatCareerActivityRelativeTime(
                   memo.createdAt,
                   locale,

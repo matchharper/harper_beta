@@ -46,7 +46,7 @@ const pending: Promise<unknown>[] = [];
   };
 }
 
-const ROLE = "b2000000-0000-4000-8000-000000000004"; // Nova Health · Senior Product Designer (external, cases-v1)
+const ROLE = "b2000004-0000-4000-8000-000000000004"; // Nova Health · Senior Product Designer (external, cases-v1)
 const APPLY = "https://jobs.example.com/nova-health/product-designer/apply";
 const shown = (title: string, text: unknown) => console.log(`\n=== ${title} ===\n${String(typeof text === "string" ? text : JSON.stringify(text, null, 2)).slice(0, 1800)}`);
 

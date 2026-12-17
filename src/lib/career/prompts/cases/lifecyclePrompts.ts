@@ -161,13 +161,12 @@ export function buildCareerCallWrapupTurnInstruction(args: {
     "",
     "Important tool instruction:",
     "- Persistent tools may already have been used during the live call. Compare the user's statements below with current state and never repeat a write that is already reflected.",
-    "- If the user disclosed a clear recommendation/contact subscription action, call `update_setting` before writing the wrap-up: stop_external for external/public postings only, stop_all for all Harper matching contact, or resume for recommendation/contact restart.",
-    "- A request to stop Harper email or contact in general (unsubscribe, no more emails) is stop_all unless the user limited it to external/public postings; call `update_setting` before writing the wrap-up.",
+    "- If the user asked to stop or resume all of Harper's contact, call `update_setting` (stop_all or resume) before writing the wrap-up.",
     "- Use current schedules and the user’s actual request for future timing. Do not write a fixed recommendation quota into the profile.",
-    "- If the user disclosed clear new durable context that is missing from current state, call `write_talent_context` before writing the wrap-up. Use `update_talent_profile` only for structured profile-row details or recommendation batch size.",
+    "- If the user disclosed clear new durable context that is missing from current state, call `write_talent_context` before writing the wrap-up. Use `update_talent_profile` only for structured profile-row details.",
     ...(isCareerCoaching
       ? [
-          "- In this career-coaching call, write only durable user facts or decision criteria the user explicitly confirmed. Apply an explicit batch-size or subscription change through its designated tool. Do not store Harper's support plan itself as Memory, and do not save a hypothesis, an interpretation awaiting approval, or a merely proposed plan as settled context.",
+          "- In this career-coaching call, write only durable user facts or decision criteria the user explicitly confirmed. Apply an explicit request to stop or resume contact through its designated tool. Do not store Harper's support plan itself as Memory, and do not save a hypothesis, an interpretation awaiting approval, or a merely proposed plan as settled context.",
         ]
       : []),
     "- These tool calls are optional. Skip them when there is no clear new writable information, the information is already saved, or the statement was only casual/uncertain.",

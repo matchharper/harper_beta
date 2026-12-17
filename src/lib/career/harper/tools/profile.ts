@@ -134,55 +134,33 @@ export async function documentInput(input: Record<string, unknown>, context: Har
 
 // --- update_settings -----------------------------------------------------------------
 /**
- * Each choice is the state it names, made from today's update_setting actions: resume turns profile sharing
- * and public postings on, stop_external turns public postings off, stop_all turns all Harper email and matching contact off.
+ * What the person sets in words: the language Harper uses, whether companies may see their profile, and the companies
+ * kept away from them. Harper reaching out on its own is the default run (schedule tool), not a setting (2026-12-17).
  */
-const RECOMMENDATIONS: Record<string, string[]> = {
-  all: ["resume"],
-  connected_only: ["resume", "stop_external"],
-  none: ["stop_external", "stop_all"],
-};
-
-/** The default run's cadence: its schedule's interval, and with a message of theirs behind the turn their setting too. */
-async function changeCadence(context: HarperToolContext, days: number) {
-  const saved = await harperToolDeps.saveCadence(context, days);
-  return {
-    ok: true,
-    modelOutput: [
-      saved.schedule ? `Default run saved.\n${saved.schedule}` : "There is no default run to change.",
-      saved.settingKept
-        ? `Their own cadence setting is unchanged: every ${saved.settingDays} days.`
-        : `Cadence setting: every ${saved.settingDays} days.`,
-    ].join("\n"),
-  };
-}
-
-function settingFacts(result: Row) {
-  const settings = record(result.settings);
-  return `Settings saved: public postings ${settings.getExternalRecommendation === false ? "off" : "on"}; profile sharing ${settings.profileVisibility ?? "unchanged"}. Existing introductions and saved opportunities are unchanged.`;
-}
+const SHARING = ["open_to_matches", "exceptional_only", "dont_share"] as const;
 
 export async function executeSettings(input: Record<string, unknown>, context: HarperToolContext) {
   const parts: Array<{ label?: string; result: Row }> = [];
-  const recommendations = text(input.recommendations);
-  if (recommendations) {
-    const actions = RECOMMENDATIONS[recommendations];
-    if (!actions) throw new HarperToolInputError("recommendations is all, connected_only or none.");
-    let result: Row = {};
-    for (const action of actions) result = await legacy("update_setting", { action }, context);
-    parts.push({ label: "Recommendations", result: { ...result, modelOutput: settingFacts(result) } });
-  }
   const language = text(input.language);
   if (language) {
     const result = await legacy("update_language_setting", { language }, context);
     parts.push({ label: "Language", result: { ...result, modelOutput: `Language saved: ${result.language ?? language}.` } });
   }
-  if (input.every_days !== undefined) {
-    const days = Number(input.every_days);
-    if (!Number.isFinite(days) || days <= 0) throw new HarperToolInputError("every_days is a positive number of days.");
-    parts.push({ label: "Cadence", result: await changeCadence(context, days) });
+  const sharing = text(input.profile_sharing);
+  if (sharing && !(SHARING as readonly string[]).includes(sharing))
+    throw new HarperToolInputError(`profile_sharing is ${SHARING.join(", ")}.`);
+  const blocked = input.blocked_companies === undefined ? undefined : strings(input.blocked_companies);
+  if (sharing || blocked) {
+    const saved = await harperToolDeps.saveSettings(context, {
+      ...(sharing ? { profileVisibility: sharing as (typeof SHARING)[number] } : {}),
+      ...(blocked ? { blockedCompanies: blocked } : {}),
+    });
+    parts.push({ label: "Settings", result: { ok: true, modelOutput: [
+      `Profile sharing: ${saved.profileVisibility}.`,
+      `Blocked companies (${saved.blockedCompanies.length}): ${saved.blockedCompanies.join(", ") || "none"}. Harper neither recommends them nor shares the profile with them.`,
+    ].join("\n") } });
   }
-  if (!parts.length) throw new HarperToolInputError("recommendations, language or every_days is needed.");
+  if (!parts.length) throw new HarperToolInputError("language, profile_sharing or blocked_companies is needed.");
   return combine(parts.length === 1 ? [{ result: parts[0].result }] : parts);
 }
 
@@ -232,12 +210,12 @@ export const PROFILE_TOOLS: HarperToolDefinition[] = [
     name: "update_settings",
     description: D.update_settings,
     parameters: params({
-      recommendations: oneOf(["all", "connected_only", "none"]),
       language: oneOf(["ko", "en"]),
-      every_days: { type: "number" },
+      profile_sharing: oneOf([...SHARING]),
+      blocked_companies: list("The whole list after the change."),
     }),
     channels: ALL_CHANNELS,
-    legacy: ["update_setting", "update_language_setting"],
+    legacy: ["update_language_setting"],
     execute: executeSettings,
   },
 ];

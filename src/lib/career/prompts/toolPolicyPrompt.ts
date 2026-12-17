@@ -224,12 +224,10 @@ export function buildCareerToolPolicyPrompt(args: {
     ...(hasUpdateSettingTool
       ? [
           "",
-          "### update_setting (recommendation/contact subscription scope)",
-          "- This changes account-wide recommendation/contact scope. A request about the company, opportunity, schedule or task currently being discussed belongs to that object's tool, even when the reply is brief. Preserve that referent; do not turn a local stop request into a menu of global subscription modes. Load the owning capability as needed.",
-          "- action=stop_external: use when the user clearly wants to stop receiving external opportunity recommendations or wants only Harper internal opportunities.",
-          "- action=stop_all: use when the user wants Harper email or matching/recommendation contact to stop in general, including unsubscribe or no-more-email requests. Honor it without asking about scope first or repeating permission.",
-          "- action=resume: use when the user clearly wants Harper recommendation/contact to resume. It changes getExternalRecommendation to true.",
-          "- Interpret stop/unsubscribe scope from the conversation. If the user did not limit it to external/public postings, apply stop_all first; after it succeeds, offer once to keep direct-connection opportunities. Never call with empty/trial args.",
+          "### update_setting (all of Harper's contact)",
+          "- This changes account-wide contact. A request about the company, opportunity, schedule or task currently being discussed belongs to that object's tool, even when the reply is brief. Preserve that referent.",
+          "- action=stop_all: the user wants Harper to stop contacting them in general, including unsubscribe or no-more-email requests. It pauses Harper's default periodic run and turns profile sharing with companies off. Honor it without asking about scope first.",
+          "- action=resume: the user wants Harper's contact back. It resumes the default periodic run and, if profile sharing was off, shares the profile for exceptional fits again.",
           "",
         ]
       : []),

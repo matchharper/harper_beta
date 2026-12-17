@@ -6,7 +6,6 @@ import { PGlite } from "@electric-sql/pglite";
 
 // These tests drive the executor's I/O with synthetic Decisions receipts and its batch concurrency of eight;
 // Harper's searches otherwise default to the terra evaluator (contract.careerFitProvider).
-process.env.CAREER_FIT_PROVIDER ??= "openai";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -78,7 +77,8 @@ class SearchFixture {
     this.rows = Array.from({ length: count }, (_, i) => ({
       role_id: id(100 + i),
       role_name: "Engineer",
-      company_workspace_id: id(2),
+      // Each posting at its own employer, so a list read one company at a time shows every posting.
+      company_workspace_id: i === 0 ? id(2) : id(2000 + i),
       company_name: "Synthetic",
       description: `Complete duties ${i}`,
       type: ["full_time"],
@@ -125,6 +125,7 @@ class SearchFixture {
       career_company_search: [],
       talent_company_follow: [],
       talent_opportunity_recommendation: [],
+      talent_company_weights: [],
       talent_users: [{ user_id: id(1), deleted_at: null }],
       talent_setting: [{ user_id: id(1), blocked_companies: [] }],
       talent_matchings: [
@@ -371,7 +372,6 @@ test("external search real executor with local I/O and synthetic Decisions recei
             fixture.contextLoads++;
             return {
               blockedCompanies: [],
-              externalEnabled: true,
               context: {
                 search_brief: [{ content: "Changed current Brief" }],
                 behavior_context: fixture.behavior,
@@ -419,7 +419,8 @@ test("external search real executor with local I/O and synthetic Decisions recei
                 evaluation: fixture.data.talent_external_evaluations.find(e => e.talent_id === id(1) && e.role_id === row.role_id) ?? null,
               })) }];
             }
-            if (sql.includes("WITH referenced AS")) {
+            // A list read one company at a time reads its page's details in a second statement.
+            if (sql.includes("WITH referenced AS") || sql.trimStart().startsWith("WITH page AS")) {
               fixture.resultSqls.push(sql);
               if (fixture.failResultRead)
                 throw new Error("Synthetic result read failure");
@@ -557,6 +558,8 @@ test("external search real executor with local I/O and synthetic Decisions recei
 
   await t.test("external scoring and its displayed results reuse one stored employer overview across roles", async () => {
     fixture = new SearchFixture(2);
+    // Both postings at one employer: the list shows the company once, at its best posting, and names the other.
+    for (const row of [...fixture.rows, ...fixture.data.company_roles]) row.company_workspace_id = id(2);
     fixture.sharedOverview = "Published employer overview.\n\nDetail for a later single-company read.";
     fixture.data.external_recommendation_runs = [];
     const result: any = await searchTool({ matchingId: undefined });
@@ -572,6 +575,9 @@ test("external search real executor with local I/O and synthetic Decisions recei
     assert.doesNotMatch(result.modelOutput, /Detail for a later single-company read/);
     assert.equal(result.modelOutput.match(/roles are hiring/g)?.length, 1);
     assert.match(result.modelOutput, new RegExp(`Search run ${fixture.run.id}`));
+    assert.equal(result.evaluations.length, 1);
+    assert.match(result.modelOutput, /Other options here: Engineer \(role:[0-9a-f-]{36}\) (\d+|not scored)\./);
+    assert.match(result.modelOutput, /Showing 1 of 1 companies, one option each/);
   });
 
   await t.test("a company lookup failure leaves existing role scoring available and reports missing enrichment", async () => {
@@ -1325,6 +1331,7 @@ test("external search real executor with local I/O and synthetic Decisions recei
     async () => {
       fixture = new SearchFixture(1);
       fixture.data.external_recommendation_runs = [];
+      fixture.data.talent_agent_schedules = [{ id: id(90), talent_id: id(1), schedule_key: "career_check_in", status: "active", interval_days: 3 }];
       const result: any = await requestExternalMatchingSearch({
         admin: fixture.admin as any,
         userId: id(1),

@@ -41,6 +41,7 @@ import { careerEmailChoiceHref } from "@/lib/email/choiceLinks";
 import { opensReplyComposeFor } from "@/lib/email/replyComposeMx";
 import { adaptEmailPromptBlocks } from "./prompt";
 import { isHarperRuntime } from "@/lib/career/harper/runtimeSwitch";
+import { readPeriodicContact } from "@/lib/career/schedules/server";
 import { prepareHarperInput } from "@/lib/career/harper/input";
 import { buildFirstContactEvent } from "@/lib/career/events/builders";
 import { emailCopy } from "./copy";
@@ -586,7 +587,8 @@ async function crmCopy(ctx: Context): Promise<ContactCopy | null> {
     broadcast,
     ctx.profile,
     ctx.setting,
-    String(p.to ?? "")
+    String(p.to ?? ""),
+    (await readPeriodicContact(ctx.admin as never, String(ctx.job.user_id))).on
   );
   if (block) {
     await cancel(ctx, block);

@@ -159,7 +159,6 @@ export async function loadExternalContext(
     blockedCompanies: normalizeTalentBlockedCompanies(
       s?.blocked_companies ?? []
     ),
-    externalEnabled: s?.get_external_recommendation !== false,
     // Visiting Career can surface opportunities even when scheduled recommendations are off.
     dailyEnabled: s?.is_onboarding_done === true,
   };

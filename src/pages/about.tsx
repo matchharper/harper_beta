@@ -21,6 +21,9 @@ import { cn } from "@/lib/cn";
 import { pub } from "@/components/landing/public/ui";
 import { getCompanyLocalePath } from "@/lib/companyLandingSeo";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { useCountryLang } from "@/hooks/useCountryLang";
+import { CAREER_LANDING_LOCAL_ID_STORAGE_KEY } from "@/lib/career/utm";
 
 const CONTACT_EMAIL = "chris@matchharper.com";
 const HARPER_COMPANY_NAME = "harper";
@@ -91,6 +94,8 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
   });
   const [isEmailCopied, setIsEmailCopied] = useState(false);
   const user = useAuthStore((state) => state.user);
+  const isMobile = useIsMobile();
+  const countryLang = useCountryLang();
 
   useEffect(() => {
     logCareerEvent("view_about");
@@ -105,6 +110,37 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
 
     return () => window.clearTimeout(timeoutId);
   }, [isEmailCopied]);
+
+  // Records a click on a Harper role under the same visitor id as the /about visit,
+  // read before the role link overwrites it for sign-in. keepalive lets the row land
+  // when a signed-out click leaves the page at once.
+  const logRoleClick = (job: OfficialJobListItem) => {
+    const roleKey = job.roleId || job.slug;
+    if (user) logCareerEvent("about_role_click", { roleId: roleKey });
+    let localId = "";
+    try {
+      localId = localStorage.getItem(CAREER_LANDING_LOCAL_ID_STORAGE_KEY) ?? "";
+    } catch {}
+    if (!localId) return;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string;
+    void fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/landing_logs`, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${anonKey}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        local_id: localId,
+        type: `about_role_click:${roleKey}`,
+        abtest_type: "public_page_visit_v1",
+        is_mobile: isMobile,
+        country_lang: countryLang,
+      }),
+    }).catch(() => {});
+  };
 
   const handleCopyEmail = async () => {
     const didCopy = await copyTextToClipboard(CONTACT_EMAIL);
@@ -194,7 +230,11 @@ export default function AboutPage({ harperJobs, locale }: AboutPageProps) {
                 {harperJobs.length > 0 ? (
                   <ul className="mt-6 list-disc space-y-2 pl-5 marker:text-pub-ink-3">
                     {harperJobs.map((job) => (
-                      <li key={job.id} className="group/job">
+                      <li
+                        key={job.id}
+                        className="group/job"
+                        onClickCapture={() => logRoleClick(job)}
+                      >
                         <OfficialJobsCtaLink
                           job={job}
                           locale={aboutLocale}

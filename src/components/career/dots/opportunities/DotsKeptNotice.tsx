@@ -5,6 +5,8 @@ import { useCareerLogEvent } from "@/hooks/career/useCareerLogEvent";
 import { useCareerT } from "@/i18n/useCareerT";
 import { DOTS_KEPT_NOTICE_MS, useDotsKeptNotice } from "./keptNotice";
 import { getDotsOpportunityName } from "./labels";
+import { DotsButton } from "../CareerDotsControls";
+import { dotsText } from "../DotsText";
 
 /**
  * The notice beside 진행 상황 after a recommendation is saved: where it went, 취소하기 (nothing is sent) and
@@ -59,42 +61,39 @@ export function DotsKeptNoticeAnchor({
       }}
     >
       <PopoverAnchor asChild>
-        <div className="career-dots-kept-anchor">{children}</div>
+        {/* A box of its own (not display: contents) so the notice can measure where to sit. */}
+        <div className="grid">{children}</div>
       </PopoverAnchor>
       {notice ? (
         <PopoverContent
           side={side}
           align={side === "right" ? "center" : "start"}
           sideOffset={12}
-          className="career-dots-kept-notice"
+          className="grid w-66 gap-0.5 rounded-(--radius-menu) pt-3.5 pr-3.5 pb-3 pl-4 origin-(--radix-popover-content-transform-origin) animate-dots-menu-in motion-reduce:animate-none"
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}
           onPointerEnter={stopTimer}
           onPointerLeave={startTimer}
         >
-          <p className="career-dots-kept-notice-title" role="status">
+          <p className={dotsText("label")} role="status">
             {t("career.dots.kept_notice.title", "진행 상황으로 옮겼어요")}
           </p>
-          <p className="career-dots-kept-notice-name">{getDotsOpportunityName(notice.item)}</p>
-          <div className="career-dots-kept-notice-actions">
-            <BareButton
-              type="button"
-              className="career-dots-button"
-              data-variant="ghost"
-              data-size="sm"
+          <p className={dotsText("meta", "truncate")}>{getDotsOpportunityName(notice.item)}</p>
+          <div className="mt-2.5 flex justify-end gap-1">
+            <DotsButton
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 logCareerEvent("click_dots_kept_notice_undo", ids(notice.item));
                 notice.settle(false);
               }}
             >
               {t("career.dots.kept_notice.undo", "취소하기")}
-            </BareButton>
-            <BareButton
-              type="button"
-              className="career-dots-button"
-              data-variant="primary"
-              data-size="sm"
+            </DotsButton>
+            <DotsButton
+              variant="primary"
+              size="sm"
               onClick={() => {
                 logCareerEvent("click_dots_kept_notice_open", ids(notice.item));
                 notice.settle(true);
@@ -102,7 +101,7 @@ export function DotsKeptNoticeAnchor({
               }}
             >
               {t("career.dots.kept_notice.open", "이동하기")}
-            </BareButton>
+            </DotsButton>
           </div>
         </PopoverContent>
       ) : null}

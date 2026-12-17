@@ -24,9 +24,12 @@ Accepting a Harper-connected role is consent to be introduced to that company fo
   - Harper가 먼저 공유해요: Harper recommends the person to fitting companies first and tells them when a company is interested.
   - 내가 먼저 확인해요: Harper asks before introducing them to a company that wants to hire.
   - 잠시 멈춤: no new company receives the profile. Companies already introduced keep it.
-- **새 기회 받기** (설정 > 기회 설정): off stops new opportunities and connection news. The account and data stay.
-- **직접 지원 기회도 받기** (설정 > 기회 설정): off stops direct-apply recommendations. Harper-connected opportunities continue.
+- **새 기회 받기** (설정 > 기회 설정): off stops everything Harper starts on its own: the periodic run pauses and the profile stops being shared. The account and data stay. On again resumes both.
+- **Harper가 먼저 연락하기** (설정 > 기회 설정): Harper's default periodic run, the only way Harper reaches out on its own. Off, Harper sends no mail or recommendation first; what the person asks for still gets done. The unsubscribe link in Harper's mail turns this off.
+- **연락 주기** (설정 > 기회 설정): how often the periodic run comes (매일, 3일마다, 7일마다, 14일마다).
+- **제외할 회사** (내 정보 > 프로필): companies Harper neither recommends nor shares the profile with. The person can also ask Harper to block one.
 - **Harper 소식 메일 받기** (설정 > 계정): Harper's newsletter. Opportunity mail is separate.
+- **회원 탈퇴 (혹은 전체 정보 삭제)** (설정 > 계정): deletes the account with its profile, resumes, conversations, recommendations and settings, and can't be undone. Only the person can do it there; Harper has no way to delete the account.
 
 Changing a setting applies from now on. It doesn't undo introductions already made.
 

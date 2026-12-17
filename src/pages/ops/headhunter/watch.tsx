@@ -8,6 +8,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronRight, Cog, Flag, LoaderCircle, Ref
 import { supabase } from "@/lib/supabase";
 import { fetchWithInternalAuth } from "@/lib/internalApiClient";
 import { stepLabel } from "@/lib/headhunter/stepLabel";
+import { criteriaIn, criteriaOf, mark, type Placing, standing } from "@/lib/headhunter/scores";
 
 /**
  * AI 헤드헌터가 혼자 한 일을 점검하는 화면. 중심은 시간순 흐름이고, 한 줄마다 Harper가
@@ -72,9 +73,10 @@ const DELIVERY: Record<string, string> = { held: "보류", queued: "보낼 차�
 
 const LEDGER: Record<string, string> = {
   calibration: "방향 맞추기", recommendation: "추천", status: "소식", wants_to_meet: "회사가 만나겠다", passed: "회사가 거절",
+  example_liked: "예시가 맞다고 함", example_maybe: "만나 볼 수는 있다고 함", example_not_it: "예시가 아니라고 함",
   meeting_set: "만남 잡힘", met: "만났다", fell_through: "무산", wants_in: "후보가 원함", turned_down: "후보가 거절", not_brought: "Harper가 잇지 않음",
 };
-const LEDGER_TONE: Record<string, Tone> = { wants_to_meet: "good", meeting_set: "good", met: "good", wants_in: "good", passed: "bad", turned_down: "bad", fell_through: "bad", not_brought: "bad" };
+const LEDGER_TONE: Record<string, Tone> = { wants_to_meet: "good", example_liked: "good", example_maybe: "shown", example_not_it: "bad", meeting_set: "good", met: "good", wants_in: "good", passed: "bad", turned_down: "bad", fell_through: "bad", not_brought: "bad" };
 
 const STAGES = ["살펴봄", "연락 시작", "첫 메일", "답장", "동의", "회사에 보임", "회사가 만나겠다", "만남 잡힘", "만남"] as const;
 const stageTone = (stage: number, stop: string | null): Tone => (stop ? "bad" : stage >= 5 ? "shown" : stage >= 2 ? "send" : "work");
@@ -140,6 +142,9 @@ function buildModel(s: Snap) {
     for (const w of s.wakes.filter((w) => w.desk === `searches/${searchId}`))
       for (const st of w.steps.filter((x) => x.name === "save_people"))
         for (const n of (st.names ?? []).filter(Boolean)) if (!names.has(n)) names.set(n, { name: n, personId: null, savedAt: w.at });
+    // 지금은 사람마다 pool/에 파일을 쓴다. 이 건의 깨우기가 쓰거나 고친 파일이 이 건에서 살펴본 사람이다.
+    const own = new Set(s.wakes.filter((w) => w.desk === `searches/${searchId}`).map((w) => w.id));
+    for (const [n, f] of poolByName) if (!names.has(n) && (f.wakes ?? []).some((id: string) => own.has(id))) names.set(n, { name: n, personId: null, savedAt: f.updated_at });
     for (const l of s.links.filter((l) => l.search_id === searchId)) {
       const p = s.people.find((p) => p.id === l.person_id);
       if (p) names.set(p.name, { name: p.name, personId: p.id, savedAt: names.get(p.name)?.savedAt ?? l.opened_at });
@@ -177,14 +182,14 @@ const METHOD = (st: Step) => {
   if (st.name === "WebSearch") return "웹 검색";
   if (st.name === "WebFetch") return "페이지";
   if (st.name === "Bash") {
-    const m = st.label.match(/\bhh (papers|group|author|page|sql)\b/)?.[1];
-    return m === "page" ? "페이지" : m === "sql" ? "Harper DB" : m ? "논문" : "명령";
+    const m = st.label.match(/\bhh (?:-- )?(papers|group|author|page|sql|histories|linkedin-search|linkedin)\b/)?.[1];
+    return m === "page" ? "페이지" : m === "sql" || m === "histories" ? "Harper DB" : m?.startsWith("linkedin") ? "LinkedIn" : m ? "논문" : "명령";
   }
   if (st.name === "Write" || st.name === "Edit") return "쓴 파일";
   return null;
 };
-const METHOD_ORDER = ["웹 검색", "논문", "페이지", "Harper DB", "명령", "쓴 파일"];
-const FIND_TOOLS = new Set(["save_people", "known_people", "research", "Agent", "Task"]);
+const METHOD_ORDER = ["웹 검색", "논문", "페이지", "Harper DB", "LinkedIn", "명령", "쓴 파일"];
+const FIND_TOOLS = new Set(["save_people", "score_people", "known_people", "research", "Agent", "Task"]);
 
 type Turn = { w: Wake; sent: Row[]; tone: Tone; label: string; find: boolean };
 type Ev =
@@ -320,10 +325,12 @@ function trigger(w: Wake, model: Model) {
 
 const WORK_LABEL: Record<string, (s: Step) => string> = {
   tell: (s) => `메모 → ${s.label.split(":")[0]}`,
+  take_back: () => "대기 중이던 글 거둠",
   wake: (s) => `${when(s.label) || s.label} 다시 깨움`,
   cancel_wake: () => "예약 취소",
   record_outcome: (s) => `결과 기록 ${s.label}`,
   record_answer: (s) => `답 기록 ${s.label}`,
+  score_people: (s) => `평가 ${s.label}`,
   note: () => "평가 적음",
   stop_contact: () => "연락 멈춤",
   write_document: () => "문서 씀",
@@ -519,6 +526,9 @@ function FindBody({ w }: { w: Wake }) {
         <Row2 label={`저장 ${saved.length}명`}>
           <span className="font-medium text-stone-900">{saved.join(" · ")}</span>
         </Row2>
+      ) : null}
+      {main.some((s) => s.name === "score_people" && !s.error) ? (
+        <Row2 label="평가">{main.filter((s) => s.name === "score_people" && !s.error).map((s) => s.label).join(", ")}</Row2>
       ) : null}
       {failedOpen.length ? (
         <Row2 label="연락 못 함">
@@ -739,7 +749,7 @@ function MetricStrip({ list }: { list: Metric[] }) {
 
 function SearchView({ id, ctx }: { id: string; ctx: Ctx }) {
   const { snap, model } = ctx;
-  const [tab, setTab] = useState<"flow" | "people" | "files">("flow");
+  const [tab, setTab] = useState<"flow" | "people" | "scores" | "files">("flow");
   const s = snap.searches.find((x) => x.id === id);
   const desk = `searches/${id}`;
   const cands = useMemo(() => model.candidates(id), [model, id]);
@@ -749,7 +759,7 @@ function SearchView({ id, ctx }: { id: string; ctx: Ctx }) {
   }, [snap, model, desk, id]);
   if (!s) return null;
   const deskFiles = snap.files.filter((f) => f.path.startsWith(`${desk}/`));
-  const core = ["BRIEF.md", "PITCH.md", "STATUS.md"].map((n) => deskFiles.find((f) => f.path === `${desk}/${n}`)).filter(Boolean) as Row[];
+  const core = ["BRIEF.md", "CRITERIA.md", "PITCH.md", "STATUS.md"].map((n) => deskFiles.find((f) => f.path === `${desk}/${n}`)).filter(Boolean) as Row[];
   const wakeIds = new Set(snap.wakes.filter((w) => w.desk === desk).map((w) => w.id));
   const rest = deskFiles.filter((f) => !core.includes(f));
   const library = snap.files.filter((f) => f.path.startsWith("library/") && wakeIds.has(f.wake_id));
@@ -787,6 +797,7 @@ function SearchView({ id, ctx }: { id: string; ctx: Ctx }) {
         items={[
           ["flow", "흐름", evs.length],
           ["people", "후보", cands.length],
+          ["scores", "평가"],
           ["files", "기준·조사·자료", core.length + rest.length + library.length],
         ]}
       />
@@ -809,7 +820,125 @@ function SearchView({ id, ctx }: { id: string; ctx: Ctx }) {
           {!cands.length ? <div className="py-10 text-center text-[13px] text-stone-400">없음</div> : null}
         </div>
       ) : null}
+      {tab === "scores" ? <ScoreTable id={id} ctx={ctx} /> : null}
       {tab === "files" ? <FilePicker files={[...core, ...rest, ...library]} world={ctx.world} /> : null}
+    </div>
+  );
+}
+
+// ── 평가: 기준마다 사람이 어디 서 있는지 ──────────────────────────────────────────────
+// 숫자는 "얼마나 가졌는가"이지 좋고 나쁨이 아니다. 그래서 색은 한 가지로 진하기만 다르고, 합계도 순위도 없다.
+
+const VERDICTS = ["wants_to_meet", "passed", "example_liked", "example_maybe", "example_not_it"];
+
+function ScoreTable({ id, ctx }: { id: string; ctx: Ctx }) {
+  const { snap, model, world } = ctx;
+  const [placings, setPlacings] = useState<Placing[] | null>(null);
+  const [error, setError] = useState("");
+  const [focus, setFocus] = useState<string | null>(null);
+  const [openRef, setOpenRef] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    call<{ placings: Placing[] }>("watchScores", { search: id, world })
+      .then((r) => live && setPlacings(r.placings))
+      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+    };
+  }, [id, world, snap]);
+  const body = String(model.file.get(`searches/${id}/CRITERIA.md`)?.body ?? "");
+  const criteria = useMemo(() => criteriaOf(criteriaIn(body), placings ?? []), [body, placings]);
+  const rows = useMemo(() => {
+    const said = snap.ledger.filter((l) => l.search_id === id && VERDICTS.includes(l.kind));
+    const list = [...standing(placings ?? [])].map(([ref, p]) => ({ ref, ...p, verdict: said.filter((l) => l.ref === ref || l.name === p.name).at(-1) ?? null }));
+    const at = (p: (typeof list)[number]) => (focus ? (p.on.has(focus) ? (p.on.get(focus)!.at(-1)!.score ?? 0) : -1) : p.verdict ? 1 : 0);
+    return list.sort((a, b) => at(b) - at(a) || a.name.localeCompare(b.name, "ko"));
+  }, [placings, snap.ledger, id, focus]);
+  if (error) return <div className="rounded-lg bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</div>;
+  if (!placings) return <LoaderCircle className="mx-auto my-10 h-5 w-5 animate-spin text-stone-400" />;
+  if (!placings.length) return <div className="py-10 text-center text-[13px] text-stone-400">아직 평가한 사람이 없습니다</div>;
+  const section = focus ? (body.split(/^## /m).find((s) => s.split("\n")[0].replace(/\s+/g, " ").trim() === focus) ?? null) : null;
+  return (
+    <div className="space-y-3">
+      {focus ? (
+        <div className="rounded-xl bg-white px-5 py-4 ring-1 ring-stone-200/80">
+          {section ? <Md text={`## ${section}`} /> : <div className="text-[13px] text-stone-500">{focus}: 지금은 쓰지 않는 기준</div>}
+        </div>
+      ) : null}
+      <div className="overflow-x-auto rounded-xl bg-white ring-1 ring-stone-200/80">
+        <table className="w-full border-collapse text-[13px]">
+          <thead>
+            <tr className="border-b border-stone-200 align-bottom">
+              <th className="sticky left-0 z-10 w-[190px] min-w-[150px] bg-white px-4 py-3 text-left text-[12px] font-medium text-stone-400">{rows.length}명</th>
+              {criteria.map((c) => (
+                <th key={c.name} className="min-w-[84px] px-1.5 py-3 text-center">
+                  <button type="button" onClick={() => setFocus(focus === c.name ? null : c.name)} className={cx("text-[12px] leading-[1.35]", focus === c.name ? "font-semibold text-violet-700" : "font-medium text-stone-600 hover:text-stone-900", c.dropped && "text-stone-400 line-through")}>
+                    {c.name}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <React.Fragment key={p.ref}>
+                <tr onClick={() => setOpenRef(openRef === p.ref ? null : p.ref)} className="cursor-pointer border-b border-stone-100 hover:bg-stone-50">
+                  <td className="sticky left-0 z-10 bg-white px-4 py-2">
+                    <div className="font-medium text-stone-900">{p.name}</div>
+                    {p.verdict ? <div className={cx("text-[11.5px] font-medium", TONE[LEDGER_TONE[p.verdict.kind]].text)}>{LEDGER[p.verdict.kind]}</div> : null}
+                  </td>
+                  {criteria.map((c) => {
+                    const now = p.on.get(c.name)?.at(-1);
+                    return (
+                      <td key={c.name} className="px-1.5 py-2 text-center">
+                        {now ? (
+                          <span
+                            title={now.reason}
+                            className={cx("inline-grid h-7 w-9 place-items-center rounded-md tabular-nums", now.score === null ? "text-stone-400 ring-1 ring-inset ring-stone-200" : now.score >= 6 ? "text-white" : "text-violet-950")}
+                            style={now.score === null ? undefined : { backgroundColor: `rgb(109 40 217 / ${0.06 + now.score * 0.085})` }}
+                          >
+                            {mark(now.score)}
+                          </span>
+                        ) : null}
+                      </td>
+                    );
+                  })}
+                </tr>
+                {openRef === p.ref ? (
+                  <tr className="border-b border-stone-200 bg-stone-50/70">
+                    <td colSpan={criteria.length + 1} className="px-4 py-4">
+                      {p.verdict ? <div className="mb-3 text-[13px] leading-[1.6] text-stone-700">회사: {p.verdict.body}</div> : null}
+                      <div className="space-y-2.5">
+                        {criteria.flatMap((c) => {
+                          const list = p.on.get(c.name);
+                          const now = list?.at(-1);
+                          if (!list || !now) return [];
+                          return (
+                            <div key={c.name} className="grid grid-cols-[150px_24px_minmax(0,1fr)] gap-3 leading-[1.6]">
+                              <div className="text-stone-500">{c.name}</div>
+                              <div className="text-right font-semibold tabular-nums text-stone-900">{mark(now.score)}</div>
+                              <div className="text-stone-700">
+                                {now.reason}
+                                <span className="ml-2 text-[12px] text-stone-400">
+                                  {now.basis}, {when(now.at)}
+                                  {list.length > 1 ? `, 전에는 ${list.slice(0, -1).map((r) => mark(r.score)).join(" → ")}` : ""}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <a href={/^https?:/.test(p.ref) ? p.ref : `https://${p.ref}`} target="_blank" rel="noreferrer" className="mt-3 inline-block text-[12px] text-stone-500 underline decoration-stone-300 underline-offset-2">
+                        {p.ref}
+                      </a>
+                    </td>
+                  </tr>
+                ) : null}
+              </React.Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -976,7 +1105,7 @@ function pairSteps(steps: Row[]): Item[] {
   return out;
 }
 
-const LOUD = new Set(["send", "introduce", "open_conversation", "ask_team", "record_outcome", "save_people", "research", "tell"]);
+const LOUD = new Set(["send", "introduce", "open_conversation", "ask_team", "record_outcome", "save_people", "score_people", "research", "tell"]);
 
 function StepList({ steps }: { steps: Row[] }) {
   return (

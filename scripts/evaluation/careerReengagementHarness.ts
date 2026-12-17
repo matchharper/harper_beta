@@ -7,7 +7,6 @@ import { formatCareerApplicationEvent } from "@/lib/career/background/prompt";
 import * as messageProjection from "@/lib/career/opportunityFeedbackNote";
 import * as textChatModel from "@/lib/career/textChatModelConfig";
 import * as textSanitization from "@/lib/textSanitization";
-import * as settings from "@/lib/talentOnboarding/recommendationSettings";
 import { CareerCapabilityRuntime, CareerReplyContinuation } from "@/lib/career/capabilities/runtime";
 import { throwIfToolControlError } from "@/lib/llm/toolError";
 import {
@@ -52,7 +51,6 @@ export async function captureReengagementTurnInput(fixture: {
     ...messageProjection,
     ...textChatModel,
     ...textSanitization,
-    ...settings,
     buildCareerConversationPromptPlan,
     formatCareerApplicationEvent,
     CareerReplyContinuation,
@@ -95,12 +93,6 @@ export async function captureReengagementTurnInput(fixture: {
       is_onboarding_done: fixture.isOnboardingDone ?? true,
       preferred_locale: fixture.currentPreferences.preferredLocale,
       profile_visibility: fixture.currentPreferences.profileVisibility,
-      get_external_recommendation:
-        fixture.currentPreferences.getExternalRecommendation,
-      periodic_interval_days: fixture.currentPreferences.periodicIntervalDays,
-      recommendation_batch_size:
-        fixture.currentPreferences.recommendationBatchSize,
-      status: fixture.currentPreferences.talentSettingStatus,
     }),
     getCareerOnboardingChecklistCoverage: async () => null,
     fetchLatestTalentActivityEvent: async () => null,

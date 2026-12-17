@@ -24,10 +24,7 @@ const RECENT_RECOMMENDATIONS = "\n## Recent recommended opportunities";
 /** Facts of the person's settings, as they are saved. */
 function settingLines(setting: Row | null, gmailConnected: boolean | null) {
   if (!setting) return ["Settings are not saved yet."];
-  const onOff = (value: unknown) => value === false ? "off" : "on";
   return [
-    `- Recommendations: Harper-connected ${onOff(setting.get_internal_recommendation)} · direct applications ${onOff(setting.get_external_recommendation)}`,
-    Number.isFinite(Number(setting.periodic_interval_days)) ? `- Default periodic run: every ${Number(setting.periodic_interval_days)} days` : "",
     `- Preferred language: ${setting.preferred_locale ?? "not set"}`,
     Array.isArray(setting.engagement_types) && setting.engagement_types.length ? `- Kinds of work they are open to: ${setting.engagement_types.map((type: string) => ENGAGEMENT_MEANING[type] ?? type).join("; ")}` : "",
     gmailConnected === null ? "- Gmail: unknown" : `- Gmail: ${gmailConnected ? "connected" : "not connected"}`,

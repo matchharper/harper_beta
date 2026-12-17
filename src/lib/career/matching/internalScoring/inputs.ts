@@ -118,7 +118,7 @@ export async function loadInputs(
   const [eligible] = await query(
     `SELECT t.user_id FROM public.talent_users t JOIN public.talent_setting setting ON setting.user_id=t.user_id
     WHERE t.user_id=$1::uuid AND t.deleted_at IS NULL AND ($2::boolean OR (${profileEligible}
-      AND coalesce(setting.profile_visibility,'')<>'dont_share' AND coalesce(setting.get_internal_recommendation,true)))`,
+      AND coalesce(setting.profile_visibility,'')<>'dont_share'))`,
     [talentId, direct]
   );
   if (!eligible) throw new Error("Profile unavailable for internal evaluation");
@@ -208,7 +208,7 @@ export async function assertInput(query: Query, input: FrozenInput) {
     JOIN public.talent_users t ON t.user_id=p.talent_id JOIN public.talent_setting setting ON setting.user_id=t.user_id
     WHERE p.id=$1::uuid AND p.talent_id=$2::uuid AND v.revision=$3::bigint
       AND t.deleted_at IS NULL AND ($5::boolean OR (${profileEligible}
-      AND coalesce(setting.profile_visibility,'')<>'dont_share' AND coalesce(setting.get_internal_recommendation,true)
+      AND coalesce(setting.profile_visibility,'')<>'dont_share'
       AND NOT EXISTS(SELECT 1 FROM public.company_workspace company,unnest(coalesce(setting.blocked_companies,'{}'::text[])) blocked(name)
         WHERE company.company_workspace_id=$4::uuid AND lower(btrim(blocked.name)) IN (lower(btrim(company.company_name)),lower(btrim(coalesce(company.published_name,'')))))))`,
     [

@@ -1,7 +1,7 @@
 -- Isolated local database only. Publication uses the actual migration function.
 CREATE TABLE talent_users(user_id uuid PRIMARY KEY, deleted_at timestamptz);
 CREATE TABLE talent_conversations(id uuid PRIMARY KEY, user_id uuid);
-CREATE TABLE talent_setting(user_id uuid PRIMARY KEY,is_onboarding_done boolean,profile_visibility text,get_internal_recommendation boolean,blocked_companies text[]);
+CREATE TABLE talent_setting(user_id uuid PRIMARY KEY,is_onboarding_done boolean,profile_visibility text,blocked_companies text[]);
 CREATE TABLE talent_profiles(id uuid PRIMARY KEY,talent_id uuid);
 CREATE TABLE talent_profile_revisions(profile_id uuid,revision bigint,snapshot jsonb);
 CREATE TABLE talent_experiences(talent_id uuid);

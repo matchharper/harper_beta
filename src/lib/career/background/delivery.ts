@@ -19,6 +19,7 @@ import { send } from "@vercel/queue";
 import { scheduleCareerDevelopmentJob } from "../developmentQueue.server";
 import { unlinkUnavailableCareerRoles } from "./emailRoleLinks";
 import { isCareerPeriodicRun } from "./scheduledModel";
+import { readPeriodicContact } from "../schedules/server";
 import { careerMailKind } from "@/lib/email/feedbackId";
 import {
   careerEmailUnsubscribeHeaders,
@@ -210,6 +211,7 @@ export async function deliverCareerEmailReceipt(
     const [
       { data: talent, error: talentError },
       { data: setting, error: settingError },
+      contact,
     ] = await Promise.all([
       admin
         .from("talent_users")
@@ -218,34 +220,20 @@ export async function deliverCareerEmailReceipt(
         .single(),
       admin
         .from("talent_setting")
-        .select("profile_visibility,get_external_recommendation,get_internal_recommendation,status,career_email_unsubscribed_at")
+        .select("profile_visibility")
         .eq("user_id", receipt.talent_id)
         .maybeSingle(),
+      readPeriodicContact(admin, receipt.talent_id),
     ]);
     if (talentError || settingError) throw talentError ?? settingError;
     const scope = runRead.data.trigger_payload?.contactScope;
-    // Harper's periodic run stops only for stopped contact; recommendation settings are
-    // facts it already weighed. Runs created before migration 20261125100000 carry
-    // external_recommendations, and a requeued one career_check_in.
-    const periodic = scope === "career_periodic" ||
-      ((scope === "external_recommendations" || scope === "career_check_in") && isCareerPeriodicRun(runRead.data));
-    const external = scope === "external_recommendations" && !periodic;
-    const checkIn = scope === "career_check_in" && !periodic;
-    const internalAllowed = setting?.get_internal_recommendation !== false && setting?.profile_visibility !== "dont_share";
-    const externalAllowed = setting?.get_external_recommendation !== false && setting?.status !== "stopped";
     if (
-      // One-click unsubscribe stops what Harper sends on its own, not work the person asked for.
-      (setting?.career_email_unsubscribed_at && unsubscribeStops(scope)) ||
-      (periodic && setting?.status === "stopped") ||
-      (checkIn && !internalAllowed && !externalAllowed) ||
+      // A paused or cancelled default run stops what Harper sends on its own, not work the person asked for.
+      (!contact.on && unsubscribeStops(scope)) ||
       !talent ||
       talent.deleted_at ||
       normalizeEmailAddress(talent.email) !== payload.emailPayload.to ||
-      (external &&
-        (setting?.get_external_recommendation === false ||
-          setting?.status === "stopped")) ||
-      (runRead.data.trigger_payload?.contactScope === "matching" &&
-        setting?.profile_visibility === "dont_share")
+      (scope === "matching" && setting?.profile_visibility === "dont_share")
     ) {
       const { error } = await admin
         .from("talent_opportunity_delivery")
@@ -550,7 +538,7 @@ export const CAREER_DELIVERY_TOOLS: Record<string, TalentToolDefinition> = {
           return {
             status: "unavailable",
             modelOutput:
-              "No email prepared: this candidate unsubscribed from the emails Harper sends on its own. They can turn them back on in Settings > Account.",
+              "No email prepared: their default run is paused or cancelled, so Harper does not email them on its own. Resuming that run (they can ask, or turn it on in Settings > 기회 설정) turns it back on.",
           };
         const unsubscribeUrl = careerEmailUnsubscribeUrl(context.userId);
         const replyTo = await ensureReplyAlias(

@@ -1,17 +1,19 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Clock, fmt } from "./clock.js";
 import { config, loadEnv, ROOT } from "./config.js";
 import { applyMigrationTo, connectPostgres, type Db, openLocal } from "./db.js";
-import { closePeopleData, queryPeople } from "./data.js";
+import { closePeopleData, histories, queryPeople } from "./data.js";
 import { author, group, paper, papers } from "./papers.js";
+import { readLinkedIn, searchLinkedIn } from "./live/linkedin.js";
 import { readPage } from "./live/page.js";
 import { closeView, openView } from "./files.js";
 import { closeCalls, dueByDesk, ensureReview, ingest, lockDirectory, nextDue, openSearch, runnerName, teamNote } from "./harness.js";
 import { notifyTeam } from "./live/slack.js";
 import { flushOutbox } from "./outbox.js";
 import { deskKind, systemPrompt, wakeMessage } from "./render.js";
-import { act, describeTools, finish, launch, loadWake, next as nextWake, SESSION_PROMPT } from "./session.js";
+import { act, describeTools, finish, launch, loadWake, next as nextWake, ownFile, SESSION_PROMPT } from "./session.js";
 import { SimWorld } from "./sim.js";
 import { Store, type WakeEvent, type WakeRecord } from "./store.js";
 import type { Harness } from "./wake.js";
@@ -25,17 +27,35 @@ const flag = (name: string) => {
 };
 const has = (name: string) => rest.includes(`--${name}`);
 const BOOLEAN_FLAGS = new Set(["fresh", "input", "once", "no-guides"]);
+// What a command prints, or, with --to, where it was put: a whole list goes into the folder of the
+// wake that asked for it, never over anything else.
+function orFile(text: string, head: string) {
+  const to = flag("to");
+  if (!to) return text;
+  if (!path.resolve(to).startsWith(path.join(ROOT, ".runtime", "wakes") + path.sep)) throw new Error("Give --to a file in the wake's own folder.");
+  fs.writeFileSync(to, `${text}\n`);
+  return `${head} In ${to}.`;
+}
 const positional = rest.filter((a, i) => !a.startsWith("--") && !(rest[i - 1]?.startsWith("--") && !BOOLEAN_FLAGS.has(rest[i - 1].slice(2))));
 
-// Where the records live: a simulation's embedded database, or the live one. Live is the
-// Postgres in HEADHUNTER_DATABASE_URL, or an embedded one in workspace/live for local use.
+// Where the records live: Harper's own database, the same tables the web reads, unless
+// HEADHUNTER_WORKSPACE names a trial. A trial and a simulation each have an embedded database.
 async function open(target = "live"): Promise<{ db: Db; dir?: string }> {
-  if (target === "live" && process.env.HEADHUNTER_DATABASE_URL) return { db: await connectPostgres(process.env.HEADHUNTER_DATABASE_URL) };
-  // HEADHUNTER_WORKSPACE keeps a trial with real people apart from the local records.
+  const url = process.env.HEADHUNTER_DATABASE_URL || process.env.DATABASE_URL;
+  if (target === "live" && !process.env.HEADHUNTER_WORKSPACE && url) return { db: await connectPostgres(url) };
   const dir = path.join(ROOT, "workspace", target === "live" ? process.env.HEADHUNTER_WORKSPACE || "live" : target.startsWith("sim-") ? target : `sim-${target}`);
   if (!fs.existsSync(dir) && target !== "live") throw new Error(`No workspace at ${dir}.`);
   lockDirectory(dir);
   return { db: await openLocal(path.join(dir, "db")), dir };
+}
+
+// A copy of the records in a workspace can be tried at another time (HEADHUNTER_NOW), to see
+// what Harper does days after a mail went out. Production always runs on real time.
+function workspaceClock() {
+  const clock = new Clock();
+  const now = process.env.HEADHUNTER_WORKSPACE && process.env.HEADHUNTER_NOW ? new Date(process.env.HEADHUNTER_NOW) : null;
+  if (now && !Number.isNaN(now.getTime())) clock.set(now);
+  return clock;
 }
 
 // A wake as a person would want to read it: why it ran, what it did, what it concluded.
@@ -49,7 +69,8 @@ function describe(w: WakeRecord, full = false) {
       if (name === "ask_team") lines.push(`  → ask_team:\n${indent(Object.entries(input).map(([k, v]) => `${k}: ${v}`).join("\n"))}`);
       else if (["send", "introduce"].includes(name)) lines.push(`  → ${name}${input.person ? ` ${input.person}` : ""}${input.channel ? ` (${input.channel})` : ""}:\n${indent(String(input.text))}${input.people ? `\n${indent(`[people] ${JSON.stringify(input.people)}`)}` : ""}${input.for_team ? `\n${indent(`[for_team] ${input.for_team}`)}` : ""}`);
       else if (name === "open_conversation") lines.push(`  → open_conversation ${input.name} (${input.profile})\n${indent(String(input.ask))}`);
-      else if (["tell", "wake", "cancel_wake", "record_consent", "record_answer", "save_assessment", "record_outcome", "stop_contact", "save_people", "known_people", "close_search", "report", "write_document", "set_up_call", "cancel_call"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
+      else if (name === "score_people") lines.push(`  → score_people\n${indent((input.placings ?? []).map((p: any) => `${p.criterion}: ${(p.people ?? []).map((x: any) => `${x.name} ${x.score ?? "?"}`).join(", ")}`).join("\n"))}`);
+      else if (["tell", "take_back", "wake", "cancel_wake", "record_consent", "record_answer", "record_outcome", "stop_contact", "known_people", "close_search", "report", "write_document", "set_up_call", "cancel_call"].includes(name)) lines.push(`  → ${name} ${JSON.stringify(input)}`);
       else lines.push(`  · ${name} ${path.basename(String(input.file_path ?? input.path ?? input.pattern ?? ""))}`);
     } else if (s.type === "result" && s.error) lines.push(`  ✗ ${oneLine(s.text, 300)}`);
     else if (s.type === "result" && full && String(s.name).startsWith("mcp__harper__")) lines.push(`    = ${oneLine(s.text, 600)}`);
@@ -120,52 +141,69 @@ async function play() {
   }
 }
 
-// The long-running runner: it sends what the team
-// released and starts a session when something is due. One session works through everything
-// that is due, so another is started only when nobody is at work. The records are opened for
-// each look and closed before a session starts, because an embedded database takes one process.
+// The long-running runner: it sends what the team released and starts a session when something is
+// due. A session takes one wake and ends, so that what it read at one desk is not in mind at the
+// next. Released mail and calls that ended are seen to every few seconds, a session at work or not;
+// an embedded database takes one process, so with one the runner waits while its session works.
 async function watch(how: "routine" | "local") {
   let stopping = false;
   let fired = 0;
   let failing = false;
+  // When the latest wake finished: a routine's session takes one wake, so one finished since it
+  // was fired means it is done and the next can be fired without waiting out the refire time.
+  let finished = 0;
+  let running: Promise<void> | undefined;
+  const embedded = Boolean(process.env.HEADHUNTER_WORKSPACE) || !(process.env.HEADHUNTER_DATABASE_URL || process.env.DATABASE_URL);
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => (stopping = true));
   console.log(`Runner ${runnerName()} started. Delivery: ${process.env.HEADHUNTER_DELIVERY === "send" ? "live" : "held for the team"}. Wakes are Claude Code sessions (${how}).`);
   while (!stopping) {
     try {
-      const { db, dir } = await open("live");
       let due = 0;
-      try {
-        const store = new Store(db);
-        const clock = new Clock();
-        await flushOutbox(store, new LiveWorld(store), clock);
-        await closeCalls({ store, clock });
-        await ensureReview({ store, clock });
-        const leased = new Set(await store.leasedDesks());
-        const waiting = [...dueByDesk(await store.pending(), clock.now()).keys()];
-        due = leased.size ? 0 : waiting.length;
-      } finally {
-        await db.close();
-        if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
-      }
-      if (due && Date.now() - fired > (how === "routine" || failing ? config.session.refireMinutes * 60_000 : 0)) {
-        fired = Date.now();
+      if (!(running && embedded)) {
+        const { db, dir } = await open("live");
         try {
-          console.log(`[${new Date().toISOString()}] ${due} due. ${await launch(how)}`);
-          failing = false;
-        } catch (error) {
-          console.error(`[${new Date().toISOString()}] could not start a session:`, (error as Error).message);
-          // Nobody is working while this lasts, so people hear of it once.
-          if (!failing) await notifyTeam(`:warning: 헤드헌터가 Claude Code 세션을 시작하지 못해 ${due}건이 기다리고 있습니다. ${(error as Error).message.slice(0, 500)}`).catch(() => {});
-          failing = true;
+          const store = new Store(db);
+          const clock = new Clock();
+          await flushOutbox(store, new LiveWorld(store), clock);
+          await closeCalls({ store, clock });
+          await ensureReview({ store, clock });
+          finished = await store.lastFinishedAt();
+          // A desk someone holds is theirs and the rest are anyone's: a lease left by a session
+          // that died elsewhere holds up its own desk, not every other.
+          const leased = new Set(await store.leasedDesks());
+          due = [...dueByDesk(await store.pending(), clock.now()).keys()].filter((d) => !leased.has(d)).length;
         } finally {
-          // A session that broke off (the network went, the machine slept) would otherwise keep
-          // its desk until the lease runs out. This runner starts one only when nobody is at work.
-          if (how === "local") {
-            const { db, dir } = await open("live");
-            await new Store(db).releaseSessions().finally(() => db.close());
-            if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
-          }
+          await db.close();
+          if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
         }
+      }
+      if (!running && due && (Date.now() - fired > (how === "routine" || failing ? config.session.refireMinutes * 60_000 : 0) || (!failing && finished > fired))) {
+        fired = Date.now();
+        const mark = `r${process.pid}x${fired}`;
+        const count = due;
+        running = launch(how, mark)
+          .then((said) => {
+            console.log(`[${new Date().toISOString()}] ${count} due. ${said}`);
+            failing = false;
+          })
+          .catch(async (error: Error) => {
+            console.error(`[${new Date().toISOString()}] could not start a session:`, error.message);
+            // Nobody is working while this lasts, so people hear of it once.
+            if (!failing) await notifyTeam(`:warning: 헤드헌터가 Claude Code 세션을 시작하지 못해 ${count}건이 기다리고 있습니다. ${error.message.slice(0, 500)}`).catch(() => {});
+            failing = true;
+          })
+          .then(async () => {
+            // A session that broke off (the network went, the machine slept) would otherwise keep
+            // its desk until the lease runs out.
+            if (how !== "local") return;
+            const { db, dir } = await open("live");
+            await new Store(db).releaseSessions(mark).finally(() => db.close());
+            if (dir) fs.rmSync(path.join(dir, "runner.pid"), { force: true });
+          })
+          .catch((error: Error) => console.error(`[${new Date().toISOString()}] after the session:`, error.message))
+          .finally(() => {
+            running = undefined;
+          });
       }
     } catch (error) {
       console.error(`[${new Date().toISOString()}] look failed:`, error);
@@ -173,6 +211,7 @@ async function watch(how: "routine" | "local") {
     if (has("once")) break;
     await new Promise((r) => setTimeout(r, config.runner.pollSeconds * 1000));
   }
+  await running;
 }
 
 // What a Claude Code session calls: take a wake, act in it, finish it. `next` takes a
@@ -190,7 +229,7 @@ async function session() {
   const at = simulated ? await openSim(target) : null;
   const { db } = at ?? (await open("live"));
   const store = at?.store ?? new Store(db);
-  const h: Harness = at?.h ?? { store, clock: new Clock(), world: new LiveWorld(store), runner: runnerName() };
+  const h: Harness = at?.h ?? { store, clock: workspaceClock(), world: new LiveWorld(store), runner: runnerName() };
   try {
     if (cmd === "next") {
       if (at?.world.unplayed.length) return console.log(`${at.world.unplayed.length} in this world have been written to and not yet played (sim/README.md). Time stands still until they are.`);
@@ -202,7 +241,7 @@ async function session() {
       console.log((await nextWake(h, target, !has("no-guides"))) ?? ((await h.store.leasedDesks()).length ? "Everything that is due is with a session that has not finished." : "Nothing is due."));
     } else if (cmd === "tools") console.log(describeTools(h, saved!));
     else if (cmd === "do") {
-      const text = input(positional[2]);
+      const text = input(ownFile(saved!, positional[2]));
       let args: unknown;
       try {
         args = JSON.parse(text);
@@ -213,7 +252,7 @@ async function session() {
       console.log(r.text);
       if (r.error) process.exitCode = 1;
     } else {
-      await finish(h, saved!, input(positional[1]));
+      await finish(h, saved!, input(ownFile(saved!, positional[1])));
       if (at) {
         await at.world.react(h, [saved!.wakeId]);
         at.save();
@@ -236,7 +275,20 @@ async function main() {
     if (how !== "routine" && how !== "local") throw new Error('HEADHUNTER_WAKE is "local" or "routine".');
     return watch(how);
   }
-  if (cmd === "sql") return console.log((await queryPeople(fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0])).text);
+  if (cmd === "sql") {
+    const r = await queryPeople(fs.existsSync(positional[0]) ? fs.readFileSync(positional[0], "utf8") : positional[0], Boolean(flag("to")));
+    return console.log(r.ok ? orFile(r.text, r.text.split("\n")[0]) : r.text);
+  }
+  if (cmd === "histories" || cmd === "linkedin") {
+    const named = positional.flatMap((p) => (fs.existsSync(p) ? (fs.readFileSync(p, "utf8").match(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s)\]|"',;]+|(?:candid|talent):[0-9a-f-]{36}/gi) ?? []) : [p]));
+    if (!named.length) throw new Error("Give profile links, candid:<id>, talent:<id>, or a file that holds them.");
+    const text = cmd === "linkedin" ? await readLinkedIn(named) : await histories(named);
+    return console.log(orFile(text, cmd === "linkedin" ? text.split("\n")[0] : `${new Set(named).size} people.`));
+  }
+  if (cmd === "linkedin-search") {
+    const text = await searchLinkedIn({ company: flag("company"), pastCompany: flag("past-company"), school: flag("school"), title: flag("title"), location: flag("location"), name: flag("name"), companyWords: flag("company-words"), schoolWords: flag("school-words"), page: Number(flag("page")) || 1 });
+    return console.log(orFile(text, text.split("\n")[0]));
+  }
   if (cmd === "papers") return console.log(await papers(positional.join(" "), { since: flag("since"), country: flag("country"), most: Number(flag("most")) || undefined }));
   if (cmd === "paper") return console.log(await paper(positional));
   if (cmd === "group") return console.log(await group(positional.join(" "), { since: flag("since") }));
@@ -287,8 +339,13 @@ async function main() {
 
   const { db } = await open("live");
   const store = new Store(db);
-  const h = { store, clock: new Clock() };
+  const h = { store, clock: workspaceClock() };
   try {
+    if (cmd === "inbound" || cmd === "note") {
+      const id = positional[0]?.split("/")[1] ?? "";
+      const there = positional[0]?.startsWith("searches/") ? await store.search(id) : positional[0]?.startsWith("people/") ? await store.person(id) : positional[0] === "harper/review";
+      if (!there) throw new Error(`Nothing was written: these records have no ${positional[0]}. Is HEADHUNTER_WORKSPACE the one you meant?`);
+    }
     if (cmd === "new") {
       const [name, email] = (flag("contact") ?? "").split(/[<>]/).map((s) => s.trim());
       const desk = await openSearch(h, { company: flag("company")!, contacts: email ? [{ name, email }] : [], request: flag("request"), teamNote: flag("note") });
@@ -309,7 +366,10 @@ async function main() {
           "hh new --company C [--contact 'Name <email>'] (--request T | --note T)",
           "hh inbound <desk> --from WHO --text T",
           "hh note <desk> --text T",
-          "hh sql <statement>",
+          "hh sql <statement | file> [--to <file in the wake's folder>]   Harper's whole database, read-only; --to keeps every row instead of 60",
+          "hh histories <profile link | candid:<id> | talent:<id> | file holding them> ... [--to <file>]   whole profiles, Career users' too, many at once",
+          "hh linkedin <profile link | candid:<id> | file holding them> ... [--to <file>]   read LinkedIn now and keep it (a profile read in the last 30 days is shown as stored)",
+          "hh linkedin-search [--company <LinkedIn company id or page>] [--past-company …] [--school …] [--title T] [--location L] [--name N] [--company-words W] [--school-words W] [--page N] [--to <file>]   people on LinkedIn, ten a page",
           "hh papers <words> [--since 2021] [--country KR|any] [--most 100]   who writes about it, heads of labs and first authors",
           "hh paper <doi | arxiv link> ...   who wrote it in what order, and its abstract",
           "hh group <author id> [--since 2018]   everyone who published with the head of a lab",

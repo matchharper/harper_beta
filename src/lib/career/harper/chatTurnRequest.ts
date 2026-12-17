@@ -89,6 +89,8 @@ export type HarperChatTurnFacts = {
   timeZone: string;
   requestTime: Date;
   version: CareerConversationVersion;
+  /** The person's chat splits a reply into bubbles on [[bubble]] (theme B). */
+  messageBubbles?: boolean;
   recommendationPace?: CareerRecommendationPace;
   promptExperiment?: CareerPromptExperiment;
   allowedToolNames?: readonly string[] | null;
@@ -339,6 +341,7 @@ export async function buildHarperChatTurnRequest(facts: HarperChatTurnFacts): Pr
     timeZone: facts.timeZone,
     requestTime: facts.requestTime,
     version: facts.version,
+    ...(facts.messageBubbles ? { messageBubbles: true } : {}),
     recommendationPace: facts.recommendationPace,
     onboardingActive: facts.onboardingActive,
     userChatTurnCount: facts.userChatTurnCount,

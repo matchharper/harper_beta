@@ -244,7 +244,7 @@ test("feedback, return and first contact state what happened and what is waiting
   const text = renderEvent(internal, NOW, "Asia/Seoul");
   assert.match(text, /They accepted the introduction/);
   assert.match(text, /Their reason, in their words:\n  팀이 좋아 보여요 \/ 온콜은 걱정돼요/);
-  assert.match(text, /Introduction progress: 회사 답변을 기다리는 중/);
+  assert.match(text, /Introduction progress: Their introduction went to the company, which has not replied\./);
   assert.equal(internal.replyExpected, true);
   assert.equal(sampleEvents().find(event => event.scenario === "feedback_external")?.replyExpected, false);
   const back = renderEvent(sampleEvents().find(event => event.scenario === "return")!, NOW, "Asia/Seoul");

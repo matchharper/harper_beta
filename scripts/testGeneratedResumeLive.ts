@@ -55,12 +55,16 @@ async function main() {
       await admin.from("talent_setting").insert({
         user_id: userId,
         profile_visibility: "dont_share",
-        status: "stopped",
-        get_internal_recommendation: false,
-        get_external_recommendation: false,
         is_onboarding_done: true,
         preferred_locale: "ko",
       })
+    );
+    check(
+      await admin
+        .from("talent_agent_schedules")
+        .update({ status: "paused" })
+        .eq("talent_id", userId)
+        .eq("schedule_key", "career_check_in")
     );
     check(
       await admin.from("talent_experiences").insert({

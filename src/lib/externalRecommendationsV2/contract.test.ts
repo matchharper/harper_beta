@@ -82,8 +82,8 @@ test("historical cohorts remain stable for A/B reports and input order cannot in
   assert.notEqual(evaluatorKey("openai"), evaluatorKey("jev"));
 });
 test("a Decisions model chosen for one search keeps its scores under its own key", () => {
-  const saved = process.env.DECISIONS_MODEL;
-  delete process.env.DECISIONS_MODEL;
+  const saved = (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
+  delete (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__;
   try {
     const configured = evaluatorKey("openai", { level: true });
     assert.equal(evaluatorKey("openai", { level: true, model: PPLX_DECIDER_MODEL }), configured);
@@ -91,8 +91,7 @@ test("a Decisions model chosen for one search keeps its scores under its own key
     assert.match(evaluatorKey("openai", { level: true, model: OPENAI_DECISIONS_MODEL }), new RegExp(`:openai:${OPENAI_DECISIONS_MODEL}$`));
     assert.equal(evaluatorKey("terra", { level: true, model: OPENAI_DECISIONS_MODEL }), evaluatorKey("terra", { level: true }));
   } finally {
-    if (saved === undefined) delete process.env.DECISIONS_MODEL;
-    else process.env.DECISIONS_MODEL = saved;
+    (globalThis as { __HARPER_UNIT_TEST_DECISIONS_MODEL__?: string }).__HARPER_UNIT_TEST_DECISIONS_MODEL__ = saved;
   }
 });
 test("historical six-metric results retain their weights and fields without filling removed metrics in new fits", () => {

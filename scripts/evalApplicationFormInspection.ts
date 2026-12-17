@@ -66,7 +66,7 @@ save("manifest", {
     sourcePaths.map((path) => [path, hash(readFileSync(path))])
   ),
   promptHash: hash(formInspectionInstructions),
-  model: process.env.APPLICATION_FORM_INSPECTION_MODEL || FORM_INSPECTION_MODEL,
+  model: FORM_INSPECTION_MODEL,
   reasoning: "low",
   timeoutMs: FORM_INSPECTION_TIMEOUT_MS,
   fixtureOnlyLoopback: true,

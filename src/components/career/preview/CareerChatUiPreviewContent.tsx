@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import TalentCareerModal from "@/components/common/TalentCareerModal";
 import {
   careerTimelineMessageTextClassName,
-  careerTimelineTypographyStyle,
+  useCareerTimelineTypography,
 } from "@/components/career/chat/careerTimelineTypography";
 import OpportunityCard from "@/components/career/history/OpportunityCard";
 import type {
@@ -16,6 +16,7 @@ import type {
 import { ChatComposerFrame } from "@/components/chat/ChatComposer";
 import { ChatMessageBubbleFrame } from "@/components/chat/ChatTimeline";
 import { MuteButton } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { OpportunityType } from "@/lib/opportunityType";
 
 import CareerMessageBubble from "@/components/career/chat/CareerMessageBubble";
@@ -224,6 +225,7 @@ const initialBrief: CareerTalentContext[] = [
 }));
 
 export default function CareerChatUiPreviewContent() {
+  const typography = useCareerTimelineTypography();
   const [items, setItems] =
     useState<CareerHistoryOpportunity[]>(initialOpportunities);
   const [brief, setBrief] = useState(initialBrief);
@@ -395,9 +397,9 @@ export default function CareerChatUiPreviewContent() {
   return (
     <CareerInlineUiProvider value={runtime}>
       <main
-        className="flex h-[70dvh] min-h-[400px] flex-col bg-bg-basement text-neutral-primary"
+        className={cn("flex h-[70dvh] min-h-[400px] flex-col bg-bg-basement text-neutral-primary", typography.className)}
         data-career-i18n-skip="true"
-        style={careerTimelineTypographyStyle}
+        style={typography.style}
       >
         <header className="mx-auto flex w-full max-w-[760px] shrink-0 items-center justify-between px-5 py-4 text-xs text-neutral-muted md:px-8">
           <span>Career UI</span>

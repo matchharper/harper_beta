@@ -218,6 +218,8 @@ export default function CareerHomeDevControls({
   const decisionsModel = useCareerWorkspaceUiStore((state) => state.decisionsModel);
   const designTheme = useCareerWorkspaceUiStore((state) => state.designTheme);
   const setDesignTheme = useCareerWorkspaceUiStore((state) => state.setDesignTheme);
+  const ballAvatar = useCareerWorkspaceUiStore((state) => state.ballAvatar);
+  const setBallAvatar = useCareerWorkspaceUiStore((state) => state.setBallAvatar);
   const setDotsPanelRatio = useCareerWorkspaceUiStore((state) => state.setDotsPanelRatio);
   const setPanelWidth = useCareerWorkspaceUiStore((state) => state.setPanelWidth);
   const setDecisionsModel = useCareerWorkspaceUiStore((state) => state.setDecisionsModel);
@@ -840,9 +842,18 @@ export default function CareerHomeDevControls({
             패널 너비 처음대로
           </MuteButton>
           {designTheme === "dots" ? (
-            <MuteButton onClick={() => setHarperBallOpen(true)}>
-              구체 아바타
-            </MuteButton>
+            <>
+              <MuteButton onClick={() => setHarperBallOpen(true)}>
+                구체 아바타 미리보기
+              </MuteButton>
+              <MuteButton
+                aria-pressed={ballAvatar}
+                variant={ballAvatar ? "dark" : "default"}
+                onClick={() => setBallAvatar(!ballAvatar)}
+              >
+                구체 아바타 적용 {ballAvatar ? "On" : "Off"}
+              </MuteButton>
+            </>
           ) : null}
         </div>
         <p className="text-[12px] leading-5 text-neutral-muted">

@@ -41,7 +41,8 @@ const STEPS_BRIEF = `(
       'input', jsonb_strip_nulls(jsonb_build_object(
         ${INPUT_KEYS.map((k) => `'${k}', left(s->'input'->>'${k}', 400)`).join(", ")},
         'words', s->'input'->'words',
-        'people', (select jsonb_agg(jsonb_build_object('name', p->>'name')) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'people') = 'array' then s->'input'->'people' else '[]'::jsonb end) p)
+        'people', (select jsonb_agg(jsonb_build_object('name', p->>'name')) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'people') = 'array' then s->'input'->'people' else '[]'::jsonb end) p),
+        'placings', (select jsonb_agg(jsonb_build_object('criterion', p->>'criterion', 'n', jsonb_array_length(p->'people'))) from jsonb_array_elements(case when jsonb_typeof(s->'input'->'placings') = 'array' then s->'input'->'placings' else '[]'::jsonb end) p)
       )))
     else jsonb_build_object('type', 'result', 'name', s->>'name', 'by', s->'by', 'error', s->'error') end
     order by i), '[]'::jsonb)
@@ -62,7 +63,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
     ),
     tryRows(q, "select id, at, search_id, person_id, ref, name, kind, body, forecast, message_id, wake_id from public.headhunter_ledger order by at, id"),
     q("select path, body, updated_at, wake_id from public.headhunter_files order by path"),
-    q("select path, count(*)::int as n from public.headhunter_file_history group by path"),
+    q("select path, count(*)::int as n, array_agg(distinct wake_id) filter (where wake_id is not null) as wakes from public.headhunter_file_history group by path"),
     q(`select id, desk, at, started_at, finished_at, ended, turns, conclusion, events, ${STEPS_BRIEF} as steps from public.headhunter_wakes w order by started_at, id`),
     tryRows(q, "select id, desk, title, version, updated_by, updated_at from public.headhunter_docs order by updated_at"),
     tryRows(
@@ -70,7 +71,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
       "select id, desk, with_whom, goal, minutes, planned_at, status, started_at, ended_at, end_reason, transcript, created_at from public.headhunter_calls order by created_at",
     ),
   ]);
-  const versions = new Map(history.map((h) => [h.path, h.n]));
+  const versions = new Map(history.map((h) => [h.path, h]));
   const [opens] = await q(
     "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'headhunter_messages' and column_name = 'opened_at') as tracked",
   );
@@ -81,7 +82,7 @@ export async function watchSnapshot(q: Query = hhQuery) {
     links,
     messages,
     ledger,
-    files: files.map((f) => ({ ...f, versions: versions.get(f.path) ?? 0 })),
+    files: files.map((f) => ({ ...f, versions: versions.get(f.path)?.n ?? 0, wakes: [...new Set([f.wake_id, ...(versions.get(f.path)?.wakes ?? [])].filter(Boolean))] })),
     docs,
     calls,
     wakes: wakes.map((w: Row) => {
@@ -119,6 +120,11 @@ export async function watchSnapshot(q: Query = hhQuery) {
 export async function watchWake(q: Query = hhQuery, id: string) {
   const [w] = await q("select * from public.headhunter_wakes where id = $1", [id]);
   return w ?? null;
+}
+
+/** 한 건의 기준에 사람들이 어디 서 있는지. 잰 것을 모두, 오래된 것부터. 300명이면 수백 KB라 평가표를 열 때만 읽는다. */
+export async function watchScores(q: Query = hhQuery, search: string) {
+  return tryRows(q, "select at, ref, name, criterion, scale, score, reason, basis from public.headhunter_scores where search_id = $1 order by id", [search]);
 }
 
 /** 파일의 지난 글. */

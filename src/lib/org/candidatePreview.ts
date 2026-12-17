@@ -24,7 +24,6 @@ export function canPreviewCompanyCandidate(args: {
   setting: {
     is_onboarding_done: boolean;
     profile_visibility: string;
-    get_internal_recommendation: boolean | null;
     blocked_companies: string[] | null;
   } | null;
   companyNames: Array<string | null>;
@@ -38,10 +37,7 @@ export function canPreviewCompanyCandidate(args: {
   const names = new Set(args.companyNames.map(value => value?.trim().toLowerCase()).filter(Boolean));
   return args.deletedAt === null &&
     args.setting?.is_onboarding_done === true &&
-    (args.candidateLinkConsent === true || (
-      args.setting.profile_visibility === "open_to_matches" &&
-      args.setting.get_internal_recommendation !== false
-    )) &&
+    (args.candidateLinkConsent === true || args.setting.profile_visibility === "open_to_matches") &&
     !args.setting.blocked_companies?.some(name => names.has(name.trim().toLowerCase()));
 }
 

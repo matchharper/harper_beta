@@ -105,7 +105,7 @@ async function main() {
     recommendationMessageId: 0, cutoff, recommendationBaseline: {}, previousTurnRecord: null, questionTurnReplyIds: [],
     sourceMessage: {
       id: message.id, created_at: message.created_at, content: message.content, message_type: message.message_type,
-      payload: { ...(message.payload ?? {}), careerRecommendationPace: pace, careerTextChatModel: model },
+      payload: { ...(message.payload ?? {}), careerRecommendationPace: pace, careerTextChatModel: model, careerTextChatModelPicked: true },
     },
   } as Config;
   installEnvironment(config, { cutoff });

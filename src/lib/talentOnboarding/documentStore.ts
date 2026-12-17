@@ -1,5 +1,6 @@
 import { sanitizeMultilineDbText } from "@/lib/textSanitization";
-import { GENERATED_RESUME_ORIGIN } from "@/lib/resumes/schema";
+import { GENERATED_RESUME_ORIGIN, readResumeContent } from "@/lib/resumes/schema";
+import { resumeMarkdown } from "@/lib/resumes/template";
 import type { TalentAdminClient } from "@/lib/talentOnboarding/admin";
 import {
   TALENT_RESUME_BUCKET,
@@ -136,6 +137,32 @@ export async function updateTalentDocumentExtractedText(args: {
   return (data ?? null) as TalentDocumentRow | null;
 }
 
+// The first lines of a body Harper keeps as text (its resumes and documents, and Markdown), so a list can show the
+// page itself. The list already reads extracted_text; only this much of it goes to the browser.
+const PREVIEW_TEXT_CHARS = 1200;
+const AUTHORED_DOCUMENT_ORIGIN_TYPE = "harper_authored_document"; // documents/authoring.ts imports this module
+
+function documentPreviewText(document: TalentDocumentRow) {
+  const keptAsText =
+    document.origin_type === GENERATED_RESUME_ORIGIN ||
+    document.origin_type === AUTHORED_DOCUMENT_ORIGIN_TYPE ||
+    document.content_type === "text/markdown";
+  if (!keptAsText) return null;
+  const text =
+    (document.origin_type === GENERATED_RESUME_ORIGIN && generatedResumeMarkdown(document)) ||
+    document.extracted_text;
+  return text ? text.slice(0, PREVIEW_TEXT_CHARS) : null;
+}
+
+// A resume Harper made keeps plain text in extracted_text; its structure gives the headings back.
+function generatedResumeMarkdown(document: TalentDocumentRow) {
+  try {
+    return resumeMarkdown(readResumeContent(document.structured_content));
+  } catch {
+    return null;
+  }
+}
+
 export async function serializeTalentDocuments(args: {
   admin: TalentAdminClient;
   documents: TalentDocumentRow[];
@@ -166,6 +193,7 @@ export async function serializeTalentDocuments(args: {
         originType: document.origin_type,
         originId: document.origin_id,
         downloadUrl: signed?.data?.signedUrl ?? null,
+        previewText: documentPreviewText(document),
       };
     })
   );

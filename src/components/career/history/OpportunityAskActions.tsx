@@ -1,4 +1,4 @@
-import { useCareerChatPanelContext } from "@/components/career/CareerChatPanelContext";
+import { useCareerChatActions } from "@/components/career/CareerChatPanelContext";
 import { useCareerComposerReply } from "@/components/career/CareerComposerReplyContext";
 import { useCareerDotsSkin } from "@/components/career/dots/CareerDotsSkin";
 import type { CareerHistoryOpportunity } from "@/components/career/types";
@@ -16,7 +16,8 @@ import { isCompanyOpportunity } from "./hiringPost";
 export function useOpportunityAsk(item: CareerHistoryOpportunity, aboutCompany = false) {
   const t = useCareerT();
   const logCareerEvent = useCareerLogEvent();
-  const { onPrepareChatDraft, onSendChatMessage } = useCareerChatPanelContext();
+  // The chat's actions, not the whole chat context: that changes with every streamed word, and this is on every card.
+  const { onPrepareChatDraft, onSendChatMessage } = useCareerChatActions();
   const dotsSkin = useCareerDotsSkin();
   const { setReplyTarget } = useCareerComposerReply();
   const company = aboutCompany || isCompanyOpportunity(item);

@@ -5,7 +5,9 @@
  * activity events and questions sent to the person).
  */
 import type { TalentOpportunityHistoryItem, TalentRoleActivityItem } from "@/lib/talentOpportunity";
+import { describeInternalProgress } from "@/lib/career/opportunityFacts";
 import { careerOpportunityIndexSql } from "@/lib/career/opportunityHistorySql";
+import { readPendingInternalProposals } from "@/lib/career/internalSelections";
 import { executeSql } from "@/lib/externalRecommendationsV2/retrieval";
 import { formatPromptText } from "@/lib/llm/promptText";
 import { readTalentContactHistory } from "@/lib/career/talentContactHistory";
@@ -50,7 +52,7 @@ export function recommendationText(item: Item, timeZone: string) {
       : "Reaction: none yet",
     `Stage: ${item.savedStage ?? "none"} · status ${item.status}${item.isExpired ? " (expired)" : ""}`,
     item.talentMemo ? `Memo: ${item.talentMemo}` : "",
-    item.internalProgress ? `Harper-connected progress: ${item.internalProgress.message ?? item.internalProgress.code}` : "",
+    item.internalProgress ? `Harper-connected progress: ${describeInternalProgress(item, value => formatTime(value, timeZone))}` : "",
   ].filter(Boolean).join("\n") + "\n";
 }
 
@@ -136,7 +138,7 @@ export function applicationText(item: Item, actors: Map<string, string>, timeZon
     `# ${item.title} at ${item.companyName}`,
     `Stage: ${item.savedStage ?? "none"} · ${kindText(item)} · recommendation ${item.id} · ${target(item)}`,
     item.externalJdUrl ? `Posting: ${item.externalJdUrl}` : "",
-    progress ? `Harper-connected progress: ${[progress.message, progress.stage ? `stage ${progress.stage}` : "", progress.stageChangedAt ? `since ${formatTime(progress.stageChangedAt, timeZone)}` : ""].filter(Boolean).join(" · ")}` : "",
+    progress ? `Harper-connected progress: ${describeInternalProgress(item, value => formatTime(value, timeZone))}` : "",
     item.upcomingMeeting ? `Upcoming meeting: ${formatPromptText(item.upcomingMeeting)}` : "",
     browser.length ? ["Browser sessions for it, newest first (recorded states; browser read shows the live page):", ...browser.map(session => browserLine(session, timeZone))].join("\n") : "",
     timeline.length ? ["Timeline, newest first:", ...timeline].join("\n") : "No stage changes recorded.",
@@ -470,6 +472,12 @@ export const activityAdapter: WorkspaceAdapter = {
 
 /** The latest reactions shown in the index: what they liked and turned down steers the next search. */
 const RECENT_REACTIONS = 8;
+/** Recommendations still without a reaction, newest first: what they were last shown and haven't answered. */
+const RECENT_UNANSWERED = 8;
+/** Selected Harper-connected roles named in the index; a person rarely has more waiting at once. */
+const SELECTED_SHOWN = 8;
+/** Applications and introductions named in the index; most people have fewer, so the folder rarely needs a read to know them. */
+const LISTED_APPLICATIONS = 20;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** One line per records folder for the starting input. */
@@ -479,15 +487,15 @@ export async function recordIndexLines(scope: WorkspaceScope) {
   const itemsRead = scope.deps?.opportunityHistory ? history(scope).then(items => items.map(item => ({
     roleId: item.roleId, recommendedAt: item.recommendedAt, feedbackAt: item.feedbackAt, feedback: item.feedback,
     feedbackReason: item.feedbackReason, title: item.title, companyName: item.companyName,
-    savedStage: item.savedStage, applied: isApplication(item),
-  }))) : executeSql<{ items: Array<Pick<Item, "roleId" | "recommendedAt" | "feedbackAt" | "feedback" | "feedbackReason" | "title" | "companyName" | "savedStage"> & { applied: boolean }> }>(
+    savedStage: item.savedStage, progressStage: item.internalProgress?.stage ?? null, applied: isApplication(item),
+  }))) : executeSql<{ items: Array<Pick<Item, "roleId" | "recommendedAt" | "feedbackAt" | "feedback" | "feedbackReason" | "title" | "companyName" | "savedStage"> & { applied: boolean; progressStage: string | null }> }>(
     scope.admin,
     `${careerOpportunityIndexSql(scope.userId)}
       SELECT coalesce(jsonb_agg(jsonb_build_object(
         'roleId', e.role_id, 'recommendedAt', e.created_at, 'feedbackAt', e.feedback_at,
         'feedback', CASE e.feedback WHEN 'like' THEN 'positive' WHEN 'dislike' THEN 'negative' WHEN 'keep' THEN 'keep' END,
         'feedbackReason', r.feedback_reason, 'title', coalesce(c.name, w.company_name), 'companyName', w.company_name,
-        'savedStage', e.saved_stage,
+        'savedStage', e.saved_stage, 'progressStage', e.progress_stage,
         'applied', coalesce(e.saved_stage IN ('applied','connected','offer','closed'), false)
           OR coalesce(e.source_type='internal' AND e.opportunity_type<>'intro_request' AND e.feedback='like', false)
       ) ORDER BY e.created_at DESC,e.id), '[]') AS items
@@ -495,8 +503,9 @@ export async function recordIndexLines(scope: WorkspaceScope) {
       LEFT JOIN public.company_roles c ON c.role_id=r.role_id
       JOIN public.company_workspace w ON w.company_workspace_id=coalesce(c.company_workspace_id,r.company_workspace_id)`, 1,
   ).then(rows => rows[0]?.items ?? []);
-  const [items, browser, messages, activity] = await Promise.all([
+  const [items, selected, browser, messages, activity] = await Promise.all([
     itemsRead.catch(() => null),
+    readPendingInternalProposals({ admin: scope.admin, userId: scope.userId, limit: SELECTED_SHOWN }).catch(() => null),
     browserSessions(scope).catch(() => new Map<string, BrowserSession[]>()),
     agentMessages(scope, { limit: 1 }).catch(() => null),
     readActivities(scope, 1, { searches: false }).catch(() => null),
@@ -507,15 +516,29 @@ export async function recordIndexLines(scope: WorkspaceScope) {
     // Searches already leave these out, and their latest reactions are listed here, so finding new
     // options needs no read of this folder first.
     lines.push(`records/recommendations/ · ${plural(items.length, "recommendation")}${items[0] ? `, latest ${formatDay(items[0].recommendedAt, scope.timeZone)}` : ""} · ${reacted.length} with a reaction${items.length ? " · opportunity searches leave these out" : ""}`);
+    const name = (item: { companyName?: string | null; title?: string | null }) => [item.companyName, item.title].filter(Boolean).join(" · ");
     for (const item of reacted.slice(0, RECENT_REACTIONS)) {
-      lines.push(`  ${[item.companyName, item.title].filter(Boolean).join(" · ")}: ${item.feedback}${item.feedbackAt ? ` ${formatDay(item.feedbackAt, scope.timeZone)}` : ""}${item.feedbackReason ? ` — ${clip(item.feedbackReason, 160)}` : ""}`);
+      lines.push(`  ${name(item)}: ${item.feedback}${item.feedbackAt ? ` ${formatDay(item.feedbackAt, scope.timeZone)}` : ""}${item.feedbackReason ? ` — ${clip(item.feedbackReason, 160)}` : ""}`);
     }
     if (reacted.length > RECENT_REACTIONS) lines.push(`  ${reacted.length - RECENT_REACTIONS} earlier reactions in the folder`);
+    const unanswered = items.filter(item => !item.feedback && !item.applied && item.savedStage !== "hidden");
+    for (const item of unanswered.slice(0, RECENT_UNANSWERED)) {
+      lines.push(`  ${name(item)}: no reaction yet, recommended ${formatDay(item.recommendedAt, scope.timeZone)}`);
+    }
+    if (unanswered.length > RECENT_UNANSWERED) lines.push(`  ${unanswered.length - RECENT_UNANSWERED} earlier recommendations without a reaction in the folder`);
+    // Chosen for them on the company side and not yet recommended: with those already recommended, all the
+    // Harper-connected roles Harper can offer them. They are in no folder until recommended.
+    lines.push(!selected ? "  Harper-connected roles selected for them but not yet shown could not be read; whether there are any is unknown."
+      : !selected.proposals.length ? "  Harper-connected roles selected for them but not yet shown: none."
+      : [`  Harper-connected roles selected for them but not yet shown: ${selected.total ?? selected.proposals.length}${selected.nextOffset !== null ? `, the ${selected.proposals.length} latest` : ""} (get_role_context reads one):`,
+        ...selected.proposals.map(p => `  - ${p.company} · ${p.title}; role ${p.roleId}; selected ${p.selectedAt}`)].join("\n"));
     const applied = items.filter(item => item.applied);
-    const stages = [...new Set(applied.map(item => item.savedStage ?? "in progress"))].map(stage => `${stage} ${applied.filter(item => (item.savedStage ?? "in progress") === stage).length}`);
     // Not a stage: the server only knows a browser was started for these and nothing was submitted through it yet.
-    const started = items.filter(item => !item.applied && browser.has(item.roleId)).length;
-    lines.push(`records/applications/ · ${plural(applied.length, "application or introduction", "applications or introductions")}${stages.length ? ` (${stages.join(", ")})` : ""}${started ? ` · ${started} more started in a browser` : ""}`);
+    const started = items.filter(item => !item.applied && browser.has(item.roleId));
+    lines.push(`records/applications/ · ${plural(applied.length, "application or introduction", "applications or introductions")}${applied.length && applied.length <= LISTED_APPLICATIONS ? ", all listed" : ""}${started.length ? ` · ${started.length} more started in a browser` : ""}`);
+    for (const item of applied.slice(0, LISTED_APPLICATIONS)) lines.push(`  ${name(item)}: ${item.savedStage ?? "in progress"}${item.progressStage ? ` · Harper-connected stage ${item.progressStage}` : ""}`);
+    if (applied.length > LISTED_APPLICATIONS) lines.push(`  ${applied.length - LISTED_APPLICATIONS} earlier ones in the folder`);
+    for (const item of started) lines.push(`  ${name(item)}: started in a browser, nothing submitted yet`);
   } else {
     lines.push("records/recommendations/ and records/applications/ could not be read for this input.");
   }

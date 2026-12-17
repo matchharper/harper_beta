@@ -25,8 +25,7 @@ async function fixture() {
     do $$begin create role anon; exception when duplicate_object then null; end$$;
     do $$begin create role authenticated; exception when duplicate_object then null; end$$;
     do $$begin create role service_role; exception when duplicate_object then null; end$$;
-    create table talent_setting(user_id uuid primary key,status text,get_external_recommendation boolean,get_internal_recommendation boolean,
-      profile_visibility text,periodic_interval_days integer,recommendation_batch_size integer,engagement_types text[],blocked_companies text[]);
+    create table talent_setting(user_id uuid primary key,status text,profile_visibility text,engagement_types text[],blocked_companies text[]);
     create table talent_agent_schedules(id uuid primary key,talent_id uuid,schedule_key text,interval_days double precision,status text);
     create table opportunity_discovery_run(id uuid primary key,talent_id uuid,status text,trigger text,trigger_payload jsonb default '{}',
       coverage jsonb default '{}',created_at timestamptz default now(),completed_at timestamptz);
@@ -45,7 +44,7 @@ async function fixture() {
     create table talent_external_operations(id uuid primary key default gen_random_uuid(),user_id uuid,kind text,status text,request jsonb default '{}',
       result jsonb default '{}',created_at timestamptz default now(),updated_at timestamptz default now());`);
   await db.exec(await readFile("supabase/migrations/20261119220000_career_run_conclusions.sql", "utf8"));
-  await db.query(`insert into talent_setting values($1,'active',false,true,'open_to_matches',3,3,'{full_time}','{Blocked Co}')`, [owner]);
+  await db.query(`insert into talent_setting values($1,'active','open_to_matches','{full_time}','{Blocked Co}')`, [owner]);
   await db.query("insert into talent_agent_schedules values($1,$2,'career_check_in',3,'active')", [schedule, owner]);
   await db.query(`insert into opportunity_discovery_run(id,talent_id,status,trigger,trigger_payload,coverage,created_at) values
     ($1,$3,'completed','career_schedule_due',$4,$5,$6),($2,$3,'handed_off','career_schedule_due',$4,'{}',now())`, [
@@ -175,7 +174,7 @@ test("the periodic input gathers changes since the last run, stalled steps and s
     assert.match(connected(role(20)), /^Other asked to meet them about Requested connected role \(role [^)]+\) on \d{4}-\d\d-\d\d \(8 days ago\); they haven't answered, and the company is waiting for their answer\. No view of it is recorded\. 1 follow-up about it already went to them, the latest \d{4}-\d\d-\d\d \(4 days ago\)\.$/);
     assert.equal(facts.unchangedStalledCount, 0);
     assert.match(facts.previousConclusion, /Next: the design roles/);
-    assert.ok(facts.settings.includes("External opportunity recommendations: off."));
+    assert.ok(facts.settings.includes("Profile sharing with companies hiring through Harper: open_to_matches."));
     assert.ok(facts.settings.includes("Companies they blocked: Blocked Co."));
     assert.ok(!facts.companyCards.includes("Followed card text"), "a card the candidates already carry is not repeated");
     assert.ok(facts.companyCards.includes(`Card for ${ws(3)}`));
@@ -188,7 +187,7 @@ test("the periodic input gathers changes since the last run, stalled steps and s
   } finally { await db.close(); }
 });
 
-test("the run opens with a search of recent postings unless they turned public postings off", async () => {
+test("the run opens with a search of recent postings", async () => {
   const db = await fixture();
   try {
     const { periodicWorkBundle } = await load();
@@ -202,12 +201,7 @@ test("the run opens with a search of recent postings unless they turned public p
       },
       recentPostings: async (args) => { searches.push([args.userId, args.matchingId, args.backgroundRunId]); return { runId: "search-1", days: 14, finished: true }; },
     });
-    // The fixture's person has public postings off: no search is started for them.
-    const off: any[] = [];
-    const quiet = await input(db, run, reading(off));
-    assert.deepEqual([off, searches], [[undefined], []]);
-    assert.doesNotMatch(periodicWorkBundle(quiet)[0], /posted in the last two weeks/);
-    await db.exec(`update talent_setting set get_external_recommendation=true where user_id='${owner}'`);
+    // A default run that runs is Harper's to make (a paused one never starts), so it always opens with the search.
     const facts = await input(db, run, reading([]));
     assert.deepEqual(searches, [[owner, "matching-1", run]]);
     assert.equal(facts.candidateFacts?.recentShown, 5);

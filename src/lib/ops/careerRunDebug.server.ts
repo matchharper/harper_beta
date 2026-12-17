@@ -46,11 +46,7 @@ function modelOptions(selection?: CareerRunModelSelection) {
   const scheduled = getScheduledCareerModelOptions();
   const assistantModel = selection?.model ?? scheduled.assistantModel;
   const provider = findCareerRunModel(assistantModel)?.provider;
-  if (!selection) {
-    const effort = provider === "anthropic" ? scheduled.assistantAnthropicEffort
-      : provider === "openai" ? scheduled.assistantOpenAIResponsesReasoningEffort : undefined;
-    return { options: scheduled, effort: effort ?? "default" };
-  }
+  if (!selection) return { options: scheduled, effort: scheduled.assistantAnthropicEffort };
   const effort = selection.effort === "default" ? undefined : selection.effort;
   return {
     effort: selection.effort,
@@ -96,12 +92,10 @@ export async function runCareerRunDebug(
     // Test accounts keep schedules paused so nothing runs on its own;
     // persona tests still preview what their next occurrence would write.
     const statuses = await isTestTalentAccount(userId) ? ["active", "paused"] : ["active"];
-    const schedules = admin.from("talent_agent_schedules" as never)
+    const next = await admin.from("talent_agent_schedules" as never)
       .select("*").eq("talent_id", userId).in("status", statuses)
-      .not("next_run_at", "is", null);
-    if (setting?.status === "stopped" || setting?.get_external_recommendation === false)
-      schedules.or("schedule_key.is.null,schedule_key.neq.career_check_in");
-    const next = await schedules.order("next_run_at").limit(1).maybeSingle();
+      .not("next_run_at", "is", null)
+      .order("next_run_at").limit(1).maybeSingle();
     if (next.error) throw next.error;
     const schedule = next.data as CareerSchedule | null;
     if (schedule) {

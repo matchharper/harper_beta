@@ -36,7 +36,7 @@ function oneLine(value: string | null | undefined, max: number) {
 export const PREPARED_ROLES_PROMPT = `${PLAN_PROMPT}
 
 JOB PAGE POSTING
-The Brief is one public posting on Harper's job page, not a person. No Harper Role is behind it: it describes a kind of role at several companies, or a role whose company does not take introductions through Harper now. People who are drawn to it sign up with Harper. Plan a search for public postings of the same kind of role (role family, level, domain) in the posting's places, as such a person would want; the posting itself is the current request. Use defaultAction=explore and targetSalaryKrw only when the posting states pay.
+The Brief is one public posting on Harper's job page, not a person. No Harper Role is behind it: it describes a kind of role at several companies, or a role whose company does not take introductions through Harper now. People who are drawn to it sign up with Harper. Plan a search for public postings of the same kind of role (role family, level, domain) in the posting's places, as such a person would want; the posting itself is the current request. Use targetSalaryKrw only when the posting states pay.
 
 HARPER-CONNECTED ROLES
 harper_roles lists open roles at companies that take introductions through Harper. Choose at most ${PREPARED_HARPER_ROLES_MAX} that a person drawn to this posting would also want to hear about: the same kind of work at a compatible level, in a place they could work. Choose none when none is close; a near miss does not help them. Add a top-level "harperRoles": [{"roleId": "...", "reason": "one short sentence in Korean on why it is close to the posting"}], best first, roleIds exactly as listed.`;

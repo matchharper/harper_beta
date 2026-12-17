@@ -6,7 +6,8 @@ import { type Call, CALL_ENDS, callsOf, docChanges, docsOf, docVersion } from ".
 import { ago, fmt } from "./clock.js";
 import { config, DESK_SRC, TIME_ZONE } from "./config.js";
 import { type DeskView, lastReview } from "./files.js";
-import { ANSWERS, assessmentOf, type Consent, type DeskId, DISCLOSURES, type LedgerLine, type Message, normalizeRef, OUTCOMES, type PersonRec, type Store, type WakeEvent } from "./store.js";
+import { criteriaIn, type Criterion, type Placing, scoreFiles, spread, stoodThen } from "../../src/lib/headhunter/scores.js";
+import { ANSWERS, type Consent, type DeskId, DISCLOSURES, type LedgerLine, type Message, normalizeRef, OUTCOMES, type PersonRec, type Store, TAKEN_BACK, VERDICTS, type WakeEvent } from "./store.js";
 
 export type DeskKind = "search" | "person" | "review";
 export const deskKind = (desk: DeskId): DeskKind => (desk.startsWith("searches/") ? "search" : desk.startsWith("people/") ? "person" : "review");
@@ -54,22 +55,23 @@ function companyThread(messages: Message[], desk: DeskId, now: Date) {
 }
 
 // A message that went out, or is on its way: not one the team discarded or that failed.
-const reached = (m: Message) => !m.delivery || ["sent", "queued", "sending"].includes(m.delivery);
+export const reached = (m: Message) => !m.delivery || ["sent", "queued", "sending"].includes(m.delivery);
 
+// Newest first, so that a list cut short leaves out what has stood longest.
 function fileIndex(root: string, dir: string, now: Date) {
-  const rows: string[] = [];
+  const rows: { line: string; at: number }[] = [];
   const walk = (rel: string) => {
     for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
       const child = path.join(rel, entry.name);
       if (entry.isDirectory()) walk(child);
       else {
         const stat = fs.statSync(path.join(root, child));
-        rows.push(`${child} · ${stat.size} bytes · changed ${ago(stat.mtime, now)}`);
+        rows.push({ line: `${child} · ${stat.size} bytes · changed ${ago(stat.mtime, now)}`, at: stat.mtimeMs });
       }
     }
   };
   if (fs.existsSync(path.join(root, dir))) walk(dir);
-  return rows.length ? rows.join("\n") : "(empty)";
+  return rows.length ? rows.sort((a, b) => b.at - a.at).map((r) => r.line).join("\n") : "(empty)";
 }
 
 const quote = (who: string, at: string, text: string, extra = "") =>
@@ -92,7 +94,10 @@ export function threadText(messages: Message[]) {
     .filter((m) => !isReport(m))
     .map((m) => {
       const who = m.dir === "out" ? `Harper → ${m.who}` : m.who;
-      const tags = [m.channel, m.subject ? `subject: ${m.subject}` : "", m.delivery && deliveryNote[m.delivery] ? deliveryNote[m.delivery] : ""];
+      const note = m.delivery === "discarded" && m.deliveryDetail?.startsWith(TAKEN_BACK) ? `never sent. ${m.deliveryDetail}` : m.delivery && deliveryNote[m.delivery];
+      // A held mail leaves when the team releases it, which can be days after it was written.
+      const left = m.dir === "out" && m.delivery === "sent" && m.deliveredAt && fmt(m.deliveredAt) !== fmt(m.ts) ? `sent ${fmt(m.deliveredAt)}` : "";
+      const tags = [m.channel, m.subject ? `subject: ${m.subject}` : "", note || left];
       return quote(who, m.ts, m.text, ` via="${tags.filter(Boolean).join("; ")}"`);
     })
     .join("\n\n");
@@ -103,16 +108,22 @@ export async function writeSystemFiles(store: Store, view: Pick<DeskView, "root"
   const dir = path.join(view.root, view.desk);
   fs.mkdirSync(dir, { recursive: true });
   const header = "<!-- System record. Written by the system; edits are discarded. -->\n\n";
-  fs.writeFileSync(path.join(dir, "thread.md"), header + (threadText(await store.messages(view.desk)) || "(no messages yet)") + "\n");
-  await writeDocs(store, view.root, view.desk);
-  if (deskKind(view.desk) === "search") {
-    fs.writeFileSync(path.join(dir, "conversations.md"), header + (await conversations(store, view.desk.split("/")[1], now)) + "\n");
-  }
-  fs.writeFileSync(path.join(dir, "log.md"), header + ((await wakeLog(store, view.desk)) || "(no earlier wakes)") + "\n");
+  const search = deskKind(view.desk) === "search";
+  const [messages, talks, log] = await Promise.all([
+    store.messages(view.desk),
+    search ? conversations(store, view.desk.split("/")[1], now) : "",
+    wakeLog(store, view.desk),
+    writeDocs(store, view.root, view.desk),
+    search && writeScores(store, view),
+  ]);
+  fs.writeFileSync(path.join(dir, "thread.md"), header + (threadText(messages) || "(no messages yet)") + "\n");
+  if (search) fs.writeFileSync(path.join(dir, "conversations.md"), header + talks + "\n");
+  fs.writeFileSync(path.join(dir, "log.md"), header + (log || "(no earlier wakes)") + "\n");
 }
 
-// The other side's conversation, for a desk that may read it: the company's for a person's
-// desk, each person's for a search, all that moved for the review.
+// The other side's conversation, for a desk that may read it: each person's for a search, all
+// that moved for the review. A person's desk gets a search's shared documents and not its
+// conversation with the company, which names whom Harper brought it.
 export async function writeLinkedThreads(store: Store, view: DeskView) {
   const kind = deskKind(view.desk);
   const desks = new Set([...view.linked].map((l) => `${kind === "search" ? "people" : "searches"}/${l}`));
@@ -120,12 +131,14 @@ export async function writeLinkedThreads(store: Store, view: DeskView) {
     const since = await lastReview(store);
     for (const m of await store.messages()) if (m.ts >= since) for (const d of [m.desk, m.introFor]) if (d && d !== view.desk) desks.add(d);
   }
-  for (const desk of desks) {
-    const file = path.join(view.root, desk, "thread.md");
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `<!-- System record. -->\n\n${threadText(await store.messages(desk)) || "(no messages yet)"}\n`);
+  await Promise.all([...desks].map(async (desk) => {
+    if (kind !== "person") {
+      const file = path.join(view.root, desk, "thread.md");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `<!-- System record. -->\n\n${threadText(await store.messages(desk)) || "(no messages yet)"}\n`);
+    }
     await writeDocs(store, view.root, desk);
-  }
+  }));
 }
 
 async function writeDocs(store: Store, root: string, desk: DeskId) {
@@ -133,6 +146,49 @@ async function writeDocs(store: Store, root: string, desk: DeskId) {
     fs.mkdirSync(path.join(root, desk, "docs"), { recursive: true });
     fs.writeFileSync(path.join(root, desk, "docs", `${d.id}.md`), `<!-- System record: the shared document "${d.title}", version ${d.version}. Change it with write_document. -->\n\n${d.body}\n`);
   }
+}
+
+// Where everyone stands on the criteria of a search: written for each wake, and again after
+// `score_people`.
+export async function writeScores(store: Store, view: Pick<DeskView, "root" | "desk">) {
+  const id = view.desk.split("/")[1];
+  const dir = path.join(view.root, view.desk, "scores");
+  const rows = await store.placings(id);
+  const said = await verdicts(store, id, rows, REACTIONS);
+  // The latest word from each side about each person.
+  const latest = new Map<string, Map<boolean, string>>();
+  for (const v of said) latest.set(v.ref, (latest.get(v.ref) ?? new Map()).set(VERDICTS.includes(v.line.kind as never), `${TOLD[v.line.kind]} (${fmt(v.line.at)})`));
+  const answers = new Map([...latest].map(([ref, by]) => [ref, [...by.values()].join("; ")]));
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const [name, body] of scoreFiles(criteriaNow(view), rows, answers)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), `<!-- System record, written by \`score_people\`; edits are discarded. -->\n\n${body}`);
+  }
+}
+
+const criteriaNow = (view: Pick<DeskView, "root" | "desk">) => {
+  const file = path.join(view.root, view.desk, "CRITERIA.md");
+  return criteriaIn(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+};
+
+// What the company made of each person (and, with REACTIONS, what the people made of meeting it),
+// oldest first, with who they are among those placed.
+const REACTIONS: readonly string[] = [...VERDICTS, "wants_in", "turned_down"];
+async function verdicts(store: Store, id: string, placed: Placing[], kinds: readonly string[] = VERDICTS) {
+  const lines = (await store.ledgerOfSearch(id)).filter((l) => kinds.includes(l.kind));
+  const refs = await store.placedRefs(placed, lines.map((l) => ({ name: l.name, profile: l.ref })));
+  return lines.map((line, i) => ({ line, ref: refs[i]! }));
+}
+
+// The company's answers beside where Harper had placed each person: where the liked and the
+// passed over part on a criterion it matters here, and where they don't it may not.
+const VERDICTS_SHOWN = 40;
+async function verdictLines(store: Store, id: string, criteria: Criterion[], rows: Placing[]) {
+  const said = await verdicts(store, id, rows, REACTIONS);
+  return [
+    ...(said.length > VERDICTS_SHOWN ? [`(the latest ${VERDICTS_SHOWN} of ${said.length})`] : []),
+    ...said.slice(-VERDICTS_SHOWN).map(({ line, ref }) => `- ${line.name}, ${fmt(line.at)}. ${TOLD[line.kind]}: ${line.text.replace(/\s+/g, " ").trim()}\n  Placed by then: ${stoodThen(criteria, rows, ref, line.at)}.`),
+  ].join("\n");
 }
 
 // Documents the other side can edit: who saved last, and what changed since Harper read it.
@@ -158,7 +214,7 @@ async function callList(store: Store, desk: DeskId) {
 
 // The desk's history, newest first, so that STATUS.md only has to hold the present.
 async function wakeLog(store: Store, desk: DeskId) {
-  const outward = new Set(["send", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
+  const outward = new Set(["send", "take_back", "ask_team", "report", "introduce", "open_conversation", "tell", "record_consent", "record_answer", "record_outcome", "stop_contact", "close_search", "write_document", "set_up_call", "cancel_call"]);
   return (await store.wakeLog(desk))
     .reverse()
     .map((w) => {
@@ -208,8 +264,7 @@ async function otherOpenings(store: Store, view: DeskView) {
   const open = (await store.searches()).filter((s) => !s.closedAt && !s.suppressed && !view.linked.has(s.id));
   if (!open.length) return "(none: there is nothing else to compare with)";
   const told = new Map((await store.openingFiles()).map((f) => [f.path, f.body.trim()]));
-  const asked = new Set((await store.messages()).filter((m) => m.party === "client" && m.dir === "in").map((m) => m.desk));
-  const rows = open.slice(0, OPENINGS_SHOWN).map((s) => `## ${s.company} (searches/${s.id})${asked.has(`searches/${s.id}`) ? "" : "\n(The company itself has not written to Harper.)"}\n${told.get(`searches/${s.id}/MATCHING.md`)?.slice(0, 800) ?? "(nothing written yet)"}`);
+  const rows = open.slice(0, OPENINGS_SHOWN).map((s) => `## ${s.company} (searches/${s.id})\n${told.get(`searches/${s.id}/MATCHING.md`)?.slice(0, 800) ?? "(nothing written yet)"}`);
   return [...rows, ...(open.length > OPENINGS_SHOWN ? [`(${open.length - OPENINGS_SHOWN} more: searches/*/MATCHING.md)`] : [])].join("\n\n");
 }
 
@@ -226,6 +281,9 @@ const TOLD: Record<string, string> = {
   status: "told",
   wants_to_meet: "The company wants to meet them",
   passed: "The company passed",
+  example_liked: "The company liked this example",
+  example_maybe: "The company would talk to someone like this, but not first",
+  example_not_it: "The company said this example isn't it",
   meeting_set: "A meeting was set",
   met: "They met",
   fell_through: "It fell through",
@@ -251,8 +309,12 @@ function ledgerText(lines: LedgerLine[]) {
 // asks. It is not something to open with (Hojin, 12/16). The contact lookup keeps personal and university addresses (live/contacts.ts).
 const ADDRESS_SOURCES: Record<string, string> = {
   "harper-people-data": "It is their own address, not an employer's, from Harper's people data: professional information gathered from public sources.",
+  "harper-career": "It is the address they gave when they signed up to Harper Career.",
   treg: "It is their own address, not an employer's, found from their public profile through a contact-data provider.",
 };
+
+// The first part of a long text, saying where the rest is.
+const cutAt = (body: string, chars: number, where: string) => (body.length > chars ? `${body.slice(0, chars)}\n(cut here: ${body.length - chars} more characters in ${where})` : body);
 
 async function addressSource(store: Store, person: PersonRec) {
   for (const ref of person.refs) {
@@ -281,24 +343,33 @@ async function conversations(store: Store, search: string, now: Date) {
   const ledger = await store.ledgerOfSearch(search);
   const lines: string[] = [];
   const told = new Set<LedgerLine>();
-  for (const l of links) {
-    const person = (await store.person(l.person))!;
+  // Everyone's records at once: a search may be talking with dozens.
+  const found = await Promise.all(
+    links.map(async (l) => {
+      const [person, messages, wakes] = await Promise.all([store.person(l.person), store.messages(`people/${l.person}`), nextWakeLine(store, `people/${l.person}`)]);
+      return { l, person: person!, messages, wakes, file: await store.poolFileOf(person!) };
+    }),
+  );
+  for (const { l, person, messages, wakes, file } of found) {
     const about = ledger.filter((x) => x.person === person.id || person.refs.some((r) => normalizeRef(r) === x.ref));
     about.forEach((x) => told.add(x));
-    const msgs = (await store.messages(`people/${l.person}`)).filter((m) => m.party === "person" && (m.dir === "in" || reached(m)));
+    const every = messages.filter((m) => m.party === "person");
+    const waiting = every.filter((m) => m.delivery === "held").at(-1);
+    const msgs = every.filter((m) => m.dir === "in" || reached(m));
     const last = (dir: "in" | "out") => msgs.filter((m) => m.dir === dir).at(-1);
     const out = last("out");
     const inn = last("in");
     const facts = [
       `opened ${fmt(l.openedAt)}`,
-      out ? `Harper last wrote ${fmt(out.ts)} (${ago(out.ts, now)})` : "Harper has not written yet",
+      out ? `Harper last wrote ${fmt(out.ts)} (${ago(out.ts, now)})` : waiting ? "nothing has reached them yet" : "Harper has not written yet",
+      waiting ? `a message written ${fmt(waiting.ts)} waits for the team to release (\`take_back\` if it should not go out now)` : "",
       inn ? `they last wrote ${fmt(inn.ts)} (${ago(inn.ts, now)})` : "no reply yet",
       consentLine(l.consent),
       ownAnswer(about) ? `their answer, inside Harper only: ${ownAnswer(about)}` : "",
       companyKnows(about) ? `what the company knows of them: ${companyKnows(about)}` : "the company has not been told about them by name",
-      assessmentOf((await store.poolFileOf(person)).body) ? `Harper's assessment, inside Harper only: ${assessmentOf((await store.poolFileOf(person)).body)!.replace(/\s+/g, " ")}` : "Harper has no assessment of them on file",
+      file.body ? `Harper's file on them: ${file.path}` : "Harper has no file on them in pool/ yet",
       person.suppressed ? `asked not to be contacted ${fmt(person.suppressed.at)}` : "",
-      await nextWakeLine(store, `people/${l.person}`),
+      wakes,
     ];
     lines.push(`- ${person.name} (people/${l.person}): ${facts.filter(Boolean).join("; ")}`);
   }
@@ -320,6 +391,7 @@ export async function wakeMessage(
   now: Date,
   wakeId = "",
   extra: ExtraRecord[] = [],
+  reviewed = false,
 ) {
   const desk = view.desk;
   const kind = deskKind(desk);
@@ -332,7 +404,8 @@ export async function wakeMessage(
       `Now: ${fmt(now)}, ${TIME_ZONE}`,
       `Your desk: ${desk}`,
       `Workspace root: ${view.root} (file tools take absolute paths; paths in the guides are relative to this root)`,
-      "This is an unattended wake. Nobody is watching in real time or waiting to approve anything.",
+      "This is an unattended wake. Nobody is watching in real time.",
+      ...(reviewed ? ["What you write to a company or a person waits for the Harper team to read and release it, so it has reached nobody when this wake ends, and may go out later or not at all. Say so in your files, and count a follow-up from the day it went out, not from today. When the hour matters, write it now and say in `for_team` when it should go."] : []),
       "",
       "Why you were woken:",
       ...events.map((e, i) => `${i + 1}. ${reason(e)}`),
@@ -351,22 +424,33 @@ export async function wakeMessage(
 
   const messages = await store.messages(desk);
   const deskParts = [core(view.root, `${desk}/STATUS.md`)];
-  // What earlier searches taught, kept short by the review.
-  if (fs.existsSync(path.join(view.root, "playbook/LESSONS.md"))) out.push(core(view.root, "playbook/LESSONS.md"));
+  // How Harper judges and acts in every search: what the team asked for and what earlier
+  // searches taught, one file for each kind of situation.
+  const playbook = path.join(view.root, "playbook");
+  if (fs.existsSync(playbook))
+    for (const f of fs.readdirSync(playbook).filter((f) => f.endsWith(".md")).sort()) out.push(core(view.root, `playbook/${f}`));
   if (kind === "search") {
     const rec = (await store.search(id))!;
     const slack = await store.slackChannelsOf(id);
     const channels = [
-      "email",
+      ...(rec.contacts.length ? ["email"] : []),
       ...slack.map((c) => `Slack${c.name ? ` #${c.name}` : ""} (a channel shared with them; \`send\` with channel "slack" posts there)`),
     ];
     const stopped = rec.closedAt ? ` The search was closed ${fmt(rec.closedAt)}.` : rec.suppressed ? ` They asked Harper to stop writing (${fmt(rec.suppressed.at)}); messages to them are refused.` : "";
-    deskParts.unshift(record("company", `${rec.company}. Contacts: ${rec.contacts.map((c) => c.name).join(", ")}. Reached by ${channels.join(" and ")}.${stopped}`));
+    const reach = channels.length
+      ? `${rec.contacts.length ? `Contacts: ${rec.contacts.map((c) => c.name).join(", ")}. ` : ""}Reached by ${channels.join(" and ")}.`
+      : "No one at the company is on file to write to: what it should hear goes through the Harper team.";
+    deskParts.unshift(record("company", `${rec.company}. ${reach}${stopped}`));
     deskParts.push(core(view.root, `${desk}/BRIEF.md`));
+    deskParts.push(core(view.root, `${desk}/CRITERIA.md`));
+    const placed = await store.placings(id);
+    if (placed.length) deskParts.push(record(`how many people stand where on these criteria, ${new Set(placed.map((r) => r.ref)).size} in all (who and why: ${desk}/scores/)`, spread(criteriaNow(view), placed).join("\n") || "(the criteria they were placed on are no longer in CRITERIA.md)"));
+    const answered = await verdictLines(store, id, criteriaNow(view), placed);
+    if (answered) deskParts.push(record("what the company and the people themselves made of it, beside where you had placed them", answered));
     deskParts.push(record("conversation with the company", companyThread(messages, desk, now)));
     deskParts.push(record("conversations with people", await conversations(store, id, now)));
     const shelf = fileIndex(view.root, "library", now).split("\n");
-    deskParts.push(record("the library: labs, teams and fields Harper has gone through, for any search", [...shelf.slice(0, 80), ...(shelf.length > 80 ? [`(${shelf.length - 80} more files)`] : [])].join("\n")));
+    deskParts.push(record("the library: labs, teams and fields Harper has gone through, for any search, newest first", [...shelf.slice(0, 80), ...(shelf.length > 80 ? [`(${shelf.length - 80} older files; \`known_people\` searches all of them)`] : [])].join("\n")));
     const waiting = await sinceTheirYes(store, id);
     if (waiting) deskParts.push(record("people the company wants to meet, and who else has been approached since", waiting));
   } else if (kind === "review") {
@@ -380,8 +464,8 @@ export async function wakeMessage(
         : "No address is on file; messages to them cannot be delivered.";
     deskParts.unshift(record("person", `${person.name}. ${reach}`));
     deskParts.push(core(view.root, `${desk}/PERSON.md`));
-    const file = (await store.poolFileOf(person)).body;
-    deskParts.push(record("Harper's file on this person, which every search can find (`save_assessment` updates it)", file ? file.trim().slice(0, config.coreFileChars) : "(nothing yet)"));
+    const file = await store.poolFileOf(person);
+    deskParts.push(record(`Harper's file on this person, ${file.path}, which every search reads. It is in your folder to change: what you learn of their work and how good they are goes there, what they tell you in confidence stays in PERSON.md`, file.body ? cutAt(file.body.trim(), config.coreFileChars, file.path) : "(nothing yet)"));
     const ledger = await store.ledgerOfPerson(person);
     for (const link of await store.linksOfPerson(id)) {
       const search = (await store.search(link.search))!;
@@ -395,15 +479,16 @@ export async function wakeMessage(
             `What the company knows of this person: ${told || "nothing by name"}.`,
             `This person ${consentLine(link.consent)}.`,
             `Their answer, as recorded: ${ownAnswer(here) || "none yet"}.`,
-            `How the company has answered about people in this search so far: ${companyAnswers(await store.ledgerOfSearch(link.search))}. What it liked or missed is in searches/${link.search}/BRIEF.md.`,
+            `How the company has answered about the people Harper brought it in this search: ${companyAnswers(await store.ledgerOfSearch(link.search))}.`,
             `People this search is talking with, this one included: ${(await store.linksOfSearch(link.search)).length}.`,
-            `Your conversation with the company: searches/${link.search}/thread.md.`,
           ].join("\n"),
         ),
       );
-      deskParts.push(core(view.root, `searches/${link.search}/people/${id}/ask.md`));
-      deskParts.push(core(view.root, `searches/${link.search}/PITCH.md`));
-      deskParts.push(core(view.root, `searches/${link.search}/BRIEF.md`));
+      // A closed search is history: its ask and pitch stay in the folder, out of the way of what is open.
+      if (!search.closedAt) {
+        deskParts.push(core(view.root, `searches/${link.search}/people/${id}/ask.md`));
+        deskParts.push(core(view.root, `searches/${link.search}/PITCH.md`));
+      }
     }
     deskParts.push(record("the other openings Harper works on now", await otherOpenings(store, view)));
     const thread = threadText(messages);
@@ -455,14 +540,26 @@ async function reviewRecords(store: Store, now: Date) {
   ];
   const told = new Set<string>(DISCLOSURES);
   const came = new Set<string>([...OUTCOMES, ...ANSWERS]);
-  const cases = pairs
-    .filter((p) => p.some((l) => l.at >= since))
-    .map((p) =>
-      [
-        `- ${p[0].name} at searches/${p[0].search}${p.find((l) => l.person) ? ` (people/${p.find((l) => l.person)!.person})` : ""}`,
-        ...p.filter((l) => told.has(l.kind) || came.has(l.kind)).map((l) => `  - ${ledgerText([l]) || `${fmt(l.at)} ${TOLD[l.kind]}, never delivered`}${l.forecast ? `\n    Forecast then: ${l.forecast}` : ""}`),
-      ].join("\n"),
-    );
+  const recent = pairs.filter((p) => p.some((l) => l.at >= since));
+  // Where each stood on their search's criteria when the company first answered about them.
+  const stood = new Map<string, string>();
+  for (const id of new Set(recent.map((p) => p[0].search))) {
+    const rows = await store.placings(id);
+    if (!rows.length) continue;
+    const criteria = criteriaIn(await store.readFile(`searches/${id}/CRITERIA.md`));
+    for (const { line, ref } of await verdicts(store, id, rows)) {
+      const key = `${id} · ${line.person ?? line.ref}`;
+      if (!stood.has(key)) stood.set(key, stoodThen(criteria, rows, ref, line.at));
+    }
+  }
+  const cases = recent.map((p) => {
+    const placed = stood.get(`${p[0].search} · ${p[0].person ?? p[0].ref}`);
+    return [
+      `- ${p[0].name} at searches/${p[0].search}${p.find((l) => l.person) ? ` (people/${p.find((l) => l.person)!.person})` : ""}`,
+      ...p.filter((l) => told.has(l.kind) || came.has(l.kind)).map((l) => `  - ${ledgerText([l]) || `${fmt(l.at)} ${TOLD[l.kind]}, never delivered`}${l.forecast ? `\n    Forecast then: ${l.forecast}` : ""}`),
+      ...(placed ? [`  - On the search's criteria when the company answered: ${placed}`] : []),
+    ].join("\n");
+  });
   const people = await store.people();
   const messages = (await store.messages()).filter((m) => m.party === "person" && !m.introFor);
   const wrote = people.filter((p) => messages.some((m) => m.desk === `people/${p.id}` && m.dir === "out" && reached(m)));
@@ -478,12 +575,17 @@ async function reviewRecords(store: Store, now: Date) {
   for (const s of await store.searches()) if (!s.closedAt && !s.suppressed && !(await store.pendingFor(`searches/${s.id}`)).some((e) => !e.quiet)) stalled.push(`- searches/${s.id}: open, nothing scheduled`);
   for (const p of replied) if (!p.suppressed && messages.filter((m) => m.desk === `people/${p.id}`).at(-1)?.dir === "in") stalled.push(`- people/${p.id}: they wrote last, ${ago(messages.filter((m) => m.desk === `people/${p.id}`).at(-1)!.ts, now)}`);
   const wakes = (await store.wakes()).filter((w) => w.at >= since && w.finishedAt && w.desk !== "harper/review");
+  // What the team told the desks: what Harper was asked to do differently is what a review learns from.
+  const asked = (await store.messages()).filter((m) => m.party === "team" && m.dir === "in" && m.ts >= since);
+  // A week with much in it shows its latest and says where the rest is, so the review can still be read whole.
+  const latest = (items: string[], n: number, rest: string) => (items.length > n ? [`(${items.length - n} earlier ones are not shown: ${rest})`, ...items.slice(-n)] : items);
   return [
     record("what came of it", numbers.join("\n")),
-    record("what happened with each person since the last review", cases.join("\n") || "(none)"),
-    record("messages the team edited or discarded", edits.join("\n\n") || "(none)"),
+    record("what happened with each person since the last review", latest(cases, 60, "`hh sql` on public.headhunter_ledger").join("\n") || "(none)"),
+    record("what the team wrote to the desks", latest(asked.map((m) => `- ${fmt(m.ts)} to ${m.desk}:\n${m.text.trim().slice(0, 1500)}`), 40, "each desk's thread.md, or `hh sql` on public.headhunter_messages where party = 'team'").join("\n\n") || "(none)"),
+    record("messages the team edited or discarded", latest(edits, 30, "`hh sql` on public.headhunter_messages").join("\n\n") || "(none)"),
     record("stalled", stalled.join("\n") || "(nothing)"),
-    record("wakes since the last review", wakes.map((w) => `- ${fmt(w.at)} ${w.desk}: ${w.conclusion.trim().replace(/\s+/g, " ").slice(0, 400)}`).join("\n") || "(none)"),
+    record("wakes since the last review", latest(wakes.map((w) => `- ${fmt(w.at)} ${w.desk}: ${w.conclusion.trim().replace(/\s+/g, " ").slice(0, 400)}`), 80, "each desk's log.md, or `hh sql` on public.headhunter_wakes").join("\n") || "(none)"),
   ];
 }
 
